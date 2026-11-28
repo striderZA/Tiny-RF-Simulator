@@ -210,7 +210,8 @@ continue to use the analyzer RBW.
 
 The active channel's output (Spectrum output 1) is a genuine **channel-relative complex
 baseband spectrum**, not a slice of the input grid. Its frequencies are centred on 0 Hz in
-ascending FFT-shift order, its bin spacing matches the channel's input-grid resolution, and it
+ascending FFT-shift order, its bin count is derived from the channel's input-grid resolution (rounded to an
+integer, so the spacing is close to but not always equal to the input spacing), and it
 spans exactly `outputFs_Hz = ratio · Fs / M`, so the bin count doubles at `2x`. Each input bin
 and tone in the channel's support folds into `[-outputFs/2, +outputFs/2)` with its prototype
 weight; a tone at the channel centre reads 0 Hz, and an input tone above the output Nyquist folds

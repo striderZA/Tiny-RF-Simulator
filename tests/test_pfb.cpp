@@ -4,6 +4,9 @@
 #include "common.h"
 #include "node_graph_engine.h"
 #include "pfb_channelizer_engine.h"
+#include "spectrum_analyzer_engine.h"
+#include "spectrum_analyzer_widget.h"
+#include "view_manager.h"
 
 using Catch::Approx;
 
@@ -518,4 +521,55 @@ TEST_CASE("PFB 2x channel output doubles the bin count at the same spacing",
     REQUIRE(out.tones[0].freq_Hz == Approx(0.0).margin(1e-6));
     for (double f : out.frequencies)
         REQUIRE(std::abs(f) <= out.fs_Hz / 2.0 + 1e-6);
+}
+
+TEST_CASE("Spectrum analyzer displays a PFB channel output at its channel centre",
+          "[pfb][spectrum_analyzer]") {
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum in = makeRelativeInput(400e6);
+    in.tones.push_back({6.25e6, -30.0, 0.0}); // channel 16 centre
+    pfb.setActiveChannel(16);
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+
+    SpectrumAnalyzerEngine engine;
+    ViewManager view;
+    SpectrumAnalyzerWidget widget(engine, view);
+    widget.setPFBs({&pfb});
+
+    const Spectrum &raw = pfb.node().outputs[0];
+    const double centre = pfb.activeChannelCenter_Hz();
+    const Spectrum &display = widget.displaySpectrumForTest(raw);
+
+    REQUIRE(&display != &raw);
+    REQUIRE(display.frequencies.size() == raw.frequencies.size());
+    for (size_t i = 0; i < raw.frequencies.size(); ++i)
+        REQUIRE(display.frequencies[i] == Approx(raw.frequencies[i] + centre).margin(1e-9));
+
+    REQUIRE(display.tones.size() == raw.tones.size());
+    REQUIRE(display.tones[0].freq_Hz == Approx(centre).margin(1e-6));
+    REQUIRE(display.tones[0].power_dBm == Approx(raw.tones[0].power_dBm).margin(1e-12));
+
+    // An unchanged source and centre reuse the cached copy, generation included.
+    const uint64_t cached_generation = display.generation;
+    const Spectrum &again = widget.displaySpectrumForTest(raw);
+    REQUIRE(again.generation == cached_generation);
+
+    // The PFB full-band output and unrelated spectra keep their own axis.
+    const Spectrum &raw_full = pfb.node().outputs[1];
+    REQUIRE(&widget.displaySpectrumForTest(raw_full) == &raw_full);
+    Spectrum unrelated;
+    unrelated.frequencies = {-1e6, 0.0, 1e6};
+    REQUIRE(&widget.displaySpectrumForTest(unrelated) == &unrelated);
+
+    // A channel change moves the copy to the new centre and invalidates its token.
+    pfb.setActiveChannel(17);
+    pfb.update(0.0);
+    const Spectrum &moved = widget.displaySpectrumForTest(raw);
+    const double moved_centre = pfb.activeChannelCenter_Hz();
+    REQUIRE(moved.generation != cached_generation);
+    REQUIRE(moved.frequencies.front() ==
+            Approx(raw.frequencies.front() + moved_centre).margin(1e-9));
+    REQUIRE(moved.tones[0].freq_Hz == Approx(raw.tones[0].freq_Hz + moved_centre).margin(1e-6));
 }

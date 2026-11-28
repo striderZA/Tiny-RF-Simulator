@@ -146,25 +146,7 @@ const Spectrum &SpectrumAnalyzerWidget::displaySpectrumFor(const Spectrum &raw) 
     auto pfb_it = m_pfb_output0_map.find(&raw);
     if (pfb_it == m_pfb_output0_map.end())
         return raw;
-
-    const double centre = pfb_it->second->activeChannelCenter_Hz();
-    Spectrum &display = m_pfb_display_specs[&raw];
-    // Assignment keeps the cached object's identity, so caches keyed on it
-    // survive; the source generation invalidates them when the channel changes.
-    display = raw;
-    for (double &frequency : display.frequencies)
-        frequency += centre;
-    for (auto &tone : display.tones)
-        tone.freq_Hz += centre;
-
-    auto centre_it = m_pfb_display_centres.find(&raw);
-    if (centre_it == m_pfb_display_centres.end() || centre_it->second != centre) {
-        // The active channel can change without the input generation changing;
-        // a fresh token then invalidates the render/readout caches.
-        display.generation = Spectrum::nextGeneration();
-        m_pfb_display_centres[&raw] = centre;
-    }
-    return display;
+    return m_pfb_display_specs[&raw].translate(raw, pfb_it->second->activeChannelCenter_Hz());
 }
 
 const Spectrum &SpectrumAnalyzerWidget::displaySpectrumFor(SignalNode *node) {
@@ -182,12 +164,10 @@ void SpectrumAnalyzerWidget::prunePfbDisplaySpectra() {
         if (const Spectrum *raw = spectrumForProbeSlot(slot))
             live.insert(raw);
     for (auto it = m_pfb_display_specs.begin(); it != m_pfb_display_specs.end();) {
-        if (live.count(it->first) == 0) {
-            m_pfb_display_centres.erase(it->first);
+        if (live.count(it->first) == 0)
             it = m_pfb_display_specs.erase(it);
-        } else {
+        else
             ++it;
-        }
     }
 }
 

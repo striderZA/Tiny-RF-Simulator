@@ -1,5 +1,6 @@
 #pragma once
 #include "spectrum.h"
+#include "spectrum_analyzer_display.h"
 #include "spectrum_analyzer_engine.h"
 #include "spectrum_analyzer_harmonics.h"
 #include "spectrum_analyzer_im3.h"
@@ -38,6 +39,11 @@ class SpectrumAnalyzerWidget {
     const std::vector<double> &readoutTrace() const { return m_readout_dBm; }
     // The combined axis readoutTrace() is sampled on (the Peak/marker axis).
     const std::vector<double> &readoutAxis() const { return m_readout_axis; }
+
+    // Test seam: the absolute-frequency display spectrum a raw output resolves
+    // to after setPFBs(). A PFB channel output is translated by its centre;
+    // every other output (including the PFB full band) is returned unchanged.
+    const Spectrum &displaySpectrumForTest(const Spectrum &raw) { return displaySpectrumFor(raw); }
 
     // Measurement source state: all visible traces, or one probe's trace. View state, not
     // project data; the resolution reports a hidden/removed fallback for the readout.
@@ -114,8 +120,7 @@ class SpectrumAnalyzerWidget {
     // put it back on the absolute axis for plotting and readouts; keyed by the
     // raw Spectrum address so an OUT1/OUT2 probe pair cannot collide.
     std::unordered_map<const Spectrum *, PFBChannelizerEngine *> m_pfb_output0_map;
-    std::unordered_map<const Spectrum *, Spectrum> m_pfb_display_specs;
-    std::unordered_map<const Spectrum *, double> m_pfb_display_centres;
+    std::unordered_map<const Spectrum *, ChannelSpectrumTranslation> m_pfb_display_specs;
     std::vector<bool> m_trace_visible;  // Track visibility for each probe trace
     std::vector<double> m_readout_dBm;  // readout trace of the last draw() (issue #292)
     std::vector<double> m_readout_axis; // combined axis of the last draw()

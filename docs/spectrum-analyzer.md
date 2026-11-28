@@ -107,7 +107,7 @@ Peak, marker, average-noise, harmonic, and IM3 readouts are jitter-free; only th
 
 Each probe is plotted on its own frequency grid. With **Measure on: All visible**, the readouts combine the visible traces on a shared axis spanning all of them at their coarsest bin spacing, so traces from different grids are never summed bin by bin. With one probe selected, the readouts use that probe's trace on its own grid.
 
-The PFB Channelizer's per-channel output draws in light sky blue regardless of slot, and its full-band trace carries an **Active Ch** segment over the active channel.
+The PFB Channelizer's per-channel output draws in light sky blue regardless of slot. It is a channel-relative spectrum, so the panel shifts its trace and readouts to the active channel centre, which keeps it aligned with the full-band trace. Both PFB outputs carry an **Active Ch** segment over the active channel.
 
 ## Markers
 
