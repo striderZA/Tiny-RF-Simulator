@@ -426,6 +426,14 @@ add_standalone_test(test_pfb_sampling_ratio
     LIBS simulator::pfb_channelizer_engine simulator::node_graph_engine
 )
 
+# UI-free PFB channel view model: unit conversion, x/y mapping, tone visibility in the y range,
+# occupancy, the M=2048 overview, and the reset key. Standalone for the MinGW-w64 registration
+# ceiling (see tests/AGENTS.md).
+add_standalone_test(test_pfb_channel_view
+    SOURCES test_pfb_channel_view.cpp
+    LIBS simulator::pfb_channelizer_engine simulator::node_graph_engine
+)
+
 # Standalone issue #87 coverage: the GUI-free test-flow harness (flow file
 # loading, parameter sweeps, metric capture, JSON export). Kept outside
 # tests.exe for the MinGW-w64 registration-ceiling reason above.

@@ -28,6 +28,12 @@ struct PFBChannel {
     std::vector<double> tone_weights;
 };
 
+// Strongest passband tone of one channel relative to its integrated noise power (dB). Passband
+// means |offset| <= Fs/(2M), edges included. Unavailable (nullopt) when the channel has no
+// passband tone or no finite positive noise. The engine's active-channel SNR and the view model
+// both use it.
+std::optional<double> passbandSNRdB(const PFBChannel &channel);
+
 struct PFBConfig {
     int M = 32;
     int K = 8;
@@ -64,6 +70,7 @@ class PFBChannelizerEngine : public ComponentEngineBase {
     double kaiserBeta() const { return m_cfg.beta; }
     int samplingRatio() const { return m_cfg.sampling_ratio; }
     int activeChannel() const { return m_active_channel; }
+    const PfbFilterDesign &prototype() const { return m_design; }
     double fs_Hz() const { return m_cfg.Fs_Hz; }
     double outputFs_Hz() const {
         return m_cfg.Fs_Hz > 0.0 ? m_cfg.Fs_Hz * static_cast<double>(m_cfg.sampling_ratio) / m_cfg.M
