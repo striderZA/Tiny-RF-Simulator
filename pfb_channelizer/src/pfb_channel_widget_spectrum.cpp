@@ -55,6 +55,8 @@ void PFBChannelWidget::drawSpectrum() {
                 s.center_Hz / 1e6, power, noise);
     ImGui::Text("Strongest passband tone %s dBm  SNR %s dB  ENBW %.4f MHz", strongest, snr,
                 s.enbw_Hz / 1e6);
+    if (std::isnan(s.noise_dBm))
+        ImGui::TextDisabled("Noise unavailable on this input grid: power is the tones only.");
     ImGui::TextDisabled("dBm/Hz vs offset from centre (MHz). Shaded: passband. Dashed: |H|^2. "
                         "Stems: tones.");
 

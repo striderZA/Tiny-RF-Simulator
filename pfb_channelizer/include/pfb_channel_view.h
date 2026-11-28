@@ -87,7 +87,8 @@ struct ChannelSummary {
     double nominal_bw_Hz = 0.0; // Fs/M: the nominal passband width
     double enbw_Hz = 0.0;       // continuous ENBW of the channel (Hz), grid independent
     double noise_dBm = 0.0;     // ch.noise_W in dBm (NaN: no usable estimate)
-    double power_dBm = 0.0;     // noise + tones in dBm (NaN when the noise is unavailable)
+    double power_dBm = 0.0; // noise + tones in dBm; tones alone when the noise is unavailable (NaN:
+                            // no tone either)
     double strongest_passband_tone_dBm = 0.0; // NaN when no passband tone
     double snr_dB = 0.0;                      // passband SNR (NaN when unavailable)
     bool occupied = false;                    // snr_dB >= occupancy threshold

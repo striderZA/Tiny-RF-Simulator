@@ -117,3 +117,33 @@ TEST_CASE("The view exposes the output rate and rebuilds it with the sampling ra
     REQUIRE(view.refresh(pfb, &input));
     REQUIRE(view.outputFs_Hz() == Approx(2.0 * 400e6 / 32.0));
 }
+
+TEST_CASE("A channel with one input bin still shows its tone in the overview",
+          "[pfb_channel_view][overview][acceptance]") {
+    // 17 bins over 400 MHz is a 25 MHz grid: channel 16 holds one input bin, so its noise is
+    // unavailable. The tone must still be a bar and a stem.
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum input = makeInput(400e6, 17, kFlatPsd);
+    input.tones.push_back({kCh16Centre_Hz, -30.0, 0.0});
+    pfb.setFs_Hz(400e6);
+    pfb.setActiveChannel(16);
+    runEngine(pfb, input);
+
+    PfbChannelView view;
+    REQUIRE(view.refresh(pfb, &input));
+    const ChannelSummary &bar = view.overview()[16];
+    REQUIRE(std::isnan(bar.noise_dBm));
+    REQUIRE(bar.strongest_passband_tone_dBm == Approx(-30.0).margin(0.1));
+    REQUIRE(bar.power_dBm == Approx(-30.0).margin(0.1));
+    REQUIRE(view.overviewRange().axis.contains(bar.power_dBm));
+
+    bool found = false;
+    for (const ToneStem &stem : view.selected().stems) {
+        if (std::abs(stem.offset_Hz) < 1.0) {
+            found = true;
+            REQUIRE(view.selected().y.axis.contains(stem.level));
+        }
+    }
+    REQUIRE(found);
+}

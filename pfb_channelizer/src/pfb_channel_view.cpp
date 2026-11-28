@@ -95,7 +95,9 @@ ChannelSummary summarizeChannel(const PFBChannel &ch, double occupancy_threshold
     s.enbw_Hz = ch.enbw_Hz;
     s.noise_dBm = wattsToDbm(ch.noise_W);
 
-    // Power counts every filtered tone in the channel, stopband leaks included.
+    // Power counts every filtered tone in the channel, stopband leaks included. With no usable
+    // noise estimate (fewer than two input bins) the power is the tones alone, so a strong tone
+    // still gets an overview bar; with no tone either, it stays unavailable.
     double tones_W = 0.0;
     double strongest_dBm = -kInf;
     const double half_Hz = 0.5 * ch.bandwidth_Hz;
@@ -106,7 +108,12 @@ ChannelSummary summarizeChannel(const PFBChannel &ch, double occupancy_threshold
         if (inPassband(t.freq_Hz - ch.center_freq_Hz, half_Hz))
             strongest_dBm = std::max(strongest_dBm, t.power_dBm);
     }
-    s.power_dBm = std::isfinite(ch.noise_W) ? wattsToDbm(ch.noise_W + tones_W) : kNaN;
+    if (std::isfinite(ch.noise_W))
+        s.power_dBm = wattsToDbm(ch.noise_W + tones_W);
+    else if (tones_W > 0.0)
+        s.power_dBm = wattsToDbm(tones_W);
+    else
+        s.power_dBm = kNaN;
     s.strongest_passband_tone_dBm = std::isfinite(strongest_dBm) ? strongest_dBm : kNaN;
 
     // SNR and occupancy use the passband only (the shared rule in the engine). With zero noise
