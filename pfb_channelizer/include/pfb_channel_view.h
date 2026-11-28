@@ -27,19 +27,19 @@ inline constexpr double kYMinSpanDb = 10.0;
 inline constexpr double kYEmptyLowDb = -120.0;
 inline constexpr double kYEmptyHighDb = 0.0;
 
-// Unit of the selected-channel spectrum. Each unit has one element that moves with the input grid.
-// DbmPerHz: the trace is the PSD (grid independent), but a tone stem is its power over one input
-// bin, so it rises 10 log10(bin ratio) = 3.01 dB per halving of the bin width.
-// DbmPerBin: a stem is the tone power (grid independent), but the trace is the PSD times the bin
-// width, so it moves with the grid.
+// Unit of the selected-channel spectrum. DbmPerHz (default) is grid independent: the trace is the
+// PSD, and a tone stem is its power spread over the channel's ENBW (P / ENBW), the density that
+// integrates back to P over the ENBW. ENBW does not depend on the input grid, so neither does the
+// stem. DbmPerBin: a stem is the tone power, and the trace is the PSD times the input bin width,
+// which moves with the grid.
 enum class YUnit { DbmPerHz, DbmPerBin };
 
 // 10 log10(watts / 1 mW). kFloorDbm for watts <= 0; NaN stays NaN (unavailable).
 double wattsToDbm(double watts);
 // Level of a PSD (W/Hz) in the chosen unit. bin_Hz is the input bin width.
 double psdToLevel(double psd_W_per_Hz, double bin_Hz, YUnit unit);
-// Level of a tone of tone_dBm in the chosen unit: P/bin_Hz for DbmPerHz, P for DbmPerBin.
-double toneToLevel(double tone_dBm, double bin_Hz, YUnit unit);
+// Level of a tone of tone_dBm in the chosen unit: P/ENBW for DbmPerHz, P for DbmPerBin.
+double toneToLevel(double tone_dBm, double enbw_Hz, YUnit unit);
 
 // Linear axis. fraction() is unclamped; clampedFraction() clips to [0, 1] for drawing.
 struct Axis {

@@ -54,7 +54,7 @@ SelectedChannel buildSelectedChannel(const PFBChannel &ch, int index, const Spec
         if (!std::isfinite(t.power_dBm) || !std::isfinite(t.freq_Hz))
             continue;
         const double offset = t.freq_Hz - ch.center_freq_Hz;
-        sel.stems.push_back({offset, toneToLevel(t.power_dBm, bin_Hz, unit), t.power_dBm,
+        sel.stems.push_back({offset, toneToLevel(t.power_dBm, ch.enbw_Hz, unit), t.power_dBm,
                              inPassband(offset, half_Hz)});
     }
 

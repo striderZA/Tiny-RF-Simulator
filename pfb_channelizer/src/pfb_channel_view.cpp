@@ -33,12 +33,12 @@ double psdToLevel(double psd_W_per_Hz, double bin_Hz, YUnit unit) {
     return dbm_per_Hz + 10.0 * std::log10(bin_Hz);
 }
 
-double toneToLevel(double tone_dBm, double bin_Hz, YUnit unit) {
+double toneToLevel(double tone_dBm, double enbw_Hz, YUnit unit) {
     if (unit == YUnit::DbmPerBin)
         return tone_dBm;
-    if (!(bin_Hz > 0.0))
+    if (!(enbw_Hz > 0.0))
         return kNaN;
-    return tone_dBm - 10.0 * std::log10(bin_Hz);
+    return tone_dBm - 10.0 * std::log10(enbw_Hz);
 }
 
 double Axis::fraction(double v) const { return hi > lo ? (v - lo) / (hi - lo) : 0.0; }
