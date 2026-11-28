@@ -16,7 +16,6 @@ void IQPlotWidget::resetDomainState() {
     m_stream_i.clear();
     m_stream_q.clear();
     m_time_step_s = 0.0;
-    m_time_inited = false;
     m_zoom = {};
     m_zoom_locked = false;
     m_zoom_locked_xmin = 0.0;
@@ -43,13 +42,19 @@ void IQPlotWidget::draw(const char *title, bool *p_open) {
         m_pfb.node().outputs.empty() ? 0 : m_pfb.node().outputs[0].frequencies.size();
     double Fs = m_pfb.fs_Hz();
     int M = m_pfb.channelCount();
+    const int active_channel = m_pfb.activeChannel();
+    const auto &outputs = m_pfb.node().outputs;
+    const double output_fs = outputs.empty() ? 0.0 : outputs[0].fs_Hz;
     if (input != m_cached_input || Fs != m_cached_fs_Hz || output_bins != m_cached_output_bins ||
-        M != m_cached_channel_count) {
+        M != m_cached_channel_count || active_channel != m_cached_active_channel ||
+        output_fs != m_cached_output_fs_Hz) {
         resetDomainState();
         m_cached_input = input;
         m_cached_fs_Hz = Fs;
         m_cached_output_bins = output_bins;
         m_cached_channel_count = M;
+        m_cached_active_channel = active_channel;
+        m_cached_output_fs_Hz = output_fs;
     }
 
     if (m_pfb.channels().empty()) {
@@ -64,10 +69,9 @@ void IQPlotWidget::draw(const char *title, bool *p_open) {
         return;
     }
 
-    if (!m_time_inited) {
-        m_time_step_s = static_cast<double>(M) / (2.0 * Fs);
-        m_time_inited = true;
-    }
+    // One output sample per 1/outputFs: the channel-relative block's own rate,
+    // which doubles at 2x instead of staying at M/(2*Fs).
+    m_time_step_s = iq_sample_period_s(output_fs);
 
     runIDFT();
 
@@ -182,10 +186,12 @@ void IQPlotWidget::runIDFT() {
     if (N < 2)
         return;
 
-    // Build frequency-domain spectrum via extracted DSP helper
+    // Channel-relative bins are centred on 0 in ascending order; the IFFT needs
+    // DC first, then positive frequencies, then negative. The helper also scales
+    // by N so the normalised IFFT keeps a fixed amplitude as N changes.
     std::vector<std::complex<double>> spectrum;
-    if (!build_iq_spectrum(out.frequencies, out.noise_total_W, out.phase_deg, out.tones,
-                           spectrum)) {
+    if (!build_iq_fft_coefficients(out.frequencies, out.noise_total_W, out.phase_deg, out.tones,
+                                   spectrum)) {
         return;
     }
 

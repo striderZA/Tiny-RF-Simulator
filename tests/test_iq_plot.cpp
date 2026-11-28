@@ -2,6 +2,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "iq_plot_dsp.h"
+#include "node_graph_engine.h"
+#include "pfb_channelizer_engine.h"
 #include "spectrum.h"
 
 #include <algorithm>
@@ -246,4 +248,99 @@ TEST_CASE("IQ plot DSP: tone dBm to magnitude conversion", "[iq_plot]") {
     REQUIRE(ok);
     mag = std::abs(spectrum[0]);
     REQUIRE(mag == Approx(1e-3).epsilon(1e-10));
+}
+
+// ---------------------------------------------------------------------------
+// Channel-relative output: FFT-order conversion, physical time step, and
+// amplitude independent of the block length.
+// ---------------------------------------------------------------------------
+namespace {
+std::vector<double> centeredGrid(size_t N, double fs) {
+    std::vector<double> freqs(N);
+    for (size_t i = 0; i < N; ++i)
+        freqs[i] =
+            (static_cast<double>(i) - static_cast<double>(N / 2)) * fs / static_cast<double>(N);
+    return freqs;
+}
+} // namespace
+
+TEST_CASE("IQ plot DSP: sample period follows the channel output rate", "[iq_plot]") {
+    REQUIRE(iq_sample_period_s(12.5e6) == Approx(80e-9).epsilon(1e-12));
+    REQUIRE(iq_sample_period_s(25e6) == Approx(40e-9).epsilon(1e-12));
+    REQUIRE(iq_sample_period_s(0.0) == 0.0);
+
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum in;
+    in.frequencies.resize(401);
+    for (int i = 0; i < 401; ++i)
+        in.frequencies[i] = -200e6 + i * 1e6;
+    in.noise_total_W.assign(401, 1e-20);
+    in.fs_Hz = 400e6;
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+    REQUIRE(iq_sample_period_s(pfb.node().outputs[0].fs_Hz) == Approx(80e-9).epsilon(1e-12));
+
+    pfb.setSamplingRatio(2);
+    pfb.update(0.0);
+    REQUIRE(iq_sample_period_s(pfb.node().outputs[0].fs_Hz) == Approx(40e-9).epsilon(1e-12));
+}
+
+TEST_CASE("IQ plot DSP: channel centre maps to DC and constant I/Q", "[iq_plot]") {
+    const size_t N = 16;
+    const double fs = 16e6;
+    const std::vector<double> freqs = centeredGrid(N, fs);
+    std::vector<double> noise(N, 0.0);
+    std::vector<double> phase(N, 0.0);
+    std::vector<Spectrum::Tone> tones{{0.0, 0.0, 0.0}};
+
+    std::vector<std::complex<double>> coefficients;
+    REQUIRE(build_iq_fft_coefficients(freqs, noise, phase, tones, coefficients));
+    REQUIRE(coefficients.size() == N);
+
+    const auto td = naive_idft(coefficients);
+    REQUIRE(std::abs(td[0]) == Approx(std::sqrt(1e-3)).epsilon(1e-9));
+    for (size_t n = 1; n < N; ++n) {
+        REQUIRE(td[n].real() == Approx(td[0].real()).epsilon(1e-9));
+        REQUIRE(td[n].imag() == Approx(td[0].imag()).epsilon(1e-9));
+    }
+}
+
+TEST_CASE("IQ plot DSP: an offset tone advances phase by 2*pi*delta/fs per sample", "[iq_plot]") {
+    const size_t N = 32;
+    const double fs = 32e6;
+    const std::vector<double> freqs = centeredGrid(N, fs);
+    std::vector<double> noise(N, 0.0);
+    std::vector<double> phase(N, 0.0);
+    const double df = fs / static_cast<double>(N);
+
+    for (double delta : {3.0 * df, -5.0 * df}) {
+        std::vector<Spectrum::Tone> tones{{delta, 0.0, 0.0}};
+        std::vector<std::complex<double>> coefficients;
+        REQUIRE(build_iq_fft_coefficients(freqs, noise, phase, tones, coefficients));
+        const auto td = naive_idft(coefficients);
+
+        const double expected = 2.0 * M_PI * delta / fs;
+        for (size_t n = 0; n + 1 < N; ++n) {
+            const double step = std::arg(td[n + 1] * std::conj(td[n]));
+            REQUIRE(step == Approx(expected).margin(1e-9));
+        }
+        REQUIRE(std::abs(td[0]) == Approx(std::sqrt(1e-3)).epsilon(1e-9));
+    }
+}
+
+TEST_CASE("IQ plot DSP: tone amplitude does not depend on the block length", "[iq_plot]") {
+    const double fs = 32e6;
+    const double delta = fs / 8.0; // a whole number of bins at N = 16 and N = 32
+    for (size_t N : {size_t{16}, size_t{32}}) {
+        const std::vector<double> freqs = centeredGrid(N, fs);
+        std::vector<double> noise(N, 0.0);
+        std::vector<double> phase(N, 0.0);
+        std::vector<Spectrum::Tone> tones{{delta, -30.0, 0.0}};
+        std::vector<std::complex<double>> coefficients;
+        REQUIRE(build_iq_fft_coefficients(freqs, noise, phase, tones, coefficients));
+        const auto td = naive_idft(coefficients);
+        for (const auto &sample : td)
+            REQUIRE(std::abs(sample) == Approx(std::sqrt(1e-6)).epsilon(1e-9));
+    }
 }

@@ -61,3 +61,55 @@ inline bool build_iq_spectrum(const std::vector<double> &frequencies,
 
     return true;
 }
+
+// Sample period of one channel-output sample (s). A non-positive rate has no
+// time base and returns zero.
+inline double iq_sample_period_s(double outputFs_Hz) {
+    return outputFs_Hz > 0.0 ? 1.0 / outputFs_Hz : 0.0;
+}
+
+// Reorders ascending, zero-centred frequency coefficients into the order the
+// inverse FFT expects: DC first, then positive frequencies, then negative ones.
+// Index 0 of the result is the bin nearest 0 Hz in `frequencies`.
+inline std::vector<std::complex<double>>
+frequency_ascending_to_fft_order(const std::vector<double> &frequencies,
+                                 const std::vector<std::complex<double>> &ascending) {
+    const size_t n = frequencies.size();
+    if (n == 0 || ascending.size() != n)
+        return {};
+
+    size_t dc = 0;
+    double nearest = std::numeric_limits<double>::infinity();
+    for (size_t i = 0; i < n; ++i) {
+        const double distance = std::abs(frequencies[i]);
+        if (distance < nearest) {
+            nearest = distance;
+            dc = i;
+        }
+    }
+
+    std::vector<std::complex<double>> ordered(n);
+    for (size_t k = 0; k < n; ++k)
+        ordered[k] = ascending[(dc + k) % n];
+    return ordered;
+}
+
+// Builds one channel block's IFFT-ready coefficients. The ascending
+// zero-centred spectrum is reordered to FFT order and scaled by N, so the
+// normalised IFFT (kiss_fft followed by /N) yields an amplitude of sqrt(W)
+// for a tone and does not change when the block length N changes.
+inline bool build_iq_fft_coefficients(const std::vector<double> &frequencies,
+                                      const std::vector<double> &noise_total_W,
+                                      const std::vector<double> &phase_deg,
+                                      const std::vector<Spectrum::Tone> &tones,
+                                      std::vector<std::complex<double>> &out_spectrum) {
+    std::vector<std::complex<double>> ascending;
+    if (!build_iq_spectrum(frequencies, noise_total_W, phase_deg, tones, ascending))
+        return false;
+
+    out_spectrum = frequency_ascending_to_fft_order(frequencies, ascending);
+    const double n = static_cast<double>(frequencies.size());
+    for (auto &coefficient : out_spectrum)
+        coefficient *= n;
+    return true;
+}
