@@ -165,20 +165,19 @@ void PFBChannelizerEngine::update(double) {
     // filter weights from the last grid/Fs/M change while the tone path
     // evaluates the response live, producing an internally inconsistent
     // spectrum.
+    // The sampling ratio changes only outputFs_Hz, so it must not rebuild the
+    // channel table: geometry, weights, ENBW, and noise are ratio-independent.
     if (in_ptr->frequencies != m_cached_freqs || m_cfg.Fs_Hz != m_cached_Fs_Hz ||
         m_cfg.K != m_cached_K || m_cfg.beta != m_cached_beta ||
-        m_cfg.sampling_ratio != m_cached_sampling_ratio ||
         m_channels.size() != static_cast<size_t>(m_cfg.M)) {
         recomputeChannels(in_ptr->frequencies);
         m_cached_freqs = in_ptr->frequencies;
         m_cached_Fs_Hz = m_cfg.Fs_Hz;
         m_cached_K = m_cfg.K;
         m_cached_beta = m_cfg.beta;
-        m_cached_sampling_ratio = m_cfg.sampling_ratio;
     }
 
     const double channel_spacing = m_cfg.Fs_Hz / m_cfg.M;
-    const double channel_bw = channel_spacing * static_cast<double>(m_cfg.sampling_ratio);
 
     for (auto &ch : m_channels) {
         // Channel noise = continuous ENBW x |H|^2-weighted mean input PSD over the
@@ -207,7 +206,7 @@ void PFBChannelizerEngine::update(double) {
             double offset = tone.freq_Hz - ch.center_freq_Hz;
             if (std::abs(offset) <= ch.bandwidth_Hz) {
                 Spectrum::Tone t = tone;
-                double w = m_design.responseAt(offset / channel_bw);
+                double w = m_design.responseAt(offset / channel_spacing);
                 double power_lin = std::pow(10.0, tone.power_dBm / 10.0) * w * w;
                 t.power_dBm = 10.0 * std::log10(power_lin + 1e-300);
                 ch.tones.push_back(t);
@@ -265,7 +264,7 @@ void PFBChannelizerEngine::update(double) {
     // not zero, so PowerMeter reports it as unavailable.
     for (const auto &ch : m_channels) {
         const bool usable = std::isfinite(ch.noise_W);
-        const double density = usable ? ch.noise_W / channel_bw : 0.0;
+        const double density = usable ? ch.noise_W / channel_spacing : 0.0;
         for (int bin_idx : ch.bin_indices) {
             if (bin_idx >= 0 && bin_idx < static_cast<int>(n_full)) {
                 m_covered_bins[bin_idx] = 1;
@@ -324,9 +323,8 @@ void PFBChannelizerEngine::update(double) {
 
 void PFBChannelizerEngine::recomputeChannels(const std::vector<double> &freqs) {
     m_design = PfbFilterDesign(m_cfg.M, m_cfg.K, m_cfg.beta);
-    double channel_spacing = m_cfg.Fs_Hz / m_cfg.M;
-    double channel_bw = channel_spacing * static_cast<double>(m_cfg.sampling_ratio);
-    const double enbw_Hz = channel_bw * m_design.normalizedNoiseBandwidth();
+    const double channel_spacing = m_cfg.Fs_Hz / m_cfg.M;
+    const double enbw_Hz = channel_spacing * m_design.normalizedNoiseBandwidth();
     double nyquist = m_cfg.Fs_Hz / 2.0;
     m_channels.resize(m_cfg.M);
 
@@ -334,7 +332,7 @@ void PFBChannelizerEngine::recomputeChannels(const std::vector<double> &freqs) {
         auto &ch = m_channels[k];
         ch.channel_index = k;
         ch.center_freq_Hz = -nyquist + channel_spacing / 2.0 + k * channel_spacing;
-        ch.bandwidth_Hz = channel_bw;
+        ch.bandwidth_Hz = channel_spacing;
         ch.enbw_Hz = enbw_Hz;
         ch.bin_indices.clear();
         ch.bin_weights.clear();
@@ -343,9 +341,9 @@ void PFBChannelizerEngine::recomputeChannels(const std::vector<double> &freqs) {
             if (freqs[i] < -nyquist || freqs[i] > nyquist)
                 continue;
             double offset = freqs[i] - ch.center_freq_Hz;
-            if (std::abs(offset) <= channel_bw) {
+            if (std::abs(offset) <= channel_spacing) {
                 ch.bin_indices.push_back(i);
-                ch.bin_weights.push_back(m_design.responseAt(offset / channel_bw));
+                ch.bin_weights.push_back(m_design.responseAt(offset / channel_spacing));
             }
         }
     }
