@@ -430,7 +430,7 @@ add_standalone_test(test_pfb_sampling_ratio
 # ceiling (see tests/AGENTS.md).
 add_standalone_test(test_pfb_channel_view
     SOURCES test_pfb_channel_view.cpp test_pfb_channel_view_tones.cpp test_pfb_channel_view_reset.cpp
-            test_pfb_channel_view_overview.cpp
+            test_pfb_channel_view_overview.cpp test_pfb_channel_view_layout.cpp
     LIBS simulator::pfb_channelizer_engine simulator::node_graph_engine
 )
 
