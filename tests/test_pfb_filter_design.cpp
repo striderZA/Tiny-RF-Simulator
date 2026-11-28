@@ -230,7 +230,7 @@ void loadTenMhzKtGrid(Spectrum &in) {
 }
 } // namespace
 
-TEST_CASE("PFB channel ENBW matches continuous noise integration on a fine grid",
+TEST_CASE("PFB channel ENBW matches continuous noise integration at every ratio",
           "[pfb_filter_design][enbw]") {
     NodeGraphEngine graph;
     PFBChannelizerEngine pfb(0, graph);
@@ -255,8 +255,8 @@ TEST_CASE("PFB channel ENBW matches continuous noise integration on a fine grid"
     pfb.setSamplingRatio(2);
     pfb.update(0.0);
     const auto &oversampled = pfb.channels().at(16);
-    REQUIRE(oversampled.enbw_Hz > 1.8 * critical_enbw_Hz);
-    REQUIRE(oversampled.noise_W == Approx(input_psd_W_per_Hz * oversampled.enbw_Hz).epsilon(1e-12));
+    REQUIRE(oversampled.enbw_Hz == Approx(critical_enbw_Hz).epsilon(1e-12));
+    REQUIRE(oversampled.noise_W == Approx(input_psd_W_per_Hz * critical_enbw_Hz).epsilon(1e-12));
 }
 
 TEST_CASE("PFB channel ENBW is grid-independent at M=64 on a 10 MHz grid",

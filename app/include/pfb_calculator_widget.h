@@ -21,6 +21,9 @@ class PfbCalculatorWidget {
     std::function<void()> onParamChange; // fired after Apply writes engine params
     // Rejection verdict from the last draw(): the target against the far-band floor.
     RejectionStatus verdict() const { return m_verdict; }
+    // Sampling ratio of the PFB bound by the last draw(): the filter basis,
+    // ENBW, and verdict are the same at 1x and 2x, so this only names the rate.
+    int basisSamplingRatio() const { return m_basis_ratio; }
 
   private:
     PFBChannelizerEngine *resolveTarget(const std::vector<PFBChannelizerEngine *> &pfbs);
@@ -36,6 +39,7 @@ class PfbCalculatorWidget {
     float m_target_db = 80.0f;
     int m_target_node_id = -1; // selected graph node ID; -1 = auto
     int m_bound_pfb_id = -1;   // graph node ID the controls were pulled from
+    int m_basis_ratio = 1;     // sampling ratio of the PFB bound by the last draw()
     PfbFilterDesign m_cached_design;
     PfbFilterMetrics m_cached_metrics;
     PfbRecommendation

@@ -113,6 +113,9 @@ void PfbCalculatorWidget::draw(const char *title, bool *p_open) {
     }
     if (!target)
         m_bound_pfb_id = -1;
+    // The ratio is not a calculator control, so read it live: an inspector
+    // change while the panel is open must not leave a stale basis on screen.
+    m_basis_ratio = target ? target->samplingRatio() : 1;
 
     // Refresh the design/metric cache (no-op while M/K/beta are unchanged).
     // While any control is active — slider held mid-drag, InputInt being
@@ -172,6 +175,11 @@ void PfbCalculatorWidget::draw(const char *title, bool *p_open) {
             ImGui::Text("Input Fs: %.3f MHz", target->fs_Hz() / 1e6);
         else
             ImGui::TextDisabled("PFB has no input yet (Fs unknown)");
+        ImGui::Text("Sampling ratio: %dx", m_basis_ratio);
+        if (target->outputFs_Hz() > 0.0)
+            ImGui::Text("Channel output Fs: %.3f MHz", target->outputFs_Hz() / 1e6);
+        ImGui::TextWrapped(
+            "Same filter, ENBW and rejection at 1x and 2x; the ratio sets only the output rate.");
     } else {
         ImGui::TextDisabled("Design only: add a PFB to the graph to enable Apply.");
     }

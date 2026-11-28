@@ -12,6 +12,8 @@
 struct PFBChannel {
     int channel_index;
     double center_freq_Hz;
+    // Channel support radius (Hz): Fs/M at every sampling ratio; bins and
+    // tones within this radius are included.
     double bandwidth_Hz;
 
     std::vector<int> bin_indices;
@@ -28,7 +30,7 @@ struct PFBConfig {
     int K = 8;
     double Fs_Hz = 0.0;
     double beta = 8.0;
-    int sampling_ratio = 1;
+    int sampling_ratio = 1; // Output-rate multiplier only; never widens the channel.
 };
 
 class PFBChannelizerEngine : public ComponentEngineBase {
@@ -104,7 +106,6 @@ class PFBChannelizerEngine : public ComponentEngineBase {
     uint64_t m_tone_index_generation = 0;
     double m_cached_Fs_Hz = 0;
     int m_cached_K = 0;
-    int m_cached_sampling_ratio = 0;
     double m_cached_beta = 0.0;
     bool m_fs_from_input = false;
 
