@@ -430,7 +430,7 @@ add_standalone_test(test_pfb_sampling_ratio
 # occupancy, the M=2048 overview, and the reset key. Standalone for the MinGW-w64 registration
 # ceiling (see tests/AGENTS.md).
 add_standalone_test(test_pfb_channel_view
-    SOURCES test_pfb_channel_view.cpp test_pfb_channel_view_tones.cpp
+    SOURCES test_pfb_channel_view.cpp test_pfb_channel_view_tones.cpp test_pfb_channel_view_reset.cpp
     LIBS simulator::pfb_channelizer_engine simulator::node_graph_engine
 )
 
