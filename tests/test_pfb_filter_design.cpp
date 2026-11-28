@@ -512,3 +512,34 @@ TEST_CASE("PfbFilterDesign responseAt matches the DTFT definition", "[pfb_filter
         }
     }
 }
+
+TEST_CASE("Power meter reads the PFB channel output as its own baseband grid",
+          "[pfb][power_meter]") {
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum in;
+    in.frequencies.resize(401);
+    for (int i = 0; i < 401; ++i)
+        in.frequencies[i] = -200e6 + static_cast<double>(i) * 1e6;
+    in.noise_total_W.assign(in.frequencies.size(), 1e-20);
+    in.fs_Hz = 400e6;
+    in.is_complex_baseband = true;
+    pfb.setActiveChannel(16);
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+
+    const auto &ch = pfb.channels().at(16);
+    const auto &out = pfb.node().outputs[0];
+    const double df_in = in.frequencies[1] - in.frequencies[0];
+    double channel_power = 0.0;
+    for (size_t i = 0; i < ch.bin_indices.size(); ++i)
+        channel_power += in.noise_total_W[static_cast<size_t>(ch.bin_indices[i])] *
+                         ch.bin_weights[i] * ch.bin_weights[i] * df_in;
+
+    const PowerMeasurement measured = PowerMeterEngine{}.measure(&out);
+    REQUIRE(measured.valid);
+    REQUIRE(measured.error == PowerMeterError::None);
+    const double expected_dBm = 10.0 * std::log10(channel_power) + 30.0;
+    REQUIRE(measured.power_dBm == Approx(expected_dBm).margin(1e-6));
+    REQUIRE(measured.power_dBm == Approx(10.0 * std::log10(ch.noise_W) + 30.0).margin(1e-4));
+}
