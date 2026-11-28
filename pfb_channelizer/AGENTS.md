@@ -19,6 +19,9 @@ PFB channelizer engine: splits an input into channels and reports each channel's
 - Agent `measure_port` and Test Flow metrics report an `outputs[0]` tone or peak frequency as an offset from the channel centre; the full-band output keeps absolute frequencies.
 - The PFB node-hover and inspector SNR compare the strongest active-channel tone with `|offset| <= Fs/(2M)` (edges included, so a channel-edge tone counts) against that integrated noise. Stopband leaks of a neighbouring tone do not count, so an empty channel beside a strong tone is unavailable, never a negative SNR. It is independent of analyzer RBW. Ordinary analyzer traces and SNR remain RBW-based.
 - The full-band output (`outputs[1]`) is a channelized reconstruction. Each covering channel's copy of a tone has its prototype response divided back out (`PFBChannel::tone_weights`), so a tone reads its input level, including on a channel edge; duplicate input frequencies keep the stronger input tone. Its noise is the overlap-averaged channel density (ENBW/(Fs/M) times the input PSD), not the input PSD. The Spectrum Analyzer legend and the inspector label it so.
+- The UI-free channel view model (`pfb_channel_view.h`, in this library) owns the PFB views' numbers. `summarizeChannel`/`summarizeOverview` give per channel the power (`ch.noise_W` plus every filtered tone, stopband leaks included), the noise in dBm, the passband SNR, and occupancy (`snr >= threshold`, default 6 dB). `buildSelectedChannel` gives the selected channel: the trace is the input PSD through the channel weights (`psd·|H|²` per input bin), the reference is `noise_W/ENBW·|H|²` (its integral over the channel is `noise_W`), and the stems are the channel's tones. x is the offset from the channel centre over `±Fs/M`; the nominal passband is `±Fs/(2M)`.
+- View units: `DbmPerHz` (default) puts a tone stem at its power over one input bin (`P/df`); `DbmPerBin` puts the PSD and the stem in dBm per input bin. The y range (`selectYRange`) covers every finite stem, so a tone is never clipped; its bottom follows the passband, at most 80 dB below the top.
+- `PfbChannelView::refresh()` rebuilds only when its key changes: engine id, M, K, β, Fs, ratio, active channel, and the input's identity and generation. A repeat call with an unchanged key allocates nothing.
 
 ## Work Guidance
 
@@ -32,6 +35,7 @@ PFB channelizer engine: splits an input into channels and reports each channel's
 - `tests/test_iq_plot.cpp` (main `tests` binary): the channel block's FFT-order mapping (centre to constant I/Q), offset phase increment, 1x/2x sample period, and block-length-independent amplitude.
 - `tests/test_pfb_filter_design.cpp`, `tests/test_pfb_calculator.cpp`, and `tests/test_pfb_sampling_ratio.cpp` (standalone): filter design, channel math, the sampling-ratio contract (ratio changes leave geometry, ENBW, noise, adjacent rejection, and the DC edge split unchanged), the input-referred full-band tone level (an even-M edge tone reads its input level in `outputs[1]`), the passband-only channel SNR, and the Power Meter reading the channel output grid.
 - `tests/test_node_hover_snr.cpp` (main `tests` binary): the PFB hover and SNR definition, and an empty channel beside a strong tone reading unavailable.
+- `tests/test_pfb_channel_view.cpp` (standalone): unit conversion, the axis mapping and clipping, the selected-channel x and reference, a tone above the noise inside the y range, the passband-only occupancy threshold, the M=2048 overview with no per-channel allocation, and the reset key.
 
 ## Child DOX Index
 
