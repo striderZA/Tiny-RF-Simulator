@@ -4,6 +4,7 @@ project(pfb_channelizer_engine LANGUAGES CXX)
 
 add_library(pfb_channelizer_engine STATIC
     src/pfb_channel_view.cpp
+    src/pfb_channel_view_selected.cpp
     src/pfb_channelizer_engine.cpp
     src/pfb_filter_design.cpp
 )
