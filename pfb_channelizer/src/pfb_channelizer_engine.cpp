@@ -140,6 +140,8 @@ void PFBChannelizerEngine::update(double) {
         out.tones.clear();
         out.noise_W.clear();
         out.noise_total_W.clear();
+        out.noise_added_W.clear();
+        out.phase_deg.clear();
         out.fs_Hz = outputFs_Hz();
         out.bumpGeneration();
         out.is_complex_baseband = in_ptr ? in_ptr->is_complex_baseband : false;
@@ -214,29 +216,83 @@ void PFBChannelizerEngine::update(double) {
         }
     }
 
+    // OUT1 is the active channel's own complex-baseband spectrum, not a slice
+    // of the input grid. Its bins are centred on 0 Hz in ascending order and
+    // span exactly outputFs_Hz = ratio*Fs/M. Input bins and tones fold into
+    // [-outputFs/2, +outputFs/2) with their filter weights, so the output grid
+    // is the decimated channel grid every consumer reads.
     const auto &active = m_channels[m_active_channel];
-    size_t n = active.bin_indices.size();
+    const double output_fs = outputFs_Hz();
+    const double channel_centre = active.center_freq_Hz;
+    const double df_in = in_ptr->frequencies.size() >= 2
+                             ? in_ptr->frequencies[1] - in_ptr->frequencies[0]
+                             : output_fs;
+    // The output grid keeps the channel's input-grid resolution and doubles its
+    // bin count at 2x, so a ratio change never jitters the channel bin spacing.
+    const double spacing = m_cfg.Fs_Hz / m_cfg.M;
+    size_t n = 2;
+    if (spacing > 0.0 && df_in > 0.0) {
+        const long long bins_per_channel = std::max(2LL, std::llround(spacing / df_in));
+        n = static_cast<size_t>(bins_per_channel) *
+            static_cast<size_t>(std::max(1, m_cfg.sampling_ratio));
+    }
+    const double df_out = output_fs / static_cast<double>(n);
+
     out.frequencies.resize(n);
-    out.noise_W.resize(n, 0.0);
-    out.noise_total_W.resize(n, 0.0);
-    out.phase_deg.resize(n, 0.0);
-    out.fs_Hz = outputFs_Hz();
-    out.tones = active.tones;
+    out.noise_W.assign(n, 0.0);
+    out.noise_total_W.assign(n, 0.0);
+    out.noise_added_W.assign(n, 0.0);
+    out.phase_deg.assign(n, 0.0);
+    out.fs_Hz = output_fs;
     out.is_complex_baseband = in_ptr ? in_ptr->is_complex_baseband : false;
 
-    for (size_t i = 0; i < n; ++i) {
-        int src_idx = active.bin_indices[i];
-        double weight = active.bin_weights[i];
-        out.frequencies[i] = in_ptr->frequencies[src_idx];
-        double psd = (src_idx < static_cast<int>(in_ptr->noise_total_W.size()))
-                         ? in_ptr->noise_total_W[src_idx]
-                         : 0.0;
-        double weighted_psd = psd * weight * weight;
-        out.noise_W[i] = weighted_psd;
-        out.noise_total_W[i] = weighted_psd;
-        if (src_idx < static_cast<int>(in_ptr->phase_deg.size()))
-            out.phase_deg[i] = in_ptr->phase_deg[src_idx];
+    const long long half = static_cast<long long>(n / 2);
+    for (size_t i = 0; i < n; ++i)
+        out.frequencies[i] = (static_cast<double>(i) - static_cast<double>(half)) * df_out;
+
+    auto fold = [output_fs](double offset) {
+        if (!(output_fs > 0.0))
+            return offset;
+        double folded = std::fmod(offset + output_fs / 2.0, output_fs);
+        if (folded < 0.0)
+            folded += output_fs;
+        return folded - output_fs / 2.0;
+    };
+
+    // Each channel bin's filtered power psd*w^2*df_in moves to the output bin
+    // that holds its folded offset. Accumulating power (then dividing by the
+    // output bin width) makes sum(output PSD * df_out) equal the channel's
+    // weighted input-bin power, and keeps a flat noise floor flat.
+    std::vector<double> bin_power_W(n, 0.0);
+    for (size_t i = 0; i < active.bin_indices.size(); ++i) {
+        const int src_idx = active.bin_indices[i];
+        const double weight = active.bin_weights[i];
+        const double psd = (src_idx < static_cast<int>(in_ptr->noise_total_W.size()))
+                               ? in_ptr->noise_total_W[src_idx]
+                               : 0.0;
+        const double folded = fold(in_ptr->frequencies[src_idx] - channel_centre);
+        long long index =
+            static_cast<long long>(std::llround((folded - out.frequencies.front()) / df_out));
+        index = std::clamp(index, 0LL, static_cast<long long>(n) - 1);
+        bin_power_W[static_cast<size_t>(index)] += psd * weight * weight * df_in;
     }
+    for (size_t i = 0; i < n; ++i) {
+        const double density = df_out > 0.0 ? bin_power_W[i] / df_out : 0.0;
+        out.noise_W[i] = density;
+        out.noise_total_W[i] = density;
+    }
+    // A channel with fewer than two input bins has no usable channel estimate
+    // (ch.noise_W is NaN). Its output grid must read unavailable too, not a
+    // finite density derived from the single bin, so PowerMeter rejects it.
+    if (active.bin_indices.size() < 2 || !std::isfinite(m_channels[m_active_channel].noise_W)) {
+        const double unavailable = std::numeric_limits<double>::quiet_NaN();
+        std::fill(out.noise_W.begin(), out.noise_W.end(), unavailable);
+        std::fill(out.noise_total_W.begin(), out.noise_total_W.end(), unavailable);
+    }
+
+    out.tones = active.tones;
+    for (auto &tone : out.tones)
+        tone.freq_Hz = fold(tone.freq_Hz - channel_centre);
 
     out.bumpGeneration();
 
