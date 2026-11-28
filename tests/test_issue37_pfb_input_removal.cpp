@@ -58,7 +58,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // has now been freed. Without the fix this pointer would still be
     // dangling until the *next* update_dsp() call. The fix must null it out
     // synchronously so any widget drawn later in this same frame
-    // (PFBChannelizerWidget, InspectorPanel) never dereferences freed memory.
+    // (PFBChannelWidget, InspectorPanel) never dereferences freed memory.
     REQUIRE(pfb.node().inputs[0] == nullptr);
 
     // Sanity: a normal update_dsp() afterwards should not crash and should

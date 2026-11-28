@@ -276,15 +276,12 @@ TEST_CASE("PFB view sync follows the registry and keeps surviving views' visibil
 
     // Toggle away from whatever the session file holds, so preservation is
     // distinguishable from a reload of the persisted value.
-    const bool first_iq = !views.iqVisibility()[0];
     const bool second_grid = !views.gridVisibility()[1];
-    views.iqVisibility()[0] = first_iq;
     views.gridVisibility()[1] = second_grid;
 
     runtime.createComponent(pfb.create);
     views.sync(runtime.components(), state);
     REQUIRE(views.size() == 3);
-    REQUIRE(views.iqVisibility()[0] == first_iq);
     REQUIRE(views.gridVisibility()[1] == second_grid);
 
     REQUIRE(runtime.removeComponent(first->graphNodeId()));

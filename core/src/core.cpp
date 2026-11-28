@@ -113,13 +113,10 @@ void RfSimulatorCore::MainLoop(const std::function<void()> &onGui,
                                                                  nullptr, &dock_root);
                 ImGuiID dock_properties = ImGui::DockBuilderSplitNode(dock_root, ImGuiDir_Down,
                                                                       0.35f, nullptr, &dock_root);
-                ImGuiID dock_iq = ImGui::DockBuilderSplitNode(dock_right, ImGuiDir_Down, 0.40f,
-                                                              nullptr, &dock_right);
 
                 ImGui::DockBuilderDockWindow("Node Editor", dock_root);
                 ImGui::DockBuilderDockWindow("Properties", dock_properties);
                 ImGui::DockBuilderDockWindow("Spectrum Analyzer", dock_right);
-                ImGui::DockBuilderDockWindow("IQ Plot", dock_iq);
                 ImGui::DockBuilderDockWindow("Log", dock_bottom);
 
                 ImGui::DockBuilderFinish(dockspace_id);

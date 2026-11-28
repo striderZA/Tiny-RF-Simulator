@@ -31,7 +31,6 @@ struct ViewToggles {
     bool *log = nullptr;
     bool *spectrum = nullptr;
     bool *properties = nullptr;
-    bool *iq_plot = nullptr;
     bool *node_editor = nullptr;
 };
 
@@ -59,8 +58,7 @@ class InspectorPanel {
     // Vectors are owned by the caller (RfSimulatorApp) and stay stable across frames;
     // only their contents are rebuilt on add/remove, so storing the vector pointers
     // here is safe as long as we index into them fresh on every draw() call.
-    void setPFBWindowVisibility(std::vector<bool> *iq_visible, std::vector<bool> *grid_visible) {
-        m_pfb_iq_visible = iq_visible;
+    void setPFBWindowVisibility(std::vector<bool> *grid_visible) {
         m_pfb_grid_visible = grid_visible;
     }
 
@@ -116,7 +114,6 @@ class InspectorPanel {
     // PFB set changed underneath the selection).
     int m_pfb_combo_graph_id = -1;
     ViewToggles m_viewToggles;
-    std::vector<bool> *m_pfb_iq_visible = nullptr;
     std::vector<bool> *m_pfb_grid_visible = nullptr;
 
     struct Hit {
