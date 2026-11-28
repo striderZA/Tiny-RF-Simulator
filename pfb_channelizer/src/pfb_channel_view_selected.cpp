@@ -59,9 +59,12 @@ SelectedChannel buildSelectedChannel(const PFBChannel &ch, int index, const Spec
     }
 
     // Reference: the channel's mean PSD (noise_W / ENBW, the |H|^2-weighted mean input PSD)
-    // times |H|^2 across the support. Its integral over the channel is noise_W.
-    const double mean_psd =
-        (std::isfinite(ch.noise_W) && ch.enbw_Hz > 0.0) ? ch.noise_W / ch.enbw_Hz : kNaN;
+    // times |H|^2 across the support. Its integral over the channel is noise_W. With zero or no
+    // usable noise there is no mean PSD to scale the shape, so the reference is unavailable (NaN)
+    // rather than the floor.
+    const double mean_psd = (std::isfinite(ch.noise_W) && ch.noise_W > 0.0 && ch.enbw_Hz > 0.0)
+                                ? ch.noise_W / ch.enbw_Hz
+                                : kNaN;
     sel.reference.resize(kReferencePoints);
     for (int k = 0; k < kReferencePoints; ++k) {
         const double offset =
@@ -96,6 +99,13 @@ ViewKey PfbChannelView::keyFor(const PFBChannelizerEngine &engine, const Spectru
 }
 
 bool PfbChannelView::refresh(const PFBChannelizerEngine &engine, const Spectrum *input) {
+    // The engine rebuilds its channels in update(). Until it holds channels for the current channel
+    // count, the view is not rebuilt and its key is not recorded: the next refresh after update()
+    // builds it.
+    if (input && engine.channels().size() != static_cast<std::size_t>(engine.channelCount())) {
+        m_built = false;
+        return false;
+    }
     const ViewKey key = keyFor(engine, input);
     if (m_built && key == m_key)
         return false;

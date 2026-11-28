@@ -108,10 +108,18 @@ ChannelSummary summarizeChannel(const PFBChannel &ch, double occupancy_threshold
     s.power_dBm = std::isfinite(ch.noise_W) ? wattsToDbm(ch.noise_W + tones_W) : kNaN;
     s.strongest_passband_tone_dBm = std::isfinite(strongest_dBm) ? strongest_dBm : kNaN;
 
-    // SNR and occupancy use the passband only (the shared rule in the engine).
+    // SNR and occupancy use the passband only (the shared rule in the engine). With zero noise
+    // every passband tone is above the noise: the SNR is unbounded (+inf) and the channel is
+    // occupied. A channel with no usable noise estimate (NaN) stays unavailable.
     const auto snr = passbandSNRdB(ch);
-    s.snr_dB = snr ? *snr : kNaN;
-    s.occupied = snr && *snr >= occupancy_threshold_dB;
+    if (snr) {
+        s.snr_dB = *snr;
+    } else if (ch.noise_W == 0.0 && std::isfinite(s.strongest_passband_tone_dBm)) {
+        s.snr_dB = kInf;
+    } else {
+        s.snr_dB = kNaN;
+    }
+    s.occupied = s.snr_dB >= occupancy_threshold_dB;
     return s;
 }
 

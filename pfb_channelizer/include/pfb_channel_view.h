@@ -27,8 +27,11 @@ inline constexpr double kYMinSpanDb = 10.0;
 inline constexpr double kYEmptyLowDb = -120.0;
 inline constexpr double kYEmptyHighDb = 0.0;
 
-// Unit of the selected-channel spectrum. DbmPerHz is resolution independent (trace: PSD;
-// tone stem: tone power spread over one input bin). DbmPerBin is the power in one input bin.
+// Unit of the selected-channel spectrum. Each unit has one element that moves with the input grid.
+// DbmPerHz: the trace is the PSD (grid independent), but a tone stem is its power over one input
+// bin, so it rises 10 log10(bin ratio) = 3.01 dB per halving of the bin width.
+// DbmPerBin: a stem is the tone power (grid independent), but the trace is the PSD times the bin
+// width, so it moves with the grid.
 enum class YUnit { DbmPerHz, DbmPerBin };
 
 // 10 log10(watts / 1 mW). kFloorDbm for watts <= 0; NaN stays NaN (unavailable).
@@ -134,7 +137,9 @@ struct ViewKey {
     bool operator==(const ViewKey &) const = default;
 };
 
-// Cached view over one PFB engine. Call refresh() after the engine's update() each frame.
+// Cached view over one PFB engine. Call refresh() after the engine's update() each frame. While the
+// engine still holds channels for a different channel count (refresh before update), refresh()
+// returns false and leaves the view unchanged; the first refresh after update() rebuilds it.
 class PfbChannelView {
   public:
     explicit PfbChannelView(double occupancy_threshold_dB = kDefaultOccupancyThresholdDb,
