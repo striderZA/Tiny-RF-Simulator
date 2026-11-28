@@ -1,6 +1,7 @@
 // The PFB channel widget draws the UI-free view model under a headless ImGui frame. These cases
-// check that a channel change re-selects the channel and resets the view, that the active channel
-// is revealed in the overview, and that an engine without input draws without a channel.
+// check that a channel change re-selects the channel and resets the view, that every channel's
+// bar fits the overview width (M=256 too), and that an engine without input draws no selection.
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "imgui.h"
@@ -11,6 +12,7 @@
 #include "pfb_channel_widget.h"
 #include "pfb_channelizer_engine.h"
 
+using Catch::Approx;
 using namespace pfb_view_test;
 
 namespace {
@@ -59,26 +61,23 @@ TEST_CASE_METHOD(WidgetImGuiFixture,
     REQUIRE(widget.view().overview().size() == 32);
     REQUIRE(widget.view().selected().valid);
     REQUIRE(widget.view().selected().index == 16);
-    REQUIRE(widget.revealedChannel() == 16);
+    REQUIRE(widget.lastOverviewLayout().channel_count == 32);
 
     const std::size_t resets = widget.view().resetCount();
     pfb.setActiveChannel(3);
     drawFrame(widget);
     REQUIRE(widget.view().selected().index == 3);
     REQUIRE(widget.view().resetCount() == resets + 1);
-    REQUIRE(widget.revealedChannel() == 3);
 
-    // Drawing again with the same channel does not rebuild the view or reveal again.
+    // Drawing again with the same channel does not rebuild the view.
     const std::size_t steady = widget.view().resetCount();
     drawFrame(widget);
     REQUIRE(widget.view().resetCount() == steady);
-    REQUIRE(widget.revealedChannel() == 3);
 }
 
-TEST_CASE_METHOD(WidgetImGuiFixture,
-                 "PFB channel widget reveals an active channel in a scrolling overview",
+TEST_CASE_METHOD(WidgetImGuiFixture, "PFB channel widget fits all M channels in the overview",
                  "[pfb_channelizer_widget]") {
-    // 256 channels do not fit an 800 px window at the minimum bar pitch, so the overview scrolls.
+    // 256 channels in the window: every slot is inside the overview width, with no scroll.
     NodeGraphEngine graph;
     PFBChannelizerEngine pfb(0, graph);
     Spectrum input = makeInput(400e6, 401, kFlatPsd);
@@ -90,7 +89,10 @@ TEST_CASE_METHOD(WidgetImGuiFixture,
     PFBChannelWidget widget(pfb);
     drawFrame(widget);
     REQUIRE(widget.view().overview().size() == 256);
-    REQUIRE(widget.revealedChannel() == 200);
+    const pfb_view::OverviewLayout &layout = widget.lastOverviewLayout();
+    REQUIRE(layout.channel_count == 256);
+    REQUIRE(layout.total_px > 0.0);
+    REQUIRE(layout.slotLeft(255) + layout.pitch_px == Approx(layout.total_px));
     REQUIRE(widget.view().selected().index == 200);
 }
 
@@ -105,5 +107,4 @@ TEST_CASE_METHOD(WidgetImGuiFixture, "PFB channel widget draws nothing to select
     drawFrame(widget);
     REQUIRE_FALSE(widget.view().selected().valid);
     REQUIRE(widget.view().overview().empty());
-    REQUIRE(widget.revealedChannel() == -1);
 }

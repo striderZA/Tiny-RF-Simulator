@@ -140,16 +140,17 @@ void summarizeOverview(const std::vector<PFBChannel> &channels, double occupancy
 
 double OverviewLayout::barLeft(int k) const { return slotLeft(k) + 0.5 * gap_px; }
 
-double OverviewLayout::barRight(int k) const { return slotLeft(k) + pitch_px - 0.5 * gap_px; }
+double OverviewLayout::barRight(int k) const {
+    // Never narrower than kOverviewMinBarPx, so every channel keeps a visible bar.
+    return std::max(barLeft(k) + kOverviewMinBarPx, slotLeft(k) + pitch_px - 0.5 * gap_px);
+}
 
-OverviewLayout layoutOverview(int channel_count, double width_px, double min_pitch_px) {
+OverviewLayout layoutOverview(int channel_count, double width_px) {
     OverviewLayout layout;
     if (channel_count <= 0)
         return layout;
-    const double fit_pitch = width_px / static_cast<double>(channel_count);
     layout.channel_count = channel_count;
-    layout.scrolls = !(fit_pitch >= min_pitch_px);
-    layout.pitch_px = layout.scrolls ? min_pitch_px : fit_pitch;
+    layout.pitch_px = std::max(0.0, width_px) / static_cast<double>(channel_count);
     layout.total_px = static_cast<double>(channel_count) * layout.pitch_px;
     layout.gap_px = std::min(kOverviewGapPx, 0.25 * layout.pitch_px);
     return layout;
@@ -161,20 +162,6 @@ int channelAtPixel(double x_px, const OverviewLayout &layout) {
         return -1;
     const int k = static_cast<int>(std::floor(x_px / layout.pitch_px));
     return std::clamp(k, 0, layout.channel_count - 1);
-}
-
-double revealScrollPx(int channel, const OverviewLayout &layout, double view_px, double scroll_px) {
-    const double max_scroll = std::max(0.0, layout.total_px - view_px);
-    double scroll = scroll_px;
-    if (channel >= 0 && channel < layout.channel_count) {
-        const double left = layout.barLeft(channel);
-        const double right = layout.barRight(channel);
-        if (left < scroll)
-            scroll = left;
-        else if (right > scroll + view_px)
-            scroll = right - view_px;
-    }
-    return std::clamp(scroll, 0.0, max_scroll);
 }
 
 YRange selectOverviewRange(const std::vector<ChannelSummary> &overview) {

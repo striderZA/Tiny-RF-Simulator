@@ -102,33 +102,28 @@ ChannelSummary summarizeChannel(const PFBChannel &ch,
 void summarizeOverview(const std::vector<PFBChannel> &channels, double occupancy_threshold_dB,
                        std::vector<ChannelSummary> &out);
 
-// Overview layout: one bar slot per channel across the width. The slots fit the width when each can
-// be at least the minimum pitch wide. Otherwise they keep the minimum pitch and the overview
-// scrolls horizontally.
-inline constexpr double kOverviewMinPitchPx = 6.0;
+// Overview layout: the window width is divided into M equal slots, so all M channels always fit it.
+// A bar is at least kOverviewMinBarPx wide, so a single channel stays visible when the slots are
+// narrower than that; neighbouring bars then overlap by less than a pixel.
+inline constexpr double kOverviewMinBarPx = 1.0;
 // Gap between neighbouring bars: at most kOverviewGapPx, and a quarter of the slot.
 inline constexpr double kOverviewGapPx = 2.0;
 
 struct OverviewLayout {
     int channel_count = 0;
-    double pitch_px = 0.0; // slot width
-    double total_px = 0.0; // content width: channel_count slots
+    double pitch_px = 0.0; // slot width: the window width over channel_count
+    double total_px = 0.0; // content width: channel_count slots, equal to the window width
     double gap_px = 0.0;   // space left between neighbouring bars
-    bool scrolls = false;  // the slots do not fit the width at the minimum pitch
 
     double slotLeft(int k) const { return static_cast<double>(k) * pitch_px; }
     double barLeft(int k) const;
     double barRight(int k) const;
 };
 
-OverviewLayout layoutOverview(int channel_count, double width_px,
-                              double min_pitch_px = kOverviewMinPitchPx);
+// Divides width_px into channel_count equal slots. A non-positive width gives empty slots.
+OverviewLayout layoutOverview(int channel_count, double width_px);
 // Channel whose slot holds x_px (content coordinates), or -1 outside the content.
 int channelAtPixel(double x_px, const OverviewLayout &layout);
-// Scroll position that keeps channel k's bar inside the viewport [scroll, scroll + view_px]: the
-// given scroll when the bar is already visible, otherwise the nearer edge. Clamped to [0, total -
-// view].
-double revealScrollPx(int channel, const OverviewLayout &layout, double view_px, double scroll_px);
 // Y range of the overview bars, covering every finite channel power.
 YRange selectOverviewRange(const std::vector<ChannelSummary> &overview);
 // count evenly spaced values across the axis, both ends included (1 gives lo, 0 gives none).

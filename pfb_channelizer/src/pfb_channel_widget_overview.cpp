@@ -40,13 +40,13 @@ void PFBChannelWidget::drawOverview(float height) {
     const int M = static_cast<int>(bars.size());
     const float text_h = ImGui::GetTextLineHeightWithSpacing();
     const float bar_h = height - text_h;
-    if (M == 0 || bar_h < 10.0f)
+    if (M == 0 || bar_h < 10.0f || ImGui::GetContentRegionAvail().x - kAxisGutter < 1.0f)
         return;
 
     const Axis yaxis = m_view.overviewRange().axis;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 
-    // Fixed y axis: its labels stay put while the bars scroll.
+    // Fixed y axis: its labels stay put beside the bars.
     ImGui::BeginChild("##pfb_overview_axis", ImVec2(kAxisGutter, height), false,
                       ImGuiWindowFlags_NoScrollbar);
     {
@@ -64,27 +64,13 @@ void PFBChannelWidget::drawOverview(float height) {
     }
     ImGui::EndChild();
 
-    // Bars: every channel, laid out by the model. Narrow channel counts fit the width; wide ones
-    // keep the minimum pitch and scroll, and a new active channel is scrolled into view.
+    // Bars: every channel fits the remaining width, one equal slot each (the model divides it).
     ImGui::SameLine(0.0f, 0.0f);
-    const float bars_w = ImGui::GetContentRegionAvail().x;
-    const OverviewLayout layout =
-        pfb_view::layoutOverview(M, bars_w, pfb_view::kOverviewMinPitchPx);
+    m_last_layout = pfb_view::layoutOverview(M, ImGui::GetContentRegionAvail().x);
+    const OverviewLayout &layout = m_last_layout;
     const int active = m_engine.activeChannel();
-    const bool reveal = M != m_revealed_count || active != m_revealed_channel;
-    ImGui::SetNextWindowContentSize(ImVec2(layout.total_px, 0.0f));
-    if (reveal) {
-        const double scroll = pfb_view::revealScrollPx(active, layout, bars_w,
-                                                       static_cast<double>(m_overview_scroll));
-        ImGui::SetNextWindowScroll(ImVec2(static_cast<float>(scroll), -1.0f));
-    }
     ImGui::BeginChild("##pfb_overview_bars", ImVec2(0.0f, height), false,
-                      ImGuiWindowFlags_HorizontalScrollbar);
-    m_overview_scroll = ImGui::GetScrollX();
-    if (reveal) {
-        m_revealed_count = M;
-        m_revealed_channel = active;
-    }
+                      ImGuiWindowFlags_NoScrollbar);
 
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##pfb_overview_hit", ImVec2(layout.total_px, bar_h));
@@ -101,7 +87,7 @@ void PFBChannelWidget::drawOverview(float height) {
     for (int k = 0; k < M; ++k) {
         const ChannelSummary &s = bars[k];
         if (!std::isfinite(s.power_dBm))
-            continue; // no noise estimate: the slot stays empty
+            continue; // no tone and no noise estimate: the slot stays empty
         const ImU32 color = s.occupied ? kOccupiedColor : kBarColor;
         dl->AddRectFilled(
             ImVec2(origin.x + layout.barLeft(k), pixelOf(yaxis, s.power_dBm, bottom, top)),
