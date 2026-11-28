@@ -35,7 +35,7 @@ PFB channelizer engine: splits an input into channels and reports each channel's
 - `tests/test_iq_plot.cpp` (main `tests` binary): the channel block's FFT-order mapping (centre to constant I/Q), offset phase increment, 1x/2x sample period, and block-length-independent amplitude.
 - `tests/test_pfb_filter_design.cpp`, `tests/test_pfb_calculator.cpp`, and `tests/test_pfb_sampling_ratio.cpp` (standalone): filter design, channel math, the sampling-ratio contract (ratio changes leave geometry, ENBW, noise, adjacent rejection, and the DC edge split unchanged), the input-referred full-band tone level (an even-M edge tone reads its input level in `outputs[1]`), the passband-only channel SNR, and the Power Meter reading the channel output grid.
 - `tests/test_node_hover_snr.cpp` (main `tests` binary): the PFB hover and SNR definition, and an empty channel beside a strong tone reading unavailable.
-- `tests/test_pfb_channel_view.cpp` (standalone): unit conversion, the axis mapping and clipping, the selected-channel x and reference, a tone above the noise inside the y range, the passband-only occupancy threshold, the M=2048 overview with no per-channel allocation, and the reset key.
+- `test_pfb_channel_view` (standalone target, sources `tests/test_pfb_channel_view.cpp`, `tests/test_pfb_channel_view_tones.cpp`, `tests/test_pfb_channel_view_reset.cpp`, shared fixture `tests/pfb_channel_view_fixture.h`): unit conversion, the axis mapping and clipping, the selected-channel x and reference, a tone above the noise inside the y range, the passband-only occupancy threshold, the M=2048 overview with no per-channel allocation, and the reset key.
 
 ## Child DOX Index
 
