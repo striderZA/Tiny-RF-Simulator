@@ -33,7 +33,7 @@ TEST_CASE("A tone above the noise is inside the computed y range", "[pfb_channel
     REQUIRE(stem != nullptr);
     REQUIRE(stem->passband);
     REQUIRE(stem->tone_dBm == Approx(-30.0).margin(1e-6));
-    REQUIRE(stem->level == Approx(-90.0).margin(1e-6)); // -30 dBm over a 1 MHz bin
+    REQUIRE(stem->level == Approx(-100.39).margin(0.01)); // -30 dBm over the channel's ENBW
 
     // The stem is above every trace sample (the tone is above the noise), so a noise-only range
     // would have clipped it, and the stem is inside the range this policy computes.

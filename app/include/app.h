@@ -21,7 +21,6 @@
 #include "help_widget.h"
 #include "ideal_filter_engine.h"
 #include "inspector_panel.h"
-#include "iq_plot_widget.h"
 #include "layout_manager.h"
 #include "library_browser_widget.h"
 #include "logging_widget.h"
@@ -31,8 +30,8 @@
 #include "node_graph_engine.h"
 #include "node_graph_widget.h"
 #include "pfb_calculator_widget.h"
+#include "pfb_channel_widget.h"
 #include "pfb_channelizer_engine.h"
-#include "pfb_channelizer_widget.h"
 #include "pfb_view_manager.h"
 #include "power_meter_engine.h"
 #include "power_meter_widget.h"
@@ -305,9 +304,8 @@ class RfSimulatorApp {
     void startTutorial();
     bool duplicateComponent(int graph_node_id);
     void addComponent(const ComponentTypeDescriptor *desc, ImVec2 pos);
-    // Reconciles component-bound views (per-PFB IQ Plot / Channelizer Grid)
-    // with the live registry. EditorCommands::onComponentsChanged and every
-    // project replacement (load, New) run it.
+    // Reconciles component-bound views (per-PFB Channelizer views) with the live registry.
+    // EditorCommands::onComponentsChanged and every project replacement (load, New) run it.
     void syncComponentViews();
     void openNewComponentForm(const std::string &type);
     void openEditComponentForm(const ComponentDefinition &def);

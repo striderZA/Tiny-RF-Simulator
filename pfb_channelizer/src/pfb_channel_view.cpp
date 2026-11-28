@@ -33,12 +33,12 @@ double psdToLevel(double psd_W_per_Hz, double bin_Hz, YUnit unit) {
     return dbm_per_Hz + 10.0 * std::log10(bin_Hz);
 }
 
-double toneToLevel(double tone_dBm, double bin_Hz, YUnit unit) {
+double toneToLevel(double tone_dBm, double enbw_Hz, YUnit unit) {
     if (unit == YUnit::DbmPerBin)
         return tone_dBm;
-    if (!(bin_Hz > 0.0))
+    if (!(enbw_Hz > 0.0))
         return kNaN;
-    return tone_dBm - 10.0 * std::log10(bin_Hz);
+    return tone_dBm - 10.0 * std::log10(enbw_Hz);
 }
 
 double Axis::fraction(double v) const { return hi > lo ? (v - lo) / (hi - lo) : 0.0; }
@@ -92,9 +92,12 @@ ChannelSummary summarizeChannel(const PFBChannel &ch, double occupancy_threshold
     s.index = ch.channel_index;
     s.center_Hz = ch.center_freq_Hz;
     s.nominal_bw_Hz = ch.bandwidth_Hz;
+    s.enbw_Hz = ch.enbw_Hz;
     s.noise_dBm = wattsToDbm(ch.noise_W);
 
-    // Power counts every filtered tone in the channel, stopband leaks included.
+    // Power counts every filtered tone in the channel, stopband leaks included. With no usable
+    // noise estimate (fewer than two input bins) the power is the tones alone, so a strong tone
+    // still gets an overview bar; with no tone either, it stays unavailable.
     double tones_W = 0.0;
     double strongest_dBm = -kInf;
     const double half_Hz = 0.5 * ch.bandwidth_Hz;
@@ -105,7 +108,12 @@ ChannelSummary summarizeChannel(const PFBChannel &ch, double occupancy_threshold
         if (inPassband(t.freq_Hz - ch.center_freq_Hz, half_Hz))
             strongest_dBm = std::max(strongest_dBm, t.power_dBm);
     }
-    s.power_dBm = std::isfinite(ch.noise_W) ? wattsToDbm(ch.noise_W + tones_W) : kNaN;
+    if (std::isfinite(ch.noise_W))
+        s.power_dBm = wattsToDbm(ch.noise_W + tones_W);
+    else if (tones_W > 0.0)
+        s.power_dBm = wattsToDbm(tones_W);
+    else
+        s.power_dBm = kNaN;
     s.strongest_passband_tone_dBm = std::isfinite(strongest_dBm) ? strongest_dBm : kNaN;
 
     // SNR and occupancy use the passband only (the shared rule in the engine). With zero noise
@@ -128,6 +136,76 @@ void summarizeOverview(const std::vector<PFBChannel> &channels, double occupancy
     out.resize(channels.size());
     for (std::size_t k = 0; k < channels.size(); ++k)
         out[k] = summarizeChannel(channels[k], occupancy_threshold_dB);
+}
+
+double OverviewLayout::barLeft(int k) const {
+    // Kept inside the content, so the last bar starts at most kOverviewMinBarPx before its edge.
+    return std::clamp(slotLeft(k) + 0.5 * gap_px, 0.0, std::max(0.0, total_px - kOverviewMinBarPx));
+}
+
+double OverviewLayout::barRight(int k) const {
+    // At least kOverviewMinBarPx wide, and never past the content edge.
+    return std::min(
+        total_px, std::max(barLeft(k) + kOverviewMinBarPx, slotLeft(k) + pitch_px - 0.5 * gap_px));
+}
+
+OverviewLayout layoutOverview(int channel_count, double width_px) {
+    OverviewLayout layout;
+    if (channel_count <= 0)
+        return layout;
+    layout.channel_count = channel_count;
+    layout.pitch_px = std::max(0.0, width_px) / static_cast<double>(channel_count);
+    layout.total_px = static_cast<double>(channel_count) * layout.pitch_px;
+    layout.gap_px = std::min(kOverviewGapPx, 0.25 * layout.pitch_px);
+    return layout;
+}
+
+int channelAtPixel(double x_px, const OverviewLayout &layout) {
+    if (layout.channel_count <= 0 || !(layout.pitch_px > 0.0) || !(x_px >= 0.0) ||
+        !(x_px < layout.total_px))
+        return -1;
+    const int k = static_cast<int>(std::floor(x_px / layout.pitch_px));
+    return std::clamp(k, 0, layout.channel_count - 1);
+}
+
+YRange selectOverviewRange(const std::vector<ChannelSummary> &overview) {
+    double top = -kInf;
+    double low = kInf;
+    for (const auto &s : overview) {
+        if (!std::isfinite(s.power_dBm))
+            continue;
+        top = std::max(top, s.power_dBm);
+        low = std::min(low, s.power_dBm);
+    }
+
+    YRange range;
+    if (!std::isfinite(top))
+        return range;
+
+    // The baseline follows the lowest bar, but never sits more than kYMaxSpanDb below the top.
+    const double floor_level = std::max(low, top - kYMaxSpanDb);
+    double lo = floor_level - kYHeadroomDb;
+    const double hi = top + kYHeadroomDb;
+    if (hi - lo < kYMinSpanDb)
+        lo = hi - kYMinSpanDb;
+
+    range.axis = Axis{lo, hi};
+    range.has_data = true;
+    return range;
+}
+
+std::vector<double> evenTicks(const Axis &axis, int count) {
+    std::vector<double> ticks;
+    if (count <= 0)
+        return ticks;
+    if (count == 1) {
+        ticks.push_back(axis.lo);
+        return ticks;
+    }
+    ticks.reserve(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i)
+        ticks.push_back(axis.lo + (axis.hi - axis.lo) * i / (count - 1));
+    return ticks;
 }
 
 } // namespace pfb_view

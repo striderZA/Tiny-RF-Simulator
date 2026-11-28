@@ -252,8 +252,6 @@ void InspectorPanel::draw(const char *title, bool *p_open) {
             ImGui::Checkbox("Spectrum Analyzer", m_viewToggles.spectrum);
         if (m_viewToggles.properties)
             ImGui::Checkbox("Properties", m_viewToggles.properties);
-        if (m_viewToggles.iq_plot)
-            ImGui::Checkbox("IQ Plot", m_viewToggles.iq_plot);
 
         ImGui::End();
         return;
@@ -1175,16 +1173,10 @@ void InspectorPanel::drawPFBProperties(PFBChannelizerEngine &engine) {
     }
     ImGui::TextDisabled("Output 2 (full band): channelized reconstruction; tones at input level.");
 
-    if (m_pfb_iq_visible && m_selected_pfb_index >= 0 &&
-        m_selected_pfb_index < static_cast<int>(m_pfb_iq_visible->size())) {
-        bool show = (*m_pfb_iq_visible)[m_selected_pfb_index];
-        if (ImGui::Checkbox("Show IQ Plot", &show))
-            (*m_pfb_iq_visible)[m_selected_pfb_index] = show;
-    }
     if (m_pfb_grid_visible && m_selected_pfb_index >= 0 &&
         m_selected_pfb_index < static_cast<int>(m_pfb_grid_visible->size())) {
         bool show = (*m_pfb_grid_visible)[m_selected_pfb_index];
-        if (ImGui::Checkbox("Show Channelizer Grid", &show))
+        if (ImGui::Checkbox("Show PFB Channels", &show))
             (*m_pfb_grid_visible)[m_selected_pfb_index] = show;
     }
 }

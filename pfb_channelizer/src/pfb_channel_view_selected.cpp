@@ -54,7 +54,7 @@ SelectedChannel buildSelectedChannel(const PFBChannel &ch, int index, const Spec
         if (!std::isfinite(t.power_dBm) || !std::isfinite(t.freq_Hz))
             continue;
         const double offset = t.freq_Hz - ch.center_freq_Hz;
-        sel.stems.push_back({offset, toneToLevel(t.power_dBm, bin_Hz, unit), t.power_dBm,
+        sel.stems.push_back({offset, toneToLevel(t.power_dBm, ch.enbw_Hz, unit), t.power_dBm,
                              inPassband(offset, half_Hz)});
     }
 
@@ -115,14 +115,17 @@ bool PfbChannelView::refresh(const PFBChannelizerEngine &engine, const Spectrum 
     m_key = key;
     ++m_reset_count;
 
+    m_output_fs_Hz = engine.outputFs_Hz();
     if (!input || input->frequencies.size() < 2) {
         m_overview.clear();
+        m_overview_y = YRange{};
         m_selected = SelectedChannel{};
         return true;
     }
 
     const auto &channels = engine.channels();
     summarizeOverview(channels, m_threshold_dB, m_overview);
+    m_overview_y = selectOverviewRange(m_overview);
 
     const int active = engine.activeChannel();
     if (active >= 0 && active < static_cast<int>(channels.size()))

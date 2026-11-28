@@ -27,19 +27,19 @@ inline constexpr double kYMinSpanDb = 10.0;
 inline constexpr double kYEmptyLowDb = -120.0;
 inline constexpr double kYEmptyHighDb = 0.0;
 
-// Unit of the selected-channel spectrum. Each unit has one element that moves with the input grid.
-// DbmPerHz: the trace is the PSD (grid independent), but a tone stem is its power over one input
-// bin, so it rises 10 log10(bin ratio) = 3.01 dB per halving of the bin width.
-// DbmPerBin: a stem is the tone power (grid independent), but the trace is the PSD times the bin
-// width, so it moves with the grid.
+// Unit of the selected-channel spectrum. DbmPerHz (default) is grid independent: the trace is the
+// PSD, and a tone stem is its power spread over the channel's ENBW (P / ENBW), the density that
+// integrates back to P over the ENBW. ENBW does not depend on the input grid, so neither does the
+// stem. DbmPerBin: a stem is the tone power, and the trace is the PSD times the input bin width,
+// which moves with the grid.
 enum class YUnit { DbmPerHz, DbmPerBin };
 
 // 10 log10(watts / 1 mW). kFloorDbm for watts <= 0; NaN stays NaN (unavailable).
 double wattsToDbm(double watts);
 // Level of a PSD (W/Hz) in the chosen unit. bin_Hz is the input bin width.
 double psdToLevel(double psd_W_per_Hz, double bin_Hz, YUnit unit);
-// Level of a tone of tone_dBm in the chosen unit: P/bin_Hz for DbmPerHz, P for DbmPerBin.
-double toneToLevel(double tone_dBm, double bin_Hz, YUnit unit);
+// Level of a tone of tone_dBm in the chosen unit: P/ENBW for DbmPerHz, P for DbmPerBin.
+double toneToLevel(double tone_dBm, double enbw_Hz, YUnit unit);
 
 // Linear axis. fraction() is unclamped; clampedFraction() clips to [0, 1] for drawing.
 struct Axis {
@@ -85,8 +85,10 @@ struct ChannelSummary {
     int index = 0;
     double center_Hz = 0.0;
     double nominal_bw_Hz = 0.0; // Fs/M: the nominal passband width
+    double enbw_Hz = 0.0;       // continuous ENBW of the channel (Hz), grid independent
     double noise_dBm = 0.0;     // ch.noise_W in dBm (NaN: no usable estimate)
-    double power_dBm = 0.0;     // noise + tones in dBm (NaN when the noise is unavailable)
+    double power_dBm = 0.0; // noise + tones in dBm; tones alone when the noise is unavailable (NaN:
+                            // no tone either)
     double strongest_passband_tone_dBm = 0.0; // NaN when no passband tone
     double snr_dB = 0.0;                      // passband SNR (NaN when unavailable)
     bool occupied = false;                    // snr_dB >= occupancy threshold
@@ -99,6 +101,33 @@ ChannelSummary summarizeChannel(const PFBChannel &ch,
 // so a repeat call with the same channel count allocates nothing.
 void summarizeOverview(const std::vector<PFBChannel> &channels, double occupancy_threshold_dB,
                        std::vector<ChannelSummary> &out);
+
+// Overview layout: the window width is divided into M equal slots, so all M channels always fit it.
+// A bar is at least kOverviewMinBarPx wide, so a single channel stays visible when the slots are
+// narrower than that; neighbouring bars then overlap by less than a pixel.
+inline constexpr double kOverviewMinBarPx = 1.0;
+// Gap between neighbouring bars: at most kOverviewGapPx, and a quarter of the slot.
+inline constexpr double kOverviewGapPx = 2.0;
+
+struct OverviewLayout {
+    int channel_count = 0;
+    double pitch_px = 0.0; // slot width: the window width over channel_count
+    double total_px = 0.0; // content width: channel_count slots, equal to the window width
+    double gap_px = 0.0;   // space left between neighbouring bars
+
+    double slotLeft(int k) const { return static_cast<double>(k) * pitch_px; }
+    double barLeft(int k) const;
+    double barRight(int k) const;
+};
+
+// Divides width_px into channel_count equal slots. A non-positive width gives empty slots.
+OverviewLayout layoutOverview(int channel_count, double width_px);
+// Channel whose slot holds x_px (content coordinates), or -1 outside the content.
+int channelAtPixel(double x_px, const OverviewLayout &layout);
+// Y range of the overview bars, covering every finite channel power.
+YRange selectOverviewRange(const std::vector<ChannelSummary> &overview);
+// count evenly spaced values across the axis, both ends included (1 gives lo, 0 gives none).
+std::vector<double> evenTicks(const Axis &axis, int count);
 
 // One channel's spectrum: x as offset from the channel centre over the support [-Fs/M, +Fs/M].
 struct SelectedChannel {
@@ -158,6 +187,10 @@ class PfbChannelView {
     std::size_t resetCount() const { return m_reset_count; }
     const std::vector<ChannelSummary> &overview() const { return m_overview; }
     const SelectedChannel &selected() const { return m_selected; }
+    // Y range of the overview bars (every finite channel power). Empty when there is no input.
+    const YRange &overviewRange() const { return m_overview_y; }
+    // Output rate of the channel grid, ratio * Fs / M (Hz).
+    double outputFs_Hz() const { return m_output_fs_Hz; }
 
   private:
     double m_threshold_dB;
@@ -167,6 +200,8 @@ class PfbChannelView {
     std::size_t m_reset_count = 0;
     std::vector<ChannelSummary> m_overview;
     SelectedChannel m_selected;
+    YRange m_overview_y;
+    double m_output_fs_Hz = 0.0;
 };
 
 } // namespace pfb_view

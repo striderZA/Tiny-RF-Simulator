@@ -25,13 +25,14 @@ TEST_CASE("Unit conversion: W to dBm and PSD/tone levels in dBm/Hz and dBm per b
     REQUIRE(psdToLevel(kFlatPsd, df, YUnit::DbmPerHz) == Approx(kFlatDbmPerHz));
     REQUIRE(psdToLevel(kFlatPsd, df, YUnit::DbmPerBin) == Approx(-110.0)); // -170 + 10 log10(df)
 
-    // A tone's stem in dBm/Hz is its power over one bin; integrating it back over the bin
-    // recovers the tone power exactly.
-    REQUIRE(toneToLevel(-30.0, df, YUnit::DbmPerHz) == Approx(-90.0));
-    REQUIRE(toneToLevel(-30.0, df, YUnit::DbmPerBin) == Approx(-30.0));
+    // A tone's stem in dBm/Hz is its power spread over the channel's ENBW (P/ENBW): integrating
+    // that density back over the ENBW recovers the tone power exactly, on any input grid.
+    const double enbw = 10e6;
+    REQUIRE(toneToLevel(-30.0, enbw, YUnit::DbmPerHz) == Approx(-100.0));
+    REQUIRE(toneToLevel(-30.0, enbw, YUnit::DbmPerBin) == Approx(-30.0));
     const double density_W_per_Hz =
-        std::pow(10.0, toneToLevel(-30.0, df, YUnit::DbmPerHz) / 10.0) / 1e3;
-    REQUIRE(density_W_per_Hz * df * 1e3 == Approx(std::pow(10.0, -3.0)).epsilon(1e-9));
+        std::pow(10.0, toneToLevel(-30.0, enbw, YUnit::DbmPerHz) / 10.0) / 1e3;
+    REQUIRE(density_W_per_Hz * enbw * 1e3 == Approx(std::pow(10.0, -3.0)).epsilon(1e-9));
 }
 
 TEST_CASE("Axis maps offsets to fractions and clips for drawing", "[pfb_channel_view][mapping]") {
@@ -112,19 +113,44 @@ TEST_CASE("Reference curve is |H| on the channel's mean PSD, centred and symmetr
     }
 }
 
-TEST_CASE("Each unit has one element that moves with the bin width", "[pfb_channel_view][units]") {
-    // DbmPerHz: the PSD is grid independent, but a stem is P/df, so halving df raises it 3.01 dB.
+TEST_CASE("Only the per-bin trace moves with the bin width; the dBm/Hz stem does not",
+          "[pfb_channel_view][units]") {
+    // DbmPerHz: the PSD is grid independent, and a stem is P/ENBW (grid independent too), so
+    // neither moves with the bin width.
     REQUIRE(psdToLevel(kFlatPsd, 1e6, YUnit::DbmPerHz) == Approx(kFlatDbmPerHz));
     REQUIRE(psdToLevel(kFlatPsd, 5e5, YUnit::DbmPerHz) == Approx(kFlatDbmPerHz));
-    REQUIRE(toneToLevel(-30.0, 1e6, YUnit::DbmPerHz) == Approx(-90.0));
-    REQUIRE(toneToLevel(-30.0, 5e5, YUnit::DbmPerHz) == Approx(-90.0 + 10.0 * std::log10(2.0)));
+    REQUIRE(toneToLevel(-30.0, 10e6, YUnit::DbmPerHz) == Approx(-100.0));
 
     // DbmPerBin: a stem is the tone power (grid independent), but the PSD is per bin: halving df
     // lowers it by 3.01 dB.
-    REQUIRE(toneToLevel(-30.0, 1e6, YUnit::DbmPerBin) == Approx(-30.0));
-    REQUIRE(toneToLevel(-30.0, 5e5, YUnit::DbmPerBin) == Approx(-30.0));
+    REQUIRE(toneToLevel(-30.0, 10e6, YUnit::DbmPerBin) == Approx(-30.0));
     REQUIRE(psdToLevel(kFlatPsd, 5e5, YUnit::DbmPerBin) ==
             Approx(kFlatDbmPerHz + 10.0 * std::log10(5e5)));
+}
+
+TEST_CASE("The same tone has the same dBm/Hz stem on a fine and a coarse input grid",
+          "[pfb_channel_view][units][acceptance]") {
+    auto stemLevel = [](int bins) {
+        NodeGraphEngine graph;
+        PFBChannelizerEngine pfb(0, graph);
+        Spectrum input = makeInput(400e6, bins, kFlatPsd);
+        input.tones.push_back({kCh16Centre_Hz, -30.0, 0.0});
+        pfb.setFs_Hz(400e6);
+        pfb.setActiveChannel(16);
+        runEngine(pfb, input);
+        PfbChannelView view;
+        view.refresh(pfb, &input);
+        for (const ToneStem &stem : view.selected().stems)
+            if (std::abs(stem.offset_Hz) < 1.0)
+                return stem.level;
+        return kNaN;
+    };
+    const double fine = stemLevel(401);
+    const double coarse = stemLevel(17);
+    REQUIRE(std::isfinite(coarse));
+    // ENBW is about 10.94 MHz on both grids: -30 dBm - 10 log10(ENBW) = -100.39 dBm/Hz.
+    REQUIRE(fine == Approx(-100.39).margin(0.01));
+    REQUIRE(coarse == Approx(fine).margin(1e-9));
 }
 
 TEST_CASE("Zero-noise channel has an unavailable reference, not the dBm floor",
