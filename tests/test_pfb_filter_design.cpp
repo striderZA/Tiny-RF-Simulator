@@ -348,6 +348,11 @@ TEST_CASE("PFB engine tone weights match the shared prototype", "[pfb_filter_des
     REQUIRE(chs[15].tones.size() == 1);
     REQUIRE(chs[15].tones[0].power_dBm > -118.0);
     REQUIRE(chs[15].tones[0].power_dBm < -108.0);
+    // The leak stays in the channel's filtered tone list, but it is not passband
+    // signal: an empty channel beside a strong tone has no finite SNR.
+    pfb.setActiveChannel(15);
+    pfb.update(0.0);
+    REQUIRE_FALSE(pfb.computeActiveChannelSNRdB().has_value());
 }
 
 TEST_CASE("PFB deserialize clamps filter parameters", "[pfb_filter_design]") {
@@ -386,29 +391,55 @@ TEST_CASE("PFB full-band output deduplicates tones across overlapping channels",
     pfb.node().inputs[0] = &in;
     pfb.update(0.0);
 
-    PfbFilterDesign proto(16, 8, 8.0);
-    auto filtered = [&proto](double power_dBm, double norm_offset) {
-        double w = proto.responseAt(norm_offset);
-        return 10.0 * std::log10(std::pow(10.0, power_dBm / 10.0) * w * w + 1e-300);
-    };
-
     const auto &out = pfb.node().outputs[1];
     // Every frequency appears exactly once, ordered by first-appearance
-    // channel (ch7's tones precede ch8's), with the strongest filtered
-    // representation kept at that first position.
+    // channel (ch7's tones precede ch8's). OUT2 is input-referred: each
+    // covering channel's copy has its own response divided out, so a tone
+    // reads the level it had at the input, not its channel-filtered level.
     REQUIRE(out.tones.size() == 3);
     REQUIRE(out.tones[0].freq_Hz == Approx(3.125e6).margin(1e-6));
     REQUIRE(out.tones[1].freq_Hz == Approx(6.25e6).margin(1e-6));
     REQUIRE(out.tones[2].freq_Hz == Approx(12.5e6).margin(1e-6));
 
-    // T1 keeps ch8's stronger representation (found two channels later and
-    // replaced in place), not ch7's first, weaker one.
-    REQUIRE(out.tones[0].power_dBm == Approx(filtered(-30.0, 3.125e6 / 12.5e6)).margin(1e-9));
-    REQUIRE(out.tones[0].power_dBm > filtered(-30.0, 9.375e6 / 12.5e6));
-    // T2's centre-channel pass (w = 1) dominates its 1.0-ch edge leaks.
-    REQUIRE(out.tones[1].power_dBm == Approx(-30.0).margin(1e-9));
-    // T3a/T3b collapse to T3b's stronger filtered power.
-    REQUIRE(out.tones[2].power_dBm == Approx(filtered(-20.0, 6.25e6 / 12.5e6)).margin(1e-9));
+    // T1 (between ch7 and ch8) reads its input level, not either channel's weight.
+    REQUIRE(out.tones[0].power_dBm == Approx(-30.0).margin(1e-6));
+    // T2 at ch8's centre reads its input level; its 1.0-ch edge leaks do not change it.
+    REQUIRE(out.tones[1].power_dBm == Approx(-30.0).margin(1e-6));
+    // T3a/T3b collapse to the stronger input tone, -20 dBm.
+    REQUIRE(out.tones[2].power_dBm == Approx(-20.0).margin(1e-6));
+}
+
+TEST_CASE("PFB full-band tone on an even-M DFT bin reads its input level",
+          "[pfb_filter_design][fullband]") {
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph); // defaults M=32 (even), K=8, beta=8
+    pfb.setFs_Hz(400e6);
+
+    Spectrum in;
+    in.frequencies.resize(401);
+    for (int i = 0; i < 401; ++i)
+        in.frequencies[i] = -200e6 + i * 1e6;
+    in.noise_total_W.assign(401, 1e-20);
+    in.tones.push_back({0.0, -30.0, 0.0}); // DFT bin 0: the edge between ch15 and ch16
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+
+    // Each neighbouring channel reads the edge at its own response (about -6 dB).
+    REQUIRE(pfb.channels()[15].tones.size() == 1);
+    REQUIRE(pfb.channels()[15].tones[0].power_dBm == Approx(-36.02).margin(0.05));
+    REQUIRE(pfb.channels()[16].tones.size() == 1);
+    REQUIRE(pfb.channels()[16].tones[0].power_dBm == Approx(-36.02).margin(0.05));
+
+    // The full-band output reads the input level, once.
+    const auto &out = pfb.node().outputs[1];
+    REQUIRE(out.tones.size() == 1);
+    REQUIRE(out.tones[0].freq_Hz == Approx(0.0).margin(1e-6));
+    REQUIRE(out.tones[0].power_dBm == Approx(-30.0).margin(1e-6));
+
+    // An edge tone is inside the nominal passband of both channels, so each SNR is finite.
+    pfb.setActiveChannel(15);
+    pfb.update(0.0);
+    REQUIRE(pfb.computeActiveChannelSNRdB().has_value());
 }
 
 TEST_CASE("PFB full-band output deduplicates late in the channel sweep", "[pfb_filter_design]") {

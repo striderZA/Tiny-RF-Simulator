@@ -188,6 +188,7 @@ void PFBChannelizerEngine::update(double) {
         double weight_sum = 0.0;
         double weighted_psd_sum = 0.0;
         ch.tones.clear();
+        ch.tone_weights.clear();
 
         for (size_t i = 0; i < ch.bin_indices.size(); ++i) {
             int idx = ch.bin_indices[i];
@@ -212,6 +213,7 @@ void PFBChannelizerEngine::update(double) {
                 double power_lin = std::pow(10.0, tone.power_dBm / 10.0) * w * w;
                 t.power_dBm = 10.0 * std::log10(power_lin + 1e-300);
                 ch.tones.push_back(t);
+                ch.tone_weights.push_back(w);
             }
         }
     }
@@ -356,7 +358,14 @@ void PFBChannelizerEngine::update(double) {
         m_tone_index_generation = 1;
     }
     for (const auto &ch : m_channels) {
-        for (const auto &tone : ch.tones) {
+        for (size_t i = 0; i < ch.tones.size(); ++i) {
+            // OUT2 is input-referred: this copy's channel response is divided back out, so
+            // every covering channel's copy of a tone reads the level it had at the input.
+            Spectrum::Tone tone = ch.tones[i];
+            const double weight = ch.tone_weights[i];
+            if (!(weight > 0.0))
+                continue;
+            tone.power_dBm -= 20.0 * std::log10(weight);
             if (std::isnan(tone.freq_Hz)) {
                 out_full.tones.push_back(tone);
                 continue;
@@ -438,10 +447,17 @@ std::optional<double> PFBChannelizerEngine::computeActiveChannelSNRdB() const {
     if (!(channel.noise_W > 0.0) || !std::isfinite(channel.noise_W))
         return std::nullopt;
 
+    // Passband tones only: |offset| <= Fs/(2M), the nominal half channel with its edges
+    // included. A neighbour's stopband leak sits beyond it and is not signal here.
+    const double half_passband_Hz = 0.5 * channel.bandwidth_Hz;
     double strongest_tone_dBm = -std::numeric_limits<double>::infinity();
     for (const auto &tone : channel.tones) {
-        if (std::isfinite(tone.power_dBm))
-            strongest_tone_dBm = std::max(strongest_tone_dBm, tone.power_dBm);
+        if (!std::isfinite(tone.power_dBm))
+            continue;
+        const double offset = std::abs(tone.freq_Hz - channel.center_freq_Hz);
+        if (!(offset <= half_passband_Hz * (1.0 + 1e-9)))
+            continue;
+        strongest_tone_dBm = std::max(strongest_tone_dBm, tone.power_dBm);
     }
     if (!std::isfinite(strongest_tone_dBm))
         return std::nullopt;

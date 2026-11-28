@@ -23,6 +23,9 @@ struct PFBChannel {
     // Continuous ENBW (Hz): channel width x int_{-1}^{1} |H|^2 dx. Independent of the input grid.
     double enbw_Hz = 0.0;
     std::vector<Spectrum::Tone> tones;
+    // |H| of the channel response at each entry of tones, in the same order. OUT2
+    // divides it back out so its tones read the level they had at the input.
+    std::vector<double> tone_weights;
 };
 
 struct PFBConfig {
@@ -68,8 +71,10 @@ class PFBChannelizerEngine : public ComponentEngineBase {
     }
     const std::vector<PFBChannel> &channels() const { return m_channels; }
 
-    // Strongest finite active-channel tone relative to the channel's integrated
-    // noise power. Unavailable when the channel has no finite tone or noise.
+    // Strongest passband tone on the active channel relative to its integrated noise
+    // power. Passband means |offset| <= Fs/(2M) (the nominal half channel, edges
+    // included), so a neighbour's stopband leak never counts. Unavailable when the
+    // channel has no passband tone or no finite noise.
     std::optional<double> computeActiveChannelSNRdB() const;
 
     double activeChannelCenter_Hz() const {

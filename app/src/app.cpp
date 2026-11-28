@@ -231,8 +231,12 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     m_graph_widget->onNodeHover = [this](int id) {
         NodeHoverInfo info;
         info.summary = m_circuit_runtime.components().hoverSummary(id);
-        if (IComponentEngine *component = m_circuit_runtime.components().find(id))
-            info.snr_dB = computeOutputSnr(*component, 0, m_spectrum_engine).snr_dB;
+        if (IComponentEngine *component = m_circuit_runtime.components().find(id)) {
+            const OutputSnr snr = computeOutputSnr(*component, 0, m_spectrum_engine);
+            info.snr_dB = snr.snr_dB;
+            if (snr.basis == SnrBasis::PfbChannel)
+                info.snr_note = "Active channel: strongest passband tone / integrated noise";
+        }
         return info;
     };
 
@@ -1742,6 +1746,10 @@ void RfSimulatorApp::update_dsp() {
                     label = node.label + " OUT";
                     if (ps.output_index > 0)
                         label += std::to_string(ps.output_index + 1);
+                    if (ps.output_index == 1 &&
+                        dynamic_cast<const PFBChannelizerEngine *>(
+                            m_circuit_runtime.components().find(node.node_id)))
+                        label += " (channelized reconstruction)";
                     break;
                 }
             }
