@@ -100,8 +100,10 @@ TEST_CASE("PfbChannelView resets on channel, ratio, grid, and engine changes",
     REQUIRE(view.resetCount() == 1);
 
     const std::size_t repeat_before = g_allocations.load();
-    REQUIRE_FALSE(view.refresh(pfb, &input));
-    REQUIRE(g_allocations.load() - repeat_before == 0);
+    const bool repeat_reset = view.refresh(pfb, &input);
+    const std::size_t repeat_allocs = g_allocations.load() - repeat_before;
+    REQUIRE_FALSE(repeat_reset);
+    REQUIRE(repeat_allocs == 0); // measured outside any REQUIRE, so -s reporting cannot count
 
     pfb.setActiveChannel(5);
     pfb.update(0.0);
@@ -178,4 +180,26 @@ TEST_CASE("Selected channel at M=2048 builds from the same data", "[pfb_channel_
     REQUIRE(view.selected().index == 1000);
     REQUIRE(view.selected().x.hi == Approx(400e6 / 2048.0));
     REQUIRE(view.selected().y.has_data);
+}
+
+TEST_CASE("PfbChannelView does not commit a channel-count change before the engine updates",
+          "[pfb_channel_view][reset]") {
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum input = makeInput(400e6, 4097, kFlatPsd);
+    runEngine(pfb, input);
+
+    PfbChannelView view;
+    REQUIRE(view.refresh(pfb, &input));
+    REQUIRE(view.overview().size() == 32);
+
+    pfb.setChannelCount(2048);
+    REQUIRE_FALSE(view.refresh(pfb, &input)); // the engine still holds its 32 channels
+    REQUIRE(view.overview().size() == 32);
+    REQUIRE(view.resetCount() == 1);
+
+    pfb.update(0.0);
+    REQUIRE(view.refresh(pfb, &input)); // rebuilt from the 2048 channels
+    REQUIRE(view.overview().size() == 2048);
+    REQUIRE(view.resetCount() == 2);
 }

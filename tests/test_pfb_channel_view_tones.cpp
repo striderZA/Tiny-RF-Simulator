@@ -171,3 +171,23 @@ TEST_CASE("Occupancy: a tone exactly on the passband edge counts",
     REQUIRE(std::isfinite(s.snr_dB));
     REQUIRE(s.occupied);
 }
+
+TEST_CASE("A passband tone with zero noise is occupied with unbounded SNR",
+          "[pfb_channel_view][occupancy]") {
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum input = makeInput(400e6, 401, 0.0); // noiseless input
+    input.tones.push_back({kCh16Centre_Hz, -30.0, 0.0, false});
+    runEngine(pfb, input);
+
+    const ChannelSummary s = summarizeChannel(pfb.channels()[16]);
+    REQUIRE(s.noise_dBm == Approx(-300.0)); // zero noise reads the dBm floor, not NaN
+    REQUIRE(s.strongest_passband_tone_dBm == Approx(-30.0).margin(1e-6));
+    REQUIRE(s.snr_dB == std::numeric_limits<double>::infinity());
+    REQUIRE(s.occupied);
+
+    // The neighbour holds only the stopband leak of that tone: no passband tone, so unavailable.
+    const ChannelSummary neighbour = summarizeChannel(pfb.channels()[15]);
+    REQUIRE(std::isnan(neighbour.snr_dB));
+    REQUIRE_FALSE(neighbour.occupied);
+}

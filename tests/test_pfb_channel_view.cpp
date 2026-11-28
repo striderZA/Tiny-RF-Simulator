@@ -111,3 +111,33 @@ TEST_CASE("Reference curve is |H| on the channel's mean PSD, centred and symmetr
             REQUIRE(p.level == Approx(kFlatDbmPerHz - 6.02).margin(0.05));
     }
 }
+
+TEST_CASE("Each unit has one element that moves with the bin width", "[pfb_channel_view][units]") {
+    // DbmPerHz: the PSD is grid independent, but a stem is P/df, so halving df raises it 3.01 dB.
+    REQUIRE(psdToLevel(kFlatPsd, 1e6, YUnit::DbmPerHz) == Approx(kFlatDbmPerHz));
+    REQUIRE(psdToLevel(kFlatPsd, 5e5, YUnit::DbmPerHz) == Approx(kFlatDbmPerHz));
+    REQUIRE(toneToLevel(-30.0, 1e6, YUnit::DbmPerHz) == Approx(-90.0));
+    REQUIRE(toneToLevel(-30.0, 5e5, YUnit::DbmPerHz) == Approx(-90.0 + 10.0 * std::log10(2.0)));
+
+    // DbmPerBin: a stem is the tone power (grid independent), but the PSD is per bin: halving df
+    // lowers it by 3.01 dB.
+    REQUIRE(toneToLevel(-30.0, 1e6, YUnit::DbmPerBin) == Approx(-30.0));
+    REQUIRE(toneToLevel(-30.0, 5e5, YUnit::DbmPerBin) == Approx(-30.0));
+    REQUIRE(psdToLevel(kFlatPsd, 5e5, YUnit::DbmPerBin) ==
+            Approx(kFlatDbmPerHz + 10.0 * std::log10(5e5)));
+}
+
+TEST_CASE("Zero-noise channel has an unavailable reference, not the dBm floor",
+          "[pfb_channel_view][reference]") {
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum input = makeInput(400e6, 401, 0.0); // noiseless input
+    runEngine(pfb, input);
+
+    const SelectedChannel sel =
+        buildSelectedChannel(pfb.channels()[16], 16, input, pfb.prototype());
+    REQUIRE(sel.reference.size() == static_cast<std::size_t>(kReferencePoints));
+    for (const auto &p : sel.reference)
+        REQUIRE(std::isnan(p.level));
+    REQUIRE(sel.trace.size() == pfb.channels()[16].bin_indices.size());
+}
