@@ -92,6 +92,7 @@ ChannelSummary summarizeChannel(const PFBChannel &ch, double occupancy_threshold
     s.index = ch.channel_index;
     s.center_Hz = ch.center_freq_Hz;
     s.nominal_bw_Hz = ch.bandwidth_Hz;
+    s.enbw_Hz = ch.enbw_Hz;
     s.noise_dBm = wattsToDbm(ch.noise_W);
 
     // Power counts every filtered tone in the channel, stopband leaks included.
@@ -128,6 +129,85 @@ void summarizeOverview(const std::vector<PFBChannel> &channels, double occupancy
     out.resize(channels.size());
     for (std::size_t k = 0; k < channels.size(); ++k)
         out[k] = summarizeChannel(channels[k], occupancy_threshold_dB);
+}
+
+double OverviewLayout::barLeft(int k) const { return slotLeft(k) + 0.5 * gap_px; }
+
+double OverviewLayout::barRight(int k) const { return slotLeft(k) + pitch_px - 0.5 * gap_px; }
+
+OverviewLayout layoutOverview(int channel_count, double width_px, double min_pitch_px) {
+    OverviewLayout layout;
+    if (channel_count <= 0)
+        return layout;
+    const double fit_pitch = width_px / static_cast<double>(channel_count);
+    layout.channel_count = channel_count;
+    layout.scrolls = !(fit_pitch >= min_pitch_px);
+    layout.pitch_px = layout.scrolls ? min_pitch_px : fit_pitch;
+    layout.total_px = static_cast<double>(channel_count) * layout.pitch_px;
+    layout.gap_px = std::min(kOverviewGapPx, 0.25 * layout.pitch_px);
+    return layout;
+}
+
+int channelAtPixel(double x_px, const OverviewLayout &layout) {
+    if (layout.channel_count <= 0 || !(layout.pitch_px > 0.0) || !(x_px >= 0.0) ||
+        !(x_px < layout.total_px))
+        return -1;
+    const int k = static_cast<int>(std::floor(x_px / layout.pitch_px));
+    return std::clamp(k, 0, layout.channel_count - 1);
+}
+
+double revealScrollPx(int channel, const OverviewLayout &layout, double view_px, double scroll_px) {
+    const double max_scroll = std::max(0.0, layout.total_px - view_px);
+    double scroll = scroll_px;
+    if (channel >= 0 && channel < layout.channel_count) {
+        const double left = layout.barLeft(channel);
+        const double right = layout.barRight(channel);
+        if (left < scroll)
+            scroll = left;
+        else if (right > scroll + view_px)
+            scroll = right - view_px;
+    }
+    return std::clamp(scroll, 0.0, max_scroll);
+}
+
+YRange selectOverviewRange(const std::vector<ChannelSummary> &overview) {
+    double top = -kInf;
+    double low = kInf;
+    for (const auto &s : overview) {
+        if (!std::isfinite(s.power_dBm))
+            continue;
+        top = std::max(top, s.power_dBm);
+        low = std::min(low, s.power_dBm);
+    }
+
+    YRange range;
+    if (!std::isfinite(top))
+        return range;
+
+    // The baseline follows the lowest bar, but never sits more than kYMaxSpanDb below the top.
+    const double floor_level = std::max(low, top - kYMaxSpanDb);
+    double lo = floor_level - kYHeadroomDb;
+    const double hi = top + kYHeadroomDb;
+    if (hi - lo < kYMinSpanDb)
+        lo = hi - kYMinSpanDb;
+
+    range.axis = Axis{lo, hi};
+    range.has_data = true;
+    return range;
+}
+
+std::vector<double> evenTicks(const Axis &axis, int count) {
+    std::vector<double> ticks;
+    if (count <= 0)
+        return ticks;
+    if (count == 1) {
+        ticks.push_back(axis.lo);
+        return ticks;
+    }
+    ticks.reserve(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i)
+        ticks.push_back(axis.lo + (axis.hi - axis.lo) * i / (count - 1));
+    return ticks;
 }
 
 } // namespace pfb_view

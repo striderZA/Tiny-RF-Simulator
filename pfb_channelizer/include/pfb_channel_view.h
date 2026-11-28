@@ -85,6 +85,7 @@ struct ChannelSummary {
     int index = 0;
     double center_Hz = 0.0;
     double nominal_bw_Hz = 0.0; // Fs/M: the nominal passband width
+    double enbw_Hz = 0.0;       // continuous ENBW of the channel (Hz), grid independent
     double noise_dBm = 0.0;     // ch.noise_W in dBm (NaN: no usable estimate)
     double power_dBm = 0.0;     // noise + tones in dBm (NaN when the noise is unavailable)
     double strongest_passband_tone_dBm = 0.0; // NaN when no passband tone
@@ -99,6 +100,38 @@ ChannelSummary summarizeChannel(const PFBChannel &ch,
 // so a repeat call with the same channel count allocates nothing.
 void summarizeOverview(const std::vector<PFBChannel> &channels, double occupancy_threshold_dB,
                        std::vector<ChannelSummary> &out);
+
+// Overview layout: one bar slot per channel across the width. The slots fit the width when each can
+// be at least the minimum pitch wide. Otherwise they keep the minimum pitch and the overview
+// scrolls horizontally.
+inline constexpr double kOverviewMinPitchPx = 6.0;
+// Gap between neighbouring bars: at most kOverviewGapPx, and a quarter of the slot.
+inline constexpr double kOverviewGapPx = 2.0;
+
+struct OverviewLayout {
+    int channel_count = 0;
+    double pitch_px = 0.0; // slot width
+    double total_px = 0.0; // content width: channel_count slots
+    double gap_px = 0.0;   // space left between neighbouring bars
+    bool scrolls = false;  // the slots do not fit the width at the minimum pitch
+
+    double slotLeft(int k) const { return static_cast<double>(k) * pitch_px; }
+    double barLeft(int k) const;
+    double barRight(int k) const;
+};
+
+OverviewLayout layoutOverview(int channel_count, double width_px,
+                              double min_pitch_px = kOverviewMinPitchPx);
+// Channel whose slot holds x_px (content coordinates), or -1 outside the content.
+int channelAtPixel(double x_px, const OverviewLayout &layout);
+// Scroll position that keeps channel k's bar inside the viewport [scroll, scroll + view_px]: the
+// given scroll when the bar is already visible, otherwise the nearer edge. Clamped to [0, total -
+// view].
+double revealScrollPx(int channel, const OverviewLayout &layout, double view_px, double scroll_px);
+// Y range of the overview bars, covering every finite channel power.
+YRange selectOverviewRange(const std::vector<ChannelSummary> &overview);
+// count evenly spaced values across the axis, both ends included (1 gives lo, 0 gives none).
+std::vector<double> evenTicks(const Axis &axis, int count);
 
 // One channel's spectrum: x as offset from the channel centre over the support [-Fs/M, +Fs/M].
 struct SelectedChannel {
@@ -158,6 +191,10 @@ class PfbChannelView {
     std::size_t resetCount() const { return m_reset_count; }
     const std::vector<ChannelSummary> &overview() const { return m_overview; }
     const SelectedChannel &selected() const { return m_selected; }
+    // Y range of the overview bars (every finite channel power). Empty when there is no input.
+    const YRange &overviewRange() const { return m_overview_y; }
+    // Output rate of the channel grid, ratio * Fs / M (Hz).
+    double outputFs_Hz() const { return m_output_fs_Hz; }
 
   private:
     double m_threshold_dB;
@@ -167,6 +204,8 @@ class PfbChannelView {
     std::size_t m_reset_count = 0;
     std::vector<ChannelSummary> m_overview;
     SelectedChannel m_selected;
+    YRange m_overview_y;
+    double m_output_fs_Hz = 0.0;
 };
 
 } // namespace pfb_view

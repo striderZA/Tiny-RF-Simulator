@@ -115,14 +115,17 @@ bool PfbChannelView::refresh(const PFBChannelizerEngine &engine, const Spectrum 
     m_key = key;
     ++m_reset_count;
 
+    m_output_fs_Hz = engine.outputFs_Hz();
     if (!input || input->frequencies.size() < 2) {
         m_overview.clear();
+        m_overview_y = YRange{};
         m_selected = SelectedChannel{};
         return true;
     }
 
     const auto &channels = engine.channels();
     summarizeOverview(channels, m_threshold_dB, m_overview);
+    m_overview_y = selectOverviewRange(m_overview);
 
     const int active = engine.activeChannel();
     if (active >= 0 && active < static_cast<int>(channels.size()))
