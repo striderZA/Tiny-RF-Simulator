@@ -109,6 +109,8 @@ Each probe is plotted on its own frequency grid. With **Measure on: All visible*
 
 The PFB Channelizer's per-channel output draws in light sky blue regardless of slot. It is a channel-relative spectrum, so the panel shifts its trace and readouts to the active channel centre, which keeps it aligned with the full-band trace. Both PFB outputs carry an **Active Ch** segment over the active channel.
 
+The PFB's second output is labelled **(channelized reconstruction)** in the legend. Its tones read their input level, and its noise is the channel-filter average; see [the full-band output notes](resources/pfb_channelizer_info.md#full-band-output-spectrum-output-2).
+
 ## Markers
 
 The analyzer has four markers, **M1** to **M4**, each in its own color on the trace. Tick a marker's checkbox to place it mid-span. Markers are display cursors: they never enter the project, do not count as unsaved changes, and are not undone. Like the panel's visibility, they persist between runs on Windows and start disabled elsewhere.

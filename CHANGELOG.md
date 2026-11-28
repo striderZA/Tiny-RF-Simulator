@@ -8,6 +8,10 @@
 
 - **Spectrum Analyzer reference level reaches +60 dBm** — the **Ref (dBm)** field now accepts up to +60 dBm instead of +10 dBm, and the plot's Y axis follows it, so high-power chains can be viewed without clipping the top of the display. **Min level (dBm)** keeps its −174 to +10 dBm range, and the two fields cannot be driven into an inverted or blank axis: an edit that would put **Ref** at or below **Min level** (or **Min level** at or above **Ref**) is ignored until the other field is moved. The shared +10 dBm limit is unchanged for the signal generator and inspector tone amplitudes and for the receiver requirements input level.
 
+### Fixed
+
+- **PFB full-band output keeps input tone levels, and the PFB SNR ignores stopband leaks** — a tone on a channel edge (an even-M DFT bin, the default grid alignment) read 6.02 dB low in the full-band output, so a −30 dBm 0 Hz tone showed −36.02 dBm. Each covering channel's copy now has its response divided back out, so the full-band tone reads its input level. The full-band output is labelled **(channelized reconstruction)** in the Spectrum Analyzer legend and the inspector. The PFB SNR (node hover and inspector) counts only passband tones within `Fs/(2M)` of the channel centre, so an empty channel beside a strong tone reads unavailable (`--`) instead of a negative SNR, and the hover and inspector state the definition.
+
 ## [0.32.1] - 2026-11-28
 
 ### Added

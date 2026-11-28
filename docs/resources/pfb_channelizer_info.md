@@ -181,6 +181,8 @@ factor is `M / ratio`; the ratio buys output samples, not bandwidth.
 
 At 1x, a DC or other DFT-bin tone `k·Fs/M` lands on a channel edge when M is even, so its reported level depends on the parity of M. For odd M, DC is a channel centre: a −30 dBm tone reads −30.00 dBm. For even M, DC is shared by the two channels either side. At the default K=8, β=8 each reads H(1/2) = −6.02 dB, so −36.02 dBm. Other K and β give a different edge level (K=1 gives about −0.4 to −3.4 dB; K=2 at β=0 gives −8.3 dB). The centres above are the contract; the grid is not moved to `k·Fs/M` to remove this effect. This level is the same at 1x and 2x.
 
+The full-band output (Spectrum output 2) reads the input level for such a tone, so it does not inherit this edge loss; see [Full-band output](#full-band-output-spectrum-output-2).
+
 ### Implementation model and limitation
 
 The engine maps **input spectrum bins** into each channel using the shared prototype response: a
@@ -201,10 +203,12 @@ active channel's integrated noise in dBm and its ENBW in MHz. Both PFB Spectrum
 outputs remain spectral densities (W/Hz), so the Spectrum Analyzer continues to
 display them integrated over its configured RBW.
 
-The PFB node-hover SNR uses the strongest tone on the active-channel output and
-compares it with that channel's integrated noise power. It is therefore
-independent of the Spectrum Analyzer's RBW; ordinary node SNR measurements
-continue to use the analyzer RBW.
+The PFB node-hover SNR and the inspector's **SNR** line use the strongest **passband** tone on the
+active-channel output, relative to that channel's integrated noise power. Passband means
+`|f − f_k| <= Fs/(2M)`, the nominal half channel with its edges included. A stopband leak of a
+neighbouring tone sits outside it and does not count, so an empty channel beside a strong tone reads
+unavailable (`--`) rather than a negative SNR. The SNR is independent of the Spectrum Analyzer's RBW;
+ordinary node SNR measurements continue to use the analyzer RBW.
 
 ### Channel output spectrum
 
@@ -225,6 +229,22 @@ plotting and for its readouts, so the trace lines up with the input band and wit
 output. The IQ plot reorders the ascending channel bins into FFT order (DC first), uses
 `dt = 1/outputFs_Hz`, and normalises the block so a tone's amplitude does not change with the
 block length.
+
+### Full-band output (Spectrum output 2)
+
+The full-band output is a **channelized reconstruction**, not a copy of the input. It keeps the
+input's frequency grid, and:
+
+- **Tones are input-referred.** Each covering channel's copy of a tone has its prototype response
+  divided back out, so a tone reads the power it had at the input, including a tone on a channel
+  edge. When two input tones share a frequency, the stronger one is kept.
+- **Noise is the channel-filter average.** Each bin is the mean of the channel noise densities
+  (`ENBW / (Fs/M)` times the input PSD) of the channels that cover it. For a flat input this is the
+  input PSD times `∫|H(x)|² dx` over the channel, a fixed factor below the input PSD (about −0.6 dB at
+  the default M=32, K=8, β=8), not the input PSD itself.
+
+No synthesis filter bank runs, so this is a spectral view, not a time-domain reconstruction
+(ROADMAP item 17).
 
 This is a **spectral model, not a temporal one**. The `Sampling Ratio` sets the declared
 channel output rate; it does not run a time-domain commutator at `2·Fs/M` and does not perform
