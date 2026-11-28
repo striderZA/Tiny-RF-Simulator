@@ -226,9 +226,9 @@ the spectrum as invalid.
 
 The Spectrum Analyzer shifts a probed channel output back to its active channel centre before
 plotting and for its readouts, so the trace lines up with the input band and with the full-band
-output. The IQ plot reorders the ascending channel bins into FFT order (DC first), uses
-`dt = 1/outputFs_Hz`, and normalises the block so a tone's amplitude does not change with the
-block length.
+output. The PFB window shows every channel's power as a bar and the selected channel's spectrum
+in dBm/Hz against offset from its centre; there is no IQ view, because the channelizer has no
+time-domain model.
 
 ### Full-band output (Spectrum output 2)
 
