@@ -47,7 +47,12 @@ TEST_CASE("Overview bars sit inside their slots, keep a visible width, and have 
 
     // With sub-pixel slots every bar is still at least kOverviewMinBarPx wide.
     const OverviewLayout dense = layoutOverview(2048, 800.0);
-    for (int k : {0, 1000, 2047}) {
+    REQUIRE(dense.total_px == Approx(800.0));
+    REQUIRE(dense.barLeft(2047) < dense.total_px);
+    REQUIRE(dense.barRight(2047) <= dense.total_px + 1e-9);
+    for (int k = 0; k < 2048; ++k) {
+        REQUIRE(dense.barLeft(k) >= 0.0);
+        REQUIRE(dense.barRight(k) <= dense.total_px + 1e-9);
         REQUIRE(dense.barRight(k) - dense.barLeft(k) >= kOverviewMinBarPx - 1e-9);
     }
 }

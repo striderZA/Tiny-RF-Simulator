@@ -138,11 +138,15 @@ void summarizeOverview(const std::vector<PFBChannel> &channels, double occupancy
         out[k] = summarizeChannel(channels[k], occupancy_threshold_dB);
 }
 
-double OverviewLayout::barLeft(int k) const { return slotLeft(k) + 0.5 * gap_px; }
+double OverviewLayout::barLeft(int k) const {
+    // Kept inside the content, so the last bar starts at most kOverviewMinBarPx before its edge.
+    return std::clamp(slotLeft(k) + 0.5 * gap_px, 0.0, std::max(0.0, total_px - kOverviewMinBarPx));
+}
 
 double OverviewLayout::barRight(int k) const {
-    // Never narrower than kOverviewMinBarPx, so every channel keeps a visible bar.
-    return std::max(barLeft(k) + kOverviewMinBarPx, slotLeft(k) + pitch_px - 0.5 * gap_px);
+    // At least kOverviewMinBarPx wide, and never past the content edge.
+    return std::min(
+        total_px, std::max(barLeft(k) + kOverviewMinBarPx, slotLeft(k) + pitch_px - 0.5 * gap_px));
 }
 
 OverviewLayout layoutOverview(int channel_count, double width_px) {
