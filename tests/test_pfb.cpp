@@ -4,6 +4,9 @@
 #include "common.h"
 #include "node_graph_engine.h"
 #include "pfb_channelizer_engine.h"
+#include "spectrum_analyzer_engine.h"
+#include "spectrum_analyzer_widget.h"
+#include "view_manager.h"
 
 using Catch::Approx;
 
@@ -384,4 +387,189 @@ TEST_CASE("PFB channelizer severed input clears both outputs and bumps generatio
     REQUIRE(out1.noise_total_W.empty());
     REQUIRE(out0.generation > gen0);
     REQUIRE(out1.generation > gen1);
+}
+
+namespace {
+Spectrum makeRelativeInput(double fs_Hz) {
+    Spectrum input;
+    input.frequencies.resize(401);
+    for (int i = 0; i < 401; ++i)
+        input.frequencies[i] = -fs_Hz / 2.0 + static_cast<double>(i) * fs_Hz / 400.0;
+    input.noise_total_W.assign(input.frequencies.size(), 1e-20);
+    input.fs_Hz = fs_Hz;
+    input.is_complex_baseband = true;
+    return input;
+}
+
+double foldToChannel(double offset_Hz, double output_fs_Hz) {
+    double folded = std::fmod(offset_Hz + output_fs_Hz / 2.0, output_fs_Hz);
+    if (folded < 0.0)
+        folded += output_fs_Hz;
+    return folded - output_fs_Hz / 2.0;
+}
+} // namespace
+
+TEST_CASE("PFB channel output grid is channel-relative and consistent with fs_Hz", "[pfb]") {
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum in = makeRelativeInput(400e6);
+    in.tones.push_back({6.25e6, -30.0, 0.0}); // channel 16 centre
+    pfb.setActiveChannel(16);
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+
+    const auto &out = pfb.node().outputs[0];
+    REQUIRE(out.fs_Hz == Approx(12.5e6));
+    REQUIRE(out.frequencies.size() >= 2);
+
+    // Ascending, uniformly spaced, centred on 0, and spanning exactly fs_Hz.
+    const double df = out.frequencies[1] - out.frequencies[0];
+    REQUIRE(df > 0.0);
+    for (size_t i = 0; i < out.frequencies.size(); ++i) {
+        if (i > 0)
+            REQUIRE(out.frequencies[i] > out.frequencies[i - 1]);
+        REQUIRE(std::abs(out.frequencies[i]) <= out.fs_Hz / 2.0 + 1e-6);
+    }
+    REQUIRE(static_cast<double>(out.frequencies.size()) * df == Approx(out.fs_Hz).epsilon(1e-9));
+    double nearest_dc = std::abs(out.frequencies.front());
+    for (double f : out.frequencies)
+        nearest_dc = std::min(nearest_dc, std::abs(f));
+    REQUIRE(nearest_dc <= df / 2.0 + 1e-6);
+
+    // A tone at the channel centre is at 0 Hz offset.
+    REQUIRE(out.tones.size() == 1);
+    REQUIRE(out.tones[0].freq_Hz == Approx(0.0).margin(1e-6));
+    REQUIRE(out.tones[0].power_dBm == Approx(-30.0).margin(1e-6));
+    REQUIRE(out.is_complex_baseband);
+}
+
+TEST_CASE("PFB channel output folds an out-of-band channel tone to its alias", "[pfb]") {
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum in = makeRelativeInput(400e6);
+    const double spacing = 12.5e6;
+    const double centre = 6.25e6;
+    in.tones.push_back({centre + 0.75 * spacing, -30.0, 0.0});
+    pfb.setActiveChannel(16);
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+
+    const auto &out = pfb.node().outputs[0];
+    REQUIRE(out.tones.size() == 1);
+    // +0.75 spacing is above the critical output Nyquist, so it folds to -0.25 spacing.
+    REQUIRE(out.tones[0].freq_Hz == Approx(foldToChannel(0.75 * spacing, out.fs_Hz)).margin(1e-6));
+    REQUIRE(out.tones[0].freq_Hz == Approx(-0.25 * spacing).margin(1e-6));
+
+    // An in-band offset is unchanged.
+    in.tones[0] = {centre + 0.25 * spacing, -30.0, 0.0};
+    in.bumpGeneration();
+    pfb.update(0.0);
+    REQUIRE(out.tones.size() == 1);
+    REQUIRE(out.tones[0].freq_Hz == Approx(0.25 * spacing).margin(1e-6));
+}
+
+TEST_CASE("PFB channel output bins conserve the channel's weighted noise power", "[pfb]") {
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum in = makeRelativeInput(400e6);
+    pfb.setActiveChannel(16);
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+
+    const auto &ch = pfb.channels().at(16);
+    const auto &out = pfb.node().outputs[0];
+    const double df_in = in.frequencies[1] - in.frequencies[0];
+    const double df_out = out.frequencies[1] - out.frequencies[0];
+
+    double channel_bin_power = 0.0;
+    for (size_t i = 0; i < ch.bin_indices.size(); ++i) {
+        const double psd = in.noise_total_W[static_cast<size_t>(ch.bin_indices[i])];
+        channel_bin_power += psd * ch.bin_weights[i] * ch.bin_weights[i] * df_in;
+    }
+    double output_power = 0.0;
+    for (double density : out.noise_total_W)
+        output_power += density * df_out;
+
+    REQUIRE(output_power == Approx(channel_bin_power).epsilon(1e-12));
+    REQUIRE(output_power == Approx(ch.noise_W).epsilon(1e-6));
+    REQUIRE(out.noise_total_W.size() == out.frequencies.size());
+}
+
+TEST_CASE("PFB 2x channel output doubles the bin count at the same spacing",
+          "[pfb][sampling_ratio]") {
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum in = makeRelativeInput(400e6);
+    in.tones.push_back({6.25e6, -30.0, 0.0});
+    pfb.setActiveChannel(16);
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+
+    const size_t critical_bins = pfb.node().outputs[0].frequencies.size();
+    const double critical_df =
+        pfb.node().outputs[0].frequencies[1] - pfb.node().outputs[0].frequencies[0];
+    REQUIRE(pfb.node().outputs[0].frequencies.size() == critical_bins);
+
+    pfb.setSamplingRatio(2);
+    pfb.update(0.0);
+
+    const auto &out = pfb.node().outputs[0];
+    REQUIRE(out.fs_Hz == Approx(25e6));
+    REQUIRE(out.frequencies.size() == 2 * critical_bins);
+    REQUIRE(out.frequencies[1] - out.frequencies[0] == Approx(critical_df).epsilon(1e-9));
+    REQUIRE(out.tones.size() == 1);
+    REQUIRE(out.tones[0].freq_Hz == Approx(0.0).margin(1e-6));
+    for (double f : out.frequencies)
+        REQUIRE(std::abs(f) <= out.fs_Hz / 2.0 + 1e-6);
+}
+
+TEST_CASE("Spectrum analyzer displays a PFB channel output at its channel centre",
+          "[pfb][spectrum_analyzer]") {
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum in = makeRelativeInput(400e6);
+    in.tones.push_back({6.25e6, -30.0, 0.0}); // channel 16 centre
+    pfb.setActiveChannel(16);
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+
+    SpectrumAnalyzerEngine engine;
+    ViewManager view;
+    SpectrumAnalyzerWidget widget(engine, view);
+    widget.setPFBs({&pfb});
+
+    const Spectrum &raw = pfb.node().outputs[0];
+    const double centre = pfb.activeChannelCenter_Hz();
+    const Spectrum &display = widget.displaySpectrumForTest(raw);
+
+    REQUIRE(&display != &raw);
+    REQUIRE(display.frequencies.size() == raw.frequencies.size());
+    for (size_t i = 0; i < raw.frequencies.size(); ++i)
+        REQUIRE(display.frequencies[i] == Approx(raw.frequencies[i] + centre).margin(1e-9));
+
+    REQUIRE(display.tones.size() == raw.tones.size());
+    REQUIRE(display.tones[0].freq_Hz == Approx(centre).margin(1e-6));
+    REQUIRE(display.tones[0].power_dBm == Approx(raw.tones[0].power_dBm).margin(1e-12));
+
+    // An unchanged source and centre reuse the cached copy, generation included.
+    const uint64_t cached_generation = display.generation;
+    const Spectrum &again = widget.displaySpectrumForTest(raw);
+    REQUIRE(again.generation == cached_generation);
+
+    // The PFB full-band output and unrelated spectra keep their own axis.
+    const Spectrum &raw_full = pfb.node().outputs[1];
+    REQUIRE(&widget.displaySpectrumForTest(raw_full) == &raw_full);
+    Spectrum unrelated;
+    unrelated.frequencies = {-1e6, 0.0, 1e6};
+    REQUIRE(&widget.displaySpectrumForTest(unrelated) == &unrelated);
+
+    // A channel change moves the copy to the new centre and invalidates its token.
+    pfb.setActiveChannel(17);
+    pfb.update(0.0);
+    const Spectrum &moved = widget.displaySpectrumForTest(raw);
+    const double moved_centre = pfb.activeChannelCenter_Hz();
+    REQUIRE(moved.generation != cached_generation);
+    REQUIRE(moved.frequencies.front() ==
+            Approx(raw.frequencies.front() + moved_centre).margin(1e-9));
+    REQUIRE(moved.tones[0].freq_Hz == Approx(raw.tones[0].freq_Hz + moved_centre).margin(1e-6));
 }

@@ -206,11 +206,30 @@ compares it with that channel's integrated noise power. It is therefore
 independent of the Spectrum Analyzer's RBW; ordinary node SNR measurements
 continue to use the analyzer RBW.
 
+### Channel output spectrum
+
+The active channel's output (Spectrum output 1) is a genuine **channel-relative complex
+baseband spectrum**, not a slice of the input grid. Its frequencies are centred on 0 Hz in
+ascending FFT-shift order, its bin count is derived from the channel's input-grid resolution (rounded to an
+integer, so the spacing is close to but not always equal to the input spacing), and it
+spans exactly `outputFs_Hz = ratio · Fs / M`, so the bin count doubles at `2x`. Each input bin
+and tone in the channel's support folds into `[-outputFs/2, +outputFs/2)` with its prototype
+weight; a tone at the channel centre reads 0 Hz, and an input tone above the output Nyquist folds
+to its alias. Noise is a power spectral density (W/Hz) on that grid, so integrating the output
+bins reproduces the channel's weighted input-bin power. A channel with fewer than two input bins
+has no usable estimate: its output densities are unavailable (NaN) and the Power Meter reports
+the spectrum as invalid.
+
+The Spectrum Analyzer shifts a probed channel output back to its active channel centre before
+plotting and for its readouts, so the trace lines up with the input band and with the full-band
+output. The IQ plot reorders the ascending channel bins into FFT order (DC first), uses
+`dt = 1/outputFs_Hz`, and normalises the block so a tone's amplitude does not change with the
+block length.
+
 This is a **spectral model, not a temporal one**. The `Sampling Ratio` sets the declared
-channel output rate; it does not run a time-domain commutator at `2·Fs/M`, does not perform
-an `M/2`-stride polyphase overlap-add, and does not resample the analysed frequency grid,
-which remains the input grid's absolute frequencies. Ratios above `2x` are unsupported, and
-polyphase synthesis/reconstruction remains out of scope (tracked in ROADMAP item 17).
+channel output rate; it does not run a time-domain commutator at `2·Fs/M` and does not perform
+an `M/2`-stride polyphase overlap-add. Ratios above `2x` are unsupported, and polyphase
+synthesis/reconstruction remains out of scope (tracked in ROADMAP item 17).
 
 ---
 

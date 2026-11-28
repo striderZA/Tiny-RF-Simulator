@@ -42,7 +42,9 @@ component output ports.
   exactly these value rules, which is what lets the pre-flight check a value without writing it.
 - Built-in metrics: `power_dBm` (total power, the same measurement the GUI power meter reports),
   `peak_power_dBm` and `peak_freq_Hz` (strongest tone), and `noise_floor_dBm_per_Hz` (mean noise
-  density). A metric returns `NaN` when the input is not measurable.
+  density). A metric returns `NaN` when the input is not measurable. For a PFB channel output
+  (port 1) `peak_freq_Hz` is an offset from the active channel centre; the PFB full-band output
+  keeps absolute frequencies.
 - `describeConditionPaths(snapshot)` lists every scalar leaf of a snapshot in nlohmann's sorted key
   order, containers descended and never listed (`tones` yields `tones[0].freq_Hz`; an empty container
   yields nothing), so a picker built on it cannot offer a container, a missing key or a non-numeric
