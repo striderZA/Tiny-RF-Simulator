@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <initializer_list>
 #include <limits>
+#include <unordered_set>
 
 namespace {
 // Vertical space (px) the rows below the plot need: the average-noise text,
@@ -92,9 +93,13 @@ SpectrumAnalyzerWidget::SpectrumAnalyzerWidget(SpectrumAnalyzerEngine &engine,
 void SpectrumAnalyzerWidget::setPFBs(const std::vector<PFBChannelizerEngine *> &pfbs) {
     m_pfb_ptrs = pfbs;
     m_pfb_map.clear();
-    for (auto *pfb : m_pfb_ptrs)
-        if (pfb)
+    m_pfb_output0_map.clear();
+    for (auto *pfb : m_pfb_ptrs) {
+        if (pfb) {
             m_pfb_map[&pfb->node()] = pfb;
+            m_pfb_output0_map[&pfb->node().outputs[0]] = pfb;
+        }
+    }
 }
 
 void SpectrumAnalyzerWidget::setProbeTargets(
@@ -135,6 +140,55 @@ const Spectrum *SpectrumAnalyzerWidget::spectrumForProbeSlot(size_t slot) const 
     if (output_index >= 0 && static_cast<size_t>(output_index) < node->outputs.size())
         return &node->outputs[static_cast<size_t>(output_index)];
     return &node->outputs[0];
+}
+
+const Spectrum &SpectrumAnalyzerWidget::displaySpectrumFor(const Spectrum &raw) {
+    auto pfb_it = m_pfb_output0_map.find(&raw);
+    if (pfb_it == m_pfb_output0_map.end())
+        return raw;
+
+    const double centre = pfb_it->second->activeChannelCenter_Hz();
+    Spectrum &display = m_pfb_display_specs[&raw];
+    // Assignment keeps the cached object's identity, so caches keyed on it
+    // survive; the source generation invalidates them when the channel changes.
+    display = raw;
+    for (double &frequency : display.frequencies)
+        frequency += centre;
+    for (auto &tone : display.tones)
+        tone.freq_Hz += centre;
+
+    auto centre_it = m_pfb_display_centres.find(&raw);
+    if (centre_it == m_pfb_display_centres.end() || centre_it->second != centre) {
+        // The active channel can change without the input generation changing;
+        // a fresh token then invalidates the render/readout caches.
+        display.generation = Spectrum::nextGeneration();
+        m_pfb_display_centres[&raw] = centre;
+    }
+    return display;
+}
+
+const Spectrum &SpectrumAnalyzerWidget::displaySpectrumFor(SignalNode *node) {
+    return displaySpectrumFor(outputSpectrumFor(node));
+}
+
+const Spectrum *SpectrumAnalyzerWidget::displaySpectrumForProbeSlot(size_t slot) {
+    const Spectrum *raw = spectrumForProbeSlot(slot);
+    return raw ? &displaySpectrumFor(*raw) : nullptr;
+}
+
+void SpectrumAnalyzerWidget::prunePfbDisplaySpectra() {
+    std::unordered_set<const Spectrum *> live;
+    for (size_t slot = 0; slot < m_probe_targets.size(); ++slot)
+        if (const Spectrum *raw = spectrumForProbeSlot(slot))
+            live.insert(raw);
+    for (auto it = m_pfb_display_specs.begin(); it != m_pfb_display_specs.end();) {
+        if (live.count(it->first) == 0) {
+            m_pfb_display_centres.erase(it->first);
+            it = m_pfb_display_specs.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 float SpectrumAnalyzerWidget::markerAreaReserve() const {
@@ -838,6 +892,7 @@ void SpectrumAnalyzerWidget::drawMeasureOnSource() {
 
 void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
     m_readout_dBm.clear();
+    prunePfbDisplaySpectra();
     m_last_plot_area = {};
     m_last_config_layout = {};
     m_last_y_axis = {};
@@ -953,7 +1008,7 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
     for (auto *node : active_nodes) {
         if (!node)
             continue;
-        const auto &spec = outputSpectrumFor(node);
+        const auto &spec = displaySpectrumFor(node);
         if (!freq_axis && !spec.frequencies.empty())
             freq_axis = &spec.frequencies;
     }
@@ -972,7 +1027,7 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
         auto *node = active_nodes[i];
         if (!node)
             continue;
-        visible_specs.push_back(&outputSpectrumFor(node));
+        visible_specs.push_back(&displaySpectrumFor(node));
     }
 
     // Prune stale trace history for nodes no longer visible
@@ -982,7 +1037,7 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
         auto *node = active_nodes[i];
         if (!node)
             continue;
-        all_active.push_back(&outputSpectrumFor(node));
+        all_active.push_back(&displaySpectrumFor(node));
         all_active_visible.push_back(m_trace_visible[i]);
     }
     // A node probed at two outputs contributes only its last probed output above, and
@@ -990,7 +1045,7 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
     // readout path and its hold history use the trace the selector names.
     if (!m_measurement_resolution.allVisible()) {
         const size_t slot = static_cast<size_t>(m_measurement_resolution.probe_index);
-        if (const Spectrum *measured = spectrumForProbeSlot(slot);
+        if (const Spectrum *measured = displaySpectrumForProbeSlot(slot);
             measured &&
             std::find(all_active.begin(), all_active.end(), measured) == all_active.end()) {
             all_active.push_back(measured);
@@ -1009,7 +1064,7 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
     } else {
         const size_t slot = static_cast<size_t>(m_measurement_resolution.probe_index);
         readout_visible.assign(all_active.size(), false);
-        if (const Spectrum *measured = spectrumForProbeSlot(slot)) {
+        if (const Spectrum *measured = displaySpectrumForProbeSlot(slot)) {
             measure_specs.push_back(measured);
             const auto match = std::find(all_active.begin(), all_active.end(), measured);
             if (match != all_active.end())
@@ -1054,7 +1109,7 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
         // The plot loop below is skipped here; advance each plotted hold so it matches the readout.
         for (auto *node : active_nodes) {
             if (node)
-                m_engine.renderSpectrum(outputSpectrumFor(node));
+                m_engine.renderSpectrum(displaySpectrumFor(node));
         }
         if (m_measurement_resolution.allVisible())
             ImGui::Text("No visible traces. Enable at least one trace in the legend.");
@@ -1099,13 +1154,9 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
             auto *node = active_nodes[i];
             if (!node)
                 continue;
-            const auto &spec = outputSpectrumFor(node);
+            const auto &spec = displaySpectrumFor(node);
             auto pfbIter = m_pfb_map.find(node);
             bool is_pfb = pfbIter != m_pfb_map.end();
-            // The "Active Ch" highlight only makes sense on the PFB full-band
-            // output (OUT2 / outputs[1]); the channelized OUT1 trace already
-            // is the active channel.
-            bool is_pfb_full = is_pfb && &spec == &node->outputs[1];
 
             std::vector<double> trace = m_engine.renderSpectrum(spec);
             // Single-sided draws a folded trace on its non-negative bins; the grid follows the
@@ -1130,8 +1181,10 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
                 m_trace_visible[i] = !m_trace_visible[i];
             }
 
-            // For PFB full-band output: overlay active channel highlight trace
-            if (is_pfb_full) {
+            // Overlay the active channel on both PFB outputs. The channel
+            // output's translated display grid already sits at the channel
+            // centre, so the same band marks it there and on the full band.
+            if (is_pfb) {
                 const auto *pfb_ptr = pfbIter->second;
                 double ch_center = pfb_ptr->activeChannelCenter_Hz();
                 double ch_bw = pfb_ptr->activeChannelBandwidth_Hz();
@@ -1284,7 +1337,7 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
         for (auto *node : m_view_manager.getActiveNodes()) {
             if (!node)
                 continue;
-            const Spectrum &spec = outputSpectrumFor(node);
+            const Spectrum &spec = displaySpectrumFor(node);
             active_specs.push_back(&spec);
             if (spec.is_complex_baseband)
                 any_complex = true;

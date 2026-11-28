@@ -110,6 +110,12 @@ class SpectrumAnalyzerWidget {
     int m_drag_marker = -1;
     std::vector<PFBChannelizerEngine *> m_pfb_ptrs;
     std::unordered_map<SignalNode *, PFBChannelizerEngine *> m_pfb_map;
+    // The PFB channel output (output 0) is channel-relative. Translated copies
+    // put it back on the absolute axis for plotting and readouts; keyed by the
+    // raw Spectrum address so an OUT1/OUT2 probe pair cannot collide.
+    std::unordered_map<const Spectrum *, PFBChannelizerEngine *> m_pfb_output0_map;
+    std::unordered_map<const Spectrum *, Spectrum> m_pfb_display_specs;
+    std::unordered_map<const Spectrum *, double> m_pfb_display_centres;
     std::vector<bool> m_trace_visible;  // Track visibility for each probe trace
     std::vector<double> m_readout_dBm;  // readout trace of the last draw() (issue #292)
     std::vector<double> m_readout_axis; // combined axis of the last draw()
@@ -125,6 +131,12 @@ class SpectrumAnalyzerWidget {
     MeasurementProbeId m_last_measure_probe;
 
     const Spectrum &outputSpectrumFor(SignalNode *node) const;
+    // Absolute-frequency view of a spectrum: a PFB channel output is shifted by
+    // its active channel centre; every other spectrum is returned unchanged.
+    const Spectrum &displaySpectrumFor(const Spectrum &raw);
+    const Spectrum &displaySpectrumFor(SignalNode *node);
+    const Spectrum *displaySpectrumForProbeSlot(size_t slot);
+    void prunePfbDisplaySpectra();
     std::vector<MeasurementProbeId> measurementProbeIds() const;
     const Spectrum *spectrumForProbeSlot(size_t slot) const;
 
