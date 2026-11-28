@@ -146,6 +146,39 @@ TEST_CASE_METHOD(ImGuiFixture, "PFB node hover SNR uses integrated channel noise
     REQUIRE_FALSE(no_tone.snr_dB.has_value());
 }
 
+TEST_CASE_METHOD(ImGuiFixture, "PFB SNR is unavailable for an empty channel beside a strong tone",
+                 "[app][snr][pfb]") {
+    RfSimulatorApp app;
+    auto &pfb = static_cast<PFBChannelizerEngine &>(*app.testCreateComponent("pfb", 10006));
+
+    Spectrum input;
+    input.frequencies.resize(401);
+    for (int i = 0; i < 401; ++i)
+        input.frequencies[i] = -200e6 + i * 1e6;
+    input.noise_total_W.assign(input.frequencies.size(), 1e-20);
+    input.tones.push_back({6.25e6, -20.0, 0.0}); // ch16 centre
+    input.fs_Hz = 400e6;
+    pfb.node().inputs[0] = &input;
+    app.testSpectrumAnalyzerEngine().setResBw(4e6);
+
+    // Channel 15 holds only the tone's stopband leak (about -113 dBm), no passband tone.
+    pfb.setActiveChannel(15);
+    pfb.update(0.0);
+    REQUIRE(pfb.channels()[15].tones.size() == 1);
+    REQUIRE(pfb.channels()[15].noise_W > 0.0);
+    REQUIRE_FALSE(pfb.computeActiveChannelSNRdB().has_value());
+    REQUIRE_FALSE(computeOutputSnr(pfb, 0, app.testSpectrumAnalyzerEngine()).snr_dB.has_value());
+    REQUIRE_FALSE(app.testGraphWidget().onNodeHover(pfb.graphNodeId()).snr_dB.has_value());
+
+    // The channel that holds the tone still reports a finite SNR.
+    pfb.setActiveChannel(16);
+    pfb.update(0.0);
+    REQUIRE(pfb.computeActiveChannelSNRdB().has_value());
+    const NodeHoverInfo labelled = app.testGraphWidget().onNodeHover(pfb.graphNodeId());
+    REQUIRE(labelled.snr_dB.has_value());
+    REQUIRE(labelled.snr_note.find("passband") != std::string::npos);
+}
+
 TEST_CASE_METHOD(ImGuiFixture, "Output SNR uses the analyzer RBW for ordinary ports",
                  "[app][snr]") {
     RfSimulatorApp app;

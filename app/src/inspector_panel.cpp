@@ -1166,7 +1166,14 @@ void InspectorPanel::drawPFBProperties(PFBChannelizerEngine &engine) {
         } else {
             ImGui::Text("Effective noise bandwidth: --");
         }
+        const auto snr = engine.computeActiveChannelSNRdB();
+        if (snr)
+            ImGui::Text("SNR: %.2f dB", *snr);
+        else
+            ImGui::TextUnformatted("SNR: -- (no passband tone)");
+        ImGui::TextDisabled("SNR: strongest passband tone / integrated noise");
     }
+    ImGui::TextDisabled("Output 2 (full band): channelized reconstruction; tones at input level.");
 
     if (m_pfb_iq_visible && m_selected_pfb_index >= 0 &&
         m_selected_pfb_index < static_cast<int>(m_pfb_iq_visible->size())) {

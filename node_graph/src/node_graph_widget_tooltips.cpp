@@ -247,6 +247,8 @@ void NodeGraphWidget::showNodeHoverTooltips() {
         ImGui::Text("SNR: %.1f dB", *info.snr_dB);
     else
         ImGui::TextUnformatted("SNR: --");
+    if (!info.snr_note.empty())
+        ImGui::TextDisabled("%s", info.snr_note.c_str());
     ImGui::Separator();
     if (probe_slot >= 0) {
         ImGui::Text("Probed [%d]", probe_slot + 1);
