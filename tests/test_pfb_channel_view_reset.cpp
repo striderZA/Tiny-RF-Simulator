@@ -203,3 +203,26 @@ TEST_CASE("PfbChannelView does not commit a channel-count change before the engi
     REQUIRE(view.overview().size() == 2048);
     REQUIRE(view.resetCount() == 2);
 }
+
+TEST_CASE(
+    "PfbChannelView rebuilds after an update recomputes channels that a pre-update refresh saw",
+    "[pfb_channel_view][reset]") {
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum input = makeInput(400e6, 401, kFlatPsd);
+    runEngine(pfb, input);
+
+    PfbChannelView view;
+    REQUIRE(view.refresh(pfb, &input));
+
+    // K changes the prototype, so ENBW and channel noise change at the next update. The view is
+    // refreshed in between, while the engine still holds the K=8 channel table.
+    pfb.setTapsPerBranch(16);
+    (void)view.refresh(pfb, &input);
+    pfb.update(0.0);
+
+    REQUIRE(view.refresh(pfb, &input)); // the recomputed table is a new reset
+    for (int k = 0; k < 32; ++k)
+        REQUIRE(view.overview()[k].noise_dBm ==
+                Approx(summarizeChannel(pfb.channels()[k]).noise_dBm).margin(1e-9));
+}

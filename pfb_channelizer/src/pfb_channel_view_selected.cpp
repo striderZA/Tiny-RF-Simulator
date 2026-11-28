@@ -91,6 +91,7 @@ ViewKey PfbChannelView::keyFor(const PFBChannelizerEngine &engine, const Spectru
     key.fs_Hz = engine.fs_Hz();
     key.sampling_ratio = engine.samplingRatio();
     key.active_channel = engine.activeChannel();
+    key.output_generation = engine.node().outputs[0].generation;
     if (input) {
         key.input_identity = input->identity.value;
         key.input_generation = input->generation;

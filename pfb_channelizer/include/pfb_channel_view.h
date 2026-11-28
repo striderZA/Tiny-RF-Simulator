@@ -133,6 +133,10 @@ struct ViewKey {
     int active_channel = -1;
     uint64_t input_identity = 0; // 0 when there is no input
     uint64_t input_generation = 0;
+    // The engine's output generation, bumped by every update() that recomputes the channel table
+    // and outputs. A refresh after update() therefore always sees a changed key, even when the
+    // configuration recorded by an earlier refresh already matched.
+    uint64_t output_generation = 0;
 
     bool operator==(const ViewKey &) const = default;
 };
