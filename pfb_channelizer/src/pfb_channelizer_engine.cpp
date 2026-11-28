@@ -439,11 +439,7 @@ void PFBChannelizerEngine::deserialize(const nlohmann::json &j) {
     m_dirty = true;
 }
 
-std::optional<double> PFBChannelizerEngine::computeActiveChannelSNRdB() const {
-    if (m_active_channel < 0 || m_active_channel >= static_cast<int>(m_channels.size()))
-        return std::nullopt;
-
-    const auto &channel = m_channels[m_active_channel];
+std::optional<double> passbandSNRdB(const PFBChannel &channel) {
     if (!(channel.noise_W > 0.0) || !std::isfinite(channel.noise_W))
         return std::nullopt;
 
@@ -465,6 +461,12 @@ std::optional<double> PFBChannelizerEngine::computeActiveChannelSNRdB() const {
     const double noise_dBm = 10.0 * std::log10(channel.noise_W) + 30.0;
     const double snr_dB = strongest_tone_dBm - noise_dBm;
     return std::isfinite(snr_dB) ? std::optional<double>(snr_dB) : std::nullopt;
+}
+
+std::optional<double> PFBChannelizerEngine::computeActiveChannelSNRdB() const {
+    if (m_active_channel < 0 || m_active_channel >= static_cast<int>(m_channels.size()))
+        return std::nullopt;
+    return passbandSNRdB(m_channels[m_active_channel]);
 }
 
 std::string PFBChannelizerEngine::hoverSummary() const {
