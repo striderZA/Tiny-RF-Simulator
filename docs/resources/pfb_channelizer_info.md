@@ -156,38 +156,46 @@ The RF Simulator PFB channelizer supports a persisted `Sampling Ratio` control: 
 sampling, the default) or `2x` (oversampled). The value is clamped to `[1, 2]`, saved per PFB
 channelizer in project files, and defaults to `1x` when absent from a legacy file.
 
+Oversampling changes **only the channel output rate**. The analogue prototype, the channel
+spacing, the filter response, the channel ENBW, the adjacent-channel rejection, the per-channel
+noise power, and the full-band noise density are identical at both ratios.
+
 For an input stream at `Fs` split into `M` channels with spacing `Fs/M`:
 
 | Quantity | 1x (critical) | 2x (oversampled) |
 |---|---|---|
 | Channel output rate (`outputFs_Hz`) | `Fs / M` | `2 · Fs / M` |
-| Usable channel bandwidth | `Fs / M` | `2 · Fs / M` |
+| Channel spacing / filter basis | `Fs / M` | **unchanged** |
+| Channel support used by the engine model | `±Fs / M` | **unchanged** |
+| Channel ENBW | `(Fs/M) · ∫ H² dx` | **unchanged** |
+| Channel noise power, flat PSD | `PSD · ENBW` | **unchanged** |
+| Adjacent-channel rejection | `H(1.0)` of the prototype | **unchanged** |
 | Channel center `f_k` | `-Fs/2 + Fs/(2M) + k · Fs/M` | **unchanged** |
 | Full-band output rate | `Fs` | `Fs` |
 
-General form: `outputFs_Hz = ratio · Fs / M` and `channel_bw = ratio · Fs / M`, while every channel
-center stays at `-Fs/2 + Fs/(2M) + k · Fs/M`. The ratio scales the usable bandwidth and output rate,
-not the channel grid; wider per-channel inclusion supports overlap more at higher ratios.
+General form: `outputFs_Hz = ratio · Fs / M` and `channel_bw = Fs / M` at every ratio, while
+every channel center stays at `-Fs/2 + Fs/(2M) + k · Fs/M`. Equivalently, the channel decimation
+factor is `M / ratio`; the ratio buys output samples, not bandwidth.
 
 ### DC and DFT-bin tones
 
-At 1x, a DC or other DFT-bin tone `k·Fs/M` lands on a channel edge when M is even, so its reported level depends on the parity of M. For odd M, DC is a channel centre: a −30 dBm tone reads −30.00 dBm. For even M, DC is shared by the two channels either side. At the default K=8, β=8 each reads H(1/2) = −6.02 dB, so −36.02 dBm. Other K and β give a different edge level (K=1 gives about −0.4 to −3.4 dB; K=2 at β=0 gives −8.3 dB). The centres above are the contract; the grid is not moved to `k·Fs/M` to remove this effect.
+At 1x, a DC or other DFT-bin tone `k·Fs/M` lands on a channel edge when M is even, so its reported level depends on the parity of M. For odd M, DC is a channel centre: a −30 dBm tone reads −30.00 dBm. For even M, DC is shared by the two channels either side. At the default K=8, β=8 each reads H(1/2) = −6.02 dB, so −36.02 dBm. Other K and β give a different edge level (K=1 gives about −0.4 to −3.4 dB; K=2 at β=0 gives −8.3 dB). The centres above are the contract; the grid is not moved to `k·Fs/M` to remove this effect. This level is the same at 1x and 2x.
 
 ### Implementation model and limitation
 
-The engine maps **input spectrum bins** into each channel using the shared prototype response: a bin
-is included when `|f_bin − f_k| <= channel_bw` and is weighted by
-`responseAt((f_bin − f_k)/channel_bw)`. Raising the ratio widens `channel_bw`, so more input bins
-fall inside each channel and the reported output rate/bandwidth grow. A full-band output that
-averages overlapping channel contributions keeps its flat PSD.
+The engine maps **input spectrum bins** into each channel using the shared prototype response: a
+bin is included when `|f_bin − f_k| <= channel_bw` and is weighted by
+`responseAt((f_bin − f_k)/channel_bw)`, with `channel_bw = Fs/M`. Raising the ratio therefore
+does not move a bin between channels and does not change any channel weight. A full-band output
+that averages overlapping channel contributions keeps its flat PSD.
 
 The engine also reports per-channel effective noise bandwidth as
-`ENBW = channel_bw × ∫_{-1}^{1} |H(x)|² dx`, the continuous integral of the
-prototype response over the channel. It does not depend on the input grid, and it
-includes the configured sampling ratio. Channel noise power is `ENBW × P̄`, where
+`ENBW = (Fs/M) × ∫_{-1}^{1} |H(x)|² dx`, the continuous integral of the
+prototype response over the channel. It does not depend on the input grid and
+does not depend on the sampling ratio. Channel noise power is `ENBW × P̄`, where
 `P̄` is the `|H|²`-weighted mean input PSD over the channel's grid support. For flat
 input noise density, channel noise power equals that density times the effective ENBW
-on any grid. A channel with fewer than two input bins has no usable estimate: its
+on any grid, at either ratio. A channel with fewer than two input bins has no usable estimate: its
 noise is NaN and reads as unavailable. The PFB properties inspector displays the
 active channel's integrated noise in dBm and its ENBW in MHz. Both PFB Spectrum
 outputs remain spectral densities (W/Hz), so the Spectrum Analyzer continues to
@@ -198,10 +206,11 @@ compares it with that channel's integrated noise power. It is therefore
 independent of the Spectrum Analyzer's RBW; ordinary node SNR measurements
 continue to use the analyzer RBW.
 
-This is a **spectral model, not a temporal one**. It does not implement a time-domain oversampled
-polyphase/commutator path running at `2·Fs/M`, and it does not perform an `M/2`-stride polyphase
-overlap-add. "Oversampling" here is the frequency-domain equivalent only. Ratios above `2x` are
-unsupported, and polyphase synthesis/reconstruction remains out of scope (tracked in ROADMAP item 17).
+This is a **spectral model, not a temporal one**. The `Sampling Ratio` sets the declared
+channel output rate; it does not run a time-domain commutator at `2·Fs/M`, does not perform
+an `M/2`-stride polyphase overlap-add, and does not resample the analysed frequency grid,
+which remains the input grid's absolute frequencies. Ratios above `2x` are unsupported, and
+polyphase synthesis/reconstruction remains out of scope (tracked in ROADMAP item 17).
 
 ---
 
