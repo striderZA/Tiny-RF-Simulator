@@ -25,7 +25,7 @@ deliverable. Crops are padded with the frame background when the panel is narrow
 | `trs-02-markers.gif` | M1–M4, delta, Marker Table, Peak Table, Measure on | Spectrum Analyzer panel, top 1080×880, 1:1 | 1080x1080 | 9 s | ≤5 MB |
 | `trs-03-harmonics-im3.gif` | Two-tone chain, Harmonics (2nd/3rd, dBc), IM3 (both products, dBc, TOI), Use M1 and M2 as tones | Spectrum Analyzer panel, 1:1 crop of y 244–1070 (1080×826) | 1080×1080 | 10 s | ≤5 MB |
 | `trs-04-single-sided.gif` | Single-sided fold, complex ADC probe, two-column config, Ref +60 dBm | Spectrum Analyzer panel, 1:1 crop of y 26–906 (1080×880) | 1080×1080 | 8 s | ≤5 MB |
-| `trs-05-rf-budget.gif` | Named mode, horizontal chain, cascade, OOB/SNR verdicts | Utility Space window, 1:1 crop of y 26–746 (1080×720), spliced at take 12 s 7.2→8.0 | 1080×1080 | 12 s | ≤5 MB |
+| `trs-05-rf-budget.gif` | Named mode, horizontal chain, cascade, OOB/SNR verdicts | Utility Space window, 1:1 crop of y 26–906 (1080×880, full window), spliced at take 12 s 7.2→8.0 | 1080×1080 | 12 s | ≤5 MB |
 | `trs-06-parts.gif` | 62-part library, DSA, S-param splitter, in-place swap, refresh | Component Library + Node Editor, 1:1 | 1080×1080 | 10 s | ≤5 MB |
 | `trs-07-agent.gif` | Real MCP terminal beside the app: get/edit/library/budget/save | split: terminal + app, 1:1 crops | 1080×1080 | 8 s | ≤5 MB |
 | `trs-08-settings.gif` | Settings menu, font family/style/size, layouts, updates, Utility Space | Settings + Utility Space, 1:1 | 1080×1080 | 8 s | ≤5 MB |
