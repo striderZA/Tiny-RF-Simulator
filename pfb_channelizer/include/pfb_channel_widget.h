@@ -19,6 +19,8 @@ class PFBChannelWidget {
     const pfb_view::PfbChannelView &view() const { return m_view; }
     // The overview layout used by the last draw, for the fit-to-width check.
     const pfb_view::OverviewLayout &lastOverviewLayout() const { return m_last_layout; }
+    // Engine id of the PFB this view draws. The app keys the window title on it.
+    int engineId() const { return m_engine.id(); }
 
   private:
     PFBChannelizerEngine &m_engine;
