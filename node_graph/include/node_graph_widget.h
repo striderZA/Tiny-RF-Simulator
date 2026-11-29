@@ -66,8 +66,9 @@ class NodeGraphWidget {
     void showNotice(std::string text, double now);
     // The notice text to show at `now`, or empty once the notice has expired.
     std::string_view noticeAt(double now) const;
-    // The draw list the notice was painted into on the last draw; null when no notice was
-    // painted. The canvas child's list, so the notice renders above the canvas.
+    // The draw list the notice was painted into on the last draw; null when that draw painted
+    // no notice, including a frame that skipped the editor (window hidden or collapsed). The
+    // canvas child's list, so the notice renders above the canvas.
     const ImDrawList *noticeDrawList() const { return m_notice_draw_list; }
 
     std::function<void()> onNodeMoved;

@@ -225,6 +225,9 @@ void NodeGraphWidget::drawNotice(ImDrawList *draw_list) {
 }
 
 void NodeGraphWidget::draw(const char *title, bool *p_open) {
+    // Cleared before Begin: a frame that skips the editor (hidden or collapsed) paints no
+    // notice, and noticeDrawList() must not report the previous frame's list.
+    m_notice_draw_list = nullptr;
     ImNodes::EditorContextSet(m_context);
 
     if (ImGui::Begin(title, p_open)) {

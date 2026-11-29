@@ -680,6 +680,15 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                 ImVec2(notice_min.x + notice_size.x, notice_min.y + notice_size.y)));
         }
 
+        // A frame that skips the editor (collapsed window) paints no notice, so the accessor
+        // must not report the previous frame's list.
+        ImGui::SetWindowCollapsed("Node Editor", true);
+        ctx->Yield(2);
+        IM_CHECK(widget.noticeDrawList() == nullptr);
+        ImGui::SetWindowCollapsed("Node Editor", false);
+        ctx->Yield(2);
+        IM_CHECK(widget.noticeDrawList() != nullptr);
+
         ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
         ctx->Yield(2);
         const IComponentEngine *restored = s_app->testComponents().find(amplifier_node);
