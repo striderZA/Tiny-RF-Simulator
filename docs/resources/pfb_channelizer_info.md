@@ -180,7 +180,7 @@ factor is `M / ratio`; the ratio buys output samples, not bandwidth.
 
 ### DC and DFT-bin tones
 
-At the default K=8, β=8 each reads H(1/2) = −6.02 dB, so −36.02 dBm. Other K and β give a different edge level (K=1 gives −3.41 dB at β=0 and −1.03 dB at β=8; K=2 at β=0 gives −8.34 dB). The centres above are the contract; the grid is not moved to `k·Fs/M` to remove this effect. This level is the same at 1x and 2x.
+At 1x, a DC or other DFT-bin tone `k·Fs/M` lands on a channel edge when M is even, so its reported level depends on the parity of M. For odd M, DC is a channel centre: a −30 dBm tone reads −30.00 dBm. For even M, DC is shared by the two channels either side. At the default K=8, β=8 each reads H(1/2) = −6.02 dB, so −36.02 dBm. Other K and β give a different edge level (K=1 gives −3.41 dB at β=0 and −1.03 dB at β=8; K=2 at β=0 gives −8.34 dB). The centres above are the contract; the grid is not moved to `k·Fs/M` to remove this effect. This level is the same at 1x and 2x.
 
 The full-band output (Spectrum output 2) reads the input level for such a tone, so it does not inherit this edge loss; see [Full-band output](#full-band-output-spectrum-output-2).
 
