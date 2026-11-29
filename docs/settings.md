@@ -31,13 +31,13 @@ The check needs `curl` or `wget` on `PATH`. If neither is installed, the window 
 The app never downloads or installs anything itself. To replace the installed copy, download the new release archive from the release page and unpack it over the old files, or run the update script from a checkout of the repository:
 
 ```sh
-sh scripts/update.sh --dir /path/to/rf-simulator-linux
+sh scripts/update.sh --dir "<install-folder>"
 ```
 
 On Windows, run it with Git for Windows `sh` from the folder that holds `tiny-rf-simulator.exe`:
 
 ```sh
-sh scripts/update.sh --dir "C:/path/to/rf-simulator-windows"
+sh scripts/update.sh --dir "<install-folder>"
 ```
 
 The script uses only the tools the release process already assumes: `curl` or `wget`, and `tar` on Linux or `unzip` on Windows. It:
