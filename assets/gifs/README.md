@@ -99,12 +99,15 @@ GIF_SERIES=${GIF_SERIES:-E:/Jaco/Projects/rf-sim/gif-series}
 
 - Font contract: every capture uses IoskeleyMonoTerm Nerd Font Mono, style Medium, size 18 px
   (`scripts/capture.ps1` writes it into `app.ini`). The series owner set this, superseding report
-  28's 20 px default-family baseline. The 1:1 crop keeps nominal type at 18 px and ImPlot axis
-  ticks at about 0.8x (≈14.4 px), so it clears the 11 px legibility floor at 1:1. At 75% zoom the
-  smallest tick labels fall to ≈10.8 px: still legible in the inspected frame but below 11 px,
-  because the floor is binding at 1:1 only. The 960×540 hero needs no larger capture. A dedicated
-  mobile-only cut downscaled below about 0.63x (where the ticks reach the 9 px display floor)
-  would need a 24 px capture, as report 28 measured.
+  28's 20 px default-family baseline.
+- Rendered size, measured: the app draws that 18 px setting at a **14.5 px em** on this 96-DPI
+  display (IoskeleyMonoTerm Medium: advance 0.60 em, cap 0.69 em), so 1:1 glyphs measure about
+  8.7 px advance and **10 px cap height** — `File` and the canvas `Undo:` notice both. ImPlot axis
+  ticks render at about 0.8x (≈11.6 px em). The 11 px legibility floor is therefore met on
+  **em size** at 1:1 (smallest ≈11.6 px, UI text 14.5 px), not on cap height (10 px). At 75% zoom
+  the smallest ticks fall to ≈8.7 px em: legible in the inspected frame but below the floor,
+  which is binding at 1:1 only. The 960×540 hero needs no larger capture; a mobile-only cut below
+  about 0.63x would need the 24 px capture report 28 measured.
 - No rebuilt app UI, no mocked readouts, no claims beyond the visible interface.
 - Do not commit raw captures, MP4 masters or the HyperFrames projects; they stay in the external
   workspace.
