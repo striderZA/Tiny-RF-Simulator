@@ -22,7 +22,7 @@ deliverable. Crops are padded with the frame background when the panel is narrow
 |---|---|---|---|---|---|
 | `trs-00-whats-new.gif` | Hero montage: align/snap, markers, IM3, single-sided, budget, font size | two 960×540 1:1 crops (node editor, spectrum) | 960×540 | 7 s | ≤5 MB |
 | `trs-01-editing.gif` | Undo/redo, align, snap, removal notice | Node Editor region, 1:1 | 1080×1080 | 8 s | ≤5 MB |
-| `trs-02-markers.gif` | M1–M4, delta, Marker Table, Peak Table, Measure on | Spectrum Analyzer panel, 1:1 | 1080×1080 | 9 s | ≤5 MB |
+| `trs-02-markers.gif` | M1–M4, delta, Marker Table, Peak Table, Measure on | Spectrum Analyzer panel, top 1080×880, 1:1 | 1080x1080 | 9 s | ≤5 MB |
 | `trs-03-harmonics-im3.gif` | Two-tone chain, Harmonics, IM3, TOI | Spectrum Analyzer panel, 1:1 | 1080×1080 | 10 s | ≤5 MB |
 | `trs-04-single-sided.gif` | Single-sided fold, complex ADC probe, two-column config, Ref +60 dBm | Spectrum Analyzer panel, 1:1 | 1080×1080 | 8 s | ≤5 MB |
 | `trs-05-rf-budget.gif` | Named mode, horizontal chain, cascade, OOB/SNR verdicts | RF Budget + Receiver Requirements, 1:1 | 1080×1080 | 12 s | ≤5 MB |
@@ -69,9 +69,15 @@ GIF_SERIES=${GIF_SERIES:-E:/Jaco/Projects/rf-sim/gif-series}
      ../../renders/trs-02-master.mp4 ../../renders/trs-02-markers.gif 1080:1080
    ```
 
-   The encoder is fixed: Lanczos scale, `palettegen=stats_mode=diff:max_colors=256`,
+   The default encoder is: Lanczos scale, `palettegen=stats_mode=diff:max_colors=256`,
    `paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`, `-loop 0`, 20 fps. The hero uses
    `960:540`.
+
+   `trs-02-markers.gif` is the one exception to the default encode: the Bayer, 256-colour encode came
+   to 6.0 MB, so it uses `palettegen=stats_mode=diff:max_colors=96` with
+   `paletteuse=dither=none:diff_mode=rectangle` (3.89 MB; the 96-colour and 256-colour frames were
+   compared at 1:1 on the readout text). The override is `GIF_MAX_COLORS=96 GIF_DITHER=none` in
+   `scripts/encode-gif.sh` in the GIF workspace, which defaults to the 256-colour Bayer chain.
 
    An episode that needs an exact loop renders a PNG sequence and encodes from a trim, so the
    gate's 8.0 s and the seam both hold: `trs-01-editing` keeps a 0.2 s pre-roll (band and labels
