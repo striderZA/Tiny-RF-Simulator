@@ -649,6 +649,37 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK_EQ(std::string(widget.noticeAt(ImGui::GetTime())),
                     std::string("Removed Amplifier 9902 \xC2\xB7 Ctrl+Z to undo"));
 
+        // The notice paints on the ImNodes canvas child's draw list, not the Node Editor window's:
+        // ImGui submits a window's own draw list before its children's, so a notice on the window
+        // list is always covered by the opaque canvas. Its rect also has to fit the canvas clip
+        // rect, or the canvas would clip a notice that no longer sits behind it.
+        ImGuiWindow *canvas = nullptr;
+        for (ImGuiWindow *candidate : ImGui::GetCurrentContext()->Windows) {
+            if (candidate->Name != nullptr &&
+                std::strstr(candidate->Name, "/scrolling_region_") != nullptr) {
+                canvas = candidate;
+                break;
+            }
+        }
+        ImGuiWindow *node_editor = ImGui::FindWindowByName("Node Editor");
+        IM_CHECK(node_editor != nullptr);
+        IM_CHECK(canvas != nullptr);
+        IM_CHECK(widget.noticeDrawList() != nullptr);
+        if (node_editor && canvas) {
+            IM_CHECK(widget.noticeDrawList() == canvas->DrawList);
+            IM_CHECK(widget.noticeDrawList() != node_editor->DrawList);
+            const std::string_view notice = widget.noticeAt(ImGui::GetTime());
+            const ImGuiStyle &style = ImGui::GetStyle();
+            const ImVec2 notice_size =
+                ImGui::CalcTextSize(notice.data(), notice.data() + notice.size());
+            const ImVec2 notice_min(node_editor->Pos.x + style.WindowPadding.x,
+                                    node_editor->Pos.y + node_editor->Size.y -
+                                        style.WindowPadding.y - notice_size.y);
+            IM_CHECK(canvas->ClipRect.Contains(notice_min));
+            IM_CHECK(canvas->ClipRect.Contains(
+                ImVec2(notice_min.x + notice_size.x, notice_min.y + notice_size.y)));
+        }
+
         ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
         ctx->Yield(2);
         const IComponentEngine *restored = s_app->testComponents().find(amplifier_node);

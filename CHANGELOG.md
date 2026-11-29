@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- **The canvas notice is visible again** — the short message the Node Editor shows at its bottom-left after a removal ("Removed Amplifier · Ctrl+Z to undo") and after undo or redo ("Undo: …", "Redo: …") was drawn under the node canvas, so it was never seen. It now paints on the canvas itself, above the grid and the nodes, with the same text and Ctrl+Z hint.
+
 ### Changed
 
 - **Spectrum Analyzer reference level reaches +60 dBm** — the **Ref (dBm)** field now accepts up to +60 dBm instead of +10 dBm, and the plot's Y axis follows it, so high-power chains can be viewed without clipping the top of the display. **Min level (dBm)** keeps its −174 to +10 dBm range, and the two fields cannot be driven into an inverted or blank axis: an edit that would put **Ref** at or below **Min level** (or **Min level** at or above **Ref**) is ignored until the other field is moved. The shared +10 dBm limit is unchanged for the signal generator and inspector tone amplitudes and for the receiver requirements input level.

@@ -64,6 +64,9 @@ class NodeGraphWidget {
     void showNotice(std::string text, double now);
     // The notice text to show at `now`, or empty once the notice has expired.
     std::string_view noticeAt(double now) const;
+    // The draw list the notice was painted into on the last draw; null when no notice was
+    // painted. The canvas child's list, so the notice renders above the canvas.
+    const ImDrawList *noticeDrawList() const { return m_notice_draw_list; }
 
     std::function<void()> onNodeMoved;
     std::function<NodeHoverInfo(int graph_node_id)> onNodeHover;
@@ -244,7 +247,11 @@ class NodeGraphWidget {
     // so it is never an item.
     std::string m_notice_text;
     double m_notice_shown_at = 0.0;
-    void drawNotice();
+    // The canvas child's draw list the notice was painted into on the last draw, or null when no
+    // notice was painted. Test seam: the notice must not go to the Node Editor window's own list,
+    // which ImGui submits before its child windows and so is always covered by the canvas.
+    ImDrawList *m_notice_draw_list = nullptr;
+    void drawNotice(ImDrawList *draw_list);
 
     // Internal rendering helpers
     void rebuildSynthMaps();

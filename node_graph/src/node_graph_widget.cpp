@@ -202,9 +202,10 @@ std::string_view NodeGraphWidget::noticeAt(double now) const {
     return m_notice_text;
 }
 
-void NodeGraphWidget::drawNotice() {
+void NodeGraphWidget::drawNotice(ImDrawList *draw_list) {
+    m_notice_draw_list = nullptr;
     const std::string_view text = noticeAt(ImGui::GetTime());
-    if (text.empty())
+    if (text.empty() || draw_list == nullptr)
         return;
     // Draw-list only: the notice must not take part in layout or input.
     const ImGuiStyle &style = ImGui::GetStyle();
@@ -216,11 +217,11 @@ void NodeGraphWidget::drawNotice() {
     const ImVec2 rect_min(text_pos.x - style.FramePadding.x, text_pos.y - style.FramePadding.y);
     const ImVec2 rect_max(text_pos.x + text_size.x + style.FramePadding.x,
                           window_pos.y + window_size.y - style.WindowPadding.y);
-    ImDrawList *draw_list = ImGui::GetWindowDrawList();
     draw_list->AddRectFilled(rect_min, rect_max, ImGui::GetColorU32(ImGuiCol_PopupBg),
                              style.PopupRounding);
     draw_list->AddText(text_pos, ImGui::GetColorU32(ImGuiCol_Text), text.data(),
                        text.data() + text.size());
+    m_notice_draw_list = draw_list;
 }
 
 void NodeGraphWidget::draw(const char *title, bool *p_open) {
@@ -234,6 +235,9 @@ void NodeGraphWidget::draw(const char *title, bool *p_open) {
         drawGroupBackgrounds();
 
         ImNodes::BeginNodeEditor();
+        // ImNodes hosts the canvas in a child window. ImGui submits a window's own draw list
+        // before its children's, so the notice must go to the canvas list or the canvas covers it.
+        ImDrawList *const canvas_draw_list = ImGui::GetWindowDrawList();
 
         drawNodes();
         drawGroupCollapsedBlocks();
@@ -249,8 +253,9 @@ void NodeGraphWidget::draw(const char *title, bool *p_open) {
         // the node) never reads a pool entry that is gone.
         pruneMissingRegistrations();
 
-        // The undo/removal notice sits on the canvas, painted after the editor closes its scope.
-        drawNotice();
+        // The undo/removal notice sits on the canvas, after the editor closes its scope and on the
+        // canvas's own draw list so it paints above the grid and nodes.
+        drawNotice(canvas_draw_list);
 
         // Rubber-band selection (Shift+drag on empty space)
         handleRubberBand(editor_hovered);
