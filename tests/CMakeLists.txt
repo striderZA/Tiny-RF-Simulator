@@ -295,6 +295,7 @@ add_standalone_test(test_pfb_view_manager
     SOURCES test_pfb_view_manager.cpp
     LIBS simulator::app
 )
+set_tests_properties(test_pfb_view_manager PROPERTIES RUN_SERIAL TRUE)
 
 add_standalone_test(test_component_dispatch
     SOURCES test_component_dispatch.cpp
