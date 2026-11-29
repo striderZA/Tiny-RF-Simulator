@@ -290,6 +290,12 @@ add_standalone_test(test_issue42_multi_output
     LIBS simulator::app
 )
 
+# PFB channel window titles keyed by engine id (app-level ImGui frame).
+add_standalone_test(test_pfb_view_manager
+    SOURCES test_pfb_view_manager.cpp
+    LIBS simulator::app
+)
+
 add_standalone_test(test_component_dispatch
     SOURCES test_component_dispatch.cpp
     LIBS simulator::app

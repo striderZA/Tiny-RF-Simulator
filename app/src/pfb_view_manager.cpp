@@ -35,10 +35,14 @@ void PFBViewManager::clear() {
     m_show_pfb_grids.clear();
 }
 
+std::string PFBViewManager::windowTitle(int engine_id) {
+    return "PFB Channels - PFB " + std::to_string(engine_id);
+}
+
 void PFBViewManager::draw() {
     for (size_t i = 0; i < m_pfb_grid_widgets.size(); ++i) {
         if (m_show_pfb_grids[i]) {
-            std::string label = "PFB Channels - PFB " + std::to_string(i);
+            std::string label = windowTitle(m_pfb_grid_widgets[i]->engineId());
             bool show = m_show_pfb_grids[i];
             m_pfb_grid_widgets[i]->draw(label.c_str(), &show);
             m_show_pfb_grids[i] = show;

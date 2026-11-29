@@ -4,6 +4,7 @@
 #include "pfb_channelizer_engine.h"
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 class ComponentRegistry;
@@ -31,6 +32,10 @@ class PFBViewManager {
     // has no view. A swap moves the PFB to a new node, so the app carries the flag across.
     std::optional<bool> gridVisibilityFor(int node_id) const;
     void setGridVisibilityFor(int node_id, bool visible);
+
+    // Window title of one PFB's channel view. It carries the PFB's engine id, not its position in
+    // the registry, so a title (and ImGui's window identity) stays put when other PFBs come or go.
+    static std::string windowTitle(int engine_id);
 
   private:
     // Graph node id of each view's PFB. Node ids are monotonic and are reset only by
