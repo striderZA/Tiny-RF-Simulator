@@ -106,15 +106,17 @@ GIF_SERIES=${GIF_SERIES:-E:/Jaco/Projects/rf-sim/gif-series}
   measure about 8.7 px advance and **10 px cap height** - `File` and the canvas `Undo:` notice
   both.
 - **Legibility gate, measured on the delivered GIF:** the smallest text line's **cap height at 1:1
-  must be at least 10 px**. That is report 28's ">= 11 px label" rule expressed as cap height: the
-  rule is an em floor, and this font draws a 14.5 px em (>= 11) as 10 px of cap. `check-gifs.ps1`
-  measures it - it samples frames at 25/50/75% of the GIF, groups glyph components into text
-  lines, reports the smallest line's tallest stroke as `CapPx`, and fails below 10 px. Measured:
-  18 px setting -> 10 px cap (every shipped episode); 22 px setting -> 12 px cap, recorded as
-  headroom only (a 22 px capture is not shipped: the app's canvas pan moves between launches, so
-  its drag coordinates are not reproducible). At 75% zoom the smallest ticks fall below the floor,
-  which binds at 1:1. The 960x540 hero needs no larger capture; a mobile-only cut below about
-  0.63x would need the 24 px capture report 28 measured.
+  must be at least 10 px**. Report 28's rule is an em floor (labels at least 11 px em); the 18 px
+  series setting draws a 14.5 px em, above that floor, and a 10 px cap. The series cap-height floor
+  is therefore set at that measured 10 px, which corresponds to a 14.5 px em - stricter than the
+  11 px em floor, not looser. `check-gifs.ps1` measures it: it samples frames at 25/50/75% of the
+  GIF, groups glyph components into text lines, reports the smallest line's tallest stroke as
+  `CapPx`, and fails below 10 px. Measured: 18 px setting -> 14.5 px em / 10 px cap (every shipped
+  episode); 22 px setting -> 12 px cap, recorded as headroom only (a 22 px capture is not shipped:
+  the app's canvas pan moves between launches, so its drag coordinates are not reproducible). At
+  75% zoom the smallest ticks fall below the floor, which binds at 1:1. The 960x540 hero needs no
+  larger capture; a mobile-only cut below about 0.63x would need the 24 px capture report 28
+  measured.
 - No rebuilt app UI, no mocked readouts, no claims beyond the visible interface.
 - Do not commit raw captures, MP4 masters or the HyperFrames projects; they stay in the external
   workspace.
