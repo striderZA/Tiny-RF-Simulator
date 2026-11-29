@@ -666,8 +666,6 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(canvas != nullptr);
         IM_CHECK(widget.noticeDrawList() != nullptr);
         if (node_editor && canvas) {
-            IM_CHECK(widget.noticeDrawList() == canvas->DrawList);
-            IM_CHECK(widget.noticeDrawList() != node_editor->DrawList);
             const std::string_view notice = widget.noticeAt(ImGui::GetTime());
             const ImGuiStyle &style = ImGui::GetStyle();
             const ImVec2 notice_size =
@@ -678,6 +676,36 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             IM_CHECK(canvas->ClipRect.Contains(notice_min));
             IM_CHECK(canvas->ClipRect.Contains(
                 ImVec2(notice_min.x + notice_size.x, notice_min.y + notice_size.y)));
+
+            // The bug this guards: a notice added to the Node Editor window's list is drawn
+            // before the child windows and covered by the opaque canvas. The notice's filled
+            // rect must be in the canvas child's vertex buffer and absent from the window's;
+            // a pointer or notice-text check alone cannot catch the notice never rendering.
+            const ImVec2 rect_min(notice_min.x - style.FramePadding.x,
+                                  notice_min.y - style.FramePadding.y);
+            const ImVec2 rect_max(notice_min.x + notice_size.x + style.FramePadding.x,
+                                  node_editor->Pos.y + node_editor->Size.y - style.WindowPadding.y);
+            const ImU32 notice_fill = ImGui::GetColorU32(ImGuiCol_PopupBg);
+            const auto paintsNoticeRect = [&](const ImDrawList *list) {
+                if (list == nullptr)
+                    return false;
+                int run = 0;
+                for (int v = 0; v < list->VtxBuffer.Size; ++v) {
+                    const ImDrawVert &vert = list->VtxBuffer[v];
+                    const bool inside =
+                        vert.pos.x >= rect_min.x - 1.0f && vert.pos.x <= rect_max.x + 1.0f &&
+                        vert.pos.y >= rect_min.y - 1.0f && vert.pos.y <= rect_max.y + 1.0f;
+                    run = (vert.col == notice_fill && inside) ? run + 1 : 0;
+                    if (run >= 4)
+                        return true;
+                }
+                return false;
+            };
+            IM_CHECK(paintsNoticeRect(canvas->DrawList));
+            IM_CHECK(!paintsNoticeRect(node_editor->DrawList));
+            // The accessor follows the vertex buffer: same list, and it is the canvas child's.
+            IM_CHECK(widget.noticeDrawList() == canvas->DrawList);
+            IM_CHECK(widget.noticeDrawList() != node_editor->DrawList);
         }
 
         // A frame that skips the editor (collapsed window) paints no notice, so the accessor
