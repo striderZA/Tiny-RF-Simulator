@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- **The canvas notice is visible again** — the short message the Node Editor shows at its bottom-left after a removal ("Removed Amplifier · Ctrl+Z to undo") and after undo or redo ("Undo: …", "Redo: …") was drawn under the node canvas, so it was never seen. It now paints on the canvas itself, above the grid and the nodes, with the same text and Ctrl+Z hint.
+
 ## [0.32.2] - 2026-11-29
 
 ### Changed
