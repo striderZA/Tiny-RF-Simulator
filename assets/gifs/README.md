@@ -100,9 +100,11 @@ GIF_SERIES=${GIF_SERIES:-E:/Jaco/Projects/rf-sim/gif-series}
 - Font contract: every capture uses IoskeleyMonoTerm Nerd Font Mono, style Medium, size 18 px
   (`scripts/capture.ps1` writes it into `app.ini`). The series owner set this, superseding report
   28's 20 px default-family baseline.
-- Rendered size, measured: the app draws that 18 px setting at a **14.5 px em** on this 96-DPI
-  display (IoskeleyMonoTerm Medium: advance 0.60 em, cap 0.69 em), so 1:1 glyphs measure about
-  8.7 px advance and **10 px cap height** — `File` and the canvas `Undo:` notice both. ImPlot axis
+- Rendered size, measured: `UiFontSize=18` is ImGui's font *pixel height* (ascent+descent mapped
+  by `stbtt_ScaleForPixelHeight`), not the em. IoskeleyMonoTerm Medium is ~1.24 em tall, so 18 px
+  draws a **14.5 px em** on this 96-DPI display (advance 0.60 em, cap 0.69 em), and 1:1 glyphs
+  measure about 8.7 px advance and **10 px cap height** — `File` and the canvas `Undo:` notice
+  both. ImPlot axis
   ticks render at about 0.8x (≈11.6 px em). The 11 px legibility floor is therefore met on
   **em size** at 1:1 (smallest ≈11.6 px, UI text 14.5 px), not on cap height (10 px). At 75% zoom
   the smallest ticks fall to ≈8.7 px em: legible in the inspected frame but below the floor,
