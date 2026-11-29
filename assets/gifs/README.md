@@ -24,7 +24,7 @@ deliverable. Crops are padded with the frame background when the panel is narrow
 | `trs-01-editing.gif` | Undo/redo, align, snap, removal notice | Node Editor region, 1:1 | 1080×1080 | 8 s | ≤5 MB |
 | `trs-02-markers.gif` | M1–M4, delta, Marker Table, Peak Table, Measure on | Spectrum Analyzer panel, top 1080×880, 1:1 | 1080x1080 | 9 s | ≤5 MB |
 | `trs-03-harmonics-im3.gif` | Two-tone chain, Harmonics (2nd/3rd, dBc), IM3 (both products, dBc, TOI), Use M1 and M2 as tones | Spectrum Analyzer panel, 1:1 crop of y 244–1070 (1080×826) | 1080×1080 | 10 s | ≤5 MB |
-| `trs-04-single-sided.gif` | Single-sided fold, complex ADC probe, two-column config, Ref +60 dBm | Spectrum Analyzer panel, 1:1 | 1080×1080 | 8 s | ≤5 MB |
+| `trs-04-single-sided.gif` | Single-sided fold, complex ADC probe, two-column config, Ref +60 dBm | Spectrum Analyzer panel, 1:1 crop of y 26–906 (1080×880) | 1080×1080 | 8 s | ≤5 MB |
 | `trs-05-rf-budget.gif` | Named mode, horizontal chain, cascade, OOB/SNR verdicts | RF Budget + Receiver Requirements, 1:1 | 1080×1080 | 12 s | ≤5 MB |
 | `trs-06-parts.gif` | 62-part library, DSA, S-param splitter, in-place swap, refresh | Component Library + Node Editor, 1:1 | 1080×1080 | 10 s | ≤5 MB |
 | `trs-07-agent.gif` | Real MCP terminal beside the app: get/edit/library/budget/save | split: terminal + app, 1:1 crops | 1080×1080 | 8 s | ≤5 MB |
@@ -80,6 +80,9 @@ GIF_SERIES=${GIF_SERIES:-E:/Jaco/Projects/rf-sim/gif-series}
    compared at 1:1 on the readout text). trs-03 uses `max_colors=40` with the same paletteuse (3.60 MB).
    The overrides are `GIF_MAX_COLORS` and `GIF_DITHER` in `scripts/encode-gif.sh` in the GIF workspace,
    which defaults to the 256-colour Bayer chain.
+
+   trs-04 uses `max_colors=128` with `paletteuse=dither=bayer:bayer_scale=5` (3.74 MB; the default 256-colour
+   Bayer chain came to 4.47 MB, over the 4 MB gate). Its 128-colour frames were read at 1:1 on the readout and axis text.
 
    trs-03's 40-colour frames were read at 1:1 on the readout and table text, and 48 colours with no
    dither already came to 4.57 MB.
