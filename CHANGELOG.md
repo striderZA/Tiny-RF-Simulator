@@ -4,9 +4,13 @@
 
 - **The canvas notice is visible again** — the short message the Node Editor shows at its bottom-left after a removal ("Removed Amplifier · Ctrl+Z to undo") and after undo or redo ("Undo: …", "Redo: …") was drawn under the node canvas, so it was never seen. It now paints on the canvas itself, above the grid and the nodes, with the same text and Ctrl+Z hint.
 
+## [0.32.2] - 2026-11-29
+
 ### Changed
 
 - **PFB channel output is a real channel-relative spectrum** — the PFB's first Spectrum output now carries the active channel as a complex-baseband block centred on 0 Hz instead of an absolute-frequency slice of the input. Its bins span exactly the channel's output rate (`ratio · Fs / M`), derive their count from the channel's input-grid resolution (rounded, so 2x doubles the bin count at the same spacing), and fold input bins and tones with their filter weights; a tone at the channel centre reads 0 Hz, and an input edge tone folds to its alias. Noise stays a power spectral density on the new grid, so integrating the output bins reproduces the channel's weighted input-bin power, and a channel with fewer than two input bins still reads unavailable. The Spectrum Analyzer shifts a probed channel output back to the active channel centre for its trace, markers, peaks and readouts and marks the active channel on both PFB outputs.
+
+- **Agent and Test Flow report PFB channel frequencies as offsets** — on a PFB channel output (port 1) the agent `measure_port` tool reports its tone and peak frequencies as offsets from the active channel centre, and the Test Flow `peak_freq_Hz` metric does the same. The PFB full-band output (port 2) keeps absolute frequencies.
 
 - **PFB oversampling changes only the output rate** — **Sampling Ratio** 2x no longer widens the channel. A centre tone no longer appears about 6 dB down in both neighbouring channels, channel noise power no longer rises 3.01 dB, and the channel filter, ENBW and adjacent-channel rejection are the same as at 1x; only the channel output rate doubles. The Filter Calculator now names the bound PFB's ratio and states that its rejection basis is the same at 1x and 2x.
 
