@@ -147,7 +147,6 @@ target_link_libraries(app
         simulator::core
         simulator::signal_generator_widget
         simulator::pfb_channelizer_widget
-        simulator::iq_plot_widget
         simulator::spectrum_analyzer_widget
         simulator::spectrum_analyzer_engine
         simulator::network_analyzer_widget

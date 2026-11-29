@@ -52,7 +52,7 @@ const HelpSection sections[] = {
          "Ctrl+click a node body to probe that node's first output (it also multi-selects)",
          "Up to 4 probes supported, each with a distinct color (teal, orange, purple, blue)",
          "Toggle individual probe trace visibility in the Spectrum Analyzer legend",
-         "PFB Channelizer nodes produce IQ plots showing per-channel output",
+         "PFB Channelizer nodes show a channel overview and the selected channel's spectrum",
          "Each widget can be resized, docked, or hidden via the View menu",
          "Auxiliary panels (Receiver Requirements, RF Budget, Filter Calculator, Test Flow, "
          "Agent, this help, and Extensions) open docked in the Utility Space window beside the "

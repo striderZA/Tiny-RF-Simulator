@@ -6,7 +6,21 @@
 
 ### Changed
 
+- **PFB channel output is a real channel-relative spectrum** — the PFB's first Spectrum output now carries the active channel as a complex-baseband block centred on 0 Hz instead of an absolute-frequency slice of the input. Its bins span exactly the channel's output rate (`ratio · Fs / M`), derive their count from the channel's input-grid resolution (rounded, so 2x doubles the bin count at the same spacing), and fold input bins and tones with their filter weights; a tone at the channel centre reads 0 Hz, and an input edge tone folds to its alias. Noise stays a power spectral density on the new grid, so integrating the output bins reproduces the channel's weighted input-bin power, and a channel with fewer than two input bins still reads unavailable. The Spectrum Analyzer shifts a probed channel output back to the active channel centre for its trace, markers, peaks and readouts and marks the active channel on both PFB outputs.
+
+- **PFB oversampling changes only the output rate** — **Sampling Ratio** 2x no longer widens the channel. A centre tone no longer appears about 6 dB down in both neighbouring channels, channel noise power no longer rises 3.01 dB, and the channel filter, ENBW and adjacent-channel rejection are the same as at 1x; only the channel output rate doubles. The Filter Calculator now names the bound PFB's ratio and states that its rejection basis is the same at 1x and 2x.
+
+- **PFB channel views: overview and selected channel** — the **PFB Channels** window replaces the 4×4 Channelizer Grid. It shows one bar per channel, for all M channels fitted to the window width, above the selected channel's spectrum in dBm/Hz against offset from the channel centre. The nominal passband is shaded, and every tone is a stem that stays inside the axis, so a tone is never clipped. A channel with no noise estimate shows its tones, with a note. Changing the active channel or the sampling ratio resets the view.
+
+- **Live IQ window removed** — the PFB IQ Plot window and its `iq_plot` library are gone. Its trace was one static block repeated over time, not a signal, because the channelizer has no time-domain model. The **Show PFB Channels** checkbox in the PFB's Properties panel reopens the channel window.
+
 - **Spectrum Analyzer reference level reaches +60 dBm** — the **Ref (dBm)** field now accepts up to +60 dBm instead of +10 dBm, and the plot's Y axis follows it, so high-power chains can be viewed without clipping the top of the display. **Min level (dBm)** keeps its −174 to +10 dBm range, and the two fields cannot be driven into an inverted or blank axis: an edit that would put **Ref** at or below **Min level** (or **Min level** at or above **Ref**) is ignored until the other field is moved. The shared +10 dBm limit is unchanged for the signal generator and inspector tone amplitudes and for the receiver requirements input level.
+
+### Fixed
+
+- **PFB full-band output keeps input tone levels, and the PFB SNR ignores stopband leaks** — a tone on a channel edge (an even-M DFT bin, the default grid alignment) read 6.02 dB low in the full-band output, so a −30 dBm 0 Hz tone showed −36.02 dBm. Each covering channel's copy now has its response divided back out, so the full-band tone reads its input level. The full-band output is labelled **(channelized reconstruction)** in the Spectrum Analyzer legend and the inspector. The PFB SNR (node hover and inspector) counts only passband tones within `Fs/(2M)` of the channel centre, so an empty channel beside a strong tone reads unavailable (`--`) instead of a negative SNR, and the hover and inspector state the definition.
+
+- **PFB channel window titles follow their PFB** — a PFB's **PFB Channels** window was titled by its position in the list, so adding or removing a PFB renamed the other windows. Each title now carries the PFB's id and stays put.
 
 ## [0.32.1] - 2026-11-28
 

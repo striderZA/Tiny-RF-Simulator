@@ -156,52 +156,116 @@ The RF Simulator PFB channelizer supports a persisted `Sampling Ratio` control: 
 sampling, the default) or `2x` (oversampled). The value is clamped to `[1, 2]`, saved per PFB
 channelizer in project files, and defaults to `1x` when absent from a legacy file.
 
+Oversampling changes **only the channel output rate**. The analogue prototype, the channel
+spacing, the filter response, the channel ENBW, the adjacent-channel rejection, the per-channel
+noise power, and the full-band noise density are identical at both ratios.
+
 For an input stream at `Fs` split into `M` channels with spacing `Fs/M`:
 
 | Quantity | 1x (critical) | 2x (oversampled) |
 |---|---|---|
 | Channel output rate (`outputFs_Hz`) | `Fs / M` | `2 · Fs / M` |
-| Usable channel bandwidth | `Fs / M` | `2 · Fs / M` |
+| Channel spacing / filter basis | `Fs / M` | **unchanged** |
+| Nominal passband width (`±Fs / (2M)` half-width) | `Fs / M` | **unchanged** |
+| Channel support used by the engine model | `±Fs / M` | **unchanged** |
+| Channel ENBW | `(Fs/M) · ∫ H² dx` | **unchanged** |
+| Channel noise power, flat PSD | `PSD · ENBW` | **unchanged** |
+| Adjacent-channel rejection | `H(1.0)` of the prototype | **unchanged** |
 | Channel center `f_k` | `-Fs/2 + Fs/(2M) + k · Fs/M` | **unchanged** |
 | Full-band output rate | `Fs` | `Fs` |
 
-General form: `outputFs_Hz = ratio · Fs / M` and `channel_bw = ratio · Fs / M`, while every channel
-center stays at `-Fs/2 + Fs/(2M) + k · Fs/M`. The ratio scales the usable bandwidth and output rate,
-not the channel grid; wider per-channel inclusion supports overlap more at higher ratios.
+General form: `outputFs_Hz = ratio · Fs / M` and `channel_bw = Fs / M` at every ratio, while
+every channel center stays at `-Fs/2 + Fs/(2M) + k · Fs/M`. Equivalently, the channel decimation
+factor is `M / ratio`; the ratio buys output samples, not bandwidth.
 
 ### DC and DFT-bin tones
 
-At 1x, a DC or other DFT-bin tone `k·Fs/M` lands on a channel edge when M is even, so its reported level depends on the parity of M. For odd M, DC is a channel centre: a −30 dBm tone reads −30.00 dBm. For even M, DC is shared by the two channels either side. At the default K=8, β=8 each reads H(1/2) = −6.02 dB, so −36.02 dBm. Other K and β give a different edge level (K=1 gives about −0.4 to −3.4 dB; K=2 at β=0 gives −8.3 dB). The centres above are the contract; the grid is not moved to `k·Fs/M` to remove this effect.
+At 1x, a DC or other DFT-bin tone `k·Fs/M` lands on a channel edge when M is even, so its reported level depends on the parity of M. For odd M, DC is a channel centre: a −30 dBm tone reads −30.00 dBm. For even M, DC is shared by the two channels either side. At the default K=8, β=8 each reads H(1/2) = −6.02 dB, so −36.02 dBm. Other K and β give a different edge level (K=1 gives −3.41 dB at β=0 and −1.03 dB at β=8; K=2 at β=0 gives −8.34 dB). The centres above are the contract; the grid is not moved to `k·Fs/M` to remove this effect. This level is the same at 1x and 2x.
+
+The full-band output (Spectrum output 2) reads the input level for such a tone, so it does not inherit this edge loss; see [Full-band output](#full-band-output-spectrum-output-2).
 
 ### Implementation model and limitation
 
-The engine maps **input spectrum bins** into each channel using the shared prototype response: a bin
-is included when `|f_bin − f_k| <= channel_bw` and is weighted by
-`responseAt((f_bin − f_k)/channel_bw)`. Raising the ratio widens `channel_bw`, so more input bins
-fall inside each channel and the reported output rate/bandwidth grow. A full-band output that
-averages overlapping channel contributions keeps its flat PSD.
+The engine maps **input spectrum bins** into each channel using the shared prototype response: a
+bin is included when `|f_bin − f_k| <= channel_bw` and is weighted by
+`responseAt((f_bin − f_k)/channel_bw)`, with `channel_bw = Fs/M`. Raising the ratio therefore
+does not move a bin between channels and does not change any channel weight. A full-band output
+that averages overlapping channel contributions keeps its flat PSD.
 
 The engine also reports per-channel effective noise bandwidth as
-`ENBW = channel_bw × ∫_{-1}^{1} |H(x)|² dx`, the continuous integral of the
-prototype response over the channel. It does not depend on the input grid, and it
-includes the configured sampling ratio. Channel noise power is `ENBW × P̄`, where
+`ENBW = (Fs/M) × ∫_{-1}^{1} |H(x)|² dx`, the continuous integral of the
+prototype response over the channel. It does not depend on the input grid and
+does not depend on the sampling ratio. Channel noise power is `ENBW × P̄`, where
 `P̄` is the `|H|²`-weighted mean input PSD over the channel's grid support. For flat
 input noise density, channel noise power equals that density times the effective ENBW
-on any grid. A channel with fewer than two input bins has no usable estimate: its
+on any grid, at either ratio. A channel with fewer than two input bins has no usable estimate: its
 noise is NaN and reads as unavailable. The PFB properties inspector displays the
 active channel's integrated noise in dBm and its ENBW in MHz. Both PFB Spectrum
 outputs remain spectral densities (W/Hz), so the Spectrum Analyzer continues to
 display them integrated over its configured RBW.
 
-The PFB node-hover SNR uses the strongest tone on the active-channel output and
-compares it with that channel's integrated noise power. It is therefore
-independent of the Spectrum Analyzer's RBW; ordinary node SNR measurements
-continue to use the analyzer RBW.
+The PFB node-hover SNR and the inspector's **SNR** line use the strongest **passband** tone on the
+active-channel output, relative to that channel's integrated noise power. Passband means
+`|f − f_k| <= Fs/(2M)`, the nominal half channel with its edges included. A stopband leak of a
+neighbouring tone sits outside it and does not count, so an empty channel beside a strong tone reads
+unavailable (`--`) rather than a negative SNR. The SNR is independent of the Spectrum Analyzer's RBW;
+ordinary node SNR measurements continue to use the analyzer RBW.
 
-This is a **spectral model, not a temporal one**. It does not implement a time-domain oversampled
-polyphase/commutator path running at `2·Fs/M`, and it does not perform an `M/2`-stride polyphase
-overlap-add. "Oversampling" here is the frequency-domain equivalent only. Ratios above `2x` are
-unsupported, and polyphase synthesis/reconstruction remains out of scope (tracked in ROADMAP item 17).
+### Channel output spectrum
+
+The active channel's output (Spectrum output 1) is a genuine **channel-relative complex
+baseband spectrum**, not a slice of the input grid. Its frequencies are centred on 0 Hz in
+ascending FFT-shift order, its bin count is derived from the channel's input-grid resolution (rounded to an
+integer, so the spacing is close to but not always equal to the input spacing), and it
+spans exactly `outputFs_Hz = ratio · Fs / M`, so the bin count doubles at `2x`. Each input bin
+and tone in the channel's support folds into `[-outputFs/2, +outputFs/2)` with its prototype
+weight; a tone at the channel centre reads 0 Hz, and an input tone above the output Nyquist folds
+to its alias. Noise is a power spectral density (W/Hz) on that grid, so integrating the output
+bins reproduces the channel's weighted input-bin power. A channel with fewer than two input bins
+has no usable estimate: its output densities are unavailable (NaN) and the Power Meter reports
+the spectrum as invalid.
+
+The Spectrum Analyzer shifts a probed channel output back to its active channel centre before
+plotting and for its readouts, so the trace lines up with the input band and with the full-band
+output. The PFB window shows every channel's power as a bar and the selected channel's spectrum
+in dBm/Hz against offset from its centre; there is no IQ view, because the channelizer has no
+time-domain model. The window's contract is in [PFB channel views](#pfb-channel-views).
+
+### Full-band output (Spectrum output 2)
+
+The full-band output is a **channelized reconstruction**, not a copy of the input. It keeps the
+input's frequency grid, and:
+
+- **Tones are input-referred.** Each covering channel's copy of a tone has its prototype response
+  divided back out, so a tone reads the power it had at the input, including a tone on a channel
+  edge. When two input tones share a frequency, the stronger one is kept.
+- **Noise is the channel-filter average.** Each bin is the mean of the channel noise densities
+  (`ENBW / (Fs/M)` times the input PSD) of the channels that cover it. For a flat input this is the
+  input PSD times `∫|H(x)|² dx` over the channel, a fixed factor below the input PSD (about −0.6 dB at
+  the default M=32, K=8, β=8), not the input PSD itself.
+
+No synthesis filter bank runs, so this is a spectral view, not a time-domain reconstruction
+(ROADMAP item 17).
+
+### PFB channel views
+
+Each PFB has one **PFB Channels** window, titled `PFB Channels - PFB <id>` with the PFB's engine id. Open it with the PFB's **Show PFB Channels** checkbox in the Properties panel. Its visibility persists per PFB on Windows (`WindowState/PFBGrid_<id>`).
+
+- **Channel overview (top).** One bar per channel, placed at its centre frequency, for all M channels. The window width is split into M equal slots, so every channel fits and nothing scrolls. A bar is at least 1 px wide, so at large M neighbouring bars can overlap by under a pixel. The bar height is the channel power in dBm: integrated noise plus every filtered tone, stopband leaks included. With no noise estimate the bar shows the tones alone; with neither, the channel has no bar. A green bar is occupied (passband SNR at least 6 dB). The selected channel is outlined in orange, and a click selects the channel under the pointer.
+- **Selected channel (below).** x is the offset from the channel centre across `±Fs/M`. The nominal passband `±Fs/(2M)`, edges included, is shaded. y is in **dBm/Hz**, which does not depend on the input grid's bin width. The solid trace is the input PSD through the channel weights, one point per input bin. The dashed curve is the mean input PSD times `|H|²`. Each tone is a stem at its power divided by the channel ENBW, so the stem integrates back to the tone power over the ENBW.
+- **Readouts.** The channel index and centre, integrated power, noise, strongest passband tone, passband SNR, and ENBW. A channel without a noise estimate says that its power is the tones alone.
+- **Y ranges.** The overview range covers every finite channel power. The spectrum range covers every finite trace, reference, and stem value, so no tone is clipped. Its bottom sits at most 80 dB below its top, and its span is at least 10 dB.
+- **Reset.** The view is rebuilt when the engine id, M, K, β, Fs, sampling ratio, active channel, the input, or the engine's output generation changes. Changing the active channel or the ratio resets the view once; an unchanged frame rebuilds nothing.
+- **Full-band output.** The PFB window draws only the channel's own data. The full-band output (output 2) is drawn in the Spectrum Analyzer, where an orange **Active Ch** trace marks the active channel's `±Fs/(2M)` band on both PFB outputs.
+
+### Limitations
+
+- **Spectral model, not temporal.** `Sampling Ratio` sets the declared channel output rate only. There is no time-domain commutator at `2·Fs/M` and no `M/2`-stride polyphase overlap-add.
+- **Ratio range.** The ratio is clamped to `[1, 2]`. Ratios above 2x are unsupported.
+- **No synthesis.** Output 2 is a spectral reconstruction, not a time-domain one. Polyphase synthesis is out of scope (ROADMAP item 17).
+- **No IQ or time view.** The PFB has no time-domain model, so the IQ window was removed (ROADMAP items 15 and 17).
+- **Thin channels.** A channel with fewer than two input bins has no noise estimate: its noise, SNR and occupancy are unavailable, its power is the tones alone, and its output 1 noise is NaN.
+- **Edge tones.** At the default K=8, β=8, a DFT-bin tone on an even-M channel edge reads −6.02 dB in each neighbouring channel of output 1. Output 2 reads the input level.
 
 ---
 

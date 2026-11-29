@@ -29,7 +29,7 @@ constexpr double kDbMargin = 0.1;
 // again, so a panel opened before any probe point is selected -- or a sweep
 // changed afterwards -- keeps the range that was current then and squeezes the
 // traces into a corner. Frame the axes on the current data every frame
-// instead, as SpectrumAnalyzerWidget and IQPlotWidget do.
+// instead, as SpectrumAnalyzerWidget does.
 PlotLimits plotLimitsFor(const std::vector<double> &freqs, const std::vector<double> &gain,
                          const std::vector<double> &nf) {
     PlotLimits limits;

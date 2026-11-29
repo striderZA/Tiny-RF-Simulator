@@ -12,6 +12,8 @@
 struct PFBChannel {
     int channel_index;
     double center_freq_Hz;
+    // Channel support radius (Hz): Fs/M at every sampling ratio; bins and
+    // tones within this radius are included.
     double bandwidth_Hz;
 
     std::vector<int> bin_indices;
@@ -21,14 +23,23 @@ struct PFBChannel {
     // Continuous ENBW (Hz): channel width x int_{-1}^{1} |H|^2 dx. Independent of the input grid.
     double enbw_Hz = 0.0;
     std::vector<Spectrum::Tone> tones;
+    // |H| of the channel response at each entry of tones, in the same order. OUT2
+    // divides it back out so its tones read the level they had at the input.
+    std::vector<double> tone_weights;
 };
+
+// Strongest passband tone of one channel relative to its integrated noise power (dB). Passband
+// means |offset| <= Fs/(2M), edges included. Unavailable (nullopt) when the channel has no
+// passband tone or no finite positive noise. The engine's active-channel SNR and the view model
+// both use it.
+std::optional<double> passbandSNRdB(const PFBChannel &channel);
 
 struct PFBConfig {
     int M = 32;
     int K = 8;
     double Fs_Hz = 0.0;
     double beta = 8.0;
-    int sampling_ratio = 1;
+    int sampling_ratio = 1; // Output-rate multiplier only; never widens the channel.
 };
 
 class PFBChannelizerEngine : public ComponentEngineBase {
@@ -59,6 +70,7 @@ class PFBChannelizerEngine : public ComponentEngineBase {
     double kaiserBeta() const { return m_cfg.beta; }
     int samplingRatio() const { return m_cfg.sampling_ratio; }
     int activeChannel() const { return m_active_channel; }
+    const PfbFilterDesign &prototype() const { return m_design; }
     double fs_Hz() const { return m_cfg.Fs_Hz; }
     double outputFs_Hz() const {
         return m_cfg.Fs_Hz > 0.0 ? m_cfg.Fs_Hz * static_cast<double>(m_cfg.sampling_ratio) / m_cfg.M
@@ -66,8 +78,10 @@ class PFBChannelizerEngine : public ComponentEngineBase {
     }
     const std::vector<PFBChannel> &channels() const { return m_channels; }
 
-    // Strongest finite active-channel tone relative to the channel's integrated
-    // noise power. Unavailable when the channel has no finite tone or noise.
+    // Strongest passband tone on the active channel relative to its integrated noise
+    // power. Passband means |offset| <= Fs/(2M) (the nominal half channel, edges
+    // included), so a neighbour's stopband leak never counts. Unavailable when the
+    // channel has no passband tone or no finite noise.
     std::optional<double> computeActiveChannelSNRdB() const;
 
     double activeChannelCenter_Hz() const {
@@ -104,7 +118,6 @@ class PFBChannelizerEngine : public ComponentEngineBase {
     uint64_t m_tone_index_generation = 0;
     double m_cached_Fs_Hz = 0;
     int m_cached_K = 0;
-    int m_cached_sampling_ratio = 0;
     double m_cached_beta = 0.0;
     bool m_fs_from_input = false;
 

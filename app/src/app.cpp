@@ -231,8 +231,12 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     m_graph_widget->onNodeHover = [this](int id) {
         NodeHoverInfo info;
         info.summary = m_circuit_runtime.components().hoverSummary(id);
-        if (IComponentEngine *component = m_circuit_runtime.components().find(id))
-            info.snr_dB = computeOutputSnr(*component, 0, m_spectrum_engine).snr_dB;
+        if (IComponentEngine *component = m_circuit_runtime.components().find(id)) {
+            const OutputSnr snr = computeOutputSnr(*component, 0, m_spectrum_engine);
+            info.snr_dB = snr.snr_dB;
+            if (snr.basis == SnrBasis::PfbChannel)
+                info.snr_note = "Active channel: strongest passband tone / integrated noise";
+        }
         return info;
     };
 
@@ -260,9 +264,8 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
         return swapLibraryPart(graph_node_id, definition);
     };
 
-    m_inspector_panel->setViewToggles({&m_show_log, &m_show_spectrum, &m_show_properties,
-                                       nullptr, // iq_plot (per-PFB toggles used instead)
-                                       &m_show_node_editor});
+    m_inspector_panel->setViewToggles(
+        {&m_show_log, &m_show_spectrum, &m_show_properties, &m_show_node_editor});
     m_inspector_panel->onParamChange = [this]() {
         markDirty();
         // A drawer can write while nothing it can name is selected (the group was just ungrouped,
@@ -625,8 +628,8 @@ std::string RfSimulatorApp::swapLibraryPart(int graph_node_id,
     const std::vector<int> instrument_pins = {m_na_engine.pointAPin(), m_na_engine.pointBPin(),
                                               m_power_meter_widget->sourcePin()};
     // The successor is a new engine under a new graph node, so sync() builds its views with the
-    // defaults for a new PFB. Read the IQ Plot and Grid visibility set on the predecessor first.
-    const auto visibility = m_pfb_views.visibilityFor(graph_node_id);
+    // defaults for a new PFB. Read the PFB Channels visibility set on the predecessor first.
+    const auto visibility = m_pfb_views.gridVisibilityFor(graph_node_id);
     // One record: the swap and the canvas spot the successor inherits.
     m_editor_commands.beginEditGroup("Change component");
     EditGroupGuard group(m_editor_commands);
@@ -636,7 +639,7 @@ std::string RfSimulatorApp::swapLibraryPart(int graph_node_id,
         return swap.error;
 
     if (visibility)
-        m_pfb_views.setVisibilityFor(swap.new_graph_node_id, *visibility);
+        m_pfb_views.setGridVisibilityFor(swap.new_graph_node_id, *visibility);
 
     const auto moved = [&swap](int pin) {
         const auto it = swap.pin_map.find(pin);
@@ -1742,6 +1745,10 @@ void RfSimulatorApp::update_dsp() {
                     label = node.label + " OUT";
                     if (ps.output_index > 0)
                         label += std::to_string(ps.output_index + 1);
+                    if (ps.output_index == 1 &&
+                        dynamic_cast<const PFBChannelizerEngine *>(
+                            m_circuit_runtime.components().find(node.node_id)))
+                        label += " (channelized reconstruction)";
                     break;
                 }
             }
@@ -1766,8 +1773,7 @@ void RfSimulatorApp::update_dsp() {
     std::vector<PFBChannelizerEngine *> pfb_vec(pfb_ptrs.begin(), pfb_ptrs.end());
     m_spectrum_widget->setPFBs(pfb_vec);
     m_inspector_panel->setPFBs(pfb_vec);
-    m_inspector_panel->setPFBWindowVisibility(&m_pfb_views.iqVisibility(),
-                                              &m_pfb_views.gridVisibility());
+    m_inspector_panel->setPFBWindowVisibility(&m_pfb_views.gridVisibility());
 }
 
 namespace {

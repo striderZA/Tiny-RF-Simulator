@@ -8,6 +8,7 @@ set(TEST_SOURCES
     test_touchstone.cpp
     test_adc.cpp
     test_pfb.cpp
+    test_pfb_channelizer_widget.cpp
     test_bench_dsp.cpp
     test_bench_groups.cpp
     test_ideal_filter.cpp
@@ -20,7 +21,6 @@ set(TEST_SOURCES
     test_amplifier_sparam.cpp
     test_ideal_filter_sparam.cpp
     test_equalizer.cpp
-    test_iq_plot.cpp
     test_nonlinear_p1db.cpp
     test_amplifier_p1db.cpp
     test_layout_manager.cpp
@@ -55,7 +55,6 @@ add_executable(tests ${TEST_SOURCES})
 target_link_libraries(tests PRIVATE
     Catch2::Catch2WithMain
     ${TEST_ENGINE_LIBS}
-    simulator::iq_plot_widget
     simulator::app
     simulator::layout
 )
@@ -291,6 +290,13 @@ add_standalone_test(test_issue42_multi_output
     LIBS simulator::app
 )
 
+# PFB channel window titles keyed by engine id (app-level ImGui frame).
+add_standalone_test(test_pfb_view_manager
+    SOURCES test_pfb_view_manager.cpp
+    LIBS simulator::app
+)
+set_tests_properties(test_pfb_view_manager PROPERTIES RUN_SERIAL TRUE)
+
 add_standalone_test(test_component_dispatch
     SOURCES test_component_dispatch.cpp
     LIBS simulator::app
@@ -333,7 +339,7 @@ add_standalone_test(test_issue48_json_loader
     LIBS simulator::app
 )
 # Issue #200 app-level swap side effects: the Network Analyzer and Power Meter pins follow the
-# successor, and a PFB keeps its IQ Plot and Grid visibility. Constructs RfSimulatorApp, which
+# successor, and a PFB keeps its PFB Channels visibility. Constructs RfSimulatorApp, which
 # writes the shared exe-relative app.ini, so run it serially.
 add_standalone_test(test_component_swap_app
     SOURCES test_component_swap_app.cpp
@@ -423,6 +429,15 @@ set_tests_properties(test_extensions test_issue45_extension_trust
 # MinGW-w64 registration ceiling.
 add_standalone_test(test_pfb_sampling_ratio
     SOURCES test_pfb_sampling_ratio.cpp
+    LIBS simulator::pfb_channelizer_engine simulator::node_graph_engine
+)
+
+# UI-free PFB channel view model: unit conversion, x/y mapping, tone visibility in the y range,
+# occupancy, the M=2048 overview, and the reset key. Standalone for the MinGW-w64 registration
+# ceiling (see tests/AGENTS.md).
+add_standalone_test(test_pfb_channel_view
+    SOURCES test_pfb_channel_view.cpp test_pfb_channel_view_tones.cpp test_pfb_channel_view_reset.cpp
+            test_pfb_channel_view_overview.cpp test_pfb_channel_view_layout.cpp
     LIBS simulator::pfb_channelizer_engine simulator::node_graph_engine
 )
 

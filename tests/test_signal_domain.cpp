@@ -658,7 +658,9 @@ TEST_CASE("ADC to PFB carries one selected complex tone", "[domain][adc][pfb]") 
 
     REQUIRE(pfb.node().outputs[0].is_complex_baseband);
     REQUIRE(pfb.node().outputs[0].tones.size() == 1);
-    REQUIRE(pfb.node().outputs[0].tones[0].freq_Hz == Approx(7.8125e6).margin(1.0));
+    // The channel output is channel-relative: the tone sat on channel 16's
+    // centre, so it reads 0 Hz offset there (the full-band output keeps 7.8125 MHz).
+    REQUIRE(pfb.node().outputs[0].tones[0].freq_Hz == Approx(0.0).margin(1e-6));
     REQUIRE(pfb.node().outputs[0].tones[0].power_dBm == Approx(-20.0 - 10.0 * std::log10(2.0)));
     REQUIRE(pfb.node().outputs[0].tones[0].phase_deg == Approx(30.0));
 

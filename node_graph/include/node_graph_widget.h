@@ -25,6 +25,8 @@ struct ImNodesEditorContext;
 struct NodeHoverInfo {
     std::string summary;
     std::optional<double> snr_dB;
+    // Optional line under the SNR row that names what the SNR measures (set for PFB channels).
+    std::string snr_note;
 };
 
 struct NodeGraphBounds {

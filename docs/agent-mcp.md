@@ -58,7 +58,7 @@ Read-only — they never change the project and never create a checkpoint:
 
 - `circuit_get` and `component_get` — the circuit, its components, positions, parameters, and the Network Analyzer settings.
 - `component_types` and `library_search` — registered types with their fields, and library parts by part number, manufacturer, or description.
-- `measure_port` — total power, peak, noise floor, tones, and SNR at one output port, with an optional trace.
+- `measure_port` — total power, peak, noise floor, tones, and SNR at one output port, with an optional trace. On a PFB channel output (port 1) the tone and peak frequencies are offsets from the active channel centre; the PFB full-band output (port 2) keeps absolute frequencies and reports input-referred tone levels, so a tone reads its input level, and its SNR is the analyzer's RBW measurement.
 - `receiver_measure` — output-power and IIP3 sweeps between two points; repeat the call while it reports `in_progress`.
 - `requirements_get`, `budget_get`, `budget_cascade` — the receiver requirements, the budget and each mode's predicted verdicts, and one mode's per-frequency cascade.
 - `data_file_read` — samples from an S-parameter file a component or library part already references.

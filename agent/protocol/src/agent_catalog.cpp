@@ -954,7 +954,8 @@ const std::vector<AgentToolDefinition> &agentToolCatalog() {
             "measure_port", "Measure Port",
             "Measure an output port's power, tones, noise, SNR, and optional trace. For "
             "real-domain signals, the reported single-sided tone power is 3.01 dB above the "
-            "spectrum analyzer's displayed peak.",
+            "spectrum analyzer's displayed peak. On a PFB channel output (port 1) tone and "
+            "peak frequencies are offsets from the active channel centre.",
             inputSchema(
                 properties(
                     {{"epoch", integerSchema("Epoch from the latest circuit read.", 0)},

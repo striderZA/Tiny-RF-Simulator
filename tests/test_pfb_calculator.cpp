@@ -7,7 +7,10 @@
 #include "imnodes.h"
 #include "implot.h"
 #include "pfb_channelizer_engine.h"
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+
+using Catch::Approx;
 
 struct PfbCalculatorImGuiFixture {
     PfbCalculatorImGuiFixture() {
@@ -90,4 +93,54 @@ TEST_CASE_METHOD(PfbCalculatorImGuiFixture, "PFB calculator verdict uses the far
     calculator.draw("Filter Calculator");
     ImGui::Render();
     REQUIRE(calculator.verdict() == RejectionStatus::Within10Db);
+}
+
+TEST_CASE_METHOD(PfbCalculatorImGuiFixture,
+                 "PFB calculator basis follows the selected PFB sampling ratio",
+                 "[pfb_calculator]") {
+    NodeGraphEngine graph;
+    ViewManager views;
+    ComponentRegistry components(graph, views);
+    auto &pfb = components.add<PFBChannelizerEngine>(100, graph);
+    PfbCalculatorWidget calculator(components);
+
+    ImGui::NewFrame();
+    calculator.draw("Filter Calculator");
+    ImGui::Render();
+    REQUIRE(calculator.basisSamplingRatio() == 1);
+    const RejectionStatus critical_verdict = calculator.verdict();
+
+    // The ratio can change in the inspector while the calculator stays open;
+    // the panel must follow it without a retarget.
+    pfb.setSamplingRatio(2);
+    ImGui::NewFrame();
+    calculator.draw("Filter Calculator");
+    ImGui::Render();
+    REQUIRE(calculator.basisSamplingRatio() == 2);
+    REQUIRE(calculator.verdict() == critical_verdict);
+}
+
+TEST_CASE("PFB calculator rejection basis matches the engine at 2x", "[pfb_calculator]") {
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    pfb.setChannelCount(32);
+    pfb.setTapsPerBranch(8);
+    pfb.setKaiserBeta(8.0);
+    pfb.setSamplingRatio(2);
+
+    Spectrum in;
+    in.frequencies.resize(401);
+    for (int i = 0; i < 401; ++i)
+        in.frequencies[i] = -200e6 + static_cast<double>(i) * 1e6;
+    in.noise_total_W.assign(in.frequencies.size(), 1e-20);
+    in.fs_Hz = 400e6;
+    in.tones.push_back({6.25e6, -30.0, 0.0}); // channel 16 centre
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+
+    const double engine_adjacent_db =
+        pfb.channels().at(17).tones.at(0).power_dBm - pfb.channels().at(16).tones.at(0).power_dBm;
+    const auto metrics = computePfbMetrics(PfbFilterDesign(32, 8, 8.0));
+    REQUIRE(metrics.adjacent_rejection_db < -80.0);
+    REQUIRE(engine_adjacent_db == Approx(metrics.adjacent_rejection_db).margin(0.01));
 }
