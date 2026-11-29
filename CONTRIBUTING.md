@@ -64,7 +64,7 @@ User documentation is a flat folder of plain Markdown pages under `docs/`, brows
 
 - **When to update:** any user-visible change: menus, panels, parameters, behavior, file formats, or what the release archives contain. Update the matching page in the same PR. A new page needs a link from `docs/README.md`; the gate fails until it has one.
 - **Style:** strictly vanilla Markdown — no YAML frontmatter, no generator-specific syntax such as admonitions or attribute lists — so a generator can be wrapped around the folder later without touching content. Relative `.md` links only.
-- **Gate:** `python scripts/check-docs-links.py docs` must exit 0. It resolves every relative link target, checks `#anchor` fragments against GitHub heading slugs, and requires every top-level page to be linked from `docs/README.md`.
+- **Gate:** `python scripts/check-docs-links.py docs` must exit 0. It resolves every relative link target, checks `#anchor` fragments against GitHub heading slugs, requires every top-level page to be linked from `docs/README.md`, and fails on an absolute path to a person's machine in any tracked Markdown file (drive-letter, POSIX root, or UNC path). Write a relative path or a `<placeholder>` instead; its self-test is `python scripts/test-check-docs-links.py`.
 - **CI:** pushes to `master` that change the docs run the same gate in `.github/workflows/docs.yml` as a lint. Nothing is ever published from the repo.
 - README demo videos must be GitHub `user-attachments` URLs in a raw `<video src="…" controls></video>` tag: GitHub renders no player for a repository-hosted `.mp4` (the tag is stripped from the rendered page) or for a Markdown `![](attachment-url)` reference (it renders as a broken image). Video sources such as `assets/*.mkv` stay local and are gitignored; GitHub accepts `.mp4`/`.mov`/`.webm` attachments only, capped at 10 MB for videos on a free-plan repository.
 - **Commit subjects:** `docs: ...` for pages, `ci(docs): ...` for the workflow.
@@ -91,6 +91,7 @@ bash scripts/format.sh --check   # CI-equivalent formatting (also enforced by th
 cmake --build build
 ctest --test-dir build --output-on-failure
 python scripts/check-docs-links.py docs          # user docs broken-link gate
+python scripts/test-check-docs-links.py          # gate self-test (offline)
 ```
 
 ### Release Process

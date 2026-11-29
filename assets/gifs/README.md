@@ -4,9 +4,9 @@ Finished GIFs for the Tiny RF Simulator promo series live here: eight square fea
 and one landscape hero, covering every user-visible feature since v0.28.2. Each GIF is produced
 from a capture of the real app — never from a rebuilt UI.
 
-The source workspace (HyperFrames projects, raw captures, masters) lives outside this repository
-at `E:/Jaco/Projects/rf-sim/gif-series` (`$GIF_SERIES` below). Only the finished GIFs and this
-README are committed here.
+The source workspace (HyperFrames projects, raw captures, masters) lives outside this repository,
+as an uncommitted sibling checkout at `../gif-series` (relative to the repository root). You choose
+its location and point `$GIF_SERIES` at it. Only the finished GIFs and this README are committed here.
 
 ## Deliverables
 
@@ -32,11 +32,17 @@ deliverable. Crops are padded with the frame background when the panel is narrow
 
 ## Regeneration
 
-Set the workspace path once (it is outside this repository and is not committed):
+Run the commands in this section from the repository root. Episode commands run in a subshell,
+`( cd DIR && COMMAND )`, so the shell returns to the repository root after each one. The workspace
+is an uncommitted sibling checkout at `../gif-series`; if you keep it elsewhere, set `GIF_SERIES` to
+its absolute path. The default is worked out when the command runs, so no machine path is written here:
 
 ```bash
-GIF_SERIES=${GIF_SERIES:-E:/Jaco/Projects/rf-sim/gif-series}
+GIF_SERIES=${GIF_SERIES:-$(cd ../gif-series && (pwd -W 2>/dev/null || pwd))}
 ```
+
+`pwd -W` prints the Windows form of the directory, which `pwsh` needs under Git Bash; Linux and macOS fall
+back to plain `pwd`.
 
 1. Capture the raw footage. The harness cleans `app.ini`/`rf_simulator_layout.ini`, launches the
    app from the repository root, sets the series UI font (IoskeleyMonoTerm Nerd Font Mono, Medium,
@@ -55,18 +61,18 @@ GIF_SERIES=${GIF_SERIES:-E:/Jaco/Projects/rf-sim/gif-series}
 2. Author or update the episode in `$GIF_SERIES/episodes/<number>-<slug>/` and check it:
 
    ```bash
-   cd "$GIF_SERIES/episodes/02-markers"
-   npm run check
+   (cd "$GIF_SERIES/episodes/02-markers" && npm run check)
    ```
 
 3. Render the MP4 master (full chroma for UI text) and encode the GIF:
 
    ```bash
-   npx --yes hyperframes@0.9.63 render --quality delivery --fps 30 \
-     --video-frame-format png --chroma-subsampling 444 \
-     --output ../../renders/trs-02-master.mp4
-   bash "$GIF_SERIES/scripts/encode-gif.sh" \
-     ../../renders/trs-02-master.mp4 ../../renders/trs-02-markers.gif 1080:1080
+   (cd "$GIF_SERIES/episodes/02-markers" &&
+    npx --yes hyperframes@0.9.63 render --quality delivery --fps 30 \
+      --video-frame-format png --chroma-subsampling 444 \
+      --output ../../renders/trs-02-master.mp4 &&
+    bash "$GIF_SERIES/scripts/encode-gif.sh" \
+      ../../renders/trs-02-master.mp4 ../../renders/trs-02-markers.gif 1080:1080)
    ```
 
    The default encoder is: Lanczos scale, `palettegen=stats_mode=diff:max_colors=256`,
@@ -92,11 +98,12 @@ GIF_SERIES=${GIF_SERIES:-E:/Jaco/Projects/rf-sim/gif-series}
    start at 0.2 s in an 8.2 s root) so the renderer's first painted frame is not used:
 
    ```bash
-   npx --yes hyperframes@0.9.63 render --format png-sequence --fps 30 \
-     --video-frame-format png --output ../../renders/seq
-   ffmpeg -framerate 30 -start_number 7 -i ../../renders/seq/frame_%06d.png -an \
-     -vf "fps=20,scale=1080:1080:flags=lanczos,format=rgb24,split[s0][s1];[s0]palettegen=stats_mode=diff:max_colors=256[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" \
-     -loop 0 ../../renders/trs-01-editing.gif
+   (cd "$GIF_SERIES/episodes/01-editing" &&
+    npx --yes hyperframes@0.9.63 render --format png-sequence --fps 30 \
+      --video-frame-format png --output ../../renders/seq &&
+    ffmpeg -framerate 30 -start_number 7 -i ../../renders/seq/frame_%06d.png -an \
+      -vf "fps=20,scale=1080:1080:flags=lanczos,format=rgb24,split[s0][s1];[s0]palettegen=stats_mode=diff:max_colors=256[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" \
+      -loop 0 ../../renders/trs-01-editing.gif)
    ```
 
    Frame 7 is the 0.2 s trim and frames 7-246 are the 8.0 s. The seam is exact only on this path:

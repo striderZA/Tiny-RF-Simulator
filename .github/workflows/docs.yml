@@ -3,7 +3,7 @@ name: Docs
 on:
   push:
     branches: [master]
-    paths: [docs/**, scripts/check-docs-links.py, .github/workflows/docs.yml]
+    paths: [docs/**, "**/*.md", scripts/check-docs-links.py, scripts/test-check-docs-links.py, .github/workflows/docs.yml]
   workflow_dispatch:
 
 permissions:
@@ -21,3 +21,5 @@ jobs:
           python-version: "3.13"
       - name: Broken-link gate
         run: python scripts/check-docs-links.py docs
+      - name: Gate self-test
+        run: python scripts/test-check-docs-links.py
