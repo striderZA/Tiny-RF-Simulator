@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Broken-link gate for the plain-Markdown user documentation.
+"""Broken-link and absolute-path gate for the Markdown documentation.
 
 Checks every Markdown file under the docs root (default: docs/):
 
@@ -7,6 +7,11 @@ Checks every Markdown file under the docs root (default: docs/):
   - "#anchor" fragments on Markdown targets match a heading in that file,
     using GitHub's heading slug rules,
   - every page directly under the docs root is linked from README.md.
+
+It also fails on an absolute path to a machine in any tracked Markdown file
+(git ls-files, generated openwiki/ excluded): a drive-letter path, a POSIX
+root path at the start of a line or after whitespace, or a UNC path, unless
+it starts with an entry of ALLOWED_ABSOLUTE_PREFIXES.
 
 External URLs (http, https, mailto) are not checked. The script has no
 dependencies beyond the Python standard library. Exits 0 when every check
@@ -17,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import unquote
@@ -30,6 +36,29 @@ EXTERNAL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 CODE_SPAN_RE = re.compile(r"`([^`]*)`")
 LINK_TEXT_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+# Machine-wide locations a doc may name. Matched case-insensitively with "\"
+# read as "/", as a prefix that must end at a path boundary (the end of the
+# path, or a character other than a letter, digit, "_", "." or "-"). C:/mingw64
+# is the conventional MinGW-w64 prefix that CONTRIBUTING.md and CHANGELOG.md
+# name. Keep this list short; a person's folder never belongs on it.
+ALLOWED_ABSOLUTE_PREFIXES = (
+    "C:/Windows",
+    "C:/Program Files",
+    "C:/mingw64",
+    "/usr/bin",
+    "/usr/local/bin",
+    "/etc",
+    "/tmp",
+)
+# Absolute-path shapes: a drive-letter path anywhere, a POSIX root path at the
+# start of a line or after whitespace, and a UNC share path.
+ABSOLUTE_PATH_RES = (
+    re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]"),
+    re.compile(r"(?:^|(?<=\s))/[A-Za-z][\w.-]*/"),
+    re.compile(r"\\\\[A-Za-z0-9._-]+\\"),
+)
+PATH_TOKEN_RE = re.compile(r"[^\s`'\"<>()\[\]{}|,;]*")
 
 
 def github_slug(heading: str) -> str:
@@ -75,6 +104,60 @@ def strip_fragment(target: str) -> tuple[str, str]:
         path, fragment = target.split("#", 1)
         return path, unquote(fragment)
     return target, ""
+
+
+def _allowed_prefix(text: str) -> bool:
+    """True when text starts with an allowlisted prefix at a path boundary."""
+    norm = text.replace("\\", "/").lower()
+    for prefix in ALLOWED_ABSOLUTE_PREFIXES:
+        if norm.startswith(prefix.lower()):
+            after = norm[len(prefix) : len(prefix) + 1]
+            if not after or not (after.isalnum() or after in "_.-"):
+                return True
+    return False
+
+
+def absolute_paths_in_line(line: str) -> list[str]:
+    """Return the absolute paths on one line that are not allowlisted."""
+    found: list[str] = []
+    for pattern in ABSOLUTE_PATH_RES:
+        for match in pattern.finditer(line):
+            text = line[match.start() :]
+            if not _allowed_prefix(text):
+                found.append(PATH_TOKEN_RE.match(text).group(0))
+    return found
+
+
+def tracked_markdown() -> list[Path]:
+    """Tracked Markdown files in the working directory, minus generated openwiki/."""
+    result = subprocess.run(
+        ["git", "ls-files", "-z", "--", "*.md", ":!openwiki/**"],
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace").strip()
+        raise OSError(f"git ls-files failed: {detail}")
+    names = result.stdout.decode("utf-8").split("\0")
+    return [Path(name) for name in names if name]
+
+
+def absolute_path_errors(files: list[Path]) -> list[str]:
+    """One problem line per absolute machine path in the given Markdown files."""
+    errors: list[str] = []
+    for path in files:
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError) as exc:
+            errors.append(f"{path}: cannot read ({exc})")
+            continue
+        for lineno, line in enumerate(lines, 1):
+            for token in absolute_paths_in_line(line):
+                errors.append(
+                    f"{path.as_posix()}:{lineno}: absolute path '{token}' names a "
+                    "machine; use a path relative to the repository or a <placeholder>"
+                )
+    return errors
 
 
 def check(root: Path) -> list[str]:
@@ -166,13 +249,20 @@ def main() -> int:
         return 1
 
     errors = check(root)
+    try:
+        errors += absolute_path_errors(tracked_markdown())
+    except OSError as exc:
+        errors.append(f"tracked Markdown: {exc}")
     if errors:
         for error in errors:
             print(error, file=sys.stderr)
         print(f"docs link check: FAILED ({len(errors)} problem(s))", file=sys.stderr)
         return 1
     pages = len(list(root.rglob("*.md")))
-    print(f"docs link check: OK ({pages} Markdown files, all links resolve)")
+    print(
+        f"docs link check: OK ({pages} Markdown files, all links resolve, "
+        "no absolute machine paths)"
+    )
     return 0
 
 
