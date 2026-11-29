@@ -149,6 +149,17 @@ class TrackedMarkdownGateTest(unittest.TestCase):
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_leak_inside_fenced_code_block_fails(self) -> None:
+        # The path guard reads every line, fenced or not: the leaked line was a shell command.
+        self.write(
+            "assets/gifs/README.md",
+            "```bash\nGIF_SERIES=${GIF_SERIES:-E:/Jaco/Projects/rf-sim/gif-series}\n```\n",
+        )
+        self.track("docs/README.md", "assets/gifs/README.md")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("assets/gifs/README.md:2", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
