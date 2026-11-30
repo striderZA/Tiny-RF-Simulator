@@ -139,6 +139,9 @@ void AgentApi::noteProjectReplaced(AgentReplacementCause cause,
     case AgentReplacementCause::Reverted:
         m_last_replacement_cause = "reverted";
         break;
+    case AgentReplacementCause::SwitchedGraph:
+        m_last_replacement_cause = "switched_graph";
+        break;
     }
     m_undone_summaries = std::move(undone_summaries);
     m_flow_latch_message.clear();

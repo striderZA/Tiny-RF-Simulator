@@ -266,9 +266,17 @@ class AgentTestFlowRunTask final : public IAgentCallTask {
     AgentTestFlowRunTask(AgentApi &api, FlowSpec spec, std::uint64_t epoch)
         : m_api(api), m_epoch(epoch), m_revision(api.m_context.commands.revision()),
           m_session(spec, api.m_context.runtime.components().all(), api.m_context.runtime.graph()),
-          m_encoded_rows(Json::array()) {}
+          m_encoded_rows(Json::array()) {
+        ++m_api.m_flow_run_active;
+    }
 
-    ~AgentTestFlowRunTask() override { cancel(); }
+    // Destructor-only decrement: the destructor runs on every teardown path
+    // (completion, cancel(), the server's cancelWithResult + reset), so a
+    // decrement in cancel() or advance() would double-decrement.
+    ~AgentTestFlowRunTask() override {
+        --m_api.m_flow_run_active;
+        cancel();
+    }
 
     std::optional<AgentToolResult> advance(std::chrono::steady_clock::duration budget) override {
         if (m_complete)
