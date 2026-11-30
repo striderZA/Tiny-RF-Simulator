@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <string>
 
 // Shared presentation primitives for the Receiver Requirements and RF Budget views. Everything
 // here is non-interactive: a badge or a hint consumes a fixed amount of space and submits no
@@ -79,16 +80,26 @@ inline void statusBadge(ReceiverRequirementStatus status, const char *tooltip = 
         ImGui::SetTooltip("%s", tooltip);
 }
 
+// The observed range of a metric as text, or "-" when nothing was measured.
+inline std::string observedString(const ReceiverMetricEvaluation &metric, const char *unit) {
+    if (!metric.observed_min || !metric.observed_max)
+        return "-";
+    char text[96];
+    if (*metric.observed_min == *metric.observed_max)
+        std::snprintf(text, sizeof(text), "%.3f %s", *metric.observed_min, unit);
+    else
+        std::snprintf(text, sizeof(text), "%.3f to %.3f %s", *metric.observed_min,
+                      *metric.observed_max, unit);
+    return text;
+}
+
 // The observed range of a metric, or a dash when nothing was measured.
 inline void observedText(const ReceiverMetricEvaluation &metric, const char *unit) {
     if (!metric.observed_min || !metric.observed_max) {
         ImGui::TextDisabled("-");
         return;
     }
-    if (*metric.observed_min == *metric.observed_max)
-        ImGui::Text("%.3f %s", *metric.observed_min, unit);
-    else
-        ImGui::Text("%.3f to %.3f %s", *metric.observed_min, *metric.observed_max, unit);
+    ImGui::TextUnformatted(observedString(metric, unit).c_str());
 }
 
 // A status pill that also explains its worst case on hover.

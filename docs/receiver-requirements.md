@@ -41,6 +41,8 @@ Out-of-band points are judged by the [RF Budget](rf-budget.md) prediction, not b
 ## The measured verdict
 
 The **Measured result** table shows one row per metric: the **Limit** as configured, the in-band worst-case **Observed** range, and a **Status** pill.
+In a narrow dock the **Limit** and **Observed** cells wrap onto more lines, so the full range stays readable.
+
 Each metric's **Status** pill follows one decision path over the analyzer's sweep of the mode's band:
 
 ```mermaid
