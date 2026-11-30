@@ -1,10 +1,10 @@
 // Headless-frame coverage for the Receiver Requirements view's "Budget prediction" table and
 // "Measured result" table. The budget table has eight fixed-width columns (Output through OOB).
 // In a dock too narrow for them it keeps its column widths and scrolls horizontally, so the SNR
-// and OOB verdicts stay reachable: it scrolls at 443 px and fits at 540 px and 744 px. The
-// widget records the table's horizontal scroll range (budgetPredictionScrollMaxX()) and the
-// widest measured word's overhang (measuredResultWordOverhang()), because a headless frame has
-// no other way to read the geometry. Each width is drawn for eight frames, the steady state.
+// and OOB verdicts stay reachable: it scrolls at 443 px and fits at 540 px and 744 px. The widget
+// records the table's horizontal scroll range (budgetPredictionScrollMaxX()) and the widest
+// measured word's overhang (measuredResultWordOverhang()), because a headless frame has no other
+// way to read the geometry. Each width is drawn for eight frames, the steady state.
 //
 // A scrolling ImGui table that lies wholly below the window's visible area is culled by
 // BeginTable(), so these windows are tall enough to show the table.
@@ -12,8 +12,10 @@
 #include "receiver_requirements.h"
 #include "receiver_requirements_widget.h"
 #include "rf_budget_cascade.h"
+#include "rf_view_ui.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <optional>
 
 namespace {
 
@@ -82,6 +84,27 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(widget.budgetPredictionScrollMaxX() > 0.0f);
 }
 
+TEST_CASE("Receiver and RF Budget share one dB range format and budgeted mode label",
+          "[receiver_requirements][widget]") {
+    // Ranges: two decimals, "to" between the ends, the unit last; "-" when nothing is set.
+    CHECK(rf_view_ui::limitRange(19.5, 20.5, "dB") == "19.50 to 20.50 dB");
+    CHECK(rf_view_ui::limitRange(std::nullopt, 5.0, "dB") == "max 5.00 dB");
+    CHECK(rf_view_ui::limitRange(10.0, std::nullopt, "dBm") == "min 10.00 dBm");
+    CHECK(rf_view_ui::limitRange(std::nullopt, std::nullopt, "dB") == "-");
+
+    ReceiverMetricEvaluation metric;
+    CHECK(rf_view_ui::observedString(metric, "dB") == "-");
+    metric.observed_min = -40.0;
+    metric.observed_max = 0.0;
+    CHECK(rf_view_ui::observedString(metric, "dB") == "-40.00 to 0.00 dB");
+    metric.observed_max = -40.0;
+    CHECK(rf_view_ui::observedString(metric, "dB") == "-40.00 dB");
+
+    // The Mode combos tag a mode only when it has a budget record.
+    CHECK(rf_view_ui::modeLabel("HF receive", true) == "HF receive (budgeted)");
+    CHECK(rf_view_ui::modeLabel("HF receive", false) == "HF receive");
+}
+
 TEST_CASE_METHOD(ImGuiFixture,
                  "Receiver measured result wraps its Limit and Observed cells when narrow",
                  "[receiver_requirements][widget]") {
@@ -93,7 +116,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     set.modes.push_back({"HF receive", config, 1});
     set.next_mode_id = 2;
 
-    // An observed range that needs about 133 px ("19.500 to 20.500 dB").
+    // An observed range the Limit and Observed columns must wrap ("19.50 to 20.50 dB").
     ReceiverRequirementsEvaluation result;
     result.gain.status = ReceiverRequirementStatus::Pass;
     result.gain.observed_min = 19.5;
@@ -123,7 +146,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Receiver measured result words fit their cells a
     set.modes.push_back({"HF receive", config, 1});
     set.next_mode_id = 2;
 
-    // "-40.000 to 0.000 dB" is the widest observed range the Gain row can draw.
+    // "-40.00 to 0.00 dB" is the widest observed range the Gain row can draw.
     ReceiverRequirementsEvaluation result;
     result.gain.status = ReceiverRequirementStatus::Pass;
     result.gain.observed_min = -40.0;
@@ -176,7 +199,7 @@ TEST_CASE_METHOD(
     RfBudgetEvaluation budget;
     budget.modes.push_back(mode);
 
-    // Measured result: the widest Gain range the row draws, "-40.000 to 0.000 dB".
+    // Measured result: the widest Gain range the row draws, "-40.00 to 0.00 dB".
     ReceiverRequirementsEvaluation result;
     result.gain.status = ReceiverRequirementStatus::Pass;
     result.gain.observed_min = -40.0;
@@ -189,9 +212,9 @@ TEST_CASE_METHOD(
             drawReceiverFrame(widget, set, budget, ImVec2(width, 2000.0f), result);
     };
 
-    // At 443 px the budget table overflows and scrolls, so its SNR and OOB columns stay reachable;
-    // without ScrollX the 443 px case fails. At 540 and 744 px the table fits, and those cases
-    // prove the fit. The measured words must fit at every width.
+    // At 443 px the budget table overflows and scrolls, so its SNR and OOB columns stay
+    // reachable; without ScrollX the 443 px case fails. At 540 and 744 px the table fits, and
+    // those cases prove the fit. The measured words must fit at every width.
     SECTION("443 px dock") {
         drawSteadyState(443.0f);
         REQUIRE(widget.budgetPredictionScrollMaxX() > 0.0f);
