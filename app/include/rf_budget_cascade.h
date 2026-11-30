@@ -60,8 +60,10 @@ enum class RfBudgetLimitSide { Minimum, Maximum };
 // its own frequency.
 // `stage` is empty only if no stage breaks the limit, which a Fail verdict never leaves behind.
 struct RfBudgetFailure {
-    std::string metric; // "Gain", "Noise figure", "Output power", "IIP3", "SNR", "OOB suppression"
-    std::string unit;   // "dB" or "dBm"
+    // The metric's name: "Gain", "Noise figure", "Output power", "IIP3", "SNR", or
+    // "Out-of-band suppression".
+    std::string metric;
+    std::string unit; // "dB" or "dBm"
     RfBudgetLimitSide side = RfBudgetLimitSide::Minimum;
     double limit = 0.0;
     double worst_value = 0.0;

@@ -4952,7 +4952,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->ItemInputValue("Band stop (Hz)", "1000000");
         ctx->ItemInputValue("Gain min (dB)", "-3");
         ctx->ItemInputValue("Gain max (dB)", "3");
-        ctx->ItemInputValue("NF max (dB)", "5");
+        ctx->ItemInputValue("Noise figure max (dB)", "5");
         settlePanelScrollToBottom(ctx);
         ctx->ItemClick("Apply requirements");
         // Negative: a fixed settle window proves the invalid draft stayed out.
@@ -5000,7 +5000,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->ItemInputValue("Band stop (Hz)", "10000000");
         ctx->ItemInputValue("Gain min (dB)", "-3");
         ctx->ItemInputValue("Gain max (dB)", "3");
-        ctx->ItemInputValue("NF max (dB)", "5");
+        ctx->ItemInputValue("Noise figure max (dB)", "5");
         const std::uint64_t revision_before_repair_apply = s_app->projectRevision();
         settlePanelScrollToBottom(ctx);
         ctx->ItemClick("Apply requirements");
@@ -5067,7 +5067,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->ItemInputValue("Band stop (Hz)", "10000000");
         ctx->ItemInputValue("Gain min (dB)", "-3");
         ctx->ItemInputValue("Gain max (dB)", "3");
-        ctx->ItemInputValue("NF max (dB)", "5");
+        ctx->ItemInputValue("Noise figure max (dB)", "5");
         ctx->ItemInputValue("Output power min (dBm)", "-20");
         ctx->ItemInputValue("Output power max (dBm)", "-30");
         ctx->ItemInputValue("Input level (dBm)", "-30");
@@ -5185,7 +5185,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(state().config->output_power.has_value());
         IM_CHECK(state().config->iip3_min_dBm.has_value());
         setEnabled("Enable noise figure", true);
-        ctx->ItemInputValue("NF max (dB)", "5");
+        ctx->ItemInputValue("Noise figure max (dB)", "5");
         apply();
         waitForUi(ctx, [&]() {
             return state().config.has_value() && state().config->nf_max_dB.has_value();
@@ -5531,7 +5531,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                                   "Gain min (dB)",
                                   "Gain max (dB)",
                                   "Enable noise figure",
-                                  "NF max (dB)",
+                                  "Noise figure max (dB)",
                                   "Enable output power",
                                   "Output power min (dBm)",
                                   "Output power max (dBm)",

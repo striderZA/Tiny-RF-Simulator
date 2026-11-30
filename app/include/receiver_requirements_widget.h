@@ -1,6 +1,7 @@
 #pragma once
 
 #include "receiver_requirements.h"
+#include "rf_budget.h"
 #include "rf_budget_cascade.h"
 #include <array>
 #include <cstddef>
@@ -14,9 +15,12 @@ ReceiverRequirementStatusTone receiverRequirementStatusTone(ReceiverRequirementS
 
 class ReceiverRequirementsWidget {
   public:
+    // `records` marks the budgeted modes in the Mode combo, as the RF Budget combo does; nullptr
+    // marks none.
     void draw(const char *title, bool *p_open, ReceiverRequirementsSet &set,
               const ReceiverRequirementsEvaluation &result,
-              const RfBudgetEvaluation &budget = RfBudgetEvaluation{});
+              const RfBudgetEvaluation &budget = RfBudgetEvaluation{},
+              const RfBudget *records = nullptr);
 
     std::function<void()> onChange;
     // The last Apply refusal, shown next to the Apply button; empty when there is none.
@@ -31,6 +35,11 @@ class ReceiverRequirementsWidget {
     // pixels; 0 when every word fits. ImGui breaks lines only at spaces, so an overhanging
     // word is clipped whatever the wrap. Test seam.
     float measuredResultWordOverhang() const { return m_measured_word_overhang_px; }
+    // The Mode combo's labels in the last draw(), in requirements order, and the preview it shows.
+    // A label carries "(budgeted)" when the `records` passed to draw() hold a record for its mode.
+    // Test seam, like the rects above.
+    const std::vector<std::string> &modeLabels() const { return m_mode_labels; }
+    const std::string &modePreview() const { return m_mode_preview; }
 
   private:
     struct OobRow {
@@ -45,7 +54,7 @@ class ReceiverRequirementsWidget {
     // The Mode combo and the Add/Rename/Remove buttons stay in one BeginDisabled
     // scope while a draft is pending; the helpers keep that grouping in one place.
     void drawModeBar(ReceiverRequirementsSet &set, bool has_modes, std::size_t selected_index,
-                     bool unapplied);
+                     bool unapplied, const RfBudget *records);
     // The band and every optional limit, one flowing row per metric with the
     // enable checkbox as the row leader.
     void drawLimitsForm();
@@ -58,6 +67,8 @@ class ReceiverRequirementsWidget {
     std::vector<OobRow> m_oob_rows;
     float m_measured_result_height = 0.0f;
     float m_measured_word_overhang_px = 0.0f;
+    std::vector<std::string> m_mode_labels;
+    std::string m_mode_preview;
     ReceiverRequirementsSet m_snapshot;
     std::size_t m_name_selected = 0;
     bool m_gain_enabled = false;

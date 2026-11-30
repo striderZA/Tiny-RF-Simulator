@@ -481,7 +481,7 @@ void explainOOBPoints(std::vector<RfBudgetFailure> &failures, const RfBudgetCasc
         if (!index)
             continue;
         RfBudgetFailure failure;
-        failure.metric = "OOB suppression";
+        failure.metric = "Out-of-band suppression";
         failure.unit = "dB";
         failure.side = RfBudgetLimitSide::Minimum;
         failure.limit = point.min_dB;

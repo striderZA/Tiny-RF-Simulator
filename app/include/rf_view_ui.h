@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <optional>
 #include <string>
 
 // Shared presentation primitives for the Receiver Requirements and RF Budget views. Everything
@@ -80,17 +81,85 @@ inline void statusBadge(ReceiverRequirementStatus status, const char *tooltip = 
         ImGui::SetTooltip("%s", tooltip);
 }
 
+// A dB or dBm value as text: three decimals with trailing zeros removed down to two, so 3.0103
+// reads 3.01, 5.004 reads 5.004, and 19.5 reads 19.50. `decimals` is the rounding precision.
+inline std::string formatDb(double value, int decimals = 3) {
+    char text[400];
+    std::snprintf(text, sizeof(text), "%.*f", decimals, value);
+    std::string out = text;
+    const std::size_t dot = out.find('.');
+    if (dot == std::string::npos)
+        return out; // inf or nan
+    std::size_t end = out.size();
+    while (end > dot + 3 && out[end - 1] == '0')
+        --end;
+    out.erase(end);
+    return out;
+}
+
+// A value range as text: "low to high", or one value when the ends are equal. Ends that print the
+// same at three decimals are shown to six, so a spread of a millionth or more still reads as a
+// range.
+inline std::string rangeText(double low, double high) {
+    if (low == high)
+        return formatDb(low);
+    std::string low_text = formatDb(low);
+    std::string high_text = formatDb(high);
+    if (low_text == high_text) {
+        low_text = formatDb(low, 6);
+        high_text = formatDb(high, 6);
+    }
+    return low_text + " to " + high_text;
+}
+
 // The observed range of a metric as text, or "-" when nothing was measured.
 inline std::string observedString(const ReceiverMetricEvaluation &metric, const char *unit) {
     if (!metric.observed_min || !metric.observed_max)
         return "-";
-    char text[96];
-    if (*metric.observed_min == *metric.observed_max)
-        std::snprintf(text, sizeof(text), "%.3f %s", *metric.observed_min, unit);
-    else
-        std::snprintf(text, sizeof(text), "%.3f to %.3f %s", *metric.observed_min,
-                      *metric.observed_max, unit);
-    return text;
+    return rangeText(*metric.observed_min, *metric.observed_max) + " " + unit;
+}
+
+// A limit as text for the result table: "19.50 to 20.50 dB", "max 5.00 dB", "min 10.00 dBm", or
+// "-" when the metric is not required.
+inline std::string limitRange(const std::optional<double> &low, const std::optional<double> &high,
+                              const char *unit) {
+    if (low && high)
+        return formatDb(*low) + " to " + formatDb(*high) + " " + unit;
+    if (high)
+        return "max " + formatDb(*high) + " " + unit;
+    if (low)
+        return "min " + formatDb(*low) + " " + unit;
+    return "-";
+}
+
+// A requirements mode's name as both Mode combos show it: "HF receive (budgeted)" when the mode
+// has a budget record, the bare name otherwise.
+inline std::string modeLabel(const std::string &name, bool budgeted) {
+    return budgeted ? name + " (budgeted)" : name;
+}
+
+// The budget-state sentence both views open their not-budgeted hint with. Each view then names
+// the action its user can take.
+inline constexpr const char *kNotBudgetedLead = "Not budgeted for this mode.";
+
+// One column of a fixed-width table: the short header it shows and the full name its hover tooltip
+// gives. The short header keeps the column narrow; the tooltip keeps the abbreviation explained.
+struct HeaderColumn {
+    const char *header;
+    const char *name;
+};
+
+// Sets up the columns and draws the header row; hovering a header shows its full name.
+template <std::size_t N> void tableHeaders(const HeaderColumn (&columns)[N]) {
+    for (const HeaderColumn &column : columns)
+        ImGui::TableSetupColumn(column.header);
+    ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+    for (std::size_t index = 0; index < N; ++index) {
+        ImGui::TableSetColumnIndex(static_cast<int>(index));
+        ImGui::TableHeader(columns[index].header);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", columns[index].name);
+    }
 }
 
 // The observed range of a metric, or a dash when nothing was measured.
@@ -104,15 +173,10 @@ inline void observedText(const ReceiverMetricEvaluation &metric, const char *uni
 
 // A status pill that also explains its worst case on hover.
 inline void metricStatus(const ReceiverMetricEvaluation &metric) {
-    char tooltip[96] = {};
-    if (metric.observed_min && metric.observed_max) {
-        if (*metric.observed_min == *metric.observed_max)
-            std::snprintf(tooltip, sizeof(tooltip), "Worst case: %.3f", *metric.observed_min);
-        else
-            std::snprintf(tooltip, sizeof(tooltip), "Worst case: %.3f to %.3f",
-                          *metric.observed_min, *metric.observed_max);
-    }
-    statusBadge(metric.status, tooltip[0] ? tooltip : nullptr);
+    std::string tooltip;
+    if (metric.observed_min && metric.observed_max)
+        tooltip = "Worst case: " + rangeText(*metric.observed_min, *metric.observed_max);
+    statusBadge(metric.status, tooltip.empty() ? nullptr : tooltip.c_str());
 }
 
 inline void sectionHeader(const char *label) {
