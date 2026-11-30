@@ -488,3 +488,82 @@ TEST_CASE_METHOD(ImGuiFixture, "switchGraph refuses an invalid record and keeps 
     CHECK(collection.active == 0);
     CHECK(app.componentCount() == 1);
 }
+
+TEST_CASE_METHOD(ImGuiFixture, "Graph collection management ops and refusal rules",
+                 "[project_json][graphs][manage]") {
+    RfSimulatorApp app;
+    app.newProject();
+    app.testCreateComponent("generator", 10101);
+    const GraphCollection &collection = app.testProjectSerializer().graphCollection();
+    REQUIRE(collection.graphs.size() == 1);
+    REQUIRE(collection.active == 0);
+
+    // Add appends an empty record and leaves the live circuit untouched.
+    CHECK(app.testProjectSerializer().addGraph("Spare"));
+    REQUIRE(collection.graphs.size() == 2);
+    CHECK(collection.graphs[1].name == "Spare");
+    CHECK(collection.graphs[1].state.is_object());
+    CHECK(collection.active == 0);
+    CHECK(app.componentCount() == 1);
+
+    // Refusals: duplicate and blank names leave the collection untouched.
+    CHECK_FALSE(app.testProjectSerializer().addGraph("Spare"));
+    CHECK_FALSE(app.testProjectSerializer().addGraph(""));
+    CHECK(collection.graphs.size() == 2);
+
+    // Duplicate copies another record under a new name; the copy is not live.
+    CHECK(app.testProjectSerializer().duplicateGraph(1, "Spare Copy"));
+    REQUIRE(collection.graphs.size() == 3);
+    CHECK(collection.graphs[2].name == "Spare Copy");
+    CHECK(collection.graphs[2].state == collection.graphs[1].state);
+    CHECK(collection.active == 0);
+    CHECK(app.componentCount() == 1);
+    CHECK_FALSE(app.testProjectSerializer().duplicateGraph(9, "Nine"));
+    CHECK(collection.graphs.size() == 3);
+
+    // Duplicating the active record captures the live circuit into the copy,
+    // including edits made since the last switch.
+    app.testCreateComponent("amplifier", 10102);
+    CHECK(app.testProjectSerializer().duplicateGraph(0, "Main Copy"));
+    REQUIRE(collection.graphs.size() == 4);
+    CHECK(collection.graphs[3].name == "Main Copy");
+    CHECK(collection.graphs[3].state.is_object());
+    CHECK(collection.graphs[3].state.at("components").size() == 2);
+    CHECK(collection.active == 0);
+    CHECK(app.componentCount() == 2);
+
+    // Rename changes the record's name only; duplicate and blank are refused.
+    CHECK(app.testProjectSerializer().renameGraph(2, "Third Renamed"));
+    CHECK(collection.graphs[2].name == "Third Renamed");
+    CHECK(app.componentCount() == 2);
+    CHECK_FALSE(app.testProjectSerializer().renameGraph(9, "Nine"));
+    CHECK_FALSE(app.testProjectSerializer().renameGraph(2, "Main"));
+    CHECK_FALSE(app.testProjectSerializer().renameGraph(2, ""));
+    CHECK(collection.graphs[2].name == "Third Renamed");
+
+    // Removing an inactive record drops it; indices shift and the active
+    // index follows its record.
+    CHECK(app.testProjectSerializer().removeGraph(2));
+    REQUIRE(collection.graphs.size() == 3);
+    CHECK(collection.graphs[0].name == "Main");
+    CHECK(collection.graphs[1].name == "Spare");
+    CHECK(collection.graphs[2].name == "Main Copy");
+    CHECK(collection.active == 0);
+    CHECK(app.componentCount() == 2);
+    CHECK_FALSE(app.testProjectSerializer().removeGraph(9));
+
+    // Removing the active record activates the next one, without capturing
+    // the abandoned circuit: the removed graph's work is gone for good.
+    CHECK(app.testProjectSerializer().removeGraph(0));
+    REQUIRE(collection.graphs.size() == 2);
+    CHECK(collection.active == 0);
+    CHECK(collection.graphs[0].name == "Spare");
+    CHECK(app.componentCount() == 0); // the Spare record is empty: the live graph follows
+    CHECK(collection.graphs[1].name == "Main Copy");
+
+    // Removing down to the last record: the final removal is refused.
+    CHECK(app.testProjectSerializer().removeGraph(1));
+    REQUIRE(collection.graphs.size() == 1);
+    CHECK_FALSE(app.testProjectSerializer().removeGraph(0));
+    CHECK(collection.graphs.size() == 1);
+}
