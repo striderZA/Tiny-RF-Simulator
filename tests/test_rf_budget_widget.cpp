@@ -648,3 +648,45 @@ TEST_CASE_METHOD(ImGuiFixture,
     drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(900.0f, 760.0f));
     REQUIRE(widget.overrideModeLabels() == std::vector<std::string>{"HF receive", "LF receive"});
 }
+
+TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade names the mode's input level and SNR bandwidth",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 30.0e6;
+    config.band_stop_Hz = 70.0e6;
+    config.measurement_conditions.input_level_dBm = -30.0;
+    config.snr = ReceiverSNRLimit{10.0, 1.0e6};
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back({"HF receive", config, 1});
+    requirements.next_mode_id = 2;
+
+    RfBudgetStageResult stage;
+    stage.stage = "Preamp";
+    RfBudgetCascade cascade;
+    cascade.output = "OUT1";
+    cascade.frequencies_Hz = {30.0e6, 50.0e6, 70.0e6};
+    cascade.stages.push_back(stage);
+    RfBudgetModeResult mode;
+    mode.mode_id = 1;
+    mode.mode_name = "HF receive";
+    mode.status = RfBudgetModeStatus::Budgeted;
+    mode.cascades.push_back(cascade);
+    RfBudgetEvaluation evaluation;
+    evaluation.modes.push_back(mode);
+
+    RfBudgetWidget widget;
+    drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(900.0f, 760.0f));
+    REQUIRE(widget.cascadeConditions() == "Input level -30.00 dBm, SNR bandwidth 1 MHz.");
+
+    // With no input level the line names the missing level and what it leaves unpredicted.
+    requirements.modes[0].config->measurement_conditions.input_level_dBm.reset();
+    drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(900.0f, 760.0f));
+    REQUIRE(widget.cascadeConditions() ==
+            "Input level not set, SNR bandwidth 1 MHz. Output power and SNR are not predicted.");
+
+    // A mode with no evaluation shows no cascade, so no conditions line.
+    RfBudgetEvaluation empty;
+    drawBudgetFrame(widget, budget, requirements, empty, ImVec2(900.0f, 760.0f));
+    REQUIRE(widget.cascadeConditions().empty());
+}

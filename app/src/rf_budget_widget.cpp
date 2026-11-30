@@ -902,6 +902,7 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
                                  const ReceiverRequirementsSet &requirements,
                                  const RfBudgetEvaluation &evaluation) {
     rf_view_ui::sectionHeader("Cascade");
+    m_cascade_conditions.clear();
     if (requirements.modes.empty()) {
         rf_view_ui::hint("No requirement modes.");
         return;
@@ -978,6 +979,18 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
         ImGui::EndCombo();
     }
     recordRect(m_item_rects.cascade_output_combo);
+
+    // The input level and SNR bandwidth the cascade is predicted at. Without an input level the
+    // output power and SNR have no value, so the line reads amber.
+    if (requirements.modes[m_cascade_mode].config) {
+        const ReceiverRequirementsConfig &conditions = *requirements.modes[m_cascade_mode].config;
+        m_cascade_conditions = rfBudgetConditionsText(conditions);
+        const bool level_set = conditions.measurement_conditions.input_level_dBm.has_value();
+        ImGui::PushStyleColor(ImGuiCol_Text, level_set ? ImGui::GetStyleColorVec4(ImGuiCol_Text)
+                                                       : rf_view_ui::warnColor());
+        ImGui::TextWrapped("%s", m_cascade_conditions.c_str());
+        ImGui::PopStyleColor();
+    }
 
     const RfBudgetCascade &cascade = mode->cascades[m_cascade_output];
     const std::size_t count = cascade.frequencies_Hz.size();

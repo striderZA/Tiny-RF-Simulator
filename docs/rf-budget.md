@@ -57,6 +57,7 @@ flowchart LR
 
 The **Cascade** section evaluates the selected mode:
 
+- Under the selectors, one line names the mode's **Input level** and **SNR bandwidth**, the values output power and SNR are predicted from. Without an input level the line reads amber, and output power and SNR are not predicted.
 - The **verdict strip** shows one pill per metric — **Overall, Gain, NF, Output power, IIP3, SNR, OOB** — for the selected output. Hover a header for its full name: NF is noise figure, OOB is out-of-band suppression. When the dock is narrower than the strip, it scrolls horizontally instead of clipping, so the SNR and OOB pills stay reachable.
 - Under the strip, each failed limit gets one red line: the limit (min or max with its unit), the output's worst value and the frequency where it sits, and the first stage whose cumulative value breaks the limit at that frequency. An out-of-band point names its own frequency and the suppression at that stage. The lines wrap rather than scroll.
 - **Worst case over the band** tabulates each stage's gain and noise figure, the cumulative gain and noise figure, level, and P1dB headroom as in-band minimum to maximum. It sits right under the failure lines, above the sweep, so the stage values need no scrolling past the plots.
