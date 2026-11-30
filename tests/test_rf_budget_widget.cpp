@@ -461,7 +461,7 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget verdict draws one line per failing lim
     gain.unit = "dB";
     gain.stage = "Preamp";
     RfBudgetFailure oob;
-    oob.metric = "OOB suppression";
+    oob.metric = "Out-of-band suppression";
     oob.unit = "dB";
     oob.stage = "Preamp";
 
