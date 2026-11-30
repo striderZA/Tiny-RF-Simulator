@@ -3570,6 +3570,36 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(std::fabs((max_y - min_y) - 64.0f) <= 2.0f);
     };
 
+    // Each plain node pushes the transparent base for ImNodes' box, title bar and outline. The
+    // colours are read back from ImNodes' style inside drawNodes' node scope. A missing or no-op
+    // push leaves the opaque setupDarkTheme globals in place, which this catches.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "node_rf_chrome_base_transparent");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        struct ComponentCleanup {
+            RfSimulatorApp &app;
+            std::vector<int> graph_node_ids;
+
+            explicit ComponentCleanup(RfSimulatorApp &app) : app(app) {}
+
+            ~ComponentCleanup() {
+                for (auto node = graph_node_ids.rbegin(); node != graph_node_ids.rend(); ++node)
+                    app.testRemoveComponent(*node);
+            }
+        } cleanup(*s_app);
+
+        IComponentEngine *gen =
+            s_app->testAddComponentAtPosition("generator", ImVec2(300.0f, 100.0f));
+        IM_CHECK(gen != nullptr);
+        const int gen_node = gen->graphNodeId();
+        cleanup.graph_node_ids.push_back(gen_node);
+        ctx->Yield(4);
+
+        const auto &observed = s_app->testGraphWidget().observedNodeChromeColours();
+        IM_CHECK_EQ(observed.size(), std::size(NodeGraphWidget::kRfNodeChromeCols));
+        for (ImU32 col : observed)
+            IM_CHECK_EQ(col, NodeGraphWidget::kRfNodeChromeBase);
+    };
+
     t = IM_REGISTER_TEST(e, "rf_simulator", "connection_delete");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         const auto &graph = s_app->testGraphEngine();
