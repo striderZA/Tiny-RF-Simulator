@@ -124,12 +124,18 @@ Application orchestration and UI for the simulator, including the app-bound proj
   when the active record is removed, minus the capture a switch performs. `saveProject()` refuses
   to write while more than one record exists — the v2 write path does not exist yet (TRS-2
   step 4) — so no multi-graph collection is silently written as only its active graph.
-- The Node Editor window hosts the graph-management bar (`RfSimulatorApp::drawGraphBar()` invoked
-  through `NodeGraphWidget::drawAboveEditor` before the node editor scope opens): the combo
-  switches records, the name field feeds Add/Rename, Duplicate acts on the active record with a
-  generated unique name, and Delete always confirms first ("Delete graph?" modal) because the
-  live work of the active graph is discarded by that confirmation. A refused switch leaves the
-  combo on the previous record the next frame.
+- The graph-management bar (`RfSimulatorApp::drawGraphBar()`) is its own borderless overlay window
+  (`##graph_bar`), pinned to the Node Editor's content top with `SetNextWindowPos`/`SetNextWindowSize`
+  every frame and submitted after the canvas: ImNodes hosts the canvas in the `scrolling_region`
+  child opened by `BeginNodeEditor()`, and ImGui paints a parent window's list before its children,
+  so anything drawn into the Node Editor parent at the canvas' rows is covered and never receives
+  mouse input. As a later window the overlay paints above the canvas and wins hover; it covers the
+  canvas' top strip, which keeps its full area. The `NodeGraphWidget::drawAboveEditor` hook remains
+  the app-owned entry point (empty by default). The combo switches records, the name field feeds
+  Add/Rename, Duplicate acts on the active record with a generated unique name, and Delete always
+  confirms first ("Delete graph?" modal) because the live work of the active graph is discarded by
+  that confirmation. A refused switch leaves the combo on the previous record the next frame; a
+  refused rename or delete keeps its modal open with the typed state.
 - `ProjectSerializer::toJson()` / `fromJson()` own in-memory serialization and restoration. `save()` calls `toJson({project_dir, true})`, adds the project name, then retains atomic file output; `load()` retains file reading, the size cap, and parse recovery before calling `fromJson(root, {project_dir, true}, path)`. Without `sparam_root`, S-parameter paths remain verbatim and are not resolved or contained; `window_state=false` omits or ignores window flags for checkpoint snapshots.
 - `exitApplication()` stops the agent server before `std::exit(0)`, which skips destructors. Ordinary shutdown stops it in the `RfSimulatorApp` destructor.
 - `AppAgentHost` keeps the newest 20 checkpoints and the newest 50 activity entries. Every `recordActivity()` call logs exactly one `Agent:` INFO line, including when the new entry evicts the oldest.
