@@ -8,7 +8,7 @@ Every verdict in this view is measured live on the [Network Analyzer](network-an
 
 The panel edits one mode at a time.
 
-- **Mode** picks the mode to view, stretching to the dock's width, with **Remove mode** at the end of its row. The choice is saved with the project but does not itself mark the project dirty.
+- **Mode** picks the mode to view, stretching to the dock's width, with **Remove mode** at the end of its row. A mode with a budget record shows `(budgeted)` in the list, as it does in the RF Budget view. The choice is saved with the project but does not itself mark the project dirty.
 - Type a name in **Mode name**, then **Add mode** to create it. A new mode **copies the selected mode's limits** — a handy way to make a variant.
 - **Rename mode** renames the selected mode immediately.
 - **Remove mode** asks for confirmation, then removes the mode and its limits.
@@ -23,7 +23,7 @@ The rows reflow to the dock: a row holds as many fields as fit with their labels
 | --- | --- |
 | **Band** | **Band start (Hz)**, **Band stop (Hz)** — start below stop. |
 | **Enable gain** | **Gain min (dB)** and **Gain max (dB)**. |
-| **Enable noise figure** | **NF max (dB)**. |
+| **Enable noise figure** | **Noise figure max (dB)**. |
 | **Enable output power** | **Output power min (dBm)** and **max (dBm)**, plus **Input level (dBm)** (−174 to +10), which stays editable while the limit is off. Output power is measured from the input level, not from a generator tone — hover the field for the reminder. |
 | **Enable IIP3** | **IIP3 min (dBm)** and the two-tone test: **IIP3 tone spacing (Hz)**, **input start (dBm)**, **input stop (dBm)**, **input step (dB)** — 3 to 101 sweep levels. |
 | **Enable SNR** | **SNR minimum (dB)** and **SNR bandwidth (Hz)**. SNR uses the input level set beside Output power — hover the checkbox for the reminder. |
@@ -70,4 +70,4 @@ A freshly applied limit can read **Incomplete** for a moment while the measureme
 
 ## Budget prediction
 
-Below the measured table, the **Budget prediction** section shows each reached output's predicted verdict from the [RF Budget](rf-budget.md) — with gain, NF, output power, IIP3, SNR, and OOB columns. When the dock is narrower than the table, it scrolls horizontally instead of clipping, so the SNR and OOB columns stay reachable. `No budget record for this mode` means the mode needs a budget record first: open **View > RF Budget** and click **Budget this mode**.
+Below the measured table, the **Budget prediction** section shows each reached output's predicted verdict from the [RF Budget](rf-budget.md) — with gain, NF, output power, IIP3, SNR, and OOB columns; hover a column header for its full name. When the dock is narrower than the table, it scrolls horizontally instead of clipping, so the SNR and OOB columns stay reachable. `Not budgeted for this mode` means the mode needs a budget record first: open **View > RF Budget** and click **Budget this mode**.

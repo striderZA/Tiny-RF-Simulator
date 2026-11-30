@@ -461,7 +461,7 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget verdict draws one line per failing lim
     gain.unit = "dB";
     gain.stage = "Preamp";
     RfBudgetFailure oob;
-    oob.metric = "OOB suppression";
+    oob.metric = "Out-of-band suppression";
     oob.unit = "dB";
     oob.stage = "Preamp";
 
@@ -622,4 +622,29 @@ TEST_CASE_METHOD(ImGuiFixture,
         drawSteadyState(widget, budget, requirements, evaluation, 744.0f);
         REQUIRE(widget.lastItemRects().verdict_scroll_max_x == 0.0f);
     }
+}
+
+TEST_CASE_METHOD(ImGuiFixture,
+                 "RF Budget Mode overrides combo tags the modes that have a budget record",
+                 "[rf_budget][widget]") {
+    ReceiverRequirementsSet requirements;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 30.0e6;
+    config.band_stop_Hz = 70.0e6;
+    requirements.modes.push_back({"HF receive", config, 1});
+    requirements.modes.push_back({"LF receive", config, 2});
+    requirements.next_mode_id = 3;
+    RfBudget budget;
+    ensureRfBudgetModeRecord(budget, 1);
+    RfBudgetEvaluation evaluation;
+    RfBudgetWidget widget;
+
+    // The tag comes from the budget's records, not from the mode names.
+    drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(900.0f, 760.0f));
+    REQUIRE(widget.overrideModeLabels() ==
+            std::vector<std::string>{"HF receive (budgeted)", "LF receive"});
+
+    eraseRfBudgetModeRecord(budget, 1);
+    drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(900.0f, 760.0f));
+    REQUIRE(widget.overrideModeLabels() == std::vector<std::string>{"HF receive", "LF receive"});
 }

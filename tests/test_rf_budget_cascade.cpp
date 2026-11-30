@@ -1040,7 +1040,7 @@ TEST_CASE("an out-of-band point names the first stage that breaks its suppressio
 
     REQUIRE(cascade.failures.size() == 1);
     const RfBudgetFailure &failure = cascade.failures[0];
-    CHECK(failure.metric == "OOB suppression");
+    CHECK(failure.metric == "Out-of-band suppression");
     CHECK(failure.unit == "dB");
     CHECK(failure.side == RfBudgetLimitSide::Minimum);
     CHECK(failure.limit == Approx(100.0));
@@ -1158,11 +1158,17 @@ TEST_CASE("a failure reads as one sentence with its limit, worst value, and sett
     CHECK(rfBudgetFailureText(gain) ==
           "Gain min 5.00 dB: worst 0.00 dB at 30 MHz, set by stage 'LNA' (0.00 dB).");
 
-    const RfBudgetFailure oob{
-        "OOB suppression", "dB", RfBudgetLimitSide::Minimum, 20.0, 9.41, 70.0e6, "Filter", 3.0};
-    CHECK(
-        rfBudgetFailureText(oob) ==
-        "OOB suppression min 20.00 dB: worst 9.41 dB at 70 MHz, set by stage 'Filter' (3.00 dB).");
+    const RfBudgetFailure oob{"Out-of-band suppression",
+                              "dB",
+                              RfBudgetLimitSide::Minimum,
+                              20.0,
+                              9.41,
+                              70.0e6,
+                              "Filter",
+                              3.0};
+    CHECK(rfBudgetFailureText(oob) ==
+          "Out-of-band suppression min 20.00 dB: worst 9.41 dB at 70 MHz, "
+          "set by stage 'Filter' (3.00 dB).");
 
     const RfBudgetFailure unstaged{"Gain", "dB", RfBudgetLimitSide::Maximum, 10.0, 12.0, 1.2e9,
                                    "",     0.0};
