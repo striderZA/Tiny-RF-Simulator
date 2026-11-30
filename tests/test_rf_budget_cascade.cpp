@@ -933,3 +933,119 @@ TEST_CASE("a missing input level leaves the SNR verdict Incomplete", "[rf_budget
           ReceiverRequirementStatus::Incomplete);
     CHECK(evaluation.modes[0].cascades[0].verdict.overall == ReceiverRequirementStatus::Incomplete);
 }
+
+TEST_CASE("a passing cascade lists no failures", "[rf_budget][cascade][failures]") {
+    RfBudget budget = chainBudget();
+    budget.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet requirements = requirementSet();
+    requirements.modes[0].config->gain = ReceiverGainLimits{10.0, 30.0};
+    requirements.modes[0].config->nf_max_dB = 3.5;
+    requirements.modes[0].config->output_power = ReceiverOutputPowerLimits{-20.0, 0.0};
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    REQUIRE(evaluation.modes.size() == 1);
+    REQUIRE(evaluation.modes[0].cascades.size() == 1);
+    CHECK(evaluation.modes[0].cascades[0].verdict.overall == ReceiverRequirementStatus::Pass);
+    CHECK(evaluation.modes[0].cascades[0].failures.empty());
+}
+
+TEST_CASE("a gain minimum names the first stage whose cumulative gain breaks it",
+          "[rf_budget][cascade][failures]") {
+    RfBudget budget = chainBudget();
+    budget.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet requirements = requirementSet();
+    requirements.modes[0].config->gain = ReceiverGainLimits{15.0, 30.0};
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    REQUIRE(evaluation.modes.size() == 1);
+    REQUIRE(evaluation.modes[0].cascades.size() == 1);
+    const RfBudgetCascade &cascade = evaluation.modes[0].cascades[0];
+    REQUIRE(cascade.verdict.gain.status == ReceiverRequirementStatus::Fail);
+
+    // The LNA reads 20 dB, clear of the 15 dB minimum; the 6 dB attenuator takes the path to 14 dB.
+    REQUIRE(cascade.failures.size() == 1);
+    const RfBudgetFailure &failure = cascade.failures[0];
+    CHECK(failure.metric == "Gain");
+    CHECK(failure.unit == "dB");
+    CHECK(failure.side == RfBudgetLimitSide::Minimum);
+    CHECK(failure.limit == Approx(15.0));
+    CHECK(failure.worst_value == Approx(14.0).margin(1e-6));
+    CHECK(failure.worst_frequency_Hz == Approx(1.0e9));
+    CHECK(failure.stage == "ATT");
+    CHECK(failure.stage_value == Approx(14.0).margin(1e-6));
+}
+
+TEST_CASE("a gain maximum names the first stage above it, not the path end",
+          "[rf_budget][cascade][failures]") {
+    RfBudget budget = chainBudget();
+    budget.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet requirements = requirementSet();
+    requirements.modes[0].config->gain = ReceiverGainLimits{5.0, 13.0};
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    REQUIRE(evaluation.modes.size() == 1);
+    REQUIRE(evaluation.modes[0].cascades.size() == 1);
+    const RfBudgetCascade &cascade = evaluation.modes[0].cascades[0];
+    REQUIRE(cascade.verdict.gain.status == ReceiverRequirementStatus::Fail);
+
+    // The path ends at 14 dB, above the 13 dB maximum; the LNA's 20 dB broke it first.
+    REQUIRE(cascade.failures.size() == 1);
+    const RfBudgetFailure &failure = cascade.failures[0];
+    CHECK(failure.side == RfBudgetLimitSide::Maximum);
+    CHECK(failure.limit == Approx(13.0));
+    CHECK(failure.worst_value == Approx(14.0).margin(1e-6));
+    CHECK(failure.stage == "LNA");
+    CHECK(failure.stage_value == Approx(20.0).margin(1e-6));
+}
+
+TEST_CASE("an out-of-band point names the first stage that breaks its suppression",
+          "[rf_budget][cascade][failures]") {
+    // The notch holds -105 dB at 0.995 GHz. The bar is 9.5 dB minus 100 dB, so -90.5 dB. AMP2 adds
+    // 20 dB and takes the point to -85 dB: AMP2 is the first stage past the bar.
+    LibraryDir dir;
+    dir.writeFile("notch.s2p", "# GHz S RI R 50\n"
+                               "0.995 0 0 5.6234133e-6 0 0 0 0 0\n"
+                               "1.0 0 0 3.1622777 0 0 0 0 0\n"
+                               "1.25 0 0 3.1622777 0 0 0 0 0\n"
+                               "1.5 0 0 3.1622777 0 0 0 0 0\n"
+                               "1.75 0 0 3.1622777 0 0 0 0 0\n"
+                               "2.0 0 0 3.1622777 0 0 0 0 0\n");
+    dir.writeDefinition(
+        "notch.json",
+        amplifierDefinition(
+            "NOTCH-1", {{"gain_dB", 10.0}, {"nf_dB", 3.0}, {"enable_nonlinear", false}},
+            nlohmann::json::array({{{"type", "s_parameters"}, {"path", "notch.s2p"}}})));
+    ComponentLibrary library;
+    library.scan(dir.root().string());
+
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(libraryStage("NOTCH", "amplifier", "NOTCH-1"));
+    budget.stages.push_back(idealStage(
+        "AMP2", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}, {"enable_nonlinear", false}},
+        {fromStage("NOTCH")}));
+    budget.outputs.push_back({"RX", "AMP2", 0});
+    budget.modes.push_back(emptyRecord(1));
+
+    ReceiverRequirementsSet requirements = requirementSet();
+    requirements.modes[0].config->gain = ReceiverGainLimits{9.5, 100.0};
+    requirements.modes[0].config->oob_suppression = {
+        {ReceiverOOBSuppressionAnchor::BandStart, -5.0e6, 100.0}};
+
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    REQUIRE(evaluation.modes.size() == 1);
+    REQUIRE(evaluation.modes[0].cascades.size() == 1);
+    const RfBudgetCascade &cascade = evaluation.modes[0].cascades[0];
+    REQUIRE(cascade.verdict.oob_suppression.status == ReceiverRequirementStatus::Fail);
+
+    REQUIRE(cascade.failures.size() == 1);
+    const RfBudgetFailure &failure = cascade.failures[0];
+    CHECK(failure.metric == "OOB suppression");
+    CHECK(failure.unit == "dB");
+    CHECK(failure.side == RfBudgetLimitSide::Minimum);
+    CHECK(failure.limit == Approx(100.0));
+    CHECK(failure.worst_value == Approx(94.5).margin(1e-6));
+    CHECK(failure.worst_frequency_Hz == Approx(0.995e9).margin(1.0));
+    CHECK(failure.stage == "AMP2");
+    CHECK(failure.stage_value == Approx(94.5).margin(1e-6));
+}
