@@ -144,7 +144,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Receiver measured result words fit their cells a
 
 TEST_CASE_METHOD(
     ImGuiFixture,
-    "Receiver budget prediction and measured result keep their content edge at 443, 540 and 744 px",
+    "Receiver budget prediction fits at 540 and 744 px, scrolls at 443 px, and measured words fit",
     "[receiver_requirements][widget]") {
     ReceiverRequirementsSet set;
     ReceiverRequirementsConfig config;
@@ -189,8 +189,9 @@ TEST_CASE_METHOD(
             drawReceiverFrame(widget, set, budget, ImVec2(width, 2000.0f), result);
     };
 
-    // The budget table's scroll range is zero exactly when its eight columns fit the content
-    // edge, so it is the content-edge check. The measured words must fit at every width.
+    // At 443 px the budget table overflows and scrolls, so its SNR and OOB columns stay reachable;
+    // without ScrollX the 443 px case fails. At 540 and 744 px the table fits, and those cases
+    // prove the fit. The measured words must fit at every width.
     SECTION("443 px dock") {
         drawSteadyState(443.0f);
         REQUIRE(widget.budgetPredictionScrollMaxX() > 0.0f);

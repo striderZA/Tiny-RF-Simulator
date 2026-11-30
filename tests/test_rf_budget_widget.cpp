@@ -597,10 +597,9 @@ void drawSteadyState(RfBudgetWidget &widget, RfBudget &budget,
 
 } // namespace
 
-TEST_CASE_METHOD(
-    ImGuiFixture,
-    "RF Budget verdict strip keeps its pills inside the content edge at 443, 540 and 744 px",
-    "[rf_budget][widget]") {
+TEST_CASE_METHOD(ImGuiFixture,
+                 "RF Budget verdict strip fits at 540 and 744 px and scrolls at 443 px",
+                 "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
     ReceiverRequirementsSet requirements;
     RfBudgetEvaluation evaluation;
@@ -608,8 +607,9 @@ TEST_CASE_METHOD(
     fillVerdictMix(evaluation);
     RfBudgetWidget widget;
 
-    // The strip's horizontal scroll range is zero exactly when its seven pills fit the content
-    // edge, so that range is the content-edge check.
+    // At 443 px the strip overflows and scrolls, so SNR and OOB stay reachable. That assertion
+    // only proves overflow: with ScrollX removed the window's own range still reads positive. The
+    // fit at 540 and 744 px is the content-edge proof; with ScrollX removed the 540 px case fails.
     SECTION("443 px dock") {
         drawSteadyState(widget, budget, requirements, evaluation, 443.0f);
         REQUIRE(widget.lastItemRects().verdict_scroll_max_x > 0.0f);
