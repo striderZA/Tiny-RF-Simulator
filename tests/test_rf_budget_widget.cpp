@@ -394,3 +394,50 @@ TEST_CASE_METHOD(ImGuiFixture,
     drawBudgetFrame(widget, budget, requirements, evaluation, narrow);
     REQUIRE(widget.lastItemRects().verdict_scroll_max_x > 0.0f);
 }
+
+TEST_CASE_METHOD(ImGuiFixture, "RF Budget verdict draws one line per failing limit",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    ReceiverRequirementsSet requirements;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 30.0e6;
+    config.band_stop_Hz = 70.0e6;
+    requirements.modes.push_back({"HF receive", config, 1});
+    requirements.next_mode_id = 2;
+
+    RfBudgetStageResult stage;
+    stage.stage = "Preamp";
+    RfBudgetCascade cascade;
+    cascade.output = "OUT1";
+    cascade.frequencies_Hz = {30.0e6, 50.0e6, 70.0e6};
+    cascade.stages.push_back(stage);
+    RfBudgetFailure gain;
+    gain.metric = "Gain";
+    gain.unit = "dB";
+    gain.stage = "Preamp";
+    RfBudgetFailure oob;
+    oob.metric = "OOB suppression";
+    oob.unit = "dB";
+    oob.stage = "Preamp";
+
+    const auto evaluationWith = [&](std::vector<RfBudgetFailure> failures) {
+        RfBudgetCascade shown = cascade;
+        shown.failures = std::move(failures);
+        RfBudgetModeResult mode;
+        mode.mode_id = 1;
+        mode.mode_name = "HF receive";
+        mode.status = RfBudgetModeStatus::Budgeted;
+        mode.cascades.push_back(shown);
+        RfBudgetEvaluation evaluation;
+        evaluation.modes.push_back(mode);
+        return evaluation;
+    };
+
+    RfBudgetWidget widget;
+    const ImVec2 wide(900.0f, 760.0f);
+    drawBudgetFrame(widget, budget, requirements, evaluationWith({gain, oob}), wide);
+    REQUIRE(widget.lastItemRects().verdict_failure_lines == 2);
+
+    drawBudgetFrame(widget, budget, requirements, evaluationWith({}), wide);
+    REQUIRE(widget.lastItemRects().verdict_failure_lines == 0);
+}

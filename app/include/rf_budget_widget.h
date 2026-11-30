@@ -53,6 +53,8 @@ class RfBudgetWidget {
         float chain_scroll_max_x = 0.0f;
         // The verdict strip's horizontal scroll range; 0 when all seven pills fit.
         float verdict_scroll_max_x = 0.0f;
+        // The failing-limit lines drawn under the verdict strip for the selected output.
+        int verdict_failure_lines = 0;
         float cascade_mode_combo[4] = {};
         float cascade_output_combo[4] = {};
         std::vector<StageRects> stages;

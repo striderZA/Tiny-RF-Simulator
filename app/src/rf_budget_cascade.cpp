@@ -824,3 +824,42 @@ const RfBudgetModeResult *findRfBudgetModeResult(const RfBudgetEvaluation &evalu
     }
     return nullptr;
 }
+
+namespace {
+
+std::string formatValue(double value) {
+    if (std::isinf(value))
+        return value > 0.0 ? "+inf" : "-inf";
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "%.2f", value);
+    return buffer;
+}
+
+// "250 Hz", "30 kHz", "30 MHz", "1.2 GHz": four significant digits.
+std::string formatFrequency(double hz) {
+    char buffer[32];
+    const double magnitude = std::abs(hz);
+    if (magnitude >= 1.0e9)
+        std::snprintf(buffer, sizeof(buffer), "%.4g GHz", hz / 1.0e9);
+    else if (magnitude >= 1.0e6)
+        std::snprintf(buffer, sizeof(buffer), "%.4g MHz", hz / 1.0e6);
+    else if (magnitude >= 1.0e3)
+        std::snprintf(buffer, sizeof(buffer), "%.4g kHz", hz / 1.0e3);
+    else
+        std::snprintf(buffer, sizeof(buffer), "%.4g Hz", hz);
+    return buffer;
+}
+
+} // namespace
+
+std::string rfBudgetFailureText(const RfBudgetFailure &failure) {
+    std::string text = failure.metric +
+                       (failure.side == RfBudgetLimitSide::Minimum ? " min " : " max ") +
+                       formatValue(failure.limit) + " " + failure.unit + ": worst " +
+                       formatValue(failure.worst_value) + " " + failure.unit + " at " +
+                       formatFrequency(failure.worst_frequency_Hz);
+    if (failure.stage.empty())
+        return text + ", no stage breaks it.";
+    return text + ", set by stage '" + failure.stage + "' (" + formatValue(failure.stage_value) +
+           " " + failure.unit + ").";
+}
