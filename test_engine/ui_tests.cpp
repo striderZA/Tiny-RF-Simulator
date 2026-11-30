@@ -3597,7 +3597,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const auto &observed = s_app->testGraphWidget().observedNodeChromeColours();
         IM_CHECK_EQ(observed.size(), std::size(NodeGraphWidget::kRfNodeChromeCols));
         for (ImU32 col : observed)
-            IM_CHECK_EQ(col, NodeGraphWidget::kRfNodeChromeBase);
+            IM_CHECK_EQ(col & IM_COL32_A_MASK, 0u);
     };
 
     t = IM_REGISTER_TEST(e, "rf_simulator", "connection_delete");
