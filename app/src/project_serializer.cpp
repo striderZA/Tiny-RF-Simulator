@@ -1388,9 +1388,13 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
             return false;
         }
 
-        // Build the collection before resetting any state: a v1 file reads as
+        m_last_load_reset = true;
+        reset();
+        // Build the collection after resetting any state: a v1 file reads as
         // one implicit "Main" record holding the whole graph payload; a v2 one
         // copies its records, with the payload coming from record state.
+        // reset() seeds a single empty "Main" record for a fresh project, and
+        // building before it would have that seed overwrite the loaded records.
         m_collection = GraphCollection{};
         if (v2) {
             for (const auto &entry : root["graphs"]) {
@@ -1413,8 +1417,6 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
             m_collection.graphs.push_back(GraphRecord{kDefaultGraphName, std::move(payload)});
         }
 
-        m_last_load_reset = true;
-        reset();
         if (root.contains("receiver_requirements")) {
             m_receiver_requirements = receiverRequirementsFromJson(root["receiver_requirements"]);
             if (!m_receiver_requirements.invalid_reason.empty())
@@ -1811,6 +1813,11 @@ void ProjectSerializer::reset() {
     resetLiveGraph();
     m_receiver_requirements = {};
     m_rf_budget = {};
+    // A fresh project starts with one empty "Main" record (the v1 implicit
+    // graph), so the graph UI always has a graph to show and switch to.
+    m_collection = GraphCollection{};
+    m_collection.graphs.push_back(GraphRecord{kDefaultGraphName, nlohmann::json::object()});
+    m_collection.active = 0;
 }
 
 void ProjectSerializer::resetLiveGraph() {
@@ -1921,6 +1928,115 @@ bool ProjectSerializer::switchGraph(const int target) {
         // capture is safe in the record), but the switch reports failure.
         LOG_ERROR("Graph switch: failed to restore graph record %d: %s", target, e.what());
         return false;
+    }
+    return true;
+}
+
+namespace {
+bool graphNameTaken(const GraphCollection &collection, const std::string &name) {
+    for (const GraphRecord &record : collection.graphs)
+        if (record.name == name)
+            return true;
+    return false;
+}
+} // namespace
+
+bool ProjectSerializer::addGraph(const std::string &name) {
+    if (name.empty()) {
+        LOG_ERROR("addGraph: a graph name must not be empty");
+        return false;
+    }
+    if (graphNameTaken(m_collection, name)) {
+        LOG_ERROR("addGraph: a graph named '%s' already exists", name.c_str());
+        return false;
+    }
+    // New records hold a default payload: nothing has ever been captured into
+    // them, so restoring one yields an empty live graph like a fresh project.
+    m_collection.graphs.push_back(GraphRecord{name, nlohmann::json::object()});
+    return true;
+}
+
+bool ProjectSerializer::renameGraph(const int target, const std::string &name) {
+    if (target < 0 || static_cast<size_t>(target) >= m_collection.graphs.size()) {
+        LOG_ERROR("renameGraph: target %d is outside the %zu graph records", target,
+                  m_collection.graphs.size());
+        return false;
+    }
+    if (name.empty()) {
+        LOG_ERROR("renameGraph: a graph name must not be empty");
+        return false;
+    }
+    if (graphNameTaken(m_collection, name)) {
+        LOG_ERROR("renameGraph: a graph named '%s' already exists", name.c_str());
+        return false;
+    }
+    m_collection.graphs[static_cast<size_t>(target)].name = name;
+    return true;
+}
+
+bool ProjectSerializer::duplicateGraph(const int target, const std::string &name) {
+    if (target < 0 || static_cast<size_t>(target) >= m_collection.graphs.size()) {
+        LOG_ERROR("duplicateGraph: target %d is outside the %zu graph records", target,
+                  m_collection.graphs.size());
+        return false;
+    }
+    if (name.empty()) {
+        LOG_ERROR("duplicateGraph: a graph name must not be empty");
+        return false;
+    }
+    if (graphNameTaken(m_collection, name)) {
+        LOG_ERROR("duplicateGraph: a graph named '%s' already exists", name.c_str());
+        return false;
+    }
+    if (target == m_collection.active) {
+        // The live circuit is the record's current state: capture it so the
+        // copy includes edits made since the last switch.
+        m_collection.graphs[static_cast<size_t>(target)].state = graphToJson(ProjectJsonOptions{});
+    }
+    m_collection.graphs.push_back(m_collection.graphs[static_cast<size_t>(target)]);
+    m_collection.graphs.back().name = name;
+    return true;
+}
+
+bool ProjectSerializer::removeGraph(const int target) {
+    if (target < 0 || static_cast<size_t>(target) >= m_collection.graphs.size()) {
+        LOG_ERROR("removeGraph: target %d is outside the %zu graph records", target,
+                  m_collection.graphs.size());
+        return false;
+    }
+    if (m_collection.graphs.size() == 1) {
+        LOG_ERROR("removeGraph: the last graph record cannot be removed");
+        return false;
+    }
+    m_collection.graphs.erase(m_collection.graphs.begin() + target);
+    if (m_collection.active > target)
+        --m_collection.active;
+    else if (m_collection.active == target) {
+        // The record the user was working on is gone and its live work is
+        // discarded (the UI confirms before calling): the next record goes
+        // live WITHOUT capturing the abandoned circuit — a capture would
+        // resurrect the removed graph's work into a surviving record.
+        const int next = m_collection.active < static_cast<int>(m_collection.graphs.size())
+                             ? m_collection.active
+                             : static_cast<int>(m_collection.graphs.size()) - 1;
+        m_collection.active = next;
+        const nlohmann::json &next_state = m_collection.graphs[static_cast<size_t>(next)].state;
+        const std::string source_label =
+            "graph '" + m_collection.graphs[static_cast<size_t>(next)].name + "'";
+        try {
+            resetLiveGraph();
+            if (!restoreGraphJson(next_state, ProjectJsonOptions{}, source_label)) {
+                LOG_ERROR("Failed to restore graph record %d after removing the active one", next);
+                return false;
+            }
+        } catch (const std::exception &e) {
+            // Same policy as switchGraph(): an exception escaping restoration
+            // becomes a logged false instead of propagating out of a
+            // bool-returning API. The live graph is empty afterwards; the
+            // removed record's work is already discarded.
+            LOG_ERROR("Graph removal: failed to restore graph record %d: %s", next, e.what());
+            return false;
+        }
     }
     return true;
 }

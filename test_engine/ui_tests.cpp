@@ -5865,7 +5865,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     };
 
     // Issue #184: the amplifier form exposes the S-parameter file picker.
-    // This runs last because the modal form is opened directly by the test.
+    // The test closes its modal at the end so the modal does not block hover
+    // in later tests.
     t = IM_REGISTER_TEST(e, "rf_simulator", "component_form_displays_sparam_picker");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         s_app->testOpenNewComponentForm("amplifier", "");
@@ -5873,5 +5874,71 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->SetRef("Component Form");
         const auto browse = ctx->ItemInfo("Browse...", ImGuiTestOpFlags_NoError);
         IM_CHECK(browse.ID != 0);
+        // Close the modal: it re-opens every frame while open and would block
+        // hover in the next test.
+        ctx->ItemClick("**/Component Form/Cancel");
+        ctx->Yield(2);
+    };
+
+    // TRS-2 step 3: the node editor header hosts a graph combo plus
+    // Add/Rename/Delete/Duplicate. A pure switch leaves the project dirty
+    // state exactly as it was; a collection edit marks it dirty.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "node_graph_graph_bar");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        RfSimulatorApp &app = *s_app;
+        app.newProject();
+        const std::uint64_t revision = app.projectRevision();
+        IM_CHECK(!app.isDirty());
+
+        ctx->Yield(3);
+        // The bar is an overlay window above the Node Editor canvas.
+        ctx->SetRef("##graph_bar");
+        IM_CHECK(ctx->ItemExists("##graph_select"));
+        IM_CHECK(ctx->ItemExists("Add"));
+        IM_CHECK(ctx->ItemExists("Rename"));
+        IM_CHECK(ctx->ItemExists("Duplicate"));
+        IM_CHECK(ctx->ItemExists("Delete"));
+
+        // Typing a name and pressing Add appends a record and dirties the project.
+        ctx->ItemInputValue("graph_name/##name", "Spare");
+        ctx->ItemClick("Add");
+        ctx->Yield(2);
+        IM_CHECK_EQ(app.graphCollection().graphs.size(), 2);
+        IM_CHECK_EQ(std::string(app.graphCollection().graphs[1].name), "Spare");
+        IM_CHECK(app.isDirty());
+        IM_CHECK(app.projectRevision() > revision);
+
+        // A pure switch through the combo leaves the revision exactly as it was.
+        const std::uint64_t before_switch = app.projectRevision();
+        ctx->ComboClick("##graph_select/Spare");
+        ctx->Yield(2);
+        IM_CHECK_EQ(app.graphCollection().active, 1);
+        IM_CHECK_EQ(app.componentCount(), 0);
+        IM_CHECK_EQ(app.projectRevision(), before_switch);
+
+        // Rename through the modal: Cancel keeps the name.
+        ctx->ItemClick("Rename");
+        ctx->Yield(2);
+        IM_CHECK(ImGui::IsPopupOpen((ImGuiID)0, ImGuiPopupFlags_AnyPopup));
+        ctx->ItemClick("**/Rename graph?/Cancel");
+        ctx->Yield(2);
+        IM_CHECK_EQ(std::string(app.graphCollection().graphs[1].name), "Spare");
+
+        // Delete confirms first: Keep graph keeps the record.
+        ctx->ItemClick("Delete");
+        ctx->Yield(2);
+        IM_CHECK(ImGui::IsPopupOpen((ImGuiID)0, ImGuiPopupFlags_AnyPopup));
+        ctx->ItemClick("**/Delete graph?/Keep graph");
+        ctx->Yield(2);
+        IM_CHECK_EQ(app.graphCollection().graphs.size(), 2);
+
+        // Confirming the delete removes the active record (its live work is
+        // discarded by the confirmation).
+        ctx->ItemClick("Delete");
+        ctx->Yield(2);
+        ctx->ItemClick("**/Delete graph?/Delete");
+        ctx->Yield(2);
+        IM_CHECK_EQ(app.graphCollection().graphs.size(), 1);
+        IM_CHECK(app.isDirty());
     };
 }

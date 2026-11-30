@@ -82,6 +82,16 @@ class ProjectSerializer {
     // so callers cannot mistake it for a performed switch.
     bool switchGraph(int target);
 
+    // Graph collection management (TRS-2 step 3). All ops touch only the
+    // stored records; the live circuit moves only when a removal abandons the
+    // active record (the next one goes live, like a switch). False refusals
+    // leave the collection untouched: a duplicate or blank name, an
+    // out-of-range index, or removing the last record.
+    bool addGraph(const std::string &name);
+    bool renameGraph(int target, const std::string &name);
+    bool duplicateGraph(int target, const std::string &name);
+    bool removeGraph(int target);
+
   private:
     // Canonical `window_state` scalar flags as (JSON key, live member). toJson()
     // writes them; fromJson() validates enabled flags and restores them from
