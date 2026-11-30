@@ -1235,7 +1235,7 @@ TEST_CASE("ReceiverRequirements fails the mode when only the SNR limit fails",
     CHECK(result.overall == ReceiverRequirementStatus::Fail);
 }
 
-TEST_CASE("measured Overall reads Pass with SNR enabled, SNR judged by the budget",
+TEST_CASE("measured Overall reads Pass with SNR enabled and SNR judged by the budget",
           "[receiver_requirements]") {
     ReceiverRequirementsConfig config;
     config.band_start_Hz = 1.0e9;
