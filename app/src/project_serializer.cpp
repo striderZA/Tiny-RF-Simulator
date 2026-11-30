@@ -338,6 +338,10 @@ namespace fs = std::filesystem;
 // contract): shared by the v1 implicit-Main synthesis and v2 records.
 constexpr const char *kGraphStateKeys[] = {"components",       "links",  "probe_pins",
                                            "network_analyzer", "groups", "graph_state"};
+// The newest project format version this build writes. A load refuses a file
+// whose integer version is above it (older and absent versions load as
+// before); v2 detection uses the `graphs` key, not this value.
+constexpr int kProjectVersion = 2;
 
 // --- S-param path containment (S1) -----------------------------------------
 // Mirrors extension_manifest.cpp's resolveWithinRoot discipline: an S-param
@@ -540,7 +544,20 @@ bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_di
                                 std::vector<std::string> &saved_files,
                                 std::vector<fs::path> &created_files,
                                 std::vector<fs::path> &created_directories) {
-    if (!root.contains("components") || !root["components"].is_array())
+    // V1 saves keep the graph payload at the file root; a v2 save moves it
+    // under every record's `state`. Packaging must see both so external RF
+    // data is relativized and copied no matter which shape toJson() produced.
+    std::vector<nlohmann::json *> component_arrays;
+    if (root.contains("graphs") && root["graphs"].is_array()) {
+        for (auto &entry : root["graphs"]) {
+            if (entry.is_object() && entry.contains("state") && entry["state"].is_object() &&
+                entry["state"].contains("components") && entry["state"]["components"].is_array())
+                component_arrays.push_back(&entry["state"]["components"]);
+        }
+    } else if (root.contains("components") && root["components"].is_array()) {
+        component_arrays.push_back(&root["components"]);
+    }
+    if (component_arrays.empty())
         return true;
     std::error_code ec;
     const fs::path canonical_root = fs::weakly_canonical(project_dir, ec);
@@ -552,148 +569,155 @@ bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_di
         return false;
     }
 
-    for (auto &component : root["components"]) {
-        if (!component.is_object() || !component.contains("params") ||
-            !component["params"].is_object())
-            continue;
-        auto &params = component["params"];
-        for (const char *key : kPathParameterKeys) {
-            if (!params.contains(key) || !params[key].is_string())
+    for (nlohmann::json *components : component_arrays) {
+        for (auto &component : *components) {
+            if (!component.is_object() || !component.contains("params") ||
+                !component["params"].is_object())
                 continue;
-            const std::string value = params[key].get<std::string>();
-            if (value.empty())
-                continue;
-            const fs::path original(value);
-            const fs::path source = original.is_absolute() ? original : (project_dir / original);
-            const fs::file_status source_status = fs::symlink_status(source, ec);
-            if (ec || fs::is_symlink(source_status) || !fs::is_regular_file(source_status)) {
-                LOG_ERROR("Could not preserve project RF data reference %s: expected a regular, "
-                          "non-symlink file",
-                          value.c_str());
-                return false;
-            }
-            const fs::path resolved = fs::weakly_canonical(source, ec);
-            if (ec) {
-                LOG_ERROR("Could not resolve project RF data reference %s: %s", value.c_str(),
-                          ec.message().c_str());
-                return false;
-            }
-            if (pathWithinRoot(canonical_root, resolved)) {
-                const fs::path relative = fs::relative(resolved, canonical_root, ec);
+            auto &params = component["params"];
+            for (const char *key : kPathParameterKeys) {
+                if (!params.contains(key) || !params[key].is_string())
+                    continue;
+                const std::string value = params[key].get<std::string>();
+                if (value.empty())
+                    continue;
+                const fs::path original(value);
+                const fs::path source =
+                    original.is_absolute() ? original : (project_dir / original);
+                const fs::file_status source_status = fs::symlink_status(source, ec);
+                if (ec || fs::is_symlink(source_status) || !fs::is_regular_file(source_status)) {
+                    LOG_ERROR(
+                        "Could not preserve project RF data reference %s: expected a regular, "
+                        "non-symlink file",
+                        value.c_str());
+                    return false;
+                }
+                const fs::path resolved = fs::weakly_canonical(source, ec);
                 if (ec) {
-                    LOG_ERROR("Could not relativize project RF data reference %s: %s",
-                              value.c_str(), ec.message().c_str());
+                    LOG_ERROR("Could not resolve project RF data reference %s: %s", value.c_str(),
+                              ec.message().c_str());
                     return false;
                 }
-                params[key] = relative.generic_string();
-                continue;
-            }
+                if (pathWithinRoot(canonical_root, resolved)) {
+                    const fs::path relative = fs::relative(resolved, canonical_root, ec);
+                    if (ec) {
+                        LOG_ERROR("Could not relativize project RF data reference %s: %s",
+                                  value.c_str(), ec.message().c_str());
+                        return false;
+                    }
+                    params[key] = relative.generic_string();
+                    continue;
+                }
 
-            const auto size = fs::file_size(resolved, ec);
-            if (ec || size > kMaxProjectDataFileBytes) {
-                LOG_ERROR("Could not preserve project RF data reference %s: file is missing or "
-                          "exceeds the 256 MiB limit",
-                          value.c_str());
-                return false;
-            }
-            const auto hash = projectDataHash(resolved);
-            if (!hash) {
-                LOG_ERROR("Could not read project RF data reference %s", value.c_str());
-                return false;
-            }
-
-            const fs::path data_dir = project_dir / "rf_data";
-            const auto data_dir_status = fs::symlink_status(data_dir, ec);
-            if (ec && ec != std::errc::no_such_file_or_directory) {
-                LOG_ERROR("Could not inspect project RF data directory: %s", ec.message().c_str());
-                return false;
-            }
-            ec.clear();
-            if (fs::exists(data_dir_status)) {
-                if (isUnverifiedProjectDataDirectory(data_dir, data_dir_status) ||
-                    !fs::is_directory(data_dir_status)) {
-                    LOG_ERROR("Could not preserve project RF data: rf_data is not a verified "
-                              "real directory");
-                    return false;
-                }
-            } else if (!fs::create_directory(data_dir, ec) || ec) {
-                LOG_ERROR("Could not create project RF data directory: %s", ec.message().c_str());
-                return false;
-            } else {
-                created_directories.push_back(data_dir);
-            }
-
-            std::ostringstream filename;
-            filename << std::hex << *hash << "-" << safeProjectDataName(resolved);
-            const fs::path destination = data_dir / filename.str();
-            if (std::find(seen_destinations.begin(), seen_destinations.end(), destination) ==
-                seen_destinations.end()) {
-                if (seen_destinations.size() >= kMaxProjectDataFileCount ||
-                    size > kMaxProjectDataTotalBytes - total_external_bytes) {
-                    LOG_ERROR("Could not preserve project RF data: save exceeds 256 files or "
-                              "512 MiB total");
-                    return false;
-                }
-                seen_destinations.push_back(destination);
-                total_external_bytes += size;
-            }
-            const auto destination_status = fs::symlink_status(destination, ec);
-            if (ec && ec != std::errc::no_such_file_or_directory) {
-                LOG_ERROR("Could not inspect project RF data destination: %s",
-                          ec.message().c_str());
-                return false;
-            }
-            ec.clear();
-            bool copied_now = false;
-            if (fs::exists(destination_status)) {
-                if (fs::is_symlink(destination_status) ||
-                    !fs::is_regular_file(destination_status) ||
-                    projectDataHash(destination) != hash ||
-                    !projectDataFilesEqual(resolved, destination)) {
-                    LOG_ERROR("Could not preserve project RF data: destination collision at %s",
-                              destination.string().c_str());
-                    return false;
-                }
-            } else {
-                const fs::path temp = uniqueProjectDataTempPath(destination);
-                fs::copy_file(resolved, temp, fs::copy_options::none, ec);
-                if (ec) {
-                    const std::string error = ec.message();
-                    std::error_code rm_ec;
-                    fs::remove(temp, rm_ec);
-                    LOG_ERROR("Could not copy project RF data file %s: %s", value.c_str(),
-                              error.c_str());
-                    return false;
-                }
-                if (projectDataHash(temp) != hash) {
-                    fs::remove(temp, ec);
-                    LOG_ERROR("Project RF data changed while it was being copied: %s",
+                const auto size = fs::file_size(resolved, ec);
+                if (ec || size > kMaxProjectDataFileBytes) {
+                    LOG_ERROR("Could not preserve project RF data reference %s: file is missing or "
+                              "exceeds the 256 MiB limit",
                               value.c_str());
                     return false;
                 }
-                fs::create_hard_link(temp, destination, ec);
-                if (ec) {
-                    const std::string error = ec.message();
-                    std::error_code rm_ec;
-                    fs::remove(temp, rm_ec);
-                    LOG_ERROR("Could not install project RF data file %s: %s", value.c_str(),
-                              error.c_str());
+                const auto hash = projectDataHash(resolved);
+                if (!hash) {
+                    LOG_ERROR("Could not read project RF data reference %s", value.c_str());
                     return false;
                 }
-                std::error_code rm_ec;
-                fs::remove(temp, rm_ec);
-                created_files.push_back(destination);
-                copied_now = true;
-            }
 
-            const fs::path relative = fs::relative(destination, canonical_root, ec);
-            if (ec) {
-                LOG_ERROR("Could not relativize copied project RF data: %s", ec.message().c_str());
-                return false;
+                const fs::path data_dir = project_dir / "rf_data";
+                const auto data_dir_status = fs::symlink_status(data_dir, ec);
+                if (ec && ec != std::errc::no_such_file_or_directory) {
+                    LOG_ERROR("Could not inspect project RF data directory: %s",
+                              ec.message().c_str());
+                    return false;
+                }
+                ec.clear();
+                if (fs::exists(data_dir_status)) {
+                    if (isUnverifiedProjectDataDirectory(data_dir, data_dir_status) ||
+                        !fs::is_directory(data_dir_status)) {
+                        LOG_ERROR("Could not preserve project RF data: rf_data is not a verified "
+                                  "real directory");
+                        return false;
+                    }
+                } else if (!fs::create_directory(data_dir, ec) || ec) {
+                    LOG_ERROR("Could not create project RF data directory: %s",
+                              ec.message().c_str());
+                    return false;
+                } else {
+                    created_directories.push_back(data_dir);
+                }
+
+                std::ostringstream filename;
+                filename << std::hex << *hash << "-" << safeProjectDataName(resolved);
+                const fs::path destination = data_dir / filename.str();
+                if (std::find(seen_destinations.begin(), seen_destinations.end(), destination) ==
+                    seen_destinations.end()) {
+                    if (seen_destinations.size() >= kMaxProjectDataFileCount ||
+                        size > kMaxProjectDataTotalBytes - total_external_bytes) {
+                        LOG_ERROR("Could not preserve project RF data: save exceeds 256 files or "
+                                  "512 MiB total");
+                        return false;
+                    }
+                    seen_destinations.push_back(destination);
+                    total_external_bytes += size;
+                }
+                const auto destination_status = fs::symlink_status(destination, ec);
+                if (ec && ec != std::errc::no_such_file_or_directory) {
+                    LOG_ERROR("Could not inspect project RF data destination: %s",
+                              ec.message().c_str());
+                    return false;
+                }
+                ec.clear();
+                bool copied_now = false;
+                if (fs::exists(destination_status)) {
+                    if (fs::is_symlink(destination_status) ||
+                        !fs::is_regular_file(destination_status) ||
+                        projectDataHash(destination) != hash ||
+                        !projectDataFilesEqual(resolved, destination)) {
+                        LOG_ERROR("Could not preserve project RF data: destination collision at %s",
+                                  destination.string().c_str());
+                        return false;
+                    }
+                } else {
+                    const fs::path temp = uniqueProjectDataTempPath(destination);
+                    fs::copy_file(resolved, temp, fs::copy_options::none, ec);
+                    if (ec) {
+                        const std::string error = ec.message();
+                        std::error_code rm_ec;
+                        fs::remove(temp, rm_ec);
+                        LOG_ERROR("Could not copy project RF data file %s: %s", value.c_str(),
+                                  error.c_str());
+                        return false;
+                    }
+                    if (projectDataHash(temp) != hash) {
+                        fs::remove(temp, ec);
+                        LOG_ERROR("Project RF data changed while it was being copied: %s",
+                                  value.c_str());
+                        return false;
+                    }
+                    fs::create_hard_link(temp, destination, ec);
+                    if (ec) {
+                        const std::string error = ec.message();
+                        std::error_code rm_ec;
+                        fs::remove(temp, rm_ec);
+                        LOG_ERROR("Could not install project RF data file %s: %s", value.c_str(),
+                                  error.c_str());
+                        return false;
+                    }
+                    std::error_code rm_ec;
+                    fs::remove(temp, rm_ec);
+                    created_files.push_back(destination);
+                    copied_now = true;
+                }
+
+                const fs::path relative = fs::relative(destination, canonical_root, ec);
+                if (ec) {
+                    LOG_ERROR("Could not relativize copied project RF data: %s",
+                              ec.message().c_str());
+                    return false;
+                }
+                params[key] = relative.generic_string();
+                if (copied_now)
+                    saved_files.push_back(relative.generic_string());
             }
-            params[key] = relative.generic_string();
-            if (copied_now)
-                saved_files.push_back(relative.generic_string());
         }
     }
     return true;
@@ -1070,7 +1094,16 @@ bool ProjectSerializer::save(const std::string &path, std::vector<std::string> *
 
 nlohmann::json ProjectSerializer::toJson(const ProjectJsonOptions &options) {
     nlohmann::json root;
-    root["version"] = 1;
+    // Single-graph projects keep the v1 top-level shape so every existing
+    // consumer of the saved file (agent surfaces, checkpoints, external-data
+    // packaging) stays byte-identical. Once a second record exists — or the
+    // single record was renamed off the v1 implicit "Main" — the v2 shape
+    // carries the collection; fromJson() discriminates on the `graphs` key,
+    // never the version field.
+    const bool v2 =
+        m_collection.graphs.size() > 1 ||
+        (m_collection.graphs.size() == 1 && m_collection.graphs[0].name != kDefaultGraphName);
+    root["version"] = v2 ? 2 : 1;
     // Keep the id counter even without modes, so an id removed with the last mode is not reissued.
     if (!m_receiver_requirements.modes.empty() || m_receiver_requirements.next_mode_id > 1 ||
         !m_receiver_requirements.invalid_reason.empty())
@@ -1078,10 +1111,23 @@ nlohmann::json ProjectSerializer::toJson(const ProjectJsonOptions &options) {
     if (!m_rf_budget.empty())
         root["rf_budget"] = rfBudgetToJson(m_rf_budget);
 
-    // The live graph is the single graph of a v1 file. The graph-scoped keys
-    // stay at the top level (v1 shape); later steps wrap this payload in
-    // per-graph records.
-    root.update(graphToJson(options));
+    if (!v2) {
+        // The live graph is the single graph of a v1 file. The graph-scoped keys
+        // stay at the top level (v1 shape); later steps wrap this payload in
+        // per-graph records.
+        root.update(graphToJson(options));
+    } else {
+        // Capture the live circuit into its record first: a caller may have
+        // edited since the last switch (the same rule duplicateGraph applies
+        // when the active record is copied).
+        m_collection.graphs[static_cast<size_t>(m_collection.active)].state =
+            graphToJson(ProjectJsonOptions{options.sparam_root, false});
+        nlohmann::json graphs = nlohmann::json::array();
+        for (const GraphRecord &record : m_collection.graphs)
+            graphs.push_back(nlohmann::json{{"name", record.name}, {"state", record.state}});
+        root["graphs"] = std::move(graphs);
+        root["active_graph"] = m_collection.active;
+    }
 
     // Window flags are shared with fromJson's optional validation and restore.
     if (options.window_state) {
@@ -1306,6 +1352,20 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
     }
 
     try {
+        // The version field is now read: a file whose major version is above
+        // what this build writes cannot be interpreted safely, so refuse it
+        // before any restoration (the version field is otherwise ignored —
+        // v2 detection uses the `graphs` key). Absent or non-integer versions
+        // keep loading, so hand-written files without one stay accepted.
+        if (root.contains("version") && root["version"].is_number_integer()) {
+            const int version = root["version"].get<int>();
+            if (version > kProjectVersion) {
+                LOG_ERROR("Project file %s has version %d, which is newer than this "
+                          "build's format version %d",
+                          path.c_str(), version, kProjectVersion);
+                return false;
+            }
+        }
         // Detect v2 by the presence of the graphs key, not the version field
         // (fromJson never read "version"; old files keep loading unchanged).
         const bool v2 = root.contains("graphs");

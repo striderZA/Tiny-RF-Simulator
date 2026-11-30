@@ -1408,15 +1408,6 @@ bool RfSimulatorApp::saveProject(const std::string &path) {
     // Only a successful write may clear dirty state or adopt the path: a
     // failed save must leave the project dirty on its previous path (issue #77).
     std::vector<std::string> copied_data_files;
-    // A v2 write path does not exist yet (TRS-2 step 4): a multi-graph
-    // collection cannot be serialized, so refuse the save with a logged
-    // reason instead of silently writing only the active graph.
-    if (m_serializer->graphCollection().graphs.size() > 1) {
-        LOG_ERROR("Cannot save: this project holds more than one graph and the "
-                  "current file format stores only one");
-        m_last_saved_data_files.clear();
-        return false;
-    }
     if (!m_serializer->save(path, &copied_data_files)) {
         m_last_saved_data_files.clear();
         return false;
