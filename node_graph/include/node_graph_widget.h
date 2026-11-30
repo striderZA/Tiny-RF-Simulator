@@ -285,6 +285,7 @@ class NodeGraphWidget {
     // notice was painted. Test seam: the notice must not go to the Node Editor window's own list,
     // which ImGui submits before its child windows and so is always covered by the canvas.
     ImDrawList *m_notice_draw_list = nullptr;
+    std::vector<ImU32> m_observed_node_chrome;
     void drawNotice(ImDrawList *draw_list);
 
     // Internal rendering helpers

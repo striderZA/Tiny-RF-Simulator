@@ -450,6 +450,10 @@ void NodeGraphWidget::drawNodes() {
         // ImNodes copies its node chrome colours at BeginNode, so push the transparent base first.
         for (ImNodesCol col : NodeGraphWidget::kRfNodeChromeCols)
             ImNodes::PushColorStyle(col, NodeGraphWidget::kRfNodeChromeBase);
+        // Test seam: what ImNodes now holds for each chrome colour, read back from its style.
+        m_observed_node_chrome.clear();
+        for (ImNodesCol col : NodeGraphWidget::kRfNodeChromeCols)
+            m_observed_node_chrome.push_back(ImNodes::GetStyle().Colors[col]);
         ImNodes::BeginNode(node.node_id);
         m_registered_in_pool.insert(node.node_id);
         // A cache restore is not a user drag; reset both movement baselines.
