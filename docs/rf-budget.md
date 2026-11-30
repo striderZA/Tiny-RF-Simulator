@@ -14,7 +14,7 @@ The **Signal chain** strip reads like the wiring it describes: a **Budget input*
 - Each block's **Type** list offers **Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), Digital Step Attenuator**.
 - **Source** picks **Idealized** or **Library**. An idealized stage edits its numbers through the **Params...** editor — each field starts at its default and an **Override** button sets it. A library stage instead picks a part from the [Component Library](component-library.md).
 - Each input port has its own feed combo right in the block: **Unfed** (drawn as a warning, since an unfed stage never reaches the cascade), the **Budget input**, or another stage's output. A splitter feeds all of its outputs; a switch follows its active throw.
-- **Rename...** and **Remove** act on the block. Removing a stage unfeds whatever it drove.
+- **Rename...** and **Remove** act on the block. **Remove** asks first, and removing a stage unfeds whatever it drove.
 
 The budget needs one stage fed from the budget input, every stage reachable from it, and no loops. Mixer stages are not supported. Up to 32 stages fit.
 
