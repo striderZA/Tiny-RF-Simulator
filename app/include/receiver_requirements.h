@@ -161,6 +161,9 @@ struct ReceiverRequirementsEvaluation {
     ReceiverMetricEvaluation output_power;
     ReceiverMetricEvaluation iip3;
     ReceiverMetricEvaluation snr;
+    // True when an SNR series was supplied and judged. The measured view has none, so its SNR limit
+    // is excluded from the measured Overall and shown as judged by the budget prediction.
+    bool snr_measured = false;
     ReceiverMetricEvaluation oob_suppression;
     std::vector<ReceiverOOBSuppressionEvaluation> oob_points;
     ReceiverRequirementStatus overall = ReceiverRequirementStatus::Incomplete;

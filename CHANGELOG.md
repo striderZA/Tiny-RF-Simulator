@@ -4,6 +4,8 @@
 
 - **The canvas notice is visible again** — the short message the Node Editor shows at its bottom-left after a removal ("Removed Amplifier · Ctrl+Z to undo") and after undo or redo ("Undo: …", "Redo: …") was drawn under the node canvas, so it was never seen. It now paints on the canvas itself, above the grid and the nodes, with the same text and Ctrl+Z hint.
 
+- **Receiver Requirements Overall can read Pass with SNR enabled** — the measured Overall used to stay Incomplete forever once an SNR limit was set, because the measured view has no SNR series. The measured Overall now covers gain, noise figure, output power and IIP3; an SNR limit shows **Budget prediction** on its measured row and is judged by the RF Budget prediction, which still includes SNR. A mode whose only limit is SNR still reads Incomplete.
+
 ## [0.32.2] - 2026-11-29
 
 ### Changed

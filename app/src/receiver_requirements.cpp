@@ -82,9 +82,13 @@ ReceiverMetricEvaluation assess(const std::vector<double> &frequencies,
 }
 
 ReceiverRequirementStatus aggregate(const ReceiverRequirementsEvaluation &result) {
-    const ReceiverMetricEvaluation *metrics[] = {&result.gain,         &result.noise_figure,
-                                                 &result.output_power, &result.iip3,
-                                                 &result.snr,          &result.oob_suppression};
+    std::vector<const ReceiverMetricEvaluation *> metrics{&result.gain, &result.noise_figure,
+                                                          &result.output_power, &result.iip3,
+                                                          &result.oob_suppression};
+    // SNR is judged only when an SNR series is supplied. The measured view supplies none, so its
+    // SNR limit is judged by the budget prediction and does not block a measured Pass.
+    if (result.snr_measured)
+        metrics.push_back(&result.snr);
     bool any_enabled = false;
     bool all_pass = true;
     for (const auto *metric : metrics) {
@@ -963,9 +967,11 @@ ReceiverRequirementsEvaluation evaluateReceiverRequirements(
     if (config.iip3_min_dBm)
         result.iip3 = assess(frequencies_Hz, iip3_dBm, config.band_start_Hz, config.band_stop_Hz,
                              *config.iip3_min_dBm, std::nullopt, band_covered);
-    if (config.snr)
+    if (config.snr && !snr_dB.empty()) {
+        result.snr_measured = true;
         result.snr = assess(frequencies_Hz, snr_dB, config.band_start_Hz, config.band_stop_Hz,
                             config.snr->minimum_dB, std::nullopt, band_covered);
+    }
 
     if (include_oob_suppression && !config.oob_suppression.empty() && config.gain) {
         bool any = false;
@@ -1024,5 +1030,8 @@ ReceiverRequirementsEvaluation evaluateReceiverRequirements(
     }
 
     result.overall = aggregate(result);
+    // An SNR-only mode has nothing measured here to pass, so its Overall stays Incomplete.
+    if (result.overall == ReceiverRequirementStatus::NotConfigured && config.snr)
+        result.overall = ReceiverRequirementStatus::Incomplete;
     return result;
 }
