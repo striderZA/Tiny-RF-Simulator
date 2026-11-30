@@ -120,11 +120,11 @@ void clickRect(RfBudgetWidget &widget, RfBudget &budget, ImVec2 size, const floa
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade selectors share a line only when they fit",
-                 "[rf_budget][widget]") {
-    RfBudget budget = wiredBudget();
+namespace {
 
-    ReceiverRequirementsSet requirements;
+// One requirement mode and one cascade output: the state the cascade selectors draw.
+void fillCascadeSelectorState(ReceiverRequirementsSet &requirements,
+                              RfBudgetEvaluation &evaluation) {
     ReceiverRequirementsConfig config;
     config.band_start_Hz = 30.0e6;
     config.band_stop_Hz = 70.0e6;
@@ -142,8 +142,18 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade selectors share a line only wh
     mode.mode_name = "HF receive";
     mode.status = RfBudgetModeStatus::Budgeted;
     mode.cascades.push_back(cascade);
-    RfBudgetEvaluation evaluation;
     evaluation.modes.push_back(mode);
+}
+
+} // namespace
+
+TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade selectors share a line only when they fit",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillCascadeSelectorState(requirements, evaluation);
 
     RfBudgetWidget widget;
     // A wide dock: the output selector rides the mode selector's line.
@@ -155,6 +165,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade selectors share a line only wh
     REQUIRE_FALSE(rectIsEmpty(wide_rects.cascade_output_combo));
     REQUIRE(wide_rects.cascade_output_combo[0] > wide_rects.cascade_mode_combo[0]);
     REQUIRE(std::abs(wide_rects.cascade_output_combo[1] - wide_rects.cascade_mode_combo[1]) < 0.5f);
+    REQUIRE(wide_rects.cascade_output_combo[2] <=
+            20.0f + wide.x - ImGui::GetStyle().WindowPadding.x);
 
     // A narrow dock (a 420 px window at x = 20): the output selector wraps to
     // its own row and stays inside the window instead of overflowing the line
@@ -166,6 +178,38 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade selectors share a line only wh
     REQUIRE_FALSE(rectIsEmpty(narrow_rects.cascade_output_combo));
     REQUIRE(narrow_rects.cascade_output_combo[1] > narrow_rects.cascade_mode_combo[1]);
     REQUIRE(narrow_rects.cascade_output_combo[2] < 20.0f + narrow.x);
+}
+
+namespace {
+
+// Draws two frames at `width` and checks that the selectors wrap: the output selector sits on its
+// own row, and its full extent, label included, ends inside the window's content edge.
+void checkSelectorsWrap(RfBudgetWidget &widget, RfBudget &budget,
+                        const ReceiverRequirementsSet &requirements,
+                        const RfBudgetEvaluation &evaluation, float width) {
+    const ImVec2 size(width, 760.0f);
+    drawBudgetFrame(widget, budget, requirements, evaluation, size);
+    drawBudgetFrame(widget, budget, requirements, evaluation, size);
+    const RfBudgetWidget::ItemRects &rects = widget.lastItemRects();
+    REQUIRE_FALSE(rectIsEmpty(rects.cascade_output_combo));
+    REQUIRE(rects.cascade_output_combo[1] > rects.cascade_mode_combo[1]);
+    REQUIRE(rects.cascade_output_combo[2] <= 20.0f + width - ImGui::GetStyle().WindowPadding.x);
+}
+
+} // namespace
+
+TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade output selector wraps at 480 and 540 px",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillCascadeSelectorState(requirements, evaluation);
+    RfBudgetWidget widget;
+
+    // The "Mode" and "Output" labels count toward the one-line width. The old fixed 448 px fit
+    // left them out, so the output selector shared the mode selector's line at these docks.
+    SECTION("480 px dock") { checkSelectorsWrap(widget, budget, requirements, evaluation, 480.0f); }
+    SECTION("540 px dock") { checkSelectorsWrap(widget, budget, requirements, evaluation, 540.0f); }
 }
 
 TEST_CASE_METHOD(ImGuiFixture, "RF Budget stages read left to right as a signal chain",
