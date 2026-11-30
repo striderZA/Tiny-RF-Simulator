@@ -546,10 +546,11 @@ TEST_CASE_METHOD(ImGuiFixture,
     RfBudgetEvaluation evaluation;
     evaluation.modes.push_back(mode);
 
-    // The default Utility Space panel is 760 x 800 px; its content is 744 px wide. The display
-    // must be at least as tall as the panel, or ImGui culls what lies below the viewport.
+    // The default Utility Space panel is 760 x 800 px; with the default 8 px window padding its
+    // content is 744 px wide, below the 760 px side-by-side threshold, so the plots stack. The
+    // display must be at least as tall as the panel, or ImGui culls what lies below the viewport.
     ImGui::GetIO().DisplaySize = ImVec2(1280.0f, 1000.0f);
-    const ImVec2 panel(744.0f, 800.0f);
+    const ImVec2 panel(760.0f, 800.0f);
     RfBudgetWidget widget;
     // Nested children settle over several frames; read the steady state.
     for (int frame = 0; frame < 8; ++frame)
