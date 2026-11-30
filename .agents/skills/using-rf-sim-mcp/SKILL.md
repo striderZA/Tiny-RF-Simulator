@@ -10,7 +10,7 @@ Tools act on the open project. Use `tools/list` for arguments and [reference.md]
 ## Before the first call
 
 - Enable Agent Server (**View > Agent > Agent Server**) or calls return `SIMULATOR_UNAVAILABLE`.
-- The catalog has 18 tools; report any missing from `tools/list`.
+- The catalog has 19 tools; report any missing from `tools/list`.
 - For library entries, call `component_types {type}`; create only when `authorable` is true and use non-file `library_fields` in `library_create`. It writes validated JSON only; no circuit placement, state/checkpoint changes, or overwrite. See the reference for roots and limits.
 - Only `project_save`/`project_load` read or write `.rfsim`; MCP offers no dialogs or checkpoint reverts.
 
@@ -33,6 +33,7 @@ Tools act on the open project. Use `tools/list` for arguments and [reference.md]
 - Edits do not change `epoch`. `revision` advances only when an edit changes project state.
 - On `STALE_EPOCH`, re-read `circuit_get`: project ids restart at 100 and may be reassigned.
 - Panning changes positions, not epoch; re-read before moving.
+- A graph switch (`circuit_switch_graph {epoch, graph}`) also advances the epoch and clears checkpoints; see Projects.
 
 ## Projects
 

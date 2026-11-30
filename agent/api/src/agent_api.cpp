@@ -223,6 +223,9 @@ AgentToolResult AgentApi::execute(const AgentCall &call) {
         } else if (call.tool == "circuit_get") {
             result = executeCircuitReadTool(*this, call);
             summary = "Read circuit";
+        } else if (call.tool == "circuit_switch_graph") {
+            result = executeCircuitSwitchGraphTool(*this, call);
+            summary = "Switch graph";
         } else if (call.tool == "component_get") {
             result = executeComponentReadTool(*this, call);
             summary = "Read component";

@@ -6,6 +6,7 @@
 
 AgentToolResult executeCircuitReadTool(const AgentApi &api, const AgentCall &call);
 AgentToolResult executeComponentReadTool(const AgentApi &api, const AgentCall &call);
+AgentToolResult executeCircuitSwitchGraphTool(const AgentApi &api, const AgentCall &call);
 AgentToolResult executeComponentTypesTool(const AgentApi &api, const AgentCall &call);
 AgentToolResult executeLibrarySearchTool(const AgentApi &api, const AgentCall &call);
 AgentToolResult executeLibraryCreateTool(const AgentApi &api, const AgentCall &call);

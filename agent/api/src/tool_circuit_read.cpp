@@ -225,7 +225,13 @@ AgentToolResult executeCircuitReadTool(const AgentApi &api, const AgentCall &cal
                 {"project_name", nullptr},
                 {"components", std::move(component_list)},
                 {"probes", probeEndpoints(context)},
-                {"network_analyzer", std::move(analyzer)}};
+                {"network_analyzer", std::move(analyzer)},
+                {"graphs", nullptr},
+                {"active_graph", nullptr}};
+    if (const auto graphs = context.host.graphList()) {
+        result["graphs"] = graphs->names;
+        result["active_graph"] = graphs->active;
+    }
     const auto project_name = context.host.projectName();
     if (project_name)
         result["project_name"] = *project_name;
@@ -233,6 +239,53 @@ AgentToolResult executeCircuitReadTool(const AgentApi &api, const AgentCall &cal
     AgentToolResult tool_result;
     tool_result.structured = std::move(result);
     return tool_result;
+}
+
+AgentToolResult executeCircuitSwitchGraphTool(const AgentApi &api, const AgentCall &call) {
+    AgentArgs args(call.arguments, {"epoch", "graph"});
+    // The epoch is judged before any other argument.
+    const std::uint64_t sent_epoch = args.requiredUInt64("epoch");
+    const std::uint64_t epoch = api.epoch();
+    if (sent_epoch != epoch)
+        return staleMeasurementEpochError(epoch, api.m_last_replacement_cause,
+                                          api.m_undone_summaries);
+    const int target = args.requiredInt("graph");
+
+    if (api.flowRunActive()) {
+        return agentErrorResult(
+            AgentError{AgentErrorCode::Busy,
+                       "a test flow run is in progress; retry when it completes"},
+            epoch);
+    }
+    const auto graphs = api.m_context.host.graphList();
+    if (!graphs) {
+        AgentError error{AgentErrorCode::Internal, "the graph list is unavailable",
+                         "see the RF Simulator log"};
+        error.details = {{"path", "/graph"}};
+        return agentErrorResult(error, epoch);
+    }
+    if (target >= static_cast<int>(graphs->names.size())) {
+        AgentError error{AgentErrorCode::NotFound,
+                         "graph " + std::to_string(target) + " is outside the " +
+                             std::to_string(graphs->names.size()) + " graph records"};
+        error.details = {{"path", "/graph"}};
+        return agentErrorResult(error, epoch);
+    }
+    if (target == graphs->active) {
+        AgentError error{AgentErrorCode::InvalidArgument,
+                         "graph " + std::to_string(target) + " is already active"};
+        error.details = {{"path", "/graph"}};
+        return agentErrorResult(error, epoch);
+    }
+    if (!api.m_context.host.switchToGraph(target)) {
+        AgentError error{AgentErrorCode::Internal, "the graph switch was refused",
+                         "see the RF Simulator log"};
+        error.details = {{"path", "/graph"}};
+        return agentErrorResult(error, epoch);
+    }
+    AgentToolResult result;
+    result.structured = {{"epoch", api.epoch()}, {"active_graph", target}};
+    return result;
 }
 
 AgentToolResult executeComponentReadTool(const AgentApi &api, const AgentCall &call) {

@@ -25,6 +25,12 @@ struct AgentPlacement {
     int row = 0;
 };
 
+// The project's graph records, in record order, plus which one is active.
+struct AgentGraphList {
+    std::vector<std::string> names;
+    int active = 0;
+};
+
 struct AgentActivity {
     std::chrono::system_clock::time_point time;
     std::string tool, client, summary;
@@ -62,6 +68,12 @@ class IAgentHost {
     virtual std::optional<std::string> componentLibraryRoot(std::string_view) const {
         return std::nullopt;
     }
+    // The project's graph records, in record order, plus which one is active. nullopt when the
+    // host has no such state; graph tools then report INTERNAL.
+    virtual std::optional<AgentGraphList> graphList() const { return std::nullopt; }
+    // Switches the live circuit to graph record |index| (same ordering as graphList). The caller
+    // checks the epoch; implementations perform the app-level switch.
+    virtual bool switchToGraph(int index) { return false; }
     virtual bool saveProjectFile(const std::string &path) = 0;
     // Project-relative external RF data files preserved by the most recent successful save.
     virtual std::vector<std::string> savedProjectDataFiles() const { return {}; }
