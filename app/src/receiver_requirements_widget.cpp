@@ -12,9 +12,11 @@
 #include <string>
 
 namespace {
+using rf_view_ui::limitRange;
+
 constexpr const char *kLabels[] = {
     "Band start (Hz)",        "Band stop (Hz)",        "Gain min (dB)",
-    "Gain max (dB)",          "NF max (dB)",           "Output power min (dBm)",
+    "Gain max (dB)",          "Noise figure max (dB)", "Output power min (dBm)",
     "Output power max (dBm)", "IIP3 min (dBm)",        "IIP3 tone spacing (Hz)",
     "IIP3 input start (dBm)", "IIP3 input stop (dBm)", "IIP3 input step (dB)",
     "Input level (dBm)",      "SNR minimum (dB)",      "SNR bandwidth (Hz)"};
@@ -41,10 +43,22 @@ constexpr float kLeftPaneMinWidth = 460.0f;
 const char *const kNoModesHint =
     "Type a name in Mode name, then choose Add mode to define the first mode.";
 
+// The budget-state hint: the shared sentence, then the action that sets the budget.
+const std::string kNotBudgetedHint =
+    std::string(rf_view_ui::kNotBudgetedLead) + " Use View > RF Budget's Budget this mode button.";
+
 // The frame width of a numeric field: its floor, or the sample's measured width plus the frame
 // padding in the current font, whichever is wider.
 float numericFieldWidth(float floor, const char *sample) {
     return std::max(floor, ImGui::CalcTextSize(sample).x + 2.0f * ImGui::GetStyle().FramePadding.x);
+}
+
+// The Mode combo label: the mode's name, with "(budgeted)" when the mode has a budget record.
+std::string comboLabel(const ReceiverRequirementsSet &set, const RfBudget *records,
+                       std::size_t index) {
+    const bool budgeted =
+        records != nullptr && findRfBudgetModeRecord(*records, set.modes[index].id) != nullptr;
+    return rf_view_ui::modeLabel(set.modes[index].name, budgeted);
 }
 
 void setNumber(std::array<char, 128> &buffer, double value) {
@@ -202,22 +216,6 @@ bool sameSelectedMode(const ReceiverRequirementsSet &a, const ReceiverRequiremen
     return mode_a.name == mode_b.name && mode_a.config == mode_b.config;
 }
 
-// A limit rendered for the result table: "0 to 20 dB", "max 5 dB", "min 10 dBm", or "-" when the
-// metric is not required.
-std::string limitRange(const std::optional<double> &low, const std::optional<double> &high,
-                       const char *unit) {
-    char text[96];
-    if (low && high)
-        std::snprintf(text, sizeof(text), "%.3g to %.3g %s", *low, *high, unit);
-    else if (high)
-        std::snprintf(text, sizeof(text), "max %.3g %s", *high, unit);
-    else if (low)
-        std::snprintf(text, sizeof(text), "min %.3g %s", *low, unit);
-    else
-        std::snprintf(text, sizeof(text), "-");
-    return text;
-}
-
 // The width of the widest space-separated word in `text`. ImGui breaks lines only at spaces,
 // so a word wider than its cell is clipped whatever the wrap.
 float widestWordWidth(const std::string &text) {
@@ -350,12 +348,11 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
     }
     rf_view_ui::sectionHeader("Budget prediction");
     if (!budget) {
-        rf_view_ui::hint("No budget record for this mode. View > RF Budget adds one.");
+        rf_view_ui::hint(kNotBudgetedHint.c_str());
         return 0.0f;
     }
     if (budget->status == RfBudgetModeStatus::NotBudgeted) {
-        rf_view_ui::hint("Not budgeted for this mode. Use View > RF Budget's Budget this mode "
-                         "button.");
+        rf_view_ui::hint(kNotBudgetedHint.c_str());
         return 0.0f;
     }
     if (budget->cascades.empty())
@@ -366,15 +363,17 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_NoSavedSettings)) {
-        ImGui::TableSetupColumn("Output");
-        ImGui::TableSetupColumn("Overall");
-        ImGui::TableSetupColumn("Gain");
-        ImGui::TableSetupColumn("NF");
-        ImGui::TableSetupColumn("Output power");
-        ImGui::TableSetupColumn("IIP3");
-        ImGui::TableSetupColumn("SNR");
-        ImGui::TableSetupColumn("OOB");
-        ImGui::TableHeadersRow();
+        constexpr rf_view_ui::HeaderColumn columns[] = {
+            {"Output", "Output"},
+            {"Overall", "Overall"},
+            {"Gain", "Gain"},
+            {"NF", "Noise figure"},
+            {"Output power", "Output power"},
+            {"IIP3", "IIP3"},
+            {"SNR", "SNR"},
+            {"OOB", "Out-of-band suppression"},
+        };
+        rf_view_ui::tableHeaders(columns);
         for (const RfBudgetCascade &cascade : budget->cascades) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
@@ -517,7 +516,8 @@ void ReceiverRequirementsWidget::resetDraft(const ReceiverRequirementsSet &set) 
 }
 
 void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool has_modes,
-                                             std::size_t selected_index, bool unapplied) {
+                                             std::size_t selected_index, bool unapplied,
+                                             const RfBudget *records) {
     const ImGuiStyle &style = ImGui::GetStyle();
     const auto button_width = [](const char *label) {
         return ImGui::CalcTextSize(label).x + 2.0f * ImGui::GetStyle().FramePadding.x;
@@ -543,14 +543,18 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
                                                  3.0f * style.ItemSpacing.x));
     const ImVec2 selector_pos = ImGui::GetCursorScreenPos();
     const float content_right = selector_pos.x + selector_row_width;
-    const char *preview = has_modes ? set.modes[selected_index].name.c_str() : "No modes";
+    m_mode_labels.clear();
+    for (std::size_t index = 0; index < set.modes.size(); ++index)
+        m_mode_labels.push_back(comboLabel(set, records, index));
+    m_mode_preview = has_modes ? m_mode_labels[selected_index] : "No modes";
     ImGui::SetNextItemWidth(selector_width);
-    if (ImGui::BeginCombo("Mode", preview)) {
+    if (ImGui::BeginCombo("Mode", m_mode_preview.c_str())) {
         for (std::size_t index = 0; index < set.modes.size(); ++index) {
             ImGui::PushID(static_cast<int>(index));
             const bool selected = index == selected_index;
             // Choosing a mode changes the view, not the project, so nothing is marked dirty.
-            if (ImGui::Selectable(set.modes[index].name.c_str(), selected) && !selected &&
+            const std::string label = m_mode_labels[index];
+            if (ImGui::Selectable(label.c_str(), selected) && !selected &&
                 selectReceiverRequirementsMode(set, index))
                 resetDraft(set);
             if (selected)
@@ -792,7 +796,7 @@ void ReceiverRequirementsWidget::drawApplyBar(ReceiverRequirementsSet &set) {
 
 void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverRequirementsSet &set,
                                       const ReceiverRequirementsEvaluation &result,
-                                      const RfBudgetEvaluation &budget) {
+                                      const RfBudgetEvaluation &budget, const RfBudget *records) {
     // An external change reloads the draft only when it changes the selected mode.
     // Edits to other modes keep the unapplied draft, which still describes the selected mode.
     if (!m_initialized) {
@@ -822,7 +826,7 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
         fillModeName(set);
     bool unapplied = !sameDraft(makeDraft(), m_baseline);
 
-    drawModeBar(set, has_modes, selected_index, unapplied);
+    drawModeBar(set, has_modes, selected_index, unapplied, records);
 
     if (!has_modes) {
         ImGui::End();

@@ -2620,7 +2620,7 @@ void RfSimulatorApp::draw_ui() {
             measurements.output_power_dBm, measurements.iip3_dBm);
         m_receiver_requirements_widget->draw("Receiver Requirements", &m_show_receiver_requirements,
                                              m_receiver_requirements, result,
-                                             m_rf_budget_evaluation);
+                                             m_rf_budget_evaluation, &m_rf_budget);
     }
 
     if (m_show_power_meter)
