@@ -347,3 +347,142 @@ TEST_CASE_METHOD(ImGuiFixture, "A v2 file with a malformed top-level window_stat
     CHECK(app.testProjectSerializer().lastLoadReset());
     CHECK(app.componentCount() == 0);
 }
+
+TEST_CASE_METHOD(ImGuiFixture, "switchGraph captures the live graph and restores the target",
+                 "[project_json][graphs][switch]") {
+    RfSimulatorApp app;
+    app.newProject();
+    app.testCreateComponent("generator", 10101);
+    const json live = app.testProjectSerializer().toJson({std::nullopt, false});
+
+    json root;
+    root["version"] = 2;
+    root["graphs"] = json::array({{{"name", "Main"}, {"state", live}},
+                                  {{"name", "Spare"},
+                                   {"state",
+                                    {{"components", json::array()},
+                                     {"links", json::array()},
+                                     {"probe_pins", json::array()},
+                                     {"groups", json::array()},
+                                     {"network_analyzer", json::object()},
+                                     {"graph_state", json::object()}}}}});
+    root["active_graph"] = 0;
+    REQUIRE(app.testProjectSerializer().fromJson(root, {std::nullopt, false}, "checkpoint"));
+    REQUIRE(app.componentCount() == 1);
+
+    // The user edits the live graph; the switch must land those edits in the
+    // record they belong to, then bring the target back live.
+    const auto revision_before = app.projectRevision();
+    const auto epoch_before = app.testProjectEpoch();
+    REQUIRE(app.testProjectSerializer().switchGraph(1));
+    CHECK(app.testProjectEpoch() == epoch_before + 1);
+    CHECK(app.projectRevision() == revision_before); // a switch is not an edit
+
+    const GraphCollection &collection = app.testProjectSerializer().graphCollection();
+    REQUIRE(collection.active == 1);
+    CHECK(collection.graphs[1].name == "Spare");
+    CHECK(collection.graphs[0].state.at("components") == live.at("components"));
+    CHECK(app.componentCount() == 0); // the Spare record was empty
+
+    // Switching back restores the captured generator.
+    REQUIRE(app.testProjectSerializer().switchGraph(0));
+    CHECK(app.testProjectEpoch() == epoch_before + 2);
+    CHECK(collection.active == 0);
+    CHECK(app.componentCount() == 1);
+    const auto gens = app.testComponents().byType<SignalGeneratorEngine>();
+    REQUIRE(gens.size() == 1);
+    // The switch rebuilds the runtime like a load: ids restart per record.
+    CHECK(gens[0]->graphNodeId() == 1);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "switchGraph preserves the dirty state and clears undo",
+                 "[project_json][graphs][switch]") {
+    RfSimulatorApp app;
+    app.newProject();
+    app.testCreateComponent("generator", 10101);
+    const json live = app.testProjectSerializer().toJson({std::nullopt, false});
+    json root;
+    root["version"] = 2;
+    root["graphs"] = json::array({{{"name", "Main"}, {"state", live}},
+                                  {{"name", "Spare"},
+                                   {"state",
+                                    {{"components", json::array()},
+                                     {"links", json::array()},
+                                     {"probe_pins", json::array()},
+                                     {"groups", json::array()},
+                                     {"network_analyzer", json::object()},
+                                     {"graph_state", json::object()}}}}});
+    root["active_graph"] = 0;
+    REQUIRE(app.testProjectSerializer().fromJson(root, {std::nullopt, false}, "checkpoint"));
+    REQUIRE(app.componentCount() == 1);
+
+    // A clean project stays clean: a pure switch is not an edit and never
+    // claims a clean point for unsaved work it only holds in memory. The
+    // fixture setup above dirtied the project (testCreateComponent is a real
+    // editor edit), so the case restores the clean point first.
+    app.testEditorCommands().markClean();
+    REQUIRE_FALSE(app.isDirty());
+    REQUIRE(app.switchGraph(1));
+    CHECK_FALSE(app.isDirty());
+
+    // A dirty project stays dirty, so unsaved edits in the previous graph are
+    // never silently discarded by a later save or close.
+    app.testMakeDirty();
+    REQUIRE(app.switchGraph(0));
+    CHECK(app.isDirty());
+
+    // Undo does not cross graphs: the history starts over on the new graph,
+    // like New and a project load.
+    CHECK_FALSE(app.testEditorCommands().canUndo());
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "switchGraph refuses an invalid record and keeps the live graph",
+                 "[project_json][graphs][switch]") {
+    RfSimulatorApp app;
+    app.newProject();
+    app.testCreateComponent("generator", 10101);
+    const json live = app.testProjectSerializer().toJson({std::nullopt, false});
+    json root;
+    root["version"] = 2;
+    // Record 1 holds an inverted BPF band: validateRecordForSwitch must refuse
+    // it before any capture or reset.
+    root["graphs"] = json::array(
+        {{{"name", "Main"}, {"state", live}},
+         {{"name", "Bad"},
+          {"state",
+           {{"components",
+             json::array(
+                 {json{{"type", "IdealFilter"},
+                       {"params",
+                        {{"filter_type", "BPF"}, {"fc_low_Hz", 200e6}, {"fc_high_Hz", 100e6}}}}})},
+            {"links", json::array()},
+            {"probe_pins", json::array()},
+            {"groups", json::array()},
+            {"network_analyzer", json::object()},
+            {"graph_state", json::object()}}}}});
+    root["active_graph"] = 0;
+    REQUIRE(app.testProjectSerializer().fromJson(root, {std::nullopt, false}, "checkpoint"));
+    REQUIRE(app.componentCount() == 1);
+    const auto epoch_before = app.testProjectEpoch();
+    const auto revision_before = app.projectRevision();
+
+    CHECK_FALSE(app.testProjectSerializer().switchGraph(1));
+    CHECK(app.testProjectEpoch() == epoch_before);
+    CHECK(app.projectRevision() == revision_before);
+    CHECK(app.componentCount() == 1);
+    // The refusal left the collection untouched: still active 0, and the bad
+    // record was not overwritten by the capture.
+    const GraphCollection &collection = app.testProjectSerializer().graphCollection();
+    CHECK(collection.active == 0);
+    CHECK(collection.graphs[1].state.at("components").size() == 1);
+
+    // Out-of-range targets are refused too.
+    CHECK_FALSE(app.testProjectSerializer().switchGraph(2));
+    CHECK_FALSE(app.testProjectSerializer().switchGraph(-1));
+    CHECK(app.componentCount() == 1);
+
+    // The active record is a logged no-op: true, nothing moved.
+    CHECK(app.testProjectSerializer().switchGraph(0));
+    CHECK(collection.active == 0);
+    CHECK(app.componentCount() == 1);
+}
