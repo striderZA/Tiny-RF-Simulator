@@ -878,6 +878,13 @@ TEST_CASE_METHOD(AppFixture, "A graph switch is refused during an agent test flo
     CHECK(app.testProjectSerializer().graphCollection().active == 0);
     CHECK(app.testComponents().byType<SignalGeneratorEngine>().size() == 1);
 
+    // The agent tool reports the refusal as BUSY, with the epoch untouched.
+    const auto busy = app.testAgentCall("circuit_switch_graph",
+                                        ordered_json{{"epoch", epoch_before}, {"graph", 1}});
+    CHECK(busy.structured.at("error").at("code") == "BUSY");
+    CHECK(busy.structured.at("epoch") == epoch_before);
+    CHECK(app.testProjectSerializer().graphCollection().active == 0);
+
     // Let the run finish: it never saw the refused switch.
     int frames = 1;
     while (!completed && frames <= 1000) {
