@@ -106,6 +106,28 @@ Application orchestration and UI for the simulator, including the app-bound proj
   and notifies the agent host (`noteProjectReplaced` with `SwitchedGraph`). It refuses with a log
   line while an agent test-flow run is in progress: `AgentApi::flowRunActive()` is an RAII count on
   the `AgentTestFlowRunTask` lifetime, covering completion, cancellation, and exception teardown.
+- Graph collection management (`ProjectSerializer::addGraph/renameGraph/duplicateGraph/removeGraph`,
+  TRS-2 step 3) touches only the stored records: all ops refuse a duplicate or blank name and an
+  out-of-range index and leave the collection untouched; `removeGraph` refuses removing the last
+  record. `reset()` seeds one empty `"Main"` record so a fresh project always has a graph to
+  show; `fromJson()` builds its collection *after* `reset()` so a loaded file's records survive
+  the seed. A new record holds an empty payload (restoring it yields an empty live graph, like a
+  fresh project). Duplicating the active record captures the live circuit first, so the copy
+  includes edits made since the last switch. Removing the active record discards its live work
+  (no capture, a capture would resurrect the removed graph into a survivor) and restores the next
+  record, running the same failure policy as a switch.
+- `RfSimulatorApp::addGraph/renameGraph/duplicateGraph/deleteGraph` wrap the serializer ops and
+  mark the project dirty on every success; `deleteGraph(target)` additionally refuses while an
+  agent test-flow run is in progress and runs the switch follow-ups (`afterGraphActivation()`)
+  when the active record is removed, minus the capture a switch performs. `saveProject()` refuses
+  to write while more than one record exists — the v2 write path does not exist yet (TRS-2
+  step 4) — so no multi-graph collection is silently written as only its active graph.
+- The Node Editor window hosts the graph-management bar (`RfSimulatorApp::drawGraphBar()` invoked
+  through `NodeGraphWidget::drawAboveEditor` before the node editor scope opens): the combo
+  switches records, the name field feeds Add/Rename, Duplicate acts on the active record with a
+  generated unique name, and Delete always confirms first ("Delete graph?" modal) because the
+  live work of the active graph is discarded by that confirmation. A refused switch leaves the
+  combo on the previous record the next frame.
 - `ProjectSerializer::toJson()` / `fromJson()` own in-memory serialization and restoration. `save()` calls `toJson({project_dir, true})`, adds the project name, then retains atomic file output; `load()` retains file reading, the size cap, and parse recovery before calling `fromJson(root, {project_dir, true}, path)`. Without `sparam_root`, S-parameter paths remain verbatim and are not resolved or contained; `window_state=false` omits or ignores window flags for checkpoint snapshots.
 - `exitApplication()` stops the agent server before `std::exit(0)`, which skips destructors. Ordinary shutdown stops it in the `RfSimulatorApp` destructor.
 - `AppAgentHost` keeps the newest 20 checkpoints and the newest 50 activity entries. Every `recordActivity()` call logs exactly one `Agent:` INFO line, including when the new entry evicts the oldest.
