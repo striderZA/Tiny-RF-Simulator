@@ -1586,3 +1586,67 @@ TEST_CASE_METHOD(AppFixture, "Redo restores the positions an agent placement rec
     REQUIRE(second_after.x == second.x);
     REQUIRE(second_after.y == second.y);
 }
+
+// ======================================================================
+// Test: circuit_get reports the graph records and circuit_switch_graph
+// switches the live graph. The switch advances the epoch (with cause
+// "switched_graph" for the next stale call) and clears agent checkpoints;
+// a switch back restores the first graph's saved state.
+// ======================================================================
+TEST_CASE_METHOD(AppFixture, "The agent surface reports graphs and switches between them",
+                 "[agent_app][switch_graph]") {
+    app.newProject();
+    app.m_show_tutorial_first_run_prompt = false;
+    auto *generator =
+        static_cast<SignalGeneratorEngine *>(app.testCreateComponent("generator", 100));
+    REQUIRE(generator != nullptr);
+    generator->addTone(100e6, -20.0);
+    const json generator_state = generator->serialize();
+
+    // A second, empty graph record to switch to.
+    REQUIRE(app.testProjectSerializer().addGraph("Spare"));
+    REQUIRE(app.testProjectSerializer().graphCollection().graphs.size() == 2);
+
+    const AgentToolResult read = app.testAgentCall("circuit_get", ordered_json::object());
+    REQUIRE_FALSE(read.is_error);
+    CHECK(read.structured.at("graphs") == json{"Main", "Spare"});
+    CHECK(read.structured.at("active_graph") == 0);
+    const std::uint64_t epoch = read.structured.at("epoch").get<std::uint64_t>();
+
+    // Same index refused before the host is touched.
+    auto same =
+        app.testAgentCall("circuit_switch_graph", ordered_json{{"epoch", epoch}, {"graph", 0}});
+    REQUIRE(same.is_error);
+    CHECK(same.structured.at("error").at("code") == "INVALID_ARGUMENT");
+    CHECK(app.testProjectSerializer().graphCollection().active == 0);
+
+    // Out-of-range refused.
+    auto out =
+        app.testAgentCall("circuit_switch_graph", ordered_json{{"epoch", epoch}, {"graph", 2}});
+    REQUIRE(out.is_error);
+    CHECK(out.structured.at("error").at("code") == "NOT_FOUND");
+
+    // The switch succeeds and advances the epoch.
+    const AgentToolResult switched =
+        app.testAgentCall("circuit_switch_graph", ordered_json{{"epoch", epoch}, {"graph", 1}});
+    REQUIRE_FALSE(switched.is_error);
+    CHECK(switched.structured.at("active_graph") == 1);
+    CHECK(app.testProjectEpoch() == epoch + 1);
+    CHECK(app.testComponents().byType<SignalGeneratorEngine>().empty());
+    CHECK(app.testAgentHost().checkpoints().empty());
+
+    // The old epoch now reports STALE_EPOCH with cause switched_graph.
+    auto stale =
+        app.testAgentCall("circuit_switch_graph", ordered_json{{"epoch", epoch}, {"graph", 0}});
+    REQUIRE(stale.is_error);
+    CHECK(stale.structured.at("error").at("code") == "STALE_EPOCH");
+    CHECK(stale.structured.at("error").at("details").at("cause") == "switched_graph");
+
+    // Switching back restores the saved Main state.
+    const AgentToolResult back = app.testAgentCall(
+        "circuit_switch_graph", ordered_json{{"epoch", app.testProjectEpoch()}, {"graph", 0}});
+    REQUIRE_FALSE(back.is_error);
+    CHECK(app.testProjectEpoch() == epoch + 2);
+    REQUIRE(app.testComponents().byType<SignalGeneratorEngine>().size() == 1);
+    CHECK(app.testComponents().byType<SignalGeneratorEngine>()[0]->serialize() == generator_state);
+}
