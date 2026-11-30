@@ -28,6 +28,7 @@
 #include "rf_budget_cascade.h"
 #include "rf_budget_widget.h"
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstddef>
@@ -689,4 +690,102 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade names the mode's input level a
     RfBudgetEvaluation empty;
     drawBudgetFrame(widget, budget, requirements, empty, ImVec2(900.0f, 760.0f));
     REQUIRE(widget.cascadeConditions().empty());
+}
+
+namespace {
+
+// The width a combo spends on its frame around the preview text: padding on both sides and the
+// arrow button.
+float comboChromeWidth() {
+    return 2.0f * ImGui::GetStyle().FramePadding.x + ImGui::GetFrameHeight();
+}
+
+float rectWidth(const float rect[4]) { return rect[2] - rect[0]; }
+
+} // namespace
+
+TEST_CASE_METHOD(ImGuiFixture, "RF Budget source combo is sized from its labels",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    RfBudgetWidget widget;
+    const ImVec2 size(900.0f, 760.0f);
+
+    // The combo is as wide as its widest label, so "Idealized" is not cut at the old fixed 74 px,
+    // and the width stays put when the source changes to Library.
+    float widest = 0.0f;
+    const auto measure = [&] {
+        widest = std::max(ImGui::CalcTextSize("Idealized").x, ImGui::CalcTextSize("Library").x);
+    };
+    drawBudgetFrame(widget, budget, size, measure);
+    drawBudgetFrame(widget, budget, size, measure);
+    const float idealized_width = rectWidth(widget.lastItemRects().stages[0].source_combo);
+    REQUIRE(idealized_width >= widest + comboChromeWidth() - 0.5f);
+
+    budget.stages[0].source = RfBudgetStageSource::Library;
+    budget.stages[0].part_number = "ZX60";
+    drawBudgetFrame(widget, budget, size);
+    drawBudgetFrame(widget, budget, size);
+    const float library_width = rectWidth(widget.lastItemRects().stages[0].source_combo);
+    REQUIRE(std::abs(library_width - idealized_width) < 0.5f);
+
+    // The block keeps the combo inside its own edges.
+    const RfBudgetWidget::StageRects &stage = widget.lastItemRects().stages[0];
+    REQUIRE(stage.source_combo[2] <= stage.block[2]);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "RF Budget feed preview elides a long stage name and keeps its port",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    std::string error;
+    REQUIRE(renameRfBudgetStage(budget, 0, "LNA preselector long name", error));
+    RfBudgetWidget widget;
+    const ImVec2 size(900.0f, 760.0f);
+
+    // The preview is measured inside the frame, while the font is current. The elided name must
+    // fit its combo; the port suffix stays whole.
+    float long_preview_width = 0.0f;
+    const auto measure = [&] {
+        long_preview_width =
+            ImGui::CalcTextSize(widget.lastItemRects().stages[1].feed_preview[0].c_str()).x;
+    };
+    drawBudgetFrame(widget, budget, size);
+    drawBudgetFrame(widget, budget, size, measure);
+    const RfBudgetWidget::ItemRects &rects = widget.lastItemRects();
+    REQUIRE(rects.stages.size() == 3);
+
+    const std::string &elided = rects.stages[1].feed_preview[0];
+    REQUIRE(elided.size() > std::string(" out 0").size() + 3);
+    REQUIRE(elided.find("...") != std::string::npos);
+    REQUIRE(elided.compare(elided.size() - 6, 6, " out 0") == 0);
+    REQUIRE(long_preview_width <=
+            rectWidth(rects.stages[1].feed_combo[0]) - comboChromeWidth() + 0.5f);
+
+    // A name that fits, and the budget input, are drawn whole.
+    REQUIRE(rects.stages[2].feed_preview[0] == "Stage 2 out 0");
+    REQUIRE(rects.stages[0].feed_preview[0] == "Budget input");
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "RF Budget part preview elides a long part number",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    budget.stages[0].source = RfBudgetStageSource::Library;
+    budget.stages[0].part_number = "ZX60-33LN-S+ long part number with a long suffix 0000";
+    RfBudgetWidget widget;
+    const ImVec2 size(900.0f, 760.0f);
+
+    float shown_width = 0.0f;
+    const auto measure = [&] {
+        shown_width = ImGui::CalcTextSize(widget.lastItemRects().stages[0].part_preview.c_str()).x;
+    };
+    drawBudgetFrame(widget, budget, size);
+    drawBudgetFrame(widget, budget, size, measure);
+    const RfBudgetWidget::StageRects &stage = widget.lastItemRects().stages[0];
+    REQUIRE(stage.part_preview.find("...") != std::string::npos);
+    REQUIRE(shown_width <= rectWidth(stage.part_combo) - comboChromeWidth() + 0.5f);
+
+    // A short part number is shown whole.
+    budget.stages[0].part_number = "ZX60";
+    drawBudgetFrame(widget, budget, size);
+    drawBudgetFrame(widget, budget, size);
+    REQUIRE(widget.lastItemRects().stages[0].part_preview == "ZX60");
 }
