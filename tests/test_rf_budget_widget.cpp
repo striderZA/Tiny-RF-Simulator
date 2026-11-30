@@ -10,7 +10,8 @@
 // Coverage map, so a reviewer does not have to reconstruct it: this file
 // covers the arrangement (block order, narrow-dock scroll, culled blocks)
 // and the button-driven edits (add/remove/rename, unfed warnings, the
-// 32-stage cap, the cascade selector one-line/wrap layouts). It does NOT
+// 32-stage cap, the cascade selector one-line/wrap layouts, the verdict strip's content edge at
+// 443, 540 and 744 px). It does NOT
 // click combo options: driving a popup's option rows headlessly means
 // computing ImGui-internal popup geometry, which is deliberately out of
 // scope here. Combo wiring is covered where it already lives: the model
@@ -567,4 +568,58 @@ TEST_CASE_METHOD(ImGuiFixture,
     // The sweep section starts inside the panel, and its plots are drawn below the table.
     REQUIRE(rects.sweep_top_y <= 20.0f + panel.y - ImGui::GetStyle().WindowPadding.y);
     REQUIRE(rects.sweep_bottom_y > rects.sweep_top_y);
+}
+
+namespace {
+
+// The verdict strip as a real chain fills it: Overall, Gain and OOB fail, IIP3 is incomplete,
+// and NF, output power and SNR pass. The status words set the pill widths.
+void fillVerdictMix(RfBudgetEvaluation &evaluation) {
+    ReceiverRequirementsEvaluation &verdict = evaluation.modes[0].cascades[0].verdict;
+    verdict.overall = ReceiverRequirementStatus::Fail;
+    verdict.gain.status = ReceiverRequirementStatus::Fail;
+    verdict.noise_figure.status = ReceiverRequirementStatus::Pass;
+    verdict.output_power.status = ReceiverRequirementStatus::Pass;
+    verdict.iip3.status = ReceiverRequirementStatus::Incomplete;
+    verdict.snr.status = ReceiverRequirementStatus::Pass;
+    verdict.oob_suppression.status = ReceiverRequirementStatus::Fail;
+}
+
+// Eight frames, the steady state: nested auto-resize children settle over several frames (the
+// chain strip reads 30 px at frame 2 and 207 px at frame 8), so the geometry is read after the
+// eighth frame.
+void drawSteadyState(RfBudgetWidget &widget, RfBudget &budget,
+                     const ReceiverRequirementsSet &requirements,
+                     const RfBudgetEvaluation &evaluation, float width) {
+    for (int frame = 0; frame < 8; ++frame)
+        drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(width, 760.0f));
+}
+
+} // namespace
+
+TEST_CASE_METHOD(
+    ImGuiFixture,
+    "RF Budget verdict strip keeps its pills inside the content edge at 443, 540 and 744 px",
+    "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillCascadeSelectorState(requirements, evaluation);
+    fillVerdictMix(evaluation);
+    RfBudgetWidget widget;
+
+    // The strip's horizontal scroll range is zero exactly when its seven pills fit the content
+    // edge, so that range is the content-edge check.
+    SECTION("443 px dock") {
+        drawSteadyState(widget, budget, requirements, evaluation, 443.0f);
+        REQUIRE(widget.lastItemRects().verdict_scroll_max_x > 0.0f);
+    }
+    SECTION("540 px dock") {
+        drawSteadyState(widget, budget, requirements, evaluation, 540.0f);
+        REQUIRE(widget.lastItemRects().verdict_scroll_max_x == 0.0f);
+    }
+    SECTION("744 px dock") {
+        drawSteadyState(widget, budget, requirements, evaluation, 744.0f);
+        REQUIRE(widget.lastItemRects().verdict_scroll_max_x == 0.0f);
+    }
 }

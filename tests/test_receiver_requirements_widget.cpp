@@ -1,13 +1,13 @@
-// Headless-frame coverage for the Receiver Requirements view's "Budget prediction"
-// table. The table has eight fixed-width columns (Output through OOB), about 690 px
-// wide. In a dock too narrow for them the table keeps its column widths and scrolls
-// horizontally, so the SNR and OOB verdicts stay reachable; in a dock that holds them
-// it has no horizontal range. The widget records the table's horizontal scroll range
-// (budgetPredictionScrollMaxX()), because a headless frame has no other way to read
-// the table's geometry.
+// Headless-frame coverage for the Receiver Requirements view's "Budget prediction" table and
+// "Measured result" table. The budget table has eight fixed-width columns (Output through OOB).
+// In a dock too narrow for them it keeps its column widths and scrolls horizontally, so the SNR
+// and OOB verdicts stay reachable: it scrolls at 443 px and fits at 540 px and 744 px. The
+// widget records the table's horizontal scroll range (budgetPredictionScrollMaxX()) and the
+// widest measured word's overhang (measuredResultWordOverhang()), because a headless frame has
+// no other way to read the geometry. Each width is drawn for eight frames, the steady state.
 //
-// A scrolling ImGui table that lies wholly below the window's visible area is culled
-// by BeginTable(), so these windows are tall enough to show the table.
+// A scrolling ImGui table that lies wholly below the window's visible area is culled by
+// BeginTable(), so these windows are tall enough to show the table.
 #include "imgui.h"
 #include "receiver_requirements.h"
 #include "receiver_requirements_widget.h"
@@ -140,4 +140,70 @@ TEST_CASE_METHOD(ImGuiFixture, "Receiver measured result words fit their cells a
     drawReceiverFrame(widget, set, budget, ImVec2(300.0f, 2000.0f), result);
     drawReceiverFrame(widget, set, budget, ImVec2(300.0f, 2000.0f), result);
     REQUIRE(widget.measuredResultWordOverhang() > 0.0f);
+}
+
+TEST_CASE_METHOD(
+    ImGuiFixture,
+    "Receiver budget prediction and measured result keep their content edge at 443, 540 and 744 px",
+    "[receiver_requirements][widget]") {
+    ReceiverRequirementsSet set;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 30.0e6;
+    config.band_stop_Hz = 70.0e6;
+    config.gain = ReceiverGainLimits{-40.0, 0.0};
+    set.modes.push_back({"HF receive", config, 1});
+    set.next_mode_id = 2;
+
+    // Budget prediction: one output whose verdicts mix the statuses a real chain shows (Overall,
+    // Gain and OOB fail, IIP3 is incomplete, NF, output power and SNR pass), so the pill widths
+    // match a real verdict.
+    RfBudgetCascade cascade;
+    cascade.output = "OUT1";
+    cascade.frequencies_Hz = {30.0e6, 50.0e6, 70.0e6};
+    ReceiverRequirementsEvaluation &verdict = cascade.verdict;
+    verdict.overall = ReceiverRequirementStatus::Fail;
+    verdict.gain.status = ReceiverRequirementStatus::Fail;
+    verdict.noise_figure.status = ReceiverRequirementStatus::Pass;
+    verdict.output_power.status = ReceiverRequirementStatus::Pass;
+    verdict.iip3.status = ReceiverRequirementStatus::Incomplete;
+    verdict.snr.status = ReceiverRequirementStatus::Pass;
+    verdict.oob_suppression.status = ReceiverRequirementStatus::Fail;
+    RfBudgetModeResult mode;
+    mode.mode_id = 1;
+    mode.mode_name = "HF receive";
+    mode.status = RfBudgetModeStatus::Budgeted;
+    mode.cascades.push_back(cascade);
+    RfBudgetEvaluation budget;
+    budget.modes.push_back(mode);
+
+    // Measured result: the widest Gain range the row draws, "-40.000 to 0.000 dB".
+    ReceiverRequirementsEvaluation result;
+    result.gain.status = ReceiverRequirementStatus::Pass;
+    result.gain.observed_min = -40.0;
+    result.gain.observed_max = 0.0;
+
+    ReceiverRequirementsWidget widget;
+    // Eight frames, the steady state: nested auto-resize children settle over several frames.
+    const auto drawSteadyState = [&](float width) {
+        for (int frame = 0; frame < 8; ++frame)
+            drawReceiverFrame(widget, set, budget, ImVec2(width, 2000.0f), result);
+    };
+
+    // The budget table's scroll range is zero exactly when its eight columns fit the content
+    // edge, so it is the content-edge check. The measured words must fit at every width.
+    SECTION("443 px dock") {
+        drawSteadyState(443.0f);
+        REQUIRE(widget.budgetPredictionScrollMaxX() > 0.0f);
+        REQUIRE(widget.measuredResultWordOverhang() == 0.0f);
+    }
+    SECTION("540 px dock") {
+        drawSteadyState(540.0f);
+        REQUIRE(widget.budgetPredictionScrollMaxX() == 0.0f);
+        REQUIRE(widget.measuredResultWordOverhang() == 0.0f);
+    }
+    SECTION("744 px dock") {
+        drawSteadyState(744.0f);
+        REQUIRE(widget.budgetPredictionScrollMaxX() == 0.0f);
+        REQUIRE(widget.measuredResultWordOverhang() == 0.0f);
+    }
 }
