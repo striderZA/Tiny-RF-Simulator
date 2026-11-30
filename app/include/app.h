@@ -167,6 +167,24 @@ class RfSimulatorApp {
     // clean point can be claimed for it) and clears the undo history: a switch
     // replaces the engines and reuses node ids, like New and a project load.
     bool switchGraph(int target);
+    // The app-level switch follow-ups (clearHistory, selection clear, view
+    // sync, save-path clear, agent notify) without the capture a switch
+    // performs: a removal abandons the live work instead of saving it.
+    void afterGraphActivation();
+    // Node Editor graph-management bar (TRS-2 step 3): the combo switches,
+    // the name field feeds Add/Rename, Duplicate/Delete act on the active
+    // graph. A deletion always confirms; the live work of the active graph
+    // is discarded by that confirmation.
+    void drawGraphBar();
+    // Graph collection management (TRS-2 step 3). Each success marks the
+    // project dirty; a refusal leaves everything untouched. deleteGraph on
+    // the active record discards the live work (the UI confirms first) and
+    // runs the app-level switch follow-ups against the next record without
+    // capturing the abandoned circuit.
+    bool addGraph(const std::string &name);
+    bool renameGraph(int target, const std::string &name);
+    bool duplicateGraph(int target, const std::string &name);
+    bool deleteGraph(int target);
     // Derived from the editor command service's revision: dirty while the
     // revision differs from the one recorded by the last save/load/New.
     bool isDirty() const { return m_editor_commands.isDirty(); }
@@ -185,6 +203,8 @@ class RfSimulatorApp {
     void testFlushWidgetEdit() { commitPendingWidgetEdit(); }
     // Test-only access to checkpoint serialization and the replacement epoch.
     ProjectSerializer &testProjectSerializer() { return *m_serializer; }
+    // The live graph collection (records + active index) for tests and the UI.
+    const GraphCollection &graphCollection() const { return m_serializer->graphCollection(); }
     std::uint64_t testProjectEpoch() const { return m_circuit_runtime.epoch(); }
 
     // -- Agent API accessors -----------------------------------------------
@@ -289,6 +309,12 @@ class RfSimulatorApp {
     void saveTestFlowDialog();
 
   private:
+    // Node Editor graph-management bar state (TRS-2 step 3).
+    std::array<char, 128> m_graph_name_buf{};
+    std::array<char, 128> m_graph_rename_buf{};
+    int m_graph_rename_target = -1;
+    int m_graph_delete_target = -1;
+
     bool m_test_throw_on_next_duplicate = false;
 
     // Widget parameter edits arrive as many small model writes while a control is dragged. The

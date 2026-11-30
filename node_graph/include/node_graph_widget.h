@@ -139,9 +139,15 @@ class NodeGraphWidget {
     bool collapsedGroupBlockRendered(int group_id) const {
         return m_rendered_collapsed_groups.count(group_id) > 0;
     }
+    // Draw extra app-owned widgets (e.g. the graph-management bar) at the
+    // top of the Node Editor window, before the node editor scope opens.
+    // Empty by default; the app assigns it each frame it draws the editor.
+    std::function<void()> drawAboveEditor;
+
     // Number of links drawn last frame whose two endpoints sat in different
     // collapsed groups (issue #116).
     int crossGroupLinksDrawn() const { return m_cross_group_links_drawn; }
+
     // Call only after each engine node already has an ImNodes pool entry, as in project restore.
     void markNodesRegistered();
     ImVec2 gridToScreenOffset() const { return m_grid_to_screen_offset; }

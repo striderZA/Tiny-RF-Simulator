@@ -237,6 +237,9 @@ void NodeGraphWidget::draw(const char *title, bool *p_open) {
 
         drawGroupBackgrounds();
 
+        if (drawAboveEditor)
+            drawAboveEditor();
+
         ImNodes::BeginNodeEditor();
         // ImNodes hosts the canvas in a child window. ImGui submits a window's own draw list
         // before its children's, so the notice must go to the canvas list or the canvas covers it.
