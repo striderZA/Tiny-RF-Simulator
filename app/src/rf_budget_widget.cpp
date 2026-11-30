@@ -173,6 +173,16 @@ void recordRect(float out[4]) {
     out[3] = ImGui::GetItemRectMax().y;
 }
 
+// The height of a ScrollX table with `rows` body rows under its header. A ScrollX table given no
+// height fills the rest of its window (ImGui sizes the scroll child to the available space), which
+// pushes everything below it off the panel. Each row is one text line plus the cell padding; a
+// horizontal scrollbar is reserved for columns that overflow.
+float scrollTableHeight(int rows) {
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float row_height = ImGui::GetTextLineHeight() + 2.0f * style.CellPadding.y;
+    return row_height * static_cast<float>(rows + 1) + style.ScrollbarSize;
+}
+
 float rectMidY(const float rect[4]) { return (rect[1] + rect[3]) * 0.5f; }
 
 // The flow arrow between two blocks, drawn at the height of the block the
@@ -977,7 +987,8 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
     // before the numbers.
     if (ImGui::BeginTable("budget_verdict", 7,
                           ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit |
-                              ImGuiTableFlags_ScrollX | ImGuiTableFlags_NoSavedSettings)) {
+                              ImGuiTableFlags_ScrollX | ImGuiTableFlags_NoSavedSettings,
+                          ImVec2(0.0f, scrollTableHeight(1)))) {
         ImGui::TableSetupColumn("Overall");
         ImGui::TableSetupColumn("Gain");
         ImGui::TableSetupColumn("Noise figure");
@@ -1014,10 +1025,10 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
         ImGui::PopStyleColor();
     }
 
-    // --- Sweep ----------------------------------------------------------------------------------
-    // The sweep comes before the band tables: it is what a user tunes against, so it stays above
-    // the fold instead of being pushed off the bottom by two long tables.
-    ImGui::SeparatorText("Sweep");
+    // --- Worst case over the band ---------------------------------------------------------------
+    // The stage table is the evidence a user reads after the verdict, so it sits above the sweep
+    // plots and inside the default panel height. The plots below take the height the panel has
+    // left.
     const auto &session_config = requirements.modes[m_cascade_mode].config;
     std::optional<double> gain_min;
     std::optional<double> gain_max;
@@ -1029,10 +1040,20 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
         }
         nf_max = session_config->nf_max_dB;
     }
-    const float plot_height = std::clamp(ImGui::GetContentRegionAvail().y * 0.4f, 140.0f, 240.0f);
     const double band_start_Hz = session_config ? session_config->band_start_Hz : 0.0;
     const double band_stop_Hz =
         session_config ? session_config->band_stop_Hz : std::numeric_limits<double>::infinity();
+    // Collapsible: the verdict and this table are the answer; the sweep and the per-frequency
+    // detail support it.
+    ImGui::PushID(cascade.output.c_str());
+    if (ImGui::CollapsingHeader("Worst case over the band", ImGuiTreeNodeFlags_DefaultOpen)) {
+        drawBandSummary(cascade, evaluation, band_start_Hz, band_stop_Hz);
+    }
+
+    // --- Sweep ----------------------------------------------------------------------------------
+    m_item_rects.sweep_top_y = ImGui::GetCursorScreenPos().y;
+    ImGui::SeparatorText("Sweep");
+    const float plot_height = std::clamp(ImGui::GetContentRegionAvail().y * 0.4f, 120.0f, 240.0f);
     if (ImGui::GetContentRegionAvail().x >= 760.0f) {
         // Side by side when there is room: two stacked plots cost twice the vertical space.
         if (ImGui::BeginTable("budget_sweep_plots", 2,
@@ -1057,13 +1078,9 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
                        cascade.stages.back().cumulative_nf_dB, std::nullopt, nf_max, band_start_Hz,
                        band_stop_Hz, plot_height);
     }
-
-    // --- Band detail ----------------------------------------------------------------------------
-    // Collapsible: the verdict and the sweep above are the answer, these tables are the support.
-    ImGui::PushID(cascade.output.c_str());
-    if (ImGui::CollapsingHeader("Worst case over the band", ImGuiTreeNodeFlags_DefaultOpen)) {
-        drawBandSummary(cascade, evaluation, band_start_Hz, band_stop_Hz);
-    }
+    // The cursor sits one item spacing below the last plot's bottom edge.
+    m_item_rects.sweep_bottom_y = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y;
+    // Collapsible per-frequency detail, below the sweep.
     if (ImGui::CollapsingHeader("At one frequency")) {
         drawPointDetail(cascade, evaluation);
     }
@@ -1072,11 +1089,13 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
 
 void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
                                      const RfBudgetEvaluation &evaluation, double band_start_Hz,
-                                     double band_stop_Hz) const {
-    if (ImGui::BeginTable("budget_band_summary", 7,
-                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                              ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
-                              ImGuiTableFlags_NoSavedSettings)) {
+                                     double band_stop_Hz) {
+    m_item_rects.band_summary_top_y = ImGui::GetCursorScreenPos().y;
+    if (ImGui::BeginTable(
+            "budget_band_summary", 7,
+            ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
+                ImGuiTableFlags_ScrollX | ImGuiTableFlags_NoSavedSettings,
+            ImVec2(0.0f, scrollTableHeight(static_cast<int>(cascade.stages.size()))))) {
         ImGui::TableSetupColumn("Stage");
         ImGui::TableSetupColumn("Gain dB");
         ImGui::TableSetupColumn("NF dB");
@@ -1109,6 +1128,9 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
                                 band_start_Hz, band_stop_Hz);
         }
         ImGui::EndTable();
+        // The cursor sits one item spacing below the table's bottom edge.
+        m_item_rects.band_summary_bottom_y =
+            ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y;
     }
 }
 
