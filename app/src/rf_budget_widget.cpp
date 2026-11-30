@@ -104,10 +104,8 @@ bool paramsHas(const RfBudgetStage &stage, const std::string &key) {
 // "no overrides" and "not budgeted" is visible before opening the Requirements view.
 std::string modeLabel(const ReceiverRequirementsSet &requirements, const RfBudget &budget,
                       std::size_t index) {
-    std::string label = requirements.modes[index].name;
-    if (findRfBudgetModeRecord(budget, requirements.modes[index].id))
-        label += " (budgeted)";
-    return label;
+    const bool budgeted = findRfBudgetModeRecord(budget, requirements.modes[index].id) != nullptr;
+    return rf_view_ui::modeLabel(requirements.modes[index].name, budgeted);
 }
 
 std::optional<RfBudgetFeed> feedFromOption(int option, const RfBudget &budget,
@@ -235,7 +233,7 @@ void drawSeriesCell(const RfBudgetSeries &series, std::size_t point,
         ImGui::SetTooltip("%s", reason.c_str());
 }
 
-// The same cell over the whole band: "low .. high" of the finite in-band points, blank when
+// The same cell over the whole band: "low to high" of the finite in-band points, blank when
 // none. Out-of-band suppression samples are not part of the in-band worst case.
 void drawSeriesRangeCell(const RfBudgetSeries &series, const RfBudgetReasonTable &reasons,
                          const std::vector<double> &frequencies, double low_Hz, double high_Hz) {
@@ -275,7 +273,7 @@ void drawSeriesRangeCell(const RfBudgetSeries &series, const RfBudgetReasonTable
     if (low == high)
         ImGui::TextUnformatted(low_text);
     else
-        ImGui::Text("%s .. %s", low_text, high_text);
+        ImGui::Text("%s to %s", low_text, high_text);
     const std::uint16_t reason_index =
         high_index < series.reasons.size() ? series.reasons[high_index] : 0;
     const std::string &reason = reasons.at(reason_index);
@@ -989,14 +987,16 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
                           ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit |
                               ImGuiTableFlags_ScrollX | ImGuiTableFlags_NoSavedSettings,
                           ImVec2(0.0f, scrollTableHeight(1)))) {
-        ImGui::TableSetupColumn("Overall");
-        ImGui::TableSetupColumn("Gain");
-        ImGui::TableSetupColumn("Noise figure");
-        ImGui::TableSetupColumn("Output power");
-        ImGui::TableSetupColumn("IIP3");
-        ImGui::TableSetupColumn("SNR");
-        ImGui::TableSetupColumn("OOB");
-        ImGui::TableHeadersRow();
+        constexpr rf_view_ui::HeaderColumn columns[] = {
+            {"Overall", "Overall"},
+            {"Gain", "Gain"},
+            {"NF", "Noise figure"},
+            {"Output power", "Output power"},
+            {"IIP3", "IIP3"},
+            {"SNR", "SNR"},
+            {"OOB", "Out-of-band suppression"},
+        };
+        rf_view_ui::tableHeaders(columns);
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         rf_view_ui::statusBadge(cascade.verdict.overall);
@@ -1065,18 +1065,18 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
                            cascade.stages.back().cumulative_gain_dB, gain_min, gain_max,
                            band_start_Hz, band_stop_Hz, plot_height);
             ImGui::TableNextColumn();
-            drawSeriesPlot("Total noise figure over the band", "NF (dB)", cascade.frequencies_Hz,
-                           cascade.stages.back().cumulative_nf_dB, std::nullopt, nf_max,
-                           band_start_Hz, band_stop_Hz, plot_height);
+            drawSeriesPlot("Total noise figure over the band", "Noise figure (dB)",
+                           cascade.frequencies_Hz, cascade.stages.back().cumulative_nf_dB,
+                           std::nullopt, nf_max, band_start_Hz, band_stop_Hz, plot_height);
             ImGui::EndTable();
         }
     } else {
         drawSeriesPlot("Total gain over the band", "Gain (dB)", cascade.frequencies_Hz,
                        cascade.stages.back().cumulative_gain_dB, gain_min, gain_max, band_start_Hz,
                        band_stop_Hz, plot_height);
-        drawSeriesPlot("Total noise figure over the band", "NF (dB)", cascade.frequencies_Hz,
-                       cascade.stages.back().cumulative_nf_dB, std::nullopt, nf_max, band_start_Hz,
-                       band_stop_Hz, plot_height);
+        drawSeriesPlot("Total noise figure over the band", "Noise figure (dB)",
+                       cascade.frequencies_Hz, cascade.stages.back().cumulative_nf_dB, std::nullopt,
+                       nf_max, band_start_Hz, band_stop_Hz, plot_height);
     }
     // The cursor sits one item spacing below the last plot's bottom edge.
     m_item_rects.sweep_bottom_y = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y;
@@ -1097,12 +1097,12 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
                 ImGuiTableFlags_ScrollX | ImGuiTableFlags_NoSavedSettings,
             ImVec2(0.0f, scrollTableHeight(static_cast<int>(cascade.stages.size()))))) {
         ImGui::TableSetupColumn("Stage");
-        ImGui::TableSetupColumn("Gain dB");
-        ImGui::TableSetupColumn("NF dB");
-        ImGui::TableSetupColumn("Cum gain dB");
-        ImGui::TableSetupColumn("Cum NF dB");
-        ImGui::TableSetupColumn("Level dBm");
-        ImGui::TableSetupColumn("P1dB head dB");
+        ImGui::TableSetupColumn("Gain (dB)");
+        ImGui::TableSetupColumn("Noise figure (dB)");
+        ImGui::TableSetupColumn("Cum gain (dB)");
+        ImGui::TableSetupColumn("Cum noise figure (dB)");
+        ImGui::TableSetupColumn("Level (dBm)");
+        ImGui::TableSetupColumn("P1dB head (dB)");
         ImGui::TableHeadersRow();
         for (const RfBudgetStageResult &stage : cascade.stages) {
             ImGui::TableNextRow();
@@ -1149,15 +1149,15 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_NoSavedSettings)) {
         ImGui::TableSetupColumn("Stage");
-        ImGui::TableSetupColumn("Gain dB");
-        ImGui::TableSetupColumn("NF dB");
-        ImGui::TableSetupColumn("OIP3 dBm");
-        ImGui::TableSetupColumn("Cum gain dB");
-        ImGui::TableSetupColumn("Cum NF dB");
-        ImGui::TableSetupColumn("Cum IIP3 dBm");
-        ImGui::TableSetupColumn("Level dBm");
-        ImGui::TableSetupColumn("NF share %");
-        ImGui::TableSetupColumn("P1dB head dB");
+        ImGui::TableSetupColumn("Gain (dB)");
+        ImGui::TableSetupColumn("Noise figure (dB)");
+        ImGui::TableSetupColumn("OIP3 (dBm)");
+        ImGui::TableSetupColumn("Cum gain (dB)");
+        ImGui::TableSetupColumn("Cum noise figure (dB)");
+        ImGui::TableSetupColumn("Cum IIP3 (dBm)");
+        ImGui::TableSetupColumn("Level (dBm)");
+        ImGui::TableSetupColumn("Noise figure share (%)");
+        ImGui::TableSetupColumn("P1dB head (dB)");
         ImGui::TableHeadersRow();
         for (const RfBudgetStageResult &stage : cascade.stages) {
             ImGui::TableNextRow();
