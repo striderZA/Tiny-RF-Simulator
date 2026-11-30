@@ -3462,12 +3462,112 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         NodeHelper::selectNode(ctx, *s_app, gen_node);
         ctx->Yield(2);
         IM_CHECK(canvasDrawsCue());
+        // The outline itself is amber, not only the title rule. An amber vertex must sit on each
+        // vertical node edge in the lower half, where the title rule (above the body) cannot reach.
+        ImNodes::EditorContextSet(s_app->testGraphWidget().context());
+        const ImVec2 node_origin = ImNodes::GetNodeScreenSpacePos(gen_node);
+        const ImVec2 node_size = ImNodes::GetNodeDimensions(gen_node);
+        const float lower_half_y = node_origin.y + 0.5f * node_size.y;
+        const float bottom_y = node_origin.y + node_size.y;
+        const float right_x = node_origin.x + node_size.x;
+        bool amber_on_left = false;
+        bool amber_on_right = false;
+        ImGuiWindow *edge_canvas = nullptr;
+        for (ImGuiWindow *candidate : ImGui::GetCurrentContext()->Windows) {
+            if (candidate->Name != nullptr &&
+                std::strstr(candidate->Name, "/scrolling_region_") != nullptr) {
+                edge_canvas = candidate;
+                break;
+            }
+        }
+        IM_CHECK(edge_canvas != nullptr && edge_canvas->DrawList != nullptr);
+        if (edge_canvas && edge_canvas->DrawList) {
+            for (int i = 0; i < edge_canvas->DrawList->VtxBuffer.Size; ++i) {
+                const ImDrawVert &v = edge_canvas->DrawList->VtxBuffer[i];
+                if (v.col != NodeGraphWidget::kRfSelectionCue || v.pos.y < lower_half_y ||
+                    v.pos.y > bottom_y + 4.0f)
+                    continue;
+                if (std::fabs(v.pos.x - node_origin.x) <= 4.0f)
+                    amber_on_left = true;
+                if (std::fabs(v.pos.x - right_x) <= 4.0f)
+                    amber_on_right = true;
+            }
+        }
+        IM_CHECK(amber_on_left);
+        IM_CHECK(amber_on_right);
 
         ImNodes::EditorContextSet(s_app->testGraphWidget().context());
         ImNodes::ClearNodeSelection();
         ImNodes::EditorContextSet(s_app->testGraphWidget().context());
         ctx->Yield(2);
         IM_CHECK(!canvasDrawsCue());
+    };
+
+    // The node body is drawn by drawNodes itself, not only by the helper: the body-fill colour
+    // appears on the canvas as a 96x64 box inside the node rect.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "node_rf_body_drawn");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        struct ComponentCleanup {
+            RfSimulatorApp &app;
+            std::vector<int> graph_node_ids;
+
+            explicit ComponentCleanup(RfSimulatorApp &app) : app(app) {}
+
+            ~ComponentCleanup() {
+                for (auto node = graph_node_ids.rbegin(); node != graph_node_ids.rend(); ++node)
+                    app.testRemoveComponent(*node);
+            }
+        } cleanup(*s_app);
+
+        IComponentEngine *gen =
+            s_app->testAddComponentAtPosition("generator", ImVec2(300.0f, 100.0f));
+        IM_CHECK(gen != nullptr);
+        const int gen_node = gen->graphNodeId();
+        cleanup.graph_node_ids.push_back(gen_node);
+        ctx->Yield(4);
+
+        ImNodes::EditorContextSet(s_app->testGraphWidget().context());
+        const ImVec2 node_origin = ImNodes::GetNodeScreenSpacePos(gen_node);
+        const ImVec2 node_size = ImNodes::GetNodeDimensions(gen_node);
+        ImGuiWindow *canvas = nullptr;
+        for (ImGuiWindow *candidate : ImGui::GetCurrentContext()->Windows) {
+            if (candidate->Name != nullptr &&
+                std::strstr(candidate->Name, "/scrolling_region_") != nullptr) {
+                canvas = candidate;
+                break;
+            }
+        }
+        IM_CHECK(canvas != nullptr && canvas->DrawList != nullptr);
+        if (!canvas || !canvas->DrawList)
+            return;
+
+        // The canvas draw list holds every node, and a neighbouring body can overlap this rect. The
+        // body box starts one node padding in from the node's left edge and is 96 px wide, so keep
+        // only body vertices in that column and inside the node's height.
+        const float body_left = node_origin.x + ImNodes::GetStyle().NodePadding.x;
+        const float body_right = body_left + 96.0f;
+        const float bottom_y = node_origin.y + node_size.y;
+        int body_vertices = 0;
+        float min_x = 1.0e9f, min_y = 1.0e9f, max_x = -1.0e9f, max_y = -1.0e9f;
+        for (int i = 0; i < canvas->DrawList->VtxBuffer.Size; ++i) {
+            const ImDrawVert &v = canvas->DrawList->VtxBuffer[i];
+            if (v.col != NodeGraphWidget::kRfBodyFill &&
+                v.col != NodeGraphWidget::kRfBodyFillHovered)
+                continue;
+            if (v.pos.x < body_left - 1.0f || v.pos.x > body_right + 1.0f ||
+                v.pos.y < node_origin.y - 1.0f || v.pos.y > bottom_y + 1.0f)
+                continue;
+            ++body_vertices;
+            min_x = std::min(min_x, v.pos.x);
+            min_y = std::min(min_y, v.pos.y);
+            max_x = std::max(max_x, v.pos.x);
+            max_y = std::max(max_y, v.pos.y);
+        }
+        IM_CHECK(body_vertices > 0);
+        if (body_vertices == 0)
+            return;
+        IM_CHECK(std::fabs((max_x - min_x) - 96.0f) <= 2.0f);
+        IM_CHECK(std::fabs((max_y - min_y) - 64.0f) <= 2.0f);
     };
 
     t = IM_REGISTER_TEST(e, "rf_simulator", "connection_delete");

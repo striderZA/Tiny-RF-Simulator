@@ -1,4 +1,5 @@
 #include "imgui.h"
+#include "imnodes.h"
 #include "node_graph_widget.h"
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -7,7 +8,7 @@
 
 // Hand-drawn RF node chrome (node_graph/AGENTS.md, Local Contracts): the body is a filled box
 // inside the 96x64 node body, the frame is stroke-only over a transparent base, and the selection
-// cue is the amber colour drawn only while the node is selected.
+// cue is amber on the outline and title rule, drawn only while the node is selected.
 namespace {
 
 constexpr float kBodyW = 96.0f;
@@ -47,6 +48,17 @@ bool hasColour(const std::vector<ImDrawVert> &verts, ImU32 col) {
 bool insideRect(ImVec2 p, ImVec2 min, ImVec2 max, float slack) {
     return p.x >= min.x - slack && p.x <= max.x + slack && p.y >= min.y - slack &&
            p.y <= max.y + slack;
+}
+
+// True when an amber vertex lies on the vertical edge at `edge_x` and off the title rule's row. The
+// outline's straight edges are built from corner end points (not mid-height vertices), and the
+// rule's end points sit on the same edges at `rule_y`, so the row test separates outline from rule.
+bool cueOnVerticalEdge(const std::vector<ImDrawVert> &verts, ImVec2 min, ImVec2 max, float edge_x,
+                       float rule_y) {
+    return std::any_of(verts.begin(), verts.end(), [&](const ImDrawVert &v) {
+        return v.col == NodeGraphWidget::kRfSelectionCue && std::abs(v.pos.x - edge_x) <= kSlack &&
+               v.pos.y >= min.y && v.pos.y <= max.y && std::abs(v.pos.y - rule_y) > kSlack;
+    });
 }
 
 } // namespace
@@ -102,6 +114,23 @@ TEST_CASE_METHOD(ImGuiFixture, "Selection cue is drawn only while the node is se
     }
 }
 
+TEST_CASE_METHOD(ImGuiFixture, "Selected outline is amber along both node edges, not only the rule",
+                 "[node_graph][rf_node]") {
+    const ImVec2 node_min(0.0f, 0.0f);
+    const ImVec2 node_max(112.0f, 80.0f);
+    const auto unselected = drawnVertices([&](ImDrawList *dl) {
+        NodeGraphWidget::drawRfNodeFrame(dl, node_min, node_max, 12.0f, kAccent, false, false);
+    });
+    const auto selected = drawnVertices([&](ImDrawList *dl) {
+        NodeGraphWidget::drawRfNodeFrame(dl, node_min, node_max, 12.0f, kAccent, false, true);
+    });
+    const float rule_y = 12.0f;
+    CHECK(!cueOnVerticalEdge(unselected, node_min, node_max, node_min.x, rule_y));
+    CHECK(!cueOnVerticalEdge(unselected, node_min, node_max, node_max.x, rule_y));
+    CHECK(cueOnVerticalEdge(selected, node_min, node_max, node_min.x, rule_y));
+    CHECK(cueOnVerticalEdge(selected, node_min, node_max, node_max.x, rule_y));
+}
+
 TEST_CASE_METHOD(ImGuiFixture, "Frame has a transparent base: only the outline and title rule",
                  "[node_graph][rf_node]") {
     const ImVec2 node_min(0.0f, 0.0f);
@@ -119,4 +148,26 @@ TEST_CASE_METHOD(ImGuiFixture, "Frame has a transparent base: only the outline a
         const bool on_rule = std::abs(v.pos.y - rule_y) <= 1.5f;
         CHECK((on_outline || on_rule));
     }
+}
+
+TEST_CASE("Every ImNodes node colour is pushed transparent before BeginNode",
+          "[node_graph][rf_node]") {
+    // The seven colours ImNodes copies at BeginNode for a node's box, title bar and outline.
+    const ImNodesCol expected[] = {
+        ImNodesCol_NodeBackground,
+        ImNodesCol_NodeBackgroundHovered,
+        ImNodesCol_NodeBackgroundSelected,
+        ImNodesCol_NodeOutline,
+        ImNodesCol_TitleBar,
+        ImNodesCol_TitleBarHovered,
+        ImNodesCol_TitleBarSelected,
+    };
+    REQUIRE(std::size(NodeGraphWidget::kRfNodeChromeCols) == std::size(expected));
+    for (ImNodesCol col : expected) {
+        INFO("ImNodes colour " << static_cast<int>(col));
+        CHECK(std::find(std::begin(NodeGraphWidget::kRfNodeChromeCols),
+                        std::end(NodeGraphWidget::kRfNodeChromeCols),
+                        col) != std::end(NodeGraphWidget::kRfNodeChromeCols));
+    }
+    CHECK((NodeGraphWidget::kRfNodeChromeBase & IM_COL32_A_MASK) == 0);
 }
