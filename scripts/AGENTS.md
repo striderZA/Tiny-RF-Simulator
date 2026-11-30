@@ -16,20 +16,21 @@
 - `scripts/test-verify-release-archive.sh`
 - `scripts/update.sh`
 - `scripts/test-update.sh`
+- `scripts/test-release-tag.sh`
 
 ## Local Contracts
 - `scripts/clang-format-resolve.sh` is the single clang-format discovery and version check, sourced by `scripts/format.sh` and `.githooks/pre-commit`. It accepts only major >= 18 (`CLANG_FORMAT_MIN_MAJOR`), prefers the lowest accepted installed major, and falls back to the pinned `scripts/install-clang-format.sh` 18.1.8 copy only when no PATH binary qualifies.
 - `scripts/format.sh --all` checks the tracked C++ files under `scripts/format-dirs.sh` (`git ls-files`, not `find`), the same view a clean checkout gets in the release format job. Untracked files are not checked. An empty `--all` scan exits 1.
-- `scripts/release-notes.sh` is the single changelog-section extractor used by `release.yml` and `scripts/release.sh`; it rejects a missing section or one without a bullet.
-- `scripts/release.sh` prepares the branch, version bump, gates, and commit. `--tag` creates and pushes the annotated tag on `master` only.
-- Releases default to a `release/vX.Y.Z` branch merged through a pull request. `scripts/release.sh --on-master` is the sanctioned direct-to-master alternative. The annotated `vX.Y.Z` tag is created only on `master`, after the version bump has landed.
+- `scripts/release-notes.sh <X.Y.Z> [copy]` is the single changelog-section extractor used by `release.yml` and `scripts/release.sh`; it rejects a missing section or one without a bullet. The optional second argument reads another CHANGELOG copy (an absolute path), which `--tag` uses for the release commit's copy.
+- `scripts/release.sh` has two steps. Prepare (no flag) makes the branch, the version bump, the gates, and the commit. Publish (`--tag`) tags the release commit: the commit on `master` that adds the version line to `CMakeLists.txt` (found per version, so a later bump of another version does not affect it), or the commit `--at <commit>` names (on master). It never tags `master` HEAD. It refuses unless that commit is on `origin/master` and its `CHANGELOG.md` section has a bullet, checked with `scripts/release-notes.sh <X.Y.Z> <copy>` on the release commit's copy. Then it creates the annotated tag and pushes it. `--dry-run` changes nothing and does not claim a push.
+- Releases default to a `release/vX.Y.Z` branch merged through a pull request. `scripts/release.sh --on-master` is the sanctioned direct-to-master alternative; publish then tags the same way.
 - `CHANGELOG.md` must contain a version section with at least one bullet, or `scripts/release.sh` refuses to prepare.
 - `release.yml`'s `validate-version` job requires the tag version to match `CMakeLists.txt` and a matching usable changelog section.
 - `scripts/release.sh` replaces only the version token on the `project (RfSimulator VERSION …)` line of `CMakeLists.txt` and keeps its line ending. It fails unless exactly one line changed and the CR count is unchanged. After prepare, `git diff HEAD~1 --stat -- CMakeLists.txt` shows one insertion and one deletion; anything else means stop and fix the edit before pushing.
 - `CHANGELOG.md` is the source of truth for release descriptions.
 - The Linux tarball `rf-simulator-linux-x86_64.tar.gz` has exactly two root-level regular-file members, `rf-simulator-linux` (copied from `tiny-rf-simulator`) and `rf-sim-mcp`, plus the root-level `component_data/` directory. Do not place the executables inside an `rf-simulator-linux/` directory. The Windows zip keeps everything, including `component_data/`, inside `rf-simulator-windows/` beside `tiny-rf-simulator.exe`.
 - On Windows, run scripts with Git for Windows `sh`; WSL's `bash` on `PATH` cannot run them. Use `bash` on Linux and macOS.
-- A failed tag is retagged as described in `CONTRIBUTING.md` ("Failed release tag"); a published release's tag is never moved.
+- A failed tag is retagged as described in `CONTRIBUTING.md` ("Failed release tag"), with `scripts/release.sh X.Y.Z --tag --at <fix-sha>` for the fixed commit. A published release's tag is never moved.
 - `release.yml` declares top-level `permissions: contents: read`; only the `release` job has `contents: write`.
 - `strict-build` and `package` both run `.github/actions/build-and-test`, which holds each configuration's toolchain install, configure, build, test, and the Windows MinGW TEST_CASE floor check. `MINGW_TEST_CASE_FLOOR` is set in `release.yml`.
 - The `package` job also runs `cpack -C Release` on its build tree and uploads the archive as the `cpack-linux` / `cpack-windows` artifact. CPack output is CI-only: the release assets are still built by hand in the release job, and the job checks that the archive holds `bin/tiny-rf-simulator`, `bin/component_data/library` (definitions and the `AM1143` S-parameter file), `bin/extensions/` and `share/doc/rf-simulator/README.md`.
@@ -52,6 +53,7 @@
 - `release.yml` also runs on `workflow_dispatch`: `version` (X.Y.Z, must match `CMakeLists.txt` and `CHANGELOG.md`) and `matrix` (`patch`: Linux GCC 14 Debug only; `minor`: full matrix). For dispatch, `matrix` alone picks the legs, regardless of the version's patch number. A dispatch run validates and packages the same artifacts and skips only the draft release step, so workflow changes can be tested on a branch without publishing.
 - There is no pull-request CI trigger. `docs.yml` runs the gate and its self-test for pushes to `master` touching any Markdown file, the gate, its self-test, or the workflow. It is a lint only; nothing is published.
 - Formatting check: `bash scripts/format.sh --check --all`. Resolver tests: `bash scripts/test-format-version.sh`. Docs link gate: `python scripts/check-docs-links.py docs`. Gate self-test: `python scripts/test-check-docs-links.py`. Archive verifier: `bash scripts/test-verify-release-archive.sh`. Update script: `sh scripts/test-update.sh` (no network; fixture archives).
+- Release tag selection: `bash scripts/test-release-tag.sh` (fixture repositories in a temporary folder, bare origin, no network). Covers the tag on the release commit rather than HEAD, an older version tagged after a newer bump, the changelog bullet check, `--dry-run`, `--at` retag, and the refusals (release branch only, existing tag, unpushed commit). No workflow runs it yet; run it by hand after editing `release.sh`, `release-notes.sh`, or the test.
 
 ## Child DOX Index
 - None.
