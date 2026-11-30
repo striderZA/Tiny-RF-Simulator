@@ -120,6 +120,16 @@ void clickRect(RfBudgetWidget &widget, RfBudget &budget, ImVec2 size, const floa
     drawBudgetFrame(widget, budget, size);
 }
 
+// True when a popup is open after this frame's draw (the stage Remove confirmation).
+bool removeStagePopupOpen(RfBudgetWidget &widget, RfBudget &budget, ImVec2 size) {
+    bool open = false;
+    drawBudgetFrame(widget, budget, size, [&] {
+        open =
+            ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    });
+    return open;
+}
+
 } // namespace
 
 namespace {
@@ -335,6 +345,9 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget Remove drops the stage's feeds and out
     // Removing the middle stage (the splitter) drops its output, and the
     // filter's feed from it is reset to unfed.
     clickRect(widget, budget, size, widget.lastItemRects().stages[1].remove_button);
+    // Remove asks first, as Remove mode does: the popup confirms the deletion.
+    REQUIRE(removeStagePopupOpen(widget, budget, size));
+    clickRect(widget, budget, size, widget.lastItemRects().stage_remove_confirm);
     REQUIRE(budget.stages.size() == 2);
     REQUIRE(budget.stages[0].name == "Stage 1");
     REQUIRE(budget.stages[1].name == "Stage 3");
@@ -351,6 +364,25 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget Remove drops the stage's feeds and out
     REQUIRE(rects.stages[0].block[0] < rects.stages[1].block[0]);
     REQUIRE(rects.stages[1].block[0] < rects.outputs_block[0]);
     REQUIRE(rects.stages[1].feed_unfed[0]);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "RF Budget Remove asks before deleting a stage",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    RfBudgetWidget widget;
+    const ImVec2 size(1200.0f, 760.0f);
+    drawBudgetFrame(widget, budget, size);
+    drawBudgetFrame(widget, budget, size);
+
+    // Keep stage closes the popup and leaves the chain and its output as they were.
+    clickRect(widget, budget, size, widget.lastItemRects().stages[1].remove_button);
+    REQUIRE(removeStagePopupOpen(widget, budget, size));
+    clickRect(widget, budget, size, widget.lastItemRects().stage_remove_keep);
+    REQUIRE_FALSE(removeStagePopupOpen(widget, budget, size));
+    REQUIRE(budget.stages.size() == 3);
+    REQUIRE(budget.stages[1].name == "Stage 2");
+    REQUIRE(budget.stages[2].inputs[0] == RfBudgetFeed{std::string("Stage 2"), 0});
+    REQUIRE_FALSE(budget.outputs.empty());
 }
 
 TEST_CASE_METHOD(ImGuiFixture, "RF Budget unfed input shows a warning preview",

@@ -237,7 +237,7 @@ float widestWordWidth(const std::string &text) {
 // Adds to overhang_px how far the widest Limit or Observed word exceeds its cell.
 void drawMetricRow(const char *label, const std::string &limit,
                    const ReceiverMetricEvaluation &metric, const char *unit, float &overhang_px,
-                   bool measured = true) {
+                   bool measured = true, bool neutral = false) {
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(label);
@@ -263,13 +263,14 @@ void drawMetricRow(const char *label, const std::string &limit,
     ImGui::PopTextWrapPos();
     ImGui::TableNextColumn();
     if (measured)
-        rf_view_ui::metricStatus(metric);
+        rf_view_ui::metricStatus(metric, neutral);
     else
         ImGui::TextDisabled("Budget prediction");
 }
 
 float drawEvaluation(const ReceiverRequirementsState &state,
-                     const ReceiverRequirementsEvaluation &result, float &word_overhang_px) {
+                     const ReceiverRequirementsEvaluation &result, float &word_overhang_px,
+                     bool neutral) {
     if (!state.invalid_reason.empty()) {
         rf_view_ui::hint(state.invalid_reason.c_str());
         return 0.0f;
@@ -297,9 +298,9 @@ float drawEvaluation(const ReceiverRequirementsState &state,
             limitRange(config.gain ? std::optional<double>(config.gain->minimum_dB) : std::nullopt,
                        config.gain ? std::optional<double>(config.gain->maximum_dB) : std::nullopt,
                        "dB"),
-            result.gain, "dB", word_overhang_px);
+            result.gain, "dB", word_overhang_px, true, neutral);
         drawMetricRow("Noise figure", limitRange(std::nullopt, config.nf_max_dB, "dB"),
-                      result.noise_figure, "dB", word_overhang_px);
+                      result.noise_figure, "dB", word_overhang_px, true, neutral);
         drawMetricRow(
             "Output power",
             limitRange(config.output_power ? std::optional<double>(config.output_power->minimum_dBm)
@@ -307,21 +308,21 @@ float drawEvaluation(const ReceiverRequirementsState &state,
                        config.output_power ? std::optional<double>(config.output_power->maximum_dBm)
                                            : std::nullopt,
                        "dBm"),
-            result.output_power, "dBm", word_overhang_px);
+            result.output_power, "dBm", word_overhang_px, true, neutral);
         drawMetricRow("IIP3", limitRange(config.iip3_min_dBm, std::nullopt, "dBm"), result.iip3,
-                      "dBm", word_overhang_px);
+                      "dBm", word_overhang_px, true, neutral);
         drawMetricRow(
             "SNR",
             limitRange(config.snr ? std::optional<double>(config.snr->minimum_dB) : std::nullopt,
                        std::nullopt, "dB"),
-            result.snr, "dB", word_overhang_px, !config.snr || result.snr_measured);
+            result.snr, "dB", word_overhang_px, !config.snr || result.snr_measured, neutral);
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::TextUnformatted("Overall");
         ImGui::TableNextColumn();
         ImGui::TableNextColumn();
         ImGui::TableNextColumn();
-        rf_view_ui::statusBadge(result.overall);
+        rf_view_ui::statusBadge(result.overall, nullptr, neutral);
         ImGui::EndTable();
         height = ImGui::GetCursorPosY() - top;
     }
@@ -333,7 +334,8 @@ float drawEvaluation(const ReceiverRequirementsState &state,
     return height;
 }
 
-float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetModeResult *budget) {
+float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetModeResult *budget,
+                           bool neutral) {
     if (!evaluation.not_evaluated_reason.empty() ||
         (budget && budget->status == RfBudgetModeStatus::NotConfigured)) {
         rf_view_ui::sectionHeader("Budget prediction");
@@ -380,19 +382,20 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
             ImGui::TextUnformatted(cascade.output.c_str());
             ImGui::TableNextColumn();
             rf_view_ui::metricStatus(
-                ReceiverMetricEvaluation{cascade.verdict.overall, std::nullopt, std::nullopt});
+                ReceiverMetricEvaluation{cascade.verdict.overall, std::nullopt, std::nullopt},
+                neutral);
             ImGui::TableNextColumn();
-            rf_view_ui::metricStatus(cascade.verdict.gain);
+            rf_view_ui::metricStatus(cascade.verdict.gain, neutral);
             ImGui::TableNextColumn();
-            rf_view_ui::metricStatus(cascade.verdict.noise_figure);
+            rf_view_ui::metricStatus(cascade.verdict.noise_figure, neutral);
             ImGui::TableNextColumn();
-            rf_view_ui::metricStatus(cascade.verdict.output_power);
+            rf_view_ui::metricStatus(cascade.verdict.output_power, neutral);
             ImGui::TableNextColumn();
-            rf_view_ui::metricStatus(cascade.verdict.iip3);
+            rf_view_ui::metricStatus(cascade.verdict.iip3, neutral);
             ImGui::TableNextColumn();
-            rf_view_ui::metricStatus(cascade.verdict.snr);
+            rf_view_ui::metricStatus(cascade.verdict.snr, neutral);
             ImGui::TableNextColumn();
-            rf_view_ui::metricStatus(cascade.verdict.oob_suppression);
+            rf_view_ui::metricStatus(cascade.verdict.oob_suppression, neutral);
         }
         scroll_max_x = ImGui::GetScrollMaxX();
         ImGui::EndTable();
@@ -855,13 +858,12 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
             ImGui::TableNextColumn();
             drawLimitsForm();
             ImGui::TableNextColumn();
+            // The results show the applied limits even while a draft is pending; the note says so.
             if (unapplied)
-                rf_view_ui::hint("The measured result returns after Apply or Cancel.");
-            else {
-                m_measured_result_height =
-                    drawEvaluation(state, result, m_measured_word_overhang_px);
-                m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode);
-            }
+                rf_view_ui::hint("Results show the applied limits until you Apply or Cancel.");
+            m_measured_result_height =
+                drawEvaluation(state, result, m_measured_word_overhang_px, unapplied);
+            m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode, unapplied);
             ImGui::EndTable();
         }
         // The out-of-band rows and the actions they feed span the full width.
@@ -871,14 +873,14 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
         drawLimitsForm();
         drawOobPoints();
         drawApplyBar(set);
-        // Applying resets the draft and commits the new config, so re-read
-        // both: the stacked result table appears with the just-applied limits
-        // in the same frame the edit was accepted instead of one frame later.
-        if (sameDraft(makeDraft(), m_baseline)) {
-            m_measured_result_height = drawEvaluation(selectedReceiverRequirementsState(set),
-                                                      result, m_measured_word_overhang_px);
-            m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode);
-        }
+        // Applying commits the new config and resets the draft in this frame, so the pending
+        // state is read after the apply bar. The results show the applied limits either way.
+        const bool pending = !sameDraft(makeDraft(), m_baseline);
+        if (pending)
+            rf_view_ui::hint("Results show the applied limits until you Apply or Cancel.");
+        m_measured_result_height = drawEvaluation(selectedReceiverRequirementsState(set), result,
+                                                  m_measured_word_overhang_px, pending);
+        m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode, pending);
     }
     ImGui::End();
 }
