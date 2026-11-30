@@ -2,6 +2,7 @@
 
 #include "group.h"
 #include "imgui.h"
+#include "imnodes.h"
 #include "node_graph_engine.h"
 #include "node_layout.h"
 #include <functional>
@@ -174,6 +175,19 @@ class NodeGraphWidget {
     static constexpr ImU32 kRfBodyFill = IM_COL32(18, 24, 34, 235);
     static constexpr ImU32 kRfBodyFillHovered = IM_COL32(28, 36, 50, 245);
     static constexpr ImU32 kRfSelectionCue = IM_COL32(255, 196, 64, 255);
+    // The seven ImNodes colours that paint a plain node's box, title bar and outline. drawNodes
+    // pushes each one as kRfNodeChromeBase before BeginNode, so ImNodes paints nothing behind the
+    // RF chrome. The push and the pop both read this one list.
+    static constexpr ImNodesCol kRfNodeChromeCols[] = {
+        ImNodesCol_NodeBackground,
+        ImNodesCol_NodeBackgroundHovered,
+        ImNodesCol_NodeBackgroundSelected,
+        ImNodesCol_NodeOutline,
+        ImNodesCol_TitleBar,
+        ImNodesCol_TitleBarHovered,
+        ImNodesCol_TitleBarSelected,
+    };
+    static constexpr ImU32 kRfNodeChromeBase = IM_COL32(0, 0, 0, 0);
     // Filled body box with an accent border, drawn inside the node content.
     static void drawRfNodeBody(ImDrawList *dl, ImVec2 min, ImVec2 max, ImU32 accent, bool hovered);
     // Stroke-only node outline and title rule at `title_rule_y`; `selected` draws the amber cue.

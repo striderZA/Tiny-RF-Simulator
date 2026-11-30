@@ -386,20 +386,7 @@ std::string_view pinLabel(const std::vector<std::string> &labels, size_t index,
     return fallback;
 }
 
-// Plain-node chrome. ImNodes copies these colours at BeginNode. They are transparent, so the RF
-// body and frame drawn in drawNodes carry the look (node_graph/AGENTS.md, Local Contracts).
-constexpr ImU32 kClearColor = IM_COL32(0, 0, 0, 0);
-constexpr ImU32 kTitleTextColor = IM_COL32(230, 232, 240, 255);
-constexpr ImNodesCol kNodeChromeColors[] = {
-    ImNodesCol_NodeBackground,
-    ImNodesCol_NodeBackgroundHovered,
-    ImNodesCol_NodeBackgroundSelected,
-    ImNodesCol_NodeOutline,
-    ImNodesCol_TitleBar,
-    ImNodesCol_TitleBarHovered,
-    ImNodesCol_TitleBarSelected,
-};
-constexpr size_t kNodeChromeColorCount = std::size(kNodeChromeColors);
+// Corner rounding for the RF body and the node frame.
 constexpr float kBodyRounding = 4.0f;
 constexpr float kFrameRounding = 6.0f;
 
@@ -461,8 +448,8 @@ void NodeGraphWidget::drawNodes() {
         const NodeKind kind = kindForLabel(node.label);
         const ImU32 color = static_cast<ImU32>(themeColor(kind));
         // ImNodes copies its node chrome colours at BeginNode, so push the transparent base first.
-        for (ImNodesCol col : kNodeChromeColors)
-            ImNodes::PushColorStyle(col, kClearColor);
+        for (ImNodesCol col : NodeGraphWidget::kRfNodeChromeCols)
+            ImNodes::PushColorStyle(col, NodeGraphWidget::kRfNodeChromeBase);
         ImNodes::BeginNode(node.node_id);
         m_registered_in_pool.insert(node.node_id);
         // A cache restore is not a user drag; reset both movement baselines.
@@ -497,10 +484,11 @@ void NodeGraphWidget::drawNodes() {
         const bool selected = ImNodes::IsNodeSelected(node.node_id);
         ImNodes::BeginNodeTitleBar();
         const std::string title = fitTitleToWidth(node.label, BODY_W);
-        ImGui::PushStyleColor(ImGuiCol_Text,
-                              selected ? NodeGraphWidget::kRfSelectionCue : kTitleTextColor);
+        if (selected)
+            ImGui::PushStyleColor(ImGuiCol_Text, NodeGraphWidget::kRfSelectionCue);
         ImGui::TextUnformatted(title.c_str());
-        ImGui::PopStyleColor();
+        if (selected)
+            ImGui::PopStyleColor();
         ImNodes::EndNodeTitleBar();
 
         // Render part number subtitle
@@ -566,7 +554,7 @@ void NodeGraphWidget::drawNodes() {
         }
 
         ImNodes::EndNode();
-        for (size_t i = 0; i < kNodeChromeColorCount; ++i)
+        for (size_t i = 0; i < std::size(NodeGraphWidget::kRfNodeChromeCols); ++i)
             ImNodes::PopColorStyle();
         // Frame after EndNode, when the node rect is measured. The title rule sits in the gap
         // above the body, so it spans the node width.
