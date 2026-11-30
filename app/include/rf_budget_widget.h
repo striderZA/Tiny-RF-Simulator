@@ -58,10 +58,12 @@ class RfBudgetWidget {
         float cascade_mode_combo[4] = {};
         float cascade_output_combo[4] = {};
         // Screen y of the worst-case-over-band table's top and bottom edges, and of the sweep
-        // section's top. The table sits above the sweep, so its bottom is at or above it.
+        // section's top and bottom. The table sits above the sweep, so its bottom is at or above
+        // it.
         float band_summary_top_y = 0.0f;
         float band_summary_bottom_y = 0.0f;
         float sweep_top_y = 0.0f;
+        float sweep_bottom_y = 0.0f;
         std::vector<StageRects> stages;
     };
     const ItemRects &lastItemRects() const { return m_item_rects; }

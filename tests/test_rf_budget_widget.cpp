@@ -561,4 +561,9 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(rects.band_summary_bottom_y <= rects.sweep_top_y);
     // ... and ends inside the panel, above its bottom padding (the window sits at y 20).
     REQUIRE(rects.band_summary_bottom_y <= 20.0f + panel.y - ImGui::GetStyle().WindowPadding.y);
+    // The table keeps its content height (header and four rows) rather than filling the panel.
+    REQUIRE(rects.band_summary_bottom_y - rects.band_summary_top_y < 160.0f);
+    // The sweep section starts inside the panel, and its plots are drawn below the table.
+    REQUIRE(rects.sweep_top_y <= 20.0f + panel.y - ImGui::GetStyle().WindowPadding.y);
+    REQUIRE(rects.sweep_bottom_y > rects.sweep_top_y);
 }

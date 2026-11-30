@@ -1078,7 +1078,8 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
                        cascade.stages.back().cumulative_nf_dB, std::nullopt, nf_max, band_start_Hz,
                        band_stop_Hz, plot_height);
     }
-
+    // The cursor sits one item spacing below the last plot's bottom edge.
+    m_item_rects.sweep_bottom_y = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y;
     // Collapsible per-frequency detail, below the sweep.
     if (ImGui::CollapsingHeader("At one frequency")) {
         drawPointDetail(cascade, evaluation);
