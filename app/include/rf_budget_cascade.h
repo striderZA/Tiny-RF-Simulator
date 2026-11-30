@@ -120,3 +120,8 @@ const RfBudgetModeResult *findRfBudgetModeResult(const RfBudgetEvaluation &evalu
 // One sentence for a failure, e.g. "Gain min 5.00 dB: worst 0.00 dB at 30 MHz, set by stage 'LNA'
 // (0.00 dB)."
 std::string rfBudgetFailureText(const RfBudgetFailure &failure);
+
+// The mode's cascade conditions as one line: "Input level -30.00 dBm, SNR bandwidth 1 MHz.".
+// The SNR bandwidth appears only when the mode has an SNR limit. Without an input level the line
+// says so, and says that output power and SNR are not predicted.
+std::string rfBudgetConditionsText(const ReceiverRequirementsConfig &config);

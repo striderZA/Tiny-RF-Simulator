@@ -15,7 +15,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <map>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -355,22 +357,72 @@ TEST_CASE_METHOD(ImGuiFixture, "Graph management app wrappers follow the dirty c
     CHECK(app.projectRevision() == saved_revision);
     CHECK(app.isDirty());
 
-    // Saving refuses while more than one graph record exists.
+    // Saving a multi-graph collection writes the v2 format (TRS-2 step 4).
     const std::string path = tempProjectPath("graphs_dirty");
     std::error_code ec;
     std::filesystem::remove(path, ec);
-    CHECK_FALSE(app.saveProject(path));
-    CHECK_FALSE(std::filesystem::exists(path, ec));
+    CHECK(app.saveProject(path));
+    CHECK(std::filesystem::exists(path, ec));
+    {
+        std::ifstream in(path, std::ios::binary);
+        nlohmann::json file = nlohmann::json::parse(in);
+        CHECK(file.at("version") == 2);
+        CHECK(file["graphs"].size() == 3);
+        CHECK(file.at("active_graph") == 1);
+    }
 
-    // Back to a single graph: the save adopts it and marks clean.
+    // A v1-shaped file round-trips: the two deletions below bring the
+    // collection back to one default-Main record.
     CHECK(app.deleteGraph(2));
     CHECK(app.deleteGraph(1)); // not the active one: no live work discarded
     CHECK(app.saveProject(path));
     CHECK_FALSE(app.isDirty());
+    {
+        std::ifstream in(path, std::ios::binary);
+        nlohmann::json file = nlohmann::json::parse(in);
+        CHECK(file.at("version") == 1); // single default-Main record stays v1
+        CHECK_FALSE(file.contains("graphs"));
+    }
     // The collection is back to one record, active at 0: switching to it is
     // the already-active refusal, which leaves the clean state alone.
     CHECK_FALSE(app.switchGraph(0));
     CHECK_FALSE(app.isDirty());
+    std::filesystem::remove(path, ec);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "Switching a loaded multi-graph project clears undo",
+                 "[editor_commands][app][graphs][switch]") {
+    const std::string path = tempProjectPath("graphs_switch_undo");
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        auto *generator = app.testCreateComponent("generator", 10101);
+        REQUIRE(generator != nullptr);
+        CHECK(app.addGraph("Spare"));
+        REQUIRE(app.saveProject(path));
+        REQUIRE_FALSE(app.isDirty());
+    }
+    {
+        RfSimulatorApp app;
+        REQUIRE(app.loadProject(path));
+        REQUIRE(app.componentCount() == 1);
+        REQUIRE(app.testEditorCommands().canUndo() == false);
+
+        // Edits inside the live graph are undoable there...
+        auto *amplifier = app.testCreateComponent("amplifier", 10102);
+        REQUIRE(amplifier != nullptr);
+        REQUIRE(app.testEditorCommands().canUndo());
+        // ...and switching to the stored record starts the history over, like
+        // New and a project load. The amplifier was added on Main, so the
+        // capture keeps it in Main's record and switching back restores both.
+        REQUIRE(app.switchGraph(1));
+        CHECK_FALSE(app.testEditorCommands().canUndo());
+        CHECK(app.componentCount() == 0); // the Spare record was empty
+        REQUIRE(app.switchGraph(0));
+        CHECK_FALSE(app.testEditorCommands().canUndo());
+        CHECK(app.componentCount() == 2);
+    }
+    std::error_code ec;
     std::filesystem::remove(path, ec);
 }
 
