@@ -909,6 +909,7 @@ TEST_CASE("SNR verdict is input level minus kTB at the config bandwidth and cumu
     requirements.modes[0].config->snr = ReceiverSNRLimit{81.0, 1.0e6};
     const RfBudgetEvaluation strict = evaluateRfBudget(budget, requirements, library);
     CHECK(strict.modes[0].cascades[0].verdict.snr.status == ReceiverRequirementStatus::Fail);
+    CHECK(strict.modes[0].cascades[0].verdict.overall == ReceiverRequirementStatus::Fail);
 }
 
 TEST_CASE("a missing input level leaves the SNR verdict Incomplete", "[rf_budget][cascade]") {
@@ -930,4 +931,5 @@ TEST_CASE("a missing input level leaves the SNR verdict Incomplete", "[rf_budget
     REQUIRE(evaluation.modes[0].cascades.size() == 1);
     CHECK(evaluation.modes[0].cascades[0].verdict.snr.status ==
           ReceiverRequirementStatus::Incomplete);
+    CHECK(evaluation.modes[0].cascades[0].verdict.overall == ReceiverRequirementStatus::Incomplete);
 }
