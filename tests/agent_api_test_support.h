@@ -115,6 +115,15 @@ class FakeAgentHost final : public IAgentHost {
         return true;
     }
     bool appModalOpen() const override { return modal_open; }
+    std::optional<AgentGraphList> graphList() const override {
+        if (graph_names.empty() && !active_graph.has_value())
+            return std::nullopt;
+        return AgentGraphList{graph_names, active_graph.value_or(0)};
+    }
+    bool switchToGraph(int index) override {
+        switch_calls.push_back(index);
+        return switch_succeeds;
+    }
     std::optional<std::string> projectName() const override { return name; }
     std::optional<std::string> componentLibraryRoot(std::string_view scope) const override {
         if (scope == "project")
@@ -159,6 +168,10 @@ class FakeAgentHost final : public IAgentHost {
     }
 
     bool modal_open = false;
+    std::vector<std::string> graph_names;
+    std::optional<int> active_graph;
+    bool switch_succeeds = true;
+    std::vector<int> switch_calls;
     std::string project_library_root;
     std::string global_library_root;
     int activity_attempts = 0;

@@ -54,6 +54,75 @@
 
 #include "agent_api_test_support.h"
 
+TEST_CASE("circuit_get reports the graph list and active graph", "[agent_api][graphs]") {
+    ApiFixture fixture;
+    fixture.host.graph_names = {"Main", "Mixer"};
+    fixture.host.active_graph = 1;
+
+    const AgentToolResult result = fixture.call("circuit_get");
+    REQUIRE_FALSE(result.is_error);
+    CHECK(result.structured.at("graphs") == nlohmann::json{"Main", "Mixer"});
+    CHECK(result.structured.at("active_graph") == 1);
+
+    // A host without graph state reports no graphs.
+    ApiFixture bare;
+    const AgentToolResult none = bare.call("circuit_get");
+    REQUIRE_FALSE(none.is_error);
+    CHECK(none.structured.at("graphs").is_null());
+    CHECK(none.structured.at("active_graph").is_null());
+}
+
+TEST_CASE("circuit_switch_graph requires a fresh epoch and a valid graph index",
+          "[agent_api][graphs]") {
+    ApiFixture fixture;
+    fixture.host.graph_names = {"Main", "Mixer"};
+
+    // Stale epoch is judged before the graph index.
+    auto stale =
+        fixture.call("circuit_switch_graph", {{"epoch", fixture.api.epoch() + 1}, {"graph", 1}});
+    CHECK(errorFor(stale).at("code") == "STALE_EPOCH");
+    CHECK(stale.structured.at("epoch") == fixture.api.epoch());
+
+    auto missing = fixture.call("circuit_switch_graph", {{"epoch", fixture.api.epoch()}});
+    CHECK(errorFor(missing).at("code") == "INVALID_ARGUMENT");
+    CHECK(errorFor(missing).at("details").at("path") == "/graph");
+
+    auto negative =
+        fixture.call("circuit_switch_graph", {{"epoch", fixture.api.epoch()}, {"graph", -1}});
+    CHECK(errorFor(negative).at("code") == "INVALID_ARGUMENT");
+    CHECK(errorFor(negative).at("details").at("path") == "/graph");
+
+    auto out_of_range =
+        fixture.call("circuit_switch_graph", {{"epoch", fixture.api.epoch()}, {"graph", 2}});
+    CHECK(errorFor(out_of_range).at("code") == "NOT_FOUND");
+    CHECK(errorFor(out_of_range).at("details").at("path") == "/graph");
+    CHECK(fixture.host.switch_calls.empty());
+
+    auto success =
+        fixture.call("circuit_switch_graph", {{"epoch", fixture.api.epoch()}, {"graph", 1}});
+    REQUIRE_FALSE(success.is_error);
+    CHECK(success.structured.at("epoch") == fixture.api.epoch());
+    REQUIRE(fixture.host.switch_calls.size() == 1);
+    CHECK(fixture.host.switch_calls.front() == 1);
+}
+
+TEST_CASE("circuit_switch_graph reports a refused switch and a host without graph state",
+          "[agent_api][graphs]") {
+    ApiFixture refused;
+    refused.host.graph_names = {"Main", "Mixer"};
+    refused.host.switch_succeeds = false;
+    auto refused_result =
+        refused.call("circuit_switch_graph", {{"epoch", refused.api.epoch()}, {"graph", 1}});
+    CHECK(errorFor(refused_result).at("code") == "INTERNAL");
+    CHECK(errorFor(refused_result).at("details").at("path") == "/graph");
+
+    ApiFixture none;
+    auto none_result =
+        none.call("circuit_switch_graph", {{"epoch", none.api.epoch()}, {"graph", 0}});
+    CHECK(errorFor(none_result).at("code") == "INTERNAL");
+    CHECK(errorFor(none_result).at("details").at("path") == "/graph");
+}
+
 TEST_CASE("circuit_get reports components, ports, links, probes and analyzer points",
           "[agent_api]") {
     ApiFixture fixture;
