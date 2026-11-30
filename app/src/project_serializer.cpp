@@ -1266,7 +1266,6 @@ bool ProjectSerializer::load(const std::string &path) {
 }
 
 bool ProjectSerializer::validateGraphPayload(const nlohmann::json &payload,
-                                             const ProjectJsonOptions &options,
                                              const std::string &path) {
     // Validate optional graph-section shapes before resetting any state: a
     // wrong-shaped section (e.g. "components": 5) must fail the load cleanly
@@ -1288,8 +1287,7 @@ bool ProjectSerializer::validateGraphPayload(const nlohmann::json &payload,
     };
     return require_array("components") && require_array("links") && require_array("probe_pins") &&
            require_array("groups") && require_object("network_analyzer") &&
-           require_object("graph_state") &&
-           (!options.window_state || require_object("window_state"));
+           require_object("graph_state");
 }
 
 bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &options,
@@ -1337,7 +1335,16 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
                       ? root["graphs"][static_cast<size_t>(active_index)]["state"]
                       : empty_state)
                : root;
-        if (!validateGraphPayload(graph_payload, options, path)) {
+        // window_state is app-level file state: its shape gate sits on the
+        // root for both file shapes (issue #113 — a wrong-shaped section
+        // resets to the empty state instead of leaving a stale save target).
+        if (options.window_state && root.contains("window_state") &&
+            !root["window_state"].is_null() && !root["window_state"].is_object()) {
+            m_last_load_reset = true;
+            reset();
+            return false;
+        }
+        if (!validateGraphPayload(graph_payload, path)) {
             // A wrong-shaped graph section makes the file unusable. Reset to
             // the empty state a normal load would produce (regression tests
             // assert a fresh app ends with zero components), then fail. The

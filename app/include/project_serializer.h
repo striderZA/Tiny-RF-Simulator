@@ -89,8 +89,9 @@ class ProjectSerializer {
     bool restoreGraphJson(const nlohmann::json &payload, const ProjectJsonOptions &options,
                           const std::string &source_label);
     // Shared shape/validation gate for a graph payload (or a v1 root).
-    bool validateGraphPayload(const nlohmann::json &payload, const ProjectJsonOptions &options,
-                              const std::string &path);
+    // window_state is app-level file state and is validated at the root in
+    // fromJson, not here.
+    bool validateGraphPayload(const nlohmann::json &payload, const std::string &path);
 
     CircuitRuntime &m_runtime;
     GraphEditorActions &m_editor_actions;

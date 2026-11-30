@@ -315,3 +315,24 @@ TEST_CASE_METHOD(ImGuiFixture, "A v2 record with a wrong-shaped state section re
     CHECK(app.testProjectSerializer().lastLoadReset());
     CHECK(app.componentCount() == 0);
 }
+
+TEST_CASE_METHOD(ImGuiFixture, "A v2 file with a malformed top-level window_state resets and fails",
+                 "[project_json][graphs]") {
+    RfSimulatorApp app;
+    app.newProject();
+    app.testCreateComponent("generator", 10101);
+    const auto before = app.testProjectSerializer().toJson({std::nullopt, false});
+
+    // window_state is app-level file state: its shape gate sits on the file
+    // root for both shapes, so a wrong section resets to the empty state and
+    // fails (issue #113 — the stale save target must not survive a reset).
+    // ScopedWindowState keeps the flag mutation off app.ini.
+    ScopedWindowState restore_window_state(app);
+    CHECK_FALSE(app.testProjectSerializer().fromJson(
+        json{{"version", 2},
+             {"graphs", json::array({json{{"name", "A"}, {"state", before}}})},
+             {"window_state", 5}},
+        {std::nullopt, true}, "checkpoint"));
+    CHECK(app.testProjectSerializer().lastLoadReset());
+    CHECK(app.componentCount() == 0);
+}
