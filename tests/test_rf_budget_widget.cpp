@@ -485,3 +485,86 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget verdict draws one line per failing lim
     drawBudgetFrame(widget, budget, requirements, evaluationWith({}), wide);
     REQUIRE(widget.lastItemRects().verdict_failure_lines == 0);
 }
+
+namespace {
+
+// Four wired stages (amplifier, digital step attenuator, splitter, filter) and one output on the
+// filter: a real chain of the size the default panel shows.
+RfBudget fourStageBudget() {
+    RfBudget budget;
+    std::string error;
+    for (const char *type : {"amplifier", "digital_step_attenuator", "splitter", "filter"})
+        REQUIRE(addRfBudgetStage(budget, type, error));
+    budget.stages[1].inputs[0] = RfBudgetFeed{std::string("Stage 1"), 0};
+    budget.stages[2].inputs[0] = RfBudgetFeed{std::string("Stage 2"), 0};
+    budget.stages[3].inputs[0] = RfBudgetFeed{std::string("Stage 3"), 0};
+    REQUIRE(addRfBudgetOutput(budget, 3, 0, error));
+    return budget;
+}
+
+// A finite in-band series, one value per frequency, so the plots draw curves rather than text.
+RfBudgetSeries finiteSeries(std::vector<double> values) {
+    RfBudgetSeries series;
+    series.reasons.assign(values.size(), 0);
+    series.values = std::move(values);
+    return series;
+}
+
+} // namespace
+
+TEST_CASE_METHOD(ImGuiFixture,
+                 "RF Budget worst-case table sits above the sweep inside the default panel",
+                 "[rf_budget][widget]") {
+    RfBudget budget = fourStageBudget();
+    ReceiverRequirementsSet requirements;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 30.0e6;
+    config.band_stop_Hz = 70.0e6;
+    requirements.modes.push_back({"HF receive", config, 1});
+    requirements.next_mode_id = 2;
+
+    RfBudgetCascade cascade;
+    cascade.output = "OUT1";
+    cascade.frequencies_Hz = {30.0e6, 50.0e6, 70.0e6};
+    for (int index = 0; index < 4; ++index) {
+        RfBudgetStageResult stage;
+        stage.stage = "Stage " + std::to_string(index + 1);
+        stage.gain_dB = finiteSeries({10.0, 10.0, 10.0});
+        stage.nf_dB = finiteSeries({3.0, 3.0, 3.0});
+        stage.cumulative_gain_dB =
+            finiteSeries({10.0 * (index + 1), 10.0 * (index + 1), 10.0 * (index + 1)});
+        stage.cumulative_nf_dB = finiteSeries({3.0, 3.1, 3.2});
+        stage.level_dBm = finiteSeries({-30.0, -30.0, -30.0});
+        stage.p1db_headroom_dB = finiteSeries({20.0, 20.0, 20.0});
+        cascade.stages.push_back(stage);
+    }
+    RfBudgetModeResult mode;
+    mode.mode_id = 1;
+    mode.mode_name = "HF receive";
+    mode.status = RfBudgetModeStatus::Budgeted;
+    mode.cascades.push_back(cascade);
+    RfBudgetEvaluation evaluation;
+    evaluation.modes.push_back(mode);
+
+    // The default Utility Space panel is 760 x 800 px; with the default 8 px window padding its
+    // content is 744 px wide, below the 760 px side-by-side threshold, so the plots stack. The
+    // display must be at least as tall as the panel, or ImGui culls what lies below the viewport.
+    ImGui::GetIO().DisplaySize = ImVec2(1280.0f, 1000.0f);
+    const ImVec2 panel(760.0f, 800.0f);
+    RfBudgetWidget widget;
+    // Nested children settle over several frames; read the steady state.
+    for (int frame = 0; frame < 8; ++frame)
+        drawBudgetFrame(widget, budget, requirements, evaluation, panel);
+
+    const RfBudgetWidget::ItemRects &rects = widget.lastItemRects();
+    REQUIRE(rects.band_summary_bottom_y > rects.band_summary_top_y);
+    // The stage table comes before the sweep section ...
+    REQUIRE(rects.band_summary_bottom_y <= rects.sweep_top_y);
+    // ... and ends inside the panel, above its bottom padding (the window sits at y 20).
+    REQUIRE(rects.band_summary_bottom_y <= 20.0f + panel.y - ImGui::GetStyle().WindowPadding.y);
+    // The table keeps its content height (header and four rows) rather than filling the panel.
+    REQUIRE(rects.band_summary_bottom_y - rects.band_summary_top_y < 160.0f);
+    // The sweep section starts inside the panel, and its plots are drawn below the table.
+    REQUIRE(rects.sweep_top_y <= 20.0f + panel.y - ImGui::GetStyle().WindowPadding.y);
+    REQUIRE(rects.sweep_bottom_y > rects.sweep_top_y);
+}
