@@ -1000,6 +1000,15 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
         ImGui::EndTable();
     }
 
+    // Each limit the verdict fails: its worst value, and the stage that breaks it first. Wrapped,
+    // so a narrow dock keeps the whole sentence.
+    m_item_rects.verdict_failure_lines = static_cast<int>(cascade.failures.size());
+    for (const RfBudgetFailure &failure : cascade.failures) {
+        ImGui::PushStyleColor(ImGuiCol_Text, rf_view_ui::failColor());
+        ImGui::TextWrapped("%s", rfBudgetFailureText(failure).c_str());
+        ImGui::PopStyleColor();
+    }
+
     // --- Sweep ----------------------------------------------------------------------------------
     // The sweep comes before the band tables: it is what a user tunes against, so it stays above
     // the fold instead of being pushed off the bottom by two long tables.
