@@ -1181,6 +1181,29 @@ TEST_CASE("a failure reads as one sentence with its limit, worst value, and sett
           "Gain min 5.00 dB: worst -inf dB at 250 Hz, set by stage 'LNA' (-inf dB).");
 }
 
+TEST_CASE("the cascade conditions line names the input level and SNR bandwidth",
+          "[rf_budget][cascade][conditions]") {
+    ReceiverRequirementsConfig config = bandConfig();
+    CHECK(rfBudgetConditionsText(config) == "Input level -30.00 dBm.");
+
+    config.snr = ReceiverSNRLimit{10.0, 1.0e6};
+    CHECK(rfBudgetConditionsText(config) == "Input level -30.00 dBm, SNR bandwidth 1 MHz.");
+
+    config.measurement_conditions.input_level_dBm = 12.5;
+    config.snr = ReceiverSNRLimit{10.0, 250.0e3};
+    CHECK(rfBudgetConditionsText(config) == "Input level 12.50 dBm, SNR bandwidth 250 kHz.");
+
+    // With no input level, output power and SNR have no value, and the line says so.
+    config.measurement_conditions.input_level_dBm.reset();
+    config.snr = ReceiverSNRLimit{10.0, 30.0e6};
+    CHECK(rfBudgetConditionsText(config) ==
+          "Input level not set, SNR bandwidth 30 MHz. Output power and SNR are not predicted.");
+
+    config.snr.reset();
+    CHECK(rfBudgetConditionsText(config) ==
+          "Input level not set. Output power and SNR are not predicted.");
+}
+
 TEST_CASE("the setting stage is judged at the path's worst point, not each stage's own worst",
           "[rf_budget][cascade][failures]") {
     // The front stage dips to 6 dB at 2.0 GHz, below the 8 dB minimum there, but reads 10 dB at
