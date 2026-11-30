@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Prepare a release locally, and tag it after merge. This is the standard
-# local path described in CONTRIBUTING.md ("Release Process").
+# Two steps. Prepare (no flag) bumps the version and changelog through a pull
+# request. Publish (--tag) runs after that PR merges: it tags the release commit
+# and pushes the tag. CONTRIBUTING.md ("Release Process") describes both.
 #
 # Prepare order: read-only checks; configure build/ if it is missing; bump the
 # version token in CMakeLists.txt; run the gates on the bumped tree; create the
@@ -19,26 +20,44 @@ esac
 
 usage() {
   cat <<'EOF'
-Prepare a release locally, and tag it after merge.
+Release in two steps: prepare, then publish.
+
+Step 1, prepare: write the CHANGELOG.md section, then run this with no flag. It
+bumps CMakeLists.txt, runs the gates, and commits the version bump and changelog
+section. Land that commit through a pull request. Nothing else belongs to prepare.
+Step 2, publish: after the pull request merges, run --tag. It tags the release
+commit (the version-bump commit, not master HEAD) and pushes the tag, which starts
+the Release workflow. The release is not done until its GitHub draft is verified
+and published (CONTRIBUTING.md, Release Process, step 2). An agent may run --tag
+and publish the release here; that is part of the job, not an unwanted push.
 
 Usage:
-  bash scripts/release.sh <X.Y.Z>              Prepare: bump, gate, branch, commit
-  bash scripts/release.sh <X.Y.Z> --on-master  Prepare directly on master
-  bash scripts/release.sh <X.Y.Z> --tag        After merge: tag and push
+  bash scripts/release.sh <X.Y.Z>              Prepare: bump, gate, branch, commit (step 1)
+  bash scripts/release.sh <X.Y.Z> --on-master  Prepare directly on master (step 1, no PR)
+  bash scripts/release.sh <X.Y.Z> --tag        Publish: tag the release commit, push it (step 2)
+
+--tag runs only after the release PR has merged and master holds the version bump.
+Pull master first (git switch master && git pull --ff-only). It finds the commit on
+master that sets CMakeLists.txt to <X.Y.Z> with its CHANGELOG.md section, creates an
+annotated vX.Y.Z tag on that commit, and pushes it. Commits on master after the
+release commit are not released. Afterwards, watch the Release workflow and verify
+the draft with gh release view vX.Y.Z (both in CONTRIBUTING.md, Release Process).
+
+--at <commit> tags that commit instead of the release commit. Use it only to retag after a failed run (CONTRIBUTING.md, Failed release tag).
 
 On Windows, run the script with sh instead of bash: sh scripts/release.sh <X.Y.Z>
 (WSL's bash on PATH cannot run it).
 
 Options:
   --on-master    Commit the version bump on master instead of a release branch.
-  --tag          Tag-only mode: verify HEAD is at <X.Y.Z>, create the annotated
-                 tag, and push it.
+  --tag          Publish (step 2): tag the version-bump commit and push the tag.
+  --at <commit>  With --tag: tag <commit> instead, to retag after a failed run.
   --skip-gates   Skip the format/build/test gates during prepare.
   --dry-run      Print planned actions without changing or committing anything.
   -h, --help     Show this help.
 
 The CHANGELOG.md section for <X.Y.Z> must already exist with at least one
-bullet; the script prints the exact template if it does not.
+bullet; prepare prints the exact template if it does not.
 EOF
 }
 
@@ -57,21 +76,32 @@ MODE="prepare"
 ON_MASTER=0
 SKIP_GATES=0
 DRY_RUN=0
+AT=""
+AT_SET=0
 
-for arg in "$@"; do
-  case "$arg" in
+while [ "$#" -gt 0 ]; do
+  case "$1" in
     --on-master) ON_MASTER=1 ;;
     --tag) MODE="tag" ;;
+    --at)
+      [ "$#" -ge 2 ] || die "--at needs a commit (--at <commit>)"
+      AT="$2"; AT_SET=1; shift ;;
+    --at=*) AT="${1#--at=}"; AT_SET=1 ;;
     --skip-gates) SKIP_GATES=1 ;;
     --dry-run) DRY_RUN=1 ;;
     -h|--help) usage; exit 0 ;;
-    -*) die "unknown option: $arg (try --help)" ;;
+    -*) die "unknown option: $1 (try --help)" ;;
     *)
-      [ -z "$VERSION" ] || die "unexpected extra argument: $arg"
-      VERSION="$arg"
+      [ -z "$VERSION" ] || die "unexpected extra argument: $1"
+      VERSION="$1"
       ;;
   esac
+  shift
 done
+if [ "$AT_SET" -eq 1 ]; then
+  [ "$MODE" = "tag" ] || die "--at applies only with --tag"
+  [ -n "$AT" ] || die "--at needs a commit (--at <commit>)"
+fi
 
 [ -n "$VERSION" ] || { usage >&2; exit 2; }
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version must be semantic X.Y.Z (got '$VERSION')"
@@ -117,20 +147,41 @@ on_exit() {
 }
 trap on_exit EXIT
 
-# --- tag-only mode: run after the release PR is merged ---------------------
+# --- tag mode (step 2, publish): run after the release PR is merged --------
 if [ "$MODE" = "tag" ]; then
-  [ "$CURRENT" = "$VERSION" ] || die "CMakeLists.txt is at $CURRENT but you asked to tag $VERSION; merge the release PR first"
   [ -z "$(git status --porcelain)" ] || die "working tree is not clean; commit or stash first"
   TAG_BRANCH=$(git rev-parse --abbrev-ref HEAD)
-  [ "$TAG_BRANCH" = "master" ] || die "tags are cut on master only (currently on '$TAG_BRANCH'); check out master at the merged release commit"
+  [ "$TAG_BRANCH" = "master" ] || die "tags are cut on master only (currently on '$TAG_BRANCH'); after the release PR merges, run: git switch master && git pull --ff-only"
   if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
     die "tag $TAG already exists; read 'Failed release tag' in CONTRIBUTING.md before deleting it"
   fi
-  "$SHELL_BIN" scripts/release-notes.sh "$VERSION" >/dev/null
-  note "creating annotated tag $TAG on master ($(git rev-parse --short HEAD)) and pushing it"
-  run git tag -a "$TAG" -m "Release $VERSION"
+  # The release commit is the commit on master that set the version: the prepare
+  # commit, or its squash or rebase copy. Commits after it are not released.
+  if [ "$AT_SET" -eq 1 ]; then
+    RELEASE_SHA=$(git rev-parse -q --verify "$AT^{commit}") || die "--at '$AT' is not a commit"
+  else
+    RELEASE_SHA=$(git log -1 --format=%H -S "project (RfSimulator VERSION $VERSION)" -- CMakeLists.txt) || true
+    [ -n "$RELEASE_SHA" ] || die "no commit on master sets CMakeLists.txt to $VERSION; merge the release PR, then git pull --ff-only on master and re-run"
+  fi
+  git merge-base --is-ancestor "$RELEASE_SHA" HEAD \
+    || die "commit $(git rev-parse --short "$RELEASE_SHA") is not on master; check out master and re-run"
+  RELEASE_CMAKE=$(git show "$RELEASE_SHA:CMakeLists.txt" 2>/dev/null || true)
+  [[ "$RELEASE_CMAKE" == *"project (RfSimulator VERSION $VERSION)"* ]] \
+    || die "commit $(git rev-parse --short "$RELEASE_SHA") does not set $VERSION in CMakeLists.txt; check the history before tagging"
+  RELEASE_NOTES=$(git show "$RELEASE_SHA:CHANGELOG.md" 2>/dev/null || true)
+  [[ "$RELEASE_NOTES" == *"## [$VERSION] - "* ]] \
+    || die "commit $(git rev-parse --short "$RELEASE_SHA") has no CHANGELOG.md section for [$VERSION]"
+  if git rev-parse -q --verify refs/remotes/origin/master >/dev/null \
+     && ! git merge-base --is-ancestor "$RELEASE_SHA" refs/remotes/origin/master; then
+    die "the release commit $(git rev-parse --short "$RELEASE_SHA") is not on origin/master; push master, or if the PR merged on GitHub run: git fetch origin && git pull --ff-only"
+  fi
+  AHEAD=$(git rev-list --count "$RELEASE_SHA..HEAD")
+  note "tagging $(git rev-parse --short "$RELEASE_SHA"), the commit that sets $VERSION; $AHEAD later master commit(s) are not part of $TAG"
+  run git tag -a "$TAG" -m "Release $VERSION" "$RELEASE_SHA"
   run git push origin "$TAG"
-  note "done; the release workflow will validate, build, package, and open a draft release."
+  note "pushed $TAG. Publish is not done yet: the Release workflow now builds the archives and creates a DRAFT release."
+  note "next: gh run list --workflow=release.yml --limit 3, then gh run watch <run-id> --exit-status"
+  note "then: gh release view $TAG --json tagName,isDraft,assets, and publish the draft (CONTRIBUTING.md, Release Process, step 2)"
   exit 0
 fi
 
@@ -151,9 +202,9 @@ explain_existing() {
   fi
   case "$branch" in
     master)
-      die "$VERSION is already committed on master ($sha); nothing to prepare. Next: push master if it is not pushed, then tag: $RUNNER scripts/release.sh $VERSION --tag" ;;
+      die "$VERSION is already committed on master ($sha); nothing to prepare. Next (step 2, publish): push master if it is not pushed, then: $RUNNER scripts/release.sh $VERSION --tag" ;;
     "release/$TAG")
-      die "$VERSION is already committed on $branch ($sha); nothing to prepare. Next: git push -u origin $branch && gh pr create --fill, merge the PR, then tag on master: $RUNNER scripts/release.sh $VERSION --tag" ;;
+      die "$VERSION is already committed on $branch ($sha); nothing to prepare. Next (step 1): git push -u origin $branch && gh pr create --fill; merge the PR; then publish (step 2) on master: $RUNNER scripts/release.sh $VERSION --tag" ;;
     *)
       die "CMakeLists.txt is already at $VERSION on '$branch' ($sha); prepare runs from master. Next: git switch master, then re-run." ;;
   esac
@@ -186,7 +237,7 @@ if [ "$ON_MASTER" -eq 0 ] && git rev-parse -q --verify "refs/heads/release/$TAG"
   BRANCH_SHA=$(git rev-parse --short "refs/heads/release/$TAG")
   BRANCH_CMAKE=$(git show "refs/heads/release/$TAG:CMakeLists.txt" 2>/dev/null || true)
   if [[ "$BRANCH_CMAKE" == *"project (RfSimulator VERSION $VERSION)"* ]]; then
-    die "branch release/$TAG already holds the prepared release ($BRANCH_SHA); nothing to prepare. Next: git switch release/$TAG, push it, open the PR, merge it, then tag on master."
+    die "branch release/$TAG already holds the prepared release ($BRANCH_SHA); nothing to prepare. Next (step 1): git switch release/$TAG, push it, open the PR, merge it; then publish (step 2) on master: $RUNNER scripts/release.sh $VERSION --tag"
   fi
   die "branch release/$TAG already exists at $BRANCH_SHA and does not hold the $VERSION bump. If it is a leftover, delete it with: git branch -D release/$TAG; then re-run."
 fi
@@ -301,11 +352,11 @@ fi
 note "next steps:"
 if [ "$ON_MASTER" -eq 1 ]; then
   note "  1. push master:  git push origin master"
-  note "  2. tag the release:  $RUNNER scripts/release.sh $VERSION --tag"
-  note "  3. after the tag workflow succeeds, review the draft release on GitHub"
+  note "  2. publish (step 2) once master is pushed: $RUNNER scripts/release.sh $VERSION --tag"
+  note "  3. watch the Release workflow, verify the GitHub release, then publish the draft (CONTRIBUTING.md, Release Process, step 2)"
 else
   note "  1. push and open a PR:  git push -u origin release/$TAG && gh pr create --fill"
-  note "  2. merge the PR"
-  note "  3. tag the merged master commit:  $RUNNER scripts/release.sh $VERSION --tag"
-  note "  4. after the tag workflow succeeds, review the draft release on GitHub"
+  note "  2. merge the PR; prepare is not done until the release is published"
+  note "  3. publish (step 2), on master after the merge: git switch master && git pull --ff-only && $RUNNER scripts/release.sh $VERSION --tag"
+  note "  4. watch the Release workflow, verify the GitHub release, then publish the draft (CONTRIBUTING.md, Release Process, step 2)"
 fi
