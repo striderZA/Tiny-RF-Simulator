@@ -88,7 +88,8 @@ Application orchestration and UI for the simulator, including the app-bound proj
 - Multiple graphs per project store as `GraphRecord { name, state }` records in `GraphCollection { graphs, active }` (`app/include/graph_record.h`, UI-free, not undo). `ProjectSerializer::graphToJson()` serializes one graph's payload (components, links, probe_pins, network_analyzer, groups, graph_state) and `restoreGraphJson()` restores one; both are shared by the v1 top-level path and per-graph records. `fromJson()` detects v2 by the presence of the `graphs` key, never the version field; a file without `graphs` loads as one implicit `"Main"` record (`kDefaultGraphName`) whose state carries only the graph-scoped payload keys. `graphCollection()` exposes the restored collection without touching the live circuit. A malformed graphs array (including an empty one), record, or `active_graph` fails the load without reset (the live project and its save path are kept, like field-level rejects); a wrong-shaped active-record state or top-level `window_state` resets to the empty state and fails, as any wrong-shaped section does.
 - `ProjectSerializer::switchGraph(target)` captures the live graph into its record
   (`graphToJson` with `sparam_root = nullopt`: live params are already project-relative;
-  resolving again would double-apply), refuses the active record as a logged no-op, refuses an
+  resolving again would double-apply), refuses the active record like any other refusal (a no-op
+  switch returns false and moves nothing), refuses an
   out-of-range or malformed record with `validateRecordForSwitch()` *before* any capture or reset,
   then resets the graph scope (`resetLiveGraph()`; receiver requirements and the RF budget are
   app-level and untouched), restores the record, and advances the epoch exactly once so agent

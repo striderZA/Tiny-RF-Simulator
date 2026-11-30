@@ -158,7 +158,8 @@ class RfSimulatorApp {
     void newProject();
     // Switches to graph record |target| (see ProjectSerializer::switchGraph).
     // False, with the live circuit untouched, when the serializer refused the
-    // target up front, or while an agent test-flow run is in progress. A
+    // target up front (out of range, malformed, or already active), or while
+    // an agent test-flow run is in progress. A
     // restore failure after the reset reports false with the live graph empty
     // (the capture is safe in its record) — the same policy as a project
     // load's broadened catch. A pure switch leaves the dirty state exactly as

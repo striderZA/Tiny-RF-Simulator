@@ -481,8 +481,10 @@ TEST_CASE_METHOD(ImGuiFixture, "switchGraph refuses an invalid record and keeps 
     CHECK_FALSE(app.testProjectSerializer().switchGraph(-1));
     CHECK(app.componentCount() == 1);
 
-    // The active record is a logged no-op: true, nothing moved.
-    CHECK(app.testProjectSerializer().switchGraph(0));
+    // The active record is refused: a no-op switch is a refusal, so a caller
+    // can never mistake it for a performed switch, and the app-level wrapper
+    // must not run its clearHistory/clearCheckpoints ceremony for it.
+    CHECK_FALSE(app.testProjectSerializer().switchGraph(0));
     CHECK(collection.active == 0);
     CHECK(app.componentCount() == 1);
 }

@@ -1884,8 +1884,8 @@ bool ProjectSerializer::switchGraph(const int target) {
         return false;
     }
     if (target == m_collection.active) {
-        LOG_INFO("switchGraph: graph %d is already active", target);
-        return true;
+        LOG_WARN("switchGraph: graph %d is already active", target);
+        return false;
     }
     const nlohmann::json &target_state = m_collection.graphs[static_cast<size_t>(target)].state;
     // Validate the target before any capture or reset: restoreGraphJson() skips

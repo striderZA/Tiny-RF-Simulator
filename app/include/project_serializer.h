@@ -78,8 +78,8 @@ class ProjectSerializer {
     // editor-history clear, view sync, and agent notification. False when
     // |target| is out of range or its record fails the pre-restore validation
     // gates, in which case the live circuit is untouched. Refuses the active
-    // record with a log line and returns true (a no-op switch keeps the
-    // collection unchanged).
+    // record with a log line and returns false: a no-op switch is a refusal,
+    // so callers cannot mistake it for a performed switch.
     bool switchGraph(int target);
 
   private:

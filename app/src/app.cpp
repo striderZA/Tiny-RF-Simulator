@@ -675,8 +675,13 @@ void RfSimulatorApp::newProject() {
 }
 
 bool RfSimulatorApp::switchGraph(const int target) {
-    // A refused switch must leave everything untouched, including a widget edit
-    // still pending: the refusal checks run before any capture.
+    // A pending widget edit belongs to the graph it was made on: commit it
+    // before anything else, including the refusal checks, exactly as
+    // agent_hooks.begin_edit_group() does (app.cpp). The edit lands in the
+    // old record even when the switch is then refused.
+    commitPendingWidgetEdit();
+    // A refused switch must leave everything else untouched: the refusal
+    // checks run before any capture.
     if (m_agent_api->flowRunActive()) {
         LOG_WARN("Graph switch refused while a test flow run is in progress");
         return false;
@@ -689,7 +694,6 @@ bool RfSimulatorApp::switchGraph(const int target) {
     // would restore stale NA pin ids into the new graph, because captureAppState
     // mixes project-level keys with graph-coupled na_points). clearHistory()
     // recaptures the baseline only; the dirty state is untouched.
-    commitPendingWidgetEdit();
     m_editor_commands.clearHistory();
 
     // A stale editor selection can re-target the new graph's same-id node, so
