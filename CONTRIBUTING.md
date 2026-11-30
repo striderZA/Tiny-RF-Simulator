@@ -145,7 +145,7 @@ Whoever prepared the release runs step 2 too, agents included. Its tag push and 
    sh scripts/release.sh X.Y.Z --tag      # Windows
    ```
 
-   The tag goes on the commit on `master` that set the version and the changelog section (the prepare commit, or its squash or rebase copy), never on master HEAD. Commits made after it are not released. The script refuses unless that commit is on `origin/master` and carries the version and the changelog section. It then creates the annotated `vX.Y.Z` tag and pushes it.
+   The tag goes on the commit on `master` that adds the version line to `CMakeLists.txt` (the prepare commit, or its squash or rebase copy), never on master HEAD. The lookup is per version, so a later bump of another version does not move it. Commits made after the release commit are not released. The script refuses unless that commit is on `origin/master` and its `CHANGELOG.md` section has a bullet (the check `release.yml` runs). It then creates the annotated `vX.Y.Z` tag and pushes it. `--tag --dry-run` prints the plan and changes nothing.
 
 3. Watch the Release workflow that the tag started:
 
