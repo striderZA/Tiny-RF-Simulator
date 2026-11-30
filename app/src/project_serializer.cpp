@@ -1903,14 +1903,23 @@ bool ProjectSerializer::switchGraph(const int target) {
     // The epoch advances exactly once here, like a project replacement, so
     // agent checkpoints and measurement calls against the replaced circuit
     // report a stale epoch.
-    resetLiveGraph();
     const std::string source_label =
         "graph '" + m_collection.graphs[static_cast<size_t>(target)].name + "'";
-    if (!restoreGraphJson(target_state, ProjectJsonOptions{}, source_label)) {
-        // Cannot happen for a payload that passed validateRecordForSwitch()
-        // (graphToJson is the live state the loader restored), but a failed
-        // restore still must not report success.
-        LOG_ERROR("Failed to restore graph record %d", target);
+    try {
+        resetLiveGraph();
+        if (!restoreGraphJson(target_state, ProjectJsonOptions{}, source_label)) {
+            // Defensive: restoreGraphJson's per-entry faults log-and-skip, so
+            // a payload that passed validateRecordForSwitch() should not reach
+            // false. A failure here still must not report success.
+            LOG_ERROR("Failed to restore graph record %d", target);
+            return false;
+        }
+    } catch (const std::exception &e) {
+        // Same policy as fromJson(): any exception escaping restoration is
+        // converted into a logged false result instead of propagating out of
+        // a bool-returning API. The live graph is empty after this (the
+        // capture is safe in the record), but the switch reports failure.
+        LOG_ERROR("Graph switch: failed to restore graph record %d: %s", target, e.what());
         return false;
     }
     return true;
