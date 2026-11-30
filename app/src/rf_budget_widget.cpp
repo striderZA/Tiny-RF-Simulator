@@ -972,7 +972,7 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
     // before the numbers.
     if (ImGui::BeginTable("budget_verdict", 7,
                           ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit |
-                              ImGuiTableFlags_NoSavedSettings)) {
+                              ImGuiTableFlags_ScrollX | ImGuiTableFlags_NoSavedSettings)) {
         ImGui::TableSetupColumn("Overall");
         ImGui::TableSetupColumn("Gain");
         ImGui::TableSetupColumn("Noise figure");
@@ -996,6 +996,7 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
         rf_view_ui::metricStatus(cascade.verdict.snr);
         ImGui::TableNextColumn();
         rf_view_ui::metricStatus(cascade.verdict.oob_suppression);
+        m_item_rects.verdict_scroll_max_x = ImGui::GetScrollMaxX();
         ImGui::EndTable();
     }
 

@@ -301,7 +301,7 @@ void drawEvaluation(const ReceiverRequirementsState &state,
                          "The Budget prediction judges it.");
 }
 
-void drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetModeResult *budget) {
+float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetModeResult *budget) {
     if (!evaluation.not_evaluated_reason.empty() ||
         (budget && budget->status == RfBudgetModeStatus::NotConfigured)) {
         rf_view_ui::sectionHeader("Budget prediction");
@@ -309,27 +309,29 @@ void drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetMo
         // there would hide the real reason.
         if (!evaluation.not_evaluated_reason.empty()) {
             rf_view_ui::hint(evaluation.not_evaluated_reason.c_str());
-            return;
+            return 0.0f;
         }
         rf_view_ui::hint("The mode has no requirements.");
-        return;
+        return 0.0f;
     }
     rf_view_ui::sectionHeader("Budget prediction");
     if (!budget) {
         rf_view_ui::hint("No budget record for this mode. View > RF Budget adds one.");
-        return;
+        return 0.0f;
     }
     if (budget->status == RfBudgetModeStatus::NotBudgeted) {
         rf_view_ui::hint("Not budgeted for this mode. Use View > RF Budget's Budget this mode "
                          "button.");
-        return;
+        return 0.0f;
     }
     if (budget->cascades.empty())
         ImGui::TextDisabled("No output is reached by this mode.");
+    float scroll_max_x = 0.0f;
     if (!budget->cascades.empty() &&
         ImGui::BeginTable("budget_prediction", 8,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                              ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings)) {
+                              ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
+                              ImGuiTableFlags_NoSavedSettings)) {
         ImGui::TableSetupColumn("Output");
         ImGui::TableSetupColumn("Overall");
         ImGui::TableSetupColumn("Gain");
@@ -359,11 +361,13 @@ void drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetMo
             ImGui::TableNextColumn();
             rf_view_ui::metricStatus(cascade.verdict.oob_suppression);
         }
+        scroll_max_x = ImGui::GetScrollMaxX();
         ImGui::EndTable();
     }
     for (const RfBudgetUnreachedOutput &unreached : budget->unreached)
         ImGui::TextColored(rf_view_ui::warnColor(), "%s: %s", unreached.output.c_str(),
                            unreached.reason.c_str());
+    return scroll_max_x;
 }
 } // namespace
 
@@ -797,6 +801,7 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
     const RfBudgetModeResult *budget_mode =
         findRfBudgetModeResult(budget, set.modes[selected_index].id);
     const float avail = ImGui::GetContentRegionAvail().x;
+    m_budget_prediction_scroll_max_x = 0.0f;
     if (avail >= kSideBySideWidth) {
         // Wide docks: the form and the results share the row, so the verdict
         // stays visible while the limits are being edited.
@@ -814,7 +819,7 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
                 rf_view_ui::hint("The measured result returns after Apply or Cancel.");
             else {
                 drawEvaluation(state, result);
-                drawBudgetPrediction(budget, budget_mode);
+                m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode);
             }
             ImGui::EndTable();
         }
@@ -830,7 +835,7 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
         // in the same frame the edit was accepted instead of one frame later.
         if (sameDraft(makeDraft(), m_baseline)) {
             drawEvaluation(selectedReceiverRequirementsState(set), result);
-            drawBudgetPrediction(budget, budget_mode);
+            m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode);
         }
     }
     ImGui::End();

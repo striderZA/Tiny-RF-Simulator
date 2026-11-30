@@ -722,6 +722,12 @@ add_standalone_test(test_receiver_requirements_project
     LIBS simulator::app
 )
 set_tests_properties(test_receiver_requirements_project PROPERTIES RUN_SERIAL TRUE)
+# Standalone headless-frame coverage for the Receiver budget prediction table: it scrolls
+# horizontally in a narrow dock.
+add_standalone_test(test_receiver_requirements_widget
+    SOURCES test_receiver_requirements_widget.cpp
+    LIBS simulator::app
+)
 # Standalone UI-free RF budget model, validation, and JSON coverage.
 add_standalone_test(test_rf_budget
     SOURCES test_rf_budget.cpp
