@@ -11,11 +11,14 @@
 #include "imgui.h"
 #include "receiver_requirements.h"
 #include "receiver_requirements_widget.h"
+#include "rf_budget.h"
 #include "rf_budget_cascade.h"
 #include "rf_view_ui.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -39,11 +42,12 @@ struct ImGuiFixture {
 // One headless frame drawing the Receiver Requirements view in a pinned `size` window.
 void drawReceiverFrame(ReceiverRequirementsWidget &widget, ReceiverRequirementsSet &set,
                        const RfBudgetEvaluation &budget, ImVec2 size,
-                       const ReceiverRequirementsEvaluation &result = {}) {
+                       const ReceiverRequirementsEvaluation &result = {},
+                       const RfBudget *records = nullptr) {
     ImGui::NewFrame();
     ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(size, ImGuiCond_Always);
-    widget.draw("Receiver Requirements", nullptr, set, result, budget);
+    widget.draw("Receiver Requirements", nullptr, set, result, budget, records);
     ImGui::Render();
 }
 
@@ -86,11 +90,17 @@ TEST_CASE_METHOD(ImGuiFixture,
 
 TEST_CASE("Receiver and RF Budget share one dB range format and budgeted mode label",
           "[receiver_requirements][widget]") {
-    // Ranges: two decimals, "to" between the ends, the unit last; "-" when nothing is set.
+    // Ranges: at least two decimals, "to" between the ends, the unit last; "-" when nothing is set.
     CHECK(rf_view_ui::limitRange(19.5, 20.5, "dB") == "19.50 to 20.50 dB");
     CHECK(rf_view_ui::limitRange(std::nullopt, 5.0, "dB") == "max 5.00 dB");
     CHECK(rf_view_ui::limitRange(10.0, std::nullopt, "dBm") == "min 10.00 dBm");
     CHECK(rf_view_ui::limitRange(std::nullopt, std::nullopt, "dB") == "-");
+
+    // A limit keeps the digits it was typed with, to three decimals; a computed value rounds
+    // there and its trailing zeros go, so 3.0103 reads 3.01 and not 3.010300.
+    CHECK(rf_view_ui::limitRange(std::nullopt, 5.004, "dB") == "max 5.004 dB");
+    CHECK(rf_view_ui::limitRange(0.125, 0.5, "dB") == "0.125 to 0.50 dB");
+    CHECK(rf_view_ui::limitRange(std::nullopt, 3.0102999566398116, "dB") == "max 3.01 dB");
 
     ReceiverMetricEvaluation metric;
     CHECK(rf_view_ui::observedString(metric, "dB") == "-");
@@ -100,9 +110,43 @@ TEST_CASE("Receiver and RF Budget share one dB range format and budgeted mode la
     metric.observed_max = -40.0;
     CHECK(rf_view_ui::observedString(metric, "dB") == "-40.00 dB");
 
+    // Two range ends closer than 0.001 print the same at three decimals; they show to six, so the
+    // range still reads as a range rather than "x to x".
+    metric.observed_min = 20.0001;
+    metric.observed_max = 20.0004;
+    CHECK(rf_view_ui::observedString(metric, "dB") == "20.0001 to 20.0004 dB");
+    metric.observed_min = 20.001;
+    metric.observed_max = 20.004;
+    CHECK(rf_view_ui::observedString(metric, "dB") == "20.001 to 20.004 dB");
+
     // The Mode combos tag a mode only when it has a budget record.
     CHECK(rf_view_ui::modeLabel("HF receive", true) == "HF receive (budgeted)");
     CHECK(rf_view_ui::modeLabel("HF receive", false) == "HF receive");
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "Receiver Mode combo tags the modes that have a budget record",
+                 "[receiver_requirements][widget]") {
+    ReceiverRequirementsSet set;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 30.0e6;
+    config.band_stop_Hz = 70.0e6;
+    set.modes.push_back({"HF receive", config, 1});
+    set.modes.push_back({"LF receive", config, 2});
+    set.next_mode_id = 3;
+
+    // The tag comes from the budget records passed to draw(), not from the mode names.
+    RfBudget records;
+    ensureRfBudgetModeRecord(records, 1);
+    const RfBudgetEvaluation budget;
+    ReceiverRequirementsWidget widget;
+    drawReceiverFrame(widget, set, budget, ImVec2(900.0f, 2000.0f), {}, &records);
+    REQUIRE(widget.modeLabels() == std::vector<std::string>{"HF receive (budgeted)", "LF receive"});
+    REQUIRE(widget.modePreview() == "HF receive (budgeted)");
+
+    // Without records, no mode is tagged.
+    drawReceiverFrame(widget, set, budget, ImVec2(900.0f, 2000.0f));
+    REQUIRE(widget.modeLabels() == std::vector<std::string>{"HF receive", "LF receive"});
+    REQUIRE(widget.modePreview() == "HF receive");
 }
 
 TEST_CASE_METHOD(ImGuiFixture,
