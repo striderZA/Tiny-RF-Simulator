@@ -38,12 +38,14 @@ Usage:
 
 --tag runs only after the release PR has merged and master holds the version bump.
 Pull master first (git switch master && git pull --ff-only). It finds the commit on
-master that sets CMakeLists.txt to <X.Y.Z> with its CHANGELOG.md section, creates an
-annotated vX.Y.Z tag on that commit, and pushes it. Commits on master after the
-release commit are not released. Afterwards, watch the Release workflow and verify
-the draft with gh release view vX.Y.Z (both in CONTRIBUTING.md, Release Process).
+master that adds the version line to CMakeLists.txt and checks that its CHANGELOG.md
+section has a bullet (the check release.yml runs). It creates an annotated vX.Y.Z
+tag on that commit and pushes it. Commits on master after the release commit are not
+released. Merge the release PR first; the commit must be on master.
+Afterwards, watch the Release workflow and verify the draft with gh release view
+vX.Y.Z (both in CONTRIBUTING.md, Release Process).
 
---at <commit> tags that commit instead of the release commit. Use it only to retag after a failed run (CONTRIBUTING.md, Failed release tag).
+--at <commit> tags that commit instead of the release commit. It must be on master. Use it only to retag a fix after a failed run (CONTRIBUTING.md, Failed release tag).
 
 On Windows, run the script with sh instead of bash: sh scripts/release.sh <X.Y.Z>
 (WSL's bash on PATH cannot run it).
@@ -155,22 +157,42 @@ if [ "$MODE" = "tag" ]; then
   if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
     die "tag $TAG already exists; read 'Failed release tag' in CONTRIBUTING.md before deleting it"
   fi
-  # The release commit is the commit on master that set the version: the prepare
-  # commit, or its squash or rebase copy. Commits after it are not released.
+  # The release commit is the commit on master that adds this version line: the
+  # prepare commit, or its squash or rebase copy. Commits after it are not
+  # released. -S also matches a later bump of another version (that bump removes
+  # this line), so each candidate must add the line itself.
+  LINE="project (RfSimulator VERSION $VERSION)"
   if [ "$AT_SET" -eq 1 ]; then
     RELEASE_SHA=$(git rev-parse -q --verify "$AT^{commit}") || die "--at '$AT' is not a commit"
   else
-    RELEASE_SHA=$(git log -1 --format=%H -S "project (RfSimulator VERSION $VERSION)" -- CMakeLists.txt) || true
-    [ -n "$RELEASE_SHA" ] || die "no commit on master sets CMakeLists.txt to $VERSION; merge the release PR, then git pull --ff-only on master and re-run"
+    RELEASE_SHA=""
+    for cand in $(git log --format=%H -S "$LINE" -- CMakeLists.txt); do
+      CAND_CMAKE=$(git show "$cand:CMakeLists.txt" 2>/dev/null || true)
+      PARENT_CMAKE=$(git show "$cand^:CMakeLists.txt" 2>/dev/null || true)
+      if [[ "$CAND_CMAKE" == *"$LINE"* ]] && [[ "$PARENT_CMAKE" != *"$LINE"* ]]; then
+        RELEASE_SHA=$cand
+        break
+      fi
+    done
+    [ -n "$RELEASE_SHA" ] || die "no commit on master adds '$LINE' to CMakeLists.txt; merge the release PR, then git pull --ff-only on master and re-run"
   fi
   git merge-base --is-ancestor "$RELEASE_SHA" HEAD \
     || die "commit $(git rev-parse --short "$RELEASE_SHA") is not on master; check out master and re-run"
   RELEASE_CMAKE=$(git show "$RELEASE_SHA:CMakeLists.txt" 2>/dev/null || true)
-  [[ "$RELEASE_CMAKE" == *"project (RfSimulator VERSION $VERSION)"* ]] \
+  [[ "$RELEASE_CMAKE" == *"$LINE"* ]] \
     || die "commit $(git rev-parse --short "$RELEASE_SHA") does not set $VERSION in CMakeLists.txt; check the history before tagging"
   RELEASE_NOTES=$(git show "$RELEASE_SHA:CHANGELOG.md" 2>/dev/null || true)
   [[ "$RELEASE_NOTES" == *"## [$VERSION] - "* ]] \
     || die "commit $(git rev-parse --short "$RELEASE_SHA") has no CHANGELOG.md section for [$VERSION]"
+  # release.yml reads this section from the tag's tree and rejects one without a
+  # bullet. Run the same check on the release commit's copy before tagging.
+  NOTES_FILE=$(mktemp)
+  printf '%s\n' "$RELEASE_NOTES" > "$NOTES_FILE"
+  if ! NOTES_ERR=$("$SHELL_BIN" scripts/release-notes.sh "$VERSION" "$NOTES_FILE" 2>&1 >/dev/null); then
+    rm -f "$NOTES_FILE"
+    die "commit $(git rev-parse --short "$RELEASE_SHA") has no usable changelog section for [$VERSION] (release-notes.sh: $NOTES_ERR); release.yml would reject the tag"
+  fi
+  rm -f "$NOTES_FILE"
   if git rev-parse -q --verify refs/remotes/origin/master >/dev/null \
      && ! git merge-base --is-ancestor "$RELEASE_SHA" refs/remotes/origin/master; then
     die "the release commit $(git rev-parse --short "$RELEASE_SHA") is not on origin/master; push master, or if the PR merged on GitHub run: git fetch origin && git pull --ff-only"
@@ -179,9 +201,13 @@ if [ "$MODE" = "tag" ]; then
   note "tagging $(git rev-parse --short "$RELEASE_SHA"), the commit that sets $VERSION; $AHEAD later master commit(s) are not part of $TAG"
   run git tag -a "$TAG" -m "Release $VERSION" "$RELEASE_SHA"
   run git push origin "$TAG"
-  note "pushed $TAG. Publish is not done yet: the Release workflow now builds the archives and creates a DRAFT release."
-  note "next: gh run list --workflow=release.yml --limit 3, then gh run watch <run-id> --exit-status"
-  note "then: gh release view $TAG --json tagName,isDraft,assets, and publish the draft (CONTRIBUTING.md, Release Process, step 2)"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "dry-run: nothing was tagged or pushed"
+  else
+    note "pushed $TAG. Publish is not done yet: the Release workflow now builds the archives and creates a DRAFT release."
+    note "next: gh run list --workflow=release.yml --branch $TAG --limit 1, then gh run watch <run-id> --exit-status"
+    note "then: gh release view $TAG --json tagName,isDraft,assets, and publish the draft (CONTRIBUTING.md, Release Process, step 2)"
+  fi
   exit 0
 fi
 
