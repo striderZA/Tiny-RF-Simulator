@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <optional>
 #include <string>
 
 // Shared presentation primitives for the Receiver Requirements and RF Budget views. Everything
@@ -86,11 +87,53 @@ inline std::string observedString(const ReceiverMetricEvaluation &metric, const 
         return "-";
     char text[96];
     if (*metric.observed_min == *metric.observed_max)
-        std::snprintf(text, sizeof(text), "%.3f %s", *metric.observed_min, unit);
+        std::snprintf(text, sizeof(text), "%.2f %s", *metric.observed_min, unit);
     else
-        std::snprintf(text, sizeof(text), "%.3f to %.3f %s", *metric.observed_min,
+        std::snprintf(text, sizeof(text), "%.2f to %.2f %s", *metric.observed_min,
                       *metric.observed_max, unit);
     return text;
+}
+
+// A limit as text for the result table: "19.50 to 20.50 dB", "max 5.00 dB", "min 10.00 dBm", or
+// "-" when the metric is not required.
+inline std::string limitRange(const std::optional<double> &low, const std::optional<double> &high,
+                              const char *unit) {
+    char text[96];
+    if (low && high)
+        std::snprintf(text, sizeof(text), "%.2f to %.2f %s", *low, *high, unit);
+    else if (high)
+        std::snprintf(text, sizeof(text), "max %.2f %s", *high, unit);
+    else if (low)
+        std::snprintf(text, sizeof(text), "min %.2f %s", *low, unit);
+    else
+        return "-";
+    return text;
+}
+
+// A requirements mode's name as both Mode combos show it: "HF receive (budgeted)" when the mode
+// has a budget record, the bare name otherwise.
+inline std::string modeLabel(const std::string &name, bool budgeted) {
+    return budgeted ? name + " (budgeted)" : name;
+}
+
+// One column of a fixed-width table: the short header it shows and the full name its hover tooltip
+// gives. The short header keeps the column narrow; the tooltip keeps the abbreviation explained.
+struct HeaderColumn {
+    const char *header;
+    const char *name;
+};
+
+// Sets up the columns and draws the header row; hovering a header shows its full name.
+template <std::size_t N> void tableHeaders(const HeaderColumn (&columns)[N]) {
+    for (const HeaderColumn &column : columns)
+        ImGui::TableSetupColumn(column.header);
+    ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+    for (std::size_t index = 0; index < N; ++index) {
+        ImGui::TableSetColumnIndex(static_cast<int>(index));
+        ImGui::TableHeader(columns[index].header);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", columns[index].name);
+    }
 }
 
 // The observed range of a metric, or a dash when nothing was measured.
@@ -107,9 +150,9 @@ inline void metricStatus(const ReceiverMetricEvaluation &metric) {
     char tooltip[96] = {};
     if (metric.observed_min && metric.observed_max) {
         if (*metric.observed_min == *metric.observed_max)
-            std::snprintf(tooltip, sizeof(tooltip), "Worst case: %.3f", *metric.observed_min);
+            std::snprintf(tooltip, sizeof(tooltip), "Worst case: %.2f", *metric.observed_min);
         else
-            std::snprintf(tooltip, sizeof(tooltip), "Worst case: %.3f to %.3f",
+            std::snprintf(tooltip, sizeof(tooltip), "Worst case: %.2f to %.2f",
                           *metric.observed_min, *metric.observed_max);
     }
     statusBadge(metric.status, tooltip[0] ? tooltip : nullptr);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "receiver_requirements.h"
+#include "rf_budget.h"
 #include "rf_budget_cascade.h"
 #include <array>
 #include <cstddef>
@@ -14,9 +15,12 @@ ReceiverRequirementStatusTone receiverRequirementStatusTone(ReceiverRequirementS
 
 class ReceiverRequirementsWidget {
   public:
+    // `records` marks the budgeted modes in the Mode combo, as the RF Budget combo does; nullptr
+    // marks none.
     void draw(const char *title, bool *p_open, ReceiverRequirementsSet &set,
               const ReceiverRequirementsEvaluation &result,
-              const RfBudgetEvaluation &budget = RfBudgetEvaluation{});
+              const RfBudgetEvaluation &budget = RfBudgetEvaluation{},
+              const RfBudget *records = nullptr);
 
     std::function<void()> onChange;
     // The last Apply refusal, shown next to the Apply button; empty when there is none.
@@ -45,7 +49,7 @@ class ReceiverRequirementsWidget {
     // The Mode combo and the Add/Rename/Remove buttons stay in one BeginDisabled
     // scope while a draft is pending; the helpers keep that grouping in one place.
     void drawModeBar(ReceiverRequirementsSet &set, bool has_modes, std::size_t selected_index,
-                     bool unapplied);
+                     bool unapplied, const RfBudget *records);
     // The band and every optional limit, one flowing row per metric with the
     // enable checkbox as the row leader.
     void drawLimitsForm();
