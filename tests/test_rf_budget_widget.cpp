@@ -165,7 +165,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade selectors share a line only wh
     REQUIRE_FALSE(rectIsEmpty(wide_rects.cascade_output_combo));
     REQUIRE(wide_rects.cascade_output_combo[0] > wide_rects.cascade_mode_combo[0]);
     REQUIRE(std::abs(wide_rects.cascade_output_combo[1] - wide_rects.cascade_mode_combo[1]) < 0.5f);
-    REQUIRE(wide_rects.cascade_output_combo[2] <= 20.0f + wide.x);
+    REQUIRE(wide_rects.cascade_output_combo[2] <=
+            20.0f + wide.x - ImGui::GetStyle().WindowPadding.x);
 
     // A narrow dock (a 420 px window at x = 20): the output selector wraps to
     // its own row and stays inside the window instead of overflowing the line
@@ -182,7 +183,7 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade selectors share a line only wh
 namespace {
 
 // Draws two frames at `width` and checks that the selectors wrap: the output selector sits on its
-// own row, and its full extent, label included, stays inside the window's right edge.
+// own row, and its full extent, label included, ends inside the window's content edge.
 void checkSelectorsWrap(RfBudgetWidget &widget, RfBudget &budget,
                         const ReceiverRequirementsSet &requirements,
                         const RfBudgetEvaluation &evaluation, float width) {
@@ -192,7 +193,7 @@ void checkSelectorsWrap(RfBudgetWidget &widget, RfBudget &budget,
     const RfBudgetWidget::ItemRects &rects = widget.lastItemRects();
     REQUIRE_FALSE(rectIsEmpty(rects.cascade_output_combo));
     REQUIRE(rects.cascade_output_combo[1] > rects.cascade_mode_combo[1]);
-    REQUIRE(rects.cascade_output_combo[2] <= 20.0f + width);
+    REQUIRE(rects.cascade_output_combo[2] <= 20.0f + width - ImGui::GetStyle().WindowPadding.x);
 }
 
 } // namespace
