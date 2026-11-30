@@ -157,12 +157,14 @@ class RfSimulatorApp {
     bool loadProject(const std::string &path);
     void newProject();
     // Switches to graph record |target| (see ProjectSerializer::switchGraph).
-    // False, with the live circuit untouched, when the serializer refused, or
-    // while an agent test-flow run is in progress. A pure switch leaves the
-    // dirty state exactly as it was (the unsaved work lives in the graph that
-    // was active, and no clean point can be claimed for it) and clears the
-    // undo history: a switch replaces the engines and reuses node ids, like
-    // New and a project load.
+    // False, with the live circuit untouched, when the serializer refused the
+    // target up front, or while an agent test-flow run is in progress. A
+    // restore failure after the reset reports false with the live graph empty
+    // (the capture is safe in its record) — the same policy as a project
+    // load's broadened catch. A pure switch leaves the dirty state exactly as
+    // it was (the unsaved work lives in the graph that was active, and no
+    // clean point can be claimed for it) and clears the undo history: a switch
+    // replaces the engines and reuses node ids, like New and a project load.
     bool switchGraph(int target);
     // Derived from the editor command service's revision: dirty while the
     // revision differs from the one recorded by the last save/load/New.

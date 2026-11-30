@@ -92,7 +92,9 @@ Application orchestration and UI for the simulator, including the app-bound proj
   out-of-range or malformed record with `validateRecordForSwitch()` *before* any capture or reset,
   then resets the graph scope (`resetLiveGraph()`; receiver requirements and the RF budget are
   app-level and untouched), restores the record, and advances the epoch exactly once so agent
-  checkpoints go stale. The dirty state is preserved: unsaved edits belong to the record they were
+  checkpoints go stale. Like `fromJson()`, an exception escaping restoration is converted into a
+  logged false result; after that point the live graph is empty and the captured state is safe in
+  its record. The dirty state is preserved: unsaved edits belong to the record they were
   made on and a pure switch is not an edit.
 - `RfSimulatorApp::switchGraph(target)` wraps the serializer switch and owns the app-level side
   effects, in `newProject()`'s order: clears the undo history like New and a replacing load (a kept
