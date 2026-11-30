@@ -1,5 +1,6 @@
 #pragma once
 
+#include "graph_record.h"
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 #include <array>
@@ -64,6 +65,11 @@ class ProjectSerializer {
     };
     static TestHooks &testHooks();
 
+    // The graph collection the latest fromJson() restored: one implicit "Main"
+    // record for a v1 file, or the file's records for a v2 one. Records carry
+    // serialized payloads; only the active record is live in the runtime.
+    const GraphCollection &graphCollection() const { return m_collection; }
+
   private:
     // Canonical `window_state` scalar flags as (JSON key, live member). toJson()
     // writes them; fromJson() validates enabled flags and restores them from
@@ -73,6 +79,19 @@ class ProjectSerializer {
 
     const ComponentRegistry &components() const;
     const NodeGraphEngine &graph() const;
+
+    // One graph's serialized payload: the graph-scoped top-level keys of a
+    // project file (components, links, probe_pins, network_analyzer, groups,
+    // graph_state). Shared by the v1 top-level write and per-graph records.
+    nlohmann::json graphToJson(const ProjectJsonOptions &options);
+    // Restores one graph's payload into the live runtime. The caller owns the
+    // reset and the app-level sections; the label names the load source.
+    bool restoreGraphJson(const nlohmann::json &payload, const ProjectJsonOptions &options,
+                          const std::string &source_label);
+    // Shared shape/validation gate for a graph payload (or a v1 root).
+    // window_state is app-level file state and is validated at the root in
+    // fromJson, not here.
+    bool validateGraphPayload(const nlohmann::json &payload, const std::string &path);
 
     CircuitRuntime &m_runtime;
     GraphEditorActions &m_editor_actions;
@@ -86,4 +105,5 @@ class ProjectSerializer {
     bool &m_show_node_editor;
     NetworkAnalyzerEngine &m_na_engine;
     bool m_last_load_reset = false;
+    GraphCollection m_collection;
 };

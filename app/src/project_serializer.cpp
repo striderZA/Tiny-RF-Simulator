@@ -334,6 +334,11 @@ namespace {
 
 namespace fs = std::filesystem;
 
+// The graph-scoped payload keys a GraphRecord carries (graph_record.h
+// contract): shared by the v1 implicit-Main synthesis and v2 records.
+constexpr const char *kGraphStateKeys[] = {"components",       "links",  "probe_pins",
+                                           "network_analyzer", "groups", "graph_state"};
+
 // --- S-param path containment (S1) -----------------------------------------
 // Mirrors extension_manifest.cpp's resolveWithinRoot discipline: an S-param
 // path read from an untrusted project file is only honored if its canonical
@@ -1073,10 +1078,27 @@ nlohmann::json ProjectSerializer::toJson(const ProjectJsonOptions &options) {
     if (!m_rf_budget.empty())
         root["rf_budget"] = rfBudgetToJson(m_rf_budget);
 
+    // The live graph is the single graph of a v1 file. The graph-scoped keys
+    // stay at the top level (v1 shape); later steps wrap this payload in
+    // per-graph records.
+    root.update(graphToJson(options));
+
+    // Window flags are shared with fromJson's optional validation and restore.
+    if (options.window_state) {
+        for (const auto &[key, member] : windowFlags())
+            root["window_state"][key] = *member;
+    }
+
+    return root;
+}
+
+nlohmann::json ProjectSerializer::graphToJson(const ProjectJsonOptions &options) {
     // Synchronize engine nodes before saving, including nodes added without a render frame.
     // editorPositionForSave() gates live reads to registered visible nodes; unregistered nodes
     // and collapsed members use the grid cache or the origin plus current pan.
     m_graph_widget.syncNodesFromEngine();
+
+    nlohmann::json root;
 
     // Save components by iterating the registry
     nlohmann::json comps_arr = nlohmann::json::array();
@@ -1109,7 +1131,7 @@ nlohmann::json ProjectSerializer::toJson(const ProjectJsonOptions &options) {
 
     // Save links as component-index + port pairs (not raw pin IDs)
     nlohmann::json links_arr = nlohmann::json::array();
-    // Build a map: pin_id \u2192 {comp_index, port, is_output}
+    // Build a map: pin_id → {comp_index, port, is_output}
     struct PinInfo {
         size_t comp;
         int port;
@@ -1182,7 +1204,7 @@ nlohmann::json ProjectSerializer::toJson(const ProjectJsonOptions &options) {
 
     // Save groups
     nlohmann::json groups_arr = nlohmann::json::array();
-    // Build node_id \u2192 comp_index map
+    // Build node_id → comp_index map
     std::unordered_map<int, size_t> nid_to_comp;
     for (size_t i = 0; i < components().size(); ++i)
         nid_to_comp[components().all()[i]->graphNodeId()] = i;
@@ -1200,12 +1222,6 @@ nlohmann::json ProjectSerializer::toJson(const ProjectJsonOptions &options) {
         groups_arr.push_back(gj);
     }
     root["groups"] = groups_arr;
-
-    // Window flags are shared with fromJson's optional validation and restore.
-    if (options.window_state) {
-        for (const auto &[key, member] : windowFlags())
-            root["window_state"][key] = *member;
-    }
 
     // Graph state counters (for later additions)
     root["graph_state"]["next_component_id"] = m_runtime.nextComponentId();
@@ -1254,6 +1270,31 @@ bool ProjectSerializer::load(const std::string &path) {
     return fromJson(std::move(root), {project_dir, true}, path);
 }
 
+bool ProjectSerializer::validateGraphPayload(const nlohmann::json &payload,
+                                             const std::string &path) {
+    // Validate optional graph-section shapes before resetting any state: a
+    // wrong-shaped section (e.g. "components": 5) must fail the load cleanly
+    // instead of throwing mid-restore. Missing fields and explicit nulls keep
+    // their existing defaults.
+    const auto require_array = [&](const char *key) -> bool {
+        if (payload.contains(key) && !payload[key].is_null() && !payload[key].is_array()) {
+            LOG_ERROR("Invalid project file %s: '%s' must be an array", path.c_str(), key);
+            return false;
+        }
+        return true;
+    };
+    const auto require_object = [&](const char *key) -> bool {
+        if (payload.contains(key) && !payload[key].is_null() && !payload[key].is_object()) {
+            LOG_ERROR("Invalid project file %s: '%s' must be an object", path.c_str(), key);
+            return false;
+        }
+        return true;
+    };
+    return require_array("components") && require_array("links") && require_array("probe_pins") &&
+           require_array("groups") && require_object("network_analyzer") &&
+           require_object("graph_state");
+}
+
 bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &options,
                                  const std::string &source_label) {
     m_last_load_reset = false;
@@ -1265,31 +1306,54 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
     }
 
     try {
-        // Validate optional top-level section shapes before resetting any
-        // state: a wrong-shaped section (e.g. "components": 5) must fail the
-        // load cleanly instead of throwing mid-restore. Missing fields and
-        // explicit nulls retain their existing defaults.
-        const auto require_array = [&](const char *key) -> bool {
-            if (root.contains(key) && !root[key].is_null() && !root[key].is_array()) {
-                LOG_ERROR("Invalid project file %s: '%s' must be an array", path.c_str(), key);
-                return false;
+        // Detect v2 by the presence of the graphs key, not the version field
+        // (fromJson never read "version"; old files keep loading unchanged).
+        const bool v2 = root.contains("graphs");
+        if (v2) {
+            if (!root["graphs"].is_array())
+                throw std::runtime_error("'graphs' must be an array");
+            if (root["graphs"].empty())
+                throw std::runtime_error("'graphs' must not be empty");
+            for (const auto &entry : root["graphs"]) {
+                if (!entry.is_object())
+                    throw std::runtime_error("every graphs entry must be an object");
+                if (!entry.contains("name") || !entry["name"].is_string())
+                    throw std::runtime_error("every graphs entry must have a string 'name'");
+                if (entry.contains("state") && !entry["state"].is_object() &&
+                    !entry["state"].is_null())
+                    throw std::runtime_error("graphs entry 'state' must be an object");
             }
-            return true;
-        };
-        const auto require_object = [&](const char *key) -> bool {
-            if (root.contains(key) && !root[key].is_null() && !root[key].is_object()) {
-                LOG_ERROR("Invalid project file %s: '%s' must be an object", path.c_str(), key);
-                return false;
+            // active_graph indexes the records; missing keeps 0 (Main first).
+            if (root.contains("active_graph") && !root["active_graph"].is_null()) {
+                const auto active = checkedJsonInt(root["active_graph"]);
+                if (!active || *active < 0 || static_cast<size_t>(*active) >= root["graphs"].size())
+                    throw std::runtime_error("'active_graph' must index the graphs array");
             }
-            return true;
-        };
-        if (!require_array("components") || !require_array("links") ||
-            !require_array("probe_pins") || !require_array("groups") ||
-            !require_object("network_analyzer") ||
-            (options.window_state && !require_object("window_state")) ||
-            !require_object("graph_state")) {
-            // A wrong-shaped top-level section makes the file unusable. Reset
-            // to the empty state a normal load would produce (regression tests
+        }
+
+        // The graph payload a v1 file restores is the root itself.
+        int active_index = 0;
+        if (v2 && root.contains("active_graph") && !root["active_graph"].is_null())
+            active_index = checkedJsonInt(root["active_graph"]).value_or(0);
+        nlohmann::json empty_state = nlohmann::json::object();
+        const nlohmann::json &graph_payload =
+            v2 ? (root["graphs"][static_cast<size_t>(active_index)].contains("state") &&
+                          !root["graphs"][static_cast<size_t>(active_index)]["state"].is_null()
+                      ? root["graphs"][static_cast<size_t>(active_index)]["state"]
+                      : empty_state)
+               : root;
+        // window_state is app-level file state: its shape gate sits on the
+        // root for both file shapes (issue #113 — a wrong-shaped section
+        // resets to the empty state instead of leaving a stale save target).
+        if (options.window_state && root.contains("window_state") &&
+            !root["window_state"].is_null() && !root["window_state"].is_object()) {
+            m_last_load_reset = true;
+            reset();
+            return false;
+        }
+        if (!validateGraphPayload(graph_payload, path)) {
+            // A wrong-shaped graph section makes the file unusable. Reset to
+            // the empty state a normal load would produce (regression tests
             // assert a fresh app ends with zero components), then fail. The
             // checks above ran before any reset, so restoration never sees a
             // partially validated file.
@@ -1319,9 +1383,9 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
             return true;
         };
         const auto graph_state_ok = [&]() -> bool {
-            if (!root.contains("graph_state") || root["graph_state"].is_null())
+            if (!graph_payload.contains("graph_state") || graph_payload["graph_state"].is_null())
                 return true;
-            const auto &gs = root["graph_state"];
+            const auto &gs = graph_payload["graph_state"];
             if (gs.contains("next_component_id")) {
                 const auto v = checkedJsonInt(gs["next_component_id"]);
                 if (!v || *v < 0) {
@@ -1341,12 +1405,12 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
         // An inverted BPF/BSF band cannot be restored, and skipping that record would drop it
         // and its links, so the next save would write the loss. Refuse the file before any
         // reset: the live project and its save path are kept, like the checks above.
-        const auto ideal_filter_bands_ok = [&]() -> bool {
-            if (!root.contains("components") || !root["components"].is_array())
+        const auto ideal_filter_bands_ok = [&](const nlohmann::json &payload) -> bool {
+            if (!payload.contains("components") || !payload["components"].is_array())
                 return true;
             const auto *filter_descriptor = ComponentTypeRegistry::instance().find("filter");
             size_t index = 0;
-            for (const auto &cj : root["components"]) {
+            for (const auto &cj : payload["components"]) {
                 // Resolve the record the way the loader does: any name findByProjectType()
                 // accepts for the filter descriptor, not only the project-type spelling.
                 const bool is_filter = filter_descriptor && cj.is_object() && cj.contains("type") &&
@@ -1369,9 +1433,34 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
             }
             return true;
         };
-        if (!ideal_filter_bands_ok()) {
+        if (!ideal_filter_bands_ok(graph_payload)) {
             // Leave m_last_load_reset false, as above.
             return false;
+        }
+
+        // Build the collection before resetting any state: a v1 file reads as
+        // one implicit "Main" record holding the whole graph payload; a v2 one
+        // copies its records, with the payload coming from record state.
+        m_collection = GraphCollection{};
+        if (v2) {
+            for (const auto &entry : root["graphs"]) {
+                GraphRecord record;
+                record.name = entry["name"].get<std::string>();
+                if (entry.contains("state") && !entry["state"].is_null())
+                    record.state = entry["state"];
+                m_collection.graphs.push_back(std::move(record));
+            }
+            if (root.contains("active_graph") && !root["active_graph"].is_null())
+                m_collection.active = active_index;
+        } else {
+            // The implicit Main record carries only the graph-scoped payload;
+            // app-level sections (window_state, receiver_requirements,
+            // rf_budget, version) stay on the root (graph_record.h contract).
+            nlohmann::json payload = nlohmann::json::object();
+            for (const char *key : kGraphStateKeys)
+                if (root.contains(key))
+                    payload[key] = root[key];
+            m_collection.graphs.push_back(GraphRecord{kDefaultGraphName, std::move(payload)});
         }
 
         m_last_load_reset = true;
@@ -1396,165 +1485,274 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
                 m_receiver_requirements.next_mode_id = record.mode_id + 1;
         }
 
-        // Map: type string \u2192 factory lambda
-        std::vector<nlohmann::json::iterator> comp_order;
-        auto &comps = root["components"];
-        for (auto it = comps.begin(); it != comps.end(); ++it)
-            comp_order.push_back(it);
-
-        // Create components in saved order
-        std::vector<int> new_node_ids; // maps saved index \u2192 new graph node ID
-        size_t comp_index = 0;
-        for (auto &it : comp_order) {
-            auto &cj = *it;
-            const size_t current_index = comp_index++;
-            // One malformed component must not abort the whole load: validate
-            // the record shape before any typed access (must be an object with
-            // a string 'type' and, if present, object 'params'), log the saved
-            // index, and skip it — new_node_ids keeps the saved-index → node
-            // mapping intact with -1 so link/probe/group restoration stays in
-            // step and valid sibling components still load.
-            if (!cj.is_object() || !cj.contains("type") || !cj["type"].is_string()) {
-                LOG_WARN("Skipping component %zu in project file %s: record must be an object "
-                         "with a string 'type'",
-                         current_index, path.c_str());
-                new_node_ids.push_back(-1);
-                continue;
-            }
-            if (cj.contains("params") && !cj["params"].is_object()) {
-                LOG_WARN("Skipping component %zu in project file %s: 'params' must be an object",
-                         current_index, path.c_str());
-                new_node_ids.push_back(-1);
-                continue;
-            }
-            const ComponentTypeDescriptor *desc = nullptr;
-            IComponentEngine *comp = nullptr;
-            try {
-                std::string type = cj["type"].get<std::string>();
-                // Absent 'params' keeps the existing behavior: operator[] yields
-                // a JSON null, which the engine deserialize() treats as defaults.
-                auto &params = cj["params"];
-
-                desc = ComponentTypeRegistry::instance().findByProjectType(type);
-                if (!desc) {
-                    LOG_WARN("Unknown component type in project file: %s", type.c_str());
-                    new_node_ids.push_back(-1);
-                    continue;
-                }
-                comp = m_runtime.createComponent(desc->create);
-                // File loads pass their project directory as sparam_root and
-                // neutralize escaping paths before deserialize sees the params.
-                if (options.sparam_root)
-                    resolveSparamParams(params, *options.sparam_root);
-                comp->deserialize(params);
-
-                // Restore position. Malformed optional metadata must not abort
-                // an otherwise valid component, so only read the numeric fields
-                // when their shapes actually match. The position is always
-                // applied (defaulting to the origin) so every loaded node is
-                // registered in the imnodes pool — captureGridPositions() and
-                // saveProject() read it back without asserting.
-                ImVec2 restored_pos(0.0f, 0.0f);
-                if (cj.contains("pos") && cj["pos"].is_object()) {
-                    const auto &pos = cj["pos"];
-                    if (pos.contains("x") && pos["x"].is_number())
-                        restored_pos.x = pos["x"].get<float>();
-                    if (pos.contains("y") && pos["y"].is_number())
-                        restored_pos.y = pos["y"].get<float>();
-                }
-                ImNodes::EditorContextSet(m_graph_widget.context());
-                ImNodes::SetNodeEditorSpacePos(comp->graphNodeId(), restored_pos);
-
-                // Restore library part number (only when it is a string)
-                if (cj.contains("part_number") && cj["part_number"].is_string())
-                    m_editor_actions.setNodePartNumber(comp->graphNodeId(),
-                                                       cj["part_number"].get<std::string>());
-
-                // Record the saved-index → node mapping only after every step
-                // that can throw, so the saved index stays in step with the
-                // file and the catch below pushes exactly one -1 per record.
-                new_node_ids.push_back(comp->graphNodeId());
-            } catch (const std::exception &e) {
-                LOG_ERROR("Skipping malformed component %zu in project file %s: %s", current_index,
-                          path.c_str(), e.what());
-                // Exception-safe rollback: desc->create() already registered
-                // the component (and its graph node) before nested
-                // deserialization or metadata restoration threw. Remove the
-                // partially created component so a malformed record is neither
-                // counted nor linked while valid sibling components still load.
-                // Component-bound views are synced by the app after load().
-                if (comp)
-                    m_runtime.removeComponent(comp->graphNodeId());
-                new_node_ids.push_back(-1);
+        if (options.window_state) {
+            // Restore only when requested; absent flags keep the load default.
+            auto &ws = root["window_state"];
+            if (!ws.is_null()) {
+                for (const auto &[key, member] : windowFlags())
+                    *member = ws.contains(key) ? ws[key].get<bool>() : true;
             }
         }
-        // Snapshot every loaded node's grid position before they can be dropped
-        // from the imnodes pool: a collapsed group's members are never drawn, so
-        // the widget needs this cache to render their block (issue #116).
-        m_graph_widget.captureGridPositions();
-        // After restoring all positions, inform the widget so subsequent
-        // syncNodesFromEngine calls (e.g. from saveProject) don't reset them.
-        m_graph_widget.markNodesRegistered();
 
-        // Restore links (saved as component-index + port pairs). A malformed
-        // entry is logged and skipped so one bad link cannot abort restoration
-        // of the remaining links (and everything after them).
-        auto &saved_links = root["links"];
-        for (const auto &lj : saved_links) {
-            bool malformed = !lj.is_object();
-            if (malformed) {
-                LOG_WARN("Skipping malformed link in project file %s: entry is not an object",
-                         path.c_str());
+        if (restoreGraphJson(graph_payload, options, path)) {
+            LOG_INFO("Loaded project from %s", path.c_str());
+            return true;
+        }
+        return false;
+    } catch (const std::exception &e) {
+        // Broadened from nlohmann::json::exception: any exception escaping
+        // restoration (including non-JSON engine/container errors on
+        // malformed input) is converted into a logged false result instead of
+        // propagating. Deliberately not catch (...) — std::exception covers
+        // the expected failure modes and keeps the failure observable.
+        LOG_ERROR("Malformed project file %s: %s", path.c_str(), e.what());
+        return false;
+    }
+}
+
+bool ProjectSerializer::restoreGraphJson(const nlohmann::json &payload,
+                                         const ProjectJsonOptions &options,
+                                         const std::string &path) {
+    // Absent sections stay absent: const operator[] on a missing key is
+    // undefined behavior (asserts), so every access goes through section().
+    // A null returns falls through as an empty restore, matching the v1
+    // "missing and null keep defaults" rule.
+    static const nlohmann::json kNullSection;
+    const auto section = [&](const char *key) -> const nlohmann::json & {
+        return payload.contains(key) ? payload.at(key) : kNullSection;
+    };
+
+    // Map: type string → factory lambda
+    std::vector<nlohmann::json::const_iterator> comp_order;
+    const auto &comps = section("components");
+    for (auto it = comps.begin(); it != comps.end(); ++it)
+        comp_order.push_back(it);
+
+    // Create components in saved order
+    std::vector<int> new_node_ids; // maps saved index \u2192 new graph node ID
+    size_t comp_index = 0;
+    for (const auto &it : comp_order) {
+        auto &cj = *it;
+        const size_t current_index = comp_index++;
+        // One malformed component must not abort the whole load: validate
+        // the record shape before any typed access (must be an object with
+        // a string 'type' and, if present, object 'params'), log the saved
+        // index, and skip it — new_node_ids keeps the saved-index → node
+        // mapping intact with -1 so link/probe/group restoration stays in
+        // step and valid sibling components still load.
+        if (!cj.is_object() || !cj.contains("type") || !cj["type"].is_string()) {
+            LOG_WARN("Skipping component %zu in project file %s: record must be an object "
+                     "with a string 'type'",
+                     current_index, path.c_str());
+            new_node_ids.push_back(-1);
+            continue;
+        }
+        if (cj.contains("params") && !cj["params"].is_object()) {
+            LOG_WARN("Skipping component %zu in project file %s: 'params' must be an object",
+                     current_index, path.c_str());
+            new_node_ids.push_back(-1);
+            continue;
+        }
+        const ComponentTypeDescriptor *desc = nullptr;
+        IComponentEngine *comp = nullptr;
+        try {
+            std::string type = cj["type"].get<std::string>();
+            // Absent 'params' keeps the existing behavior: operator[] yields
+            // a JSON null, which the engine deserialize() treats as defaults.
+            nlohmann::json params = cj["params"];
+
+            desc = ComponentTypeRegistry::instance().findByProjectType(type);
+            if (!desc) {
+                LOG_WARN("Unknown component type in project file: %s", type.c_str());
+                new_node_ids.push_back(-1);
                 continue;
             }
-            const auto index_field = [&](const char *key, int fallback) {
-                if (lj.contains(key)) {
-                    if (const auto v = checkedJsonInt(lj[key]))
-                        return *v;
-                    malformed = true;
-                    return fallback;
-                }
+            comp = m_runtime.createComponent(desc->create);
+            // File loads pass their project directory as sparam_root and
+            // neutralize escaping paths before deserialize sees the params.
+            if (options.sparam_root)
+                resolveSparamParams(params, *options.sparam_root);
+            comp->deserialize(params);
+
+            // Restore position. Malformed optional metadata must not abort
+            // an otherwise valid component, so only read the numeric fields
+            // when their shapes actually match. The position is always
+            // applied (defaulting to the origin) so every loaded node is
+            // registered in the imnodes pool — captureGridPositions() and
+            // saveProject() read it back without asserting.
+            ImVec2 restored_pos(0.0f, 0.0f);
+            if (cj.contains("pos") && cj["pos"].is_object()) {
+                const auto &pos = cj["pos"];
+                if (pos.contains("x") && pos["x"].is_number())
+                    restored_pos.x = pos["x"].get<float>();
+                if (pos.contains("y") && pos["y"].is_number())
+                    restored_pos.y = pos["y"].get<float>();
+            }
+            ImNodes::EditorContextSet(m_graph_widget.context());
+            ImNodes::SetNodeEditorSpacePos(comp->graphNodeId(), restored_pos);
+
+            // Restore library part number (only when it is a string)
+            if (cj.contains("part_number") && cj["part_number"].is_string())
+                m_editor_actions.setNodePartNumber(comp->graphNodeId(),
+                                                   cj["part_number"].get<std::string>());
+
+            // Record the saved-index → node mapping only after every step
+            // that can throw, so the saved index stays in step with the
+            // file and the catch below pushes exactly one -1 per record.
+            new_node_ids.push_back(comp->graphNodeId());
+        } catch (const std::exception &e) {
+            LOG_ERROR("Skipping malformed component %zu in project file %s: %s", current_index,
+                      path.c_str(), e.what());
+            // Exception-safe rollback: desc->create() already registered
+            // the component (and its graph node) before nested
+            // deserialization or metadata restoration threw. Remove the
+            // partially created component so a malformed record is neither
+            // counted nor linked while valid sibling components still load.
+            // Component-bound views are synced by the app after load().
+            if (comp)
+                m_runtime.removeComponent(comp->graphNodeId());
+            new_node_ids.push_back(-1);
+        }
+    }
+    // Snapshot every loaded node's grid position before they can be dropped
+    // from the imnodes pool: a collapsed group's members are never drawn, so
+    // the widget needs this cache to render their block (issue #116).
+    m_graph_widget.captureGridPositions();
+    // After restoring all positions, inform the widget so subsequent
+    // syncNodesFromEngine calls (e.g. from saveProject) don't reset them.
+    m_graph_widget.markNodesRegistered();
+
+    // Restore links (saved as component-index + port pairs). A malformed
+    // entry is logged and skipped so one bad link cannot abort restoration
+    // of the remaining links (and everything after them).
+    const auto &saved_links = section("links");
+    for (const auto &lj : saved_links) {
+        bool malformed = !lj.is_object();
+        if (malformed) {
+            LOG_WARN("Skipping malformed link in project file %s: entry is not an object",
+                     path.c_str());
+            continue;
+        }
+        const auto index_field = [&](const char *key, int fallback) {
+            if (lj.contains(key)) {
+                if (const auto v = checkedJsonInt(lj[key]))
+                    return *v;
+                malformed = true;
                 return fallback;
-            };
-            const int from_idx = index_field("from", -1);
-            const int to_idx = index_field("to", -1);
-            const int from_port = index_field("from_port", 0);
-            const int to_port = index_field("to_port", 0);
-            if (malformed) {
-                LOG_WARN("Skipping malformed link in project file %s", path.c_str());
-                continue;
             }
-            if (from_idx < 0 || to_idx < 0 ||
-                static_cast<size_t>(from_idx) >= new_node_ids.size() ||
-                static_cast<size_t>(to_idx) >= new_node_ids.size())
-                continue;
-
-            int from_node = new_node_ids[from_idx];
-            int to_node = new_node_ids[to_idx];
-            if (from_node < 0 || to_node < 0)
-                continue;
-
-            auto *from_comp = components().find(from_node);
-            auto *to_comp = components().find(to_node);
-            if (!from_comp || !to_comp)
-                continue;
-
-            const int start_pin = from_comp->outputPinId(from_port);
-            const int end_pin = to_comp->inputPinId(to_port);
-            if (start_pin >= 0 && end_pin >= 0 && !m_runtime.connect(start_pin, end_pin))
-                LOG_WARN("Skipping invalid link in project file %s", path.c_str());
+            return fallback;
+        };
+        const int from_idx = index_field("from", -1);
+        const int to_idx = index_field("to", -1);
+        const int from_port = index_field("from_port", 0);
+        const int to_port = index_field("to_port", 0);
+        if (malformed) {
+            LOG_WARN("Skipping malformed link in project file %s", path.c_str());
+            continue;
         }
+        if (from_idx < 0 || to_idx < 0 || static_cast<size_t>(from_idx) >= new_node_ids.size() ||
+            static_cast<size_t>(to_idx) >= new_node_ids.size())
+            continue;
 
-        // Restore probes. Malformed entries are logged and skipped so valid
-        // probes (and all later sections) still restore.
-        auto &saved_probes = root["probe_pins"];
-        for (const auto &pj : saved_probes) {
-            bool malformed = !pj.is_object();
-            if (malformed) {
-                LOG_WARN("Skipping malformed probe in project file %s: entry is not an object",
-                         path.c_str());
-                continue;
+        int from_node = new_node_ids[from_idx];
+        int to_node = new_node_ids[to_idx];
+        if (from_node < 0 || to_node < 0)
+            continue;
+
+        auto *from_comp = components().find(from_node);
+        auto *to_comp = components().find(to_node);
+        if (!from_comp || !to_comp)
+            continue;
+
+        const int start_pin = from_comp->outputPinId(from_port);
+        const int end_pin = to_comp->inputPinId(to_port);
+        if (start_pin >= 0 && end_pin >= 0 && !m_runtime.connect(start_pin, end_pin))
+            LOG_WARN("Skipping invalid link in project file %s", path.c_str());
+    }
+
+    // Restore probes. Malformed entries are logged and skipped so valid
+    // probes (and all later sections) still restore.
+    const auto &saved_probes = section("probe_pins");
+    for (const auto &pj : saved_probes) {
+        bool malformed = !pj.is_object();
+        if (malformed) {
+            LOG_WARN("Skipping malformed probe in project file %s: entry is not an object",
+                     path.c_str());
+            continue;
+        }
+        const auto index_field = [&](const char *key, int fallback) {
+            if (pj.contains(key)) {
+                if (const auto v = checkedJsonInt(pj[key]))
+                    return *v;
+                malformed = true;
+                return fallback;
             }
+            return fallback;
+        };
+        const int comp_idx = index_field("comp", -1);
+        const int port = index_field("port", 0);
+        if (pj.contains("is_output") && !pj["is_output"].is_boolean())
+            malformed = true;
+        const bool is_output = pj.contains("is_output") && pj["is_output"].is_boolean()
+                                   ? pj["is_output"].get<bool>()
+                                   : true;
+        if (malformed) {
+            LOG_WARN("Skipping malformed probe in project file %s", path.c_str());
+            continue;
+        }
+        // Resolve the saved component index through new_node_ids (the same
+        // mapping the links and network-analyzer passes use) instead of the
+        // compact registry: a component skipped earlier in the file must
+        // not shift a later valid probe onto the wrong component or drop it
+        // because the compacted registry has fewer entries.
+        if (comp_idx < 0 || static_cast<size_t>(comp_idx) >= new_node_ids.size())
+            continue;
+        const int node_id = new_node_ids[static_cast<size_t>(comp_idx)];
+        if (node_id < 0)
+            continue; // saved index maps to a skipped/malformed record
+        auto *comp = components().find(node_id);
+        if (!comp)
+            continue; // no component for this mapping; nothing to probe
+        int pin = is_output ? comp->outputPinId(port) : comp->inputPinId(port);
+        if (pin >= 0)
+            m_editor_actions.addProbePin(pin);
+    }
+
+    // Restore the singleton Network Analyzer instrument state: the four
+    // sweep params plus Point A/B {comp, port, is_output} pairs. Points
+    // resolve through new_node_ids (like the links pass) so a skipped
+    // component elsewhere in the file cannot shift the index mapping.
+    // Absent keys keep the engine's current (default or last-set) value.
+    const auto &saved_na = section("network_analyzer");
+    if (!saved_na.is_null()) {
+        // The payload validation guarantees 'network_analyzer' is an object; guard each
+        // field so a wrong-typed value cannot abort restoration (absent
+        // keys keep the engine's current value).
+        const auto number_field = [&](const char *key, double fallback) {
+            return saved_na.contains(key) && saved_na[key].is_number() ? saved_na[key].get<double>()
+                                                                       : fallback;
+        };
+        m_na_engine.setStartFrequency(number_field("start_freq_hz", m_na_engine.startFrequency()));
+        m_na_engine.setStopFrequency(number_field("stop_freq_hz", m_na_engine.stopFrequency()));
+        // 'points' must be an integer representable in int: a fractional
+        // value would silently truncate and an oversized integer would
+        // wrap, so both leave the engine's current value untouched.
+        if (saved_na.contains("points")) {
+            if (const auto n = checkedJsonInt(saved_na["points"])) {
+                m_na_engine.setPoints(*n);
+            } else {
+                LOG_WARN("Ignoring malformed 'points' in project file %s: expected an integer "
+                         "within int range; keeping current value (%d)",
+                         path.c_str(), m_na_engine.points());
+            }
+        }
+        m_na_engine.setStimulusPower(
+            number_field("stimulus_power_dBm", m_na_engine.stimulusPower()));
+        const auto restore_point = [&](const nlohmann::json &pj,
+                                       void (NetworkAnalyzerEngine::*set)(int)) {
+            if (!pj.is_object())
+                return; // unset point (saved as JSON null)
+            bool malformed = false;
             const auto index_field = [&](const char *key, int fallback) {
                 if (pj.contains(key)) {
                     if (const auto v = checkedJsonInt(pj[key]))
@@ -1572,185 +1770,90 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
                                        ? pj["is_output"].get<bool>()
                                        : true;
             if (malformed) {
-                LOG_WARN("Skipping malformed probe in project file %s", path.c_str());
-                continue;
+                LOG_WARN("Skipping malformed network analyzer point in project file %s",
+                         path.c_str());
+                return;
             }
-            // Resolve the saved component index through new_node_ids (the same
-            // mapping the links and network-analyzer passes use) instead of the
-            // compact registry: a component skipped earlier in the file must
-            // not shift a later valid probe onto the wrong component or drop it
-            // because the compacted registry has fewer entries.
             if (comp_idx < 0 || static_cast<size_t>(comp_idx) >= new_node_ids.size())
-                continue;
+                return;
             const int node_id = new_node_ids[static_cast<size_t>(comp_idx)];
             if (node_id < 0)
-                continue; // saved index maps to a skipped/malformed record
+                return;
             auto *comp = components().find(node_id);
             if (!comp)
-                continue; // no component for this mapping; nothing to probe
-            int pin = is_output ? comp->outputPinId(port) : comp->inputPinId(port);
+                return;
+            const int pin = is_output ? comp->outputPinId(port) : comp->inputPinId(port);
             if (pin >= 0)
-                m_editor_actions.addProbePin(pin);
-        }
-
-        // Restore the singleton Network Analyzer instrument state: the four
-        // sweep params plus Point A/B {comp, port, is_output} pairs. Points
-        // resolve through new_node_ids (like the links pass) so a skipped
-        // component elsewhere in the file cannot shift the index mapping.
-        // Absent keys keep the engine's current (default or last-set) value.
-        auto &saved_na = root["network_analyzer"];
-        if (!saved_na.is_null()) {
-            // Step 1 guarantees 'network_analyzer' is an object; guard each
-            // field so a wrong-typed value cannot abort restoration (absent
-            // keys keep the engine's current value).
-            const auto number_field = [&](const char *key, double fallback) {
-                return saved_na.contains(key) && saved_na[key].is_number()
-                           ? saved_na[key].get<double>()
-                           : fallback;
-            };
-            m_na_engine.setStartFrequency(
-                number_field("start_freq_hz", m_na_engine.startFrequency()));
-            m_na_engine.setStopFrequency(number_field("stop_freq_hz", m_na_engine.stopFrequency()));
-            // 'points' must be an integer representable in int: a fractional
-            // value would silently truncate and an oversized integer would
-            // wrap, so both leave the engine's current value untouched.
-            if (saved_na.contains("points")) {
-                if (const auto n = checkedJsonInt(saved_na["points"])) {
-                    m_na_engine.setPoints(*n);
-                } else {
-                    LOG_WARN("Ignoring malformed 'points' in project file %s: expected an integer "
-                             "within int range; keeping current value (%d)",
-                             path.c_str(), m_na_engine.points());
-                }
-            }
-            m_na_engine.setStimulusPower(
-                number_field("stimulus_power_dBm", m_na_engine.stimulusPower()));
-            const auto restore_point = [&](const nlohmann::json &pj,
-                                           void (NetworkAnalyzerEngine::*set)(int)) {
-                if (!pj.is_object())
-                    return; // unset point (saved as JSON null)
-                bool malformed = false;
-                const auto index_field = [&](const char *key, int fallback) {
-                    if (pj.contains(key)) {
-                        if (const auto v = checkedJsonInt(pj[key]))
-                            return *v;
-                        malformed = true;
-                        return fallback;
-                    }
-                    return fallback;
-                };
-                const int comp_idx = index_field("comp", -1);
-                const int port = index_field("port", 0);
-                if (pj.contains("is_output") && !pj["is_output"].is_boolean())
-                    malformed = true;
-                const bool is_output = pj.contains("is_output") && pj["is_output"].is_boolean()
-                                           ? pj["is_output"].get<bool>()
-                                           : true;
-                if (malformed) {
-                    LOG_WARN("Skipping malformed network analyzer point in project file %s",
-                             path.c_str());
-                    return;
-                }
-                if (comp_idx < 0 || static_cast<size_t>(comp_idx) >= new_node_ids.size())
-                    return;
-                const int node_id = new_node_ids[static_cast<size_t>(comp_idx)];
-                if (node_id < 0)
-                    return;
-                auto *comp = components().find(node_id);
-                if (!comp)
-                    return;
-                const int pin = is_output ? comp->outputPinId(port) : comp->inputPinId(port);
-                if (pin >= 0)
-                    (m_na_engine.*set)(pin);
-            };
-            const nlohmann::json no_pin = nullptr;
-            restore_point(saved_na.contains("point_a") ? saved_na["point_a"] : no_pin,
-                          &NetworkAnalyzerEngine::setPointA);
-            restore_point(saved_na.contains("point_b") ? saved_na["point_b"] : no_pin,
-                          &NetworkAnalyzerEngine::setPointB);
-        }
-
-        // Restore groups. Malformed entries are logged and skipped so one bad
-        // group cannot discard valid groups (or components restored earlier).
-        auto &saved_groups = root["groups"];
-        for (const auto &gj : saved_groups) {
-            bool malformed = !gj.is_object();
-            if (malformed) {
-                LOG_WARN("Skipping malformed group in project file %s: entry is not an object",
-                         path.c_str());
-                continue;
-            }
-            std::string name = "Group";
-            if (gj.contains("name")) {
-                if (!gj["name"].is_string())
-                    malformed = true;
-                else
-                    name = gj["name"].get<std::string>();
-            }
-            std::vector<int> member_ids;
-            if (!gj.contains("member_components") || !gj["member_components"].is_array()) {
-                malformed = true;
-            } else {
-                for (const auto &mj : gj["member_components"]) {
-                    const auto comp_idx = checkedJsonInt(mj);
-                    if (!comp_idx) {
-                        malformed = true;
-                        continue;
-                    }
-                    if (*comp_idx >= 0 && static_cast<size_t>(*comp_idx) < new_node_ids.size() &&
-                        new_node_ids[*comp_idx] >= 0) {
-                        member_ids.push_back(new_node_ids[*comp_idx]);
-                    }
-                }
-            }
-            bool collapsed = true;
-            if (gj.contains("collapsed")) {
-                if (!gj["collapsed"].is_boolean())
-                    malformed = true;
-                else
-                    collapsed = gj["collapsed"].get<bool>();
-            }
-            if (malformed) {
-                LOG_WARN("Skipping malformed group in project file %s", path.c_str());
-                continue;
-            }
-            if (member_ids.size() >= 2) {
-                const int group_id = m_editor_actions.createGroup(name, member_ids);
-                if (group_id >= 0)
-                    m_editor_actions.setGroupCollapsed(group_id, collapsed);
-            }
-        }
-        // Rebuild derived group boundaries once, after all restored topology and groups exist.
-        m_editor_actions.topologyChanged();
-
-        if (options.window_state) {
-            // Restore only when requested; absent flags keep the load default.
-            auto &ws = root["window_state"];
-            if (!ws.is_null()) {
-                for (const auto &[key, member] : windowFlags())
-                    *member = ws.contains(key) ? ws[key].get<bool>() : true;
-            }
-        }
-
-        // Restore the saved counter without losing IDs consumed during project
-        // reconstruction. Pre-validation guarantees a present next_component_id
-        // is a non-negative int, so no wrap or truncation is possible.
-        auto &gs = root["graph_state"];
-        if (!gs.is_null() && gs.contains("next_component_id")) {
-            m_runtime.setNextComponentId(
-                std::max(gs["next_component_id"].get<int>(), m_runtime.nextComponentId()));
-        }
-    } catch (const std::exception &e) {
-        // Broadened from nlohmann::json::exception: any exception escaping
-        // restoration (including non-JSON engine/container errors on
-        // malformed input) is converted into a logged false result instead of
-        // propagating. Deliberately not catch (...) — std::exception covers
-        // the expected failure modes and keeps the failure observable.
-        LOG_ERROR("Malformed project file %s: %s", path.c_str(), e.what());
-        return false;
+                (m_na_engine.*set)(pin);
+        };
+        const nlohmann::json no_pin = nullptr;
+        restore_point(saved_na.contains("point_a") ? saved_na["point_a"] : no_pin,
+                      &NetworkAnalyzerEngine::setPointA);
+        restore_point(saved_na.contains("point_b") ? saved_na["point_b"] : no_pin,
+                      &NetworkAnalyzerEngine::setPointB);
     }
 
-    LOG_INFO("Loaded project from %s", path.c_str());
+    // Restore groups. Malformed entries are logged and skipped so one bad
+    // group cannot discard valid groups (or components restored earlier).
+    const auto &saved_groups = section("groups");
+    for (const auto &gj : saved_groups) {
+        bool malformed = !gj.is_object();
+        if (malformed) {
+            LOG_WARN("Skipping malformed group in project file %s: entry is not an object",
+                     path.c_str());
+            continue;
+        }
+        std::string name = "Group";
+        if (gj.contains("name")) {
+            if (!gj["name"].is_string())
+                malformed = true;
+            else
+                name = gj["name"].get<std::string>();
+        }
+        std::vector<int> member_ids;
+        if (!gj.contains("member_components") || !gj["member_components"].is_array()) {
+            malformed = true;
+        } else {
+            for (const auto &mj : gj["member_components"]) {
+                const auto comp_idx = checkedJsonInt(mj);
+                if (!comp_idx) {
+                    malformed = true;
+                    continue;
+                }
+                if (*comp_idx >= 0 && static_cast<size_t>(*comp_idx) < new_node_ids.size() &&
+                    new_node_ids[*comp_idx] >= 0) {
+                    member_ids.push_back(new_node_ids[*comp_idx]);
+                }
+            }
+        }
+        bool collapsed = true;
+        if (gj.contains("collapsed")) {
+            if (!gj["collapsed"].is_boolean())
+                malformed = true;
+            else
+                collapsed = gj["collapsed"].get<bool>();
+        }
+        if (malformed) {
+            LOG_WARN("Skipping malformed group in project file %s", path.c_str());
+            continue;
+        }
+        if (member_ids.size() >= 2) {
+            const int group_id = m_editor_actions.createGroup(name, member_ids);
+            if (group_id >= 0)
+                m_editor_actions.setGroupCollapsed(group_id, collapsed);
+        }
+    }
+    // Rebuild derived group boundaries once, after all restored topology and groups exist.
+    m_editor_actions.topologyChanged();
+
+    // Restore the saved counter without losing IDs consumed during project
+    // reconstruction. Pre-validation guarantees a present next_component_id
+    // is a non-negative int, so no wrap or truncation is possible.
+    const auto &gs = section("graph_state");
+    if (!gs.is_null() && gs.contains("next_component_id")) {
+        m_runtime.setNextComponentId(
+            std::max(gs["next_component_id"].get<int>(), m_runtime.nextComponentId()));
+    }
     return true;
 }
 
