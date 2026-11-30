@@ -5,6 +5,8 @@
 #include "imnodes.h"
 #include "implot.h"
 #include "project_serializer.h"
+#include "receiver_requirements.h"
+#include "rf_budget.h"
 #include "signal_generator_engine.h"
 #include "test_temp_paths.h"
 
@@ -486,6 +488,298 @@ TEST_CASE_METHOD(ImGuiFixture, "switchGraph refuses an invalid record and keeps 
     // must not run its clearHistory/clearCheckpoints ceremony for it.
     CHECK_FALSE(app.testProjectSerializer().switchGraph(0));
     CHECK(collection.active == 0);
+    CHECK(app.componentCount() == 1);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "save writes the v2 format with graphs and active_graph",
+                 "[project_json][graphs][write]") {
+    const auto path = tempPath("_save_v2");
+    RfSimulatorApp app;
+    app.newProject();
+    auto &generator =
+        static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 10001));
+    generator.addTone(123.0e6, -17.0);
+    // App-level data stays top-level, not inside any graph record.
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 1.0e9;
+    config.band_stop_Hz = 2.0e9;
+    config.gain = ReceiverGainLimits{10.0, 20.0};
+    app.testSetSingleModeRequirements(config);
+    RfBudget budget;
+    budget.point_count = 5;
+    RfBudgetStage stage;
+    stage.name = "LNA";
+    stage.type = "amplifier";
+    stage.params = {{"gain_dB", 10.0}, {"nf_dB", 2.0}};
+    stage.inputs = {RfBudgetFeed{std::nullopt, 0}};
+    budget.stages.push_back(stage);
+    budget.outputs = {{"RX", "LNA", 0}};
+    budget.modes = {{1, {}}};
+    app.testRfBudget() = budget;
+    // A second record so the file must carry the graphs array.
+    REQUIRE(app.testProjectSerializer().addGraph("Spare"));
+
+    REQUIRE(app.saveProject(path.string()));
+
+    json file = json::parse(readBytes(path));
+    REQUIRE(file.at("version") == 2);
+    REQUIRE(file.contains("graphs"));
+    REQUIRE(file["graphs"].is_array());
+    REQUIRE(file["graphs"].size() == 2);
+    CHECK(file["graphs"][0].at("name") == "Main");
+    CHECK(file["graphs"][1].at("name") == "Spare");
+    REQUIRE(file["graphs"][0]["state"].is_object());
+    CHECK(file["graphs"][0]["state"].at("components").size() == 1);
+    CHECK(file["graphs"][0]["state"].at("components")[0].at("type") == "SignalGenerator");
+    // App-level sections stay on the file root, outside every record.
+    CHECK(file.contains("receiver_requirements"));
+    CHECK(file.contains("rf_budget"));
+    CHECK(file["graphs"][0]["state"].contains("graph_state"));
+    for (const json &entry : file["graphs"]) {
+        CHECK_FALSE(entry["state"].contains("receiver_requirements"));
+        CHECK_FALSE(entry["state"].contains("rf_budget"));
+    }
+    CHECK(file.at("active_graph") == 0);
+
+    std::filesystem::remove(path);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "v2 round trip preserves records through save and load",
+                 "[project_json][graphs][write]") {
+    const auto path = tempPath("_roundtrip_v2");
+    RfSimulatorApp app;
+    app.newProject();
+    auto &generator =
+        static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 10001));
+    generator.addTone(123.0e6, -17.0);
+    REQUIRE(app.testProjectSerializer().addGraph("Spare"));
+    REQUIRE(app.saveProject(path.string()));
+
+    RfSimulatorApp app2;
+    REQUIRE(app2.loadProject(path.string()));
+    const GraphCollection &collection = app2.testProjectSerializer().graphCollection();
+    REQUIRE(collection.graphs.size() == 2);
+    CHECK(collection.active == 0);
+    CHECK(collection.graphs[0].name == "Main");
+    CHECK(collection.graphs[1].name == "Spare");
+    CHECK(app2.componentCount() == 1);
+    const auto gens = app2.testComponents().byType<SignalGeneratorEngine>();
+    REQUIRE(gens.size() == 1);
+    REQUIRE(gens[0]->toneCount() == 1);
+    CHECK(gens[0]->tones()[0].freq_Hz == 123.0e6);
+    CHECK(gens[0]->tones()[0].power_dBm == -17.0);
+
+    // Edits made in the live graph land in their record on the next save.
+    REQUIRE(app2.testProjectSerializer().switchGraph(1));
+    REQUIRE(app2.testCreateComponent("amplifier", 10002) != nullptr);
+    REQUIRE(app2.saveProject(path.string()));
+
+    RfSimulatorApp app3;
+    REQUIRE(app3.loadProject(path.string()));
+    const GraphCollection &after = app3.testProjectSerializer().graphCollection();
+    REQUIRE(after.graphs.size() == 2);
+    CHECK(after.active == 1);          // active_graph followed the save-time active record
+    CHECK(app3.componentCount() == 1); // the Spare graph is live now
+    CHECK(after.graphs[0].state.at("components").size() == 1); // Main kept the generator
+    const auto amps = app3.testComponents().byType<AmplifierEngine>();
+    REQUIRE(amps.size() == 1);
+
+    // Switching back to Main restores its stored generator.
+    REQUIRE(app3.testProjectSerializer().switchGraph(0));
+    CHECK(app3.testComponents().byType<SignalGeneratorEngine>().size() == 1);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "save keeps the v1 shape when one default-Main record exists",
+                 "[project_json][graphs][write]") {
+    const auto path = tempPath("_save_single");
+    RfSimulatorApp app;
+    app.newProject();
+    app.testCreateComponent("generator", 10001);
+    REQUIRE(app.saveProject(path.string()));
+    json file = json::parse(readBytes(path));
+    // A single default-Main collection is the v1 shape: byte-identical to
+    // previous saves, so existing consumers keep reading it.
+    REQUIRE(file.at("version") == 1);
+    CHECK_FALSE(file.contains("graphs"));
+    CHECK(file.at("components").size() == 1);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "a renamed single graph record saves as v2",
+                 "[project_json][graphs][write]") {
+    const auto path = tempPath("_save_renamed");
+    RfSimulatorApp app;
+    app.newProject();
+    app.testCreateComponent("generator", 10001);
+    REQUIRE(app.testProjectSerializer().renameGraph(0, "RF"));
+    REQUIRE(app.saveProject(path.string()));
+    json file = json::parse(readBytes(path));
+    REQUIRE(file.at("version") == 2);
+    REQUIRE(file["graphs"].size() == 1);
+    CHECK(file["graphs"][0].at("name") == "RF");
+    CHECK(file.at("active_graph") == 0);
+    CHECK(file["graphs"][0]["state"].at("components").size() == 1);
+
+    // The name survives the reload.
+    RfSimulatorApp app2;
+    REQUIRE(app2.loadProject(path.string()));
+    const GraphCollection &collection = app2.testProjectSerializer().graphCollection();
+    REQUIRE(collection.graphs.size() == 1);
+    CHECK(collection.graphs[0].name == "RF");
+    std::filesystem::remove(path);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "loading an old v1 file yields one implicit Main graph",
+                 "[project_json][graphs][write]") {
+    const auto path = tempPath("_load_v1");
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << R"({
+          "version": 1,
+          "name": "old",
+          "components": [
+            {"type": "SignalGenerator",
+             "params": {"tones": [{"freq_Hz": 100e6, "power_dBm": -20.0, "phase_deg": 0.0}]}}
+          ],
+          "links": [],
+          "probe_pins": [],
+          "groups": [],
+          "graph_state": {}
+        })";
+    }
+    RfSimulatorApp app;
+    REQUIRE(app.loadProject(path.string()));
+    const GraphCollection &collection = app.testProjectSerializer().graphCollection();
+    REQUIRE(collection.graphs.size() == 1);
+    CHECK(collection.active == 0);
+    CHECK(collection.graphs[0].name == "Main");
+    CHECK(app.componentCount() == 1);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "a v2 file with a version above 2 is refused",
+                 "[project_json][graphs][write]") {
+    RfSimulatorApp app;
+    app.newProject();
+    app.testCreateComponent("generator", 10101);
+    const auto before = app.testProjectSerializer().toJson({std::nullopt, false});
+    const auto epoch_before = app.testProjectEpoch();
+
+    json root;
+    root["version"] = 3;
+    root["graphs"] = json::array({{{"name", "Main"}, {"state", before}}});
+    root["active_graph"] = 0;
+    CHECK_FALSE(app.testProjectSerializer().fromJson(root, {std::nullopt, false}, "t"));
+    CHECK_FALSE(app.testProjectSerializer().lastLoadReset());
+    CHECK(app.testProjectEpoch() == epoch_before);
+    CHECK(app.componentCount() == 1);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "saving multi-graph projects packages external data per graph",
+                 "[project_json][graphs][write]") {
+    namespace fs = std::filesystem;
+    const auto tag = test_temp_paths::processTag();
+    const auto base = fs::temp_directory_path() / ("test_project_json_v2_data_" + tag);
+    fs::remove_all(base);
+    fs::create_directories(base);
+    const auto external = base.parent_path() / ("v2_data_" + tag + ".s2p");
+    {
+        std::ofstream out(external, std::ios::binary | std::ios::trunc);
+        out << "# GHz S MA R 50\n1.0 0.5 0.0 2.0 90.0 0.1 180.0 0.3 -45.0\n";
+    }
+    const auto path = base / "project.rfsim";
+
+    RfSimulatorApp app;
+    app.newProject();
+    auto *amp = static_cast<AmplifierEngine *>(app.testCreateComponent("amplifier", 10001));
+    REQUIRE(amp != nullptr);
+    amp->setSParamFilepath(external.string());
+    REQUIRE(app.testProjectSerializer().addGraph("Spare"));
+    REQUIRE(app.saveProject(path.string()));
+
+    json file = json::parse(readBytes(path));
+    const std::string relative =
+        file["graphs"][0]["state"]["components"][0]["params"].value("sparam_filepath", "");
+    REQUIRE_FALSE(relative.empty());
+    CHECK(readBytes(base / relative) == readBytes(external));
+    CHECK(file["graphs"][1]["state"]["components"].empty());
+
+    // The copy also loads back: the second app resolves it against the
+    // project directory and the amplifier comes up in S-parameter mode.
+    RfSimulatorApp app2;
+    REQUIRE(app2.loadProject(path.string()));
+    const auto amps = app2.testComponents().byType<AmplifierEngine>();
+    REQUIRE(amps.size() == 1);
+    CHECK(amps[0]->sparamMode());
+    std::filesystem::remove_all(base);
+    std::filesystem::remove(external);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "switching a loaded v2 project restores per-graph NA points",
+                 "[project_json][graphs][write][switch]") {
+    RfSimulatorApp app;
+    app.newProject();
+    auto *gen1 = static_cast<SignalGeneratorEngine *>(app.testCreateComponent("generator", 10001));
+    REQUIRE(gen1 != nullptr);
+    app.testNetworkAnalyzerEngine().setPoints(11);
+    app.testNetworkAnalyzerEngine().setPointA(gen1->outputPinId());
+    REQUIRE(app.testProjectSerializer().addGraph("Spare"));
+    REQUIRE(app.saveProject(tempPath("_na_points").string()));
+    const int points_before = app.testNetworkAnalyzerEngine().points();
+
+    RfSimulatorApp app2;
+    REQUIRE(app2.loadProject(tempPath("_na_points").string()));
+    REQUIRE(app2.testNetworkAnalyzerEngine().points() == 11);
+    REQUIRE(app2.testProjectSerializer().switchGraph(1));
+    // The pin ids are graph-coupled: the empty Spare record carries no NA
+    // points, so the stale Main pin must not survive into it.
+    CHECK(app2.testNetworkAnalyzerEngine().pointAPin() == -1);
+    CHECK(app2.testNetworkAnalyzerEngine().pointBPin() == -1);
+    // Sweep settings are instrument-level; the record's own sweep values are
+    // what a switch restores. Switching back brings Main's point back.
+    REQUIRE(app2.testProjectSerializer().switchGraph(0));
+    CHECK(app2.testNetworkAnalyzerEngine().points() == 11);
+    CHECK(app2.testNetworkAnalyzerEngine().pointAPin() != -1);
+    CHECK(app2.testNetworkAnalyzerEngine().startFrequency() ==
+          app.testNetworkAnalyzerEngine().startFrequency());
+    std::filesystem::remove(tempPath("_na_points"));
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "a malformed component inside one v2 record does not abort the load",
+                 "[project_json][graphs][write]") {
+    RfSimulatorApp app;
+    app.newProject();
+    app.testCreateComponent("generator", 10101);
+    const json live = app.testProjectSerializer().toJson({std::nullopt, false});
+
+    // The Spare record holds one malformed component beside a valid one: the
+    // existing skip logic drops the bad entry and keeps the good sibling.
+    json bad_state = live;
+    bad_state["components"] = json::array(
+        {json{{"type", "SignalGenerator"},
+              {"params",
+               {{"tones", json::array({json{
+                              {"freq_Hz", 100e6}, {"power_dBm", -20.0}, {"phase_deg", 0.0}}})}}}},
+         5});
+    json root;
+    root["version"] = 2;
+    root["graphs"] =
+        json::array({{{"name", "Main"}, {"state", live}}, {{"name", "Bad"}, {"state", bad_state}}});
+    root["active_graph"] = 1;
+    REQUIRE(app.testProjectSerializer().fromJson(root, {std::nullopt, false}, "t"));
+    CHECK(app.componentCount() == 1); // the malformed record skipped its bad entry
+
+    const GraphCollection &collection = app.testProjectSerializer().graphCollection();
+    REQUIRE(collection.graphs.size() == 2);
+    CHECK(collection.active == 1);
+    // The kept sibling still restored; the collection records the file state.
+    CHECK(collection.graphs[1].state.at("components").size() == 2);
+
+    // Switching away and back keeps the surviving component reachable.
+    REQUIRE(app.testProjectSerializer().switchGraph(0));
+    CHECK(app.componentCount() == 1);
+    REQUIRE(app.testProjectSerializer().switchGraph(1));
     CHECK(app.componentCount() == 1);
 }
 
