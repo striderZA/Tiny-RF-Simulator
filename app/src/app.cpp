@@ -151,6 +151,7 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     };
     m_graph_widget =
         std::make_unique<NodeGraphWidget>(m_circuit_runtime.graph(), std::move(editor_actions));
+    m_graph_widget->drawAboveEditor = [this]() { drawGraphBar(); };
     // Layout commands read and write node positions through the widget, which owns them.
     m_editor_commands.readNodePosition = [this](int node_id) {
         const ImVec2 position = m_graph_widget->editorPositionForSave(node_id);
@@ -721,6 +722,169 @@ bool RfSimulatorApp::switchGraph(const int target) {
     return true;
 }
 
+// The app-level switch follow-ups, minus the capture a switch performs: a
+// removal abandons the live work instead of saving it into a record.
+void RfSimulatorApp::afterGraphActivation() {
+    m_editor_commands.clearHistory();
+
+    // A stale editor selection can re-target the new graph's same-id node, so
+    // the switch clears it (ImNodes quirk inherited from project loads).
+    ImNodes::EditorContextSet(m_graph_widget->context());
+    ImNodes::ClearNodeSelection();
+    ImNodes::ClearLinkSelection();
+
+    // Component-bound views follow the replacement, in newProject()'s order.
+    syncComponentViews();
+    m_power_meter_widget->clearSource();
+    m_spectrum_widget->setProbeLabels({});
+    m_test_flow_widget->resetAfterCircuitReload();
+
+    // The on-disk file held whichever record was active at save time, not the
+    // graph that is live now: keeping the path would let Ctrl+S overwrite that
+    // file with the switched record's state while the dirty check never fires
+    // (a switch leaves dirty untouched). Clearing it forces a Save As, like
+    // New, and refreshExtensions() re-roots discovery at the CWD.
+    m_current_project_path.clear();
+    refreshExtensions();
+
+    m_agent_host->clearCheckpoints();
+    m_agent_api->noteProjectReplaced(AgentReplacementCause::SwitchedGraph);
+}
+
+bool RfSimulatorApp::addGraph(const std::string &name) {
+    if (!m_serializer->addGraph(name))
+        return false;
+    markDirty();
+    return true;
+}
+
+bool RfSimulatorApp::renameGraph(const int target, const std::string &name) {
+    if (!m_serializer->renameGraph(target, name))
+        return false;
+    markDirty();
+    return true;
+}
+
+bool RfSimulatorApp::duplicateGraph(const int target, const std::string &name) {
+    if (!m_serializer->duplicateGraph(target, name))
+        return false;
+    markDirty();
+    return true;
+}
+
+bool RfSimulatorApp::deleteGraph(const int target) {
+    const bool was_active = target == m_serializer->graphCollection().active;
+    // Deleting the active graph replaces the live circuit under a running
+    // test flow, so the refusal check runs before any mutation — the same
+    // policy switchGraph enforces.
+    if (was_active && m_agent_api->flowRunActive()) {
+        LOG_WARN("Graph deletion refused while a test flow run is in progress");
+        return false;
+    }
+    if (!m_serializer->removeGraph(target))
+        return false;
+    // A removal that abandons the active record restored the next one; its
+    // app-level follow-ups run here, like a switch. A switch also clears the
+    // save path, and here that is correct: the on-disk file no longer matches
+    // the collection this project holds, so a bare Ctrl+S must not write it.
+    if (was_active)
+        afterGraphActivation();
+    markDirty();
+    return true;
+}
+
+void RfSimulatorApp::drawGraphBar() {
+    const GraphCollection &collection = m_serializer->graphCollection();
+    if (collection.graphs.empty())
+        return;
+    if (collection.active < 0 || collection.active >= static_cast<int>(collection.graphs.size()))
+        return;
+
+    // The combo labels each item by its record's name. Selecting a different
+    // entry switches graphs; a refused switch moves the highlight back on the
+    // next frame because the cached preview reads the live active index.
+    const int previous = collection.active;
+    if (ImGui::BeginCombo("##graph_select", collection.graphs[collection.active].name.c_str())) {
+        for (int index = 0; index < static_cast<int>(collection.graphs.size()); ++index) {
+            const bool selected = index == collection.active;
+            if (ImGui::Selectable(collection.graphs[index].name.c_str(), selected) && !selected)
+                switchGraph(index);
+        }
+        ImGui::EndCombo();
+    }
+    if (collection.active != previous)
+        return; // a switch happened: skip the row until the next frame
+
+    // Name field feeding Add/Rename.
+    ImGui::PushID("graph_name");
+    ImGui::InputText("##name", m_graph_name_buf.data(), m_graph_name_buf.size());
+    ImGui::PopID();
+    ImGui::SameLine();
+    if (ImGui::Button("Add")) {
+        if (addGraph(std::string(m_graph_name_buf.data())))
+            m_graph_name_buf[0] = '\0';
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Rename")) {
+        m_graph_rename_target = collection.active;
+        std::snprintf(m_graph_rename_buf.data(), m_graph_rename_buf.size(), "%s",
+                      collection.graphs[collection.active].name.c_str());
+        ImGui::OpenPopup("Rename graph?");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Duplicate")) {
+        std::string base = collection.graphs[collection.active].name + " copy";
+        std::string name = base;
+        int suffix = 2;
+        while (std::any_of(collection.graphs.begin(), collection.graphs.end(),
+                           [&](const GraphRecord &record) { return record.name == name; }))
+            name = base + " " + std::to_string(suffix++);
+        duplicateGraph(collection.active, name);
+    }
+    // Delete sits behind the danger gap and always confirms first.
+    ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
+    if (ImGui::Button("Delete")) {
+        m_graph_delete_target = collection.active;
+        ImGui::OpenPopup("Delete graph?");
+    }
+
+    // Rename modal.
+    if (m_graph_rename_target >= 0 &&
+        ImGui::BeginPopupModal("Rename graph?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::InputText("##rename", m_graph_rename_buf.data(), m_graph_rename_buf.size());
+        if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+            m_graph_rename_target = -1;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Rename", ImVec2(120, 0))) {
+            if (renameGraph(m_graph_rename_target, std::string(m_graph_rename_buf.data())))
+                m_graph_rename_target = -1;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    // Delete modal: the live work of the active graph is discarded.
+    if (m_graph_delete_target >= 0 &&
+        ImGui::BeginPopupModal("Delete graph?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const int target = m_graph_delete_target;
+        ImGui::Text("Delete graph \"%s\"? Its live work is discarded.",
+                    collection.graphs[static_cast<size_t>(target)].name.c_str());
+        if (ImGui::Button("Keep graph", ImVec2(120, 0))) {
+            m_graph_delete_target = -1;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
+        if (ui::dangerButton("Delete", ImVec2(120, 0))) {
+            if (deleteGraph(target))
+                m_graph_delete_target = -1;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+}
+
 void RfSimulatorApp::requestTutorial() {
     // Same guard New/Open/Exit use — startTutorial() discards the current
     // project, so the user must get the chance to save first.
@@ -1219,6 +1383,15 @@ bool RfSimulatorApp::saveProject(const std::string &path) {
     // Only a successful write may clear dirty state or adopt the path: a
     // failed save must leave the project dirty on its previous path (issue #77).
     std::vector<std::string> copied_data_files;
+    // A v2 write path does not exist yet (TRS-2 step 4): a multi-graph
+    // collection cannot be serialized, so refuse the save with a logged
+    // reason instead of silently writing only the active graph.
+    if (m_serializer->graphCollection().graphs.size() > 1) {
+        LOG_ERROR("Cannot save: this project holds more than one graph and the "
+                  "current file format stores only one");
+        m_last_saved_data_files.clear();
+        return false;
+    }
     if (!m_serializer->save(path, &copied_data_files)) {
         m_last_saved_data_files.clear();
         return false;
