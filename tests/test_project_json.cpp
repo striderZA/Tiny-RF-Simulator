@@ -234,6 +234,12 @@ TEST_CASE_METHOD(ImGuiFixture, "fromJson reads a v1 file as one implicit Main gr
     CHECK(collection.graphs[0].name == "Main");
     CHECK(collection.graphs[0].state.at("components") == snapshot.at("components"));
     CHECK(collection.graphs[0].state.at("links") == snapshot.at("links"));
+    // The record carries only the graph-scoped payload; app-level sections
+    // (version, window_state, receiver_requirements, rf_budget) stay on the
+    // root (graph_record.h contract).
+    for (const char *key : {"version", "window_state", "receiver_requirements", "rf_budget"})
+        CHECK_FALSE(collection.graphs[0].state.contains(key));
+    CHECK(collection.graphs[0].state.contains("graph_state"));
 }
 
 TEST_CASE_METHOD(ImGuiFixture,
@@ -291,6 +297,11 @@ TEST_CASE_METHOD(ImGuiFixture, "Malformed v2 graphs sections refuse the load",
     fails(json{{"version", 2},
                {"graphs", json::array({json{{"name", "A"}, {"state", before}}})},
                {"active_graph", "x"}});
+
+    // An empty graphs array has no record to index: it must refuse the load
+    // before the unchecked const array index, not fall back to record 0.
+    fails(json{{"version", 2}, {"graphs", json::array()}});
+    fails(json{{"version", 2}, {"graphs", json::array()}, {"active_graph", 0}});
 
     CHECK_FALSE(app.testProjectSerializer().lastLoadReset());
     CHECK(app.testProjectEpoch() == epoch_before);

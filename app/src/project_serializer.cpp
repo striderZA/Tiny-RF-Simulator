@@ -334,6 +334,11 @@ namespace {
 
 namespace fs = std::filesystem;
 
+// The graph-scoped payload keys a GraphRecord carries (graph_record.h
+// contract): shared by the v1 implicit-Main synthesis and v2 records.
+constexpr const char *kGraphStateKeys[] = {"components",       "links",  "probe_pins",
+                                           "network_analyzer", "groups", "graph_state"};
+
 // --- S-param path containment (S1) -----------------------------------------
 // Mirrors extension_manifest.cpp's resolveWithinRoot discipline: an S-param
 // path read from an untrusted project file is only honored if its canonical
@@ -1307,6 +1312,8 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
         if (v2) {
             if (!root["graphs"].is_array())
                 throw std::runtime_error("'graphs' must be an array");
+            if (root["graphs"].empty())
+                throw std::runtime_error("'graphs' must not be empty");
             for (const auto &entry : root["graphs"]) {
                 if (!entry.is_object())
                     throw std::runtime_error("every graphs entry must be an object");
@@ -1446,7 +1453,14 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
             if (root.contains("active_graph") && !root["active_graph"].is_null())
                 m_collection.active = active_index;
         } else {
-            m_collection.graphs.push_back(GraphRecord{kDefaultGraphName, nlohmann::json(root)});
+            // The implicit Main record carries only the graph-scoped payload;
+            // app-level sections (window_state, receiver_requirements,
+            // rf_budget, version) stay on the root (graph_record.h contract).
+            nlohmann::json payload = nlohmann::json::object();
+            for (const char *key : kGraphStateKeys)
+                if (root.contains(key))
+                    payload[key] = root[key];
+            m_collection.graphs.push_back(GraphRecord{kDefaultGraphName, std::move(payload)});
         }
 
         m_last_load_reset = true;
