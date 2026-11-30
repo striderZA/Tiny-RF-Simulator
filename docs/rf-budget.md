@@ -57,7 +57,7 @@ flowchart LR
 
 The **Cascade** section evaluates the selected mode:
 
-- The **verdict strip** shows one pill per metric — **Overall, Gain, Noise figure, Output power, IIP3, SNR, OOB** — for the selected output.
+- The **verdict strip** shows one pill per metric — **Overall, Gain, Noise figure, Output power, IIP3, SNR, OOB** — for the selected output. When the dock is narrower than the strip, it scrolls horizontally instead of clipping, so the SNR and OOB pills stay reachable.
 - The **Sweep** plots total gain and total noise figure across the band with the mode's requirement limits drawn as reference lines.
 - **Worst case over the band** tabulates each stage's gain and noise figure, the cumulative gain and noise figure, level, and P1dB headroom as in-band minimum to maximum.
 - **At one frequency** slides a point along the grid and tabulates per-stage gain, NF, OIP3, cumulative Friis and IIP3, level, NF share, and headroom at that exact frequency.

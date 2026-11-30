@@ -21,6 +21,9 @@ class ReceiverRequirementsWidget {
     std::function<void()> onChange;
     // The last Apply refusal, shown next to the Apply button; empty when there is none.
     const std::string &error() const { return m_error; }
+    // The budget prediction table's horizontal scroll range in the last draw(); 0 when the
+    // table is not drawn or all its columns fit. Test seam, like RfBudgetWidget's rects.
+    float budgetPredictionScrollMaxX() const { return m_budget_prediction_scroll_max_x; }
 
   private:
     struct OobRow {
@@ -41,6 +44,7 @@ class ReceiverRequirementsWidget {
     void drawLimitsForm();
     void drawOobPoints();
     void drawApplyBar(ReceiverRequirementsSet &set);
+    float m_budget_prediction_scroll_max_x = 0.0f;
     ReceiverRequirementsDraft m_baseline;
     std::array<std::array<char, 128>, 15> m_buffers{};
     std::array<char, 128> m_mode_name{};
