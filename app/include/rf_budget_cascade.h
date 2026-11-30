@@ -50,12 +50,34 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
 // which judges the unfloored values.
 void floorRfBudgetReadouts(std::vector<RfBudgetStageResult> &stages, RfBudgetReasonTable &reasons);
 
+// Which bound a failure breaks: the output sits below a minimum or above a maximum.
+enum class RfBudgetLimitSide { Minimum, Maximum };
+
+// One limit a cascade fails. `worst_value` is the output's worst value on that side (OOB reports
+// suppression, not gain). `stage` is the first stage in path order whose cumulative value breaks
+// the limit, at its worst in-band value (an OOB point: at that point), and `stage_value` is that
+// value. A band metric names its worst in-band frequency; an OOB point names its own frequency.
+// `stage` is empty only if no stage breaks the limit, which a Fail verdict never leaves behind.
+struct RfBudgetFailure {
+    std::string metric; // "Gain", "Noise figure", "Output power", "IIP3", "SNR", "OOB suppression"
+    std::string unit;   // "dB" or "dBm"
+    RfBudgetLimitSide side = RfBudgetLimitSide::Minimum;
+    double limit = 0.0;
+    double worst_value = 0.0;
+    double worst_frequency_Hz = 0.0;
+    std::string stage;
+    double stage_value = 0.0;
+};
+
 // One output a mode reaches, and the requirements verdict for its cascade totals.
 struct RfBudgetCascade {
     std::string output;
     std::vector<double> frequencies_Hz;
     std::vector<RfBudgetStageResult> stages;
     ReceiverRequirementsEvaluation verdict;
+    // Each limit the verdict fails, in metric order (Gain, Noise figure, Output power, IIP3, SNR,
+    // then each failing OOB point). Judged on the unfloored cumulative values, like the verdict.
+    std::vector<RfBudgetFailure> failures;
 };
 
 struct RfBudgetUnreachedOutput {
@@ -91,3 +113,7 @@ RfBudgetEvaluation evaluateRfBudget(const RfBudget &budget,
 // The evaluated mode with `mode_id`, or nullptr when the evaluation does not contain it.
 const RfBudgetModeResult *findRfBudgetModeResult(const RfBudgetEvaluation &evaluation,
                                                  std::uint32_t mode_id);
+
+// One sentence for a failure, e.g. "Gain min 5.00 dB: worst 0.00 dB at 30 MHz, set by stage 'LNA'
+// (0.00 dB)."
+std::string rfBudgetFailureText(const RfBudgetFailure &failure);

@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <functional>
 #include <limits>
 #include <map>
 #include <string>
@@ -395,6 +397,152 @@ std::vector<double> outputSnrSeries(const RfBudgetStageResult &last,
     return snr;
 }
 
+// The worst in-band value on `side` and the frequency it sits at. NaN is no value.
+struct BandWorst {
+    double value;
+    double frequency_Hz;
+};
+
+std::optional<BandWorst> bandWorst(const std::vector<double> &frequencies,
+                                   const std::vector<double> &values, double band_start_Hz,
+                                   double band_stop_Hz, RfBudgetLimitSide side) {
+    std::optional<BandWorst> worst;
+    const std::size_t count = std::min(frequencies.size(), values.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        const double frequency = frequencies[i];
+        const double value = values[i];
+        if (!std::isfinite(frequency) || frequency < band_start_Hz || frequency > band_stop_Hz ||
+            std::isnan(value))
+            continue;
+        if (!worst ||
+            (side == RfBudgetLimitSide::Minimum ? value < worst->value : value > worst->value))
+            worst = BandWorst{value, frequency};
+    }
+    return worst;
+}
+
+// True when `value` is on the wrong side of `limit`: below a minimum or above a maximum.
+bool breaksLimit(double value, RfBudgetLimitSide side, double limit) {
+    return side == RfBudgetLimitSide::Minimum ? value < limit : value > limit;
+}
+
+using StageValues = std::function<std::vector<double>(const RfBudgetStageResult &)>;
+
+// Records a band metric's failure on one side. The output's worst in-band value breaks `limit`;
+// the first stage whose own worst in-band value breaks it is the setting stage.
+void explainBandLimit(std::vector<RfBudgetFailure> &failures, const RfBudgetCascade &cascade,
+                      const ReceiverRequirementsConfig &config, const char *metric,
+                      const char *unit, RfBudgetLimitSide side, double limit,
+                      const StageValues &valuesOf) {
+    const auto worst = bandWorst(cascade.frequencies_Hz, valuesOf(cascade.stages.back()),
+                                 config.band_start_Hz, config.band_stop_Hz, side);
+    if (!worst || !breaksLimit(worst->value, side, limit))
+        return;
+    RfBudgetFailure failure;
+    failure.metric = metric;
+    failure.unit = unit;
+    failure.side = side;
+    failure.limit = limit;
+    failure.worst_value = worst->value;
+    failure.worst_frequency_Hz = worst->frequency_Hz;
+    for (const RfBudgetStageResult &stage : cascade.stages) {
+        const auto stage_worst = bandWorst(cascade.frequencies_Hz, valuesOf(stage),
+                                           config.band_start_Hz, config.band_stop_Hz, side);
+        if (stage_worst && breaksLimit(stage_worst->value, side, limit)) {
+            failure.stage = stage.stage;
+            failure.stage_value = stage_worst->value;
+            break;
+        }
+    }
+    failures.push_back(std::move(failure));
+}
+
+// Records each failing OOB point. The verdict's sample is the nearest grid point within 1 Hz. A
+// stage breaks the point when its cumulative gain exceeds gain_min - min_dB, the verdict's test.
+void explainOOBPoints(std::vector<RfBudgetFailure> &failures, const RfBudgetCascade &cascade,
+                      const ReceiverRequirementsConfig &config) {
+    if (!config.gain)
+        return;
+    for (const ReceiverOOBSuppressionEvaluation &point : cascade.verdict.oob_points) {
+        if (point.status != ReceiverRequirementStatus::Fail || !point.suppression_dB)
+            continue;
+        std::optional<std::size_t> index;
+        double nearest_Hz = kInf;
+        for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+            const double frequency = cascade.frequencies_Hz[i];
+            const double distance_Hz = std::abs(frequency - point.frequency_Hz);
+            if (!std::isfinite(frequency) || distance_Hz > 1.0 || distance_Hz >= nearest_Hz)
+                continue;
+            nearest_Hz = distance_Hz;
+            index = i;
+        }
+        if (!index)
+            continue;
+        RfBudgetFailure failure;
+        failure.metric = "OOB suppression";
+        failure.unit = "dB";
+        failure.side = RfBudgetLimitSide::Minimum;
+        failure.limit = point.min_dB;
+        failure.worst_value = *point.suppression_dB;
+        failure.worst_frequency_Hz = point.frequency_Hz;
+        const double gain_min_dB = config.gain->minimum_dB;
+        for (const RfBudgetStageResult &stage : cascade.stages) {
+            const auto &gains = stage.cumulative_gain_dB.values;
+            if (*index >= gains.size() || !(gains[*index] > gain_min_dB - point.min_dB))
+                continue;
+            failure.stage = stage.stage;
+            failure.stage_value = gain_min_dB - gains[*index];
+            break;
+        }
+        failures.push_back(std::move(failure));
+    }
+}
+
+// Explains every failed limit of the cascade, judged on the unfloored cumulative values.
+void explainFailures(RfBudgetCascade &cascade, const ReceiverRequirementsConfig &config) {
+    cascade.failures.clear();
+    if (cascade.stages.empty() || cascade.frequencies_Hz.empty())
+        return;
+    const StageValues cumulativeGain = [](const RfBudgetStageResult &stage) {
+        return stage.cumulative_gain_dB.values;
+    };
+    const StageValues cumulativeNF = [](const RfBudgetStageResult &stage) {
+        return stage.cumulative_nf_dB.values;
+    };
+    const StageValues outputLevel = [](const RfBudgetStageResult &stage) {
+        return stage.level_dBm.values;
+    };
+    const StageValues cumulativeIIP3 = [](const RfBudgetStageResult &stage) {
+        return stage.cumulative_iip3_dBm.values;
+    };
+    const StageValues outputSnr = [&config](const RfBudgetStageResult &stage) {
+        return outputSnrSeries(stage, config);
+    };
+    auto &failures = cascade.failures;
+    if (config.gain) {
+        explainBandLimit(failures, cascade, config, "Gain", "dB", RfBudgetLimitSide::Minimum,
+                         config.gain->minimum_dB, cumulativeGain);
+        explainBandLimit(failures, cascade, config, "Gain", "dB", RfBudgetLimitSide::Maximum,
+                         config.gain->maximum_dB, cumulativeGain);
+    }
+    if (config.nf_max_dB)
+        explainBandLimit(failures, cascade, config, "Noise figure", "dB",
+                         RfBudgetLimitSide::Maximum, *config.nf_max_dB, cumulativeNF);
+    if (config.output_power) {
+        explainBandLimit(failures, cascade, config, "Output power", "dBm",
+                         RfBudgetLimitSide::Minimum, config.output_power->minimum_dBm, outputLevel);
+        explainBandLimit(failures, cascade, config, "Output power", "dBm",
+                         RfBudgetLimitSide::Maximum, config.output_power->maximum_dBm, outputLevel);
+    }
+    if (config.iip3_min_dBm)
+        explainBandLimit(failures, cascade, config, "IIP3", "dBm", RfBudgetLimitSide::Minimum,
+                         *config.iip3_min_dBm, cumulativeIIP3);
+    if (config.snr)
+        explainBandLimit(failures, cascade, config, "SNR", "dB", RfBudgetLimitSide::Minimum,
+                         config.snr->minimum_dB, outputSnr);
+    explainOOBPoints(failures, cascade, config);
+}
+
 void finalizeVerdict(RfBudgetCascade &cascade, const ReceiverRequirementsConfig &config,
                      RfBudgetReasonTable &reasons) {
     if (cascade.stages.empty() || cascade.frequencies_Hz.empty())
@@ -426,6 +574,7 @@ void finalizeVerdict(RfBudgetCascade &cascade, const ReceiverRequirementsConfig 
         state, cascade.frequencies_Hz.front(), cascade.frequencies_Hz.back(),
         cascade.frequencies_Hz, last.cumulative_gain_dB.values, last.cumulative_nf_dB.values,
         last.level_dBm.values, iip3, true, outputSnrSeries(last, config));
+    explainFailures(cascade, config);
 }
 
 void walk(RouteState &state, std::size_t stage_index, int input_port,
