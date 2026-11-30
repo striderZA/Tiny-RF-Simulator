@@ -354,3 +354,43 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget chain holds all 32 stages in order",
     REQUIRE(budget.stages.size() == kMaxRfBudgetStages);
     REQUIRE_FALSE(widget.error().empty());
 }
+
+TEST_CASE_METHOD(ImGuiFixture,
+                 "RF Budget verdict strip scrolls horizontally when the dock is narrow",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    ReceiverRequirementsSet requirements;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 30.0e6;
+    config.band_stop_Hz = 70.0e6;
+    requirements.modes.push_back({"HF receive", config, 1});
+    requirements.next_mode_id = 2;
+
+    RfBudgetStageResult stage;
+    stage.stage = "Preamp";
+    RfBudgetCascade cascade;
+    cascade.output = "OUT1";
+    cascade.frequencies_Hz = {30.0e6, 50.0e6, 70.0e6};
+    cascade.stages.push_back(stage);
+    RfBudgetModeResult mode;
+    mode.mode_id = 1;
+    mode.mode_name = "HF receive";
+    mode.status = RfBudgetModeStatus::Budgeted;
+    mode.cascades.push_back(cascade);
+    RfBudgetEvaluation evaluation;
+    evaluation.modes.push_back(mode);
+
+    RfBudgetWidget widget;
+    // The seven verdict pills (Overall through OOB) fit a wide dock with no
+    // horizontal range; a 420 px dock cannot hold them, so the strip scrolls and
+    // the SNR and OOB pills stay reachable.
+    const ImVec2 wide(900.0f, 760.0f);
+    drawBudgetFrame(widget, budget, requirements, evaluation, wide);
+    drawBudgetFrame(widget, budget, requirements, evaluation, wide);
+    REQUIRE(widget.lastItemRects().verdict_scroll_max_x == 0.0f);
+
+    const ImVec2 narrow(420.0f, 760.0f);
+    drawBudgetFrame(widget, budget, requirements, evaluation, narrow);
+    drawBudgetFrame(widget, budget, requirements, evaluation, narrow);
+    REQUIRE(widget.lastItemRects().verdict_scroll_max_x > 0.0f);
+}
