@@ -143,6 +143,16 @@ bool AppAgentHost::appModalOpen() const {
 // ======================================================================
 // Project name
 // ======================================================================
+std::optional<AgentGraphList> AppAgentHost::graphList() const {
+    if (!m_hooks.graph_list)
+        return std::nullopt;
+    return m_hooks.graph_list();
+}
+
+bool AppAgentHost::switchToGraph(int index) {
+    return m_hooks.switch_graph && m_hooks.switch_graph(index);
+}
+
 std::optional<std::string> AppAgentHost::projectName() const {
     if (m_hooks.project_name)
         return m_hooks.project_name();
