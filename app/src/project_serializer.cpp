@@ -1382,59 +1382,9 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
             }
             return true;
         };
-        const auto graph_state_ok = [&]() -> bool {
-            if (!graph_payload.contains("graph_state") || graph_payload["graph_state"].is_null())
-                return true;
-            const auto &gs = graph_payload["graph_state"];
-            if (gs.contains("next_component_id")) {
-                const auto v = checkedJsonInt(gs["next_component_id"]);
-                if (!v || *v < 0) {
-                    LOG_ERROR("Invalid project file %s: 'graph_state.next_component_id' must be a "
-                              "non-negative integer within int range",
-                              path.c_str());
-                    return false;
-                }
-            }
-            return true;
-        };
-        if (!window_state_ok() || !graph_state_ok()) {
+        if (!window_state_ok() || !validateRecordForSwitch(graph_payload, path)) {
             // Leave m_last_load_reset false: the live project and its current
             // save path are untouched, so the caller keeps them.
-            return false;
-        }
-        // An inverted BPF/BSF band cannot be restored, and skipping that record would drop it
-        // and its links, so the next save would write the loss. Refuse the file before any
-        // reset: the live project and its save path are kept, like the checks above.
-        const auto ideal_filter_bands_ok = [&](const nlohmann::json &payload) -> bool {
-            if (!payload.contains("components") || !payload["components"].is_array())
-                return true;
-            const auto *filter_descriptor = ComponentTypeRegistry::instance().find("filter");
-            size_t index = 0;
-            for (const auto &cj : payload["components"]) {
-                // Resolve the record the way the loader does: any name findByProjectType()
-                // accepts for the filter descriptor, not only the project-type spelling.
-                const bool is_filter = filter_descriptor && cj.is_object() && cj.contains("type") &&
-                                       cj["type"].is_string() &&
-                                       ComponentTypeRegistry::instance().findByProjectType(
-                                           cj["type"].get<std::string>()) == filter_descriptor;
-                if (is_filter && cj.contains("params") && cj["params"].is_object()) {
-                    // Same deserialize() the loader runs, on a scratch engine that is discarded.
-                    NodeGraphEngine scratch_graph;
-                    IdealFilterEngine scratch(0, scratch_graph);
-                    try {
-                        scratch.deserialize(cj["params"]);
-                    } catch (const std::invalid_argument &e) {
-                        LOG_ERROR("Invalid project file %s: component %zu: %s", path.c_str(), index,
-                                  e.what());
-                        return false;
-                    }
-                }
-                ++index;
-            }
-            return true;
-        };
-        if (!ideal_filter_bands_ok(graph_payload)) {
-            // Leave m_last_load_reset false, as above.
             return false;
         }
 
@@ -1858,12 +1808,16 @@ bool ProjectSerializer::restoreGraphJson(const nlohmann::json &payload,
 }
 
 void ProjectSerializer::reset() {
+    resetLiveGraph();
+    m_receiver_requirements = {};
+    m_rf_budget = {};
+}
+
+void ProjectSerializer::resetLiveGraph() {
     // Views hold engine references: drop them before the engines are destroyed.
     m_pfb_views.clear();
     m_runtime.clearComponentsAndResetIds();
     m_editor_actions.resetForProjectReplacement();
-    m_receiver_requirements = {};
-    m_rf_budget = {};
 
     // Clear the Network Analyzer's probe points too — otherwise a stale pin
     // id survives into the next project and can alias a newly allocated pin.
@@ -1871,4 +1825,102 @@ void ProjectSerializer::reset() {
     m_na_engine.setPointB(-1);
 
     m_graph_widget.clearPositionCache();
+}
+
+bool ProjectSerializer::validateRecordForSwitch(const nlohmann::json &payload,
+                                                const std::string &label) {
+    if (!validateGraphPayload(payload, label))
+        return false;
+    // The field-level guards fromJson runs before its reset (issue #113): a
+    // malformed scalar must not discard the open project — a load has no
+    // coherent project to fall back to, and a graph switch has no fallback at
+    // all (the live graph is about to be discarded).
+    if (payload.contains("graph_state") && !payload["graph_state"].is_null()) {
+        const auto &gs = payload["graph_state"];
+        if (gs.contains("next_component_id")) {
+            if (const auto v = checkedJsonInt(gs["next_component_id"]); !v || *v < 0) {
+                LOG_ERROR("Invalid project file %s: 'graph_state.next_component_id' must be a "
+                          "non-negative integer within int range",
+                          label.c_str());
+                return false;
+            }
+        }
+    }
+    // An inverted BPF/BSF band cannot be restored, and skipping that record would drop it
+    // and its links, so the next save would write the loss. Refuse the file before any
+    // reset: the live project and its save path are kept, like the checks above.
+    if (!payload.contains("components") || !payload["components"].is_array())
+        return true;
+    const auto *filter_descriptor = ComponentTypeRegistry::instance().find("filter");
+    size_t index = 0;
+    for (const auto &cj : payload["components"]) {
+        // Resolve the record the way the loader does: any name findByProjectType()
+        // accepts for the filter descriptor, not only the project-type spelling.
+        const bool is_filter =
+            filter_descriptor && cj.is_object() && cj.contains("type") && cj["type"].is_string() &&
+            ComponentTypeRegistry::instance().findByProjectType(cj["type"].get<std::string>()) ==
+                filter_descriptor;
+        if (is_filter && cj.contains("params") && cj["params"].is_object()) {
+            // Same deserialize() the loader runs, on a scratch engine that is discarded.
+            NodeGraphEngine scratch_graph;
+            IdealFilterEngine scratch(0, scratch_graph);
+            try {
+                scratch.deserialize(cj["params"]);
+            } catch (const std::invalid_argument &e) {
+                LOG_ERROR("Invalid project file %s: component %zu: %s", label.c_str(), index,
+                          e.what());
+                return false;
+            }
+        }
+        ++index;
+    }
+    return true;
+}
+
+bool ProjectSerializer::switchGraph(const int target) {
+    if (target < 0 || static_cast<size_t>(target) >= m_collection.graphs.size()) {
+        LOG_ERROR("switchGraph: target %d is outside the %zu graph records", target,
+                  m_collection.graphs.size());
+        return false;
+    }
+    if (target == m_collection.active) {
+        LOG_WARN("switchGraph: graph %d is already active", target);
+        return false;
+    }
+    const nlohmann::json &target_state = m_collection.graphs[static_cast<size_t>(target)].state;
+    // Validate the target before any capture or reset: restoreGraphJson() skips
+    // malformed entries rather than failing, so a bad record would otherwise
+    // leave the live runtime empty (and there is no reset-to-empty fallback).
+    if (!validateRecordForSwitch(target_state, "graph switch"))
+        return false;
+
+    // The live graph is captured verbatim: sparam_root = nullopt keeps the
+    // project-relative paths as stored, so restore never resolves them twice.
+    m_collection.graphs[static_cast<size_t>(m_collection.active)].state =
+        graphToJson(ProjectJsonOptions{});
+    m_collection.active = target;
+
+    // The epoch advances exactly once here, like a project replacement, so
+    // agent checkpoints and measurement calls against the replaced circuit
+    // report a stale epoch.
+    const std::string source_label =
+        "graph '" + m_collection.graphs[static_cast<size_t>(target)].name + "'";
+    try {
+        resetLiveGraph();
+        if (!restoreGraphJson(target_state, ProjectJsonOptions{}, source_label)) {
+            // Defensive: restoreGraphJson's per-entry faults log-and-skip, so
+            // a payload that passed validateRecordForSwitch() should not reach
+            // false. A failure here still must not report success.
+            LOG_ERROR("Failed to restore graph record %d", target);
+            return false;
+        }
+    } catch (const std::exception &e) {
+        // Same policy as fromJson(): any exception escaping restoration is
+        // converted into a logged false result instead of propagating out of
+        // a bool-returning API. The live graph is empty after this (the
+        // capture is safe in the record), but the switch reports failure.
+        LOG_ERROR("Graph switch: failed to restore graph record %d: %s", target, e.what());
+        return false;
+    }
+    return true;
 }

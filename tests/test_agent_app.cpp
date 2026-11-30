@@ -805,6 +805,99 @@ TEST_CASE_METHOD(AppFixture, "Agent calls park while an app modal is open", "[ag
 }
 
 // ======================================================================
+// Test: A graph switch is refused while an agent test flow run is in
+// progress. The resumable FlowRunSession lives across pump frames; a switch
+// mid-run would destroy the engines its snapshots point at.
+// ======================================================================
+TEST_CASE_METHOD(AppFixture, "A graph switch is refused during an agent test flow run",
+                 "[agent_app][test_flow_run][switch_graph]") {
+    app.newProject();
+    app.m_show_tutorial_first_run_prompt = false;
+    auto *generator =
+        static_cast<SignalGeneratorEngine *>(app.testCreateComponent("generator", 100));
+    auto *amplifier = static_cast<AmplifierEngine *>(app.testCreateComponent("amplifier", 101));
+    REQUIRE(generator != nullptr);
+    REQUIRE(amplifier != nullptr);
+    generator->addTone(100e6, -20.0);
+    REQUIRE(app.testConnectLink(generator->outputPinId(), amplifier->inputPinId()).has_value());
+    const auto generator_before = generator->serialize();
+
+    // A second graph record to switch to; the live one starts active. The
+    // fromJson reset rebuilds the runtime, so re-resolve both engines before
+    // any use (their original pointers dangle past the reset).
+    const json live = app.testProjectSerializer().toJson({std::nullopt, false});
+    json root;
+    root["version"] = 2;
+    root["graphs"] = json::array({{{"name", "Main"}, {"state", live}},
+                                  {{"name", "Spare"},
+                                   {"state",
+                                    {{"components", json::array()},
+                                     {"links", json::array()},
+                                     {"probe_pins", json::array()},
+                                     {"groups", json::array()},
+                                     {"network_analyzer", json::object()},
+                                     {"graph_state", json::object()}}}}});
+    root["active_graph"] = 0;
+    REQUIRE(app.testProjectSerializer().fromJson(root, {std::nullopt, false}, "checkpoint"));
+    REQUIRE(app.testComponents().byType<SignalGeneratorEngine>().size() == 1);
+    REQUIRE(app.testComponents().byType<AmplifierEngine>().size() == 1);
+    generator = app.testComponents().byType<SignalGeneratorEngine>()[0];
+    amplifier = app.testComponents().byType<AmplifierEngine>()[0];
+
+    std::string error;
+    REQUIRE(app.testStartAgentServer(serverConfig(), &error));
+
+    ordered_json values = ordered_json::array();
+    for (int i = 0; i < 1000; ++i)
+        values.push_back(-30.0 + static_cast<double>(i) * 0.01);
+    AgentCall call;
+    call.tool = "test_flow_run";
+    call.arguments = ordered_json{
+        {"epoch", app.testProjectEpoch()},
+        {"conditions", ordered_json::array({{{"component", generator->id()},
+                                             {"path", "tones[0].power_dBm"},
+                                             {"values", std::move(values)}}})},
+        {"measure", ordered_json::array(
+                        {{{"component", amplifier->id()}, {"port", 0}, {"metric", "power_dBm"}}})}};
+
+    bool completed = false;
+    AgentToolResult result;
+    app.testAgentServer()->submit(call, [&](const AgentToolResult &r) {
+        completed = true;
+        result = r;
+    });
+    // One pump starts the run and yields with rows left: the refusal window.
+    app.update_dsp();
+    REQUIRE_FALSE(completed);
+    REQUIRE(app.testAgentApi().flowRunActive());
+
+    // The switch is refused; the live graph and its records are untouched.
+    const auto epoch_before = app.testProjectEpoch();
+    CHECK_FALSE(app.switchGraph(1));
+    CHECK(app.testProjectEpoch() == epoch_before);
+    CHECK(app.testProjectSerializer().graphCollection().active == 0);
+    CHECK(app.testComponents().byType<SignalGeneratorEngine>().size() == 1);
+
+    // Let the run finish: it never saw the refused switch.
+    int frames = 1;
+    while (!completed && frames <= 1000) {
+        app.update_dsp();
+        ++frames;
+    }
+    REQUIRE(completed);
+    CHECK_FALSE(result.is_error);
+    CHECK_FALSE(app.testAgentApi().flowRunActive());
+
+    // The same switch succeeds once the run is over. `generator` dangles past
+    // this point (the switch destroyed the Main engines), so only counts are
+    // asserted after the switch.
+    REQUIRE(app.switchGraph(1));
+    CHECK(app.testProjectEpoch() == epoch_before + 1);
+    CHECK(app.testProjectSerializer().graphCollection().active == 1);
+    CHECK(app.testComponents().byType<SignalGeneratorEngine>().empty());
+}
+
+// ======================================================================
 // Test: Revert restores the checkpoint and tells the agent why
 //
 // Two circuit_edit calls produce checkpoints.  Reverting the second one

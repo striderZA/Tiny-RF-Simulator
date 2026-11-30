@@ -33,7 +33,7 @@ struct AgentActivity {
     double duration_ms = 0.0;
 };
 
-enum class AgentReplacementCause { NewProject, OpenedProject, Tutorial, Reverted };
+enum class AgentReplacementCause { NewProject, OpenedProject, Tutorial, Reverted, SwitchedGraph };
 
 // Outcome of an agent-requested project load. `cleared` means the open project was reset before
 // the failure, so the circuit was replaced even though the load did not succeed.

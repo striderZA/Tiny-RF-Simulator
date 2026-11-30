@@ -70,6 +70,18 @@ class ProjectSerializer {
     // serialized payloads; only the active record is live in the runtime.
     const GraphCollection &graphCollection() const { return m_collection; }
 
+    // Switches the live graph: captures the live circuit into its record
+    // (graphToJson with sparam_root = nullopt — live params are already
+    // project-relative; resolving them again would double-apply), resets the
+    // graph, and restores record |target|'s payload. App-level state
+    // (receiver requirements, RF budget) is untouched; the caller owns the
+    // editor-history clear, view sync, and agent notification. False when
+    // |target| is out of range or its record fails the pre-restore validation
+    // gates, in which case the live circuit is untouched. Refuses the active
+    // record with a log line and returns false: a no-op switch is a refusal,
+    // so callers cannot mistake it for a performed switch.
+    bool switchGraph(int target);
+
   private:
     // Canonical `window_state` scalar flags as (JSON key, live member). toJson()
     // writes them; fromJson() validates enabled flags and restores them from
@@ -92,6 +104,16 @@ class ProjectSerializer {
     // window_state is app-level file state and is validated at the root in
     // fromJson, not here.
     bool validateGraphPayload(const nlohmann::json &payload, const std::string &path);
+    // The pre-restore gates a stored record must pass before a switch resets
+    // the live graph: the shared payload shape gate plus the field-level
+    // guards (graph-state counter, ideal-filter band) fromJson runs before
+    // its reset. |label| names the load source in every diagnostic. False
+    // leaves the caller's state untouched.
+    bool validateRecordForSwitch(const nlohmann::json &payload, const std::string &label);
+    // The graph-scoped part of reset(): views, components, probes, groups,
+    // Network Analyzer pins, and the position cache. reset() also clears the
+    // app-level sections; a graph switch reuses this without touching them.
+    void resetLiveGraph();
 
     CircuitRuntime &m_runtime;
     GraphEditorActions &m_editor_actions;

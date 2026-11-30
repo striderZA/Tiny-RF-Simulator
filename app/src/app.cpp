@@ -480,6 +480,8 @@ AgentToolResult RfSimulatorApp::testAgentCall(const std::string &tool,
 
 AppAgentHost &RfSimulatorApp::testAgentHost() { return *m_agent_host; }
 
+AgentApi &RfSimulatorApp::testAgentApi() { return *m_agent_api; }
+
 // --- Measurement-chain host adapter ----------------------------------------
 // The app resolves live engines through ComponentRegistry and creates each
 // private clone pass with its own graph/registry and type-registry factory.
@@ -670,6 +672,53 @@ void RfSimulatorApp::newProject() {
 
     m_agent_host->clearCheckpoints();
     m_agent_api->noteProjectReplaced(AgentReplacementCause::NewProject);
+}
+
+bool RfSimulatorApp::switchGraph(const int target) {
+    // A pending widget edit belongs to the graph it was made on: commit it
+    // before anything else, including the refusal checks, exactly as
+    // agent_hooks.begin_edit_group() does (app.cpp). The edit lands in the
+    // old record even when the switch is then refused.
+    commitPendingWidgetEdit();
+    // A refused switch must leave everything else untouched: the refusal
+    // checks run before any capture.
+    if (m_agent_api->flowRunActive()) {
+        LOG_WARN("Graph switch refused while a test flow run is in progress");
+        return false;
+    }
+    if (!m_serializer->switchGraph(target))
+        return false;
+
+    // The switch replaced every engine and reused node ids, like New and a
+    // project load: undo must not carry records across graphs (a kept history
+    // would restore stale NA pin ids into the new graph, because captureAppState
+    // mixes project-level keys with graph-coupled na_points). clearHistory()
+    // recaptures the baseline only; the dirty state is untouched.
+    m_editor_commands.clearHistory();
+
+    // A stale editor selection can re-target the new graph's same-id node, so
+    // the switch clears it (ImNodes quirk inherited from project loads).
+    ImNodes::EditorContextSet(m_graph_widget->context());
+    ImNodes::ClearNodeSelection();
+    ImNodes::ClearLinkSelection();
+
+    // Component-bound views follow the replacement, in newProject()'s order.
+    syncComponentViews();
+    m_power_meter_widget->clearSource();
+    m_spectrum_widget->setProbeLabels({});
+    m_test_flow_widget->resetAfterCircuitReload();
+
+    // The on-disk file held whichever record was active at save time, not the
+    // graph that is live now: keeping the path would let Ctrl+S overwrite that
+    // file with the switched record's state while the dirty check never fires
+    // (a switch leaves dirty untouched). Clearing it forces a Save As, like
+    // New, and refreshExtensions() re-roots discovery at the CWD.
+    m_current_project_path.clear();
+    refreshExtensions();
+
+    m_agent_host->clearCheckpoints();
+    m_agent_api->noteProjectReplaced(AgentReplacementCause::SwitchedGraph);
+    return true;
 }
 
 void RfSimulatorApp::requestTutorial() {
