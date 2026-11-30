@@ -895,12 +895,17 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
         rf_view_ui::hint("No requirement modes.");
         return;
     }
-    // Both cascade selectors share one line only when they fit: a narrower
-    // dock wraps the output selector onto its own row instead of overflowing
-    // the line and growing a window scrollbar over the chain's strip.
-    const bool selectors_one_line =
-        ImGui::GetContentRegionAvail().x >=
-        kCascadeModeComboWidth + kCascadeOutputComboWidth + ImGui::GetStyle().ItemSpacing.x;
+    // Both cascade selectors share one line only when they fit: a narrower dock wraps the output
+    // selector onto its own row instead of overflowing the line and growing a window scrollbar.
+    // A combo's label is drawn past its frame, so each selector's width is its combo, the inner
+    // spacing, and the measured label; the line is both selectors plus the item spacing between.
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float mode_selector_width =
+        kCascadeModeComboWidth + style.ItemInnerSpacing.x + ImGui::CalcTextSize("Mode").x;
+    const float output_selector_width =
+        kCascadeOutputComboWidth + style.ItemInnerSpacing.x + ImGui::CalcTextSize("Output").x;
+    const float one_line_width = mode_selector_width + style.ItemSpacing.x + output_selector_width;
+    const bool selectors_one_line = ImGui::GetContentRegionAvail().x >= one_line_width;
     ImGui::SetNextItemWidth(kCascadeModeComboWidth);
     const std::string cascade_preview = modeLabel(requirements, budget, m_cascade_mode);
     if (ImGui::BeginCombo("Mode##cascade_mode", cascade_preview.c_str())) {
