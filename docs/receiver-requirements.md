@@ -68,4 +68,4 @@ A freshly applied limit can read **Incomplete** for a moment while the measureme
 
 ## Budget prediction
 
-Below the measured table, the **Budget prediction** section shows each reached output's predicted verdict from the [RF Budget](rf-budget.md) — with gain, NF, output power, IIP3, SNR, and OOB columns. `No budget record for this mode` means the mode needs a budget record first: open **View > RF Budget** and click **Budget this mode**.
+Below the measured table, the **Budget prediction** section shows each reached output's predicted verdict from the [RF Budget](rf-budget.md) — with gain, NF, output power, IIP3, SNR, and OOB columns. When the dock is narrower than the table, it scrolls horizontally instead of clipping, so the SNR and OOB columns stay reachable. `No budget record for this mode` means the mode needs a budget record first: open **View > RF Budget** and click **Budget this mode**.
