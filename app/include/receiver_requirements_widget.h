@@ -24,6 +24,9 @@ class ReceiverRequirementsWidget {
     // The budget prediction table's horizontal scroll range in the last draw(); 0 when the
     // table is not drawn or all its columns fit. Test seam, like RfBudgetWidget's rects.
     float budgetPredictionScrollMaxX() const { return m_budget_prediction_scroll_max_x; }
+    // The measured result table's height in the last draw(), in pixels; 0 when the table is
+    // not drawn. Test seam: a wrapped Limit or Observed cell makes the table taller.
+    float measuredResultHeight() const { return m_measured_result_height; }
 
   private:
     struct OobRow {
@@ -49,6 +52,7 @@ class ReceiverRequirementsWidget {
     std::array<std::array<char, 128>, 15> m_buffers{};
     std::array<char, 128> m_mode_name{};
     std::vector<OobRow> m_oob_rows;
+    float m_measured_result_height = 0.0f;
     ReceiverRequirementsSet m_snapshot;
     std::size_t m_name_selected = 0;
     bool m_gain_enabled = false;

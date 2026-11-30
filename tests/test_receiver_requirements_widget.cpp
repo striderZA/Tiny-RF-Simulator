@@ -36,8 +36,8 @@ struct ImGuiFixture {
 
 // One headless frame drawing the Receiver Requirements view in a pinned `size` window.
 void drawReceiverFrame(ReceiverRequirementsWidget &widget, ReceiverRequirementsSet &set,
-                       const RfBudgetEvaluation &budget, ImVec2 size) {
-    const ReceiverRequirementsEvaluation result;
+                       const RfBudgetEvaluation &budget, ImVec2 size,
+                       const ReceiverRequirementsEvaluation &result = {}) {
     ImGui::NewFrame();
     ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(size, ImGuiCond_Always);
@@ -80,4 +80,35 @@ TEST_CASE_METHOD(ImGuiFixture,
     drawReceiverFrame(widget, set, budget, narrow);
     drawReceiverFrame(widget, set, budget, narrow);
     REQUIRE(widget.budgetPredictionScrollMaxX() > 0.0f);
+}
+
+TEST_CASE_METHOD(ImGuiFixture,
+                 "Receiver measured result wraps its Limit and Observed cells when narrow",
+                 "[receiver_requirements][widget]") {
+    ReceiverRequirementsSet set;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 30.0e6;
+    config.band_stop_Hz = 70.0e6;
+    config.gain = ReceiverGainLimits{19.5, 20.5};
+    set.modes.push_back({"HF receive", config, 1});
+    set.next_mode_id = 2;
+
+    // An observed range that needs about 133 px ("19.500 to 20.500 dB").
+    ReceiverRequirementsEvaluation result;
+    result.gain.status = ReceiverRequirementStatus::Pass;
+    result.gain.observed_min = 19.5;
+    result.gain.observed_max = 20.5;
+
+    const RfBudgetEvaluation budget;
+    ReceiverRequirementsWidget widget;
+    // At 900 px the Limit and Observed columns hold the text on one line.
+    drawReceiverFrame(widget, set, budget, ImVec2(900.0f, 2000.0f), result);
+    drawReceiverFrame(widget, set, budget, ImVec2(900.0f, 2000.0f), result);
+    const float one_line_height = widget.measuredResultHeight();
+    REQUIRE(one_line_height > 0.0f);
+
+    // At 420 px the two columns are about 80 px each: the text wraps, so the table grows.
+    drawReceiverFrame(widget, set, budget, ImVec2(420.0f, 2000.0f), result);
+    drawReceiverFrame(widget, set, budget, ImVec2(420.0f, 2000.0f), result);
+    REQUIRE(widget.measuredResultHeight() > one_line_height);
 }
