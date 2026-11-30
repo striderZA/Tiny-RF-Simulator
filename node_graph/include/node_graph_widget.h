@@ -193,6 +193,9 @@ class NodeGraphWidget {
     // Stroke-only node outline and title rule at `title_rule_y`; `selected` draws the amber cue.
     static void drawRfNodeFrame(ImDrawList *dl, ImVec2 min, ImVec2 max, float title_rule_y,
                                 ImU32 accent, bool hovered, bool selected);
+    // Test seam: the ImNodes colours for kRfNodeChromeCols, in that order, as the last plain node
+    // saw them inside drawNodes after the transparent base push. Empty until a plain node is drawn.
+    const std::vector<ImU32> &observedNodeChromeColours() const { return m_observed_node_chrome; }
 
   private:
     const NodeGraphEngine &m_engine;
