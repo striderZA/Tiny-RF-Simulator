@@ -1265,6 +1265,33 @@ bool ProjectSerializer::load(const std::string &path) {
     return fromJson(std::move(root), {project_dir, true}, path);
 }
 
+bool ProjectSerializer::validateGraphPayload(const nlohmann::json &payload,
+                                             const ProjectJsonOptions &options,
+                                             const std::string &path) {
+    // Validate optional graph-section shapes before resetting any state: a
+    // wrong-shaped section (e.g. "components": 5) must fail the load cleanly
+    // instead of throwing mid-restore. Missing fields and explicit nulls keep
+    // their existing defaults.
+    const auto require_array = [&](const char *key) -> bool {
+        if (payload.contains(key) && !payload[key].is_null() && !payload[key].is_array()) {
+            LOG_ERROR("Invalid project file %s: '%s' must be an array", path.c_str(), key);
+            return false;
+        }
+        return true;
+    };
+    const auto require_object = [&](const char *key) -> bool {
+        if (payload.contains(key) && !payload[key].is_null() && !payload[key].is_object()) {
+            LOG_ERROR("Invalid project file %s: '%s' must be an object", path.c_str(), key);
+            return false;
+        }
+        return true;
+    };
+    return require_array("components") && require_array("links") && require_array("probe_pins") &&
+           require_array("groups") && require_object("network_analyzer") &&
+           require_object("graph_state") &&
+           (!options.window_state || require_object("window_state"));
+}
+
 bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &options,
                                  const std::string &source_label) {
     m_last_load_reset = false;
@@ -1291,12 +1318,11 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
                     !entry["state"].is_null())
                     throw std::runtime_error("graphs entry 'state' must be an object");
             }
-            return true;
-        };
-        const auto require_object = [&](const char *key) -> bool {
-            if (root.contains(key) && !root[key].is_null() && !root[key].is_object()) {
-                LOG_ERROR("Invalid project file %s: '%s' must be an object", path.c_str(), key);
-                return false;
+            // active_graph indexes the records; missing keeps 0 (Main first).
+            if (root.contains("active_graph") && !root["active_graph"].is_null()) {
+                const auto active = checkedJsonInt(root["active_graph"]);
+                if (!active || *active < 0 || static_cast<size_t>(*active) >= root["graphs"].size())
+                    throw std::runtime_error("'active_graph' must index the graphs array");
             }
         }
 
@@ -1396,6 +1422,24 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
         if (!ideal_filter_bands_ok(graph_payload)) {
             // Leave m_last_load_reset false, as above.
             return false;
+        }
+
+        // Build the collection before resetting any state: a v1 file reads as
+        // one implicit "Main" record holding the whole graph payload; a v2 one
+        // copies its records, with the payload coming from record state.
+        m_collection = GraphCollection{};
+        if (v2) {
+            for (const auto &entry : root["graphs"]) {
+                GraphRecord record;
+                record.name = entry["name"].get<std::string>();
+                if (entry.contains("state") && !entry["state"].is_null())
+                    record.state = entry["state"];
+                m_collection.graphs.push_back(std::move(record));
+            }
+            if (root.contains("active_graph") && !root["active_graph"].is_null())
+                m_collection.active = active_index;
+        } else {
+            m_collection.graphs.push_back(GraphRecord{kDefaultGraphName, nlohmann::json(root)});
         }
 
         m_last_load_reset = true;
@@ -1575,10 +1619,19 @@ bool ProjectSerializer::restoreGraphJson(const nlohmann::json &payload,
                 malformed = true;
                 return fallback;
             }
-            if (from_idx < 0 || to_idx < 0 ||
-                static_cast<size_t>(from_idx) >= new_node_ids.size() ||
-                static_cast<size_t>(to_idx) >= new_node_ids.size())
-                continue;
+            return fallback;
+        };
+        const int from_idx = index_field("from", -1);
+        const int to_idx = index_field("to", -1);
+        const int from_port = index_field("from_port", 0);
+        const int to_port = index_field("to_port", 0);
+        if (malformed) {
+            LOG_WARN("Skipping malformed link in project file %s", path.c_str());
+            continue;
+        }
+        if (from_idx < 0 || to_idx < 0 || static_cast<size_t>(from_idx) >= new_node_ids.size() ||
+            static_cast<size_t>(to_idx) >= new_node_ids.size())
+            continue;
 
         int from_node = new_node_ids[from_idx];
         int to_node = new_node_ids[to_idx];
@@ -1644,15 +1697,32 @@ bool ProjectSerializer::restoreGraphJson(const nlohmann::json &payload,
             m_editor_actions.addProbePin(pin);
     }
 
-        // Restore probes. Malformed entries are logged and skipped so valid
-        // probes (and all later sections) still restore.
-        auto &saved_probes = root["probe_pins"];
-        for (const auto &pj : saved_probes) {
-            bool malformed = !pj.is_object();
-            if (malformed) {
-                LOG_WARN("Skipping malformed probe in project file %s: entry is not an object",
-                         path.c_str());
-                continue;
+    // Restore the singleton Network Analyzer instrument state: the four
+    // sweep params plus Point A/B {comp, port, is_output} pairs. Points
+    // resolve through new_node_ids (like the links pass) so a skipped
+    // component elsewhere in the file cannot shift the index mapping.
+    // Absent keys keep the engine's current (default or last-set) value.
+    const auto &saved_na = section("network_analyzer");
+    if (!saved_na.is_null()) {
+        // The payload validation guarantees 'network_analyzer' is an object; guard each
+        // field so a wrong-typed value cannot abort restoration (absent
+        // keys keep the engine's current value).
+        const auto number_field = [&](const char *key, double fallback) {
+            return saved_na.contains(key) && saved_na[key].is_number() ? saved_na[key].get<double>()
+                                                                       : fallback;
+        };
+        m_na_engine.setStartFrequency(number_field("start_freq_hz", m_na_engine.startFrequency()));
+        m_na_engine.setStopFrequency(number_field("stop_freq_hz", m_na_engine.stopFrequency()));
+        // 'points' must be an integer representable in int: a fractional
+        // value would silently truncate and an oversized integer would
+        // wrap, so both leave the engine's current value untouched.
+        if (saved_na.contains("points")) {
+            if (const auto n = checkedJsonInt(saved_na["points"])) {
+                m_na_engine.setPoints(*n);
+            } else {
+                LOG_WARN("Ignoring malformed 'points' in project file %s: expected an integer "
+                         "within int range; keeping current value (%d)",
+                         path.c_str(), m_na_engine.points());
             }
         }
         m_na_engine.setStimulusPower(

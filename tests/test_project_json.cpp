@@ -219,3 +219,99 @@ TEST_CASE_METHOD(ImGuiFixture,
     CHECK(app.testProjectSerializer().toJson({std::nullopt, false}).at("components") ==
           before.at("components"));
 }
+
+TEST_CASE_METHOD(ImGuiFixture, "fromJson reads a v1 file as one implicit Main graph record",
+                 "[project_json][graphs]") {
+    RfSimulatorApp app;
+    app.newProject();
+    app.testCreateComponent("generator", 10101);
+    json snapshot = app.testProjectSerializer().toJson({std::nullopt, false});
+
+    REQUIRE(app.testProjectSerializer().fromJson(snapshot, {std::nullopt, false}, "checkpoint"));
+    const GraphCollection &collection = app.testProjectSerializer().graphCollection();
+    REQUIRE(collection.graphs.size() == 1);
+    CHECK(collection.active == 0);
+    CHECK(collection.graphs[0].name == "Main");
+    CHECK(collection.graphs[0].state.at("components") == snapshot.at("components"));
+    CHECK(collection.graphs[0].state.at("links") == snapshot.at("links"));
+}
+
+TEST_CASE_METHOD(ImGuiFixture,
+                 "fromJson detects v2 by the graphs key and restores the active record",
+                 "[project_json][graphs]") {
+    RfSimulatorApp app;
+    app.newProject();
+    app.testCreateComponent("generator", 10101);
+    const json live = app.testProjectSerializer().toJson({std::nullopt, false});
+
+    json root;
+    root["version"] = 2;
+    root["graphs"] = json::array({{{"name", "Main"}, {"state", live}},
+                                  {{"name", "Spare"},
+                                   {"state",
+                                    {{"components", json::array()},
+                                     {"links", json::array()},
+                                     {"probe_pins", json::array()},
+                                     {"groups", json::array()},
+                                     {"network_analyzer", json::object()},
+                                     {"graph_state", json::object()}}}}});
+    root["active_graph"] = 1;
+
+    const auto epoch_before = app.testProjectEpoch();
+    REQUIRE(app.testProjectSerializer().fromJson(root, {std::nullopt, false}, "checkpoint"));
+    CHECK(app.testProjectEpoch() == epoch_before + 1);
+    CHECK(app.componentCount() == 0); // the active record is the empty Spare graph
+
+    const GraphCollection &collection = app.testProjectSerializer().graphCollection();
+    REQUIRE(collection.graphs.size() == 2);
+    CHECK(collection.active == 1);
+    CHECK(collection.graphs[0].name == "Main");
+    CHECK(collection.graphs[1].name == "Spare");
+    CHECK(collection.graphs[0].state.at("components") == live.at("components"));
+    CHECK(collection.graphs[0].state.at("graph_state") == live.at("graph_state"));
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "Malformed v2 graphs sections refuse the load",
+                 "[project_json][graphs]") {
+    RfSimulatorApp app;
+    app.newProject();
+    app.testCreateComponent("generator", 10101);
+    const auto before = app.testProjectSerializer().toJson({std::nullopt, false});
+    const auto epoch_before = app.testProjectEpoch();
+
+    const auto fails = [&](json root) {
+        REQUIRE_FALSE(app.testProjectSerializer().fromJson(root, {std::nullopt, false}, "t"));
+    };
+    fails(json{{"version", 2}, {"graphs", 5}});
+    fails(json{{"version", 2}, {"graphs", json::array({json{{"state", before}}})}});
+    fails(json{{"version", 2}, {"graphs", json::array({json{{"name", "A"}, {"state", 7}}})}});
+    fails(json{{"version", 2},
+               {"graphs", json::array({json{{"name", "A"}, {"state", before}}})},
+               {"active_graph", 3}});
+    fails(json{{"version", 2},
+               {"graphs", json::array({json{{"name", "A"}, {"state", before}}})},
+               {"active_graph", "x"}});
+
+    CHECK_FALSE(app.testProjectSerializer().lastLoadReset());
+    CHECK(app.testProjectEpoch() == epoch_before);
+    CHECK(app.componentCount() == 1);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "A v2 record with a wrong-shaped state section resets and fails",
+                 "[project_json][graphs]") {
+    RfSimulatorApp app;
+    app.newProject();
+    app.testCreateComponent("generator", 10101);
+
+    json root;
+    root["version"] = 2;
+    root["graphs"] =
+        json::array({json{{"name", "A"}, {"state", {{"components", 5}}}},
+                     json{{"name", "B"},
+                          {"state", app.testProjectSerializer().toJson({std::nullopt, false})}}});
+    root["active_graph"] = 0;
+
+    REQUIRE_FALSE(app.testProjectSerializer().fromJson(root, {std::nullopt, false}, "t"));
+    CHECK(app.testProjectSerializer().lastLoadReset());
+    CHECK(app.componentCount() == 0);
+}
