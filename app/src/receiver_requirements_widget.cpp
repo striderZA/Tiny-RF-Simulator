@@ -218,13 +218,34 @@ std::string limitRange(const std::optional<double> &low, const std::optional<dou
     return text;
 }
 
+// The width of the widest space-separated word in `text`. ImGui breaks lines only at spaces,
+// so a word wider than its cell is clipped whatever the wrap.
+float widestWordWidth(const std::string &text) {
+    float widest = 0.0f;
+    std::size_t start = 0;
+    while (start < text.size()) {
+        std::size_t end = text.find(' ', start);
+        if (end == std::string::npos)
+            end = text.size();
+        if (end > start) {
+            const std::string word = text.substr(start, end - start);
+            widest = std::max(widest, ImGui::CalcTextSize(word.c_str()).x);
+        }
+        start = end + 1;
+    }
+    return widest;
+}
+
+// Adds to overhang_px how far the widest Limit or Observed word exceeds its cell.
 void drawMetricRow(const char *label, const std::string &limit,
-                   const ReceiverMetricEvaluation &metric, const char *unit, bool measured = true) {
+                   const ReceiverMetricEvaluation &metric, const char *unit, float &overhang_px,
+                   bool measured = true) {
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(label);
     ImGui::TableNextColumn();
     // Wrap, don't clip: a narrow dock grows the row instead of cutting the range.
+    overhang_px = std::max(overhang_px, widestWordWidth(limit) - ImGui::GetContentRegionAvail().x);
     ImGui::PushTextWrapPos(0.0f);
     if (limit == "-")
         ImGui::TextDisabled("-");
@@ -232,6 +253,10 @@ void drawMetricRow(const char *label, const std::string &limit,
         ImGui::TextUnformatted(limit.c_str());
     ImGui::PopTextWrapPos();
     ImGui::TableNextColumn();
+    const std::string observed =
+        measured ? rf_view_ui::observedString(metric, unit) : std::string("-");
+    overhang_px =
+        std::max(overhang_px, widestWordWidth(observed) - ImGui::GetContentRegionAvail().x);
     ImGui::PushTextWrapPos(0.0f);
     if (measured)
         rf_view_ui::observedText(metric, unit);
@@ -246,7 +271,7 @@ void drawMetricRow(const char *label, const std::string &limit,
 }
 
 float drawEvaluation(const ReceiverRequirementsState &state,
-                     const ReceiverRequirementsEvaluation &result) {
+                     const ReceiverRequirementsEvaluation &result, float &word_overhang_px) {
     if (!state.invalid_reason.empty()) {
         rf_view_ui::hint(state.invalid_reason.c_str());
         return 0.0f;
@@ -274,9 +299,9 @@ float drawEvaluation(const ReceiverRequirementsState &state,
             limitRange(config.gain ? std::optional<double>(config.gain->minimum_dB) : std::nullopt,
                        config.gain ? std::optional<double>(config.gain->maximum_dB) : std::nullopt,
                        "dB"),
-            result.gain, "dB");
+            result.gain, "dB", word_overhang_px);
         drawMetricRow("Noise figure", limitRange(std::nullopt, config.nf_max_dB, "dB"),
-                      result.noise_figure, "dB");
+                      result.noise_figure, "dB", word_overhang_px);
         drawMetricRow(
             "Output power",
             limitRange(config.output_power ? std::optional<double>(config.output_power->minimum_dBm)
@@ -284,14 +309,14 @@ float drawEvaluation(const ReceiverRequirementsState &state,
                        config.output_power ? std::optional<double>(config.output_power->maximum_dBm)
                                            : std::nullopt,
                        "dBm"),
-            result.output_power, "dBm");
+            result.output_power, "dBm", word_overhang_px);
         drawMetricRow("IIP3", limitRange(config.iip3_min_dBm, std::nullopt, "dBm"), result.iip3,
-                      "dBm");
+                      "dBm", word_overhang_px);
         drawMetricRow(
             "SNR",
             limitRange(config.snr ? std::optional<double>(config.snr->minimum_dB) : std::nullopt,
                        std::nullopt, "dB"),
-            result.snr, "dB", !config.snr || result.snr_measured);
+            result.snr, "dB", word_overhang_px, !config.snr || result.snr_measured);
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::TextUnformatted("Overall");
@@ -812,6 +837,7 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
     const float avail = ImGui::GetContentRegionAvail().x;
     m_budget_prediction_scroll_max_x = 0.0f;
     m_measured_result_height = 0.0f;
+    m_measured_word_overhang_px = 0.0f;
     if (avail >= kSideBySideWidth) {
         // Wide docks: the form and the results share the row, so the verdict
         // stays visible while the limits are being edited.
@@ -828,7 +854,8 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
             if (unapplied)
                 rf_view_ui::hint("The measured result returns after Apply or Cancel.");
             else {
-                m_measured_result_height = drawEvaluation(state, result);
+                m_measured_result_height =
+                    drawEvaluation(state, result, m_measured_word_overhang_px);
                 m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode);
             }
             ImGui::EndTable();
@@ -844,8 +871,8 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
         // both: the stacked result table appears with the just-applied limits
         // in the same frame the edit was accepted instead of one frame later.
         if (sameDraft(makeDraft(), m_baseline)) {
-            m_measured_result_height =
-                drawEvaluation(selectedReceiverRequirementsState(set), result);
+            m_measured_result_height = drawEvaluation(selectedReceiverRequirementsState(set),
+                                                      result, m_measured_word_overhang_px);
             m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode);
         }
     }

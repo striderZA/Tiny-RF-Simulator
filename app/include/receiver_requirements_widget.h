@@ -27,6 +27,10 @@ class ReceiverRequirementsWidget {
     // The measured result table's height in the last draw(), in pixels; 0 when the table is
     // not drawn. Test seam: a wrapped Limit or Observed cell makes the table taller.
     float measuredResultHeight() const { return m_measured_result_height; }
+    // How far the widest Limit or Observed word overhangs its cell in the last draw(), in
+    // pixels; 0 when every word fits. ImGui breaks lines only at spaces, so an overhanging
+    // word is clipped whatever the wrap. Test seam.
+    float measuredResultWordOverhang() const { return m_measured_word_overhang_px; }
 
   private:
     struct OobRow {
@@ -53,6 +57,7 @@ class ReceiverRequirementsWidget {
     std::array<char, 128> m_mode_name{};
     std::vector<OobRow> m_oob_rows;
     float m_measured_result_height = 0.0f;
+    float m_measured_word_overhang_px = 0.0f;
     ReceiverRequirementsSet m_snapshot;
     std::size_t m_name_selected = 0;
     bool m_gain_enabled = false;

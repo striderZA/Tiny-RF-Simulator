@@ -112,3 +112,32 @@ TEST_CASE_METHOD(ImGuiFixture,
     drawReceiverFrame(widget, set, budget, ImVec2(420.0f, 2000.0f), result);
     REQUIRE(widget.measuredResultHeight() > one_line_height);
 }
+
+TEST_CASE_METHOD(ImGuiFixture, "Receiver measured result words fit their cells at 443 px",
+                 "[receiver_requirements][widget]") {
+    ReceiverRequirementsSet set;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 30.0e6;
+    config.band_stop_Hz = 70.0e6;
+    config.gain = ReceiverGainLimits{-40.0, 0.0};
+    set.modes.push_back({"HF receive", config, 1});
+    set.next_mode_id = 2;
+
+    // "-40.000 to 0.000 dB" is the widest observed range the Gain row can draw.
+    ReceiverRequirementsEvaluation result;
+    result.gain.status = ReceiverRequirementStatus::Pass;
+    result.gain.observed_min = -40.0;
+    result.gain.observed_max = 0.0;
+
+    const RfBudgetEvaluation budget;
+    ReceiverRequirementsWidget widget;
+    drawReceiverFrame(widget, set, budget, ImVec2(443.0f, 2000.0f), result);
+    drawReceiverFrame(widget, set, budget, ImVec2(443.0f, 2000.0f), result);
+    REQUIRE(widget.measuredResultWordOverhang() == 0.0f);
+
+    // Sanity check on the measure itself: at 300 px the cells are too narrow for a word,
+    // and the overhang must show it.
+    drawReceiverFrame(widget, set, budget, ImVec2(300.0f, 2000.0f), result);
+    drawReceiverFrame(widget, set, budget, ImVec2(300.0f, 2000.0f), result);
+    REQUIRE(widget.measuredResultWordOverhang() > 0.0f);
+}
