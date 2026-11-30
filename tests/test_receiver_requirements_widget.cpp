@@ -101,6 +101,8 @@ TEST_CASE("Receiver and RF Budget share one dB range format and budgeted mode la
     CHECK(rf_view_ui::limitRange(std::nullopt, 5.004, "dB") == "max 5.004 dB");
     CHECK(rf_view_ui::limitRange(0.125, 0.5, "dB") == "0.125 to 0.50 dB");
     CHECK(rf_view_ui::limitRange(std::nullopt, 3.0102999566398116, "dB") == "max 3.01 dB");
+    // Floating-point noise next to a typed value does not print extra digits.
+    CHECK(rf_view_ui::limitRange(19.499999999999996, std::nullopt, "dB") == "min 19.50 dB");
 
     ReceiverMetricEvaluation metric;
     CHECK(rf_view_ui::observedString(metric, "dB") == "-");

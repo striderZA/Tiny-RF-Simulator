@@ -98,7 +98,8 @@ inline std::string formatDb(double value, int decimals = 3) {
 }
 
 // A value range as text: "low to high", or one value when the ends are equal. Ends that print the
-// same at three decimals are shown to six, so a spread below 0.001 still reads as a range.
+// same at three decimals are shown to six, so a spread of a millionth or more still reads as a
+// range.
 inline std::string rangeText(double low, double high) {
     if (low == high)
         return formatDb(low);
