@@ -109,6 +109,15 @@ if "$BASH" scripts/release.sh 0.3.0 --tag >"$ROOT/refuse.log" 2>&1; then
     fail "--tag accepted 0.3.0, whose bump is only on a release branch"
 fi
 git rev-parse -q --verify refs/tags/v0.3.0 >/dev/null && fail "a v0.3.0 tag was created despite the refusal"
+grep -q 'no commit on master sets' "$ROOT/refuse.log" || fail "refusal for an unmerged release does not come from the master commit search"
+
+# 4b. A version whose tag already exists is refused, and the tag is left where it was.
+TAG_BEFORE=$(git rev-parse 'v0.2.0^{commit}')
+if "$BASH" scripts/release.sh 0.2.0 --tag >"$ROOT/exists.log" 2>&1; then
+    fail "--tag accepted 0.2.0 although v0.2.0 already exists"
+fi
+grep -q 'already exists' "$ROOT/exists.log" || fail "refusal for an existing tag does not say so"
+[ "$(git rev-parse 'v0.2.0^{commit}')" = "$TAG_BEFORE" ] || fail "existing v0.2.0 was moved by a refused --tag"
 
 # 5. A bump committed on local master but never pushed is refused: the tag would
 #    name a commit that origin does not have.
