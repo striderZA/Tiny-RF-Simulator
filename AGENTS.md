@@ -173,7 +173,8 @@ Link to the owning document instead of restating its rules or commands on anothe
 - Durable behavior change requested by the user: record it in the closest owning AGENTS.md, or here for global behavior.
 - Never run filesystem-wide searches (`find /`, `dir /s`, drive-root greps). They hang headless runs past the watchdog. Search within the repository.
 - Planning and spec drafts (`docs/superpowers/`, `docs/specs/`, `.superpowers/`) are gitignored working material. Do not commit them.
-- Releases: follow CONTRIBUTING.md (Release Process). The binding release-script rules live in [scripts/AGENTS.md](scripts/AGENTS.md).
+- Releases are two steps (CONTRIBUTING.md, Release Process). Prepare: the version bump and changelog section, through a pull request. Publish, after that PR merges: tag the release commit with `scripts/release.sh X.Y.Z --tag`, watch the Release workflow, and verify and publish the GitHub draft. A version bump with no tag and no published release is an unfinished release.
+- Agents may push a release tag and publish a GitHub release in this repo. The publish step is part of the release, so the no-push default does not apply to it. The binding release-script rules live in [scripts/AGENTS.md](scripts/AGENTS.md).
 - Repo skills live in `.agents/skills/<name>/`. The folder name matches the frontmatter `name` (lowercase, hyphenated, verb-first). The `description` starts with "Use when", is third person, and lists triggers and symptoms only, never the workflow.
 - Keep `SKILL.md` under 500 words. Put error tables, field lists, and option matrices in a `reference.md` beside it, linked by relative path. Do not use `@` links, which force-load files.
 - Skills state only behavior verified against code or tests. A skill's facts come from the code it describes; for `using-rf-sim-mcp`, that is `agent/`, governed by `agent/AGENTS.md`. Update a skill in the same change as the code it describes.

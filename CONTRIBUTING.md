@@ -96,14 +96,16 @@ python scripts/test-check-docs-links.py          # gate self-test (offline)
 
 ### Release Process
 
-Releases are prepared on a `release/vX.Y.Z` branch by default, and the tag is created only on `master`, after the version bump has landed. `--on-master` prepares directly on `master` instead. `scripts/release.sh` runs these steps.
+A release has two steps. **Step 1, prepare**, lands the version bump and the changelog section through a pull request, and nothing else. **Step 2, publish**, starts after that pull request merges: it tags the release commit on `master` (the version-bump commit), the Release workflow builds the archives, and the GitHub release is verified and published. Step 2 has no code to land, so it is easy to skip. A version bump on `master` with no `vX.Y.Z` tag and no published release is an unfinished release.
 
-Run it with `bash` on Linux and macOS. On Windows, run it with `sh` instead, from Git for Windows: WSL's `bash` on `PATH` cannot run the script.
+`scripts/release.sh` runs both steps. Run it with `bash` on Linux and macOS. On Windows, run it with `sh` instead, from Git for Windows: WSL's `bash` on `PATH` cannot run the script.
 
 ```bash
 bash scripts/release.sh X.Y.Z    # Linux and macOS
 sh scripts/release.sh X.Y.Z      # Windows
 ```
+
+#### Step 1: prepare (pull request)
 
 1. Write the `## [X.Y.Z] - YYYY-MM-DD` section (with at least one bullet) at the top of `CHANGELOG.md`.
 2. Prepare the release. The script runs these stages in order and changes nothing until the checks pass:
@@ -111,7 +113,7 @@ sh scripts/release.sh X.Y.Z      # Windows
    - **Configure:** if `build/CMakeCache.txt` is missing, runs `cmake -B build -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc` (about 90 s the first time). `--skip-gates` skips this stage. A failure stops here.
    - **Bump:** only the version token on the `project` line of `CMakeLists.txt` changes. The script checks that exactly one line changed and that its line ending is unchanged.
    - **Gates** on the bumped tree: `scripts/format.sh --check --all`, `cmake --build build`, and `ctest --test-dir build`.
-   - **Commit:** creates `release/vX.Y.Z` (skipped with `--on-master`) and commits `CHANGELOG.md` and `CMakeLists.txt` as `chore: prepare release vX.Y.Z`.
+   - **Commit:** creates `release/vX.Y.Z` (skipped with `--on-master`) and commits `CHANGELOG.md` and `CMakeLists.txt` as `chore: prepare release vX.Y.Z`. This commit is the release commit that step 2 tags.
 
    `--dry-run` prints the plan without changing anything. `--skip-gates` skips configure and the gates, so the tag workflow becomes the first full check, after the tag is pushed.
 
@@ -122,22 +124,72 @@ sh scripts/release.sh X.Y.Z      # Windows
    - A bump left uncommitted by a killed process is reported with the command that discards it. Run that command, then re-run.
    - Re-running after a successful prepare reports where the release is committed (`release/vX.Y.Z` or `master`) and the next step.
 3. If prepare created a release branch, push it and open a PR against `master` (the script prints the command), then merge after review. With `--on-master`, push `master` directly.
-4. Once the version bump is on `master`, tag it: `sh scripts/release.sh X.Y.Z --tag` on Windows, `bash` elsewhere. It verifies the version matches `CMakeLists.txt`, cuts the annotated `vX.Y.Z` tag, and pushes it.
-5. The release workflow validates the tag against `CMakeLists.txt` and the changelog section, runs the format check, the AddressSanitizer build, and the tag-class build/test matrix, and packages Linux and Windows binaries.
-6. The workflow extracts the matching `CHANGELOG.md` section as the draft release description. `CHANGELOG.md` is the release-note source of truth.
-7. Review and publish the generated GitHub draft after the workflow succeeds.
+4. Check the bump: `git diff HEAD~1 --stat -- CMakeLists.txt` shows one insertion and one deletion: the replaced version line.
 
-After prepare, check that `git diff HEAD~1 --stat -- CMakeLists.txt` shows one insertion and one deletion: the replaced version line.
+Prepare alone releases nothing. Continue with step 2 once the pull request has merged.
 
-### Failed release tag
+#### Step 2: publish (after the pull request merges)
+
+Whoever prepared the release runs step 2 too, agents included. Its tag push and its publish are part of the release.
+
+1. Pull `master`, so the release commit is local and on `origin/master`:
+
+   ```bash
+   git switch master && git fetch origin && git pull --ff-only
+   ```
+
+2. Tag and push the release commit:
+
+   ```bash
+   bash scripts/release.sh X.Y.Z --tag    # Linux and macOS
+   sh scripts/release.sh X.Y.Z --tag      # Windows
+   ```
+
+   The tag goes on the commit on `master` that set the version and the changelog section (the prepare commit, or its squash or rebase copy), never on master HEAD. Commits made after it are not released. The script refuses unless that commit is on `origin/master` and carries the version and the changelog section. It then creates the annotated `vX.Y.Z` tag and pushes it.
+
+3. Watch the Release workflow that the tag started:
+
+   ```bash
+   gh run list --workflow=release.yml --branch vX.Y.Z --limit 1    # the run the tag started; copy its ID
+   gh run watch <run-id> --exit-status             # waits; exits non-zero if the run fails
+   ```
+
+   The workflow checks the tag against `CMakeLists.txt` and the changelog section, runs the format check, the AddressSanitizer build, and the tag-class build and test matrix, packages the Linux and Windows archives, and creates a **draft** GitHub release whose notes are the `CHANGELOG.md` section. If the run fails, see [Failed release tag](#failed-release-tag).
+
+4. Verify the draft and its assets:
+
+   ```bash
+   gh release view vX.Y.Z --json tagName,isDraft,assets \
+     --jq '{tag: .tagName, draft: .isDraft, assets: [.assets[].name]}'
+   ```
+
+   The assets must include `rf-simulator-linux-x86_64.tar.gz` and `rf-simulator-windows-x86_64.zip`. To confirm the Windows zip carries the three MinGW runtime DLLs, download it into a scratch folder outside the repository and list its members:
+
+   ```bash
+   gh release download vX.Y.Z --pattern rf-simulator-windows-x86_64.zip --dir <scratch-dir>
+   python -m zipfile -l <scratch-dir>/rf-simulator-windows-x86_64.zip | grep -E 'libgcc_s_seh-1.dll|libstdc\+\+-6.dll|libwinpthread-1.dll'
+   ```
+
+   The grep must print three lines. Read the draft notes with `gh release view vX.Y.Z` before publishing.
+
+5. Publish the draft:
+
+   ```bash
+   gh release edit vX.Y.Z --draft=false
+   gh release view vX.Y.Z --json isDraft,publishedAt --jq '{draft: .isDraft, published: .publishedAt}'
+   ```
+
+   Step 2 is done when `draft` is `false`, `publishedAt` is set, and both assets are attached.
+
+#### Failed release tag
 
 The release workflow starts when `vX.Y.Z` is pushed. When a run fails, retag the same version, as long as that release has not been published:
 
 1. Read the failing job's log, and cancel the run if it is still going.
-2. Fix the cause on `master` through a PR. The version stays `X.Y.Z`.
+2. Fix the cause on `master` through a PR. The version stays `X.Y.Z`. If the fix changes what users get, add a bullet to the `X.Y.Z` changelog section too: the draft notes come from that section.
 3. Delete the draft release if the run created one: `gh release delete vX.Y.Z --yes`.
 4. Delete the tag on the remote and locally: `git push origin :refs/tags/vX.Y.Z`, then `git tag -d vX.Y.Z`.
-5. Once the fix is on `master`, tag again: `sh scripts/release.sh X.Y.Z --tag` on Windows, `bash` elsewhere.
+5. Once the fix is on `master` and `origin/master`, tag the fix commit from a clean `master` checkout: `sh scripts/release.sh X.Y.Z --tag --at <fix-sha>` on Windows, `bash` elsewhere. `--at` is required: the default tag goes to the version-bump commit, which does not have the fix. Then continue with publish step 3 (watch the workflow, verify, publish).
 
 Never move the tag of a published release. Ship the fix as the next patch release (`X.Y.(Z+1)`) instead.
 
