@@ -5572,11 +5572,12 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(metric.RectFull.Min.y < panel_rect.Max.y);
         IM_CHECK(apply.RectFull.Max.y < panel_rect.Max.y);
 
-        // The applied result is hidden while a draft is pending (table
-        // items are scoped by the layout table, hence the deep search).
+        // The applied result stays visible while a draft is pending: it shows the applied
+        // limits, and the note above it says so (table items are scoped by the layout table,
+        // hence the deep search).
         ctx->ItemInputValue("**/Band stop (Hz)", "9000000");
         ctx->Yield(2);
-        IM_CHECK(!ctx->ItemExists("**/Metric"));
+        IM_CHECK(ctx->ItemInfo("**/Metric").ID != 0);
         ctx->ItemClick("Cancel");
         ctx->Yield(3);
         IM_CHECK(ctx->ItemInfo("**/Metric").ID != 0);
