@@ -858,9 +858,12 @@ void RfSimulatorApp::drawGraphBar() {
         }
         ImGui::SameLine();
         if (ImGui::Button("Rename", ImVec2(120, 0))) {
-            if (renameGraph(m_graph_rename_target, std::string(m_graph_rename_buf.data())))
+            if (renameGraph(m_graph_rename_target, std::string(m_graph_rename_buf.data()))) {
                 m_graph_rename_target = -1;
-            ImGui::CloseCurrentPopup();
+                ImGui::CloseCurrentPopup();
+            }
+            // A refusal (blank or taken name) keeps the modal open with the
+            // typed text, like the Add button keeps its field.
         }
         ImGui::EndPopup();
     }
@@ -877,9 +880,12 @@ void RfSimulatorApp::drawGraphBar() {
         }
         ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
         if (ui::dangerButton("Delete", ImVec2(120, 0))) {
-            if (deleteGraph(target))
+            if (deleteGraph(target)) {
                 m_graph_delete_target = -1;
-            ImGui::CloseCurrentPopup();
+                ImGui::CloseCurrentPopup();
+            }
+            // A refusal (the last record, or a flow run in progress) keeps
+            // the modal open; the log line names the reason.
         }
         ImGui::EndPopup();
     }
