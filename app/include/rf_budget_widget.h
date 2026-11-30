@@ -57,6 +57,11 @@ class RfBudgetWidget {
         int verdict_failure_lines = 0;
         float cascade_mode_combo[4] = {};
         float cascade_output_combo[4] = {};
+        // Screen y of the worst-case-over-band table's top and bottom edges, and of the sweep
+        // section's top. The table sits above the sweep, so its bottom is at or above it.
+        float band_summary_top_y = 0.0f;
+        float band_summary_bottom_y = 0.0f;
+        float sweep_top_y = 0.0f;
         std::vector<StageRects> stages;
     };
     const ItemRects &lastItemRects() const { return m_item_rects; }
@@ -76,7 +81,7 @@ class RfBudgetWidget {
     void drawCascade(const RfBudget &budget, const ReceiverRequirementsSet &requirements,
                      const RfBudgetEvaluation &evaluation);
     void drawBandSummary(const RfBudgetCascade &cascade, const RfBudgetEvaluation &evaluation,
-                         double band_start_Hz, double band_stop_Hz) const;
+                         double band_start_Hz, double band_stop_Hz);
     void drawPointDetail(const RfBudgetCascade &cascade, const RfBudgetEvaluation &evaluation);
     void drawModals(RfBudget &budget);
     void drawSeriesPlot(const char *label, const char *y_label,

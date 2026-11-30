@@ -59,8 +59,8 @@ The **Cascade** section evaluates the selected mode:
 
 - The **verdict strip** shows one pill per metric — **Overall, Gain, Noise figure, Output power, IIP3, SNR, OOB** — for the selected output. When the dock is narrower than the strip, it scrolls horizontally instead of clipping, so the SNR and OOB pills stay reachable.
 - Under the strip, each failed limit gets one red line: the limit (min or max with its unit), the output's worst value and the frequency where it sits, and the first stage whose cumulative value breaks the limit at that frequency. An out-of-band point names its own frequency and the suppression at that stage. The lines wrap rather than scroll.
-- The **Sweep** plots total gain and total noise figure across the band with the mode's requirement limits drawn as reference lines.
-- **Worst case over the band** tabulates each stage's gain and noise figure, the cumulative gain and noise figure, level, and P1dB headroom as in-band minimum to maximum.
+- **Worst case over the band** tabulates each stage's gain and noise figure, the cumulative gain and noise figure, level, and P1dB headroom as in-band minimum to maximum. It sits right under the failure lines, above the sweep, so the stage values need no scrolling past the plots.
+- The **Sweep** plots total gain and total noise figure across the band with the mode's requirement limits drawn as reference lines. They sit below the worst-case table and shrink to the height left in the panel.
 - **At one frequency** slides a point along the grid and tabulates per-stage gain, NF, OIP3, cumulative Friis and IIP3, level, NF share, and headroom at that exact frequency.
 
 A stage or metric that cannot be evaluated shows its reason instead of a number — for example a chain with no nonlinear stage reports that IIP3 cannot be measured and reads **Incomplete**.
