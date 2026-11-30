@@ -1235,6 +1235,44 @@ TEST_CASE("ReceiverRequirements fails the mode when only the SNR limit fails",
     CHECK(result.overall == ReceiverRequirementStatus::Fail);
 }
 
+TEST_CASE("measured Overall reads Pass with SNR enabled, SNR judged by the budget",
+          "[receiver_requirements]") {
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 1.0e9;
+    config.band_stop_Hz = 2.0e9;
+    config.gain = ReceiverGainLimits{10.0, 20.0};
+    config.nf_max_dB = 6.0;
+    config.output_power = ReceiverOutputPowerLimits{-40.0, 0.0};
+    config.snr = ReceiverSNRLimit{10.0, 1.0e6};
+    ReceiverRequirementsState state;
+    state.config = config;
+    const std::vector<double> frequencies{1.0e9, 1.5e9, 2.0e9};
+    const std::vector<double> gain(frequencies.size(), 15.0);
+    const std::vector<double> nf(frequencies.size(), 3.0);
+    const std::vector<double> power(frequencies.size(), -20.0);
+    const std::vector<double> iip3(frequencies.size(), 0.0);
+    // The measured view has no SNR series, so SNR is not part of the measured verdict.
+    const auto result =
+        evaluateReceiverRequirements(state, 1.0e9, 2.0e9, frequencies, gain, nf, power, iip3);
+    CHECK(result.gain.status == ReceiverRequirementStatus::Pass);
+    CHECK(result.noise_figure.status == ReceiverRequirementStatus::Pass);
+    CHECK(result.output_power.status == ReceiverRequirementStatus::Pass);
+    CHECK_FALSE(result.snr_measured);
+    CHECK(result.overall == ReceiverRequirementStatus::Pass);
+
+    // The Overall still follows a failing measured metric.
+    const std::vector<double> low_gain(frequencies.size(), 5.0);
+    const auto failing =
+        evaluateReceiverRequirements(state, 1.0e9, 2.0e9, frequencies, low_gain, nf, power, iip3);
+    CHECK(failing.overall == ReceiverRequirementStatus::Fail);
+
+    // An in-band gap in the measured metrics keeps the Overall Incomplete, SNR or not.
+    const std::vector<double> partial_gain{15.0, std::numeric_limits<double>::quiet_NaN(), 15.0};
+    const auto partial = evaluateReceiverRequirements(state, 1.0e9, 2.0e9, frequencies,
+                                                      partial_gain, nf, power, iip3);
+    CHECK(partial.overall == ReceiverRequirementStatus::Incomplete);
+}
+
 TEST_CASE("ReceiverRequirements validates the SNR limit", "[receiver_requirements]") {
     auto c = allConfigured();
     c.snr = ReceiverSNRLimit{10.0, 1.0e6};

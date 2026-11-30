@@ -219,7 +219,7 @@ std::string limitRange(const std::optional<double> &low, const std::optional<dou
 }
 
 void drawMetricRow(const char *label, const std::string &limit,
-                   const ReceiverMetricEvaluation &metric, const char *unit) {
+                   const ReceiverMetricEvaluation &metric, const char *unit, bool measured = true) {
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     ImGui::TextUnformatted(label);
@@ -229,9 +229,15 @@ void drawMetricRow(const char *label, const std::string &limit,
     else
         ImGui::TextUnformatted(limit.c_str());
     ImGui::TableNextColumn();
-    rf_view_ui::observedText(metric, unit);
+    if (measured)
+        rf_view_ui::observedText(metric, unit);
+    else
+        ImGui::TextDisabled("-");
     ImGui::TableNextColumn();
-    rf_view_ui::metricStatus(metric);
+    if (measured)
+        rf_view_ui::metricStatus(metric);
+    else
+        ImGui::TextDisabled("Budget prediction");
 }
 
 void drawEvaluation(const ReceiverRequirementsState &state,
@@ -278,7 +284,7 @@ void drawEvaluation(const ReceiverRequirementsState &state,
             "SNR",
             limitRange(config.snr ? std::optional<double>(config.snr->minimum_dB) : std::nullopt,
                        std::nullopt, "dB"),
-            result.snr, "dB");
+            result.snr, "dB", !config.snr || result.snr_measured);
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::TextUnformatted("Overall");
@@ -290,9 +296,9 @@ void drawEvaluation(const ReceiverRequirementsState &state,
     }
     if (config.output_power && !config.measurement_conditions.input_level_dBm)
         rf_view_ui::hint("Output power is measured only with an input level set in the form.");
-    if (config.snr)
-        rf_view_ui::hint("SNR is judged by the budget prediction; the measured view does not "
-                         "measure it.");
+    if (config.snr && !result.snr_measured)
+        rf_view_ui::hint("SNR is not measured here, so it is left out of the measured Overall. "
+                         "The Budget prediction judges it.");
 }
 
 void drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetModeResult *budget) {

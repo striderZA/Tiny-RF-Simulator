@@ -57,12 +57,12 @@ flowchart TD
 - **Pass** — full band coverage, at least one sample, and no violation.
 - **Not configured** — the metric's checkbox is off.
 
-**Overall** fails if any enabled metric fails, passes only if every enabled metric passes, and is otherwise incomplete.
+**Overall** covers the measured metrics: gain, noise figure, output power, and IIP3. It fails if any of them fails, passes only if every enabled one passes, and is otherwise incomplete. SNR and out-of-band points are left out; the Budget prediction judges them. A mode whose only limit is SNR has nothing measured to pass, so its Overall reads **Incomplete**.
 
 Two metrics have extra conditions:
 
 - **Output power** stays **Incomplete** until the mode has an **Input level**.
-- **SNR** never shows **Pass** in this view — the measured table has no SNR series, so an enabled SNR limit reads **Incomplete** here and is judged by the budget prediction instead.
+- **SNR** is not measured here. Its row shows **Budget prediction** instead of a status pill, and it is left out of the measured Overall, so an enabled SNR limit never blocks a **Pass**. The Budget prediction below judges SNR, and its Overall includes it.
 
 A freshly applied limit can read **Incomplete** for a moment while the measurement fills in.
 
