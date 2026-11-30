@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -385,7 +386,48 @@ std::string_view pinLabel(const std::vector<std::string> &labels, size_t index,
     return fallback;
 }
 
+// Plain-node chrome. ImNodes copies these colours at BeginNode. They are transparent, so the RF
+// body and frame drawn in drawNodes carry the look (node_graph/AGENTS.md, Local Contracts).
+constexpr ImU32 kClearColor = IM_COL32(0, 0, 0, 0);
+constexpr ImU32 kTitleTextColor = IM_COL32(230, 232, 240, 255);
+constexpr ImNodesCol kNodeChromeColors[] = {
+    ImNodesCol_NodeBackground,
+    ImNodesCol_NodeBackgroundHovered,
+    ImNodesCol_NodeBackgroundSelected,
+    ImNodesCol_NodeOutline,
+    ImNodesCol_TitleBar,
+    ImNodesCol_TitleBarHovered,
+    ImNodesCol_TitleBarSelected,
+};
+constexpr size_t kNodeChromeColorCount = std::size(kNodeChromeColors);
+constexpr float kBodyRounding = 4.0f;
+constexpr float kFrameRounding = 6.0f;
+
+// `color` with its alpha byte replaced (IM_COL32 keeps alpha in the top byte).
+ImU32 withAlpha(ImU32 color, unsigned alpha) { return (color & 0x00FFFFFFu) | (alpha << 24); }
 } // namespace
+
+void NodeGraphWidget::drawRfNodeBody(ImDrawList *dl, ImVec2 min, ImVec2 max, ImU32 accent,
+                                     bool hovered) {
+    dl->AddRectFilled(min, max, hovered ? kRfBodyFillHovered : kRfBodyFill, kBodyRounding);
+    dl->AddRect(min, max, withAlpha(accent, hovered ? 255u : 170u), kBodyRounding, 0, 1.0f);
+}
+
+void NodeGraphWidget::drawRfNodeFrame(ImDrawList *dl, ImVec2 min, ImVec2 max, float title_rule_y,
+                                      ImU32 accent, bool hovered, bool selected) {
+    if (selected) {
+        // Amber cue: a 2 px outline with a faint halo just outside it.
+        const ImVec2 pad(3.0f, 3.0f);
+        dl->AddRect(min - pad, max + pad, withAlpha(kRfSelectionCue, 80), kFrameRounding + 3.0f, 0,
+                    3.0f);
+        dl->AddRect(min, max, kRfSelectionCue, kFrameRounding, 0, 2.0f);
+    } else {
+        dl->AddRect(min, max, withAlpha(accent, hovered ? 255u : 150u), kFrameRounding, 0,
+                    hovered ? 1.5f : 1.0f);
+    }
+    const ImU32 rule = selected ? kRfSelectionCue : withAlpha(accent, hovered ? 255u : 140u);
+    dl->AddLine(ImVec2(min.x + 1.0f, title_rule_y), ImVec2(max.x - 1.0f, title_rule_y), rule, 1.0f);
+}
 
 void NodeGraphWidget::drawNodes() {
     // Clear screen position cache - will be repopulated for nodes drawn this frame.
@@ -418,9 +460,9 @@ void NodeGraphWidget::drawNodes() {
 
         const NodeKind kind = kindForLabel(node.label);
         const ImU32 color = static_cast<ImU32>(themeColor(kind));
-        // ImNodes copies TitleBar and NodeOutline in BeginNode, so push them first.
-        ImNodes::PushColorStyle(ImNodesCol_TitleBar, color);
-        ImNodes::PushColorStyle(ImNodesCol_NodeOutline, color);
+        // ImNodes copies its node chrome colours at BeginNode, so push the transparent base first.
+        for (ImNodesCol col : kNodeChromeColors)
+            ImNodes::PushColorStyle(col, kClearColor);
         ImNodes::BeginNode(node.node_id);
         m_registered_in_pool.insert(node.node_id);
         // A cache restore is not a user drag; reset both movement baselines.
@@ -452,9 +494,13 @@ void NodeGraphWidget::drawNodes() {
         // cannot widen the node past the body plus node padding.
         constexpr float BODY_W = 96.0f;
         constexpr float BODY_H = 64.0f;
+        const bool selected = ImNodes::IsNodeSelected(node.node_id);
         ImNodes::BeginNodeTitleBar();
         const std::string title = fitTitleToWidth(node.label, BODY_W);
+        ImGui::PushStyleColor(ImGuiCol_Text,
+                              selected ? NodeGraphWidget::kRfSelectionCue : kTitleTextColor);
         ImGui::TextUnformatted(title.c_str());
+        ImGui::PopStyleColor();
         ImNodes::EndNodeTitleBar();
 
         // Render part number subtitle
@@ -468,6 +514,9 @@ void NodeGraphWidget::drawNodes() {
         const float content_left = ImGui::GetCursorPosX();
         const ImVec2 body_center(body_origin.x + BODY_W * 0.5f, body_origin.y + BODY_H * 0.5f);
         ImDrawList *dl = ImGui::GetWindowDrawList();
+        const ImVec2 body_max = body_origin + ImVec2(BODY_W, BODY_H);
+        drawRfNodeBody(dl, body_origin, body_max, color,
+                       ImGui::IsMouseHoveringRect(body_origin, body_max));
         drawSchematicSymbol(dl, body_center, kind, color);
         ImGui::Dummy(ImVec2(BODY_W, BODY_H));
 
@@ -517,8 +566,15 @@ void NodeGraphWidget::drawNodes() {
         }
 
         ImNodes::EndNode();
-        ImNodes::PopColorStyle(); // NodeOutline
-        ImNodes::PopColorStyle(); // TitleBar
+        for (size_t i = 0; i < kNodeChromeColorCount; ++i)
+            ImNodes::PopColorStyle();
+        // Frame after EndNode, when the node rect is measured. The title rule sits in the gap
+        // above the body, so it spans the node width.
+        const ImVec2 node_min = ImNodes::GetNodeScreenSpacePos(node.node_id);
+        const ImVec2 node_max = node_min + ImNodes::GetNodeDimensions(node.node_id);
+        drawRfNodeFrame(ImGui::GetWindowDrawList(), node_min, node_max,
+                        body_origin.y - ImGui::GetStyle().ItemSpacing.y * 0.5f, color,
+                        ImGui::IsMouseHoveringRect(node_min, node_max), selected);
         m_cached_node_dimensions[node.node_id] = ImNodes::GetNodeDimensions(node.node_id);
     }
 }

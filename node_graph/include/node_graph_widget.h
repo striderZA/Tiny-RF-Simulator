@@ -169,6 +169,17 @@ class NodeGraphWidget {
     // shared 48x32 design box. Public so the geometry tests can measure the drawn vertices.
     static void drawSchematicSymbol(ImDrawList *dl, ImVec2 center, NodeKind kind, ImU32 color);
 
+    // Hand-drawn RF node chrome (node_graph/AGENTS.md, Local Contracts). Plain nodes draw these
+    // on the draw list in place of ImNodes' node box, title bar and outline.
+    static constexpr ImU32 kRfBodyFill = IM_COL32(18, 24, 34, 235);
+    static constexpr ImU32 kRfBodyFillHovered = IM_COL32(28, 36, 50, 245);
+    static constexpr ImU32 kRfSelectionCue = IM_COL32(255, 196, 64, 255);
+    // Filled body box with an accent border, drawn inside the node content.
+    static void drawRfNodeBody(ImDrawList *dl, ImVec2 min, ImVec2 max, ImU32 accent, bool hovered);
+    // Stroke-only node outline and title rule at `title_rule_y`; `selected` draws the amber cue.
+    static void drawRfNodeFrame(ImDrawList *dl, ImVec2 min, ImVec2 max, float title_rule_y,
+                                ImU32 accent, bool hovered, bool selected);
+
   private:
     const NodeGraphEngine &m_engine;
     NodeGraphWidgetActions m_actions;
