@@ -73,6 +73,10 @@ class AgentApi final : public IAgentCallExecutor {
     std::uint64_t epoch() const override;
     void noteProjectReplaced(AgentReplacementCause cause,
                              std::vector<std::string> undone_summaries = {});
+    // True while a resumable test-flow run holds live engine snapshots (an
+    // AgentServer test_flow_run slice between pumps). The app refuses a graph
+    // switch during that window; the flag is RAII on the run task.
+    bool flowRunActive() const { return m_flow_run_active > 0; }
     void setFlowRunBoundary(FlowRunBoundary boundary);
 
   private:
@@ -112,6 +116,9 @@ class AgentApi final : public IAgentCallExecutor {
     FlowRunBoundary m_run_boundary = RunFlowWithinBoundary;
     // A custom boundary keeps beginCall() on the same synchronous test seam.
     bool m_custom_flow_boundary = false;
+    // Live only while an AgentTestFlowRunTask exists (ctor → dtor covers
+    // completion, cancellation, and the server's exception teardown path).
+    int m_flow_run_active = 0;
     // Set when a test-flow run could not restore the circuit; while set, runs are refused.
     std::string m_flow_latch_message;
 };
