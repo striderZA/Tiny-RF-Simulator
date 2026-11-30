@@ -1174,3 +1174,59 @@ TEST_CASE("a failure reads as one sentence with its limit, worst value, and sett
     CHECK(rfBudgetFailureText(unpowered) ==
           "Gain min 5.00 dB: worst -inf dB at 250 Hz, set by stage 'LNA' (-inf dB).");
 }
+
+TEST_CASE("the setting stage is judged at the path's worst point, not each stage's own worst",
+          "[rf_budget][cascade][failures]") {
+    // The front stage dips to 6 dB at 2.0 GHz, below the 8 dB minimum there, but reads 10 dB at
+    // 1.0 GHz. The back stage is -10 dB at 1.0 GHz, so the path's worst point (0 dB at 1.0 GHz)
+    // is broken by the back stage, not the front one.
+    LibraryDir dir;
+    dir.writeFile("front.s2p", "# GHz S RI R 50\n"
+                               "1.0 0 0 3.1622777 0 0 0 0 0\n"
+                               "1.25 0 0 3.1622777 0 0 0 0 0\n"
+                               "1.5 0 0 3.1622777 0 0 0 0 0\n"
+                               "1.75 0 0 3.1622777 0 0 0 0 0\n"
+                               "2.0 0 0 1.9952623 0 0 0 0 0\n");
+    dir.writeFile("back.s2p", "# GHz S RI R 50\n"
+                              "1.0 0 0 0.31622777 0 0 0 0 0\n"
+                              "1.25 0 0 1.0 0 0 0 0 0\n"
+                              "1.5 0 0 1.0 0 0 0 0 0\n"
+                              "1.75 0 0 1.0 0 0 0 0 0\n"
+                              "2.0 0 0 1.0 0 0 0 0 0\n");
+    dir.writeDefinition(
+        "front.json",
+        amplifierDefinition(
+            "FRONT-1", {{"gain_dB", 10.0}, {"nf_dB", 3.0}, {"enable_nonlinear", false}},
+            nlohmann::json::array({{{"type", "s_parameters"}, {"path", "front.s2p"}}})));
+    dir.writeDefinition(
+        "back.json",
+        amplifierDefinition(
+            "BACK-1", {{"gain_dB", 0.0}, {"nf_dB", 3.0}, {"enable_nonlinear", false}},
+            nlohmann::json::array({{{"type", "s_parameters"}, {"path", "back.s2p"}}})));
+    ComponentLibrary library;
+    library.scan(dir.root().string());
+
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(libraryStage("FRONT", "amplifier", "FRONT-1"));
+    budget.stages.push_back(libraryStage("BACK", "amplifier", "BACK-1"));
+    budget.stages[1].inputs = {fromStage("FRONT")};
+    budget.outputs.push_back({"RX", "BACK", 0});
+    budget.modes.push_back(emptyRecord(1));
+
+    ReceiverRequirementsSet requirements = requirementSet();
+    requirements.modes[0].config->gain = ReceiverGainLimits{8.0, 100.0};
+
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    REQUIRE(evaluation.modes.size() == 1);
+    REQUIRE(evaluation.modes[0].cascades.size() == 1);
+    const RfBudgetCascade &cascade = evaluation.modes[0].cascades[0];
+    REQUIRE(cascade.verdict.gain.status == ReceiverRequirementStatus::Fail);
+
+    REQUIRE(cascade.failures.size() == 1);
+    const RfBudgetFailure &failure = cascade.failures[0];
+    CHECK(failure.worst_value == Approx(0.0).margin(1e-3));
+    CHECK(failure.worst_frequency_Hz == Approx(1.0e9).margin(1.0));
+    CHECK(failure.stage == "BACK");
+    CHECK(failure.stage_value == Approx(0.0).margin(1e-3));
+}

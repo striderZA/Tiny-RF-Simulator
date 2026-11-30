@@ -397,10 +397,11 @@ std::vector<double> outputSnrSeries(const RfBudgetStageResult &last,
     return snr;
 }
 
-// The worst in-band value on `side` and the frequency it sits at. NaN is no value.
+// The worst in-band value on a side, its frequency, and its grid index. NaN is no value.
 struct BandWorst {
     double value;
     double frequency_Hz;
+    std::size_t index;
 };
 
 std::optional<BandWorst> bandWorst(const std::vector<double> &frequencies,
@@ -416,7 +417,7 @@ std::optional<BandWorst> bandWorst(const std::vector<double> &frequencies,
             continue;
         if (!worst ||
             (side == RfBudgetLimitSide::Minimum ? value < worst->value : value > worst->value))
-            worst = BandWorst{value, frequency};
+            worst = BandWorst{value, frequency, i};
     }
     return worst;
 }
@@ -428,8 +429,9 @@ bool breaksLimit(double value, RfBudgetLimitSide side, double limit) {
 
 using StageValues = std::function<std::vector<double>(const RfBudgetStageResult &)>;
 
-// Records a band metric's failure on one side. The output's worst in-band value breaks `limit`;
-// the first stage whose own worst in-band value breaks it is the setting stage.
+// Records a band metric's failure on one side. The output's worst in-band value breaks `limit`.
+// The setting stage is the first whose cumulative value at that same frequency breaks it, so the
+// stage value and the worst value describe one point.
 void explainBandLimit(std::vector<RfBudgetFailure> &failures, const RfBudgetCascade &cascade,
                       const ReceiverRequirementsConfig &config, const char *metric,
                       const char *unit, RfBudgetLimitSide side, double limit,
@@ -446,13 +448,13 @@ void explainBandLimit(std::vector<RfBudgetFailure> &failures, const RfBudgetCasc
     failure.worst_value = worst->value;
     failure.worst_frequency_Hz = worst->frequency_Hz;
     for (const RfBudgetStageResult &stage : cascade.stages) {
-        const auto stage_worst = bandWorst(cascade.frequencies_Hz, valuesOf(stage),
-                                           config.band_start_Hz, config.band_stop_Hz, side);
-        if (stage_worst && breaksLimit(stage_worst->value, side, limit)) {
-            failure.stage = stage.stage;
-            failure.stage_value = stage_worst->value;
-            break;
-        }
+        const std::vector<double> values = valuesOf(stage);
+        if (worst->index >= values.size() || std::isnan(values[worst->index]) ||
+            !breaksLimit(values[worst->index], side, limit))
+            continue;
+        failure.stage = stage.stage;
+        failure.stage_value = values[worst->index];
+        break;
     }
     failures.push_back(std::move(failure));
 }

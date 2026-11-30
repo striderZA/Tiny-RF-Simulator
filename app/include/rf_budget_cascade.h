@@ -55,8 +55,9 @@ enum class RfBudgetLimitSide { Minimum, Maximum };
 
 // One limit a cascade fails. `worst_value` is the output's worst value on that side (OOB reports
 // suppression, not gain). `stage` is the first stage in path order whose cumulative value breaks
-// the limit, at its worst in-band value (an OOB point: at that point), and `stage_value` is that
-// value. A band metric names its worst in-band frequency; an OOB point names its own frequency.
+// the limit at the worst point (a band metric's worst frequency; an OOB point's own frequency), and
+// `stage_value` is that value. A band metric names its worst in-band frequency; an OOB point names
+// its own frequency.
 // `stage` is empty only if no stage breaks the limit, which a Fail verdict never leaves behind.
 struct RfBudgetFailure {
     std::string metric; // "Gain", "Noise figure", "Output power", "IIP3", "SNR", "OOB suppression"
