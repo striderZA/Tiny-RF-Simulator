@@ -70,6 +70,9 @@ class RfBudgetWidget {
     // The Mode overrides combo's labels in the last draw(), in requirements order. A label carries
     // "(budgeted)" when the budget holds a record for its mode. Test seam, like the rects above.
     const std::vector<std::string> &overrideModeLabels() const { return m_override_mode_labels; }
+    // The cascade's conditions line in the last draw(): the mode's input level and SNR bandwidth.
+    // Empty when the last draw showed no cascade. Test seam, like the rects above.
+    const std::string &cascadeConditions() const { return m_cascade_conditions; }
 
   private:
     enum class Modal { None, RenameStage, StageParams, RenameOutput };
@@ -114,4 +117,5 @@ class RfBudgetWidget {
     std::size_t m_cascade_mode = 0;
     std::size_t m_cascade_output = 0;
     int m_cascade_point = 0;
+    std::string m_cascade_conditions;
 };

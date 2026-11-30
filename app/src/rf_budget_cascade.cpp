@@ -865,3 +865,15 @@ std::string rfBudgetFailureText(const RfBudgetFailure &failure) {
     return text + ", set by stage '" + failure.stage + "' (" + formatValue(failure.stage_value) +
            " " + failure.unit + ").";
 }
+
+std::string rfBudgetConditionsText(const ReceiverRequirementsConfig &config) {
+    const std::optional<double> &level = config.measurement_conditions.input_level_dBm;
+    std::string text =
+        level ? "Input level " + formatValue(*level) + " dBm" : std::string("Input level not set");
+    if (config.snr)
+        text += ", SNR bandwidth " + formatFrequency(config.snr->bandwidth_Hz);
+    text += ".";
+    if (!level)
+        text += " Output power and SNR are not predicted.";
+    return text;
+}
