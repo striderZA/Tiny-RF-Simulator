@@ -42,6 +42,10 @@ class RfBudgetWidget {
         float params_button[4] = {}; // idealized source only
         float feed_combo[2][4] = {};
         bool feed_unfed[2] = {};
+        // The text drawn in the part combo (library source) and in each feed combo: the test
+        // seam for elision, since a headless frame has no popup or label lookup.
+        std::string part_preview;
+        std::string feed_preview[2];
         float rename_button[4] = {};
         float remove_button[4] = {};
     };

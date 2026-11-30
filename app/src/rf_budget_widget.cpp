@@ -29,7 +29,6 @@ constexpr const char *kParamsTitle = "Stage parameters";
 constexpr float kInputBlockWidth = 120.0f;
 constexpr float kStageBlockWidth = 240.0f;
 constexpr float kOutputBlockWidth = 240.0f;
-constexpr float kSourceComboWidth = 74.0f;
 // The cascade section's two selector combos; they share a line only when both
 // fit beside each other in the dock.
 constexpr float kCascadeModeComboWidth = 240.0f;
@@ -209,6 +208,31 @@ std::string elidedText(const std::string &text, float max_width) {
     while (!out.empty() && (static_cast<unsigned char>(out.back()) & 0xC0) == 0x80)
         out.pop_back();
     return out.empty() ? "..." : out + "...";
+}
+
+// The source combo's width: its widest label plus the frame padding on both sides and the
+// arrow. Sized from the labels, so "Idealized" is not cut and the width holds when the value
+// changes to "Library".
+float sourceComboWidth() {
+    const float widest =
+        std::max(ImGui::CalcTextSize("Idealized").x, ImGui::CalcTextSize("Library").x);
+    return widest + 2.0f * ImGui::GetStyle().FramePadding.x + ImGui::GetFrameHeight();
+}
+
+// A combo's preview text, elided to the combo's `combo_width` like a block name. The frame padding
+// and the arrow take their share; `suffix` (a port number) stays whole, and the name before it is
+// elided.
+std::string comboPreview(const std::string &name, const std::string &suffix, float combo_width) {
+    const float text_width =
+        combo_width - 2.0f * ImGui::GetStyle().FramePadding.x - ImGui::GetFrameHeight();
+    return elidedText(name, text_width - ImGui::CalcTextSize(suffix.c_str()).x) + suffix;
+}
+
+// The full text of an elided combo preview, as a tooltip while the combo is hovered (the block
+// names carry the same tooltip).
+void elidedPreviewTooltip(const std::string &shown, const std::string &full) {
+    if (shown != full && ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", full.c_str());
 }
 
 // One cascade cell. A NaN point is blank and carries a reason; an infinity is a real value
@@ -518,7 +542,7 @@ bool RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &li
         // Source, then the part picker (library) or the idealized params editor.
         const char *source_preview =
             stage.source == RfBudgetStageSource::Library ? "Library" : "Idealized";
-        ImGui::SetNextItemWidth(kSourceComboWidth);
+        ImGui::SetNextItemWidth(sourceComboWidth());
         if (ImGui::BeginCombo("##source", source_preview)) {
             if (ImGui::Selectable("Idealized", stage.source == RfBudgetStageSource::Idealized)) {
                 if (stage.source != RfBudgetStageSource::Idealized) {
@@ -541,9 +565,13 @@ bool RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &li
             const auto parts = library.byType(stage.type);
             ImGui::SameLine();
             ImGui::SetNextItemWidth(-FLT_MIN);
-            const char *part_preview =
-                stage.part_number.empty() ? "(choose part)" : stage.part_number.c_str();
-            if (ImGui::BeginCombo("##part", part_preview)) {
+            const std::string part_full =
+                stage.part_number.empty() ? "(choose part)" : stage.part_number;
+            const std::string part_preview =
+                comboPreview(part_full, "", ImGui::GetContentRegionAvail().x);
+            const bool part_open = ImGui::BeginCombo("##part", part_preview.c_str());
+            elidedPreviewTooltip(part_preview, part_full);
+            if (part_open) {
                 for (const ComponentDefinition *part : parts) {
                     if (!part)
                         continue;
@@ -556,6 +584,7 @@ bool RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &li
                 ImGui::EndCombo();
             }
             recordRect(rects.part_combo);
+            rects.part_preview = part_preview;
             if (parts.empty())
                 ImGui::TextDisabled("No %s parts in the library.",
                                     stageTypeLabel(stage.type).c_str());
@@ -577,11 +606,17 @@ bool RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &li
             ImGui::TextDisabled("in %zu", port);
             ImGui::SameLine();
             const std::optional<RfBudgetFeed> &feed = stage.inputs[port];
-            std::string preview = "Unfed";
+            std::string shown_name = "Unfed";
+            std::string suffix;
             if (feed && !feed->stage)
-                preview = "Budget input";
-            else if (feed)
-                preview = *feed->stage + " out " + std::to_string(feed->port);
+                shown_name = "Budget input";
+            else if (feed) {
+                shown_name = *feed->stage;
+                suffix = " out " + std::to_string(feed->port);
+            }
+            const std::string full = shown_name + suffix;
+            const std::string preview =
+                comboPreview(shown_name, suffix, ImGui::GetContentRegionAvail().x);
             // The unfed preview is drawn as a warning; the color is popped right after the
             // preview is drawn, so the popup's items keep the normal color and the style
             // stack stays balanced whichever way the combo call went (the same
@@ -591,6 +626,7 @@ bool RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &li
             ImGui::SetNextItemWidth(-FLT_MIN);
             const bool feed_open = ImGui::BeginCombo("##feed", preview.c_str());
             ImGui::PopStyleColor();
+            elidedPreviewTooltip(preview, full);
             if (feed_open) {
                 const auto options = feedOptions(budget, index);
                 const int current = feedOptionIndex(budget, index, feed);
@@ -605,6 +641,7 @@ bool RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &li
                 ImGui::EndCombo();
             }
             recordRect(rects.feed_combo[port < 2 ? port : 1]);
+            rects.feed_preview[port < 2 ? port : 1] = preview;
             if (!feed)
                 rects.feed_unfed[port < 2 ? port : 1] = true;
             ImGui::PopID();
