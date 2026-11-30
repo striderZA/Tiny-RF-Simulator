@@ -902,21 +902,26 @@ const std::vector<AgentToolDefinition> &agentToolCatalog() {
         tool(
             "circuit_get", "Get Circuit",
             "Read the current project circuit, component ids, topology, and editor-space positions "
-            "including the current canvas pan, probes, and network-analyzer settings.",
+            "including the current canvas pan, probes, network-analyzer settings, and the "
+            "project's graph records.",
             inputSchema(
                 properties({{"include_params", Json{{"type", "boolean"}, {"default", false}}}}), {},
                 Json{{"include_params", true}}),
             objectSchema(
-                properties({{"epoch", integerSchema("Circuit epoch.", 0)},
-                            {"revision", integerSchema("Project revision.", 0)},
-                            {"dirty", booleanSchema()},
-                            {"project_name", nullableSchema(stringSchema(
-                                                 "Project file stem, or null when untitled."))},
-                            {"components", arraySchema(circuitComponentSchema(true))},
-                            {"probes", arraySchema(probeEndpointSchema())},
-                            {"network_analyzer", networkAnalyzerPointsSchema()}}),
+                properties(
+                    {{"epoch", integerSchema("Circuit epoch.", 0)},
+                     {"revision", integerSchema("Project revision.", 0)},
+                     {"dirty", booleanSchema()},
+                     {"project_name",
+                      nullableSchema(stringSchema("Project file stem, or null when untitled."))},
+                     {"components", arraySchema(circuitComponentSchema(true))},
+                     {"probes", arraySchema(probeEndpointSchema())},
+                     {"network_analyzer", networkAnalyzerPointsSchema()},
+                     {"graphs", nullableSchema(arraySchema(stringSchema("Graph record name."), 0))},
+                     {"active_graph",
+                      nullableSchema(integerSchema("Index of the active graph in graphs.", 0))}}),
                 {"epoch", "revision", "dirty", "project_name", "components", "probes",
-                 "network_analyzer"}),
+                 "network_analyzer", "graphs", "active_graph"}),
             readOnlyAnnotations()),
         tool("component_get", "Get Component",
              "Read one component's parameters, ports, parameter metadata, and hover summary using "
@@ -939,6 +944,24 @@ const std::vector<AgentToolDefinition> &agentToolCatalog() {
                  {"epoch", "id", "type", "label", "params", "param_info", "inputs", "outputs",
                   "summary"}),
              readOnlyAnnotations()),
+        tool("circuit_switch_graph", "Switch Graph",
+             "Switch the live circuit to another stored graph record, using the epoch from the "
+             "latest circuit read. A switch advances the epoch and clears agent checkpoints. The "
+             "switch is refused while a test flow run is in progress (BUSY), or when the target "
+             "graph is already active (INVALID_ARGUMENT). Use circuit_get's graphs and "
+             "active_graph to pick the index.",
+             inputSchema(
+                 properties(
+                     {{"epoch", integerSchema("Epoch from the latest circuit read.", 0)},
+                      {"graph", integerSchema("Index into the graphs list from the latest circuit "
+                                              "read.",
+                                              0)}}),
+                 {"epoch", "graph"}, Json{{"epoch", 3}, {"graph", 1}}),
+             objectSchema(
+                 properties({{"epoch", integerSchema("Current circuit epoch.", 0)},
+                             {"active_graph", integerSchema("The now-active graph index.", 0)}}),
+                 {"epoch", "active_graph"}),
+             destructiveAnnotations()),
         tool("circuit_edit", "Edit Circuit",
              "Apply an ordered list of circuit operations using the epoch from the latest circuit "
              "read.",
@@ -1216,6 +1239,8 @@ const std::string &agentServerInstructions() {
         "root "
         "(Project default), never changes the circuit, and accepts no file paths. Save and load "
         "projects with project_save and project_load; loads need no unsaved changes. Other file "
-        "access is unavailable.";
+        "access is unavailable. The project may hold several named graph records; circuit_get "
+        "reports them in graphs with active_graph, and circuit_switch_graph switches the live "
+        "circuit to another record (it advances the epoch and clears agent checkpoints).";
     return instructions;
 }
