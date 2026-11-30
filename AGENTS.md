@@ -168,6 +168,15 @@ Link to the owning document instead of restating its rules or commands on anothe
 - `SpectrumAnalyzerEngine::binPowerComponents` maps tones into the same cells. A tone on a negative half-bin edge goes to the bin above (`floor(x + 0.5)`, with a 1e-9-bin float tolerance at the lower edge).
 - Even N puts DC on a half-bin tie, so a 0 Hz tone shows at +df/2. This is the accepted trade-off of the bin-centre convention.
 
+## Multiple Graphs Contract
+
+- A project holds named graph records (`GraphRecord { name, state }` in `GraphCollection { graphs, active }`, `app/include/graph_record.h`): the active graph runs live in the single `CircuitRuntime`; inactive graphs are inert serialized records. Only one graph ever has live engines. Graph data is per graph; receiver requirements and the RF budget stay app-level and top-level.
+- The project file is v2-additive (`kProjectVersion = 2`): `graphs: [{name, state}]` + `active_graph`; a file without `graphs` loads as one implicit `"Main"` record (`kDefaultGraphName`). A single default-`Main` collection still saves in the v1 top-level shape (`version: 1`), so existing consumers of the saved file stay byte-identical.
+- Switching: `ProjectSerializer::switchGraph(target)` captures the live graph, resets the graph scope, restores the target record, and advances the runtime epoch exactly once. The app-level wrapper `RfSimulatorApp::switchGraph(target)` owns the follow-ups: clears the undo history and editor selection (ids restart per graph), clears the save path, and notifies the agent host (`noteProjectReplaced(SwitchedGraph)`, the `switched_graph` cause the agent tools report), so agent checkpoints go stale. A pure switch is not an edit and does not dirty the project. A switch is refused while a test-flow run is in progress.
+- A component id is only valid within its graph. After a switch, ids restart and the agent sees only the new live graph; inactive components are invisible to every tool.
+- Graph management: the serializer's `addGraph`/`renameGraph`/`duplicateGraph`/`removeGraph` touch records only (`removeGraph` refuses removing the last record); the app-level `addGraph`/`renameGraph`/`duplicateGraph`/`deleteGraph` wrap them and mark the project dirty on success. `deleteGraph` additionally refuses while a test-flow run is in progress and, when the active record is removed, discards its live work and restores the next record with the switch follow-ups minus the capture. A refused switch keeps the graph bar combo on the previous record.
+- Details of the serializer paths, the switch sequence, and the graph bar live in [app/AGENTS.md](app/AGENTS.md); the agent surface (`circuit_get` `graphs`/`active_graph`, `circuit_switch_graph`) lives in [agent/AGENTS.md](agent/AGENTS.md).
+
 ## Agent Rules
 
 - Durable behavior change requested by the user: record it in the closest owning AGENTS.md, or here for global behavior.

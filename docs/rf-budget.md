@@ -2,7 +2,7 @@
 
 The RF Budget predicts what a receiver chain will do before you wire it. Open it from **View > RF Budget**. The View item toggles the dockable panel, its visibility persists between runs, and the panel opens in the [Utility Space](utility-views.md) group beside the main window.
 
-You describe the chain as a horizontal signal flow — the budget input on the left, one compact block per stage (amplifier, attenuator, filter, coax, equalizer, splitter, or RF switch), the outputs on the right — give one or more [requirement modes](receiver-requirements.md) a budget record, and the budget predicts each mode's gain, noise figure, output power, IIP3, SNR, and out-of-band suppression at every output, with a verdict per output.
+You describe the chain as a horizontal signal flow — the budget input on the left, one compact block per stage (Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), or Digital Step Attenuator), the outputs on the right — give one or more [requirement modes](receiver-requirements.md) a budget record, and the budget predicts each mode's gain, noise figure, output power, IIP3, SNR, and out-of-band suppression at every output, with a verdict per output.
 
 A budget **Pass** is a prediction, not a verification: the budget evaluates the component models without touching the live circuit. Confirm on the real circuit with the [Network Analyzer](network-analyzer.md) or a [power](power-meter.md) reading.
 
@@ -14,7 +14,7 @@ The **Signal chain** strip reads like the wiring it describes: a **Budget input*
 - Each block's **Type** list offers **Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), Digital Step Attenuator**.
 - **Source** picks **Idealized** or **Library**. An idealized stage edits its numbers through the **Params...** editor — each field starts at its default and an **Override** button sets it. A library stage instead picks a part from the [Component Library](component-library.md).
 - Each input port has its own feed combo right in the block: **Unfed** (drawn as a warning, since an unfed stage never reaches the cascade), the **Budget input**, or another stage's output. A splitter feeds all of its outputs; a switch follows its active throw.
-- **Rename...** and **Remove** act on the block. Removing a stage unfeds whatever it drove.
+- **Rename...** and **Remove** act on the block. **Remove** asks first, and removing a stage unfeds whatever it drove.
 
 The budget needs one stage fed from the budget input, every stage reachable from it, and no loops. Mixer stages are not supported. Up to 32 stages fit.
 
@@ -59,6 +59,7 @@ The **Cascade** section evaluates the selected mode:
 
 - Under the selectors, one line names the mode's **Input level** and **SNR bandwidth**, the values output power and SNR are predicted from. Without an input level the line reads amber, and output power and SNR are not predicted.
 - The **verdict strip** shows one pill per metric — **Overall, Gain, NF, Output power, IIP3, SNR, OOB** — for the selected output. Hover a header for its full name: NF is noise figure, OOB is out-of-band suppression. When the dock is narrower than the strip, it scrolls horizontally instead of clipping, so the SNR and OOB pills stay reachable.
+- **Overall** fails if any enabled metric fails, passes only if every enabled metric passes, and is otherwise **Incomplete**. Unlike the measured Overall on [Receiver Requirements](receiver-requirements.md), it counts SNR and out-of-band suppression.
 - Under the strip, each failed limit gets one red line: the limit (min or max with its unit), the output's worst value and the frequency where it sits, and the first stage whose cumulative value breaks the limit at that frequency. An out-of-band point names its own frequency and the suppression at that stage. The lines wrap rather than scroll.
 - **Worst case over the band** tabulates each stage's gain and noise figure, the cumulative gain and noise figure, level, and P1dB headroom as in-band minimum to maximum. It sits right under the failure lines, above the sweep, so the stage values need no scrolling past the plots.
 - The **Sweep** plots total gain and total noise figure across the band with the mode's requirement limits drawn as reference lines. They sit below the worst-case table. Each plot is at least 120 px tall, so at the default 760 x 800 px panel the two stacked plots run past the panel bottom and need scrolling.

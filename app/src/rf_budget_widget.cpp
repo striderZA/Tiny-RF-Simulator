@@ -23,6 +23,7 @@ namespace {
 constexpr const char *kRenameStageTitle = "Rename stage";
 constexpr const char *kRenameOutputTitle = "Rename output";
 constexpr const char *kParamsTitle = "Stage parameters";
+constexpr const char *kRemoveStageTitle = "Remove stage?";
 
 // Fixed signal-chain block widths. Fixed widths keep the left-to-right reading
 // stable at any dock width; the strip scrolls horizontally when they do not fit.
@@ -486,37 +487,29 @@ void RfBudgetWidget::drawSignalChain(RfBudget &budget, const ComponentLibrary &l
     recordRect(m_item_rects.input_block);
     arrow_y = rectMidY(m_item_rects.input_block);
 
-    bool removed = false;
     for (std::size_t index = 0; index < budget.stages.size(); ++index) {
         ImGui::SameLine();
         drawFlowArrow(arrow_y);
         ImGui::SameLine();
-        if (drawStageBlock(budget, library, index)) {
-            removed = true;
-            break;
-        }
+        drawStageBlock(budget, library, index);
         arrow_y = rectMidY(m_item_rects.stages[index].block);
     }
-
-    if (!removed) {
-        ImGui::SameLine();
-        drawFlowArrow(arrow_y);
-        ImGui::SameLine();
-    }
+    ImGui::SameLine();
+    drawFlowArrow(arrow_y);
+    ImGui::SameLine();
     drawOutputsBlock(budget);
 
     m_item_rects.chain_scroll_max_x = ImGui::GetScrollMaxX();
     ImGui::EndChild();
 }
 
-bool RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &library,
+void RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &library,
                                     std::size_t index) {
     RfBudgetStage &stage = budget.stages[index];
     StageRects &rects = m_item_rects.stages[index];
     ImGui::PushID(static_cast<int>(index));
 
     const std::string child_name = "budget_stage_" + std::to_string(index);
-    bool removed = false;
     if (ImGui::BeginChild(child_name.c_str(), ImVec2(kStageBlockWidth, 0.0f),
                           ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders)) {
         // Name, elided to the block; the tooltip carries the full name.
@@ -652,18 +645,16 @@ bool RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &li
         recordRect(rects.rename_button);
         ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
         if (ui::dangerSmallButton("Remove")) {
-            if (removeRfBudgetStage(budget, index)) {
-                m_error.clear();
-                markChanged();
-                removed = true;
-            }
+            // Removing a stage drops its feeds and outputs, so it asks first (drawModals).
+            m_remove_stage_name = stage.name;
+            m_modal = Modal::RemoveStage;
+            m_remove_stage_open_request = true;
         }
         recordRect(rects.remove_button);
     }
     ImGui::EndChild();
     recordRect(rects.block);
     ImGui::PopID();
-    return removed;
 }
 
 void RfBudgetWidget::drawOutputsBlock(RfBudget &budget) {
@@ -1471,6 +1462,40 @@ void RfBudgetWidget::drawModals(RfBudget &budget) {
                 }
             }
             ImGui::EndPopup();
+        }
+    } else if (m_modal == Modal::RemoveStage) {
+        if (m_remove_stage_open_request) {
+            ImGui::OpenPopup(kRemoveStageTitle);
+            m_remove_stage_open_request = false;
+        }
+        if (ImGui::BeginPopupModal(kRemoveStageTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::Text("Remove stage \"%s\"?", m_remove_stage_name.c_str());
+            ImGui::TextDisabled("Stages it feeds become unfed; its outputs and overrides go.");
+            if (ImGui::Button("Keep stage", ImVec2(120.0f, 0.0f))) {
+                m_modal = Modal::None;
+                ImGui::CloseCurrentPopup();
+            }
+            recordRect(m_item_rects.stage_remove_keep);
+            ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
+            if (ui::dangerButton("Remove stage", ImVec2(120.0f, 0.0f))) {
+                // Matched by name, so the stage removed is the one the popup named.
+                for (std::size_t index = 0; index < budget.stages.size(); ++index) {
+                    if (budget.stages[index].name != m_remove_stage_name)
+                        continue;
+                    if (removeRfBudgetStage(budget, index)) {
+                        m_error.clear();
+                        markChanged();
+                    }
+                    break;
+                }
+                m_modal = Modal::None;
+                ImGui::CloseCurrentPopup();
+            }
+            recordRect(m_item_rects.stage_remove_confirm);
+            ImGui::EndPopup();
+        } else {
+            // Escape or a click outside closes the popup; the stage stays.
+            m_modal = Modal::None;
         }
     }
 }

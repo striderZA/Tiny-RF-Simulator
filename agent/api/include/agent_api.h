@@ -82,6 +82,7 @@ class AgentApi final : public IAgentCallExecutor {
   private:
     friend AgentToolResult executeCircuitReadTool(const AgentApi &, const AgentCall &);
     friend AgentToolResult executeComponentReadTool(const AgentApi &, const AgentCall &);
+    friend AgentToolResult executeCircuitSwitchGraphTool(const AgentApi &, const AgentCall &);
     friend AgentToolResult executeComponentTypesTool(const AgentApi &, const AgentCall &);
     friend AgentToolResult executeLibrarySearchTool(const AgentApi &, const AgentCall &);
     friend AgentToolResult executeLibraryCreateTool(const AgentApi &, const AgentCall &);

@@ -30,7 +30,7 @@ The rows reflow to the dock: a row holds as many fields as fit with their labels
 
 Edits are a draft until you click **Apply requirements**; **Cancel** restores the applied values. A refusal appears in red under the button — for example, an output-power or SNR limit needs an input level first. While a draft is pending, the mode controls are disabled until you apply or cancel. Applying with every metric off clears the mode's configuration.
 
-In a wide dock (about 980 px of content width or more), the limits form and the measured results sit side by side, so the verdict stays in view while you edit; the results pane shows a note while a draft is pending and returns with **Apply requirements** or **Cancel**.
+In a wide dock (about 980 px of content width or more), the limits form and the measured results sit side by side, so the verdict stays in view while you edit; in a narrow dock the results sit below the form. Either way the results keep showing the applied limits while a draft is pending, in neutral colours under a note, until you click **Apply requirements** or **Cancel**.
 
 ## Out-of-band suppression
 
@@ -59,7 +59,7 @@ flowchart TD
 - **Pass** — full band coverage, at least one sample, and no violation.
 - **Not configured** — the metric's checkbox is off.
 
-**Overall** covers the measured metrics: gain, noise figure, output power, and IIP3. It fails if any of them fails, passes only if every enabled one passes, and is otherwise incomplete. SNR and out-of-band points are left out; the Budget prediction judges them. A mode whose only limit is SNR has nothing measured to pass, so its Overall reads **Incomplete**.
+**Overall** covers the measured gain, noise-figure, output-power, and IIP3 metrics. It fails if any enabled one fails, passes only if every enabled one passes, and is otherwise **Incomplete**. SNR and out-of-band points are not part of it: the Budget prediction judges them (see the SNR note below and [Out-of-band suppression](#out-of-band-suppression)). A mode whose only limit is SNR has nothing measured to pass, so its Overall reads **Incomplete**.
 
 Two metrics have extra conditions:
 

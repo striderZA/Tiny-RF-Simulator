@@ -38,6 +38,9 @@ class AppAgentHost final : public IAgentHost {
         std::function<std::optional<std::string>()> project_name;
         std::function<std::optional<std::string>()> project_path;
         std::function<bool(const std::string &)> save_project;
+        // Graph records for the agent surface: names + active index, and the app-level switch.
+        std::function<AgentGraphList()> graph_list;
+        std::function<bool(int)> switch_graph;
         std::function<AgentProjectLoadResult(const std::string &)> load_project;
         std::function<std::vector<std::string>()> saved_project_data_files;
         std::function<ReceiverRequirementsSet()> receiver_requirements;
@@ -68,6 +71,8 @@ class AppAgentHost final : public IAgentHost {
     std::array<float, 2> nodeEditorSpacePosition(int graph_node_id) const override;
     bool setNodeEditorSpacePosition(int graph_node_id, std::array<float, 2> position) override;
     bool appModalOpen() const override;
+    std::optional<AgentGraphList> graphList() const override;
+    bool switchToGraph(int index) override;
     std::optional<std::string> projectName() const override;
     std::optional<std::string> projectPath() const override;
     std::optional<std::string> componentLibraryRoot(std::string_view scope) const override;

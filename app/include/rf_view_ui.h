@@ -72,11 +72,16 @@ inline void tag(const char *text, const ImVec4 &color, bool dot) {
     ImGui::Dummy(size);
 }
 
-// A status pill; a tooltip is shown on hover when `tooltip` is non-null.
-inline void statusBadge(ReceiverRequirementStatus status, const char *tooltip = nullptr) {
+// A status pill; a tooltip is shown on hover when `tooltip` is non-null. `neutral` draws the
+// pill in the disabled text colour, so results for the applied limits read as unverified while a
+// draft is pending.
+inline void statusBadge(ReceiverRequirementStatus status, const char *tooltip = nullptr,
+                        bool neutral = false) {
     const bool dot =
         status == ReceiverRequirementStatus::Pass || status == ReceiverRequirementStatus::Fail;
-    tag(statusText(status), statusColor(status), dot);
+    const ImVec4 color =
+        neutral ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : statusColor(status);
+    tag(statusText(status), color, dot);
     if (tooltip && ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", tooltip);
 }
@@ -172,11 +177,11 @@ inline void observedText(const ReceiverMetricEvaluation &metric, const char *uni
 }
 
 // A status pill that also explains its worst case on hover.
-inline void metricStatus(const ReceiverMetricEvaluation &metric) {
+inline void metricStatus(const ReceiverMetricEvaluation &metric, bool neutral = false) {
     std::string tooltip;
     if (metric.observed_min && metric.observed_max)
         tooltip = "Worst case: " + rangeText(*metric.observed_min, *metric.observed_max);
-    statusBadge(metric.status, tooltip.empty() ? nullptr : tooltip.c_str());
+    statusBadge(metric.status, tooltip.empty() ? nullptr : tooltip.c_str(), neutral);
 }
 
 inline void sectionHeader(const char *label) {

@@ -68,6 +68,10 @@ class RfBudgetWidget {
         float band_summary_bottom_y = 0.0f;
         float sweep_top_y = 0.0f;
         float sweep_bottom_y = 0.0f;
+        // The Remove stage popup's Keep and Remove buttons while it is open; zero otherwise.
+        // Test seam, like the rects above.
+        float stage_remove_keep[4] = {};
+        float stage_remove_confirm[4] = {};
         std::vector<StageRects> stages;
     };
     const ItemRects &lastItemRects() const { return m_item_rects; }
@@ -79,7 +83,7 @@ class RfBudgetWidget {
     const std::string &cascadeConditions() const { return m_cascade_conditions; }
 
   private:
-    enum class Modal { None, RenameStage, StageParams, RenameOutput };
+    enum class Modal { None, RenameStage, StageParams, RenameOutput, RemoveStage };
 
     void drawToolbar(RfBudget &budget);
     void drawStatus(RfBudget &budget, const RfBudgetEvaluation &evaluation);
@@ -87,7 +91,7 @@ class RfBudgetWidget {
     // outputs block. Stages read left to right in table order; the strip scrolls
     // horizontally when the dock is narrower than the chain.
     void drawSignalChain(RfBudget &budget, const ComponentLibrary &library);
-    bool drawStageBlock(RfBudget &budget, const ComponentLibrary &library, std::size_t index);
+    void drawStageBlock(RfBudget &budget, const ComponentLibrary &library, std::size_t index);
     void drawOutputsBlock(RfBudget &budget);
     void drawOverrides(RfBudget &budget, const ReceiverRequirementsSet &requirements);
     void drawCascade(const RfBudget &budget, const ReceiverRequirementsSet &requirements,
@@ -108,6 +112,11 @@ class RfBudgetWidget {
     Modal m_modal = Modal::None;
     std::size_t m_modal_stage = 0;
     std::size_t m_modal_output = 0;
+    // The stage the open Remove stage popup would delete, matched by name when confirmed so a
+    // chain changed meanwhile never removes a different stage.
+    std::string m_remove_stage_name;
+    // Set by the stage's Remove button; drawModals opens the popup later in the same frame.
+    bool m_remove_stage_open_request = false;
     std::array<char, 96> m_name_buffer{};
     std::string m_error;
     ItemRects m_item_rects;
