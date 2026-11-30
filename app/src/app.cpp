@@ -800,10 +800,30 @@ void RfSimulatorApp::drawGraphBar() {
     if (collection.active < 0 || collection.active >= static_cast<int>(collection.graphs.size()))
         return;
 
+    // ImNodes hosts the canvas in a child window opened by BeginNodeEditor();
+    // ImGui paints a parent window's list before its children, so anything
+    // drawn into the parent at the same rows is covered and never receives
+    // mouse input. The bar is therefore its own overlay window pinned to the
+    // Node Editor's content top: a later window paints above the canvas and
+    // wins hover, covering the canvas' top strip, which keeps its full area.
+    ImGuiWindow *editor_window = ImGui::FindWindowByName("Node Editor");
+    if (editor_window == nullptr)
+        return;
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const ImVec2 bar_pos(editor_window->Pos.x + style.WindowPadding.x,
+                         editor_window->Pos.y + style.WindowPadding.y);
+    ImGui::SetNextWindowPos(bar_pos);
+    ImGui::SetNextWindowSize(ImVec2(editor_window->Size.x - 2.0f * style.WindowPadding.x, 0.0f));
+    constexpr ImGuiWindowFlags bar_flags =
+        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    if (!ImGui::Begin("##graph_bar", nullptr, bar_flags))
+        return;
+
     // The combo labels each item by its record's name. Selecting a different
     // entry switches graphs; a refused switch moves the highlight back on the
     // next frame because the cached preview reads the live active index.
-    const int previous = collection.active;
     if (ImGui::BeginCombo("##graph_select", collection.graphs[collection.active].name.c_str())) {
         for (int index = 0; index < static_cast<int>(collection.graphs.size()); ++index) {
             const bool selected = index == collection.active;
@@ -812,8 +832,6 @@ void RfSimulatorApp::drawGraphBar() {
         }
         ImGui::EndCombo();
     }
-    if (collection.active != previous)
-        return; // a switch happened: skip the row until the next frame
 
     // Name field feeding Add/Rename.
     ImGui::PushID("graph_name");
@@ -889,6 +907,7 @@ void RfSimulatorApp::drawGraphBar() {
         }
         ImGui::EndPopup();
     }
+    ImGui::End();
 }
 
 void RfSimulatorApp::requestTutorial() {
