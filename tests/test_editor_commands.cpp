@@ -340,6 +340,67 @@ TEST_CASE_METHOD(ImGuiFixture, "App test commands share the editor's side effect
     std::filesystem::remove(path);
 }
 
+TEST_CASE_METHOD(ImGuiFixture, "Graph management app wrappers follow the dirty contract",
+                 "[editor_commands][app][graphs]") {
+    RfSimulatorApp app;
+    app.newProject();
+    CHECK(app.addGraph("Spare"));
+    CHECK(app.renameGraph(1, "Renamed"));
+    CHECK(app.duplicateGraph(0, "Copy"));
+    CHECK(app.isDirty()); // collection mutations are project edits
+
+    // A pure switch never dirties the project and never claims a clean point.
+    const auto saved_revision = app.projectRevision();
+    CHECK(app.switchGraph(1));
+    CHECK(app.projectRevision() == saved_revision);
+    CHECK(app.isDirty());
+
+    // Saving refuses while more than one graph record exists.
+    const std::string path = tempProjectPath("graphs_dirty");
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    CHECK_FALSE(app.saveProject(path));
+    CHECK_FALSE(std::filesystem::exists(path, ec));
+
+    // Back to a single graph: the save adopts it and marks clean.
+    CHECK(app.deleteGraph(2));
+    CHECK(app.deleteGraph(1)); // not the active one: no live work discarded
+    CHECK(app.saveProject(path));
+    CHECK_FALSE(app.isDirty());
+    // The collection is back to one record, active at 0: switching to it is
+    // the already-active refusal, which leaves the clean state alone.
+    CHECK_FALSE(app.switchGraph(0));
+    CHECK_FALSE(app.isDirty());
+    std::filesystem::remove(path, ec);
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "Deleting the active graph discards its live work",
+                 "[editor_commands][app][graphs]") {
+    RfSimulatorApp app;
+    app.newProject();
+    auto *generator = app.testCreateComponent("generator", 10101);
+    REQUIRE(generator != nullptr);
+    CHECK(app.addGraph("Spare"));
+    CHECK(app.renameGraph(1, "Renamed"));
+    const nlohmann::json renamed_state =
+        app.testProjectSerializer().graphCollection().graphs[1].state;
+    const auto epoch_before = app.testProjectEpoch();
+
+    // Deleting the active record activates the next one; the discarded work
+    // must not leak into the surviving records and the app-level follow-ups
+    // run like a switch (history cleared, selection cleared, epoch bumped).
+    CHECK(app.deleteGraph(0));
+    CHECK(app.componentCount() == 0); // the next record was empty: live work is gone
+    CHECK_FALSE(app.testEditorCommands().canUndo());
+    CHECK(app.testProjectEpoch() == epoch_before + 1); // the switch follow-ups ran
+    const GraphCollection &collection = app.testProjectSerializer().graphCollection();
+    CHECK(collection.active == 0);
+    CHECK(collection.graphs[0].name == "Renamed");
+    CHECK(collection.graphs[0].state == renamed_state); // no discarded work leaked in
+    std::error_code ec;
+    std::filesystem::remove(tempProjectPath("graphs_dirty"), ec);
+}
+
 TEST_CASE_METHOD(ImGuiFixture, "Project load and New rebuild PFB views from the circuit",
                  "[editor_commands][app]") {
     const std::string path = tempProjectPath("pfb_views");
