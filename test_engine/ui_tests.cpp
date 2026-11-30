@@ -5874,4 +5874,66 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const auto browse = ctx->ItemInfo("Browse...", ImGuiTestOpFlags_NoError);
         IM_CHECK(browse.ID != 0);
     };
+
+    // TRS-2 step 3: the node editor header hosts a graph combo plus
+    // Add/Rename/Delete/Duplicate. A pure switch leaves the project dirty
+    // state exactly as it was; a collection edit marks it dirty.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "node_graph_graph_bar");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        RfSimulatorApp &app = *s_app;
+        app.newProject();
+        const std::uint64_t revision = app.projectRevision();
+        IM_CHECK(!app.isDirty());
+
+        ctx->Yield(3);
+        // The bar sits at the top of the Node Editor window.
+        ctx->SetRef("Node Editor");
+        IM_CHECK(ctx->ItemExists("##graph_select"));
+        IM_CHECK(ctx->ItemExists("Add"));
+        IM_CHECK(ctx->ItemExists("Rename"));
+        IM_CHECK(ctx->ItemExists("Duplicate"));
+        IM_CHECK(ctx->ItemExists("Delete"));
+
+        // Typing a name and pressing Add appends a record and dirties the project.
+        ctx->ItemInputValue("##name", "Spare");
+        ctx->ItemClick("Add");
+        ctx->Yield(2);
+        IM_CHECK_EQ(app.graphCollection().graphs.size(), 2);
+        IM_CHECK_EQ(std::string(app.graphCollection().graphs[1].name), "Spare");
+        IM_CHECK(app.isDirty());
+        IM_CHECK(app.projectRevision() > revision);
+
+        // A pure switch through the combo leaves the revision exactly as it was.
+        const std::uint64_t before_switch = app.projectRevision();
+        ctx->ComboClick("##graph_select/Spare");
+        ctx->Yield(2);
+        IM_CHECK_EQ(app.graphCollection().active, 1);
+        IM_CHECK_EQ(app.componentCount(), 0);
+        IM_CHECK_EQ(app.projectRevision(), before_switch);
+
+        // Rename through the modal: Cancel keeps the name.
+        ctx->ItemClick("Rename");
+        ctx->Yield(2);
+        IM_CHECK(ctx->ItemExists("Rename graph?/Cancel"));
+        ctx->ItemClick("Rename graph?/Cancel");
+        ctx->Yield(2);
+        IM_CHECK_EQ(std::string(app.graphCollection().graphs[1].name), "Spare");
+
+        // Delete confirms first: Keep graph leaves the record.
+        ctx->ItemClick("Delete");
+        ctx->Yield(2);
+        IM_CHECK(ctx->ItemExists("Delete graph?/Keep graph"));
+        ctx->ItemClick("Delete graph?/Keep graph");
+        ctx->Yield(2);
+        IM_CHECK_EQ(app.graphCollection().graphs.size(), 2);
+
+        // Confirming the delete removes the active record (its live work is
+        // discarded by the confirmation).
+        ctx->ItemClick("Delete");
+        ctx->Yield(2);
+        ctx->ItemClick("Delete graph?/Delete");
+        ctx->Yield(2);
+        IM_CHECK_EQ(app.graphCollection().graphs.size(), 1);
+        IM_CHECK(app.isDirty());
+    };
 }
