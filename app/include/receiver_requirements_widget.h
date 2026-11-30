@@ -35,6 +35,11 @@ class ReceiverRequirementsWidget {
     // pixels; 0 when every word fits. ImGui breaks lines only at spaces, so an overhanging
     // word is clipped whatever the wrap. Test seam.
     float measuredResultWordOverhang() const { return m_measured_word_overhang_px; }
+    // The Mode combo's labels in the last draw(), in requirements order, and the preview it shows.
+    // A label carries "(budgeted)" when the `records` passed to draw() hold a record for its mode.
+    // Test seam, like the rects above.
+    const std::vector<std::string> &modeLabels() const { return m_mode_labels; }
+    const std::string &modePreview() const { return m_mode_preview; }
 
   private:
     struct OobRow {
@@ -62,6 +67,8 @@ class ReceiverRequirementsWidget {
     std::vector<OobRow> m_oob_rows;
     float m_measured_result_height = 0.0f;
     float m_measured_word_overhang_px = 0.0f;
+    std::vector<std::string> m_mode_labels;
+    std::string m_mode_preview;
     ReceiverRequirementsSet m_snapshot;
     std::size_t m_name_selected = 0;
     bool m_gain_enabled = false;

@@ -67,6 +67,9 @@ class RfBudgetWidget {
         std::vector<StageRects> stages;
     };
     const ItemRects &lastItemRects() const { return m_item_rects; }
+    // The Mode overrides combo's labels in the last draw(), in requirements order. A label carries
+    // "(budgeted)" when the budget holds a record for its mode. Test seam, like the rects above.
+    const std::vector<std::string> &overrideModeLabels() const { return m_override_mode_labels; }
 
   private:
     enum class Modal { None, RenameStage, StageParams, RenameOutput };
@@ -105,6 +108,7 @@ class RfBudgetWidget {
     bool m_initialized = false;
     std::size_t m_last_requirements_selected = 0;
     std::size_t m_override_mode = 0;
+    std::vector<std::string> m_override_mode_labels;
     std::size_t m_override_stage = 0;
     std::size_t m_override_key = 0;
     std::size_t m_cascade_mode = 0;

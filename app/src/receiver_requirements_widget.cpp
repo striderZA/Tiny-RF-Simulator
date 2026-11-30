@@ -43,8 +43,9 @@ constexpr float kLeftPaneMinWidth = 460.0f;
 const char *const kNoModesHint =
     "Type a name in Mode name, then choose Add mode to define the first mode.";
 
-constexpr const char *kNotBudgetedHint =
-    "Not budgeted for this mode. Use View > RF Budget's Budget this mode button.";
+// The budget-state hint: the shared sentence, then the action that sets the budget.
+const std::string kNotBudgetedHint =
+    std::string(rf_view_ui::kNotBudgetedLead) + " Use View > RF Budget's Budget this mode button.";
 
 // The frame width of a numeric field: its floor, or the sample's measured width plus the frame
 // padding in the current font, whichever is wider.
@@ -347,11 +348,11 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
     }
     rf_view_ui::sectionHeader("Budget prediction");
     if (!budget) {
-        rf_view_ui::hint(kNotBudgetedHint);
+        rf_view_ui::hint(kNotBudgetedHint.c_str());
         return 0.0f;
     }
     if (budget->status == RfBudgetModeStatus::NotBudgeted) {
-        rf_view_ui::hint(kNotBudgetedHint);
+        rf_view_ui::hint(kNotBudgetedHint.c_str());
         return 0.0f;
     }
     if (budget->cascades.empty())
@@ -542,14 +543,17 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
                                                  3.0f * style.ItemSpacing.x));
     const ImVec2 selector_pos = ImGui::GetCursorScreenPos();
     const float content_right = selector_pos.x + selector_row_width;
-    const std::string preview = has_modes ? comboLabel(set, records, selected_index) : "No modes";
+    m_mode_labels.clear();
+    for (std::size_t index = 0; index < set.modes.size(); ++index)
+        m_mode_labels.push_back(comboLabel(set, records, index));
+    m_mode_preview = has_modes ? m_mode_labels[selected_index] : "No modes";
     ImGui::SetNextItemWidth(selector_width);
-    if (ImGui::BeginCombo("Mode", preview.c_str())) {
+    if (ImGui::BeginCombo("Mode", m_mode_preview.c_str())) {
         for (std::size_t index = 0; index < set.modes.size(); ++index) {
             ImGui::PushID(static_cast<int>(index));
             const bool selected = index == selected_index;
             // Choosing a mode changes the view, not the project, so nothing is marked dirty.
-            const std::string label = comboLabel(set, records, index);
+            const std::string label = m_mode_labels[index];
             if (ImGui::Selectable(label.c_str(), selected) && !selected &&
                 selectReceiverRequirementsMode(set, index))
                 resetDraft(set);

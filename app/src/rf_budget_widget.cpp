@@ -710,12 +710,15 @@ void RfBudgetWidget::drawOverrides(RfBudget &budget, const ReceiverRequirementsS
     }
     m_override_mode = std::min(m_override_mode, requirements.modes.size() - 1);
     ImGui::SetNextItemWidth(240.0f);
-    const std::string override_preview = modeLabel(requirements, budget, m_override_mode);
+    m_override_mode_labels.clear();
+    for (std::size_t index = 0; index < requirements.modes.size(); ++index)
+        m_override_mode_labels.push_back(modeLabel(requirements, budget, index));
+    const std::string &override_preview = m_override_mode_labels[m_override_mode];
     if (ImGui::BeginCombo("Mode##override_mode", override_preview.c_str())) {
         for (std::size_t index = 0; index < requirements.modes.size(); ++index) {
             ImGui::PushID(static_cast<int>(index));
             const bool selected = index == m_override_mode;
-            const std::string label = modeLabel(requirements, budget, index);
+            const std::string label = m_override_mode_labels[index];
             if (ImGui::Selectable(label.c_str(), selected) && !selected) {
                 m_override_mode = index;
                 m_override_stage = 0;
@@ -943,7 +946,9 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
         return;
     }
     if (mode->status == RfBudgetModeStatus::NotBudgeted) {
-        rf_view_ui::hint("Not budgeted for this mode. Add a record in Mode overrides above.");
+        const std::string hint =
+            std::string(rf_view_ui::kNotBudgetedLead) + " Add a record in Mode overrides above.";
+        rf_view_ui::hint(hint.c_str());
         return;
     }
     if (mode->cascades.empty()) {
