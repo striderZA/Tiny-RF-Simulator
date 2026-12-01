@@ -29,6 +29,7 @@
 #include <fstream>
 #include <functional>
 #include <imnodes.h>
+#include <set>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -797,6 +798,146 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(2);
     };
 
+    // TRS-20: the Edit menu carries the canvas edit commands through the widget's shared
+    // dispatch. The case drives Duplicate, Delete, Select All, Align, Distribute and Snap
+    // Selection to Grid from the menu and keeps the circuit observable after each step.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "edit_menu_node_commands");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        NodeGraphWidget &widget = s_app->testGraphWidget();
+        // Components already on the shared fixture are not this test's; the teardown keeps
+        // them and removes only what this case created.
+        const std::set<int> pre_existing = [&] {
+            std::set<int> ids;
+            for (auto *engine : s_app->testComponents().all())
+                ids.insert(engine->graphNodeId());
+            return ids;
+        }();
+        IComponentEngine *component = s_app->testCreateComponent("amplifier", 9912);
+        IM_CHECK(component != nullptr);
+        if (!component)
+            return;
+        const int node = component->graphNodeId();
+        IComponentEngine *other = s_app->testCreateComponent("generator", 9913);
+        IM_CHECK(other != nullptr);
+        if (!other)
+            return;
+        const int other_node = other->graphNodeId();
+        ctx->Yield(4); // let imnodes register both nodes in the pool
+
+        // Menu Delete without a selection is disabled; with the node selected it removes it,
+        // as the canvas's Delete key does (one undo record).
+        ImNodes::EditorContextSet(widget.context());
+        ImNodes::ClearNodeSelection();
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("Edit");
+        ctx->Yield(2);
+        const ImGuiTestItemInfo delete_item = findMenuItem(ctx, "Delete");
+        IM_CHECK(delete_item.ID != 0);
+        IM_CHECK((delete_item.ItemFlags & ImGuiItemFlags_Disabled) != 0);
+        ctx->KeyPress(ImGuiKey_Escape);
+
+        ImNodes::EditorContextSet(widget.context());
+        ImNodes::ClearNodeSelection();
+        ImNodes::SelectNode(node);
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("Edit");
+        ctx->Yield(2);
+        const ImGuiTestItemInfo delete_selected = findMenuItem(ctx, "Delete");
+        IM_CHECK(delete_selected.ID != 0);
+        IM_CHECK((delete_selected.ItemFlags & ImGuiItemFlags_Disabled) == 0);
+        if (delete_selected.ID != 0)
+            ctx->ItemClick(delete_selected.ID);
+        ctx->Yield(2);
+        IM_CHECK(s_app->testComponents().find(node) == nullptr);
+
+        // Undo takes the removal back, then the node is duplicated from the menu.
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+        ctx->Yield(2);
+        IM_CHECK(s_app->testComponents().find(node) != nullptr);
+
+        ImNodes::EditorContextSet(widget.context());
+        ImNodes::ClearNodeSelection();
+        ImNodes::SelectNode(node);
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("Edit");
+        ctx->Yield(2);
+        const ImGuiTestItemInfo duplicate_item = findMenuItem(ctx, "Duplicate");
+        IM_CHECK(duplicate_item.ID != 0);
+        IM_CHECK((duplicate_item.ItemFlags & ImGuiItemFlags_Disabled) == 0);
+        const std::size_t size_before_duplicate = s_app->testComponents().size();
+        if (duplicate_item.ID != 0)
+            ctx->ItemClick(duplicate_item.ID);
+        ctx->Yield(2);
+        IM_CHECK_EQ(s_app->testComponents().size(), size_before_duplicate + 1);
+        IM_CHECK_EQ(s_app->testEditorCommands().undoLabel(), "Duplicate Amplifier 9912");
+
+        // Select All selects both nodes through the menu, and aligning them clears the
+        // layout message (a two-node selection is refuse-free only when both are expanded).
+        ImNodes::EditorContextSet(widget.context());
+        ImNodes::ClearNodeSelection();
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("Edit");
+        ctx->Yield(2);
+        const ImGuiTestItemInfo select_all = findMenuItem(ctx, "Select All");
+        IM_CHECK(select_all.ID != 0);
+        IM_CHECK((select_all.ItemFlags & ImGuiItemFlags_Disabled) == 0);
+        if (select_all.ID != 0)
+            ctx->ItemClick(select_all.ID);
+        ctx->Yield(2);
+        IM_CHECK_EQ(widget.layoutSelectionCount(),
+                    static_cast<int>(s_app->testGraphEngine().nodes().size()));
+
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("Edit/Align");
+        ctx->Yield(2);
+        const ImGuiTestItemInfo align_left = findMenuItem(ctx, "Left");
+        IM_CHECK(align_left.ID != 0);
+        IM_CHECK((align_left.ItemFlags & ImGuiItemFlags_Disabled) == 0);
+        if (align_left.ID != 0)
+            ctx->ItemClick(align_left.ID);
+        ctx->Yield(2);
+        IM_CHECK(widget.layoutMessage().empty());
+
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("Edit/Distribute");
+        ctx->Yield(2);
+        const ImGuiTestItemInfo distribute = findMenuItem(ctx, "Horizontally");
+        IM_CHECK(distribute.ID != 0);
+        IM_CHECK((distribute.ItemFlags & ImGuiItemFlags_Disabled) == 0);
+        if (distribute.ID != 0)
+            ctx->ItemClick(distribute.ID);
+        ctx->Yield(2);
+        IM_CHECK(widget.layoutMessage().empty());
+
+        // Snap Selection to Grid keeps both nodes on the grid; nothing refuses.
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("Edit");
+        ctx->Yield(2);
+        const ImGuiTestItemInfo snap = findMenuItem(ctx, "Snap Selection to Grid");
+        IM_CHECK(snap.ID != 0);
+        IM_CHECK((snap.ItemFlags & ImGuiItemFlags_Disabled) == 0);
+        if (snap.ID != 0)
+            ctx->ItemClick(snap.ID);
+        ctx->Yield(2);
+        IM_CHECK(widget.layoutMessage().empty());
+
+        // Clean up: remove what this case created — the duplicate, then the two originals.
+        // Pre-existing fixture components stay untouched.
+        std::vector<int> created;
+        for (auto *engine : s_app->testComponents().all()) {
+            if (!pre_existing.count(engine->graphNodeId()))
+                created.push_back(engine->graphNodeId());
+        }
+        for (int id : created) {
+            if (id == node || id == other_node)
+                continue;
+            IM_CHECK(s_app->testRemoveComponent(id));
+            ctx->Yield(1);
+        }
+        IM_CHECK(s_app->testRemoveComponent(node));
+        IM_CHECK(s_app->testRemoveComponent(other_node));
+        ctx->Yield(2);
+    };
     // Settings > UI Font... opens the monospaced font picker. A family applies to the whole UI at
     // once and is saved (Windows app.ini); Default restores the built-in font. The case starts from
     // Default and writes the app.ini UiFont value it found back at the end.

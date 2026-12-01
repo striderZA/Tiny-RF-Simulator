@@ -229,9 +229,12 @@ void NodeGraphWidget::draw(const char *title, bool *p_open) {
     // Cleared before Begin: a frame that skips the editor (hidden or collapsed) paints no
     // notice, and noticeDrawList() must not report the previous frame's list.
     m_notice_draw_list = nullptr;
+    m_focused_last_frame = false;
     ImNodes::EditorContextSet(m_context);
 
     if (ImGui::Begin(title, p_open)) {
+        m_focused_last_frame = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows |
+                                                      ImGuiFocusedFlags_NoPopupHierarchy);
         setupDarkTheme();
         rebuildSynthMaps();
         rememberCollapsedSelection();
@@ -755,42 +758,18 @@ void NodeGraphWidget::handleContextMenu(bool editor_hovered) {
     }
 
     if (ImGui::BeginPopup("node_context_menu")) {
-        if (ImGui::MenuItem("Duplicate")) {
-            if (m_actions.duplicateComponent)
-                m_actions.duplicateComponent(m_context_menu_node);
-        }
-        if (ImGui::MenuItem("Remove")) {
-            if (m_actions.removeComponent)
-                m_actions.removeComponent(m_context_menu_node);
-        }
+        // Same dispatch the app's Edit menu uses (TRS-20), so the two surfaces stay in sync.
+        const auto edit_item = [this](const char *label, CanvasEditCommand command,
+                                      int context_node) {
+            if (ImGui::MenuItem(label, nullptr, false,
+                                canvasEditCommandAvailable(command, context_node)))
+                runCanvasEditCommand(command, context_node);
+        };
+        edit_item("Duplicate", CanvasEditCommand::Duplicate, m_context_menu_node);
+        edit_item("Remove", CanvasEditCommand::Remove, m_context_menu_node);
         ImGui::Separator();
-        // Layout acts on the selection, so it needs two or more selected nodes including the
-        // node that was clicked.
-        const bool can_layout =
-            layoutSelectionCount() >= 2 && ImNodes::IsNodeSelected(m_context_menu_node);
-        if (ImGui::BeginMenu("Align", can_layout)) {
-            if (ImGui::MenuItem("Left"))
-                alignSelection(AlignMode::Left);
-            if (ImGui::MenuItem("Right"))
-                alignSelection(AlignMode::Right);
-            if (ImGui::MenuItem("Top"))
-                alignSelection(AlignMode::Top);
-            if (ImGui::MenuItem("Bottom"))
-                alignSelection(AlignMode::Bottom);
-            ImGui::Separator();
-            if (ImGui::MenuItem("Centre on Vertical Line (same x)"))
-                alignSelection(AlignMode::CentreHorizontally);
-            if (ImGui::MenuItem("Centre on Horizontal Line (same y)"))
-                alignSelection(AlignMode::CentreVertically);
-            ImGui::EndMenu();
-        }
-        if (ImGui::BeginMenu("Distribute", can_layout)) {
-            if (ImGui::MenuItem("Horizontally"))
-                distributeSelection(DistributeAxis::Horizontal);
-            if (ImGui::MenuItem("Vertically"))
-                distributeSelection(DistributeAxis::Vertical);
-            ImGui::EndMenu();
-        }
+        drawAlignSubmenu(true, m_context_menu_node);
+        drawDistributeSubmenu(true, m_context_menu_node);
         const bool can_snap =
             layoutSelectionCount() >= 1 && ImNodes::IsNodeSelected(m_context_menu_node);
         if (ImGui::MenuItem("Snap selection to grid", nullptr, false, can_snap))
@@ -871,59 +850,65 @@ void NodeGraphWidget::handleNodeDeletion() {
                                 ImGuiFocusedFlags_NoPopupHierarchy) ||
         ImGui::GetIO().WantTextInput)
         return;
-    if (ImGui::IsKeyPressed(ImGuiKey_Delete)) {
-        // The removals below are individual commands, so the whole Delete is opened as one undo
-        // record; the guard closes it on every exit, including a throw from a callback.
-        const int num_selected_links = ImNodes::NumSelectedLinks();
-        const int num_selected = ImNodes::NumSelectedNodes();
-        struct EditGroupCloser {
-            const NodeGraphWidgetActions &actions;
-            bool opened;
-            ~EditGroupCloser() {
-                if (!opened || !actions.endEditGroup)
-                    return;
-                // A throw out of a destructor terminates the process, so the commit is guarded.
-                // A throw from capture() or diffSnapshots leaves the history's baseline
-                // un-advanced, so the delete's changes are absorbed into the next committed
-                // record; only a throw after the baseline advanced (in the push) loses them.
-                try {
-                    actions.endEditGroup();
-                } catch (const std::exception &error) {
-                    LOG_ERROR("Canvas delete: the edit record was not committed: %s", error.what());
-                } catch (...) {
-                    LOG_ERROR("Canvas delete: the edit record was not committed");
-                }
-            }
-        } closer{m_actions, false};
-        if (num_selected_links + num_selected > 0 && m_actions.beginEditGroup) {
-            m_actions.beginEditGroup(deletionLabel(num_selected_links, num_selected));
-            closer.opened = true;
-        }
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete))
+        deleteSelection();
+}
 
-        // Deleting selected links takes priority over nodes (imnodes clears the
-        // other selection on click, but both may be selected programmatically).
-        if (num_selected_links > 0) {
-            std::vector<int> selected_links(num_selected_links);
-            ImNodes::GetSelectedLinks(selected_links.data());
-            for (int link_id : selected_links)
-                removeLink(link_id);
-            ImNodes::ClearLinkSelection();
-        }
-
-        if (num_selected > 0) {
-            std::vector<int> selected_nodes(num_selected);
-            ImNodes::GetSelectedNodes(selected_nodes.data());
-            for (int node_id : selected_nodes) {
-                if (m_actions.removeComponent)
-                    m_actions.removeComponent(node_id);
-                // Remove from position caches so they don't accumulate stale entries
-                m_node_screen_positions.erase(node_id);
-                m_cached_grid_positions.erase(node_id);
-                m_last_node_grid_positions.erase(node_id);
-                m_prev_node_grid_positions.erase(node_id);
+void NodeGraphWidget::deleteSelection() {
+    // Called from the Edit menu and the key handler too, where the current editor context is not
+    // the canvas's: the selection queries below must read this canvas.
+    ImNodes::EditorContextSet(m_context);
+    // The removals below are individual commands, so the whole Delete is opened as one undo
+    // record; the guard closes it on every exit, including a throw from a callback.
+    const int num_selected_links = ImNodes::NumSelectedLinks();
+    const int num_selected = ImNodes::NumSelectedNodes();
+    struct EditGroupCloser {
+        const NodeGraphWidgetActions &actions;
+        bool opened;
+        ~EditGroupCloser() {
+            if (!opened || !actions.endEditGroup)
+                return;
+            // A throw out of a destructor terminates the process, so the commit is guarded.
+            // A throw from capture() or diffSnapshots leaves the history's baseline
+            // un-advanced, so the delete's changes are absorbed into the next committed
+            // record; only a throw after the baseline advanced (in the push) loses them.
+            try {
+                actions.endEditGroup();
+            } catch (const std::exception &error) {
+                LOG_ERROR("Canvas delete: the edit record was not committed: %s", error.what());
+            } catch (...) {
+                LOG_ERROR("Canvas delete: the edit record was not committed");
             }
-            ImNodes::ClearNodeSelection();
         }
+    } closer{m_actions, false};
+    if (num_selected_links + num_selected > 0 && m_actions.beginEditGroup) {
+        m_actions.beginEditGroup(deletionLabel(num_selected_links, num_selected));
+        closer.opened = true;
+    }
+
+    // Deleting selected links takes priority over nodes (imnodes clears the
+    // other selection on click, but both may be selected programmatically).
+    if (num_selected_links > 0) {
+        std::vector<int> selected_links(num_selected_links);
+        ImNodes::GetSelectedLinks(selected_links.data());
+        for (int link_id : selected_links)
+            removeLink(link_id);
+        ImNodes::ClearLinkSelection();
+    }
+
+    if (num_selected > 0) {
+        std::vector<int> selected_nodes(num_selected);
+        ImNodes::GetSelectedNodes(selected_nodes.data());
+        for (int node_id : selected_nodes) {
+            if (m_actions.removeComponent)
+                m_actions.removeComponent(node_id);
+            // Remove from position caches so they don't accumulate stale entries
+            m_node_screen_positions.erase(node_id);
+            m_cached_grid_positions.erase(node_id);
+            m_last_node_grid_positions.erase(node_id);
+            m_prev_node_grid_positions.erase(node_id);
+        }
+        ImNodes::ClearNodeSelection();
     }
 }
 
@@ -1036,4 +1021,145 @@ void NodeGraphWidget::setupDarkTheme() {
     ImNodes::PushColorStyle(ImNodesCol_TitleBar, IM_COL32(60, 60, 80, 255));
     ImNodes::PushColorStyle(ImNodesCol_Pin, IM_COL32(200, 200, 220, 255));
     ImNodes::PushColorStyle(ImNodesCol_PinHovered, IM_COL32(120, 200, 255, 255));
+}
+
+// Edit commands shared by the canvas context menu and the app's Edit menu (TRS-20). The context
+// menu's own labels and enable rules below route through the same dispatch, so the two surfaces
+// cannot drift.
+bool NodeGraphWidget::canvasEditCommandAvailable(CanvasEditCommand command,
+                                                 int context_node_id) const {
+    // Called from the app's Edit menu too, where the current editor context is not the canvas's.
+    ImNodes::EditorContextSet(m_context);
+    switch (command) {
+    case CanvasEditCommand::Duplicate:
+    case CanvasEditCommand::Remove:
+        // Without a context node the command acts on the live selection, like the canvas's
+        // Delete key: one live entry is enough.
+        return context_node_id >= 0 || layoutSelectionCount() >= 1;
+    case CanvasEditCommand::SelectAll:
+        return !m_engine.nodes().empty();
+    case CanvasEditCommand::AlignLeft:
+    case CanvasEditCommand::AlignRight:
+    case CanvasEditCommand::AlignTop:
+    case CanvasEditCommand::AlignBottom:
+    case CanvasEditCommand::AlignCentreVertical:
+    case CanvasEditCommand::AlignCentreHorizontal:
+    case CanvasEditCommand::DistributeHorizontal:
+    case CanvasEditCommand::DistributeVertical:
+        // Layout acts on the selection, so it needs two or more selected nodes.
+        return layoutSelectionCount() >= 2;
+    case CanvasEditCommand::SnapSelectionToGrid:
+        return layoutSelectionCount() >= 1;
+    }
+    return false;
+}
+
+void NodeGraphWidget::runCanvasEditCommand(CanvasEditCommand command, int context_node_id) {
+    switch (command) {
+    case CanvasEditCommand::Duplicate:
+        if (m_actions.duplicateComponent) {
+            if (context_node_id >= 0)
+                (void)m_actions.duplicateComponent(context_node_id);
+            else {
+                const std::vector<int> live = liveSelection(nullptr);
+                // One gesture, one record: a multi-node Edit-menu Duplicate is opened and
+                // committed as one undo record, as the canvas's Delete is.
+                const bool grouped = live.size() > 1 && m_actions.beginEditGroup;
+                if (grouped)
+                    m_actions.beginEditGroup("Duplicate selection");
+                for (int id : live)
+                    (void)m_actions.duplicateComponent(id);
+                if (grouped)
+                    (void)m_actions.endEditGroup();
+            }
+        }
+        break;
+    case CanvasEditCommand::Remove:
+        // Without a context node, remove the selection exactly as the Delete key does: one undo
+        // record covering the selected links and nodes, with the position-cache cleanup.
+        if (m_actions.removeComponent) {
+            if (context_node_id >= 0)
+                (void)m_actions.removeComponent(context_node_id);
+            else
+                deleteSelection();
+        }
+        break;
+    case CanvasEditCommand::SelectAll: {
+        // Only nodes the pool still holds can join an ImNodes selection: a collapsed
+        // subcircuit's members left the pool, and SelectNode() asserts on an unknown id.
+        ImNodes::EditorContextSet(m_context);
+        ImNodes::ClearNodeSelection();
+        for (const auto &node : m_engine.nodes()) {
+            if (m_registered_in_pool.count(node.node_id) &&
+                !m_hidden_last_frame.count(node.node_id))
+                ImNodes::SelectNode(node.node_id);
+        }
+        break;
+    }
+    case CanvasEditCommand::AlignLeft:
+        alignSelection(AlignMode::Left);
+        break;
+    case CanvasEditCommand::AlignRight:
+        alignSelection(AlignMode::Right);
+        break;
+    case CanvasEditCommand::AlignTop:
+        alignSelection(AlignMode::Top);
+        break;
+    case CanvasEditCommand::AlignBottom:
+        alignSelection(AlignMode::Bottom);
+        break;
+    case CanvasEditCommand::AlignCentreVertical:
+        alignSelection(AlignMode::CentreHorizontally);
+        break;
+    case CanvasEditCommand::AlignCentreHorizontal:
+        alignSelection(AlignMode::CentreVertically);
+        break;
+    case CanvasEditCommand::DistributeHorizontal:
+        distributeSelection(DistributeAxis::Horizontal);
+        break;
+    case CanvasEditCommand::DistributeVertical:
+        distributeSelection(DistributeAxis::Vertical);
+        break;
+    case CanvasEditCommand::SnapSelectionToGrid:
+        snapSelectionToGrid();
+        break;
+    }
+}
+
+void NodeGraphWidget::drawAlignSubmenu(bool require_context_selected, int context_node) {
+    // Called from the app's Edit menu too, where the current editor context is not the canvas's.
+    ImNodes::EditorContextSet(m_context);
+    // Layout acts on the selection, so it needs two or more selected nodes; the canvas context
+    // menu additionally requires the node that was clicked to be in the selection.
+    const bool can_layout = layoutSelectionCount() >= 2 &&
+                            (!require_context_selected || ImNodes::IsNodeSelected(context_node));
+    if (ImGui::BeginMenu("Align", can_layout)) {
+        if (ImGui::MenuItem("Left"))
+            alignSelection(AlignMode::Left);
+        if (ImGui::MenuItem("Right"))
+            alignSelection(AlignMode::Right);
+        if (ImGui::MenuItem("Top"))
+            alignSelection(AlignMode::Top);
+        if (ImGui::MenuItem("Bottom"))
+            alignSelection(AlignMode::Bottom);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Centre on Vertical Line (same x)"))
+            alignSelection(AlignMode::CentreHorizontally);
+        if (ImGui::MenuItem("Centre on Horizontal Line (same y)"))
+            alignSelection(AlignMode::CentreVertically);
+        ImGui::EndMenu();
+    }
+}
+
+void NodeGraphWidget::drawDistributeSubmenu(bool require_context_selected, int context_node) {
+    ImNodes::EditorContextSet(m_context);
+    const bool can_layout = layoutSelectionCount() >= 2 &&
+                            (!require_context_selected || ImNodes::IsNodeSelected(context_node));
+    if (ImGui::BeginMenu("Distribute", can_layout)) {
+        if (ImGui::MenuItem("Horizontally"))
+            distributeSelection(DistributeAxis::Horizontal);
+        if (ImGui::MenuItem("Vertically"))
+            distributeSelection(DistributeAxis::Vertical);
+        ImGui::EndMenu();
+    }
 }
