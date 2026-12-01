@@ -29,6 +29,83 @@ cmake --build build
 
 The first build takes 60-90s while FetchContent clones dependencies. Subsequent builds are fast.
 
+**Speeding up rebuilds with ccache:** configure with `-DCCACHE_PRESET=ON` to wrap every C++ compile in
+ccache via `CMAKE_CXX_COMPILER_LAUNCHER`. On the reference Windows/MinGW-w64 machine this cut a
+clean rebuild with a warm cache from ~180 s to ~91 s (the misses are the C/GLFW edges the C++-only
+launcher does not cover). ccache must already be on `PATH` at configure time; a missing ccache is a
+configure error, not a silent fallback.
+
+```bash
+ccache -M 5G                              # size the cache once, per machine
+cmake --preset ccache                     # equivalent to the manual command below
+cmake -B build -G Ninja -DCCACHE_PRESET=ON -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
+cmake --build build
+```
+
+To share one cache across git worktrees, set a stable base directory once per machine
+(`ccache -o base_dir=C:/src`), so cache keys use paths relative to it instead of the absolute worktree
+path. Switching this setting invalidates existing cache entries.
+
+**Linking with lld:** configure with `-DRFSIM_USE_LLD=ON` to link with LLVM lld instead of the default
+GNU ld.bfd. On the reference Windows/MinGW-w64 machine this cut a clean build from ~180 s to ~122 s and
+an incremental `app.cpp` touch rebuild from ~92 s to ~5 s — link time dominates this project's build.
+GCC rejects `-fuse-ld=<path>`, so the build copies `ld.lld.exe` into a shim directory inside the build
+tree and passes `-B <shim>` on link lines; CMake searches `PATH` and `C:/Program Files/LLVM/bin` for
+`ld.lld.exe`, and falls back to GNU ld.bfd with a status message when it is absent. The full test suite
+passes on an lld-linked build (415/415). Combine with `-DCCACHE_PRESET=ON` for the fastest iteration.
+
+```bash
+cmake -B build -G Ninja -DRFSIM_USE_LLD=ON -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
+```
+
+**Fast iteration — build only what you are testing:** a full `cmake --build build` links 116
+executables; after an edit to one source, most of the wall time is relinking binaries you are not
+using. With lld (above) each target rebuild after an edit is about a second:
+
+```bash
+cmake --build build --target tiny-rf-simulator   # app only (~1 s after an edit, with lld)
+ninja -C build -t targets all | grep '^test'     # list the test executables
+cmake --build build --target test_adc_configuration   # build one standalone test (<1 s)
+```
+
+**Standalone test debug info:** the debug-info tax concentrates in the app-linked test executables:
+under GNU ld.bfd, `.debug_info` was ~177 MB of a ~250 MB app-linked test exe and the dominant link
+cost. With lld (above) the same link is sub-second, but the exes still hold full debug info (a
+Debug `-g` app-linked test exe is ~226 MB). To trade debugger breakpoints in test code for disk
+footprint, configure a **separate build tree** at a lower debug level — debug info lives in the
+static libraries too (`libapp.a` etc.), so flags must apply tree-wide; overriding them on the test
+targets alone does not shrink the exes:
+
+```bash
+cmake -B build-g1 -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS_DEBUG="-g1" \
+      -DRFSIM_USE_LLD=ON -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
+```
+
+`-g1` measured (reference machine, lld): app-linked test exe 225.8 → 84.7 MB, `.debug_info` 187 →
+47 MB, with little compile-time change; `-g0` reaches ~21 MB exes and roughly halves a clean
+rebuild (~106 s → ~38 s for one app-linked test target). Catch2 failure output (file:line,
+expression expansion) comes from `__FILE__`/`__LINE__`, not DWARF, and is unchanged at any level;
+you lose debugger fidelity in test code only.
+
+**Precompiled headers — trial result: not adopted.** TRS-9 item 5 prototyped
+`target_precompile_headers` (imgui.h, implot.h, nlohmann/json.hpp — stable vendor
+headers only) on the heaviest UI targets (`app`, `spectrum_analyzer_widget`,
+`node_graph_widget`, `test_ui`), with `IMGUI_DEFINE_MATH_OPERATORS` moved to PRIVATE
+compile definitions on the targets whose TUs needed it. It builds and tests clean, but
+no build-speed benefit was reproducible: one matched A/B (fresh trees, warm
+single-object builds) measured ~3-4% savings; an independent matched A/B of the same
+commit measured the PCH build ~20% *slower* per object (`app.cpp.obj` 10.9 s baseline
+vs 13.1 s with PCH; `ui_tests.cpp.obj` 6.7 s vs 8.7 s). Absolute compile times vary
+roughly 2x across machines, and the sign flips with them, so the conclusion is "no
+reliable benefit" — the trial was reverted (tree identical to the `build/…-g1…`
+baseline for all build files and sources). The mechanism-level findings that do
+transfer: keep any PCH list to headers every TU of the target already includes and to
+PRIVATE scope only (no new PUBLIC definitions — downstream targets must not inherit
+build settings from a PCH); MinGW libstdc++ predefines `NOMINMAX`
+(`bits/os_defines.h`), so a TU that defines it after a PCH that pulled the libstdc++
+config needs an `#ifndef` guard to stay warning-free. If a future trial revisits PCH,
+measure it as a fresh-tree matched A/B on the target machine before adopting.
+
 **Where dependency sources live:** all FetchContent dependencies (imgui, implot, catch2, imgui_test_engine, …) are fetched into `build/_deps/<name>-src/` inside the active build directory. A fresh git worktree has **no** `build/` yet — run `cmake -B build -G Ninja` once (~90 s) to fetch them there, or browse the canonical checkout's copy. Never search the filesystem for headers like `imgui_internal.h` — a `find /`-style scan hangs far past any agent timeout on Windows. Read `CMakeLists.txt`'s `FetchContent_Declare` block for pinned versions.
 
 **One-time setup — enable the local git hooks** (`.githooks/pre-commit` blocks commits that would fail the release workflow's `format` job or exceed the commit size cap; `.githooks/commit-msg` enforces the commit message format below):
