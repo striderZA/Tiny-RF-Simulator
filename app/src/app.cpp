@@ -1268,6 +1268,14 @@ void RfSimulatorApp::drawUpdateCheck() {
     ImGui::End();
 }
 
+// The "X.Y.Z (hash)" label drawAbout() shows, for test assertions.
+std::string RfSimulatorApp::testAppVersionLabel() const {
+    std::string version = appVersion();
+    if (const std::string_view git_hash = APP_GIT_HASH; !git_hash.empty())
+        version += " (" + std::string(git_hash) + ")";
+    return version;
+}
+
 void RfSimulatorApp::drawAbout() {
     if (!m_show_about)
         return;
@@ -1275,9 +1283,7 @@ void RfSimulatorApp::drawAbout() {
     ImGui::SetNextWindowSize(ImVec2(420.0f, 0.0f), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("About TRS", &m_show_about, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("Tiny RF Simulator (TRS)");
-        std::string version = appVersion();
-        if (const std::string_view git_hash = APP_GIT_HASH; !git_hash.empty())
-            version += " (" + std::string(git_hash) + ")";
+        const std::string version = testAppVersionLabel();
         ImGui::Text("Version %s", version.c_str());
         ImGui::TextDisabled("Apache License 2.0 — see LICENSE for the full text.");
         ImGui::Separator();

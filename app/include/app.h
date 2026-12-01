@@ -223,6 +223,8 @@ class RfSimulatorApp {
     AgentPanelWidget &testAgentPanelWidget() { return m_agent_panel_widget; }
     void testStartTutorial();
     simulator::update_check::UpdateChecker &testUpdateChecker() { return m_update_checker; }
+    // The "X.Y.Z (hash)" label drawAbout() shows, for test assertions; defined in app.cpp.
+    std::string testAppVersionLabel() const;
     // Test-only commands keep fixture mutations explicit; read accessors below are const.
     IComponentEngine *testCreateComponent(std::string_view type, int engine_id);
     IComponentEngine *testCreateComponent(

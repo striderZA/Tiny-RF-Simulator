@@ -4060,8 +4060,14 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ImGuiWindow *about_window = ImGui::FindWindowByName("About TRS");
         IM_CHECK(about_window != nullptr);
         IM_CHECK(about_window->WasActive);
-
+        // The window carries the version (with the git hash) and the license line.
+        const std::string app_version = s_app->testAppVersionLabel();
+        IM_CHECK(!app_version.empty());
+        IM_CHECK_EQ(app_version.find(appVersion()), 0);
         ctx->SetRef("About TRS");
+        IM_CHECK(ctx->ItemExists("Copy version"));
+        IM_CHECK(ctx->ItemExists("Close"));
+
         ctx->ItemClick("Close");
         ctx->SetRef("");
         ctx->Yield(2);
