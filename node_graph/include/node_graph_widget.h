@@ -113,6 +113,43 @@ class NodeGraphWidget {
     // Drag snapping to ImNodes' grid (TRS-80). Off by default; kept for the session only.
     void setGridSnapping(bool enabled) { m_grid_snapping = enabled; }
     bool gridSnapping() const { return m_grid_snapping; }
+
+    // Edit commands shared by the canvas context menu and the app's Edit menu (TRS-20). Both
+    // surfaces route through runCanvasEditCommand(), so their labels and effects cannot drift.
+    enum class CanvasEditCommand {
+        Duplicate,
+        Remove,
+        SelectAll,
+        AlignLeft,
+        AlignRight,
+        AlignTop,
+        AlignBottom,
+        AlignCentreVertical,
+        AlignCentreHorizontal,
+        DistributeHorizontal,
+        DistributeVertical,
+        SnapSelectionToGrid,
+    };
+    // Whether the command has something to act on now. `context_node_id` (>= 0) is the canvas
+    // context menu's clicked node: right-clicking does not select, so Duplicate and Remove are
+    // available on that node alone. Without one they mirror the canvas's Delete key: one live
+    // selection entry. Select All needs a node, Align and Distribute need two, Snap Selection
+    // to Grid needs one.
+    bool canvasEditCommandAvailable(CanvasEditCommand command, int context_node_id = -1) const;
+    // Runs the command. `context_node_id` (>= 0) is the canvas context menu's clicked node: with
+    // it, Duplicate and Remove act on that node alone, exactly as the context menu always did.
+    // Without it (the Edit menu and the app's key handler), they act on the live selection. Align,
+    // Distribute, Snap Selection to Grid, and Select All ignore the id.
+    void runCanvasEditCommand(CanvasEditCommand command, int context_node_id = -1);
+    // The Align and Distribute submenus, one draw entry both surfaces use, so their labels and
+    // enable rules cannot drift. `require_context_selected` is the canvas context menu's extra
+    // rule: the clicked node itself must be in the selection. Call inside an open menu.
+    void drawAlignSubmenu(bool require_context_selected, int context_node = -1);
+    void drawDistributeSubmenu(bool require_context_selected, int context_node = -1);
+    // Whether the canvas held keyboard focus on the last draw (the Delete-key gate): the app's
+    // Edit-menu Delete and the Ctrl+D / Ctrl+A keys scope their edits to the focused canvas with
+    // it. False while the Node Editor is hidden or unfocused.
+    bool canvasFocused() const { return m_focused_last_frame; }
     // Bounds of existing component nodes and currently rendered collapsed groups in editor space,
     // excluding IDs added by the current batch. Nodes without a cached position are at the origin.
     std::optional<NodeGraphBounds>
@@ -242,6 +279,9 @@ class NodeGraphWidget {
     void handleNodeDeletion();
     // Undo label for one Delete press: the node's label, or the item count for several.
     std::string deletionLabel(int num_selected_links, int num_selected_nodes) const;
+    // The Delete key's body: removes the selected links, then the selected nodes, opened and
+    // committed as one undo record. Shared by handleNodeDeletion() and the Edit-menu Delete.
+    void deleteSelection();
     void handleProbeClick();
     // Link mutation and boundary refresh are delegated to the action bundle.
     void removeLink(int link_id);
@@ -265,6 +305,9 @@ class NodeGraphWidget {
     // Collapsed-group members as of the last draw. ImNodes dropped them at that frame's
     // EndNodeEditor, so their positions come from the grid cache rather than from ImNodes.
     std::unordered_set<int> m_hidden_last_frame;
+    // Whether the canvas held keyboard focus on the last draw (the Delete-key gate's reading);
+    // cleared when the draw skips the editor or the gate refuses, so it never reads stale-true.
+    bool m_focused_last_frame = false;
     ImVec2 m_grid_to_screen_offset = ImVec2(0, 0);
 
     // Last known grid-space (pan-independent) position of every node the
