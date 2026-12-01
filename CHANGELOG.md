@@ -18,6 +18,8 @@
 
 ### Changed
 
+- **Node connectors sit on the RF body's axis** — a plain node's input and output connectors now sit on the centre line of its body, drawn as rings at the node edges, instead of in the rows below the body. Two connectors on one side split the body height evenly. Port labels sit inside the body beside the symbol, and the node keeps its width. Collapsed group blocks keep their pin rows.
+
 - **PFB channel output is a real channel-relative spectrum** — the PFB's first Spectrum output now carries the active channel as a complex-baseband block centred on 0 Hz instead of an absolute-frequency slice of the input. Its bins span exactly the channel's output rate (`ratio · Fs / M`), derive their count from the channel's input-grid resolution (rounded, so 2x doubles the bin count at the same spacing), and fold input bins and tones with their filter weights; a tone at the channel centre reads 0 Hz, and an input edge tone folds to its alias. Noise stays a power spectral density on the new grid, so integrating the output bins reproduces the channel's weighted input-bin power, and a channel with fewer than two input bins still reads unavailable. The Spectrum Analyzer shifts a probed channel output back to the active channel centre for its trace, markers, peaks and readouts and marks the active channel on both PFB outputs.
 
 - **Agent and Test Flow report PFB channel frequencies as offsets** — on a PFB channel output (port 1) the agent `measure_port` tool reports its tone and peak frequencies as offsets from the active channel centre, and the Test Flow `peak_freq_Hz` metric does the same. The PFB full-band output (port 2) keeps absolute frequencies.
