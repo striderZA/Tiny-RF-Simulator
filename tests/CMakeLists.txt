@@ -298,6 +298,13 @@ add_executable(bench_pfb_large EXCLUDE_FROM_ALL bench_pfb_large.cpp)
 target_link_libraries(bench_pfb_large PRIVATE
     simulator::pfb_channelizer_engine simulator::node_graph_engine Catch2::Catch2WithMain)
 
+# TRS-18: Open Recent persistence and Close Project save-target safety.
+add_standalone_test(test_recent_files_close_project
+    SOURCES test_recent_files_close_project.cpp
+    LIBS simulator::app
+)
+set_tests_properties(test_recent_files_close_project PROPERTIES RUN_SERIAL TRUE)
+
 # Standalone, UI-free coverage for the editor-services public build boundary.
 add_standalone_test(test_editor_services_boundary
     SOURCES test_editor_services_boundary.cpp
