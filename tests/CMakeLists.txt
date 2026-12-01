@@ -174,6 +174,22 @@ add_standalone_test(test_spectrum_analyzer_models
          simulator::spectrum_analyzer_im3
 )
 
+# UI-free editor services. test_editor_services_boundary checks that no UI include path is
+# visible to this executable, so nothing here may link simulator::app.
+add_standalone_test(test_editor_services
+    SOURCES test_component_library_load_status.cpp
+            test_component_params.cpp
+            test_component_swap.cpp
+            test_update_check.cpp
+            test_circuit_runtime.cpp
+            test_editor_services_boundary.cpp
+    LIBS simulator::editor_services simulator::test_flow simulator::circuit_runtime
+         simulator::signal_generator_engine simulator::amplifier_engine
+         simulator::adc_engine simulator::pfb_channelizer_engine
+         simulator::attenuator_engine
+)
+set_target_properties(test_editor_services PROPERTIES FOLDER "Library")
+
 add_standalone_test(test_rf_budget
     SOURCES test_rf_budget.cpp
             test_rf_budget_stage.cpp
@@ -326,6 +342,35 @@ add_standalone_test(test_spectrum_analyzer_app
     LIBS simulator::app
 )
 
+add_standalone_test(test_component_library
+    SOURCES test_component_authoring.cpp
+            test_component_dispatch.cpp
+            test_issue79_component_validation.cpp
+            test_issue174_parameter_keys.cpp
+    LIBS simulator::app
+)
+
+# Editor commands, history, graph editor actions, the library part swap, and inspector input bounds.
+add_standalone_test(test_editor_app
+    SOURCES test_editor_commands.cpp
+            test_editor_history.cpp
+            test_graph_editor_actions.cpp
+            test_component_swap_app.cpp
+            test_issue182_bounded_inputs.cpp
+    LIBS simulator::app simulator::core
+)
+set_tests_properties(test_editor_app PROPERTIES RUN_SERIAL TRUE)
+
+add_standalone_test(test_receiver_requirements
+    SOURCES test_receiver_requirements.cpp
+            test_receiver_requirements_project.cpp
+            test_receiver_requirements_widget.cpp
+            test_receiver_performance_measurements.cpp
+    LIBS simulator::app
+    ARGS --skip-benchmarks
+)
+set_tests_properties(test_receiver_requirements PROPERTIES RUN_SERIAL TRUE)
+
 add_standalone_test(test_rf_budget_app
     SOURCES test_rf_budget_project.cpp
             test_rf_budget_widget.cpp
@@ -376,141 +421,3 @@ add_standalone_test(test_flow_app
     LIBS simulator::app simulator::test_flow
 )
 set_tests_properties(test_flow_app PROPERTIES RUN_SERIAL TRUE)
-
-
-# Library parts report declared files that fail to load. Standalone for the MinGW-w64
-# registration ceiling.
-add_standalone_test(test_component_library_load_status
-    SOURCES test_component_library_load_status.cpp
-    LIBS simulator::editor_services
-)
-
-# Standalone executable for all new tests added by the component-library authoring UI
-# plan (docs/superpowers/plans/2026-07-28-component-library-authoring-ui.md). Kept out
-# of the main `tests` binary because this MinGW-w64 toolchain silently drops any
-# TEST_CASE registered beyond a ceiling in tests.exe (verified 2026-08-09: 223
-# registered of ~460+ in source; earlier docs said ~217). The release.yml Windows
-# job guards this floor with `tests.exe --list-tests` count >= 223.
-add_standalone_test(test_component_authoring
-    SOURCES test_component_authoring.cpp
-    LIBS simulator::app
-)
-# Standalone contract test for serialized component state metadata and array-path normalization.
-add_standalone_test(test_component_params
-    SOURCES test_component_params.cpp
-    LIBS simulator::editor_services simulator::test_flow
-)
-
-add_standalone_test(test_component_dispatch
-    SOURCES test_component_dispatch.cpp
-    LIBS simulator::app
-)
-# Issue #200 app-level swap side effects: the Network Analyzer and Power Meter pins follow the
-# successor, and a PFB keeps its PFB Channels visibility. Constructs RfSimulatorApp, which
-# writes the shared exe-relative app.ini, so run it serially.
-add_standalone_test(test_component_swap_app
-    SOURCES test_component_swap_app.cpp
-    LIBS simulator::app
-)
-set_tests_properties(test_component_swap_app PROPERTIES RUN_SERIAL TRUE)
-# Standalone issue #79 coverage: component-library definitions are validated at
-# load/upsert and rejected before they reach the insertion UI or engine factory;
-# engine deserialization failures roll back; path-bearing parameters get the
-# same containment as data_files entries. Kept outside tests.exe for the
-# MinGW-w64 registration-ceiling reason above.
-add_standalone_test(test_issue79_component_validation
-    SOURCES test_issue79_component_validation.cpp
-    LIBS simulator::app
-)
-
-# Standalone, UI-free behavioral coverage for component/topology ownership.
-add_standalone_test(test_circuit_runtime
-    SOURCES test_circuit_runtime.cpp
-    LIBS simulator::circuit_runtime simulator::signal_generator_engine
-         simulator::amplifier_engine simulator::adc_engine
-         simulator::pfb_channelizer_engine simulator::attenuator_engine
-)
-
-# Standalone, UI-free behavioral coverage for app-owned graph editor actions.
-add_standalone_test(test_graph_editor_actions
-    SOURCES test_graph_editor_actions.cpp
-    LIBS simulator::app
-)
-
-# Editor command service (UI-free cases) plus app-level cases proving the test
-# hooks, loader, and New share its side effects. Constructs RfSimulatorApp, so
-# it shares the exe-relative app.ini and must run serially.
-add_standalone_test(test_editor_commands
-    SOURCES test_editor_commands.cpp
-    LIBS simulator::app
-)
-set_tests_properties(test_editor_commands PROPERTIES RUN_SERIAL TRUE)
-
-# Restore primitives with original ids. UI-free.
-add_standalone_test(test_editor_history
-    SOURCES test_editor_history.cpp
-    LIBS simulator::app
-)
-
-# Standalone, UI-free coverage for the editor-services public build boundary.
-add_standalone_test(test_editor_services_boundary
-    SOURCES test_editor_services_boundary.cpp
-    LIBS simulator::editor_services
-)
-set_target_properties(test_editor_services_boundary PROPERTIES FOLDER "Library")
-
-# Standalone UI-free update check: version comparison and release-JSON parsing,
-# the missing-tool message, and the threaded checker with an injected fetcher.
-add_standalone_test(test_update_check
-    SOURCES test_update_check.cpp
-    LIBS simulator::editor_services
-)
-set_target_properties(test_update_check PROPERTIES FOLDER "Library")
-
-# Standalone, UI-free coverage for the in-place library part swap (issue #200): id and link
-# preservation, port/probe/instrument refusals, group and probe remapping, and the PFB link policy.
-add_standalone_test(test_component_swap
-    SOURCES test_component_swap.cpp
-    LIBS simulator::editor_services
-)
-
-# Standalone UI-free validator/evaluator and draft-application coverage.
-add_standalone_test(test_receiver_requirements
-    SOURCES test_receiver_requirements.cpp
-    LIBS simulator::app
-)
-# Standalone app/serializer persistence coverage; kept outside tests.exe for
-# the MinGW-w64 registration ceiling.
-add_standalone_test(test_receiver_requirements_project
-    SOURCES test_receiver_requirements_project.cpp
-    LIBS simulator::app
-)
-set_tests_properties(test_receiver_requirements_project PROPERTIES RUN_SERIAL TRUE)
-# Standalone headless-frame coverage for the Receiver budget prediction table: it scrolls
-# horizontally in a narrow dock.
-add_standalone_test(test_receiver_requirements_widget
-    SOURCES test_receiver_requirements_widget.cpp
-    LIBS simulator::app
-)
-# Standalone real-engine coverage for the UI-free receiver measurement engine.
-add_standalone_test(test_receiver_performance_measurements
-    SOURCES test_receiver_performance_measurements.cpp
-    LIBS simulator::app
-    ARGS --skip-benchmarks
-)
-
-# Standalone issue #182 coverage: utils::inputDouble()/inputFrequency() show and
-# keep a value outside their limits, log it once, and clamp only user edits
-# (never against the edit's direction); includes the inspector amplifier-gain
-# reproduction. Kept outside tests.exe for the MinGW-w64 registration ceiling.
-add_standalone_test(test_issue182_bounded_inputs
-    SOURCES test_issue182_bounded_inputs.cpp
-    LIBS simulator::app simulator::core
-)
-# Standalone issue #174 compatibility contract for library field keys versus
-# engine serialization keys, plus a serialize/deserialize fixed point for every
-# registered engine. Kept out of tests.exe for the MinGW registration ceiling.
-add_standalone_test(test_issue174_parameter_keys
-    SOURCES test_issue174_parameter_keys.cpp
-    LIBS simulator::app
-)
