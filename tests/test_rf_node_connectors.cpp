@@ -146,3 +146,68 @@ TEST_CASE_METHOD(ImGuiFixture, "Two connectors on one side split the body height
     checkSide(split_outputs, false);
     checkSide(mix_inputs, true);
 }
+
+// Connector labels (node_graph/AGENTS.md, Local Contracts). The label is drawn in the strip between
+// the body edge and the symbol box, so it is shown in full whenever it fits that strip. The RF
+// switches use "COM" in and "T1"/"T2" out, and an unlabelled connector shows "IN"/"OUT".
+// kConnectorStripWidth is the 24 px strip less the 2 px inset, as in the widget.
+constexpr float kConnectorStripWidth = 22.0f;
+
+TEST_CASE_METHOD(ImGuiFixture, "RF switch pin labels are drawn in full beside the symbol",
+                 "[node_graph][rf_node][connectors]") {
+    NodeGraphEngine engine;
+    const int sw = engine.addNode("SPDT Switch", nullptr, 1, 2);
+    engine.setNodePinLabels(sw, {"COM"}, {"T1", "T2"});
+    const auto &node = engine.nodes().front();
+    const int com = node.input_pin_ids.front();
+    const int t1 = node.output_pin_ids[0];
+    const int t2 = node.output_pin_ids[1];
+
+    NodeGraphWidget widget(engine, NodeGraphWidgetActions{});
+    ImNodes::EditorContextSet(widget.context());
+    ImNodes::SetNodeEditorSpacePos(sw, ImVec2(250.0f, 110.0f));
+    hoveredPinAt(widget, ImVec2(-1000.0f, -1000.0f));
+
+    const auto anchors = widget.observedConnectors();
+    REQUIRE(anchors.size() == 3);
+    CHECK(anchorFor(anchors, com).label == "COM");
+    CHECK(anchorFor(anchors, t1).label == "T1");
+    CHECK(anchorFor(anchors, t2).label == "T2");
+    // Each drawn label fits the strip, so it is never elided.
+    for (const int pin : {com, t1, t2}) {
+        CAPTURE(pin);
+        CHECK(ImGui::CalcTextSize(anchorFor(anchors, pin).label.c_str()).x <= kConnectorStripWidth);
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture, "Unlabelled connectors show IN and OUT, and long labels are trimmed",
+                 "[node_graph][rf_node][connectors]") {
+    NodeGraphEngine engine;
+    const int amp = engine.addNode("Amplifier", nullptr, 1, 1);
+    const int long_node = engine.addNode("Long", nullptr, 1, 1);
+    engine.setNodePinLabels(long_node, {"RF INPUT PORT"}, {"RF OUTPUT PORT"});
+    const auto nodes = engine.nodes();
+    const int in_pin = nodes[0].input_pin_ids.front();
+    const int out_pin = nodes[0].output_pin_ids.front();
+    const int long_in = nodes[1].input_pin_ids.front();
+    const int long_out = nodes[1].output_pin_ids.front();
+
+    NodeGraphWidget widget(engine, NodeGraphWidgetActions{});
+    ImNodes::EditorContextSet(widget.context());
+    ImNodes::SetNodeEditorSpacePos(amp, ImVec2(100.0f, 110.0f));
+    ImNodes::SetNodeEditorSpacePos(long_node, ImVec2(400.0f, 110.0f));
+    hoveredPinAt(widget, ImVec2(-1000.0f, -1000.0f));
+
+    const auto anchors = widget.observedConnectors();
+    REQUIRE(anchors.size() == 4);
+    CHECK(anchorFor(anchors, in_pin).label == "IN");
+    CHECK(anchorFor(anchors, out_pin).label == "OUT");
+    // A label wider than the strip is trimmed with "..." and still fits it.
+    for (const int pin : {long_in, long_out}) {
+        CAPTURE(pin);
+        const std::string &text = anchorFor(anchors, pin).label;
+        CHECK(text.size() >= 3);
+        CHECK(text.substr(text.size() - 3) == "...");
+        CHECK(ImGui::CalcTextSize(text.c_str()).x <= kConnectorStripWidth);
+    }
+}

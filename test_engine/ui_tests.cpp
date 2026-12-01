@@ -3519,16 +3519,52 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             }
         } cleanup(*s_app);
 
-        IComponentEngine *gen =
-            s_app->testAddComponentAtPosition("generator", ImVec2(300.0f, 100.0f));
-        IM_CHECK(gen != nullptr);
-        const int gen_node = gen->graphNodeId();
-        cleanup.graph_node_ids.push_back(gen_node);
-        ctx->Yield(4);
+        // The body is found by its fill colour, so any other node whose rect overlaps this one
+        // would be counted too. Place the generator at the first candidate spot that no other
+        // node overlaps, and fail if none is free rather than measure a neighbour's body.
+        ImNodesEditorContext *editor = s_app->testGraphWidget().context();
+        const NodeGraphEngine &graph = s_app->testGraphEngine();
+        // The check reads the rects the widget drew this frame. Querying ImNodes for every engine
+        // node would assert on a node that is not in the pool (for example, a hidden group member).
+        auto overlapsOtherNode = [&](int node_id) {
+            const auto &drawn = s_app->testGraphWidget().observedNodeRects();
+            const auto self = std::find_if(drawn.begin(), drawn.end(), [node_id](const auto &r) {
+                return r.node_id == node_id;
+            });
+            if (self == drawn.end())
+                return true; // not drawn this frame, so it cannot be shown free
+            for (const auto &other : drawn) {
+                if (other.node_id == node_id)
+                    continue;
+                if (other.min.x < self->max.x && other.max.x > self->min.x &&
+                    other.min.y < self->max.y && other.max.y > self->min.y)
+                    return true;
+            }
+            return false;
+        };
+        const ImVec2 candidates[] = {ImVec2(1200.0f, 100.0f), ImVec2(1200.0f, 700.0f),
+                                     ImVec2(2100.0f, 100.0f), ImVec2(2100.0f, 700.0f)};
+        int gen_node = -1;
+        for (const ImVec2 spot : candidates) {
+            IComponentEngine *gen = s_app->testAddComponentAtPosition("generator", spot);
+            if (gen == nullptr)
+                break;
+            const int node = gen->graphNodeId();
+            cleanup.graph_node_ids.push_back(node);
+            ctx->Yield(4);
+            if (!overlapsOtherNode(node)) {
+                gen_node = node;
+                break;
+            }
+            s_app->testRemoveComponent(node);
+            cleanup.graph_node_ids.pop_back();
+        }
+        IM_CHECK(gen_node >= 0);
+        if (gen_node < 0)
+            return;
+        ctx->Yield(2);
 
-        ImNodes::EditorContextSet(s_app->testGraphWidget().context());
-        const ImVec2 node_origin = ImNodes::GetNodeScreenSpacePos(gen_node);
-        const ImVec2 node_size = ImNodes::GetNodeDimensions(gen_node);
+        ImNodes::EditorContextSet(editor);
         ImGuiWindow *canvas = nullptr;
         for (ImGuiWindow *candidate : ImGui::GetCurrentContext()->Windows) {
             if (candidate->Name != nullptr &&
@@ -3541,12 +3577,25 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         if (!canvas || !canvas->DrawList)
             return;
 
-        // The canvas draw list holds every node, and a neighbouring body can overlap this rect. The
-        // body box starts one node padding in from the node's left edge and is 96 px wide, so keep
-        // only body vertices in that column and inside the node's height.
-        const float body_left = node_origin.x + ImNodes::GetStyle().NodePadding.x;
-        const float body_right = body_left + 96.0f;
-        const float bottom_y = node_origin.y + node_size.y;
+        // The body centre the widget recorded for this node's connector, on the same frame.
+        const int gen_out = graph.outputPinId(gen_node);
+        const auto anchors = s_app->testGraphWidget().observedConnectors();
+        const auto anchor = std::find_if(anchors.begin(), anchors.end(),
+                                         [gen_out](const auto &a) { return a.pin_id == gen_out; });
+        IM_CHECK(anchor != anchors.end());
+        if (anchor == anchors.end())
+            return;
+
+        // Body-fill vertices inside the 96x64 box centred on the body centre the widget recorded.
+        // The node rect is too wide for this: a connector ring on the node edge is body-coloured
+        // and sits inside the rect, so the rect would count it. The box holds no other node
+        // (checked above), so these vertices are this node's body alone.
+        constexpr float kBodyHalfW = 48.0f;
+        constexpr float kBodyHalfH = 32.0f;
+        const float box_left = anchor->body_center.x - kBodyHalfW - 1.0f;
+        const float box_right = anchor->body_center.x + kBodyHalfW + 1.0f;
+        const float box_top = anchor->body_center.y - kBodyHalfH - 1.0f;
+        const float box_bottom = anchor->body_center.y + kBodyHalfH + 1.0f;
         int body_vertices = 0;
         float min_x = 1.0e9f, min_y = 1.0e9f, max_x = -1.0e9f, max_y = -1.0e9f;
         for (int i = 0; i < canvas->DrawList->VtxBuffer.Size; ++i) {
@@ -3554,8 +3603,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             if (v.col != NodeGraphWidget::kRfBodyFill &&
                 v.col != NodeGraphWidget::kRfBodyFillHovered)
                 continue;
-            if (v.pos.x < body_left - 1.0f || v.pos.x > body_right + 1.0f ||
-                v.pos.y < node_origin.y - 1.0f || v.pos.y > bottom_y + 1.0f)
+            if (v.pos.x < box_left || v.pos.x > box_right || v.pos.y < box_top ||
+                v.pos.y > box_bottom)
                 continue;
             ++body_vertices;
             min_x = std::min(min_x, v.pos.x);
@@ -3568,6 +3617,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             return;
         IM_CHECK(std::fabs((max_x - min_x) - 96.0f) <= 2.0f);
         IM_CHECK(std::fabs((max_y - min_y) - 64.0f) <= 2.0f);
+        // The drawn box sits where the widget says the body is.
+        IM_CHECK(std::fabs((min_x + max_x) * 0.5f - anchor->body_center.x) <= 2.0f);
+        IM_CHECK(std::fabs((min_y + max_y) * 0.5f - anchor->body_center.y) <= 2.0f);
     };
 
     // Each plain node pushes the transparent base for ImNodes' box, title bar and outline. The
