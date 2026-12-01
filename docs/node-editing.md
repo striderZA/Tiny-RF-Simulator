@@ -50,6 +50,6 @@ A selection that touches a collapsed subcircuit is refused — nothing moves, an
 ## Snap to grid
 
 - Right-click a selected node and choose **Snap selection to grid** to round the selected nodes onto the 24 px grid.
-- **View > Snap to Grid** makes dragged nodes snap too. It is off by default and lasts for the session.
+- **Edit > Snap to Grid** makes dragged nodes snap too. It is off by default and lasts for the session.
 
 Every node's title bar and outline use its component type's colour, so the kinds are distinguishable at a glance.

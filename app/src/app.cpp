@@ -2296,6 +2296,11 @@ void RfSimulatorApp::draw_ui() {
             m_graph_widget->drawDistributeSubmenu(false);
             edit_item("Snap Selection to Grid", nullptr,
                       NodeGraphWidget::CanvasEditCommand::SnapSelectionToGrid);
+            ImGui::Separator();
+            // Drag snapping mode. Not a panel: moved out of View so Edit owns all node
+            // editing state (TRS-21). Availability matches the context-free commands.
+            if (ImGui::MenuItem("Snap to Grid", nullptr, m_graph_widget->gridSnapping()))
+                m_graph_widget->setGridSnapping(!m_graph_widget->gridSnapping());
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("View")) {
@@ -2307,9 +2312,6 @@ void RfSimulatorApp::draw_ui() {
             ImGui::MenuItem("Power Meter", nullptr, &m_show_power_meter);
             ImGui::MenuItem("Properties", nullptr, &m_show_properties);
             ImGui::MenuItem("Node Editor", nullptr, &m_show_node_editor);
-            // Drag snapping only. The node menu's "Snap selection to grid" works either way.
-            if (ImGui::MenuItem("Snap to Grid", nullptr, m_graph_widget->gridSnapping()))
-                m_graph_widget->setGridSnapping(!m_graph_widget->gridSnapping());
             ImGui::MenuItem("Component Library", nullptr, &m_show_library);
             ImGui::Separator();
             ImGui::MenuItem("Utility Space", nullptr, &m_show_utility_space);
