@@ -213,10 +213,20 @@ TEST_CASE("SpectrumAnalyzer single-sided: a real noise bin with an empty mirror 
           Approx(3.0103).margin(0.05));
 }
 
-// Generator -> mixer: the chain that reported the bug. The mixer's output noise is not symmetric
-// about 0 Hz, so the fold must add +3 dB at each probed bin on that output, not depend on its
-// -f bins. The mixer's own added noise is zeroed (NF 0 dB) so the fold alone is measured.
-static void checkMixerChainFold(double lo_Hz, double probe_Hz) {
+// Readout (dBm) of one spectrum at a probe frequency, jitter off, at the analyzer's default RBW
+// and VBW, in the given view.
+static double readoutAt(const Spectrum &spec, SpectrumSides sides, double probe_Hz) {
+    SpectrumAnalyzerEngine sa;
+    sa.setNoiseJitterEnabled(false);
+    sa.setSpectrumSides(sides);
+    const std::vector<const Spectrum *> specs = {&spec};
+    const SpsReadout r = spsReadoutOf(sa, specs);
+    return spsValueNear(r.axis, r.dBm, probe_Hz);
+}
+
+// Output of generator -> mixer, with the mixer's own added noise zeroed (NF 0 dB) so only the
+// mixer's translated noise is measured.
+static Spectrum mixerChainOutput(double lo_Hz) {
     NodeGraphEngine graph;
     SignalGeneratorEngine gen(0, graph);
     gen.update(0.0);
@@ -225,24 +235,41 @@ static void checkMixerChainFold(double lo_Hz, double probe_Hz) {
     mixer.setNF_dB(0.0);
     mixer.node().inputs[0] = &gen.node().outputs[0];
     mixer.update(0.0);
-    const std::vector<const Spectrum *> specs = {&mixer.node().outputs[0]};
+    return mixer.node().outputs[0];
+}
 
-    SpectrumAnalyzerEngine sa;
-    configureSpsDeterministic(sa, SpectrumSides::DoubleSided);
-    const SpsReadout doubled = spsReadoutOf(sa, specs);
-    const double double_dBm = spsValueNear(doubled.axis, doubled.dBm, probe_Hz);
-    REQUIRE(double_dBm > -170.0);
-
-    configureSpsDeterministic(sa, SpectrumSides::SingleSided);
-    const SpsReadout folded = spsReadoutOf(sa, specs);
-    CHECK(spsValueNear(folded.axis, folded.dBm, probe_Hz) - double_dBm ==
-          Approx(3.0103).margin(0.05));
+// The mixer output is not symmetric about 0 Hz (AGENTS.md, Mixer Noise Contract), so the fold must
+// add +3 dB at each probed bin by its own level, not by reading its -f bins.
+static void checkMixerChainFold(double lo_Hz, const std::vector<double> &probes_Hz) {
+    const Spectrum out = mixerChainOutput(lo_Hz);
+    for (double probe_Hz : probes_Hz) {
+        INFO("LO " << lo_Hz << " Hz, probe " << probe_Hz << " Hz");
+        const double double_dBm = readoutAt(out, SpectrumSides::DoubleSided, probe_Hz);
+        REQUIRE(double_dBm > -170.0);
+        CHECK(readoutAt(out, SpectrumSides::SingleSided, probe_Hz) - double_dBm ==
+              Approx(3.0103).margin(0.05));
+    }
 }
 
 TEST_CASE("SpectrumAnalyzer single-sided: a generator-to-mixer chain folds +3 dB per bin",
           "[spectrum][single_sided][noise][chain]") {
-    SECTION("LO 1 GHz, a bin at +5 GHz (both sidebands in band)") { checkMixerChainFold(1e9, 5e9); }
-    SECTION("LO 15 GHz, a bin at +10 GHz (the image at -10 GHz was empty before the fix)") {
-        checkMixerChainFold(15e9, 10e9);
+    SECTION("LO 1 GHz") { checkMixerChainFold(1e9, {2e9, 5e9, 10e9}); }
+    SECTION("LO 5 GHz") { checkMixerChainFold(5e9, {2e9, 8e9, 12e9}); }
+    SECTION("LO 15 GHz (the image at -10 GHz is empty, so the old fold read 0 dB here)") {
+        checkMixerChainFold(15e9, {2e9, 10e9, 15e9});
     }
+}
+
+TEST_CASE("Mixer output keeps its -f asymmetry in the double-sided view (open mixer issue)",
+          "[spectrum][single_sided][noise][chain]") {
+    // Pins the current mixer output, so the single-sided fold is shown not to change the
+    // double-sided view. A mixer fix changes these values on purpose and updates this test with it.
+    const Spectrum lo1 = mixerChainOutput(1e9);
+    const double up = readoutAt(lo1, SpectrumSides::DoubleSided, 5e9);
+    const double down = readoutAt(lo1, SpectrumSides::DoubleSided, -5e9);
+    // With LO 1 GHz, +5 GHz gets 3·G·S and -5 GHz gets G·S.
+    CHECK(up - down == Approx(10.0 * std::log10(3.0)).margin(0.2));
+
+    const Spectrum lo15 = mixerChainOutput(15e9);
+    CHECK(readoutAt(lo15, SpectrumSides::DoubleSided, -10e9) <= -170.0);
 }
