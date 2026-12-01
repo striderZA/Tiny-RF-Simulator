@@ -392,6 +392,55 @@ constexpr float kFrameRounding = 6.0f;
 
 // `color` with its alpha byte replaced (IM_COL32 keeps alpha in the top byte).
 ImU32 withAlpha(ImU32 color, unsigned alpha) { return (color & 0x00FFFFFFu) | (alpha << 24); }
+
+// Connector geometry (node_graph/AGENTS.md, Local Contracts). The glyph is a ring drawn over each
+// transparent pin. Labels sit inside the body, in the strip beside the 48 px symbol box.
+constexpr float kConnectorRadius = 4.0f;
+// Opaque fill inside each ring, so the link ends at the ring edge. It is not kRfBodyFill
+// (alpha 235): the body is the only node fill of that colour, which the body-box tests find.
+constexpr ImU32 kConnectorFill = IM_COL32(18, 24, 34, 255);
+constexpr float kConnectorLabelInset = 3.0f;
+constexpr float kConnectorLabelMaxW = 20.0f;
+
+// One connector placed by drawNodes: its pin, side, index on that side, and the screen-space
+// height of its slot centre (the attribute rect centre that ImNodes anchors the pin at).
+struct ConnectorSpot {
+    int pin_id;
+    bool input;
+    size_t index;
+    float centre_y;
+};
+
+// One side's connectors: a zero-width attribute per pin, stacked in a column as tall as the body.
+// Each pin takes an equal slot, so a single pin's centre is the body axis. Pins are transparent;
+// the glyph is drawn after EndNode.
+void layoutConnectorSide(const std::vector<int> &pins, bool input, float body_top, float body_h,
+                         std::vector<ConnectorSpot> &spots) {
+    if (pins.empty())
+        return;
+    const float slot = body_h / static_cast<float>(pins.size());
+    // Zero vertical spacing keeps the slots exactly body_h tall in total.
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
+    ImGui::BeginGroup();
+    for (size_t k = 0; k < pins.size(); ++k) {
+        ImNodes::PushColorStyle(ImNodesCol_Pin, NodeGraphWidget::kRfNodeChromeBase);
+        ImNodes::PushColorStyle(ImNodesCol_PinHovered, NodeGraphWidget::kRfNodeChromeBase);
+        if (input)
+            ImNodes::BeginInputAttribute(pins[k]);
+        else
+            ImNodes::BeginOutputAttribute(pins[k]);
+        ImGui::Dummy(ImVec2(0.0f, slot));
+        if (input)
+            ImNodes::EndInputAttribute();
+        else
+            ImNodes::EndOutputAttribute();
+        ImNodes::PopColorStyle();
+        ImNodes::PopColorStyle();
+        spots.push_back({pins[k], input, k, body_top + (static_cast<float>(k) + 0.5f) * slot});
+    }
+    ImGui::EndGroup();
+    ImGui::PopStyleVar();
+}
 } // namespace
 
 void NodeGraphWidget::drawRfNodeBody(ImDrawList *dl, ImVec2 min, ImVec2 max, ImU32 accent,
@@ -421,6 +470,7 @@ void NodeGraphWidget::drawNodes() {
     // This ensures detectNodeMoves() only checks nodes that were actually drawn,
     // not stale entries from previous frames.
     m_node_screen_positions.clear();
+    m_observed_connectors.clear();
     const std::unordered_set<int> previously_hidden = m_hidden_last_frame;
     std::unordered_set<int> hidden_nodes;
     for (const auto &g : m_engine.groups()) {
@@ -500,62 +550,26 @@ void NodeGraphWidget::drawNodes() {
             ImGui::TextDisabled("%s", node.part_number.c_str());
         }
 
-        // Schematic symbol, centred on the body Dummy below. The cursor is the Dummy's top-left
-        // once the title bar and part-number line are placed, so no offsets are assumed.
+        // Body origin: the cursor is the body's top-left once the title bar and part-number line
+        // are placed. The connector columns are zero-width, so the body starts at the same point.
         const ImVec2 body_origin = ImGui::GetCursorScreenPos();
-        const float content_left = ImGui::GetCursorPosX();
         const ImVec2 body_center(body_origin.x + BODY_W * 0.5f, body_origin.y + BODY_H * 0.5f);
         ImDrawList *dl = ImGui::GetWindowDrawList();
         const ImVec2 body_max = body_origin + ImVec2(BODY_W, BODY_H);
         drawRfNodeBody(dl, body_origin, body_max, color,
                        ImGui::IsMouseHoveringRect(body_origin, body_max));
         drawSchematicSymbol(dl, body_center, kind, color);
-        ImGui::Dummy(ImVec2(BODY_W, BODY_H));
 
-        // Pin rows: row r holds input r on the left and output r on the right, so a node is
-        // max(inputs, outputs) rows tall instead of inputs + outputs.
-        static const ImU32 probe_colors[4] = {
-            IM_COL32(22, 199, 154, 255), // Teal
-            IM_COL32(230, 150, 40, 255), // Orange
-            IM_COL32(120, 50, 170, 255), // Purple
-            IM_COL32(60, 140, 220, 255), // Blue
-        };
-        const float pin_gap = ImGui::GetStyle().ItemSpacing.x;
-        const size_t input_count = node.input_pin_ids.size();
-        const size_t output_count = node.output_pin_ids.size();
-        for (size_t row = 0; row < std::max(input_count, output_count); ++row) {
-            float input_end_x = content_left;
-            if (row < input_count) {
-                const std::string_view label = pinLabel(node.input_labels, row, "IN");
-                ImNodes::BeginInputAttribute(node.input_pin_ids[row]);
-                ImGui::TextUnformatted(label.data(), label.data() + label.size());
-                ImNodes::EndInputAttribute();
-                input_end_x = content_left + textWidth(label);
-            }
-            if (row < output_count) {
-                const std::string_view label = pinLabel(node.output_labels, row, "OUT");
-                // Right-align on the body edge, but never over this row's input label.
-                float output_x = content_left + BODY_W - textWidth(label);
-                if (row < input_count) {
-                    ImGui::SameLine();
-                    output_x = std::max(output_x, input_end_x + pin_gap);
-                }
-                ImGui::SetCursorPosX(output_x);
-                const int pin = node.output_pin_ids[row];
-                const int slot = m_engine.probeSlotForPin(pin);
-                if (slot >= 0) {
-                    ImNodes::PushColorStyle(ImNodesCol_Pin, probe_colors[slot]);
-                    ImNodes::PushColorStyle(ImNodesCol_PinHovered, probe_colors[slot]);
-                }
-                ImNodes::BeginOutputAttribute(pin);
-                ImGui::TextUnformatted(label.data(), label.data() + label.size());
-                ImNodes::EndOutputAttribute();
-                if (slot >= 0) {
-                    ImNodes::PopColorStyle();
-                    ImNodes::PopColorStyle();
-                }
-            }
-        }
+        // Body row: input connectors | body | output connectors. Each side is a column of
+        // zero-width attributes spanning the body height, so a single connector sits on the axis.
+        std::vector<ConnectorSpot> spots;
+        layoutConnectorSide(node.input_pin_ids, true, body_origin.y, BODY_H, spots);
+        if (!node.input_pin_ids.empty())
+            ImGui::SameLine(0.0f, 0.0f);
+        ImGui::Dummy(ImVec2(BODY_W, BODY_H));
+        if (!node.output_pin_ids.empty())
+            ImGui::SameLine(0.0f, 0.0f);
+        layoutConnectorSide(node.output_pin_ids, false, body_origin.y, BODY_H, spots);
 
         ImNodes::EndNode();
         for (size_t i = 0; i < std::size(NodeGraphWidget::kRfNodeChromeCols); ++i)
@@ -567,6 +581,35 @@ void NodeGraphWidget::drawNodes() {
         drawRfNodeFrame(ImGui::GetWindowDrawList(), node_min, node_max,
                         body_origin.y - ImGui::GetStyle().ItemSpacing.y * 0.5f, color,
                         ImGui::IsMouseHoveringRect(node_min, node_max), selected);
+
+        // Connector glyphs and labels, after EndNode when the node rect is measured. ImNodes
+        // anchors an input pin at the node's left edge and an output pin at its right edge, both
+        // at the slot centre, so each glyph is centred on that point.
+        static const ImU32 probe_colors[4] = {
+            IM_COL32(22, 199, 154, 255), // Teal
+            IM_COL32(230, 150, 40, 255), // Orange
+            IM_COL32(120, 50, 170, 255), // Purple
+            IM_COL32(60, 140, 220, 255), // Blue
+        };
+        const ImU32 label_color = ImGui::GetColorU32(ImGuiCol_Text);
+        for (const ConnectorSpot &spot : spots) {
+            const ImVec2 point(spot.input ? node_min.x : node_max.x, spot.centre_y);
+            const ImVec2 body_edge(spot.input ? body_origin.x : body_max.x, spot.centre_y);
+            const int slot = m_engine.probeSlotForPin(spot.pin_id);
+            const ImU32 glyph = slot >= 0 ? probe_colors[slot] : color;
+            dl->AddLine(point, body_edge, glyph, 1.5f);
+            dl->AddCircleFilled(point, kConnectorRadius, kConnectorFill, 16);
+            dl->AddCircle(point, kConnectorRadius, glyph, 16, 1.5f);
+            const std::string_view raw = spot.input
+                                             ? pinLabel(node.input_labels, spot.index, "IN")
+                                             : pinLabel(node.output_labels, spot.index, "OUT");
+            const std::string text = fitTitleToWidth(std::string(raw), kConnectorLabelMaxW);
+            const float text_x = spot.input ? body_origin.x + kConnectorLabelInset
+                                            : body_max.x - kConnectorLabelInset - textWidth(text);
+            dl->AddText(ImVec2(text_x, spot.centre_y - ImGui::GetTextLineHeight() * 0.5f),
+                        label_color, text.c_str());
+            m_observed_connectors.push_back({spot.pin_id, spot.input, point, body_center});
+        }
         m_cached_node_dimensions[node.node_id] = ImNodes::GetNodeDimensions(node.node_id);
     }
 }

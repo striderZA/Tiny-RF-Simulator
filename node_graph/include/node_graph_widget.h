@@ -196,6 +196,17 @@ class NodeGraphWidget {
     // Test seam: the ImNodes colours for kRfNodeChromeCols, in that order, as the last plain node
     // saw them inside drawNodes after the transparent base push. Empty until a plain node is drawn.
     const std::vector<ImU32> &observedNodeChromeColours() const { return m_observed_node_chrome; }
+    // Where drawNodes placed each connector this frame, in screen space (reset at each draw).
+    // `point` is the pin anchor ImNodes hit-tests (node edge x, slot centre y); `body_center` is
+    // the body's centre, on the axis a single connector sits on. Test seam: the connector-axis
+    // probe reads it.
+    struct ConnectorAnchor {
+        int pin_id;
+        bool input;
+        ImVec2 point;
+        ImVec2 body_center;
+    };
+    const std::vector<ConnectorAnchor> &observedConnectors() const { return m_observed_connectors; }
 
   private:
     const NodeGraphEngine &m_engine;
@@ -289,6 +300,7 @@ class NodeGraphWidget {
     // which ImGui submits before its child windows and so is always covered by the canvas.
     ImDrawList *m_notice_draw_list = nullptr;
     std::vector<ImU32> m_observed_node_chrome;
+    std::vector<ConnectorAnchor> m_observed_connectors;
     void drawNotice(ImDrawList *draw_list);
 
     // Internal rendering helpers
