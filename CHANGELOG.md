@@ -10,6 +10,8 @@
 
 - **Receiver Requirements Overall can read Pass with SNR enabled** — the measured Overall used to stay Incomplete forever once an SNR limit was set, because the measured view has no SNR series. The measured Overall now covers gain, noise figure, output power and IIP3; an SNR limit shows **Budget prediction** on its measured row and is judged by the RF Budget prediction, which still includes SNR. A mode whose only limit is SNR still reads Incomplete.
 
+- **Single-sided noise folds +3 dB on mixer chains** — in the Spectrum Analyzer's Single-sided view, a generator-to-mixer chain read the same single- and double-sided noise at +10 GHz (LO 15 GHz), and +1.25 dB instead of +3.01 dB at +5 GHz (LO 1 GHz). The mixer's output has empty or uneven bins at −f, and the fold read them. Each folded bin now reads twice its own noise density, as real noise is symmetric, so these chains read +3.01 dB, and a flat real floor reads +3.01 dB on any grid. The exact −73 dBm figure from the report is not reproduced; the chain shows the reported pattern (single equal to double). The mixer's own output asymmetry is not fixed here and still shows in the double-sided view. Complex-baseband (ADC and PFB) traces are unchanged.
+
 ### Documentation
 
 - **RF Budget stage list and Overall wording match the code** — the RF Budget overview now names all nine stage types (it omitted the Digital Step Attenuator and SPDT Switch (2:1)), and the budget's verdict strip states how its Overall counts SNR and out-of-band suppression. The Receiver Requirements page states the measured Overall rule: it covers gain, noise figure, output power and IIP3, and an SNR-only mode reads Incomplete.

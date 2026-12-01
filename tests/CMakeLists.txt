@@ -479,7 +479,8 @@ add_standalone_test(test_spectrum_combined_grid
 # and the readouts and hold modes follow the folded spectrum.
 add_standalone_test(test_spectrum_single_sided
     SOURCES test_spectrum_single_sided.cpp
-    LIBS simulator::spectrum_analyzer_engine
+    LIBS simulator::spectrum_analyzer_engine simulator::mixer_engine
+         simulator::signal_generator_engine simulator::node_graph_engine
 )
 
 # Single-sided view behaviour: complex-baseband traces stay unchanged, the readout and plot agree
