@@ -3354,9 +3354,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK_EQ(graph.links().size(), initial_links);
     };
 
-    // Pin rows: outputs sit beside inputs, so a node is max(inputs, outputs) pin rows tall. A
-    // 1-in/1-out Amplifier therefore has the same height as a 0-in/1-out Generator (one row).
-    // The stacked layout gave the Amplifier one extra row.
+    // Connectors sit beside the body, not in pin rows, so a node's height is its title, part
+    // number, and body. A 1-in/1-out Amplifier therefore has the same height as a 0-in/1-out
+    // Generator. Stacked pin rows gave the Amplifier an extra row.
     t = IM_REGISTER_TEST(e, "rf_simulator", "node_one_in_one_out_has_one_pin_row");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         struct ComponentCleanup {
