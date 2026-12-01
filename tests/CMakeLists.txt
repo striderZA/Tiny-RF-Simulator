@@ -140,6 +140,15 @@ add_executable(bench_pfb_large EXCLUDE_FROM_ALL bench_pfb_large.cpp)
 target_link_libraries(bench_pfb_large PRIVATE
     simulator::pfb_channelizer_engine simulator::node_graph_engine Catch2::Catch2WithMain)
 
+# Signal sources and noise, ADC configuration, and the cross-engine numeric regressions.
+add_standalone_test(test_signal_domain
+    SOURCES test_signal_domain.cpp
+            test_signal_generator_noise.cpp
+            test_issue117_numeric_correctness.cpp
+            test_adc_configuration.cpp
+    LIBS ${TEST_ENGINE_LIBS}
+)
+
 add_standalone_test(test_spectrum_analyzer
     SOURCES test_spectrum_jitter.cpp
             test_spectrum_combined_grid.cpp
@@ -164,6 +173,33 @@ add_standalone_test(test_spectrum_analyzer_models
          simulator::spectrum_analyzer_peak_table simulator::spectrum_analyzer_harmonics
          simulator::spectrum_analyzer_im3
 )
+
+add_standalone_test(test_rf_budget
+    SOURCES test_rf_budget.cpp
+            test_rf_budget_stage.cpp
+            test_rf_budget_cascade.cpp
+    LIBS simulator::editor_services
+)
+
+# Agent protocol framing and the MCP bridge (both protocol eras).
+add_standalone_test(test_agent_protocol
+    SOURCES test_agent_protocol.cpp
+            test_mcp_bridge.cpp
+    LIBS simulator::agent_protocol simulator::mcp_adapter
+)
+
+# UI-free AgentApi contracts and the loopback AgentServer.
+add_standalone_test(test_agent_api
+    SOURCES test_agent_api.cpp
+            test_agent_library_create.cpp
+            test_agent_api_moves.cpp
+            test_agent_server.cpp
+            test_agent_api_project.cpp
+            test_agent_requirements.cpp
+            test_agent_budget.cpp
+    LIBS simulator::agent_api
+)
+target_include_directories(test_agent_api PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
 
 # Tutorial state (UI-free).
 add_standalone_test(test_tutorial_state
@@ -223,6 +259,13 @@ add_standalone_test(test_spectrum_analyzer_app
     SOURCES test_spectrum_analyzer_levels.cpp
     LIBS simulator::app
 )
+
+add_standalone_test(test_rf_budget_app
+    SOURCES test_rf_budget_project.cpp
+            test_rf_budget_widget.cpp
+    LIBS simulator::app
+)
+set_tests_properties(test_rf_budget_app PROPERTIES RUN_SERIAL TRUE)
 
 if(WIN32)
     add_standalone_test(test_session_state_unicode
@@ -310,18 +353,6 @@ add_standalone_test(test_component_dispatch
     SOURCES test_component_dispatch.cpp
     LIBS simulator::app
 )
-
-add_standalone_test(test_signal_domain
-    SOURCES test_signal_domain.cpp
-    LIBS ${TEST_ENGINE_LIBS}
-)
-# Standalone for the source-vs-added noise-field contract (issue #82). Kept
-# out of the main `tests` binary for the same MinGW-w64 registration-ceiling
-# reason as test_component_authoring above.
-add_standalone_test(test_signal_generator_noise
-    SOURCES test_signal_generator_noise.cpp
-    LIBS simulator::signal_generator_engine simulator::node_graph_engine
-)
 # Issue #200 app-level swap side effects: the Network Analyzer and Power Meter pins follow the
 # successor, and a PFB keeps its PFB Channels visibility. Constructs RfSimulatorApp, which
 # writes the shared exe-relative app.ini, so run it serially.
@@ -330,10 +361,6 @@ add_standalone_test(test_component_swap_app
     LIBS simulator::app
 )
 set_tests_properties(test_component_swap_app PROPERTIES RUN_SERIAL TRUE)
-add_standalone_test(test_adc_configuration
-    SOURCES test_adc_configuration.cpp
-    LIBS simulator::adc_engine simulator::node_graph_engine
-)
 add_standalone_test(test_pfb_calculator
     SOURCES test_pfb_calculator.cpp
     LIBS simulator::app
@@ -412,21 +439,6 @@ add_standalone_test(test_rf_node_body
 add_standalone_test(test_rf_node_connectors
     SOURCES test_rf_node_connectors.cpp
     LIBS simulator::node_graph_widget
-)
-# Standalone issue #117 coverage: six independent DSP numeric-correctness
-# regressions. Kept outside tests.exe because of the MinGW-w64 registration
-# ceiling.
-add_standalone_test(test_issue117_numeric_correctness
-    SOURCES test_issue117_numeric_correctness.cpp
-    LIBS simulator::signal_generator_engine
-         simulator::amplifier_engine
-         simulator::ideal_filter_engine
-         simulator::equalizer_engine
-         simulator::mixer_engine
-         simulator::combiner_engine
-         simulator::adc_engine
-         simulator::node_graph_engine
-         simulator::touchstone_parser
 )
 
 # Standalone: new TEST_CASEs stay out of the main tests binary (MinGW-w64
@@ -539,37 +551,6 @@ add_standalone_test(test_receiver_requirements_widget
     SOURCES test_receiver_requirements_widget.cpp
     LIBS simulator::app
 )
-# Standalone UI-free RF budget model, validation, and JSON coverage.
-add_standalone_test(test_rf_budget
-    SOURCES test_rf_budget.cpp
-    LIBS simulator::editor_services
-)
-# Standalone app/serializer persistence coverage for the RF budget; constructs
-# RfSimulatorApp, so it runs serially like the requirements project test.
-add_standalone_test(test_rf_budget_project
-    SOURCES test_rf_budget_project.cpp
-    LIBS simulator::app
-)
-set_tests_properties(test_rf_budget_project PROPERTIES RUN_SERIAL TRUE)
-# Standalone RF budget stage evaluation: each stage is built as a real engine in a private
-# scratch graph and driven with the Network Analyzer's comb.
-add_standalone_test(test_rf_budget_stage
-    SOURCES test_rf_budget_stage.cpp
-    LIBS simulator::editor_services
-)
-# Standalone RF budget routes, cascade math, and per-mode verdicts.
-add_standalone_test(test_rf_budget_cascade
-    SOURCES test_rf_budget_cascade.cpp
-    LIBS simulator::editor_services
-)
-# Standalone headless-frame coverage for the RF Budget view's signal-chain layout:
-# left-to-right stage blocks, the narrow-dock horizontal scroll fallback, and the
-# toolbar/stage interactions pressed at the widget's recorded item rects.
-# Kept outside tests.exe for the MinGW-w64 registration ceiling.
-add_standalone_test(test_rf_budget_widget
-    SOURCES test_rf_budget_widget.cpp
-    LIBS simulator::app
-)
 # Standalone real-engine coverage for the UI-free receiver measurement engine.
 add_standalone_test(test_receiver_performance_measurements
     SOURCES test_receiver_performance_measurements.cpp
@@ -591,45 +572,6 @@ add_standalone_test(test_issue182_bounded_inputs
 add_standalone_test(test_issue174_parameter_keys
     SOURCES test_issue174_parameter_keys.cpp
     LIBS simulator::app
-)
-
-# Standalone, UI-free agent protocol framing and error-shape contract tests.
-add_standalone_test(test_agent_protocol
-    SOURCES test_agent_protocol.cpp
-    LIBS simulator::agent_protocol
-)
-
-# Standalone, UI-free behavioral contract tests for the AgentApi read surface.
-add_standalone_test(test_agent_api
-    SOURCES test_agent_api.cpp
-    LIBS simulator::agent_api
-)
-target_include_directories(test_agent_api PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
-# Standalone UI-free MCP library-authoring coverage: persisted definitions, validation, discovery,
-# and circuit placement through the Agent API.
-add_standalone_test(test_agent_library_create
-    SOURCES test_agent_library_create.cpp
-    LIBS simulator::agent_api
-)
-target_include_directories(test_agent_library_create PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
-# Standalone, UI-free circuit_edit move and editor-space position contracts. Kept apart from
-# test_agent_api.cpp, whose added cases were not registered on the MinGW-w64 build.
-add_standalone_test(test_agent_api_moves
-    SOURCES test_agent_api_moves.cpp
-    LIBS simulator::agent_api
-)
-target_include_directories(test_agent_api_moves PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
-# Standalone real-loopback coverage for AgentServer transport, authentication,
-# UI-thread pumping, modal parking, endpoint ownership, and shutdown.
-add_standalone_test(test_agent_server
-    SOURCES test_agent_server.cpp
-    LIBS simulator::agent_api
-)
-
-# Standalone, UI- and simulator-free coverage for both MCP protocol eras.
-add_standalone_test(test_mcp_bridge
-    SOURCES test_mcp_bridge.cpp
-    LIBS simulator::mcp_adapter
 )
 # Runs the built bridge as a separate process against an in-process UI-free AgentServer, covering
 # packaged discovery, a stateful edit/read round trip, and reconnection after server restart.
@@ -661,30 +603,6 @@ add_standalone_test(test_agent_position_read
     LIBS simulator::app
 )
 set_tests_properties(test_agent_position_read PROPERTIES RUN_SERIAL TRUE)
-
-# Standalone, UI-free contracts for the project_save and project_load tools: path and overwrite
-# rules, the unsaved-changes and epoch guards, the test-flow latch, and host outcome mapping.
-add_standalone_test(test_agent_api_project
-    SOURCES test_agent_api_project.cpp
-    LIBS simulator::agent_api
-)
-target_include_directories(test_agent_api_project PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
-
-# Standalone, UI-free coverage for the requirements_get and requirements_edit tools: host
-# routing, checkpoint and revision behavior, the argument-check order, and invalid data.
-add_standalone_test(test_agent_requirements
-    SOURCES test_agent_requirements.cpp
-    LIBS simulator::agent_api
-)
-target_include_directories(test_agent_requirements PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
-
-# Standalone, UI-free coverage for the budget_get, budget_cascade, and budget_edit tools: verdict
-# encoding, paging and check order, checkpoint and revision behavior, and the protocol size cap.
-add_standalone_test(test_agent_budget
-    SOURCES test_agent_budget.cpp
-    LIBS simulator::agent_api
-)
-target_include_directories(test_agent_budget PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
 
 # Standalone app-level project_save and project_load round trips through RfSimulatorApp: real
 # .rfsim files, the GUI save and load paths, checkpoint clearing, and reset-on-failure.
