@@ -5,7 +5,7 @@ description: Layers, dependency rules, trust boundaries, and security contracts 
 tags: [agent, mcp, architecture, protocol, security, rf-simulator]
 verified:
   - by: openwiki/0.7.2
-    at: 2026-11-17T19:18:07.066Z
+    at: 2026-12-01T04:18:05.717Z
 sources:
   - id: openwiki-source-4dd766881eeb1848d297e025
     resource: repo://agent/AGENTS.md
@@ -45,6 +45,8 @@ sources:
     resource: repo://app/include/app_agent_host.h
   - id: openwiki-source-8e028f5320373887a239daa1
     resource: repo://app/include/app.h
+  - id: openwiki-source-9467eec4bb12b80bf9739aa7
+    resource: repo://app/src/agent_panel_widget.cpp
   - id: openwiki-source-77fe8973b7526a7bc3ecf4c4
     resource: repo://app/src/app_agent_host.cpp
   - id: openwiki-source-5f1fbd4979e8254a53e79f25
@@ -55,7 +57,7 @@ sources:
     resource: repo://node_graph/src/node_graph_widget.cpp
   - id: openwiki-source-d364d949938a433276255c32
     resource: repo://src/main.cpp
-generated: { by: "omp", at: "2026-11-17T19:18:07.066Z" }
+generated: { by: "omp", at: "2026-12-01T04:18:05.717Z" }
 ---
 
 # Agent Interface Architecture
