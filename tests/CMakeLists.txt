@@ -566,6 +566,18 @@ add_standalone_test(test_schematic_symbols
     SOURCES test_schematic_symbols.cpp
     LIBS simulator::node_graph_widget
 )
+# Standalone: RF node chrome. The body is a filled box inside the node body, the frame is
+# stroke-only over a transparent base, and the amber selection cue appears only while selected.
+add_standalone_test(test_rf_node_body
+    SOURCES test_rf_node_body.cpp
+    LIBS simulator::node_graph_widget
+)
+# Standalone: connectors on the body axis. A headless probe of ImNodes' pin hit-test at each
+# connector point (node_graph/AGENTS.md, Local Contracts).
+add_standalone_test(test_rf_node_connectors
+    SOURCES test_rf_node_connectors.cpp
+    LIBS simulator::node_graph_widget
+)
 # Standalone issue #117 coverage: six independent DSP numeric-correctness
 # regressions. Kept outside tests.exe because of the MinGW-w64 registration
 # ceiling.

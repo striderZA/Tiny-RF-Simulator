@@ -2,6 +2,7 @@
 
 #include "group.h"
 #include "imgui.h"
+#include "imnodes.h"
 #include "node_graph_engine.h"
 #include "node_layout.h"
 #include <functional>
@@ -169,6 +170,53 @@ class NodeGraphWidget {
     // shared 48x32 design box. Public so the geometry tests can measure the drawn vertices.
     static void drawSchematicSymbol(ImDrawList *dl, ImVec2 center, NodeKind kind, ImU32 color);
 
+    // Hand-drawn RF node chrome (node_graph/AGENTS.md, Local Contracts). Plain nodes draw these
+    // on the draw list in place of ImNodes' node box, title bar and outline.
+    static constexpr ImU32 kRfBodyFill = IM_COL32(18, 24, 34, 235);
+    static constexpr ImU32 kRfBodyFillHovered = IM_COL32(28, 36, 50, 245);
+    static constexpr ImU32 kRfSelectionCue = IM_COL32(255, 196, 64, 255);
+    // The seven ImNodes colours that paint a plain node's box, title bar and outline. drawNodes
+    // pushes each one as kRfNodeChromeBase before BeginNode, so ImNodes paints nothing behind the
+    // RF chrome. The push and the pop both read this one list.
+    static constexpr ImNodesCol kRfNodeChromeCols[] = {
+        ImNodesCol_NodeBackground,
+        ImNodesCol_NodeBackgroundHovered,
+        ImNodesCol_NodeBackgroundSelected,
+        ImNodesCol_NodeOutline,
+        ImNodesCol_TitleBar,
+        ImNodesCol_TitleBarHovered,
+        ImNodesCol_TitleBarSelected,
+    };
+    static constexpr ImU32 kRfNodeChromeBase = IM_COL32(0, 0, 0, 0);
+    // Filled body box with an accent border, drawn inside the node content.
+    static void drawRfNodeBody(ImDrawList *dl, ImVec2 min, ImVec2 max, ImU32 accent, bool hovered);
+    // Stroke-only node outline and title rule at `title_rule_y`; `selected` draws the amber cue.
+    static void drawRfNodeFrame(ImDrawList *dl, ImVec2 min, ImVec2 max, float title_rule_y,
+                                ImU32 accent, bool hovered, bool selected);
+    // Test seam: the ImNodes colours for kRfNodeChromeCols, in that order, as the last plain node
+    // saw them inside drawNodes after the transparent base push. Empty until a plain node is drawn.
+    const std::vector<ImU32> &observedNodeChromeColours() const { return m_observed_node_chrome; }
+    // Where drawNodes placed each connector this frame, in screen space (reset at each draw).
+    // `point` is the pin anchor ImNodes hit-tests (node edge x, slot centre y); `body_center` is
+    // the body's centre, on the axis a single connector sits on. `label` is the text drawn beside
+    // the connector after fitting to the strip, so a test can check what the user sees.
+    struct ConnectorAnchor {
+        int pin_id;
+        bool input;
+        ImVec2 point;
+        ImVec2 body_center;
+        std::string label;
+    };
+    const std::vector<ConnectorAnchor> &observedConnectors() const { return m_observed_connectors; }
+    // Screen-space rect of every node drawn this frame, with its id (reset at each draw). Test
+    // seam: a placement check reads these to find a spot no other drawn node overlaps.
+    struct DrawnNodeRect {
+        int node_id;
+        ImVec2 min;
+        ImVec2 max;
+    };
+    const std::vector<DrawnNodeRect> &observedNodeRects() const { return m_observed_node_rects; }
+
   private:
     const NodeGraphEngine &m_engine;
     NodeGraphWidgetActions m_actions;
@@ -260,6 +308,9 @@ class NodeGraphWidget {
     // notice was painted. Test seam: the notice must not go to the Node Editor window's own list,
     // which ImGui submits before its child windows and so is always covered by the canvas.
     ImDrawList *m_notice_draw_list = nullptr;
+    std::vector<ImU32> m_observed_node_chrome;
+    std::vector<ConnectorAnchor> m_observed_connectors;
+    std::vector<DrawnNodeRect> m_observed_node_rects;
     void drawNotice(ImDrawList *draw_list);
 
     // Internal rendering helpers

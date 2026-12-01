@@ -3354,9 +3354,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK_EQ(graph.links().size(), initial_links);
     };
 
-    // Pin rows: outputs sit beside inputs, so a node is max(inputs, outputs) pin rows tall. A
-    // 1-in/1-out Amplifier therefore has the same height as a 0-in/1-out Generator (one row).
-    // The stacked layout gave the Amplifier one extra row.
+    // Connectors sit beside the body, not in pin rows, so a node's height is its title, part
+    // number, and body. A 1-in/1-out Amplifier therefore has the same height as a 0-in/1-out
+    // Generator. Stacked pin rows gave the Amplifier an extra row.
     t = IM_REGISTER_TEST(e, "rf_simulator", "node_one_in_one_out_has_one_pin_row");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         struct ComponentCleanup {
@@ -3416,6 +3416,302 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const float node_w = ImNodes::GetNodeDimensions(sw_node).x;
         IM_CHECK(node_w > 0.0f);
         IM_CHECK(node_w <= 112.0f + 1.0f);
+    };
+
+    // The RF selection cue: a node's frame paints the amber cue on the canvas child's draw list
+    // only while ImNodes reports the node selected. Other nodes in the project stay unselected.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "node_selection_cue_drawn");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        struct ComponentCleanup {
+            RfSimulatorApp &app;
+            std::vector<int> graph_node_ids;
+
+            explicit ComponentCleanup(RfSimulatorApp &app) : app(app) {}
+
+            ~ComponentCleanup() {
+                for (auto node = graph_node_ids.rbegin(); node != graph_node_ids.rend(); ++node)
+                    app.testRemoveComponent(*node);
+            }
+        } cleanup(*s_app);
+
+        IComponentEngine *gen =
+            s_app->testAddComponentAtPosition("generator", ImVec2(300.0f, 100.0f));
+        IM_CHECK(gen != nullptr);
+        const int gen_node = gen->graphNodeId();
+        cleanup.graph_node_ids.push_back(gen_node);
+        ctx->Yield(4);
+
+        const auto canvasDrawsCue = []() {
+            ImGuiWindow *canvas = nullptr;
+            for (ImGuiWindow *candidate : ImGui::GetCurrentContext()->Windows) {
+                if (candidate->Name != nullptr &&
+                    std::strstr(candidate->Name, "/scrolling_region_") != nullptr) {
+                    canvas = candidate;
+                    break;
+                }
+            }
+            if (!canvas || !canvas->DrawList)
+                return false;
+            for (int i = 0; i < canvas->DrawList->VtxBuffer.Size; ++i) {
+                if (canvas->DrawList->VtxBuffer[i].col == NodeGraphWidget::kRfSelectionCue)
+                    return true;
+            }
+            return false;
+        };
+
+        NodeHelper::selectNode(ctx, *s_app, gen_node);
+        ctx->Yield(2);
+        IM_CHECK(canvasDrawsCue());
+        // The outline itself is amber, not only the title rule. An amber vertex must sit on each
+        // vertical node edge in the lower half, where the title rule (above the body) cannot reach.
+        ImNodes::EditorContextSet(s_app->testGraphWidget().context());
+        const ImVec2 node_origin = ImNodes::GetNodeScreenSpacePos(gen_node);
+        const ImVec2 node_size = ImNodes::GetNodeDimensions(gen_node);
+        const float lower_half_y = node_origin.y + 0.5f * node_size.y;
+        const float bottom_y = node_origin.y + node_size.y;
+        const float right_x = node_origin.x + node_size.x;
+        bool amber_on_left = false;
+        bool amber_on_right = false;
+        ImGuiWindow *edge_canvas = nullptr;
+        for (ImGuiWindow *candidate : ImGui::GetCurrentContext()->Windows) {
+            if (candidate->Name != nullptr &&
+                std::strstr(candidate->Name, "/scrolling_region_") != nullptr) {
+                edge_canvas = candidate;
+                break;
+            }
+        }
+        IM_CHECK(edge_canvas != nullptr && edge_canvas->DrawList != nullptr);
+        if (edge_canvas && edge_canvas->DrawList) {
+            for (int i = 0; i < edge_canvas->DrawList->VtxBuffer.Size; ++i) {
+                const ImDrawVert &v = edge_canvas->DrawList->VtxBuffer[i];
+                if (v.col != NodeGraphWidget::kRfSelectionCue || v.pos.y < lower_half_y ||
+                    v.pos.y > bottom_y + 4.0f)
+                    continue;
+                if (std::fabs(v.pos.x - node_origin.x) <= 4.0f)
+                    amber_on_left = true;
+                if (std::fabs(v.pos.x - right_x) <= 4.0f)
+                    amber_on_right = true;
+            }
+        }
+        IM_CHECK(amber_on_left);
+        IM_CHECK(amber_on_right);
+
+        ImNodes::EditorContextSet(s_app->testGraphWidget().context());
+        ImNodes::ClearNodeSelection();
+        ImNodes::EditorContextSet(s_app->testGraphWidget().context());
+        ctx->Yield(2);
+        IM_CHECK(!canvasDrawsCue());
+    };
+
+    // The node body is drawn by drawNodes itself, not only by the helper: the body-fill colour
+    // appears on the canvas as a 96x64 box inside the node rect.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "node_rf_body_drawn");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        struct ComponentCleanup {
+            RfSimulatorApp &app;
+            std::vector<int> graph_node_ids;
+
+            explicit ComponentCleanup(RfSimulatorApp &app) : app(app) {}
+
+            ~ComponentCleanup() {
+                for (auto node = graph_node_ids.rbegin(); node != graph_node_ids.rend(); ++node)
+                    app.testRemoveComponent(*node);
+            }
+        } cleanup(*s_app);
+
+        // The body is found by its fill colour, so any other node whose rect overlaps this one
+        // would be counted too. Place the generator at the first candidate spot that no other
+        // node overlaps, and fail if none is free rather than measure a neighbour's body.
+        ImNodesEditorContext *editor = s_app->testGraphWidget().context();
+        const NodeGraphEngine &graph = s_app->testGraphEngine();
+        // The check reads only the rects the widget drew this frame. It does not query ImNodes for
+        // engine nodes, because ImNodes asserts for any id outside its pool.
+        auto overlapsOtherNode = [&](int node_id) {
+            const auto &drawn = s_app->testGraphWidget().observedNodeRects();
+            const auto self = std::find_if(drawn.begin(), drawn.end(), [node_id](const auto &r) {
+                return r.node_id == node_id;
+            });
+            if (self == drawn.end())
+                return true; // not drawn this frame, so it cannot be shown free
+            for (const auto &other : drawn) {
+                if (other.node_id == node_id)
+                    continue;
+                if (other.min.x < self->max.x && other.max.x > self->min.x &&
+                    other.min.y < self->max.y && other.max.y > self->min.y)
+                    return true;
+            }
+            return false;
+        };
+        const ImVec2 candidates[] = {ImVec2(1200.0f, 100.0f), ImVec2(1200.0f, 700.0f),
+                                     ImVec2(2100.0f, 100.0f), ImVec2(2100.0f, 700.0f)};
+        int gen_node = -1;
+        for (const ImVec2 spot : candidates) {
+            IComponentEngine *gen = s_app->testAddComponentAtPosition("generator", spot);
+            if (gen == nullptr)
+                break;
+            const int node = gen->graphNodeId();
+            cleanup.graph_node_ids.push_back(node);
+            ctx->Yield(4);
+            if (!overlapsOtherNode(node)) {
+                gen_node = node;
+                break;
+            }
+            s_app->testRemoveComponent(node);
+            cleanup.graph_node_ids.pop_back();
+        }
+        IM_CHECK(gen_node >= 0);
+        if (gen_node < 0)
+            return;
+        ctx->Yield(2);
+
+        ImNodes::EditorContextSet(editor);
+        ImGuiWindow *canvas = nullptr;
+        for (ImGuiWindow *candidate : ImGui::GetCurrentContext()->Windows) {
+            if (candidate->Name != nullptr &&
+                std::strstr(candidate->Name, "/scrolling_region_") != nullptr) {
+                canvas = candidate;
+                break;
+            }
+        }
+        IM_CHECK(canvas != nullptr && canvas->DrawList != nullptr);
+        if (!canvas || !canvas->DrawList)
+            return;
+
+        // The body centre the widget recorded for this node's connector, on the same frame.
+        const int gen_out = graph.outputPinId(gen_node);
+        const auto anchors = s_app->testGraphWidget().observedConnectors();
+        const auto anchor = std::find_if(anchors.begin(), anchors.end(),
+                                         [gen_out](const auto &a) { return a.pin_id == gen_out; });
+        IM_CHECK(anchor != anchors.end());
+        if (anchor == anchors.end())
+            return;
+
+        // Body-fill vertices inside the 96x64 box centred on the body centre the widget recorded.
+        // The node rect is too wide for this: a connector ring on the node edge is body-coloured
+        // and sits inside the rect, so the rect would count it. The box holds no other node
+        // (checked above), so these vertices are this node's body alone.
+        constexpr float kBodyHalfW = 48.0f;
+        constexpr float kBodyHalfH = 32.0f;
+        const float box_left = anchor->body_center.x - kBodyHalfW - 1.0f;
+        const float box_right = anchor->body_center.x + kBodyHalfW + 1.0f;
+        const float box_top = anchor->body_center.y - kBodyHalfH - 1.0f;
+        const float box_bottom = anchor->body_center.y + kBodyHalfH + 1.0f;
+        int body_vertices = 0;
+        float min_x = 1.0e9f, min_y = 1.0e9f, max_x = -1.0e9f, max_y = -1.0e9f;
+        for (int i = 0; i < canvas->DrawList->VtxBuffer.Size; ++i) {
+            const ImDrawVert &v = canvas->DrawList->VtxBuffer[i];
+            if (v.col != NodeGraphWidget::kRfBodyFill &&
+                v.col != NodeGraphWidget::kRfBodyFillHovered)
+                continue;
+            if (v.pos.x < box_left || v.pos.x > box_right || v.pos.y < box_top ||
+                v.pos.y > box_bottom)
+                continue;
+            ++body_vertices;
+            min_x = std::min(min_x, v.pos.x);
+            min_y = std::min(min_y, v.pos.y);
+            max_x = std::max(max_x, v.pos.x);
+            max_y = std::max(max_y, v.pos.y);
+        }
+        IM_CHECK(body_vertices > 0);
+        if (body_vertices == 0)
+            return;
+        IM_CHECK(std::fabs((max_x - min_x) - 96.0f) <= 2.0f);
+        IM_CHECK(std::fabs((max_y - min_y) - 64.0f) <= 2.0f);
+        // The drawn box sits where the widget says the body is.
+        IM_CHECK(std::fabs((min_x + max_x) * 0.5f - anchor->body_center.x) <= 2.0f);
+        IM_CHECK(std::fabs((min_y + max_y) * 0.5f - anchor->body_center.y) <= 2.0f);
+    };
+
+    // Connector labels in the running app, so the strip fit is checked with the app's own UI font
+    // rather than the built-in default. The SPDT switches carry the labels that were elided before.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "node_rf_switch_labels_drawn_whole");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        struct ComponentCleanup {
+            RfSimulatorApp &app;
+            std::vector<int> graph_node_ids;
+
+            explicit ComponentCleanup(RfSimulatorApp &app) : app(app) {}
+
+            ~ComponentCleanup() {
+                for (auto node = graph_node_ids.rbegin(); node != graph_node_ids.rend(); ++node)
+                    app.testRemoveComponent(*node);
+            }
+        } cleanup(*s_app);
+
+        // rf_switch_spdt: COM in, T1 and T2 out. rf_switch_spdt_2to1: T1 and T2 in, COM out.
+        IComponentEngine *spdt =
+            s_app->testAddComponentAtPosition("rf_switch_spdt", ImVec2(1500.0f, 100.0f));
+        IComponentEngine *spdt21 =
+            s_app->testAddComponentAtPosition("rf_switch_spdt_2to1", ImVec2(1500.0f, 500.0f));
+        IM_CHECK(spdt != nullptr);
+        IM_CHECK(spdt21 != nullptr);
+        if (!spdt || !spdt21)
+            return;
+        cleanup.graph_node_ids.push_back(spdt->graphNodeId());
+        cleanup.graph_node_ids.push_back(spdt21->graphNodeId());
+        ctx->Yield(4);
+
+        const NodeGraphEngine &graph = s_app->testGraphEngine();
+        const auto anchors = s_app->testGraphWidget().observedConnectors();
+        auto labelOf = [&](int pin_id) -> std::string {
+            const auto it = std::find_if(anchors.begin(), anchors.end(),
+                                         [pin_id](const auto &a) { return a.pin_id == pin_id; });
+            // A pin with no drawn connector yields a sentinel that no expected label equals.
+            return it != anchors.end() ? it->label : std::string("<missing>");
+        };
+        auto nodeWithId = [&](int node_id) -> const GraphNode * {
+            for (const GraphNode &n : graph.nodes())
+                if (n.node_id == node_id)
+                    return &n;
+            return nullptr;
+        };
+        const GraphNode *s1 = nodeWithId(spdt->graphNodeId());
+        const GraphNode *s2 = nodeWithId(spdt21->graphNodeId());
+        IM_CHECK(s1 != nullptr && s2 != nullptr);
+        if (!s1 || !s2)
+            return;
+        IM_CHECK(s1->input_pin_ids.size() == 1 && s1->output_pin_ids.size() == 2);
+        IM_CHECK(s2->input_pin_ids.size() == 2 && s2->output_pin_ids.size() == 1);
+        if (s1->input_pin_ids.size() != 1 || s1->output_pin_ids.size() != 2 ||
+            s2->input_pin_ids.size() != 2 || s2->output_pin_ids.size() != 1)
+            return;
+        // Each label is drawn whole: the text equals the pin's label, not a "..." elision.
+        IM_CHECK(labelOf(s1->input_pin_ids[0]) == "COM");
+        IM_CHECK(labelOf(s1->output_pin_ids[0]) == "T1");
+        IM_CHECK(labelOf(s1->output_pin_ids[1]) == "T2");
+        IM_CHECK(labelOf(s2->input_pin_ids[0]) == "T1");
+        IM_CHECK(labelOf(s2->input_pin_ids[1]) == "T2");
+        IM_CHECK(labelOf(s2->output_pin_ids[0]) == "COM");
+    };
+
+    // Each plain node pushes the transparent base for ImNodes' box, title bar and outline. The
+    // colours are read back from ImNodes' style inside drawNodes' node scope. A missing or no-op
+    // push leaves the opaque setupDarkTheme globals in place, which this catches.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "node_rf_chrome_base_transparent");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        struct ComponentCleanup {
+            RfSimulatorApp &app;
+            std::vector<int> graph_node_ids;
+
+            explicit ComponentCleanup(RfSimulatorApp &app) : app(app) {}
+
+            ~ComponentCleanup() {
+                for (auto node = graph_node_ids.rbegin(); node != graph_node_ids.rend(); ++node)
+                    app.testRemoveComponent(*node);
+            }
+        } cleanup(*s_app);
+
+        IComponentEngine *gen =
+            s_app->testAddComponentAtPosition("generator", ImVec2(300.0f, 100.0f));
+        IM_CHECK(gen != nullptr);
+        const int gen_node = gen->graphNodeId();
+        cleanup.graph_node_ids.push_back(gen_node);
+        ctx->Yield(4);
+
+        const auto &observed = s_app->testGraphWidget().observedNodeChromeColours();
+        IM_CHECK_EQ(observed.size(), std::size(NodeGraphWidget::kRfNodeChromeCols));
+        for (ImU32 col : observed)
+            IM_CHECK_EQ(col & IM_COL32_A_MASK, 0u);
     };
 
     t = IM_REGISTER_TEST(e, "rf_simulator", "connection_delete");
