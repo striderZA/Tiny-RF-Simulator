@@ -198,15 +198,24 @@ class NodeGraphWidget {
     const std::vector<ImU32> &observedNodeChromeColours() const { return m_observed_node_chrome; }
     // Where drawNodes placed each connector this frame, in screen space (reset at each draw).
     // `point` is the pin anchor ImNodes hit-tests (node edge x, slot centre y); `body_center` is
-    // the body's centre, on the axis a single connector sits on. Test seam: the connector-axis
-    // probe reads it.
+    // the body's centre, on the axis a single connector sits on. `label` is the text drawn beside
+    // the connector after fitting to the strip, so a test can check what the user sees.
     struct ConnectorAnchor {
         int pin_id;
         bool input;
         ImVec2 point;
         ImVec2 body_center;
+        std::string label;
     };
     const std::vector<ConnectorAnchor> &observedConnectors() const { return m_observed_connectors; }
+    // Screen-space rect of every node drawn this frame, with its id (reset at each draw). Test
+    // seam: a placement check reads these to find a spot no other drawn node overlaps.
+    struct DrawnNodeRect {
+        int node_id;
+        ImVec2 min;
+        ImVec2 max;
+    };
+    const std::vector<DrawnNodeRect> &observedNodeRects() const { return m_observed_node_rects; }
 
   private:
     const NodeGraphEngine &m_engine;
@@ -301,6 +310,7 @@ class NodeGraphWidget {
     ImDrawList *m_notice_draw_list = nullptr;
     std::vector<ImU32> m_observed_node_chrome;
     std::vector<ConnectorAnchor> m_observed_connectors;
+    std::vector<DrawnNodeRect> m_observed_node_rects;
     void drawNotice(ImDrawList *draw_list);
 
     // Internal rendering helpers

@@ -394,13 +394,17 @@ constexpr float kFrameRounding = 6.0f;
 ImU32 withAlpha(ImU32 color, unsigned alpha) { return (color & 0x00FFFFFFu) | (alpha << 24); }
 
 // Connector geometry (node_graph/AGENTS.md, Local Contracts). The glyph is a ring drawn over each
-// transparent pin. Labels sit inside the body, in the strip beside the 48 px symbol box.
+// transparent pin. Labels sit inside the body, in the strip between the body edge and the 48 px
+// symbol box, which is 24 px wide on each side of a 96 px body.
 constexpr float kConnectorRadius = 4.0f;
-// Opaque fill inside each ring, so the link ends at the ring edge. It is not kRfBodyFill
-// (alpha 235): the body is the only node fill of that colour, which the body-box tests find.
+// Opaque fill inside each ring, so the link ends under the ring. It is not kRfBodyFill, which is
+// translucent (alpha 235): a translucent ring would let the lead line show through.
 constexpr ImU32 kConnectorFill = IM_COL32(18, 24, 34, 255);
-constexpr float kConnectorLabelInset = 3.0f;
-constexpr float kConnectorLabelMaxW = 20.0f;
+constexpr float kSymbolBoxHalfW = 24.0f;
+constexpr float kConnectorLabelInset = 2.0f;
+// Widest a connector label may be before it is elided: the full strip, less the inset. Any label
+// that fits is drawn in full; only a label wider than the strip is trimmed with "...".
+constexpr float kConnectorLabelMaxW = kSymbolBoxHalfW - kConnectorLabelInset;
 
 // One connector placed by drawNodes: its pin, side, index on that side, and the screen-space
 // height of its slot centre (the attribute rect centre that ImNodes anchors the pin at).
@@ -471,6 +475,7 @@ void NodeGraphWidget::drawNodes() {
     // not stale entries from previous frames.
     m_node_screen_positions.clear();
     m_observed_connectors.clear();
+    m_observed_node_rects.clear();
     const std::unordered_set<int> previously_hidden = m_hidden_last_frame;
     std::unordered_set<int> hidden_nodes;
     for (const auto &g : m_engine.groups()) {
@@ -578,6 +583,7 @@ void NodeGraphWidget::drawNodes() {
         // above the body, so it spans the node width.
         const ImVec2 node_min = ImNodes::GetNodeScreenSpacePos(node.node_id);
         const ImVec2 node_max = node_min + ImNodes::GetNodeDimensions(node.node_id);
+        m_observed_node_rects.push_back({node.node_id, node_min, node_max});
         drawRfNodeFrame(ImGui::GetWindowDrawList(), node_min, node_max,
                         body_origin.y - ImGui::GetStyle().ItemSpacing.y * 0.5f, color,
                         ImGui::IsMouseHoveringRect(node_min, node_max), selected);
@@ -608,7 +614,7 @@ void NodeGraphWidget::drawNodes() {
                                             : body_max.x - kConnectorLabelInset - textWidth(text);
             dl->AddText(ImVec2(text_x, spot.centre_y - ImGui::GetTextLineHeight() * 0.5f),
                         label_color, text.c_str());
-            m_observed_connectors.push_back({spot.pin_id, spot.input, point, body_center});
+            m_observed_connectors.push_back({spot.pin_id, spot.input, point, body_center, text});
         }
         m_cached_node_dimensions[node.node_id] = ImNodes::GetNodeDimensions(node.node_id);
     }
