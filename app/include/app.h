@@ -138,7 +138,7 @@ class RfSimulatorApp {
     // applyPendingUiFont(), which the frame loop calls between frames.
     UiFontController m_ui_font{m_state};
     TutorialState m_tutorial_state;
-    // Settings > UI Font... toggles the font picker window.
+    // View > Preferences > UI Font... toggles the font picker window.
     bool m_show_settings = false;
     SettingsPanelWidget m_settings_panel;
     // Help > Check for Updates... opens this window and starts a check.
