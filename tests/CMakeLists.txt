@@ -291,6 +291,13 @@ add_standalone_test(test_external_project_data
 target_compile_definitions(test_external_project_data PRIVATE TEST_EXTERNAL_PROJECT_DATA_ONLY=1)
 set_tests_properties(test_external_project_data PROPERTIES RUN_SERIAL TRUE)
 
+# Opt-in M=2048 PFB recompute benchmark (issue #130). Built only on request
+# (`--target bench_pfb_large`) and not registered with CTest: a K=64 recompute
+# takes seconds, which would dominate the required check.
+add_executable(bench_pfb_large EXCLUDE_FROM_ALL bench_pfb_large.cpp)
+target_link_libraries(bench_pfb_large PRIVATE
+    simulator::pfb_channelizer_engine simulator::node_graph_engine Catch2::Catch2WithMain)
+
 # Standalone, UI-free coverage for the editor-services public build boundary.
 add_standalone_test(test_editor_services_boundary
     SOURCES test_editor_services_boundary.cpp
