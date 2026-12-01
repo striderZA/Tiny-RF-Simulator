@@ -278,11 +278,47 @@ target_compile_definitions(test_project PRIVATE
 add_dependencies(test_project test_git_status_hanging_git)
 set_tests_properties(test_project PROPERTIES RUN_SERIAL TRUE)
 
+# Node editor: collapsed subcircuit rendering, schematic symbols, RF node chrome, connector hit
+# tests, the node-hover SNR row, and multi-output pin routing.
+add_standalone_test(test_node_editor
+    SOURCES test_issue116_collapsed_groups.cpp
+            test_schematic_symbols.cpp
+            test_rf_node_body.cpp
+            test_rf_node_connectors.cpp
+            test_node_hover_snr.cpp
+            test_issue42_multi_output.cpp
+    LIBS simulator::app simulator::node_graph_widget
+)
+set_tests_properties(test_node_editor PROPERTIES RUN_SERIAL TRUE)
+
+add_standalone_test(test_pfb_channelizer_app
+    SOURCES test_issue37_pfb_input_removal.cpp
+            test_issue70_pfb_reconnect.cpp
+            test_pfb_view_manager.cpp
+            test_pfb_calculator.cpp
+    LIBS simulator::app
+)
+set_tests_properties(test_pfb_channelizer_app PROPERTIES RUN_SERIAL TRUE)
+
 add_standalone_test(test_power_meter
     SOURCES test_power_meter.cpp
             test_power_meter_app.cpp
     LIBS simulator::power_meter_engine simulator::app
 )
+
+add_standalone_test(test_network_analyzer
+    SOURCES test_network_analyzer.cpp
+            test_sweep_response.cpp
+    LIBS simulator::network_analyzer_engine simulator::network_analyzer_widget
+         simulator::signal_generator_engine simulator::attenuator_engine
+         simulator::amplifier_engine simulator::mixer_engine
+         simulator::splitter_engine simulator::combiner_engine
+         simulator::rf_switch_engine simulator::rf_switch_2to1_engine
+         simulator::ideal_filter_engine
+         simulator::node_graph_engine
+         simulator::app
+)
+set_tests_properties(test_network_analyzer PROPERTIES RUN_SERIAL TRUE)
 
 # Headless-frame coverage of the Spectrum Analyzer level fields (Ref and Min level).
 add_standalone_test(test_spectrum_analyzer_app
@@ -321,6 +357,19 @@ add_standalone_test(test_extensions
 )
 set_tests_properties(test_extensions PROPERTIES RUN_SERIAL TRUE)
 
+# Settings font picker: UI-free model, controller, and (Windows) the startup restore path.
+set(TEST_UI_FONT_SOURCES
+    test_ui_font_model.cpp
+    test_ui_font_controller.cpp
+)
+if(WIN32)
+    list(APPEND TEST_UI_FONT_SOURCES test_ui_font_startup.cpp)
+endif()
+add_standalone_test(test_ui_font
+    SOURCES ${TEST_UI_FONT_SOURCES}
+    LIBS simulator::app simulator::ui_font_model
+)
+
 # Test Flow runner panel: the RunFlow() snapshot boundary and the latched restoration failure.
 add_standalone_test(test_flow_app
     SOURCES test_test_flow_widget.cpp
@@ -334,25 +383,6 @@ set_tests_properties(test_flow_app PROPERTIES RUN_SERIAL TRUE)
 add_standalone_test(test_component_library_load_status
     SOURCES test_component_library_load_status.cpp
     LIBS simulator::editor_services
-)
-
-add_standalone_test(test_network_analyzer
-    SOURCES test_network_analyzer.cpp
-    LIBS simulator::network_analyzer_engine simulator::network_analyzer_widget
-         simulator::signal_generator_engine simulator::attenuator_engine
-         simulator::amplifier_engine simulator::mixer_engine
-         simulator::splitter_engine simulator::combiner_engine
-         simulator::rf_switch_engine simulator::rf_switch_2to1_engine
-         simulator::ideal_filter_engine
-         simulator::node_graph_engine
-         simulator::app
-)
-
-set_tests_properties(test_network_analyzer PROPERTIES RUN_SERIAL TRUE)
-
-add_standalone_test(test_sweep_response
-    SOURCES test_sweep_response.cpp
-    LIBS simulator::network_analyzer_engine
 )
 
 # Standalone executable for all new tests added by the component-library authoring UI
@@ -371,27 +401,6 @@ add_standalone_test(test_component_params
     LIBS simulator::editor_services simulator::test_flow
 )
 
-add_standalone_test(test_issue37_pfb_input_removal
-    SOURCES test_issue37_pfb_input_removal.cpp
-    LIBS simulator::app
-)
-add_standalone_test(test_issue70_pfb_reconnect
-    SOURCES test_issue70_pfb_reconnect.cpp
-    LIBS simulator::app
-)
-
-add_standalone_test(test_issue42_multi_output
-    SOURCES test_issue42_multi_output.cpp
-    LIBS simulator::app
-)
-
-# PFB channel window titles keyed by engine id (app-level ImGui frame).
-add_standalone_test(test_pfb_view_manager
-    SOURCES test_pfb_view_manager.cpp
-    LIBS simulator::app
-)
-set_tests_properties(test_pfb_view_manager PROPERTIES RUN_SERIAL TRUE)
-
 add_standalone_test(test_component_dispatch
     SOURCES test_component_dispatch.cpp
     LIBS simulator::app
@@ -404,10 +413,6 @@ add_standalone_test(test_component_swap_app
     LIBS simulator::app
 )
 set_tests_properties(test_component_swap_app PROPERTIES RUN_SERIAL TRUE)
-add_standalone_test(test_pfb_calculator
-    SOURCES test_pfb_calculator.cpp
-    LIBS simulator::app
-)
 # Standalone issue #79 coverage: component-library definitions are validated at
 # load/upsert and rejected before they reach the insertion UI or engine factory;
 # engine deserialization failures roll back; path-bearing parameters get the
@@ -417,47 +422,6 @@ add_standalone_test(test_issue79_component_validation
     SOURCES test_issue79_component_validation.cpp
     LIBS simulator::app
 )
-
-# Standalone issue #116 coverage: collapsed subcircuit blocks render from a
-# cached grid position, links between two different collapsed groups are drawn
-# through their boundary pins, and the editor rejects duplicate-input and cyclic
-# links. Kept outside tests.exe for the MinGW-w64 registration-ceiling reason
-# above.
-add_standalone_test(test_issue116_collapsed_groups
-    SOURCES test_issue116_collapsed_groups.cpp
-    LIBS simulator::app simulator::node_graph_widget
-)
-# Standalone: schematic symbol geometry. Every glyph stays in the shared 48x32 design box, small
-# glyphs keep a 20 px size floor, and Unknown draws its own glyph. Kept outside tests.exe for the
-# MinGW-w64 registration ceiling above.
-add_standalone_test(test_schematic_symbols
-    SOURCES test_schematic_symbols.cpp
-    LIBS simulator::node_graph_widget
-)
-# Standalone: RF node chrome. The body is a filled box inside the node body, the frame is
-# stroke-only over a transparent base, and the amber selection cue appears only while selected.
-add_standalone_test(test_rf_node_body
-    SOURCES test_rf_node_body.cpp
-    LIBS simulator::node_graph_widget
-)
-# Standalone: connectors on the body axis. A headless probe of ImNodes' pin hit-test at each
-# connector point (node_graph/AGENTS.md, Local Contracts).
-add_standalone_test(test_rf_node_connectors
-    SOURCES test_rf_node_connectors.cpp
-    LIBS simulator::node_graph_widget
-)
-
-# Standalone app-level coverage for the node-hover SNR row: the onNodeHover
-# callback carries the registry summary plus the analyzer's strongest-tone SNR
-# for the node's first output, and reports "unavailable" when that output has no
-# measurable tone. Kept outside tests.exe for the MinGW-w64 registration-ceiling
-# reason above.
-add_standalone_test(test_node_hover_snr
-    SOURCES test_node_hover_snr.cpp
-    LIBS simulator::app
-)
-# Constructs RfSimulatorApp, which writes the shared exe-relative app.ini, so run it serially.
-set_tests_properties(test_node_hover_snr PROPERTIES RUN_SERIAL TRUE)
 
 # Standalone, UI-free behavioral coverage for component/topology ownership.
 add_standalone_test(test_circuit_runtime
@@ -549,27 +513,4 @@ add_standalone_test(test_issue182_bounded_inputs
 add_standalone_test(test_issue174_parameter_keys
     SOURCES test_issue174_parameter_keys.cpp
     LIBS simulator::app
-)
-
-# The Settings font picker's UI-free rules: monospaced-only, one entry per family, sorted, the
-# saved choice falling back to Default when it is not installed, and the platform enumeration.
-add_standalone_test(test_ui_font_model
-    SOURCES test_ui_font_model.cpp
-    LIBS simulator::ui_font_model
-)
-
-# The startup restore of a saved UI font: its own ImGui context, no backend, so the first-frame
-# size path is covered (the UI test harness starts on Default).
-if(WIN32)
-    add_standalone_test(test_ui_font_startup
-        SOURCES test_ui_font_startup.cpp
-        LIBS simulator::app simulator::ui_font_model
-    )
-endif()
-
-# The Settings font controller: the size debounce, the DPI scale, Default's reset, and (Windows) the
-# persisted choice, its migration from a family-only preference, and the visible fallbacks.
-add_standalone_test(test_ui_font_controller
-    SOURCES test_ui_font_controller.cpp
-    LIBS simulator::app simulator::ui_font_model
 )
