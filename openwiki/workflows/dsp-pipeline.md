@@ -22,6 +22,8 @@ sources:
     resource: repo://app/include/editor_commands.h
   - id: openwiki-source-cb653eeead15cbc480be66fc
     resource: repo://app/include/editor_history.h
+  - id: openwiki-source-77fe8973b7526a7bc3ecf4c4
+    resource: repo://app/src/app_agent_host.cpp
   - id: openwiki-source-5f1fbd4979e8254a53e79f25
     resource: repo://app/src/app.cpp
   - id: openwiki-source-bc033392c5f8ce0dd75226a2
@@ -85,7 +87,7 @@ sources:
 generated: { by: "omp", at: "2026-11-17T19:18:07.066Z" }
 verified:
   - by: openwiki/0.7.2
-    at: 2026-11-17T19:18:07.066Z
+    at: 2026-12-01T04:18:05.717Z
 ---
 
 # DSP Pipeline & Runtime Workflows

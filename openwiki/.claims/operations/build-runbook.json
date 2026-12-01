@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a8808ead846253c7037ce3317cdcdd63de728662a74dec6dd3f65f0e4fa94221",
+  "pageVersion": "sha256:e38784aa83f92fff5feb29daed8aa284fd2981a3f82f27f946fa965b9d267dcc",
   "claims": [
     {
       "id": "claim_0393e26b46664562aedb80f2199cf51f",
-      "statement": "The root CMake project requires CMake 3.20, enables C++20, emits runtime artifacts under build/bin and libraries under build/lib, exports compile_commands.json, and declares application version 0.31.2.",
+      "statement": "The root CMake project requires CMake 3.20, enables C++20, emits runtime artifacts under build/bin and libraries under build/lib, exports compile_commands.json, and declares application version 0.32.2.",
       "evidence": [
         {
           "resource": "repo://CMakeLists.txt#L4-L27",
-          "version": "repo-lines-v1:sha256:a47aa20dc2024829a5f873d892f52ba7344824e3ba40d7b77961c3366ef6f914:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxMmYxZjE5N2YxOGMwOTUwNmE2NmQ5ZWNkODAyNDBjNWVjODhhZmFlZDFjOTAxNjI0YWQyNWRmM2IwZjI4ODEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlNmVkZTg5YmE0NWFmMTA0ZWIxNjhmYzM1ZjllOTA3YjVlOGVhYTYzMzIzZGQ1YmJmZjU4N2M5OThlYmQ1NTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjljYjFkNGE5ODkxMDU4YWFjYTQ2MmM0ZDdmNjAyMTg1YmRhZmI3OThjZGE5NTAxNTZiMjI1MzE0MTJhZTFiMmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg1N2Q2ZDg1YTgxZGI4YzcxNGJlNzE2ZTljYTNhZDM4ZTA1MGU1NzM0MzI0ZmM5YzdkNWQ3ZTYwYTgzM2NjYzcifQ"
+          "version": "repo-lines-v1:sha256:c45d19290360719f03a476b1be832623618cbba1b15f1b4bbbfad2cc289011af:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxMmYxZjE5N2YxOGMwOTUwNmE2NmQ5ZWNkODAyNDBjNWVjODhhZmFlZDFjOTAxNjI0YWQyNWRmM2IwZjI4ODEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlNmVkZTg5YmE0NWFmMTA0ZWIxNjhmYzM1ZjllOTA3YjVlOGVhYTYzMzIzZGQ1YmJmZjU4N2M5OThlYmQ1NTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjljYjFkNGE5ODkxMDU4YWFjYTQ2MmM0ZDdmNjAyMTg1YmRhZmI3OThjZGE5NTAxNTZiMjI1MzE0MTJhZTFiMmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg1N2Q2ZDg1YTgxZGI4YzcxNGJlNzE2ZTljYTNhZDM4ZTA1MGU1NzM0MzI0ZmM5YzdkNWQ3ZTYwYTgzM2NjYzcifQ"
         }
       ]
     },
@@ -18,7 +18,7 @@
       "evidence": [
         {
           "resource": "repo://CMakeLists.txt#L29-L121",
-          "version": "repo-lines-v1:sha256:379ef478cd92125cf806a075618155f2ac9afbf340ffe6d8a87bd0f1b6ef1042:eyJzZWxlY3RlZExpbmVDb3VudCI6OTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmNWY4ODgwNDliNzU5MWQ0NTBmZjQxNjhmMjVmYjJmZmUzYjU0YjUxNzY5YzAxYTE4ZjdlNWNmNjQyMWNkYTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmOTZlZjQzMTg5OGE0MjUzYzliY2FhOTExZjdmMTc2ZWJjYTEzMTM0ZWNlMTZlNGRiMWIzZmU4ODAwODBiYzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQwNjU0NGNlMWQxZmIxYmYyZjk5ODg5ZGMxOWJkY2M4NDc4NzkxZmNiZmJmOTM3ZmE3ZDE4YTc5MjEyZTUwODciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM3ZDcwYWRmNmMxZmQyNjQ3NmM4YWQ0NDk2MzQ2ODU4OWQ5YzUxY2MxMzEyOGVkMDM5NTY4ZDdkMTBmNzMwYjIifQ"
+          "version": "repo-lines-v1:sha256:7e7a685dea0517bf981e2e1f6f4a4875b78f8f8acd82ad71b51489342d290b3b:eyJzZWxlY3RlZExpbmVDb3VudCI6OTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmNWY4ODgwNDliNzU5MWQ0NTBmZjQxNjhmMjVmYjJmZmUzYjU0YjUxNzY5YzAxYTE4ZjdlNWNmNjQyMWNkYTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmOTZlZjQzMTg5OGE0MjUzYzliY2FhOTExZjdmMTc2ZWJjYTEzMTM0ZWNlMTZlNGRiMWIzZmU4ODAwODBiYzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQwNjU0NGNlMWQxZmIxYmYyZjk5ODg5ZGMxOWJkY2M4NDc4NzkxZmNiZmJmOTM3ZmE3ZDE4YTc5MjEyZTUwODciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM3ZDcwYWRmNmMxZmQyNjQ3NmM4YWQ0NDk2MzQ2ODU4OWQ5YzUxY2MxMzEyOGVkMDM5NTY4ZDdkMTBmNzMwYjIifQ"
         }
       ]
     },
@@ -48,12 +48,8 @@
     },
     {
       "id": "claim_47dd99cb80f744ad8408e372146f22da",
-      "statement": "The application resolves built-in component data and extensions relative to the executable, with source-tree fallback for build-tree runs; extension discovery also considers user and project-local roots with source built-ins taking precedence, and project-local tools are trust-gated.",
+      "statement": "Extension discovery scans the source-tree built-in extensions, then the executable-relative extensions directory, then the user and project-local roots; the first manifest claiming an id wins and later duplicates are kept as shadowed records.",
       "evidence": [
-        {
-          "resource": "repo://app/src/app.cpp#L594-L630",
-          "version": "repo-lines-v1:sha256:57ba88b0bc025d8aa2cfb9770624338d8d651c89a78428ddec8e807cb49ceb36:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFlNGIyOWJlMTg4OGM2M2I0MGZjNjIxMWMwMDYzYTkzMmRjNzlhNDliODU5ZTFlNDNkMGM3NDE2ZjNhYTkzZDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRiYjM2NTMyZjk1ZGQyZTI2MDc0NTQxZjg4YzQ5ZTJhZmZiZDMzOTQ2ZGU3NzljOWE0MDgyZWIzMjJjM2EzNDMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE5MDgwOGM4ZWY4Mjc4NDhiOGQ5ZDczNGE5OTkyNjA5N2RjYzY1MWQyYzliODhhZmYxNTQyOTk2NDM0ZTQ4ODMifQ"
-        },
         {
           "resource": "repo://app/src/extension_manager.cpp#L143-L166",
           "version": "repo-lines-v1:sha256:a8f0130d54570d6866a8bc5f6b57cc8fa3e17e542f218074d4acc9ebfd48011f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjYzA0ZjgxMjU3NjRlMGU4YzgyODNlYTNkYzJjMjAzYmJhNTEzMmY4YjNjODZhYmMwODg4NTM4NGIxYjRkODAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxNDdhZmNjZWQ5Zjg2MTRiNDZlZWM3YWQyZjllNDU1Y2JkZjU2ZjZiZjA1ZWE3YTdiOTRiMDEyMTIxNjlmNDciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNhNTc3Y2JjNmE4ZDY3MzE2ZmVmOWEwZDdmNTVkMzMxNzliOGY2ODg5ZDQxYWRlNzk5YmFjOGFjNzg0NjllZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjljNGEyZDQwZmZlMmNjN2JjNzEzNzlmOWYxYzliNTVjYjJiOWE0OTg3ODE4ZjhlMTk1ZjQ4ODZkNmM5ZmZjNzcifQ"
@@ -65,7 +61,7 @@
       "statement": "LayoutManager stores the default layout at <exe_dir>/rf_simulator_layout.ini and named layouts under <exe_dir>/layouts; TutorialState stores completion at <exe_dir>/.tutorial_completed. SessionState persists app.ini next to the executable only on Windows and is a no-op elsewhere; .rfsim project files separately store a subset of window flags.",
       "evidence": [
         {
-          "resource": "repo://app/src/app.cpp#L330-L342",
+          "resource": "repo://app/src/app.cpp#L338-L350",
           "version": "repo-lines-v1:sha256:75096a8533b8398d1e54f6511f50eb06bd570b0cd4d70414648454c001cbd571:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmZTc4MzZhYjcyYWU5ZjY0ZTY2NjAxYTM5NjNmYzlmNjgxYmNkYzc5OTE3MTk3ZWZlOGI4YTdhNzg3MmE4YjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdkZmYzYTIyOTJjYWE1YWMzYjU3ZmQxN2JlMGNlNTkyYmY5ZGE4MjY5NDc5NDc1MmYyMzc5OGQxOTczODYxNjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFlYjdlZGU1Yzc1MTg2ZDc2MGMwNjVjYjk3NDJkOTlkZmRmNTE5MTkzZjRmNzE0MzFiOTQ3MjMxYzQ5MjkzMmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBlMDk4YTI2N2JmYmRiNzY0MTUwMzlmYTIxY2JmZTExZmY3ODhmY2NhZGVkZjUyZGJiZGE0OGU5OTA3OTA5ZDAifQ"
         },
         {
@@ -91,7 +87,7 @@
           "version": "repo-lines-v1:sha256:576ccf2c59c6f43930663332d12a4dc7a165d21a55f5adcfbf41cf5ccff2ba69:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTc2Y2NmMmM1OWM2ZjQzOTMwNjYzMzMyZDEyYTRkYzdhMTY1ZDIxYTU1ZjVhZGNmYmY0MWNmNWNjZmYyYmE2OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTc2Y2NmMmM1OWM2ZjQzOTMwNjYzMzMyZDEyYTRkYzdhMTY1ZDIxYTU1ZjVhZGNmYmY0MWNmNWNjZmYyYmE2OSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2VjMGUwNTExZmIzNzMzODg3NTE5NjAzYzIwYzVmMDUyY2UzZTI5MjI2NzYwNTRkYzc0ZGI2NWFmZmNhYWM1ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2UyNzQyMjRlOTgyODgxZDk4MWI4YWRkZmRkYzk4ODBiMmYxZDA3ODAzMTVkNzBkNWQ1MTkxYzc1Zjk1YTViMiJ9"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt#L65-L76",
+          "resource": "repo://tests/CMakeLists.txt#L64-L75",
           "version": "repo-lines-v1:sha256:e0e6d0b2df40bb8cf8123a12c7bf910f0f264ea7dbdf86f16ee2a172cfc64ad8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxZDhlYmMwMTE1MGE1NTRhNGM3YzhhNjA1NzE4MGI2NTgzMDAxODcxZDM3MGY5YjQzN2QwMTc4YmRiZjE1YmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmZDAxNzIwYjMxYjFkZTQ2MjA5MDBlNjZhOGY1NTY3MjM5NDBhYzE3MGM4MzFmMDQ0YmViZDBkOWEyZDg3MmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVlMTI5OTA0ZTM4YzIwNTkwNmIwM2E1YjhiMDc0Mzk0NzZmNjU1ZDY1YjcwZWM4MWIzNDcwOTE2YzIyZDJkNWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQzOTM5YzU0MjYxZmRkYWEwYmQzYzVkOTllYzMzMzEyYTg2NmFmNzVkYmQ2ZDJhZTllODMwNDc0NWExM2M4OWIifQ"
         }
       ]
@@ -105,8 +101,8 @@
           "version": "repo-lines-v1:sha256:a6ec3b019460f989c22abb008c5c111ed025d846a516025655968b65c23ea8a6:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTZlYzNiMDE5NDYwZjk4OWMyMmFiYjAwOGM1YzExMWVkMDI1ZDg0NmE1MTYwMjU2NTU5NjhiNjVjMjNlYThhNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTZlYzNiMDE5NDYwZjk4OWMyMmFiYjAwOGM1YzExMWVkMDI1ZDg0NmE1MTYwMjU2NTU5NjhiNjVjMjNlYThhNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMGNmZDJjYTYwYWE5NTc0NjExZmMyZWY0NmJhNzhiODdjZjhjYjE4NGE0YTI1MmY1MDNhYjA2MDdjMDE2MmQ1MiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWMzYjdhNDhhZDQ3MjVlMWNiYzYzMTJiODMwZjdlMGFjZGVhNTdiYjBhYzU1MTFmYmRmMTA0NGRlZDY2ZDBjZCJ9"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt#L307-L331",
-          "version": "repo-lines-v1:sha256:7746d9385d24416590b2aefb79561d9046743463c8aefc48cc1687eb5890d9d0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI0ZjExZDRjYzdjNGM0NjA5ODVjMjU1ODdiMjBlOWNhYjc2YmM1OGRlNTU4M2I3OWY0NGYzMjg0MjY2ZTE0MmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0Yjk4MjRlOTAwZTE5YjJiNzRkN2FlMDhmZmViNWVjZGE0YWQ5YWRkZDBlMjcwZjczNDljM2RjMjMwYzhhMjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhZmVlNjFhMWEwNzk5NWE0MjA4MmJiZTk4YmYwMzU2ZTdkNjBiNTc0OTJjZTA1NTAwODNmMWY2ZjI1NjcyMjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFhNDRjYWMwMjNmMDY2NDdjMmJmNDM0OWM3ZWZjNGQ0YmM0MTE3ZGI3MmFkZDJmZmExZTJlNjdjM2I0MDI4YWYifQ"
+          "resource": "repo://tests/CMakeLists.txt#L18-L18",
+          "version": "repo-lines-v1:sha256:ab6ed09fa83630e711170645ecd8d8ca2552cf94bc13121863af4b2f671b98ed:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWI2ZWQwOWZhODM2MzBlNzExMTcwNjQ1ZWNkOGQ4Y2EyNTUyY2Y5NGJjMTMxMjE4NjNhZjRiMmY2NzFiOThlZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWI2ZWQwOWZhODM2MzBlNzExMTcwNjQ1ZWNkOGQ4Y2EyNTUyY2Y5NGJjMTMxMjE4NjNhZjRiMmY2NzFiOThlZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWUyYzAzNmMyZGEyNmY5ZWM4MWU4Y2RmMWFiMjA4NDAzMDA5NTU2ZTc1ZDA5NjdkYzgyMGYwNGEyOTVhM2NmZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjlmNDA0OTJkYzVkMmQ3NWEzMDM3ZTJjMGRhOWJiMDU2OTA2YWFmYWIxYmM2Njg2NTk1NTNjOWU5YjdkODEzNCJ9"
         }
       ]
     },
@@ -115,7 +111,7 @@
       "statement": "The release workflow is tag-only: pull requests run no automated CI, while each v* tag is version/changelog-validated, runs formatting and AddressSanitizer, selects a strict-build matrix by tag class, tests optimized Release packages for both platforms, and creates a draft only after required jobs succeed.",
       "evidence": [
         {
-          "resource": "repo://.github/workflows/release.yml#L279-L287",
+          "resource": "repo://.github/workflows/release.yml#L281-L289",
           "version": "repo-lines-v1:sha256:e9eb8089f65808452088c1cb6bfba72c9484bd0d55c648ee781c63575c124c7e:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2UzZjYxZDJjZjZkYWVlNjQ2NGQ1NDQxNDE5YTY0OWJiMjUzYzExZjRlZjk5ZTU4ZTRmMTZiZTk1NDk1NjA4YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDc2ZjNlMTg4ZTRmZGZjOThkMTg4ZjBmYjBjYjYyNTRhYmJmMzc2Mjk3NzRhY2RhYmUyZDJiYzRmMDkwZDljYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmU0NTk5MmE5YTEyNGJhY2QxNGU1OWUzN2NiZjc0YmUxN2FmMzkwNDQ0YzI2ZThiNTUyYWM1ZTIwYTk0YjZhMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjQzMTYyOWZjNmZlYmFmMWJiNDg1YWIzN2I4ZmE1MGNlZmNiODA1OGM2ODYwODg1MzczNGNkMWIzNThkN2NhOCJ9"
         },
         {
@@ -130,15 +126,19 @@
     },
     {
       "id": "claim_44e1f678dd9e43c5a48ecdc1fe75872d",
-      "statement": "The release preparation script requires a semantic version and changelog section, prepares a release branch by default or can operate on master, runs format/build/test gates unless skipped, and tag mode only tags a clean matching master commit.",
+      "statement": "The release preparation script requires a semantic X.Y.Z version, prepares a release branch by default or commits directly on master with --on-master, runs format, build, and test gates unless --skip-gates is given, and in tag mode tags only a clean commit on master that adds the version line.",
       "evidence": [
         {
-          "resource": "repo://scripts/release.sh#L6-L24",
-          "version": "repo-lines-v1:sha256:80aa0c835c9137b2bfd51a7ce63bef67b8e483f23dae933b669643d4431e849c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJmN2Q4ZWM5NzMzOGIxNzVlZGVmODI2OWE3YjNmMjc3MTMyOTliNDVkNzYzZTY4YTdmNGQwMTZiM2VhNGM4YjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxNmE4NGRkMWZiMWY1MTgyMjhhZjg1YjIyYjQ1ODkyNWJiYmEwYzRmMWE2MDIxZjIwZmNjYzE5YjZlMzZkYTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg2OThkNjk3OWE5NzViYWQwNDczYTRmM2I3OGEzNTRiMGVkZWYyZGM0ZDM1NWJmZmVmYmUzNWU4NjBiOGM4MmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYwNWRkZTk0MTI4NWJhMzZlYWE5ODU5Yjc5NDJiYmI2OTU0MGU2MzcwNjhlNWY5NDcyOGYzMjZhMDU3NDI4OTUifQ"
+          "resource": "repo://scripts/release.sh#L109-L109",
+          "version": "repo-lines-v1:sha256:fc41dbfbf23e2c6858fc9762859ada93cc8a802e0f03bdae5aaf165e2ef6ed7b:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmM0MWRiZmJmMjNlMmM2ODU4ZmM5NzYyODU5YWRhOTNjYzhhODAyZTBmMDNiZGFlNWFhZjE2NWUyZWY2ZWQ3YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmM0MWRiZmJmMjNlMmM2ODU4ZmM5NzYyODU5YWRhOTNjYzhhODAyZTBmMDNiZGFlNWFhZjE2NWUyZWY2ZWQ3YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWYzZTQ3MTQ2ZDk4NDVkYjViYTY1NTcyODk5YTUxZmQ5M2M3Njg2YmU1MmYxMjE1YzdkM2QwOTIzZDZlMzlkYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjRkOGVhYmVmOGFhN2U5MmExMTc1NTM0YTk3MTlhYmRjNTI1NzcxZGRlNmFmNGUwOGI0MWE2MDY0NzFiYTY0OSJ9"
         },
         {
-          "resource": "repo://scripts/release.sh#L68-L163",
-          "version": "repo-lines-v1:sha256:d35228adeb5271cc049c2530dea31e1721a165255c380baa8ef47821120e24b4:eyJzZWxlY3RlZExpbmVDb3VudCI6OTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI0ZTYwNGI5YjEwN2I2ZmIyYjhhN2QwNzAzZmZmNDc3ZDA5NjhiZTY0YjU4ZGFjODcwMzAzY2VhYTBjYWVlNzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI2NWY2MGY3MDEzOWQwMTc5MGU2YjBkNTkzNWQxMzU3MzViOGJjMmVlMjJjYWIzNWVjMDg2Mjc0Y2FlZDkxN2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM4MzlmMjhlODlkYjZhNjMzZjk0MmYxN2NkYzIzZGIzMGFhMTE1ODU0MDg3NDNjYmYxMzg5NWVhYjc4ZWU3MTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFiODg2MTY5MzRjNDVjODA4N2E0ZGIxYjJjYjhkMjVjYzVhNDQ5ZThkZDc5N2MyY2NlMTUwMTM3ZjVmMTFhNzUifQ"
+          "resource": "repo://scripts/release.sh#L156-L156",
+          "version": "repo-lines-v1:sha256:54beee87f9b4d0a96e02c9aabcc4fee679b59e21c4eaccbd7a45b3be762245b2:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTRiZWVlODdmOWI0ZDBhOTZlMDJjOWFhYmNjNGZlZTY3OWI1OWUyMWM0ZWFjY2JkN2E0NWIzYmU3NjIyNDViMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTRiZWVlODdmOWI0ZDBhOTZlMDJjOWFhYmNjNGZlZTY3OWI1OWUyMWM0ZWFjY2JkN2E0NWIzYmU3NjIyNDViMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmQzMzAyMjQ3MDA2ZWI2MWQwNjk4ODI4YTI3ZGVhMGQ4YzUyMTI3YjM1ZTM1OTNlNTU1ZmI0NTY0YWNiMDQ5YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzBlMmRiMmYwNGYzOTg4NmQwOGU4MGEzMWE2NTRjMjE2Yjg5M2NjYmE4N2VkYTZkYTRhYzQ4NmM4YWZlZjAxMiJ9"
+        },
+        {
+          "resource": "repo://scripts/release.sh#L86-L92",
+          "version": "repo-lines-v1:sha256:5cb3e13782aa19f5dfdb06f7cad5617d68219912304f02da9647908670107c5d:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmMyNzNiZDMwMmI2OGNhMGJkOTE5NGVlODg2YmYzZTc3NjJkYmExNDQ5MjVjOWY4OTJhYzMwNmE5Njk3N2EwYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWM4MjkyNmUyZjkxYTlhN2YyM2MzMDUxZjFmYTYxNTMyMWVlMWM5YTczNDVjMzk2ZmFlZmI3N2MzMzJlZGFlYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTA1ZDQ3OTM5M2M4NWJkZjI4NDZmZTY3ODE5NzUxNjFmZWJkZDU5MWIyY2Q0YTUzZjVjNDRhNzEyMzgxM2Q0MiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDFkMzIxMTA1ZjEyNjJiNmNlMzhhZGZlMDA0ZTM3MTkxMjEwNzk0MjBlOGI5NjM1MDNhY2Y3OWY4Nzc2ZWQwZiJ9"
         }
       ]
     },
@@ -179,22 +179,18 @@
       "statement": "For release preparation on this Windows workstation, invoke scripts/release.sh with Git for Windows MSYS sh; after its sed version edit, verify the CMakeLists.txt diff is only the expected two-line change because line-ending normalization can otherwise rewrite the file.",
       "evidence": [
         {
-          "resource": "repo://scripts/AGENTS.md",
-          "version": "repo-file-v1:sha256:0a7caed27c713eea75e9af3d13a0a704a5d8bf9631ed27a39492ae6700b26c29"
-        },
-        {
-          "resource": "repo://scripts/release.sh#L143-L149",
-          "version": "repo-lines-v1:sha256:44f5f608fe7112efb403ccb1466a18fd1f541b86df318fadf0c3ea3ba5ad2d9f:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDA4YzdkMGM1ZmJiZDQ4ODA2Mzk4MDU3OWNhYWNkZDBjYmE1MDdjNDU5ODNiYmY1OGRkNDk0OGRmMzU2OGJmNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODRlNzYwNDI2YThlM2E4NjBkZDE1MGU2YzExNzhiYWE2YmYxODI0YzU3ZmU4MjczYjAyYjRhNWNlNDUzYWE3MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGJiMThlMGUyNzkyYzhmMTEwM2NkZGQ3YTk5MDljY2U3N2Y4ZTQ0ZWZhZmY0YjZhNzIyNjE5NzQ0OGUyMjM2MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDQ4MzQyMzVmNjAzYWU4ZGQyN2IwMWIwY2JiOTM2YWNiZmJiN2Q4ZTM2NTBiMDBmYmYwMmE3ZmE0ZmFiODVmOCJ9"
+          "resource": "repo://scripts/release.sh#L317-L317",
+          "version": "repo-lines-v1:sha256:21e628dfacd123aabbcae19c96c9f917c9faf40f3b24cdcc60634d0f8f88593a:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjFlNjI4ZGZhY2QxMjNhYWJiY2FlMTljOTZjOWY5MTdjOWZhZjQwZjNiMjRjZGNjNjA2MzRkMGY4Zjg4NTkzYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjFlNjI4ZGZhY2QxMjNhYWJiY2FlMTljOTZjOWY5MTdjOWZhZjQwZjNiMjRjZGNjNjA2MzRkMGY4Zjg4NTkzYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNWRjNjhmYTk3MTJmOGI4ODhlNjg2NjgyMjYyZDNlYWI4ZDQwMjZjNDBhNThhODBmY2MwNmI5ZmMxZTkyMmNhNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjEzY2Q5ODVjMjljNGUyY2E1NjdmNGQyOGRmNTc3MDc5YjAzNDQyZDIwNjgwODQ0YmIxNzA1YTIzYmYyMWQ5MyJ9"
         }
       ]
     },
     {
       "id": "claim_51c5d8304f894ad89646ee0386445261",
-      "statement": "The release job builds rf-simulator-linux-x86_64.tar.gz from exactly two root-level members, rf-simulator-linux copied from tiny-rf-simulator and rf-sim-mcp, and builds rf-simulator-windows-x86_64.zip with tiny-rf-simulator.exe, rf-sim-mcp.exe, and the MinGW DLLs inside one rf-simulator-windows folder.",
+      "statement": "The release job builds rf-simulator-linux-x86_64.tar.gz with rf-simulator-linux (copied from tiny-rf-simulator), rf-sim-mcp, and component_data/ at the archive root, and rf-simulator-windows-x86_64.zip with one rf-simulator-windows folder containing tiny-rf-simulator.exe, rf-sim-mcp.exe, the MinGW DLLs, and component_data/.",
       "evidence": [
         {
-          "resource": "repo://.github/workflows/release.yml#L306-L321",
-          "version": "repo-lines-v1:sha256:ff39bae2370ce8c904e29628c69fd12694c72c5386da54865d63529f18124032:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjMjAxMjc1NWM4MzI1MjliNDFiYzE0YmNhY2U4ZTNlOWJhNWM0Mjg4NzNkZjY2NmZjMjk3ZTk5Y2YxZWM1OTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0NWZhYTZmM2RmYmZjODhhMjMwZGVjNzFiMWQ5Yzc1ODI5OWJmMTViZjcxOWIzOTU1ZTQ2Zjc1ZGFjYzllNDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxNjk5MGM3OGU4MDQxYTE1NmYyNDZhYmNkMzk0MzA3ZWRhZmI1MTZmNDE0MDFmZGIzNDkzNjdkNTZhZDBlZmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxZDI4OTkzOWQzMWJkY2QyYjZmYzAwZDc2N2RmYWRiZjJlNTU5MjAwY2NmZWIyMzUyMmU5YTQzMGM4MDkyNDIifQ"
+          "resource": "repo://.github/workflows/release.yml#L308-L330",
+          "version": "repo-lines-v1:sha256:409e6a57cd269d6306158eb179afc72c6b0f18da7530f4beda5edf9ef6e40271:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjMjAxMjc1NWM4MzI1MjliNDFiYzE0YmNhY2U4ZTNlOWJhNWM0Mjg4NzNkZjY2NmZjMjk3ZTk5Y2YxZWM1OTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRhNjVkZDVhYmQ2MDVmNGQzYzZlNGMxYTkwZDc3NzZlYWU3OTk4ZTZlZTRhZGUxODE2MmFkMmYyMTVhZjY3MzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxNjk5MGM3OGU4MDQxYTE1NmYyNDZhYmNkMzk0MzA3ZWRhZmI1MTZmNDE0MDFmZGIzNDkzNjdkNTZhZDBlZmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFkNmIyYWZlNzQ4MjM1ZDRkZWM5YTgzYWJjMTJhNmQyYmI5MTBhZGY4MTkxNGQ2NWFkYzYxMzdlYzJkNmI2YjMifQ"
         }
       ]
     },
@@ -251,26 +247,22 @@
           "version": "repo-lines-v1:sha256:9e5c8f17ff4674db9f697d8c2110788279eaa7ec2f8a637579e7da07063a4623:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjFhMTU2ZDA1OGIwODI4YWM3ZWUyZjhhZDMyMjcyY2QxNTE1Y2MwOGE4MGEzNWM0MTQ4NTdhYjRiM2JmY2Q1ZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWUzZmFhNjU1YzNjZDVlNDBiNWM0OWM1NmE2ZWI4ODZlZTBkOWQ4ZmMxNjI5NDdkNGJjNTVjZmJlNDE4OWU3NiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzFiNGY1YWExZGE3MDA2NGI4ODUwNjVjNzE3ZmU3YjNkNTljNzIwMTBkYzU5YjZiNTc4OWVjOGJlNGRjZjk2NyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmMyNDNjNTNjMjlkZGQ0MWI5YmZiMTZhZjlhZWU3MWE1MGY4ODM4NTliNzBjMWJhOWM1MjU1NzE0YzMzOWE4NCJ9"
         },
         {
-          "resource": "repo://.github/workflows/release.yml#L301-L304",
+          "resource": "repo://.github/workflows/release.yml#L303-L306",
           "version": "repo-lines-v1:sha256:b4aa5edea275e5a50543a54c66d9d4d8a2d5916e705af2a96c3f66818ff386f6:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzNmYzlmNmExM2E0Y2Y2NjAyYjMwMzZlZDUzOTdkMjE3ZTI4Nzc4YjZhYmYyYjU0MjJjNTFlNWJiODA1NzBmNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjVmZjI0ZWE5NzZjMDI3MzllZWU2MzhmMmNkZDc4YTk1YmRkOGY5ZjFiN2I1YzViM2M2YjI0NDBjNTc3YTYwNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODA5NDNkNTU4MjJkYTJjZGQyMmNmOTBmYTc5ZmRhNjZkNmZhNDAzN2RiYzRlY2UyYTM0Y2IwNTdhNzg5NWVjZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjBiMGEzMmM0YWVhNjNhMmMxMjA3NWJmNWU4NWNlZThhNzU4NTBlOGZmZmExY2ZiZmMwYzE1NDI1NTRmOWRjMiJ9"
         }
       ]
     },
     {
       "id": "claim_85469833657a444fa59001f063116cfe",
-      "statement": "The release job runs only when validate-version, format, sanitizer, package, and strict-build have all succeeded, generates its release body from the matching CHANGELOG section with scripts/release-notes.sh, and creates a draft GitHub release that attaches the Linux tarball (rf-simulator-linux and rf-sim-mcp at root) and the Windows zip (one folder with tiny-rf-simulator.exe, rf-sim-mcp.exe, and the MinGW runtime DLLs).",
+      "statement": "The release job runs only when validate-version, format, sanitizer, package, and strict-build have all succeeded, generates its release body from the matching CHANGELOG section with scripts/release-notes.sh, and creates a draft GitHub release that attaches the Linux tarball (rf-simulator-linux, rf-sim-mcp, and component_data/ at root) and the Windows zip (one folder with tiny-rf-simulator.exe, rf-sim-mcp.exe, the MinGW runtime DLLs, and component_data/).",
       "evidence": [
         {
           "resource": "repo://.github/workflows/release.yml#L279-L287",
-          "version": "repo-lines-v1:sha256:e9eb8089f65808452088c1cb6bfba72c9484bd0d55c648ee781c63575c124c7e:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2UzZjYxZDJjZjZkYWVlNjQ2NGQ1NDQxNDE5YTY0OWJiMjUzYzExZjRlZjk5ZTU4ZTRmMTZiZTk1NDk1NjA4YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDc2ZjNlMTg4ZTRmZGZjOThkMTg4ZjBmYjBjYjYyNTRhYmJmMzc2Mjk3NzRhY2RhYmUyZDJiYzRmMDkwZDljYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmU0NTk5MmE5YTEyNGJhY2QxNGU1OWUzN2NiZjc0YmUxN2FmMzkwNDQ0YzI2ZThiNTUyYWM1ZTIwYTk0YjZhMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjQzMTYyOWZjNmZlYmFmMWJiNDg1YWIzN2I4ZmE1MGNlZmNiODA1OGM2ODYwODg1MzczNGNkMWIzNThkN2NhOCJ9"
+          "version": "repo-lines-v1:sha256:11d23153a46667ab96599ea72cd7525cec18adee5487184369865a07b18a34db:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWE2OWQ0OTU4ZGFmOTI3YjY2MTljMTlhNDUwZTUwYzQ5MmVmZDc0ZjYyODdiOTFhMzk2ZjE4MmQ1NmJmNTYxYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzc2NzkxZjcxNWE4NDIyMDIzMzY3YjEyYWIyMjgyY2ZiODY4ODE0YjFkOGEzMjk4ODAyN2FlYzgzMzRiYWMzYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWY0N2I3MjQyNGM3ZDY3NWE5Mzc2MWY0NzMyODZkMGFhZTgyYzExYjgxMGQyMGJkOWMxZjIxYTk0ZjQyNjg5MSJ9"
         },
         {
-          "resource": "repo://.github/workflows/release.yml#L308-L321",
-          "version": "repo-lines-v1:sha256:d3231947c3ae0daa6d7be2c20bfbc65d2ecb56236460783caa7414c2ec67df89:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5NDA2NDA0MzE2MTBmMjk0YTFmYTc4ZDI2Mjc5YWRkNjI2YWM2MmMzOGY3ZjNkZDI0OWM0MjQ3NWQ3MjY5YjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0NWZhYTZmM2RmYmZjODhhMjMwZGVjNzFiMWQ5Yzc1ODI5OWJmMTViZjcxOWIzOTU1ZTQ2Zjc1ZGFjYzllNDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIwYjBhMzJjNGFlYTYzYTJjMTIwNzViZjVlODVjZWU4YTc1ODUwZThmZmZhMWNmYmZjMGMxNTQyNTU0ZjlkYzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEwMDdlYmY4ZTVkZDM5YzIwZGJhMGNiYjJkYjFkZTMwNzBkMDExNjU3NmMwYzExN2VkMWNmNGJlNDg5NTg1MzgifQ"
-        },
-        {
-          "resource": "repo://.github/workflows/release.yml#L329-L331",
-          "version": "repo-lines-v1:sha256:680b9a66f406370d4efe233a80e371550a04c852a3785154e46b7e7fcf634b2d:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzAyMjJmN2NjYmU4ZjgyMjk3ZDZlODU1ZTNiODUxN2M4YjdjZDU4MDIwOGRiNWQ0OGVmMzE1MDg3ODczZDc0MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjE1OWM0ZGU5MWIzMzgwNjAxZDk3ZGNjZjgxY2NiOGZiNDc2ZTI0NjU4MDA3OTM5YTQxMmU2MjM0ZjBlOWVjMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWU3YzgyM2JhNGM3OGU4NjVkMjgzM2E0Yjk3MTAyY2ZlZmEyOWQ3YTgzYTM3MDM4M2RiNWVhNGQ4MDExODdiOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjEsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGQ1N2YzYWQxOGI1YTM1YmJhNWNiNDQ0ZDM5OGQxMjgyZTk3Zjk0MDgzYTUwM2JmOTBmYzhjOWQwYjU0OWY4MSJ9"
+          "resource": "repo://.github/workflows/release.yml#L343-L352",
+          "version": "repo-lines-v1:sha256:a125e8f0849826fa48d6180116970b0869ddad27dd89242b0075b0f7425f4786:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA1MzE2ZTM0ZDczNWFlZDcyN2RjNmExNzI3YTJjNWY0NjE5N2E0NTUwNTQ0NTdjZmIxZjQ1ZTdjMTljZTA3ZjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkNTdmM2FkMThiNWEzNWJiYTVjYjQ0NGQzOThkMTI4MmU5N2Y5NDA4M2E1MDNiZjkwZmM4YzlkMGI1NDlmODEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYzOTQ3Yjg0OGQ1YTM5OWRiOWY0MmQ4MTE5NGI3ODY1Nzk3Mjg3YjM0MzE2YjdlMWI2MTkzMzYxNTZlM2RiYjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
     },
@@ -286,15 +278,15 @@
     },
     {
       "id": "claim_292f2db3528d4c128064ab485acf89d8",
-      "statement": "scripts/release.sh prepare mode refuses a working tree with changes other than CHANGELOG.md and a version not greater than the current one, bumps the project VERSION line with sed, runs the gates unless --skip-gates is given, and commits CMakeLists.txt and CHANGELOG.md; tag mode refuses unless CMakeLists.txt is at the requested version, the tree is clean, and HEAD is on master, and then creates an annotated tag and pushes it.",
+      "statement": "scripts/release.sh prepare mode refuses a working tree with changes other than CHANGELOG.md and a version not greater than the current one, bumps the project VERSION line with sed, runs the gates unless --skip-gates is given, and commits CMakeLists.txt and CHANGELOG.md; tag mode refuses unless the working tree is clean and HEAD is on master, then finds the master commit that adds the version line, checks its CHANGELOG section, creates an annotated tag on that commit, and pushes it.",
       "evidence": [
         {
-          "resource": "repo://scripts/release.sh#L144-L163",
-          "version": "repo-lines-v1:sha256:3ef5a1b9086e3913850f07b43e15ae324238f4b182c8824d9099a413b41385ec:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdlNmY1YjQyZmM2ZGFkZDY5OWVjYjRlZTU1YmQ4ZTBiZTBkZmEyOTkwY2JjNzdlNDVlYzlkY2M5Y2RiNWM5MjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI2NWY2MGY3MDEzOWQwMTc5MGU2YjBkNTkzNWQxMzU3MzViOGJjMmVlMjJjYWIzNWVjMDg2Mjc0Y2FlZDkxN2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMzYTc5Y2Y1ZmI5ZTNjYWQxNGRjYzM2N2U3MmQ4NTdkNzVkNTNhNjZiZTdmMmJlMDQxYzYxNzk4ODg0OGU0NzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFiODg2MTY5MzRjNDVjODA4N2E0ZGIxYjJjYjhkMjVjYzVhNDQ5ZThkZDc5N2MyY2NlMTUwMTM3ZjVmMTFhNzUifQ"
+          "resource": "repo://scripts/release.sh#L156-L203",
+          "version": "repo-lines-v1:sha256:007f37e6cd3930ea78d5ce9d60226a4605a34e3468da0652c26af467da9a9a84:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0YmVlZTg3ZjliNGQwYTk2ZTAyYzlhYWJjYzRmZWU2NzliNTllMjFjNGVhY2NiZDdhNDViM2JlNzYyMjQ1YjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1NGNjNTBiZDE4NmM0YjBjNjM2NWUyMWJiNmE1ZjYzNjFlYzg2ODZkMGNlZTdiNDRmNWIyOTFiMzFjODA2OTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJkMzMwMjI0NzAwNmViNjFkMDY5ODgyOGEyN2RlYTBkOGM1MjEyN2IzNWUzNTkzZTU1NWZiNDU2NGFjYjA0OWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI1ZDlkZWE3YjRmNGM4YTU4YjdlNTMyNTkyOGJjZTNlZDk2NjM2YTU3MGRkMjYzMzJjZWU3MjE2Y2VlNmRkMWEifQ"
         },
         {
           "resource": "repo://scripts/release.sh#L68-L101",
-          "version": "repo-lines-v1:sha256:d1f61f3e193340fcbe6b4b316dd656d8c8fcefb95cabfac5256e9965b189e353:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI0ZTYwNGI5YjEwN2I2ZmIyYjhhN2QwNzAzZmZmNDc3ZDA5NjhiZTY0YjU4ZGFjODcwMzAzY2VhYTBjYWVlNzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkMjljNjYzYTQxYmI5ODk2NDQ1YjUyYWYwODU2YzFiNzMwYjNmMzk5YmY5ZjliYzgxYTMyNWY4YjBiYWEyMjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM4MzlmMjhlODlkYjZhNjMzZjk0MmYxN2NkYzIzZGIzMGFhMTE1ODU0MDg3NDNjYmYxMzg5NWVhYjc4ZWU3MTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM5ODM0NWMwZTQ4Y2Q5MDIyYTNkNDJkOGIxOWFlMDM0OWE5YmRjZmJlNmQ1NzYxODYyNDA3YWEzYmEyNGFmNTgifQ"
+          "version": "repo-lines-v1:sha256:2d4099007df5b003c102d924fffbb09c0e3b73fd48e4e78dcebe4fc3dd5614b9:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViNDU3NjQwN2Y0Mjc4NjA1MjEzM2Q4NWE2YmU2YmE2OWExZGNjM2ZjYmNhMWI3YzVhZDU5NTVjNGY3YTg5YzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwNzljNDI4NmIwMTU4OGExMjI0ZDFkYzUzNjY3NDExNTg5MDg4ODAxMjhhYzYwNjdmZmQ3Yzc3NmVkZjc0ZWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJjMmFiYjE2ZDRiYzhmZDFmYWY5YzI5NGE0MzVhYmY3NTVlYzNmZmMwZmQxMTBlZDIwZjhhZTMwM2YyNzIwYzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgwZWEzZTkzNjYwMjYyYTIzODZhZTYwNzQwMDk0ZTg5NWFhZWRkOTRmMjk1MjNmOWZhYWM2ZGNiNDg1NzEwZGYifQ"
         }
       ]
     },
@@ -343,6 +335,6 @@
   ],
   "verification": {
     "by": "openwiki/0.7.2",
-    "at": "2026-11-17T19:18:07.066Z"
+    "at": "2026-12-01T04:18:05.717Z"
   }
 }
