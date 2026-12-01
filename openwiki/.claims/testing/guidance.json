@@ -1,22 +1,18 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:eef7dbf7cda1d62727eece40206da8b534b4ab869462cbb81e9161cafdfcf1a9",
+  "pageVersion": "sha256:5859744c0da0386b40434e6d638c504825ef73ebb1b1b9ec3bbd64d883936859",
   "claims": [
     {
       "id": "claim_54b76283270d4c22a85f126a0875a2c5",
       "statement": "The repository separates Catch2 model/engine and integration coverage, registered through the main tests target and standalone executables, from the imgui_test_engine test_ui target that drives visible application interactions.",
       "evidence": [
         {
-          "resource": "repo://test_engine/CMakeLists.txt#L5-L36",
-          "version": "repo-lines-v1:sha256:3ccfdfecf2a7006bdaa8172a68cfdcf376d8cfd0861edda5eeb45a49d8bad3b8:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI2ODdiYTFlMmIzYzI3ZTYwNjA5ZmVkNTM1YjBjZDBkZjEzMzI4Y2ZkNjhkOWZhMmUwMWMzMzAzNTRhMmIwMmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmNDFkZTUzZDdmN2NiM2MwZDZlNTY2MTcxNGRlYTVkZjMxZjAwMjE0NGJjYmI0MmVlMGY0Mjk0ZGE5ODYyZDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk4M2ZjOGUzZTlhMjBkYTkzZTg4OTBhMDVhZWU5ZThjMTU5NTI2ZTA2OTQxMmEwNDVlZjY1MTEyNDMyY2E4YTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVkZDZlZDgyY2M5NTFlNDZiM2RjNzZlNTFmMjdlMzNmZmFhY2VmMmE0NzczZGQ2NzQ5YTg1OWMxZjVjY2UxNTUifQ"
+          "resource": "repo://test_engine/CMakeLists.txt#L5-L19",
+          "version": "repo-lines-v1:sha256:eb0084dc9933728945c9802184ffb743f47b8581736b7b67a4745530b5692a4b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI2ODdiYTFlMmIzYzI3ZTYwNjA5ZmVkNTM1YjBjZDBkZjEzMzI4Y2ZkNjhkOWZhMmUwMWMzMzAzNTRhMmIwMmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNlNDk4YTgxZWViOWM2YWFiYzdiNTVjMWFhZTM5ZTFlNTI1OTQ1YWY1YzVmM2MxZWI3OTJlMGY1MzU3Y2U3ZWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk4M2ZjOGUzZTlhMjBkYTkzZTg4OTBhMDVhZWU5ZThjMTU5NTI2ZTA2OTQxMmEwNDVlZjY1MTEyNDMyY2E4YTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQyZWM1YTMyMWUwNGIyNDRjYjIyMDE0MzhkNjdmMTU5YjU2Y2ZmNTNiMWQ5YTgxODJjYWMxNGRhMTNlM2E4ZTgifQ"
         },
         {
-          "resource": "repo://tests/AGENTS.md#L64-L65",
-          "version": "repo-lines-v1:sha256:cce357912b20d35febf1d352fefe9c3f67280a040cbecc2436462b82934b54c2:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjNkYTIwZGY3MjA1NzRiMzRkMDU5NjRjOGI5NDVjZTgxNTI3ZDgwZGI1NDc4MGQ0MmRhZDBmMGY5YzRmNGYzMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDY0NGVhYWYwZTBmZmZiMGFlMGJiMzZmYzU1MDI0OTQ5YzA0MmJlMmYyMWRhYTliOWM2MzJmNDRhNDRkZTYwZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWIwNTQyZjA3ZGQ5ZmU3MWIyOGZhMDZhNmQzZGI4YzA2ZTZjZTY5NjE2MzRhOTliNmFjMjg4MzE5M2U2YTEzOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzY0ZmIxNTRmZmI0ZmY2MzA4YjgxMmU1MGIyMDQzZjU5NDE1NjA1ZTZmYjZjNWFlNTE2NTg2OGJhYTZiMDI5YiJ9"
-        },
-        {
-          "resource": "repo://tests/CMakeLists.txt#L53-L76",
-          "version": "repo-lines-v1:sha256:7a38f53e9a98e37ba8f72d85f604717affdbc26ed562b492448836bc97261774:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmNGMzMTE4MGRlM2VmZGUxOTBmNzZjNWZkYmUyM2FmYzMwNWMwMWFiNmU0MDFiMjFkODQyMzA2ODk5M2YxYzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmZDAxNzIwYjMxYjFkZTQ2MjA5MDBlNjZhOGY1NTY3MjM5NDBhYzE3MGM4MzFmMDQ0YmViZDBkOWEyZDg3MmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRiODE5ZjlmNTAwNmMzNzcyMDQ3OGMzOTQ5OGY5NjAzMmRjZjc4M2RmNmRiNzhjNjhjNDk1YzkwYzczZmVlZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQzOTM5YzU0MjYxZmRkYWEwYmQzYzVkOTllYzMzMzEyYTg2NmFmNzVkYmQ2ZDJhZTllODMwNDc0NWExM2M4OWIifQ"
+          "resource": "repo://tests/CMakeLists.txt#L74-L74",
+          "version": "repo-lines-v1:sha256:99921db4110a5f9e1105459a2f54240731c3b8fad104f7e23c80f6e7c8405b90:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTk5MjFkYjQxMTBhNWY5ZTExMDU0NTlhMmY1NDI0MDczMWMzYjhmYWQxMDRmN2UyM2M4MGY2ZTdjODQwNWI5MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTk5MjFkYjQxMTBhNWY5ZTExMDU0NTlhMmY1NDI0MDczMWMzYjhmYWQxMDRmN2UyM2M4MGY2ZTdjODQwNWI5MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzU0MGQ3YTc4N2U4NjRlMTNhMDg4NWJiYmIzMWNiYWQzMWUwNDgzYTA0Y2IzYTAyMDE4N2MzZjk5YjE3NzEwNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzA2NDY1MDhjYzVhNTk2MTdiNzA5NDFlYWEyYTZiOWU0NzE0ZmQyYmRlN2EzY2JmZmIzNzcwMDAzMzJkYzkxOSJ9"
         }
       ]
     },
@@ -79,12 +75,20 @@
       "statement": "CTest discovers the main Catch2 tests target and separately registered standalone executables; new test sources or targets must be listed in tests/CMakeLists.txt to run in CTest, including standalone coverage for runtime/editor, Receiver Requirements, RF budget, editor history, and the requirements/budget/project agent tools.",
       "evidence": [
         {
-          "resource": "repo://tests/CMakeLists.txt#L431-L769",
-          "version": "repo-lines-v1:sha256:b80870fde970ca5836675f9b65accd9f4e7abb87dcb4cd3ba616b1b878fa8fa9:eyJzZWxlY3RlZExpbmVDb3VudCI6MzM5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4ODUzYTUzNzJlYmMzZDMyMTM2ZDQwZmMxZTFmMzE0MGE1MmI2NWRlMjgyODY5YjEyN2IzZTUxNGIzZmYxNzczIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwZmMwYzg1YjA3NDcxZDE1NzFjZjM3Y2U5OTM3OWYyOGRlZDQ0NzRiYzNkYjUzYWY5MDExYjJmZjE0ZTMxNDJhIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmNGMxMmI3MjJhNmI2Yzc0MGUxZDRmNDM4M2Q4MDIyZWI2NjIxNzVlMjlhZDI4M2VlMjBmYmQyOTVkY2VlZjU2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIxY2QxZmE3N2NlZmQ4OTllYzhlOWNmOWZkNjFmOWY0ZTI3MjAzMzljMTIwMDJiMDNlZjljMDAyMjRiMWZjMDhjIn0"
+          "resource": "repo://tests/CMakeLists.txt#L698-L699",
+          "version": "repo-lines-v1:sha256:a3baea7ef88e28e9adb8814a6d807546894e53e14a0f4901aeac341cf7a5a9cd:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTMzN2MxMzk1MTk3MWUzMzA1MmY5MWNiZDVlZGUzMWRhODhmOTI1Y2Q4NzQyODI5MzdjYWE3Yjc5Yzg0MzEyMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTViMTNmYTI2ZDIxYjAyNWMzMjU3NjMwYzVhMDQ2NDhmMTczMDE5MjkyZDZjZTg0MGEwMjY1Zjc4NGQxYjI0YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNWJhOWJmMzE3MWQzMjBlYjhjYWY5ODlhNmMzYzY5ZWNhM2M5ZWZjNzFjNGYyOTY2YzUzZGNhNWNmOTNlNjIxZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzIwOWY2MjBlMDQxN2E5OWQ4OWE3NDJkNTRjMjQwNjdlNWUzMTVjNmM2OWY0ZjNhMzllYTA4MTdkODMwMjkwZCJ9"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt#L5-L31",
-          "version": "repo-lines-v1:sha256:34e8c8a68691db8d5f8037be46d47cc0e12ff0746a1a3ce76e44cc16ad911a1d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFjNWE2ZWI5ZmFjZGQ1YjgwNzEzOTI3ZGUzZjUwZDZjNDJiODM5OTFkMGQ2MTBiNGU4MzcwOTg5Y2QyZWZlNDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1ODBjNjIzMTY4ZWE2YzBhNzg5ZDNiZTAwMDg1MmE1NjlkZjUxOThlZWIzNjUwY2Y1YjJhNzVlODYzZjIxNzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg5ODIzNmUwYzhkZTI0N2YzMDkxNGJlOTk5ZjZhZmY5OTg5MTVlNTEzZDVhNTE1YzJmMzFmZTlkODY0YzdmOTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0N2YxMDVmNDQyMjI4NzkzNjc1Yjg4NWZkMGIzZmY4OGU2YTJlNjIwMGQ1MWNhMTFkMDI0MjdjOWRjZWQzNTYifQ"
+          "resource": "repo://tests/CMakeLists.txt#L74-L74",
+          "version": "repo-lines-v1:sha256:99921db4110a5f9e1105459a2f54240731c3b8fad104f7e23c80f6e7c8405b90:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTk5MjFkYjQxMTBhNWY5ZTExMDU0NTlhMmY1NDI0MDczMWMzYjhmYWQxMDRmN2UyM2M4MGY2ZTdjODQwNWI5MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTk5MjFkYjQxMTBhNWY5ZTExMDU0NTlhMmY1NDI0MDczMWMzYjhmYWQxMDRmN2UyM2M4MGY2ZTdjODQwNWI5MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzU0MGQ3YTc4N2U4NjRlMTNhMDg4NWJiYmIzMWNiYWQzMWUwNDgzYTA0Y2IzYTAyMDE4N2MzZjk5YjE3NzEwNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzA2NDY1MDhjYzVhNTk2MTdiNzA5NDFlYWEyYTZiOWU0NzE0ZmQyYmRlN2EzY2JmZmIzNzcwMDAzMzJkYzkxOSJ9"
+        },
+        {
+          "resource": "repo://tests/CMakeLists.txt#L744-L745",
+          "version": "repo-lines-v1:sha256:a27cc0f808ad3d885a106dde1b5ce1659126dd3f75c4e41fd9053327e963ac27:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzJhZmFlZTUzYTIwZWVlYjAzYjQxOTEyNTMyMzA0ODJkNmM4NDMwZWRmNjk4MmZiNGNkMzNjNDlkMjRjNjYxZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzg2OTQzM2E4Nzc3Njk4M2ZmYmZhMWZmODAzNjBiMTkxMTg2MjQzYjEwNmMyOTZlMzI5MjhlNzk0MmEzOGQzZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzAzMmFlNTJiMzkyZTE2NzFiNDlkZWM4YzFjZGUwOTMwOTFiNDI0YWFmYTY0M2MzNjIwNDI3NTc5YjEyYmQ0NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjNhNmZiNDc3Y2ZhZWRmYTdhMWI4MTk1OThiYjdhN2JkZmNkYzM4NjAxYzJmNDdhOGUyNjI4NDQ0MWY3ZDU4MyJ9"
+        },
+        {
+          "resource": "repo://tests/CMakeLists.txt#L876-L877",
+          "version": "repo-lines-v1:sha256:fb5d00e03547dd0e64ecf94d5ba3a8431ffd31f4e49204c3878e98b3bb7d714c:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2ZlYmE2ZWZkNmY3MjU5MjY2ZTgzN2U2ZTI1MWE3MGIzZjRhZDk5Njc5Yzk5MjdlMDdiNzM0NTUxOWEzZTE5YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOThjMzA4NzI3Y2UzOWMyOTdhY2RjZDk0ZGFhNzZiNGJiZDc3MzRhNjJiOTIxMDg2YmRmMzczNzRjMjZiMTNhZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTFlZTdhMDAxYjBiOTI3ZjkwNWFjNGQzNTE0ZjFlMzFmYjUzYjIzZDE3MzI4Zjg3ZGRkOTkwMjE3MWU3ZjZmNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODNmOWNjNGJkNzRmZTM3Y2I5NmU4NjEzYTcwNmYwZTNhZDNjMTI1ODU4MzEyMzhlY2FmY2EwODAxYjlkMzYzNiJ9"
         }
       ]
     },
@@ -93,16 +97,16 @@
       "statement": "Scratch files require process-unique names because Catch2 discovery runs cases in separate processes. SessionState writes shared exe-relative app.ini only on Windows, while layout/tutorial paths are executable-relative on supported platforms and extension tests mutate the shared source-tree extensions root; CMake RUN_SERIAL protects selected targets only within one CTest invocation, not separate concurrent invocations.",
       "evidence": [
         {
-          "resource": "repo://tests/AGENTS.md#L18-L20",
-          "version": "repo-lines-v1:sha256:3a54e3ae23ef4f7aa3c402627c347a725bd9e874c8bda26d79e997efe5906b07:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjQ0OTAzNjE1ODU1M2ZkNTgyOGFlZTUxM2UxZDVhYTg3Y2Q2OWI2OTljMmZhZTJmZWU1Nzc4ZTk2Zjg1NGE3YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTZlYzNiMDE5NDYwZjk4OWMyMmFiYjAwOGM1YzExMWVkMDI1ZDg0NmE1MTYwMjU2NTU5NjhiNjVjMjNlYThhNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjI2NzcwOThhZGUxYmU4YTBjZDlkZThmMDgwNzU3NWRkZGE2YWIzYWU3NzU1M2E2MzA3NmY1NzU4ODNmZGJjYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWMzYjdhNDhhZDQ3MjVlMWNiYzYzMTJiODMwZjdlMGFjZGVhNTdiYjBhYzU1MTFmYmRmMTA0NGRlZDY2ZDBjZCJ9"
+          "resource": "repo://tests/AGENTS.md#L18-L18",
+          "version": "repo-lines-v1:sha256:f449036158553fd5828aee513e1d5aa87cd69b699c2fae2fee5778e96f854a7b:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjQ0OTAzNjE1ODU1M2ZkNTgyOGFlZTUxM2UxZDVhYTg3Y2Q2OWI2OTljMmZhZTJmZWU1Nzc4ZTk2Zjg1NGE3YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjQ0OTAzNjE1ODU1M2ZkNTgyOGFlZTUxM2UxZDVhYTg3Y2Q2OWI2OTljMmZhZTJmZWU1Nzc4ZTk2Zjg1NGE3YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjI2NzcwOThhZGUxYmU4YTBjZDlkZThmMDgwNzU3NWRkZGE2YWIzYWU3NzU1M2E2MzA3NmY1NzU4ODNmZGJjYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTRjMjEyYTMzN2RjZTlkOWQ2MThhMzJhNTUxMmEwMzE4MjYyYjI2ZjNlODBmMGFmMzQ5Y2MzZTIwMWU3ZmM4MSJ9"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt#L301-L331",
-          "version": "repo-lines-v1:sha256:614192ef5d6bc93c60aa324e5deca04c51b6489b38e3515306a52a5df4f5e6e9:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI4NDQ0Yjc1ZjkzZWE5YWRiN2NkMTY5MjZmZGNlYTBhMmVkN2E1MTVkOTAxYjcwYjU2YmQ5ZjRkMjY0OWFmMjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0Yjk4MjRlOTAwZTE5YjJiNzRkN2FlMDhmZmViNWVjZGE0YWQ5YWRkZDBlMjcwZjczNDljM2RjMjMwYzhhMjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM0ZDc5MTY4NDUyN2VmZjJiNTc0NzI2NTkzNWYwYWUzYmE1MzIwYzYwMTRmNTVjOTY3MzFjNGIxOGQzOGVmNGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFhNDRjYWMwMjNmMDY2NDdjMmJmNDM0OWM3ZWZjNGQ0YmM0MTE3ZGI3MmFkZDJmZmExZTJlNjdjM2I0MDI4YWYifQ"
+          "resource": "repo://tests/CMakeLists.txt#L896-L896",
+          "version": "repo-lines-v1:sha256:8e115ae3270b58efb3b6c2244456717e932f1a362a6c4a0d451b940161be7852:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGUxMTVhZTMyNzBiNThlZmIzYjZjMjI0NDQ1NjcxN2U5MzJmMWEzNjJhNmM0YTBkNDUxYjk0MDE2MWJlNzg1MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGUxMTVhZTMyNzBiNThlZmIzYjZjMjI0NDQ1NjcxN2U5MzJmMWEzNjJhNmM0YTBkNDUxYjk0MDE2MWJlNzg1MiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTcyMTBjZDE3YTQwYjM5YzA2NjYwNDAyZTU1YTUwZDJmNmU4NWQzM2ViY2Q5NGMwNjU5ZGY1ZjM5OWE5YTQ3NCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzRmN2I0OTk4YjU3M2E2MGY0MDk5NTgxNmRhMTllYmNkZGUyYmY5YTAyZDhhZjI4MGY0NmM4ZGJlZjg1YTkzYSJ9"
         },
         {
-          "resource": "repo://tests/test_temp_paths.h#L11-L32",
-          "version": "repo-lines-v1:sha256:ddefada2ca6f1c53c9c3450a5b7861486fab90bc86add697be5bc3e3dd2e70be:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBjYzgwNGI0MDU0ZjU1MDBlMzc5NGMwNTdkY2YyMDllNjJmMGI5YmZhY2ZjYzMxMGU2NWI5ZDQ2YjdhNTMwMDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3MTI3NzYwMTUzYmUyMTI4MGM5ODkwMmE3ZDM2YmRiNDEyNjdjYmE5MDBkZDNhYTk5YzJlMWU3ZjZiMjIzNDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA5MDk1MjVjM2YwYWM4NzNlYjhlNzZjMjAxYzc3Mzk3M2JmYTVhMTU0NGQ0MWM0OWFkMGM4NjExYWUxZWNlZmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk4ZTBkZGE5MTgyYzRhZTg3YzZiZTBjZjc0ZjY0ODA5ZGQwMmRlOTAzNGJhYjliMWQzNDNhMzg1ZDk4ZTc5ZjcifQ"
+          "resource": "repo://tests/test_temp_paths.h#L11-L14",
+          "version": "repo-lines-v1:sha256:0bab252e2e67d0ffc234fb06b9b1b30354a1c26289a953b6f23b50dd2873bf41:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGNjODA0YjQwNTRmNTUwMGUzNzk0YzA1N2RjZjIwOWU2MmYwYjliZmFjZmNjMzEwZTY1YjlkNDZiN2E1MzAwNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzA0NjdlMmFkYzQ3OTEzOGMwMzgzN2I4ODYyY2I1YzhhYWE5NjUzMGUyZjNhYzhkN2ZiYzQ3NGMzNTQyYzdlNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDkwOTUyNWMzZjBhYzg3M2ViOGU3NmMyMDFjNzczOTczYmZhNWExNTQ0ZDQxYzQ5YWQwYzg2MTFhZTFlY2VmYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNGFjOTMyMmVhYzlkYWJkNTA4NDJhNzY3MzU0NWI4YTUzMWRlZmMzMDBiZDViZGRhOGI0ZWNlZmE4YjczY2EwZCJ9"
         }
       ]
     },
@@ -139,35 +143,35 @@
       "statement": "Regression coverage protects graph topology and multi-output routing, malformed JSON isolation and rollback, save/load atomicity and failed-save state, extension/path containment, collapsed-group rendering/link policies, and numeric correctness across engines.",
       "evidence": [
         {
-          "resource": "repo://tests/CMakeLists.txt#L269-L281",
+          "resource": "repo://tests/CMakeLists.txt#L279-L291",
           "version": "repo-lines-v1:sha256:0c040fb7e835328e1c76fd18f801f2adc02552e79975ea506706d19854000c67:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3Njk4NzMwYTc1NDAxYTdhN2RhMTM0MTliNjc1NDZjOGE0OTQ5YjE1MjdmOWYzZjA1N2NmODQyMjY0YjgzODkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhZmJhMDUyN2MzOTUzYzRiNmUwZTViNTczOWJhODM2MTJmODA1M2JjZGM5NDY2NzMwMTkzY2QxZDU5MGI0MDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY5MjY3YmY3ZDgyMDdlZWE4YzkzMWE1MDU1MTVlOWVlNWFjNzY3ODQ5NWQzY2FlYjlkODViMWViMTEzOWJmODciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRmNzU3NzJlMjM4ZjRjYjU5YjdlMzhjYzY1OGViNTI4YjIwYWNhNjdhNzViN2ZjYmFjYjgwY2Q5YjVhYzc5NGQifQ"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt#L303-L306",
+          "resource": "repo://tests/CMakeLists.txt#L320-L323",
           "version": "repo-lines-v1:sha256:bae10509eda3b04a6194142df50eb75f0ef378a7dad7996eb32f7c497bfa9148:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGFjZDg3ZjJkNTU1MjQ4MmMyZDRjYzFhYTY5NTIwNzc4MTJmNmYyOWMzMjA1M2FjNTU3NDUxZDdkM2U0Y2FhOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmFmYmEwNTI3YzM5NTNjNGI2ZTBlNWI1NzM5YmE4MzYxMmY4MDUzYmNkYzk0NjY3MzAxOTNjZDFkNTkwYjQwOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDU1YjhjMmI2Y2ZiMzEzOTFjZWZjYzE3NGMzZWY2ZWRhMWU2Nzg0ODliMDNiOTc1ZjI0YzE0Yjg0OWZiZDBjZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMTRjZTA3OWE1MTFjODkyYjdlODVlMjc4ZTQ1NWI4NDY5OTRiODkyNWE3OGU5OTdjY2U3NWE0YTQyNmFjNzFmOCJ9"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt#L320-L323",
+          "resource": "repo://tests/CMakeLists.txt#L337-L340",
           "version": "repo-lines-v1:sha256:b2bd475aa58c732078685c0f809be5d41f23c229535a7694252550ed3e34ad8a:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDc3NWZkZGUxYWQxMGQ3YmY2MDlkYWI4N2NhYzVlNTZkMDk3NTFhNmUzNjI0YjU2YWRlODZlNzliOGFjNjYzNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmFmYmEwNTI3YzM5NTNjNGI2ZTBlNWI1NzM5YmE4MzYxMmY4MDUzYmNkYzk0NjY3MzAxOTNjZDFkNTkwYjQwOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjMyZTM4NmE5YjhhZDExYWJjMzQyZTZjYTJlNDdjOTNhY2IzYWJlZTFhZjU0ODIyNzhiZjA0YzFjNWE3NDMzNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWE0NGNhYzAyM2YwNjY0N2MyYmY0MzQ5YzdlZmM0ZDRiYzQxMTdkYjcyYWRkMmZmYTFlMmU2N2MzYjQwMjhhZiJ9"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt#L364-L367",
+          "resource": "repo://tests/CMakeLists.txt#L381-L384",
           "version": "repo-lines-v1:sha256:7a7d3b5de7064e41f92f05b33f72ff6379e6c7904dd967b20b02c3193272f657:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTk3NzAyMTBmYmMwOTMwMGM5NWI0MWFiNzFjNmY0ZDVmYjRkODdkMmNmZmM5NTAyMGQ4ZWJhMDNiOTFmM2RiNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmFmYmEwNTI3YzM5NTNjNGI2ZTBlNWI1NzM5YmE4MzYxMmY4MDUzYmNkYzk0NjY3MzAxOTNjZDFkNTkwYjQwOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2U3ZmU2NDU1NGE1NDliNzMwMWZjYTI3YzQxNDJmYjUyYjIwM2U2NTI3MDEzNDYzMDFkNmRjOTY2MmRjMTY0MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDhkYTk1OWVlZDQwMTkzMGUyMDk1Y2NmNWQ4ZmRlMzAwYmU5YWNkMzJhMDM4ZDY4MTM5MzQyMGYyOGMwNzczZCJ9"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt#L389-L401",
+          "resource": "repo://tests/CMakeLists.txt#L406-L418",
           "version": "repo-lines-v1:sha256:67cb41b765da817a66213e9ff9acbf7f4e5c56e1f0463f1aeeef890df3bb94b6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImExMTg2Yzk1ZmY0Mjg4M2MxZmNmZjc3NWYxNWJmMTlmOTE0Yzc0ZWY2NWZiNDA5YTE5MmFkZDdjMmEwNzk3NzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhZmJhMDUyN2MzOTUzYzRiNmUwZTViNTczOWJhODM2MTJmODA1M2JjZGM5NDY2NzMwMTkzY2QxZDU5MGI0MDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY1ZGY4Mzg2ZDdmMzljNzcyY2Y5ZWU5NDEyZTI3ZmFhYzdhN2JlN2MyOWI5YzIwMTk1MjAwMDlkY2EwYjVhMTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUyMjcwYTAwOTQyY2Q0MjlmZjU4M2FlYjcwZTdhMmVlMGIyYTBiMjFkYTU1MWQwOGM3ZWZkOGU2ODA0YmI4YzYifQ"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt#L451-L459",
+          "resource": "repo://tests/CMakeLists.txt#L537-L545",
           "version": "repo-lines-v1:sha256:9202d8f63744605a6fddf5a74fd66566624f38a6c35916a1a7437bc6cff5d4fd:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODMyNTMxNGU2NTM5YjgyMjUyZTUzZmM0YTYzZmUwNzM2ZTFiNGZhMTg5Y2QxMmMxNWM1ZWUyZjM1NjVjMTZhZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2M3OWU1NmY1NGJjMGQzMzkxOWNjNWYxMTNlMjJlYjRmNTZhM2U4Zjk3YjFmNDNhZjMwMTY2NjE0OTZkNDUzYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWM5OGIwY2M4ODNjZDU5MjQxMTQ5M2M5Yjg5MGVkYmIwYmNkMzk0MTM0NDk4MjIzNGYxYTBmNGMxYWQzMTQwNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDM3NTNmZWRjMzMyNDUyOGIzMDE0Njg4ZWZmMTkwYWE5MzQ3M2E1ZTIzZThkNDQzZTViMDg3ZWI4ZWRiZjQ4YyJ9"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt#L472-L475",
+          "resource": "repo://tests/CMakeLists.txt#L558-L561",
           "version": "repo-lines-v1:sha256:e5f1c3dd709688da48b8429ec2ddd188b9f65528068b009ca27ac0e86428aadb:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODQ0MmQ3Nzk0ZmUwZmFkNjE5Y2JhZTJiMjAxZjc2Yzk1YjYzOWVkZWVlM2ZjODUxMmE5NWM3ZmU3OGNiMTFlOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmFmYmEwNTI3YzM5NTNjNGI2ZTBlNWI1NzM5YmE4MzYxMmY4MDUzYmNkYzk0NjY3MzAxOTNjZDFkNTkwYjQwOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDMzMzUwZjRhNGFjZWY0OWY5MGU2ODUyMGNkZWI5OTU3ZjE3ZmVmZTNhMTNjZDFhZWQ2ZmRlMGQwYzFjMzRlNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjg0ODE2N2MyNzE5NDMxZjY3ZTQ5ZjAzNGViZWJjZjI2NTI3Y2NiMmU1ZGRkNGYyOTc4NWYyZTFkNmVlMGNjNiJ9"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt#L486-L497",
+          "resource": "repo://tests/CMakeLists.txt#L584-L595",
           "version": "repo-lines-v1:sha256:2cc4f2e62d82561465177f3164bbc05284c6926381fa4cfbfa53a0b64381e6b7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhNjRhZWVmNDZhYmVkZWI5NGZhZTVmZWQ3NmQ1ODc0ZTI4ZTA4MTlhMTg2YTBhNTk2Y2Y1M2IxYWEyN2NhNWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhZmJhMDUyN2MzOTUzYzRiNmUwZTViNTczOWJhODM2MTJmODA1M2JjZGM5NDY2NzMwMTkzY2QxZDU5MGI0MDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY4NDgxNjdjMjcxOTQzMWY2N2U0OWYwMzRlYmViY2YyNjUyN2NjYjJlNWRkZDRmMjk3ODVmMmUxZDZlZTBjYzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI5N2ViYzA4NTZmNzBjNDJiOWQ3MzIzOThiYzdiNzNhMzk1MzY5MDEwOTk3YWRmMjVhZWQzMWU3NTA2MWNmZmYifQ"
         }
       ]
@@ -199,7 +203,7 @@
       "statement": "The agent test_flow_run tool uses RunFlowWithinBoundary() as its default run boundary, the same boundary the Test Flow panel uses, so both callers share its snapshot, restore, and rewire behavior.",
       "evidence": [
         {
-          "resource": "repo://agent/api/include/agent_api.h#L112-L112",
+          "resource": "repo://agent/api/include/agent_api.h#L117-L117",
           "version": "repo-lines-v1:sha256:26650eb1a347281f7165d05a56695e9d62bfa39e2f5e80f5ef5a995bfd885367:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjY2NTBlYjFhMzQ3MjgxZjcxNjVkMDVhNTY2OTVlOWQ2MmJmYTM5ZTJmNWU4MGY1ZWY1YTk5NWJmZDg4NTM2NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjY2NTBlYjFhMzQ3MjgxZjcxNjVkMDVhNTY2OTVlOWQ2MmJmYTM5ZTJmNWU4MGY1ZWY1YTk5NWJmZDg4NTM2NyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjNkY2E4ZTlkYzAzMDU1MGFiMDY0ZDc2YzhjN2Y5ODRjZGJiNTRlY2E3Y2RhYjExNjZlMDU4YjQ1YWJhYWYzOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmIxYzhjZWYyMmExNzViNGRkNjEwNjI2MzZmZTg0NWJlNzE3Zjc1MWY5MjAwNmY3Y2E4ZTczZmI4NzFiNjhjYyJ9"
         },
         {
@@ -217,7 +221,7 @@
       "statement": "test_agent_position_read is a standalone CTest target marked RUN_SERIAL because it constructs RfSimulatorApp and shares executable-relative app.ini. It checks circuit_get and project saves for canvas-added and duplicated components before first draw, repeated move no-ops after fractional and large pan, and save persistence for a moved collapsed-group member.",
       "evidence": [
         {
-          "resource": "repo://tests/CMakeLists.txt#L730-L736",
+          "resource": "repo://tests/CMakeLists.txt#L860-L866",
           "version": "repo-lines-v1:sha256:217034424e43ac90cf536e82b51d9aba540e6d5b39159c588030cedec5f45da9:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzc2YWVhOWY4NTYwNTRiOTBmMGUzMjMxOTAwMTE5NjE4Y2YyNDM3NmQ5OGM1N2YzMjcwZDRkZDFiM2FmZjBmNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTQ1NjJmOTQ2NGRiM2Y4OWYyMDYxNzA4MjQ4OWZmNGUwOTA1Y2I0Yzk1Yzk1Njg4MzNjZWI5MjdlOGRkZDY2NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjIzYWU4OTI1ZDFiNTFkZjJhNWQ3M2ZiM2VjYTFjZGZmY2M5ZWQxNGE2MmU3MDY4Yjk5NWZkMzViNzYyMmFjNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGQ4OTdhN2UyZWE1YzcyNWI3ODFjOTUzMWQwODdjMDg1NzY5ZGE3ZGJhNjAyZmIzNWViOWZkZWYwOWE0M2UxNiJ9"
         },
         {
@@ -228,21 +232,33 @@
     },
     {
       "id": "claim_81e0cf1542ed404296a52aa4121da220",
-      "statement": "test_editor_history, test_rf_budget*, and the test_agent_requirements/budget/project/library_create targets cover editor undo/redo snapshot semantics, requirements-driven RF budget evaluation and persistence, and the corresponding agent tools' checkpoint and undo-record behavior as standalone CTest executables.",
+      "statement": "test_editor_history, test_rf_budget*, and the test_agent_requirements/budget/project/library_create targets cover editor undo/redo snapshot semantics, requirements-driven RF budget evaluation and persistence, and the corresponding agent tools checkpoint and undo-record behavior as standalone CTest executables.",
       "evidence": [
         {
-          "resource": "repo://tests/CMakeLists.txt#L590-L640",
-          "version": "repo-lines-v1:sha256:97905fb2af874c1dad9f6e6558a43d5f561d3f129717be2a98bbb3d418c376eb:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzMzdjMTM5NTE5NzFlMzMwNTJmOTFjYmQ1ZWRlMzFkYTg4ZjkyNWNkODc0MjgyOTM3Y2FhN2I3OWM4NDMxMjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkN2NmNTc3MzgwYzJlZWJlMjk4MGViMmI2OWY2YWVjMTg0OGNhYzM4NWY2MzIxMTIyMTlkZjExYmM5NmZlNjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjViYTliZjMxNzFkMzIwZWI4Y2FmOTg5YTZjM2M2OWVjYTNjOWVmYzcxYzRmMjk2NmM1M2RjYTVjZjkzZTYyMWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRiYmM2NDI4MjE4YmJmMDJmODZmY2JiYjYwY2NmYWFiOTRmYWI5ZjQ4NmJlYzFlM2RmNjE4MDc4MTBkNjUxZGQifQ"
+          "resource": "repo://tests/CMakeLists.txt#L698-L699",
+          "version": "repo-lines-v1:sha256:a3baea7ef88e28e9adb8814a6d807546894e53e14a0f4901aeac341cf7a5a9cd:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTMzN2MxMzk1MTk3MWUzMzA1MmY5MWNiZDVlZGUzMWRhODhmOTI1Y2Q4NzQyODI5MzdjYWE3Yjc5Yzg0MzEyMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTViMTNmYTI2ZDIxYjAyNWMzMjU3NjMwYzVhMDQ2NDhmMTczMDE5MjkyZDZjZTg0MGEwMjY1Zjc4NGQxYjI0YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNWJhOWJmMzE3MWQzMjBlYjhjYWY5ODlhNmMzYzY5ZWNhM2M5ZWZjNzFjNGYyOTY2YzUzZGNhNWNmOTNlNjIxZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzIwOWY2MjBlMDQxN2E5OWQ4OWE3NDJkNTRjMjQwNjdlNWUzMTVjNmM2OWY0ZjNhMzllYTA4MTdkODMwMjkwZCJ9"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt#L738-L761",
-          "version": "repo-lines-v1:sha256:2e0dea852e12246dc19d21e11717092ce6e93bafba8bae684094d9681fe7cc7f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkYjhlNzk4YTFhMDZmYmU4NGZlZThmMTE5Mjg1ZmU3Njc4MzdjMmRhOTc0ZTliYTFhN2IyOTM4Zjg3NTRjNmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIwMWQwNmEyOGM5ZmRmYWI4OTM3NzJmZjk1OGQ2YWU2MWQ4MGQyYTYzYWQwZjcxYzRhZDIyYmEyMzBlNmIyNTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ2MjdjYThjNWVjYzljODZjODdlZTRjYWI4N2VlZjdjZjczYjFlNjkyMjljMWRhYjIyMzNlNmJjMWU5YTMxYjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVlNzc3MGI2NTI5MzkzNDM2MTEzNDU5NDQ5NDE2ZGRiNWY0NDc0Yzk5ODUwZTg1M2YzMjBhMDU1MTU5ZTgwOWQifQ"
+          "resource": "repo://tests/CMakeLists.txt#L744-L745",
+          "version": "repo-lines-v1:sha256:a27cc0f808ad3d885a106dde1b5ce1659126dd3f75c4e41fd9053327e963ac27:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzJhZmFlZTUzYTIwZWVlYjAzYjQxOTEyNTMyMzA0ODJkNmM4NDMwZWRmNjk4MmZiNGNkMzNjNDlkMjRjNjYxZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzg2OTQzM2E4Nzc3Njk4M2ZmYmZhMWZmODAzNjBiMTkxMTg2MjQzYjEwNmMyOTZlMzI5MjhlNzk0MmEzOGQzZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzAzMmFlNTJiMzkyZTE2NzFiNDlkZWM4YzFjZGUwOTMwOTFiNDI0YWFmYTY0M2MzNjIwNDI3NTc5YjEyYmQ0NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjNhNmZiNDc3Y2ZhZWRmYTdhMWI4MTk1OThiYjdhN2JkZmNkYzM4NjAxYzJmNDdhOGUyNjI4NDQ0MWY3ZDU4MyJ9"
+        },
+        {
+          "resource": "repo://tests/CMakeLists.txt#L811-L812",
+          "version": "repo-lines-v1:sha256:9b975895369f7c85669f89e384da30e61bed1cd677837ad13ac0f2bbd6ddf803:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTRkMGVjZjZlN2E2ZGUyNmY0NDdmNTU1YjY3YzQ5NWM4NWUxMzU2OWRlNGYwOWZhYjcyYWEzYzA2MmRkMGNlYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTA5ZDA1NmY5NmNjYzcwMWM0ZjM1OGY1NmQ5ZDAzYjNiMzAwNTY5NTk2MDJhNTMwYWI1YWIzY2JmMGI5NWUwNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjhkYjg2ZTQ5ODI4ZWZkZDI3OTFiYzBhNmU1MmI1ZjVlMzJkOGFmOGQzNTU5YTRiMzM5MzMzMThjN2QyZTJkNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMmQ0MzZlMGQ1OTgxNzcyYzQxYTYzZGM5ZjUzMjZiZTlmZDdlZTZiOTViZmFhZGQ5ZWZlYTM4NjIxYThhZWY0NyJ9"
+        },
+        {
+          "resource": "repo://tests/CMakeLists.txt#L876-L877",
+          "version": "repo-lines-v1:sha256:fb5d00e03547dd0e64ecf94d5ba3a8431ffd31f4e49204c3878e98b3bb7d714c:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2ZlYmE2ZWZkNmY3MjU5MjY2ZTgzN2U2ZTI1MWE3MGIzZjRhZDk5Njc5Yzk5MjdlMDdiNzM0NTUxOWEzZTE5YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOThjMzA4NzI3Y2UzOWMyOTdhY2RjZDk0ZGFhNzZiNGJiZDc3MzRhNjJiOTIxMDg2YmRmMzczNzRjMjZiMTNhZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTFlZTdhMDAxYjBiOTI3ZjkwNWFjNGQzNTE0ZjFlMzFmYjUzYjIzZDE3MzI4Zjg3ZGRkOTkwMjE3MWU3ZjZmNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODNmOWNjNGJkNzRmZTM3Y2I5NmU4NjEzYTcwNmYwZTNhZDNjMTI1ODU4MzEyMzhlY2FmY2EwODAxYjlkMzYzNiJ9"
+        },
+        {
+          "resource": "repo://tests/CMakeLists.txt#L892-L893",
+          "version": "repo-lines-v1:sha256:e5d5edea1631d5cbc9c77c4908017ed4055497460d9b28b4d7fa96098bcf65b7:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGJjYTIyN2ExZDdmNDNjODIxOGZiMzVkYWIwNjQ5YmJlZjVkZGE3M2ZlYzc1YTE2ZWQ2ZmVmNWNlZjY0ZmI1MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTc0OWJmYjc2ZDczODUyZjdlMDRiNDYzMmM5NWRkZmY1YzQxOTM3ZGRhZjcxZTExN2IwOGRmOWUxMjAyMjRkZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzA1ZjIwMjRjYzEwNWI1NmEzOGM3YTNlYzljOThlYzdhYWRhZjNmNGYwZDBiZGY3YTcxZmUwNDQ0OGI5ODE1YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDQwYjQ0NDI4MDQxZjNkZGYzMGUyZGM2YTk5NGMxOWU4ZjliNzU0ZWZlNDVjYjY3OTMzY2Y3OTFlMzYyODA2ZSJ9"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.7.2",
-    "at": "2026-11-17T19:18:07.066Z"
+    "at": "2026-12-01T04:18:05.717Z"
   }
 }

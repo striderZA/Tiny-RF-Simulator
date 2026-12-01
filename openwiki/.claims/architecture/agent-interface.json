@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:6af4f43de60ce3e2b59085998203aeece472a42d02b7ba733c9465b3656d65ab",
+  "pageVersion": "sha256:65b162f567df2f4383e3ff5a0056204c4afeac51f95a3146bbbb1612491ac08c",
   "claims": [
     {
       "id": "claim_335244dfced24e198707adb1622d1115",
@@ -60,11 +60,11 @@
     },
     {
       "id": "claim_263c443113924734b11916c52d5cfeb4",
-      "statement": "The IAgentHost boundary, implemented by AppAgentHost, routes checkpointing, node placement and position, modal detection, project save/load, component-library roots, receiver requirements, and the RF budget. circuit_edit routes component creation and removal, parameter writes, and topology edits through EditorCommands. Its move operation sets editor-space positions through IAgentHost and calls EditorCommands::markModified() only when the stored pan-independent grid position changes. beginCheckpoint/commitCheckpoint also open and close one undo record per tool call through the host's edit-group hooks.",
+      "statement": "The IAgentHost boundary, implemented by AppAgentHost, routes checkpointing, node placement and position, modal detection, graph listing and switching, project save/load, component-library roots, receiver requirements, and the RF budget. circuit_edit routes component creation and removal, parameter writes, and topology edits through EditorCommands. Its move operation sets editor-space positions through IAgentHost and calls EditorCommands::markModified() only when the stored pan-independent grid position changes. beginCheckpoint/commitCheckpoint also open and close one undo record per tool call through the host edit-group hooks.",
       "evidence": [
         {
-          "resource": "repo://agent/api/include/agent_host.h#L45-L84",
-          "version": "repo-lines-v1:sha256:41158a6276a3507676d2ff75c181f64a01375f2a7e0c8d53fc3572543a3ff662:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNiMTlmMTc1YmMzYzcwZThlMjAxYzU2ZjM3YmMyZmNiNzFhYTQ3ODVjNzc3M2RjMGM3MTEwNDRiMjc5YmVmODUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhMWQxYTYzMzkwMjI5Yzc5ODM0N2U4M2EwNDA1NDQxYzk0MDAwMzUyODRhZDE2OGMxYmY2Y2RmMWQ3MGEzNzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNjYmE0YzNjMGU1MGUxMWU4MTIwMWQ3MDNkMTFhZjgwMDVkYjg2ZjA1MDk2MDdhOTVhNGYwN2Q1YjhiYmE2NmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://agent/api/include/agent_host.h#L51-L96",
+          "version": "repo-lines-v1:sha256:902ac67fee8044c8990e5fbf13d2755c10fc54af0a3d45b2bd4b055882520c18:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNiMTlmMTc1YmMzYzcwZThlMjAxYzU2ZjM3YmMyZmNiNzFhYTQ3ODVjNzc3M2RjMGM3MTEwNDRiMjc5YmVmODUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhMWQxYTYzMzkwMjI5Yzc5ODM0N2U4M2EwNDA1NDQxYzk0MDAwMzUyODRhZDE2OGMxYmY2Y2RmMWQ3MGEzNzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNjYmE0YzNjMGU1MGUxMWU4MTIwMWQ3MDNkMTFhZjgwMDVkYjg2ZjA1MDk2MDdhOTVhNGYwN2Q1YjhiYmE2NmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
           "resource": "repo://agent/api/src/tool_circuit_edit.cpp#L564-L695",
@@ -81,7 +81,7 @@
       "statement": "AppAgentHost implements IAgentHost, and RfSimulatorApp owns the AgentApi, the AgentServer, and the server opt-in as members.",
       "evidence": [
         {
-          "resource": "repo://app/include/app.h#L377-L379",
+          "resource": "repo://app/include/app.h#L447-L449",
           "version": "repo-lines-v1:sha256:f662aec96b0a9c87088564548583f4d5bfd28ef873b29de51f0b7beb8d25ef06:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTk3YTUzMDFmYzQ3ZGQzM2UxZWUxYTc0MGQ0MDVkMTE5YjhiNDRiZjc1NjExMDk4N2M2ZmIzN2FhMzAxNmEzOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTUwZmIyOTZhNDM3ODIzZDM3ZDNhODA4MDYzZDYwZGZjYzhjMGQzODcwMGY5ODQwNjRlOTA5OTk1YTkxMDZjMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDNjNTg5NTY3NWMzZWJhYmMzYjdlNWI4NGM0YmQ5ZWViYmRhMGYzMGIyZjM2M2Q4YjNjZGQwNDNjYzNhYmJhMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2Q3YjJjODhlZjUxMTA1ODYwYjk1NGUwYjU5NGQwYjJkNjZmM2ZjNjVlOWQ0Y2UxMTNlOWQyYmEzZDE5ZGFmZSJ9"
         },
         {
@@ -92,19 +92,23 @@
     },
     {
       "id": "claim_23ffa89bc702487bb30c83f332eb7e6b",
-      "statement": "AppAgentHost owns checkpoints (newest 20), the activity ring (newest 50), node placement, modal detection, project-file hooks, receiver-requirements and RF-budget hooks, and component-library roots; it does not accept caller-selected paths. AgentPanelWidget only renders status, the bridge path, activity, checkpoints, and a confirmation-only revert.",
+      "statement": "AppAgentHost owns checkpoints (newest 20), the activity ring (newest 50), node placement, modal detection, project-file hooks, receiver-requirements and RF-budget hooks, the graph hooks, and component-library roots; it does not accept caller-selected paths. AgentPanelWidget only renders status, the bridge path, activity, checkpoints, and a confirmation-only revert.",
       "evidence": [
         {
-          "resource": "repo://app/AGENTS.md#L20-L21",
-          "version": "repo-lines-v1:sha256:1a689dd2fc05c664597e5ac4f6df35818faff89f2ee1fc1dea41c72dcae7c0a4:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTNiNDEwNzM3YjhlYTFlNzFhMjA5MzI5ZDNhY2Q4MTUxZTNlZmY4NDY1MTE1NjEzYjBjOTFiM2QxYmE0OWM2ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDNlYzRkOThjNWRiN2Q4YTQ0ZWJhZGJhNjg0YzQ5Y2Y0ODAwNzc0ZTJjYTQ5ZDM2Mzk3ZDYxOGI5ZGNhNzhjMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDNkMTczNDE5YmEzMGE1YzE3YzM1ZmY2ZmQxOGVmM2FlNTQ4ZjQwNjAxYzM5OWU4ODA2YjM0M2M1Nzg0OTA3OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTk4MWZmZjBmNDAxM2M5OGNjODY3YzE3Yjc4OTQ0NmIwNzQwNGQxMTRjOTBhYmM2ZDI2MjI0NWNlMWYxOTc3NiJ9"
+          "resource": "repo://app/AGENTS.md#L20-L20",
+          "version": "repo-lines-v1:sha256:ed9479407821020dd286e482661950eedbff22a5898c7162b83db71d0017a3fa:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZWQ5NDc5NDA3ODIxMDIwZGQyODZlNDgyNjYxOTUwZWVkYmZmMjJhNTg5OGM3MTYyYjgzZGI3MWQwMDE3YTNmYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWQ5NDc5NDA3ODIxMDIwZGQyODZlNDgyNjYxOTUwZWVkYmZmMjJhNTg5OGM3MTYyYjgzZGI3MWQwMDE3YTNmYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDNkMTczNDE5YmEzMGE1YzE3YzM1ZmY2ZmQxOGVmM2FlNTQ4ZjQwNjAxYzM5OWU4ODA2YjM0M2M1Nzg0OTA3OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMTJlOWIzNTExZjBhYmI4MjI0ZGIyM2IzYzM5ZDI1NWFkYTYzMTEzODA2ZjM5NTA0YjFhOWJhYjBmOTNmNjMwMCJ9"
         },
         {
           "resource": "repo://app/include/app_agent_host.h#L25-L60",
-          "version": "repo-lines-v1:sha256:547327fbded4509fd265eaba1051f6289d6c80742329be3b8c16b65b2ab639cf:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0OTk0MTZkMjc4ZTkzNTJhZGRjZDg3MDEyZWYxN2VkZjIyNDU5MGU4NGY4ZjI2ZjI0YTk2YThhMTdmMzNjY2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhNWRjNTllNTM5ZWRiM2I2MzE0MjFkOWY5ZjY4ZGIyMjUwY2I2ODljOTVkNjAwMmY4NzNjNzg4ZjVjMjUxYzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2MTQzNTY3MzcxODI2NjczNDEwZTQ2OGVmMmM0M2Q1ZDNmNjEwMjcwYzQzMjM2ODdiMzk4ZDI4N2Q3M2VjOTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjczNmJlZWFlOGJhODY4NDZiZmNlOGY5MzJjZWM5NjJmZGY5Y2RhODBlMjM5ZDZlMjMzZTNhNzcwNzU2MmFjZDAifQ"
+          "version": "repo-lines-v1:sha256:bf86b0f9ff9f74446affc4e04519f636b8ec5bbcb9bf4152cde370839998789b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0OTk0MTZkMjc4ZTkzNTJhZGRjZDg3MDEyZWYxN2VkZjIyNDU5MGU4NGY4ZjI2ZjI0YTk2YThhMTdmMzNjY2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2MTQzNTY3MzcxODI2NjczNDEwZTQ2OGVmMmM0M2Q1ZDNmNjEwMjcwYzQzMjM2ODdiMzk4ZDI4N2Q3M2VjOTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJiYjJmODVhN2U5NTdkNGQzZmEyODE2Y2RjOTdjMGQyNzRlNWQ2ZGRlNWU4ZDc4ZjU2ZmYyYTQ2YWYyYzQ1YzgifQ"
         },
         {
-          "resource": "repo://app/src/app_agent_host.cpp#L25-L62",
-          "version": "repo-lines-v1:sha256:360b0159b0d0a2cd2a84d8ee8099a050fcb0cab55510f5a4a0df7eda271629f2:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3YTQwZmIyYzMzZDAxNThmY2RhZGM5MDIwOGQ0YzIzODhmZDM3ZTUzOGZmYjc0MmFjMTM3ZTYxYWMyOTNmNDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIyYmVkYTQzNzQwYTEwMjQzOTRkNDU3ZGEzMDcxNGViZTA3NWY4NGZkOWUyYTA5MzlmMzM2ZWMyYjU1NmNjMjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVkYWNhM2UwNzQyNGI0N2M4NGNlZWNjZTE1NWQwMzc1NDAxZTc2MjdhOWMwODAyNGIyYjRiNjFiZGFiMDlhZjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFlMzM5MzdjYmQwNzU5OWFkYWVmNDY1Mjg2ZjliNTdiMmJkZGY5ZjRhNWViMjdiZmMyZjhiZTAzMGNlN2VhMjUifQ"
+          "resource": "repo://app/src/agent_panel_widget.cpp#L70-L80",
+          "version": "repo-lines-v1:sha256:ca86ce298b39471efc3bc6af70d4c3392cf6ac25a90b440b7b7e0160416b45cc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzMjNjZTNiZTc5YWVkYTBkN2ViODE5Yzg5ZWUwNGI4Y2JmMTM2ZmZhMGU1OWI0NjhjOWUzNDhmNTA2MWNlMTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MjJjNDJjZDE5YzZkMDNkODA4YzQ1MjcyMDU1MjgyNWI3ZWExYzViNDkxYjIxODUxMWNhYzc0MTVjZjlkOWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMxMzYyMWUxNGRiODNlMTg1NzBiZWQ4MGNiNjg1MjM2ZWJiZGJlYTMxYWIyMjlmMTIzMWU4M2UxNjFmOWVmZTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjllYjYyNTUzNzhmYmQ2MGNiN2QxMTUyMTBhMmU4MTgzNWJlM2U4MmFkMzdjOTQ2YWY5MDAyNDY2ZmExYjkzOWEifQ"
+        },
+        {
+          "resource": "repo://app/src/app_agent_host.cpp#L25-L70",
+          "version": "repo-lines-v1:sha256:e083cc4c0f76014d684ee36feed58b7dd160db6a01f88ab3b1d0fd8fb83087f8:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3YTQwZmIyYzMzZDAxNThmY2RhZGM5MDIwOGQ0YzIzODhmZDM3ZTUzOGZmYjc0MmFjMTM3ZTYxYWMyOTNmNDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiNWI3ZmJlYzZiMTU0NDY0MDA2NmI3NzY0ZWM3ODQ3MTU3MDY2NzRmYjk2MTUwMmM0YmQ4MWI0NzcxNWViZTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVkYWNhM2UwNzQyNGI0N2M4NGNlZWNjZTE1NWQwMzc1NDAxZTc2MjdhOWMwODAyNGIyYjRiNjFiZGFiMDlhZjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ2NzNhM2E2NWQzZTVmMjFhNjVmNTNlZDg1NDIxYWQ5ZWJmOWY4YTQxZTI3NjJlZjQwZjIxM2Q0MzY4MjAzNDQifQ"
         }
       ]
     },
@@ -113,15 +117,15 @@
       "statement": "The Agent Server is off by default; src/main.cpp calls startAgentServerIfEnabled() after constructing the app, and enabling or disabling the server writes the persisted [Agent] ServerEnabled key.",
       "evidence": [
         {
-          "resource": "repo://app/include/app.h#L379-L379",
+          "resource": "repo://app/include/app.h#L449-L449",
           "version": "repo-lines-v1:sha256:950fb296a437823d37d3a808063d60dfcc8c0d38700f984064e909995a9106c3:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTUwZmIyOTZhNDM3ODIzZDM3ZDNhODA4MDYzZDYwZGZjYzhjMGQzODcwMGY5ODQwNjRlOTA5OTk1YTkxMDZjMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTUwZmIyOTZhNDM3ODIzZDM3ZDNhODA4MDYzZDYwZGZjYzhjMGQzODcwMGY5ODQwNjRlOTA5OTk1YTkxMDZjMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTlkMzI0ZmEzNWZiNDhhN2E4Njg4NjY1YTY1YWRiNzVmODlmNmI4NWM1NWJmZDQyZGU1OTUwY2M2NmJmMGIwMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2Q3YjJjODhlZjUxMTA1ODYwYjk1NGUwYjU5NGQwYjJkNjZmM2ZjNjVlOWQ0Y2UxMTNlOWQyYmEzZDE5ZGFmZSJ9"
         },
         {
-          "resource": "repo://app/src/app.cpp#L393-L409",
+          "resource": "repo://app/src/app.cpp#L409-L425",
           "version": "repo-lines-v1:sha256:c3740e0420c320ded1a7e7eb4836e3dc81b28b40cc23c6d25785cb4d388c6ed0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkZTgzNjkxMzEyNWM2NWU5OWU1OTEyM2E2MjNkNWY4ZjMwMGIyMWM0OTU3MWRiNjVlNGQzMzcwYjQwNjU2MjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM5YjNiNjQyMTljZjU0Mzg4NjBmMjliYzVjNThmMmQ5Y2U1OGU4ZThiMjVlNGM4NDI3MzMwODNjY2NjZjY2YTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk0Njc2ODc1NTBiYzA5MjhjYWFlYjI1NDk5YzYzZjgzYTYwNzQyYzZjMTYwMGRmZTBiYmI4YmIxMjc0MjU1OTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRhNTIwMjY5ZDU0MjIyMTg3ODk5MDI2ZmEyYTFmYzZkODRjZjkyN2JhZDY1YzA1OTlkYjY1ODA2NTFkY2RhMDAifQ"
         },
         {
-          "resource": "repo://app/src/app.cpp#L446-L453",
+          "resource": "repo://app/src/app.cpp#L462-L469",
           "version": "repo-lines-v1:sha256:ebc422af6c193b82091d3e7834303ec8b25925834fb286a63dd123656bf28219:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjI2NzU4Y2IwOWJjZWQ2NGUzZTc2ZjdhOTZjNzJiODQyOTYyNGJiNTE1NWQxM2M4NmRiNzU3MjBjYzU2MDQ3NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTllNzYzNTVjZjExOTk0ODBjM2Y5OTgzNmIxNDg2Yzg0MWQ4OTFmYWFkOTA0YzYwOGUwOTMwMjJkMzc1N2FlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMmJkODVkYjFiZDUyZGNhOWU0ODk4OTMyYjcyNDc2OGUwYjdiMzQ3MjlhOTBiOTFjYzA1YWZjZmU5Mjc1OGQ4YyJ9"
         },
         {
@@ -135,12 +139,12 @@
       "statement": "RfSimulatorApp::update_dsp() calls AgentServer::pump() at the start of every frame, before the circuit runtime updates.",
       "evidence": [
         {
-          "resource": "repo://app/src/app.cpp#L1669-L1673",
+          "resource": "repo://app/src/app.cpp#L1971-L1975",
           "version": "repo-lines-v1:sha256:ecbcd6f4736640e46e505ad827940efd86e83eeed125d1159ce1594e82ecf389:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzc1NWJhOTc5NzA1NmQwOGIxMzBkYWE0ZDNmYjI4YTA3NTM2MjIxN2Q2NWEzMTZmNjcxNzAxZTU1MTc5OTc5ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmQxMTM0OWJmMjA4YTgyNTk5OGU1ZTUzNmQ4ZDI3OWIyMDY4MWM5NjRlMDRmN2NiMWI4YjI4MTg2NDI0MGE4YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTllNzYzNTVjZjExOTk0ODBjM2Y5OTgzNmIxNDg2Yzg0MWQ4OTFmYWFkOTA0YzYwOGUwOTMwMjJkMzc1N2FlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGQ5MmFmMmI3NjlmZGY0N2IyNzI5OWIzZGY5Mjk3Y2NjODMwZWUyNGU0MjFhZWQ0NThhOTg1OTE2YWJlMThjYiJ9"
         },
         {
-          "resource": "repo://src/main.cpp#L10-L12",
-          "version": "repo-lines-v1:sha256:5d4823eaab0b3039fd2d883c6dded1d5cabafe4227d698e33821a016cac61cdd:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjExOGYxYmRlM2IwMGQwODdlY2RhZThhODRkYTY4ZDk2ZWY4MjE5ZmJlMzkwMTg0NDlkZjBjMjQwMDlmYjU3YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmM0NmE3YTE3MWMwYjRhZGJhOTgzMGYzZDE5NzIwN2EyNWFlYWY5ODUwZTBiY2E4M2Q0ODMyMWI3ZGQyZjQ0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjFlNTc1ZjkzZWQ1MTU2OWViMGIxZTRiODliZmJmZmQ4ZmM1NjIxYWM2MDQ4OTNiZWNhMmZlZTFlODgwMjk0ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2Q3MjFjNGM0OGUwZTA5NTRlMjA4NWQ0MmMzOTVhZjhlMTA2YjE4NGVhOGJkNWJhOTZhMTRlNDgyNWZkNjBiYyJ9"
+          "resource": "repo://src/main.cpp#L8-L13",
+          "version": "repo-lines-v1:sha256:32de793cbf77cee01d65f619cf744165896a388f70bfde74fa71372c7c823dc6:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjE0MDVmOTdmMjQ1ZmQ4NWQ4ZDFmNjViMDFmYzI0ZTcyNTVlZTk2NWYyODk4M2E5Y2I3M2MxYzEyNDA5NGNhOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODlmY2QwYjdhNzYxNWQ5OGI3YThmOThlNzRiOTVkYjIyMjM2ZTJkZWVhNmNmN2FkYmY3NDQwM2NmZDYzMzExYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2ZkZTFhYzg5MGU4OTc5MzJiM2U5MWEzYjkzMDIwNWJlNDg0YzI1NWVkY2VmM2RjMDVkZGMzYzU0ZDRkNjFkYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWMwYWEyODM2Y2VjMjRkOGY1MjU2M2QwYjZiMWI2ZGQ5YmU0OWEwOWEwYzU0M2FjNDA4NTYwOWJmMjE5MDMwNiJ9"
         }
       ]
     },
@@ -153,7 +157,7 @@
           "version": "repo-lines-v1:sha256:c2c327b73af4dba17509b9658ff716f029de406ae4986b29bab7ebc1203546b0:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMWM5NzY1OThmZGI0MTQ0ZTQ0MjkyZWRlYzhkNjVhMGQwYjZmN2MzMTI2OTE0N2UyYTBlZGYxNWQ0M2U3ZmZkOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjhmMmJhM2Y4MjJhNjQ4ZTIwNWE2ZWE5ZjE4NzU3ZjkzMTdlNThkODc2NTAzMTJjODkxYTVhYjgyOWI5N2UwNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGJjNmY5ZDMwMmQ1Y2U1YzA0OWM1NzJjZThiNjU5N2RiNWYyZGZhNGYxNzFlNTk2MjgzNTMxNTZjZmVlZTlmNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWExMWViM2E5ZmM2YTZhYmU5NjE3NjgwMDZmZjBmOGFjMDg0ZjZmNTQzMWViMDVmZDAyY2ZjOGI3YjQyOWI5NyJ9"
         },
         {
-          "resource": "repo://agent/AGENTS.md#L59-L59",
+          "resource": "repo://agent/AGENTS.md#L68-L68",
           "version": "repo-lines-v1:sha256:3c1ce1cb536faa80bfc316f50239b63d7ca9f9cb22e4c981a02b14c53172c010:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2MxY2UxY2I1MzZmYWE4MGJmYzMxNmY1MDIzOWI2M2Q3Y2E5ZjljYjIyZTRjOTgxYTAyYjE0YzUzMTcyYzAxMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2MxY2UxY2I1MzZmYWE4MGJmYzMxNmY1MDIzOWI2M2Q3Y2E5ZjljYjIyZTRjOTgxYTAyYjE0YzUzMTcyYzAxMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2RjNmVjY2NkYzc3MmFmNTVkYTI5MGEwOTRkNzZhYmQwMjc2ZDM1OTMwY2YzNGI2OWZkOGU3YjQzZGMyMjIwNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDE3ZjA5OGU2YmQzOTg0MzEzNTIyZjE0ZTE4OTU4YTk0OGU4YjZhMTI3ODQwN2E3NmY2N2JjMDZjYmJjYWRmZiJ9"
         }
       ]
@@ -239,7 +243,7 @@
       "statement": "The endpoint file is agent-endpoint-<install>.json in the directory from defaultAgentEndpointDirectory(), where <install> is the 16-hex FNV-1a of the weakly canonical executable directory.",
       "evidence": [
         {
-          "resource": "repo://agent/AGENTS.md#L56-L56",
+          "resource": "repo://agent/AGENTS.md#L65-L65",
           "version": "repo-lines-v1:sha256:f89cd8cb6536c7d0e94ac1b35bdf795c54f7de67a97243601477127cb696612a:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjg5Y2Q4Y2I2NTM2YzdkMGU5NGFjMWIzNWJkZjc5NWM1NGY3ZGU2N2E5NzI0MzYwMTQ3NzEyN2NiNjk2NjEyYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjg5Y2Q4Y2I2NTM2YzdkMGU5NGFjMWIzNWJkZjc5NWM1NGY3ZGU2N2E5NzI0MzYwMTQ3NzEyN2NiNjk2NjEyYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZGE3YWYzNGUxZWViYjRmYmRmODBlZmNlYjYyYWZkYjJjYThjZWUxYzMwZTlmNDJhYTMyOWE4MDkxOThhMTU0NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDI4NTUwZTA1MjJmZGJlOThhNWJmZTVlODZkMzA1ZmM4ODBiYWI0OWU1YzdkODJlYWM1ZWQ1ZjQ1ZDUwY2YxNyJ9"
         },
         {
@@ -261,7 +265,7 @@
       "statement": "On POSIX the endpoint directory must be owned by the current user with mode 0700 and no group or other bits; endpoint temp files are created 0600 with O_EXCL and O_NOFOLLOW; writes and token-gated removals hold an exclusive flock on the directory. On Windows, current-user-only DACLs are applied from SDDL strings.",
       "evidence": [
         {
-          "resource": "repo://agent/AGENTS.md#L57-L57",
+          "resource": "repo://agent/AGENTS.md#L66-L66",
           "version": "repo-lines-v1:sha256:4d79c9111211aff29eb009cf0226e33ccaba2b6a38d14e9a6d0070648d2be28c:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ3OWM5MTExMjExYWZmMjllYjAwOWNmMDIyNmUzM2NjYWJhMmI2YTM4ZDE0ZTlhNmQwMDcwNjQ4ZDJiZTI4YyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ3OWM5MTExMjExYWZmMjllYjAwOWNmMDIyNmUzM2NjYWJhMmI2YTM4ZDE0ZTlhNmQwMDcwNjQ4ZDJiZTI4YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjQwYTE2MTM0NGJiYjJlZmUxNDMxYTkwMzE0MTQ0Njc3MThlMjFjMTE2MTMzMmNiNDA0NGM3YjAxNjYzYWExNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDA0NmQxYmE1ZjIwMmMyYzRiZTRmZDNlZGViZmVjNzJmYzgyMWYxNGZkNDg1NDkyMjI0ZjFjYTI0OGE3NmM3YSJ9"
         },
         {
@@ -328,15 +332,15 @@
     },
     {
       "id": "claim_72c2444d65bc4e0e9233022674ea8b34",
-      "statement": "The catalog defines exactly eighteen v1 tools (component_types, library_search, library_create, circuit_get, component_get, circuit_edit, measure_port, network_analyzer_sweep, data_file_read, test_flow_run, receiver_measure, project_save, project_load, requirements_get, requirements_edit, budget_get, budget_cascade, budget_edit), and kAgentCatalogVersion is 1.",
+      "statement": "The catalog defines exactly nineteen v1 tools (component_types, library_search, library_create, circuit_get, component_get, circuit_switch_graph, circuit_edit, measure_port, network_analyzer_sweep, data_file_read, test_flow_run, receiver_measure, project_save, project_load, requirements_get, requirements_edit, budget_get, budget_cascade, budget_edit), and kAgentCatalogVersion is 1.",
       "evidence": [
         {
           "resource": "repo://agent/protocol/include/agent_catalog.h#L9-L9",
           "version": "repo-lines-v1:sha256:3001f3aaccff055a6432576d50f22b0be59c42d89e1b5477a7275026987ac44b:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzAwMWYzYWFjY2ZmMDU1YTY0MzI1NzZkNTBmMjJiMGJlNTljNDJkODllMWI1NDc3YTcyNzUwMjY5ODdhYzQ0YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzAwMWYzYWFjY2ZmMDU1YTY0MzI1NzZkNTBmMjJiMGJlNTljNDJkODllMWI1NDc3YTcyNzUwMjY5ODdhYzQ0YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjBiODYxNGY4OTNiNWIxMmI3NzU0ODllNjU2NmRmOWY1MzBmOWNhOTYyNjc5MzNhNDIwZGU1MGNhOWVhNDZmNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDEzZWFlYzFhMjUxMTUyYzllZDllYmYwOWNhNGVlYjY4NjU3MTAwZmNiZGM5NDA2NmIxNTkyOTE1MDJkY2FkMSJ9"
         },
         {
-          "resource": "repo://agent/protocol/src/agent_catalog.cpp#L860-L1189",
-          "version": "repo-lines-v1:sha256:9944833084931b571d2094fe191f1b1c42a66bdb77dcc404cf38bec0237d6a7f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1ZjNhNmQwOGM3ZGExYWJjNWU2NTA3MDgzMGQ4MzM2NGUxODg4MWQ1N2Y4ZWNlYTliYmMxYTJkOGJkYmVkYjI0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI4ZGRkNzg2MDJkYmExOTcwZjczYTc5Zjg4Nzc4OTJmNjgzYWJjM2UzMzNmNzE5MzM0NWVlMzE4MDc2MzViNzQzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI4NjAwZmQzMWE0YzdjMTYyZGM3NWJiMzQ3Yzc5MDc0NWNjYTM0MDdlMDM5ZmVhZTJlZWQ1YWRhNjQ5MDE5MTViIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlZmM5MjQ2MmI4ZTI3MjQ2YTM3MGExNTIzYzRmMjBlMzg3OTk3MzY0OGZmN2FhZWFiNGE2Njg1YTBhN2FkODA3In0"
+          "resource": "repo://agent/protocol/src/agent_catalog.cpp#L861-L1189",
+          "version": "repo-lines-v1:sha256:bbdb1f6bf787b69e975ddd0450038edb9eb1e4c1d466a72396dc23cb892debaa:eyJzZWxlY3RlZExpbmVDb3VudCI6MzI5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3ZTNlMzEwZjUxOTViOGE1NTc5YTkyZjFmMzQ2Y2Q0M2VjNTFmOGE5MjQ0MjNkNDRmYzA2NGNjNDcxYTUzZWNmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI5ZGJiOWE0Y2U1N2VkMDdlNjZkMGFlODQ2MTMyOTRmZGI2OTczMmFkMTEzOThhYzc3MTUyOWJiZmVlMTMxMDllIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzMTliYWEyZTMxMWI4OTc3YjRjYWFhOTY2MmE5YmNmNmMwMGY1OWM2MjM0N2I1YzUyMmNhYWY3YWZhYjllZDkyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI3YWY4OWJjZmI5N2I4ZmRkNTc5NDFlODkzNTNmYzg4ZjFjYmM5NzU3MzMxNjY2MDkwNDljMTU3YzgzZTI2M2IwIn0"
         }
       ]
     },
@@ -413,36 +417,36 @@
           "version": "repo-lines-v1:sha256:beec34d8694c9a3cf7510517b21386da7f5bc01571a0cb72b843a5f0330ea630:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjZiODJlNzRkZDI5ODkyMzc1ODcwNzc2OWMzYzUxNThiMmZkNDRhNWVkNjgyMTdiNTZiMTcyNTdmZWRjNzYwYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDcwNDUwNTc3ZWI0ZjEyZWVmN2IzMTRhMDQ0YWFmMDgwOWU4MDJkMjgzMGM1NGQzOTBkZjQ0OWFlMTZjZWJhZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDRmYTU2YWQ2ZTlkZWNlNTE0Y2U3MGUyODQ0MWZjODk5MjViNGY4MmUwYWU5YzA3ZDM2MWQ2OTU0YjE2MzUwNCJ9"
         },
         {
-          "resource": "repo://node_graph/src/node_graph_widget.cpp#L25-L67",
+          "resource": "repo://node_graph/src/node_graph_widget.cpp#L26-L68",
           "version": "repo-lines-v1:sha256:c63a78d433e5031f9af024342ca58395a79b6f2745c65b884bb7f3b42c56d936:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxMGI5Zjc5NDZjNGUxMzA2NmIyNDZkODdmZDU4OGFjOWNlMDg0NGU3MzMzZWQwYjE0OTBmMmFiNTVjOTFjMDEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM5NmQ3ODU1NWVhMzJlZTZjNjVmMjAzYWIxOGNmZTg2NGIwZTRlZTI2NWZkODk2OWRmZWY0NWZlMWE1YjYzZTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRmNzQzMGVhOGQ5ZGQzZDY0NTBkOGU4MzEyYjJlY2Y3YzYyYTZiMWQwZTZlMThhMDdiMjQ1Njc2OGFkOGUxYzUifQ"
         }
       ]
     },
     {
       "id": "claim_d8175da26829411094a160f175c3f744",
-      "statement": "No catalog tool grants extension trust, runs external tools, imports or exports .rflib files, or accepts arbitrary paths. library_create is the sole library-authoring tool: JSON-only definitions in the existing Project or Global root, rejecting file-path fields and existing entries. project_save and project_load take validated absolute .rfsim paths, reach the GUI only through IAgentHost, never open a dialog, and project_save copies only external files named by component path parameters into the project's rf_data/ directory. data_file_read still takes no paths and never writes.",
+      "statement": "No catalog tool grants extension trust, runs external tools, imports or exports .rflib files, or accepts arbitrary paths. library_create is the sole library-authoring tool: JSON-only definitions in the existing Project or Global root, rejecting file-path fields and existing entries. project_save and project_load take validated absolute .rfsim paths, reach the GUI only through IAgentHost, never open a dialog, and project_save copies only external files named by component path parameters into the project rf_data/ directory. data_file_read still takes no paths and never writes.",
       "evidence": [
         {
-          "resource": "repo://agent/AGENTS.md#L24-L25",
-          "version": "repo-lines-v1:sha256:e140291e2ee40124d8b2f5c0c5358e6205fba325562ceae8a5d4cc185742d51a:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjk4ZWM5MDQxMjExOTczMzg5MzQ0ZjEyY2E4MzUzMmQ3N2FjMDEwNjhiNWVmZTI4OTk1OWNjM2ExZmFjMWU1NCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDdlNzIwMDQ1NzI4YmM1ZjQ2Mjg5ZjA3MzFhYzRlMGI2YjA2ZjAzZTRiNjZjODMxNjExMTFhNGM1ZTc2NjM2MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDkxN2I1ODBkMmEzMWJmZDhiMTc2ODM0NmQxOWExNzNmOWQ1MGJkZjc2YmIyMmRkZjVkYzYwYjBlNTQ0YzIwMiJ9"
+          "resource": "repo://agent/AGENTS.md#L24-L24",
+          "version": "repo-lines-v1:sha256:698ec9041211973389344f12ca83532d77ac01068b5efe289959cc3a1fac1e54:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjk4ZWM5MDQxMjExOTczMzg5MzQ0ZjEyY2E4MzUzMmQ3N2FjMDEwNjhiNWVmZTI4OTk1OWNjM2ExZmFjMWU1NCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjk4ZWM5MDQxMjExOTczMzg5MzQ0ZjEyY2E4MzUzMmQ3N2FjMDEwNjhiNWVmZTI4OTk1OWNjM2ExZmFjMWU1NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDdlNzIwMDQ1NzI4YmM1ZjQ2Mjg5ZjA3MzFhYzRlMGI2YjA2ZjAzZTRiNjZjODMxNjExMTFhNGM1ZTc2NjM2MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2FhNDQ2YTJjY2M2MDI5YmY5OTAxZWIxY2UyMjRlMDJiNTJhMjNhMjU4OTExZTNmYmZiYzgwYjk5ZTNmNzU1YiJ9"
         },
         {
-          "resource": "repo://agent/AGENTS.md#L58-L58",
-          "version": "repo-lines-v1:sha256:8996495eca1456e8b5d450171544e027d679a1dd1de75715ee1cb604dd6beb93:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODk5NjQ5NWVjYTE0NTZlOGI1ZDQ1MDE3MTU0NGUwMjdkNjc5YTFkZDFkZTc1NzE1ZWUxY2I2MDRkZDZiZWI5MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODk5NjQ5NWVjYTE0NTZlOGI1ZDQ1MDE3MTU0NGUwMjdkNjc5YTFkZDFkZTc1NzE1ZWUxY2I2MDRkZDZiZWI5MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmVmZDI2YzM3ODI4YjIyNDA0ZDk1YTY5ODM5MWM3MDZiOWVlZmUwMWEwMmY2OGFhZDcwMDBhMjc5YmRjZjMzYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2MzNTYxZDJhMTNkYWM4NDliOTUxNmIyMGU1Nzk4Y2U2MTI5YmVmYjA4OTE3ZjQ3YmRkZWZiN2Q2ZjE2ZWU2NSJ9"
+          "resource": "repo://agent/protocol/src/agent_catalog.cpp#L1040-L1058",
+          "version": "repo-lines-v1:sha256:50e8838b02cf4b90801d7bacc991dc4211c22c5e705c7891c3bec14969f25022:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4Y2QxZGY4YTkzZDAyOTNjOTgwNjEyODI2MTFiNjY2NmRjYzEzNTJlZjMxMjVjMjY1NWU4NDY3OGEyNDkyNTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNmYWM4YWQyY2UxZjEwNTQ3Y2ZhNTYyNmZiYWFlODRiN2FmYjY3OTcyODhjNGVhMjQxYjUxYmNmOTc3ZGVkMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFkMzhjYjJhNWFiNzNmNDQ0ZDYxZjUzNzQxYmFlMTQ5NGU0NDY2YTMxNjJiM2ZmODk3NDYxNzQyNGE1MjZmZTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVlMGU4MzNkNWIxNmQwZDFhNTViN2Y2MDM5MGJmNWY3YjZkYjMzNjliNzc1MjNkOTIxOTNmMzFhZjU1ZWE3MzkifQ"
         },
         {
-          "resource": "repo://agent/protocol/src/agent_catalog.cpp#L1091-L1103",
-          "version": "repo-lines-v1:sha256:5d1ae9fb3db0bbd3c59afba7af427a33d2fb859ab1162bf2781e36850bb9fa15:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYwZmUxN2NjOWQzZTI0YjIzY2QyMTRjZGU4N2ZmNDk0YmI2NDk5ZWQzNjBkMThmZGNkN2MyNmFjOWE2NTFkODQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjNzI2YjA4OTk1OGUzMDFlZjg0YzJjNTBhY2FhMDI5ODZiYzBiYjkyOWQ2N2QzNzhhNmZmY2QyNDkwMTEwYjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxOGQ5ODQ2MDZlYWU5ZjUyZjAxNjE4YjhhMjU1NmYzM2RlOGNlM2EzMWNmNDQ2ODQ1OGM1ZWVmOGNjNWVhZjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ1NTZiMTBmNWFjODZjNjA0NTc4MTdmMGUyOGY1NDAxN2RiNmVlYzYxN2NhMjE4M2U1NjA4ZWM0ZjE0MzFmNzcifQ"
+          "resource": "repo://agent/protocol/src/agent_catalog.cpp#L1115-L1135",
+          "version": "repo-lines-v1:sha256:5953a825dcf503c0cfcf590349a7f38cc3ea506ab7dacfa55075c05ca9c7bf56:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYwZmUxN2NjOWQzZTI0YjIzY2QyMTRjZGU4N2ZmNDk0YmI2NDk5ZWQzNjBkMThmZGNkN2MyNmFjOWE2NTFkODQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1ZDY0OGRmNzIxMDA2NDlmZmY0YWMxYTc1ZjYyNTVlNzlmZjdiMmFlZDkxMmY0YjdkZDYzMzQwNzlhY2M5ZjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxOGQ5ODQ2MDZlYWU5ZjUyZjAxNjE4YjhhMjU1NmYzM2RlOGNlM2EzMWNmNDQ2ODQ1OGM1ZWVmOGNjNWVhZjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE3MjMyNWYwMGJkMGQ4MjhhMDI0MjMxNjNlZDBkMWI3MDMzNDczNzQ3ZWQ1MDlkNWU1OTNiZmEzYzdmNTVhYjUifQ"
         },
         {
           "resource": "repo://agent/protocol/src/agent_catalog.cpp#L894-L921",
-          "version": "repo-lines-v1:sha256:71d0fa9118af7c991ecf29ac5e07cd128a5ac26f14c4d985bb335a025fd20a98:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmM2E2ZDA4YzdkYTFhYmM1ZTY1MDcwODMwZDgzMzY0ZTE4ODgxZDU3ZjhlY2VhOWJiYzFhMmQ4YmRiZWRiMjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEwZDk3ZWQzODQ1OGFlZGZmNDRhNjMxMDg5MzRjNTNiZDRjN2I3NDgzNWYyODQ3MjRmMjM2M2ZhNTJmMWUwOTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVhYzFjYmJkYWRkOTA5MjBmMTJlYzIzYzgzOGM5YjRiMzk5YmNlNzVjZWNlZTU1N2I5YTM1MjBlYzBkYjIyN2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQwN2VhZDNmZGRjNDU4NGI3NDUxYWE1Mzg4Nzk0N2I4MTk3YzVjZWNjNDY3YmFiZWIwN2IyYTVhNzQwNmE5N2IifQ"
+          "version": "repo-lines-v1:sha256:c1ef090864e3cf06e96062cbfd72ae0d4c2ee2f124b1c999c42bd19aaa7a316b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmM2E2ZDA4YzdkYTFhYmM1ZTY1MDcwODMwZDgzMzY0ZTE4ODgxZDU3ZjhlY2VhOWJiYzFhMmQ4YmRiZWRiMjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjZWM0YzQ3ZGVhMmU3M2RjMDFjNmMwOTlhNTk0NmIyNGFlYzJlZDJiMmE4Y2RlNDI3Njc3ODFmNjQyNDBlOWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVhYzFjYmJkYWRkOTA5MjBmMTJlYzIzYzgzOGM5YjRiMzk5YmNlNzVjZWNlZTU1N2I5YTM1MjBlYzBkYjIyN2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMxYjdkNDhiODI4YjFlMjQ3YTJmNDAzNDc0NjI3M2I4ZDcxZjMwZjgyNzM2ZmUwNWQ1OWEyYWE4NGU4ZTA5ZDAifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.7.2",
-    "at": "2026-11-17T19:18:07.066Z"
+    "at": "2026-12-01T04:18:05.717Z"
   }
 }

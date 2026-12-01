@@ -5,7 +5,7 @@ description: Layers, dependency rules, trust boundaries, and security contracts 
 tags: [agent, mcp, architecture, protocol, security, rf-simulator]
 verified:
   - by: openwiki/0.7.2
-    at: 2026-11-17T19:18:07.066Z
+    at: 2026-12-01T04:18:05.717Z
 sources:
   - id: openwiki-source-4dd766881eeb1848d297e025
     resource: repo://agent/AGENTS.md
@@ -45,6 +45,8 @@ sources:
     resource: repo://app/include/app_agent_host.h
   - id: openwiki-source-8e028f5320373887a239daa1
     resource: repo://app/include/app.h
+  - id: openwiki-source-9467eec4bb12b80bf9739aa7
+    resource: repo://app/src/agent_panel_widget.cpp
   - id: openwiki-source-77fe8973b7526a7bc3ecf4c4
     resource: repo://app/src/app_agent_host.cpp
   - id: openwiki-source-5f1fbd4979e8254a53e79f25
@@ -55,7 +57,7 @@ sources:
     resource: repo://node_graph/src/node_graph_widget.cpp
   - id: openwiki-source-d364d949938a433276255c32
     resource: repo://src/main.cpp
-generated: { by: "omp", at: "2026-11-17T19:18:07.066Z" }
+generated: { by: "omp", at: "2026-12-01T04:18:05.717Z" }
 ---
 
 # Agent Interface Architecture
@@ -89,7 +91,7 @@ flowchart LR
 - `simulator::agent_api` links the protocol library, UI-free editor services, the network-analyzer, spectrum-analyzer, and power-meter engines, the test-flow and Touchstone libraries, and Threads. It does not link `simulator::app` or any UI library.
 - `simulator::mcp_adapter` exposes only the protocol library and Threads publicly; logging stays private. `rf-sim-mcp` links the adapter privately and installs into `bin`.
 - `rf-sim-mcp` answers MCP discovery and `tools/list` without a reachable GUI, and accepts `--endpoint`, `--version`, and `--help`.
-- The `IAgentHost` boundary, implemented by `AppAgentHost`, has grown past checkpoint, placement, and position: it also routes project save/load (`projectPath`, `saveProjectFile`, `loadProjectFile`, `savedProjectDataFiles`), component-library roots (`componentLibraryRoot`, existing roots only), receiver requirements (`receiverRequirements`/`setReceiverRequirements`), and the RF budget (`rfBudget`/`setRfBudget`). `circuit_edit` routes component creation/removal, parameter writes, and topology edits through `EditorCommands`. Its `move` operation sets editor-space positions through `IAgentHost` and calls `EditorCommands::markModified()` only when the stored pan-independent grid position changes. `beginCheckpoint`/`commitCheckpoint` also open and close one undo record per tool call through the host's edit-group hooks, so a reverted checkpoint and one undo step cover the same edits.
+- The `IAgentHost` boundary, implemented by `AppAgentHost`, has grown past checkpoint, placement, and position: it also routes graph listing and switching (`graphList`, `switchToGraph`), project save/load (`projectPath`, `saveProjectFile`, `loadProjectFile`, `savedProjectDataFiles`), component-library roots (`componentLibraryRoot`, existing roots only), receiver requirements (`receiverRequirements`/`setReceiverRequirements`), and the RF budget (`rfBudget`/`setRfBudget`). `circuit_edit` routes component creation/removal, parameter writes, and topology edits through `EditorCommands`. Its `move` operation sets editor-space positions through `IAgentHost` and calls `EditorCommands::markModified()` only when the stored pan-independent grid position changes. `beginCheckpoint`/`commitCheckpoint` also open and close one undo record per tool call through the host's edit-group hooks, so a reverted checkpoint and one undo step cover the same edits.
 - `AppAgentHost` implements `IAgentHost`, and `RfSimulatorApp` owns the API, the server, and the server opt-in as members.
 
 ## Startup and threading
@@ -114,7 +116,7 @@ flowchart LR
 
 ## Catalog and compatibility
 
-- `kAgentCatalogVersion` is 1. The catalog defines eighteen v1 tools: `component_types`, `library_search`, `library_create`, `circuit_get`, `component_get`, `circuit_edit`, `measure_port`, `network_analyzer_sweep`, `data_file_read`, `test_flow_run`, `receiver_measure`, `project_save`, `project_load`, `requirements_get`, `requirements_edit`, `budget_get`, `budget_cascade`, and `budget_edit`.
+- `kAgentCatalogVersion` is 1. The catalog defines nineteen v1 tools: `component_types`, `library_search`, `library_create`, `circuit_get`, `component_get`, `circuit_switch_graph`, `circuit_edit`, `measure_port`, `network_analyzer_sweep`, `data_file_read`, `test_flow_run`, `receiver_measure`, `project_save`, `project_load`, `requirements_get`, `requirements_edit`, `budget_get`, `budget_cascade`, and `budget_edit`.
 - Within one catalog version, changes are additive. Removing or retyping a field or tool requires a version increment.
 - The v1 `circuit_get` component schema includes `position` as an additive optional property. The GUI emits it, but older v1 producers may omit it without violating the schema.
 - No catalog tool grants extension trust, runs external tools, imports or exports `.rflib` files, or accepts arbitrary paths. `data_file_read` takes no paths and never writes, and agents may read only data files a component or library part already references. `library_create` is the sole library-authoring tool: JSON-only definitions in the existing Project (`<cwd>/rf-sim-libraries`) or Global (`~/.rf-sim/libraries`) root, rejecting file-path fields and existing entries. `project_save` writes a validated absolute `.rfsim` path and copies only external files named by component path parameters into the project's `rf_data/` directory; `project_load` opens a validated absolute `.rfsim` path; both reach the GUI only through `IAgentHost` and never open a dialog.

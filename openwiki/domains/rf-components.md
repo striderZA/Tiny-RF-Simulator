@@ -10,8 +10,6 @@ sources:
     resource: repo://AGENTS.md
   - id: openwiki-source-3b7269741963097c808f1c17
     resource: repo://amplifier/src/amplifier_engine.cpp
-  - id: openwiki-source-5f1fbd4979e8254a53e79f25
-    resource: repo://app/src/app.cpp
   - id: openwiki-source-bc033392c5f8ce0dd75226a2
     resource: repo://app/src/circuit_runtime.cpp
   - id: openwiki-source-dd0234525c20fcc7f7d85a35
@@ -98,10 +96,10 @@ sources:
     resource: repo://tests/test_rf_switch.cpp
   - id: openwiki-source-e2bb8f29e378f71c1aa407c0
     resource: repo://tests/test_spectrum_jitter.cpp
-generated: { by: "omp", at: "2026-11-17T19:18:07.066Z" }
+generated: { by: "omp", at: "2026-12-01T04:18:05.717Z" }
 verified:
   - by: openwiki/0.7.2
-    at: 2026-11-17T19:18:07.066Z
+    at: 2026-12-01T04:18:05.717Z
 ---
 
 # RF Components — DSP Engines, Channelizers, and Instruments
@@ -190,9 +188,9 @@ Both orientations persist `active_throw`, `insertion_loss_dB`, and `isolation_dB
 
 `PFBChannelizerEngine` accepts the ADC output and exposes two indexed outputs: output 0 is the active channel view, and output 1 is a reconstructed full-band spectrum. Its shared prototype design uses `M` channels, `K` taps per branch, and Kaiser `beta`. A positive input `fs_Hz` is adopted automatically; the `Fs_Hz` setter also supports standalone configurations without upstream sample-rate metadata.
 
-PFB sampling defaults to critical sampling (`sampling_ratio = 1`) and persists a supported 2x oversampling ratio. Channel centers remain on the `Fs/M` grid; 2x oversampling doubles usable channel bandwidth and channel output rate. The channel output rate is `ratio * input Fs / M`; output 1 retains the input sample rate. Legacy PFB state without `sampling_ratio` defaults to 1x.
+PFB sampling defaults to critical sampling (`sampling_ratio = 1`) and persists a supported 2x oversampling ratio. Channel centers remain on the `Fs/M` grid, and channel bandwidth stays at `Fs/M` at every ratio. 2x oversampling changes only the channel output rate, which is `ratio * input Fs / M`; output 1 retains the input sample rate. Legacy PFB state without `sampling_ratio` defaults to 1x.
 
-For each channel, the engine integrates the current input noise grid through the response: channel noise power is the sum of input noise density times `|H|²` times bin width, and effective ENBW is the corresponding sum of `|H|²` times bin width. The inspector reports active-channel noise in dBm and effective ENBW. PFB hover SNR compares the strongest finite active-channel tone against this integrated channel noise; it does not use analyzer RBW. Ordinary analyzer traces and analyzer SNR remain RBW-based.
+For each channel, the engine takes the `|H|²`-weighted mean of the current input noise density over the channel's bins. Channel noise is that mean times the channel's effective noise bandwidth, `Fs/M` times the prototype's normalized noise bandwidth. A channel with fewer than two bins reads NaN (unavailable). The inspector reports active-channel noise in dBm and effective ENBW. PFB hover SNR compares the strongest finite active-channel tone against this integrated channel noise; it does not use analyzer RBW. Ordinary analyzer traces and analyzer SNR remain RBW-based.
 
 The full-spectrum output reconstructs channel noise density across overlapping channel supports and keeps only the strongest filtered representation of any repeated tone. The channelizer clears both output spectra when its input becomes unusable so downstream consumers cannot retain stale output data.
 

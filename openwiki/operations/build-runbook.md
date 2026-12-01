@@ -24,8 +24,6 @@ sources:
     resource: repo://CONTRIBUTING.md
   - id: openwiki-source-6236844d67c4b6a4f4573508
     resource: repo://layout/src/layout_manager.cpp
-  - id: openwiki-source-b743af9beec87baf3f8b50b3
-    resource: repo://scripts/AGENTS.md
   - id: openwiki-source-c5119c072dddff32b56e1e2e
     resource: repo://scripts/format.sh
   - id: openwiki-source-d86f2b14681b2024bcf52a41
@@ -40,15 +38,15 @@ sources:
     resource: repo://tests/CMakeLists.txt
   - id: openwiki-source-08f846c8582718824d718b09
     resource: repo://tutorial/src/tutorial_state.cpp
-generated: { by: "omp", at: "2026-11-17T19:18:07.066Z" }
+generated: { by: "omp", at: "2026-12-01T04:18:05.717Z" }
 verified:
   - by: openwiki/0.7.2
-    at: 2026-11-17T19:18:07.066Z
+    at: 2026-12-01T04:18:05.717Z
 ---
 
 # Build & Operations
 
-The project is a C++20 CMake build. The application version is the `project (RfSimulator VERSION ...)` value in `CMakeLists.txt` (currently `0.31.2`). Build artifacts go to `build/bin`, libraries to `build/lib`, and FetchContent sources to `build/_deps`.
+The project is a C++20 CMake build. The application version is the `project (RfSimulator VERSION ...)` value in `CMakeLists.txt` (currently `0.32.2`). Build artifacts go to `build/bin`, libraries to `build/lib`, and FetchContent sources to `build/_deps`.
 
 ## Build lifecycle
 
@@ -125,7 +123,7 @@ The root `CMakeLists.txt` fetches dependencies into the active build tree. The p
 | GLFW | `glfw/glfw` | `92dcf4ce74f2e2554a98fea09be7c705c17daa5a` |
 | Catch2 | `catchorg/Catch2` | `v3.4.0` |
 | imgui_test_engine | `ocornut/imgui_test_engine` | `fdc1cb0930fa9bc2bef1d884bf2c10b570d29170` |
-| imnodes | `Nelarius/imnodes` | `eb36902c892548ef94f88f51ad7e7c9c7058a71c` |
+| imnodes | `Nelarius/imnodes` | `2d0c280b07b2f62b120034811cc6e41251673961` |
 | portable-file-dialogs | `samhocevar/portable-file-dialogs` | `c12ea8c9a727f5320a2b4570aee863bbede2a204` |
 | kissFFT | `mborgerding/kissfft` | `131.1.0` |
 | nlohmann/json | `nlohmann/json` | `v3.11.3` |
@@ -244,14 +242,14 @@ sh scripts/release.sh X.Y.Z --on-master
 sh scripts/release.sh X.Y.Z --tag
 ```
 
-Prepare mode refuses a working tree with changes other than `CHANGELOG.md` and refuses a version not greater than the current one. It creates the release branch (unless `--on-master`, which commits the bump directly on master), bumps the `project (RfSimulator VERSION ...)` line in `CMakeLists.txt`, runs the format, build, and test gates unless `--skip-gates` is given, and commits `CMakeLists.txt` and `CHANGELOG.md`. Tag mode refuses unless `CMakeLists.txt` is at the requested version, the tree is clean, and HEAD is on `master`; it then creates an annotated tag and pushes it.
+Prepare mode refuses a working tree with changes other than `CHANGELOG.md` and refuses a version not greater than the current one. It creates the release branch (unless `--on-master`, which commits the bump directly on master), bumps the `project (RfSimulator VERSION ...)` line in `CMakeLists.txt`, runs the format, build, and test gates unless `--skip-gates` is given, and commits `CMakeLists.txt` and `CHANGELOG.md`. Tag mode refuses unless the working tree is clean and HEAD is on `master`. It then finds the commit on `master` that adds the version line to `CMakeLists.txt` (the release commit, which need not be HEAD), checks its `CHANGELOG.md` section, creates an annotated tag on that commit, and pushes the tag.
 
 On Windows, run the release script as `sh scripts/release.sh …` from Git for Windows MSYS. Because its `sed -i` can normalize mixed line endings in `CMakeLists.txt`, verify `git diff HEAD~1 --stat -- CMakeLists.txt` shows only the expected two-line version change before pushing. If it does not, restore `CMakeLists.txt` from `HEAD~1`, reapply the version bump byte-preservingly, and amend the preparation commit.
 
 ### Release artifacts
 
-- `rf-simulator-linux-x86_64.tar.gz` contains exactly two root-level members: `rf-simulator-linux` (copied from `tiny-rf-simulator`) and `rf-sim-mcp`. Do not place them in a directory inside the archive.
-- `rf-simulator-windows-x86_64.zip` contains one `rf-simulator-windows/` folder with `tiny-rf-simulator.exe`, `rf-sim-mcp.exe`, and the MinGW runtime DLLs.
+- `rf-simulator-linux-x86_64.tar.gz` contains exactly three root-level members: `rf-simulator-linux` (copied from `tiny-rf-simulator`), `rf-sim-mcp`, and `component_data/`. Do not place them in a directory inside the archive.
+- `rf-simulator-windows-x86_64.zip` contains one `rf-simulator-windows/` folder with `tiny-rf-simulator.exe`, `rf-sim-mcp.exe`, the MinGW runtime DLLs, and `component_data/`.
 
 ## Troubleshooting
 

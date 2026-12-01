@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:47819d40443edcefe99441ff3380a8395d509b1981eeb75edab29f666576b88b",
+  "pageVersion": "sha256:a73092204d2edda4882bd976c47bd3b9fc90d7811ad144ece9ac6fcbf6688979",
   "claims": [
     {
       "id": "claim_ee8d1e7910ce44b59945ef747f336042",
@@ -21,28 +21,24 @@
       "statement": "Flow component references use IComponentEngine::id(), not graph-node IDs, and the runner and panel resolve them by scanning live engines. CircuitRuntime assigns IDs from a monotonic counter that starts at 100, and removal does not renumber survivors. Project load resets the counter, creates valid components in saved order, then restores the greater of the saved and current next IDs. Removing components or changing their order before a save can leave an old flow ID missing or mapped to another engine after reload.",
       "evidence": [
         {
-          "resource": "repo://app/include/circuit_runtime.h#L48-L48",
-          "version": "repo-lines-v1:sha256:9d72eafb36bcbbbc098aed3abe41fa9f6aac2acef152ffa6c800ef8447d4aa6a:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOWQ3MmVhZmIzNmJjYmJiYzA5OGFlZDNhYmU0MWZhOWY2YWFjMmFjZWYxNTJmZmE2YzgwMGVmODQ0N2Q0YWE2YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWQ3MmVhZmIzNmJjYmJiYzA5OGFlZDNhYmU0MWZhOWY2YWFjMmFjZWYxNTJmZmE2YzgwMGVmODQ0N2Q0YWE2YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzIzN2U0NGIyOGQ2N2YwMGFiZGY1MjQ1NTA1MzQ2Njk4MWEyMzJiMjkwNmUwZGRhMjI0MjI3Y2VlOGE1ODg2ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjIsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDA1N2FiYzhjNjJhMmY0ZTg3ZjMzYmRkYjkyNmJkZWQ3NzM2ODg4MDJlNjMxYjNkOWVkZDY4NDBlNjVhYTQ5NyJ9"
+          "resource": "repo://app/include/circuit_runtime.h",
+          "version": "repo-file-v1:sha256:654263bc4657f305352e25fcc1e5a00612c3ccce0aa26d5c476ce0805d308297"
         },
         {
-          "resource": "repo://app/src/circuit_runtime.cpp#L188-L188",
-          "version": "repo-lines-v1:sha256:2c8de3dfd860d87e55dbb8afdaf9013b9457c3d950567ef7aec8ae27fe4c6018:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmM4ZGUzZGZkODYwZDg3ZTU1ZGJiOGFmZGFmOTAxM2I5NDU3YzNkOTUwNTY3ZWY3YWVjOGFlMjdmZTRjNjAxOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMmM4ZGUzZGZkODYwZDg3ZTU1ZGJiOGFmZGFmOTAxM2I5NDU3YzNkOTUwNTY3ZWY3YWVjOGFlMjdmZTRjNjAxOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjkwZTY4ZDYzMDI3ZDY4YTE3YzVkMmUwMWUyZWZmZWQzN2JkYWRjNjczY2VjNTBiZTQ0M2YyYTA3YjM5MjMxZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmQ5OTY2ZjgxY2E3MjUxN2FmOTYxNDkzMzVmZDM3NDg3NjQwZWQ3Y2Q1N2Y4ZmE4MTA0ZTRjOWU5YTE3MGQ2OCJ9"
+          "resource": "repo://app/src/circuit_runtime.cpp",
+          "version": "repo-file-v1:sha256:9710a22a8694fe13c159f72238a243b47376a71efa6d01edd49ca1e532ffc42c"
         },
         {
-          "resource": "repo://app/src/project_serializer.cpp#L1211-L1211",
-          "version": "repo-lines-v1:sha256:97e4c35c473efe9c18fdcb3a89d0c8c3b8feef5dc91791143183bb6660b78bd2:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTdlNGMzNWM0NzNlZmU5YzE4ZmRjYjNhODlkMGM4YzNiOGZlZWY1ZGM5MTc5MTE0MzE4M2JiNjY2MGI3OGJkMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTdlNGMzNWM0NzNlZmU5YzE4ZmRjYjNhODlkMGM4YzNiOGZlZWY1ZGM5MTc5MTE0MzE4M2JiNjY2MGI3OGJkMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTc4NjBjYWU4YWZiMDZkYTBjZWQxZGQ3YWFlY2RiMmFkZTlkOTJiMjExYzYxOWQwYmZhOGQxNmZhZmJiZmI1NCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTM0MmFiMjI1Mjc0ZWZkNDUyYzM4OWE0M2JhYjVlZTdiMTdmNTU5MTY5NzlhNTI5NGRkYzBkYzE0ZGM5NGE1YSJ9"
+          "resource": "repo://app/src/project_serializer.cpp",
+          "version": "repo-file-v1:sha256:5e080d53a65b0ff8c1cd8e71f64412b65cbb5e0bb6458c9e83fdf804e1e1e4ca"
         },
         {
-          "resource": "repo://app/src/project_serializer.cpp#L1325-L1330",
-          "version": "repo-lines-v1:sha256:ff27f658caf5b11371c8258aa7718030b359fba37af09aa45379e80b54128199:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzM3NjVhZDY2ZDNlM2E0MDA0ZWFlMmIxNzY3ZWNkNzk3YzVjOTUyODI3YjQ1M2Y2MzVkNGZjYjNmNGE4NzYzNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWZkYzBlZTRlNGE0NGI1ZmViYzdmMTExYTU2NGUxOGJiYzZlNzdkYTY4NTllMTJkNDIxYTA4ZjFmYmEyNTUwZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDlkNGVmZTIxNzRlOGNiOGIxMTU4ZThlNDg1NjFmNThhZGUyMmVmMmFiMjM0ZmY0Yzg4OTk2ZGE5NjJlNTVkZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzFiMWU1ZWQxOWEyNmRlODJkMWE0ZDlmMmE1NTYyMTdhZjYyY2Q3M2M1MTI3NzBlNGZhZGJkNGEwMGYxZDhlZiJ9"
+          "resource": "repo://app/src/test_flow_widget.cpp",
+          "version": "repo-file-v1:sha256:a84f7fdb19fa421ca868eef9e6f41c1c8d2ef217b43d8d7fa2e85fab1b5d3a2b"
         },
         {
-          "resource": "repo://app/src/test_flow_widget.cpp#L28-L37",
-          "version": "repo-lines-v1:sha256:c03f11f3e5fa0e7e52d9a937d507a1733e232d5f7417d53d7a1079f06b6ef9a5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY1OTkxODhjZWEyN2U1MGU2YmVmYTAxZTZjYjc2NTgzM2NlZWI2MjEwZDY2MTg3NjFmMzI0NGNlZWU1NTY5YTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIzMTliOWJlODM2MGFiYTI0NGI0MDQ3MWQ3NmM4ZDBlMjdiYzg4YjIwYjQwM2Y2ZGYwMTAwZjgzYzAyNjdjNGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ1MWYxMGVjODVjZThmYmZlZGQwMjgyZmY4MzlhZjY5Y2E2MWUyNGQ5NzQ5YjRjZjI0MTYwZjFlZTA3ZDQyNjcifQ"
-        },
-        {
-          "resource": "repo://test_flow/src/flow_runner.cpp#L34-L40",
-          "version": "repo-lines-v1:sha256:4b88f9de1a4f4380a4ea571d01ab604f23cfa67cfaebcafa14955a3736d4eab4:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODBkZTFlMTkyNDNjMjY0M2JmZjQ0NjAwOGMyMjJkOTAzNTc2Y2E2NTYyNmM4ZGUxOWQzYmZjZmYzM2UxYzY5MSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmE3YzkzOTk2ZTYxNTJjMTkxM2ExYTA0NTU2M2E1NTk4MmFmYjNiMTA4MmE4Nzk3Mzc4YWYwOWFkYzZiYWMzYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWU0OTRiZGFjNjVmNzRmN2VjNjllY2I4OWYyMTlhY2Y4YTQ5MDZmOTMxY2VjYjk5OTU4ZTMwZGM2ZjQxOTU4NiJ9"
+          "resource": "repo://test_flow/src/flow_runner.cpp",
+          "version": "repo-file-v1:sha256:74399f79ecd219bbba0d97e9bbb028dd4cefc00d929777d01ba8b574c2d1fb81"
         }
       ]
     },
@@ -203,7 +199,7 @@
       "statement": "The supported extension boundary keeps metrics, condition path rules, and UI-free authoring helpers in the test_flow library, with the widget driving those helpers rather than duplicating document or validation logic.",
       "evidence": [
         {
-          "resource": "repo://test_flow/AGENTS.md#L80-L86",
+          "resource": "repo://test_flow/AGENTS.md#L82-L88",
           "version": "repo-lines-v1:sha256:42913feb3e37a70ab9c8995b0b18230c4c9710e5912d5f967753c81252fbbee8:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTI1MjZhNzNhZjNmNjI5MzgwODQxYjQ1M2JmOTk4MDRiZTU1NjRhMDMzZDBmNTlhODljNTRkNDQzNmRhMGNkNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2ZjMDdmMzhmNTk3NDBiZTc4NTYyMjExMDkzYzg1NjdmNTNjMmIyMGYxNGNhZDRjMzQ3NTgxZjc1ZTc3Zjk5ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjZlM2M4NDJmMTFiNGZkNDQ5MzdjNmMyZjUzZDlhNGFmZDkxMThlM2M3ZWM1ZmRiMGEyOWZmMTdlNWUxNjJjNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzM4Y2MxNGM0MjRhOTg2MDU5N2U4MjU0YzlkNTM5YWI1ZmVkMmRlMWRlNjM0ZjI1ZWE1NDJhN2VmZWMwMDJiNSJ9"
         },
         {
@@ -265,12 +261,12 @@
       "statement": "While the agent flow latch is set, test_flow_run returns an INTERNAL error carrying the latch message and the reload hint without parsing or running the sweep, and AgentApi::noteProjectReplaced clears the latch.",
       "evidence": [
         {
-          "resource": "repo://agent/api/src/agent_api.cpp#L127-L144",
-          "version": "repo-lines-v1:sha256:6ff1ff6f9e01858345222cc4f82034646db531a4bed7bc033503aa8dad7ac338:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyNjg3OWQxOTM0MTk2ZjdhYTdmOTY4ODkzZmU4NzEzMGRjZmI3NjE1NzgxMWY3MmE5MzgyYWFmODdjZTg5NDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc3Y2E1YzU2NzNjMjBmMmJkNTc5NDRhMmQ1YzJkMzBkNTY3ODgzNDQxN2M4YjExMTVjNzU0MjUyMDIxODdiMTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhNzBkZTY3Y2QzYTQ3NTA3YTBlYWI2ZmIxNmQ3MzM4YWM2OWJjN2I0OGYwOWYyYmU1YTQ1ZTVhYTZiODNkOTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZlMGJjMGY2NjAzOTc1MGE3Yjc5YmRiY2NjMDM2Yzg4MGM1ZDQ5NzAzNGIzYmI5NzlmN2YyYmRiM2I5ZDU5NmQifQ"
+          "resource": "repo://agent/api/src/agent_api.cpp",
+          "version": "repo-file-v1:sha256:7c83d8c10bb516166470fb61ca49eff9cbc0c07db8a04635f55b84dc31a6d977"
         },
         {
-          "resource": "repo://agent/api/src/tool_test_flow.cpp#L194-L196",
-          "version": "repo-lines-v1:sha256:d076c9c193259e9db7dad42db002f9b2390cc9f622ae62d5e6d1b5cc2201f6b2:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2ZhOGJjZTBhZTliYzM0NDQ3NTJjYjRmNTcwYTk5ZjJkZWE0NTk2ZGI4ZWJkNjBhNWQ4YTc3MGYzZDk0ZGNlMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWM4MzBmMmNmYzQ2N2ZmM2QzMjE0MGEwZmY2YjdiOGU5MWQ0MDcwMDhiYjdkMzRmMTJkZGJlYjVhZjI3NmZlNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMGU5ZDRiMGZhYWU1MThkODViMjQwODkxYjQyYjE0ZDQ4NDczMmUxODc2NDQwYzI2NTVhMGJmYmY0ZmQwZGM3ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmNhY2NmMGU3YTU4ZDNkZDkxOWYzN2U2MWM0N2MyYTVkNjJkYzE1MDgzZjA1YTAyZGI1YTQyYzMyZTk2MWQ2YyJ9"
+          "resource": "repo://agent/api/src/tool_test_flow.cpp",
+          "version": "repo-file-v1:sha256:cf7dd63c03fe845fb1cad181166863b4b5c544650590125ff19cedfda78821a8"
         }
       ]
     },
@@ -391,6 +387,6 @@
   ],
   "verification": {
     "by": "openwiki/0.7.2",
-    "at": "2026-11-17T19:18:07.066Z"
+    "at": "2026-12-01T04:18:05.717Z"
   }
 }
