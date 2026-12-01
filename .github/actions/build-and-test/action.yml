@@ -65,15 +65,15 @@ runs:
     # lands the exact pinned sources. No restore-keys fallback: FetchContent
     # keeps an existing source dir as-is, so an older hash could leave a
     # changed pin building against outdated sources. The key also carries the
-    # configuration (runner, compiler, build type) because the dependency
-    # sub-builds inside _deps are per configuration.
+    # configuration (runner, compiler, build type, extra cmake flags) because
+    # the dependency sub-builds inside _deps are per configuration.
     - name: Cache FetchContent dependencies
       if: runner.os == 'Linux' || runner.os == 'Windows'
       uses: actions/cache@v4
       with:
         path: build/_deps
         key: >-
-          deps-${{ runner.os }}-${{ inputs.cxx-compiler }}-${{ inputs.build-type }}-${{ hashFiles('CMakeLists.txt') }}
+          deps-${{ runner.os }}-${{ inputs.cxx-compiler }}-${{ inputs.build-type }}-${{ inputs.cmake-flags }}-${{ hashFiles('CMakeLists.txt') }}
 
     - name: Configure
       shell: ${{ inputs.shell }}
