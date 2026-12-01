@@ -1,8 +1,36 @@
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-01
+
 ### Added
 
+- **Help > About TRS... window and Check for Updates moved to Help** — a new About window shows the app name, the version with the git build hash, and the license (Apache License 2.0), with a **Copy version** button. The update check moved from Settings to **Help > Check for Updates...**; nothing else in the menus changed.
+
 - **Projects can hold several node graphs and save as one file** — adding a second graph (Add in the graph bar) no longer blocks saving: the project now writes version 2 of the file format, which stores every graph as a named record plus which graph is active. Receiver requirements and the RF budget stay shared across graphs. A project with one default graph still saves exactly as before; a renamed single graph or several graphs save in the new format. Version 2 files load in this version, and older releases refuse them with a clear message instead of silently loading an empty project.
+
+- **Graph bar switches and manages graphs** — the Node Editor's graph bar shows the active graph's name and a dropdown of every graph in the project. Choosing a graph switches to it, and Add, Rename, Duplicate and Delete manage the list. Delete asks for confirmation. A rename or delete that is refused (a blank or taken name, the last graph, or a test flow run in progress) keeps its dialog open. A switch clears undo history and the editor selection, because each graph numbers its nodes from the start.
+
+- **Agent lists graphs and switches them** — `circuit_get` reports the project's graphs and which one is active, and the new `circuit_switch_graph` tool switches the live graph. A switch is refused with `BUSY` while an agent test flow is running. The agent catalogue now has 19 tools.
+
+- **RF Budget verdict names the stage behind each failure** — each failed limit gets its own line under the verdict strip, with the limit, its worst value and frequency, and the first stage in the chain that breaks it. This covers gain, noise figure, output power, IIP3, SNR and each out-of-band point.
+
+- **RF Budget cascade shows the input level and SNR bandwidth** — a line under the Cascade selectors states the active mode's input level and SNR bandwidth. Without an input level the line reads amber and says output power and SNR are not predicted.
+
+- **File > Open Recent and Close Project** — **File > Open Recent** lists the last 10 distinct project paths, newest first. Saving or loading a project moves its path to the top, and an entry whose file has gone is removed when it fails to load. **File > Close Project** (Ctrl+W) returns to an untitled project after the usual unsaved-changes check, so a later Save asks for a new path instead of writing to the closed file. The list is remembered between runs on Windows.
+
+### Changed
+
+- **Node connectors sit on the RF body's axis** — a plain node's input and output connectors now sit on the centre line of its body, drawn as rings at the node edges, instead of in the rows below the body. Two connectors on one side split the body height evenly. Port labels sit inside the body beside the symbol, and the node keeps its width. Collapsed group blocks keep their pin rows.
+
+- **Plain nodes draw an RF-style body** — each plain node shows a filled body box, a stroked frame and a rule under its title. A selected node gets an amber outline and amber title, and hovering the body brightens its fill. Unselected titles keep the theme text colour. Node size is unchanged.
+
+- **Destructive and draft edits follow one model** — removing an RF Budget stage asks **Remove stage?** with **Keep stage** and **Remove stage**, as Remove mode does. Receiver Requirements limits stay a draft until **Apply**; while a draft is pending the measured and budget results stay on screen in neutral colours under a note, so a draft never reads as applied.
+
+- **One vocabulary and units across RF Budget and Receiver Requirements** — plot axes and cumulative tables name their unit, as in **Gain (dB)**, **Noise figure (dB)** and **Level (dBm)**. Ranges read `low to high`, and budgeted modes carry a `(budgeted)` tag in their Mode combos. The **NF max (dB)** field is now **Noise figure max (dB)**, dB values keep up to three decimals, and the out-of-band failure line says **Out-of-band suppression**.
+
+- **RF Budget worst-case table sits above the sweep plots** — the worst-case-over-band table moves directly under the verdict. Each sweep plot is now at least 120 px tall, so at the default panel height the stacked plots run below the panel and scroll.
+
+- **ImNodes pin moved to 2d0c280** — the node editor's ImNodes dependency is pinned to upstream master of 2026-10-18, which brings the ImGui 1.93 rounding names. The change is a dependency pin only.
 
 ### Fixed
 
@@ -10,17 +38,27 @@
 
 - **Receiver Requirements Overall can read Pass with SNR enabled** — the measured Overall used to stay Incomplete forever once an SNR limit was set, because the measured view has no SNR series. The measured Overall now covers gain, noise figure, output power and IIP3; an SNR limit shows **Budget prediction** on its measured row and is judged by the RF Budget prediction, which still includes SNR. A mode whose only limit is SNR still reads Incomplete.
 
+- **RF Budget verdict strip and Receiver budget table scroll in a narrow dock** — the verdict strip and the Receiver Requirements **Budget prediction** table scroll sideways when the dock is narrower than their columns, so the SNR and out-of-band columns stay reachable instead of clipping.
+
+- **Cascade selectors fit their labels** — the Mode and Output selectors were sized without their labels, so at a 480 or 540 px dock the Output selector ran past the window edge. It now wraps to its own line there and stays inside the window.
+
+- **Receiver measured Limit and Observed cells wrap** — the measured result table wraps its Limit and Observed text inside the columns instead of clipping it, so a 443 px dock shows the full range.
+
+- **RF Budget stage source combo fits its label** — the source combo is as wide as its widest label, where it used to be a fixed 74 px that cut off **Idealized**. Long part and feed previews are elided like block names, with the full text in a tooltip.
+
 - **Single-sided noise folds +3 dB on mixer chains** — in the Spectrum Analyzer's Single-sided view, a generator-to-mixer chain read the same single- and double-sided noise at +10 GHz (LO 15 GHz), and +1.25 dB instead of +3.01 dB at +5 GHz (LO 1 GHz). The mixer's output has empty or uneven bins at −f, and the fold read them. Each folded bin now reads twice its own noise density, as real noise is symmetric, so these chains read +3.01 dB, and a flat real floor reads +3.01 dB on any grid. The exact −73 dBm figure from the report is not reproduced; the chain shows the reported pattern (single equal to double). The mixer's own output asymmetry is not fixed here and still shows in the double-sided view. Complex-baseband (ADC and PFB) traces are unchanged.
+
+- **PFB channel bandwidth is the −3 dB width, so it no longer reads above ENBW** — the inspector and the channel overview showed the nominal `Fs/M` (12.5 MHz at Fs = 400 MHz) as the channel bandwidth beside ENBW (10.94 MHz), which made ENBW look lower than the channel bandwidth. They now show the channel's −3 dB width (10.94 MHz at the default), and ENBW is 0.02% above it. The channel support stays ±Fs/M. The ENBW integral also gave its two end points full weight, which overcounted it by 0.13% at K=1, β=8; it is now a trapezoid. The shipped default is unchanged. Tests check ENBW and the −3 dB width against independent integrals on a grid of M, K and β.
 
 ### Documentation
 
 - **RF Budget stage list and Overall wording match the code** — the RF Budget overview now names all nine stage types (it omitted the Digital Step Attenuator and SPDT Switch (2:1)), and the budget's verdict strip states how its Overall counts SNR and out-of-band suppression. The Receiver Requirements page states the measured Overall rule: it covers gain, noise figure, output power and IIP3, and an SNR-only mode reads Incomplete.
 
+- **Feature GIFs in `assets/gifs/`** — short captures of the real app for the node editor, Spectrum Analyzer markers, harmonics and IM3, single-sided spectrum, and the RF Budget. `assets/gifs/README.md` lists each clip and how it was encoded.
+
 ## [0.32.2] - 2026-11-29
 
 ### Changed
-
-- **Node connectors sit on the RF body's axis** — a plain node's input and output connectors now sit on the centre line of its body, drawn as rings at the node edges, instead of in the rows below the body. Two connectors on one side split the body height evenly. Port labels sit inside the body beside the symbol, and the node keeps its width. Collapsed group blocks keep their pin rows.
 
 - **PFB channel output is a real channel-relative spectrum** — the PFB's first Spectrum output now carries the active channel as a complex-baseband block centred on 0 Hz instead of an absolute-frequency slice of the input. Its bins span exactly the channel's output rate (`ratio · Fs / M`), derive their count from the channel's input-grid resolution (rounded, so 2x doubles the bin count at the same spacing), and fold input bins and tones with their filter weights; a tone at the channel centre reads 0 Hz, and an input edge tone folds to its alias. Noise stays a power spectral density on the new grid, so integrating the output bins reproduces the channel's weighted input-bin power, and a channel with fewer than two input bins still reads unavailable. The Spectrum Analyzer shifts a probed channel output back to the active channel centre for its trace, markers, peaks and readouts and marks the active channel on both PFB outputs.
 

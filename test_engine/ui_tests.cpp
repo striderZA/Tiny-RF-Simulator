@@ -20,6 +20,7 @@
 #include "test_helpers.h"
 #include "tutorial_steps.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -4003,25 +4004,25 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
 
         checker.setFetcherForTesting([] {
             return FetchResult{true,
-                               R"json({"tag_name": "v0.33.0",
-                        "html_url": "https://github.com/striderZA/Tiny-RF-Simulator/releases/tag/v0.33.0"})json",
+                               R"json({"tag_name": "v99.0.0",
+                        "html_url": "https://github.com/striderZA/Tiny-RF-Simulator/releases/tag/v99.0.0"})json",
                                ""};
         });
 
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/Check for Updates...");
+        ctx->MenuClick("Help/Check for Updates...");
         ctx->SetRef("");
         ctx->Yield(2);
         IM_CHECK(s_app->m_show_update_check);
         waitForUi(ctx, [&] { return checker.result().outcome == Outcome::UpdateAvailable; });
         IM_CHECK(checker.result().outcome == Outcome::UpdateAvailable);
-        IM_CHECK_EQ(checker.result().latest_tag, "v0.33.0");
+        IM_CHECK_EQ(checker.result().latest_tag, "v99.0.0");
         IM_CHECK(ImGui::FindWindowByName("Check for Updates") != nullptr);
-        IM_CHECK(checker.result().release_url.find("/releases/tag/v0.33.0") != std::string::npos);
+        IM_CHECK(checker.result().release_url.find("/releases/tag/v99.0.0") != std::string::npos);
 
         const auto lines = simulator::update_check::statusLines(checker.result());
         IM_CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string &line) {
-            return line.find("v0.33.0 is available.") != std::string::npos;
+            return line.find("v99.0.0 is available.") != std::string::npos;
         }));
 
         ctx->SetRef("Check for Updates");
@@ -4034,7 +4035,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         checker.setFetcherForTesting(
             [] { return FetchResult{false, "", "curl exited with code 6."}; });
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/Check for Updates...");
+        ctx->MenuClick("Help/Check for Updates...");
         ctx->SetRef("");
         ctx->Yield(2);
         waitForUi(ctx, [&] { return checker.result().outcome == Outcome::Failed; });
@@ -4048,6 +4049,29 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(2);
         IM_CHECK(!s_app->m_show_update_check);
         checker.reset();
+
+        // Help > About TRS... opens the About window with the version line and
+        // license text; Close dismisses it.
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("Help/About TRS...");
+        ctx->SetRef("");
+        ctx->Yield(2);
+        IM_CHECK(s_app->m_show_about);
+        ImGuiWindow *about_window = ImGui::FindWindowByName("About TRS");
+        IM_CHECK(about_window != nullptr);
+        IM_CHECK(about_window->WasActive);
+        // The window carries the version (with the git hash) and the license line.
+        const std::string app_version = s_app->testAppVersionLabel();
+        IM_CHECK(!app_version.empty());
+        IM_CHECK_EQ(app_version.find(appVersion()), 0);
+        ctx->SetRef("About TRS");
+        IM_CHECK(ctx->ItemExists("Copy version"));
+        IM_CHECK(ctx->ItemExists("Close"));
+
+        ctx->ItemClick("Close");
+        ctx->SetRef("");
+        ctx->Yield(2);
+        IM_CHECK(!s_app->m_show_about);
     };
 
     // The utility docking group: opening an auxiliary view through its real
@@ -6175,6 +6199,51 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         // hover in the next test.
         ctx->ItemClick("**/Component Form/Cancel");
         ctx->Yield(2);
+    };
+
+    // TRS-18: File > Open Recent lists the saved project paths and a click on
+    // an entry loads it. The visible label is the path, so the per-entry test
+    // also pins that each item keeps its own ID (no shared "###" ID).
+    t = IM_REGISTER_TEST(e, "rf_simulator", "file_menu_open_recent_loads_entry");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        RfSimulatorApp &app = *s_app;
+        app.testResetRecentProjects();
+        app.newProject();
+
+        namespace fs = std::filesystem;
+        ctx->Yield(3);
+        // The per-test scratch dirs elsewhere use a steady-clock stamp.
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const fs::path dir =
+            fs::temp_directory_path() / ("rf_sim_open_recent_" + std::to_string(stamp));
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+        struct Cleanup {
+            fs::path dir;
+            ~Cleanup() {
+                std::error_code ec;
+                fs::remove_all(dir, ec);
+            }
+        } cleanup{dir};
+        const std::string path = (dir / "recent.rfsim").string();
+
+        IM_CHECK(app.saveProject(path));
+        app.newProject();
+        IM_CHECK(!app.recentProjects().empty());
+        IM_CHECK_EQ(app.recentProjects()[0], path);
+
+        ctx->Yield(3);
+        ctx->SetRef("##MainMenuBar");
+        // ImGuiTestRef holds the pointer, not the string, so the ref string
+        // must outlive the call. The test engine splits a menu path on '/', and
+        // the entry's label is the full path, which has '/' separators on Linux,
+        // so the entry is addressed by its ID suffix alone.
+        const std::string menu_ref = "File/Open Recent/###recent_0";
+        ctx->MenuClick(menu_ref.c_str());
+        ctx->SetRef("");
+        ctx->Yield(3);
+        IM_CHECK_EQ(app.m_current_project_path, path);
     };
 
     // TRS-2 step 3: the node editor header hosts a graph combo plus

@@ -18,6 +18,10 @@ class PfbFilterDesign {
     // Continuous noise bandwidth in channel-width units: int_{-1}^{1} |H(x)|^2 dx.
     // Multiply by the channel width to get the channel ENBW in Hz.
     double normalizedNoiseBandwidth() const;
+    // Full -3 dB width of the main lobe in channel-width units: twice the offset from DC where
+    // |H| falls to H(0)/sqrt(2). Found by a scan outward from DC, then bisection. The channel's
+    // displayed bandwidth is this width times Fs/M; ENBW is compared with it.
+    double minus3dBWidth() const;
     const std::vector<double> &taps() const { return m_taps; }
     int tapCount() const { return static_cast<int>(m_taps.size()); }
     int channelCount() const { return m_M; }

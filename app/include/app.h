@@ -72,7 +72,7 @@
 // The running build's version, from CMakeLists.txt's project version.
 std::string appVersion();
 
-enum class PendingAction { None, New, Open, Exit, Tutorial };
+enum class PendingAction { None, New, Open, OpenRecent, Close, Exit, Tutorial };
 
 class RfSimulatorApp {
   public:
@@ -141,10 +141,12 @@ class RfSimulatorApp {
     // Settings > UI Font... toggles the font picker window.
     bool m_show_settings = false;
     SettingsPanelWidget m_settings_panel;
-    // Settings > Check for Updates... opens this window and starts a check.
+    // Help > Check for Updates... opens this window and starts a check.
     // Nothing checks on its own: no startup check and no timer.
     bool m_show_update_check = false;
     simulator::update_check::UpdateChecker m_update_checker{appVersion()};
+    // Help > About TRS... opens this window (version, git build hash, license).
+    bool m_show_about = false;
     // Installs a queued UI font choice. Call between frames, before ImGui::NewFrame. Returns true
     // when the UI font changed.
     bool applyPendingUiFont() { return m_ui_font.applyPending(); }
@@ -221,6 +223,8 @@ class RfSimulatorApp {
     AgentPanelWidget &testAgentPanelWidget() { return m_agent_panel_widget; }
     void testStartTutorial();
     simulator::update_check::UpdateChecker &testUpdateChecker() { return m_update_checker; }
+    // The "X.Y.Z (hash)" label drawAbout() shows, for test assertions; defined in app.cpp.
+    std::string testAppVersionLabel() const;
     // Test-only commands keep fixture mutations explicit; read accessors below are const.
     IComponentEngine *testCreateComponent(std::string_view type, int engine_id);
     IComponentEngine *testCreateComponent(
@@ -302,6 +306,28 @@ class RfSimulatorApp {
 
     void openFileDialog();
     void saveFileDialog();
+    // File > Close Project: the unsaved-changes guard runs in the menu/shortcut
+    // handler; this resets to untitled with the save path cleared (a later
+    // Ctrl+S opens Save As, never the previous file).
+    void closeProject();
+    // File > Open Recent: the last kMaxRecentProjects distinct project paths,
+    // newest first. Persisted through SessionState ([RecentFiles]) like the
+    // panel toggles; never project data, so it neither marks the project dirty
+    // nor undoes.
+    static constexpr std::size_t kMaxRecentProjects = 10;
+    const std::vector<std::string> &recentProjects() const { return m_recent_projects; }
+    // Moves |path| to the front of the recent list (de-duplicated), trims to
+    // kMaxRecentProjects, and persists it. saveProject() and loadProject()
+    // call it on success.
+    void noteRecentProject(const std::string &path);
+    // Loads a path chosen from File > Open Recent. A failed load keeps the
+    // live circuit intact, and the dead path is pruned from the list (and
+    // persisted) so a missing file does not stay clickable forever.
+    bool loadRecentProject(const std::string &path);
+    // Test seam: empties the recent list and erases its SessionState keys, so
+    // a case starts from a known list instead of the exe-relative app.ini a
+    // prior run left behind.
+    void testResetRecentProjects();
     // Native Test Flow dialogs. They own the pfd calls (the widget never does);
     // a canceled dialog returns an empty path and leaves the panel untouched.
     void openTestFlowDialog();
@@ -353,6 +379,7 @@ class RfSimulatorApp {
     // The Check for Updates window: status, release page, and the manual
     // re-check/close actions. Never starts a check by itself.
     void drawUpdateCheck();
+    void drawAbout();
     // The utility docking group's own top-level window ("Utility Space") with
     // its own dockspace. Views in the utility family open docked there by
     // default; View > Utility Space toggles the host.
@@ -439,7 +466,10 @@ class RfSimulatorApp {
     std::vector<std::string> m_last_saved_data_files;
     GitStatusMonitor m_git_status_monitor;
     PendingAction m_pending_action = PendingAction::None;
+    // The recent path a click chose; consumed by PendingAction::OpenRecent.
+    std::string m_pending_recent;
     bool m_show_unsaved_dialog = false;
+    std::vector<std::string> m_recent_projects;
 
     [[noreturn]] void exitApplication();
 
