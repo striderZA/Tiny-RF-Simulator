@@ -1,3 +1,4 @@
+#define IMGUI_DEFINE_MATH_OPERATORS
 #include "node_graph_widget.h"
 #include "imgui.h"
 #include "imnodes.h"

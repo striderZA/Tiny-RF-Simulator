@@ -18,20 +18,6 @@ target_link_libraries(test_ui PRIVATE
 include(CTest)
 add_test(NAME test_ui COMMAND test_ui)
 
-# Precompiled header (vendor headers only, see CONTRIBUTING.md "Build speed").
-# Every TU here needs IMGUI_DEFINE_MATH_OPERATORS (previously defined at the
-# top of each one); the macro lives as a PRIVATE compile definition so the PCH
-# and every TU compile uniformly
-# with it. It is PRIVATE (perf_app and everything downstream stay untouched).
-# The in-file defines were removed; this definition is the single source. The
-# per-TU windows.h defines in ui_tests.cpp are left alone.
-target_precompile_headers(test_ui PRIVATE
-    <imgui.h>
-    <implot.h>
-    <nlohmann/json.hpp>
-)
-target_compile_definitions(test_ui PRIVATE IMGUI_DEFINE_MATH_OPERATORS)
-
 # test_ui is the only test that drives the app's exe-relative state, and every
 # other test executable in build/bin shares those paths: ui_tests.cpp saves and
 # deletes <exe_dir>/layouts/UITestLayout.ini (asserted by

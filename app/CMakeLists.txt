@@ -127,15 +127,6 @@ add_library(app STATIC
 )
 add_library(simulator::app ALIAS app)
 
-# Precompiled header (vendor headers only, see CONTRIBUTING.md "Build speed").
-# No target-level IMGUI_DEFINE_MATH_OPERATORS: this library's TUs do not define
-# it, so the PCH must be compiled without it too (PRIVATE scope only). The
-# per-TU windows.h defines (NOMINMAX, WIN32_LEAN_AND_MEAN) are left alone.
-target_precompile_headers(app PRIVATE
-    <imgui.h>
-    <nlohmann/json.hpp>
-)
-
 # --------------------------------------------------
 # Include directories
 # --------------------------------------------------
