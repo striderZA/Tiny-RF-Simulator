@@ -59,6 +59,22 @@ runs:
           mingw-w64-x86_64-pkg-config
           mingw-w64-x86_64-python
 
+    # FetchContent clones the pinned dependencies into build/_deps on every
+    # configure (~2 min). The pins in CMakeLists.txt are immutable commits, so
+    # hashFiles('CMakeLists.txt') is a stable cache key: a restore only ever
+    # lands the exact pinned sources. No restore-keys fallback: FetchContent
+    # keeps an existing source dir as-is, so an older hash could leave a
+    # changed pin building against outdated sources. The key also carries the
+    # configuration (runner, compiler, build type, extra cmake flags) because
+    # the dependency sub-builds inside _deps are per configuration.
+    - name: Cache FetchContent dependencies
+      if: runner.os == 'Linux' || runner.os == 'Windows'
+      uses: actions/cache@v4
+      with:
+        path: build/_deps
+        key: >-
+          deps-${{ runner.os }}-${{ inputs.cxx-compiler }}-${{ inputs.build-type }}-${{ inputs.cmake-flags }}-${{ hashFiles('CMakeLists.txt') }}
+
     - name: Configure
       shell: ${{ inputs.shell }}
       env:
