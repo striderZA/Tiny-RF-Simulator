@@ -3,8 +3,7 @@
 // `sparam_path`. The loaders resolve that key in place, so each engine's
 // deserializer must read it as a fallback, the way the attenuator and combiner
 // already do. Standalone rather than part of the main `tests` binary, because
-// the MinGW-w64 toolchain silently drops TEST_CASEs past its registration
-// ceiling (see tests/AGENTS.md).
+// the suite pins the include surface its guard asserts (see tests/AGENTS.md).
 #include "amplifier_engine.h"
 #include "equalizer_engine.h"
 #include "ideal_filter_engine.h"

@@ -26,22 +26,22 @@ namespace fs = std::filesystem;
 
 namespace {
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_issue224_project_temp_links {
+    ImGuiFixture_test_issue224_project_temp_links() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_issue224_project_temp_links() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
     }
 };
 
-struct TempTree {
+struct TempTree_test_issue224_project_temp_links {
     fs::path dir;
-    explicit TempTree(const char *stem) {
+    explicit TempTree_test_issue224_project_temp_links(const char *stem) {
         static unsigned int next_tree = 0;
         const auto suffix = test_temp_paths::processTag() + "_" + std::to_string(next_tree++);
         dir = fs::temp_directory_path() / ("rf_issue224_" + std::string(stem) + "_" + suffix);
@@ -50,7 +50,7 @@ struct TempTree {
         ec.clear();
         fs::create_directories(dir, ec);
     }
-    ~TempTree() {
+    ~TempTree_test_issue224_project_temp_links() {
         std::error_code ec;
         fs::remove_all(dir, ec);
     }
@@ -133,9 +133,10 @@ struct StaleTempBlocker {
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "Issue #224: save replaces a hard link without changing its victim",
+TEST_CASE_METHOD(ImGuiFixture_test_issue224_project_temp_links,
+                 "Issue #224: save replaces a hard link without changing its victim",
                  "[issue224][project]") {
-    TempTree tree("hard_link");
+    TempTree_test_issue224_project_temp_links tree("hard_link");
     const auto target = tree.file("project.rfsim");
     const auto temp = fs::path(target.string() + ".tmp");
     const auto victim = tree.file("victim.txt");
@@ -155,9 +156,10 @@ TEST_CASE_METHOD(ImGuiFixture, "Issue #224: save replaces a hard link without ch
     REQUIRE(loaded.componentCount() == 1);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Issue #224: save refuses a symbolic link at the temp path",
+TEST_CASE_METHOD(ImGuiFixture_test_issue224_project_temp_links,
+                 "Issue #224: save refuses a symbolic link at the temp path",
                  "[issue224][project]") {
-    TempTree tree("symbolic_link");
+    TempTree_test_issue224_project_temp_links tree("symbolic_link");
     const auto target = tree.file("project.rfsim");
     const auto temp = fs::path(target.string() + ".tmp");
     const auto victim = tree.file("victim.txt");
@@ -176,9 +178,10 @@ TEST_CASE_METHOD(ImGuiFixture, "Issue #224: save refuses a symbolic link at the 
     REQUIRE(isSymlinkPath(temp));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Issue #224: save refuses a dangling symbolic link at the temp path",
+TEST_CASE_METHOD(ImGuiFixture_test_issue224_project_temp_links,
+                 "Issue #224: save refuses a dangling symbolic link at the temp path",
                  "[issue224][project]") {
-    TempTree tree("dangling_symbolic_link");
+    TempTree_test_issue224_project_temp_links tree("dangling_symbolic_link");
     const auto target = tree.file("project.rfsim");
     const auto temp = fs::path(target.string() + ".tmp");
     const auto missing = tree.file("missing-victim.txt");
@@ -197,10 +200,10 @@ TEST_CASE_METHOD(ImGuiFixture, "Issue #224: save refuses a dangling symbolic lin
     REQUIRE(isSymlinkPath(temp));
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue224_project_temp_links,
                  "Issue #224: save replaces a stale regular temp file and leaves no temp behind",
                  "[issue224][project]") {
-    TempTree tree("stale_regular");
+    TempTree_test_issue224_project_temp_links tree("stale_regular");
     const auto target = tree.file("project.rfsim");
     const auto temp = fs::path(target.string() + ".tmp");
     writeText(temp, "STALE");
@@ -218,14 +221,14 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 TEST_CASE_METHOD(
-    ImGuiFixture,
+    ImGuiFixture_test_issue224_project_temp_links,
     "Issue #224: save keeps the previous project when the stale temp file cannot be removed",
     "[issue224][project]") {
 #ifndef _WIN32
     if (geteuid() == 0)
         SKIP("root ignores the directory write permission this case relies on");
 #endif
-    TempTree tree("stale_unremovable");
+    TempTree_test_issue224_project_temp_links tree("stale_unremovable");
     const auto target = tree.file("project.rfsim");
     const auto temp = fs::path(target.string() + ".tmp");
 
@@ -257,9 +260,10 @@ TEST_CASE_METHOD(
     REQUIRE_FALSE(fs::exists(temp));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Issue #224: save refuses a folder at the temp path and keeps it",
+TEST_CASE_METHOD(ImGuiFixture_test_issue224_project_temp_links,
+                 "Issue #224: save refuses a folder at the temp path and keeps it",
                  "[issue224][project][folder]") {
-    TempTree tree("folder_temp");
+    TempTree_test_issue224_project_temp_links tree("folder_temp");
     const auto target = tree.file("project.rfsim");
     const auto temp = fs::path(target.string() + ".tmp");
 
@@ -307,10 +311,10 @@ bool hasErrorLog(const std::string &needle) {
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue224_project_temp_links,
                  "Issue #242: a failed temp write leaves a replacement temp entry untouched",
                  "[issue242][project][seam]") {
-    TempTree tree("seam_write");
+    TempTree_test_issue224_project_temp_links tree("seam_write");
     const auto target = tree.file("project.rfsim");
     const auto temp = fs::path(target.string() + ".tmp");
     const auto displaced = tree.file("temp-displaced.tmp");
@@ -348,10 +352,10 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(hasErrorLog("Failed to write project file: " + temp.string()));
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue224_project_temp_links,
                  "Issue #242: a failed rename leaves a replacement temp entry untouched",
                  "[issue242][project][seam]") {
-    TempTree tree("seam_rename");
+    TempTree_test_issue224_project_temp_links tree("seam_rename");
     const auto target = tree.file("project.rfsim");
     const auto displaced = tree.file("temp-displaced.tmp");
     const auto temp = fs::path(target.string() + ".tmp");
@@ -390,11 +394,11 @@ TEST_CASE_METHOD(ImGuiFixture,
                         std::make_error_code(std::errc::io_error).message()));
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue224_project_temp_links,
                  "Issue #224: a failed stale-temp removal keeps the stale entry and the previous "
                  "project",
                  "[issue224][project][seam]") {
-    TempTree tree("seam_stale_fail");
+    TempTree_test_issue224_project_temp_links tree("seam_stale_fail");
     const auto target = tree.file("project.rfsim");
     const auto temp = fs::path(target.string() + ".tmp");
 
@@ -420,10 +424,10 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 TEST_CASE_METHOD(
-    ImGuiFixture,
+    ImGuiFixture_test_issue224_project_temp_links,
     "Issue #224: a stale temp swapped during its check does not take the foreign entry",
     "[issue224][project][seam]") {
-    TempTree tree("seam_stale_swap");
+    TempTree_test_issue224_project_temp_links tree("seam_stale_swap");
     const auto target = tree.file("project.rfsim");
     const auto temp = fs::path(target.string() + ".tmp");
     const auto moved = tree.file("stale-moved.tmp");

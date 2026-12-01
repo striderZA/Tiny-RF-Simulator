@@ -12,13 +12,13 @@
 namespace fs = std::filesystem;
 
 namespace {
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_power_meter_app {
+    ImGuiFixture_test_power_meter_app() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_power_meter_app() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -31,8 +31,8 @@ fs::path tempPath(const char *stem) {
 }
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "Failed project load preserves power meter source",
-                 "[power_meter][project]") {
+TEST_CASE_METHOD(ImGuiFixture_test_power_meter_app,
+                 "Failed project load preserves power meter source", "[power_meter][project]") {
     RfSimulatorApp app;
     const auto generators = app.testComponents().byType<SignalGeneratorEngine>();
     REQUIRE(generators.size() == 1);
@@ -50,8 +50,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Failed project load preserves power meter source
     REQUIRE(app.testPowerMeterWidget().sourcePin() == source_pin);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Resetting project load clears power meter source",
-                 "[power_meter][project]") {
+TEST_CASE_METHOD(ImGuiFixture_test_power_meter_app,
+                 "Resetting project load clears power meter source", "[power_meter][project]") {
     RfSimulatorApp app;
     const auto generators = app.testComponents().byType<SignalGeneratorEngine>();
     REQUIRE(generators.size() == 1);

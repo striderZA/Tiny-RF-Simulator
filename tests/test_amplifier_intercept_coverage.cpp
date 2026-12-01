@@ -23,20 +23,22 @@ const std::string kNetwork = "S RI R 50\nFREQ GHZ\n1.0 0.5 0.0 2.0 0.0 0.0 0.0 0
 
 // Writes files in a per-process directory that is removed when the test ends. Copied from
 // test_amplifier_ampf.cpp, where the helper is private to that translation unit.
-class Scratch {
+class Scratch_test_amplifier_intercept_coverage {
   public:
-    Scratch()
+    Scratch_test_amplifier_intercept_coverage()
         : m_dir(std::filesystem::temp_directory_path() /
                 ("rfsim_intercept_coverage_" + test_temp_paths::processTag() + "_" +
                  std::to_string(++s_count))) {
         std::filesystem::create_directories(m_dir);
     }
-    ~Scratch() {
+    ~Scratch_test_amplifier_intercept_coverage() {
         std::error_code ec;
         std::filesystem::remove_all(m_dir, ec);
     }
-    Scratch(const Scratch &) = delete;
-    Scratch &operator=(const Scratch &) = delete;
+    Scratch_test_amplifier_intercept_coverage(const Scratch_test_amplifier_intercept_coverage &) =
+        delete;
+    Scratch_test_amplifier_intercept_coverage &
+    operator=(const Scratch_test_amplifier_intercept_coverage &) = delete;
 
     std::string write(const std::string &name, const std::string &text) const {
         const auto path = m_dir / name;
@@ -65,7 +67,7 @@ TEST_CASE("scalar OIP3 is covered at every frequency", "[intercept][coverage]") 
 }
 
 TEST_CASE("AMP OIP3 curve covers only its band", "[intercept][coverage]") {
-    Scratch scratch;
+    Scratch_test_amplifier_intercept_coverage scratch;
     const auto path =
         scratch.write("oip3.amp", kNetwork + "OIP3 dBm\nFREQ GHZ\n1.0 10.0\n1.3 20.0\n");
     NodeGraphEngine graph;
@@ -84,7 +86,7 @@ TEST_CASE("AMP OIP3 curve covers only its band", "[intercept][coverage]") {
 }
 
 TEST_CASE("AMP IIP3 curve adds the small-signal gain", "[intercept][coverage]") {
-    Scratch scratch;
+    Scratch_test_amplifier_intercept_coverage scratch;
     const auto path =
         scratch.write("iip3.amp", kNetwork + "IIP3 dBm\nFREQ GHZ\n1.0 5.0\n1.3 5.0\n");
     NodeGraphEngine graph;
@@ -99,7 +101,7 @@ TEST_CASE("AMP IIP3 curve adds the small-signal gain", "[intercept][coverage]") 
 }
 
 TEST_CASE("amp-f falls through a missing OIP3 cell to IIP3 plus gain", "[intercept][coverage]") {
-    Scratch scratch;
+    Scratch_test_amplifier_intercept_coverage scratch;
     const auto path = scratch.write(
         "fallthrough.ampf",
         kHead + "# COLUMNS: OIP3_dBm IIP3_dBm\nBEGIN\n1000 NaN 5.0\n1300 NaN 5.0\nEND\n");
@@ -116,7 +118,7 @@ TEST_CASE("amp-f falls through a missing OIP3 cell to IIP3 plus gain", "[interce
 }
 
 TEST_CASE("amp-f block without intercept columns is not covered", "[intercept][coverage]") {
-    Scratch scratch;
+    Scratch_test_amplifier_intercept_coverage scratch;
     const auto path = scratch.write(
         "oip2_only.ampf", kHead + "# COLUMNS: OIP2_dBm\nBEGIN\n1000 10.0\n1300 10.0\nEND\n");
     NodeGraphEngine graph;
@@ -132,7 +134,7 @@ TEST_CASE("amp-f block without intercept columns is not covered", "[intercept][c
 }
 
 TEST_CASE("amp-f OIP3 outside the block's rows is not covered", "[intercept][coverage]") {
-    Scratch scratch;
+    Scratch_test_amplifier_intercept_coverage scratch;
     const auto path = scratch.write(
         "outside.ampf", kHead + "# COLUMNS: OIP3_dBm\nBEGIN\n1000 10.0\n1300 20.0\nEND\n");
     NodeGraphEngine graph;

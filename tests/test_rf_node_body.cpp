@@ -16,8 +16,8 @@ constexpr float kBodyH = 64.0f;
 constexpr float kSlack = 4.0f; // halo and anti-aliasing fringe, in px
 constexpr ImU32 kAccent = IM_COL32(40, 180, 120, 255);
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_rf_node_body {
+    ImGuiFixture_test_rf_node_body() {
         ImGui::CreateContext();
         ImGui::GetIO().DisplaySize = ImVec2(1200.0f, 800.0f);
         ImGui::GetIO().IniFilename = nullptr;
@@ -25,7 +25,7 @@ struct ImGuiFixture {
         int w = 0, h = 0;
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
     }
-    ~ImGuiFixture() { ImGui::DestroyContext(); }
+    ~ImGuiFixture_test_rf_node_body() { ImGui::DestroyContext(); }
 };
 
 // Vertices that `draw` appends to a fresh background draw list.
@@ -63,8 +63,8 @@ bool cueOnVerticalEdge(const std::vector<ImDrawVert> &verts, ImVec2 min, ImVec2 
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "RF body fills the 96x64 body box with the body colour",
-                 "[node_graph][rf_node]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_body,
+                 "RF body fills the 96x64 body box with the body colour", "[node_graph][rf_node]") {
     const auto verts = drawnVertices([](ImDrawList *dl) {
         NodeGraphWidget::drawRfNodeBody(dl, ImVec2(0.0f, 0.0f), ImVec2(kBodyW, kBodyH), kAccent,
                                         false);
@@ -79,7 +79,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF body fills the 96x64 body box with the body c
     }
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Hovering the body brightens its fill", "[node_graph][rf_node]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_body, "Hovering the body brightens its fill",
+                 "[node_graph][rf_node]") {
     const auto idle = drawnVertices([](ImDrawList *dl) {
         NodeGraphWidget::drawRfNodeBody(dl, ImVec2(0.0f, 0.0f), ImVec2(kBodyW, kBodyH), kAccent,
                                         false);
@@ -94,7 +95,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Hovering the body brightens its fill", "[node_gr
     CHECK(!hasColour(idle, NodeGraphWidget::kRfBodyFillHovered));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Selection cue is drawn only while the node is selected",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_body,
+                 "Selection cue is drawn only while the node is selected",
                  "[node_graph][rf_node]") {
     const ImVec2 node_min(0.0f, 0.0f);
     const ImVec2 node_max(112.0f, 80.0f);
@@ -114,7 +116,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Selection cue is drawn only while the node is se
     }
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Selected outline is amber along both node edges, not only the rule",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_body,
+                 "Selected outline is amber along both node edges, not only the rule",
                  "[node_graph][rf_node]") {
     const ImVec2 node_min(0.0f, 0.0f);
     const ImVec2 node_max(112.0f, 80.0f);
@@ -131,7 +134,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Selected outline is amber along both node edges,
     CHECK(cueOnVerticalEdge(selected, node_min, node_max, node_max.x, rule_y));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Frame has a transparent base: only the outline and title rule",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_body,
+                 "Frame has a transparent base: only the outline and title rule",
                  "[node_graph][rf_node]") {
     const ImVec2 node_min(0.0f, 0.0f);
     const ImVec2 node_max(112.0f, 80.0f);

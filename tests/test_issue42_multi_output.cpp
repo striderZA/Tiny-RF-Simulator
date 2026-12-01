@@ -26,13 +26,13 @@
 
 using Catch::Matchers::WithinAbs;
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_issue42_multi_output {
+    ImGuiFixture_test_issue42_multi_output() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_issue42_multi_output() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -49,7 +49,8 @@ static int outputPinFor(const NodeGraphEngine &graph, SignalNode *node, int port
     return -1;
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Splitter OUT2 routes to Combiner IN1 with outputs[1] (issue #42)",
+TEST_CASE_METHOD(ImGuiFixture_test_issue42_multi_output,
+                 "Splitter OUT2 routes to Combiner IN1 with outputs[1] (issue #42)",
                  "[app][issue42]") {
     RfSimulatorApp app;
     app.newProject();
@@ -79,8 +80,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Splitter OUT2 routes to Combiner IN1 with output
     REQUIRE_THAT(out.tones[0].power_dBm, WithinAbs(-26.02, 0.01));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Probing Splitter OUT2 resolves output index 1 (issue #42)",
-                 "[app][issue42]") {
+TEST_CASE_METHOD(ImGuiFixture_test_issue42_multi_output,
+                 "Probing Splitter OUT2 resolves output index 1 (issue #42)", "[app][issue42]") {
     RfSimulatorApp app;
     app.newProject();
 
@@ -104,8 +105,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Probing Splitter OUT2 resolves output index 1 (i
     REQUIRE(splitter.node().view_enabled);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Probing PFB OUT2 resolves output index 1 (issue #42)",
-                 "[app][issue42]") {
+TEST_CASE_METHOD(ImGuiFixture_test_issue42_multi_output,
+                 "Probing PFB OUT2 resolves output index 1 (issue #42)", "[app][issue42]") {
     RfSimulatorApp app;
     app.newProject();
 

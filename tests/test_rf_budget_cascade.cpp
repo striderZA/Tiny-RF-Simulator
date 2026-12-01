@@ -128,20 +128,21 @@ RfBudgetModeRecord emptyRecord(std::uint32_t mode_id) {
 }
 
 // A per-process library folder, removed when the test ends.
-class LibraryDir {
+class LibraryDir_test_rf_budget_cascade {
   public:
-    LibraryDir()
+    LibraryDir_test_rf_budget_cascade()
         : m_root(std::filesystem::temp_directory_path() /
                  ("rfsim_budget_cascade_" + test_temp_paths::processTag() + "_" +
                   std::to_string(++s_count))) {
         std::filesystem::create_directories(m_root);
     }
-    ~LibraryDir() {
+    ~LibraryDir_test_rf_budget_cascade() {
         std::error_code ec;
         std::filesystem::remove_all(m_root, ec);
     }
-    LibraryDir(const LibraryDir &) = delete;
-    LibraryDir &operator=(const LibraryDir &) = delete;
+    LibraryDir_test_rf_budget_cascade(const LibraryDir_test_rf_budget_cascade &) = delete;
+    LibraryDir_test_rf_budget_cascade &
+    operator=(const LibraryDir_test_rf_budget_cascade &) = delete;
 
     void writeFile(const std::string &name, const std::string &text) const {
         std::ofstream out(m_root / name, std::ios::binary);
@@ -832,7 +833,7 @@ TEST_CASE("out-of-band suppression judges unfloored gain below the readout floor
           "[rf_budget][cascade]") {
     // The notch is -105 dB at 0.995 GHz and 10 dB in band. The published readout is floored to
     // NaN there, so the verdict must have captured the true value before flooring.
-    LibraryDir dir;
+    LibraryDir_test_rf_budget_cascade dir;
     dir.writeFile("notch.s2p", "# GHz S RI R 50\n"
                                "0.995 0 0 5.6234133e-6 0 0 0 0 0\n"
                                "1.0 0 0 3.1622777 0 0 0 0 0\n"
@@ -1002,7 +1003,7 @@ TEST_CASE("an out-of-band point names the first stage that breaks its suppressio
           "[rf_budget][cascade][failures]") {
     // The notch holds -105 dB at 0.995 GHz. The bar is 9.5 dB minus 100 dB, so -90.5 dB. AMP2 adds
     // 20 dB and takes the point to -85 dB: AMP2 is the first stage past the bar.
-    LibraryDir dir;
+    LibraryDir_test_rf_budget_cascade dir;
     dir.writeFile("notch.s2p", "# GHz S RI R 50\n"
                                "0.995 0 0 5.6234133e-6 0 0 0 0 0\n"
                                "1.0 0 0 3.1622777 0 0 0 0 0\n"
@@ -1209,7 +1210,7 @@ TEST_CASE("the setting stage is judged at the path's worst point, not each stage
     // The front stage dips to 6 dB at 2.0 GHz, below the 8 dB minimum there, but reads 10 dB at
     // 1.0 GHz. The back stage is -10 dB at 1.0 GHz, so the path's worst point (0 dB at 1.0 GHz)
     // is broken by the back stage, not the front one.
-    LibraryDir dir;
+    LibraryDir_test_rf_budget_cascade dir;
     dir.writeFile("front.s2p", "# GHz S RI R 50\n"
                                "1.0 0 0 3.1622777 0 0 0 0 0\n"
                                "1.25 0 0 3.1622777 0 0 0 0 0\n"

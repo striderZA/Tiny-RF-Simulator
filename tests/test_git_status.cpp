@@ -26,9 +26,9 @@ using namespace std::chrono_literals;
 
 namespace {
 
-class TempTree {
+class TempTree_test_git_status {
   public:
-    TempTree() {
+    TempTree_test_git_status() {
         static std::atomic<unsigned> sequence{0};
         root = fs::temp_directory_path() / ("rfsim_git_status_" + test_temp_paths::processTag() +
                                             "_" + std::to_string(sequence.fetch_add(1)));
@@ -37,7 +37,7 @@ class TempTree {
         fs::create_directories(root);
     }
 
-    ~TempTree() {
+    ~TempTree_test_git_status() {
         std::error_code ec;
         fs::remove_all(root, ec);
     }
@@ -86,11 +86,12 @@ void initializeRepository(const fs::path &directory, std::string_view branch) {
     runGit(directory, "branch -M " + std::string(branch));
 }
 
-class ScopedSearchPath {
+class ScopedSearchPath_test_git_status {
   public:
-    explicit ScopedSearchPath(const fs::path &directory) : ScopedSearchPath(directory.string()) {}
+    explicit ScopedSearchPath_test_git_status(const fs::path &directory)
+        : ScopedSearchPath_test_git_status(directory.string()) {}
 
-    explicit ScopedSearchPath(const std::string &search_path) {
+    explicit ScopedSearchPath_test_git_status(const std::string &search_path) {
         if (const char *value = std::getenv("PATH"))
             m_original = value;
 #ifdef _WIN32
@@ -100,7 +101,7 @@ class ScopedSearchPath {
 #endif
     }
 
-    ~ScopedSearchPath() {
+    ~ScopedSearchPath_test_git_status() {
 #ifdef _WIN32
         _putenv_s("PATH", m_original ? m_original->c_str() : "");
 #else
@@ -265,7 +266,7 @@ TEST_CASE("Git header label fits narrow widths while preserving the commit and c
 
 TEST_CASE("Git status query handles a spaced project path and actual index/worktree state",
           "[git_status][query]") {
-    TempTree tree;
+    TempTree_test_git_status tree;
     const fs::path repository = tree.root / "repository with spaces";
     initializeRepository(repository, "issue-201-test");
 
@@ -288,7 +289,7 @@ TEST_CASE("Git status query preserves stdout when standard input and output are 
           "[git_status][query][posix]") {
     ScopedEnvironmentVariable git_dir("GIT_DIR", std::nullopt);
     ScopedEnvironmentVariable git_work_tree("GIT_WORK_TREE", std::nullopt);
-    TempTree tree;
+    TempTree_test_git_status tree;
     const fs::path repository = tree.root / "closed-descriptors";
     initializeRepository(repository, "closed-fd-project");
 
@@ -312,7 +313,7 @@ TEST_CASE("Git status query ignores inherited repository-selection overrides",
           "[git_status][query]") {
     ScopedEnvironmentVariable git_dir("GIT_DIR", std::nullopt);
     ScopedEnvironmentVariable git_work_tree("GIT_WORK_TREE", std::nullopt);
-    TempTree tree;
+    TempTree_test_git_status tree;
     const fs::path active_repository = tree.root / "active";
     const fs::path redirected_repository = tree.root / "redirected";
     initializeRepository(active_repository, "active-project");
@@ -329,7 +330,7 @@ TEST_CASE("Git status query ignores inherited repository-selection overrides",
 
 TEST_CASE("Git status query is unavailable outside a repository or without Git on PATH",
           "[git_status][query]") {
-    TempTree tree;
+    TempTree_test_git_status tree;
     const fs::path repository = tree.root / "repository";
     initializeRepository(repository, "issue-201-test");
     const fs::path empty_path = tree.root / "empty-path";
@@ -337,7 +338,7 @@ TEST_CASE("Git status query is unavailable outside a repository or without Git o
 
     CHECK_FALSE(queryGitStatus(tree.root).has_value());
     {
-        ScopedSearchPath no_git(empty_path);
+        ScopedSearchPath_test_git_status no_git(empty_path);
         CHECK_FALSE(queryGitStatus(repository).has_value());
     }
 
@@ -349,7 +350,7 @@ TEST_CASE("Git status query is unavailable outside a repository or without Git o
 TEST_CASE("Git status query finds the repository from a subdirectory", "[git_status][query]") {
     ScopedEnvironmentVariable git_dir("GIT_DIR", std::nullopt);
     ScopedEnvironmentVariable git_work_tree("GIT_WORK_TREE", std::nullopt);
-    TempTree tree;
+    TempTree_test_git_status tree;
     const fs::path repository = tree.root / "repository";
     const fs::path subdirectory = repository / "project" / "nested";
     initializeRepository(repository, "subdir-project");
@@ -361,7 +362,7 @@ TEST_CASE("Git status query finds the repository from a subdirectory", "[git_sta
 }
 
 TEST_CASE("Git status query stops when Git exceeds its process deadline", "[git_status][timeout]") {
-    TempTree tree;
+    TempTree_test_git_status tree;
     const fs::path repository = tree.root / "repository";
     initializeRepository(repository, "issue-201-test");
     const fs::path fake_bin = tree.root / "slow-git";
@@ -391,7 +392,7 @@ TEST_CASE("Git status query stops when Git exceeds its process deadline", "[git_
             search_path += current_path;
         }
     }
-    ScopedSearchPath slow_git(search_path);
+    ScopedSearchPath_test_git_status slow_git(search_path);
 
     const auto started = std::chrono::steady_clock::now();
     const auto status = queryGitStatus(repository);
@@ -428,7 +429,7 @@ TEST_CASE("Git status query stops when Git exceeds its process deadline", "[git_
 
 TEST_CASE("Git status monitor refreshes when the project changes and after two seconds",
           "[git_status][monitor]") {
-    TempTree tree;
+    TempTree_test_git_status tree;
     const fs::path first_repository = tree.root / "first";
     const fs::path second_repository = tree.root / "second";
     initializeRepository(first_repository, "first-project");
@@ -466,7 +467,7 @@ TEST_CASE("Git status monitor refreshes when the project changes and after two s
 
 TEST_CASE("Git status monitor rejects stale results after a rapid A-B-A project switch",
           "[git_status][monitor]") {
-    TempTree tree;
+    TempTree_test_git_status tree;
     const fs::path active = tree.root / "active";
     const fs::path other = tree.root / "other";
     fs::create_directories(active);
@@ -503,7 +504,7 @@ TEST_CASE("Git status monitor rejects stale results after a rapid A-B-A project 
             search_path += current_path;
         }
     }
-    ScopedSearchPath delayed_git(search_path);
+    ScopedSearchPath_test_git_status delayed_git(search_path);
     ScopedEnvironmentVariable helper_mode("RFSIM_GIT_STATUS_HELPER_MODE",
                                           std::optional<std::string>{"delayed-status"});
 

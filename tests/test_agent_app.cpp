@@ -42,11 +42,11 @@ namespace fs = std::filesystem;
 namespace {
 
 // -----------------------------------------------------------------------
-// ImGuiFixture — bare ImGui/ImPlot/ImNodes context with font atlas built
+// ImGuiFixture_test_agent_app — bare ImGui/ImPlot/ImNodes context with font atlas built
 // and a usable 1200×800 display.
 // -----------------------------------------------------------------------
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_agent_app {
+    ImGuiFixture_test_agent_app() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
@@ -56,7 +56,7 @@ struct ImGuiFixture {
         int w = 0, h = 0;
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_agent_app() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -91,7 +91,7 @@ std::size_t logCount(Level level, const std::string &substr) {
 // and an AppAgentHost wired to both.  Log is cleared on construction so
 // every test starts with a clean slate.
 // -----------------------------------------------------------------------
-struct AgentFixture : ImGuiFixture {
+struct AgentFixture : ImGuiFixture_test_agent_app {
     CircuitRuntime runtime;
     NodeGraphWidget widget;
     AppAgentHost host;
@@ -115,12 +115,12 @@ struct AgentFixture : ImGuiFixture {
 };
 
 // -----------------------------------------------------------------------
-// AppFixture — shared fixture for app-level RfSimulatorApp agent tests.
+// AppFixture_test_agent_app — shared fixture for app-level RfSimulatorApp agent tests.
 //
 // Provides a temp directory per process for scratch files, a canned
 // short-timeout AgentServerConfig, and a shared-fake-clock helper.
 // -----------------------------------------------------------------------
-struct AppFixture : ImGuiFixture {
+struct AppFixture_test_agent_app : ImGuiFixture_test_agent_app {
     RfSimulatorApp app;
     fs::path temp_dir;
 
@@ -131,7 +131,7 @@ struct AppFixture : ImGuiFixture {
     };
     std::shared_ptr<FakeClock> clock;
 
-    AppFixture()
+    AppFixture_test_agent_app()
         : temp_dir(fs::temp_directory_path() / ("agent_app_" + test_temp_paths::processTag())) {
         fs::create_directories(temp_dir);
         std::string error;
@@ -141,7 +141,7 @@ struct AppFixture : ImGuiFixture {
         LoggerCore::instance().clear();
     }
 
-    ~AppFixture() {
+    ~AppFixture_test_agent_app() {
         if (auto *server = app.testAgentServer())
             server->stop();
         std::error_code ec;
@@ -201,7 +201,8 @@ TEST_CASE("AppAgentHost exposes only the existing component-library roots", "[ag
     CHECK_FALSE(fixture.host.componentLibraryRoot("external").has_value());
 }
 
-TEST_CASE_METHOD(AppFixture, "Utility Space host is skipped when docking is disabled",
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "Utility Space host is skipped when docking is disabled",
                  "[agent_app][utility_space]") {
     ImGuiIO &io = ImGui::GetIO();
     app.m_show_tutorial_first_run_prompt = false;
@@ -212,7 +213,8 @@ TEST_CASE_METHOD(AppFixture, "Utility Space host is skipped when docking is disa
     CHECK(ImGui::FindWindowByName("Utility Space") == nullptr);
 }
 
-TEST_CASE_METHOD(AppFixture, "Utility Space falls back to an in-window dock host without viewports",
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "Utility Space falls back to an in-window dock host without viewports",
                  "[agent_app][utility_space]") {
     ImGuiIO &io = ImGui::GetIO();
     // Enable docking before the first NewFrame; enabling it later trips
@@ -535,7 +537,8 @@ TEST_CASE("Activity keeps the newest 50 calls and logs one line per call", "[age
 // must process the call before the DSP simulation runs, so the generator
 // appears in the circuit and its tone is non-empty.
 // ======================================================================
-TEST_CASE_METHOD(AppFixture, "The agent pump runs before the DSP update", "[agent_app]") {
+TEST_CASE_METHOD(AppFixture_test_agent_app, "The agent pump runs before the DSP update",
+                 "[agent_app]") {
     app.newProject();
     std::string error;
     const bool started = app.testStartAgentServer(serverConfig(), &error);
@@ -583,7 +586,7 @@ TEST_CASE_METHOD(AppFixture, "The agent pump runs before the DSP update", "[agen
 // ======================================================================
 // Test: A large agent test flow yields so the app can render between slices
 // ======================================================================
-TEST_CASE_METHOD(AppFixture, "A large agent test flow yields between app frames",
+TEST_CASE_METHOD(AppFixture_test_agent_app, "A large agent test flow yields between app frames",
                  "[agent_app][test_flow_run]") {
     app.newProject();
     app.m_show_tutorial_first_run_prompt = false;
@@ -649,7 +652,8 @@ TEST_CASE_METHOD(AppFixture, "A large agent test flow yields between app frames"
     CHECK(generator->serialize() == generator_before);
 }
 
-TEST_CASE_METHOD(AppFixture, "A user edit cancels a pending agent test flow without rollback",
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "A user edit cancels a pending agent test flow without rollback",
                  "[agent_app][test_flow_run]") {
     app.newProject();
     app.m_show_tutorial_first_run_prompt = false;
@@ -696,7 +700,8 @@ TEST_CASE_METHOD(AppFixture, "A user edit cancels a pending agent test flow with
     CHECK(generator->serialize() == edited_state);
     CHECK(app.isDirty());
 }
-TEST_CASE_METHOD(AppFixture, "Stopped flow activity matches the server's terminal error",
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "Stopped flow activity matches the server's terminal error",
                  "[agent_app][test_flow_run]") {
     app.newProject();
     app.m_show_tutorial_first_run_prompt = false;
@@ -752,7 +757,8 @@ TEST_CASE_METHOD(AppFixture, "Stopped flow activity matches the server's termina
 // open.  The pump parks, and only after the park_timeout elapses does the
 // server complete the call with BUSY.
 // ======================================================================
-TEST_CASE_METHOD(AppFixture, "Agent calls park while an app modal is open", "[agent_app]") {
+TEST_CASE_METHOD(AppFixture_test_agent_app, "Agent calls park while an app modal is open",
+                 "[agent_app]") {
     auto cfg = timedConfig();
     cfg.park_timeout = std::chrono::milliseconds(50);
     std::string error;
@@ -809,7 +815,8 @@ TEST_CASE_METHOD(AppFixture, "Agent calls park while an app modal is open", "[ag
 // progress. The resumable FlowRunSession lives across pump frames; a switch
 // mid-run would destroy the engines its snapshots point at.
 // ======================================================================
-TEST_CASE_METHOD(AppFixture, "A graph switch is refused during an agent test flow run",
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "A graph switch is refused during an agent test flow run",
                  "[agent_app][test_flow_run][switch_graph]") {
     app.newProject();
     app.m_show_tutorial_first_run_prompt = false;
@@ -913,8 +920,8 @@ TEST_CASE_METHOD(AppFixture, "A graph switch is refused during an agent test flo
 // the next stale-epoch result to report cause "reverted" with the undone
 // summary.
 // ======================================================================
-TEST_CASE_METHOD(AppFixture, "Revert restores the checkpoint and tells the agent why",
-                 "[agent_app]") {
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "Revert restores the checkpoint and tells the agent why", "[agent_app]") {
     app.newProject();
     REQUIRE(app.testProjectEpoch() > 0);
 
@@ -990,7 +997,8 @@ TEST_CASE_METHOD(AppFixture, "Revert restores the checkpoint and tells the agent
 // After reverting the second of two edits, the amplifier must still
 // report sparamMode() as true.
 // ======================================================================
-TEST_CASE_METHOD(AppFixture, "Revert refreshes the budget evaluation", "[agent_app]") {
+TEST_CASE_METHOD(AppFixture_test_agent_app, "Revert refreshes the budget evaluation",
+                 "[agent_app]") {
     app.newProject();
     ReceiverRequirementsConfig config;
     config.band_start_Hz = 1.0e6;
@@ -1036,7 +1044,7 @@ TEST_CASE_METHOD(AppFixture, "Revert refreshes the budget evaluation", "[agent_a
     CHECK(gainStatus() == ReceiverRequirementStatus::Pass);
 }
 
-TEST_CASE_METHOD(AppFixture,
+TEST_CASE_METHOD(AppFixture_test_agent_app,
                  "Revert keeps S-parameter data from outside the project "
                  "folder",
                  "[agent_app]") {
@@ -1091,7 +1099,7 @@ TEST_CASE_METHOD(AppFixture,
 // checkpoints.  A failed intact load (malformed optional scalar inside
 // otherwise-valid top-level structure) leaves the epoch unchanged.
 // ======================================================================
-TEST_CASE_METHOD(AppFixture,
+TEST_CASE_METHOD(AppFixture_test_agent_app,
                  "Project replacements advance the epoch and clear "
                  "checkpoints",
                  "[agent_app]") {
@@ -1204,7 +1212,8 @@ TEST_CASE_METHOD(AppFixture,
 // Starting the agent server creates the endpoint file on disk.  Stopping
 // the server (via setAgentServerEnabled(false)) removes it.
 // ======================================================================
-TEST_CASE_METHOD(AppFixture, "Stopping the server removes the endpoint file", "[agent_app]") {
+TEST_CASE_METHOD(AppFixture_test_agent_app, "Stopping the server removes the endpoint file",
+                 "[agent_app]") {
     std::string error;
     const bool started = app.testStartAgentServer(serverConfig(), &error);
     CAPTURE(error);
@@ -1227,7 +1236,7 @@ TEST_CASE_METHOD(AppFixture, "Stopping the server removes the endpoint file", "[
 // Test: Agent panel renders every server state and populated history
 // ======================================================================
 TEST_CASE("The Agent panel renders every server state", "[agent_app]") {
-    ImGuiFixture fixture;
+    ImGuiFixture_test_agent_app fixture;
     AgentPanelWidget widget;
 
     const auto now = std::chrono::system_clock::now();
@@ -1354,7 +1363,8 @@ TEST_CASE("The Agent panel renders every server state", "[agent_app]") {
 // a pan change; the second follows an expansion that has not been redrawn yet.
 // Neither may abort, and both must report grid plus the current pan.
 // ======================================================================
-TEST_CASE_METHOD(AppFixture, "Checkpoints save collapsed-group members at grid plus current pan",
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "Checkpoints save collapsed-group members at grid plus current pan",
                  "[agent_app][collapsed]") {
     app.newProject();
     const auto addOne = [&](const char *ref, const char *type) {
@@ -1430,7 +1440,8 @@ TEST_CASE_METHOD(AppFixture, "Checkpoints save collapsed-group members at grid p
 // The checkpoint group boundaries make the whole tool call (two adds and
 // a link) a single record, and undo must not advance the runtime epoch.
 // ======================================================================
-TEST_CASE_METHOD(AppFixture, "An agent circuit_edit is one undo record and undo keeps the epoch",
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "An agent circuit_edit is one undo record and undo keeps the epoch",
                  "[agent_app][undo]") {
     app.newProject();
     REQUIRE_FALSE(app.testEditorCommands().canUndo());
@@ -1468,7 +1479,8 @@ TEST_CASE_METHOD(AppFixture, "An agent circuit_edit is one undo record and undo 
 // ======================================================================
 // Test: an interrupted agent checkpoint leaves the edit group balanced
 // ======================================================================
-TEST_CASE_METHOD(AppFixture, "An interrupted agent checkpoint leaves the edit group balanced",
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "An interrupted agent checkpoint leaves the edit group balanced",
                  "[agent_app][undo]") {
     app.newProject();
     AgentCall first;
@@ -1498,7 +1510,7 @@ TEST_CASE_METHOD(AppFixture, "An interrupted agent checkpoint leaves the edit gr
 // (0,0) and (kAgentGridColumnWidth, 0) = (260,0). The fixture never
 // pans, so grid and editor space coincide.
 // ======================================================================
-TEST_CASE_METHOD(AppFixture, "An agent placement is part of the call's undo record",
+TEST_CASE_METHOD(AppFixture_test_agent_app, "An agent placement is part of the call's undo record",
                  "[agent_app][undo]") {
     app.newProject();
     std::vector<int> existing;
@@ -1550,8 +1562,8 @@ TEST_CASE_METHOD(AppFixture, "An agent placement is part of the call's undo reco
 // newProject() leaves. Without the placement in the record, redo would
 // recreate both nodes at the origin.
 // ======================================================================
-TEST_CASE_METHOD(AppFixture, "Redo restores the positions an agent placement recorded",
-                 "[agent_app][undo]") {
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "Redo restores the positions an agent placement recorded", "[agent_app][undo]") {
     app.newProject();
     std::vector<int> existing;
     for (const GraphNode &node : app.testGraphEngine().nodes())
@@ -1600,7 +1612,8 @@ TEST_CASE_METHOD(AppFixture, "Redo restores the positions an agent placement rec
 // "switched_graph" for the next stale call) and clears agent checkpoints;
 // a switch back restores the first graph's saved state.
 // ======================================================================
-TEST_CASE_METHOD(AppFixture, "The agent surface reports graphs and switches between them",
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "The agent surface reports graphs and switches between them",
                  "[agent_app][switch_graph]") {
     app.newProject();
     app.m_show_tutorial_first_run_prompt = false;
