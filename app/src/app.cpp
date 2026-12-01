@@ -1268,6 +1268,38 @@ void RfSimulatorApp::drawUpdateCheck() {
     ImGui::End();
 }
 
+// The "X.Y.Z (hash)" label drawAbout() shows, for test assertions.
+std::string RfSimulatorApp::testAppVersionLabel() const {
+    std::string version = appVersion();
+    if (const std::string_view git_hash = APP_GIT_HASH; !git_hash.empty())
+        version += " (" + std::string(git_hash) + ")";
+    return version;
+}
+
+void RfSimulatorApp::drawAbout() {
+    if (!m_show_about)
+        return;
+
+    ImGui::SetNextWindowSize(ImVec2(420.0f, 0.0f), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("About TRS", &m_show_about, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("Tiny RF Simulator (TRS)");
+        const std::string version = testAppVersionLabel();
+        ImGui::Text("Version %s", version.c_str());
+        ImGui::TextDisabled("Apache License 2.0 — see LICENSE for the full text.");
+        ImGui::Separator();
+        ImGui::TextWrapped(
+            "A node-based RF link-budget and spectrum simulator. Project, issues and "
+            "releases: https://github.com/striderZA/Tiny-RF-Simulator");
+        ImGui::Spacing();
+        if (ImGui::Button("Copy version"))
+            ImGui::SetClipboardText(version.c_str());
+        ImGui::SameLine();
+        if (ImGui::Button("Close"))
+            m_show_about = false;
+    }
+    ImGui::End();
+}
+
 void RfSimulatorApp::drawExtensionsPanel() {
     if (!m_show_extensions)
         return;
@@ -2325,12 +2357,6 @@ void RfSimulatorApp::draw_ui() {
             }
             if (ImGui::MenuItem("Manage..."))
                 m_show_manage_layouts_dialog = true;
-            ImGui::Separator();
-            // Manual only: this is the single place a release check is started.
-            if (ImGui::MenuItem("Check for Updates...")) {
-                m_show_update_check = true;
-                m_update_checker.start();
-            }
             ImGui::EndMenu();
         }
 
@@ -2345,6 +2371,14 @@ void RfSimulatorApp::draw_ui() {
             }
             if (ImGui::MenuItem("Tutorial"))
                 requestTutorial();
+            ImGui::Separator();
+            // Manual only: this is the single place a release check is started.
+            if (ImGui::MenuItem("Check for Updates...")) {
+                m_show_update_check = true;
+                m_update_checker.start();
+            }
+            if (ImGui::MenuItem("About TRS..."))
+                m_show_about = true;
             ImGui::EndMenu();
         }
         std::string agent_indicator;
@@ -2783,6 +2817,7 @@ void RfSimulatorApp::draw_ui() {
         m_settings_panel.draw(&m_show_settings, m_ui_font);
 
     drawUpdateCheck();
+    drawAbout();
 
     if (m_show_log)
         m_log_widget.draw("Log", &m_show_log);

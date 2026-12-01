@@ -4010,7 +4010,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         });
 
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/Check for Updates...");
+        ctx->MenuClick("Help/Check for Updates...");
         ctx->SetRef("");
         ctx->Yield(2);
         IM_CHECK(s_app->m_show_update_check);
@@ -4035,7 +4035,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         checker.setFetcherForTesting(
             [] { return FetchResult{false, "", "curl exited with code 6."}; });
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/Check for Updates...");
+        ctx->MenuClick("Help/Check for Updates...");
         ctx->SetRef("");
         ctx->Yield(2);
         waitForUi(ctx, [&] { return checker.result().outcome == Outcome::Failed; });
@@ -4049,6 +4049,29 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(2);
         IM_CHECK(!s_app->m_show_update_check);
         checker.reset();
+
+        // Help > About TRS... opens the About window with the version line and
+        // license text; Close dismisses it.
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("Help/About TRS...");
+        ctx->SetRef("");
+        ctx->Yield(2);
+        IM_CHECK(s_app->m_show_about);
+        ImGuiWindow *about_window = ImGui::FindWindowByName("About TRS");
+        IM_CHECK(about_window != nullptr);
+        IM_CHECK(about_window->WasActive);
+        // The window carries the version (with the git hash) and the license line.
+        const std::string app_version = s_app->testAppVersionLabel();
+        IM_CHECK(!app_version.empty());
+        IM_CHECK_EQ(app_version.find(appVersion()), 0);
+        ctx->SetRef("About TRS");
+        IM_CHECK(ctx->ItemExists("Copy version"));
+        IM_CHECK(ctx->ItemExists("Close"));
+
+        ctx->ItemClick("Close");
+        ctx->SetRef("");
+        ctx->Yield(2);
+        IM_CHECK(!s_app->m_show_about);
     };
 
     // The utility docking group: opening an auxiliary view through its real
