@@ -26,6 +26,33 @@ if(CCACHE_PRESET)
     message(STATUS "ccache launcher: ${CCACHE_PROGRAM}")
 endif()
 
+# Developer option: link with LLVM lld instead of GNU ld.bfd on Windows/MinGW
+# (opt-in, see CONTRIBUTING.md). GCC rejects -fuse-ld=<path>, so ld.lld.exe is
+# copied into a shim directory in the build tree and -B <shim> is passed on
+# link lines. When ld.lld is absent the build falls back to GNU ld.bfd with a
+# status message. Outside Windows the option is ignored.
+option(RFSIM_USE_LLD "Link with LLVM lld (Windows/MinGW developer builds; falls back to GNU ld)" OFF)
+if(RFSIM_USE_LLD AND WIN32)
+    # ld.lld is rarely on PATH; search the standard LLVM install location too.
+    find_program(LLD_LINKER ld.lld PATHS "C:/Program Files/LLVM/bin")
+    if(NOT LLD_LINKER)
+        message(STATUS "RFSIM_USE_LLD is ON but ld.lld was not found on PATH; using GNU ld.bfd")
+    else()
+        # GCC 16 rejects -fuse-ld=<quoted path>, so route the driver through
+        # -B <shim>: the shim dir holds a copy of ld.lld.exe named ld.exe,
+        # which GCC's collect2 finds by searching -B directories for `ld`.
+        # The -B path must be native (backslashes): with forward slashes GCC
+        # silently ignores the shim and links with GNU ld.bfd.
+        set(RFSIM_LLD_SHIM "${CMAKE_BINARY_DIR}/lld-shim")
+        file(MAKE_DIRECTORY "${RFSIM_LLD_SHIM}")
+        file(COPY "${LLD_LINKER}" DESTINATION "${RFSIM_LLD_SHIM}")
+        file(RENAME "${RFSIM_LLD_SHIM}/ld.lld.exe" "${RFSIM_LLD_SHIM}/ld.exe")
+        cmake_path(NATIVE_PATH RFSIM_LLD_SHIM RFSIM_LLD_SHIM_NATIVE)
+        add_link_options("-B${RFSIM_LLD_SHIM_NATIVE}")
+        message(STATUS "lld linker: ${LLD_LINKER} (via -B shim ${RFSIM_LLD_SHIM_NATIVE})")
+    endif()
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
