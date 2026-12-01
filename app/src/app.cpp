@@ -2166,10 +2166,14 @@ void RfSimulatorApp::draw_ui() {
             // Open. The submenu renders empty (not omitted) while the list is
             // empty, so its position never shifts.
             if (ImGui::BeginMenu("Open Recent")) {
+                std::size_t recent_index = 0;
                 for (const std::string &path : m_recent_projects) {
-                    // The label doubles as the path; only the ImGui ID carries
-                    // a disambiguator for duplicate display names.
-                    if (ImGui::MenuItem((path + "###recent").c_str())) {
+                    // The visible label is the path; the ImGui ID carries the
+                    // index, so entries whose display names repeat (the same
+                    // file saved under two paths) keep separate item state.
+                    const std::string item_id =
+                        path + "###recent_" + std::to_string(recent_index++);
+                    if (ImGui::MenuItem(item_id.c_str())) {
                         if (isDirty()) {
                             m_pending_recent = path;
                             m_pending_action = PendingAction::OpenRecent;

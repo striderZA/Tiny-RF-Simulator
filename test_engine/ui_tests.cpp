@@ -20,6 +20,7 @@
 #include "test_helpers.h"
 #include "tutorial_steps.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -6175,6 +6176,49 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         // hover in the next test.
         ctx->ItemClick("**/Component Form/Cancel");
         ctx->Yield(2);
+    };
+
+    // TRS-18: File > Open Recent lists the saved project paths and a click on
+    // an entry loads it. The visible label is the path, so the per-entry test
+    // also pins that each item keeps its own ID (no shared "###" ID).
+    t = IM_REGISTER_TEST(e, "rf_simulator", "file_menu_open_recent_loads_entry");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        RfSimulatorApp &app = *s_app;
+        app.testResetRecentProjects();
+        app.newProject();
+
+        namespace fs = std::filesystem;
+        ctx->Yield(3);
+        // The per-test scratch dirs elsewhere use a steady-clock stamp.
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const fs::path dir =
+            fs::temp_directory_path() / ("rf_sim_open_recent_" + std::to_string(stamp));
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+        struct Cleanup {
+            fs::path dir;
+            ~Cleanup() {
+                std::error_code ec;
+                fs::remove_all(dir, ec);
+            }
+        } cleanup{dir};
+        const std::string path = (dir / "recent.rfsim").string();
+
+        IM_CHECK(app.saveProject(path));
+        app.newProject();
+        IM_CHECK(!app.recentProjects().empty());
+        IM_CHECK_EQ(app.recentProjects()[0], path);
+
+        ctx->Yield(3);
+        ctx->SetRef("##MainMenuBar");
+        // ImGuiTestRef holds the pointer, not the string, so the ref string
+        // must outlive the call. The item ID carries the per-index suffix.
+        const std::string menu_ref = "File/Open Recent/" + path + "###recent_0";
+        ctx->MenuClick(menu_ref.c_str());
+        ctx->SetRef("");
+        ctx->Yield(3);
+        IM_CHECK_EQ(app.m_current_project_path, path);
     };
 
     // TRS-2 step 3: the node editor header hosts a graph combo plus
