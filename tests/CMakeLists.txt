@@ -4,9 +4,9 @@
 # feature no longer reproduces: verified 2026-12-01 on MinGW-w64 GCC 16.2.0, an
 # lld-linked and a GNU ld.bfd-linked `tests` binary both register and discover
 # every TEST_CASE of the main sources (301 registered cases; an older
-  # grep-based check counted tag lines, not case names),
-# far above the 227 floor that MINGW_TEST_CASE_FLOOR guarded. Former
-# standalone executables are consolidated into two pools:
+# grep-based check counted tag lines, not case names), far above the 227
+# ceiling that MINGW_TEST_CASE_FLOOR guarded. Former standalone
+# executables are consolidated into two pools:
 #
 #   test_pool_core - engine and service coverage that does not link simulator::app
 #   test_pool_app  - app-linked coverage; it constructs RfSimulatorApp, which
