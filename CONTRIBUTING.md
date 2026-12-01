@@ -37,6 +37,7 @@ configure error, not a silent fallback.
 
 ```bash
 ccache -M 5G                              # size the cache once, per machine
+cmake --preset ccache                     # equivalent to the manual command below
 cmake -B build -G Ninja -DCCACHE_PRESET=ON -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
 cmake --build build
 ```
