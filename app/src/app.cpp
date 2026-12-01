@@ -550,6 +550,17 @@ void RfSimulatorApp::load_window_states() {
     m_show_test_flow = m_state.loadBool("WindowState", "TestFlow", false);
     m_show_agent = m_state.loadBool("WindowState", "Agent", false);
     m_agent_server_enabled = m_state.loadBool("Agent", "ServerEnabled", false);
+    // The recent-project list is session state like the panel toggles: it
+    // survives a run (Windows only) and never enters the project file. A
+    // missing key reads as "", which terminates the list below.
+    m_recent_projects.clear();
+    for (std::size_t i = 0; i < kMaxRecentProjects; ++i) {
+        const std::string entry =
+            m_state.load("RecentFiles", ("File" + std::to_string(i)).c_str(), "");
+        if (entry.empty())
+            break;
+        m_recent_projects.push_back(entry);
+    }
     // Markers are display cursors, not project data: like the panel toggles they
     // persist through SessionState (Windows only) and never enter the serializer.
     const std::string marker_state = m_state.load("SpectrumAnalyzer", "Markers", "");
@@ -664,6 +675,8 @@ std::string RfSimulatorApp::swapLibraryPart(int graph_node_id,
     group.close("Change " + old_label + " to " + definition.part_number);
     return {};
 }
+
+void RfSimulatorApp::closeProject() { newProject(); }
 
 void RfSimulatorApp::newProject() {
     m_power_meter_widget->clearSource();
@@ -1412,6 +1425,33 @@ void RfSimulatorApp::drawExtensionTrustPrompt() {
     ImGui::EndPopup();
 }
 
+void RfSimulatorApp::noteRecentProject(const std::string &path) {
+    if (path.empty())
+        return;
+    // One entry per project; the re-saved or re-opened file moves to the front.
+    for (std::size_t i = 0; i < m_recent_projects.size(); ++i) {
+        if (m_recent_projects[i] == path) {
+            m_recent_projects.erase(m_recent_projects.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    }
+    m_recent_projects.insert(m_recent_projects.begin(), path);
+    if (m_recent_projects.size() > kMaxRecentProjects)
+        m_recent_projects.resize(kMaxRecentProjects);
+    for (std::size_t i = 0; i < m_recent_projects.size(); ++i) {
+        m_state.save("RecentFiles", ("File" + std::to_string(i)).c_str(),
+                     m_recent_projects[i].c_str());
+    }
+    // Erase the key that would trail the shortened list.
+    m_state.save("RecentFiles", ("File" + std::to_string(m_recent_projects.size())).c_str(), "");
+}
+
+void RfSimulatorApp::testResetRecentProjects() {
+    for (std::size_t i = 0; i < kMaxRecentProjects; ++i)
+        m_state.save("RecentFiles", ("File" + std::to_string(i)).c_str(), "");
+    m_recent_projects.clear();
+}
+
 bool RfSimulatorApp::saveProject(const std::string &path) {
     // Only a successful write may clear dirty state or adopt the path: a
     // failed save must leave the project dirty on its previous path (issue #77).
@@ -1423,6 +1463,7 @@ bool RfSimulatorApp::saveProject(const std::string &path) {
     m_last_saved_data_files = std::move(copied_data_files);
     m_current_project_path = path;
     m_editor_commands.markClean();
+    noteRecentProject(path);
     return true;
 }
 
@@ -1462,6 +1503,7 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
     }
     m_power_meter_widget->clearSource();
     m_current_project_path = path;
+    noteRecentProject(path);
     refreshExtensions();
     m_editor_commands.markClean();
     m_editor_commands.clearHistory();
@@ -2120,6 +2162,24 @@ void RfSimulatorApp::draw_ui() {
                 } else
                     openFileDialog();
             }
+            // Open Recent: every path loads through the same dirty guard as
+            // Open. The submenu renders empty (not omitted) while the list is
+            // empty, so its position never shifts.
+            if (ImGui::BeginMenu("Open Recent")) {
+                for (const std::string &path : m_recent_projects) {
+                    // The label doubles as the path; only the ImGui ID carries
+                    // a disambiguator for duplicate display names.
+                    if (ImGui::MenuItem((path + "###recent").c_str())) {
+                        if (isDirty()) {
+                            m_pending_recent = path;
+                            m_pending_action = PendingAction::OpenRecent;
+                            m_show_unsaved_dialog = true;
+                        } else
+                            loadProject(path);
+                    }
+                }
+                ImGui::EndMenu();
+            }
             ImGui::Separator();
             if (ImGui::MenuItem("Save", "Ctrl+S")) {
                 if (!m_current_project_path.empty())
@@ -2129,6 +2189,13 @@ void RfSimulatorApp::draw_ui() {
             }
             if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S"))
                 saveFileDialog();
+            if (ImGui::MenuItem("Close Project", "Ctrl+W")) {
+                if (isDirty()) {
+                    m_pending_action = PendingAction::Close;
+                    m_show_unsaved_dialog = true;
+                } else
+                    closeProject();
+            }
             ImGui::Separator();
             if (ImGui::MenuItem("Exit")) {
                 if (isDirty()) {
@@ -2388,6 +2455,13 @@ void RfSimulatorApp::draw_ui() {
             } else
                 newProject();
         }
+        if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_W)) {
+            if (isDirty()) {
+                m_pending_action = PendingAction::Close;
+                m_show_unsaved_dialog = true;
+            } else
+                closeProject();
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_F1)) {
             m_show_help = !m_show_help;
             if (m_show_help)
@@ -2454,6 +2528,12 @@ void RfSimulatorApp::draw_ui() {
                 case PendingAction::Open:
                     openFileDialog();
                     break;
+                case PendingAction::OpenRecent:
+                    loadProject(m_pending_recent);
+                    break;
+                case PendingAction::Close:
+                    closeProject();
+                    break;
                 case PendingAction::Exit:
                     exitApplication();
                     break;
@@ -2468,6 +2548,7 @@ void RfSimulatorApp::draw_ui() {
         ImGui::SameLine();
         if (ImGui::Button("Cancel", ImVec2(120, 0))) {
             m_pending_action = PendingAction::None;
+            m_pending_recent.clear();
             m_show_unsaved_dialog = false;
             ImGui::CloseCurrentPopup();
         }
@@ -2484,6 +2565,12 @@ void RfSimulatorApp::draw_ui() {
                 break;
             case PendingAction::Open:
                 openFileDialog();
+                break;
+            case PendingAction::OpenRecent:
+                loadProject(m_pending_recent);
+                break;
+            case PendingAction::Close:
+                closeProject();
                 break;
             case PendingAction::Exit:
                 exitApplication();
