@@ -15,6 +15,17 @@ set(RFSIM_APP_VERSION_MAJOR "${PROJECT_VERSION_MAJOR}")
 set(RFSIM_APP_VERSION_MINOR "${PROJECT_VERSION_MINOR}")
 set(RFSIM_APP_VERSION_PATCH "${PROJECT_VERSION_PATCH}")
 
+# Developer option: wrap C++ compiles in ccache (opt-in, see CONTRIBUTING.md).
+option(CCACHE_PRESET "Use ccache as the C++ compiler launcher (developer builds)" OFF)
+if(CCACHE_PRESET)
+    find_program(CCACHE_PROGRAM ccache)
+    if(NOT CCACHE_PROGRAM)
+        message(FATAL_ERROR "CCACHE_PRESET is ON but ccache was not found on PATH")
+    endif()
+    set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
+    message(STATUS "ccache launcher: ${CCACHE_PROGRAM}")
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)

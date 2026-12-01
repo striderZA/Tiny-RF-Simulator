@@ -29,6 +29,22 @@ cmake --build build
 
 The first build takes 60-90s while FetchContent clones dependencies. Subsequent builds are fast.
 
+**Speeding up rebuilds with ccache:** configure with `-DCCACHE_PRESET=ON` to wrap every C++ compile in
+ccache via `CMAKE_CXX_COMPILER_LAUNCHER`. On the reference Windows/MinGW-w64 machine this cut a
+clean rebuild with a warm cache from ~180 s to ~91 s (the misses are the C/GLFW edges the C++-only
+launcher does not cover). ccache must already be on `PATH` at configure time; a missing ccache is a
+configure error, not a silent fallback.
+
+```bash
+ccache -M 5G                              # size the cache once, per machine
+cmake -B build -G Ninja -DCCACHE_PRESET=ON -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
+cmake --build build
+```
+
+To share one cache across git worktrees, set a stable base directory once per machine
+(`ccache -o base_dir=C:/src`), so cache keys use paths relative to it instead of the absolute worktree
+path. Switching this setting invalidates existing cache entries.
+
 **Where dependency sources live:** all FetchContent dependencies (imgui, implot, catch2, imgui_test_engine, …) are fetched into `build/_deps/<name>-src/` inside the active build directory. A fresh git worktree has **no** `build/` yet — run `cmake -B build -G Ninja` once (~90 s) to fetch them there, or browse the canonical checkout's copy. Never search the filesystem for headers like `imgui_internal.h` — a `find /`-style scan hangs far past any agent timeout on Windows. Read `CMakeLists.txt`'s `FetchContent_Declare` block for pinned versions.
 
 **One-time setup — enable the local git hooks** (`.githooks/pre-commit` blocks commits that would fail the release workflow's `format` job or exceed the commit size cap; `.githooks/commit-msg` enforces the commit message format below):
