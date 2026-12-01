@@ -83,13 +83,13 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(imgui_test_engine)
 
-# Fetch imnodes, pinned to an immutable commit (master HEAD on 2026-05-13).
+# Fetch imnodes, pinned to an immutable commit (master HEAD on 2026-10-18).
 # imnodes has no recent release tag (v0.5 is from 2022), so the master HEAD
 # commit is the usable immutable ref.
 FetchContent_Declare(
     imnodes
     GIT_REPOSITORY https://github.com/Nelarius/imnodes.git
-    GIT_TAG eb36902c892548ef94f88f51ad7e7c9c7058a71c
+    GIT_TAG 2d0c280b07b2f62b120034811cc6e41251673961
 )
 # Using Populate (not MakeAvailable) because imnodes ships its own CMakeLists.txt
 # that defines an 'imnodes' target; we define the target manually below to ensure
