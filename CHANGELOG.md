@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **Edit menu carries the node commands** — the Edit menu now holds Duplicate (Ctrl+D), Delete (Del), Select All (Ctrl+A), Align, Distribute, and Snap Selection to Grid, reusing the node context menu's commands through a shared dispatch so the two surfaces stay in sync. Delete stays canvas-scoped exactly as before; the new Ctrl+D / Ctrl+A keys act on the focused canvas.
+
 ## [0.33.0] - 2026-12-01
 
 ### Added
