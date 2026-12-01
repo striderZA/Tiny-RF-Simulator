@@ -3524,8 +3524,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         // node overlaps, and fail if none is free rather than measure a neighbour's body.
         ImNodesEditorContext *editor = s_app->testGraphWidget().context();
         const NodeGraphEngine &graph = s_app->testGraphEngine();
-        // The check reads the rects the widget drew this frame. Querying ImNodes for every engine
-        // node would assert on a node that is not in the pool (for example, a hidden group member).
+        // The check reads only the rects the widget drew this frame. It does not query ImNodes for
+        // engine nodes, because ImNodes asserts for any id outside its pool.
         auto overlapsOtherNode = [&](int node_id) {
             const auto &drawn = s_app->testGraphWidget().observedNodeRects();
             const auto self = std::find_if(drawn.begin(), drawn.end(), [node_id](const auto &r) {
@@ -3620,6 +3620,68 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         // The drawn box sits where the widget says the body is.
         IM_CHECK(std::fabs((min_x + max_x) * 0.5f - anchor->body_center.x) <= 2.0f);
         IM_CHECK(std::fabs((min_y + max_y) * 0.5f - anchor->body_center.y) <= 2.0f);
+    };
+
+    // Connector labels in the running app, so the strip fit is checked with the app's own UI font
+    // rather than the built-in default. The SPDT switches carry the labels that were elided before.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "node_rf_switch_labels_drawn_whole");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        struct ComponentCleanup {
+            RfSimulatorApp &app;
+            std::vector<int> graph_node_ids;
+
+            explicit ComponentCleanup(RfSimulatorApp &app) : app(app) {}
+
+            ~ComponentCleanup() {
+                for (auto node = graph_node_ids.rbegin(); node != graph_node_ids.rend(); ++node)
+                    app.testRemoveComponent(*node);
+            }
+        } cleanup(*s_app);
+
+        // rf_switch_spdt: COM in, T1 and T2 out. rf_switch_spdt_2to1: T1 and T2 in, COM out.
+        IComponentEngine *spdt =
+            s_app->testAddComponentAtPosition("rf_switch_spdt", ImVec2(1500.0f, 100.0f));
+        IComponentEngine *spdt21 =
+            s_app->testAddComponentAtPosition("rf_switch_spdt_2to1", ImVec2(1500.0f, 500.0f));
+        IM_CHECK(spdt != nullptr);
+        IM_CHECK(spdt21 != nullptr);
+        if (!spdt || !spdt21)
+            return;
+        cleanup.graph_node_ids.push_back(spdt->graphNodeId());
+        cleanup.graph_node_ids.push_back(spdt21->graphNodeId());
+        ctx->Yield(4);
+
+        const NodeGraphEngine &graph = s_app->testGraphEngine();
+        const auto anchors = s_app->testGraphWidget().observedConnectors();
+        auto labelOf = [&](int pin_id) -> std::string {
+            const auto it = std::find_if(anchors.begin(), anchors.end(),
+                                         [pin_id](const auto &a) { return a.pin_id == pin_id; });
+            // A pin with no drawn connector yields a sentinel that no expected label equals.
+            return it != anchors.end() ? it->label : std::string("<missing>");
+        };
+        auto nodeWithId = [&](int node_id) -> const GraphNode * {
+            for (const GraphNode &n : graph.nodes())
+                if (n.node_id == node_id)
+                    return &n;
+            return nullptr;
+        };
+        const GraphNode *s1 = nodeWithId(spdt->graphNodeId());
+        const GraphNode *s2 = nodeWithId(spdt21->graphNodeId());
+        IM_CHECK(s1 != nullptr && s2 != nullptr);
+        if (!s1 || !s2)
+            return;
+        IM_CHECK(s1->input_pin_ids.size() == 1 && s1->output_pin_ids.size() == 2);
+        IM_CHECK(s2->input_pin_ids.size() == 2 && s2->output_pin_ids.size() == 1);
+        if (s1->input_pin_ids.size() != 1 || s1->output_pin_ids.size() != 2 ||
+            s2->input_pin_ids.size() != 2 || s2->output_pin_ids.size() != 1)
+            return;
+        // Each label is drawn whole: the text equals the pin's label, not a "..." elision.
+        IM_CHECK(labelOf(s1->input_pin_ids[0]) == "COM");
+        IM_CHECK(labelOf(s1->output_pin_ids[0]) == "T1");
+        IM_CHECK(labelOf(s1->output_pin_ids[1]) == "T2");
+        IM_CHECK(labelOf(s2->input_pin_ids[0]) == "T1");
+        IM_CHECK(labelOf(s2->input_pin_ids[1]) == "T2");
+        IM_CHECK(labelOf(s2->output_pin_ids[0]) == "COM");
     };
 
     // Each plain node pushes the transparent base for ImNodes' box, title bar and outline. The
