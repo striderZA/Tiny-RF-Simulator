@@ -574,3 +574,73 @@ TEST_CASE("Power meter reads the PFB channel output as its own baseband grid",
     REQUIRE(measured.power_dBm == Approx(expected_dBm).margin(1e-6));
     REQUIRE(measured.power_dBm == Approx(10.0 * std::log10(ch.noise_W) + 30.0).margin(1e-4));
 }
+
+namespace {
+// Exact -3 dB full width (Hz) of one channel: twice the offset at which |H| falls to 1/sqrt(2).
+// Bisection on the main lobe, which falls monotonically from H(0) = 1 (the design is normalized).
+double minus3dBWidthHz(const PfbFilterDesign &design, double channel_bw_Hz) {
+    const double target = 1.0 / std::sqrt(2.0);
+    double lo = 0.0;
+    double hi = 1.0;
+    for (int i = 0; i < 60; ++i) {
+        const double mid = 0.5 * (lo + hi);
+        if (design.responseAt(mid) >= target)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return 2.0 * lo * channel_bw_Hz;
+}
+
+// Channel table of a PFB at Fs 400 MHz with M, K and beta set, on a 1 MHz input grid.
+const PFBChannel &channelOf(PFBChannelizerEngine &pfb, Spectrum &in, int M, int K, double beta,
+                            int channel) {
+    in.frequencies.resize(401);
+    for (int i = 0; i < 401; ++i)
+        in.frequencies[i] = -200e6 + i * 1e6;
+    in.noise_total_W.assign(in.frequencies.size(), 1e-20);
+    pfb.setFs_Hz(400e6);
+    pfb.setChannelCount(M);
+    pfb.setTapsPerBranch(K);
+    pfb.setKaiserBeta(beta);
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+    return pfb.channels().at(channel);
+}
+} // namespace
+
+TEST_CASE("PFB channel ENBW is at least the -3 dB width across a tested grid",
+          "[pfb_filter_design][enbw][contract]") {
+    // Pins the relation the ENBW readout (ch.enbw_Hz) must keep against the channel's own
+    // -3 dB width. It is not a general law: K=1 and beta of 12 or more fall below it, so only
+    // this grid is asserted.
+    struct Setting {
+        int M;
+        int K;
+        double beta;
+    };
+    const Setting grid[] = {{32, 8, 8.0}, {32, 16, 8.0}, {32, 4, 4.0}, {32, 2, 0.0}, {8, 8, 8.0},
+                            {8, 8, 4.0},  {8, 8, 0.0},   {8, 2, 0.0},  {128, 8, 8.0}};
+    for (const Setting &s : grid) {
+        NodeGraphEngine graph;
+        PFBChannelizerEngine pfb(0, graph);
+        Spectrum in;
+        const PFBChannel &ch = channelOf(pfb, in, s.M, s.K, s.beta, s.M / 2);
+        const double bw3_Hz = minus3dBWidthHz(PfbFilterDesign(s.M, s.K, s.beta), 400e6 / s.M);
+        INFO("M=" << s.M << " K=" << s.K << " beta=" << s.beta);
+        REQUIRE(ch.enbw_Hz >= bw3_Hz * (1.0 - 1e-4));
+    }
+}
+
+TEST_CASE("PFB shipped filter ENBW is 0.876 of the nominal channel width",
+          "[pfb_filter_design][enbw][contract]") {
+    // The nominal width Fs/M is not the noise bandwidth: the -6 dB point sits at the nominal
+    // edge, so the default M=32, K=8, beta=8 filter reads ENBW = 0.8755 Fs/M, below Fs/M.
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum in;
+    const PFBChannel &ch = channelOf(pfb, in, 32, 8, 8.0, 16);
+    REQUIRE(ch.bandwidth_Hz == Approx(12.5e6));
+    REQUIRE(ch.enbw_Hz / ch.bandwidth_Hz == Approx(0.8755).epsilon(1e-3));
+    REQUIRE(ch.enbw_Hz < ch.bandwidth_Hz);
+}

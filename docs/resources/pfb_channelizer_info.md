@@ -204,6 +204,8 @@ active channel's integrated noise in dBm and its ENBW in MHz. Both PFB Spectrum
 outputs remain spectral densities (W/Hz), so the Spectrum Analyzer continues to
 display them integrated over its configured RBW.
 
+The channel ENBW sits below the nominal width Fs/M by design. At the default (M=32, K=8, β=8) ENBW = 0.8755·Fs/M, which equals the filter's exact -3 dB width to within 0.02%: the -6 dB point sits at the nominal edge, so the noise bandwidth is the filter's own width, not Fs/M. ENBW is at least the -3 dB width across the grid in `test_pfb_filter_design`, but that is not a general bound: K=1 and β ≥ 12 (at K=8) fall below it. The inspector labels the nominal width as `nominal BW`.
+
 The PFB node-hover SNR and the inspector's **SNR** line use the strongest **passband** tone on the
 active-channel output, relative to that channel's integrated noise power. Passband means
 `|f − f_k| <= Fs/(2M)`, the nominal half channel with its edges included. A stopband leak of a
