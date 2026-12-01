@@ -113,12 +113,57 @@ add_standalone_test(test_passive_components
     ARGS --skip-benchmarks
 )
 
+# Rewire pass characterization and scaling benchmark (its BENCHMARK cases run in CTest).
+add_standalone_test(test_node_graph
+    SOURCES test_node_graph_rewire.cpp
+            test_node_layout.cpp
+            test_graph_link_policy.cpp
+    LIBS simulator::combiner_engine simulator::node_graph_engine common
+)
+
+add_standalone_test(test_pfb_channelizer
+    SOURCES test_pfb_filter_design.cpp
+            test_pfb_sampling_ratio.cpp
+            test_pfb_channel_view.cpp
+            test_pfb_channel_view_tones.cpp
+            test_pfb_channel_view_reset.cpp
+            test_pfb_channel_view_overview.cpp
+            test_pfb_channel_view_layout.cpp
+    LIBS simulator::pfb_channelizer_engine simulator::node_graph_engine
+         simulator::power_meter_engine
+)
+
 # Opt-in M=2048 PFB recompute benchmark (issue #130). Built only on request
 # (`--target bench_pfb_large`) and not registered with CTest: a K=64 recompute
 # takes seconds, which would dominate the required check.
 add_executable(bench_pfb_large EXCLUDE_FROM_ALL bench_pfb_large.cpp)
 target_link_libraries(bench_pfb_large PRIVATE
     simulator::pfb_channelizer_engine simulator::node_graph_engine Catch2::Catch2WithMain)
+
+add_standalone_test(test_spectrum_analyzer
+    SOURCES test_spectrum_jitter.cpp
+            test_spectrum_combined_grid.cpp
+            test_spectrum_single_sided.cpp
+            test_spectrum_single_sided_views.cpp
+            test_spectrum_analyzer_snr.cpp
+            test_issue239_rbw_vbw_bounds.cpp
+            test_issue271_vbw_tone.cpp
+    LIBS simulator::spectrum_analyzer_engine simulator::mixer_engine
+         simulator::signal_generator_engine simulator::node_graph_engine
+)
+
+# UI-free analyzer view models: markers, measurement source, peak table, harmonics, and IM3.
+add_standalone_test(test_spectrum_analyzer_models
+    SOURCES test_spectrum_analyzer_markers.cpp
+            test_spectrum_analyzer_marker_session.cpp
+            test_spectrum_analyzer_measurement.cpp
+            test_spectrum_analyzer_peak_table.cpp
+            test_spectrum_analyzer_harmonics.cpp
+            test_spectrum_analyzer_im3.cpp
+    LIBS simulator::spectrum_analyzer_markers simulator::spectrum_analyzer_measurement
+         simulator::spectrum_analyzer_peak_table simulator::spectrum_analyzer_harmonics
+         simulator::spectrum_analyzer_im3
+)
 
 # Tutorial state (UI-free).
 add_standalone_test(test_tutorial_state
@@ -185,27 +230,6 @@ if(WIN32)
         LIBS common
     )
 endif()
-
-# Rewire pass characterization and scaling benchmark; standalone for the
-# MinGW-w64 registration ceiling (see tests/AGENTS.md).
-add_standalone_test(test_node_graph_rewire
-    SOURCES test_node_graph_rewire.cpp
-    LIBS simulator::combiner_engine simulator::node_graph_engine
-)
-
-# Align and distribute geometry for the node editor (pure, no ImGui). Standalone for the
-# MinGW-w64 registration ceiling (see tests/AGENTS.md).
-add_standalone_test(test_node_layout
-    SOURCES test_node_layout.cpp
-    LIBS simulator::node_graph_engine
-)
-
-# Direct coverage of the single physical-link rule shared by the canvas, project-load
-# restoration, and the test-flow runner. Standalone for the MinGW registration ceiling.
-add_standalone_test(test_graph_link_policy
-    SOURCES test_graph_link_policy.cpp
-    LIBS common
-)
 
 # Library parts report declared files that fail to load. Standalone for the MinGW-w64
 # registration ceiling.
@@ -310,12 +334,6 @@ add_standalone_test(test_adc_configuration
     SOURCES test_adc_configuration.cpp
     LIBS simulator::adc_engine simulator::node_graph_engine
 )
-# Standalone for the same MinGW-w64 registration-ceiling reason as
-# test_component_authoring: new TEST_CASEs must not join the main `tests` binary.
-add_standalone_test(test_pfb_filter_design
-    SOURCES test_pfb_filter_design.cpp
-    LIBS simulator::pfb_channelizer_engine simulator::node_graph_engine simulator::power_meter_engine
-)
 add_standalone_test(test_pfb_calculator
     SOURCES test_pfb_calculator.cpp
     LIBS simulator::app
@@ -349,22 +367,6 @@ add_standalone_test(test_issue45_extension_trust
     LIBS simulator::app
 )
 
-# Standalone sampling-ratio coverage stays outside tests.exe because of the
-# MinGW-w64 registration ceiling.
-add_standalone_test(test_pfb_sampling_ratio
-    SOURCES test_pfb_sampling_ratio.cpp
-    LIBS simulator::pfb_channelizer_engine simulator::node_graph_engine
-)
-
-# UI-free PFB channel view model: unit conversion, x/y mapping, tone visibility in the y range,
-# occupancy, the M=2048 overview, and the reset key. Standalone for the MinGW-w64 registration
-# ceiling (see tests/AGENTS.md).
-add_standalone_test(test_pfb_channel_view
-    SOURCES test_pfb_channel_view.cpp test_pfb_channel_view_tones.cpp test_pfb_channel_view_reset.cpp
-            test_pfb_channel_view_overview.cpp test_pfb_channel_view_layout.cpp
-    LIBS simulator::pfb_channelizer_engine simulator::node_graph_engine
-)
-
 # Standalone issue #87 coverage: the GUI-free test-flow harness (flow file
 # loading, parameter sweeps, metric capture, JSON export). Kept outside
 # tests.exe for the MinGW-w64 registration-ceiling reason above.
@@ -381,82 +383,6 @@ add_standalone_test(test_issue87_flow
 add_standalone_test(test_issue130_flow_indices
     SOURCES test_issue130_flow_indices.cpp
     LIBS simulator::test_flow simulator::signal_generator_engine
-)
-
-# Standalone coverage for the spectrum-display noise jitter: the cosmetic
-# noise-floor fluctuation must not move deterministic tone peaks. Kept outside
-# tests.exe for the MinGW-w64 registration-ceiling reason above.
-add_standalone_test(test_spectrum_jitter
-    SOURCES test_spectrum_jitter.cpp
-    LIBS simulator::spectrum_analyzer_engine
-)
-
-# Regression coverage for issue #293: the combined readout must resample traces
-# on different grids onto one axis instead of adding them by index.
-add_standalone_test(test_spectrum_combined_grid
-    SOURCES test_spectrum_combined_grid.cpp
-    LIBS simulator::spectrum_analyzer_engine
-)
-
-# Single-sided spectrum view: the negative-frequency half of a real-domain trace folds onto
-# the positive half (coherent tones, +3 dB merged noise), complex-baseband traces are unchanged,
-# and the readouts and hold modes follow the folded spectrum.
-add_standalone_test(test_spectrum_single_sided
-    SOURCES test_spectrum_single_sided.cpp
-    LIBS simulator::spectrum_analyzer_engine simulator::mixer_engine
-         simulator::signal_generator_engine simulator::node_graph_engine
-)
-
-# Single-sided view behaviour: complex-baseband traces stay unchanged, the readout and plot agree
-# on the folded spectrum, and the hold modes follow the mode in use.
-add_standalone_test(test_spectrum_single_sided_views
-    SOURCES test_spectrum_single_sided_views.cpp
-    LIBS simulator::spectrum_analyzer_engine
-)
-
-# Marker view-state coverage: nearest-bin readouts, delta arithmetic, per-marker
-# peak search, and the session token. The model is UI-free; widget presentation
-# is covered by test_ui. Standalone for the MinGW-w64 registration ceiling.
-add_standalone_test(test_spectrum_analyzer_markers
-    SOURCES test_spectrum_analyzer_markers.cpp
-    LIBS simulator::spectrum_analyzer_markers
-)
-
-add_standalone_test(test_spectrum_analyzer_marker_session
-    SOURCES test_spectrum_analyzer_marker_session.cpp
-    LIBS simulator::spectrum_analyzer_markers
-)
-
-# Measurement-source rules: probe selection identity across reordering, and the
-# hidden/removed fallback back to the all-visible readout. UI-free; the widget
-# presentation is covered by test_ui.
-add_standalone_test(test_spectrum_analyzer_measurement
-    SOURCES test_spectrum_analyzer_measurement.cpp
-    LIBS simulator::spectrum_analyzer_measurement
-)
-
-# Peak-table rules: strongest-first ordering, the five-row cap, deltas against the
-# strongest peak, and selection stepping. UI-free; test_ui drives the table.
-add_standalone_test(test_spectrum_analyzer_peak_table
-    SOURCES test_spectrum_analyzer_peak_table.cpp
-    LIBS simulator::spectrum_analyzer_peak_table
-)
-
-# Harmonic-measurement rules: the clear fundamental, a missing 2nd/3rd, an out-of-span and
-# an RBW-unresolved harmonic, a noise-only trace, and the marker fundamental. UI-free;
-# test_ui drives the panel.
-add_standalone_test(test_spectrum_analyzer_harmonics
-    SOURCES test_spectrum_analyzer_harmonics.cpp
-    LIBS simulator::spectrum_analyzer_harmonics
-)
-
-# IM3-measurement rules: two auto-detected tones and their products in dBc, the TOI
-# estimate, fewer than two tones, equal tones, out-of-span and noise-hidden products, the
-# RBW and grid unresolved cases, the marker pair, the real-domain mirror image, and
-# negative-frequency tones. UI-free; test_ui drives the panel.
-add_standalone_test(test_spectrum_analyzer_im3
-    SOURCES test_spectrum_analyzer_im3.cpp
-    LIBS simulator::spectrum_analyzer_im3
 )
 
 # Standalone issue #116 coverage: collapsed subcircuit blocks render from a
@@ -509,32 +435,6 @@ add_standalone_test(test_issue117_numeric_correctness
 add_standalone_test(test_issue130_extension_menu_labels
     SOURCES test_issue130_extension_menu_labels.cpp
     LIBS simulator::app
-)
-
-# Standalone coverage for the analyzer-owned strongest-tone SNR measurement:
-# RBW sensitivity, full stored tone power on real-domain and complex-baseband
-# spectra, the unavailable-input guards, and the read-only contract against the
-# render caches/trace history. Kept outside tests.exe for the MinGW-w64
-# registration-ceiling reason above.
-add_standalone_test(test_spectrum_analyzer_snr
-    SOURCES test_spectrum_analyzer_snr.cpp
-    LIBS simulator::spectrum_analyzer_engine
-)
-
-# Standalone coverage for issue #239: the RBW and VBW filters pass invalid widths
-# through and clamp very large width ratios before the int conversion. Kept
-# outside tests.exe for the MinGW-w64 registration-ceiling reason above.
-add_standalone_test(test_issue239_rbw_vbw_bounds
-    SOURCES test_issue239_rbw_vbw_bounds.cpp
-    LIBS simulator::spectrum_analyzer_engine
-)
-
-# Issue #271: a VBW window must not reduce a CW tone peak (tone level is set by
-# RBW; VBW smooths only the noise floor). Standalone for the MinGW-w64
-# registration-ceiling reason above.
-add_standalone_test(test_issue271_vbw_tone
-    SOURCES test_issue271_vbw_tone.cpp
-    LIBS simulator::spectrum_analyzer_engine
 )
 
 # Standalone app-level coverage for the node-hover SNR row: the onNodeHover
