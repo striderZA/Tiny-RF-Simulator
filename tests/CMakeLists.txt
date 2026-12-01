@@ -1,11 +1,12 @@
-# Pooled standalone test binaries.
+# Main `tests` binary plus the two pooled standalone test binaries.
 #
 # The MinGW-w64 Catch2 registration ceiling that once forced one executable per
 # feature no longer reproduces: verified 2026-12-01 on MinGW-w64 GCC 16.2.0, an
 # lld-linked and a GNU ld.bfd-linked `tests` binary both register and discover
-# all 606 TEST_CASEs of the main sources, far above the 227 floor that
-# MINGW_TEST_CASE_FLOOR guarded. Most former standalone executables are
-# consolidated into two pools:
+# every TEST_CASE of the main sources (301 registered cases; an older
+  # grep-based check counted tag lines, not case names),
+# far above the 227 floor that MINGW_TEST_CASE_FLOOR guarded. Former
+# standalone executables are consolidated into two pools:
 #
 #   test_pool_core - engine and service coverage that does not link simulator::app
 #   test_pool_app  - app-linked coverage; it constructs RfSimulatorApp, which
@@ -20,6 +21,67 @@
 # TEST_EXTERNAL_PROJECT_DATA_ONLY. Same-name TEST_CASE_METHOD fixtures in
 # different pool members were renamed with a per-file suffix (see the
 # *_<basename> types).
+
+# Pure-DSP engine libraries shared by the main `tests` binary and the
+# test_pool_core pooled binary.
+set(TEST_ENGINE_LIBS
+    common
+    simulator::signal_generator_engine
+    simulator::amplifier_engine
+    simulator::ideal_filter_engine
+    simulator::splitter_engine
+    simulator::mixer_engine
+    simulator::spectrum_analyzer_engine
+    simulator::touchstone_parser
+    simulator::adc_engine
+    simulator::node_graph_engine
+    simulator::coax_cable_engine
+    simulator::equalizer_engine
+    simulator::attenuator_engine
+    simulator::combiner_engine
+    simulator::pfb_channelizer_engine
+)
+
+set(TEST_SOURCES
+    test_main.cpp
+    test_node_graph_engine.cpp
+    test_touchstone.cpp
+    test_adc.cpp
+    test_pfb.cpp
+    test_pfb_channelizer_widget.cpp
+    test_bench_dsp.cpp
+    test_bench_groups.cpp
+    test_ideal_filter.cpp
+    test_component_registry.cpp
+    test_component_library.cpp
+    test_coax_cable_presets.cpp
+    test_coax_cable_engine.cpp
+    test_group.cpp
+    test_project_file.cpp
+    test_amplifier_sparam.cpp
+    test_ideal_filter_sparam.cpp
+    test_equalizer.cpp
+    test_nonlinear_p1db.cpp
+    test_amplifier_p1db.cpp
+    test_layout_manager.cpp
+)
+if(WIN32)
+    list(APPEND TEST_SOURCES test_session_state.cpp)
+endif()
+add_executable(tests ${TEST_SOURCES})
+
+target_link_libraries(tests PRIVATE
+    Catch2::Catch2WithMain
+    ${TEST_ENGINE_LIBS}
+    simulator::app
+    simulator::layout
+)
+target_compile_definitions(tests PRIVATE PROJECT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
+include(CTest)
+include(Catch)
+catch_discover_tests(tests)
+
 
 set(test_pool_core_SOURCES
     test_attenuator.cpp
