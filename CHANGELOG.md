@@ -10,7 +10,7 @@
 
 - **Receiver Requirements Overall can read Pass with SNR enabled** — the measured Overall used to stay Incomplete forever once an SNR limit was set, because the measured view has no SNR series. The measured Overall now covers gain, noise figure, output power and IIP3; an SNR limit shows **Budget prediction** on its measured row and is judged by the RF Budget prediction, which still includes SNR. A mode whose only limit is SNR still reads Incomplete.
 
-- **Single-sided noise folds to +3 dB on every grid** — in the Spectrum Analyzer's Single-sided view, a real-domain trace whose grid had no bin at −f kept its noise at the double-sided level, while its tones still folded to full level. A flat real noise floor now reads +3.01 dB single-sided on any grid, so a −73 dBm floor double-sided reads −70 dBm single-sided, and the trace, average noise, and Min/Max/Video Avg readouts all follow. Complex-baseband (ADC and PFB) traces are unchanged.
+- **Single-sided noise folds to +3 dB on grids with no negative bins** — in the Spectrum Analyzer's Single-sided view, a real-domain trace whose grid had no bin at −f kept its noise at the double-sided level, while its tones still folded to full level. Such a trace now reads +3.01 dB single-sided, as a flat real noise floor does on the default symmetric grid, and the trace, average noise, and Min/Max/Video Avg readouts all follow. The reported −73 dBm case has not been reproduced on a shipped chain, so this entry does not confirm it. Complex-baseband (ADC and PFB) traces are unchanged.
 
 ### Documentation
 
