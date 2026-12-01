@@ -10,8 +10,6 @@ sources:
     resource: repo://AGENTS.md
   - id: openwiki-source-3b7269741963097c808f1c17
     resource: repo://amplifier/src/amplifier_engine.cpp
-  - id: openwiki-source-5f1fbd4979e8254a53e79f25
-    resource: repo://app/src/app.cpp
   - id: openwiki-source-bc033392c5f8ce0dd75226a2
     resource: repo://app/src/circuit_runtime.cpp
   - id: openwiki-source-dd0234525c20fcc7f7d85a35
@@ -98,10 +96,10 @@ sources:
     resource: repo://tests/test_rf_switch.cpp
   - id: openwiki-source-e2bb8f29e378f71c1aa407c0
     resource: repo://tests/test_spectrum_jitter.cpp
-generated: { by: "omp", at: "2026-11-17T19:18:07.066Z" }
+generated: { by: "omp", at: "2026-12-01T04:18:05.717Z" }
 verified:
   - by: openwiki/0.7.2
-    at: 2026-11-17T19:18:07.066Z
+    at: 2026-12-01T04:18:05.717Z
 ---
 
 # RF Components — DSP Engines, Channelizers, and Instruments
