@@ -39,7 +39,7 @@ const std::vector<TutorialStep> steps = {
      TutorialTarget::NodeEditor},
     {"Align and Snap",
      "Select two or more nodes and right-click one of them for Align and Distribute to tidy the "
-     "layout. View > Snap to Grid makes dragged nodes land on the grid, and the right-click menu's "
+     "layout. Edit > Snap to Grid makes dragged nodes land on the grid, and the right-click menu's "
      "Snap selection to grid rounds the whole selection onto it.",
      TutorialTarget::NodeEditor},
     {"Author Library Parts",
