@@ -141,10 +141,12 @@ class RfSimulatorApp {
     // Settings > UI Font... toggles the font picker window.
     bool m_show_settings = false;
     SettingsPanelWidget m_settings_panel;
-    // Settings > Check for Updates... opens this window and starts a check.
+    // Help > Check for Updates... opens this window and starts a check.
     // Nothing checks on its own: no startup check and no timer.
     bool m_show_update_check = false;
     simulator::update_check::UpdateChecker m_update_checker{appVersion()};
+    // Help > About TRS... opens this window (version, git build hash, license).
+    bool m_show_about = false;
     // Installs a queued UI font choice. Call between frames, before ImGui::NewFrame. Returns true
     // when the UI font changed.
     bool applyPendingUiFont() { return m_ui_font.applyPending(); }
@@ -375,6 +377,7 @@ class RfSimulatorApp {
     // The Check for Updates window: status, release page, and the manual
     // re-check/close actions. Never starts a check by itself.
     void drawUpdateCheck();
+    void drawAbout();
     // The utility docking group's own top-level window ("Utility Space") with
     // its own dockspace. Views in the utility family open docked there by
     // default; View > Utility Space toggles the host.
