@@ -24,8 +24,6 @@ sources:
     resource: repo://CONTRIBUTING.md
   - id: openwiki-source-6236844d67c4b6a4f4573508
     resource: repo://layout/src/layout_manager.cpp
-  - id: openwiki-source-b743af9beec87baf3f8b50b3
-    resource: repo://scripts/AGENTS.md
   - id: openwiki-source-c5119c072dddff32b56e1e2e
     resource: repo://scripts/format.sh
   - id: openwiki-source-d86f2b14681b2024bcf52a41
@@ -40,10 +38,10 @@ sources:
     resource: repo://tests/CMakeLists.txt
   - id: openwiki-source-08f846c8582718824d718b09
     resource: repo://tutorial/src/tutorial_state.cpp
-generated: { by: "omp", at: "2026-11-17T19:18:07.066Z" }
+generated: { by: "omp", at: "2026-12-01T04:18:05.717Z" }
 verified:
   - by: openwiki/0.7.2
-    at: 2026-11-17T19:18:07.066Z
+    at: 2026-12-01T04:18:05.717Z
 ---
 
 # Build & Operations
