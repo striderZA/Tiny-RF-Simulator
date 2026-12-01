@@ -19,6 +19,7 @@
 #include "signal_generator_engine.h"
 #include <catch2/catch_test_macros.hpp>
 
+namespace {
 struct ImGuiFixture {
     ImGuiFixture() {
         ImGui::CreateContext();
@@ -31,6 +32,7 @@ struct ImGuiFixture {
         ImGui::DestroyContext();
     }
 };
+} // namespace
 
 TEST_CASE_METHOD(ImGuiFixture,
                  "Removing an upstream node immediately nulls downstream dangling input "

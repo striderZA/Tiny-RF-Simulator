@@ -20,6 +20,7 @@
 #include <system_error>
 #include <vector>
 
+namespace {
 struct ImGuiFixture {
     ImGuiFixture() {
         ImGui::CreateContext();
@@ -33,6 +34,7 @@ struct ImGuiFixture {
         ImGui::DestroyContext();
     }
 };
+} // namespace
 
 namespace fs = std::filesystem;
 

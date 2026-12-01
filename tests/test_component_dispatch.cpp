@@ -21,6 +21,7 @@
 #include <map>
 #include <string_view>
 
+namespace {
 struct ImGuiFixture {
     ImGuiFixture() {
         ImGui::CreateContext();
@@ -33,6 +34,7 @@ struct ImGuiFixture {
         ImGui::DestroyContext();
     }
 };
+} // namespace
 
 TEST_CASE_METHOD(ImGuiFixture, "Adding an Equalizer marks the project dirty (issue #51)",
                  "[dispatch][regression]") {

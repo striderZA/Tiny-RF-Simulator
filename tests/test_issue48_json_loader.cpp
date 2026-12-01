@@ -66,6 +66,7 @@ void writeText(const std::filesystem::path &path, std::string_view contents) {
 
 } // namespace
 
+namespace {
 struct ImGuiFixture {
     ImGuiFixture() {
         ImGui::CreateContext();
@@ -78,6 +79,7 @@ struct ImGuiFixture {
         ImGui::DestroyContext();
     }
 };
+} // namespace
 
 TEST_CASE_METHOD(ImGuiFixture, "Project loader skips malformed component and keeps valid siblings",
                  "[issue48][project]") {

@@ -26,6 +26,7 @@
 
 using Catch::Matchers::WithinAbs;
 
+namespace {
 struct ImGuiFixture {
     ImGuiFixture() {
         ImGui::CreateContext();
@@ -38,6 +39,7 @@ struct ImGuiFixture {
         ImGui::DestroyContext();
     }
 };
+} // namespace
 
 // Find a graph node's pin id by owning SignalNode and port.
 static int outputPinFor(const NodeGraphEngine &graph, SignalNode *node, int port) {

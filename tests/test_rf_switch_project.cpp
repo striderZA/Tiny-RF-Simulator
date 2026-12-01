@@ -25,6 +25,7 @@
 
 using Catch::Approx;
 
+namespace {
 struct ImGuiFixture {
     ImGuiFixture() {
         ImGui::CreateContext();
@@ -37,6 +38,7 @@ struct ImGuiFixture {
         ImGui::DestroyContext();
     }
 };
+} // namespace
 
 TEST_CASE_METHOD(ImGuiFixture, "Round-trip: SPDT switch params and its T2 link survive save/load",
                  "[project_file][rf_switch]") {

@@ -19,6 +19,7 @@
 
 using nlohmann::json;
 
+namespace {
 struct ImGuiFixture {
     ImGuiFixture() {
         ImGui::CreateContext();
@@ -31,6 +32,7 @@ struct ImGuiFixture {
         ImGui::DestroyContext();
     }
 };
+} // namespace
 
 namespace {
 std::filesystem::path tempPath(const std::string &suffix) {
