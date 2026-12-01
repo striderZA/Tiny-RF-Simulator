@@ -26,10 +26,6 @@ The window reports one of these results:
 
 The check needs `curl` or `wget` on `PATH`. If neither is installed, the window says so instead of failing silently.
 
-## About
-
-**Help > About TRS...** opens the About window: the app name, the version with the git build hash, and the license (Apache License 2.0). **Copy version** copies the version label, so it can be pasted into an issue report.
-
 ### Install an update with the script
 
 The app never downloads or installs anything itself. To replace the installed copy, download the new release archive from the release page and unpack it over the old files, or run the update script from a checkout of the repository:
@@ -53,6 +49,10 @@ The script uses only the tools the release process already assumes: `curl` or `w
 - prints the version installed, the files replaced, and how to roll back.
 
 Use `--dry-run` to download and verify without changing anything, and `--no-running-check` to skip the Windows running-app check. The previous files stay in the backup folder until you delete it; to roll back, move them back over the new files.
+
+## About
+
+**Help > About TRS...** opens the About window: the app name, the version with the git build hash, and the license (Apache License 2.0). **Copy version** copies the version label, so it can be pasted into an issue report.
 
 ## Choose a UI font
 

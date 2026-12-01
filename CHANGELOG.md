@@ -2,6 +2,8 @@
 
 ### Added
 
+- **Help > About TRS... window and Check for Updates moved to Help** — a new About window shows the app name, the version with the git build hash, and the license (Apache License 2.0), with a **Copy version** button. The update check moved from Settings to **Help > Check for Updates...**; nothing else in the menus changed.
+
 - **Projects can hold several node graphs and save as one file** — adding a second graph (Add in the graph bar) no longer blocks saving: the project now writes version 2 of the file format, which stores every graph as a named record plus which graph is active. Receiver requirements and the RF budget stay shared across graphs. A project with one default graph still saves exactly as before; a renamed single graph or several graphs save in the new format. Version 2 files load in this version, and older releases refuse them with a clear message instead of silently loading an empty project.
 
 ### Fixed
