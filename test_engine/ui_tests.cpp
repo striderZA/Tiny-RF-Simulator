@@ -29,6 +29,7 @@
 #include <fstream>
 #include <functional>
 #include <imnodes.h>
+#include <set>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -803,6 +804,14 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     t = IM_REGISTER_TEST(e, "rf_simulator", "edit_menu_node_commands");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         NodeGraphWidget &widget = s_app->testGraphWidget();
+        // Components already on the shared fixture are not this test's; the teardown keeps
+        // them and removes only what this case created.
+        const std::set<int> pre_existing = [&] {
+            std::set<int> ids;
+            for (auto *engine : s_app->testComponents().all())
+                ids.insert(engine->graphNodeId());
+            return ids;
+        }();
         IComponentEngine *component = s_app->testCreateComponent("amplifier", 9912);
         IM_CHECK(component != nullptr);
         if (!component)
@@ -860,6 +869,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             ctx->ItemClick(duplicate_item.ID);
         ctx->Yield(2);
         IM_CHECK_EQ(s_app->testComponents().size(), size_before_duplicate + 1);
+        IM_CHECK_EQ(s_app->testEditorCommands().undoLabel(), "Duplicate Amplifier 9912");
 
         // Select All selects both nodes through the menu, and aligning them clears the
         // layout message (a two-node selection is refuse-free only when both are expanded).
@@ -911,15 +921,16 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(2);
         IM_CHECK(widget.layoutMessage().empty());
 
-        // Clean up: remove the duplicate (its id appeared with the click), then the two
-        // created originals. The suite's seeded nodes stay untouched.
-        const std::set<int> kept = {node, other_node, 1, 2};
-        std::vector<int> copies;
+        // Clean up: remove what this case created — the duplicate, then the two originals.
+        // Pre-existing fixture components stay untouched.
+        std::vector<int> created;
         for (auto *engine : s_app->testComponents().all()) {
-            if (!kept.count(engine->graphNodeId()))
-                copies.push_back(engine->graphNodeId());
+            if (!pre_existing.count(engine->graphNodeId()))
+                created.push_back(engine->graphNodeId());
         }
-        for (int id : copies) {
+        for (int id : created) {
+            if (id == node || id == other_node)
+                continue;
             IM_CHECK(s_app->testRemoveComponent(id));
             ctx->Yield(1);
         }
