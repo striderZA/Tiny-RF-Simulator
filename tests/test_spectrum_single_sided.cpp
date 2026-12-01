@@ -1,3 +1,6 @@
+#include "mixer_engine.h"
+#include "node_graph_engine.h"
+#include "signal_generator_engine.h"
 #include "spectrum_single_sided_test_support.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -185,5 +188,61 @@ TEST_CASE("SpectrumAnalyzer single-sided: a -73 dBm real noise floor folds to -7
     }
     SECTION("on a grid with no negative bins the bin's own density stands in for its mirror") {
         checkNoiseFold(makeSpsPositiveNoiseSpectrum(density), 2e9, -73.0);
+    }
+}
+
+TEST_CASE("SpectrumAnalyzer single-sided: a real noise bin with an empty mirror folds +3 dB",
+          "[spectrum][single_sided][noise]") {
+    // The -f bins carry no noise, as a mixer output does on its current grid. Real noise is
+    // symmetric, so the folded +f bin still reads its double-sided level plus 3 dB.
+    Spectrum spec = makeSpsSpectrum(kSpsNoiseDensity_W_per_Hz, false);
+    for (size_t i = 0; i < spec.frequencies.size(); ++i) {
+        if (spec.frequencies[i] < 0.0)
+            spec.noise_total_W[i] = 0.0;
+    }
+    const std::vector<const Spectrum *> specs = {&spec};
+
+    SpectrumAnalyzerEngine sa;
+    configureSpsDeterministic(sa, SpectrumSides::DoubleSided);
+    const SpsReadout doubled = spsReadoutOf(sa, specs);
+    const double double_at_100MHz = spsValueNear(doubled.axis, doubled.dBm, 100e6);
+
+    configureSpsDeterministic(sa, SpectrumSides::SingleSided);
+    const SpsReadout folded = spsReadoutOf(sa, specs);
+    CHECK(spsValueNear(folded.axis, folded.dBm, 100e6) - double_at_100MHz ==
+          Approx(3.0103).margin(0.05));
+}
+
+// Generator -> mixer: the chain that reported the bug. The mixer's output noise is not symmetric
+// about 0 Hz, so the fold must add +3 dB at each probed bin on that output, not depend on its
+// -f bins. The mixer's own added noise is zeroed (NF 0 dB) so the fold alone is measured.
+static void checkMixerChainFold(double lo_Hz, double probe_Hz) {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(0, graph);
+    gen.update(0.0);
+    MixerEngine mixer(1, graph);
+    mixer.setLoFreq_Hz(lo_Hz);
+    mixer.setNF_dB(0.0);
+    mixer.node().inputs[0] = &gen.node().outputs[0];
+    mixer.update(0.0);
+    const std::vector<const Spectrum *> specs = {&mixer.node().outputs[0]};
+
+    SpectrumAnalyzerEngine sa;
+    configureSpsDeterministic(sa, SpectrumSides::DoubleSided);
+    const SpsReadout doubled = spsReadoutOf(sa, specs);
+    const double double_dBm = spsValueNear(doubled.axis, doubled.dBm, probe_Hz);
+    REQUIRE(double_dBm > -170.0);
+
+    configureSpsDeterministic(sa, SpectrumSides::SingleSided);
+    const SpsReadout folded = spsReadoutOf(sa, specs);
+    CHECK(spsValueNear(folded.axis, folded.dBm, probe_Hz) - double_dBm ==
+          Approx(3.0103).margin(0.05));
+}
+
+TEST_CASE("SpectrumAnalyzer single-sided: a generator-to-mixer chain folds +3 dB per bin",
+          "[spectrum][single_sided][noise][chain]") {
+    SECTION("LO 1 GHz, a bin at +5 GHz (both sidebands in band)") { checkMixerChainFold(1e9, 5e9); }
+    SECTION("LO 15 GHz, a bin at +10 GHz (the image at -10 GHz was empty before the fix)") {
+        checkMixerChainFold(15e9, 10e9);
     }
 }

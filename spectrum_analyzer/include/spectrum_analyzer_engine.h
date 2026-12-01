@@ -145,8 +145,8 @@ class SpectrumAnalyzerEngine {
     // Double-sided and complex-baseband spectra use their own grid and binPowerComponents(). In
     // single-sided mode a real-domain spectrum folds: each tone moves to +|f| with its phase
     // conjugated for f < 0, at full power, and tones at one |f| add as phasors; each non-negative
-    // bin adds its mirror bin's noise, or its own density when the grid has no bin at -f (real
-    // noise is symmetric), so a flat real floor reads +3 dB.
+    // bin reads twice its own noise density (real noise is symmetric, so the -f bin is not read),
+    // which is +3 dB over its double-sided reading whatever the grid holds at -f.
     struct SpectrumComponents {
         std::vector<double> freqs;
         std::vector<double> noise_W;

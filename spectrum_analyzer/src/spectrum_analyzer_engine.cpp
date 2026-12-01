@@ -227,10 +227,11 @@ SpectrumAnalyzerEngine::spectrumComponents(const Spectrum &spec) const {
         return out;
     }
 
-    // Noise: each non-negative bin adds the noise of its mirror bin at -f. Real noise is
-    // symmetric, so when the grid has no bin at -f the bin's own density stands in for it. The
-    // two bins' powers add: +3 dB on a flat real floor. 0 Hz has no mirror distinct from itself,
-    // so it is not doubled.
+    // Noise: real-domain noise is symmetric about 0 Hz, so the density at -f equals the density at
+    // +f. Each non-negative bin therefore folds to twice its own density: +3.01 dB over the
+    // double-sided reading at that bin. The -f bin is not read, so a producer whose negative bins
+    // are empty or asymmetric (the mixer's current output) still folds +3 dB. 0 Hz has no distinct
+    // mirror and is not doubled.
     const std::vector<double> &src = spec.frequencies;
     const double src_bin_width = gridBinWidth(src);
     const std::vector<double> src_noise_W = noiseBinsW(spec, src_bin_width);
@@ -238,15 +239,8 @@ SpectrumAnalyzerEngine::spectrumComponents(const Spectrum &spec) const {
     const size_t first = src.size() - out.freqs.size();
     out.noise_W.assign(out.freqs.size(), 0.0);
     for (size_t j = 0; j < out.freqs.size(); ++j) {
-        double noise = src_noise_W[first + j];
-        const double f = out.freqs[j];
-        if (f > 0.0) {
-            const double mirror_W = withinGrid(src, src_bin_width, -f)
-                                        ? src_noise_W[nearestGridIndex(src, -f)]
-                                        : src_noise_W[first + j];
-            noise += mirror_W;
-        }
-        out.noise_W[j] = noise;
+        const double own_W = src_noise_W[first + j];
+        out.noise_W[j] = out.freqs[j] > 0.0 ? 2.0 * own_W : own_W;
     }
 
     // Tones: a real tone at -f is the cosine at +f with its phase negated, so fold each to +|f|
