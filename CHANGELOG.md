@@ -20,6 +20,8 @@
 
 - **RF Budget cascade shows the input level and SNR bandwidth** — a line under the Cascade selectors states the active mode's input level and SNR bandwidth. Without an input level the line reads amber and says output power and SNR are not predicted.
 
+- **File > Open Recent and Close Project** — **File > Open Recent** lists the last 10 distinct project paths, newest first. Saving or loading a project moves its path to the top, and an entry whose file has gone is removed when it fails to load. **File > Close Project** (Ctrl+W) returns to an untitled project after the usual unsaved-changes check, so a later Save asks for a new path instead of writing to the closed file. The list is remembered between runs on Windows.
+
 ### Changed
 
 - **Node connectors sit on the RF body's axis** — a plain node's input and output connectors now sit on the centre line of its body, drawn as rings at the node edges, instead of in the rows below the body. Two connectors on one side split the body height evenly. Port labels sit inside the body beside the symbol, and the node keeps its width. Collapsed group blocks keep their pin rows.

@@ -6377,8 +6377,10 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(3);
         ctx->SetRef("##MainMenuBar");
         // ImGuiTestRef holds the pointer, not the string, so the ref string
-        // must outlive the call. The item ID carries the per-index suffix.
-        const std::string menu_ref = "File/Open Recent/" + path + "###recent_0";
+        // must outlive the call. The test engine splits a menu path on '/', and
+        // the entry's label is the full path, which has '/' separators on Linux,
+        // so the entry is addressed by its ID suffix alone.
+        const std::string menu_ref = "File/Open Recent/###recent_0";
         ctx->MenuClick(menu_ref.c_str());
         ctx->SetRef("");
         ctx->Yield(3);
