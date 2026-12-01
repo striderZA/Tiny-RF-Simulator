@@ -156,6 +156,45 @@ TEST_CASE_METHOD(ImGuiFixture, "Open Recent holds at most kMaxRecentProjects pat
 }
 
 // ---------------------------------------------------------------------------
+// A dead path (a file that no longer exists) is pruned from the recent list
+// when a click loads it, so it does not stay clickable forever. The failed
+// load leaves the live circuit intact (issue #113: no path reset on a clean
+// file-open failure), so nothing else moves.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture, "a dead Open Recent path is pruned when clicked",
+                 "[recent_files][project]") {
+    TempTree tree("prune");
+    RfSimulatorApp app;
+    app.testResetRecentProjects();
+    const auto live = tree.file("live.rfsim");
+    const auto dead = tree.file("dead.rfsim");
+
+    REQUIRE(app.saveProject(dead.string()));
+    REQUIRE(app.saveProject(live.string()));
+    REQUIRE(app.recentProjects().size() == 2);
+    // The list entry outlives the file: remove it from disk so the click hits
+    // a genuinely missing project file.
+    std::error_code ec;
+    fs::remove(dead, ec);
+    REQUIRE_FALSE(fs::exists(dead));
+
+    app.newProject();
+    REQUIRE_FALSE(app.loadRecentProject(dead.string()));
+    REQUIRE(app.recentProjects().size() == 1);
+    REQUIRE(app.recentProjects()[0] == live.string());
+    REQUIRE(app.m_current_project_path.empty()); // live circuit untouched
+    REQUIRE(app.componentCount() == 0);
+    REQUIRE_FALSE(app.isDirty());
+
+    // The pruned entry is also gone after a restart (Windows persistence).
+#ifdef _WIN32
+    RfSimulatorApp restarted;
+    REQUIRE(restarted.recentProjects().size() == 1);
+    REQUIRE(restarted.recentProjects()[0] == live.string());
+#endif
+}
+
+// ---------------------------------------------------------------------------
 // Close Project returns to untitled and drops the save path, so a later
 // Ctrl+S cannot write the previous file (issue #113 policy).
 // ---------------------------------------------------------------------------

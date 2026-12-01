@@ -1446,6 +1446,26 @@ void RfSimulatorApp::noteRecentProject(const std::string &path) {
     m_state.save("RecentFiles", ("File" + std::to_string(m_recent_projects.size())).c_str(), "");
 }
 
+bool RfSimulatorApp::loadRecentProject(const std::string &path) {
+    if (loadProject(path))
+        return true;
+    // The failed load left the live circuit and its own path intact, so only
+    // the dead recent entry goes. Re-persist through noteRecentProject() with
+    // the entry erased from the in-memory list.
+    for (std::size_t i = 0; i < m_recent_projects.size(); ++i) {
+        if (m_recent_projects[i] == path) {
+            m_recent_projects.erase(m_recent_projects.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    }
+    for (std::size_t i = 0; i < m_recent_projects.size(); ++i) {
+        m_state.save("RecentFiles", ("File" + std::to_string(i)).c_str(),
+                     m_recent_projects[i].c_str());
+    }
+    m_state.save("RecentFiles", ("File" + std::to_string(m_recent_projects.size())).c_str(), "");
+    return false;
+}
+
 void RfSimulatorApp::testResetRecentProjects() {
     for (std::size_t i = 0; i < kMaxRecentProjects; ++i)
         m_state.save("RecentFiles", ("File" + std::to_string(i)).c_str(), "");
@@ -2179,7 +2199,7 @@ void RfSimulatorApp::draw_ui() {
                             m_pending_action = PendingAction::OpenRecent;
                             m_show_unsaved_dialog = true;
                         } else
-                            loadProject(path);
+                            loadRecentProject(path);
                     }
                 }
                 ImGui::EndMenu();
@@ -2533,7 +2553,7 @@ void RfSimulatorApp::draw_ui() {
                     openFileDialog();
                     break;
                 case PendingAction::OpenRecent:
-                    loadProject(m_pending_recent);
+                    loadRecentProject(m_pending_recent);
                     break;
                 case PendingAction::Close:
                     closeProject();
@@ -2571,7 +2591,7 @@ void RfSimulatorApp::draw_ui() {
                 openFileDialog();
                 break;
             case PendingAction::OpenRecent:
-                loadProject(m_pending_recent);
+                loadRecentProject(m_pending_recent);
                 break;
             case PendingAction::Close:
                 closeProject();

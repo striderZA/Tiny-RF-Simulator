@@ -179,6 +179,7 @@ Application orchestration and UI for the simulator, including the app-bound proj
 - Put new user-level project edits in `EditorCommands`; synchronize component-bound views through the component-change path, not component-type branches at individual create/remove/load sites.
 
 ## Verification
+- `tests/test_recent_files_close_project.cpp` — TRS-18: Open Recent de-duplication and reordering on save/load, the `kMaxRecentProjects` cap, the restart round trip and dead-path prune (Windows-only cases), and Close Project clearing the save target so a later Ctrl+S cannot reach the previous file. `test_engine/ui_tests.cpp` — `file_menu_open_recent_loads_entry` drives the real File > Open Recent menu and asserts a click loads the saved project.
 - `tests/test_component_dispatch.cpp` — component registry and inspector drawer consistency.
 - `tests/test_component_authoring.cpp` — component authoring and ideal-filter cutoff validation.
 - `tests/test_issue182_bounded_inputs.cpp` — bounded numeric input display and edit behavior.

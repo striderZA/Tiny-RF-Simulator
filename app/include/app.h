@@ -316,6 +316,10 @@ class RfSimulatorApp {
     // kMaxRecentProjects, and persists it. saveProject() and loadProject()
     // call it on success.
     void noteRecentProject(const std::string &path);
+    // Loads a path chosen from File > Open Recent. A failed load keeps the
+    // live circuit intact, and the dead path is pruned from the list (and
+    // persisted) so a missing file does not stay clickable forever.
+    bool loadRecentProject(const std::string &path);
     // Test seam: empties the recent list and erases its SessionState keys, so
     // a case starts from a known list instead of the exe-relative app.ini a
     // prior run left behind.
