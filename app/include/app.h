@@ -384,6 +384,9 @@ class RfSimulatorApp {
     // its own dockspace. Views in the utility family open docked there by
     // default; View > Utility Space toggles the host.
     void drawUtilitySpace();
+    // Rebuilds the main dockspace as the first-run factory layout
+    // (View > Layout > Reset Layout).
+    void resetDockLayout();
     // Set once the never-placed utility views have been docked into the
     // group; a view the user has already placed keeps its own settings.
     bool m_utility_layout_seeded = false;
