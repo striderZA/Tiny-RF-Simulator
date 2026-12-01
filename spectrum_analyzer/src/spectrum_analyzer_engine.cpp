@@ -227,9 +227,10 @@ SpectrumAnalyzerEngine::spectrumComponents(const Spectrum &spec) const {
         return out;
     }
 
-    // Noise: each non-negative bin adds the noise of its mirror bin at -f. The two bins carry
-    // independent noise, so their powers add: +3 dB on a flat real floor. 0 Hz has no mirror
-    // distinct from itself and is not doubled.
+    // Noise: each non-negative bin adds the noise of its mirror bin at -f. Real noise is
+    // symmetric, so when the grid has no bin at -f the bin's own density stands in for it. The
+    // two bins' powers add: +3 dB on a flat real floor. 0 Hz has no mirror distinct from itself,
+    // so it is not doubled.
     const std::vector<double> &src = spec.frequencies;
     const double src_bin_width = gridBinWidth(src);
     const std::vector<double> src_noise_W = noiseBinsW(spec, src_bin_width);
@@ -239,8 +240,11 @@ SpectrumAnalyzerEngine::spectrumComponents(const Spectrum &spec) const {
     for (size_t j = 0; j < out.freqs.size(); ++j) {
         double noise = src_noise_W[first + j];
         const double f = out.freqs[j];
-        if (f > 0.0 && withinGrid(src, src_bin_width, -f)) {
-            noise += src_noise_W[nearestGridIndex(src, -f)];
+        if (f > 0.0) {
+            const double mirror_W = withinGrid(src, src_bin_width, -f)
+                                        ? src_noise_W[nearestGridIndex(src, -f)]
+                                        : src_noise_W[first + j];
+            noise += mirror_W;
         }
         out.noise_W[j] = noise;
     }

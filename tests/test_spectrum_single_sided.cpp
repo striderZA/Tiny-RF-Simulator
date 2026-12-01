@@ -134,3 +134,56 @@ TEST_CASE("SpectrumAnalyzer single-sided: a tone within one bin of 0 Hz lands in
     const SpsReadout r = spsReadoutOf(sa, {&spec});
     CHECK(spsValueNear(r.axis, r.dBm, 0.0) == Approx(-3.0).margin(0.05));
 }
+
+// Analyzer power of a flat real noise floor is density times RBW, so this density reads dBm
+// double-sided at the given RBW.
+static double spsDensityForDbm(double dBm, double rbw_Hz) {
+    return std::pow(10.0, (dBm - 30.0) / 10.0) / rbw_Hz;
+}
+
+// Real-domain noise on a grid with no negative bins, so no bin mirrors a positive one.
+static Spectrum makeSpsPositiveNoiseSpectrum(double noise_density) {
+    Spectrum spec;
+    spec.frequencies.resize(201);
+    for (size_t i = 0; i < spec.frequencies.size(); ++i)
+        spec.frequencies[i] = 1e9 + static_cast<double>(i) * kSpsBin_Hz;
+    spec.noise_total_W.assign(spec.frequencies.size(), noise_density);
+    spec.generation = 1;
+    return spec;
+}
+
+// Analyzer defaults (RBW 50 MHz, VBW 25 MHz, jitter off). A flat real noise floor reads the
+// same level double-sided, then +3.01 dB single-sided, on every readout path.
+static void checkNoiseFold(const Spectrum &spec, double probe_Hz, double doubled_dBm) {
+    SpectrumAnalyzerEngine sa;
+    sa.setNoiseJitterEnabled(false);
+    const std::vector<const Spectrum *> specs = {&spec};
+
+    sa.setSpectrumSides(SpectrumSides::DoubleSided);
+    const SpsReadout doubled = spsReadoutOf(sa, specs);
+    CHECK(spsValueNear(doubled.axis, doubled.dBm, probe_Hz) == Approx(doubled_dBm).margin(0.05));
+
+    sa.setSpectrumSides(SpectrumSides::SingleSided);
+    const double folded_dBm = doubled_dBm + 3.0103;
+    const std::vector<double> plotted = sa.renderSpectrum(spec);
+    const std::vector<double> plot_axis = sa.displayFrequencies(spec);
+    CHECK(spsValueNear(plot_axis, plotted, probe_Hz) == Approx(folded_dBm).margin(0.05));
+    CHECK(sa.computeAverageNoiseLevel(specs) == Approx(folded_dBm).margin(0.05));
+    for (TraceMode mode :
+         {TraceMode::ClearWrite, TraceMode::MaxHold, TraceMode::MinHold, TraceMode::VideoAverage}) {
+        sa.setTraceMode(mode);
+        const SpsReadout readout = spsReadoutOf(sa, specs);
+        CHECK(spsValueNear(readout.axis, readout.dBm, probe_Hz) == Approx(folded_dBm).margin(0.05));
+    }
+}
+
+TEST_CASE("SpectrumAnalyzer single-sided: a -73 dBm real noise floor folds to -70 dBm",
+          "[spectrum][single_sided][noise]") {
+    const double density = spsDensityForDbm(-73.0, DEFAULT_RBW);
+    SECTION("on the symmetric production grid the mirror bin supplies the second half") {
+        checkNoiseFold(makeSpsSpectrum(density, false), 100e6, -73.0);
+    }
+    SECTION("on a grid with no negative bins the bin's own density stands in for its mirror") {
+        checkNoiseFold(makeSpsPositiveNoiseSpectrum(density), 2e9, -73.0);
+    }
+}
