@@ -31,7 +31,7 @@ if(WIN32)
 endif()
 
 # Pure-DSP engine libraries shared by the main `tests` binary and the
-# standalone test_signal_domain executable.
+# test_signal_domain group.
 set(TEST_ENGINE_LIBS
     common
     simulator::signal_generator_engine
@@ -73,6 +73,42 @@ function(add_standalone_test NAME)
     target_compile_definitions(${NAME} PRIVATE PROJECT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME ${NAME} COMMAND ${NAME} ${ARG_ARGS} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endfunction()
+
+
+# Opt-in M=2048 PFB recompute benchmark (issue #130). Built only on request
+# (`--target bench_pfb_large`) and not registered with CTest: a K=64 recompute
+# takes seconds, which would dominate the required check.
+add_executable(bench_pfb_large EXCLUDE_FROM_ALL bench_pfb_large.cpp)
+target_link_libraries(bench_pfb_large PRIVATE
+    simulator::pfb_channelizer_engine simulator::node_graph_engine Catch2::Catch2WithMain)
+
+# ---------------------------------------------------------------------------
+# App-linked groups (RfSimulatorApp, ImGui, or app-level panels)
+# ---------------------------------------------------------------------------
+
+# The git-status hang helper is a deterministic slow child process for test_git_status.
+add_executable(test_git_status_hanging_git test_git_status_hanging_git.cpp)
+
+# Project file load, save, and containment; the Git status of the project directory.
+# test_path_containment.cpp carries both the containment cases and the external project data cases.
+add_standalone_test(test_project
+    SOURCES test_issue113_project_load.cpp
+            test_recent_files_close_project.cpp
+            test_project_json.cpp
+            test_issue48_json_loader.cpp
+            test_issue77_save_failure.cpp
+            test_issue224_project_temp_links.cpp
+            test_issue78_multi_output.cpp
+            test_rf_switch_project.cpp
+            test_path_containment.cpp
+            test_git_status.cpp
+    LIBS simulator::app simulator::touchstone_parser
+)
+target_compile_definitions(test_project PRIVATE
+    GIT_STATUS_HANG_HELPER="$<TARGET_FILE:test_git_status_hanging_git>"
+)
+add_dependencies(test_project test_git_status_hanging_git)
+set_tests_properties(test_project PROPERTIES RUN_SERIAL TRUE)
 
 if(WIN32)
     add_standalone_test(test_session_state_unicode
@@ -197,16 +233,6 @@ add_standalone_test(test_rf_switch
     LIBS simulator::rf_switch_engine simulator::node_graph_engine
 )
 
-# Project-file round trip for the SPDT switch: covers the registry
-# project_type lookup, the serializer, and the restoration of a link on the
-# switch's second output pin (T2), none of which the engine-level
-# test_rf_switch case can reach. Kept outside tests.exe for the MinGW-w64
-# registration-ceiling reason above.
-add_standalone_test(test_rf_switch_project
-    SOURCES test_rf_switch_project.cpp
-    LIBS simulator::app
-)
-
 add_standalone_test(test_rf_switch_2to1
     SOURCES test_rf_switch_2to1.cpp
     LIBS simulator::rf_switch_2to1_engine simulator::node_graph_engine
@@ -224,12 +250,12 @@ add_standalone_test(test_network_analyzer
          simulator::app
 )
 
+set_tests_properties(test_network_analyzer PROPERTIES RUN_SERIAL TRUE)
+
 add_standalone_test(test_sweep_response
     SOURCES test_sweep_response.cpp
     LIBS simulator::network_analyzer_engine
 )
-
-set_tests_properties(test_network_analyzer PROPERTIES RUN_SERIAL TRUE)
 add_standalone_test(test_power_meter
     SOURCES test_power_meter.cpp
     LIBS simulator::power_meter_engine
@@ -313,31 +339,6 @@ add_standalone_test(test_signal_generator_noise
     SOURCES test_signal_generator_noise.cpp
     LIBS simulator::signal_generator_engine simulator::node_graph_engine
 )
-
-# Standalone for S-param path containment, external project RF data round trips,
-# touchstone parser guards, and component-authoring filename checks. Kept outside
-# tests.exe for the MinGW registration ceiling.
-add_standalone_test(test_path_containment
-    SOURCES test_path_containment.cpp
-    LIBS simulator::app simulator::touchstone_parser
-)
-set_tests_properties(test_path_containment PROPERTIES RUN_SERIAL TRUE)
-# Separate target keeps the newly added project-data cases below MinGW's per-binary
-# Catch2 registration ceiling while retaining the existing containment suite.
-add_standalone_test(test_external_project_data
-    SOURCES test_path_containment.cpp
-    LIBS simulator::app simulator::touchstone_parser
-)
-target_compile_definitions(test_external_project_data PRIVATE TEST_EXTERNAL_PROJECT_DATA_ONLY=1)
-set_tests_properties(test_external_project_data PROPERTIES RUN_SERIAL TRUE)
-
-# Standalone issue #48 coverage for malformed-but-valid project and component
-# library JSON. Kept outside tests.exe because MinGW silently drops registrations
-# beyond its test ceiling.
-add_standalone_test(test_issue48_json_loader
-    SOURCES test_issue48_json_loader.cpp
-    LIBS simulator::app
-)
 # Issue #200 app-level swap side effects: the Network Analyzer and Power Meter pins follow the
 # successor, and a PFB keeps its PFB Channels visibility. Constructs RfSimulatorApp, which
 # writes the shared exe-relative app.ini, so run it serially.
@@ -356,12 +357,6 @@ add_standalone_test(test_pfb_filter_design
     SOURCES test_pfb_filter_design.cpp
     LIBS simulator::pfb_channelizer_engine simulator::node_graph_engine simulator::power_meter_engine
 )
-# Opt-in M=2048 PFB recompute benchmark (issue #130). Built only on request
-# (`--target bench_pfb_large`) and not registered with CTest: a K=64 recompute
-# takes seconds, which would dominate the required check.
-add_executable(bench_pfb_large EXCLUDE_FROM_ALL bench_pfb_large.cpp)
-target_link_libraries(bench_pfb_large PRIVATE
-    simulator::pfb_channelizer_engine simulator::node_graph_engine Catch2::Catch2WithMain)
 add_standalone_test(test_pfb_calculator
     SOURCES test_pfb_calculator.cpp
     LIBS simulator::app
@@ -373,28 +368,6 @@ add_standalone_test(test_pfb_calculator
 # MinGW-w64 registration-ceiling reason above.
 add_standalone_test(test_issue79_component_validation
     SOURCES test_issue79_component_validation.cpp
-    LIBS simulator::app
-)
-# Standalone issue #77 coverage: a failed save (unwritable target path) must
-# not clear the project's dirty state or replace the current path. Kept
-# outside tests.exe for the MinGW-w64 registration-ceiling reason above.
-add_standalone_test(test_issue77_save_failure
-    SOURCES test_issue77_save_failure.cpp
-    LIBS simulator::app
-)
-# Standalone issue #224 regression tests: project save refuses temp-path links
-# without modifying their victims; kept outside tests.exe for the MinGW ceiling.
-add_standalone_test(test_issue224_project_temp_links
-    SOURCES test_issue224_project_temp_links.cpp
-    LIBS simulator::app
-)
-set_tests_properties(test_issue224_project_temp_links PROPERTIES RUN_SERIAL TRUE)
-
-# Standalone issue #78 coverage: splitter/PFB multi-output pin API reporting
-# and OUT2 link/probe project round trips. Kept outside tests.exe for the
-# MinGW-w64 registration-ceiling reason above.
-add_standalone_test(test_issue78_multi_output
-    SOURCES test_issue78_multi_output.cpp
     LIBS simulator::app
 )
 
@@ -416,14 +389,6 @@ add_standalone_test(test_issue45_extension_trust
     SOURCES test_issue45_extension_trust.cpp
     LIBS simulator::app
 )
-
-# Both targets construct RfSimulatorApp, which writes executable-relative
-# app.ini on destruction and uses the executable-relative extension trust
-# store unless a test redirects it. Keep them serialized; source-tree built-in
-# discovery roots are injectable and fixture writes use each process's temp root.
-# Per-invocation workspaces under <temp>/rf-sim-extension-run are not shared.
-set_tests_properties(test_extensions test_issue45_extension_trust
-                     PROPERTIES RUN_SERIAL TRUE)
 
 # Standalone sampling-ratio coverage stays outside tests.exe because of the
 # MinGW-w64 registration ceiling.
@@ -534,30 +499,6 @@ add_standalone_test(test_spectrum_analyzer_im3
     SOURCES test_spectrum_analyzer_im3.cpp
     LIBS simulator::spectrum_analyzer_im3
 )
-
-# Regression coverage for issue #113 (failed-load save-target leak, malformed
-# window_state/graph_state guards, atomic save). Kept outside tests.exe for the
-# MinGW-w64 registration-ceiling reason above.
-add_standalone_test(test_issue113_project_load
-    SOURCES test_issue113_project_load.cpp
-    LIBS simulator::app
-)
-# Constructs RfSimulatorApp, which writes the shared exe-relative app.ini, so run it serially.
-set_tests_properties(test_issue113_project_load PROPERTIES RUN_SERIAL TRUE)
-
-# TRS-18: Open Recent persistence and Close Project save-target safety. Standalone for
-# the same exe-relative app.ini and MinGW registration-ceiling reasons as issue #113.
-add_standalone_test(test_recent_files_close_project
-    SOURCES test_recent_files_close_project.cpp
-    LIBS simulator::app
-)
-set_tests_properties(test_recent_files_close_project PROPERTIES RUN_SERIAL TRUE)
-# Standalone serializer JSON transformation coverage, separate from file I/O.
-add_standalone_test(test_project_json
-    SOURCES test_project_json.cpp
-    LIBS simulator::app
-)
-set_tests_properties(test_project_json PROPERTIES RUN_SERIAL TRUE)
 
 # Standalone issue #116 coverage: collapsed subcircuit blocks render from a
 # cached grid position, links between two different collapsed groups are drawn
@@ -904,19 +845,6 @@ add_standalone_test(test_agent_project
 )
 set_tests_properties(test_agent_project PROPERTIES RUN_SERIAL TRUE)
 
-# Standalone tests for the active circuit project's Git branch, commit, and working-tree status.
-add_standalone_test(test_git_status
-    SOURCES test_git_status.cpp
-    LIBS simulator::app
-)
-
-# The fake Git process gives the status timeout regression a deterministic slow child.
-add_executable(test_git_status_hanging_git test_git_status_hanging_git.cpp)
-add_dependencies(test_git_status test_git_status_hanging_git)
-target_compile_definitions(test_git_status PRIVATE
-    GIT_STATUS_HANG_HELPER="$<TARGET_FILE:test_git_status_hanging_git>"
-)
-
 # The Settings font picker's UI-free rules: monospaced-only, one entry per family, sorted, the
 # saved choice falling back to Default when it is not installed, and the platform enumeration.
 add_standalone_test(test_ui_font_model
@@ -939,3 +867,11 @@ add_standalone_test(test_ui_font_controller
     SOURCES test_ui_font_controller.cpp
     LIBS simulator::app simulator::ui_font_model
 )
+
+# Both targets construct RfSimulatorApp, which writes executable-relative
+# app.ini on destruction and uses the executable-relative extension trust
+# store unless a test redirects it. Keep them serialized; source-tree built-in
+# discovery roots are injectable and fixture writes use each process's temp root.
+# Per-invocation workspaces under <temp>/rf-sim-extension-run are not shared.
+set_tests_properties(test_extensions test_issue45_extension_trust
+                     PROPERTIES RUN_SERIAL TRUE)

@@ -12,10 +12,8 @@
 // The copy cases drive the real RfSimulatorApp::saveComponentForm() through test
 // accessors, so the app's own destination composition is what is exercised.
 //
-// Built as its own executable rather than appended to the main `tests` binary
-// because this MinGW-w64 toolchain silently drops any TEST_CASE registered
-// beyond the ceiling in tests.exe (see the comment above test_component_authoring
-// in tests/CMakeLists.txt).
+// Built in the test_project group rather than the main `tests` binary (see tests/AGENTS.md,
+// Test executable grouping).
 #include "amplifier_engine.h"
 #include "app.h"
 #include "circuit_runtime.h"
@@ -119,7 +117,6 @@ void writeProject(const std::filesystem::path &path, const nlohmann::json &compo
 // '..' traversal are neutralized (path cleared, nothing loaded); a contained
 // relative path resolves against the project dir (not the CWD) and loads.
 // ---------------------------------------------------------------------------
-#ifndef TEST_EXTERNAL_PROJECT_DATA_ONLY
 TEST_CASE_METHOD(ImGuiFixture, "Project load neutralizes S-param paths outside the project dir",
                  "[containment][project]") {
     auto base = scratchDir("containment_project_test");
@@ -666,7 +663,6 @@ TEST_CASE("componentDataFilePath resolves contained data files and refuses escap
     CHECK_FALSE(componentDataFilePath(escaping, "s_parameters").has_value());
 }
 
-#endif // !TEST_EXTERNAL_PROJECT_DATA_ONLY
 // ---------------------------------------------------------------------------
 // AMP intercept files (amp_filepath) use the same project-file boundary as
 // S-param files: a path outside the project dir or with '..' is neutralized, a
@@ -713,7 +709,6 @@ nlohmann::json ampfComponent(const std::string &ampf_filepath) {
 
 } // namespace
 
-#ifndef TEST_EXTERNAL_PROJECT_DATA_ONLY
 TEST_CASE_METHOD(ImGuiFixture,
                  "Project load neutralizes AMP and AMP-F paths outside the project dir",
                  "[containment][project][amp]") {
@@ -835,8 +830,6 @@ TEST_CASE_METHOD(ImGuiFixture, "Project save persists in-project AMP and AMP-F p
     }
     std::filesystem::remove_all(base);
 }
-#endif // !TEST_EXTERNAL_PROJECT_DATA_ONLY
-#ifdef TEST_EXTERNAL_PROJECT_DATA_ONLY
 TEST_CASE_METHOD(ImGuiFixture, "Project save copies an external S-param file and reloads its model",
                  "[containment][project][external]") {
     const auto tag = test_temp_paths::processTag();
@@ -1272,4 +1265,3 @@ TEST_CASE_METHOD(ImGuiFixture, "Issue #222: project save refuses an RF data junc
     std::filesystem::remove(external);
 }
 #endif
-#endif // TEST_EXTERNAL_PROJECT_DATA_ONLY
