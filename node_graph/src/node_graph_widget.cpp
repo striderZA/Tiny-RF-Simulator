@@ -1022,3 +1022,144 @@ void NodeGraphWidget::setupDarkTheme() {
     ImNodes::PushColorStyle(ImNodesCol_Pin, IM_COL32(200, 200, 220, 255));
     ImNodes::PushColorStyle(ImNodesCol_PinHovered, IM_COL32(120, 200, 255, 255));
 }
+
+// Edit commands shared by the canvas context menu and the app's Edit menu (TRS-20). The context
+// menu's own labels and enable rules below route through the same dispatch, so the two surfaces
+// cannot drift.
+bool NodeGraphWidget::canvasEditCommandAvailable(CanvasEditCommand command,
+                                                 int context_node_id) const {
+    // Called from the app's Edit menu too, where the current editor context is not the canvas's.
+    ImNodes::EditorContextSet(m_context);
+    switch (command) {
+    case CanvasEditCommand::Duplicate:
+    case CanvasEditCommand::Remove:
+        // Without a context node the command acts on the live selection, like the canvas's
+        // Delete key: one live entry is enough.
+        return context_node_id >= 0 || layoutSelectionCount() >= 1;
+    case CanvasEditCommand::SelectAll:
+        return !m_engine.nodes().empty();
+    case CanvasEditCommand::AlignLeft:
+    case CanvasEditCommand::AlignRight:
+    case CanvasEditCommand::AlignTop:
+    case CanvasEditCommand::AlignBottom:
+    case CanvasEditCommand::AlignCentreVertical:
+    case CanvasEditCommand::AlignCentreHorizontal:
+    case CanvasEditCommand::DistributeHorizontal:
+    case CanvasEditCommand::DistributeVertical:
+        // Layout acts on the selection, so it needs two or more selected nodes.
+        return layoutSelectionCount() >= 2;
+    case CanvasEditCommand::SnapSelectionToGrid:
+        return layoutSelectionCount() >= 1;
+    }
+    return false;
+}
+
+void NodeGraphWidget::runCanvasEditCommand(CanvasEditCommand command, int context_node_id) {
+    switch (command) {
+    case CanvasEditCommand::Duplicate:
+        if (m_actions.duplicateComponent) {
+            if (context_node_id >= 0)
+                (void)m_actions.duplicateComponent(context_node_id);
+            else {
+                const std::vector<int> live = liveSelection(nullptr);
+                // One gesture, one record: a multi-node Edit-menu Duplicate is opened and
+                // committed as one undo record, as the canvas's Delete is.
+                const bool grouped = live.size() > 1 && m_actions.beginEditGroup;
+                if (grouped)
+                    m_actions.beginEditGroup("Duplicate selection");
+                for (int id : live)
+                    (void)m_actions.duplicateComponent(id);
+                if (grouped)
+                    (void)m_actions.endEditGroup();
+            }
+        }
+        break;
+    case CanvasEditCommand::Remove:
+        // Without a context node, remove the selection exactly as the Delete key does: one undo
+        // record covering the selected links and nodes, with the position-cache cleanup.
+        if (m_actions.removeComponent) {
+            if (context_node_id >= 0)
+                (void)m_actions.removeComponent(context_node_id);
+            else
+                deleteSelection();
+        }
+        break;
+    case CanvasEditCommand::SelectAll: {
+        // Only nodes the pool still holds can join an ImNodes selection: a collapsed
+        // subcircuit's members left the pool, and SelectNode() asserts on an unknown id.
+        ImNodes::EditorContextSet(m_context);
+        ImNodes::ClearNodeSelection();
+        for (const auto &node : m_engine.nodes()) {
+            if (m_registered_in_pool.count(node.node_id) &&
+                !m_hidden_last_frame.count(node.node_id))
+                ImNodes::SelectNode(node.node_id);
+        }
+        break;
+    }
+    case CanvasEditCommand::AlignLeft:
+        alignSelection(AlignMode::Left);
+        break;
+    case CanvasEditCommand::AlignRight:
+        alignSelection(AlignMode::Right);
+        break;
+    case CanvasEditCommand::AlignTop:
+        alignSelection(AlignMode::Top);
+        break;
+    case CanvasEditCommand::AlignBottom:
+        alignSelection(AlignMode::Bottom);
+        break;
+    case CanvasEditCommand::AlignCentreVertical:
+        alignSelection(AlignMode::CentreHorizontally);
+        break;
+    case CanvasEditCommand::AlignCentreHorizontal:
+        alignSelection(AlignMode::CentreVertically);
+        break;
+    case CanvasEditCommand::DistributeHorizontal:
+        distributeSelection(DistributeAxis::Horizontal);
+        break;
+    case CanvasEditCommand::DistributeVertical:
+        distributeSelection(DistributeAxis::Vertical);
+        break;
+    case CanvasEditCommand::SnapSelectionToGrid:
+        snapSelectionToGrid();
+        break;
+    }
+}
+
+void NodeGraphWidget::drawAlignSubmenu(bool require_context_selected, int context_node) {
+    // Called from the app's Edit menu too, where the current editor context is not the canvas's.
+    ImNodes::EditorContextSet(m_context);
+    // Layout acts on the selection, so it needs two or more selected nodes; the canvas context
+    // menu additionally requires the node that was clicked to be in the selection.
+    const bool can_layout = layoutSelectionCount() >= 2 &&
+                            (!require_context_selected || ImNodes::IsNodeSelected(context_node));
+    if (ImGui::BeginMenu("Align", can_layout)) {
+        if (ImGui::MenuItem("Left"))
+            alignSelection(AlignMode::Left);
+        if (ImGui::MenuItem("Right"))
+            alignSelection(AlignMode::Right);
+        if (ImGui::MenuItem("Top"))
+            alignSelection(AlignMode::Top);
+        if (ImGui::MenuItem("Bottom"))
+            alignSelection(AlignMode::Bottom);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Centre on Vertical Line (same x)"))
+            alignSelection(AlignMode::CentreHorizontally);
+        if (ImGui::MenuItem("Centre on Horizontal Line (same y)"))
+            alignSelection(AlignMode::CentreVertically);
+        ImGui::EndMenu();
+    }
+}
+
+void NodeGraphWidget::drawDistributeSubmenu(bool require_context_selected, int context_node) {
+    ImNodes::EditorContextSet(m_context);
+    const bool can_layout = layoutSelectionCount() >= 2 &&
+                            (!require_context_selected || ImNodes::IsNodeSelected(context_node));
+    if (ImGui::BeginMenu("Distribute", can_layout)) {
+        if (ImGui::MenuItem("Horizontally"))
+            distributeSelection(DistributeAxis::Horizontal);
+        if (ImGui::MenuItem("Vertically"))
+            distributeSelection(DistributeAxis::Vertical);
+        ImGui::EndMenu();
+    }
+}

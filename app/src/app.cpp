@@ -2276,6 +2276,26 @@ void RfSimulatorApp::draw_ui() {
             if (ImGui::MenuItem((redo_label + "###edit_redo").c_str(), "Ctrl+Shift+Z", false,
                                 can_redo))
                 redoEdit();
+            ImGui::Separator();
+            // Canvas edit commands through the widget's shared dispatch (TRS-20), so the menu
+            // and the canvas context menu keep the same availability and effects. Duplicate and
+            // Delete without a context node act on the live selection, exactly as the canvas's
+            // own Ctrl+D / Delete gestures do.
+            const auto edit_item = [this](const char *label, const char *shortcut,
+                                          NodeGraphWidget::CanvasEditCommand command) {
+                if (ImGui::MenuItem(label, shortcut, false,
+                                    m_graph_widget->canvasEditCommandAvailable(command)))
+                    m_graph_widget->runCanvasEditCommand(command);
+            };
+            edit_item("Duplicate", "Ctrl+D", NodeGraphWidget::CanvasEditCommand::Duplicate);
+            edit_item("Delete", "Del", NodeGraphWidget::CanvasEditCommand::Remove);
+            ImGui::Separator();
+            edit_item("Select All", "Ctrl+A", NodeGraphWidget::CanvasEditCommand::SelectAll);
+            ImGui::Separator();
+            m_graph_widget->drawAlignSubmenu(false);
+            m_graph_widget->drawDistributeSubmenu(false);
+            edit_item("Snap Selection to Grid", nullptr,
+                      NodeGraphWidget::CanvasEditCommand::SnapSelectionToGrid);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("View")) {
@@ -2491,6 +2511,15 @@ void RfSimulatorApp::draw_ui() {
             redoEdit();
         if (!ImGui::IsAnyItemActive() && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y))
             redoEdit();
+        // Canvas edit commands scope to the focused canvas, like the Delete key does: the
+        // widget's own focus reading gates them (a menu popup's focus never gates the menu
+        // items, only these keyboard bindings).
+        if (!ImGui::IsAnyItemActive() && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D) &&
+            m_show_node_editor && m_graph_widget->canvasFocused())
+            m_graph_widget->runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Duplicate);
+        if (!ImGui::IsAnyItemActive() && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A) &&
+            m_show_node_editor && m_graph_widget->canvasFocused())
+            m_graph_widget->runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::SelectAll);
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) {
             if (!m_current_project_path.empty())
                 saveProject(m_current_project_path);
