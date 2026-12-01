@@ -390,6 +390,7 @@ void PFBChannelizerEngine::recomputeChannels(const std::vector<double> &freqs) {
     m_design = PfbFilterDesign(m_cfg.M, m_cfg.K, m_cfg.beta);
     const double channel_spacing = m_cfg.Fs_Hz / m_cfg.M;
     const double enbw_Hz = channel_spacing * m_design.normalizedNoiseBandwidth();
+    const double bw3dB_Hz = channel_spacing * m_design.minus3dBWidth();
     double nyquist = m_cfg.Fs_Hz / 2.0;
     m_channels.resize(m_cfg.M);
 
@@ -398,6 +399,7 @@ void PFBChannelizerEngine::recomputeChannels(const std::vector<double> &freqs) {
         ch.channel_index = k;
         ch.center_freq_Hz = -nyquist + channel_spacing / 2.0 + k * channel_spacing;
         ch.bandwidth_Hz = channel_spacing;
+        ch.bw3dB_Hz = bw3dB_Hz;
         ch.enbw_Hz = enbw_Hz;
         ch.bin_indices.clear();
         ch.bin_weights.clear();

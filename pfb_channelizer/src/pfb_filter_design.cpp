@@ -163,15 +163,46 @@ PfbFilterMetrics computePfbMetrics(const PfbFilterDesign &design) {
 }
 
 double PfbFilterDesign::normalizedNoiseBandwidth() const {
-    // int_{-1}^{1} |H(x)|^2 dx, the channel-width-normalized noise bandwidth. H^2 is a
-    // smooth bell, so 400 trapezoid steps are ample.
+    // int_{-1}^{1} |H(x)|^2 dx, the channel-width-normalized noise bandwidth, by the trapezoid
+    // rule: the two end points carry half weight. H^2 is a smooth bell, so 400 steps are ample
+    // (a 40000-step rule agrees to about 1e-6). The end points matter at low K: at K=1, beta=8
+    // H(+-1)^2 is 0.379, and full-weight end points overcount the integral by 0.13%.
     const int steps = 400;
     double acc = 0.0;
     for (int i = 0; i <= steps; ++i) {
         const double h = responseAt(-1.0 + 2.0 * i / steps);
-        acc += h * h;
+        const double weight = (i == 0 || i == steps) ? 0.5 : 1.0;
+        acc += weight * h * h;
     }
     return acc * 2.0 / steps;
+}
+
+double PfbFilterDesign::minus3dBWidth() const {
+    // The main lobe falls monotonically from H(0) = 1, so the first sample at or below the
+    // -3 dB level brackets the crossing. The bracket is searched out to 8 channel widths, far
+    // beyond any main lobe this design produces, so a wide K=1 or large-beta lobe is not capped.
+    constexpr int kStepsPerChannel = 512;
+    constexpr double kScanLimit = 8.0;
+    const double level = responseAt(0.0) / std::sqrt(2.0);
+    const int steps = static_cast<int>(kScanLimit * kStepsPerChannel);
+    double prev = 0.0;
+    for (int i = 1; i <= steps; ++i) {
+        const double x = static_cast<double>(i) / kStepsPerChannel;
+        if (responseAt(x) <= level) {
+            double lo = prev;
+            double hi = x;
+            for (int k = 0; k < 60; ++k) {
+                const double mid = 0.5 * (lo + hi);
+                if (responseAt(mid) > level)
+                    lo = mid;
+                else
+                    hi = mid;
+            }
+            return lo + hi; // 2 * midpoint
+        }
+        prev = x;
+    }
+    return 2.0 * kScanLimit; // no crossing inside the scan: unreachable for sane designs
 }
 
 RejectionStatus compareRejection(double rejection_db, double target_db) {

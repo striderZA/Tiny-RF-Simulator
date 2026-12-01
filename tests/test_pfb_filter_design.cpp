@@ -574,3 +574,109 @@ TEST_CASE("Power meter reads the PFB channel output as its own baseband grid",
     REQUIRE(measured.power_dBm == Approx(expected_dBm).margin(1e-6));
     REQUIRE(measured.power_dBm == Approx(10.0 * std::log10(ch.noise_W) + 30.0).margin(1e-4));
 }
+
+namespace {
+// Independent -3 dB full width (channel units). A 1/1024-step scan outward from DC finds the first
+// sample at or below H(0)/sqrt(2); bisection refines it, and the result is checked against the
+// level itself, so a wrong bracket fails here rather than passing silently.
+double bw3ByBisection(const PfbFilterDesign &design) {
+    const double level = design.responseAt(0.0) / std::sqrt(2.0);
+    double prev = 0.0;
+    for (int i = 1; i <= 8 * 1024; ++i) {
+        const double x = i / 1024.0;
+        if (design.responseAt(x) <= level) {
+            double lo = prev;
+            double hi = x;
+            for (int k = 0; k < 60; ++k) {
+                const double mid = 0.5 * (lo + hi);
+                if (design.responseAt(mid) > level)
+                    lo = mid;
+                else
+                    hi = mid;
+            }
+            const double half = 0.5 * (lo + hi);
+            REQUIRE(design.responseAt(half) == Approx(level).margin(1e-9));
+            return 2.0 * half;
+        }
+        prev = x;
+    }
+    FAIL("no -3 dB crossing within 8 channel widths");
+    return 0.0;
+}
+
+// Independent ENBW (channel units): a 40000-step trapezoid over [-1, 1]. It uses its own step
+// count, not the engine's 400-step rule, so a quadrature error in the engine shows up here.
+double enbwByFineTrapezoid(const PfbFilterDesign &design) {
+    constexpr int steps = 40000;
+    double acc = 0.0;
+    for (int i = 0; i <= steps; ++i) {
+        const double h = design.responseAt(-1.0 + 2.0 * i / steps);
+        const double weight = (i == 0 || i == steps) ? 0.5 : 1.0;
+        acc += weight * h * h;
+    }
+    return acc * 2.0 / steps;
+}
+
+// Channel table of a PFB at Fs 400 MHz with M, K and beta set, on a 1 MHz input grid.
+const PFBChannel &channelOf(PFBChannelizerEngine &pfb, Spectrum &in, int M, int K, double beta,
+                            int channel) {
+    in.frequencies.resize(401);
+    for (int i = 0; i < 401; ++i)
+        in.frequencies[i] = -200e6 + i * 1e6;
+    in.noise_total_W.assign(in.frequencies.size(), 1e-20);
+    pfb.setFs_Hz(400e6);
+    pfb.setChannelCount(M);
+    pfb.setTapsPerBranch(K);
+    pfb.setKaiserBeta(beta);
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+    return pfb.channels().at(channel);
+}
+} // namespace
+
+TEST_CASE("PfbFilterDesign -3 dB width brackets a wide main lobe", "[pfb_filter_design][enbw]") {
+    // K=1, beta=12 has a main lobe wider than one channel width.
+    const PfbFilterDesign wide(32, 1, 12.0);
+    REQUIRE(wide.minus3dBWidth() > 2.0);
+    REQUIRE(wide.minus3dBWidth() == Approx(bw3ByBisection(wide)).epsilon(1e-6));
+    const PfbFilterDesign shipped(32, 8, 8.0);
+    REQUIRE(shipped.minus3dBWidth() == Approx(bw3ByBisection(shipped)).epsilon(1e-6));
+}
+
+TEST_CASE("PFB channel bandwidth is the -3 dB width, and ENBW is at least it on the grid",
+          "[pfb_filter_design][enbw][contract]") {
+    // The documented grid: M 8, 32 and 128; K 2, 4, 8 and 16; beta 0, 4 and 8. Every point must
+    // read ENBW >= the channel's -3 dB width, and both engine values must match the oracles.
+    for (int M : {8, 32, 128})
+        for (int K : {2, 4, 8, 16})
+            for (double beta : {0.0, 4.0, 8.0}) {
+                NodeGraphEngine graph;
+                PFBChannelizerEngine pfb(0, graph);
+                Spectrum in;
+                const PFBChannel &ch = channelOf(pfb, in, M, K, beta, M / 2);
+                const PfbFilterDesign design(M, K, beta);
+                const double bw3_Hz = bw3ByBisection(design) * 400e6 / M;
+                const double enbw_Hz = enbwByFineTrapezoid(design) * 400e6 / M;
+                INFO("M=" << M << " K=" << K << " beta=" << beta);
+                REQUIRE(ch.bw3dB_Hz == Approx(bw3_Hz).epsilon(1e-6));
+                REQUIRE(ch.enbw_Hz == Approx(enbw_Hz).epsilon(1e-5));
+                REQUIRE(ch.enbw_Hz >= ch.bw3dB_Hz);
+            }
+}
+
+TEST_CASE("PFB shipped filter: displayed channel bandwidth is -3 dB, and ENBW is at least it",
+          "[pfb_filter_design][enbw][contract]") {
+    // Default M=32, K=8, beta=8. The support stays Fs/M; the displayed channel bandwidth is the
+    // -3 dB width (0.8753 Fs/M). ENBW (0.8755 Fs/M) is measured 0.02% above it.
+    NodeGraphEngine graph;
+    PFBChannelizerEngine pfb(0, graph);
+    Spectrum in;
+    const PFBChannel &ch = channelOf(pfb, in, 32, 8, 8.0, 16);
+    REQUIRE(ch.bandwidth_Hz == Approx(12.5e6)); // support radius, unchanged
+    const PfbFilterDesign design(32, 8, 8.0);
+    REQUIRE(ch.bw3dB_Hz == Approx(bw3ByBisection(design) * 400e6 / 32.0).epsilon(1e-6));
+    REQUIRE(ch.enbw_Hz == Approx(enbwByFineTrapezoid(design) * 400e6 / 32.0).epsilon(1e-5));
+    REQUIRE(ch.bw3dB_Hz < ch.bandwidth_Hz);
+    REQUIRE(ch.enbw_Hz >= ch.bw3dB_Hz);
+    REQUIRE(ch.enbw_Hz / ch.bw3dB_Hz == Approx(1.0002).epsilon(1e-3));
+}
