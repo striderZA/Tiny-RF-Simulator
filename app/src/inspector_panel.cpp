@@ -1149,8 +1149,8 @@ void InspectorPanel::drawPFBProperties(PFBChannelizerEngine &engine) {
     const auto &channels = engine.channels();
     if (!channels.empty()) {
         const auto &active = channels[engine.activeChannel()];
-        ImGui::Text("Ch %d: centre %.2f MHz, %.0f kHz BW", active.channel_index,
-                    active.center_freq_Hz / 1e6, active.bandwidth_Hz / 1e3);
+        ImGui::Text("Ch %d: centre %.2f MHz, %.0f kHz -3 dB BW", active.channel_index,
+                    active.center_freq_Hz / 1e6, active.bw3dB_Hz / 1e3);
         ImGui::Text("Bins in channel: %zu", active.bin_indices.size());
         ImGui::Text("Tones: %zu", active.tones.size());
         if (active.noise_W > 0.0 && std::isfinite(active.noise_W)) {

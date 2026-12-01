@@ -92,6 +92,7 @@ ChannelSummary summarizeChannel(const PFBChannel &ch, double occupancy_threshold
     s.index = ch.channel_index;
     s.center_Hz = ch.center_freq_Hz;
     s.nominal_bw_Hz = ch.bandwidth_Hz;
+    s.bw3dB_Hz = ch.bw3dB_Hz;
     s.enbw_Hz = ch.enbw_Hz;
     s.noise_dBm = wattsToDbm(ch.noise_W);
 
