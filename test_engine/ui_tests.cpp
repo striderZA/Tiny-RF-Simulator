@@ -4003,8 +4003,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
 
         checker.setFetcherForTesting([] {
             return FetchResult{true,
-                               R"json({"tag_name": "v0.33.0",
-                        "html_url": "https://github.com/striderZA/Tiny-RF-Simulator/releases/tag/v0.33.0"})json",
+                               R"json({"tag_name": "v99.0.0",
+                        "html_url": "https://github.com/striderZA/Tiny-RF-Simulator/releases/tag/v99.0.0"})json",
                                ""};
         });
 
@@ -4015,13 +4015,13 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(s_app->m_show_update_check);
         waitForUi(ctx, [&] { return checker.result().outcome == Outcome::UpdateAvailable; });
         IM_CHECK(checker.result().outcome == Outcome::UpdateAvailable);
-        IM_CHECK_EQ(checker.result().latest_tag, "v0.33.0");
+        IM_CHECK_EQ(checker.result().latest_tag, "v99.0.0");
         IM_CHECK(ImGui::FindWindowByName("Check for Updates") != nullptr);
-        IM_CHECK(checker.result().release_url.find("/releases/tag/v0.33.0") != std::string::npos);
+        IM_CHECK(checker.result().release_url.find("/releases/tag/v99.0.0") != std::string::npos);
 
         const auto lines = simulator::update_check::statusLines(checker.result());
         IM_CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string &line) {
-            return line.find("v0.33.0 is available.") != std::string::npos;
+            return line.find("v99.0.0 is available.") != std::string::npos;
         }));
 
         ctx->SetRef("Check for Updates");
