@@ -21,7 +21,7 @@ void drawBarTooltip(const ChannelSummary &s, double output_fs_Hz) {
     ImGui::BeginTooltip();
     ImGui::Text("Channel %d", s.index);
     ImGui::Text("Centre: %.4f MHz", s.center_Hz / 1e6);
-    ImGui::Text("Nominal bandwidth (Fs/M): %.4f MHz", s.nominal_bw_Hz / 1e6);
+    ImGui::Text("-3 dB bandwidth: %.4f MHz", s.bw3dB_Hz / 1e6);
     ImGui::Text("Output rate: %.4f MHz", output_fs_Hz / 1e6);
     ImGui::Text("ENBW: %.4f MHz", s.enbw_Hz / 1e6);
     ImGui::Text("Integrated noise: %s dBm", noise);

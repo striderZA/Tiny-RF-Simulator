@@ -15,6 +15,9 @@ struct PFBChannel {
     // Channel support radius (Hz): Fs/M at every sampling ratio; bins and
     // tones within this radius are included.
     double bandwidth_Hz;
+    // -3 dB width of the channel response (Hz): the channel bandwidth the readouts show.
+    // Equals minus3dBWidth() x Fs/M; ENBW is compared with it.
+    double bw3dB_Hz = 0.0;
 
     std::vector<int> bin_indices;
     std::vector<double> bin_weights;
