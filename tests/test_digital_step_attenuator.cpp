@@ -222,10 +222,9 @@ TEST_CASE("Digital step attenuator: hover summary names the code and attenuation
     CHECK(summary.find("21") != std::string::npos);
 }
 
-// Per tests/AGENTS.md Work Guidance: a dirty/clean benchmark, kept in this
-// engine's standalone target (the main tests target is at the MinGW
-// registration ceiling) and skipped by the plain ctest run behind
-// --skip-benchmarks; run with: build/bin/test_digital_step_attenuator [bench]
+// Per tests/AGENTS.md Work Guidance: a dirty/clean benchmark, kept in the test_passive_components
+// group (outside the main tests target, see tests/AGENTS.md) and skipped by the plain ctest run
+// behind --skip-benchmarks; run with: build/bin/test_passive_components "[bench]"
 TEST_CASE("Benchmark: DigitalStepAttenuatorEngine update", "[bench][digital_step_attenuator]") {
     SECTION("code change (dirty)") {
         NodeGraphEngine graph;

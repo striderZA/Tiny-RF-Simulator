@@ -4668,8 +4668,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     // Test Flow panel: View > Test Flow flips the in-memory visibility flag and
     // the "Test Flow" window follows it. This is only the menu/window
     // integration — the panel's own model (preview, validation, result table,
-    // export states) is covered by the filterable standalone
-    // test_test_flow_widget target, which also runs headless. SessionState's
+    // export states) is covered by the test_flow_app group (test_test_flow_widget.cpp),
+    // which also runs headless. SessionState's
     // app.ini persistence is deliberately not asserted: it is a no-op outside
     // Windows, so an assertion here would not be cross-platform.
     t = IM_REGISTER_TEST(e, "rf_simulator", "test_flow_view_menu_toggles_panel");
@@ -4708,8 +4708,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     };
     // RF Budget view: View > RF Budget opens the signal-chain editor, and its
     // Add Stage / Add Output actions edit the project budget through the same
-    // helpers the standalone test_rf_budget and test_rf_budget_widget targets
-    // cover. The window is closed and the model cleared so later cases start
+    // helpers that the test_rf_budget and test_rf_budget_app groups cover. The window
+    // is closed and the model cleared so later cases start
     // from the default empty budget.
     t = IM_REGISTER_TEST(e, "rf_simulator", "rf_budget_view_menu_and_table_edit");
     t->TestFunc = [](ImGuiTestContext *ctx) {

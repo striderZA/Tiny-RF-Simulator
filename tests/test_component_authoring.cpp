@@ -1,13 +1,9 @@
-// Standalone Catch2 executable for the component-library authoring UI feature
+// Catch2 cases for the component-library authoring UI feature
 // (docs/superpowers/plans/2026-07-28-component-library-authoring-ui.md).
 //
-// Built as its own executable (matching the existing test_attenuator/test_combiner
-// precedent below) rather than appended to the main `tests` binary: this MinGW-w64
-// toolchain silently drops any TEST_CASE registered beyond the ~217 already linked
-// into `tests.exe` (confirmed via a from-scratch clean rebuild — the AutoReg/global
-// constructor symbols are present in both the object file and the final binary's
-// string table, but Catch2's runtime registry never invokes them). Every new
-// TEST_CASE this plan adds (Tasks 1, 2, 3, 4) lives here instead.
+// Built in the test_component_library group, not in the main `tests` binary: see
+// tests/AGENTS.md (Test executable grouping and MinGW registration ceiling). Every new
+// TEST_CASE this plan adds (Tasks 1, 2, 3, 4) lives in that group.
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
