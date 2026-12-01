@@ -127,6 +127,11 @@ TEST_CASE("Channel summary: power from noise plus tones, in dBm", "[pfb_channel_
     REQUIRE(s.index == 16);
     REQUIRE(s.center_Hz == Approx(ch.center_freq_Hz));
     REQUIRE(s.nominal_bw_Hz == Approx(12.5e6));
+    // The displayed bandwidth is the -3 dB width, not the nominal support; ENBW is at least it.
+    REQUIRE(s.bw3dB_Hz == Approx(ch.bw3dB_Hz));
+    REQUIRE(s.bw3dB_Hz == Approx(0.87534 * 12.5e6).epsilon(1e-4));
+    REQUIRE(s.bw3dB_Hz < s.nominal_bw_Hz);
+    REQUIRE(s.enbw_Hz >= s.bw3dB_Hz);
     REQUIRE(s.noise_dBm == Approx(-99.608).margin(0.001));
 
     double tones_W = 0.0;

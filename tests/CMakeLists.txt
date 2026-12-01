@@ -544,6 +544,14 @@ add_standalone_test(test_issue113_project_load
 )
 # Constructs RfSimulatorApp, which writes the shared exe-relative app.ini, so run it serially.
 set_tests_properties(test_issue113_project_load PROPERTIES RUN_SERIAL TRUE)
+
+# TRS-18: Open Recent persistence and Close Project save-target safety. Standalone for
+# the same exe-relative app.ini and MinGW registration-ceiling reasons as issue #113.
+add_standalone_test(test_recent_files_close_project
+    SOURCES test_recent_files_close_project.cpp
+    LIBS simulator::app
+)
+set_tests_properties(test_recent_files_close_project PROPERTIES RUN_SERIAL TRUE)
 # Standalone serializer JSON transformation coverage, separate from file I/O.
 add_standalone_test(test_project_json
     SOURCES test_project_json.cpp

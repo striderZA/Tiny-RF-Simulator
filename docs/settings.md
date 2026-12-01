@@ -14,7 +14,7 @@ All layout actions live under **Settings**; the **View** menu has no layout subm
 
 ## Check for updates
 
-Choose **Settings > Check for Updates...** to ask GitHub for the newest released version. The simulator compares the latest release tag with the version shown at the right end of the menu bar.
+Choose **Help > Check for Updates...** to ask GitHub for the newest released version. The simulator compares the latest release tag with the version shown at the right end of the menu bar.
 
 The window reports one of these results:
 
@@ -49,6 +49,10 @@ The script uses only the tools the release process already assumes: `curl` or `w
 - prints the version installed, the files replaced, and how to roll back.
 
 Use `--dry-run` to download and verify without changing anything, and `--no-running-check` to skip the Windows running-app check. The previous files stay in the backup folder until you delete it; to roll back, move them back over the new files.
+
+## About
+
+**Help > About TRS...** opens the About window: the app name, the version with the git build hash, and the license (Apache License 2.0). **Copy version** copies the version label, so it can be pasted into an issue report.
 
 ## Choose a UI font
 

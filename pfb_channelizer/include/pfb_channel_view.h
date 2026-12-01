@@ -85,6 +85,7 @@ struct ChannelSummary {
     int index = 0;
     double center_Hz = 0.0;
     double nominal_bw_Hz = 0.0; // Fs/M: the nominal passband width
+    double bw3dB_Hz = 0.0;      // -3 dB width of the channel (Hz): the bandwidth the readouts show
     double enbw_Hz = 0.0;       // continuous ENBW of the channel (Hz), grid independent
     double noise_dBm = 0.0;     // ch.noise_W in dBm (NaN: no usable estimate)
     double power_dBm = 0.0; // noise + tones in dBm; tones alone when the noise is unavailable (NaN:
