@@ -1,4 +1,3 @@
-#define IMGUI_DEFINE_MATH_OPERATORS
 #include "test_helpers.h"
 #include "app.h"
 #undef Yield

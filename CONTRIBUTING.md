@@ -87,6 +87,24 @@ rebuild (~106 s → ~38 s for one app-linked test target). Catch2 failure output
 expression expansion) comes from `__FILE__`/`__LINE__`, not DWARF, and is unchanged at any level;
 you lose debugger fidelity in test code only.
 
+**Precompiled headers:** the heaviest UI targets precompile the stable vendor headers their
+TUs share (measured, reference machine, Debug + lld). Per target: `app` precompiles
+`imgui.h` + `nlohmann/json.hpp`, `node_graph_widget` `imgui.h` + `imnodes.h`,
+`spectrum_analyzer_widget` `imgui.h` + `implot.h`, and `test_ui` `imgui.h` + `implot.h`
++ `nlohmann/json.hpp`. In a matched A/B (fresh trees, same machine, warm
+single-object builds measured from the ninja log), an `app.cpp` compile went
+~16.7 s → ~16.2 s (~3%) and a `ui_tests.cpp` compile ~8.4 s → ~8.1 s (~4%);
+the widget targets showed no measurable change. The gains are small; the trial's
+headline target (TRS-9 item 5, 20-40% hoped) did not materialize: the vendor
+headers are only part of what these TUs pay for, and the rest
+is project code. Keep PCH lists to headers every TU of the target already includes,
+PRIVATE scope only (no new PUBLIC definitions — downstream targets like `perf_app`
+must not inherit build settings from a PCH), and note MinGW libstdc++ predefines
+`NOMINMAX` (`bits/os_defines.h`), so a TU that defines it after a PCH that pulled the
+libstdc++ config needs an `#ifndef` guard to stay warning-free. The one-time
+per-target PCH compile is small (measured from the ninja log: `app` 3.1 s,
+`test_ui` 3.7 s, the two widget targets under 0.4 s each).
+
 **Where dependency sources live:** all FetchContent dependencies (imgui, implot, catch2, imgui_test_engine, …) are fetched into `build/_deps/<name>-src/` inside the active build directory. A fresh git worktree has **no** `build/` yet — run `cmake -B build -G Ninja` once (~90 s) to fetch them there, or browse the canonical checkout's copy. Never search the filesystem for headers like `imgui_internal.h` — a `find /`-style scan hangs far past any agent timeout on Windows. Read `CMakeLists.txt`'s `FetchContent_Declare` block for pinned versions.
 
 **One-time setup — enable the local git hooks** (`.githooks/pre-commit` blocks commits that would fail the release workflow's `format` job or exceed the commit size cap; `.githooks/commit-msg` enforces the commit message format below):

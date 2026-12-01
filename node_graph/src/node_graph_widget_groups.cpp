@@ -1,4 +1,3 @@
-#define IMGUI_DEFINE_MATH_OPERATORS
 #include "imgui.h"
 #include "imnodes.h"
 #include "logging_core.h"

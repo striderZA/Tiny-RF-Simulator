@@ -1,8 +1,9 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
 #define NOMINMAX // windows.h must not shadow std::min/std::max, used throughout this file
 #endif
-#define IMGUI_DEFINE_MATH_OPERATORS
+#endif
 #include "agent_endpoint.h"
 #include "agent_panel_widget.h"
 #include "amplifier_engine.h"

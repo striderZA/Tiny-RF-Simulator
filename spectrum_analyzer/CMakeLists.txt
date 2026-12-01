@@ -113,3 +113,11 @@ target_link_libraries(spectrum_analyzer_widget
 )
 
 add_library(simulator::spectrum_analyzer_widget ALIAS spectrum_analyzer_widget)
+
+# Precompiled header (vendor headers only, see CONTRIBUTING.md "Build speed").
+# No target-level IMGUI_DEFINE_MATH_OPERATORS: this library's TUs do not define
+# it, so the PCH must be compiled without it too (PRIVATE scope only).
+target_precompile_headers(spectrum_analyzer_widget PRIVATE
+    <imgui.h>
+    <implot.h>
+)
