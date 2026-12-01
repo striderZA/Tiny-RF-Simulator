@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "configurePresets": [
+    {
+      "name": "ccache",
+      "displayName": "Developer build with ccache (C++ compiles only)",
+      "description": "Wraps C++ compiles in ccache. Requires ccache on PATH at configure time. Pins the MinGW-w64 gcc/g++ toolchain used by CONTRIBUTING.md's documented build. See CONTRIBUTING.md.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_C_COMPILER": "gcc",
+        "CCACHE_PRESET": "ON"
+      }
+    }
+  ]
+}
