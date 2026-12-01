@@ -46,6 +46,18 @@ To share one cache across git worktrees, set a stable base directory once per ma
 (`ccache -o base_dir=C:/src`), so cache keys use paths relative to it instead of the absolute worktree
 path. Switching this setting invalidates existing cache entries.
 
+**Linking with lld:** configure with `-DRFSIM_USE_LLD=ON` to link with LLVM lld instead of the default
+GNU ld.bfd. On the reference Windows/MinGW-w64 machine this cut a clean build from ~180 s to ~122 s and
+an incremental `app.cpp` touch rebuild from ~92 s to ~5 s — link time dominates this project's build.
+GCC rejects `-fuse-ld=<path>`, so the build copies `ld.lld.exe` into a shim directory inside the build
+tree and passes `-B <shim>` on link lines; CMake searches `PATH` and `C:/Program Files/LLVM/bin` for
+`ld.lld.exe`, and falls back to GNU ld.bfd with a status message when it is absent. The full test suite
+passes on an lld-linked build (415/415). Combine with `-DCCACHE_PRESET=ON` for the fastest iteration.
+
+```bash
+cmake -B build -G Ninja -DRFSIM_USE_LLD=ON -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
+```
+
 **Where dependency sources live:** all FetchContent dependencies (imgui, implot, catch2, imgui_test_engine, …) are fetched into `build/_deps/<name>-src/` inside the active build directory. A fresh git worktree has **no** `build/` yet — run `cmake -B build -G Ninja` once (~90 s) to fetch them there, or browse the canonical checkout's copy. Never search the filesystem for headers like `imgui_internal.h` — a `find /`-style scan hangs far past any agent timeout on Windows. Read `CMakeLists.txt`'s `FetchContent_Declare` block for pinned versions.
 
 **One-time setup — enable the local git hooks** (`.githooks/pre-commit` blocks commits that would fail the release workflow's `format` job or exceed the commit size cap; `.githooks/commit-msg` enforces the commit message format below):
