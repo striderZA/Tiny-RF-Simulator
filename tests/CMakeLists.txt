@@ -75,12 +75,69 @@ function(add_standalone_test NAME)
 endfunction()
 
 
+# Test executables are grouped by subsystem: one executable per group, one ctest entry
+# per group, and every Catch2 case keeps its name. A group links the union of its members'
+# libraries. Naming:
+#   test_<subsystem>          UI-free: links engine and model libraries only, never simulator::app
+#   test_<subsystem>_app      links simulator::app (RfSimulatorApp, ImGui, or the app-level panels)
+# A group is RUN_SERIAL when any member is: RfSimulatorApp writes the exe-relative app.ini and
+# the extension trust store, so app-level groups must not overlap in ctest. The MinGW-w64
+# registration ceiling (tests/AGENTS.md) applies per executable; verify each group's count.
+
+# ---------------------------------------------------------------------------
+# UI-free engine and model groups
+# ---------------------------------------------------------------------------
+
+add_standalone_test(test_amplifier
+    SOURCES test_amp_file.cpp
+            test_ampf_file.cpp
+            test_amplifier_amp_file.cpp
+            test_amplifier_ampf.cpp
+            test_amplifier_intercept_coverage.cpp
+            test_nonlinear_frequency_oip2.cpp
+            test_nonlinear_frequency_oip3.cpp
+    LIBS simulator::amplifier_engine simulator::node_graph_engine common
+)
+
+add_standalone_test(test_passive_components
+    SOURCES test_attenuator.cpp
+            test_digital_step_attenuator.cpp
+            test_combiner.cpp
+            test_splitter.cpp
+            test_rf_switch.cpp
+            test_rf_switch_2to1.cpp
+    LIBS simulator::attenuator_engine simulator::digital_step_attenuator_engine
+         simulator::combiner_engine simulator::splitter_engine
+         simulator::rf_switch_engine simulator::rf_switch_2to1_engine
+         simulator::node_graph_engine
+    ARGS --skip-benchmarks
+)
+
 # Opt-in M=2048 PFB recompute benchmark (issue #130). Built only on request
 # (`--target bench_pfb_large`) and not registered with CTest: a K=64 recompute
 # takes seconds, which would dominate the required check.
 add_executable(bench_pfb_large EXCLUDE_FROM_ALL bench_pfb_large.cpp)
 target_link_libraries(bench_pfb_large PRIVATE
     simulator::pfb_channelizer_engine simulator::node_graph_engine Catch2::Catch2WithMain)
+
+# Tutorial state (UI-free).
+add_standalone_test(test_tutorial_state
+    SOURCES test_tutorial_state.cpp
+    LIBS simulator::tutorial
+)
+
+# Legacy sparam_path fallback for the amplifier, equalizer, and ideal filter.
+add_standalone_test(test_sparam_legacy_key
+    SOURCES test_sparam_legacy_key.cpp
+    LIBS simulator::amplifier_engine simulator::equalizer_engine
+         simulator::ideal_filter_engine simulator::signal_generator_engine
+         simulator::node_graph_engine
+)
+
+# Process temp root (tests/test_temp_paths.h) is private to each test process.
+add_standalone_test(test_temp_isolation
+    SOURCES test_issue238_temp_isolation.cpp
+)
 
 # ---------------------------------------------------------------------------
 # App-linked groups (RfSimulatorApp, ImGui, or app-level panels)
@@ -110,38 +167,24 @@ target_compile_definitions(test_project PRIVATE
 add_dependencies(test_project test_git_status_hanging_git)
 set_tests_properties(test_project PROPERTIES RUN_SERIAL TRUE)
 
+add_standalone_test(test_power_meter
+    SOURCES test_power_meter.cpp
+            test_power_meter_app.cpp
+    LIBS simulator::power_meter_engine simulator::app
+)
+
+# Headless-frame coverage of the Spectrum Analyzer level fields (Ref and Min level).
+add_standalone_test(test_spectrum_analyzer_app
+    SOURCES test_spectrum_analyzer_levels.cpp
+    LIBS simulator::app
+)
+
 if(WIN32)
     add_standalone_test(test_session_state_unicode
         SOURCES test_session_state_unicode.cpp
         LIBS common
     )
 endif()
-
-add_standalone_test(test_attenuator
-    SOURCES test_attenuator.cpp
-    LIBS simulator::attenuator_engine simulator::node_graph_engine
-)
-
-add_standalone_test(test_digital_step_attenuator
-    SOURCES test_digital_step_attenuator.cpp
-    LIBS simulator::digital_step_attenuator_engine simulator::node_graph_engine
-    ARGS --skip-benchmarks
-)
-
-add_standalone_test(test_combiner
-    SOURCES test_combiner.cpp
-    LIBS simulator::combiner_engine simulator::node_graph_engine
-)
-
-add_standalone_test(test_splitter
-    SOURCES test_splitter.cpp
-    LIBS simulator::splitter_engine simulator::node_graph_engine
-)
-
-# Issue #238: pins the per-process temp root that tests/test_temp_paths.h installs.
-add_standalone_test(test_issue238_temp_isolation
-    SOURCES test_issue238_temp_isolation.cpp
-)
 
 # Rewire pass characterization and scaling benchmark; standalone for the
 # MinGW-w64 registration ceiling (see tests/AGENTS.md).
@@ -164,78 +207,11 @@ add_standalone_test(test_graph_link_policy
     LIBS common
 )
 
-# Legacy sparam_path fallback for the amplifier, equalizer, and ideal filter.
-# Standalone for the MinGW-w64 registration ceiling (see tests/AGENTS.md).
-add_standalone_test(test_sparam_legacy_key
-    SOURCES test_sparam_legacy_key.cpp
-    LIBS simulator::amplifier_engine simulator::equalizer_engine
-         simulator::ideal_filter_engine simulator::signal_generator_engine
-         simulator::node_graph_engine
-)
-
-# AMP (MathWorks) IIP3/OIP3 reader. Standalone for the MinGW-w64 registration ceiling.
-add_standalone_test(test_amp_file
-    SOURCES test_amp_file.cpp
-    LIBS simulator::amplifier_engine
-)
-
-# AMP-F v1 reader: file rules, block identity, selection, and interpolation. Standalone for the
-# MinGW-w64 registration ceiling.
-add_standalone_test(test_ampf_file
-    SOURCES test_ampf_file.cpp
-    LIBS simulator::amplifier_engine
-)
-
-# Per-frequency OIP3 in the nonlinear model's third-order products. Standalone for the
-# MinGW-w64 registration ceiling.
-add_standalone_test(test_nonlinear_frequency_oip3
-    SOURCES test_nonlinear_frequency_oip3.cpp
-    LIBS common
-)
-
-# Per-frequency OIP2 in the nonlinear model's second-order products, the IM2 rule, and the
-# NaN fallback. Standalone for the MinGW-w64 registration ceiling.
-add_standalone_test(test_nonlinear_frequency_oip2
-    SOURCES test_nonlinear_frequency_oip2.cpp
-    LIBS common
-)
-
-# AMP-F v1 intercepts reaching the amplifier's nonlinear products through update(), selection,
-# fallback, and save/load. Standalone for the MinGW-w64 registration ceiling.
-add_standalone_test(test_amplifier_ampf
-    SOURCES test_amplifier_ampf.cpp
-    LIBS simulator::amplifier_engine simulator::node_graph_engine
-)
-
-# AMP intercepts reaching the amplifier's nonlinear products through update(). Standalone for
-# the MinGW-w64 registration ceiling.
-add_standalone_test(test_amplifier_amp_file
-    SOURCES test_amplifier_amp_file.cpp
-    LIBS simulator::amplifier_engine simulator::node_graph_engine
-)
-
-# AMP and amp-f intercept coverage per frequency, and the compression-level inverse. Standalone
-# for the MinGW-w64 registration ceiling.
-add_standalone_test(test_amplifier_intercept_coverage
-    SOURCES test_amplifier_intercept_coverage.cpp
-    LIBS simulator::amplifier_engine simulator::node_graph_engine
-)
-
 # Library parts report declared files that fail to load. Standalone for the MinGW-w64
 # registration ceiling.
 add_standalone_test(test_component_library_load_status
     SOURCES test_component_library_load_status.cpp
     LIBS simulator::editor_services
-)
-
-add_standalone_test(test_rf_switch
-    SOURCES test_rf_switch.cpp
-    LIBS simulator::rf_switch_engine simulator::node_graph_engine
-)
-
-add_standalone_test(test_rf_switch_2to1
-    SOURCES test_rf_switch_2to1.cpp
-    LIBS simulator::rf_switch_2to1_engine simulator::node_graph_engine
 )
 
 add_standalone_test(test_network_analyzer
@@ -256,14 +232,6 @@ add_standalone_test(test_sweep_response
     SOURCES test_sweep_response.cpp
     LIBS simulator::network_analyzer_engine
 )
-add_standalone_test(test_power_meter
-    SOURCES test_power_meter.cpp
-    LIBS simulator::power_meter_engine
-)
-add_standalone_test(test_power_meter_app
-    SOURCES test_power_meter_app.cpp
-    LIBS simulator::app
-)
 
 # Standalone executable for all new tests added by the component-library authoring UI
 # plan (docs/superpowers/plans/2026-07-28-component-library-authoring-ui.md). Kept out
@@ -279,15 +247,6 @@ add_standalone_test(test_component_authoring
 add_standalone_test(test_component_params
     SOURCES test_component_params.cpp
     LIBS simulator::editor_services simulator::test_flow
-)
-
-# Standalone for the same reason as test_component_authoring: TEST_CASEs appended
-# to the main `tests` binary are silently dropped by the MinGW-w64 toolchain, and
-# these must actually run on every CI platform (TutorialState is cross-platform,
-# unlike SessionState).
-add_standalone_test(test_tutorial_state
-    SOURCES test_tutorial_state.cpp
-    LIBS simulator::tutorial
 )
 
 add_standalone_test(test_extensions
@@ -560,16 +519,6 @@ add_standalone_test(test_issue130_extension_menu_labels
 add_standalone_test(test_spectrum_analyzer_snr
     SOURCES test_spectrum_analyzer_snr.cpp
     LIBS simulator::spectrum_analyzer_engine
-)
-
-# Standalone headless-frame coverage for the Spectrum Analyzer level fields: the
-# Ref ceiling at +60 dBm, the unchanged Min level range, the Ref > Min invariant,
-# the rendered Y axis at a 60 dBm reference, and the shared +10 dBm signal
-# amplitude and receiver input-level caps that must not widen with it. Kept
-# outside tests.exe for the MinGW-w64 registration-ceiling reason above.
-add_standalone_test(test_spectrum_analyzer_levels
-    SOURCES test_spectrum_analyzer_levels.cpp
-    LIBS simulator::app
 )
 
 # Standalone coverage for issue #239: the RBW and VBW filters pass invalid widths
