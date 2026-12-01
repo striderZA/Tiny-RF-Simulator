@@ -87,6 +87,25 @@ rebuild (~106 s → ~38 s for one app-linked test target). Catch2 failure output
 expression expansion) comes from `__FILE__`/`__LINE__`, not DWARF, and is unchanged at any level;
 you lose debugger fidelity in test code only.
 
+**Precompiled headers — trial result: not adopted.** TRS-9 item 5 prototyped
+`target_precompile_headers` (imgui.h, implot.h, nlohmann/json.hpp — stable vendor
+headers only) on the heaviest UI targets (`app`, `spectrum_analyzer_widget`,
+`node_graph_widget`, `test_ui`), with `IMGUI_DEFINE_MATH_OPERATORS` moved to PRIVATE
+compile definitions on the targets whose TUs needed it. It builds and tests clean, but
+no build-speed benefit was reproducible: one matched A/B (fresh trees, warm
+single-object builds) measured ~3-4% savings; an independent matched A/B of the same
+commit measured the PCH build ~20% *slower* per object (`app.cpp.obj` 10.9 s baseline
+vs 13.1 s with PCH; `ui_tests.cpp.obj` 6.7 s vs 8.7 s). Absolute compile times vary
+roughly 2x across machines, and the sign flips with them, so the conclusion is "no
+reliable benefit" — the trial was reverted (tree identical to the `build/…-g1…`
+baseline for all build files and sources). The mechanism-level findings that do
+transfer: keep any PCH list to headers every TU of the target already includes and to
+PRIVATE scope only (no new PUBLIC definitions — downstream targets must not inherit
+build settings from a PCH); MinGW libstdc++ predefines `NOMINMAX`
+(`bits/os_defines.h`), so a TU that defines it after a PCH that pulled the libstdc++
+config needs an `#ifndef` guard to stay warning-free. If a future trial revisits PCH,
+measure it as a fresh-tree matched A/B on the target machine before adopting.
+
 **Where dependency sources live:** all FetchContent dependencies (imgui, implot, catch2, imgui_test_engine, …) are fetched into `build/_deps/<name>-src/` inside the active build directory. A fresh git worktree has **no** `build/` yet — run `cmake -B build -G Ninja` once (~90 s) to fetch them there, or browse the canonical checkout's copy. Never search the filesystem for headers like `imgui_internal.h` — a `find /`-style scan hangs far past any agent timeout on Windows. Read `CMakeLists.txt`'s `FetchContent_Declare` block for pinned versions.
 
 **One-time setup — enable the local git hooks** (`.githooks/pre-commit` blocks commits that would fail the release workflow's `format` job or exceed the commit size cap; `.githooks/commit-msg` enforces the commit message format below):
