@@ -181,6 +181,17 @@ add_standalone_test(test_rf_budget
     LIBS simulator::editor_services
 )
 
+# Test Flow (ATP) harness: one-shot boundary, flow-file sweeps and metrics, flow indices.
+add_standalone_test(test_flow_harness
+    SOURCES test_flow_boundary.cpp
+            test_issue87_flow.cpp
+            test_issue130_flow_indices.cpp
+    LIBS simulator::test_flow simulator::editor_services common
+         simulator::signal_generator_engine simulator::amplifier_engine
+         simulator::attenuator_engine simulator::adc_engine
+         simulator::pfb_channelizer_engine simulator::node_graph_engine
+)
+
 # Agent protocol framing and the MCP bridge (both protocol eras).
 add_standalone_test(test_agent_protocol
     SOURCES test_agent_protocol.cpp
@@ -201,6 +212,18 @@ add_standalone_test(test_agent_api
 )
 target_include_directories(test_agent_api PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
 
+# Runs the built bridge as a separate process against an in-process UI-free AgentServer, covering
+# packaged discovery, a stateful edit/read round trip, and reconnection after server restart.
+add_standalone_test(test_agent_packaged_acceptance
+    SOURCES test_agent_packaged_acceptance.cpp
+    LIBS simulator::agent_api
+)
+target_include_directories(test_agent_packaged_acceptance PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
+target_compile_definitions(test_agent_packaged_acceptance PRIVATE
+    RFSIM_MCP_EXECUTABLE="$<TARGET_FILE:rf-sim-mcp>"
+)
+add_dependencies(test_agent_packaged_acceptance rf-sim-mcp)
+
 # Tutorial state (UI-free).
 add_standalone_test(test_tutorial_state
     SOURCES test_tutorial_state.cpp
@@ -219,6 +242,13 @@ add_standalone_test(test_sparam_legacy_key
 add_standalone_test(test_temp_isolation
     SOURCES test_issue238_temp_isolation.cpp
 )
+
+if(WIN32)
+    add_standalone_test(test_session_state_unicode
+        SOURCES test_session_state_unicode.cpp
+        LIBS common
+    )
+endif()
 
 # ---------------------------------------------------------------------------
 # App-linked groups (RfSimulatorApp, ImGui, or app-level panels)
@@ -267,12 +297,37 @@ add_standalone_test(test_rf_budget_app
 )
 set_tests_properties(test_rf_budget_app PROPERTIES RUN_SERIAL TRUE)
 
-if(WIN32)
-    add_standalone_test(test_session_state_unicode
-        SOURCES test_session_state_unicode.cpp
-        LIBS common
-    )
+add_standalone_test(test_agent_app
+    SOURCES test_agent_app.cpp
+            test_agent_position_read.cpp
+            test_agent_project.cpp
+    LIBS simulator::app
+)
+set_tests_properties(test_agent_app PROPERTIES RUN_SERIAL TRUE)
+
+# Extension discovery, hardening, trust, and menu labels. External tool launch is POSIX-only.
+set(TEST_EXTENSIONS_SOURCES
+    test_extensions.cpp
+    test_issue80_extension_hardening.cpp
+    test_issue45_extension_trust.cpp
+    test_issue130_extension_menu_labels.cpp
+)
+if(NOT WIN32)
+    list(APPEND TEST_EXTENSIONS_SOURCES test_external_tool_launch.cpp)
 endif()
+add_standalone_test(test_extensions
+    SOURCES ${TEST_EXTENSIONS_SOURCES}
+    LIBS simulator::app simulator::agent_protocol
+)
+set_tests_properties(test_extensions PROPERTIES RUN_SERIAL TRUE)
+
+# Test Flow runner panel: the RunFlow() snapshot boundary and the latched restoration failure.
+add_standalone_test(test_flow_app
+    SOURCES test_test_flow_widget.cpp
+    LIBS simulator::app simulator::test_flow
+)
+set_tests_properties(test_flow_app PROPERTIES RUN_SERIAL TRUE)
+
 
 # Library parts report declared files that fail to load. Standalone for the MinGW-w64
 # registration ceiling.
@@ -315,18 +370,6 @@ add_standalone_test(test_component_params
     SOURCES test_component_params.cpp
     LIBS simulator::editor_services simulator::test_flow
 )
-
-add_standalone_test(test_extensions
-    SOURCES test_extensions.cpp
-    LIBS simulator::app
-)
-
-if(NOT WIN32)
-    add_standalone_test(test_external_tool_launch
-        SOURCES test_external_tool_launch.cpp
-        LIBS simulator::app simulator::agent_protocol
-    )
-endif()
 
 add_standalone_test(test_issue37_pfb_input_removal
     SOURCES test_issue37_pfb_input_removal.cpp
@@ -375,43 +418,6 @@ add_standalone_test(test_issue79_component_validation
     LIBS simulator::app
 )
 
-# Standalone issue #80 coverage: extension-execution hardening (workspace id
-# allowlist + canonical containment, per-invocation workspace isolation,
-# result-file size bound, app-level containment of hand-built manifests).
-# Kept outside tests.exe and out of test_extensions.cpp for the MinGW-w64
-# registration-ceiling reason above.
-add_standalone_test(test_issue80_extension_hardening
-    SOURCES test_issue80_extension_hardening.cpp
-    LIBS simulator::app
-)
-# Standalone issue #45 coverage: project-local external tools stay refused
-# until the user records an approval in ExtensionTrustStore, and a duplicate
-# extension id is reported as Shadowed instead of replacing the first
-# manifest that claimed it. Kept outside tests.exe for the MinGW-w64
-# registration-ceiling reason above.
-add_standalone_test(test_issue45_extension_trust
-    SOURCES test_issue45_extension_trust.cpp
-    LIBS simulator::app
-)
-
-# Standalone issue #87 coverage: the GUI-free test-flow harness (flow file
-# loading, parameter sweeps, metric capture, JSON export). Kept outside
-# tests.exe for the MinGW-w64 registration-ceiling reason above.
-add_standalone_test(test_issue87_flow
-    SOURCES test_issue87_flow.cpp
-    LIBS simulator::test_flow simulator::signal_generator_engine
-         simulator::amplifier_engine simulator::attenuator_engine
-         simulator::adc_engine simulator::pfb_channelizer_engine
-         simulator::node_graph_engine
-)
-
-# Standalone flow-index coverage stays outside the issue #87 binary for the MinGW-w64
-# registration ceiling.
-add_standalone_test(test_issue130_flow_indices
-    SOURCES test_issue130_flow_indices.cpp
-    LIBS simulator::test_flow simulator::signal_generator_engine
-)
-
 # Standalone issue #116 coverage: collapsed subcircuit blocks render from a
 # cached grid position, links between two different collapsed groups are drawn
 # through their boundary pins, and the editor rejects duplicate-input and cyclic
@@ -441,14 +447,6 @@ add_standalone_test(test_rf_node_connectors
     LIBS simulator::node_graph_widget
 )
 
-# Standalone: new TEST_CASEs stay out of the main tests binary (MinGW-w64
-# registration ceiling), and out of test_extensions.cpp, following
-# test_issue80_extension_hardening.
-add_standalone_test(test_issue130_extension_menu_labels
-    SOURCES test_issue130_extension_menu_labels.cpp
-    LIBS simulator::app
-)
-
 # Standalone app-level coverage for the node-hover SNR row: the onNodeHover
 # callback carries the registry summary plus the analyzer's strongest-tone SNR
 # for the node's first output, and reports "unavailable" when that output has no
@@ -460,27 +458,6 @@ add_standalone_test(test_node_hover_snr
 )
 # Constructs RfSimulatorApp, which writes the shared exe-relative app.ini, so run it serially.
 set_tests_properties(test_node_hover_snr PROPERTIES RUN_SERIAL TRUE)
-
-# Standalone coverage for the app-owned Test Flow runner panel: the
-# all-component snapshot/restore boundary around RunFlow() (a sweep must leave
-# every serialize() state, every graph link, and the dirty flag untouched), the
-# ordinary-failure path, and the latched restoration failure. Kept outside
-# tests.exe for the MinGW-w64 registration-ceiling reason above.
-add_standalone_test(test_test_flow_widget
-    SOURCES test_test_flow_widget.cpp
-    LIBS simulator::app simulator::test_flow
-)
-
-# App-level tests share the exe-relative build/bin/app.ini that
-# RfSimulatorApp::~RfSimulatorApp() writes, exactly like test_ui: a concurrent
-# run would read-modify-write that one file from two processes.
-set_tests_properties(test_test_flow_widget PROPERTIES RUN_SERIAL TRUE)
-
-# UI-free coverage for the one-shot Test Flow boundary and the AgentServer's resumable session.
-add_standalone_test(test_flow_boundary
-    SOURCES test_flow_boundary.cpp
-    LIBS simulator::test_flow simulator::editor_services common
-)
 
 # Standalone, UI-free behavioral coverage for component/topology ownership.
 add_standalone_test(test_circuit_runtime
@@ -573,44 +550,6 @@ add_standalone_test(test_issue174_parameter_keys
     SOURCES test_issue174_parameter_keys.cpp
     LIBS simulator::app
 )
-# Runs the built bridge as a separate process against an in-process UI-free AgentServer, covering
-# packaged discovery, a stateful edit/read round trip, and reconnection after server restart.
-add_standalone_test(test_agent_packaged_acceptance
-    SOURCES test_agent_packaged_acceptance.cpp
-    LIBS simulator::agent_api
-)
-target_include_directories(test_agent_packaged_acceptance PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
-target_compile_definitions(test_agent_packaged_acceptance PRIVATE
-    RFSIM_MCP_EXECUTABLE="$<TARGET_FILE:rf-sim-mcp>"
-)
-add_dependencies(test_agent_packaged_acceptance rf-sim-mcp)
-
-
-# Standalone app-level agent host coverage: checkpoint lifecycle and trimming
-# (newest 20 kept), component auto-layout placement, explicit positions, and
-# activity logging (newest 50 kept, "Agent:" prefix). Constructs RfSimulatorApp
-# through AgentFixture (ImGuiFixture), so it shares the exe-relative app.ini
-# and must run serially.
-add_standalone_test(test_agent_app
-    SOURCES test_agent_app.cpp
-    LIBS simulator::app
-)
-set_tests_properties(test_agent_app PROPERTIES RUN_SERIAL TRUE)
-# Standalone app-level regression for agent-visible node positions: GUI-added and duplicated
-# nodes before their first draw, pan-aware round trips, agent moves, and collapsed-group persistence.
-add_standalone_test(test_agent_position_read
-    SOURCES test_agent_position_read.cpp
-    LIBS simulator::app
-)
-set_tests_properties(test_agent_position_read PROPERTIES RUN_SERIAL TRUE)
-
-# Standalone app-level project_save and project_load round trips through RfSimulatorApp: real
-# .rfsim files, the GUI save and load paths, checkpoint clearing, and reset-on-failure.
-add_standalone_test(test_agent_project
-    SOURCES test_agent_project.cpp
-    LIBS simulator::app
-)
-set_tests_properties(test_agent_project PROPERTIES RUN_SERIAL TRUE)
 
 # The Settings font picker's UI-free rules: monospaced-only, one entry per family, sorted, the
 # saved choice falling back to Default when it is not installed, and the platform enumeration.
@@ -634,11 +573,3 @@ add_standalone_test(test_ui_font_controller
     SOURCES test_ui_font_controller.cpp
     LIBS simulator::app simulator::ui_font_model
 )
-
-# Both targets construct RfSimulatorApp, which writes executable-relative
-# app.ini on destruction and uses the executable-relative extension trust
-# store unless a test redirects it. Keep them serialized; source-tree built-in
-# discovery roots are injectable and fixture writes use each process's temp root.
-# Per-invocation workspaces under <temp>/rf-sim-extension-run are not shared.
-set_tests_properties(test_extensions test_issue45_extension_trust
-                     PROPERTIES RUN_SERIAL TRUE)
