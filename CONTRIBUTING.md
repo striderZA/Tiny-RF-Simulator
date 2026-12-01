@@ -58,14 +58,14 @@ passes on an lld-linked build (415/415). Combine with `-DCCACHE_PRESET=ON` for t
 cmake -B build -G Ninja -DRFSIM_USE_LLD=ON -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
 ```
 
-**Fast iteration — build only what you are testing:** a full `cmake --build build` links 116
+**Fast iteration — build only what you are testing:** a full `cmake --build build` links 36
 executables; after an edit to one source, most of the wall time is relinking binaries you are not
 using. With lld (above) each target rebuild after an edit is about a second:
 
 ```bash
 cmake --build build --target tiny-rf-simulator   # app only (~1 s after an edit, with lld)
 ninja -C build -t targets all | grep '^test'     # list the test executables
-cmake --build build --target test_adc_configuration   # build one standalone test (<1 s)
+cmake --build build --target test_signal_domain   # one test group (one executable)
 ```
 
 **Standalone test debug info:** the debug-info tax concentrates in the app-linked test executables:
