@@ -1441,7 +1441,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(1);
     };
 
-    // Drag snapping: a drag lands on the grid only while View > Snap to Grid is on.
+    // Drag snapping: a drag lands on the grid only while Edit > Snap to Grid is on.
     t = IM_REGISTER_TEST(e, "rf_simulator", "node_grid_snap_drag");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         ctx->WindowFocus("Node Editor");
@@ -1469,7 +1469,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         };
         const auto toggleSnapMenu = [&]() {
             ctx->SetRef("##MainMenuBar");
-            ctx->MenuClick("View/Snap to Grid");
+            ctx->MenuClick("Edit/Snap to Grid");
             ctx->SetRef("");
             ctx->Yield(2);
         };

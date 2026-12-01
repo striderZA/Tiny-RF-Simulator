@@ -35,7 +35,7 @@ Press Ctrl+Z to undo your last change and Ctrl+Shift+Z or Ctrl+Y to redo it, up 
 
 ## Align and Snap
 
-With two or more selected nodes, right-click one of them and choose **Align** (Left, Right, Top, Bottom, Centre on Vertical Line, Centre on Horizontal Line) or **Distribute** (Horizontally, Vertically) to tidy the layout. **Snap selection to grid** rounds the selected nodes onto the 24 px grid. Turn on **View > Snap to Grid** to make dragged nodes snap too; it is off by default and lasts for the session.
+With two or more selected nodes, right-click one of them and choose **Align** (Left, Right, Top, Bottom, Centre on Vertical Line, Centre on Horizontal Line) or **Distribute** (Horizontally, Vertically) to tidy the layout. **Snap selection to grid** rounds the selected nodes onto the 24 px grid. Turn on **Edit > Snap to Grid** to make dragged nodes snap too; it is off by default and lasts for the session.
 
 ## Author Library Parts
 
