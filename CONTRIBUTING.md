@@ -58,6 +58,35 @@ passes on an lld-linked build (415/415). Combine with `-DCCACHE_PRESET=ON` for t
 cmake -B build -G Ninja -DRFSIM_USE_LLD=ON -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
 ```
 
+**Fast iteration — build only what you are testing:** a full `cmake --build build` links 116
+executables; after an edit to one source, most of the wall time is relinking binaries you are not
+using. With lld (above) each target rebuild after an edit is about a second:
+
+```bash
+cmake --build build --target tiny-rf-simulator   # app only (~1 s after an edit, with lld)
+ninja -C build -t targets all | grep '^test'     # list the test executables
+cmake --build build --target test_adc_configuration   # build one standalone test (<1 s)
+```
+
+**Standalone test debug info:** the debug-info tax concentrates in the app-linked test executables:
+under GNU ld.bfd, `.debug_info` was ~177 MB of a ~250 MB app-linked test exe and the dominant link
+cost. With lld (above) the same link is sub-second, but the exes still hold full debug info (a
+Debug `-g` app-linked test exe is ~226 MB). To trade debugger breakpoints in test code for disk
+footprint, configure a **separate build tree** at a lower debug level — debug info lives in the
+static libraries too (`libapp.a` etc.), so flags must apply tree-wide; overriding them on the test
+targets alone does not shrink the exes:
+
+```bash
+cmake -B build-g1 -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS_DEBUG="-g1" \
+      -DRFSIM_USE_LLD=ON -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
+```
+
+`-g1` measured (reference machine, lld): app-linked test exe 225.8 → 84.7 MB, `.debug_info` 187 →
+47 MB, with little compile-time change; `-g0` reaches ~21 MB exes and roughly halves a clean
+rebuild (~106 s → ~38 s for one app-linked test target). Catch2 failure output (file:line,
+expression expansion) comes from `__FILE__`/`__LINE__`, not DWARF, and is unchanged at any level;
+you lose debugger fidelity in test code only.
+
 **Where dependency sources live:** all FetchContent dependencies (imgui, implot, catch2, imgui_test_engine, …) are fetched into `build/_deps/<name>-src/` inside the active build directory. A fresh git worktree has **no** `build/` yet — run `cmake -B build -G Ninja` once (~90 s) to fetch them there, or browse the canonical checkout's copy. Never search the filesystem for headers like `imgui_internal.h` — a `find /`-style scan hangs far past any agent timeout on Windows. Read `CMakeLists.txt`'s `FetchContent_Declare` block for pinned versions.
 
 **One-time setup — enable the local git hooks** (`.githooks/pre-commit` blocks commits that would fail the release workflow's `format` job or exceed the commit size cap; `.githooks/commit-msg` enforces the commit message format below):
