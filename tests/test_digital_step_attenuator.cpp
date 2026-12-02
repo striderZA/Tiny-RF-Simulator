@@ -223,7 +223,7 @@ TEST_CASE("Digital step attenuator: hover summary names the code and attenuation
 }
 
 // Per tests/AGENTS.md Work Guidance: a dirty/clean benchmark, kept in this
-// engine's own target and skipped by the plain ctest run behind
+// engine's test_passive_components group and skipped by the plain ctest run behind
 // --skip-benchmarks; run with: build/bin/test_digital_step_attenuator [bench]
 TEST_CASE("Benchmark: DigitalStepAttenuatorEngine update", "[bench][digital_step_attenuator]") {
     SECTION("code change (dirty)") {

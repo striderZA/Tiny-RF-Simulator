@@ -90,7 +90,7 @@ component output ports.
 
 ## Verification
 
-- `ctest --test-dir build -R test_issue87_flow --output-on-failure` — the harness, the pre-flight and
+- `ctest --test-dir build -R '^test_flow_harness$' --output-on-failure` — the harness, the pre-flight and
   the authoring helpers (`[issue155]` runs just the authoring aids).
 
 ## Child DOX Index

@@ -4,7 +4,7 @@
 // so a silent fallback to the shared temp directory fails here instead of
 // reappearing as an intermittent collision.
 //
-// Stays standalone (not part of the pooled binaries) to pin the per-process
+// Built in the test_temp_isolation group, its own executable, to pin the per-process
 // temp-root redirect itself; this case must actually run on every CI platform.
 #include "test_temp_paths.h"
 

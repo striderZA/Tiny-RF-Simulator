@@ -1,8 +1,7 @@
 // Issue #80 regression coverage: extension-execution hardening, which constrains
 // *where* a tool runs. Issue #45's trust gate (see
 // test_issue45_extension_trust.cpp) decides *whether* it may run at all.
-// Standalone executable (not part of test_extensions.cpp) because the extension
-// fixtures pin their own include/link surface; see tests/CMakeLists.txt.
+// Built in the test_extensions group, in its own translation unit; see tests/CMakeLists.txt.
 //
 // Covered here:
 //  - traversal / special-character extension ids are rejected at manifest

@@ -58,15 +58,14 @@ passes on an lld-linked build (415/415). Combine with `-DCCACHE_PRESET=ON` for t
 cmake -B build -G Ninja -DRFSIM_USE_LLD=ON -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
 ```
 
-**Fast iteration — build only what you are testing:** a full `cmake --build build` links 23
-executables after the two-binary consolidation (down from 116); after an edit to one source, most of
-the wall time is relinking binaries you are not using. With lld (above) each target rebuild after an
-edit is about a second:
+**Fast iteration — build only what you are testing:** a full `cmake --build build` links 36
+executables; after an edit to one source, most of the wall time is relinking binaries you are not
+using. With lld (above) each target rebuild after an edit is about a second:
 
 ```bash
 cmake --build build --target tiny-rf-simulator   # app only (~1 s after an edit, with lld)
 ninja -C build -t targets all | grep '^test'     # list the test executables
-cmake --build build --target test_pool_core           # build one pooled test binary
+cmake --build build --target test_signal_domain   # one test group (one executable)
 ```
 
 **Standalone test debug info:** the debug-info tax concentrates in the app-linked test executables:
@@ -125,7 +124,7 @@ CI checks formatting with clang-format 18, and that is the version to use for a 
 ctest --test-dir build --output-on-failure
 ```
 
-Test sources live in `tests/` (Catch2 unit + benchmark suites) and `test_engine/` (ImGui UI tests). The main `tests` binary compiles `TEST_SOURCES` from `tests/CMakeLists.txt` (plus `test_session_state.cpp` on Windows); other coverage joins the pooled binary whose library set it needs — `test_pool_core` (engine/service) or `test_pool_app` (app-linked, RUN_SERIAL) — registered in `tests/CMakeLists.txt` (`tests/CMakeLists.txt` is the authoritative inventory). The former MinGW-w64 registration ceiling no longer reproduces (verified 2026-12-01, GCC 16.2.0), and the workflow keeps a per-binary floor check over the three app-wide binaries as a toolchain-regression guard. The release workflow runs these under Xvfb for UI tests and with AddressSanitizer for memory safety.
+Test sources live in `tests/` (Catch2 unit + benchmark suites) and `test_engine/` (ImGui UI tests). The main `tests` binary compiles `TEST_SOURCES` from `tests/CMakeLists.txt` (plus `test_session_state.cpp` on Windows); coverage that must run on every platform — or would push past the MinGW-w64 registration ceiling — goes in standalone executables registered there via `add_standalone_test` (`tests/CMakeLists.txt` is the authoritative inventory). The release workflow runs these under Xvfb for UI tests and with AddressSanitizer for memory safety.
 
 For per-engine dirty/clean benchmarks:
 

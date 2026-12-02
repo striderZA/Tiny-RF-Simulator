@@ -1,8 +1,7 @@
 // Regression coverage for issue #48: wrong-typed but syntactically valid
 // project and component-library JSON must not escape load/discovery
-// boundaries, and valid sibling entries must be preserved. The suite runs
-// in every app-wide Catch2 binary that pools this source; these cases
-// must actually run on every CI platform.
+// boundaries, and valid sibling entries must be preserved. The cases run in the
+// test_project group on every CI platform.
 #include "amplifier_engine.h"
 #include "app.h"
 #include "component_library.h"
