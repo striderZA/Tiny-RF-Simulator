@@ -453,23 +453,25 @@ void layoutConnectorSide(const std::vector<int> &pins, bool input, float body_to
 void NodeGraphWidget::drawRfNodeBody(ImDrawList *dl, ImVec2 min, ImVec2 max, ImU32 accent,
                                      bool hovered) {
     dl->AddRectFilled(min, max, hovered ? kRfBodyFillHovered : kRfBodyFill, kBodyRounding);
-    dl->AddRect(min, max, withAlpha(accent, hovered ? 255u : 170u), kBodyRounding, 0, 1.0f);
+    // Hover emphasis lives here on the body (brightened fill plus a slightly thicker inner-box
+    // stroke); the outer node frame draws nothing when unselected.
+    dl->AddRect(min, max, withAlpha(accent, hovered ? 255u : 170u), kBodyRounding, 0,
+                hovered ? 1.5f : 1.0f);
 }
 
 void NodeGraphWidget::drawRfNodeFrame(ImDrawList *dl, ImVec2 min, ImVec2 max, float title_rule_y,
-                                      ImU32 accent, bool hovered, bool selected) {
-    if (selected) {
-        // Amber cue: a 2 px outline with a faint halo just outside it.
-        const ImVec2 pad(3.0f, 3.0f);
-        dl->AddRect(min - pad, max + pad, withAlpha(kRfSelectionCue, 80), kFrameRounding + 3.0f, 0,
-                    3.0f);
-        dl->AddRect(min, max, kRfSelectionCue, kFrameRounding, 0, 2.0f);
-    } else {
-        dl->AddRect(min, max, withAlpha(accent, hovered ? 255u : 150u), kFrameRounding, 0,
-                    hovered ? 1.5f : 1.0f);
-    }
-    const ImU32 rule = selected ? kRfSelectionCue : withAlpha(accent, hovered ? 255u : 140u);
-    dl->AddLine(ImVec2(min.x + 1.0f, title_rule_y), ImVec2(max.x - 1.0f, title_rule_y), rule, 1.0f);
+                                      bool selected) {
+    // No outer frame when unselected: the body fill and its inner-box stroke carry the node
+    // outline and hover emphasis. Only the selection cue strokes the node rect.
+    if (!selected)
+        return;
+    // Amber cue: a 2 px outline with a faint halo just outside it, and the amber title rule.
+    const ImVec2 pad(3.0f, 3.0f);
+    dl->AddRect(min - pad, max + pad, withAlpha(kRfSelectionCue, 80), kFrameRounding + 3.0f, 0,
+                3.0f);
+    dl->AddRect(min, max, kRfSelectionCue, kFrameRounding, 0, 2.0f);
+    dl->AddLine(ImVec2(min.x + 1.0f, title_rule_y), ImVec2(max.x - 1.0f, title_rule_y),
+                kRfSelectionCue, 1.0f);
 }
 
 void NodeGraphWidget::drawNodes() {
@@ -588,8 +590,7 @@ void NodeGraphWidget::drawNodes() {
         const ImVec2 node_max = node_min + ImNodes::GetNodeDimensions(node.node_id);
         m_observed_node_rects.push_back({node.node_id, node_min, node_max});
         drawRfNodeFrame(ImGui::GetWindowDrawList(), node_min, node_max,
-                        body_origin.y - ImGui::GetStyle().ItemSpacing.y * 0.5f, color,
-                        ImGui::IsMouseHoveringRect(node_min, node_max), selected);
+                        body_origin.y - ImGui::GetStyle().ItemSpacing.y * 0.5f, selected);
 
         // Connector glyphs and labels, after EndNode when the node rect is measured. ImNodes
         // anchors an input pin at the node's left edge and an output pin at its right edge, both
