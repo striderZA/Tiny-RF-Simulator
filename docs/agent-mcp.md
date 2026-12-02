@@ -169,4 +169,4 @@ A successful load clears the Agent panel's checkpoints, so a revert cannot resto
 
 ## Limits
 
-Calls are bounded so a runaway client cannot wedge the app: the queues hold at most 64 calls and 8 MiB, a call over the bound gets an immediate `OVERLOADED`, and no reply exceeds 1 MiB. While the app is showing a modal dialog, calls park and return `BUSY` after 30 seconds with a message asking the user to close it.
+Calls are bounded so a runaway client cannot wedge the app: the queues hold at most 64 calls and 8 MiB, a call over the bound gets an immediate `OVERLOADED`, and no reply exceeds 1 MiB. While the app is showing a modal dialog — an ImGui popup or a native file dialog (file dialogs run off the GUI thread and park the agent queue) — calls park and return `BUSY` after 30 seconds with a message asking the user to close it.
