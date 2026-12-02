@@ -576,13 +576,8 @@ void NodeGraphWidget::drawNodes() {
             ImGui::PopStyleColor();
         ImNodes::EndNodeTitleBar();
 
-        // Render part number subtitle
-        if (!node.part_number.empty()) {
-            ImGui::TextDisabled("%s", node.part_number.c_str());
-        }
-
-        // Body origin: the cursor is the body's top-left once the title bar and part-number line
-        // are placed. The connector columns are zero-width, so the body starts at the same point.
+        // Body origin: the cursor is the body's top-left once the title bar is placed. The
+        // connector columns are zero-width, so the body starts at the same point.
         const ImVec2 body_origin = ImGui::GetCursorScreenPos();
         const ImVec2 body_center(body_origin.x + BODY_W * 0.5f, body_origin.y + BODY_H * 0.5f);
         ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -612,6 +607,17 @@ void NodeGraphWidget::drawNodes() {
         m_observed_node_rects.push_back({node.node_id, node_min, node_max});
         drawRfNodeFrame(ImGui::GetWindowDrawList(), node_min, node_max,
                         body_origin.y - ImGui::GetStyle().ItemSpacing.y * 0.5f, selected);
+
+        // Part number drawn on the draw list below the body, centred on it. It adds no row
+        // inside BeginNode, so a library part's node height no longer grows by one text line;
+        // the clamp keeps it from widening the node.
+        if (!node.part_number.empty()) {
+            const std::string part = fitTitleToWidth(node.part_number, BODY_W);
+            const float part_w = textWidth(part);
+            dl->AddText(ImVec2(body_origin.x + (BODY_W - part_w) * 0.5f,
+                               body_max.y + ImGui::GetStyle().ItemSpacing.y * 0.5f),
+                        ImGui::GetColorU32(ImGuiCol_TextDisabled), part.c_str());
+        }
 
         // Connector glyphs and labels, after EndNode when the node rect is measured. ImNodes
         // anchors an input pin at the node's left edge and an output pin at its right edge, both
