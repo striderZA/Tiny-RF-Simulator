@@ -106,15 +106,20 @@ TEST_CASE("NodeGraphEngine multi-probe", "[node_graph]") {
     REQUIRE(engine.addProbePin(first_output));
     REQUIRE(engine.probePins().size() == 1);
     REQUIRE(engine.probeSlotForPin(first_output) == 0);
+    REQUIRE(engine.probeColorSlotForPin(first_output) == 0);
 
     REQUIRE(engine.addProbePin(second_output));
     REQUIRE(engine.probePins().size() == 2);
     REQUIRE(engine.probeSlotForPin(second_output) == 1);
+    REQUIRE(engine.probeColorSlotForPin(second_output) == 1);
 
-    // Remove probe
+    // Remove probe: the remaining probe keeps its colour even though its slot shifts.
     REQUIRE(engine.removeProbePin(first_output));
     REQUIRE(engine.probePins().size() == 1);
     REQUIRE(engine.probeSlotForPin(first_output) == -1);
+    REQUIRE(engine.probeColorSlotForPin(first_output) == -1);
+    REQUIRE(engine.probeSlotForPin(second_output) == 0);
+    REQUIRE(engine.probeColorSlotForPin(second_output) == 1);
 
     // Cannot re-add same pin
     REQUIRE_FALSE(engine.removeProbePin(999));

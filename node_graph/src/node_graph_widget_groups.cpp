@@ -124,16 +124,16 @@ void NodeGraphWidget::drawGroupCollapsedBlocks() {
             ImGui::Unindent(8);
         } else {
             for (const auto &bp : g.boundary_pins) {
-                int slot = m_engine.probeSlotForPin(bp.internal_pin_id);
-                if (slot >= 0) {
+                int color_slot = m_engine.probeColorSlotForPin(bp.internal_pin_id);
+                if (color_slot >= 0) {
                     static const ImU32 probe_colors[4] = {
                         IM_COL32(22, 199, 154, 255),
                         IM_COL32(230, 150, 40, 255),
                         IM_COL32(120, 50, 170, 255),
                         IM_COL32(60, 140, 220, 255),
                     };
-                    ImNodes::PushColorStyle(ImNodesCol_Pin, probe_colors[slot]);
-                    ImNodes::PushColorStyle(ImNodesCol_PinHovered, probe_colors[slot]);
+                    ImNodes::PushColorStyle(ImNodesCol_Pin, probe_colors[color_slot]);
+                    ImNodes::PushColorStyle(ImNodesCol_PinHovered, probe_colors[color_slot]);
                 }
                 if (bp.is_output) {
                     ImNodes::BeginOutputAttribute(bp.id);
@@ -144,7 +144,7 @@ void NodeGraphWidget::drawGroupCollapsedBlocks() {
                     ImGui::TextUnformatted(bp.label.c_str());
                     ImNodes::EndInputAttribute();
                 }
-                if (slot >= 0) {
+                if (color_slot >= 0) {
                     ImNodes::PopColorStyle();
                     ImNodes::PopColorStyle();
                 }

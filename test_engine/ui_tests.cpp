@@ -2535,6 +2535,21 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         // The selection names the generator probe, and the readouts use its own trace.
         const auto probed = graph.probedSignalNodes();
         IM_CHECK_EQ(probed.size(), static_cast<size_t>(2));
+        // The amplifier was probed before the generator, so probe order differs from node
+        // registration order. Each legend trace must carry its own probe pin's colour slot.
+        {
+            const auto &pins = graph.probePins();
+            const auto &legend = widget.legendEntries();
+            IM_CHECK_EQ(pins.size(), probed.size());
+            IM_CHECK_EQ(legend.size(), probed.size());
+            for (size_t i = 0; i < probed.size() && i < pins.size(); ++i) {
+                int entry_slot = -1;
+                for (const auto &entry : legend)
+                    if (entry.node == probed[i].node)
+                        entry_slot = entry.color_slot;
+                IM_CHECK_EQ(entry_slot, graph.probeColorSlotForPin(pins[i]));
+            }
+        }
         IM_CHECK(!widget.measurementSelection().allVisible());
         IM_CHECK(widget.measurementSelection().probe().has_value());
         if (probed.size() == 2 && widget.measurementSelection().probe().has_value()) {

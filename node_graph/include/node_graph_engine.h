@@ -82,6 +82,9 @@ class NodeGraphEngine {
     bool removeProbePin(int pin_id);
     void clearProbes();
     int probeSlotForPin(int pin_id) const;
+    // The pin's probe colour slot (0..MAX_PROBES-1). Assigned when the probe is added and kept
+    // while it exists, so removing another probe never recolours this one on the canvas.
+    int probeColorSlotForPin(int pin_id) const;
     std::vector<SignalSource> probedSignalNodes() const;
 
     const std::vector<GraphNode> &nodes() const { return m_nodes; }
@@ -138,6 +141,7 @@ class NodeGraphEngine {
     int m_next_boundary_pin_id = 100000;
     int m_selected_group_id = -1;
     std::vector<int> m_probe_pins;
+    std::vector<int> m_probe_color_slots; // parallel to m_probe_pins, stable per probe
     std::vector<GraphNode> m_nodes;
     std::vector<GraphLink> m_links;
     std::vector<Group> m_groups;
