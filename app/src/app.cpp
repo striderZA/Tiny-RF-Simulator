@@ -2186,6 +2186,30 @@ void RfSimulatorApp::drawUtilitySpace() {
     ImGui::End();
 }
 
+// Rebuilds the main dockspace as the first-run factory layout (core.cpp's
+// once-per-process seed), so the main window's dock memberships reset without
+// touching the Utility Space window or the rest of the saved settings.
+void RfSimulatorApp::resetDockLayout() {
+    const ImGuiID dockspace_id = ImGui::GetID("MainDockSpace");
+    ImGui::DockBuilderRemoveNode(dockspace_id);
+    ImGui::DockBuilderAddNode(dockspace_id, ImGuiDockNodeFlags_DockSpace);
+
+    ImGuiID dock_root = dockspace_id;
+    ImGuiID dock_bottom =
+        ImGui::DockBuilderSplitNode(dock_root, ImGuiDir_Down, 0.20f, nullptr, &dock_root);
+    ImGuiID dock_right =
+        ImGui::DockBuilderSplitNode(dock_root, ImGuiDir_Right, 0.30f, nullptr, &dock_root);
+    ImGuiID dock_properties =
+        ImGui::DockBuilderSplitNode(dock_root, ImGuiDir_Down, 0.35f, nullptr, &dock_root);
+
+    ImGui::DockBuilderDockWindow("Node Editor", dock_root);
+    ImGui::DockBuilderDockWindow("Properties", dock_properties);
+    ImGui::DockBuilderDockWindow("Spectrum Analyzer", dock_right);
+    ImGui::DockBuilderDockWindow("Log", dock_bottom);
+
+    ImGui::DockBuilderFinish(dockspace_id);
+}
+
 void RfSimulatorApp::draw_ui() {
     ImGuiIO &io = ImGui::GetIO();
     (void)io;
@@ -2331,7 +2355,33 @@ void RfSimulatorApp::draw_ui() {
             utility_view_item("Filter Calculator", m_show_calculator);
             utility_view_item("Test Flow", m_show_test_flow);
             utility_view_item("Agent", m_show_agent);
-            ImGui::EndMenu();
+            ImGui::Separator();
+            // The saved-layout group: Load lists the saved presets, Save As and Manage act
+            // on them. A Load submenu with no presets is omitted rather than drawn empty.
+            if (ImGui::BeginMenu("Layout")) {
+                const auto layout_names = m_layout_manager.listNamedLayouts();
+                if (!layout_names.empty() && ImGui::BeginMenu("Load")) {
+                    for (const auto &name : layout_names) {
+                        if (ImGui::MenuItem(name.c_str()))
+                            m_layout_manager.loadNamedLayout(name);
+                    }
+                    ImGui::EndMenu();
+                }
+                if (ImGui::MenuItem("Reset Layout"))
+                    resetDockLayout();
+                if (ImGui::MenuItem("Save As...")) {
+                    m_layout_name_buf[0] = '\0';
+                    m_show_save_layout_dialog = true;
+                }
+                if (ImGui::MenuItem("Manage..."))
+                    m_show_manage_layouts_dialog = true;
+                ImGui::EndMenu(); // Layout
+            }
+            if (ImGui::BeginMenu("Preferences")) {
+                ImGui::MenuItem("UI Font...", nullptr, &m_show_settings);
+                ImGui::EndMenu(); // Preferences
+            }
+            ImGui::EndMenu(); // View
         }
         if (ImGui::BeginMenu("Tools")) {
             if (ImGui::MenuItem("Extensions", nullptr, &m_show_extensions)) {
@@ -2357,28 +2407,6 @@ void RfSimulatorApp::draw_ui() {
                         runExternalTool(*tool, actions[i].label);
                 }
             }
-            ImGui::EndMenu();
-        }
-        if (ImGui::BeginMenu("Settings")) {
-            ImGui::MenuItem("UI Font...", nullptr, &m_show_settings);
-            ImGui::Separator();
-            // The whole Layouts group lives here: Load lists the saved presets,
-            // Save As and Manage act on them. A Load submenu with no presets is
-            // omitted rather than drawn empty, so Settings always has real items.
-            const auto layout_names = m_layout_manager.listNamedLayouts();
-            if (!layout_names.empty() && ImGui::BeginMenu("Load")) {
-                for (const auto &name : layout_names) {
-                    if (ImGui::MenuItem(name.c_str()))
-                        m_layout_manager.loadNamedLayout(name);
-                }
-                ImGui::EndMenu();
-            }
-            if (ImGui::MenuItem("Save As...")) {
-                m_layout_name_buf[0] = '\0';
-                m_show_save_layout_dialog = true;
-            }
-            if (ImGui::MenuItem("Manage..."))
-                m_show_manage_layouts_dialog = true;
             ImGui::EndMenu();
         }
 
