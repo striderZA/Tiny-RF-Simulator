@@ -339,9 +339,11 @@ add_standalone_test(test_network_analyzer
 )
 set_tests_properties(test_network_analyzer PROPERTIES RUN_SERIAL TRUE)
 
-# Headless-frame coverage of the Spectrum Analyzer level fields (Ref and Min level).
+# Headless-frame coverage of the Spectrum Analyzer level fields (Ref and Min level) and the
+# plot legend's stable trace identity.
 add_standalone_test(test_spectrum_analyzer_app
     SOURCES test_spectrum_analyzer_levels.cpp
+            test_spectrum_analyzer_legend.cpp
     LIBS simulator::app
 )
 
