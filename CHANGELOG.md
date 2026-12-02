@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.33.1] - 2026-12-02
+
 ### Added
 
 - **Edit menu carries the node commands** — the Edit menu now holds Duplicate (Ctrl+D), Delete (Del), Select All (Ctrl+A), Align, Distribute, and Snap Selection to Grid, reusing the node context menu's commands through a shared dispatch so the two surfaces stay in sync. Delete stays canvas-scoped exactly as before; the new Ctrl+D / Ctrl+A keys act on the focused canvas.
@@ -13,6 +15,12 @@
 - **Snap to Grid moved from View to Edit** — drag snapping is a node-editing mode, not a panel, so its toggle now sits in Edit below Snap Selection to Grid (TRS-21). It stays session-only and off by default.
 
 - **Saved layouts live under View > Layout and the Settings menu is gone** — **View > Layout** now holds Load, Reset Layout (which returns the main window's panels to the factory arrangement; the Utility Space keeps its own layout), Save As..., and Manage..., and **View > Preferences** holds UI Font.... The Settings top-level menu is removed, leaving File / Edit / View / Tools / Help. The settings panel window and the Manage Layouts and Save Layout As windows are unchanged.
+
+- **Node titles are abbreviated** — a node's canvas title shortens its type to the registry abbreviation, so **Amplifier 103** reads **AMP 103** and **SPDT Switch (2:1)** reads **SW 2:1**. A type with no abbreviation keeps its full label, and the node's tooltip still shows the full name on its first line.
+
+- **Part numbers sit below the node body** — a library node's part number is drawn beneath its body instead of as a text row above it, so the node no longer grows by a row. The number is clamped to the body width and never widens the node.
+
+- **Node frames are gone; hover brightens the body** — an unselected node no longer draws an outer frame or title rule, so the body alone marks the node. Hovering a body brightens its fill and draws a heavier inner outline. The amber selection outline is unchanged.
 
 ## [0.33.0] - 2026-12-01
 
