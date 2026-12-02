@@ -230,6 +230,42 @@ TEST_CASE("AppAgentHost::appModalOpen() reports a native file dialog", "[agent_a
     CHECK_FALSE(fixture.host.appModalOpen());
 }
 
+TEST_CASE("Inspector Browse completion applies the picked path to the right component",
+          "[agent_app][file_dialog]") {
+    // Two new components so the component id (100+) and the graph node id
+    // (1+) diverge: the completion must re-resolve through the graph-node-id
+    // space, not the component id space.
+    AppFixture_test_agent_app fixture;
+    ImmediateFileDialogBackend backend;
+    FileDialogService service(std::make_unique<ImmediateFileDialogBackend>());
+    fixture.app.inspectorPanel().setFileDialogService(&service);
+
+    auto amps_before = fixture.app.testComponents().byType<AmplifierEngine>();
+    const auto r = fixture.app.testAgentCall(
+        "circuit_edit",
+        ordered_json{
+            {"epoch", fixture.app.testProjectEpoch()},
+            {"ops", ordered_json::array({
+                        ordered_json{{"op", "add"}, {"ref", "amp"}, {"type", "amplifier"}},
+                        ordered_json{{"op", "add"}, {"ref", "amp2"}, {"type", "amplifier"}},
+                    })}});
+    REQUIRE_FALSE(r.is_error);
+
+    auto amps = fixture.app.testComponents().byType<AmplifierEngine>();
+    REQUIRE(amps.size() == amps_before.size() + 2);
+    auto *amp = amps[amps_before.size()];
+    REQUIRE(amp->id() != amp->graphNodeId());
+
+    fixture.app.inspectorPanel().browseSparamFile(*amp);
+    CHECK(service.busy());
+    // The worker may not have finished yet; pump until the result delivers.
+    REQUIRE(waitFor([&] {
+        service.pump();
+        return !service.busy();
+    }));
+    CHECK(amp->sparamFilepath() == "picked.rfsim");
+}
+
 TEST_CASE("AppAgentHost exposes only the existing component-library roots", "[agent_app]") {
     AgentFixture fixture;
 

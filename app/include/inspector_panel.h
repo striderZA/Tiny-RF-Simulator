@@ -99,6 +99,9 @@ class InspectorPanel {
     void setFileDialogService(FileDialogService *service);
     // The IComponentEngine registered under |graph_node_id|, or null.
     IComponentEngine *resolveEngine(int graph_node_id);
+    // Public seam for the amplifier Browse button (drawer reuse and tests):
+    // opens the async S-parameter file dialog for |engine|.
+    void browseSparamFile(AmplifierEngine &engine);
     void drawEqualizerProperties(EqualizerEngine &engine, int index);
     void drawMixerProperties(MixerEngine &engine, int index);
     void drawSplitterProperties(SplitterEngine &engine, int index);

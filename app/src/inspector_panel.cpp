@@ -141,7 +141,7 @@ void browseFile(InspectorPanel &panel, FileDialogService *dialogs, IComponentEng
                 const char *title, std::vector<std::string> filters, Apply apply) {
     if (!dialogs || !engine)
         return;
-    const int graph_node_id = engine->id();
+    const int graph_node_id = engine->graphNodeId();
     dialogs->requestOpenFile(
         title, std::move(filters),
         [&panel, graph_node_id, apply = std::move(apply)](const std::vector<std::string> &result) {
@@ -385,6 +385,16 @@ static std::string ampfBlockLabel(const AmpfBlock &block) {
     return label.str();
 }
 
+// Public seam: the amplifier S-parameter Browse button, reused by tests that
+// drive the async completion without rendering the drawer.
+void InspectorPanel::browseSparamFile(AmplifierEngine &engine) {
+    browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
+               [this](IComponentEngine &current, const std::string &path) {
+                   static_cast<AmplifierEngine &>(current).setSParamFilepath(path);
+                   LOG_INFO("Amplifier S-param file: %s", path.c_str());
+               });
+}
+
 void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index) {
     (void)index;
 
@@ -399,11 +409,7 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
     if (amp_mode_idx == 1) {
         ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
         if (ImGui::Button("Browse##amp_sparam")) {
-            browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
-                       [this](IComponentEngine &current, const std::string &path) {
-                           static_cast<AmplifierEngine &>(current).setSParamFilepath(path);
-                           LOG_INFO("Amplifier S-param file: %s", path.c_str());
-                       });
+            browseSparamFile(engine);
         }
         if (engine.sparamLoaded()) {
             ImGui::TextDisabled("Points: %zu | Ports: %d", engine.sparamData().freqs().size(),
