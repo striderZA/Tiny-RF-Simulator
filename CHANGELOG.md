@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.33.2] - 2026-12-02
+
 ### Added
 
 - **S-Parameter Viewer compares every linked component** — a new **View > S-Parameter Viewer** panel lists library parts and placed components that carry an S-parameter data file. Add several to overlay their S11, S21, and other traces, clear a component's box to hide all of its traces without removing it, or clear one S-parameter to hide only that trace. Legend labels and colours stay with each trace through every toggle. The viewer reads files through the same Touchstone reader as the components, and its list and toggles are view state, not project data.
