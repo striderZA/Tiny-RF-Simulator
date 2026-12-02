@@ -235,3 +235,43 @@ TEST_CASE("Digital step attenuator has its own theme colour", "[dispatch]") {
     REQUIRE(themeColor(NodeKind::DigitalStepAttenuator) != themeColor(NodeKind::Unknown));
     REQUIRE(themeColor(NodeKind::DigitalStepAttenuator) != themeColor(NodeKind::Attenuator));
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
+                 "abbreviatedLabel uses the longest matching prefix's abbreviation", "[dispatch]") {
+    NodeGraphEngine engine;
+    NodeGraphWidget widget(static_cast<const NodeGraphEngine &>(engine), {});
+    // Shortest-first registration again: a first-match scan would pick "Amp".
+    widget.registerNodeKind("Amp", NodeKind::Amplifier, "AMP");
+    widget.registerNodeKind("Amplifier", NodeKind::Splitter, "SPL");
+
+    REQUIRE(widget.abbreviatedLabel("Amplifier 3") == "SPL 3");
+    REQUIRE(widget.abbreviatedLabel("Amp 3") == "AMP 3");
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
+                 "abbreviatedLabel falls back to the full label without a prefix or abbrev",
+                 "[dispatch]") {
+    NodeGraphEngine engine;
+    NodeGraphWidget widget(static_cast<const NodeGraphEngine &>(engine), {});
+    widget.registerNodeKind("Amplifier", NodeKind::Amplifier, "");
+    widget.registerNodeKind("Splitter", NodeKind::Splitter, "SPL");
+
+    // Empty abbreviation on the matched type: keep the full label.
+    REQUIRE(widget.abbreviatedLabel("Amplifier 3") == "Amplifier 3");
+    // No registered prefix matches (extension/unknown component): full label.
+    REQUIRE(widget.abbreviatedLabel("MysteryBox 9") == "MysteryBox 9");
+}
+
+TEST_CASE("Every registered type declares an abbreviation", "[dispatch]") {
+    for (const auto *d : ComponentTypeRegistry::instance().all()) {
+        INFO(d->type);
+        REQUIRE_FALSE(d->abbrev.empty());
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
+                 "Every registry abbrev resolves through the widget's label match", "[dispatch]") {
+    RfSimulatorApp app;
+    for (const auto *d : ComponentTypeRegistry::instance().all())
+        REQUIRE(app.testGraphWidget().abbreviatedLabel(d->label_prefix + " 1") == d->abbrev + " 1");
+}

@@ -3533,7 +3533,10 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     };
 
     // A title wider than the 96 px body is clamped, so the node stays at body width plus the
-    // 16 px node padding (112 px). "SPDT Switch (2:1) N" measures about 130-150 px unclamped.
+    // 16 px node padding (112 px). Canvas titles are abbreviated ("SW 2:1 N"), so the real
+    // registry prefixes are never wide enough to clamp; this fixture registers a longer
+    // "Digital Step Attenuator " prefix with an empty abbreviation, whose fallback keeps the
+    // full label ("Digital Step Attenuator N", ~150 px) and drives the clamp for real.
     t = IM_REGISTER_TEST(e, "rf_simulator", "node_long_title_clamped_to_body_width");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         struct ComponentCleanup {
@@ -3548,12 +3551,30 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             }
         } cleanup(*s_app);
 
+        // The longer prefix out-competes the registry's "Digital Step Attenuator" in the
+        // longest-prefix match, and the empty abbreviation keeps the full label on the title.
+        // registerNodeKind() is append-only on the shared app, so this entry stays for later
+        // tests: inert, because the empty abbrev reproduces the pre-abbreviation full-label
+        // title for any other DSA and leaves kindForLabel() unchanged (longest prefix wins
+        // with the same kind).
+        s_app->testGraphWidget().registerNodeKind("Digital Step Attenuator ",
+                                                  NodeKind::DigitalStepAttenuator, "");
         IComponentEngine *sw =
-            s_app->testAddComponentAtPosition("rf_switch_spdt_2to1", ImVec2(300.0f, 100.0f));
+            s_app->testAddComponentAtPosition("digital_step_attenuator", ImVec2(300.0f, 100.0f));
         IM_CHECK(sw != nullptr);
         const int sw_node = sw->graphNodeId();
         cleanup.graph_node_ids.push_back(sw_node);
         ctx->Yield(4);
+
+        // The fixture only tests the clamp when the title really is wider than the body.
+        const std::string label = [&] {
+            for (const GraphNode &n : s_app->testGraphEngine().nodes())
+                if (n.node_id == sw_node)
+                    return n.label;
+            return std::string();
+        }();
+        IM_CHECK(!label.empty());
+        IM_CHECK(ImGui::CalcTextSize(label.c_str()).x > 96.0f);
 
         const float node_w = ImNodes::GetNodeDimensions(sw_node).x;
         IM_CHECK(node_w > 0.0f);
