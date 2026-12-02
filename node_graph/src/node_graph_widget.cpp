@@ -343,18 +343,36 @@ void NodeGraphWidget::draw(const char *title, bool *p_open) {
     ImGui::End();
 }
 
-NodeKind NodeGraphWidget::kindForLabel(const std::string &label) const {
-    // Longest matching prefix wins, so an overlapping pair such as
-    // "SPDT Switch" / "SPDT Switch (2:1)" cannot depend on registration order.
-    NodeKind best = NodeKind::Unknown;
-    size_t best_len = 0;
-    for (const auto &[prefix, kind] : m_kind_prefixes) {
-        if (prefix.size() > best_len && label.rfind(prefix, 0) == 0) {
-            best = kind;
-            best_len = prefix.size();
-        }
+namespace {
+
+// The registered entry whose label prefix matches `label` with the longest
+// prefix, or nullptr. Longest matching prefix wins, so an overlapping pair such
+// as "SPDT Switch" / "SPDT Switch (2:1)" cannot depend on registration order.
+const NodeGraphWidget::RegisteredKind *
+longestPrefixMatch(const std::vector<NodeGraphWidget::RegisteredKind> &kinds,
+                   const std::string &label) {
+    const NodeGraphWidget::RegisteredKind *best = nullptr;
+    for (const auto &entry : kinds) {
+        if (label.rfind(entry.label_prefix, 0) != 0)
+            continue;
+        if (!best || entry.label_prefix.size() > best->label_prefix.size())
+            best = &entry;
     }
     return best;
+}
+
+} // namespace
+
+NodeKind NodeGraphWidget::kindForLabel(const std::string &label) const {
+    const auto *match = longestPrefixMatch(m_kind_prefixes, label);
+    return match ? match->kind : NodeKind::Unknown;
+}
+
+std::string NodeGraphWidget::abbreviatedLabel(const std::string &label) const {
+    const auto *match = longestPrefixMatch(m_kind_prefixes, label);
+    if (!match || match->abbrev.empty())
+        return label;
+    return match->abbrev + label.substr(match->label_prefix.size());
 }
 
 namespace {
@@ -547,7 +565,10 @@ void NodeGraphWidget::drawNodes() {
         constexpr float BODY_H = 64.0f;
         const bool selected = ImNodes::IsNodeSelected(node.node_id);
         ImNodes::BeginNodeTitleBar();
-        const std::string title = fitTitleToWidth(node.label, BODY_W);
+        // Display the type's abbreviation where the label's registered prefix sat ("Amplifier
+        // 103" → "AMP 103"); the full label falls back when no prefix matches or the type has
+        // no abbreviation. The stored label never changes — display only.
+        const std::string title = fitTitleToWidth(abbreviatedLabel(node.label), BODY_W);
         if (selected)
             ImGui::PushStyleColor(ImGuiCol_Text, NodeGraphWidget::kRfSelectionCue);
         ImGui::TextUnformatted(title.c_str());
