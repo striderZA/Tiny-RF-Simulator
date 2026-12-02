@@ -20,6 +20,7 @@ This documentation is for people who run the simulator. It covers the Windows an
 - [Spectrum Analyzer](spectrum-analyzer.md) — probe nodes and read live spectra with RBW, hold, and averaging controls.
 - [Network Analyzer](network-analyzer.md) — measure gain and noise figure between two points in the chain.
 - [Power Meter](power-meter.md) — read total power at any node.
+- [S-Parameter Viewer](s-parameter-viewer.md) — overlay the S-parameter files linked to library parts and placed components.
 
 ## Receiver design
 

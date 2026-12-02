@@ -1,0 +1,71 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+// UI-free model for the S-Parameter Viewer: a list of compared components, one trace per
+// S-parameter present in each linked file, and the visibility state the user toggles. A trace's
+// identity is its (component key, parameter index) pair; the colour slot is assigned when the
+// component is added and never changes, so toggling visibility only hides a trace.
+class SParameterViewerModel {
+  public:
+    enum class AddResult { Added, AlreadyAdded, LoadFailed };
+
+    struct Trace {
+        int index = 0; // row-major S index in the file: S11, S12, S21, S22, ...
+        std::string label;
+        bool visible = true;
+        int color_slot = -1;
+        std::vector<double> frequencies_Hz;
+        std::vector<double> magnitude_dB;
+    };
+
+    struct Component {
+        std::string key;
+        std::string label;
+        std::string source_path;
+        bool visible = true;
+        int num_ports = 0;
+        std::vector<Trace> traces;
+    };
+
+    // One legend row per trace, in component order then parameter order. `visible` is the
+    // combined component and trace flag; hidden rows stay in the list.
+    struct LegendEntry {
+        std::string component_key;
+        std::string component_label;
+        std::string parameter_label;
+        int color_slot = -1;
+        bool visible = false;
+        bool operator==(const LegendEntry &) const = default;
+    };
+
+    // Loads `filepath` through the shared SParameterData reader. The label is what the legend
+    // shows; a label already in use gets a numeric suffix so legend text stays unambiguous.
+    AddResult addComponent(const std::string &key, const std::string &label,
+                           const std::string &filepath);
+    bool removeComponent(const std::string &key);
+    void clear();
+    bool contains(const std::string &key) const;
+
+    bool setComponentVisible(const std::string &key, bool visible);
+    bool setParameterVisible(const std::string &key, int parameter_index, bool visible);
+    bool componentVisible(const std::string &key) const;
+    bool parameterVisible(const std::string &key, int parameter_index) const;
+
+    const std::vector<Component> &components() const { return m_components; }
+    const Component *findComponent(const std::string &key) const;
+
+    // Every added trace (visible or not), and only the traces the plot draws.
+    std::vector<LegendEntry> legendEntries() const;
+    std::vector<LegendEntry> visibleEntries() const;
+
+    // "S11", "S12", ... for a row-major index in an n-port matrix.
+    static std::string parameterName(int parameter_index, int num_ports);
+
+  private:
+    std::string uniqueLabel(const std::string &label) const;
+
+    std::vector<Component> m_components;
+    int m_next_color_slot = 0;
+};

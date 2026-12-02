@@ -43,6 +43,7 @@
 #include "rf_budget.h"
 #include "rf_budget_cascade.h"
 #include "rf_budget_widget.h"
+#include "s_parameter_viewer_widget.h"
 #include "session_state.h"
 #include "settings_panel_widget.h"
 #include "signal_generator_engine.h"
@@ -94,6 +95,7 @@ class RfSimulatorApp {
     bool m_show_log = true;
     bool m_show_spectrum = true;
     bool m_show_na = false;
+    bool m_show_sparam_viewer = false;
     bool m_show_receiver_requirements = false;
     bool m_show_rf_budget = false;
     bool m_show_power_meter = false;
@@ -393,6 +395,9 @@ class RfSimulatorApp {
     // Reconciles component-bound views (per-PFB Channelizer views) with the live registry.
     // EditorCommands::onComponentsChanged and every project replacement (load, New) run it.
     void syncComponentViews();
+    // Components whose linked S-parameter file the viewer can add: library definitions with an
+    // s_parameters data file, then placed components whose engine carries one.
+    std::vector<SParameterViewerWidget::Source> sparamViewerSources() const;
     void openNewComponentForm(const std::string &type);
     void openEditComponentForm(const ComponentDefinition &def);
     void drawComponentFormModal();
@@ -455,6 +460,8 @@ class RfSimulatorApp {
     PowerMeterEngine m_power_meter_engine;
     std::unique_ptr<SpectrumAnalyzerWidget> m_spectrum_widget;
     std::unique_ptr<NetworkAnalyzerWidget> m_na_widget;
+    SParameterViewerModel m_sparam_viewer_model;
+    std::unique_ptr<SParameterViewerWidget> m_sparam_viewer_widget;
     std::unique_ptr<PowerMeterWidget> m_power_meter_widget;
     std::unique_ptr<ReceiverRequirementsWidget> m_receiver_requirements_widget;
     std::unique_ptr<RfBudgetWidget> m_rf_budget_widget;

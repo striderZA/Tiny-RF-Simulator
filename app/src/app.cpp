@@ -302,6 +302,7 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     m_spectrum_widget = std::make_unique<SpectrumAnalyzerWidget>(m_spectrum_engine,
                                                                  m_circuit_runtime.viewManager());
     m_na_widget = std::make_unique<NetworkAnalyzerWidget>(m_na_engine, m_circuit_runtime.graph());
+    m_sparam_viewer_widget = std::make_unique<SParameterViewerWidget>(m_sparam_viewer_model);
     m_receiver_requirements_widget = std::make_unique<ReceiverRequirementsWidget>();
     m_receiver_requirements_widget->onChange = [this]() {
         markDirty();
@@ -542,10 +543,40 @@ void RfSimulatorApp::syncComponentViews() {
     m_pfb_views.sync(m_circuit_runtime.components(), m_state);
 }
 
+std::vector<SParameterViewerWidget::Source> RfSimulatorApp::sparamViewerSources() const {
+    std::vector<SParameterViewerWidget::Source> sources;
+    for (const ComponentDefinition *definition : m_library.all()) {
+        const auto path = componentDataFilePath(*definition, "s_parameters");
+        if (!path)
+            continue;
+        std::string label =
+            definition->part_number.empty() ? definition->description : definition->part_number;
+        if (!definition->manufacturer.empty())
+            label += " (" + definition->manufacturer + ")";
+        label += " (library)";
+        sources.push_back({"library:" + definition->source_path, label, path->string()});
+    }
+    for (const GraphNode &node : m_circuit_runtime.graph().nodes()) {
+        const IComponentEngine *component = m_circuit_runtime.components().find(node.node_id);
+        if (component == nullptr)
+            continue;
+        const std::string &path = component->sparamFilepath();
+        if (path.empty())
+            continue;
+        std::string label = node.part_number.empty() ? node.label : node.part_number;
+        if (label.empty())
+            label = std::string(component->type_name());
+        label += " (placed #" + std::to_string(node.node_id) + ")";
+        sources.push_back({"placed:" + std::to_string(node.node_id) + ":" + path, label, path});
+    }
+    return sources;
+}
+
 void RfSimulatorApp::load_window_states() {
     m_show_log = m_state.loadBool("WindowState", "Log", true);
     m_show_spectrum = m_state.loadBool("WindowState", "SpectrumAnalyzer", true);
     m_show_na = m_state.loadBool("WindowState", "NetworkAnalyzer", false);
+    m_show_sparam_viewer = m_state.loadBool("WindowState", "SParameterViewer", false);
     m_show_power_meter = m_state.loadBool("WindowState", "PowerMeter", false);
     m_show_properties = m_state.loadBool("WindowState", "Properties", true);
     m_show_node_editor = m_state.loadBool("WindowState", "NodeEditor", true);
@@ -2275,6 +2306,7 @@ constexpr const char *kUtilityViewTitles[] = {
     "Test Flow",
     "How to Use",
     "Extensions",
+    "S-Parameter Viewer",
 };
 constexpr char kUtilitySpaceTitle[] = "Utility Space";
 constexpr char kUtilityDockSpaceId[] = "UtilityDockSpace";
@@ -2530,6 +2562,7 @@ void RfSimulatorApp::draw_ui() {
             utility_view_item("RF Budget", m_show_rf_budget);
             utility_view_item("Filter Calculator", m_show_calculator);
             utility_view_item("Test Flow", m_show_test_flow);
+            utility_view_item("S-Parameter Viewer", m_show_sparam_viewer);
             utility_view_item("Agent", m_show_agent);
             ImGui::Separator();
             // The saved-layout group: Load lists the saved presets, Save As and Manage act
@@ -3007,6 +3040,11 @@ void RfSimulatorApp::draw_ui() {
                                              m_rf_budget_evaluation, &m_rf_budget);
     }
 
+    if (utility_views_visible && m_show_sparam_viewer) {
+        m_sparam_viewer_widget->setSources(sparamViewerSources());
+        m_sparam_viewer_widget->draw("S-Parameter Viewer", &m_show_sparam_viewer);
+    }
+
     if (m_show_power_meter)
         m_power_meter_widget->draw("Power Meter", &m_show_power_meter);
 
@@ -3083,6 +3121,7 @@ RfSimulatorApp::~RfSimulatorApp() {
     m_state.saveBool("WindowState", "Log", m_show_log);
     m_state.saveBool("WindowState", "SpectrumAnalyzer", m_show_spectrum);
     m_state.saveBool("WindowState", "NetworkAnalyzer", m_show_na);
+    m_state.saveBool("WindowState", "SParameterViewer", m_show_sparam_viewer);
     m_state.saveBool("WindowState", "PowerMeter", m_show_power_meter);
     m_state.saveBool("WindowState", "ReceiverRequirements", m_show_receiver_requirements);
     m_state.saveBool("WindowState", "RfBudget", m_show_rf_budget);

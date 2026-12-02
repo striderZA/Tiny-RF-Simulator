@@ -339,6 +339,14 @@ add_standalone_test(test_network_analyzer
 )
 set_tests_properties(test_network_analyzer PROPERTIES RUN_SERIAL TRUE)
 
+# S-Parameter Viewer: headless-frame coverage of adding two components, component and
+# per-S-parameter visibility toggles, and stable trace identity and colour.
+add_standalone_test(test_sparameter_viewer
+    SOURCES test_sparameter_viewer.cpp
+    LIBS simulator::s_parameter_viewer_widget simulator::amplifier_engine
+         simulator::node_graph_engine
+)
+
 # Headless-frame coverage of the Spectrum Analyzer level fields (Ref and Min level) and the
 # plot legend's stable trace identity.
 add_standalone_test(test_spectrum_analyzer_app
