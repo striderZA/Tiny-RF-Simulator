@@ -270,6 +270,17 @@ bool isReleasePageUrl(std::string_view url) {
     });
 }
 
+std::string updateNoticeLabel(const ReleaseInfo &release, float space, float gap,
+                              const std::function<float(std::string_view)> &measure) {
+    const std::string candidates[] = {"Update available: " + release.tag, "Update " + release.tag,
+                                      "Update"};
+    for (const std::string &candidate : candidates) {
+        if (measure(candidate) + gap <= space)
+            return candidate;
+    }
+    return {};
+}
+
 FetchResult fetchLatestReleaseJson() {
     const auto curl = process_capture::findExecutable("curl");
     const auto wget =

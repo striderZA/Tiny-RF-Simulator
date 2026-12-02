@@ -281,3 +281,23 @@ TEST_CASE("Release page links open only from https github.com") {
     CHECK_FALSE(isReleasePageUrl("https://github.com/x\"&calc"));
     CHECK_FALSE(isReleasePageUrl(""));
 }
+
+TEST_CASE("Update notice label gives way to the build stamp when space is short") {
+    using simulator::update_check::ReleaseInfo;
+    using simulator::update_check::updateNoticeLabel;
+
+    // Seven pixels a character, so each label's width is its length times seven.
+    const auto measure = [](std::string_view text) {
+        return static_cast<float>(text.size()) * 7.0f;
+    };
+    const ReleaseInfo release{"v1.2.3",
+                              "https://github.com/striderZA/Tiny-RF-Simulator/releases/tag/v1.2.3"};
+    // "Update available: v1.2.3" is 24 characters, "Update v1.2.3" 13, "Update" 6.
+    CHECK(updateNoticeLabel(release, 24.0f * 7.0f, 0.0f, measure) == "Update available: v1.2.3");
+    CHECK(updateNoticeLabel(release, 13.0f * 7.0f, 0.0f, measure) == "Update v1.2.3");
+    CHECK(updateNoticeLabel(release, 6.0f * 7.0f, 0.0f, measure) == "Update");
+    CHECK(updateNoticeLabel(release, 6.0f * 7.0f - 1.0f, 0.0f, measure).empty());
+    // The trailing gap counts against the space.
+    CHECK(updateNoticeLabel(release, 13.0f * 7.0f, 7.0f, measure) == "Update");
+    CHECK(updateNoticeLabel(release, 0.0f, 0.0f, measure).empty());
+}

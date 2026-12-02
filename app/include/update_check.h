@@ -60,6 +60,12 @@ Result failedResult(std::string_view current_version, std::string message);
 // scheme or host, and any character outside the URL set, is refused.
 bool isReleasePageUrl(std::string_view url);
 
+// The title bar notice text for `release`: the longest of "Update available: <tag>", "Update
+// <tag>", and "Update" whose width plus `gap` fits in `space`. Empty when none fits, so the notice
+// gives way before the build stamp and FPS do.
+std::string updateNoticeLabel(const ReleaseInfo &release, float space, float gap,
+                              const std::function<float(std::string_view)> &measure);
+
 // The lines the Check for Updates window draws for this result.
 std::vector<std::string> statusLines(const Result &result);
 
