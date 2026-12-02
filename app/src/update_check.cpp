@@ -252,10 +252,22 @@ std::vector<std::string> statusLines(const Result &result) {
         return {result.latest_tag + " is available.", "You have " + result.current_version + ".",
                 "Release page: " + result.release_url};
     case Outcome::Failed:
-        return {"Update check failed: " + result.message,
-                "The app never checks for updates unless you click Check for Updates."};
+        return {"Update check failed: " + result.message, "Click Check again to retry."};
     }
     return {};
+}
+
+bool isReleasePageUrl(std::string_view url) {
+    constexpr std::string_view kPrefix = "https://github.com/";
+    if (url.size() <= kPrefix.size() || url.substr(0, kPrefix.size()) != kPrefix)
+        return false;
+    return std::all_of(url.begin(), url.end(), [](char c) {
+        const bool letter_or_digit =
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+        if (letter_or_digit)
+            return true;
+        return std::string_view("-._~:/?#%=&+").find(c) != std::string_view::npos;
+    });
 }
 
 FetchResult fetchLatestReleaseJson() {

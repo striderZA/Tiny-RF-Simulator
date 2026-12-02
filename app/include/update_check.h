@@ -55,6 +55,10 @@ struct Result {
 Result evaluateReleaseJson(std::string_view json, std::string_view current_version);
 Result failedResult(std::string_view current_version, std::string message);
 
+// True for an https link into github.com, the only kind the title bar notice opens. Any other
+// scheme or host, and any character outside the URL set, is refused.
+bool isReleasePageUrl(std::string_view url);
+
 // The lines the Check for Updates window draws for this result.
 std::vector<std::string> statusLines(const Result &result);
 
@@ -71,7 +75,7 @@ FetchResult fetchLatestReleaseJson();
 
 using Fetcher = std::function<FetchResult()>;
 
-// Owns one user-triggered check. start() launches the fetch on a detached
+// Owns one check at a time. start() launches the fetch on a detached
 // worker, poll() reaps it without blocking, and result() reports the latest
 // state. Nothing checks on construction or on a timer, and exit never waits on
 // a check in flight.

@@ -267,3 +267,17 @@ TEST_CASE("Update checker destruction never waits for a slow fetch") {
     const auto elapsed = std::chrono::steady_clock::now() - started;
     CHECK(elapsed < 300ms);
 }
+
+TEST_CASE("Release page links open only from https github.com") {
+    using simulator::update_check::isReleasePageUrl;
+
+    CHECK(isReleasePageUrl("https://github.com/striderZA/Tiny-RF-Simulator/releases/tag/v1.2.3"));
+    CHECK_FALSE(isReleasePageUrl("http://github.com/striderZA/Tiny-RF-Simulator/releases"));
+    CHECK_FALSE(isReleasePageUrl("https://evil.example/releases/tag/v1"));
+    CHECK_FALSE(isReleasePageUrl("https://github.com.evil.example/releases/tag/v1"));
+    CHECK_FALSE(isReleasePageUrl("file:///C:/Windows/System32/calc.exe"));
+    CHECK_FALSE(isReleasePageUrl("https://github.com/"));
+    CHECK_FALSE(isReleasePageUrl("https://github.com/x y"));
+    CHECK_FALSE(isReleasePageUrl("https://github.com/x\"&calc"));
+    CHECK_FALSE(isReleasePageUrl(""));
+}
