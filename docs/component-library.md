@@ -114,4 +114,4 @@ It starts from the new part's library parameters, not the old part's edited valu
 
 ## Extensions and agents
 
-Extension data packs can contribute library roots of their own; manage extensions under **Tools > Extensions**. An [agent](agent-mcp.md) can create validated JSON-only parts with `library_create` — they appear in the browser immediately.
+Extension data packs can contribute library roots of their own; manage extensions under **Tools > Extensions...**. An [agent](agent-mcp.md) can create validated JSON-only parts with `library_create` — they appear in the browser immediately.

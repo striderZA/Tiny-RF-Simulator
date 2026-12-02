@@ -6,6 +6,10 @@
 
 ### Changed
 
+- **Tools > Extensions... opens the Extensions manager and external tools nest in a submenu** — **Extensions...** is now an action item: it always opens the Extensions manager (reopening a closed Utility Space group if needed) instead of toggling it. Extension-declared tool actions moved under **Tools > External Tools**, which shows a disabled "(no external tools)" placeholder while none are declared, so the Tools top level stays short as extensions grow.
+
+- **Shortcut table and unified F1 toggle** — every global keyboard shortcut (File, Edit, and Help bindings) is defined in one table in the app source, so the strings shown on the menu items and the keys the handler accepts can no longer drift. F1 and **Help > How to Use** now share one toggle: when the Utility Space group is closed, either opens the group with the How to Use window shown; when the group is open, either flips the window and leaves the group alone.
+
 - **Snap to Grid moved from View to Edit** — drag snapping is a node-editing mode, not a panel, so its toggle now sits in Edit below Snap Selection to Grid (TRS-21). It stays session-only and off by default.
 
 - **Saved layouts live under View > Layout and the Settings menu is gone** — **View > Layout** now holds Load, Reset Layout (which returns the main window's panels to the factory arrangement; the Utility Space keeps its own layout), Save As..., and Manage..., and **View > Preferences** holds UI Font.... The Settings top-level menu is removed, leaving File / Edit / View / Tools / Help. The settings panel window and the Manage Layouts and Save Layout As windows are unchanged.

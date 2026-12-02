@@ -81,6 +81,8 @@ class RfSimulatorApp {
     void update_dsp();
     void refreshExtensions();
     void drawExtensionsPanel();
+    // The Help-window toggle shared by Help > How to Use and F1.
+    void toggleHelpWindow();
     std::vector<ExtensionMenuEntry> externalToolActions(const ExtensionManifest &manifest) const;
     void runExternalTool(const ExtensionManifest &manifest, std::string_view action_label = {});
     LoggingWidget m_log_widget;
