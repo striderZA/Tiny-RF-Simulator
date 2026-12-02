@@ -23,8 +23,11 @@ class SplitterEngine : public ComponentEngineBase {
     bool sparamMode() const { return m_sparam_mode; }
     void setSParamFilepath(const std::string &path);
     bool sparamLoaded() const { return m_sparam_data.loaded(); }
-    const std::string &sparamFilepath() const { return m_sparam_filepath; }
+    const std::string &sparamFilepath() const override { return m_sparam_filepath; }
     const SParameterData &sparamData() const { return m_sparam_data; }
+    const SParameterData *sparamDataPtr() const override {
+        return m_sparam_data.loaded() ? &m_sparam_data : nullptr;
+    }
 
   private:
     bool m_sparam_mode = false;
