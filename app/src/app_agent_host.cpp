@@ -1,5 +1,5 @@
 #include "app_agent_host.h"
-
+#include "file_dialog_service.h"
 #include "logging_core.h"
 
 #include <cstdlib>
@@ -137,7 +137,13 @@ bool AppAgentHost::setNodeEditorSpacePosition(int graph_node_id, std::array<floa
 // Modal detection
 // ======================================================================
 bool AppAgentHost::appModalOpen() const {
+    if (m_file_dialog_service && m_file_dialog_service->busy())
+        return true;
     return ImGui::GetCurrentContext() && ImGui::GetTopMostPopupModal();
+}
+
+void AppAgentHost::setFileDialogService(const FileDialogService *service) {
+    m_file_dialog_service = service;
 }
 
 // ======================================================================

@@ -5,6 +5,7 @@
 #include "coax_cable_engine.h"
 #include "combiner_engine.h"
 #include "component_params.h"
+#include "file_dialog_service.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "imnodes.h"
@@ -21,7 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <portable-file-dialogs.h>
+
 #include <string_view>
 #include <unordered_map>
 #include <utility>
@@ -98,6 +99,9 @@ class EditGroupGuard {
 } // namespace
 
 RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
+    // The file-dialog service runs native dialogs off the GUI thread; the
+    // agent host parks the agent queue while one is open (see appModalOpen()).
+    m_file_dialog_service = makeAppFileDialogService();
     m_editor_commands.onComponentsChanged = [this]() { syncComponentViews(); };
 
     // The widget's edit requests are forwarded verbatim: EditorCommands owns
@@ -254,6 +258,8 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     m_inspector_panel = std::make_unique<InspectorPanel>(
         m_circuit_runtime.graph(), m_circuit_runtime.components(), m_editor_commands);
     m_inspector_panel->registerDrawers(ComponentTypeRegistry::instance());
+    if (m_file_dialog_service)
+        m_inspector_panel->setFileDialogService(m_file_dialog_service.get());
     m_inspector_panel->onRemoveNode = [this](int graph_node_id) {
         const std::size_t pushes = m_editor_commands.pushCount();
         if (m_editor_commands.removeComponent(graph_node_id))
@@ -389,6 +395,8 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
         return result;
     };
     m_agent_host = std::make_unique<AppAgentHost>(*m_graph_widget, std::move(agent_hooks));
+    if (m_file_dialog_service)
+        m_agent_host->setFileDialogService(m_file_dialog_service.get());
 
     m_agent_api = std::make_unique<AgentApi>(AgentApiContext{m_editor_commands, m_circuit_runtime,
                                                              m_library, m_na_engine, m_na_host,
@@ -1594,38 +1602,80 @@ void RfSimulatorApp::revertAgentCheckpoint(std::uint64_t checkpoint_id) {
 }
 
 void RfSimulatorApp::openTestFlowDialog() {
-    auto result = pfd::open_file("Open Test Flow", ".", {"JSON flow (*.json)", "*.json"}).result();
-    if (!result.empty())
-        m_test_flow_widget->loadFlow(result[0]);
+    m_file_dialog_service->requestOpenFile("Open Test Flow", {"JSON flow (*.json)", "*.json"},
+                                           [this](const std::vector<std::string> &result) {
+                                               if (!result.empty())
+                                                   m_test_flow_widget->loadFlow(result[0]);
+                                           });
 }
 
 void RfSimulatorApp::exportTestFlowDialog() {
-    auto path = pfd::save_file("Export Test Flow Results", ".", {"JSON results (*.json)", "*.json"})
-                    .result();
-    if (!path.empty())
-        m_test_flow_widget->exportResult(path);
+    m_file_dialog_service->requestSaveFile("Export Test Flow Results",
+                                           {"JSON results (*.json)", "*.json"}, ".",
+                                           [this](const std::vector<std::string> &result) {
+                                               if (!result.empty())
+                                                   m_test_flow_widget->exportResult(result[0]);
+                                           });
 }
 
 void RfSimulatorApp::saveTestFlowDialog() {
-    auto path = pfd::save_file("Save Test Flow", ".", {"JSON flow (*.json)", "*.json"}).result();
-    if (!path.empty())
-        m_test_flow_widget->saveFlow(path);
+    m_file_dialog_service->requestSaveFile("Save Test Flow", {"JSON flow (*.json)", "*.json"}, ".",
+                                           [this](const std::vector<std::string> &result) {
+                                               if (!result.empty())
+                                                   m_test_flow_widget->saveFlow(result[0]);
+                                           });
 }
 
 void RfSimulatorApp::openFileDialog() {
-    auto result = pfd::open_file("Open Project", ".",
-                                 {"RF Simulator Project (*.rfsim)", "*.rfsim", "All Files", "*"})
-                      .result();
-    if (!result.empty())
-        loadProject(result[0]);
+    m_file_dialog_service->requestOpenFile(
+        "Open Project", {"RF Simulator Project (*.rfsim)", "*.rfsim", "All Files", "*"},
+        [this](const std::vector<std::string> &result) {
+            if (!result.empty())
+                loadProject(result[0]);
+        });
 }
 
 void RfSimulatorApp::saveFileDialog() {
-    auto result =
-        pfd::save_file("Save Project As", ".", {"RF Simulator Project (*.rfsim)", "*.rfsim"})
-            .result();
-    if (!result.empty())
-        saveProject(result);
+    m_file_dialog_service->requestSaveFile("Save Project As",
+                                           {"RF Simulator Project (*.rfsim)", "*.rfsim"}, ".",
+                                           [this](const std::vector<std::string> &result) {
+                                               if (!result.empty())
+                                                   saveProject(result[0]);
+                                           });
+}
+
+// The Save branch of the Unsaved Changes popup runs once the save has gone
+// through: dispatch the pending action that asked for the save. Only a
+// non-dirty project counts as saved, so a failed save keeps the action and
+// the popup for another try.
+void RfSimulatorApp::finishPendingActionAfterSave() {
+    if (isDirty())
+        return;
+    auto action = m_pending_action;
+    m_pending_action = PendingAction::None;
+    m_show_unsaved_dialog = false;
+    switch (action) {
+    case PendingAction::New:
+        newProject();
+        break;
+    case PendingAction::Open:
+        openFileDialog();
+        break;
+    case PendingAction::OpenRecent:
+        loadRecentProject(m_pending_recent);
+        break;
+    case PendingAction::Close:
+        closeProject();
+        break;
+    case PendingAction::Exit:
+        exitApplication();
+        break;
+    case PendingAction::Tutorial:
+        startTutorial();
+        break;
+    default:
+        break;
+    }
 }
 
 void RfSimulatorApp::openNewComponentForm(const std::string &type) {
@@ -2032,7 +2082,20 @@ void RfSimulatorApp::drawComponentFormModal() {
             ImGui::Separator();
         }
 
-        bool save_clicked = m_component_form_widget->draw(m_library);
+        bool save_clicked = m_component_form_widget->draw(
+            m_library, [this](std::string title, std::vector<std::string> filters) {
+                if (!m_file_dialog_service || !m_component_form_model)
+                    return false;
+                // The completion re-reads the then-current form model, so a
+                // form closed or reopened mid-dialog cannot dangle.
+                return m_file_dialog_service->requestOpenFile(
+                    std::move(title), std::move(filters),
+                    [this](const std::vector<std::string> &result) {
+                        if (result.empty() || !m_component_form_model)
+                            return;
+                        m_component_form_model->setSparamSourcePath(result[0]);
+                    });
+            });
         if (!m_component_form_error.empty())
             ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s",
                                m_component_form_error.c_str());
@@ -2056,6 +2119,11 @@ void RfSimulatorApp::drawComponentFormModal() {
 }
 
 void RfSimulatorApp::update_dsp() {
+    // Deliver finished async file dialogs before the agent pump, so a dialog
+    // that just closed releases the parked queue on this frame.
+    if (m_file_dialog_service)
+        m_file_dialog_service->pump();
+
     if (m_agent_server)
         m_agent_server->pump();
 
@@ -2674,40 +2742,26 @@ void RfSimulatorApp::draw_ui() {
             if (!m_current_project_path.empty())
                 saveProject(m_current_project_path);
             else {
-                auto path = pfd::save_file("Save Project As", ".",
-                                           {"RF Simulator Project (*.rfsim)", "*.rfsim"})
-                                .result();
-                if (!path.empty())
-                    saveProject(path);
+                // Save As runs through the async dialog service; the pending
+                // action completes on the save's completion, not inline. A
+                // cancelled dialog keeps the pending action, but the popup is
+                // gone by then (the per-frame flag reset it), so a cancel
+                // silently leaves the action pending — the user retries the
+                // menu item and the popup reopens because the project is
+                // still dirty.
+                m_file_dialog_service->requestSaveFile(
+                    "Save Project As", {"RF Simulator Project (*.rfsim)", "*.rfsim"}, ".",
+                    [this](const std::vector<std::string> &path) {
+                        if (!path.empty())
+                            saveProject(path[0]);
+                        finishPendingActionAfterSave();
+                    });
+                ImGui::CloseCurrentPopup();
+                return;
             }
             if (!isDirty()) {
                 // Save succeeded — execute the pending action now
-                auto action = m_pending_action;
-                m_pending_action = PendingAction::None;
-                m_show_unsaved_dialog = false;
-                ImGui::CloseCurrentPopup();
-                switch (action) {
-                case PendingAction::New:
-                    newProject();
-                    break;
-                case PendingAction::Open:
-                    openFileDialog();
-                    break;
-                case PendingAction::OpenRecent:
-                    loadRecentProject(m_pending_recent);
-                    break;
-                case PendingAction::Close:
-                    closeProject();
-                    break;
-                case PendingAction::Exit:
-                    exitApplication();
-                    break;
-                case PendingAction::Tutorial:
-                    startTutorial();
-                    break;
-                default:
-                    break;
-                }
+                finishPendingActionAfterSave();
             }
         }
         ImGui::SameLine();

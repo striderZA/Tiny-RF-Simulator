@@ -3,11 +3,11 @@
 #include "adc_engine.h"
 #include "amplifier_engine.h"
 #include "attenuator_engine.h"
+#include "circuit_runtime.h"
 #include "component_form_model.h"
 #include "component_form_widget.h"
-
-#include "circuit_runtime.h"
 #include "component_library.h"
+
 #include "component_registry.h"
 #include "component_type_registry.h"
 #include "editor_commands.h"
@@ -68,6 +68,10 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+class FileDialogService;
+
+std::unique_ptr<FileDialogService> makeAppFileDialogService();
 
 // The running build's version, from CMakeLists.txt's project version.
 std::string appVersion();
@@ -307,6 +311,7 @@ class RfSimulatorApp {
     bool testSaveComponentForm() { return saveComponentForm(); }
 
     void openFileDialog();
+    void finishPendingActionAfterSave();
     void saveFileDialog();
     // File > Close Project: the unsaved-changes guard runs in the menu/shortcut
     // handler; this resets to untitled with the save path cleared (a later
@@ -451,6 +456,11 @@ class RfSimulatorApp {
     std::unique_ptr<ComponentFormModel> m_component_form_model;
     std::unique_ptr<ComponentFormWidget> m_component_form_widget;
     std::string m_component_form_error;
+    // Async native file dialogs: the GUI thread never blocks on a dialog, and
+    // the agent host reports the open dialog through appModalOpen() so the
+    // agent pump parks while one is up. Constructed before m_inspector_panel
+    // and the engines so reverse destruction stops the service first.
+    std::unique_ptr<FileDialogService> m_file_dialog_service;
     std::unique_ptr<InspectorPanel> m_inspector_panel;
 
     // These depend on live runtime engines and must be destroyed before the runtime.
