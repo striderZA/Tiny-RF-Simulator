@@ -4174,7 +4174,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(2);
     };
 
-    // Check for Updates is manual only: nothing runs until Help is clicked,
+    // Check for Updates is manual only here: the harness never runs the startup check, so nothing
+    // runs until Help is clicked,
     // then the dialog reports the stubbed release result without freezing.
     t = IM_REGISTER_TEST(e, "rf_simulator", "check_for_updates_is_user_triggered");
     t->TestFunc = [](ImGuiTestContext *ctx) {
@@ -4183,7 +4184,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         auto &checker = s_app->testUpdateChecker();
         checker.reset();
         ctx->Yield(4);
-        // The app has drawn frames with no check running: no automatic check exists.
+        // The app has drawn frames with no check running: the harness does not call the startup
+        // check.
         IM_CHECK(checker.result().outcome == Outcome::Idle);
         IM_CHECK(!s_app->m_show_update_check);
 

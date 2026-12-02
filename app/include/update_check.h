@@ -10,7 +10,8 @@
 
 namespace simulator::update_check {
 
-// The release API endpoint the app queries. The app never calls it on its own.
+// The release API endpoint the app queries. It is queried only when a check starts: Help > Check
+// for Updates..., or the startup check.
 inline constexpr std::string_view kLatestReleaseUrl =
     "https://api.github.com/repos/striderZA/Tiny-RF-Simulator/releases/latest";
 
