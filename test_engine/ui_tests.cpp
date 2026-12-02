@@ -4247,7 +4247,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             {"View/Test Flow", "Test Flow"},
             {"View/Agent", "Agent"},
             {"Help/How to Use", "How to Use"},
-            {"Tools/Extensions", "Extensions"},
+            {"Tools/Extensions...", "Extensions"},
         };
         constexpr int kCaseCount = sizeof(cases) / sizeof(cases[0]);
 
@@ -4261,6 +4261,14 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                 for (const char *path : paths) {
                     if (path == nullptr)
                         continue;
+                    // Tools > Extensions... is an action item, not a toggle:
+                    // it always opens, so clicking it again cannot close the
+                    // window. Clear the flag directly instead.
+                    if (std::strcmp(path, "Tools/Extensions...") == 0) {
+                        s_app->m_show_extensions = false;
+                        ctx->Yield(2);
+                        continue;
+                    }
                     ctx->SetRef("##MainMenuBar");
                     ctx->MenuClick(path);
                     ctx->SetRef("");
