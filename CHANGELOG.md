@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- **Graph selector bar is always reachable** — the graph-management bar at the top of the Node Editor no longer floats as a screen-anchored overlay that could vanish (it pinned itself to the editor window's rect even while another dock tab was selected, and a collapsed state could stop it drawing for the rest of the session). It now draws as an ordinary row of the Node Editor window above the canvas: it is visible exactly while the Node Editor is visible, panning the canvas cannot carry it away, and its widgets always receive mouse input.
+
 ### Added
 
 - **Edit menu carries the node commands** — the Edit menu now holds Duplicate (Ctrl+D), Delete (Del), Select All (Ctrl+A), Align, Distribute, and Snap Selection to Grid, reusing the node context menu's commands through a shared dispatch so the two surfaces stay in sync. Delete stays canvas-scoped exactly as before; the new Ctrl+D / Ctrl+A keys act on the focused canvas.
