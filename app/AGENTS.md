@@ -128,18 +128,21 @@ Application orchestration and UI for the simulator, including the app-bound proj
   to `ProjectSerializer::save()`, which serializes the whole collection: a multi-graph project
   writes the v2 format (`version: 2`, a `graphs` array of `{name, state}` records, `active_graph`),
   receiver requirements and the RF budget stay top-level.
-- The graph-management bar (`RfSimulatorApp::drawGraphBar()`) is its own borderless overlay window
-  (`##graph_bar`), pinned to the Node Editor's content top with `SetNextWindowPos`/`SetNextWindowSize`
-  every frame and submitted after the canvas: ImNodes hosts the canvas in the `scrolling_region`
-  child opened by `BeginNodeEditor()`, and ImGui paints a parent window's list before its children,
-  so anything drawn into the Node Editor parent at the canvas' rows is covered and never receives
-  mouse input. As a later window the overlay paints above the canvas and wins hover; it covers the
-  canvas' top strip, which keeps its full area. The `NodeGraphWidget::drawAboveEditor` hook remains
-  the app-owned entry point (empty by default). The combo switches records, the name field feeds
-  Add/Rename, Duplicate acts on the active record with a generated unique name, and Delete always
-  confirms first ("Delete graph?" modal) because the live work of the active graph is discarded by
-  that confirmation. A refused switch leaves the combo on the previous record the next frame; a
-  refused rename or delete keeps its modal open with the typed state.
+- The graph-management bar (`RfSimulatorApp::drawGraphBar()`) draws as an ordinary row of the Node
+  Editor window through the `NodeGraphWidget::drawAboveEditor` hook (empty by default), submitted
+  before `ImNodes::BeginNodeEditor()` opens the canvas child: ImNodes hosts the canvas in the
+  `scrolling_region` child starting at the current cursor row, so the bar sits above it, always
+  receives mouse input, and is visible exactly while the Node Editor window is — no screen-anchored
+  overlay that a canvas pan or a hidden window can strand (the previous `##graph_bar` overlay window
+  pinned itself to `FindWindowByName("Node Editor")`'s rect, which tracked the dock node even when
+  another tab was selected, and skipped its `End()` on a collapsed Begin, so it vanished for good).
+  The combo and the name field each keep a fixed `SetNextItemWidth(180.0f)` because an inline row
+  stretches widgets to the window's remaining width and a value that changes width must move no
+  field. The combo switches records, the name field feeds Add/Rename, Duplicate acts on the active
+  record with a generated unique name, and Delete always confirms first ("Delete graph?" modal)
+  because the live work of the active graph is discarded by that confirmation. A refused switch
+  leaves the combo on the previous record the next frame; a refused rename or delete keeps its modal
+  open with the typed state.
 - `ProjectSerializer::toJson()` / `fromJson()` own in-memory serialization and restoration. `save()` calls `toJson({project_dir, true})`, adds the project name, then retains atomic file output; `load()` retains file reading, the size cap, and parse recovery before calling `fromJson(root, {project_dir, true}, path)`. Without `sparam_root`, S-parameter paths remain verbatim and are not resolved or contained; `window_state=false` omits or ignores window flags for checkpoint snapshots.
 - Project file shape (`kProjectVersion = 2`): a collection holding one default-`Main` record saves in the v1 top-level shape (`version: 1`, graph payload at the root), so existing consumers of the saved file stay byte-identical; a multi-graph collection, or a single record renamed off `Main`, saves the v2 shape. The v2 save captures the live circuit into the active record first (the duplicateGraph rule), so edits made since the last switch are in the file. `fromJson()` detects v2 by the presence of the `graphs` key, never the version field, and refuses an integer `version` above `kProjectVersion` (older and absent versions load unchanged). `packageExternalProjectData()` walks every record's `state.components` on a v2 root and the top-level array on a v1 root, so per-graph external RF data is relativized and copied whichever shape the save produced.
 - `exitApplication()` stops the agent server before `std::exit(0)`, which skips destructors. Ordinary shutdown stops it in the `RfSimulatorApp` destructor.

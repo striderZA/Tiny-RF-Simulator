@@ -55,3 +55,12 @@ A selection that touches a collapsed subcircuit is refused — nothing moves, an
 Every node's title bar and outline use its component type's colour, so the kinds are distinguishable at a glance.
 
 Node titles show the component type's abbreviation in place of the type name — **AMP 103** for an Amplifier with id 103, **ATT** for Attenuator, **SW 2:1** for an SPDT Switch (2:1), and so on. The number is the component id used everywhere else. Hovering the node body shows the full label (for example **Amplifier 103**) on the first line of its tooltip.
+
+## Graphs
+
+A project can hold several graphs — named records, each with its own circuit. The bar at the top of the Node Editor manages them:
+
+- The **combo** at its left picks the active graph. Switching replaces the whole live circuit with the chosen record's circuit; a switch is not an undo step, and the undo history and selection are cleared. It does not by itself change the saved file: the first save after a switch asks for a file name.
+- **Add** appends an empty graph with the name typed in the field beside it; **Duplicate** copies the active graph under a unique name; **Rename** and **Delete** act on the active graph, and Delete always asks first, because deleting the active graph discards its live work.
+
+The bar sits inside the Node Editor window, above the canvas: it is visible whenever the Node Editor is visible, and panning the canvas does not move it.
