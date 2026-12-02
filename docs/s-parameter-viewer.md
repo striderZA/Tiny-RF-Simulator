@@ -9,10 +9,10 @@ choosing one. It opens in the [Utility Space](utility-views.md) from **View > S-
 The **Add** control lists the components that carry an S-parameter data file:
 
 - Library parts whose definition links an `s_parameters` data file.
-- Placed components whose engine loaded an S-parameter file, whether from a library part or a
-  project with the file linked.
+- Placed components whose engine is linked to an S-parameter file, whether from a library part
+  or a project with the file linked.
 
-A source that is already in the list is marked `(added)` and cannot be added twice. A file that
+A source that is already in the list is marked `(added)` and cannot be added twice. A linked file that
 cannot be parsed adds nothing and shows a message naming the path. The viewer reuses the same
 Touchstone reader that the components use, so a file that loads for a component loads here.
 
@@ -31,7 +31,8 @@ Identity is stable while a component is in the list:
   the same component keep their state.
 - A trace keeps the same legend label and colour through every toggle. The colour is assigned
   when the component is added; clearing a box only hides the trace.
-- **Remove** takes the component out of the list and frees its colours for a later component.
+- **Remove** takes the component out of the list. A later component gets its own new colour;
+  no earlier trace changes colour.
 
 The list of added components and every toggle are view state. They are not saved in the project,
 do not mark it dirty, and are not undo records. The panel's visibility is remembered with the
