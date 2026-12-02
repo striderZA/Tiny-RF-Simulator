@@ -47,10 +47,19 @@ constexpr NativeSocket kInvalidSocket = -1;
 
 constexpr std::size_t kSocketBufferBytes = 8192;
 
-// Linux creates listener and accepted sockets close-on-exec in one step
-// (SOCK_CLOEXEC, accept4). Other POSIX systems set FD_CLOEXEC afterwards with
-// markCloseOnExec(), which leaves a short window against a concurrent fork.
-#if defined(__linux__)
+// Linux and the BSDs (accept4 since FreeBSD 10.0, OpenBSD 5.7, NetBSD 8.0,
+// DragonFly 4.3) create listener and accepted sockets close-on-exec in one step
+// (SOCK_CLOEXEC on socket(), accept4 with SOCK_CLOEXEC). Other POSIX systems —
+// notably macOS, which defines neither SOCK_CLOEXEC nor accept4 — set FD_CLOEXEC
+// afterwards with markCloseOnExec(), which leaves a short window against a
+// concurrent fork (accepted limitation, agent/AGENTS.md).
+#if defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) ||   \
+    defined(__DragonFly__)
+#define AGENT_HAVE_ACCEPT4 1
+#else
+#define AGENT_HAVE_ACCEPT4 0
+#endif
+#if AGENT_HAVE_ACCEPT4
 constexpr int kCloseOnExecSocketType = SOCK_CLOEXEC;
 #else
 constexpr int kCloseOnExecSocketType = 0;
@@ -260,10 +269,10 @@ bool configureNoSigPipe(NativeSocket socket, int &error_code) {
 }
 
 // Gives a socket FD_CLOEXEC when it could not be created that way, so tools
-// launched by the GUI cannot inherit it. Linux sockets are already close-on-exec
-// and Windows sockets are not inherited, so both need no step.
+// launched by the GUI cannot inherit it. Sockets created close-on-exec in one
+// step (Windows, AGENT_HAVE_ACCEPT4 platforms) need no step.
 bool markCloseOnExec(NativeSocket socket, int &error_code) {
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || AGENT_HAVE_ACCEPT4
     static_cast<void>(socket);
     static_cast<void>(error_code);
     return true;
@@ -609,7 +618,7 @@ std::optional<AgentChannel> AgentListener::accept(std::chrono::milliseconds time
 #else
         socklen_t peer_length = sizeof(peer_address);
 #endif
-#if defined(__linux__)
+#if AGENT_HAVE_ACCEPT4
         // accept4() creates the channel close-on-exec in one step.
         const NativeSocket accepted = ::accept4(
             listener, reinterpret_cast<sockaddr *>(&peer_address), &peer_length, SOCK_CLOEXEC);
