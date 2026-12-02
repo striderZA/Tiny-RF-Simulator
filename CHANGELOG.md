@@ -8,6 +8,8 @@
 
 - **Snap to Grid moved from View to Edit** — drag snapping is a node-editing mode, not a panel, so its toggle now sits in Edit below Snap Selection to Grid (TRS-21). It stays session-only and off by default.
 
+- **Saved layouts live under View > Layout and the Settings menu is gone** — **View > Layout** now holds Load, Reset Layout (which returns the main window's panels to the factory arrangement; the Utility Space keeps its own layout), Save As..., and Manage..., and **View > Preferences** holds UI Font.... The Settings top-level menu is removed, leaving File / Edit / View / Tools / Help. The settings panel window and the Manage Layouts and Save Layout As windows are unchanged.
+
 ## [0.33.0] - 2026-12-01
 
 ### Added

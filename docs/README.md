@@ -33,9 +33,9 @@ This documentation is for people who run the simulator. It covers the Windows an
 - [Test Flows](test-flows.md) — author parameter sweeps, capture measurements, and export results as JSON.
 - [Agent (MCP)](agent-mcp.md) — connect an MCP client and let it read, edit, measure, and automate the open project.
 
-## Settings
+## View menu
 
-- [Settings](settings.md) — choose the interface font, its style, and its size, and save or manage named window layouts. The choice applies at once and is saved.
+- [Settings](settings.md) — choose the interface font under **View > Preferences**, its style, and its size, and save or manage named window layouts under **View > Layout**. The choice applies at once and is saved.
 
 ## Project status
 
