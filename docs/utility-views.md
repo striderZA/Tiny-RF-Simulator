@@ -1,6 +1,6 @@
 # Utility Views
 
-The auxiliary panels — [Receiver Requirements](receiver-requirements.md), the [RF Budget](rf-budget.md), the Filter Calculator, [Test Flows](test-flows.md), the [Agent](agent-mcp.md), this help window, and **Tools > Extensions...** — open docked in the **Utility Space** window. The Utility Space is its own OS window beside the main application window, so the big tables stay readable without crowding the circuit. On first run it opens beside the main window, clamped onto the screen when the display is too narrow for it to fit beside; it stays a separate window in either case, even where it overlaps the main one.
+The auxiliary panels — [Receiver Requirements](receiver-requirements.md), the [RF Budget](rf-budget.md), the Filter Calculator, [Test Flows](test-flows.md), the [Agent](agent-mcp.md), the [S-Parameter Viewer](s-parameter-viewer.md), this help window, and **Tools > Extensions...** — open docked in the **Utility Space** window. The Utility Space is its own OS window beside the main application window, so the big tables stay readable without crowding the circuit. On first run it opens beside the main window, clamped onto the screen when the display is too narrow for it to fit beside; it stays a separate window in either case, even where it overlaps the main one.
 
 The main window keeps the editing surfaces and instruments: the Node Editor, Properties, the Component Library, the Log, and the [Spectrum Analyzer](spectrum-analyzer.md), [Network Analyzer](network-analyzer.md), and [Power Meter](power-meter.md).
 
