@@ -55,4 +55,4 @@ Tools act on the open project. Use `tools/list` for arguments and [reference.md]
 
 ## Errors
 
-Ask the user about `SIMULATOR_UNAVAILABLE`, dialog `BUSY`, and `UNSAVED_CHANGES`. Retry `OVERLOADED` when the queue drains; re-read on `STALE_EPOCH`; fix the named argument for `NOT_FOUND`/`INVALID_ARGUMENT`.
+Ask the user about `SIMULATOR_UNAVAILABLE`, dialog `BUSY`, and `UNSAVED_CHANGES`. Retry `OVERLOADED` when the queue drains; re-read on `STALE_EPOCH`; fix the named argument for `NOT_FOUND`/`INVALID_ARGUMENT`. A call that times out without a reply (UNAVAILABLE at the client deadline) may still have executed: re-read `circuit_get` and re-send only what is still missing.

@@ -54,6 +54,10 @@ class AppAgentHost final : public IAgentHost {
 
     AppAgentHost(NodeGraphWidget &graph_widget, Hooks hooks);
 
+    // Native-dialog modal state: appModalOpen() also reports an open async
+    // file dialog so the agent pump parks while one is up. The app sets this
+    // once after constructing the RfSimulatorApp-owned service.
+    void setFileDialogService(const class FileDialogService *service);
     // -- Checkpoint query ------------------------------------------------
     const std::deque<AgentCheckpoint> &checkpoints() const { return m_checkpoints; }
     const std::deque<AgentActivity> &activity() const { return m_activity; }
@@ -86,6 +90,7 @@ class AppAgentHost final : public IAgentHost {
     void recordActivity(const AgentActivity &activity) override;
 
   private:
+    const class FileDialogService *m_file_dialog_service = nullptr;
     NodeGraphWidget &m_graph_widget;
     Hooks m_hooks;
 

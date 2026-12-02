@@ -395,6 +395,7 @@ set_tests_properties(test_rf_budget_app PROPERTIES RUN_SERIAL TRUE)
 
 add_standalone_test(test_agent_app
     SOURCES test_agent_app.cpp
+            test_agent_app_async_dialog.cpp
             test_agent_position_read.cpp
             test_agent_project.cpp
     LIBS simulator::app

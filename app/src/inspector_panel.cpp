@@ -23,10 +23,10 @@
 #include <cmath>
 #include <cstring>
 #include <map>
-#include <portable-file-dialogs.h>
 #include <sstream>
 
 #include "component_registry.h"
+#include "file_dialog_service.h"
 
 InspectorPanel::InspectorPanel(const NodeGraphEngine &graph, const ComponentRegistry &components,
                                EditorCommands &editor_commands)
@@ -120,6 +120,45 @@ void InspectorPanel::registerDrawers(ComponentTypeRegistry &registry) {
 }
 
 bool InspectorPanel::hasDrawer(std::string_view type) { return drawerMap().count(type) > 0; }
+
+void InspectorPanel::setFileDialogService(FileDialogService *service) { m_dialogs = service; }
+
+IComponentEngine *InspectorPanel::resolveEngine(int graph_node_id) {
+    return m_components ? m_components->find(graph_node_id) : nullptr;
+}
+
+namespace {
+const std::vector<std::string> kSparamFilters = {"S-parameter Files",
+                                                 "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"};
+} // namespace
+
+// One async Browse dialog for a component's file parameter. The completion
+// re-resolves the engine by graph node id through the registry, so a
+// component removed while its dialog is open cannot dangle; `apply` runs
+// only when the engine still exists and the user picked a path.
+template <typename Apply>
+void browseFile(InspectorPanel &panel, FileDialogService *dialogs, IComponentEngine *engine,
+                const char *title, std::vector<std::string> filters, Apply apply) {
+    if (!dialogs || !engine)
+        return;
+    const int graph_node_id = engine->graphNodeId();
+    dialogs->requestOpenFile(
+        title, std::move(filters),
+        [&panel, graph_node_id, apply = std::move(apply)](const std::vector<std::string> &result) {
+            if (result.empty())
+                return;
+            auto *current = panel.resolveEngine(graph_node_id);
+            if (!current)
+                return;
+            apply(*current, result[0]);
+            // The completion runs between frames, so a
+            // per-draw flag would be lost: commit the
+            // edit right here, through the same path a
+            // drawer's parameter edit takes.
+            if (auto on_change = panel.onParamChange)
+                on_change();
+        });
+}
 
 InspectorPanel::Hit InspectorPanel::findSelected() const {
     int n = ImNodes::NumSelectedNodes();
@@ -346,6 +385,16 @@ static std::string ampfBlockLabel(const AmpfBlock &block) {
     return label.str();
 }
 
+// Public seam: the amplifier S-parameter Browse button, reused by tests that
+// drive the async completion without rendering the drawer.
+void InspectorPanel::browseSparamFile(AmplifierEngine &engine) {
+    browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
+               [this](IComponentEngine &current, const std::string &path) {
+                   static_cast<AmplifierEngine &>(current).setSParamFilepath(path);
+                   LOG_INFO("Amplifier S-param file: %s", path.c_str());
+               });
+}
+
 void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index) {
     (void)index;
 
@@ -360,15 +409,7 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
     if (amp_mode_idx == 1) {
         ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
         if (ImGui::Button("Browse##amp_sparam")) {
-            auto result = pfd::open_file("Select S-parameter file", "",
-                                         {"S-parameter Files",
-                                          "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"})
-                              .result();
-            if (!result.empty()) {
-                engine.setSParamFilepath(result[0]);
-                LOG_INFO("Amplifier S-param file: %s", result[0].c_str());
-                m_param_edited = true;
-            }
+            browseSparamFile(engine);
         }
         if (engine.sparamLoaded()) {
             ImGui::TextDisabled("Points: %zu | Ports: %d", engine.sparamData().freqs().size(),
@@ -433,12 +474,11 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
         ImGui::TextWrapped("File: %s",
                            engine.ampFilepath().empty() ? "none" : engine.ampFilepath().c_str());
         if (ImGui::Button("Browse##amp_intercepts")) {
-            auto result = pfd::open_file("Select AMP file", "", {"AMP Files", "*.amp"}).result();
-            if (!result.empty()) {
-                engine.setAmpFilepath(result[0]);
-                LOG_INFO("Amplifier AMP file: %s", result[0].c_str());
-                m_param_edited = true;
-            }
+            browseFile(*this, m_dialogs, &engine, "Select AMP file", {"AMP Files", "*.amp"},
+                       [this](IComponentEngine &current, const std::string &path) {
+                           static_cast<AmplifierEngine &>(current).setAmpFilepath(path);
+                           LOG_INFO("Amplifier AMP file: %s", path.c_str());
+                       });
         }
         if (!engine.ampFilepath().empty()) {
             ImGui::SameLine();
@@ -460,13 +500,12 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
         ImGui::TextWrapped("File: %s",
                            engine.ampfFilepath().empty() ? "none" : engine.ampfFilepath().c_str());
         if (ImGui::Button("Browse##ampf_intercepts")) {
-            auto result =
-                pfd::open_file("Select amp-f file", "", {"amp-f Files", "*.ampf *.txt"}).result();
-            if (!result.empty()) {
-                engine.setAmpfFilepath(result[0]);
-                LOG_INFO("Amplifier amp-f file: %s", result[0].c_str());
-                m_param_edited = true;
-            }
+            browseFile(*this, m_dialogs, &engine, "Select amp-f file",
+                       {"amp-f Files", "*.ampf *.txt"},
+                       [this](IComponentEngine &current, const std::string &path) {
+                           static_cast<AmplifierEngine &>(current).setAmpfFilepath(path);
+                           LOG_INFO("Amplifier amp-f file: %s", path.c_str());
+                       });
         }
         if (!engine.ampfFilepath().empty()) {
             ImGui::SameLine();
@@ -543,15 +582,11 @@ void InspectorPanel::drawSplitterProperties(SplitterEngine &engine, int index) {
     if (sparam_mode) {
         ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
         if (ImGui::Button("Browse##split_sparam")) {
-            auto result = pfd::open_file("Select S-parameter file", "",
-                                         {"S-parameter Files",
-                                          "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"})
-                              .result();
-            if (!result.empty()) {
-                engine.setSParamFilepath(result[0]);
-                LOG_INFO("Splitter S-param file: %s", result[0].c_str());
-                m_param_edited = true;
-            }
+            browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
+                       [this](IComponentEngine &current, const std::string &path) {
+                           static_cast<SplitterEngine &>(current).setSParamFilepath(path);
+                           LOG_INFO("Splitter S-param file: %s", path.c_str());
+                       });
         }
         if (engine.sparamLoaded() && engine.sparamData().numPorts() == 3) {
             ImGui::TextDisabled("Points: %zu | Ports: %d", engine.sparamData().freqs().size(),
@@ -750,14 +785,10 @@ void InspectorPanel::drawEqualizerProperties(EqualizerEngine &engine, int index)
     if (engine.sparamMode()) {
         ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
         if (ImGui::Button("Browse##eq_sparam")) {
-            auto result = pfd::open_file("Select S-parameter file", "",
-                                         {"S-parameter Files",
-                                          "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"})
-                              .result();
-            if (!result.empty()) {
-                engine.setSParamFilepath(result[0]);
-                m_param_edited = true;
-            }
+            browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
+                       [this](IComponentEngine &current, const std::string &path) {
+                           static_cast<EqualizerEngine &>(current).setSParamFilepath(path);
+                       });
         }
         if (engine.sparamLoaded()) {
             ImGui::TextDisabled("Points: %zu | Ports: %d", engine.sparamData().freqs().size(),
@@ -815,14 +846,10 @@ void InspectorPanel::drawIdealFilterProperties(IdealFilterEngine &engine, int in
     if (engine.sparamMode()) {
         ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
         if (ImGui::Button("Browse##filter_sparam")) {
-            auto result = pfd::open_file("Select S-parameter file", "",
-                                         {"S-parameter Files",
-                                          "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"})
-                              .result();
-            if (!result.empty()) {
-                engine.setSParamFilepath(result[0]);
-                m_param_edited = true;
-            }
+            browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
+                       [this](IComponentEngine &current, const std::string &path) {
+                           static_cast<IdealFilterEngine &>(current).setSParamFilepath(path);
+                       });
         }
         if (engine.sparamLoaded()) {
             ImGui::TextDisabled("Points: %zu | Ports: %d", engine.sparamData().freqs().size(),
@@ -964,15 +991,11 @@ void InspectorPanel::drawCombinerProperties(CombinerEngine &engine, int index) {
     if (sparam_mode) {
         ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
         if (ImGui::Button("Browse##comb_sparam")) {
-            auto result = pfd::open_file("Select S-parameter file", "",
-                                         {"S-parameter Files",
-                                          "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"})
-                              .result();
-            if (!result.empty()) {
-                engine.setSParamFilepath(result[0]);
-                LOG_INFO("Combiner S-param file: %s", result[0].c_str());
-                m_param_edited = true;
-            }
+            browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
+                       [this](IComponentEngine &current, const std::string &path) {
+                           static_cast<CombinerEngine &>(current).setSParamFilepath(path);
+                           LOG_INFO("Combiner S-param file: %s", path.c_str());
+                       });
         }
         if (engine.sparamLoaded() && engine.sparamData().numPorts() == 3) {
             ImGui::TextDisabled("Points: %zu | Ports: %d", engine.sparamData().freqs().size(),

@@ -105,6 +105,8 @@ set_target_properties(ui_font_model PROPERTIES FOLDER "Library")
 # --------------------------------------------------
 add_library(app STATIC
     src/app.cpp
+    src/file_dialog_service.cpp
+    src/file_dialog_backend_pfd.cpp
     src/open_url.cpp
     src/git_status.cpp
     src/app_agent_host.cpp
