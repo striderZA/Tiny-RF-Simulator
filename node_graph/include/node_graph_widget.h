@@ -227,9 +227,10 @@ class NodeGraphWidget {
     static constexpr ImU32 kRfNodeChromeBase = IM_COL32(0, 0, 0, 0);
     // Filled body box with an accent border, drawn inside the node content.
     static void drawRfNodeBody(ImDrawList *dl, ImVec2 min, ImVec2 max, ImU32 accent, bool hovered);
-    // Stroke-only node outline and title rule at `title_rule_y`; `selected` draws the amber cue.
+    // Amber selection cue over the node rect and the title rule at `title_rule_y`; draws nothing
+    // when the node is unselected (the body fill and inner-box stroke carry the outline).
     static void drawRfNodeFrame(ImDrawList *dl, ImVec2 min, ImVec2 max, float title_rule_y,
-                                ImU32 accent, bool hovered, bool selected);
+                                bool selected);
     // Test seam: the ImNodes colours for kRfNodeChromeCols, in that order, as the last plain node
     // saw them inside drawNodes after the transparent base push. Empty until a plain node is drawn.
     const std::vector<ImU32> &observedNodeChromeColours() const { return m_observed_node_chrome; }
