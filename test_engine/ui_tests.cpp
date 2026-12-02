@@ -6438,8 +6438,10 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(!app.isDirty());
 
         ctx->Yield(3);
-        // The bar is an overlay window above the Node Editor canvas.
-        ctx->SetRef("##graph_bar");
+        // The bar is an ordinary row of the Node Editor window, above the
+        // canvas child (see NodeGraphWidget::drawAboveEditor): it exists
+        // exactly while the Node Editor exists.
+        ctx->SetRef("Node Editor");
         IM_CHECK(ctx->ItemExists("##graph_select"));
         IM_CHECK(ctx->ItemExists("Add"));
         IM_CHECK(ctx->ItemExists("Rename"));
