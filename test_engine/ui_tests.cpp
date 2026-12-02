@@ -4378,9 +4378,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                    checker.result().release_url.find("evil.example") != std::string::npos;
         });
         ctx->Yield(2);
-        ctx->ItemClick("**/Update available: v99.0.0");
-        ctx->SetRef("");
-        ctx->Yield(2);
+        // A release URL the click would refuse never reaches the header: no notice, nothing opened.
+        IM_CHECK(!s_app->m_update_notice.has_value());
+        IM_CHECK(!ctx->ItemExists("**/Update available: v99.0.0"));
         IM_CHECK_EQ(opened.size(), 1u);
 
         checker.setFetcherForTesting(

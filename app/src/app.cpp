@@ -2305,8 +2305,12 @@ void RfSimulatorApp::draw_ui() {
     m_update_checker.poll();
     const auto &update_result = m_update_checker.result();
     if (update_result.outcome == simulator::update_check::Outcome::UpdateAvailable) {
-        m_update_notice = simulator::update_check::ReleaseInfo{update_result.latest_tag,
-                                                               update_result.release_url};
+        // The notice offers only a link that the click would open.
+        if (simulator::update_check::isReleasePageUrl(update_result.release_url))
+            m_update_notice = simulator::update_check::ReleaseInfo{update_result.latest_tag,
+                                                                   update_result.release_url};
+        else
+            m_update_notice.reset();
     } else if (update_result.outcome == simulator::update_check::Outcome::UpToDate) {
         m_update_notice.reset();
     }
@@ -2527,7 +2531,7 @@ void RfSimulatorApp::draw_ui() {
             if (ImGui::MenuItem("Tutorial"))
                 requestTutorial();
             ImGui::Separator();
-            // Manual only: this is the single place a release check is started.
+            // Opens the window and starts a check. The startup check (main) also starts one.
             if (ImGui::MenuItem("Check for Updates...")) {
                 m_show_update_check = true;
                 m_update_checker.start();
@@ -2589,9 +2593,14 @@ void RfSimulatorApp::draw_ui() {
         if (const std::string_view git_hash = APP_GIT_HASH; !git_hash.empty())
             version_title += " (" + std::string(git_hash) + ")";
         const float version_width = measure_text(version_title);
-        // The update notice leads the right-hand cluster while a newer release is known.
+        // The build stamp and FPS keep their room. The notice takes the longest form that fits in
+        // what is left of the header row beside them, and is dropped when not even "Update" fits.
+        const float fixed_right_width = version_width + spacing + fps_width + spacing;
         const std::string update_notice_text =
-            m_update_notice ? "Update available: " + m_update_notice->tag : std::string();
+            m_update_notice
+                ? simulator::update_check::updateNoticeLabel(
+                      *m_update_notice, available_width - fixed_right_width, spacing, measure_text)
+                : std::string();
         const float notice_width =
             update_notice_text.empty() ? 0.0f : measure_text(update_notice_text) + spacing;
         const auto &git_status = m_git_status_monitor.status();
