@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **Startup check for a newer release, with a title bar notice** — the simulator checks GitHub for a newer release once when it starts, using the same check as **Help > Check for Updates...**. When a newer release is available, the title bar at the top right shows **Update available: vX.Y.Z**; click it to open the release page in your browser. The check runs in the background, never delays startup, and fails quietly without a network connection (no window, no error). Turn it off with **View > Preferences > Check for Updates at Startup**; the setting is saved on Windows, and on Linux and macOS the check runs at every start.
+
 ## [0.33.1] - 2026-12-02
 
 ### Added
