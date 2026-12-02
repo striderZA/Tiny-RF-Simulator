@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <unordered_set>
 
@@ -140,6 +141,83 @@ const Spectrum *SpectrumAnalyzerWidget::spectrumForProbeSlot(size_t slot) const 
     if (output_index >= 0 && static_cast<size_t>(output_index) < node->outputs.size())
         return &node->outputs[static_cast<size_t>(output_index)];
     return &node->outputs[0];
+}
+
+int SpectrumAnalyzerWidget::displayedOutputIndex(SignalNode *node) const {
+    const auto it = m_probe_output_index.find(node);
+    return it != m_probe_output_index.end() ? it->second : 0;
+}
+
+int SpectrumAnalyzerWidget::probeSlotForNode(SignalNode *node) const {
+    if (!node)
+        return -1;
+    // The plotted trace is the node's displayed output; prefer the probe entry that names
+    // it, so a node probed at two outputs takes the label of the output being drawn.
+    const int output_index = displayedOutputIndex(node);
+    int first_for_node = -1;
+    for (size_t slot = 0; slot < m_probe_targets.size(); ++slot) {
+        if (m_probe_targets[slot].first != node)
+            continue;
+        if (first_for_node < 0)
+            first_for_node = static_cast<int>(slot);
+        if (m_probe_targets[slot].second == output_index)
+            return static_cast<int>(slot);
+    }
+    return first_for_node;
+}
+
+int SpectrumAnalyzerWidget::colorSlotForProbe(SignalNode *node, int output_index) {
+    const auto key = std::make_pair(node, output_index);
+    const auto found = m_trace_color_slots.find(key);
+    if (found != m_trace_color_slots.end())
+        return found->second;
+
+    // First appearance: take the lowest colour not held by another live probe. With more
+    // than four probes the colours repeat, but each assignment stays fixed to its probe.
+    bool used[4] = {false, false, false, false};
+    for (const auto &[assigned, slot] : m_trace_color_slots)
+        used[slot % 4] = true;
+    int slot = 0;
+    while (slot < 4 && used[slot])
+        ++slot;
+    if (slot == 4)
+        slot = static_cast<int>(m_trace_color_slots.size());
+    m_trace_color_slots[key] = slot;
+    return slot;
+}
+
+bool SpectrumAnalyzerWidget::traceVisible(SignalNode *node) const {
+    const auto it = m_trace_visible.find(node);
+    return it == m_trace_visible.end() ? true : it->second;
+}
+
+void SpectrumAnalyzerWidget::rebuildLegendEntries(const std::vector<SignalNode *> &active_nodes) {
+    // Colour assignments belong to probes that still exist; a removed probe frees its colour
+    // without disturbing the assignments of the probes that remain.
+    for (auto it = m_trace_color_slots.begin(); it != m_trace_color_slots.end();) {
+        const auto [node, output_index] = it->first;
+        const bool live = std::find(m_probe_targets.begin(), m_probe_targets.end(),
+                                    std::make_pair(node, output_index)) != m_probe_targets.end();
+        it = live ? std::next(it) : m_trace_color_slots.erase(it);
+    }
+
+    m_legend_entries.clear();
+    m_legend_entries.reserve(active_nodes.size());
+    for (SignalNode *node : active_nodes) {
+        if (!node)
+            continue;
+        TraceLegendEntry entry;
+        entry.node = node;
+        const int slot = probeSlotForNode(node);
+        entry.label = slot >= 0 && static_cast<size_t>(slot) < m_probe_labels.size()
+                          ? m_probe_labels[static_cast<size_t>(slot)]
+                          : "Probe " + std::to_string(m_legend_entries.size());
+        entry.color_slot = slot >= 0 && static_cast<size_t>(slot) < m_probe_color_slots.size()
+                               ? m_probe_color_slots[static_cast<size_t>(slot)]
+                               : colorSlotForProbe(node, displayedOutputIndex(node));
+        entry.visible = traceVisible(node);
+        m_legend_entries.push_back(std::move(entry));
+    }
 }
 
 const Spectrum &SpectrumAnalyzerWidget::displaySpectrumFor(const Spectrum &raw) {
@@ -893,19 +971,25 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
     const ImVec2 block_top = ImGui::GetCursorScreenPos();
     auto active_nodes = m_view_manager.getActiveNodes();
 
-    // Sync visibility tracking vector with current probe count
-    if (m_trace_visible.size() != active_nodes.size()) {
-        m_trace_visible.assign(active_nodes.size(), true);
+    // Drop visibility state for nodes that left the view; the state of every remaining trace
+    // stays with its node, so adding or removing another probe cannot shift it.
+    const auto live_nodes = m_view_manager.nodes();
+    for (auto it = m_trace_visible.begin(); it != m_trace_visible.end();) {
+        it = std::find(live_nodes.begin(), live_nodes.end(), it->first) == live_nodes.end()
+                 ? m_trace_visible.erase(it)
+                 : std::next(it);
     }
 
     const std::vector<MeasurementProbeId> probe_ids = measurementProbeIds();
-    // Visibility is tracked per active node, while probes are listed in probe-pin order.
-    // Map each probe identity to its active node's visibility so the two orders may differ.
+    rebuildLegendEntries(active_nodes);
+    // Visibility belongs to the trace's stable probe identity, while probes are listed in
+    // probe-pin order and active nodes in registration order; map by identity, not by slot.
     std::vector<bool> probe_visible(probe_ids.size(), false);
     for (size_t i = 0; i < probe_ids.size(); ++i) {
-        const auto it = std::find(active_nodes.begin(), active_nodes.end(), probe_ids[i].node);
-        probe_visible[i] = it != active_nodes.end() &&
-                           m_trace_visible[static_cast<size_t>(it - active_nodes.begin())];
+        SignalNode *node = m_probe_targets[i].first;
+        const bool active =
+            std::find(active_nodes.begin(), active_nodes.end(), node) != active_nodes.end();
+        probe_visible[i] = active && traceVisible(node);
     }
     m_measurement_resolution = m_measurement.resolve(probe_ids, probe_visible);
 
@@ -1002,10 +1086,8 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
     // Build combined specs from VISIBLE traces only (for marker + avg noise)
     std::vector<const Spectrum *> visible_specs;
     for (size_t i = 0; i < active_nodes.size(); ++i) {
-        if (!m_trace_visible[i])
-            continue;
         auto *node = active_nodes[i];
-        if (!node)
+        if (!node || !traceVisible(node))
             continue;
         visible_specs.push_back(&displaySpectrumFor(node));
     }
@@ -1018,7 +1100,7 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
         if (!node)
             continue;
         all_active.push_back(&displaySpectrumFor(node));
-        all_active_visible.push_back(m_trace_visible[i]);
+        all_active_visible.push_back(traceVisible(node));
     }
     // A node probed at two outputs contributes only its last probed output above, and
     // active_nodes holds one entry per node. Add the selected output's spectrum so the
@@ -1130,10 +1212,14 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
         const ImVec2 plot_size = ImPlot::GetPlotSize();
         m_last_plot_area = {plot_pos.x, plot_pos.y, plot_size.x, plot_size.y};
 
+        size_t legend_index = 0;
         for (size_t i = 0; i < active_nodes.size(); ++i) {
             auto *node = active_nodes[i];
             if (!node)
                 continue;
+            if (legend_index >= m_legend_entries.size())
+                break;
+            const TraceLegendEntry &legend = m_legend_entries[legend_index++];
             const auto &spec = displaySpectrumFor(node);
             auto pfbIter = m_pfb_map.find(node);
             bool is_pfb = pfbIter != m_pfb_map.end();
@@ -1145,20 +1231,20 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
             if (trace.size() != display_freqs.size())
                 continue;
 
-            std::string label =
-                (i < m_probe_labels.size()) ? m_probe_labels[i] : ("Probe " + std::to_string(i));
+            const std::string &label = legend.label;
 
             // Sync ImPlot visibility with our tracking
-            ImPlot::HideNextItem(!m_trace_visible[i], ImPlotCond_Always);
+            ImPlot::HideNextItem(!legend.visible, ImPlotCond_Always);
             ImPlot::PlotLine(label.c_str(), display_freqs.data(), trace.data(),
                              static_cast<int>(trace.size()),
-                             {ImPlotProp_LineColor, is_pfb ? pfb_full_color : trace_colors[i % 4],
+                             {ImPlotProp_LineColor,
+                              is_pfb ? pfb_full_color : trace_colors[legend.color_slot % 4],
                               ImPlotProp_LineWeight, is_pfb ? 1.0f : 1.5f});
 
             // Detect legend click to toggle visibility
             if (ImPlot::IsLegendEntryHovered(label.c_str()) &&
                 ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-                m_trace_visible[i] = !m_trace_visible[i];
+                m_trace_visible[node] = !traceVisible(node);
             }
 
             // Overlay the active channel on both PFB outputs. The channel

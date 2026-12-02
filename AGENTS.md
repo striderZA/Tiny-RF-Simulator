@@ -97,6 +97,12 @@ Link to the owning document instead of restating its rules or commands on anothe
 - The plot start stays below the stop. `plotStartFrequency()` returns 0 Hz only while it lies below the stop; a span ending at or below 0 Hz keeps its own start, and `singleSidedSpanHidesFold()` makes the panel warn in amber. Ctrl+click placement is skipped when the span has no placeable range.
 - Switching to Single-sided calls `MarkerModel::foldNegativeFrequencies()`, which moves a marker on a negative frequency to `+|f|`. Every change of the Spectrum view calls `clearPeakCaches()`, so Next Peak adopts the new readout trace.
 
+## Spectrum Analyzer Legend Contract
+
+- A plotted trace's legend label comes from the probe that names its displayed output, matched by probe identity `(node, output index)` and never by the probe-list slot. Node registration order and probe-selection order may differ.
+- A trace's colour slot is assigned once per probe identity and kept while that probe exists; removing another probe never shifts a remaining trace's colour. A removed probe frees its slot for a later probe. The app passes the node graph's stable per-probe slots (`NodeGraphEngine::probeColorSlotForPin()`) through `setProbeColorSlots()`, and the node canvas's probe rings use the same slots, so a pin and its legend trace match even when probe order differs from node registration order.
+- Trace visibility is keyed by node, so adding or removing a probe never resets another trace's hidden state. `SpectrumAnalyzerWidget::legendEntries()` is the test seam for the drawn legend.
+
 ## Spectrum Analyzer Measurement Contract
 
 - **Measure on** is view state, not project data: it does not enter `ProjectSerializer`, does not mark the project dirty, and is not undo.

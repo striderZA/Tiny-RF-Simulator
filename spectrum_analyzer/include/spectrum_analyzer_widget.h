@@ -8,6 +8,7 @@
 #include "spectrum_analyzer_measurement.h"
 #include "spectrum_analyzer_peak_table.h"
 #include "view_manager.h"
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -27,6 +28,10 @@ class SpectrumAnalyzerWidget {
 
     void draw(const char *title, bool *p_open = nullptr);
     void setProbeLabels(const std::vector<std::string> &labels) { m_probe_labels = labels; }
+    // Colour slot per probe, parallel to setProbeTargets() and in the same order. The app
+    // passes NodeGraphEngine::probeColorSlotForPin() values so a legend trace and its canvas
+    // probe ring always share a colour.
+    void setProbeColorSlots(const std::vector<int> &slots) { m_probe_color_slots = slots; }
     void setProbeTargets(const std::vector<std::pair<SignalNode *, int>> &targets);
     void setPFBs(const std::vector<PFBChannelizerEngine *> &pfbs);
 
@@ -102,10 +107,22 @@ class SpectrumAnalyzerWidget {
     };
     YAxisLimits lastYAxisLimits() const { return m_last_y_axis; }
 
+    // One drawn trace's legend. A trace is identified by its probe (node and output), not by
+    // its slot in the probe list, so its label and colour stay with it when another probe is
+    // added or removed. Test seam for the plot legend.
+    struct TraceLegendEntry {
+        SignalNode *node = nullptr;
+        std::string label;
+        int color_slot = 0; // index into the four trace colours
+        bool visible = true;
+    };
+    const std::vector<TraceLegendEntry> &legendEntries() const { return m_legend_entries; }
+
   private:
     SpectrumAnalyzerEngine &m_engine;
     const ViewManager &m_view_manager;
     std::vector<std::string> m_probe_labels;
+    std::vector<int> m_probe_color_slots; // parallel to m_probe_targets; from the node graph
     std::vector<std::pair<SignalNode *, int>> m_probe_targets;  // probe-pin order
     std::unordered_map<SignalNode *, int> m_probe_output_index; // node -> probed output port
     MarkerModel m_markers;
@@ -121,7 +138,11 @@ class SpectrumAnalyzerWidget {
     // raw Spectrum address so an OUT1/OUT2 probe pair cannot collide.
     std::unordered_map<const Spectrum *, PFBChannelizerEngine *> m_pfb_output0_map;
     std::unordered_map<const Spectrum *, ChannelSpectrumTranslation> m_pfb_display_specs;
-    std::vector<bool> m_trace_visible;  // Track visibility for each probe trace
+    // Trace view state keyed by stable identity, never by the probe-list slot: a probe's
+    // visibility and colour must survive another probe being added or removed.
+    std::unordered_map<SignalNode *, bool> m_trace_visible;
+    std::map<std::pair<SignalNode *, int>, int> m_trace_color_slots;
+    std::vector<TraceLegendEntry> m_legend_entries;
     std::vector<double> m_readout_dBm;  // readout trace of the last draw() (issue #292)
     std::vector<double> m_readout_axis; // combined axis of the last draw()
     PlotArea m_last_plot_area;
@@ -144,6 +165,14 @@ class SpectrumAnalyzerWidget {
     void prunePfbDisplaySpectra();
     std::vector<MeasurementProbeId> measurementProbeIds() const;
     const Spectrum *spectrumForProbeSlot(size_t slot) const;
+
+    // Stable trace identity helpers. A trace's identity is its probe (node and output), so
+    // lookup never depends on the probe-list slot, which shifts when a probe is removed.
+    int displayedOutputIndex(SignalNode *node) const;
+    int probeSlotForNode(SignalNode *node) const;
+    int colorSlotForProbe(SignalNode *node, int output_index);
+    bool traceVisible(SignalNode *node) const;
+    void rebuildLegendEntries(const std::vector<SignalNode *> &active_nodes);
 
     // Vertical space the marker controls, readout strip, and optional table need.
     float markerAreaReserve() const;
