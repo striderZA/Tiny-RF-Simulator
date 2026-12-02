@@ -343,18 +343,36 @@ void NodeGraphWidget::draw(const char *title, bool *p_open) {
     ImGui::End();
 }
 
-NodeKind NodeGraphWidget::kindForLabel(const std::string &label) const {
-    // Longest matching prefix wins, so an overlapping pair such as
-    // "SPDT Switch" / "SPDT Switch (2:1)" cannot depend on registration order.
-    NodeKind best = NodeKind::Unknown;
-    size_t best_len = 0;
-    for (const auto &[prefix, kind] : m_kind_prefixes) {
-        if (prefix.size() > best_len && label.rfind(prefix, 0) == 0) {
-            best = kind;
-            best_len = prefix.size();
-        }
+namespace {
+
+// The registered entry whose label prefix matches `label` with the longest
+// prefix, or nullptr. Longest matching prefix wins, so an overlapping pair such
+// as "SPDT Switch" / "SPDT Switch (2:1)" cannot depend on registration order.
+const NodeGraphWidget::RegisteredKind *
+longestPrefixMatch(const std::vector<NodeGraphWidget::RegisteredKind> &kinds,
+                   const std::string &label) {
+    const NodeGraphWidget::RegisteredKind *best = nullptr;
+    for (const auto &entry : kinds) {
+        if (label.rfind(entry.label_prefix, 0) != 0)
+            continue;
+        if (!best || entry.label_prefix.size() > best->label_prefix.size())
+            best = &entry;
     }
     return best;
+}
+
+} // namespace
+
+NodeKind NodeGraphWidget::kindForLabel(const std::string &label) const {
+    const auto *match = longestPrefixMatch(m_kind_prefixes, label);
+    return match ? match->kind : NodeKind::Unknown;
+}
+
+std::string NodeGraphWidget::abbreviatedLabel(const std::string &label) const {
+    const auto *match = longestPrefixMatch(m_kind_prefixes, label);
+    if (!match || match->abbrev.empty())
+        return label;
+    return match->abbrev + label.substr(match->label_prefix.size());
 }
 
 namespace {
@@ -547,7 +565,10 @@ void NodeGraphWidget::drawNodes() {
         constexpr float BODY_H = 64.0f;
         const bool selected = ImNodes::IsNodeSelected(node.node_id);
         ImNodes::BeginNodeTitleBar();
-        const std::string title = fitTitleToWidth(node.label, BODY_W);
+        // Display the type's abbreviation where the label's registered prefix sat ("Amplifier
+        // 103" → "AMP 103"); the full label falls back when no prefix matches or the type has
+        // no abbreviation. The stored label never changes — display only.
+        const std::string title = fitTitleToWidth(abbreviatedLabel(node.label), BODY_W);
         if (selected)
             ImGui::PushStyleColor(ImGuiCol_Text, NodeGraphWidget::kRfSelectionCue);
         ImGui::TextUnformatted(title.c_str());
@@ -555,13 +576,8 @@ void NodeGraphWidget::drawNodes() {
             ImGui::PopStyleColor();
         ImNodes::EndNodeTitleBar();
 
-        // Render part number subtitle
-        if (!node.part_number.empty()) {
-            ImGui::TextDisabled("%s", node.part_number.c_str());
-        }
-
-        // Body origin: the cursor is the body's top-left once the title bar and part-number line
-        // are placed. The connector columns are zero-width, so the body starts at the same point.
+        // Body origin: the cursor is the body's top-left once the title bar is placed. The
+        // connector columns are zero-width, so the body starts at the same point.
         const ImVec2 body_origin = ImGui::GetCursorScreenPos();
         const ImVec2 body_center(body_origin.x + BODY_W * 0.5f, body_origin.y + BODY_H * 0.5f);
         ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -591,6 +607,17 @@ void NodeGraphWidget::drawNodes() {
         m_observed_node_rects.push_back({node.node_id, node_min, node_max});
         drawRfNodeFrame(ImGui::GetWindowDrawList(), node_min, node_max,
                         body_origin.y - ImGui::GetStyle().ItemSpacing.y * 0.5f, selected);
+
+        // Part number drawn on the draw list below the body, centred on it. It adds no row
+        // inside BeginNode, so a library part's node height no longer grows by one text line;
+        // the clamp keeps it from widening the node.
+        if (!node.part_number.empty()) {
+            const std::string part = fitTitleToWidth(node.part_number, BODY_W);
+            const float part_w = textWidth(part);
+            dl->AddText(ImVec2(body_origin.x + (BODY_W - part_w) * 0.5f,
+                               body_max.y + ImGui::GetStyle().ItemSpacing.y * 0.5f),
+                        ImGui::GetColorU32(ImGuiCol_TextDisabled), part.c_str());
+        }
 
         // Connector glyphs and labels, after EndNode when the node rect is measured. ImNodes
         // anchors an input pin at the node's left edge and an output pin at its right edge, both

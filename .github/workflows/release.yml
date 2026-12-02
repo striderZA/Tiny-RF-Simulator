@@ -20,14 +20,13 @@ on:
         default: patch
 
 env:
-  # The MinGW-w64 toolchain once silently dropped TEST_CASEs past a ceiling in
-  # the main `tests` binary; that ceiling no longer reproduces (verified
-  # 2026-12-01, GCC 16.2.0). The floor stays as a toolchain-regression guard:
-  # the build-and-test action fails its Windows legs when any app-wide Catch2
-  # binary registers below its verified floor (`tests` 301, `test_pool_core`
-  # 728, `test_pool_app` 551). Bump the `tests` floor here; the pool floors
-  # live in .github/actions/build-and-test/action.yml.
+  # The MinGW-w64 toolchain has silently dropped TEST_CASEs registered past a
+  # ceiling. The build-and-test action fails its Windows legs when tests.exe
+  # registers below MINGW_TEST_CASE_FLOOR, or when the total over every Catch2
+  # test binary falls below MINGW_TEST_CASE_TOTAL_FLOOR. Bump the floors when
+  # coverage is added (see .github/actions/build-and-test/action.yml).
   MINGW_TEST_CASE_FLOOR: "301"
+  MINGW_TEST_CASE_TOTAL_FLOOR: "1839"
 
 permissions:
   contents: read
@@ -142,6 +141,7 @@ jobs:
           build-type: ${{ matrix.build_type }}
           cmake-flags: ${{ matrix.cmake_flags }}
           mingw-test-case-floor: ${{ env.MINGW_TEST_CASE_FLOOR }}
+          mingw-test-case-total-floor: ${{ env.MINGW_TEST_CASE_TOTAL_FLOOR }}
 
   sanitizer:
     needs: [classify-release, validate-version]
@@ -215,6 +215,7 @@ jobs:
           build-type: ${{ matrix.build_type }}
           cmake-flags: ${{ matrix.cmake_flags }}
           mingw-test-case-floor: ${{ env.MINGW_TEST_CASE_FLOOR }}
+          mingw-test-case-total-floor: ${{ env.MINGW_TEST_CASE_TOTAL_FLOOR }}
 
       - name: Collect MinGW runtime DLLs
         if: runner.os == 'Windows'

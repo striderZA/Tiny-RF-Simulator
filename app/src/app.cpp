@@ -220,7 +220,7 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     for (const auto *desc : ComponentTypeRegistry::instance().all()) {
         addable.push_back(
             {desc->menu_label, [this, desc](ImVec2 pos) { addComponent(desc, pos); }});
-        m_graph_widget->registerNodeKind(desc->label_prefix, desc->kind);
+        m_graph_widget->registerNodeKind(desc->label_prefix, desc->kind, desc->abbrev);
     }
     m_graph_widget->setAddableComponents(std::move(addable));
     // A drag fires once on mouse release, and snapping moves nodes through the same path, so each

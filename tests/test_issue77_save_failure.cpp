@@ -6,9 +6,8 @@
 // result; successful saves still adopt the path, clear dirty state, and
 // round-trip.
 //
-// Standalone executable (not part of the main `tests` binary) because the
-// pooled binary; this suite pins the include surface its guard asserts
-// in tests.exe; these cases must actually run on every CI platform.
+// Built in the test_project group, not the main `tests` binary; these cases must
+// actually run on every CI platform.
 #include "app.h"
 #include "imgui.h"
 #include "imnodes.h"

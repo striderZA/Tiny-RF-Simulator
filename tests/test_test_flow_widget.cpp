@@ -7,10 +7,10 @@
 // run — and that a restoration failure is a latched, recoverable error instead
 // of a silently corrupted circuit.
 //
-// This lives in its own executable (not `test_engine/ui_tests.cpp`) because the
+// This lives in the test_flow_app group (not `test_engine/ui_tests.cpp`) because the
 // ImGui Test Engine registers all of its cases unconditionally with no argv
-// filter, so a failure there cannot be run in isolation; `add_standalone_test`
-// produces one CTest entry that runs on every CI leg. See tests/AGENTS.md.
+// filter, so a failure there cannot be run in isolation; the group produces one
+// CTest entry that runs on every CI leg. See tests/AGENTS.md.
 #include "adc_engine.h"
 #include "amplifier_engine.h"
 #include "app.h"

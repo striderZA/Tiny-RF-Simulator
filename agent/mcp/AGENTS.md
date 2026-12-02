@@ -30,7 +30,7 @@ Keep MCP-specific behavior isolated here so protocol replacement does not affect
 
 ## Verification
 
-- `ctest --test-dir build -R '^test_mcp_bridge$' --output-on-failure`
+- `ctest --test-dir build -R '^test_agent_protocol$' --output-on-failure` (the MCP bridge cases, `tests/test_mcp_bridge.cpp`, run in this group)
 
 ## Child DOX Index
 

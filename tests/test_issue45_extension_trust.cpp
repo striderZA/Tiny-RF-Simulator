@@ -1,8 +1,7 @@
 // Issue #45 regression coverage: project-local extensions cannot execute
 // until the user explicitly trusts them, and a duplicate extension id is
 // reported instead of silently replacing the manifest that claimed it first.
-// Standalone executable (not part of test_extensions.cpp) because the
-// this file pins through its UI-independence guard; see tests/CMakeLists.txt.
+// Built in the test_extensions group, in its own translation unit; see tests/CMakeLists.txt.
 //
 // Covered here:
 //  - ExtensionTrustStore persistence: round trip, fail-closed loading,

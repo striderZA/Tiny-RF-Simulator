@@ -4,9 +4,8 @@
 // clicked. `parseMenus()` rejects the duplicate rather than keeping an entry
 // that cannot be addressed.
 //
-// Standalone executable: pooling would change the include surface this file pins
-// out of the main tests binary, and this also stays out of test_extensions.cpp,
-// following test_issue80_extension_hardening.
+// Built in the test_extensions group, not the main tests binary, and kept in its own
+// translation unit apart from test_extensions.cpp, following test_issue80_extension_hardening.
 
 #include "extension_manifest.h"
 #include "test_temp_paths.h"

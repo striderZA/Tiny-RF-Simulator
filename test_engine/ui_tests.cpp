@@ -3496,9 +3496,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK_EQ(graph.links().size(), initial_links);
     };
 
-    // Connectors sit beside the body, not in pin rows, so a node's height is its title, part
-    // number, and body. A 1-in/1-out Amplifier therefore has the same height as a 0-in/1-out
-    // Generator. Stacked pin rows gave the Amplifier an extra row.
+    // Connectors sit beside the body, not in pin rows, so a node's height is its title and
+    // body. A 1-in/1-out Amplifier therefore has the same height as a 0-in/1-out Generator.
+    // Stacked pin rows gave the Amplifier an extra row.
     t = IM_REGISTER_TEST(e, "rf_simulator", "node_one_in_one_out_has_one_pin_row");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         struct ComponentCleanup {
@@ -3533,7 +3533,10 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     };
 
     // A title wider than the 96 px body is clamped, so the node stays at body width plus the
-    // 16 px node padding (112 px). "SPDT Switch (2:1) N" measures about 130-150 px unclamped.
+    // 16 px node padding (112 px). Canvas titles are abbreviated ("SW 2:1 N"), so the real
+    // registry prefixes are never wide enough to clamp; this fixture registers a longer
+    // "Digital Step Attenuator " prefix with an empty abbreviation, whose fallback keeps the
+    // full label ("Digital Step Attenuator N", ~150 px) and drives the clamp for real.
     t = IM_REGISTER_TEST(e, "rf_simulator", "node_long_title_clamped_to_body_width");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         struct ComponentCleanup {
@@ -3548,12 +3551,30 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             }
         } cleanup(*s_app);
 
+        // The longer prefix out-competes the registry's "Digital Step Attenuator" in the
+        // longest-prefix match, and the empty abbreviation keeps the full label on the title.
+        // registerNodeKind() is append-only on the shared app, so this entry stays for later
+        // tests: inert, because the empty abbrev reproduces the pre-abbreviation full-label
+        // title for any other DSA and leaves kindForLabel() unchanged (longest prefix wins
+        // with the same kind).
+        s_app->testGraphWidget().registerNodeKind("Digital Step Attenuator ",
+                                                  NodeKind::DigitalStepAttenuator, "");
         IComponentEngine *sw =
-            s_app->testAddComponentAtPosition("rf_switch_spdt_2to1", ImVec2(300.0f, 100.0f));
+            s_app->testAddComponentAtPosition("digital_step_attenuator", ImVec2(300.0f, 100.0f));
         IM_CHECK(sw != nullptr);
         const int sw_node = sw->graphNodeId();
         cleanup.graph_node_ids.push_back(sw_node);
         ctx->Yield(4);
+
+        // The fixture only tests the clamp when the title really is wider than the body.
+        const std::string label = [&] {
+            for (const GraphNode &n : s_app->testGraphEngine().nodes())
+                if (n.node_id == sw_node)
+                    return n.label;
+            return std::string();
+        }();
+        IM_CHECK(!label.empty());
+        IM_CHECK(ImGui::CalcTextSize(label.c_str()).x > 96.0f);
 
         const float node_w = ImNodes::GetNodeDimensions(sw_node).x;
         IM_CHECK(node_w > 0.0f);
@@ -4828,8 +4849,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     // Test Flow panel: View > Test Flow flips the in-memory visibility flag and
     // the "Test Flow" window follows it. This is only the menu/window
     // integration — the panel's own model (preview, validation, result table,
-    // export states) is covered by the filterable standalone
-    // test_test_flow_widget target, which also runs headless. SessionState's
+    // export states) is covered by the test_flow_app group (test_test_flow_widget.cpp),
+    // which also runs headless. SessionState's
     // app.ini persistence is deliberately not asserted: it is a no-op outside
     // Windows, so an assertion here would not be cross-platform.
     t = IM_REGISTER_TEST(e, "rf_simulator", "test_flow_view_menu_toggles_panel");
@@ -4868,8 +4889,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     };
     // RF Budget view: View > RF Budget opens the signal-chain editor, and its
     // Add Stage / Add Output actions edit the project budget through the same
-    // helpers the standalone test_rf_budget and test_rf_budget_widget targets
-    // cover. The window is closed and the model cleared so later cases start
+    // helpers that the test_rf_budget and test_rf_budget_app groups cover. The window
+    // is closed and the model cleared so later cases start
     // from the default empty budget.
     t = IM_REGISTER_TEST(e, "rf_simulator", "rf_budget_view_menu_and_table_edit");
     t->TestFunc = [](ImGuiTestContext *ctx) {

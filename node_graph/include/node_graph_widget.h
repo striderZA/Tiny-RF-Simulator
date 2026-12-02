@@ -85,12 +85,25 @@ class NodeGraphWidget {
     }
     const std::vector<AddableComponent> &addableComponents() const { return m_addable_components; }
 
+    // One registered label-prefix entry: what kind a `<prefix> <id>` label is, and the
+    // abbreviation the canvas title shows in place of the prefix (empty = full label).
+    struct RegisteredKind {
+        std::string label_prefix;
+        NodeKind kind;
+        std::string abbrev;
+    };
+
     // Data-driven label-prefix → NodeKind mapping. The app feeds this from
-    // ComponentTypeRegistry (label_prefix + kind) at startup.
-    void registerNodeKind(std::string label_prefix, NodeKind kind) {
-        m_kind_prefixes.push_back({std::move(label_prefix), kind});
+    // ComponentTypeRegistry (label_prefix + kind + abbrev) at startup.
+    void registerNodeKind(std::string label_prefix, NodeKind kind,
+                          std::string abbrev = std::string()) {
+        m_kind_prefixes.push_back(RegisteredKind{std::move(label_prefix), kind, std::move(abbrev)});
     }
     NodeKind kindForLabel(const std::string &label) const;
+    // Compact display title for a node label: `<abbrev><suffix of the matched
+    // label prefix>` (e.g. "Amplifier 103" → "AMP 103"), or the full label when
+    // no registered prefix matches or the matched type has an empty abbreviation.
+    std::string abbreviatedLabel(const std::string &label) const;
 
     // Place a node in editor-space coordinates and keep the widget's position
     // caches current. Returns true only when its stored grid origin changes.
@@ -334,7 +347,7 @@ class NodeGraphWidget {
     // syncNodesFromEngine() from resetting known positions; hidden nodes may leave the pool.
     std::unordered_set<int> m_registered_in_pool;
     std::vector<AddableComponent> m_addable_components;
-    std::vector<std::pair<std::string, NodeKind>> m_kind_prefixes;
+    std::vector<RegisteredKind> m_kind_prefixes;
     bool m_show_create_popup = false;
     std::string m_layout_message;
     bool m_open_layout_message = false;

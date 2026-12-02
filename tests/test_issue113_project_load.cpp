@@ -4,9 +4,8 @@
 // discards the live project), and a failed save must leave the original file
 // byte-identical (temp + rename).
 //
-// Standalone executable (not part of the main `tests` binary) because the
-// standalone target pins the include surface this file asserts through its
-// in tests.exe; these cases must actually run on every CI platform.
+// Built in the test_project group, not the main `tests` binary; these cases must
+// actually run on every CI platform.
 #include "app.h"
 #include "imgui.h"
 #include "imnodes.h"
