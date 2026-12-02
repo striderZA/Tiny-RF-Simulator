@@ -23,7 +23,7 @@ The window reports one of these results:
 
 **The simulator checks once when it starts**, unless you turn that off (see below). The check runs in the background, so startup and the interface keep working while it waits. There is no background timer and no first-run prompt; apart from the startup check, a check happens only when you click **Check for Updates...**.
 
-**When a newer release is available**, the title bar at the top right shows **Update available: vX.Y.Z**. Click it to open the release page in your browser. The notice stays until a check finds that you have the newest version. A startup check that fails, such as one with no network connection, shows nothing: no window and no error.
+**When a newer release is available**, the title bar at the top right shows **Update available: vX.Y.Z**. Click it to open the release page in your browser. In a narrow window the notice shortens to **Update vX.Y.Z** or **Update**, or is hidden, so the build stamp and the FPS counter stay visible. The notice stays until a check finds that you have the newest version. A startup check that fails, such as one with no network connection, shows nothing: no window and no error.
 
 **Turn off the startup check:** choose **View > Preferences > Check for Updates at Startup** to clear it. The choice takes effect at the next start. It is saved in `app.ini` on Windows, like the other settings. On Linux and macOS the setting is not saved, so the startup check runs at every start.
 
