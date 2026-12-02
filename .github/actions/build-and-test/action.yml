@@ -26,6 +26,10 @@ inputs:
     description: Minimum registered TEST_CASE count for tests.exe. Required on Windows.
     required: false
     default: ""
+  mingw-test-case-total-floor:
+    description: Minimum registered TEST_CASE count summed over every Catch2 test binary. Required on Windows.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -109,27 +113,38 @@ runs:
       shell: ${{ inputs.shell }}
       env:
         FLOOR: ${{ inputs.mingw-test-case-floor }}
+        TOTAL_FLOOR: ${{ inputs.mingw-test-case-total-floor }}
       run: |
-        # The MinGW-w64 toolchain once silently dropped TEST_CASEs registered
-        # beyond a ceiling in the main `tests` binary; that ceiling no longer
-        # reproduces (verified 2026-12-01, GCC 16.2.0), and the standalone
-        # executables were consolidated into the pooled binaries. The check
-        # stays as a toolchain-regression guard over every app-wide Catch2
-        # binary: count the summary line of `--list-tests` per binary and fail
-        # if it falls below the verified floor, so a silent drop is caught
-        # here instead of shipping unrun tests. Bump the floors when coverage
-        # changes (see MINGW_TEST_CASE_FLOOR in release.yml for the tests.exe
-        # floor; the pooled floors come from the same verified counts).
+        # The MinGW-w64 toolchain has silently dropped TEST_CASEs registered beyond a
+        # ceiling, so this step guards the registration count. It counts the cases each
+        # Catch2 binary registers and fails when the tests.exe count or the total over every
+        # test_* binary falls below its verified floor, so a silent drop is caught here
+        # instead of shipping unrun tests. Adding coverage raises the total: bump
+        # MINGW_TEST_CASE_TOTAL_FLOOR in release.yml with it. test_ui and the git-status
+        # hang helper are not Catch2 registration checks and are excluded.
         : "${FLOOR:?mingw-test-case-floor input is required on Windows}"
-        check_floor() {
-          local name=$1 floor=$2
-          local n=$(build/bin/$name.exe --list-tests | grep -oE '[0-9]+ test cases' | tail -1 | cut -d' ' -f1)
-          echo "$name registered TEST_CASEs: $n (expected >= $floor)"
-          if [ "$n" -lt "$floor" ]; then
-            echo "ERROR: $name registered $n TEST_CASEs, below the verified floor of $floor"
-            exit 1
-          fi
+        : "${TOTAL_FLOOR:?mingw-test-case-total-floor input is required on Windows}"
+        count_cases() {
+          # Catch2 prints "N test case" or "N test cases" as its last summary line.
+          "$1" --list-tests 2>/dev/null | grep -oE '[0-9]+ test case(s)?' | tail -1 | grep -oE '^[0-9]+' || true
         }
-        check_floor tests "$FLOOR"
-        check_floor test_pool_core 728
-        check_floor test_pool_app 551
+        n=$(count_cases build/bin/tests.exe)
+        n=${n:-0}
+        echo "tests registered TEST_CASEs: $n (expected >= $FLOOR)"
+        if [ "$n" -lt "$FLOOR" ]; then
+          echo "ERROR: tests.exe registered $n TEST_CASEs, below the verified floor of $FLOOR"
+          exit 1
+        fi
+        total=$n
+        for exe in build/bin/test_*.exe; do
+          case "$exe" in *test_ui.exe|*test_git_status_hanging_git.exe) continue;; esac
+          c=$(count_cases "$exe")
+          c=${c:-0}
+          echo "$(basename "$exe" .exe) registered TEST_CASEs: $c"
+          total=$((total + c))
+        done
+        echo "total registered TEST_CASEs: $total (expected >= $TOTAL_FLOOR)"
+        if [ "$total" -lt "$TOTAL_FLOOR" ]; then
+          echo "ERROR: Catch2 binaries registered $total TEST_CASEs in total, below the verified floor of $TOTAL_FLOOR"
+          exit 1
+        fi
