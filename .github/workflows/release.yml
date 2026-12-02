@@ -25,7 +25,7 @@ env:
   # 2026-12-01, GCC 16.2.0). The floor stays as a toolchain-regression guard:
   # the build-and-test action fails its Windows legs when any app-wide Catch2
   # binary registers below its verified floor (`tests` 301, `test_pool_core`
-  # 725, `test_pool_app` 551). Bump the `tests` floor here; the pool floors
+  # 728, `test_pool_app` 551). Bump the `tests` floor here; the pool floors
   # live in .github/actions/build-and-test/action.yml.
   MINGW_TEST_CASE_FLOOR: "301"
 

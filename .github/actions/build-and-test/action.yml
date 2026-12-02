@@ -131,5 +131,5 @@ runs:
           fi
         }
         check_floor tests "$FLOOR"
-        check_floor test_pool_core 725
+        check_floor test_pool_core 728
         check_floor test_pool_app 551
