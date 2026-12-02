@@ -77,9 +77,10 @@ endfunction()
 
 # Test executables are grouped by subsystem: one executable per group, one ctest entry
 # per group, and every Catch2 case keeps its name. A group links the union of its members'
-# libraries. Naming:
-#   test_<subsystem>          UI-free: links engine and model libraries only, never simulator::app
-#   test_<subsystem>_app      links simulator::app (RfSimulatorApp, ImGui, or the app-level panels)
+# libraries. Naming: a group is named for its subsystem. A name ending `_app` marks the
+# app-linked split of a subsystem whose UI-free tests sit in a sibling group (test_editor_app
+# beside test_editor_services). App linkage is read from each group's LIBS line, not from its
+# name: test_project, test_power_meter, and others link simulator::app with no suffix.
 # A group is RUN_SERIAL when any member is: RfSimulatorApp writes the exe-relative app.ini and
 # the extension trust store, so app-level groups must not overlap in ctest. The MinGW-w64
 # registration ceiling (tests/AGENTS.md) applies per executable; verify each group's count.
@@ -321,6 +322,8 @@ add_standalone_test(test_power_meter
             test_power_meter_app.cpp
     LIBS simulator::power_meter_engine simulator::app
 )
+# test_power_meter_app.cpp constructs RfSimulatorApp, which writes the shared exe-relative app.ini.
+set_tests_properties(test_power_meter PROPERTIES RUN_SERIAL TRUE)
 
 add_standalone_test(test_network_analyzer
     SOURCES test_network_analyzer.cpp
@@ -349,6 +352,8 @@ add_standalone_test(test_component_library
             test_issue174_parameter_keys.cpp
     LIBS simulator::app
 )
+# test_component_dispatch.cpp constructs RfSimulatorApp, which writes the shared exe-relative app.ini.
+set_tests_properties(test_component_library PROPERTIES RUN_SERIAL TRUE)
 
 # Editor commands, history, graph editor actions, the library part swap, and inspector input bounds.
 add_standalone_test(test_editor_app
