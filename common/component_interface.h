@@ -5,6 +5,8 @@
 #include <string>
 #include <string_view>
 
+class SParameterData;
+
 class IComponentEngine {
   public:
     virtual ~IComponentEngine() = default;
@@ -29,6 +31,15 @@ class IComponentEngine {
     // Canonical type key (e.g. "amplifier"). Single source of truth for the
     // component-type dispatch tables (save/load, duplicate, inspector, menu).
     virtual std::string_view type_name() const = 0;
+
+    // The linked S-parameter source, or an empty path and nullptr when this component carries
+    // none. Engines that load one override both; a viewer can then list and compare components
+    // without knowing their concrete types.
+    virtual const std::string &sparamFilepath() const {
+        static const std::string empty;
+        return empty;
+    }
+    virtual const SParameterData *sparamDataPtr() const { return nullptr; }
 
     // Serialization — default no-op
     virtual nlohmann::json serialize() const { return nlohmann::json::object(); }

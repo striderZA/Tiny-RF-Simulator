@@ -79,8 +79,11 @@ class AmplifierEngine : public ComponentEngineBase {
         m_dirty = true;
     }
     bool sparamLoaded() const { return m_sparam_data.loaded(); }
-    const std::string &sparamFilepath() const { return m_sparam_filepath; }
+    const std::string &sparamFilepath() const override { return m_sparam_filepath; }
     const SParameterData &sparamData() const { return m_sparam_data; }
+    const SParameterData *sparamDataPtr() const override {
+        return m_sparam_data.loaded() ? &m_sparam_data : nullptr;
+    }
 
     // AMP intercept file (MathWorks AMP, IIP3/OIP3 sections). While a file is loaded, its
     // curves replace the scalar OIP3, unless an amp-f block is active. A file that fails to load

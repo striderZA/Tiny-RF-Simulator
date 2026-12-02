@@ -1,0 +1,42 @@
+# s_parameter_viewer — AGENTS.md
+
+## Purpose
+
+S-Parameter Viewer: a utility panel that overlays the S-parameter files linked to library parts
+and placed components, with per-component and per-S-parameter visibility.
+
+## Ownership
+
+- `SParameterViewerModel` (`include/s_parameter_viewer_model.h`, UI-free) owns the added
+  components, one trace per S-parameter in each file, visibility state, and colour slots.
+- `SParameterViewerWidget` (`include/s_parameter_viewer_widget.h`) owns the source picker, the
+  component/trace toggles, and the ImPlot overlay. The app feeds it available sources each frame.
+- The app owns the widget and model instances; this module does not construct an app.
+
+## Local Contracts
+
+- A component is read through `SParameterData::load()`; never add a second Touchstone reader.
+- A trace's identity is `(component key, row-major parameter index)`. Assign its colour slot in
+  `addComponent()` and never reassign it: toggling a component or a parameter only changes the
+  `visible` flags, so legend labels and colours stay fixed.
+- `legendEntries()` returns every added trace with its combined visibility; `visibleEntries()`
+  returns only the traces the plot draws. Hidden rows stay in the list.
+- The added list and the toggles are view state: not project data, not dirty, not undo.
+- A source already in the list is refused (`AddResult::AlreadyAdded`) and a file that does not
+  load adds nothing (`AddResult::LoadFailed`).
+
+## Work Guidance
+
+- Keep the model UI-free so headless tests can drive it without an ImGui context.
+- Add new user-visible controls with exact labels the UI tests can find.
+- Source keys and labels are built by `RfSimulatorApp::sparamViewerSources()`; keep a placed
+  component's node id and a library definition's source path in the key.
+
+## Verification
+
+- `ctest --test-dir build -R '^test_sparameter_viewer$' --output-on-failure` covers adding two
+  real components, component and single-S-parameter toggles, and stable labels and colours.
+
+## Child DOX Index
+
+None.

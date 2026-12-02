@@ -156,6 +156,14 @@ Link to the owning document instead of restating its rules or commands on anothe
 
 - `SParameterData::interpolate()` evaluates negative frequencies at `|f|` and returns the conjugate response, matching a real-valued network's frequency symmetry.
 
+## S-Parameter Viewer Contract
+
+- `SParameterViewerModel` (`s_parameter_viewer/include/s_parameter_viewer_model.h`, UI-free) owns the added components, one trace per row-major S-parameter in each file, and the component and per-trace visibility flags. It reads files with `SParameterData::load()`; there is no second Touchstone reader.
+- A trace's identity is `(component key, parameter index)`, and its colour slot is assigned once in `addComponent()`. Toggling a component or one S-parameter only changes visibility: hidden traces stay in the list with their label and colour, and `visibleEntries()` is the plot's set.
+- The added list and the toggles are view state: not project data, not dirty, and not undo. The panel opens from **View > S-Parameter Viewer** in the Utility Space, and `RfSimulatorApp` persists its visibility under `[WindowState] SParameterViewer` through `SessionState` (Windows only).
+- Sources are library definitions with an `s_parameters` data file plus placed components whose engine overrides `IComponentEngine::sparamFilepath()` and `sparamDataPtr()`. Engine setters stay untouched; the viewer never changes a component's S-parameter mode.
+
+
 ## Passive Coax Noise
 
 - Coax cable models a passive lossy stage at 290 K: each output bin is input noise times power gain plus `kT(1−gain)`.
@@ -212,6 +220,7 @@ Link to the owning document instead of restating its rules or commands on anothe
 - [layout/AGENTS.md](layout/AGENTS.md) — Exe-relative ImGui layout persistence (default and named presets)
 - [tutorial/AGENTS.md](tutorial/AGENTS.md) — Guided first-run walkthrough with panel highlighting and exe-relative completion marker
 - [test_flow/AGENTS.md](test_flow/AGENTS.md) — GUI-free test-flow (ATP) harness: flow-file schema, parameter sweeps, metric capture, JSON result export
+- [s_parameter_viewer/AGENTS.md](s_parameter_viewer/AGENTS.md) — S-Parameter Viewer model and panel: linked-component sources, per-trace visibility, stable colour identity
 - [agent/AGENTS.md](agent/AGENTS.md) — Agent protocol framing, shared errors, and agent-domain boundaries
 - [docs/AGENTS.md](docs/AGENTS.md) — User documentation base: plain-Markdown page contract, vanilla-syntax rule, README index, broken-link gate
 - [scripts/AGENTS.md](scripts/AGENTS.md) — Release, changelog, format, docs-link, and release-archive verification scripts and the rules that bind them

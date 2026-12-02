@@ -1,0 +1,39 @@
+# S-Parameter Viewer
+
+The S-Parameter Viewer overlays the S-parameter files already linked to components, so you can
+compare a library part with the part placed on the canvas, or compare several parts before
+choosing one. It opens in the [Utility Space](utility-views.md) from **View > S-Parameter Viewer**.
+
+## Sources
+
+The **Add** control lists the components that carry an S-parameter data file:
+
+- Library parts whose definition links an `s_parameters` data file.
+- Placed components whose engine is linked to an S-parameter file, whether from a library part
+  or a project with the file linked.
+
+A source that is already in the list is marked `(added)` and cannot be added twice. A linked file that
+cannot be parsed adds nothing and shows a message naming the path. The viewer reuses the same
+Touchstone reader that the components use, so a file that loads for a component loads here.
+
+## Comparing traces
+
+Each added component shows one row per S-parameter present in its file — **S11**, **S12**,
+**S21**, **S22** for a two-port file, and the same row-major set for a three- or four-port file.
+The plot draws the magnitude of every visible S-parameter in dB against frequency in Hz, with a
+legend naming the component and the S-parameter.
+
+Identity is stable while a component is in the list:
+
+- The checkbox beside a component name hides or shows all of its traces. The component and its
+  rows stay in the list, so clearing the box never removes it and never renumbers the others.
+- The checkbox beside each S-parameter hides or shows only that trace. The other S-parameters of
+  the same component keep their state.
+- A trace keeps the same legend label and colour through every toggle. The colour is assigned
+  when the component is added; clearing a box only hides the trace.
+- **Remove** takes the component out of the list. A later component gets its own new colour;
+  no earlier trace changes colour.
+
+The list of added components and every toggle are view state. They are not saved in the project,
+do not mark it dirty, and are not undo records. The panel's visibility is remembered with the
+other window toggles on Windows.

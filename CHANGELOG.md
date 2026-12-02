@@ -2,6 +2,8 @@
 
 ### Added
 
+- **S-Parameter Viewer compares every linked component** — a new **View > S-Parameter Viewer** panel lists library parts and placed components that carry an S-parameter data file. Add several to overlay their S11, S21, and other traces, clear a component's box to hide all of its traces without removing it, or clear one S-parameter to hide only that trace. Legend labels and colours stay with each trace through every toggle. The viewer reads files through the same Touchstone reader as the components, and its list and toggles are view state, not project data.
+
 - **Startup check for a newer release, with a title bar notice** — the simulator checks GitHub for a newer release once when it starts, using the same check as **Help > Check for Updates...**. When a newer release is available, the title bar at the top right shows **Update available: vX.Y.Z**; click it to open the release page in your browser. In a narrow window the notice shortens to **Update vX.Y.Z** or **Update**, or is hidden, so the build stamp and FPS stay visible. The check runs in the background, never delays startup, and fails quietly without a network connection (no window, no error). Turn it off with **View > Preferences > Check for Updates at Startup**; the setting is saved on Windows, and on Linux and macOS the check runs at every start.
 
 ### Fixed

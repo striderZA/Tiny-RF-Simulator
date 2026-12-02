@@ -56,8 +56,11 @@ class IdealFilterEngine : public ComponentEngineBase {
         m_dirty = true;
     }
     bool sparamLoaded() const { return m_sparam_data.loaded(); }
-    const std::string &sparamFilepath() const { return m_sparam_filepath; }
+    const std::string &sparamFilepath() const override { return m_sparam_filepath; }
     const SParameterData &sparamData() const { return m_sparam_data; }
+    const SParameterData *sparamDataPtr() const override {
+        return m_sparam_data.loaded() ? &m_sparam_data : nullptr;
+    }
 
   private:
     FilterType m_type = FilterType::LPF;
