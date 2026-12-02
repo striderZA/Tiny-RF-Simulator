@@ -28,6 +28,10 @@ class SpectrumAnalyzerWidget {
 
     void draw(const char *title, bool *p_open = nullptr);
     void setProbeLabels(const std::vector<std::string> &labels) { m_probe_labels = labels; }
+    // Colour slot per probe, parallel to setProbeTargets() and in the same order. The app
+    // passes NodeGraphEngine::probeColorSlotForPin() values so a legend trace and its canvas
+    // probe ring always share a colour.
+    void setProbeColorSlots(const std::vector<int> &slots) { m_probe_color_slots = slots; }
     void setProbeTargets(const std::vector<std::pair<SignalNode *, int>> &targets);
     void setPFBs(const std::vector<PFBChannelizerEngine *> &pfbs);
 
@@ -118,6 +122,7 @@ class SpectrumAnalyzerWidget {
     SpectrumAnalyzerEngine &m_engine;
     const ViewManager &m_view_manager;
     std::vector<std::string> m_probe_labels;
+    std::vector<int> m_probe_color_slots; // parallel to m_probe_targets; from the node graph
     std::vector<std::pair<SignalNode *, int>> m_probe_targets;  // probe-pin order
     std::unordered_map<SignalNode *, int> m_probe_output_index; // node -> probed output port
     MarkerModel m_markers;

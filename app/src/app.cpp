@@ -685,6 +685,7 @@ void RfSimulatorApp::newProject() {
     m_serializer->reset();
     syncComponentViews();
     m_spectrum_widget->setProbeLabels({});
+    m_spectrum_widget->setProbeColorSlots({});
     m_current_project_path.clear();
     refreshExtensions();
     m_editor_commands.markClean();
@@ -730,6 +731,7 @@ bool RfSimulatorApp::switchGraph(const int target) {
     syncComponentViews();
     m_power_meter_widget->clearSource();
     m_spectrum_widget->setProbeLabels({});
+    m_spectrum_widget->setProbeColorSlots({});
     m_test_flow_widget->resetAfterCircuitReload();
 
     // The on-disk file held whichever record was active at save time, not the
@@ -760,6 +762,7 @@ void RfSimulatorApp::afterGraphActivation() {
     syncComponentViews();
     m_power_meter_widget->clearSource();
     m_spectrum_widget->setProbeLabels({});
+    m_spectrum_widget->setProbeColorSlots({});
     m_test_flow_widget->resetAfterCircuitReload();
 
     // The on-disk file held whichever record was active at save time, not the
@@ -2127,6 +2130,15 @@ void RfSimulatorApp::update_dsp() {
     }
     m_spectrum_widget->setProbeLabels(probe_labels);
     m_spectrum_widget->setProbeTargets(probe_targets);
+    // The node canvas colours a probe ring by the engine's stable colour slot; hand the same
+    // slots to the analyzer so its legend trace matches the pin even when probe order differs
+    // from node registration order.
+    std::vector<int> probe_color_slots;
+    const auto &probe_pins = graph.probePins();
+    probe_color_slots.reserve(probe_pins.size());
+    for (int pin_id : probe_pins)
+        probe_color_slots.push_back(graph.probeColorSlotForPin(pin_id));
+    m_spectrum_widget->setProbeColorSlots(probe_color_slots);
 
     for (auto *node : view_manager.nodes()) {
         if (node) {

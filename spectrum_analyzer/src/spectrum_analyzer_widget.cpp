@@ -212,7 +212,9 @@ void SpectrumAnalyzerWidget::rebuildLegendEntries(const std::vector<SignalNode *
         entry.label = slot >= 0 && static_cast<size_t>(slot) < m_probe_labels.size()
                           ? m_probe_labels[static_cast<size_t>(slot)]
                           : "Probe " + std::to_string(m_legend_entries.size());
-        entry.color_slot = colorSlotForProbe(node, displayedOutputIndex(node));
+        entry.color_slot = slot >= 0 && static_cast<size_t>(slot) < m_probe_color_slots.size()
+                               ? m_probe_color_slots[static_cast<size_t>(slot)]
+                               : colorSlotForProbe(node, displayedOutputIndex(node));
         entry.visible = traceVisible(node);
         m_legend_entries.push_back(std::move(entry));
     }

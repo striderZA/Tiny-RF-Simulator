@@ -68,9 +68,11 @@ TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
     SpectrumAnalyzerWidget widget(engine, view);
 
     // Probe order C, A, B differs from registration order A, B, C, so any label lookup that
-    // indexes active nodes by probe slot names the wrong trace.
+    // indexes active nodes by probe slot names the wrong trace. The colour slots are the node
+    // graph's: C was probed first (0), A second (1), B third (2).
     widget.setProbeTargets({{&c, 0}, {&a, 0}, {&b, 0}});
     widget.setProbeLabels({"C OUT", "A OUT", "B OUT"});
+    widget.setProbeColorSlots({0, 1, 2});
     drawAnalyzerFrame(widget);
 
     const auto labelOf = [](const std::vector<SpectrumAnalyzerWidget::TraceLegendEntry> &entries,
@@ -93,27 +95,24 @@ TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
     CHECK(labelOf(before, &a) == "A OUT");
     CHECK(labelOf(before, &b) == "B OUT");
     CHECK(labelOf(before, &c) == "C OUT");
-    const int a_color = colorOf(before, &a);
-    const int b_color = colorOf(before, &b);
-    const int c_color = colorOf(before, &c);
-    CHECK(a_color >= 0);
-    CHECK(b_color >= 0);
-    CHECK(c_color >= 0);
-    CHECK(a_color != b_color);
-    CHECK(a_color != c_color);
-    CHECK(b_color != c_color);
+    // Each trace uses the node graph's slot for its probe, even though probe order differs from
+    // node registration order.
+    CHECK(colorOf(before, &c) == 0);
+    CHECK(colorOf(before, &a) == 1);
+    CHECK(colorOf(before, &b) == 2);
 
     // Deselect the middle probe (A). B and C keep their own labels and colours; neither
     // label shifts onto the other trace.
     a.view_enabled = false;
     widget.setProbeTargets({{&c, 0}, {&b, 0}});
     widget.setProbeLabels({"C OUT", "B OUT"});
+    widget.setProbeColorSlots({0, 2});
     drawAnalyzerFrame(widget);
 
     const auto &after = widget.legendEntries();
     REQUIRE(after.size() == 2);
     CHECK(labelOf(after, &b) == "B OUT");
     CHECK(labelOf(after, &c) == "C OUT");
-    CHECK(colorOf(after, &b) == b_color);
-    CHECK(colorOf(after, &c) == c_color);
+    CHECK(colorOf(after, &b) == 2);
+    CHECK(colorOf(after, &c) == 0);
 }

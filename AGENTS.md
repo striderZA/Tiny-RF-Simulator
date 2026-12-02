@@ -100,7 +100,7 @@ Link to the owning document instead of restating its rules or commands on anothe
 ## Spectrum Analyzer Legend Contract
 
 - A plotted trace's legend label comes from the probe that names its displayed output, matched by probe identity `(node, output index)` and never by the probe-list slot. Node registration order and probe-selection order may differ.
-- A trace's colour slot is assigned once per probe identity and kept while that probe exists; removing another probe never shifts a remaining trace's colour. A removed probe frees its slot for a later probe. The node canvas's probe rings use the same rule (`NodeGraphEngine::probeColorSlotForPin()`), so a pin and its legend trace keep matching colours.
+- A trace's colour slot is assigned once per probe identity and kept while that probe exists; removing another probe never shifts a remaining trace's colour. A removed probe frees its slot for a later probe. The app passes the node graph's stable per-probe slots (`NodeGraphEngine::probeColorSlotForPin()`) through `setProbeColorSlots()`, and the node canvas's probe rings use the same slots, so a pin and its legend trace match even when probe order differs from node registration order.
 - Trace visibility is keyed by node, so adding or removing a probe never resets another trace's hidden state. `SpectrumAnalyzerWidget::legendEntries()` is the test seam for the drawn legend.
 
 ## Spectrum Analyzer Measurement Contract
