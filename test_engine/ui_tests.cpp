@@ -3533,7 +3533,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     };
 
     // A title wider than the 96 px body is clamped, so the node stays at body width plus the
-    // 16 px node padding (112 px). "SPDT Switch (2:1) N" measures about 130-150 px unclamped.
+    // 16 px node padding (112 px). "SPDT Switch (2:1) N" measures about 130-150 px unclamped;
+    // the canvas title is the abbreviated "SW 2:1 N", so the clamp now guards a prefix longer
+    // than 96 px only, but the assertion is unchanged.
     t = IM_REGISTER_TEST(e, "rf_simulator", "node_long_title_clamped_to_body_width");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         struct ComponentCleanup {
