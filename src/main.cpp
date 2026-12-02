@@ -7,6 +7,7 @@ int main() {
     ImNodes::CreateContext();
     RfSimulatorApp app;
     app.startAgentServerIfEnabled();
+    app.startStartupUpdateCheckIfEnabled();
     core.Run(
         [&app]() {
             app.update_dsp();

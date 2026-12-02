@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **Startup check for a newer release, with a title bar notice** — the simulator checks GitHub for a newer release once when it starts, using the same check as **Help > Check for Updates...**. When a newer release is available, the title bar at the top right shows **Update available: vX.Y.Z**; click it to open the release page in your browser. In a narrow window the notice shortens to **Update vX.Y.Z** or **Update**, or is hidden, so the build stamp and FPS stay visible. The check runs in the background, never delays startup, and fails quietly without a network connection (no window, no error). Turn it off with **View > Preferences > Check for Updates at Startup**; the setting is saved on Windows, and on Linux and macOS the check runs at every start.
+
 ### Fixed
 
 - **Spectrum Analyzer legend labels stay with their traces** — probing several points no longer lets the probe selection order decide which signal a legend entry names. Each trace's legend label and colour now follow its probe identity (node and output), so adding or removing a probe leaves the remaining entries naming their own traces instead of shifting onto another signal, and the node canvas's probe rings keep their colours too.
