@@ -584,8 +584,8 @@ void NodeGraphWidget::drawNodes() {
         ImNodes::EndNode();
         for (size_t i = 0; i < std::size(NodeGraphWidget::kRfNodeChromeCols); ++i)
             ImNodes::PopColorStyle();
-        // Frame after EndNode, when the node rect is measured. The title rule sits in the gap
-        // above the body, so it spans the node width.
+        // Frame after EndNode, when the node rect is measured. Draws nothing unless selected,
+        // when the amber cue and its title rule go down.
         const ImVec2 node_min = ImNodes::GetNodeScreenSpacePos(node.node_id);
         const ImVec2 node_max = node_min + ImNodes::GetNodeDimensions(node.node_id);
         m_observed_node_rects.push_back({node.node_id, node_min, node_max});
