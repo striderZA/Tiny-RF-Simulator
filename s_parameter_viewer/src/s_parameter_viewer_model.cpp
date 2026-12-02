@@ -6,8 +6,8 @@
 #include <cmath>
 
 SParameterViewerModel::AddResult SParameterViewerModel::addComponent(const std::string &key,
-                                                                      const std::string &label,
-                                                                      const std::string &filepath) {
+                                                                     const std::string &label,
+                                                                     const std::string &filepath) {
     if (contains(key))
         return AddResult::AlreadyAdded;
 
@@ -51,9 +51,7 @@ bool SParameterViewerModel::removeComponent(const std::string &key) {
     return true;
 }
 
-void SParameterViewerModel::clear() {
-    m_components.clear();
-}
+void SParameterViewerModel::clear() { m_components.clear(); }
 
 bool SParameterViewerModel::contains(const std::string &key) const {
     return findComponent(key) != nullptr;
@@ -97,8 +95,7 @@ bool SParameterViewerModel::componentVisible(const std::string &key) const {
     return component != nullptr && component->visible;
 }
 
-bool SParameterViewerModel::parameterVisible(const std::string &key,
-                                             int parameter_index) const {
+bool SParameterViewerModel::parameterVisible(const std::string &key, int parameter_index) const {
     const Component *component = findComponent(key);
     if (component == nullptr)
         return false;
