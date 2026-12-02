@@ -221,6 +221,24 @@ void NodeGraphWidget::showNodeHoverTooltips() {
     if (info.summary.empty())
         return;
 
+    // Full component label ("Amplifier 103") first: the canvas title shows the
+    // type's abbreviation ("AMP 103"), so this tooltip is where the complete
+    // label stays visible. Find the node's stored label, not the abbreviated
+    // display form.
+    std::string node_label;
+    for (const auto &node : m_engine.nodes()) {
+        if (node.node_id == hovered_node) {
+            node_label = node.label;
+            break;
+        }
+    }
+
+    ImGui::BeginTooltip();
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
+    if (!node_label.empty())
+        ImGui::TextUnformatted(node_label.c_str());
+    ImGui::TextUnformatted(info.summary.c_str());
+    ImGui::PopTextWrapPos();
     // Ctrl+click on a node body probes its first output, so the hint reports
     // whether that port is already probed and flags the multi-output case where
     // a specific port has to be clicked instead.
@@ -236,10 +254,6 @@ void NodeGraphWidget::showNodeHoverTooltips() {
     }
     const int probe_slot = (first_output >= 0) ? m_engine.probeSlotForPin(first_output) : -1;
 
-    ImGui::BeginTooltip();
-    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
-    ImGui::TextUnformatted(info.summary.c_str());
-    ImGui::PopTextWrapPos();
     // One SNR row, immediately after the summary: the analyzer's strongest-tone
     // measurement for this node's first output, or the unavailable form when the
     // app had nothing measurable (no tone, no grid, no probeable analyzer RBW).

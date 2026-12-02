@@ -343,18 +343,36 @@ void NodeGraphWidget::draw(const char *title, bool *p_open) {
     ImGui::End();
 }
 
-NodeKind NodeGraphWidget::kindForLabel(const std::string &label) const {
-    // Longest matching prefix wins, so an overlapping pair such as
-    // "SPDT Switch" / "SPDT Switch (2:1)" cannot depend on registration order.
-    NodeKind best = NodeKind::Unknown;
-    size_t best_len = 0;
-    for (const auto &[prefix, kind] : m_kind_prefixes) {
-        if (prefix.size() > best_len && label.rfind(prefix, 0) == 0) {
-            best = kind;
-            best_len = prefix.size();
-        }
+namespace {
+
+// The registered entry whose label prefix matches `label` with the longest
+// prefix, or nullptr. Longest matching prefix wins, so an overlapping pair such
+// as "SPDT Switch" / "SPDT Switch (2:1)" cannot depend on registration order.
+const NodeGraphWidget::RegisteredKind *
+longestPrefixMatch(const std::vector<NodeGraphWidget::RegisteredKind> &kinds,
+                   const std::string &label) {
+    const NodeGraphWidget::RegisteredKind *best = nullptr;
+    for (const auto &entry : kinds) {
+        if (label.rfind(entry.label_prefix, 0) != 0)
+            continue;
+        if (!best || entry.label_prefix.size() > best->label_prefix.size())
+            best = &entry;
     }
     return best;
+}
+
+} // namespace
+
+NodeKind NodeGraphWidget::kindForLabel(const std::string &label) const {
+    const auto *match = longestPrefixMatch(m_kind_prefixes, label);
+    return match ? match->kind : NodeKind::Unknown;
+}
+
+std::string NodeGraphWidget::abbreviatedLabel(const std::string &label) const {
+    const auto *match = longestPrefixMatch(m_kind_prefixes, label);
+    if (!match || match->abbrev.empty())
+        return label;
+    return match->abbrev + label.substr(match->label_prefix.size());
 }
 
 namespace {
@@ -453,23 +471,25 @@ void layoutConnectorSide(const std::vector<int> &pins, bool input, float body_to
 void NodeGraphWidget::drawRfNodeBody(ImDrawList *dl, ImVec2 min, ImVec2 max, ImU32 accent,
                                      bool hovered) {
     dl->AddRectFilled(min, max, hovered ? kRfBodyFillHovered : kRfBodyFill, kBodyRounding);
-    dl->AddRect(min, max, withAlpha(accent, hovered ? 255u : 170u), kBodyRounding, 0, 1.0f);
+    // Hover emphasis lives here on the body (brightened fill plus a slightly thicker inner-box
+    // stroke); the outer node frame draws nothing when unselected.
+    dl->AddRect(min, max, withAlpha(accent, hovered ? 255u : 170u), kBodyRounding, 0,
+                hovered ? 1.5f : 1.0f);
 }
 
 void NodeGraphWidget::drawRfNodeFrame(ImDrawList *dl, ImVec2 min, ImVec2 max, float title_rule_y,
-                                      ImU32 accent, bool hovered, bool selected) {
-    if (selected) {
-        // Amber cue: a 2 px outline with a faint halo just outside it.
-        const ImVec2 pad(3.0f, 3.0f);
-        dl->AddRect(min - pad, max + pad, withAlpha(kRfSelectionCue, 80), kFrameRounding + 3.0f, 0,
-                    3.0f);
-        dl->AddRect(min, max, kRfSelectionCue, kFrameRounding, 0, 2.0f);
-    } else {
-        dl->AddRect(min, max, withAlpha(accent, hovered ? 255u : 150u), kFrameRounding, 0,
-                    hovered ? 1.5f : 1.0f);
-    }
-    const ImU32 rule = selected ? kRfSelectionCue : withAlpha(accent, hovered ? 255u : 140u);
-    dl->AddLine(ImVec2(min.x + 1.0f, title_rule_y), ImVec2(max.x - 1.0f, title_rule_y), rule, 1.0f);
+                                      bool selected) {
+    // No outer frame when unselected: the body fill and its inner-box stroke carry the node
+    // outline and hover emphasis. Only the selection cue strokes the node rect.
+    if (!selected)
+        return;
+    // Amber cue: a 2 px outline with a faint halo just outside it, and the amber title rule.
+    const ImVec2 pad(3.0f, 3.0f);
+    dl->AddRect(min - pad, max + pad, withAlpha(kRfSelectionCue, 80), kFrameRounding + 3.0f, 0,
+                3.0f);
+    dl->AddRect(min, max, kRfSelectionCue, kFrameRounding, 0, 2.0f);
+    dl->AddLine(ImVec2(min.x + 1.0f, title_rule_y), ImVec2(max.x - 1.0f, title_rule_y),
+                kRfSelectionCue, 1.0f);
 }
 
 void NodeGraphWidget::drawNodes() {
@@ -545,7 +565,10 @@ void NodeGraphWidget::drawNodes() {
         constexpr float BODY_H = 64.0f;
         const bool selected = ImNodes::IsNodeSelected(node.node_id);
         ImNodes::BeginNodeTitleBar();
-        const std::string title = fitTitleToWidth(node.label, BODY_W);
+        // Display the type's abbreviation where the label's registered prefix sat ("Amplifier
+        // 103" → "AMP 103"); the full label falls back when no prefix matches or the type has
+        // no abbreviation. The stored label never changes — display only.
+        const std::string title = fitTitleToWidth(abbreviatedLabel(node.label), BODY_W);
         if (selected)
             ImGui::PushStyleColor(ImGuiCol_Text, NodeGraphWidget::kRfSelectionCue);
         ImGui::TextUnformatted(title.c_str());
@@ -582,14 +605,13 @@ void NodeGraphWidget::drawNodes() {
         ImNodes::EndNode();
         for (size_t i = 0; i < std::size(NodeGraphWidget::kRfNodeChromeCols); ++i)
             ImNodes::PopColorStyle();
-        // Frame after EndNode, when the node rect is measured. The title rule sits in the gap
-        // above the body, so it spans the node width.
+        // Frame after EndNode, when the node rect is measured. Draws nothing unless selected,
+        // when the amber cue and its title rule go down.
         const ImVec2 node_min = ImNodes::GetNodeScreenSpacePos(node.node_id);
         const ImVec2 node_max = node_min + ImNodes::GetNodeDimensions(node.node_id);
         m_observed_node_rects.push_back({node.node_id, node_min, node_max});
         drawRfNodeFrame(ImGui::GetWindowDrawList(), node_min, node_max,
-                        body_origin.y - ImGui::GetStyle().ItemSpacing.y * 0.5f, color,
-                        ImGui::IsMouseHoveringRect(node_min, node_max), selected);
+                        body_origin.y - ImGui::GetStyle().ItemSpacing.y * 0.5f, selected);
 
         // Connector glyphs and labels, after EndNode when the node rect is measured. ImNodes
         // anchors an input pin at the node's left edge and an output pin at its right edge, both

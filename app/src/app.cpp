@@ -220,7 +220,7 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     for (const auto *desc : ComponentTypeRegistry::instance().all()) {
         addable.push_back(
             {desc->menu_label, [this, desc](ImVec2 pos) { addComponent(desc, pos); }});
-        m_graph_widget->registerNodeKind(desc->label_prefix, desc->kind);
+        m_graph_widget->registerNodeKind(desc->label_prefix, desc->kind, desc->abbrev);
     }
     m_graph_widget->setAddableComponents(std::move(addable));
     // A drag fires once on mouse release, and snapping moves nodes through the same path, so each
@@ -2117,6 +2117,42 @@ void RfSimulatorApp::update_dsp() {
 }
 
 namespace {
+// One source of truth for every global keyboard shortcut. The menu items in
+// draw_ui() print `display`, and the keyboard block at the end of draw_ui()
+// binds through shortcutPressed() — the two can no longer drift apart (TRS-11
+// item 8). New global shortcuts get a row here; window-scoped keys handled
+// inside a widget (the canvas Delete) stay with their widget.
+struct Shortcut {
+    const char *display; // shown on the menu item
+    ImGuiKey key;
+    bool ctrl;
+    bool shift;
+};
+
+constexpr Shortcut kShortcutNew{"Ctrl+N", ImGuiKey_N, true, false};
+constexpr Shortcut kShortcutOpen{"Ctrl+O", ImGuiKey_O, true, false};
+constexpr Shortcut kShortcutSave{"Ctrl+S", ImGuiKey_S, true, false};
+constexpr Shortcut kShortcutSaveAs{"Ctrl+Shift+S", ImGuiKey_S, true, true};
+constexpr Shortcut kShortcutCloseProject{"Ctrl+W", ImGuiKey_W, true, false};
+constexpr Shortcut kShortcutUndo{"Ctrl+Z", ImGuiKey_Z, true, false};
+constexpr Shortcut kShortcutRedo{"Ctrl+Shift+Z", ImGuiKey_Z, true, true};
+constexpr Shortcut kShortcutRedoAlt{"Ctrl+Y", ImGuiKey_Y, true, false};
+constexpr Shortcut kShortcutHelp{"F1", ImGuiKey_F1, false, false};
+constexpr Shortcut kShortcutDuplicate{"Ctrl+D", ImGuiKey_D, true, false};
+constexpr Shortcut kShortcutSelectAll{"Ctrl+A", ImGuiKey_A, true, false};
+
+// True when `shortcut` fires this frame, given the caller's extra gate (a
+// widget-focus condition, or IsAnyItemActive() to keep the binding off a
+// control that owns the keyboard). Modifiers compare against io exactly, so a
+// Shift variant of the same key stays a distinct binding.
+bool shortcutPressed(const Shortcut &shortcut, bool gate) {
+    const ImGuiIO &io = ImGui::GetIO();
+    return gate && io.KeyCtrl == shortcut.ctrl && io.KeyShift == shortcut.shift &&
+           ImGui::IsKeyPressed(shortcut.key);
+}
+} // namespace
+
+namespace {
 // The utility family: panels that assist the design rather than edit or
 // measure the live circuit. They open docked into the utility group by
 // default and can still be docked, floated, or moved between groups freely.
@@ -2210,6 +2246,21 @@ void RfSimulatorApp::resetDockLayout() {
     ImGui::DockBuilderFinish(dockspace_id);
 }
 
+// The one Help-window toggle shared by Help > How to Use and the F1 key
+// binding (TRS-11 section 6). When the Utility Space group is closed, the
+// click or keypress opens the group with the Help window on: the window is
+// invisible inside a hidden group, so a bare toggle there would read as a
+// no-op. With the group open it flips the Help window, and turning it off
+// leaves the group alone (the reopen guarantee in docs/utility-views.md).
+void RfSimulatorApp::toggleHelpWindow() {
+    if (!m_show_utility_space) {
+        m_show_utility_space = true;
+        m_show_help = true;
+    } else {
+        m_show_help = !m_show_help;
+    }
+}
+
 void RfSimulatorApp::draw_ui() {
     ImGuiIO &io = ImGui::GetIO();
     (void)io;
@@ -2224,14 +2275,14 @@ void RfSimulatorApp::draw_ui() {
     // File menu bar
     if (ImGui::BeginMainMenuBar()) {
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("New", "Ctrl+N")) {
+            if (ImGui::MenuItem("New", kShortcutNew.display)) {
                 if (isDirty()) {
                     m_pending_action = PendingAction::New;
                     m_show_unsaved_dialog = true;
                 } else
                     newProject();
             }
-            if (ImGui::MenuItem("Open...", "Ctrl+O")) {
+            if (ImGui::MenuItem("Open...", kShortcutOpen.display)) {
                 if (isDirty()) {
                     m_pending_action = PendingAction::Open;
                     m_show_unsaved_dialog = true;
@@ -2261,15 +2312,15 @@ void RfSimulatorApp::draw_ui() {
                 ImGui::EndMenu();
             }
             ImGui::Separator();
-            if (ImGui::MenuItem("Save", "Ctrl+S")) {
+            if (ImGui::MenuItem("Save", kShortcutSave.display)) {
                 if (!m_current_project_path.empty())
                     saveProject(m_current_project_path);
                 else
                     saveFileDialog();
             }
-            if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S"))
+            if (ImGui::MenuItem("Save As...", kShortcutSaveAs.display))
                 saveFileDialog();
-            if (ImGui::MenuItem("Close Project", "Ctrl+W")) {
+            if (ImGui::MenuItem("Close Project", kShortcutCloseProject.display)) {
                 if (isDirty()) {
                     m_pending_action = PendingAction::Close;
                     m_show_unsaved_dialog = true;
@@ -2293,11 +2344,12 @@ void RfSimulatorApp::draw_ui() {
             // record it would act on. With nothing to act on the visible text is Undo / Redo.
             const std::string undo_label =
                 can_undo ? "Undo " + m_editor_commands.undoLabel() : std::string("Undo");
-            if (ImGui::MenuItem((undo_label + "###edit_undo").c_str(), "Ctrl+Z", false, can_undo))
+            if (ImGui::MenuItem((undo_label + "###edit_undo").c_str(), kShortcutUndo.display, false,
+                                can_undo))
                 undoEdit();
             const std::string redo_label =
                 can_redo ? "Redo " + m_editor_commands.redoLabel() : std::string("Redo");
-            if (ImGui::MenuItem((redo_label + "###edit_redo").c_str(), "Ctrl+Shift+Z", false,
+            if (ImGui::MenuItem((redo_label + "###edit_redo").c_str(), kShortcutRedo.display, false,
                                 can_redo))
                 redoEdit();
             ImGui::Separator();
@@ -2311,10 +2363,12 @@ void RfSimulatorApp::draw_ui() {
                                     m_graph_widget->canvasEditCommandAvailable(command)))
                     m_graph_widget->runCanvasEditCommand(command);
             };
-            edit_item("Duplicate", "Ctrl+D", NodeGraphWidget::CanvasEditCommand::Duplicate);
+            edit_item("Duplicate", kShortcutDuplicate.display,
+                      NodeGraphWidget::CanvasEditCommand::Duplicate);
             edit_item("Delete", "Del", NodeGraphWidget::CanvasEditCommand::Remove);
             ImGui::Separator();
-            edit_item("Select All", "Ctrl+A", NodeGraphWidget::CanvasEditCommand::SelectAll);
+            edit_item("Select All", kShortcutSelectAll.display,
+                      NodeGraphWidget::CanvasEditCommand::SelectAll);
             ImGui::Separator();
             m_graph_widget->drawAlignSubmenu(false);
             m_graph_widget->drawDistributeSubmenu(false);
@@ -2384,41 +2438,45 @@ void RfSimulatorApp::draw_ui() {
             ImGui::EndMenu(); // View
         }
         if (ImGui::BeginMenu("Tools")) {
-            if (ImGui::MenuItem("Extensions", nullptr, &m_show_extensions)) {
-                if (!m_show_utility_space) {
+            // Extensions... is an action item: open the Extensions manager view
+            // (and its Utility Space group when closed). It is not a toggle, so
+            // a click never closes an already-open manager.
+            if (ImGui::MenuItem("Extensions...")) {
+                if (!m_show_utility_space)
                     m_show_utility_space = true;
-                    m_show_extensions = true;
-                }
+                m_show_extensions = true;
             }
             ImGui::Separator();
-            for (const auto *tool : toolsMenuEntries()) {
-                const auto actions = externalToolActions(*tool);
-                for (std::size_t i = 0; i < actions.size(); ++i) {
-                    if (actions[i].location != "tools")
-                        continue;
-                    // The label doubles as the action's dispatch key, so it is
-                    // handed to runExternalTool() untouched; only the ImGui ID
-                    // carries the disambiguator. Extension ids are deduplicated
-                    // but labels are not, and a shared ID lets a click on one
-                    // tool's row launch another's.
-                    const std::string item_label =
-                        actions[i].label + "##" + tool->id + "-" + std::to_string(i);
-                    if (ImGui::MenuItem(item_label.c_str()))
-                        runExternalTool(*tool, actions[i].label);
+            // Extension-declared tool actions nest under one submenu so the
+            // top level stays flat as extensions grow (TRS-11 item 7).
+            if (ImGui::BeginMenu("External Tools")) {
+                const auto entries = toolsMenuEntries();
+                if (entries.empty())
+                    ImGui::MenuItem("(no external tools)", nullptr, false, false);
+                for (const auto *tool : entries) {
+                    const auto actions = externalToolActions(*tool);
+                    for (std::size_t i = 0; i < actions.size(); ++i) {
+                        if (actions[i].location != "tools")
+                            continue;
+                        // The label doubles as the action's dispatch key, so it is
+                        // handed to runExternalTool() untouched; only the ImGui ID
+                        // carries the disambiguator. Extension ids are deduplicated
+                        // but labels are not, and a shared ID lets a click on one
+                        // tool's row launch another's.
+                        const std::string item_label =
+                            actions[i].label + "##" + tool->id + "-" + std::to_string(i);
+                        if (ImGui::MenuItem(item_label.c_str()))
+                            runExternalTool(*tool, actions[i].label);
+                    }
                 }
+                ImGui::EndMenu(); // External Tools
             }
             ImGui::EndMenu();
         }
 
         if (ImGui::BeginMenu("Help")) {
-            if (ImGui::MenuItem("How to Use", "F1")) {
-                if (!m_show_utility_space) {
-                    m_show_utility_space = true;
-                    m_show_help = true;
-                } else {
-                    m_show_help = !m_show_help;
-                }
-            }
+            if (ImGui::MenuItem("How to Use", kShortcutHelp.display))
+                toggleHelpWindow();
             if (ImGui::MenuItem("Tutorial"))
                 requestTutorial();
             ImGui::Separator();
@@ -2529,61 +2587,58 @@ void RfSimulatorApp::draw_ui() {
     // shortcut can undo it.
     flushWidgetEdit();
 
-    // Keyboard shortcuts (skip while editing text fields)
+    // Keyboard shortcuts (skip while editing text fields). Every binding
+    // resolves through kShortcut* above, so the handler and the menu strings
+    // share one source of truth (TRS-11 item 8).
     if (!io.WantTextInput) {
         // Undo and redo are global, but never while a control owns the keyboard: a widget that
         // handles the key first must keep it (a text field keeps Ctrl+Z for its own text undo).
-        if (!ImGui::IsAnyItemActive() && io.KeyCtrl && !io.KeyShift &&
-            ImGui::IsKeyPressed(ImGuiKey_Z))
+        if (shortcutPressed(kShortcutUndo, !ImGui::IsAnyItemActive()))
             undoEdit();
-        if (!ImGui::IsAnyItemActive() && io.KeyCtrl && io.KeyShift &&
-            ImGui::IsKeyPressed(ImGuiKey_Z))
+        if (shortcutPressed(kShortcutRedo, !ImGui::IsAnyItemActive()))
             redoEdit();
-        if (!ImGui::IsAnyItemActive() && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Y))
+        if (shortcutPressed(kShortcutRedoAlt, !ImGui::IsAnyItemActive()))
             redoEdit();
         // Canvas edit commands scope to the focused canvas, like the Delete key does: the
         // widget's own focus reading gates them (a menu popup's focus never gates the menu
         // items, only these keyboard bindings).
-        if (!ImGui::IsAnyItemActive() && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D) &&
-            m_show_node_editor && m_graph_widget->canvasFocused())
+        if (shortcutPressed(kShortcutDuplicate, !ImGui::IsAnyItemActive() && m_show_node_editor &&
+                                                    m_graph_widget->canvasFocused()))
             m_graph_widget->runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Duplicate);
-        if (!ImGui::IsAnyItemActive() && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A) &&
-            m_show_node_editor && m_graph_widget->canvasFocused())
+        if (shortcutPressed(kShortcutSelectAll, !ImGui::IsAnyItemActive() && m_show_node_editor &&
+                                                    m_graph_widget->canvasFocused()))
             m_graph_widget->runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::SelectAll);
-        if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) {
+        if (shortcutPressed(kShortcutSave, true)) {
             if (!m_current_project_path.empty())
                 saveProject(m_current_project_path);
             else
                 saveFileDialog();
         }
-        if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S))
+        if (shortcutPressed(kShortcutSaveAs, true))
             saveFileDialog();
-        if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_O)) {
+        if (shortcutPressed(kShortcutOpen, true)) {
             if (isDirty()) {
                 m_pending_action = PendingAction::Open;
                 m_show_unsaved_dialog = true;
             } else
                 openFileDialog();
         }
-        if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_N)) {
+        if (shortcutPressed(kShortcutNew, true)) {
             if (isDirty()) {
                 m_pending_action = PendingAction::New;
                 m_show_unsaved_dialog = true;
             } else
                 newProject();
         }
-        if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_W)) {
+        if (shortcutPressed(kShortcutCloseProject, true)) {
             if (isDirty()) {
                 m_pending_action = PendingAction::Close;
                 m_show_unsaved_dialog = true;
             } else
                 closeProject();
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_F1)) {
-            m_show_help = !m_show_help;
-            if (m_show_help)
-                m_show_utility_space = true;
-        }
+        if (shortcutPressed(kShortcutHelp, true))
+            toggleHelpWindow();
     }
 
     // First-run tutorial offer. Must stay ahead of the Unsaved Changes block so

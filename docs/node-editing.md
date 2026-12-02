@@ -53,3 +53,5 @@ A selection that touches a collapsed subcircuit is refused — nothing moves, an
 - **Edit > Snap to Grid** makes dragged nodes snap too. It is off by default and lasts for the session.
 
 Every node's title bar and outline use its component type's colour, so the kinds are distinguishable at a glance.
+
+Node titles show the component type's abbreviation in place of the type name — **AMP 103** for an Amplifier with id 103, **ATT** for Attenuator, **SW 2:1** for an SPDT Switch (2:1), and so on. The number is the component id used everywhere else. Hovering the node body shows the full label (for example **Amplifier 103**) on the first line of its tooltip.

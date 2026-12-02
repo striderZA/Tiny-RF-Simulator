@@ -117,6 +117,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     amp.display_name = "Amplifier";
     amp.menu_label = "Add Amplifier";
     amp.label_prefix = "Amplifier";
+    amp.abbrev = "AMP";
     amp.kind = NodeKind::Amplifier;
     amp.authorable = true;
     amp.supports_sparam_file = true;
@@ -165,6 +166,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     att.display_name = "Attenuator";
     att.menu_label = "Add Attenuator";
     att.label_prefix = "Attenuator";
+    att.abbrev = "ATT";
     att.kind = NodeKind::Attenuator;
     att.authorable = true;
     att.supports_sparam_file = true;
@@ -191,6 +193,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     dsa.display_name = "Digital Step Attenuator";
     dsa.menu_label = "Add Digital Step Attenuator";
     dsa.label_prefix = "Digital Step Attenuator";
+    dsa.abbrev = "DSA";
     dsa.kind = NodeKind::DigitalStepAttenuator;
     dsa.authorable = true;
     dsa.supports_sparam_file = false;
@@ -238,6 +241,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     spl.display_name = "Splitter";
     spl.menu_label = "Add Splitter";
     spl.label_prefix = "Splitter";
+    spl.abbrev = "SPL";
     spl.kind = NodeKind::Splitter;
     spl.authorable = true;
     spl.supports_sparam_file = true;
@@ -259,6 +263,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     flt.display_name = "IdealFilter";
     flt.menu_label = "Add Ideal Filter";
     flt.label_prefix = "IdealFilter";
+    flt.abbrev = "FLT";
     flt.kind = NodeKind::IdealFilter;
     flt.authorable = true;
     flt.supports_sparam_file = true;
@@ -302,6 +307,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     mix.display_name = "Mixer";
     mix.menu_label = "Add Mixer";
     mix.label_prefix = "Mixer";
+    mix.abbrev = "MIX";
     mix.kind = NodeKind::Mixer;
     mix.authorable = true;
     mix.fields = {
@@ -337,6 +343,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     eq.display_name = "Equalizer";
     eq.menu_label = "Add Equalizer";
     eq.label_prefix = "Equalizer";
+    eq.abbrev = "EQ";
     eq.kind = NodeKind::Equalizer;
     eq.authorable = true;
     eq.supports_sparam_file = true;
@@ -392,6 +399,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     comb.display_name = "Combiner";
     comb.menu_label = "Add Combiner";
     comb.label_prefix = "Combiner";
+    comb.abbrev = "COMB";
     comb.kind = NodeKind::Combiner;
     comb.authorable = true;
     comb.supports_sparam_file = true;
@@ -418,6 +426,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     rfsw.display_name = "SPDT Switch";
     rfsw.menu_label = "Add SPDT Switch";
     rfsw.label_prefix = "SPDT Switch";
+    rfsw.abbrev = "SW";
     rfsw.kind = NodeKind::RFSwitchSPDT;
     rfsw.authorable = true;
     rfsw.supports_sparam_file = false;
@@ -454,6 +463,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     rfsw2.display_name = "SPDT Switch (2:1)";
     rfsw2.menu_label = "Add SPDT Switch (2:1)";
     rfsw2.label_prefix = "SPDT Switch (2:1)";
+    rfsw2.abbrev = "SW 2:1";
     rfsw2.kind = NodeKind::RFSwitchSPDT2to1;
     rfsw2.authorable = true;
     rfsw2.supports_sparam_file = false;
@@ -490,6 +500,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     adc.display_name = "ADC";
     adc.menu_label = "Add RF ADC";
     adc.label_prefix = "ADC";
+    adc.abbrev = "ADC";
     adc.kind = NodeKind::Adc;
     adc.authorable = true;
     adc.fields = {
@@ -528,6 +539,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     gen.display_name = "Generator";
     gen.menu_label = "Add Generator";
     gen.label_prefix = "Generator";
+    gen.abbrev = "GEN";
     gen.kind = NodeKind::Generator;
     gen.state_fields = {
         stateField("tones[].freq_Hz", "Tone Frequency", "Hz", FieldKind::Number,
@@ -550,6 +562,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     coax.display_name = "Coax Cable";
     coax.menu_label = "Add Coax Cable";
     coax.label_prefix = "Coax Cable";
+    coax.abbrev = "COAX";
     coax.kind = NodeKind::CoaxCable;
     std::vector<std::string> preset_labels;
     for (const auto &preset : kCoaxCablePresets)
@@ -579,6 +592,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     pfb.display_name = "PFB";
     pfb.menu_label = "Add PFB Channelizer";
     pfb.label_prefix = "PFB";
+    pfb.abbrev = "PFB";
     pfb.kind = NodeKind::PFB;
     pfb.state_fields = {
         stateField("channel_count", "Channel Count", "", FieldKind::Number,

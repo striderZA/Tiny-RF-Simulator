@@ -7,8 +7,9 @@
 #include <vector>
 
 // Hand-drawn RF node chrome (node_graph/AGENTS.md, Local Contracts): the body is a filled box
-// inside the 96x64 node body, the frame is stroke-only over a transparent base, and the selection
-// cue is amber on the outline and title rule, drawn only while the node is selected.
+// inside the 96x64 node body with an accent inner-box stroke, the outer frame draws nothing when
+// the node is unselected, and the selection cue is amber on the outline and title rule, drawn only
+// while the node is selected.
 namespace {
 
 constexpr float kBodyW = 96.0f;
@@ -101,10 +102,10 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_node_body,
     const ImVec2 node_min(0.0f, 0.0f);
     const ImVec2 node_max(112.0f, 80.0f);
     const auto unselected = drawnVertices([&](ImDrawList *dl) {
-        NodeGraphWidget::drawRfNodeFrame(dl, node_min, node_max, 12.0f, kAccent, false, false);
+        NodeGraphWidget::drawRfNodeFrame(dl, node_min, node_max, 12.0f, false);
     });
     const auto selected = drawnVertices([&](ImDrawList *dl) {
-        NodeGraphWidget::drawRfNodeFrame(dl, node_min, node_max, 12.0f, kAccent, false, true);
+        NodeGraphWidget::drawRfNodeFrame(dl, node_min, node_max, 12.0f, true);
     });
     CHECK(!hasColour(unselected, NodeGraphWidget::kRfSelectionCue));
     REQUIRE(hasColour(selected, NodeGraphWidget::kRfSelectionCue));
@@ -122,10 +123,10 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_node_body,
     const ImVec2 node_min(0.0f, 0.0f);
     const ImVec2 node_max(112.0f, 80.0f);
     const auto unselected = drawnVertices([&](ImDrawList *dl) {
-        NodeGraphWidget::drawRfNodeFrame(dl, node_min, node_max, 12.0f, kAccent, false, false);
+        NodeGraphWidget::drawRfNodeFrame(dl, node_min, node_max, 12.0f, false);
     });
     const auto selected = drawnVertices([&](ImDrawList *dl) {
-        NodeGraphWidget::drawRfNodeFrame(dl, node_min, node_max, 12.0f, kAccent, false, true);
+        NodeGraphWidget::drawRfNodeFrame(dl, node_min, node_max, 12.0f, true);
     });
     const float rule_y = 12.0f;
     CHECK(!cueOnVerticalEdge(unselected, node_min, node_max, node_min.x, rule_y));
@@ -135,23 +136,15 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_node_body,
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_node_body,
-                 "Frame has a transparent base: only the outline and title rule",
+                 "Unselected frame draws nothing: the body carries the outline",
                  "[node_graph][rf_node]") {
     const ImVec2 node_min(0.0f, 0.0f);
     const ImVec2 node_max(112.0f, 80.0f);
     const float rule_y = 12.0f;
     const auto verts = drawnVertices([&](ImDrawList *dl) {
-        NodeGraphWidget::drawRfNodeFrame(dl, node_min, node_max, rule_y, kAccent, false, false);
+        NodeGraphWidget::drawRfNodeFrame(dl, node_min, node_max, rule_y, false);
     });
-    REQUIRE(!verts.empty());
-    for (const ImDrawVert &v : verts) {
-        INFO("frame vertex " << v.pos.x << ", " << v.pos.y);
-        const bool on_outline =
-            std::abs(v.pos.x - node_min.x) <= kSlack || std::abs(v.pos.x - node_max.x) <= kSlack ||
-            std::abs(v.pos.y - node_min.y) <= kSlack || std::abs(v.pos.y - node_max.y) <= kSlack;
-        const bool on_rule = std::abs(v.pos.y - rule_y) <= 1.5f;
-        CHECK((on_outline || on_rule));
-    }
+    CHECK(verts.empty());
 }
 
 TEST_CASE("Every ImNodes node colour is pushed transparent before BeginNode",

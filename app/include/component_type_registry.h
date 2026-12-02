@@ -38,6 +38,7 @@ struct ComponentTypeDescriptor {
     std::string display_name; // e.g. "Amplifier"
     std::string menu_label;   // canvas menu item, e.g. "Add Amplifier"
     std::string label_prefix; // graph label prefix, e.g. "Amplifier"
+    std::string abbrev;       // compact node-title form, e.g. "AMP"; empty = show full label
     NodeKind kind = NodeKind::Unknown;
     bool authorable = false; // appears in New Component form combo
     bool supports_sparam_file = false;
