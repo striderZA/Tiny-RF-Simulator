@@ -632,8 +632,8 @@ void NodeGraphWidget::drawNodes() {
         for (const ConnectorSpot &spot : spots) {
             const ImVec2 point(spot.input ? node_min.x : node_max.x, spot.centre_y);
             const ImVec2 body_edge(spot.input ? body_origin.x : body_max.x, spot.centre_y);
-            const int slot = m_engine.probeSlotForPin(spot.pin_id);
-            const ImU32 glyph = slot >= 0 ? probe_colors[slot] : color;
+            const int color_slot = m_engine.probeColorSlotForPin(spot.pin_id);
+            const ImU32 glyph = color_slot >= 0 ? probe_colors[color_slot] : color;
             dl->AddLine(point, body_edge, glyph, 1.5f);
             dl->AddCircleFilled(point, kConnectorRadius, kConnectorFill, 16);
             dl->AddCircle(point, kConnectorRadius, glyph, 16, 1.5f);

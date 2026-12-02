@@ -1,6 +1,7 @@
 #include "node_graph_engine.h"
 #include "logging_core.h"
 #include <algorithm>
+#include <cstddef>
 #include <queue>
 #include <unordered_map>
 #include <unordered_set>
@@ -230,14 +231,24 @@ bool NodeGraphEngine::addProbePin(int pin_id) {
     if (m_probe_pins.size() >= static_cast<size_t>(MAX_PROBES))
         return false;
     m_probe_pins.push_back(pin_id);
+    // The colour belongs to the probe, not its list position: take the lowest free slot and
+    // keep it when another probe is removed.
+    bool used[MAX_PROBES] = {false, false, false, false};
+    for (int slot : m_probe_color_slots)
+        used[slot % MAX_PROBES] = true;
+    int color_slot = 0;
+    while (color_slot < MAX_PROBES && used[color_slot])
+        ++color_slot;
+    m_probe_color_slots.push_back(color_slot);
     LOG_INFO("Probe added: pin %d (slot %zu)", pin_id, m_probe_pins.size());
     return true;
 }
 
 bool NodeGraphEngine::removeProbePin(int pin_id) {
-    for (auto it = m_probe_pins.begin(); it != m_probe_pins.end(); ++it) {
-        if (*it == pin_id) {
-            m_probe_pins.erase(it);
+    for (size_t i = 0; i < m_probe_pins.size(); ++i) {
+        if (m_probe_pins[i] == pin_id) {
+            m_probe_pins.erase(m_probe_pins.begin() + static_cast<std::ptrdiff_t>(i));
+            m_probe_color_slots.erase(m_probe_color_slots.begin() + static_cast<std::ptrdiff_t>(i));
             LOG_INFO("Probe removed: pin %d", pin_id);
             return true;
         }
@@ -245,12 +256,22 @@ bool NodeGraphEngine::removeProbePin(int pin_id) {
     return false;
 }
 
-void NodeGraphEngine::clearProbes() { m_probe_pins.clear(); }
+void NodeGraphEngine::clearProbes() {
+    m_probe_pins.clear();
+    m_probe_color_slots.clear();
+}
 
 int NodeGraphEngine::probeSlotForPin(int pin_id) const {
     for (size_t i = 0; i < m_probe_pins.size(); ++i)
         if (m_probe_pins[i] == pin_id)
             return static_cast<int>(i);
+    return -1;
+}
+
+int NodeGraphEngine::probeColorSlotForPin(int pin_id) const {
+    for (size_t i = 0; i < m_probe_pins.size(); ++i)
+        if (m_probe_pins[i] == pin_id)
+            return i < m_probe_color_slots.size() ? m_probe_color_slots[i] : -1;
     return -1;
 }
 
