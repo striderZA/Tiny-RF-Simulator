@@ -20,10 +20,14 @@ on:
         default: patch
 
 env:
-  # MinGW-w64 silently drops TEST_CASEs past a ceiling in the main `tests`
-  # binary. The build-and-test action fails its Windows legs when the registered
-  # count drops below this verified floor; bump it when the count changes.
-  MINGW_TEST_CASE_FLOOR: "227"
+  # The MinGW-w64 toolchain once silently dropped TEST_CASEs past a ceiling in
+  # the main `tests` binary; that ceiling no longer reproduces (verified
+  # 2026-12-01, GCC 16.2.0). The floor stays as a toolchain-regression guard:
+  # the build-and-test action fails its Windows legs when any app-wide Catch2
+  # binary registers below its verified floor (`tests` 301, `test_pool_core`
+  # 728, `test_pool_app` 551). Bump the `tests` floor here; the pool floors
+  # live in .github/actions/build-and-test/action.yml.
+  MINGW_TEST_CASE_FLOOR: "301"
 
 permissions:
   contents: read

@@ -106,7 +106,7 @@ class TestNaHost final : public IMeasurementChainHost {
 // branches that rejoin at a 2:1 switch. Attenuators stand in for the filters
 // so expected values are exact; both switches keep their 0.5 dB insertion
 // loss and 40 dB isolation unless a test changes them.
-struct FilterBank {
+struct FilterBank_test_network_analyzer {
     NodeGraphEngine graph;
     SignalGeneratorEngine gen{1, graph};
     RFSwitchEngine fan_out{2, graph};    // COM -> T1/T2
@@ -115,7 +115,7 @@ struct FilterBank {
     RFSwitch2to1Engine fan_in{5, graph}; // T1/T2 -> COM
     TestNaHost host{{&gen, &fan_out, &branch_1, &branch_2, &fan_in}};
 
-    FilterBank() {
+    FilterBank_test_network_analyzer() {
         branch_1.setAttenuation(3.0);
         branch_2.setAttenuation(10.0);
         graph.addLink(gen.outputPinId(), fan_out.inputPinId(0));
@@ -298,7 +298,7 @@ TEST_CASE("MeasurementChainRunner: unsupported circuits are rejected",
 
 TEST_CASE("MeasurementChainRunner: switched filter bank runs both branches",
           "[network_analyzer][runner][issue169]") {
-    FilterBank bank;
+    FilterBank_test_network_analyzer bank;
     bank.setThrows(0, 0);
     auto path = findMeasurementChainPath(bank.graph, bank.host, bank.gen.outputPinId(),
                                          bank.fan_in.outputPinId());
@@ -333,7 +333,7 @@ TEST_CASE("MeasurementChainRunner: switched filter bank runs both branches",
 
 TEST_CASE("MeasurementChainRunner: Point A feeds the measured circuit through one output",
           "[network_analyzer][runner][issue169]") {
-    FilterBank bank;
+    FilterBank_test_network_analyzer bank;
     // Point A names a component, not a pin: picked on the fan-out's T2 output
     // pin, the T1 branch is still measured through the T1 output feeding it.
     const auto one_branch = findMeasurementChainPath(
@@ -900,7 +900,7 @@ struct BankMeasurement {
     std::vector<double> nf_dB;
 };
 
-BankMeasurement measureFilterBank(FilterBank &bank) {
+BankMeasurement measureFilterBank(FilterBank_test_network_analyzer &bank) {
     NetworkAnalyzerEngine na(bank.graph, bank.host);
     na.setStartFrequency(1e9);
     na.setStopFrequency(2e9);
@@ -917,7 +917,7 @@ BankMeasurement measureFilterBank(FilterBank &bank) {
 // sweep frequency, NF = noise / (G kT)). Leaving `drop_unselected_branch`
 // false wires both throws, as the live circuit is; true leaves the fan-in's
 // unselected input open, which is what a selected-path-only clone would see.
-BankMeasurement liveReference(FilterBank &bank, bool drop_unselected_branch) {
+BankMeasurement liveReference(FilterBank_test_network_analyzer &bank, bool drop_unselected_branch) {
     Spectrum stim;
     for (int i = 0; i < 11; ++i) {
         const double f = 1e9 + 1e9 * i / 10.0;
@@ -933,7 +933,7 @@ BankMeasurement liveReference(FilterBank &bank, bool drop_unselected_branch) {
     // The live engines borrow pointers to `stim`, a local; clear them on
     // every exit, including a failed REQUIRE below, so nothing dangles.
     struct ClearInputs {
-        FilterBank &bank;
+        FilterBank_test_network_analyzer &bank;
         ~ClearInputs() {
             for (IComponentEngine *engine : std::initializer_list<IComponentEngine *>{
                      &bank.fan_out, &bank.branch_1, &bank.branch_2, &bank.fan_in})
@@ -967,7 +967,7 @@ BankMeasurement liveReference(FilterBank &bank, bool drop_unselected_branch) {
     return ref;
 }
 
-void requireMatchesLive(FilterBank &bank, double expected_gain_dB) {
+void requireMatchesLive(FilterBank_test_network_analyzer &bank, double expected_gain_dB) {
     const BankMeasurement na = measureFilterBank(bank);
     const BankMeasurement live = liveReference(bank, false);
     REQUIRE(na.gain_dB.size() == 11);
@@ -982,7 +982,7 @@ void requireMatchesLive(FilterBank &bank, double expected_gain_dB) {
 
 TEST_CASE("NetworkAnalyzer: switched filter bank measures through the selected throws",
           "[network_analyzer][issue169]") {
-    FilterBank bank;
+    FilterBank_test_network_analyzer bank;
 
     SECTION("both switches on T1 measure the T1 branch") {
         bank.setThrows(0, 0);
@@ -1005,7 +1005,7 @@ TEST_CASE("NetworkAnalyzer: switched filter bank measures through the selected t
 
 TEST_CASE("NetworkAnalyzer: switched filter bank NF includes unselected-branch noise",
           "[network_analyzer][issue169]") {
-    FilterBank bank;
+    FilterBank_test_network_analyzer bank;
     bank.setThrows(0, 0);
     // Low isolation makes the unselected branch's noise contribution
     // measurable: a selected-path-only clone would under-report NF.
@@ -1208,8 +1208,8 @@ TEST_CASE("NetworkAnalyzer: engine serialize/deserialize round-trip", "[network_
 // (the pinned implot commit makes that stable).
 #include "implot_internal.h"
 namespace {
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_network_analyzer {
+    ImGuiFixture_test_network_analyzer() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
@@ -1225,7 +1225,7 @@ struct ImGuiFixture {
         int atlas_h = 0;
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&atlas_pixels, &atlas_w, &atlas_h);
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_network_analyzer() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -1233,7 +1233,8 @@ struct ImGuiFixture {
 };
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "NetworkAnalyzer: app scratch adapter measures switch COM output",
+TEST_CASE_METHOD(ImGuiFixture_test_network_analyzer,
+                 "NetworkAnalyzer: app scratch adapter measures switch COM output",
                  "[network_analyzer][app]") {
     RfSimulatorApp app;
     auto &gen = static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 10001));
@@ -1258,7 +1259,8 @@ TEST_CASE_METHOD(ImGuiFixture, "NetworkAnalyzer: app scratch adapter measures sw
 
 // Issue #169 through the production clone factory: both switch types and
 // both branches are cloned by the app's ComponentTypeRegistry-backed scratch.
-TEST_CASE_METHOD(ImGuiFixture, "NetworkAnalyzer: app measures a switched filter bank",
+TEST_CASE_METHOD(ImGuiFixture_test_network_analyzer,
+                 "NetworkAnalyzer: app measures a switched filter bank",
                  "[network_analyzer][app][issue169]") {
     RfSimulatorApp app;
     auto &gen = static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 10001));
@@ -1303,7 +1305,8 @@ TEST_CASE_METHOD(ImGuiFixture, "NetworkAnalyzer: app measures a switched filter 
     require_gain(-0.5 - 10.0 - 0.5);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "NetworkAnalyzer: widget draws with and without probe points",
+TEST_CASE_METHOD(ImGuiFixture_test_network_analyzer,
+                 "NetworkAnalyzer: widget draws with and without probe points",
                  "[network_analyzer][widget]") {
     NodeGraphEngine graph;
     SignalGeneratorEngine gen(1, graph);
@@ -1354,7 +1357,8 @@ ImPlotRange plotAxisRange(const char *window, const char *plot, ImAxis axis) {
 // to be current then -- including ImPlot's 0..1 default when the panel was
 // opened before any probe point was selected, which squeezed the measured
 // data into a corner of the plot.
-TEST_CASE_METHOD(ImGuiFixture, "NetworkAnalyzer: gain/NF plot scales to the measured sweep",
+TEST_CASE_METHOD(ImGuiFixture_test_network_analyzer,
+                 "NetworkAnalyzer: gain/NF plot scales to the measured sweep",
                  "[network_analyzer][widget]") {
     constexpr const char *kWindow = "Network Analyzer Scaling Test";
     constexpr const char *kPlot = "Gain / Noise Figure vs Frequency";

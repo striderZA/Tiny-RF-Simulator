@@ -21,10 +21,10 @@ namespace fs = std::filesystem;
 
 namespace {
 
-struct ScopedRemove {
+struct ScopedRemove_test_external_tool_launch {
     fs::path path;
 
-    ~ScopedRemove() {
+    ~ScopedRemove_test_external_tool_launch() {
         std::error_code error;
         fs::remove_all(path, error);
     }
@@ -98,7 +98,7 @@ TEST_CASE("external tool launch does not inherit open agent sockets",
     const fs::path work_root =
         fs::temp_directory_path() / ("rfsim_launch_fds_" + test_temp_paths::processTag());
     clearScratch(work_root);
-    ScopedRemove cleanup{work_root};
+    ScopedRemove_test_external_tool_launch cleanup{work_root};
     const fs::path script = work_root / "tool" / "list_fds.sh";
     writeExecutableScript(script, R"SH(#!/bin/sh
 result=
@@ -210,7 +210,7 @@ TEST_CASE("external tool launch runs in its workspace with arguments and environ
     const fs::path work_root =
         fs::temp_directory_path() / ("rfsim_launch_probe_" + test_temp_paths::processTag());
     clearScratch(work_root);
-    ScopedRemove cleanup{work_root};
+    ScopedRemove_test_external_tool_launch cleanup{work_root};
     const fs::path script = work_root / "tool" / "probe.sh";
     writeExecutableScript(script, kProbeToolScript);
 
@@ -244,7 +244,7 @@ TEST_CASE("external tool without a shebang still runs through the shell",
     const fs::path work_root =
         fs::temp_directory_path() / ("rfsim_launch_noshebang_" + test_temp_paths::processTag());
     clearScratch(work_root);
-    ScopedRemove cleanup{work_root};
+    ScopedRemove_test_external_tool_launch cleanup{work_root};
     const fs::path script = work_root / "tool" / "no_shebang.sh";
     writeExecutableScript(script, R"SH(result=
 prev=
@@ -266,7 +266,7 @@ TEST_CASE("external tool without execute permission is never run", "[extensions]
     const fs::path work_root =
         fs::temp_directory_path() / ("rfsim_launch_noexec_" + test_temp_paths::processTag());
     clearScratch(work_root);
-    ScopedRemove cleanup{work_root};
+    ScopedRemove_test_external_tool_launch cleanup{work_root};
     const fs::path script = work_root / "tool" / "not_executable.sh";
     fs::create_directories(script.parent_path());
     {
@@ -289,7 +289,7 @@ TEST_CASE("external tool launch skips PATH entries it cannot run and keeps searc
     const fs::path work_root =
         fs::temp_directory_path() / ("rfsim_launch_path_" + test_temp_paths::processTag());
     clearScratch(work_root);
-    ScopedRemove cleanup{work_root};
+    ScopedRemove_test_external_tool_launch cleanup{work_root};
 
     const fs::path missing_dir = work_root / "missing";
     const fs::path blocked_dir = work_root / "blocked";

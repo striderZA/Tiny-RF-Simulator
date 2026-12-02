@@ -23,20 +23,20 @@ const std::string kHead = "# amp-f v1\nDEVICE TEST\n";
 const std::string kNetwork = "S RI R 50\nFREQ GHZ\n1.0 0.5 0.0 2.0 0.0 0.0 0.0 0.3 0.0\n";
 
 // Writes files in a per-process directory that is removed when the test ends.
-class Scratch {
+class Scratch_test_amplifier_ampf {
   public:
-    Scratch()
+    Scratch_test_amplifier_ampf()
         : m_dir(std::filesystem::temp_directory_path() /
                 ("rfsim_amplifier_ampf_" + test_temp_paths::processTag() + "_" +
                  std::to_string(++s_count))) {
         std::filesystem::create_directories(m_dir);
     }
-    ~Scratch() {
+    ~Scratch_test_amplifier_ampf() {
         std::error_code ec;
         std::filesystem::remove_all(m_dir, ec);
     }
-    Scratch(const Scratch &) = delete;
-    Scratch &operator=(const Scratch &) = delete;
+    Scratch_test_amplifier_ampf(const Scratch_test_amplifier_ampf &) = delete;
+    Scratch_test_amplifier_ampf &operator=(const Scratch_test_amplifier_ampf &) = delete;
 
     std::string write(const std::string &name, const std::string &text) const {
         const auto path = m_dir / name;
@@ -87,7 +87,7 @@ const std::vector<Spectrum::Tone> kTwoTones = {{1.0e9, -30.0, 0.0}, {1.3e9, -30.
 } // namespace
 
 TEST_CASE("amp-f OIP3 column sets the third-order products of each tone", "[ampf][nonlinear]") {
-    Scratch scratch;
+    Scratch_test_amplifier_ampf scratch;
     const auto path = scratch.write(
         "oip3.ampf", kHead + "# COLUMNS: OIP3_dBm\nBEGIN\n1000 10.0\n1300 20.0\nEND\n");
 
@@ -110,7 +110,7 @@ TEST_CASE("amp-f OIP3 column sets the third-order products of each tone", "[ampf
 }
 
 TEST_CASE("amp-f OIP2 column sets the second harmonic and the IM2 products", "[ampf][nonlinear]") {
-    Scratch scratch;
+    Scratch_test_amplifier_ampf scratch;
     const auto path = scratch.write(
         "oip2.ampf", kHead + "# COLUMNS: OIP2_dBm\nBEGIN\n1000 10.0\n1300 20.0\nEND\n");
 
@@ -134,7 +134,7 @@ TEST_CASE("amp-f OIP2 column sets the second harmonic and the IM2 products", "[a
 
 TEST_CASE("A NaN in the selected block falls back to the scalar and leaves no NaN tones",
           "[ampf][nonlinear]") {
-    Scratch scratch;
+    Scratch_test_amplifier_ampf scratch;
     const auto path =
         scratch.write("nan.ampf", kHead + "# COLUMNS: OIP3_dBm\nBEGIN\n1000 NaN\n1300 20.0\nEND\n");
 
@@ -160,7 +160,7 @@ TEST_CASE("A NaN in the selected block falls back to the scalar and leaves no Na
 
 TEST_CASE("amp-f OP1dB column seeds OIP3 at 9.6 dB above P1dB when OIP3 is absent",
           "[ampf][nonlinear]") {
-    Scratch scratch;
+    Scratch_test_amplifier_ampf scratch;
     const auto path = scratch.write(
         "op1db.ampf", kHead + "# COLUMNS: OP1dB_dBm\nBEGIN\n1000 0.4\n1300 0.4\nEND\n");
 
@@ -180,7 +180,7 @@ TEST_CASE("amp-f OP1dB column seeds OIP3 at 9.6 dB above P1dB when OIP3 is absen
 
 TEST_CASE("amp-f IIP3 column gives OIP3 as IIP3 plus the gain where OIP3 is absent",
           "[ampf][nonlinear]") {
-    Scratch scratch;
+    Scratch_test_amplifier_ampf scratch;
     const auto path = scratch.write(
         "iip3.ampf",
         kHead + "# COLUMNS: OIP3_dBm IIP3_dBm\nBEGIN\n1000 NaN -10.0\n1300 NaN -8.0\nEND\n");
@@ -202,7 +202,7 @@ TEST_CASE("amp-f IIP3 column gives OIP3 as IIP3 plus the gain where OIP3 is abse
 
 TEST_CASE("amp-f selection picks the block with the selected VAR and COND values",
           "[ampf][select]") {
-    Scratch scratch;
+    Scratch_test_amplifier_ampf scratch;
     const auto path =
         scratch.write("select.ampf", kHead + "# COLUMNS: OIP3_dBm\n"
                                              "VAR VG=1\nBEGIN\n1000 10.0\n1300 10.0\nEND\n"
@@ -238,7 +238,7 @@ TEST_CASE("amp-f selection picks the block with the selected VAR and COND values
 
 TEST_CASE("A rejected amp-f file keeps its path and error; with no AMP file, the scalar applies",
           "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_amplifier_ampf scratch;
     const auto path = scratch.write(
         "rejected.ampf", "# amp-f v2\nDEVICE TEST\n# COLUMNS: OIP3_dBm\nBEGIN\n1000 10.0\nEND\n");
 
@@ -259,7 +259,7 @@ TEST_CASE("A rejected amp-f file keeps its path and error; with no AMP file, the
 }
 
 TEST_CASE("An amp-f block replaces the intercepts of a legacy AMP file", "[ampf][nonlinear]") {
-    Scratch scratch;
+    Scratch_test_amplifier_ampf scratch;
     const auto legacy =
         scratch.write("legacy.amp", kNetwork + "OIP3 dBm\nFREQ GHZ\n1.0 10.0\n1.3 10.0\n");
     const auto ampf = scratch.write(
@@ -281,7 +281,7 @@ TEST_CASE("An amp-f block replaces the intercepts of a legacy AMP file", "[ampf]
 }
 
 TEST_CASE("A legacy AMP OIP3 applies unless an amp-f block is active", "[ampf][nonlinear]") {
-    Scratch scratch;
+    Scratch_test_amplifier_ampf scratch;
     const auto legacy = scratch.write("precedence_legacy.amp",
                                       kNetwork + "OIP3 dBm\nFREQ GHZ\n1.0 10.0\n1.3 10.0\n");
     const auto rejected =
@@ -336,7 +336,7 @@ TEST_CASE("A legacy AMP OIP3 applies unless an amp-f block is active", "[ampf][n
 
 TEST_CASE("serialize and deserialize keep the amp-f reference and block selection",
           "[ampf][serialize]") {
-    Scratch scratch;
+    Scratch_test_amplifier_ampf scratch;
     const auto path =
         scratch.write("round_trip.ampf", kHead + "# COLUMNS: OIP3_dBm\n"
                                                  "VAR VG=1\nBEGIN\n1000 10.0\n1300 10.0\nEND\n"
@@ -370,7 +370,7 @@ TEST_CASE("serialize and deserialize keep the amp-f reference and block selectio
 
 TEST_CASE("amp-f OP1dB column puts the realised -1 dB input at P1dB (issue 273)",
           "[ampf][nonlinear][issue273]") {
-    Scratch scratch;
+    Scratch_test_amplifier_ampf scratch;
     for (double p1db : {0.0, 10.0, 15.0}) {
         CAPTURE(p1db);
         const std::string level = std::to_string(p1db);
@@ -404,7 +404,7 @@ TEST_CASE("amp-f OP1dB column puts the realised -1 dB input at P1dB (issue 273)"
 
 TEST_CASE("amp-f OIP3 column compresses each tone by its own closed form (issue 273)",
           "[ampf][nonlinear][issue273]") {
-    Scratch scratch;
+    Scratch_test_amplifier_ampf scratch;
     const auto path =
         scratch.write("per_tone_compression.ampf",
                       kHead + "# COLUMNS: OIP3_dBm\nBEGIN\n1000 20.0\n2000 30.0\nEND\n");

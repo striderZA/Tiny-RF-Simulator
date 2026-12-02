@@ -20,13 +20,13 @@
 
 namespace {
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_node_hover_snr {
+    ImGuiFixture_test_node_hover_snr() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_node_hover_snr() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -53,8 +53,8 @@ Spectrum makeOutputSpectrum(double tone_power_dBm) {
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "Node hover carries the analyzer SNR of the first output",
-                 "[app][snr]") {
+TEST_CASE_METHOD(ImGuiFixture_test_node_hover_snr,
+                 "Node hover carries the analyzer SNR of the first output", "[app][snr]") {
     RfSimulatorApp app;
 
     auto &splitter = static_cast<SplitterEngine &>(*app.testCreateComponent("splitter", 10001));
@@ -99,8 +99,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Node hover carries the analyzer SNR of the first
     REQUIRE_FALSE(no_tone.snr_dB.has_value());
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "PFB node hover SNR uses integrated channel noise",
-                 "[app][snr][pfb]") {
+TEST_CASE_METHOD(ImGuiFixture_test_node_hover_snr,
+                 "PFB node hover SNR uses integrated channel noise", "[app][snr][pfb]") {
     RfSimulatorApp app;
     auto &pfb = static_cast<PFBChannelizerEngine &>(*app.testCreateComponent("pfb", 10002));
 
@@ -146,7 +146,8 @@ TEST_CASE_METHOD(ImGuiFixture, "PFB node hover SNR uses integrated channel noise
     REQUIRE_FALSE(no_tone.snr_dB.has_value());
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "PFB SNR is unavailable for an empty channel beside a strong tone",
+TEST_CASE_METHOD(ImGuiFixture_test_node_hover_snr,
+                 "PFB SNR is unavailable for an empty channel beside a strong tone",
                  "[app][snr][pfb]") {
     RfSimulatorApp app;
     auto &pfb = static_cast<PFBChannelizerEngine &>(*app.testCreateComponent("pfb", 10006));
@@ -179,8 +180,8 @@ TEST_CASE_METHOD(ImGuiFixture, "PFB SNR is unavailable for an empty channel besi
     REQUIRE(labelled.snr_note.find("passband") != std::string::npos);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Output SNR uses the analyzer RBW for ordinary ports",
-                 "[app][snr]") {
+TEST_CASE_METHOD(ImGuiFixture_test_node_hover_snr,
+                 "Output SNR uses the analyzer RBW for ordinary ports", "[app][snr]") {
     RfSimulatorApp app;
     auto &splitter = static_cast<SplitterEngine &>(*app.testCreateComponent("splitter", 10003));
     splitter.node().outputs[0] = makeOutputSpectrum(-20.0);
@@ -200,7 +201,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Output SNR uses the analyzer RBW for ordinary po
     REQUIRE_FALSE(result.channel_noise_dBm.has_value());
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "PFB output zero SNR reports channel metadata and ignores RBW",
+TEST_CASE_METHOD(ImGuiFixture_test_node_hover_snr,
+                 "PFB output zero SNR reports channel metadata and ignores RBW",
                  "[app][snr][pfb]") {
     RfSimulatorApp app;
     auto &pfb = static_cast<PFBChannelizerEngine &>(*app.testCreateComponent("pfb", 10004));
@@ -242,7 +244,8 @@ TEST_CASE_METHOD(ImGuiFixture, "PFB output zero SNR reports channel metadata and
     REQUIRE(*second.channel_noise_dBm == Catch::Approx(*first.channel_noise_dBm).margin(1e-12));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Other PFB output ports use RBW and missing ports are unavailable",
+TEST_CASE_METHOD(ImGuiFixture_test_node_hover_snr,
+                 "Other PFB output ports use RBW and missing ports are unavailable",
                  "[app][snr][pfb]") {
     RfSimulatorApp app;
     auto &pfb = static_cast<PFBChannelizerEngine &>(*app.testCreateComponent("pfb", 10005));

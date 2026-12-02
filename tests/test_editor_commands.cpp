@@ -41,8 +41,8 @@ struct CommandFixture {
     }
 };
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_editor_commands {
+    ImGuiFixture_test_editor_commands() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
@@ -53,7 +53,7 @@ struct ImGuiFixture {
         int atlas_w = 0, atlas_h = 0;
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&atlas_pixels, &atlas_w, &atlas_h);
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_editor_commands() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -297,8 +297,8 @@ TEST_CASE("PFB view sync follows the registry and keeps surviving views' visibil
     REQUIRE(views.size() == 0);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "App test commands share the editor's side effects",
-                 "[editor_commands][app]") {
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "App test commands share the editor's side effects", "[editor_commands][app]") {
     RfSimulatorApp app;
     REQUIRE_FALSE(app.isDirty());
 
@@ -342,7 +342,8 @@ TEST_CASE_METHOD(ImGuiFixture, "App test commands share the editor's side effect
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Graph management app wrappers follow the dirty contract",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Graph management app wrappers follow the dirty contract",
                  "[editor_commands][app][graphs]") {
     RfSimulatorApp app;
     app.newProject();
@@ -390,7 +391,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Graph management app wrappers follow the dirty c
     std::filesystem::remove(path, ec);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Switching a loaded multi-graph project clears undo",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Switching a loaded multi-graph project clears undo",
                  "[editor_commands][app][graphs][switch]") {
     const std::string path = tempProjectPath("graphs_switch_undo");
     {
@@ -426,7 +428,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Switching a loaded multi-graph project clears un
     std::filesystem::remove(path, ec);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Deleting the active graph discards its live work",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Deleting the active graph discards its live work",
                  "[editor_commands][app][graphs]") {
     RfSimulatorApp app;
     app.newProject();
@@ -453,7 +456,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Deleting the active graph discards its live work
     std::filesystem::remove(tempProjectPath("graphs_dirty"), ec);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Project load and New rebuild PFB views from the circuit",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Project load and New rebuild PFB views from the circuit",
                  "[editor_commands][app]") {
     const std::string path = tempProjectPath("pfb_views");
     {
@@ -710,7 +714,7 @@ void drawFrameTakingFocusFromTextInput(NodeGraphWidget &widget) {
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
                  "Node editor align moves the selected nodes and one-step undo restores them",
                  "[editor_commands][app][layout]") {
     RfSimulatorApp app;
@@ -733,7 +737,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(widget.editorPositionForSave(b).y == 60.0f);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
                  "Node editor refuses align when a collapsed member is still selected after frames",
                  "[editor_commands][app][layout]") {
     RfSimulatorApp app;
@@ -764,7 +768,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(app.testEditorCommands().undoCount() == records);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
                  "Node editor refuses align for a collapsed member before any frame is drawn",
                  "[editor_commands][app][layout]") {
     RfSimulatorApp app;
@@ -787,7 +791,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(app.testEditorCommands().undoCount() == records);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
                  "Node editor refuses align when a collapsed subcircuit block is selected",
                  "[editor_commands][app][layout]") {
     RfSimulatorApp app;
@@ -809,7 +813,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(widget.editorPositionForSave(c).y == 80.0f);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
                  "Expanding a selected subcircuit leaves stale entries that do not refuse layout",
                  "[editor_commands][app][layout]") {
     RfSimulatorApp app;
@@ -843,7 +847,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(widget.editorPositionForSave(c).y == 80.0f);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "New project drops the layout undo record",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands, "New project drops the layout undo record",
                  "[editor_commands][app][layout]") {
     RfSimulatorApp app;
     NodeGraphWidget &widget = app.testGraphWidget();
@@ -861,7 +865,8 @@ TEST_CASE_METHOD(ImGuiFixture, "New project drops the layout undo record",
     REQUIRE(app.testEditorCommands().undoCount() == 0);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Grid snapping is off by default and the widget toggle sets it",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Grid snapping is off by default and the widget toggle sets it",
                  "[editor_commands][app][grid]") {
     RfSimulatorApp app;
     NodeGraphWidget &widget = app.testGraphWidget();
@@ -884,7 +889,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Grid snapping is off by default and the widget t
     REQUIRE_FALSE(snapFlagSet());
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Snap selection to grid rounds each selected node onto the grid",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Snap selection to grid rounds each selected node onto the grid",
                  "[editor_commands][app][grid]") {
     RfSimulatorApp app;
     NodeGraphWidget &widget = app.testGraphWidget();
@@ -914,7 +920,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Snap selection to grid rounds each selected node
     REQUIRE((ImNodes::GetStyle().Flags & ImNodesStyleFlags_GridSnapping) == 0);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
                  "Snap selection to grid on an already snapped selection changes nothing",
                  "[editor_commands][app][grid]") {
     RfSimulatorApp app;
@@ -937,7 +943,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE((ImNodes::GetStyle().Flags & ImNodesStyleFlags_GridSnapping) != 0);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Snap selection to grid refuses a selected collapsed subcircuit",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Snap selection to grid refuses a selected collapsed subcircuit",
                  "[editor_commands][app][grid]") {
     RfSimulatorApp app;
     NodeGraphWidget &widget = app.testGraphWidget();
@@ -961,7 +968,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Snap selection to grid refuses a selected collap
     REQUIRE(app.projectRevision() == revision);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Delete removes the selection only while the Node Editor is focused",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Delete removes the selection only while the Node Editor is focused",
                  "[editor_commands][app][delete]") {
     RfSimulatorApp app;
     NodeGraphWidget &widget = app.testGraphWidget();
@@ -982,7 +990,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Delete removes the selection only while the Node
     CHECK(app.componentCount() == before - 1);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Delete is ignored while a text field owns the keyboard",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Delete is ignored while a text field owns the keyboard",
                  "[editor_commands][app][delete]") {
     RfSimulatorApp app;
     NodeGraphWidget &widget = app.testGraphWidget();
@@ -1379,7 +1388,8 @@ TEST_CASE("Undo and redo advance the revision and keep the project dirty",
     CHECK(f.commands.revision() > edited + 1);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "The seeded default circuit is not part of the first undo record",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "The seeded default circuit is not part of the first undo record",
                  "[editor_commands][app][undo]") {
     RfSimulatorApp app;
     // The app seeds a generator and an amplifier outside the command service.
@@ -1467,7 +1477,8 @@ TEST_CASE("A node added and arranged inside a group is redone at its arranged po
     CHECK(store.at(node, 120.0f, 40.0f));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "A canvas add records its placement for undo and redo",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "A canvas add records its placement for undo and redo",
                  "[editor_commands][app][undo]") {
     RfSimulatorApp app;
     NodeGraphWidget &widget = app.testGraphWidget();
@@ -1501,7 +1512,8 @@ TEST_CASE_METHOD(ImGuiFixture, "A canvas add records its placement for undo and 
     CHECK(widget.editorPositionForSave(added).y == 96.0f);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Undoing a connect keeps a canvas-placed node in place",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Undoing a connect keeps a canvas-placed node in place",
                  "[editor_commands][app][undo]") {
     RfSimulatorApp app;
     NodeGraphWidget &widget = app.testGraphWidget();
@@ -1645,7 +1657,8 @@ TEST_CASE("A failed closing call during redo consumes the record", "[editor_comm
     CHECK_FALSE(f.commands.commitEdit("Nothing"));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "A swap undo label names the predecessor and the new part",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "A swap undo label names the predecessor and the new part",
                  "[editor_commands][app][undo]") {
     RfSimulatorApp app;
     IComponentEngine *amplifier = app.testCreateComponent("amplifier", 9501);
@@ -1672,7 +1685,8 @@ TEST_CASE_METHOD(ImGuiFixture, "A swap undo label names the predecessor and the 
     CHECK(restored->id() == component_id);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "A throw inside a grouped app edit leaves the edit group closed",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "A throw inside a grouped app edit leaves the edit group closed",
                  "[editor_commands][app][undo]") {
     RfSimulatorApp app;
     IComponentEngine *amplifier = app.testCreateComponent("amplifier", 9601);
@@ -1723,7 +1737,7 @@ TEST_CASE("A kept undo still syncs views and advances the revision", "[editor_co
     CHECK_FALSE(f.commands.commitEdit("Nothing"));
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
                  "Undo restores an applied requirements change and keeps the selected mode",
                  "[editor_commands][app][undo]") {
     RfSimulatorApp app;
@@ -1754,7 +1768,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(app.testReceiverRequirements().modes[1].id == selected_id);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Undo restores an RF budget edit", "[editor_commands][app][undo]") {
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands, "Undo restores an RF budget edit",
+                 "[editor_commands][app][undo]") {
     RfSimulatorApp app;
     app.testEditorCommands().clearHistory();
     const std::size_t stages = app.testRfBudget().stages.size();
@@ -1770,7 +1785,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Undo restores an RF budget edit", "[editor_comma
     REQUIRE(app.testRfBudget().stages.size() == stages);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
                  "Panning records nothing and undo after a pan restores grid positions",
                  "[editor_commands][app][undo]") {
     RfSimulatorApp app;
@@ -1808,7 +1823,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(widget.gridPositionForSave(b).y == 80.0f);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "A multi-item canvas delete is one undo record",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands, "A multi-item canvas delete is one undo record",
                  "[editor_commands][app][undo]") {
     RfSimulatorApp app;
     NodeGraphWidget &widget = app.testGraphWidget();
@@ -1859,7 +1874,7 @@ TEST_CASE_METHOD(ImGuiFixture, "A multi-item canvas delete is one undo record",
     REQUIRE(restored_link);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Undoing a PFB removal restores its views",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands, "Undoing a PFB removal restores its views",
                  "[editor_commands][app][undo]") {
     RfSimulatorApp app;
     IComponentEngine *pfb = app.testCreateComponent("pfb", 9821);
@@ -1873,8 +1888,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Undoing a PFB removal restores its views",
     REQUIRE(app.testPfbViewCount() == views);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "New project and agent revert clear the history",
-                 "[editor_commands][app][undo]") {
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "New project and agent revert clear the history", "[editor_commands][app][undo]") {
     RfSimulatorApp app;
     app.testCreateComponent("amplifier", 9831);
     REQUIRE(app.testEditorCommands().canUndo());
@@ -1898,7 +1913,8 @@ TEST_CASE_METHOD(ImGuiFixture, "New project and agent revert clear the history",
     REQUIRE(app.testEditorCommands().undoCount() == 0);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Repeated widget edits before a flush make one record",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Repeated widget edits before a flush make one record",
                  "[editor_commands][app][undo]") {
     RfSimulatorApp app;
     IComponentEngine *amplifier = app.testCreateComponent("amplifier", 9841);
@@ -1920,7 +1936,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Repeated widget edits before a flush make one re
     REQUIRE(restored->serialize().at("gain_dB").get<double>() == 15.0);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
                  "A throwing end-edit-group callback does not escape the canvas delete",
                  "[editor_commands][app][delete]") {
     CircuitRuntime runtime;
@@ -1963,7 +1979,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(runtime.components().size() == 0);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "A notice is shown for four seconds and then clears",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "A notice is shown for four seconds and then clears",
                  "[editor_commands][notice]") {
     CircuitRuntime runtime;
     NodeGraphWidget widget(runtime.graph(), NodeGraphWidgetActions{});
@@ -1978,7 +1995,8 @@ TEST_CASE_METHOD(ImGuiFixture, "A notice is shown for four seconds and then clea
     REQUIRE(widget.noticeAt(20.0).empty());
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "A removal notice appears after the undo history is full",
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "A removal notice appears after the undo history is full",
                  "[editor_commands][app][notice]") {
     RfSimulatorApp app;
     NodeGraphWidget &widget = app.testGraphWidget();

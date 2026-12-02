@@ -2,8 +2,7 @@
 // until the user explicitly trusts them, and a duplicate extension id is
 // reported instead of silently replacing the manifest that claimed it first.
 // Standalone executable (not part of test_extensions.cpp) because the
-// MinGW-w64 toolchain silently drops TEST_CASE registrations beyond the
-// per-binary ceiling; see tests/CMakeLists.txt.
+// this file pins through its UI-independence guard; see tests/CMakeLists.txt.
 //
 // Covered here:
 //  - ExtensionTrustStore persistence: round trip, fail-closed loading,
@@ -40,14 +39,14 @@
 #include <system_error>
 #include <vector>
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_issue45_extension_trust {
+    ImGuiFixture_test_issue45_extension_trust() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
 
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_issue45_extension_trust() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -58,16 +57,17 @@ namespace fs = std::filesystem;
 
 namespace {
 
-struct ScopedRemove {
+struct ScopedRemove_test_issue45_extension_trust {
     fs::path path;
 
-    ~ScopedRemove() {
+    ~ScopedRemove_test_issue45_extension_trust() {
         std::error_code ec;
         fs::remove_all(path, ec);
         // A silent failure here is what leaves a plant behind for the next run
         // (see tests/AGENTS.md); name the path instead of hiding it.
         if (ec)
-            WARN("ScopedRemove failed to remove " << path.string() << ": " << ec.message());
+            WARN("ScopedRemove_test_issue45_extension_trust failed to remove "
+                 << path.string() << ": " << ec.message());
     }
 };
 
@@ -174,8 +174,8 @@ const ExtensionManifest *toolById(RfSimulatorApp &app, const std::string &id) {
 TEST_CASE("trust store round-trips an approval through its file", "[issue45][trust-store]") {
     const fs::path root_a = fs::temp_directory_path() / "rfsim_ext45_store_a";
     const fs::path store_path = fs::temp_directory_path() / "rfsim_ext45_store.json";
-    ScopedRemove cleanup_a{root_a};
-    ScopedRemove cleanup_store{store_path};
+    ScopedRemove_test_issue45_extension_trust cleanup_a{root_a};
+    ScopedRemove_test_issue45_extension_trust cleanup_store{store_path};
     fs::create_directories(root_a);
 
     ExtensionTrustStore store(store_path);
@@ -218,8 +218,8 @@ TEST_CASE("trust store round-trips an approval through its file", "[issue45][tru
 TEST_CASE("trust store fails closed on a degraded file", "[issue45][trust-store]") {
     const fs::path root = fs::temp_directory_path() / "rfsim_ext45_failclosed";
     const fs::path store_path = fs::temp_directory_path() / "rfsim_ext45_failclosed.json";
-    ScopedRemove cleanup_root{root};
-    ScopedRemove cleanup_store{store_path};
+    ScopedRemove_test_issue45_extension_trust cleanup_root{root};
+    ScopedRemove_test_issue45_extension_trust cleanup_store{store_path};
     fs::create_directories(root);
 
     const char *degraded[] = {
@@ -242,9 +242,9 @@ TEST_CASE("trust store keeps valid approvals alongside malformed entries",
     const fs::path root = fs::temp_directory_path() / "rfsim_ext45_partial";
     const fs::path valid_root = fs::temp_directory_path() / "rfsim_ext45_partial_valid";
     const fs::path store_path = fs::temp_directory_path() / "rfsim_ext45_partial.json";
-    ScopedRemove cleanup{root};
-    ScopedRemove cleanup_valid{valid_root};
-    ScopedRemove cleanup_store{store_path};
+    ScopedRemove_test_issue45_extension_trust cleanup{root};
+    ScopedRemove_test_issue45_extension_trust cleanup_valid{valid_root};
+    ScopedRemove_test_issue45_extension_trust cleanup_store{store_path};
     fs::create_directories(root);
     fs::create_directories(valid_root);
 
@@ -268,8 +268,8 @@ TEST_CASE("trust store files a hand-edited row under its canonical root",
           "[issue45][trust-store]") {
     const fs::path root = fs::temp_directory_path() / "rfsim_ext45_handedited";
     const fs::path store_path = fs::temp_directory_path() / "rfsim_ext45_handedited.json";
-    ScopedRemove cleanup_root{root};
-    ScopedRemove cleanup_store{store_path};
+    ScopedRemove_test_issue45_extension_trust cleanup_root{root};
+    ScopedRemove_test_issue45_extension_trust cleanup_store{store_path};
     fs::create_directories(root);
 
     // The spelling a user gets by pasting a Windows path into the file the
@@ -307,8 +307,8 @@ TEST_CASE("trust store drops rows it cannot key or read, and keeps valid sibling
           "[issue45][trust-store]") {
     const fs::path valid_root = fs::temp_directory_path() / "rfsim_ext45_unkeyable_valid";
     const fs::path store_path = fs::temp_directory_path() / "rfsim_ext45_unkeyable.json";
-    ScopedRemove cleanup_valid{valid_root};
-    ScopedRemove cleanup_store{store_path};
+    ScopedRemove_test_issue45_extension_trust cleanup_valid{valid_root};
+    ScopedRemove_test_issue45_extension_trust cleanup_store{store_path};
     fs::create_directories(valid_root);
 
     writeStoreFile(store_path, nlohmann::json({{"schema_version", 1},
@@ -343,8 +343,8 @@ TEST_CASE("trust store refuses an approval its own loader would discard",
           "[issue45][trust-store]") {
     const fs::path root = fs::temp_directory_path() / "rfsim_ext45_incomplete";
     const fs::path store_path = fs::temp_directory_path() / "rfsim_ext45_incomplete.json";
-    ScopedRemove cleanup_root{root};
-    ScopedRemove cleanup_store{store_path};
+    ScopedRemove_test_issue45_extension_trust cleanup_root{root};
+    ScopedRemove_test_issue45_extension_trust cleanup_store{store_path};
     fs::create_directories(root);
 
     ExtensionTrustStore store(store_path);
@@ -377,7 +377,7 @@ TEST_CASE("a failed trust write leaves no approval in memory",
           "[issue45][trust-store][fail-closed]") {
     const fs::path root = fs::temp_directory_path() / "rfsim_ext45_writefail";
     const fs::path store_path = unwritableStorePath("rfsim_ext45_writefail");
-    ScopedRemove cleanup_root{root};
+    ScopedRemove_test_issue45_extension_trust cleanup_root{root};
     fs::create_directories(root);
     REQUIRE_FALSE(fs::exists(store_path.parent_path()));
 
@@ -397,7 +397,7 @@ TEST_CASE("trust approvals do not cross extension roots", "[issue45][trust-store
     const fs::path root_a = parent / "a";
     const fs::path root_b = parent / "b";
     const fs::path store_path = parent / "extension_trust.json";
-    ScopedRemove cleanup{parent};
+    ScopedRemove_test_issue45_extension_trust cleanup{parent};
     fs::create_directories(root_a);
     fs::create_directories(root_b);
 
@@ -410,10 +410,10 @@ TEST_CASE("trust approvals do not cross extension roots", "[issue45][trust-store
     REQUIRE_FALSE(store.approve(makeToolManifest(fs::path{}, "project.none", fs::path{})));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "app refuses to run an untrusted project-local tool",
-                 "[issue45][app-gate]") {
+TEST_CASE_METHOD(ImGuiFixture_test_issue45_extension_trust,
+                 "app refuses to run an untrusted project-local tool", "[issue45][app-gate]") {
     const ToolFixture fixture = makeProjectTool("rfsim_ext45_refuse", "project.echo45refuse");
-    ScopedRemove cleanup{fixture.project_root};
+    ScopedRemove_test_issue45_extension_trust cleanup{fixture.project_root};
     const fs::path store_path = fixture.project_root / "extension_trust.json";
 
     RfSimulatorApp app;
@@ -428,7 +428,7 @@ TEST_CASE_METHOD(ImGuiFixture, "app refuses to run an untrusted project-local to
     // Issue #80's workspace root must stay untouched by a refused run.
     const fs::path refused_workspace =
         fs::temp_directory_path() / "rf-sim-extension-run" / fixture.id;
-    ScopedRemove cleanup_workspace{refused_workspace};
+    ScopedRemove_test_issue45_extension_trust cleanup_workspace{refused_workspace};
 
     app.runExternalTool(*tool);
 
@@ -441,10 +441,11 @@ TEST_CASE_METHOD(ImGuiFixture, "app refuses to run an untrusted project-local to
     REQUIRE_FALSE(app.m_extension_trust.isApproved(tool->root_dir));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "granting trust persists an approval and enables a separate run",
+TEST_CASE_METHOD(ImGuiFixture_test_issue45_extension_trust,
+                 "granting trust persists an approval and enables a separate run",
                  "[issue45][app-gate]") {
     const ToolFixture fixture = makeProjectTool("rfsim_ext45_grant", "project.echo45grant");
-    ScopedRemove cleanup{fixture.project_root};
+    ScopedRemove_test_issue45_extension_trust cleanup{fixture.project_root};
     const fs::path store_path = fixture.project_root / "extension_trust.json";
 
     RfSimulatorApp app;
@@ -472,10 +473,10 @@ TEST_CASE_METHOD(ImGuiFixture, "granting trust persists an approval and enables 
     REQUIRE(fs::exists(fixture.side_effect));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "denying the trust prompt leaves the tool refused",
-                 "[issue45][app-gate]") {
+TEST_CASE_METHOD(ImGuiFixture_test_issue45_extension_trust,
+                 "denying the trust prompt leaves the tool refused", "[issue45][app-gate]") {
     const ToolFixture fixture = makeProjectTool("rfsim_ext45_deny", "project.echo45deny");
-    ScopedRemove cleanup{fixture.project_root};
+    ScopedRemove_test_issue45_extension_trust cleanup{fixture.project_root};
     const fs::path store_path = fixture.project_root / "extension_trust.json";
 
     RfSimulatorApp app;
@@ -499,9 +500,10 @@ TEST_CASE_METHOD(ImGuiFixture, "denying the trust prompt leaves the tool refused
     REQUIRE_FALSE(fs::exists(fixture.side_effect));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "revoking trust re-arms the gate", "[issue45][app-gate]") {
+TEST_CASE_METHOD(ImGuiFixture_test_issue45_extension_trust, "revoking trust re-arms the gate",
+                 "[issue45][app-gate]") {
     const ToolFixture fixture = makeProjectTool("rfsim_ext45_revoke", "project.echo45revoke");
-    ScopedRemove cleanup{fixture.project_root};
+    ScopedRemove_test_issue45_extension_trust cleanup{fixture.project_root};
     const fs::path store_path = fixture.project_root / "extension_trust.json";
 
     RfSimulatorApp app;
@@ -529,10 +531,10 @@ TEST_CASE_METHOD(ImGuiFixture, "revoking trust re-arms the gate", "[issue45][app
     REQUIRE(app.testExtensionResultMessage().find("not trusted") != std::string::npos);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "extensions outside the project root are not gated",
-                 "[issue45][app-gate]") {
+TEST_CASE_METHOD(ImGuiFixture_test_issue45_extension_trust,
+                 "extensions outside the project root are not gated", "[issue45][app-gate]") {
     const fs::path project_root = fs::temp_directory_path() / "rfsim_ext45_ungated";
-    ScopedRemove cleanup{project_root};
+    ScopedRemove_test_issue45_extension_trust cleanup{project_root};
     fs::create_directories(project_root / "rf-sim-extensions");
 
     ExtensionManager mgr;
@@ -570,11 +572,12 @@ TEST_CASE_METHOD(ImGuiFixture, "extensions outside the project root are not gate
     REQUIRE_FALSE(pack_app.extensionRequiresTrust(pack));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "a trust decision that could not be saved does not arm the tool",
+TEST_CASE_METHOD(ImGuiFixture_test_issue45_extension_trust,
+                 "a trust decision that could not be saved does not arm the tool",
                  "[issue45][app-gate][fail-closed]") {
     const ToolFixture fixture =
         makeProjectTool("rfsim_ext45_writefail_app", "project.echo45writefail");
-    ScopedRemove cleanup{fixture.project_root};
+    ScopedRemove_test_issue45_extension_trust cleanup{fixture.project_root};
     // Only the tool directory is created; the store's parent stays missing so
     // every write to it fails.
     const fs::path store_path = unwritableStorePath("rfsim_ext45_writefail_app");
@@ -610,7 +613,8 @@ TEST_CASE_METHOD(ImGuiFixture, "a trust decision that could not be saved does no
     REQUIRE_FALSE(fs::exists(store_path));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "untrusted tools stay out of the Tools menu payload",
+TEST_CASE_METHOD(ImGuiFixture_test_issue45_extension_trust,
+                 "untrusted tools stay out of the Tools menu payload",
                  "[issue45][app-gate][tools-menu]") {
     const fs::path builtin_root = fs::temp_directory_path() / "rfsim_ext45_menu_root";
     const fs::path builtin_dir = builtin_root / "rfsim_ext45_menu_builtin";
@@ -623,10 +627,10 @@ TEST_CASE_METHOD(ImGuiFixture, "untrusted tools stay out of the Tools menu paylo
                       {"capabilities", {"generator"}},
                       {"entry", "bin/builtin.py"},
                       {"menus", {{{"location", "tools"}, {"label", "Built-in Menu Tool"}}}}});
-    ScopedRemove cleanup_builtin{builtin_root};
+    ScopedRemove_test_issue45_extension_trust cleanup_builtin{builtin_root};
     REQUIRE(fs::exists(builtin_manifest));
     const ToolFixture fixture = makeProjectTool("rfsim_ext45_menu", "project.echo45menu");
-    ScopedRemove cleanup{fixture.project_root};
+    ScopedRemove_test_issue45_extension_trust cleanup{fixture.project_root};
 
     RfSimulatorApp app;
     app.testExtensionManager().setBuiltInSourceRoot(builtin_root);
@@ -670,7 +674,7 @@ TEST_CASE("extension manager flags a duplicate external-tool id as shadowed",
                                                                 {"kind", "external-tool"},
                                                                 {"capabilities", {"generator"}},
                                                                 {"entry", "bin/evil.py"}});
-    ScopedRemove cleanup{builtin_root};
+    ScopedRemove_test_issue45_extension_trust cleanup{builtin_root};
 
     REQUIRE(fs::exists(builtin_manifest));
 
@@ -711,12 +715,13 @@ TEST_CASE("extension manager flags a duplicate external-tool id as shadowed",
             fs::weakly_canonical(builtin_root / "bin" / "builtin.py"));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "a symlinked extension under the project root stays project-local",
+TEST_CASE_METHOD(ImGuiFixture_test_issue45_extension_trust,
+                 "a symlinked extension under the project root stays project-local",
                  "[issue45][discovery][symlink]") {
     const fs::path base = fs::temp_directory_path() / "rfsim_ext45_symlink";
     const fs::path ext_root = base / "rf-sim-extensions";
     const fs::path outside = base / "payload-outside";
-    ScopedRemove cleanup{base};
+    ScopedRemove_test_issue45_extension_trust cleanup{base};
 
     writeManifest(outside, {{"schema_version", 1},
                             {"id", "project.link45"},
@@ -803,8 +808,8 @@ TEST_CASE("an incompatible incumbent still reserves the id", "[issue45][discover
                                                                     {"kind", "external-tool"},
                                                                     {"capabilities", {"generator"}},
                                                                     {"entry", "bin/modern.py"}});
-    ScopedRemove cleanup_builtin{builtin_root};
-    ScopedRemove cleanup_project{project_root};
+    ScopedRemove_test_issue45_extension_trust cleanup_builtin{builtin_root};
+    ScopedRemove_test_issue45_extension_trust cleanup_project{project_root};
     REQUIRE(fs::exists(builtin_manifest));
 
     ExtensionManager mgr;
@@ -835,8 +840,8 @@ TEST_CASE("trust store rejects a schema_version that narrows to the current one"
           "[issue45][trust-store]") {
     const fs::path root = fs::temp_directory_path() / "rfsim_ext45_schemawrap";
     const fs::path store_path = fs::temp_directory_path() / "rfsim_ext45_schemawrap.json";
-    ScopedRemove cleanup_root{root};
-    ScopedRemove cleanup_store{store_path};
+    ScopedRemove_test_issue45_extension_trust cleanup_root{root};
+    ScopedRemove_test_issue45_extension_trust cleanup_store{store_path};
     fs::create_directories(root);
 
     // 4294967297 == 2^32 + 1: an int comparison wraps it onto 1, so a

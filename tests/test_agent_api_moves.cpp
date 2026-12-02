@@ -3,8 +3,8 @@
 #endif
 
 // Circuit-edit move and editor-space position contracts, split out of test_agent_api.cpp.
-// On the MinGW-w64 build the cases added to that file were compiled but never registered
-// with Catch2 (exact-name runs reported no match), so they run from their own executable.
+// Both files pin their own target's include surface through the UI-independence guard above,
+// so each keeps its own executable.
 #include "agent_api_test_support.h"
 
 TEST_CASE("circuit_get reports editor-space component positions", "[agent_api]") {

@@ -4,7 +4,7 @@
 // clicked. `parseMenus()` rejects the duplicate rather than keeping an entry
 // that cannot be addressed.
 //
-// Standalone executable: the MinGW-w64 registration ceiling keeps new TEST_CASEs
+// Standalone executable: pooling would change the include surface this file pins
 // out of the main tests binary, and this also stays out of test_extensions.cpp,
 // following test_issue80_extension_hardening.
 
@@ -31,14 +31,15 @@ fs::path writeManifest(const fs::path &dir, const std::string &body) {
     return path;
 }
 
-struct ScopedRemove {
+struct ScopedRemove_test_issue130_extension_menu_labels {
     fs::path path;
 
-    ~ScopedRemove() {
+    ~ScopedRemove_test_issue130_extension_menu_labels() {
         std::error_code ec;
         fs::remove_all(path, ec);
         if (ec)
-            WARN("ScopedRemove failed to remove " << path.string() << ": " << ec.message());
+            WARN("ScopedRemove_test_issue130_extension_menu_labels failed to remove "
+                 << path.string() << ": " << ec.message());
     }
 };
 
@@ -46,7 +47,7 @@ struct ScopedRemove {
 
 TEST_CASE("extension manifest rejects duplicate menu labels", "[issue130][extensions][manifest]") {
     const fs::path root = fs::temp_directory_path() / "rfsim_ext_manifest_dup_label";
-    ScopedRemove cleanup{root};
+    ScopedRemove_test_issue130_extension_menu_labels cleanup{root};
 
     const auto parse = [&root](const std::string &menus,
                                std::vector<ExtensionValidationIssue> &issues) {

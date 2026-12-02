@@ -20,14 +20,14 @@
 #include <system_error>
 #include <vector>
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_extensions {
+    ImGuiFixture_test_extensions() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
 
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_extensions() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -46,16 +46,17 @@ fs::path writeManifest(const fs::path &dir, const std::string &body) {
     return path;
 }
 
-struct ScopedRemove {
+struct ScopedRemove_test_extensions {
     fs::path path;
 
-    ~ScopedRemove() {
+    ~ScopedRemove_test_extensions() {
         std::error_code ec;
         fs::remove_all(path, ec);
         // A silent failure here is what leaves a plant behind for the next run
         // (see tests/AGENTS.md); name the path instead of hiding it.
         if (ec)
-            WARN("ScopedRemove failed to remove " << path.string() << ": " << ec.message());
+            WARN("ScopedRemove_test_extensions failed to remove " << path.string() << ": "
+                                                                  << ec.message());
     }
 };
 
@@ -212,7 +213,7 @@ TEST_CASE("extension manager uses the default built-in root and rescans an overr
     REQUIRE(mgr.builtInSourceRoot() == default_root);
 
     const fs::path override_root = fs::temp_directory_path() / "rfsim_ext_builtin_override";
-    ScopedRemove cleanup{override_root};
+    ScopedRemove_test_extensions cleanup{override_root};
     const fs::path manifest_path = writeManifest(
         override_root / "override-pack",
         R"json({"schema_version":1,"id":"override.pack","name":"Override Pack","version":"1.0.0","kind":"data-pack"})json");
@@ -247,7 +248,7 @@ TEST_CASE("extension manager keeps the built-in copy and flags the project-local
             "version": "2.0.0",
             "kind": "data-pack"
         })json");
-    ScopedRemove cleanup{fs::temp_directory_path() / "rfsim_ext_shadow"};
+    ScopedRemove_test_extensions cleanup{fs::temp_directory_path() / "rfsim_ext_shadow"};
 
     REQUIRE(fs::exists(builtin_manifest));
 
@@ -340,7 +341,7 @@ TEST_CASE("external tool runner writes request file and reads result file",
     const fs::path fixture_root =
         fs::path(PROJECT_SOURCE_DIR) / "tests" / "fixtures" / "extensions";
     const fs::path work_root = fs::temp_directory_path() / "rfsim_ext_runner_ok";
-    ScopedRemove cleanup{work_root};
+    ScopedRemove_test_extensions cleanup{work_root};
 
     ExtensionManifest manifest;
     manifest.kind = ExtensionKind::ExternalTool;
@@ -389,7 +390,7 @@ TEST_CASE("external tool runner reports missing result as failure", "[extensions
     const fs::path fixture_root =
         fs::path(PROJECT_SOURCE_DIR) / "tests" / "fixtures" / "extensions";
     const fs::path work_root = fs::temp_directory_path() / "rfsim_ext_runner_fail";
-    ScopedRemove cleanup{work_root};
+    ScopedRemove_test_extensions cleanup{work_root};
 
     ExtensionManifest manifest;
     manifest.kind = ExtensionKind::ExternalTool;
@@ -411,10 +412,10 @@ TEST_CASE("external tool runner reports missing result as failure", "[extensions
     REQUIRE_FALSE(fs::exists(result.result_path));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "app refreshExtensions discovers project-local data packs",
-                 "[extensions][app]") {
+TEST_CASE_METHOD(ImGuiFixture_test_extensions,
+                 "app refreshExtensions discovers project-local data packs", "[extensions][app]") {
     const fs::path project_root = fs::temp_directory_path() / "rfsim_ext_app";
-    ScopedRemove cleanup{project_root};
+    ScopedRemove_test_extensions cleanup{project_root};
 
     const fs::path manifest_path =
         writeManifest(project_root / "rf-sim-extensions" / "project-pack",
@@ -441,9 +442,10 @@ TEST_CASE_METHOD(ImGuiFixture, "app refreshExtensions discovers project-local da
             }) != packs.end());
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "app runExternalTool records success message", "[extensions][app]") {
+TEST_CASE_METHOD(ImGuiFixture_test_extensions, "app runExternalTool records success message",
+                 "[extensions][app]") {
     const fs::path project_root = fs::temp_directory_path() / "rfsim_ext_app_tool";
-    ScopedRemove cleanup{project_root};
+    ScopedRemove_test_extensions cleanup{project_root};
 
     const fs::path tool_dir = project_root / "rf-sim-extensions" / "echo-tool";
     const fs::path script_path = tool_dir / "bin" / "echo_tool.py";
@@ -484,7 +486,7 @@ TEST_CASE_METHOD(ImGuiFixture, "app runExternalTool records success message", "[
     // Project-local tools are gated until approved; redirect the store so the
     // approval never lands in the developer's real <exe_dir>/extension_trust.json.
     const fs::path trust_store = fs::temp_directory_path() / "rfsim_ext_app_tool_trust.json";
-    ScopedRemove trust_cleanup{trust_store};
+    ScopedRemove_test_extensions trust_cleanup{trust_store};
     app.m_extension_trust.setStorePath(trust_store);
     REQUIRE(app.m_extension_trust.approve(*tools.front()));
 
@@ -493,10 +495,11 @@ TEST_CASE_METHOD(ImGuiFixture, "app runExternalTool records success message", "[
     REQUIRE(app.testExtensionResultMessage().find("Extension run succeeded") != std::string::npos);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "app runExternalTool passes selected menu label to the tool",
+TEST_CASE_METHOD(ImGuiFixture_test_extensions,
+                 "app runExternalTool passes selected menu label to the tool",
                  "[extensions][app]") {
     const fs::path project_root = fs::temp_directory_path() / "rfsim_ext_app_tool_action";
-    ScopedRemove cleanup{project_root};
+    ScopedRemove_test_extensions cleanup{project_root};
 
     const fs::path tool_dir = project_root / "rf-sim-extensions" / "multi-action-tool";
     const fs::path script_path = tool_dir / "bin" / "action_tool.py";
@@ -541,7 +544,7 @@ TEST_CASE_METHOD(ImGuiFixture, "app runExternalTool passes selected menu label t
     REQUIRE(std::size(tools) == 1);
 
     const fs::path trust_store = fs::temp_directory_path() / "rfsim_ext_app_tool_action_trust.json";
-    ScopedRemove trust_cleanup{trust_store};
+    ScopedRemove_test_extensions trust_cleanup{trust_store};
     app.m_extension_trust.setStorePath(trust_store);
     REQUIRE(app.m_extension_trust.approve(*tools.front()));
 
@@ -555,10 +558,10 @@ TEST_CASE_METHOD(ImGuiFixture, "app runExternalTool passes selected menu label t
     REQUIRE(action_label == "Import");
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "app externalToolActions preserves declared menu actions",
-                 "[extensions][app]") {
+TEST_CASE_METHOD(ImGuiFixture_test_extensions,
+                 "app externalToolActions preserves declared menu actions", "[extensions][app]") {
     const fs::path project_root = fs::temp_directory_path() / "rfsim_ext_app_tool_actions";
-    ScopedRemove cleanup{project_root};
+    ScopedRemove_test_extensions cleanup{project_root};
 
     const fs::path tool_dir = project_root / "rf-sim-extensions" / "multi-action-tool";
     const fs::path script_path = tool_dir / "bin" / "action_tool.py";
@@ -604,10 +607,10 @@ TEST_CASE_METHOD(ImGuiFixture, "app externalToolActions preserves declared menu 
     REQUIRE(actions[1].label == "Import");
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "app runExternalTool does not reuse stale result files",
-                 "[extensions][app]") {
+TEST_CASE_METHOD(ImGuiFixture_test_extensions,
+                 "app runExternalTool does not reuse stale result files", "[extensions][app]") {
     const fs::path project_root = fs::temp_directory_path() / "rfsim_ext_app_tool_stale";
-    ScopedRemove cleanup{project_root};
+    ScopedRemove_test_extensions cleanup{project_root};
 
     const fs::path tool_dir = project_root / "rf-sim-extensions" / "flaky-tool";
     const fs::path script_path = tool_dir / "bin" / "flaky_tool.py";
@@ -643,7 +646,7 @@ TEST_CASE_METHOD(ImGuiFixture, "app runExternalTool does not reuse stale result 
     REQUIRE(std::size(tools) == 1);
 
     const fs::path trust_store = fs::temp_directory_path() / "rfsim_ext_app_tool_stale_trust.json";
-    ScopedRemove trust_cleanup{trust_store};
+    ScopedRemove_test_extensions trust_cleanup{trust_store};
     app.m_extension_trust.setStorePath(trust_store);
     REQUIRE(app.m_extension_trust.approve(*tools.front()));
 

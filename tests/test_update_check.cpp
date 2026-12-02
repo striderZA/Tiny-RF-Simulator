@@ -22,9 +22,9 @@ constexpr const char *kNewerRelease = R"json({
   "assets": [{"name": "rf-simulator-linux-x86_64.tar.gz"}]
 })json";
 
-class TempTree {
+class TempTree_test_update_check {
   public:
-    TempTree() {
+    TempTree_test_update_check() {
         static std::atomic<unsigned> sequence{0};
         root = fs::temp_directory_path() / ("rfsim_update_check_" + test_temp_paths::processTag() +
                                             "_" + std::to_string(sequence.fetch_add(1)));
@@ -33,7 +33,7 @@ class TempTree {
         fs::create_directories(root);
     }
 
-    ~TempTree() {
+    ~TempTree_test_update_check() {
         std::error_code ec;
         fs::remove_all(root, ec);
     }
@@ -41,9 +41,9 @@ class TempTree {
     fs::path root;
 };
 
-class ScopedSearchPath {
+class ScopedSearchPath_test_update_check {
   public:
-    explicit ScopedSearchPath(const fs::path &directory) {
+    explicit ScopedSearchPath_test_update_check(const fs::path &directory) {
         if (const char *value = std::getenv("PATH"))
             m_original = value;
 #ifdef _WIN32
@@ -53,7 +53,7 @@ class ScopedSearchPath {
 #endif
     }
 
-    ~ScopedSearchPath() {
+    ~ScopedSearchPath_test_update_check() {
 #ifdef _WIN32
         _putenv_s("PATH", m_original ? m_original->c_str() : "");
 #else
@@ -200,8 +200,8 @@ TEST_CASE("Update evaluation fails loudly on malformed releases") {
 }
 
 TEST_CASE("Update check reports a missing curl and wget instead of failing silently") {
-    TempTree tree;
-    ScopedSearchPath empty_path(tree.root);
+    TempTree_test_update_check tree;
+    ScopedSearchPath_test_update_check empty_path(tree.root);
 
     const auto fetched = simulator::update_check::fetchLatestReleaseJson();
     CHECK_FALSE(fetched.ok);

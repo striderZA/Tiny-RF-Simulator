@@ -45,16 +45,16 @@ using Json = nlohmann::json;
 
 namespace {
 
-class ScratchDirectory {
+class ScratchDirectory_test_agent_packaged_acceptance {
   public:
-    ScratchDirectory() {
+    ScratchDirectory_test_agent_packaged_acceptance() {
         static std::atomic<unsigned> sequence{0};
         path =
             fs::temp_directory_path() / ("rfsim-agent-packaged-" + test_temp_paths::processTag() +
                                          "-" + std::to_string(sequence.fetch_add(1)));
         fs::create_directories(path);
     }
-    ~ScratchDirectory() {
+    ~ScratchDirectory_test_agent_packaged_acceptance() {
         std::error_code error;
         fs::remove_all(path, error);
     }
@@ -301,7 +301,7 @@ Json request(int id, std::string method, Json params = Json::object()) {
 
 TEST_CASE("packaged rf-sim-mcp creates and places a library entry, then reconnects after restart",
           "[agent][mcp][packaged]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_packaged_acceptance scratch;
     ApiFixture fixture;
     AgentServerConfig config;
     config.endpoint_file = scratch.path / "private" / "agent-endpoint.json";

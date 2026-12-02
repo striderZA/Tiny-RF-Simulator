@@ -19,13 +19,13 @@
 
 using nlohmann::json;
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_project_json {
+    ImGuiFixture_test_project_json() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_project_json() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -70,7 +70,8 @@ class ScopedWindowState {
 };
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "save writes toJson plus the project name", "[project_json]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_json, "save writes toJson plus the project name",
+                 "[project_json]") {
     const auto path = tempPath("_save");
     RfSimulatorApp app;
     auto &generator =
@@ -85,8 +86,8 @@ TEST_CASE_METHOD(ImGuiFixture, "save writes toJson plus the project name", "[pro
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Checkpoint snapshots keep S-parameter paths verbatim",
-                 "[project_json]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "Checkpoint snapshots keep S-parameter paths verbatim", "[project_json]") {
     RfSimulatorApp app;
     app.newProject(); // The app constructor seeds a default demo circuit.
     const std::string source_path =
@@ -111,7 +112,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Checkpoint snapshots keep S-parameter paths verb
     CHECK(restored[0]->sparamFilepath() == source_path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "fromJson can leave window state alone", "[project_json]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_json, "fromJson can leave window state alone",
+                 "[project_json]") {
     RfSimulatorApp app;
     ScopedWindowState restore_window_state(app);
     app.m_show_log = true;
@@ -130,8 +132,8 @@ TEST_CASE_METHOD(ImGuiFixture, "fromJson can leave window state alone", "[projec
     CHECK(app.m_show_node_editor);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "fromJson ignores window-state shape when disabled",
-                 "[project_json]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "fromJson ignores window-state shape when disabled", "[project_json]") {
     RfSimulatorApp app;
     ScopedWindowState restore_window_state(app);
     app.newProject();
@@ -144,7 +146,8 @@ TEST_CASE_METHOD(ImGuiFixture, "fromJson ignores window-state shape when disable
     CHECK_FALSE(app.m_show_log);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "fromJson replaces the project like a load", "[project_json]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_json, "fromJson replaces the project like a load",
+                 "[project_json]") {
     RfSimulatorApp app;
     app.newProject(); // The app constructor seeds a default demo circuit.
     auto &old_generator =
@@ -175,7 +178,7 @@ TEST_CASE_METHOD(ImGuiFixture, "fromJson replaces the project like a load", "[pr
     CHECK(app.componentCount() == 1);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
                  "Project load refuses an inverted ideal filter band and keeps the open project",
                  "[project_json]") {
     RfSimulatorApp app;
@@ -201,7 +204,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     CHECK(app.testComponents().byType<IdealFilterEngine>().empty());
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
                  "Project load refuses an inverted filter record under its registry key",
                  "[project_json]") {
     // The registry accepts "filter" as well as "IdealFilter" for the same descriptor. Both
@@ -222,7 +225,8 @@ TEST_CASE_METHOD(ImGuiFixture,
           before.at("components"));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "fromJson reads a v1 file as one implicit Main graph record",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "fromJson reads a v1 file as one implicit Main graph record",
                  "[project_json][graphs]") {
     RfSimulatorApp app;
     app.newProject();
@@ -244,7 +248,7 @@ TEST_CASE_METHOD(ImGuiFixture, "fromJson reads a v1 file as one implicit Main gr
     CHECK(collection.graphs[0].state.contains("graph_state"));
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
                  "fromJson detects v2 by the graphs key and restores the active record",
                  "[project_json][graphs]") {
     RfSimulatorApp app;
@@ -279,7 +283,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     CHECK(collection.graphs[0].state.at("graph_state") == live.at("graph_state"));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Malformed v2 graphs sections refuse the load",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json, "Malformed v2 graphs sections refuse the load",
                  "[project_json][graphs]") {
     RfSimulatorApp app;
     app.newProject();
@@ -310,7 +314,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Malformed v2 graphs sections refuse the load",
     CHECK(app.componentCount() == 1);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "A v2 record with a wrong-shaped state section resets and fails",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "A v2 record with a wrong-shaped state section resets and fails",
                  "[project_json][graphs]") {
     RfSimulatorApp app;
     app.newProject();
@@ -329,7 +334,8 @@ TEST_CASE_METHOD(ImGuiFixture, "A v2 record with a wrong-shaped state section re
     CHECK(app.componentCount() == 0);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "A v2 file with a malformed top-level window_state resets and fails",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "A v2 file with a malformed top-level window_state resets and fails",
                  "[project_json][graphs]") {
     RfSimulatorApp app;
     app.newProject();
@@ -350,7 +356,8 @@ TEST_CASE_METHOD(ImGuiFixture, "A v2 file with a malformed top-level window_stat
     CHECK(app.componentCount() == 0);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "switchGraph captures the live graph and restores the target",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "switchGraph captures the live graph and restores the target",
                  "[project_json][graphs][switch]") {
     RfSimulatorApp app;
     app.newProject();
@@ -397,7 +404,8 @@ TEST_CASE_METHOD(ImGuiFixture, "switchGraph captures the live graph and restores
     CHECK(gens[0]->graphNodeId() == 1);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "switchGraph preserves the dirty state and clears undo",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "switchGraph preserves the dirty state and clears undo",
                  "[project_json][graphs][switch]") {
     RfSimulatorApp app;
     app.newProject();
@@ -438,7 +446,8 @@ TEST_CASE_METHOD(ImGuiFixture, "switchGraph preserves the dirty state and clears
     CHECK_FALSE(app.testEditorCommands().canUndo());
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "switchGraph refuses an invalid record and keeps the live graph",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "switchGraph refuses an invalid record and keeps the live graph",
                  "[project_json][graphs][switch]") {
     RfSimulatorApp app;
     app.newProject();
@@ -491,7 +500,8 @@ TEST_CASE_METHOD(ImGuiFixture, "switchGraph refuses an invalid record and keeps 
     CHECK(app.componentCount() == 1);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "save writes the v2 format with graphs and active_graph",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "save writes the v2 format with graphs and active_graph",
                  "[project_json][graphs][write]") {
     const auto path = tempPath("_save_v2");
     RfSimulatorApp app;
@@ -544,7 +554,8 @@ TEST_CASE_METHOD(ImGuiFixture, "save writes the v2 format with graphs and active
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "v2 round trip preserves records through save and load",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "v2 round trip preserves records through save and load",
                  "[project_json][graphs][write]") {
     const auto path = tempPath("_roundtrip_v2");
     RfSimulatorApp app;
@@ -590,7 +601,8 @@ TEST_CASE_METHOD(ImGuiFixture, "v2 round trip preserves records through save and
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "save keeps the v1 shape when one default-Main record exists",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "save keeps the v1 shape when one default-Main record exists",
                  "[project_json][graphs][write]") {
     const auto path = tempPath("_save_single");
     RfSimulatorApp app;
@@ -606,7 +618,7 @@ TEST_CASE_METHOD(ImGuiFixture, "save keeps the v1 shape when one default-Main re
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "a renamed single graph record saves as v2",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json, "a renamed single graph record saves as v2",
                  "[project_json][graphs][write]") {
     const auto path = tempPath("_save_renamed");
     RfSimulatorApp app;
@@ -630,7 +642,8 @@ TEST_CASE_METHOD(ImGuiFixture, "a renamed single graph record saves as v2",
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "loading an old v1 file yields one implicit Main graph",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "loading an old v1 file yields one implicit Main graph",
                  "[project_json][graphs][write]") {
     const auto path = tempPath("_load_v1");
     {
@@ -658,7 +671,7 @@ TEST_CASE_METHOD(ImGuiFixture, "loading an old v1 file yields one implicit Main 
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "a v2 file with a version above 2 is refused",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json, "a v2 file with a version above 2 is refused",
                  "[project_json][graphs][write]") {
     RfSimulatorApp app;
     app.newProject();
@@ -676,7 +689,8 @@ TEST_CASE_METHOD(ImGuiFixture, "a v2 file with a version above 2 is refused",
     CHECK(app.componentCount() == 1);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "saving multi-graph projects packages external data per graph",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "saving multi-graph projects packages external data per graph",
                  "[project_json][graphs][write]") {
     namespace fs = std::filesystem;
     const auto tag = test_temp_paths::processTag();
@@ -716,7 +730,8 @@ TEST_CASE_METHOD(ImGuiFixture, "saving multi-graph projects packages external da
     std::filesystem::remove(external);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "switching a loaded v2 project restores per-graph NA points",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "switching a loaded v2 project restores per-graph NA points",
                  "[project_json][graphs][write][switch]") {
     RfSimulatorApp app;
     app.newProject();
@@ -746,7 +761,8 @@ TEST_CASE_METHOD(ImGuiFixture, "switching a loaded v2 project restores per-graph
     std::filesystem::remove(tempPath("_na_points"));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "a malformed component inside one v2 record does not abort the load",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "a malformed component inside one v2 record does not abort the load",
                  "[project_json][graphs][write]") {
     RfSimulatorApp app;
     app.newProject();
@@ -783,7 +799,8 @@ TEST_CASE_METHOD(ImGuiFixture, "a malformed component inside one v2 record does 
     CHECK(app.componentCount() == 1);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Graph collection management ops and refusal rules",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "Graph collection management ops and refusal rules",
                  "[project_json][graphs][manage]") {
     RfSimulatorApp app;
     app.newProject();

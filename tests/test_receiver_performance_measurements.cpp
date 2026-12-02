@@ -84,9 +84,10 @@ class TestAmplifier final : public AmplifierEngine {
     DroppedTone m_dropped;
 };
 
-class Scratch final : public IMeasurementChainScratch {
+class Scratch_test_receiver_performance_measurements final : public IMeasurementChainScratch {
   public:
-    explicit Scratch(DroppedTone dropped) : m_dropped(dropped) {}
+    explicit Scratch_test_receiver_performance_measurements(DroppedTone dropped)
+        : m_dropped(dropped) {}
     IComponentEngine *createClone(std::string_view type, int id) override {
         if (type == "attenuator")
             return make<AttenuatorEngine>(id);
@@ -129,7 +130,7 @@ class Host final : public IMeasurementChainHost {
     }
     std::unique_ptr<IMeasurementChainScratch> beginScratchPass() const override {
         ++scratch_passes;
-        return std::make_unique<Scratch>(m_dropped);
+        return std::make_unique<Scratch_test_receiver_performance_measurements>(m_dropped);
     }
     mutable int scratch_passes = 0;
 
@@ -835,7 +836,7 @@ namespace {
 // branches that rejoin at a 2:1 switch. Attenuators stand in for the filters
 // so expected values are exact; both switches keep their 0.5 dB insertion
 // loss and 40 dB isolation.
-struct FilterBank {
+struct FilterBank_test_receiver_performance_measurements {
     NodeGraphEngine graph;
     SignalGeneratorEngine generator{1, graph};
     RFSwitchEngine fan_out{2, graph};
@@ -843,7 +844,7 @@ struct FilterBank {
     AttenuatorEngine branch_2{4, graph};
     RFSwitch2to1Engine fan_in{5, graph};
     Host host{{&generator, &fan_out, &branch_1, &branch_2, &fan_in}};
-    FilterBank() {
+    FilterBank_test_receiver_performance_measurements() {
         branch_1.setAttenuation(3.0);
         branch_2.setAttenuation(10.0);
         graph.addLink(generator.outputPinId(), fan_out.inputPinId(0));
@@ -863,7 +864,7 @@ double inPhaseSum_dBm(double a_dBm, double b_dBm) {
 
 TEST_CASE("Receiver output power measures through a switched filter bank",
           "[receiver_measurements][issue169]") {
-    FilterBank bank;
+    FilterBank_test_receiver_performance_measurements bank;
     auto settings = config();
     settings.iip3_min_dBm.reset();
     const auto measure = [&](int fan_out_throw, int fan_in_throw) {

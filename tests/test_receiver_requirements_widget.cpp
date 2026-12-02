@@ -22,8 +22,8 @@
 
 namespace {
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_receiver_requirements_widget {
+    ImGuiFixture_test_receiver_requirements_widget() {
         ImGui::CreateContext();
         // A bare context has a (-1,-1) DisplaySize sentinel, and with no renderer backend
         // the font atlas must be built explicitly (NewFrame asserts TexIsBuilt).
@@ -36,7 +36,7 @@ struct ImGuiFixture {
         int atlas_h = 0;
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&atlas_pixels, &atlas_w, &atlas_h);
     }
-    ~ImGuiFixture() { ImGui::DestroyContext(); }
+    ~ImGuiFixture_test_receiver_requirements_widget() { ImGui::DestroyContext(); }
 };
 
 // One headless frame drawing the Receiver Requirements view in a pinned `size` window.
@@ -53,7 +53,7 @@ void drawReceiverFrame(ReceiverRequirementsWidget &widget, ReceiverRequirementsS
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
                  "Receiver budget prediction scrolls horizontally when the dock is narrow",
                  "[receiver_requirements][widget]") {
     ReceiverRequirementsSet set;
@@ -126,7 +126,8 @@ TEST_CASE("Receiver and RF Budget share one dB range format and budgeted mode la
     CHECK(rf_view_ui::modeLabel("HF receive", false) == "HF receive");
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Receiver Mode combo tags the modes that have a budget record",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
+                 "Receiver Mode combo tags the modes that have a budget record",
                  "[receiver_requirements][widget]") {
     ReceiverRequirementsSet set;
     ReceiverRequirementsConfig config;
@@ -151,7 +152,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Receiver Mode combo tags the modes that have a b
     REQUIRE(widget.modePreview() == "HF receive");
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
                  "Receiver measured result wraps its Limit and Observed cells when narrow",
                  "[receiver_requirements][widget]") {
     ReceiverRequirementsSet set;
@@ -182,7 +183,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(widget.measuredResultHeight() > one_line_height);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Receiver measured result words fit their cells at 443 px",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
+                 "Receiver measured result words fit their cells at 443 px",
                  "[receiver_requirements][widget]") {
     ReceiverRequirementsSet set;
     ReceiverRequirementsConfig config;
@@ -212,7 +214,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Receiver measured result words fit their cells a
 }
 
 TEST_CASE_METHOD(
-    ImGuiFixture,
+    ImGuiFixture_test_receiver_requirements_widget,
     "Receiver budget prediction fits at 540 and 744 px, scrolls at 443 px, and measured words fit",
     "[receiver_requirements][widget]") {
     ReceiverRequirementsSet set;

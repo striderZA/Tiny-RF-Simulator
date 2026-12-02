@@ -231,7 +231,7 @@ TEST_CASE("a harmonic peak inside the search window sets the reported frequency"
     REQUIRE(second.relative_dBc == Catch::Approx(-30.0));
 }
 
-TEST_CASE("mismatched or empty trace input measures nothing") {
+TEST_CASE("mismatched or empty trace input measures nothing", "[harmonics]") {
     const auto axis = uniformAxis(0.0, 10.0 * kMHz, 1.0 * kMHz);
 
     HarmonicModel model;

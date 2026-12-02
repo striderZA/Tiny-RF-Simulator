@@ -17,8 +17,8 @@ constexpr float kLabelHalfW = 12.0f;  // widest label ("ATT") fits in this half-
 constexpr float kAaSlack = 1.0f;      // ImGui anti-aliasing fringe, in px
 constexpr float kMinGlyphExtent = 20.0f;
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_schematic_symbols {
+    ImGuiFixture_test_schematic_symbols() {
         ImGui::CreateContext();
         ImGui::GetIO().DisplaySize = ImVec2(1200.0f, 800.0f);
         ImGui::GetIO().IniFilename = nullptr;
@@ -26,7 +26,7 @@ struct ImGuiFixture {
         int w = 0, h = 0;
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
     }
-    ~ImGuiFixture() { ImGui::DestroyContext(); }
+    ~ImGuiFixture_test_schematic_symbols() { ImGui::DestroyContext(); }
 };
 
 // Vertex positions of one symbol drawn at the origin, on a fresh background draw list.
@@ -80,7 +80,8 @@ bool inLabelSlot(ImVec2 p) {
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "Every schematic glyph fits the shared 48x32 design box",
+TEST_CASE_METHOD(ImGuiFixture_test_schematic_symbols,
+                 "Every schematic glyph fits the shared 48x32 design box",
                  "[node_graph][symbols]") {
     for (const auto &symbol : allSymbols()) {
         INFO("kind index " << static_cast<int>(symbol.kind));
@@ -102,7 +103,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Every schematic glyph fits the shared 48x32 desi
     }
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Small glyphs keep a size floor at 1x", "[node_graph][symbols]") {
+TEST_CASE_METHOD(ImGuiFixture_test_schematic_symbols, "Small glyphs keep a size floor at 1x",
+                 "[node_graph][symbols]") {
     for (NodeKind kind : {NodeKind::Equalizer, NodeKind::Adc, NodeKind::Mixer}) {
         INFO("kind index " << static_cast<int>(kind));
         const auto points = symbolVertices(kind);
@@ -120,7 +122,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Small glyphs keep a size floor at 1x", "[node_gr
     }
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Unknown kind draws a glyph distinct from every other symbol",
+TEST_CASE_METHOD(ImGuiFixture_test_schematic_symbols,
+                 "Unknown kind draws a glyph distinct from every other symbol",
                  "[node_graph][symbols]") {
     const auto unknown = symbolVertices(NodeKind::Unknown);
     REQUIRE(unknown.size() > 0);

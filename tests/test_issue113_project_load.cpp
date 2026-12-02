@@ -5,7 +5,7 @@
 // byte-identical (temp + rename).
 //
 // Standalone executable (not part of the main `tests` binary) because the
-// MinGW-w64 toolchain silently drops TEST_CASE registrations beyond a ceiling
+// standalone target pins the include surface this file asserts through its
 // in tests.exe; these cases must actually run on every CI platform.
 #include "app.h"
 #include "imgui.h"
@@ -26,13 +26,13 @@ namespace fs = std::filesystem;
 
 namespace {
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_issue113_project_load {
+    ImGuiFixture_test_issue113_project_load() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_issue113_project_load() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -41,9 +41,9 @@ struct ImGuiFixture {
 
 // Owns a unique temp directory per test; the random suffix keeps parallel
 // CTest *processes* from colliding (a per-process counter alone would not).
-struct TempTree {
+struct TempTree_test_issue113_project_load {
     fs::path dir;
-    explicit TempTree(const char *stem) {
+    explicit TempTree_test_issue113_project_load(const char *stem) {
         static std::mt19937_64 rng{std::random_device{}()};
         const auto suffix = std::to_string(rng());
         dir = fs::temp_directory_path() / ("rf_issue113_" + std::string(stem) + "_" + suffix);
@@ -51,7 +51,7 @@ struct TempTree {
         fs::remove_all(dir, ec);
         fs::create_directories(dir, ec);
     }
-    ~TempTree() {
+    ~TempTree_test_issue113_project_load() {
         std::error_code ec;
         fs::remove_all(dir, ec);
     }
@@ -91,10 +91,10 @@ void ctrlS(RfSimulatorApp &app) {
 // A wrong-shaped top-level section fails the load and resets, so the previous
 // file must be dropped as the save target; a subsequent Ctrl+S cannot reach it.
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue113_project_load,
                  "Issue #113: section-shape load failure clears the previous save target",
                  "[issue113][project]") {
-    TempTree tree("path");
+    TempTree_test_issue113_project_load tree("path");
     const auto old_path = tree.file("old.rfsim");
 
     RfSimulatorApp app;
@@ -137,10 +137,10 @@ TEST_CASE_METHOD(ImGuiFixture,
 // by the prior valid load survives, and the counter keeps its value instead of
 // wrapping through get<int>() or being reset to a default.
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue113_project_load,
                  "Issue #113: invalid window/graph scalar is rejected without mutating the project",
                  "[issue113][project]") {
-    TempTree tree("guard");
+    TempTree_test_issue113_project_load tree("guard");
     const auto base = tree.file("base.rfsim");
     {
         RfSimulatorApp seed;
@@ -195,9 +195,10 @@ TEST_CASE_METHOD(ImGuiFixture,
 // A save that cannot complete must leave the previous file byte-identical:
 // save() serializes to a sibling "<path>.tmp" and only renames on success.
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Issue #113: a failed save leaves the original file byte-identical",
+TEST_CASE_METHOD(ImGuiFixture_test_issue113_project_load,
+                 "Issue #113: a failed save leaves the original file byte-identical",
                  "[issue113][project]") {
-    TempTree tree("atomic");
+    TempTree_test_issue113_project_load tree("atomic");
     const auto target = tree.file("project.rfsim");
     const std::string original = R"({"marker": "original"})";
     writeText(target, original);
@@ -243,13 +244,13 @@ TEST_CASE_METHOD(ImGuiFixture, "Issue #113: a failed save leaves the original fi
 // against the CWD ("no project open") instead of leaving the destroyed
 // project's tools/data packs active under the now-untitled project.
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue113_project_load,
                  "Issue #113: a section-shape load failure re-roots extensions at the CWD",
                  "[issue113][project]") {
     // Two directories: the previous project's extension root must actually
     // change, so the corrupt file cannot live beside the good one.
-    TempTree old_tree("ext_old");
-    TempTree corrupt_tree("ext_corrupt");
+    TempTree_test_issue113_project_load old_tree("ext_old");
+    TempTree_test_issue113_project_load corrupt_tree("ext_corrupt");
 
     const auto old_path = old_tree.file("old.rfsim");
     {
@@ -276,10 +277,10 @@ TEST_CASE_METHOD(ImGuiFixture,
 // A malformed low saved counter must not undo the IDs consumed while rebuilding
 // this project. The serialized runtime counter lets the test inspect that value
 // without adding another application test accessor.
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue113_project_load,
                  "Issue #113: a low saved ID counter does not collide with restored components",
                  "[issue113][project]") {
-    TempTree tree("id_counter");
+    TempTree_test_issue113_project_load tree("id_counter");
     const auto source = tree.file("source.rfsim");
     {
         RfSimulatorApp seed;

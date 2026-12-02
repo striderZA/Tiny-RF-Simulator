@@ -17,20 +17,22 @@ namespace fs = std::filesystem;
 namespace {
 
 // A per-process library folder, removed when the test ends.
-class LibraryDir {
+class LibraryDir_test_component_library_load_status {
   public:
-    LibraryDir()
+    LibraryDir_test_component_library_load_status()
         : m_root(fs::temp_directory_path() /
                  ("rfsim_library_load_status_" + test_temp_paths::processTag() + "_" +
                   std::to_string(++s_count))) {
         fs::create_directories(m_root);
     }
-    ~LibraryDir() {
+    ~LibraryDir_test_component_library_load_status() {
         std::error_code ec;
         fs::remove_all(m_root, ec);
     }
-    LibraryDir(const LibraryDir &) = delete;
-    LibraryDir &operator=(const LibraryDir &) = delete;
+    LibraryDir_test_component_library_load_status(
+        const LibraryDir_test_component_library_load_status &) = delete;
+    LibraryDir_test_component_library_load_status &
+    operator=(const LibraryDir_test_component_library_load_status &) = delete;
 
     const fs::path &root() const { return m_root; }
 
@@ -76,7 +78,8 @@ const ComponentDefinition *findPart(const ComponentLibrary &library,
 }
 
 // The path a declared file resolves to: the library folder joined with the name, canonical.
-std::string resolvedIn(const LibraryDir &dir, const std::string &name) {
+std::string resolvedIn(const LibraryDir_test_component_library_load_status &dir,
+                       const std::string &name) {
     return fs::weakly_canonical(dir.root() / name).string();
 }
 
@@ -90,7 +93,7 @@ IComponentEngine *createAmplifier(CircuitRuntime &runtime) {
 
 TEST_CASE("a valid two-port s2p gives no sentence and enables S-parameter mode",
           "[library_load_status]") {
-    LibraryDir dir;
+    LibraryDir_test_component_library_load_status dir;
     dir.writeFile("good.s2p", "# GHZ S RI R 50\n1.0 0.5 0.0 2.0 0.0 0.0 0.0 0.3 0.0\n"
                               "2.0 0.5 0.0 2.0 0.0 0.0 0.0 0.3 0.0\n");
     dir.writeDefinition("good.json",
@@ -108,7 +111,7 @@ TEST_CASE("a valid two-port s2p gives no sentence and enables S-parameter mode",
 }
 
 TEST_CASE("a missing s2p gives the exact did-not-load sentence", "[library_load_status]") {
-    LibraryDir dir;
+    LibraryDir_test_component_library_load_status dir;
     dir.writeDefinition(
         "miss.json", amplifierDefinition("MISS-2", {{"gain_dB", 10.0}}, sparamFile("missing.s2p")));
     ComponentLibrary library;
@@ -126,7 +129,7 @@ TEST_CASE("a missing s2p gives the exact did-not-load sentence", "[library_load_
 }
 
 TEST_CASE("a one-port file gives the did-not-load sentence", "[library_load_status]") {
-    LibraryDir dir;
+    LibraryDir_test_component_library_load_status dir;
     dir.writeFile("one.s1p", "# GHZ S RI R 50\n1.0 0.5 0.0\n2.0 0.5 0.0\n");
     dir.writeDefinition("one.json",
                         amplifierDefinition("ONE-1", {{"gain_dB", 10.0}}, sparamFile("one.s1p")));
@@ -147,7 +150,7 @@ TEST_CASE("a one-port file gives the did-not-load sentence", "[library_load_stat
 
 TEST_CASE("a data file that escapes the library folder gives the outside sentence",
           "[library_load_status]") {
-    LibraryDir dir;
+    LibraryDir_test_component_library_load_status dir;
     dir.writeDefinition("out.json",
                         amplifierDefinition("OUT-1", {{"gain_dB", 10.0}}, sparamFile("../x.s2p")));
     ComponentLibrary library;
@@ -184,7 +187,7 @@ TEST_CASE("a data file on a part with no library folder gives the no-folder sent
 
 TEST_CASE("a declared S-parameter path with sparam_mode that does not load gives a sentence",
           "[library_load_status]") {
-    LibraryDir dir;
+    LibraryDir_test_component_library_load_status dir;
     dir.writeDefinition("decl.json", amplifierDefinition("DECL-1",
                                                          {{"gain_dB", 10.0},
                                                           {"sparam_filepath", "missing.s2p"},
@@ -206,7 +209,7 @@ TEST_CASE("a declared S-parameter path with sparam_mode that does not load gives
 
 TEST_CASE("a bad AMP file gives one sentence containing the parser error",
           "[library_load_status]") {
-    LibraryDir dir;
+    LibraryDir_test_component_library_load_status dir;
     dir.writeFile("bad.amp", "this is not an AMP file\n");
     dir.writeDefinition("bad.json",
                         amplifierDefinition("BADAMP-1",
@@ -232,7 +235,7 @@ TEST_CASE("a bad AMP file gives one sentence containing the parser error",
 }
 
 TEST_CASE("an amp-f selection that matches no block gives one sentence", "[library_load_status]") {
-    LibraryDir dir;
+    LibraryDir_test_component_library_load_status dir;
     dir.writeFile("one.ampf", "# amp-f v1\nDEVICE TEST\n# COLUMNS: OIP3_dBm\nBEGIN\n"
                               "1000 10.0\n1300 10.0\nEND\n");
     dir.writeDefinition("ampf.json", amplifierDefinition("AMPF-1",
@@ -257,7 +260,7 @@ TEST_CASE("an amp-f selection that matches no block gives one sentence", "[libra
 
 TEST_CASE("instantiate() of a part with a missing file still returns an engine",
           "[library_load_status]") {
-    LibraryDir dir;
+    LibraryDir_test_component_library_load_status dir;
     dir.writeDefinition(
         "miss.json", amplifierDefinition("MISS-3", {{"gain_dB", 10.0}}, sparamFile("missing.s2p")));
     ComponentLibrary library;
@@ -273,7 +276,7 @@ TEST_CASE("instantiate() of a part with a missing file still returns an engine",
 
 TEST_CASE("a non-boolean sparam_mode is dropped, not thrown at the engine",
           "[library_load_status]") {
-    LibraryDir dir;
+    LibraryDir_test_component_library_load_status dir;
     // The library schema types only the numeric fields, so a hand-written sparam_mode can be any
     // JSON type; it must never reach AmplifierEngine::deserialize().
     dir.writeDefinition("strmode.json",
@@ -299,7 +302,7 @@ TEST_CASE("a non-boolean sparam_mode is dropped, not thrown at the engine",
 
 TEST_CASE("applyDefinition still throws when an engine key has the wrong type",
           "[library_load_status]") {
-    LibraryDir dir;
+    LibraryDir_test_component_library_load_status dir;
     dir.writeDefinition("badnl.json",
                         amplifierDefinition("BADNL-2",
                                             {{"gain_dB", 10.0}, {"enable_nonlinear", "yes"}},
@@ -321,7 +324,7 @@ TEST_CASE("applyDefinition still throws when an engine key has the wrong type",
 
 TEST_CASE("a rejected S-parameter data file gives one sentence with sparam_mode declared",
           "[library_load_status]") {
-    LibraryDir dir;
+    LibraryDir_test_component_library_load_status dir;
     dir.writeDefinition(
         "out2.json",
         amplifierDefinition(

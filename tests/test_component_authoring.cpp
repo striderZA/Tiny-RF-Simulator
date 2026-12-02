@@ -3,7 +3,7 @@
 //
 // Built as its own executable (matching the existing test_attenuator/test_combiner
 // precedent below) rather than appended to the main `tests` binary: this MinGW-w64
-// toolchain silently drops any TEST_CASE registered beyond the ~217 already linked
+// toolchain once silently dropped TEST_CASEs beyond a ceiling; that ceiling is
 // into `tests.exe` (confirmed via a from-scratch clean rebuild — the AutoReg/global
 // constructor symbols are present in both the object file and the final binary's
 // string table, but Catch2's runtime registry never invokes them). Every new

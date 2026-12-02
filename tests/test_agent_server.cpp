@@ -34,16 +34,16 @@ using namespace std::chrono_literals;
 
 namespace {
 
-class ScratchDirectory {
+class ScratchDirectory_test_agent_server {
   public:
-    ScratchDirectory() {
+    ScratchDirectory_test_agent_server() {
         static std::atomic<unsigned long long> next{0};
         m_path = std::filesystem::temp_directory_path() /
                  ("rfsim-agent-server-" + test_temp_paths::processTag() + "-" +
                   std::to_string(next.fetch_add(1)));
         std::filesystem::create_directories(m_path);
     }
-    ~ScratchDirectory() {
+    ~ScratchDirectory_test_agent_server() {
         std::error_code error;
         std::filesystem::remove_all(m_path, error);
     }
@@ -97,7 +97,7 @@ class TestExecutor final : public IAgentCallExecutor {
     std::optional<AgentToolResult> result_override;
 };
 
-AgentServerConfig configFor(const ScratchDirectory &scratch) {
+AgentServerConfig configFor(const ScratchDirectory_test_agent_server &scratch) {
     AgentServerConfig config;
     config.endpoint_file = scratch.endpoint();
     config.app_version = "9.8.7";
@@ -187,7 +187,7 @@ class YieldingExecutor final : public IAgentCallExecutor {
 } // namespace
 
 TEST_CASE("start writes an endpoint and stop removes it", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     AgentServer server(executor, host, configFor(scratch));
@@ -208,7 +208,7 @@ TEST_CASE("start writes an endpoint and stop removes it", "[agent_server]") {
 }
 
 TEST_CASE("stop leaves a replacement endpoint owned by another token", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     AgentServer server(executor, host, configFor(scratch));
@@ -230,7 +230,7 @@ TEST_CASE("stop leaves a replacement endpoint owned by another token", "[agent_s
 
 TEST_CASE("bad first lines close silently", "[agent_server]") {
     SECTION("wrong bridge token") {
-        ScratchDirectory scratch;
+        ScratchDirectory_test_agent_server scratch;
         TestExecutor executor;
         TestHost host;
         AgentServer server(executor, host, configFor(scratch));
@@ -252,7 +252,7 @@ TEST_CASE("bad first lines close silently", "[agent_server]") {
         server.stop();
     }
     SECTION("HTTP request line") {
-        ScratchDirectory scratch;
+        ScratchDirectory_test_agent_server scratch;
         TestExecutor executor;
         TestHost host;
         AgentServer server(executor, host, configFor(scratch));
@@ -265,7 +265,7 @@ TEST_CASE("bad first lines close silently", "[agent_server]") {
         server.stop();
     }
     SECTION("oversized frame") {
-        ScratchDirectory scratch;
+        ScratchDirectory_test_agent_server scratch;
         TestExecutor executor;
         TestHost host;
         AgentServer server(executor, host, configFor(scratch));
@@ -280,7 +280,7 @@ TEST_CASE("bad first lines close silently", "[agent_server]") {
 }
 
 TEST_CASE("a second connected client receives BUSY and closes", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     AgentServer server(executor, host, configFor(scratch));
@@ -302,7 +302,7 @@ TEST_CASE("a second connected client receives BUSY and closes", "[agent_server]"
 }
 
 TEST_CASE("a replacement client is admitted after the previous client closes", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     AgentServer server(executor, host, configFor(scratch));
@@ -319,7 +319,7 @@ TEST_CASE("a replacement client is admitted after the previous client closes", "
 }
 
 TEST_CASE("a pre-auth line with many distinct keys cannot delay stop", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     AgentServer server(executor, host, configFor(scratch));
@@ -347,7 +347,7 @@ TEST_CASE("a pre-auth line with many distinct keys cannot delay stop", "[agent_s
 }
 
 TEST_CASE("catalog mismatch is answered and then closed", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     AgentServer server(executor, host, configFor(scratch));
@@ -375,7 +375,7 @@ TEST_CASE("catalog mismatch is answered and then closed", "[agent_server]") {
 
 TEST_CASE("a client that never says hello is closed after the configured timeout",
           "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     auto config = configFor(scratch);
@@ -390,7 +390,7 @@ TEST_CASE("a client that never says hello is closed after the configured timeout
 }
 
 TEST_CASE("calls round-trip through pump with connected client status", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     AgentServer server(executor, host, configFor(scratch));
@@ -423,7 +423,7 @@ TEST_CASE("calls round-trip through pump with connected client status", "[agent_
 
 TEST_CASE("pump preserves arrival order and enforces budget while always progressing",
           "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     auto now = std::chrono::steady_clock::time_point{};
@@ -452,7 +452,7 @@ TEST_CASE("pump preserves arrival order and enforces budget while always progres
     CHECK(server.status().state == AgentServerState::Busy);
     server.stop();
 
-    ScratchDirectory short_budget_scratch;
+    ScratchDirectory_test_agent_server short_budget_scratch;
     TestExecutor short_budget_executor;
     TestHost short_budget_host;
     auto short_now = std::chrono::steady_clock::time_point{};
@@ -473,7 +473,7 @@ TEST_CASE("pump preserves arrival order and enforces budget while always progres
 }
 
 TEST_CASE("modal calls park and time out with the exact BUSY response", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     auto now = std::chrono::steady_clock::time_point{};
@@ -507,7 +507,7 @@ TEST_CASE("modal calls park and time out with the exact BUSY response", "[agent_
 
 TEST_CASE("AgentServer bounds queued calls by count and frees capacity after pump",
           "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     auto config = configFor(scratch);
@@ -553,7 +553,7 @@ TEST_CASE("AgentServer bounds queued calls by count and frees capacity after pum
 }
 
 TEST_CASE("AgentServer bounds queued call payload bytes", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     AgentServer server(executor, host, configFor(scratch));
@@ -589,7 +589,7 @@ TEST_CASE("AgentServer bounds queued call payload bytes", "[agent_server]") {
 }
 
 TEST_CASE("AgentServer drains queued calls on EOF before completing shutdown", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     AgentServer server(executor, host, configFor(scratch));
@@ -607,7 +607,7 @@ TEST_CASE("AgentServer drains queued calls on EOF before completing shutdown", "
 }
 
 TEST_CASE("stop fails queued calls with SIMULATOR_UNAVAILABLE", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     AgentServer server(executor, host, configFor(scratch));
@@ -629,7 +629,7 @@ TEST_CASE("stop fails queued calls with SIMULATOR_UNAVAILABLE", "[agent_server]"
 }
 
 TEST_CASE("oversized tool results are replaced with a bounded internal error", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     executor.result_override =
         AgentToolResult{false, nlohmann::json{{"payload", std::string(kAgentMaxLineBytes, 'x')}}};
@@ -657,7 +657,7 @@ TEST_CASE("oversized tool results are replaced with a bounded internal error", "
 
 TEST_CASE("Calls nested beyond the depth limit are refused and the server keeps serving",
           "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     AgentServer server(executor, host, configFor(scratch));
@@ -690,7 +690,7 @@ TEST_CASE("Calls nested beyond the depth limit are refused and the server keeps 
 }
 
 TEST_CASE("A parked call runs once the dialog closes, however long it waited", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     auto now = std::chrono::steady_clock::time_point{};
@@ -721,7 +721,7 @@ TEST_CASE("A parked call runs once the dialog closes, however long it waited", "
 }
 
 TEST_CASE("A reopened dialog restarts the park clock for calls still queued", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     auto now = std::chrono::steady_clock::time_point{};
@@ -769,7 +769,7 @@ TEST_CASE("A reopened dialog restarts the park clock for calls still queued", "[
 
 TEST_CASE("A call queued behind a long call still runs while the dialog stays closed",
           "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     auto now = std::chrono::steady_clock::time_point{};
@@ -814,7 +814,7 @@ TEST_CASE("A call queued behind a long call still runs while the dialog stays cl
 
 TEST_CASE("AgentServer submit rejects overload immediately and releases slots after pumping",
           "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
     TestHost host;
     auto config = configFor(scratch);
@@ -842,7 +842,7 @@ TEST_CASE("AgentServer submit rejects overload immediately and releases slots af
 
 TEST_CASE("Deferred calls yield across pumps and keep later calls in FIFO order",
           "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     YieldingExecutor executor;
     TestHost host;
     auto config = configFor(scratch);
@@ -874,7 +874,7 @@ TEST_CASE("Deferred calls yield across pumps and keep later calls in FIFO order"
 }
 
 TEST_CASE("An active deferred call parks and times out while a modal is open", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     YieldingExecutor executor;
     TestHost host;
     auto now = std::chrono::steady_clock::time_point{};
@@ -906,7 +906,7 @@ TEST_CASE("An active deferred call parks and times out while a modal is open", "
 }
 
 TEST_CASE("Stopping cancels an active deferred call", "[agent_server]") {
-    ScratchDirectory scratch;
+    ScratchDirectory_test_agent_server scratch;
     YieldingExecutor executor;
     executor.completion_step = 100;
     TestHost host;
