@@ -20,6 +20,7 @@
 #include "test_helpers.h"
 #include "tutorial_steps.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -186,6 +187,17 @@ static bool faceNameStartsWith(const ImFont *font, const std::string &family) {
 }
 
 static RfSimulatorApp *s_app = nullptr;
+
+// Stubbed release sources for the update-check cases. v99.0.0 stays above every shipped version;
+// the foreign page proves the notice refuses a link outside github.com.
+constexpr const char *kStubNewerReleaseJson =
+    R"json({"tag_name": "v99.0.0", "html_url": "https://github.com/striderZA/Tiny-RF-Simulator/releases/tag/v99.0.0"})json";
+constexpr const char *kStubUpToDateReleaseJson =
+    R"json({"tag_name": "v0.0.1", "html_url": "https://github.com/striderZA/Tiny-RF-Simulator/releases/tag/v0.0.1"})json";
+constexpr const char *kStubForeignReleaseJson =
+    R"json({"tag_name": "v99.0.0", "html_url": "https://evil.example/releases/tag/v99.0.0"})json";
+// Counts the stubbed fetches the startup-check cases make, so a per-frame repeat shows as > 1.
+static std::atomic<int> s_update_fetches{0};
 
 namespace {
 
@@ -4162,7 +4174,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(2);
     };
 
-    // Check for Updates is manual only: nothing runs until Help is clicked,
+    // Check for Updates is manual only here: the harness never runs the startup check, so nothing
+    // runs until Help is clicked,
     // then the dialog reports the stubbed release result without freezing.
     t = IM_REGISTER_TEST(e, "rf_simulator", "check_for_updates_is_user_triggered");
     t->TestFunc = [](ImGuiTestContext *ctx) {
@@ -4171,7 +4184,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         auto &checker = s_app->testUpdateChecker();
         checker.reset();
         ctx->Yield(4);
-        // The app has drawn frames with no check running: no automatic check exists.
+        // The app has drawn frames with no check running: the harness does not call the startup
+        // check.
         IM_CHECK(checker.result().outcome == Outcome::Idle);
         IM_CHECK(!s_app->m_show_update_check);
 
@@ -4245,6 +4259,162 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->SetRef("");
         ctx->Yield(2);
         IM_CHECK(!s_app->m_show_about);
+    };
+
+    // The startup check: main() calls startStartupUpdateCheckIfEnabled() once after construction,
+    // and the test calls the same method with the stubbed release source. The fetch counter shows a
+    // repeat per frame as a count above one.
+    t = IM_REGISTER_TEST(e, "rf_simulator",
+                         "startup_update_check_runs_once_and_shows_title_notice");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        using simulator::update_check::FetchResult;
+        using simulator::update_check::Outcome;
+        auto &checker = s_app->testUpdateChecker();
+        checker.reset();
+        s_update_fetches = 0;
+        checker.setFetcherForTesting([] {
+            ++s_update_fetches;
+            return FetchResult{true, kStubNewerReleaseJson, ""};
+        });
+        s_app->m_check_updates_on_startup = true;
+        s_app->m_startup_update_check_started = false;
+        s_app->m_update_notice.reset();
+        s_app->m_show_update_check = false;
+
+        s_app->startStartupUpdateCheckIfEnabled();
+        s_app->startStartupUpdateCheckIfEnabled();
+        waitForUi(ctx, [&] { return checker.result().outcome == Outcome::UpdateAvailable; });
+        ctx->Yield(10);
+        IM_CHECK_EQ(s_update_fetches.load(), 1);
+        IM_CHECK(!s_app->m_show_update_check);
+        const ImGuiWindow *closed_update_window = ImGui::FindWindowByName("Check for Updates");
+        IM_CHECK(closed_update_window == nullptr || !closed_update_window->WasActive);
+        IM_CHECK(s_app->m_update_notice.has_value());
+        IM_CHECK(ctx->ItemExists("**/Update available: v99.0.0"));
+        ctx->SetRef("");
+    };
+
+    // A failed startup check is silent: no window, no notice, and no error popup.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "startup_update_check_failure_stays_silent");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        using simulator::update_check::FetchResult;
+        using simulator::update_check::Outcome;
+        auto &checker = s_app->testUpdateChecker();
+        checker.reset();
+        s_update_fetches = 0;
+        checker.setFetcherForTesting([] {
+            ++s_update_fetches;
+            return FetchResult{false, "", "curl exited with code 6."};
+        });
+        s_app->m_check_updates_on_startup = true;
+        s_app->m_startup_update_check_started = false;
+        s_app->m_update_notice.reset();
+        s_app->m_show_update_check = false;
+
+        s_app->startStartupUpdateCheckIfEnabled();
+        waitForUi(ctx, [&] { return checker.result().outcome == Outcome::Failed; });
+        ctx->Yield(10);
+        IM_CHECK_EQ(s_update_fetches.load(), 1);
+        IM_CHECK(!s_app->m_show_update_check);
+        const ImGuiWindow *closed_update_window = ImGui::FindWindowByName("Check for Updates");
+        IM_CHECK(closed_update_window == nullptr || !closed_update_window->WasActive);
+        IM_CHECK(!s_app->m_update_notice.has_value());
+        checker.reset();
+    };
+
+    // With the Settings checkbox off, startup starts no fetch at all.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "startup_update_check_off_never_fetches");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        using simulator::update_check::FetchResult;
+        using simulator::update_check::Outcome;
+        auto &checker = s_app->testUpdateChecker();
+        checker.reset();
+        s_update_fetches = 0;
+        checker.setFetcherForTesting([] {
+            ++s_update_fetches;
+            return FetchResult{true, kStubNewerReleaseJson, ""};
+        });
+        s_app->m_check_updates_on_startup = false;
+        s_app->m_startup_update_check_started = false;
+        s_app->startStartupUpdateCheckIfEnabled();
+        ctx->Yield(10);
+        IM_CHECK_EQ(s_update_fetches.load(), 0);
+        IM_CHECK(checker.result().outcome == Outcome::Idle);
+        IM_CHECK(!s_app->m_update_notice.has_value());
+        s_app->m_check_updates_on_startup = true;
+        checker.reset();
+    };
+
+    // The notice opens the release page through the opener seam, refuses a non-github.com page, and
+    // disappears when a check reports the newest version.
+    t = IM_REGISTER_TEST(e, "rf_simulator",
+                         "update_notice_opens_release_page_and_clears_when_current");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        using simulator::update_check::FetchResult;
+        using simulator::update_check::Outcome;
+        auto &checker = s_app->testUpdateChecker();
+        std::vector<std::string> opened;
+        s_app->m_open_release_page = [&opened](const std::string &url) {
+            opened.push_back(url);
+            return true;
+        };
+        checker.reset();
+        s_app->m_update_notice.reset();
+        checker.setFetcherForTesting([] { return FetchResult{true, kStubNewerReleaseJson, ""}; });
+        checker.start();
+        waitForUi(ctx, [&] { return checker.result().outcome == Outcome::UpdateAvailable; });
+        ctx->Yield(2);
+        ctx->ItemClick("**/Update available: v99.0.0");
+        ctx->SetRef("");
+        ctx->Yield(2);
+        IM_CHECK_EQ(opened.size(), 1u);
+        IM_CHECK(opened.front() ==
+                 "https://github.com/striderZA/Tiny-RF-Simulator/releases/tag/v99.0.0");
+
+        checker.setFetcherForTesting([] { return FetchResult{true, kStubForeignReleaseJson, ""}; });
+        checker.start();
+        waitForUi(ctx, [&] {
+            return checker.result().outcome == Outcome::UpdateAvailable &&
+                   checker.result().release_url.find("evil.example") != std::string::npos;
+        });
+        ctx->Yield(2);
+        // A release URL the click would refuse never reaches the header: no notice, nothing opened.
+        IM_CHECK(!s_app->m_update_notice.has_value());
+        IM_CHECK(!ctx->ItemExists("**/Update available: v99.0.0"));
+        IM_CHECK_EQ(opened.size(), 1u);
+
+        checker.setFetcherForTesting(
+            [] { return FetchResult{true, kStubUpToDateReleaseJson, ""}; });
+        checker.start();
+        waitForUi(ctx, [&] { return checker.result().outcome == Outcome::UpToDate; });
+        ctx->Yield(2);
+        IM_CHECK(!s_app->m_update_notice.has_value());
+        IM_CHECK(!ctx->ItemExists("**/Update available: v99.0.0"));
+        ctx->SetRef("");
+
+        s_app->m_open_release_page = openUrlInBrowser;
+        checker.reset();
+    };
+
+    // View > Preferences > Check for Updates at Startup toggles the startup check. On Windows the
+    // choice is saved; the case restores the value it found.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "settings_startup_update_check_toggle");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        const bool before = s_app->m_check_updates_on_startup;
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("View/Preferences/Check for Updates at Startup");
+        ctx->Yield(3);
+        IM_CHECK(s_app->m_check_updates_on_startup != before);
+#ifdef _WIN32
+        IM_CHECK(s_app->m_state.loadBool("Updates", "CheckOnStartup", true) ==
+                 s_app->m_check_updates_on_startup);
+#endif
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("View/Preferences/Check for Updates at Startup");
+        ctx->Yield(3);
+        IM_CHECK(s_app->m_check_updates_on_startup == before);
+        ctx->SetRef("");
+        ctx->Yield(2);
     };
 
     // The utility docking group: opening an auxiliary view through its real

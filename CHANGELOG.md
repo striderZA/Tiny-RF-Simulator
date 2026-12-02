@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **Startup check for a newer release, with a title bar notice** — the simulator checks GitHub for a newer release once when it starts, using the same check as **Help > Check for Updates...**. When a newer release is available, the title bar at the top right shows **Update available: vX.Y.Z**; click it to open the release page in your browser. In a narrow window the notice shortens to **Update vX.Y.Z** or **Update**, or is hidden, so the build stamp and FPS stay visible. The check runs in the background, never delays startup, and fails quietly without a network connection (no window, no error). Turn it off with **View > Preferences > Check for Updates at Startup**; the setting is saved on Windows, and on Linux and macOS the check runs at every start.
+
 ### Fixed
 
 - **Graph selector bar is always reachable** — the graph-management bar at the top of the Node Editor no longer floats as a screen-anchored overlay that could vanish (it pinned itself to the editor window's rect even while another dock tab was selected, and a collapsed state could stop it drawing for the rest of the session). It now draws as an ordinary row of the Node Editor window above the canvas: it is visible exactly while the Node Editor is visible, panning the canvas cannot carry it away, and its widgets always receive mouse input.

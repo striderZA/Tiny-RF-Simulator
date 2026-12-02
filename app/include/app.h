@@ -29,6 +29,7 @@
 #include "network_analyzer_widget.h"
 #include "node_graph_engine.h"
 #include "node_graph_widget.h"
+#include "open_url.h"
 #include "pfb_calculator_widget.h"
 #include "pfb_channel_widget.h"
 #include "pfb_channelizer_engine.h"
@@ -143,10 +144,21 @@ class RfSimulatorApp {
     // View > Preferences > UI Font... toggles the font picker window.
     bool m_show_settings = false;
     SettingsPanelWidget m_settings_panel;
-    // Help > Check for Updates... opens this window and starts a check.
-    // Nothing checks on its own: no startup check and no timer.
+    // Help > Check for Updates... opens this window and starts a check. The startup check runs
+    // without opening it.
     bool m_show_update_check = false;
     simulator::update_check::UpdateChecker m_update_checker{appVersion()};
+    // The startup check runs once, from main(), when [Updates] CheckOnStartup is on (default on).
+    // It starts the same worker as Help > Check for Updates..., without opening its window.
+    bool m_check_updates_on_startup = true;
+    bool m_startup_update_check_started = false;
+    void startStartupUpdateCheckIfEnabled();
+    // The newest release the checker reported, shown as the title bar notice. It stays while a
+    // re-check runs, and clears when a check reports the newest version.
+    std::optional<simulator::update_check::ReleaseInfo> m_update_notice;
+    // Opens the notice's release page. Tests replace it to record the URL instead of launching
+    // a browser.
+    std::function<bool(const std::string &)> m_open_release_page = openUrlInBrowser;
     // Help > About TRS... opens this window (version, git build hash, license).
     bool m_show_about = false;
     // Installs a queued UI font choice. Call between frames, before ImGui::NewFrame. Returns true
@@ -381,6 +393,8 @@ class RfSimulatorApp {
     // The Check for Updates window: status, release page, and the manual
     // re-check/close actions. Never starts a check by itself.
     void drawUpdateCheck();
+    // The title bar's update notice: a link that opens the release page. Draws nothing else.
+    void drawUpdateNotice(const std::string &text, const std::string &url);
     void drawAbout();
     // The utility docking group's own top-level window ("Utility Space") with
     // its own dockspace. Views in the utility family open docked there by
