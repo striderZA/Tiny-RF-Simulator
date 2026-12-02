@@ -34,6 +34,8 @@ struct ViewToggles {
     bool *node_editor = nullptr;
 };
 
+class FileDialogService;
+
 class InspectorPanel {
   public:
     // Group rename/ungroup/selection go through the editor command service,
@@ -89,6 +91,14 @@ class InspectorPanel {
 
     void drawAmplifierProperties(AmplifierEngine &engine, int index);
     void drawCoaxCableProperties(CoaxCableEngine &engine, int index);
+
+    // Async native file dialogs for the Browse buttons. The app sets the
+    // service once; a null service (tests) leaves Browse as a no-op. A
+    // completion re-resolves the engine by graph node id, so a component
+    // removed while its dialog is open cannot dangle.
+    void setFileDialogService(FileDialogService *service);
+    // The IComponentEngine registered under |graph_node_id|, or null.
+    IComponentEngine *resolveEngine(int graph_node_id);
     void drawEqualizerProperties(EqualizerEngine &engine, int index);
     void drawMixerProperties(MixerEngine &engine, int index);
     void drawSplitterProperties(SplitterEngine &engine, int index);
@@ -107,6 +117,7 @@ class InspectorPanel {
     const NodeGraphEngine &m_graph;
     const ComponentRegistry *m_components = nullptr;
     EditorCommands &m_editor_commands;
+    FileDialogService *m_dialogs = nullptr;
     std::vector<PFBChannelizerEngine *> m_pfb_ptrs;
     int m_selected_pfb_index = 0;
     // Graph-selected PFB id that the combo selection is anchored to; -1 means

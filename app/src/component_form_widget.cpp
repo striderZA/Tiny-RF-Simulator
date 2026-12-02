@@ -1,9 +1,9 @@
 // app/src/component_form_widget.cpp
 #include "component_form_widget.h"
 #include "component_library.h"
+#include "file_dialog_service.h"
 #include <cstring>
 #include <imgui.h>
-#include <portable-file-dialogs.h>
 
 ComponentFormWidget::ComponentFormWidget(ComponentFormModel &model) : m_model(&model) {}
 
@@ -18,7 +18,7 @@ void ComponentFormWidget::initBuffersOnce() {
     m_buffers_initialized = true;
 }
 
-bool ComponentFormWidget::draw(const ComponentLibrary &library) {
+bool ComponentFormWidget::draw(const ComponentLibrary &library, const RequestOpenFile &dialogs) {
     initBuffersOnce();
     auto issues = m_model->validate(library);
     auto issue_for = [&](const std::string &key) -> const ValidationIssue * {
@@ -47,12 +47,9 @@ bool ComponentFormWidget::draw(const ComponentLibrary &library) {
                                       : m_model->sparamSourcePath().c_str());
         ImGui::SameLine();
         if (ImGui::Button("Browse...")) {
-            auto result = pfd::open_file("Select S-parameter file", "",
-                                         {"S-parameter Files",
-                                          "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"})
-                              .result();
-            if (!result.empty())
-                m_model->setSparamSourcePath(result[0]);
+            if (dialogs)
+                dialogs("Select S-parameter file",
+                        {"S-parameter Files", "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"});
         }
     }
 
@@ -114,12 +111,10 @@ bool ComponentFormWidget::draw(const ComponentLibrary &library) {
                                           : m_model->sparamSourcePath().c_str());
             ImGui::SameLine();
             if (ImGui::Button("Browse...")) {
-                auto result = pfd::open_file("Select S-parameter file", "",
-                                             {"S-parameter Files",
-                                              "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"})
-                                  .result();
-                if (!result.empty())
-                    m_model->setSparamSourcePath(result[0]);
+                if (dialogs)
+                    dialogs(
+                        "Select S-parameter file",
+                        {"S-parameter Files", "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"});
             }
             break;
         }
