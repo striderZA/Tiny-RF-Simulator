@@ -202,7 +202,7 @@ Application orchestration and UI for the simulator, including the app-bound proj
 - `tests/test_update_check.cpp` — version parsing (leading `v`, pre-release, build, malformed), comparison order, release-JSON parsing (valid, missing tag/URL, malformed), the four evaluation outcomes and their status lines, the missing-curl/wget message, and `UpdateChecker` start/poll/reset with an injected fetcher and a fetch failure.
 - `test_engine/ui_tests.cpp` — `check_for_updates_is_user_triggered` proves the checker starts Idle after frames (no automatic check), drives **Help > Check for Updates...**, asserts the stubbed newer release (`v99.0.0`, kept above every shipped version) shows the dialog with `v99.0.0 is available.`, closes it, asserts a failed fetch keeps the dialog with its reason, then drives **Help > About TRS...** and checks the About window opens and closes.
 - `tests/test_ui_font_controller.cpp` — size debounce (a drag rebuilds once, on release or after it holds still), the DPI-scaled size, repeated size changes keeping one font per slot, Default's reset, and (Windows) persistence, family-only migration, and the style, emphasis, and size fallbacks.
-- `tests/test_pfb_view_manager.cpp` (standalone `test_pfb_view_manager`): the title helper, and the drawn PFB Channels window titled by the engine id (`PFB Channels - PFB 10003`), with no window keyed by the list index.
+- `tests/test_pfb_view_manager.cpp` (pooled into `test_pool_app`): the title helper, and the drawn PFB Channels window titled by the engine id (`PFB Channels - PFB 10003`), with no window keyed by the list index.
 
 ## Child DOX Index
 *(none)*

@@ -356,7 +356,7 @@ TEST_CASE("a raised noise band does not supply a fundamental") {
     REQUIRE(model.result().tone_status == Im3Model::Status::NeedTwoTones);
 }
 
-TEST_CASE("mismatched or empty trace input measures nothing", "[im3]") {
+TEST_CASE("mismatched or empty trace input measures nothing for IM3", "[im3]") {
     const auto axis = uniformAxis(0.0, 100.0 * kMHz, 1.0 * kMHz);
 
     Im3Model model;
