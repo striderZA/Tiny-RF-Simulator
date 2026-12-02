@@ -100,6 +100,7 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
 
         ImGui::Indent(24.0f);
         for (const auto &trace : component.traces) {
+            ImGui::PushID(trace.index);
             ImGui::ColorButton("##trace_color", colorForSlot(trace.color_slot),
                                ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoAlpha,
                                ImVec2(12.0f, 12.0f));
@@ -107,6 +108,7 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
             bool trace_visible = trace.visible;
             if (ImGui::Checkbox(trace.label.c_str(), &trace_visible))
                 m_model.setParameterVisible(component.key, trace.index, trace_visible);
+            ImGui::PopID();
         }
         ImGui::Unindent(24.0f);
         ImGui::PopID();
