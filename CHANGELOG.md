@@ -2,7 +2,9 @@
 
 ### Fixed
 
-- **Graph selector bar is always reachable** — the graph-management bar at the top of the Node Editor no longer floats as a screen-anchored overlay that could vanish (it pinned itself to the editor window's rect even while another dock tab was selected, and a collapsed state could stop it drawing for the rest of the session). It now draws as an ordinary row of the Node Editor window above the canvas: it is visible exactly while the Node Editor is visible, panning the canvas cannot carry it away, and its widgets always receive mouse input.
+- **Spectrum Analyzer legend labels stay with their traces** — probing several points no longer lets the probe selection order decide which signal a legend entry names. Each trace's legend label and colour now follow its probe identity (node and output), so adding or removing a probe leaves the remaining entries naming their own traces instead of shifting onto another signal.
+
+- **Graph selector bar is always reachable** — the graph-management bar at the top of the Node Editor no longer floats as a screen-anchored overlay that could vanish (it pinned itself to the editor window's rect even while another dock tab was selected, and a collapsed state could stop drawing for the rest of the session). It now draws as an ordinary row of the Node Editor window above the canvas: it is visible exactly while the Node Editor is visible, panning the canvas cannot carry it away, and its widgets always receive mouse input.
 
 ## [0.33.1] - 2026-12-02
 

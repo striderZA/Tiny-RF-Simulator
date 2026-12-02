@@ -8,6 +8,7 @@
 #include "spectrum_analyzer_measurement.h"
 #include "spectrum_analyzer_peak_table.h"
 #include "view_manager.h"
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -102,6 +103,17 @@ class SpectrumAnalyzerWidget {
     };
     YAxisLimits lastYAxisLimits() const { return m_last_y_axis; }
 
+    // One drawn trace's legend. A trace is identified by its probe (node and output), not by
+    // its slot in the probe list, so its label and colour stay with it when another probe is
+    // added or removed. Test seam for the plot legend.
+    struct TraceLegendEntry {
+        SignalNode *node = nullptr;
+        std::string label;
+        int color_slot = 0; // index into the four trace colours
+        bool visible = true;
+    };
+    const std::vector<TraceLegendEntry> &legendEntries() const { return m_legend_entries; }
+
   private:
     SpectrumAnalyzerEngine &m_engine;
     const ViewManager &m_view_manager;
@@ -121,7 +133,11 @@ class SpectrumAnalyzerWidget {
     // raw Spectrum address so an OUT1/OUT2 probe pair cannot collide.
     std::unordered_map<const Spectrum *, PFBChannelizerEngine *> m_pfb_output0_map;
     std::unordered_map<const Spectrum *, ChannelSpectrumTranslation> m_pfb_display_specs;
-    std::vector<bool> m_trace_visible;  // Track visibility for each probe trace
+    // Trace view state keyed by stable identity, never by the probe-list slot: a probe's
+    // visibility and colour must survive another probe being added or removed.
+    std::unordered_map<SignalNode *, bool> m_trace_visible;
+    std::map<std::pair<SignalNode *, int>, int> m_trace_color_slots;
+    std::vector<TraceLegendEntry> m_legend_entries;
     std::vector<double> m_readout_dBm;  // readout trace of the last draw() (issue #292)
     std::vector<double> m_readout_axis; // combined axis of the last draw()
     PlotArea m_last_plot_area;
@@ -144,6 +160,14 @@ class SpectrumAnalyzerWidget {
     void prunePfbDisplaySpectra();
     std::vector<MeasurementProbeId> measurementProbeIds() const;
     const Spectrum *spectrumForProbeSlot(size_t slot) const;
+
+    // Stable trace identity helpers. A trace's identity is its probe (node and output), so
+    // lookup never depends on the probe-list slot, which shifts when a probe is removed.
+    int displayedOutputIndex(SignalNode *node) const;
+    int probeSlotForNode(SignalNode *node) const;
+    int colorSlotForProbe(SignalNode *node, int output_index);
+    bool traceVisible(SignalNode *node) const;
+    void rebuildLegendEntries(const std::vector<SignalNode *> &active_nodes);
 
     // Vertical space the marker controls, readout strip, and optional table need.
     float markerAreaReserve() const;
