@@ -7,6 +7,7 @@
 #include "app_agent_host.h"
 #include "circuit_runtime.h"
 #include "component_type_registry.h"
+#include "file_dialog_service.h"
 #include "graph_editor_actions.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -27,11 +28,13 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -178,7 +181,55 @@ struct AppFixture_test_agent_app : ImGuiFixture_test_agent_app {
     }
 };
 
+bool waitFor(const std::function<bool()> &predicate,
+             std::chrono::milliseconds timeout = std::chrono::milliseconds(2000)) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (predicate())
+            return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return predicate();
+}
+
+// A blocking-op backend standing in for a native dialog: the op returns the
+// chosen paths immediately, so service.busy() holds from the request until
+// the delivering pump() runs, all on this thread.
+class ImmediateFileDialogBackend : public FileDialogBackend {
+  public:
+    std::vector<std::string> openFile(const std::string &,
+                                      const std::vector<std::string> &) override {
+        return {"picked.rfsim"};
+    }
+    std::vector<std::string> saveFile(const std::string &, const std::vector<std::string> &,
+                                      const std::string &) override {
+        return {};
+    }
+};
+
 } // namespace
+TEST_CASE("AppAgentHost::appModalOpen() reports a native file dialog", "[agent_app]") {
+    AgentFixture fixture;
+    ImmediateFileDialogBackend backend;
+    FileDialogService service(std::make_unique<ImmediateFileDialogBackend>());
+    fixture.host.setFileDialogService(&service);
+
+    CHECK_FALSE(fixture.host.appModalOpen());
+    CHECK(service.requestOpenFile("Open Project", {"*.rfsim"}, [](std::vector<std::string>) {}));
+    CHECK(service.busy());
+    // The dialog is open: the host reports modal before any pump delivers.
+    CHECK(fixture.host.appModalOpen());
+
+    // Delivery clears both states. The immediate op may not have finished
+    // when the first pump runs, so pump until the result is delivered.
+    REQUIRE(waitFor([&] {
+        service.pump();
+        return !service.busy();
+    }));
+    CHECK_FALSE(service.busy());
+    CHECK_FALSE(fixture.host.appModalOpen());
+}
+
 TEST_CASE("AppAgentHost exposes only the existing component-library roots", "[agent_app]") {
     AgentFixture fixture;
 
