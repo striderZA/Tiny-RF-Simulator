@@ -107,6 +107,7 @@ add_library(app STATIC
     src/app.cpp
     src/file_dialog_service.cpp
     src/file_dialog_backend_pfd.cpp
+    src/open_url.cpp
     src/git_status.cpp
     src/app_agent_host.cpp
     src/agent_panel_widget.cpp
@@ -163,6 +164,9 @@ target_link_libraries(app
         simulator::test_flow
         common
 )
+if(WIN32)
+    target_link_libraries(app PRIVATE shell32)
+endif()
 
 # Capture git commit hash at configure time
 execute_process(COMMAND git log -1 --format=%h

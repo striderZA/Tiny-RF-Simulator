@@ -558,6 +558,8 @@ void RfSimulatorApp::load_window_states() {
     m_show_test_flow = m_state.loadBool("WindowState", "TestFlow", false);
     m_show_agent = m_state.loadBool("WindowState", "Agent", false);
     m_agent_server_enabled = m_state.loadBool("Agent", "ServerEnabled", false);
+    // The startup check is on unless Settings turned it off. SessionState persists this on Windows.
+    m_check_updates_on_startup = m_state.loadBool("Updates", "CheckOnStartup", true);
     // The recent-project list is session state like the panel toggles: it
     // survives a run (Windows only) and never enters the project file. A
     // missing key reads as "", which terminates the list below.
@@ -1264,9 +1266,43 @@ void RfSimulatorApp::drawUpdateCheck() {
         ImGui::SameLine();
         if (ImGui::Button("Close"))
             m_show_update_check = false;
-        ImGui::TextDisabled("The app never checks for updates unless you click Check for Updates.");
+        ImGui::TextDisabled("A check runs at startup unless View > Preferences turns that off.");
+        ImGui::TextDisabled("Otherwise a check happens only when you click Check for Updates.");
     }
     ImGui::End();
+}
+
+void RfSimulatorApp::startStartupUpdateCheckIfEnabled() {
+    // Once per launch: main() calls this after construction, and the flag keeps a second call from
+    // starting another fetch.
+    if (m_startup_update_check_started)
+        return;
+    m_startup_update_check_started = true;
+    if (!m_check_updates_on_startup)
+        return;
+    // Starts a detached worker and returns at once. A failure stays in the checker's result and
+    // shows nothing; the title bar notice appears only for a newer release.
+    m_update_checker.start();
+}
+
+void RfSimulatorApp::drawUpdateNotice(const std::string &text, const std::string &url) {
+    // The amber tone the Settings window uses for its notes.
+    constexpr ImVec4 kNoticeColor(1.0f, 0.75f, 0.35f, 1.0f);
+    ImGui::PushStyleColor(ImGuiCol_Text, kNoticeColor);
+    const bool clicked = ImGui::Selectable(text.c_str(), false, ImGuiSelectableFlags_None,
+                                           ImVec2(ImGui::CalcTextSize(text.c_str()).x, 0.0f));
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Open the release page: %s", url.c_str());
+    if (!clicked)
+        return;
+    if (!simulator::update_check::isReleasePageUrl(url)) {
+        LOG_WARN("Update notice: not opening %s, which is not a github.com release page",
+                 url.c_str());
+        return;
+    }
+    if (!m_open_release_page(url))
+        LOG_WARN("Update notice: could not open %s in a browser", url.c_str());
 }
 
 // The "X.Y.Z (hash)" label drawAbout() shows, for test assertions.
@@ -2328,8 +2364,19 @@ void RfSimulatorApp::draw_ui() {
     ImGuiIO &io = ImGui::GetIO();
     (void)io;
 
-    // Reaps a user-triggered update check without waiting on the worker.
+    // Reaps a check without waiting on the worker, then keeps the title bar notice in step with it.
     m_update_checker.poll();
+    const auto &update_result = m_update_checker.result();
+    if (update_result.outcome == simulator::update_check::Outcome::UpdateAvailable) {
+        // The notice offers only a link that the click would open.
+        if (simulator::update_check::isReleasePageUrl(update_result.release_url))
+            m_update_notice = simulator::update_check::ReleaseInfo{update_result.latest_tag,
+                                                                   update_result.release_url};
+        else
+            m_update_notice.reset();
+    } else if (update_result.outcome == simulator::update_check::Outcome::UpToDate) {
+        m_update_notice.reset();
+    }
 
     // Reset the unsaved dialog flag at the start of each frame.
     // The menu handlers below set it to true only when the project is dirty.
@@ -2496,6 +2543,10 @@ void RfSimulatorApp::draw_ui() {
             }
             if (ImGui::BeginMenu("Preferences")) {
                 ImGui::MenuItem("UI Font...", nullptr, &m_show_settings);
+                // Saved at once; it takes effect at the next start.
+                if (ImGui::MenuItem("Check for Updates at Startup", nullptr,
+                                    &m_check_updates_on_startup))
+                    m_state.saveBool("Updates", "CheckOnStartup", m_check_updates_on_startup);
                 ImGui::EndMenu(); // Preferences
             }
             ImGui::EndMenu(); // View
@@ -2543,7 +2594,7 @@ void RfSimulatorApp::draw_ui() {
             if (ImGui::MenuItem("Tutorial"))
                 requestTutorial();
             ImGui::Separator();
-            // Manual only: this is the single place a release check is started.
+            // Opens the window and starts a check. The startup check (main) also starts one.
             if (ImGui::MenuItem("Check for Updates...")) {
                 m_show_update_check = true;
                 m_update_checker.start();
@@ -2605,16 +2656,26 @@ void RfSimulatorApp::draw_ui() {
         if (const std::string_view git_hash = APP_GIT_HASH; !git_hash.empty())
             version_title += " (" + std::string(git_hash) + ")";
         const float version_width = measure_text(version_title);
+        // The build stamp and FPS keep their room. The notice takes the longest form that fits in
+        // what is left of the header row beside them, and is dropped when not even "Update" fits.
+        const float fixed_right_width = version_width + spacing + fps_width + spacing;
+        const std::string update_notice_text =
+            m_update_notice
+                ? simulator::update_check::updateNoticeLabel(
+                      *m_update_notice, available_width - fixed_right_width, spacing, measure_text)
+                : std::string();
+        const float notice_width =
+            update_notice_text.empty() ? 0.0f : measure_text(update_notice_text) + spacing;
         const auto &git_status = m_git_status_monitor.status();
-        const GitStatusHeaderLabels header_labels =
-            fitGitHeaderLabels(project_title, git_status, available_width,
-                               fps_width + spacing + version_width, spacing, measure_text);
+        const GitStatusHeaderLabels header_labels = fitGitHeaderLabels(
+            project_title, git_status, available_width,
+            fps_width + spacing + version_width + notice_width, spacing, measure_text);
         const std::string &visible_project_title = header_labels.project_title;
         const std::string &git_title = header_labels.git_title;
         const bool show_project_title = !visible_project_title.empty();
         const float gap_count = show_project_title ? 2.0f : 1.0f;
-        const float right_width = version_width + spacing + fps_width + measure_text(git_title) +
-                                  spacing * gap_count +
+        const float right_width = notice_width + version_width + spacing + fps_width +
+                                  measure_text(git_title) + spacing * gap_count +
                                   (show_project_title ? measure_text(visible_project_title) : 0.0f);
         // SameLine() adds the menu bar's group offset (its left padding) to the given
         // x, which would push the rightmost label past the bar's clip rect. Place the
@@ -2624,6 +2685,10 @@ void RfSimulatorApp::draw_ui() {
             ImGui::GetWindowPos().x + ImGui::GetWindowSize().x - ImGui::GetStyle().WindowPadding.x;
         ImGui::SetCursorScreenPos(
             ImVec2(std::max(line_pos.x, right_edge_x - right_width), line_pos.y));
+        if (!update_notice_text.empty()) {
+            drawUpdateNotice(update_notice_text, m_update_notice->html_url);
+            ImGui::SameLine();
+        }
         if (show_project_title) {
             ImGui::Text("%s", visible_project_title.c_str());
             if (visible_project_title != project_title && ImGui::IsItemHovered())
