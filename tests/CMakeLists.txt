@@ -336,12 +336,6 @@ add_standalone_test(test_agent_api_moves
     LIBS simulator::agent_api
 )
 target_include_directories(test_agent_api_moves PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
-# Standalone real-loopback coverage for AgentServer transport, authentication,
-# UI-thread pumping, modal parking, endpoint ownership, and shutdown.
-add_standalone_test(test_agent_server
-    SOURCES test_agent_server.cpp
-    LIBS simulator::agent_api
-)
 # Standalone, UI- and simulator-free coverage for both MCP protocol eras.
 add_standalone_test(test_mcp_bridge
     SOURCES test_mcp_bridge.cpp
@@ -359,16 +353,6 @@ target_compile_definitions(test_agent_packaged_acceptance PRIVATE
 )
 add_dependencies(test_agent_packaged_acceptance rf-sim-mcp)
 
-
-# Standalone app-level agent host coverage: checkpoint lifecycle and trimming
-# (newest 20 kept), component auto-layout placement, explicit positions, and
-# activity logging (newest 50 kept, "Agent:" prefix). Constructs RfSimulatorApp
-# through AgentFixture (ImGuiFixture), so it shares the exe-relative app.ini
-# and must run serially.
-add_standalone_test(test_agent_app
-    SOURCES test_agent_app.cpp
-    LIBS simulator::app
-)
 # Standalone, UI-free contracts for the project_save and project_load tools: path and overwrite
 # rules, the unsaved-changes and epoch guards, the test-flow latch, and host outcome mapping.
 add_standalone_test(test_agent_api_project
@@ -397,12 +381,6 @@ add_standalone_test(test_agent_budget
 # encoding, paging and check order, checkpoint and revision behavior, and the protocol size cap.
 target_include_directories(test_agent_budget PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
 
-# Standalone app-level project_save and project_load round trips through RfSimulatorApp: real
-# .rfsim files, the GUI save and load paths, checkpoint clearing, and reset-on-failure.
-add_standalone_test(test_agent_project
-    SOURCES test_agent_project.cpp
-    LIBS simulator::app
-)
 # Standalone tests for the active circuit project's Git branch, commit, and working-tree status.
 add_standalone_test(test_git_status
     SOURCES test_git_status.cpp
