@@ -260,10 +260,10 @@ bool configureNoSigPipe(NativeSocket socket, int &error_code) {
 }
 
 // Gives a socket FD_CLOEXEC when it could not be created that way, so tools
-// launched by the GUI cannot inherit it. Linux sockets are already close-on-exec
-// and Windows sockets are not inherited, so both need no step.
+// launched by the GUI cannot inherit it. Sockets created close-on-exec in one
+// step (Windows, AGENT_HAVE_ACCEPT4 platforms) need no step.
 bool markCloseOnExec(NativeSocket socket, int &error_code) {
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || AGENT_HAVE_ACCEPT4
     static_cast<void>(socket);
     static_cast<void>(error_code);
     return true;
@@ -609,7 +609,7 @@ std::optional<AgentChannel> AgentListener::accept(std::chrono::milliseconds time
 #else
         socklen_t peer_length = sizeof(peer_address);
 #endif
-#if defined(__linux__)
+#if AGENT_HAVE_ACCEPT4
         // accept4() creates the channel close-on-exec in one step.
         const NativeSocket accepted = ::accept4(
             listener, reinterpret_cast<sockaddr *>(&peer_address), &peer_length, SOCK_CLOEXEC);
