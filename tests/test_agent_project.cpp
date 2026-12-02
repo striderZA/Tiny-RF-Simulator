@@ -27,8 +27,8 @@ namespace {
 namespace fs = std::filesystem;
 using nlohmann::ordered_json;
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_agent_project {
+    ImGuiFixture_test_agent_project() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
@@ -39,14 +39,14 @@ struct ImGuiFixture {
         int height = 0;
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_agent_project() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
     }
 };
 
-struct ProjectFixture : ImGuiFixture {
+struct ProjectFixture : ImGuiFixture_test_agent_project {
     RfSimulatorApp app;
     fs::path temp_dir =
         fs::temp_directory_path() / ("agent_project_" + test_temp_paths::processTag());

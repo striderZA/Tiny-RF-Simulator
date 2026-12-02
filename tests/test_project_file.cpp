@@ -29,13 +29,13 @@ static std::string tempPath(const std::string &suffix = "") {
            std::to_string(s_temp_counter++) + suffix + ".rfsim";
 }
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_project_file {
+    ImGuiFixture_test_project_file() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_project_file() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -45,7 +45,7 @@ struct ImGuiFixture {
 // ---------------------------------------------------------------------------
 // 1 — Save the default app (2 components), reload, verify count
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Round-trip: empty project", "[project_file]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: empty project", "[project_file]") {
     auto path = tempPath();
     std::remove(path.c_str());
     {
@@ -66,8 +66,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Round-trip: empty project", "[project_file]") {
 // 2 — Create an actual link between the two default components, save, reload,
 //     verify the link survived.
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Round-trip: single generator and amplifier with link",
-                 "[project_file]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_file,
+                 "Round-trip: single generator and amplifier with link", "[project_file]") {
     auto path = tempPath();
     std::remove(path.c_str());
     {
@@ -98,7 +98,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Round-trip: single generator and amplifier with 
 // ---------------------------------------------------------------------------
 // 3 — newProject clears everything; save + reload stays empty
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Round-trip: zero components after newProject", "[project_file]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: zero components after newProject",
+                 "[project_file]") {
     auto path = tempPath();
     std::remove(path.c_str());
     {
@@ -118,7 +119,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Round-trip: zero components after newProject", "
 // ---------------------------------------------------------------------------
 // 4 — Discard via newProject clears dirty flag
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Discard clears dirty state", "[project_file]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Discard clears dirty state", "[project_file]") {
     {
         RfSimulatorApp app;
         REQUIRE(app.componentCount() == 2);
@@ -138,7 +139,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Discard clears dirty state", "[project_file]") {
 // ---------------------------------------------------------------------------
 // 5 — Save a dirty project, reload, verify content
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Discard then save round-trip", "[project_file]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Discard then save round-trip", "[project_file]") {
     auto path = tempPath();
     std::remove(path.c_str());
     {
@@ -163,7 +164,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Discard then save round-trip", "[project_file]")
 // ---------------------------------------------------------------------------
 // 6 — Loading garbage JSON doesn't crash and leaves a clean default project
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Load invalid JSON does not crash", "[project_file]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Load invalid JSON does not crash",
+                 "[project_file]") {
     auto path = tempPath();
     std::remove(path.c_str());
     {
@@ -182,7 +184,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Load invalid JSON does not crash", "[project_fil
 // 6b — Loading valid JSON with the wrong shape must not crash: either it loads
 //      as an empty project or it fails gracefully, leaving a usable app.
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Load empty object JSON is a valid empty project",
+TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Load empty object JSON is a valid empty project",
                  "[project_file]") {
     auto path = tempPath("_empty");
     std::remove(path.c_str());
@@ -198,7 +200,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Load empty object JSON is a valid empty project"
     std::remove(path.c_str());
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Load wrong-shape JSON fails gracefully, no crash",
+TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Load wrong-shape JSON fails gracefully, no crash",
                  "[project_file]") {
     SECTION("components is not an array") {
         auto path = tempPath("_comp5");
@@ -248,7 +250,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Load wrong-shape JSON fails gracefully, no crash
 // 7 — Add components with custom parameter values, save, reload, verify that
 //     every parameter survived the round-trip.
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Round-trip: parameter values survive save/load", "[project_file]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: parameter values survive save/load",
+                 "[project_file]") {
     auto path = tempPath();
     std::remove(path.c_str());
     {
@@ -313,7 +316,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Round-trip: parameter values survive save/load",
 // 8 — Create a group containing components, save, reload, verify the group
 //     (name, member count) survived.
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Round-trip: groups survive save/load", "[project_file]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: groups survive save/load",
+                 "[project_file]") {
     auto path = tempPath();
     std::remove(path.c_str());
     {
@@ -352,7 +356,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Round-trip: groups survive save/load", "[project
 // ---------------------------------------------------------------------------
 // 9 — Round-trip Attenuator, Combiner, and Equalizer with modified parameters
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Round-trip: Attenuator, Combiner, Equalizer", "[project_file]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: Attenuator, Combiner, Equalizer",
+                 "[project_file]") {
     auto path = tempPath();
     std::remove(path.c_str());
     {
@@ -399,7 +404,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Round-trip: Attenuator, Combiner, Equalizer", "[
 // ---------------------------------------------------------------------------
 // 10 — Save/load preserves amplifier P1dB
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Project save/load preserves amplifier P1dB", "[project][p1db]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Project save/load preserves amplifier P1dB",
+                 "[project][p1db]") {
     auto path = tempPath();
     std::filesystem::remove(path);
     {
@@ -430,8 +436,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Project save/load preserves amplifier P1dB", "[p
 // ---------------------------------------------------------------------------
 // 11 — Component positions survive save/load round-trip
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Round-trip: component positions survive save/load",
-                 "[project_file]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_file,
+                 "Round-trip: component positions survive save/load", "[project_file]") {
     auto path = tempPath();
     std::remove(path.c_str());
     {
@@ -478,8 +484,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Round-trip: component positions survive save/loa
 // ---------------------------------------------------------------------------
 // 12 — Default (unrendered) component positions are (0,0)
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Round-trip: default component positions are (0,0)",
-                 "[project_file]") {
+TEST_CASE_METHOD(ImGuiFixture_test_project_file,
+                 "Round-trip: default component positions are (0,0)", "[project_file]") {
     auto path = tempPath();
     std::remove(path.c_str());
     {
@@ -533,7 +539,8 @@ static std::string combinerSparamFixturePath() {
            "/component_data/splitters/mpd-0226ch/MPD-0226CH_CH_25C_F.s3p";
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Round-trip: S-param mode survives save/load (issue #56)",
+TEST_CASE_METHOD(ImGuiFixture_test_project_file,
+                 "Round-trip: S-param mode survives save/load (issue #56)",
                  "[project_file][sparam]") {
     auto path = tempPath();
     std::remove(path.c_str());
@@ -640,7 +647,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Round-trip: S-param mode survives save/load (iss
 // Round-trip: the singleton Network Analyzer instrument state (four sweep
 // params + Point A/B as {comp, port, is_output} pairs) survives save/load.
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Round-trip: Network Analyzer sweep params and probe points",
+TEST_CASE_METHOD(ImGuiFixture_test_project_file,
+                 "Round-trip: Network Analyzer sweep params and probe points",
                  "[project_file][network_analyzer]") {
     auto path = tempPath();
     std::remove(path.c_str());
@@ -686,7 +694,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Round-trip: Network Analyzer sweep params and pr
 // new project (pin ids are reallocated deterministically from the same base
 // counters on every reset()/load()).
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_project_file,
                  "Network Analyzer probe points clear when a project without them loads",
                  "[project_file][network_analyzer]") {
     auto path_with_points = tempPath();

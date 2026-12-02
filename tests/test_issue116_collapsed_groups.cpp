@@ -31,8 +31,8 @@
 
 namespace {
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_issue116_collapsed_groups {
+    ImGuiFixture_test_issue116_collapsed_groups() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
@@ -47,7 +47,7 @@ struct ImGuiFixture {
         int atlas_w = 0, atlas_h = 0;
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&atlas_pixels, &atlas_w, &atlas_h);
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_issue116_collapsed_groups() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -99,7 +99,7 @@ TEST_CASE("NodeGraphEngine rejects duplicate input links and cycles", "[issue116
 // ---------------------------------------------------------------------------
 // 1 & 2 — collapsed block rendering and cross-group links
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue116_collapsed_groups,
                  "Issue #116: collapsed blocks render and cross-group links are drawn",
                  "[issue116][widget]") {
     const auto *generator_factory = ComponentTypeRegistry::instance().find("generator");
@@ -207,7 +207,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 TEST_CASE_METHOD(
-    ImGuiFixture,
+    ImGuiFixture_test_issue116_collapsed_groups,
     "Issue #116: widget link requests commit only through callbacks and refresh boundaries",
     "[issue116][widget][actions]") {
     const auto *generator_factory = ComponentTypeRegistry::instance().find("generator");
@@ -270,7 +270,7 @@ TEST_CASE_METHOD(
 // ---------------------------------------------------------------------------
 // 3 & 4 — the app's link-creation callback enforces the policy
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue116_collapsed_groups,
                  "Issue #116: app rejects duplicate-input and cyclic links at creation",
                  "[issue116][app]") {
     RfSimulatorApp app;
@@ -299,7 +299,8 @@ TEST_CASE_METHOD(ImGuiFixture,
 // ---------------------------------------------------------------------------
 // 3 & 4 — a hand-edited project cannot smuggle in the same invalid links
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Issue #116: project load drops duplicate-input and cyclic links",
+TEST_CASE_METHOD(ImGuiFixture_test_issue116_collapsed_groups,
+                 "Issue #116: project load drops duplicate-input and cyclic links",
                  "[issue116][project]") {
     // Absolute temp path: this standalone executable runs with the source tree
     // as its CTest working directory, so a relative name would write into it.
@@ -347,7 +348,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Issue #116: project load drops duplicate-input a
 // frame, from the grid-position snapshot ProjectSerializer takes before the
 // members can be dropped from the imnodes pool
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue116_collapsed_groups,
                  "Issue #116: a loaded collapsed group renders from the loader snapshot",
                  "[issue116][project]") {
     // Absolute temp path: this standalone executable runs with the source tree

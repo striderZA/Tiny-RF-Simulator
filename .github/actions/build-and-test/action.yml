@@ -110,16 +110,26 @@ runs:
       env:
         FLOOR: ${{ inputs.mingw-test-case-floor }}
       run: |
-        # The MinGW-w64 toolchain silently drops TEST_CASEs registered beyond a
-        # ceiling in the main `tests` binary (see tests/AGENTS.md). Count the
-        # registered cases (each emits one indented tag line) and fail if the
-        # count falls below the verified floor, so a silent drop is caught here
-        # instead of shipping unrun tests. New coverage that must run on Windows
-        # goes in a standalone executable (e.g. test_signal_domain).
+        # The MinGW-w64 toolchain once silently dropped TEST_CASEs registered
+        # beyond a ceiling in the main `tests` binary; that ceiling no longer
+        # reproduces (verified 2026-12-01, GCC 16.2.0), and the standalone
+        # executables were consolidated into the pooled binaries. The check
+        # stays as a toolchain-regression guard over every app-wide Catch2
+        # binary: count the summary line of `--list-tests` per binary and fail
+        # if it falls below the verified floor, so a silent drop is caught
+        # here instead of shipping unrun tests. Bump the floors when coverage
+        # changes (see MINGW_TEST_CASE_FLOOR in release.yml for the tests.exe
+        # floor; the pooled floors come from the same verified counts).
         : "${FLOOR:?mingw-test-case-floor input is required on Windows}"
-        COUNT=$(build/bin/tests.exe --list-tests | grep -c '^      \[' || true)
-        echo "registered TEST_CASEs: $COUNT (expected >= $FLOOR)"
-        if [ "$COUNT" -lt "$FLOOR" ]; then
-          echo "ERROR: tests.exe registered $COUNT TEST_CASEs, below the verified floor of $FLOOR"
-          exit 1
-        fi
+        check_floor() {
+          local name=$1 floor=$2
+          local n=$(build/bin/$name.exe --list-tests | grep -oE '[0-9]+ test cases' | tail -1 | cut -d' ' -f1)
+          echo "$name registered TEST_CASEs: $n (expected >= $floor)"
+          if [ "$n" -lt "$floor" ]; then
+            echo "ERROR: $name registered $n TEST_CASEs, below the verified floor of $floor"
+            exit 1
+          fi
+        }
+        check_floor tests "$FLOOR"
+        check_floor test_pool_core 728
+        check_floor test_pool_app 551

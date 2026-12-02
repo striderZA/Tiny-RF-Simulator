@@ -1,10 +1,7 @@
 // Regression coverage for issue #48: wrong-typed but syntactically valid
 // project and component-library JSON must not escape load/discovery
-// boundaries, and valid sibling entries must be preserved.
-//
-// Standalone executable (not part of the main `tests` binary) because the
-// MinGW-w64 toolchain silently drops TEST_CASE registrations beyond a ceiling
-// in tests.exe; these cases must actually run on every CI platform.
+// boundaries, and valid sibling entries must be preserved. The cases run in the
+// test_project group on every CI platform.
 #include "amplifier_engine.h"
 #include "app.h"
 #include "component_library.h"
@@ -23,38 +20,39 @@
 
 namespace {
 
-struct TempTree {
+struct TempTree_test_issue48_json_loader {
     std::filesystem::path root;
-    ~TempTree() {
+    ~TempTree_test_issue48_json_loader() {
         std::error_code ec;
         std::filesystem::remove_all(root, ec);
     }
 };
 
-TempTree uniqueTempDirectory(std::string_view stem) {
+TempTree_test_issue48_json_loader uniqueTempDirectory(std::string_view stem) {
     static std::atomic<unsigned> sequence = 0;
-    TempTree tree{std::filesystem::temp_directory_path() /
-                  (std::string(stem) + "_" + std::to_string(++sequence))};
+    TempTree_test_issue48_json_loader tree{std::filesystem::temp_directory_path() /
+                                           (std::string(stem) + "_" + std::to_string(++sequence))};
     std::filesystem::create_directories(tree.root);
     return tree;
 }
 
 // RAII guard for individual temp files: removes the file on scope exit so an
 // assertion failure unwinding the test never leaks issue48_*.json.
-struct TempFile {
+struct TempFile_test_issue48_json_loader {
     std::filesystem::path path;
     operator const std::filesystem::path &() const { return path; }
     std::string string() const { return path.string(); }
-    ~TempFile() {
+    ~TempFile_test_issue48_json_loader() {
         std::error_code ec;
         std::filesystem::remove(path, ec);
     }
 };
 
-TempFile uniqueTempPath(std::string_view stem) {
+TempFile_test_issue48_json_loader uniqueTempPath(std::string_view stem) {
     static std::atomic<unsigned> sequence = 0;
-    return TempFile{std::filesystem::temp_directory_path() /
-                    (std::string(stem) + "_" + std::to_string(++sequence) + ".json")};
+    return TempFile_test_issue48_json_loader{
+        std::filesystem::temp_directory_path() /
+        (std::string(stem) + "_" + std::to_string(++sequence) + ".json")};
 }
 
 void writeText(const std::filesystem::path &path, std::string_view contents) {
@@ -66,22 +64,21 @@ void writeText(const std::filesystem::path &path, std::string_view contents) {
 
 } // namespace
 
-namespace {
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_issue48_json_loader {
+    ImGuiFixture_test_issue48_json_loader() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_issue48_json_loader() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
     }
 };
-} // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "Project loader skips malformed component and keeps valid siblings",
+TEST_CASE_METHOD(ImGuiFixture_test_issue48_json_loader,
+                 "Project loader skips malformed component and keeps valid siblings",
                  "[issue48][project]") {
     const auto path = uniqueTempPath("issue48_project");
     writeText(path, R"({
@@ -102,7 +99,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Project loader skips malformed component and kee
     REQUIRE(app.testComponents().byType<AmplifierEngine>().size() == 1);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue48_json_loader,
                  "Project loader rejects wrong-shaped top-level sections without throwing",
                  "[issue48][project]") {
     const auto path = uniqueTempPath("issue48_project_shape");
@@ -114,7 +111,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(app.componentCount() == 0);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue48_json_loader,
                  "Project loader skips malformed probe, network analyzer point, and group entries",
                  "[issue48][project]") {
     const auto path = uniqueTempPath("issue48_project_probe_na_group");
@@ -168,7 +165,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(!groups[0].collapsed);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Project loader rejects fractional and oversized integer fields",
+TEST_CASE_METHOD(ImGuiFixture_test_issue48_json_loader,
+                 "Project loader rejects fractional and oversized integer fields",
                  "[issue48][project]") {
     const auto path = uniqueTempPath("issue48_project_numeric");
     writeText(path, R"({
@@ -219,7 +217,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Project loader rejects fractional and oversized 
     REQUIRE(app.testGraphEngine().numGroups() == 0);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Project loader rolls back component whose nested params throw",
+TEST_CASE_METHOD(ImGuiFixture_test_issue48_json_loader,
+                 "Project loader rolls back component whose nested params throw",
                  "[issue48][project]") {
     // A component record whose nested 'params' content makes engine
     // deserialize() throw must be removed again: the partially created
@@ -257,7 +256,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Project loader rolls back component whose nested
     REQUIRE(probes[0] == gens[0]->outputPinId());
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Project loader resolves probes through skipped components",
+TEST_CASE_METHOD(ImGuiFixture_test_issue48_json_loader,
+                 "Project loader resolves probes through skipped components",
                  "[issue48][project]") {
     // Saved probe indices are component indices in the file, not positions in
     // the compacted registry: a skipped earlier record must not shift a later

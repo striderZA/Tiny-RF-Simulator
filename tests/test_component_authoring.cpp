@@ -1,9 +1,9 @@
-// Catch2 cases for the component-library authoring UI feature
+// Standalone Catch2 executable for the component-library authoring UI feature
 // (docs/superpowers/plans/2026-07-28-component-library-authoring-ui.md).
 //
-// Built in the test_component_library group, not in the main `tests` binary: see
-// tests/AGENTS.md (Test executable grouping and MinGW registration ceiling). Every new
-// TEST_CASE this plan adds (Tasks 1, 2, 3, 4) lives in that group.
+// Built in the test_component_library group rather than the main `tests` binary,
+// following the subsystem-group layout in tests/CMakeLists.txt. Every new TEST_CASE
+// this plan adds (Tasks 1, 2, 3, 4) lives in that group.
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>

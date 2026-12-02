@@ -74,20 +74,20 @@ std::string join(const std::vector<std::string> &parts) {
 }
 
 // A per-process library folder, removed when the test ends.
-class LibraryDir {
+class LibraryDir_test_rf_budget_stage {
   public:
-    LibraryDir()
+    LibraryDir_test_rf_budget_stage()
         : m_root(std::filesystem::temp_directory_path() /
                  ("rfsim_budget_stage_" + test_temp_paths::processTag() + "_" +
                   std::to_string(++s_count))) {
         std::filesystem::create_directories(m_root);
     }
-    ~LibraryDir() {
+    ~LibraryDir_test_rf_budget_stage() {
         std::error_code ec;
         std::filesystem::remove_all(m_root, ec);
     }
-    LibraryDir(const LibraryDir &) = delete;
-    LibraryDir &operator=(const LibraryDir &) = delete;
+    LibraryDir_test_rf_budget_stage(const LibraryDir_test_rf_budget_stage &) = delete;
+    LibraryDir_test_rf_budget_stage &operator=(const LibraryDir_test_rf_budget_stage &) = delete;
 
     void writeFile(const std::string &name, const std::string &text) const {
         std::ofstream out(m_root / name, std::ios::binary);
@@ -365,7 +365,7 @@ TEST_CASE("library S-parameter part matches the Network Analyzer point for point
 }
 
 TEST_CASE("library part whose file does not load has no values", "[rf_budget][stage]") {
-    LibraryDir dir;
+    LibraryDir_test_rf_budget_stage dir;
     dir.writeDefinition("missing.json",
                         amplifierDefinition("MISS-2", {{"gain_dB", 30.0}, {"nf_dB", 1.5}},
                                             nlohmann::json::array({{{"type", "s_parameters"},
@@ -392,7 +392,7 @@ TEST_CASE("library part whose file does not load has no values", "[rf_budget][st
 
 TEST_CASE("a library part whose engine params throw becomes a per-stage reason",
           "[rf_budget][stage]") {
-    LibraryDir dir;
+    LibraryDir_test_rf_budget_stage dir;
     // `enable_nonlinear` is an engine-state key the library schema does not type-check, so a
     // hand-written definition can carry a string and make deserialize() throw.
     dir.writeDefinition(
@@ -421,7 +421,7 @@ TEST_CASE("a library part whose engine params throw becomes a per-stage reason",
 }
 
 TEST_CASE("AMP intercept outside the file band has no OIP3 value", "[rf_budget][stage]") {
-    LibraryDir dir;
+    LibraryDir_test_rf_budget_stage dir;
     dir.writeFile("table.amp", "S RI R 50\nFREQ GHZ\n1.0 0.5 0.0 2.0 0.0 0.0 0.0 0.3 0.0\n"
                                "OIP3 dBm\nFREQ GHZ\n1.0 10.0\n1.3 20.0\n");
     dir.writeDefinition("amp.json",

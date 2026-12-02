@@ -25,8 +25,8 @@
 
 namespace {
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_spectrum_analyzer_levels {
+    ImGuiFixture_test_spectrum_analyzer_levels() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImGui::GetIO().DisplaySize = ImVec2(1280, 720);
@@ -36,7 +36,7 @@ struct ImGuiFixture {
         int atlas_h = 0;
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&atlas_pixels, &atlas_w, &atlas_h);
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_spectrum_analyzer_levels() {
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
     }
@@ -79,7 +79,7 @@ void drawBodyFrame(const char *title, const std::function<void()> &body) {
 }
 
 // One active node with a small frequency grid, so draw() reaches the plot.
-struct AnalyzerFixture : ImGuiFixture {
+struct AnalyzerFixture : ImGuiFixture_test_spectrum_analyzer_levels {
     AnalyzerFixture() {
         m_node.view_enabled = true;
         Spectrum &out = m_node.outputs.emplace_back();
@@ -116,8 +116,8 @@ TEST_CASE("the analyzer reference ceiling is +60 dBm and the shared cap stays +1
     CHECK_FALSE(levelAxisValid(-10.0, 0.0));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "the Ref field reaches 60 dBm and flags 61",
-                 "[spectrum_analyzer][levels]") {
+TEST_CASE_METHOD(ImGuiFixture_test_spectrum_analyzer_levels,
+                 "the Ref field reaches 60 dBm and flags 61", "[spectrum_analyzer][levels]") {
     ViewManager view;
     SpectrumAnalyzerEngine engine;
     SpectrumAnalyzerWidget widget(engine, view);
@@ -135,8 +135,8 @@ TEST_CASE_METHOD(ImGuiFixture, "the Ref field reaches 60 dBm and flags 61",
     CHECK(warningsAbout("Ref (dBm):") == above + 1);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "the Min level field keeps -174..+10 dBm",
-                 "[spectrum_analyzer][levels]") {
+TEST_CASE_METHOD(ImGuiFixture_test_spectrum_analyzer_levels,
+                 "the Min level field keeps -174..+10 dBm", "[spectrum_analyzer][levels]") {
     ViewManager view;
     SpectrumAnalyzerEngine engine;
     SpectrumAnalyzerWidget widget(engine, view);
@@ -174,8 +174,8 @@ TEST_CASE_METHOD(AnalyzerFixture, "a 60 dBm reference reaches the rendered plot 
     CHECK(levelAxisValid(axis.upper, axis.lower));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "tone amplitude fields still cap at MAX_POWER",
-                 "[spectrum_analyzer][levels]") {
+TEST_CASE_METHOD(ImGuiFixture_test_spectrum_analyzer_levels,
+                 "tone amplitude fields still cap at MAX_POWER", "[spectrum_analyzer][levels]") {
     NodeGraphEngine graph;
     SignalGeneratorEngine generator(1, graph);
     generator.addTone(100e6, MAX_REF_POWER_DBM);

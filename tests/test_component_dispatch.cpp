@@ -21,22 +21,21 @@
 #include <map>
 #include <string_view>
 
-namespace {
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_component_dispatch {
+    ImGuiFixture_test_component_dispatch() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_component_dispatch() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
     }
 };
-} // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "Adding an Equalizer marks the project dirty (issue #51)",
+TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
+                 "Adding an Equalizer marks the project dirty (issue #51)",
                  "[dispatch][regression]") {
     RfSimulatorApp app;
     REQUIRE(app.isDirty() == false);
@@ -51,7 +50,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Adding an Equalizer marks the project dirty (iss
     REQUIRE(app.isDirty() == true);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Every registry label_prefix maps to its kind", "[dispatch]") {
+TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
+                 "Every registry label_prefix maps to its kind", "[dispatch]") {
     RfSimulatorApp app;
     for (const auto *d : ComponentTypeRegistry::instance().all()) {
         REQUIRE(app.testGraphWidget().kindForLabel(d->label_prefix + " 1") == d->kind);
@@ -59,8 +59,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Every registry label_prefix maps to its kind", "
     REQUIRE(app.testGraphWidget().kindForLabel("UnknownThing 1") == NodeKind::Unknown);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "All 14 registry types round-trip through project save/load",
-                 "[dispatch]") {
+TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
+                 "All 14 registry types round-trip through project save/load", "[dispatch]") {
     const auto path = (std::filesystem::temp_directory_path() /
                        ("test_dispatch_all_types_" + test_temp_paths::processTag() + ".rfsim"))
                           .string();
@@ -81,8 +81,8 @@ TEST_CASE_METHOD(ImGuiFixture, "All 14 registry types round-trip through project
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Legacy .rfsim type strings still load (backward compat)",
-                 "[dispatch]") {
+TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
+                 "Legacy .rfsim type strings still load (backward compat)", "[dispatch]") {
     const auto path = (std::filesystem::temp_directory_path() /
                        ("test_dispatch_legacy_" + test_temp_paths::processTag() + ".rfsim"))
                           .string();
@@ -109,7 +109,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Legacy .rfsim type strings still load (backward 
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
                  "Every registry descriptor has create and draw_inspector (issue #51)",
                  "[dispatch]") {
     // Constructing the app runs InspectorPanel::registerDrawers(), which is
@@ -192,8 +192,8 @@ TEST_CASE("Registry rows, inspector drawers, and NodeKinds stay consistent", "[d
     }
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "kindForLabel resolves the longest matching label prefix",
-                 "[dispatch]") {
+TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
+                 "kindForLabel resolves the longest matching label prefix", "[dispatch]") {
     // Registered shortest-first on purpose: a first-match scan would return
     // Amplifier for the longer label, so this pins order-independence rather
     // than the current registration order of the real registry.
@@ -216,8 +216,8 @@ TEST_CASE_METHOD(ImGuiFixture, "kindForLabel resolves the longest matching label
     REQUIRE(reversed.kindForLabel("Amp 3") == NodeKind::Amplifier);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "kindForLabel separates the 1:2 and 2:1 SPDT prefixes",
-                 "[dispatch]") {
+TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
+                 "kindForLabel separates the 1:2 and 2:1 SPDT prefixes", "[dispatch]") {
     NodeGraphEngine engine;
     NodeGraphWidget widget(static_cast<const NodeGraphEngine &>(engine), {});
     widget.registerNodeKind("SPDT Switch", NodeKind::RFSwitchSPDT);

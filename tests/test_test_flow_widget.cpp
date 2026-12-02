@@ -7,10 +7,10 @@
 // run — and that a restoration failure is a latched, recoverable error instead
 // of a silently corrupted circuit.
 //
-// This lives in its own executable (not `test_engine/ui_tests.cpp`) because the
+// This lives in the test_flow_app group (not `test_engine/ui_tests.cpp`) because the
 // ImGui Test Engine registers all of its cases unconditionally with no argv
-// filter, so a failure there cannot be run in isolation; `add_standalone_test`
-// produces one CTest entry that runs on every CI leg. See tests/AGENTS.md.
+// filter, so a failure there cannot be run in isolation; the group produces one
+// CTest entry that runs on every CI leg. See tests/AGENTS.md.
 #include "adc_engine.h"
 #include "amplifier_engine.h"
 #include "app.h"
@@ -42,9 +42,8 @@
 #include <string_view>
 #include <vector>
 
-namespace {
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_test_flow_widget {
+    ImGuiFixture_test_test_flow_widget() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
@@ -59,13 +58,12 @@ struct ImGuiFixture {
         int atlas_h = 0;
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&atlas_pixels, &atlas_w, &atlas_h);
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_test_flow_widget() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
     }
 };
-} // namespace
 
 namespace {
 
@@ -108,9 +106,9 @@ void writeText(const fs::path &path, const std::string &text) {
     out << text;
 }
 
-struct ScopedRemove {
+struct ScopedRemove_test_test_flow_widget {
     fs::path path;
-    ~ScopedRemove() {
+    ~ScopedRemove_test_test_flow_widget() {
         std::error_code error;
         fs::remove(path, error);
     }
@@ -151,9 +149,9 @@ std::string singleValueFlowJson(int swept_component, int measured_component, dou
 // A component that accepts a swept value but throws when its own baseline is
 // written back — i.e. execution succeeds and only restoration fails, which is
 // the case the widget must survive without corrupting the circuit silently.
-class BaselineRejectingEngine final : public ComponentEngineBase {
+class BaselineRejectingEngine_test_test_flow_widget final : public ComponentEngineBase {
   public:
-    BaselineRejectingEngine(int id, NodeGraphEngine &graph, double baseline)
+    BaselineRejectingEngine_test_test_flow_widget(int id, NodeGraphEngine &graph, double baseline)
         : ComponentEngineBase(id, graph, "BaselineRejector", 0, 1), m_baseline(baseline),
           m_value(baseline) {}
 
@@ -181,9 +179,9 @@ class BaselineRejectingEngine final : public ComponentEngineBase {
 
 // A well-behaved neighbour, declared *after* the rejecting engine so its
 // successful restoration proves the restore loop continued past the failure.
-class TrackingEngine final : public ComponentEngineBase {
+class TrackingEngine_test_test_flow_widget final : public ComponentEngineBase {
   public:
-    TrackingEngine(int id, NodeGraphEngine &graph, double initial)
+    TrackingEngine_test_test_flow_widget(int id, NodeGraphEngine &graph, double initial)
         : ComponentEngineBase(id, graph, "Tracking", 0, 1), m_value(initial) {}
 
     std::string_view type_name() const override { return "tracking"; }
@@ -207,7 +205,7 @@ class TrackingEngine final : public ComponentEngineBase {
 } // namespace
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: a sweep leaves every component, link, and dirty flag unchanged",
                  "[test_flow][widget]") {
     RfSimulatorApp app;
@@ -224,7 +222,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 
     const fs::path path = uniqueTempPath("sweep");
     writeText(path, sweepFlowJson(generator.id(), amplifier.id()));
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     const std::vector<ComponentState> components_before = snapshotComponents(app.testComponents());
     const std::vector<std::array<int, 3>> links_before = snapshotLinks(app.testGraphEngine());
@@ -259,7 +257,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: an unresolvable flow fails with zero rows and stays runnable",
                  "[test_flow][widget][failure]") {
     RfSimulatorApp app;
@@ -274,7 +272,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // rows instead of leaving them on screen.
     const fs::path good_path = uniqueTempPath("good");
     writeText(good_path, sweepFlowJson(generator.id(), amplifier.id()));
-    ScopedRemove good_cleanup{good_path};
+    ScopedRemove_test_test_flow_widget good_cleanup{good_path};
     REQUIRE(widget.loadFlow(good_path.string()));
     REQUIRE(widget.run());
     REQUIRE(widget.result()->rows.size() == 3);
@@ -287,7 +285,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // in this circuit: the failure can only come from resolution.
     const fs::path missing_path = uniqueTempPath("missing");
     writeText(missing_path, sweepFlowJson(987654, amplifier.id()));
-    ScopedRemove missing_cleanup{missing_path};
+    ScopedRemove_test_test_flow_widget missing_cleanup{missing_path};
 
     REQUIRE(widget.loadFlow(missing_path.string()));
     // Selecting a flow clears the previous run's rows before parsing.
@@ -314,14 +312,15 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: malformed flow JSON is rejected and cannot run",
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: malformed flow JSON is rejected and cannot run",
                  "[test_flow][widget][failure]") {
     RfSimulatorApp app;
     TestFlowWidget &widget = app.testTestFlowWidget();
 
     const fs::path path = uniqueTempPath("malformed");
     writeText(path, "{\n  \"version\": 1,\n  \"measure\": [\n");
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     REQUIRE_FALSE(widget.loadFlow(path.string()));
     REQUIRE_FALSE(widget.loadState().ok);
@@ -333,7 +332,7 @@ TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: malformed flow JSON is rejected 
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: a failed restoration latches and refuses later runs",
                  "[test_flow][widget][restore]") {
     NodeGraphEngine graph;
@@ -343,15 +342,15 @@ TEST_CASE_METHOD(ImGuiFixture,
     constexpr double kRejectedBaseline = 1.0;
     constexpr int kRejectingId = 700;
     constexpr int kTrackingId = 701;
-    auto &rejecting =
-        components.add<BaselineRejectingEngine>(kRejectingId, graph, kRejectedBaseline);
-    auto &tracking = components.add<TrackingEngine>(kTrackingId, graph, 5.0);
+    auto &rejecting = components.add<BaselineRejectingEngine_test_test_flow_widget>(
+        kRejectingId, graph, kRejectedBaseline);
+    auto &tracking = components.add<TrackingEngine_test_test_flow_widget>(kTrackingId, graph, 5.0);
 
     const fs::path path = uniqueTempPath("restore");
     // The sweep value is accepted, so execution itself succeeds and the only
     // failure is the restoration of the rejecting component's baseline.
     writeText(path, singleValueFlowJson(kRejectingId, kTrackingId, 2.0));
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     TestFlowWidget widget(components, graph);
     REQUIRE(widget.loadFlow(path.string()));
@@ -379,7 +378,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // reload requirement — stay in the status.
     const fs::path second_path = uniqueTempPath("restore_second");
     writeText(second_path, singleValueFlowJson(kRejectingId, kTrackingId, 3.0));
-    ScopedRemove second_cleanup{second_path};
+    ScopedRemove_test_test_flow_widget second_cleanup{second_path};
     REQUIRE(widget.loadFlow(second_path.string()));
     REQUIRE(widget.selectedPath() == second_path.string());
     REQUIRE(widget.loadState().ok);
@@ -404,7 +403,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // still blocked.
     const fs::path invalid_path = uniqueTempPath("restore_invalid");
     writeText(invalid_path, "{ this is not a flow");
-    ScopedRemove invalid_cleanup{invalid_path};
+    ScopedRemove_test_test_flow_widget invalid_cleanup{invalid_path};
     REQUIRE_FALSE(widget.loadFlow(invalid_path.string()));
     REQUIRE_FALSE(widget.loadState().ok);
     REQUIRE(widget.statusMessage().find(widget.loadState().error.message) != std::string::npos);
@@ -524,7 +523,7 @@ TestFlowWidget::ButtonRects warmUpAndReadRects(TestFlowWidget &widget,
 } // namespace
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: the preview resolves flow ids to live components and ports",
                  "[test_flow][widget][panel]") {
     RfSimulatorApp app;
@@ -535,7 +534,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 
     const fs::path path = uniqueTempPath("preview");
     writeText(path, sweepFlowJson(generator.id(), amplifier.id(), 3));
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     TestFlowWidget &widget = app.testTestFlowWidget();
     REQUIRE(widget.loadFlow(path.string()));
@@ -578,7 +577,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // A flow with no conditions has exactly one row, not zero.
     const fs::path single_path = uniqueTempPath("no_condition");
     writeText(single_path, noConditionFlowJson(amplifier.id()));
-    ScopedRemove single_cleanup{single_path};
+    ScopedRemove_test_test_flow_widget single_cleanup{single_path};
     REQUIRE(widget.loadFlow(single_path.string()));
     REQUIRE(widget.preview().conditions.empty());
     REQUIRE(widget.preview().expected_rows == 1);
@@ -590,7 +589,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // predicts exactly that before the run.
     const fs::path two_path = uniqueTempPath("two_conditions");
     writeText(two_path, twoConditionFlowJson(generator.id(), amplifier.id()));
-    ScopedRemove two_cleanup{two_path};
+    ScopedRemove_test_test_flow_widget two_cleanup{two_path};
     REQUIRE(widget.loadFlow(two_path.string()));
     const TestFlowWidget::FlowPreview two = widget.preview();
     REQUIRE(two.conditions.size() == 2);
@@ -605,7 +604,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: the preview reports unresolvable ids and ports as not runnable",
                  "[test_flow][widget][panel][failure]") {
     RfSimulatorApp app;
@@ -619,7 +618,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // (1) A component id that exists nowhere in the circuit.
     const fs::path unknown_path = uniqueTempPath("preview_unknown");
     writeText(unknown_path, sweepFlowJson(987654, amplifier.id()));
-    ScopedRemove unknown_cleanup{unknown_path};
+    ScopedRemove_test_test_flow_widget unknown_cleanup{unknown_path};
     REQUIRE(widget.loadFlow(unknown_path.string()));
     const TestFlowWidget::FlowPreview unknown = widget.preview();
     REQUIRE(unknown.loaded);
@@ -635,7 +634,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(generator.graphNodeId() != generator.id());
     const fs::path node_path = uniqueTempPath("preview_node_id");
     writeText(node_path, sweepFlowJson(generator.graphNodeId(), amplifier.id()));
-    ScopedRemove node_cleanup{node_path};
+    ScopedRemove_test_test_flow_widget node_cleanup{node_path};
     REQUIRE(widget.loadFlow(node_path.string()));
     REQUIRE_FALSE(widget.preview().runnable);
     REQUIRE_FALSE(widget.preview().conditions[0].resolved);
@@ -643,7 +642,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // (3) An output port the component does not have.
     const fs::path port_path = uniqueTempPath("preview_port");
     writeText(port_path, sweepFlowJson(generator.id(), amplifier.id()));
-    ScopedRemove port_cleanup{port_path};
+    ScopedRemove_test_test_flow_widget port_cleanup{port_path};
     REQUIRE(widget.loadFlow(port_path.string()));
     REQUIRE(widget.preview().runnable);
     REQUIRE(widget.preview().measurements[0].port_resolved);
@@ -659,7 +658,7 @@ TEST_CASE_METHOD(ImGuiFixture,
             {"measure", nlohmann::json::array({measureJson(amplifier.id(), 7, "power_dBm")})}};
         writeText(bad_port_path, flow.dump(2));
     }
-    ScopedRemove bad_port_cleanup{bad_port_path};
+    ScopedRemove_test_test_flow_widget bad_port_cleanup{bad_port_path};
     REQUIRE(widget.loadFlow(bad_port_path.string()));
     const TestFlowWidget::FlowPreview bad_port = widget.preview();
     REQUIRE_FALSE(bad_port.runnable);
@@ -697,7 +696,7 @@ TEST_CASE("TestFlowWidget: the expected row count is a saturating product",
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: invalid and non-finite measurements render as N/A and stay null",
                  "[test_flow][widget][panel]") {
     MetricSample sample;
@@ -732,13 +731,13 @@ TEST_CASE_METHOD(ImGuiFixture,
     ComponentRegistry components(graph, view);
     constexpr int kSweptId = 810;
     constexpr int kProbeId = 811;
-    auto &swept = components.add<TrackingEngine>(kSweptId, graph, 1.0);
-    auto &probe = components.add<TrackingEngine>(kProbeId, graph, 2.0);
+    auto &swept = components.add<TrackingEngine_test_test_flow_widget>(kSweptId, graph, 1.0);
+    auto &probe = components.add<TrackingEngine_test_test_flow_widget>(kProbeId, graph, 2.0);
     graph.addLink(swept.outputPinId(), probe.inputPinId());
 
     const fs::path path = uniqueTempPath("invalid_metric");
     writeText(path, singleValueFlowJson(kSweptId, kProbeId, 2.0));
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     TestFlowWidget widget(components, graph);
     REQUIRE(widget.loadFlow(path.string()));
@@ -760,7 +759,8 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: export writes pretty JSON with a trailing newline",
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: export writes pretty JSON with a trailing newline",
                  "[test_flow][widget][panel][export]") {
     RfSimulatorApp app;
     SignalGeneratorEngine &generator =
@@ -770,13 +770,13 @@ TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: export writes pretty JSON with a
 
     const fs::path path = uniqueTempPath("export_flow");
     writeText(path, sweepFlowJson(generator.id(), amplifier.id(), 3));
-    ScopedRemove flow_cleanup{path};
+    ScopedRemove_test_test_flow_widget flow_cleanup{path};
 
     TestFlowWidget &widget = app.testTestFlowWidget();
 
     // Not run yet: nothing to export, and no file may be created.
     const fs::path early_path = uniqueTempPath("export_early");
-    ScopedRemove early_cleanup{early_path};
+    ScopedRemove_test_test_flow_widget early_cleanup{early_path};
     REQUIRE_FALSE(widget.exportResult(early_path.string()));
     REQUIRE_FALSE(fs::exists(early_path));
 
@@ -788,7 +788,7 @@ TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: export writes pretty JSON with a
     const std::uint64_t revision_before = app.projectRevision();
 
     const fs::path export_path = uniqueTempPath("export_results");
-    ScopedRemove export_cleanup{export_path};
+    ScopedRemove_test_test_flow_widget export_cleanup{export_path};
     REQUIRE(widget.exportResult(export_path.string()));
     REQUIRE(fs::exists(export_path));
     REQUIRE(readText(export_path) == widget.result()->toJson().dump(2) + "\n");
@@ -809,7 +809,7 @@ TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: export writes pretty JSON with a
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: a failed export keeps the result and reports the failure",
                  "[test_flow][widget][panel][export][failure]") {
     RfSimulatorApp app;
@@ -820,7 +820,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 
     const fs::path path = uniqueTempPath("export_failure_flow");
     writeText(path, sweepFlowJson(generator.id(), amplifier.id(), 3));
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     TestFlowWidget &widget = app.testTestFlowWidget();
     REQUIRE(widget.loadFlow(path.string()));
@@ -837,13 +837,13 @@ TEST_CASE_METHOD(ImGuiFixture,
 
     // The retry against a writable path still succeeds.
     const fs::path good_path = uniqueTempPath("export_retry");
-    ScopedRemove retry_cleanup{good_path};
+    ScopedRemove_test_test_flow_widget retry_cleanup{good_path};
     REQUIRE(widget.exportResult(good_path.string()));
     REQUIRE(readText(good_path) == widget.result()->toJson().dump(2) + "\n");
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: a circuit reload revalidates the selection it retains",
                  "[test_flow][widget][panel][restore]") {
     RfSimulatorApp app;
@@ -854,7 +854,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 
     const fs::path path = uniqueTempPath("reload");
     writeText(path, sweepFlowJson(generator.id(), amplifier.id(), 3));
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     TestFlowWidget &widget = app.testTestFlowWidget();
     REQUIRE(widget.loadFlow(path.string()));
@@ -891,8 +891,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     // original engine ids are gone for good.
     const fs::path second_flow = uniqueTempPath("reload_second_flow");
     const fs::path project_path = uniqueTempPath("reload_project");
-    ScopedRemove second_flow_cleanup{second_flow};
-    ScopedRemove project_cleanup{project_path};
+    ScopedRemove_test_test_flow_widget second_flow_cleanup{second_flow};
+    ScopedRemove_test_test_flow_widget project_cleanup{project_path};
 
     auto &second_generator =
         static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 900));
@@ -945,7 +945,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: a failed load only clears the latch when it resets the circuit",
                  "[test_flow][widget][panel][restore]") {
     RfSimulatorApp app;
@@ -957,8 +957,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     TestFlowWidget &widget = app.testTestFlowWidget();
     const fs::path flow_path = uniqueTempPath("failed_load_flow");
     const fs::path project_path = uniqueTempPath("failed_load_project");
-    ScopedRemove flow_cleanup{flow_path};
-    ScopedRemove project_cleanup{project_path};
+    ScopedRemove_test_test_flow_widget flow_cleanup{flow_path};
+    ScopedRemove_test_test_flow_widget project_cleanup{project_path};
     writeText(flow_path, sweepFlowJson(generator.id(), amplifier.id(), 3));
     REQUIRE(widget.loadFlow(flow_path.string()));
     REQUIRE(widget.run());
@@ -975,7 +975,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // (`lastLoadReset() == false`). Nothing was replaced, so the stale result,
     // the selection, and the save target all survive.
     const fs::path pre_reset_path = uniqueTempPath("failed_load_pre_reset");
-    ScopedRemove pre_reset_cleanup{pre_reset_path};
+    ScopedRemove_test_test_flow_widget pre_reset_cleanup{pre_reset_path};
     writeText(pre_reset_path, R"({"window_state": {"log": 5}})");
     const size_t live_components = app.testComponents().size();
 
@@ -991,18 +991,20 @@ TEST_CASE_METHOD(ImGuiFixture,
     constexpr double kRejectedBaseline = 1.0;
     constexpr int kRejectingId = 950;
     constexpr int kMeasuredId = 951;
-    auto &rejecting = static_cast<BaselineRejectingEngine &>(*app.testCreateComponent(
-        [kRejectedBaseline](ComponentRegistry &components, NodeGraphEngine &graph, int id) {
-            return static_cast<IComponentEngine *>(
-                &components.add<BaselineRejectingEngine>(id, graph, kRejectedBaseline));
-        },
-        kRejectingId));
+    auto &rejecting =
+        static_cast<BaselineRejectingEngine_test_test_flow_widget &>(*app.testCreateComponent(
+            [kRejectedBaseline](ComponentRegistry &components, NodeGraphEngine &graph, int id) {
+                return static_cast<IComponentEngine *>(
+                    &components.add<BaselineRejectingEngine_test_test_flow_widget>(
+                        id, graph, kRejectedBaseline));
+            },
+            kRejectingId));
     AmplifierEngine &measured =
         static_cast<AmplifierEngine &>(*app.testCreateComponent("amplifier", kMeasuredId));
     REQUIRE(app.testConnectLink(rejecting.outputPinId(), measured.inputPinId()).has_value());
 
     const fs::path rejecting_flow = uniqueTempPath("failed_load_rejecting_flow");
-    ScopedRemove rejecting_cleanup{rejecting_flow};
+    ScopedRemove_test_test_flow_widget rejecting_cleanup{rejecting_flow};
     writeText(rejecting_flow, singleValueFlowJson(kRejectingId, kMeasuredId, 2.0));
     REQUIRE(widget.loadFlow(rejecting_flow.string()));
     REQUIRE_FALSE(widget.run());
@@ -1022,7 +1024,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // (`lastLoadReset() == true`). That *is* a circuit reload, so the latch and
     // its notice go with the circuit they describe.
     const fs::path reset_path = uniqueTempPath("failed_load_reset");
-    ScopedRemove reset_cleanup{reset_path};
+    ScopedRemove_test_test_flow_widget reset_cleanup{reset_path};
     writeText(reset_path, R"({"components": 5})");
 
     app.loadProject(reset_path.string());
@@ -1040,7 +1042,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: draw only invokes a callback for its clicked button",
                  "[test_flow][widget][panel][draw]") {
     RfSimulatorApp app;
@@ -1077,7 +1079,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // (an enabled click would have produced the ComponentNotFound result).
     const fs::path unknown_path = uniqueTempPath("draw_unknown");
     writeText(unknown_path, sweepFlowJson(987654, amplifier.id()));
-    ScopedRemove unknown_cleanup{unknown_path};
+    ScopedRemove_test_test_flow_widget unknown_cleanup{unknown_path};
     REQUIRE(widget.loadFlow(unknown_path.string()));
     REQUIRE_FALSE(widget.preview().runnable);
     const TestFlowWidget::ButtonRects unresolved_rects =
@@ -1089,7 +1091,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // callback; Run itself stays wired to the model.
     const fs::path good_path = uniqueTempPath("draw_good");
     writeText(good_path, sweepFlowJson(generator.id(), amplifier.id(), 3));
-    ScopedRemove good_cleanup{good_path};
+    ScopedRemove_test_test_flow_widget good_cleanup{good_path};
     REQUIRE(widget.loadFlow(good_path.string()));
     const TestFlowWidget::ButtonRects runnable_rects =
         warmUpAndReadRects(widget, open_dialog, export_dialog);
@@ -1122,7 +1124,7 @@ long long frameCost(TestFlowWidget &widget, int frames) {
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: the pre-flight rejects a condition path the circuit cannot apply",
                  "[test_flow][widget][panel][failure]") {
     RfSimulatorApp app;
@@ -1143,7 +1145,7 @@ TEST_CASE_METHOD(ImGuiFixture,
         {"measure", nlohmann::json::array({measureJson(amplifier.id(), 0, "power_dBm")})}};
     const fs::path path = uniqueTempPath("preflight_bad_path");
     writeText(path, flow.dump(2));
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     TestFlowWidget &widget = app.testTestFlowWidget();
     REQUIRE(widget.loadFlow(path.string()));
@@ -1177,7 +1179,8 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: the pre-flight checks every value of a condition",
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: the pre-flight checks every value of a condition",
                  "[test_flow][widget][panel][failure]") {
     NodeGraphEngine graph;
     ViewManager view;
@@ -1185,7 +1188,7 @@ TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: the pre-flight checks every valu
     constexpr int kAdcId = 820;
     constexpr int kProbeId = 821;
     components.add<AdcEngine>(kAdcId, graph);
-    components.add<TrackingEngine>(kProbeId, graph, 1.0);
+    components.add<TrackingEngine_test_test_flow_widget>(kProbeId, graph, 1.0);
 
     // The ADC's `decimation` slot is an integer, and the fractional value sits
     // between two acceptable ones: only a pre-flight that scans the whole list
@@ -1199,7 +1202,7 @@ TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: the pre-flight checks every valu
         {"measure", nlohmann::json::array({measureJson(kProbeId, 0, "power_dBm")})}};
     const fs::path path = uniqueTempPath("preflight_middle");
     writeText(path, flow.dump(2));
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     TestFlowWidget widget(components, graph);
     REQUIRE(widget.loadFlow(path.string()));
@@ -1216,7 +1219,7 @@ TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: the pre-flight checks every valu
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: a sweep above the row limit is refused before it runs",
                  "[test_flow][widget][panel][failure]") {
     NodeGraphEngine graph;
@@ -1224,8 +1227,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     ComponentRegistry components(graph, view);
     constexpr int kFirstId = 830;
     constexpr int kSecondId = 831;
-    auto &first = components.add<TrackingEngine>(kFirstId, graph, 1.0);
-    auto &second = components.add<TrackingEngine>(kSecondId, graph, 2.0);
+    auto &first = components.add<TrackingEngine_test_test_flow_widget>(kFirstId, graph, 1.0);
+    auto &second = components.add<TrackingEngine_test_test_flow_widget>(kSecondId, graph, 2.0);
     graph.addLink(first.outputPinId(), second.inputPinId());
 
     // 150 x 150 = 22500 rows, above the panel's budget: the cartesian product
@@ -1243,7 +1246,7 @@ TEST_CASE_METHOD(ImGuiFixture,
         {"measure", nlohmann::json::array({measureJson(kSecondId, 0, "power_dBm")})}};
     const fs::path path = uniqueTempPath("preflight_oversized");
     writeText(path, flow.dump(2));
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     TestFlowWidget widget(components, graph);
     REQUIRE(widget.loadFlow(path.string()));
@@ -1281,7 +1284,7 @@ TEST_CASE_METHOD(ImGuiFixture,
         {"measure", nlohmann::json::array({measureJson(kSecondId, 0, "power_dBm")})}};
     const fs::path ok_path = uniqueTempPath("preflight_at_limit");
     writeText(ok_path, ok_flow.dump(2));
-    ScopedRemove ok_cleanup{ok_path};
+    ScopedRemove_test_test_flow_widget ok_cleanup{ok_path};
     REQUIRE(widget.loadFlow(ok_path.string()));
     REQUIRE(widget.preview().expected_rows == 100 * 100);
     REQUIRE(widget.preview().runnable);
@@ -1290,7 +1293,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: the exhaustive pre-flight stays cheap enough to run per frame",
                  "[test_flow][widget][panel][draw]") {
     NodeGraphEngine graph;
@@ -1298,8 +1301,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     ComponentRegistry components(graph, view);
     constexpr int kFirstId = 850;
     constexpr int kSecondId = 851;
-    components.add<TrackingEngine>(kFirstId, graph, 1.0);
-    components.add<TrackingEngine>(kSecondId, graph, 2.0);
+    components.add<TrackingEngine_test_test_flow_widget>(kFirstId, graph, 1.0);
+    components.add<TrackingEngine_test_test_flow_widget>(kSecondId, graph, 2.0);
 
     // The largest sweep the run budget allows: one condition, 10000 values. The
     // pre-flight checks every one of them on every frame it is drawn, which is
@@ -1315,7 +1318,7 @@ TEST_CASE_METHOD(ImGuiFixture,
         {"measure", nlohmann::json::array({measureJson(kSecondId, 0, "power_dBm")})}};
     const fs::path path = uniqueTempPath("preflight_cost");
     writeText(path, flow.dump(2));
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     TestFlowWidget widget(components, graph);
     const long long idle_us = frameCost(widget, 10);
@@ -1333,7 +1336,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: the results table stays bounded as the result grows",
                  "[test_flow][widget][panel][draw]") {
     NodeGraphEngine graph;
@@ -1341,8 +1344,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     ComponentRegistry components(graph, view);
     constexpr int kFirstId = 840;
     constexpr int kSecondId = 841;
-    auto &first = components.add<TrackingEngine>(kFirstId, graph, 1.0);
-    auto &second = components.add<TrackingEngine>(kSecondId, graph, 2.0);
+    auto &first = components.add<TrackingEngine_test_test_flow_widget>(kFirstId, graph, 1.0);
+    auto &second = components.add<TrackingEngine_test_test_flow_widget>(kSecondId, graph, 2.0);
     graph.addLink(first.outputPinId(), second.inputPinId());
 
     // 100 x 100 = 10000 rows, the panel's whole budget. Cheap engines keep the
@@ -1363,7 +1366,7 @@ TEST_CASE_METHOD(ImGuiFixture,
         {"measure", nlohmann::json::array({measureJson(kSecondId, 0, "power_dBm")})}};
     const fs::path path = uniqueTempPath("table_bound");
     writeText(path, flow.dump(2));
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     TestFlowWidget widget(components, graph);
     REQUIRE(widget.loadFlow(path.string()));
@@ -1442,7 +1445,7 @@ std::string mistypedKeyFlowJson(int component) {
 } // namespace
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: a flow scaffolded from the circuit saves and loads back",
                  "[test_flow][widget][panel][authoring]") {
     RfSimulatorApp app;
@@ -1505,7 +1508,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // Saving writes it and reads it straight back: the panel then holds the
     // file's own contents and the draft is gone.
     const fs::path path = uniqueTempPath("scaffold_save");
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
     REQUIRE(widget.saveFlow(path.string()));
     REQUIRE_FALSE(widget.draftActive());
     REQUIRE(widget.selectedPath() == path.string());
@@ -1540,7 +1543,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: an authored condition is refused where the harness would refuse",
                  "[test_flow][widget][panel][authoring][failure]") {
     NodeGraphEngine graph;
@@ -1651,14 +1654,14 @@ TEST_CASE_METHOD(ImGuiFixture,
     // file, so the panel refuses to write one.
     REQUIRE(widget.removeMeasurement(0));
     const fs::path unsaved = uniqueTempPath("no_measure");
-    ScopedRemove cleanup{unsaved};
+    ScopedRemove_test_test_flow_widget cleanup{unsaved};
     REQUIRE_FALSE(widget.saveFlow(unsaved.string()));
     REQUIRE(widget.statusMessage().find("at least one measurement") != std::string::npos);
     REQUIRE_FALSE(fs::exists(unsaved));
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: the form seeds the current value and the draft is what runs",
                  "[test_flow][widget][panel][authoring]") {
     NodeGraphEngine graph;
@@ -1732,7 +1735,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     // the keys the engine does expose (issue #155 item 1). The draft this load
     // replaces is unsaved work, and the status says it was discarded.
     const fs::path typo_path = uniqueTempPath("hint_path");
-    ScopedRemove typo_cleanup{typo_path};
+    ScopedRemove_test_test_flow_widget typo_cleanup{typo_path};
     writeText(typo_path, mistypedKeyFlowJson(kSlotId));
     REQUIRE(widget.loadFlow(typo_path.string()));
     REQUIRE_FALSE(widget.draftActive());
@@ -1748,7 +1751,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: reload re-reads the selected file and drops the draft",
                  "[test_flow][widget][panel][authoring]") {
     NodeGraphEngine graph;
@@ -1759,7 +1762,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 
     TestFlowWidget widget(components, graph);
     const fs::path path = uniqueTempPath("reload");
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     // Nothing selected: reload says so instead of clearing the panel.
     REQUIRE_FALSE(widget.reloadFlow());
@@ -1796,7 +1799,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: a circuit reload keeps the draft and revalidates it",
                  "[test_flow][widget][panel][authoring][restore]") {
     NodeGraphEngine graph;
@@ -1831,7 +1834,8 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: a scaffold needs something to measure",
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: a scaffold needs something to measure",
                  "[test_flow][widget][panel][authoring][failure]") {
     NodeGraphEngine graph;
     ViewManager view;
@@ -1847,14 +1851,15 @@ TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: a scaffold needs something to me
     // With no flow at all, the flow actions say why rather than doing something.
     REQUIRE_FALSE(widget.run());
     const fs::path path = uniqueTempPath("empty_save");
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
     REQUIRE_FALSE(widget.saveFlow(path.string()));
     REQUIRE(widget.statusMessage().find("no flow to write") != std::string::npos);
     REQUIRE_FALSE(fs::exists(path));
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: a refused edit never creates a draft",
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: a refused edit never creates a draft",
                  "[test_flow][widget][panel][authoring][failure]") {
     NodeGraphEngine graph;
     ViewManager view;
@@ -1863,7 +1868,7 @@ TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: a refused edit never creates a d
     components.add<IntegerSlotEngine>(kSlotId, graph);
 
     const fs::path path = uniqueTempPath("refusal_no_draft");
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
     writeText(path, countFlowJson(kSlotId, {1.0, 2.0}));
 
     TestFlowWidget widget(components, graph);
@@ -1894,7 +1899,8 @@ TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: a refused edit never creates a d
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: a long value list survives the form round trip",
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: a long value list survives the form round trip",
                  "[test_flow][widget][panel][authoring]") {
     NodeGraphEngine graph;
     ViewManager view;
@@ -1903,7 +1909,7 @@ TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: a long value list survives the f
     components.add<IntegerSlotEngine>(kSlotId, graph);
 
     const fs::path path = uniqueTempPath("long_values");
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
 
     // Two hundred values format to ~900 characters. The field renders through a
     // buffer sized from the model text; a fixed 256-byte buffer used to truncate
@@ -1941,7 +1947,8 @@ TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: a long value list survives the f
 }
 
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: the authoring buttons drive their own actions",
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: the authoring buttons drive their own actions",
                  "[test_flow][widget][panel][authoring][draw]") {
     RfSimulatorApp app;
     SignalGeneratorEngine &generator =
@@ -1981,7 +1988,7 @@ TEST_CASE_METHOD(ImGuiFixture, "TestFlowWidget: the authoring buttons drive thei
     // Reload re-reads the selected file: a hand edit is picked up by the click
     // alone, with no open dialog and no re-picking.
     const fs::path path = uniqueTempPath("authoring_reload");
-    ScopedRemove cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup{path};
     writeText(path, sweepFlowJson(generator.id(), amplifier.id(), 3));
     REQUIRE(widget.loadFlow(path.string()));
     REQUIRE(widget.preview().expected_rows == 3);

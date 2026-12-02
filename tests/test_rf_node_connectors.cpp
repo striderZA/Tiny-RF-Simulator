@@ -18,8 +18,8 @@ constexpr float kNodeWidth = 112.0f;    // 96 px body plus 8 px ImNodes padding 
 constexpr float kBodyH = 64.0f;         // RF body height, split into equal connector slots
 constexpr float kPointTolerance = 0.5f; // px, sub-pixel layout rounding
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_rf_node_connectors {
+    ImGuiFixture_test_rf_node_connectors() {
         ImGui::CreateContext();
         ImNodes::CreateContext();
         ImGui::GetIO().DisplaySize = ImVec2(1200.0f, 800.0f);
@@ -29,7 +29,7 @@ struct ImGuiFixture {
         int w = 0, h = 0;
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_rf_node_connectors() {
         ImNodes::DestroyContext();
         ImGui::DestroyContext();
     }
@@ -66,7 +66,7 @@ anchorFor(const std::vector<NodeGraphWidget::ConnectorAnchor> &anchors, int pin_
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
                  "Single connectors sit on the body axis and hit-test at their points",
                  "[node_graph][rf_node][connectors]") {
     NodeGraphEngine engine;
@@ -107,7 +107,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     }
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Two connectors on one side split the body height evenly",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
+                 "Two connectors on one side split the body height evenly",
                  "[node_graph][rf_node][connectors]") {
     NodeGraphEngine engine;
     const int splitter = engine.addNode("Splitter", nullptr, 1, 2);
@@ -153,7 +154,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Two connectors on one side split the body height
 // kConnectorStripWidth is the 24 px strip less the 2 px inset, as in the widget.
 constexpr float kConnectorStripWidth = 22.0f;
 
-TEST_CASE_METHOD(ImGuiFixture, "RF switch pin labels are drawn in full beside the symbol",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
+                 "RF switch pin labels are drawn in full beside the symbol",
                  "[node_graph][rf_node][connectors]") {
     NodeGraphEngine engine;
     const int sw = engine.addNode("SPDT Switch", nullptr, 1, 2);
@@ -180,7 +182,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF switch pin labels are drawn in full beside th
     }
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Unlabelled connectors show IN and OUT, and long labels are trimmed",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
+                 "Unlabelled connectors show IN and OUT, and long labels are trimmed",
                  "[node_graph][rf_node][connectors]") {
     NodeGraphEngine engine;
     const int amp = engine.addNode("Amplifier", nullptr, 1, 1);

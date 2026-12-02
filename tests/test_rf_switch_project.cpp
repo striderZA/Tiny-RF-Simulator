@@ -7,7 +7,7 @@
 // assertions' intent but exercises the real save/load path.
 //
 // A standalone executable rather than a case in the main `tests` binary:
-// MinGW-w64 silently drops TEST_CASEs registered past that binary's ceiling,
+// the suite pins the include surface its guard asserts,
 // and CI guards that binary's registration floor (see tests/CMakeLists.txt).
 #include "app.h"
 #include "attenuator_engine.h"
@@ -25,22 +25,21 @@
 
 using Catch::Approx;
 
-namespace {
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_rf_switch_project {
+    ImGuiFixture_test_rf_switch_project() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_rf_switch_project() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
     }
 };
-} // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "Round-trip: SPDT switch params and its T2 link survive save/load",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_switch_project,
+                 "Round-trip: SPDT switch params and its T2 link survive save/load",
                  "[project_file][rf_switch]") {
     // Absolute temp path: this standalone executable runs with the source tree
     // as its CTest working directory, so a relative name would write into it.

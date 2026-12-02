@@ -6,9 +6,8 @@
 // result; successful saves still adopt the path, clear dirty state, and
 // round-trip.
 //
-// Standalone executable (not part of the main `tests` binary) because the
-// MinGW-w64 toolchain silently drops TEST_CASE registrations beyond a ceiling
-// in tests.exe; these cases must actually run on every CI platform.
+// Built in the test_project group, not the main `tests` binary; these cases must
+// actually run on every CI platform.
 #include "app.h"
 #include "imgui.h"
 #include "imnodes.h"
@@ -22,13 +21,13 @@ namespace fs = std::filesystem;
 
 namespace {
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_issue77_save_failure {
+    ImGuiFixture_test_issue77_save_failure() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_issue77_save_failure() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -37,20 +36,20 @@ struct ImGuiFixture {
 
 // RAII guard for temp project files: removes the file on scope exit so an
 // assertion failure unwinding the test never leaks issue77_*.rfsim.
-struct TempFile {
+struct TempFile_test_issue77_save_failure {
     fs::path path;
     std::string str() const { return path.string(); }
-    ~TempFile() {
+    ~TempFile_test_issue77_save_failure() {
         std::error_code ec;
         fs::remove(path, ec);
     }
 };
 
 // Unique temp path per call so parallel test processes don't collide.
-TempFile uniqueTempFile(const char *stem) {
+TempFile_test_issue77_save_failure uniqueTempFile(const char *stem) {
     static unsigned sequence = 0;
-    return TempFile{fs::temp_directory_path() /
-                    (std::string(stem) + std::to_string(++sequence) + ".rfsim")};
+    return TempFile_test_issue77_save_failure{
+        fs::temp_directory_path() / (std::string(stem) + std::to_string(++sequence) + ".rfsim")};
 }
 
 // A path whose parent directory does not exist: opening the ofstream fails on
@@ -66,7 +65,8 @@ fs::path unwritablePath(const char *stem) {
 // ---------------------------------------------------------------------------
 // Failed save: project stays dirty and the current path is preserved.
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Failed save keeps project dirty and preserves the current path",
+TEST_CASE_METHOD(ImGuiFixture_test_issue77_save_failure,
+                 "Failed save keeps project dirty and preserves the current path",
                  "[issue77][project]") {
     const auto good = uniqueTempFile("issue77_good");
     const auto good2 = uniqueTempFile("issue77_good2");
@@ -97,8 +97,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Failed save keeps project dirty and preserves th
 // Successful save after a failed save still round-trips: the failure handling
 // must not disturb the success path (the retried write loads back cleanly).
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Successful save after a failed save still round-trips",
-                 "[issue77][project]") {
+TEST_CASE_METHOD(ImGuiFixture_test_issue77_save_failure,
+                 "Successful save after a failed save still round-trips", "[issue77][project]") {
     const auto good = uniqueTempFile("issue77_good3");
     const auto bad = unwritablePath("issue77_missing_parent_c");
     {
@@ -128,7 +128,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Successful save after a failed save still round-
 // the project stays dirty, so Ctrl+S keeps offering the dialog instead of
 // silently retargeting a path that was never written.
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue77_save_failure,
                  "Failed save without a current path leaves the project dirty and untitled",
                  "[issue77][project]") {
     const auto bad = unwritablePath("issue77_missing_parent_b");
