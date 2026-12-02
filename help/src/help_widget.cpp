@@ -24,7 +24,7 @@ const HelpSection sections[] = {
          "Distribute",
          "Snap selected nodes to the grid: right-click one of them, then choose Snap selection to "
          "grid",
-         "Drag snapping to the grid: View > Snap to Grid (off by default)",
+         "Drag snapping to the grid: Edit > Snap to Grid (off by default)",
          "Right-click canvas: open context menu to add components",
          "New here? Help > Tutorial runs a guided walkthrough of this workflow",
      },
