@@ -43,7 +43,7 @@ cmake --build build
 ```
 
 To share one cache across git worktrees, set a stable base directory once per machine
-(`ccache -o base_dir=C:/src`), so cache keys use paths relative to it instead of the absolute worktree
+(`ccache -o base_dir=<base-dir>`), so cache keys use paths relative to it instead of the absolute worktree
 path. Switching this setting invalidates existing cache entries.
 
 **Linking with lld:** configure with `-DRFSIM_USE_LLD=ON` to link with LLVM lld instead of the default
