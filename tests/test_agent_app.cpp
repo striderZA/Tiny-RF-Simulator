@@ -238,7 +238,7 @@ TEST_CASE("Inspector Browse completion applies the picked path to the right comp
     AppFixture_test_agent_app fixture;
     ImmediateFileDialogBackend backend;
     FileDialogService service(std::make_unique<ImmediateFileDialogBackend>());
-    fixture.app.inspectorPanel().setFileDialogService(&service);
+    fixture.app.testInspectorPanel().setFileDialogService(&service);
 
     auto amps_before = fixture.app.testComponents().byType<AmplifierEngine>();
     const auto r = fixture.app.testAgentCall(
@@ -256,7 +256,7 @@ TEST_CASE("Inspector Browse completion applies the picked path to the right comp
     auto *amp = amps[amps_before.size()];
     REQUIRE(amp->id() != amp->graphNodeId());
 
-    fixture.app.inspectorPanel().browseSparamFile(*amp);
+    fixture.app.testInspectorPanel().browseSparamFile(*amp);
     CHECK(service.busy());
     // The worker may not have finished yet; pump until the result delivers.
     REQUIRE(waitFor([&] {

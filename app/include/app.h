@@ -272,7 +272,7 @@ class RfSimulatorApp {
     const NodeGraphEngine &testGraphEngine() const { return m_circuit_runtime.graph(); }
     const ComponentRegistry &testComponents() const { return m_circuit_runtime.components(); }
     // The inspector panel, for Browse-completion tests.
-    InspectorPanel &inspectorPanel() { return *m_inspector_panel; }
+    InspectorPanel &testInspectorPanel() { return *m_inspector_panel; }
     const ComponentLibrary &testComponentLibrary() const { return m_library; }
     NetworkAnalyzerEngine &testNetworkAnalyzerEngine() { return m_na_engine; }
     ReceiverPerformanceMeasurementEngine &testReceiverPerformanceMeasurementEngine() {
