@@ -26,8 +26,8 @@
 
 namespace {
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_issue182_bounded_inputs {
+    ImGuiFixture_test_issue182_bounded_inputs() {
         ImGui::CreateContext();
         // A bare context has a (-1,-1) DisplaySize sentinel and an imgui.ini
         // path, and with no renderer backend the font atlas must be built
@@ -39,7 +39,7 @@ struct ImGuiFixture {
         int atlas_h = 0;
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&atlas_pixels, &atlas_w, &atlas_h);
     }
-    ~ImGuiFixture() { ImGui::DestroyContext(); }
+    ~ImGuiFixture_test_issue182_bounded_inputs() { ImGui::DestroyContext(); }
 };
 
 // Warnings logged so far whose message mentions `field`.
@@ -115,7 +115,8 @@ TEST_CASE("boundedEdit clamps a user edit and never moves against it", "[issue18
     CHECK(utils::boundedEdit(-20.0, -19.0, -10.0, 40.0) == -10.0);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "inputDouble shows and keeps an out-of-range value", "[issue182]") {
+TEST_CASE_METHOD(ImGuiFixture_test_issue182_bounded_inputs,
+                 "inputDouble shows and keeps an out-of-range value", "[issue182]") {
     // An amplifier gain authored at 45 dB (the library allows up to 100 dB) in a
     // field with the inspector's -10..40 dB range.
     double gain = 45.0;
@@ -155,8 +156,8 @@ TEST_CASE_METHOD(ImGuiFixture, "inputDouble shows and keeps an out-of-range valu
     CHECK(warningsAbout("gain:") == warned + 3);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "inputDouble still clamps an edit made inside its range",
-                 "[issue182]") {
+TEST_CASE_METHOD(ImGuiFixture_test_issue182_bounded_inputs,
+                 "inputDouble still clamps an edit made inside its range", "[issue182]") {
     double gain = 38.0;
     const auto field = [&] {
         return utils::inputDouble("##in_range", gain, 5, 10, "%.1f", -10.0, 40.0);
@@ -176,8 +177,8 @@ TEST_CASE_METHOD(ImGuiFixture, "inputDouble still clamps an edit made inside its
     CHECK(warningsAbout("in_range:") == warned);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "inputFrequency shows and keeps an out-of-range frequency",
-                 "[issue182]") {
+TEST_CASE_METHOD(ImGuiFixture_test_issue182_bounded_inputs,
+                 "inputFrequency shows and keeps an out-of-range frequency", "[issue182]") {
     // A mixer LO at 150 GHz (the library allows up to 1 THz) in the inspector's
     // 0..100 GHz field, shown and stepped in MHz.
     double lo_Hz = 150e9;
@@ -198,8 +199,8 @@ TEST_CASE_METHOD(ImGuiFixture, "inputFrequency shows and keeps an out-of-range f
     CHECK(lo_Hz == 100e9);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "inputFrequency steps a below-range value only up, in its unit",
-                 "[issue182]") {
+TEST_CASE_METHOD(ImGuiFixture_test_issue182_bounded_inputs,
+                 "inputFrequency steps a below-range value only up, in its unit", "[issue182]") {
     // An analyzer RBW driven to 100 Hz through the unclamped engine setter, in
     // the widget's 1 kHz..100 MHz field shown and stepped in kHz.
     double rbw_Hz = 100.0;
@@ -219,7 +220,7 @@ TEST_CASE_METHOD(ImGuiFixture, "inputFrequency steps a below-range value only up
     CHECK(rbw_Hz == Catch::Approx(1100.0));
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue182_bounded_inputs,
                  "the inspector shows an out-of-range amplifier gain without rewriting it",
                  "[issue182]") {
     // The issue's reproduction: a library amplifier authored with Gain 45 dB,

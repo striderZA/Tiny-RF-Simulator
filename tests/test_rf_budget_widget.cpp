@@ -36,8 +36,8 @@
 
 namespace {
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_rf_budget_widget {
+    ImGuiFixture_test_rf_budget_widget() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         // A bare context has a (-1,-1) DisplaySize sentinel, and with no
@@ -50,7 +50,7 @@ struct ImGuiFixture {
         int atlas_h = 0;
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&atlas_pixels, &atlas_w, &atlas_h);
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_rf_budget_widget() {
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
     }
@@ -159,7 +159,8 @@ void fillCascadeSelectorState(ReceiverRequirementsSet &requirements,
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade selectors share a line only when they fit",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget cascade selectors share a line only when they fit",
                  "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
 
@@ -210,7 +211,8 @@ void checkSelectorsWrap(RfBudgetWidget &widget, RfBudget &budget,
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade output selector wraps at 480 and 540 px",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget cascade output selector wraps at 480 and 540 px",
                  "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
     ReceiverRequirementsSet requirements;
@@ -224,8 +226,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade output selector wraps at 480 a
     SECTION("540 px dock") { checkSelectorsWrap(widget, budget, requirements, evaluation, 540.0f); }
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget stages read left to right as a signal chain",
-                 "[rf_budget][widget]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget stages read left to right as a signal chain", "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
     RfBudgetWidget widget;
     const ImVec2 size(1200.0f, 760.0f);
@@ -258,7 +260,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget stages read left to right as a signal 
     REQUIRE_FALSE(rectIsEmpty(rects.stages[1].feed_combo[0]));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget chain scrolls horizontally when the dock is narrow",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget chain scrolls horizontally when the dock is narrow",
                  "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
     RfBudgetWidget widget;
@@ -275,8 +278,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget chain scrolls horizontally when the do
     REQUIRE(rects.stages[2].block[0] < rects.outputs_block[0]);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget empty view shows the hint, not blocks",
-                 "[rf_budget][widget]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget empty view shows the hint, not blocks", "[rf_budget][widget]") {
     RfBudget budget;
     RfBudgetWidget widget;
     const ImVec2 size(900.0f, 760.0f);
@@ -289,8 +292,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget empty view shows the hint, not blocks"
     REQUIRE(rectIsEmpty(rects.outputs_block));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget toolbar and block buttons edit the model",
-                 "[rf_budget][widget]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget toolbar and block buttons edit the model", "[rf_budget][widget]") {
     RfBudget budget;
     RfBudgetWidget widget;
     const ImVec2 size(900.0f, 760.0f);
@@ -334,8 +337,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget toolbar and block buttons edit the mod
     REQUIRE(rename_open);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget Remove drops the stage's feeds and outputs",
-                 "[rf_budget][widget]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget Remove drops the stage's feeds and outputs", "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
     RfBudgetWidget widget;
     const ImVec2 size(1200.0f, 760.0f);
@@ -366,8 +369,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget Remove drops the stage's feeds and out
     REQUIRE(rects.stages[1].feed_unfed[0]);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget Remove asks before deleting a stage",
-                 "[rf_budget][widget]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget Remove asks before deleting a stage", "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
     RfBudgetWidget widget;
     const ImVec2 size(1200.0f, 760.0f);
@@ -385,8 +388,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget Remove asks before deleting a stage",
     REQUIRE_FALSE(budget.outputs.empty());
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget unfed input shows a warning preview",
-                 "[rf_budget][widget]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget unfed input shows a warning preview", "[rf_budget][widget]") {
     RfBudget budget;
     std::string error;
     REQUIRE(addRfBudgetStage(budget, "amplifier", error));
@@ -405,7 +408,7 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget unfed input shows a warning preview",
     REQUIRE_FALSE(rectIsEmpty(rects.stages[1].feed_combo[1]));
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget chain holds all 32 stages in order",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget, "RF Budget chain holds all 32 stages in order",
                  "[rf_budget][widget]") {
     RfBudget budget;
     std::string error;
@@ -433,7 +436,7 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget chain holds all 32 stages in order",
     REQUIRE_FALSE(widget.error().empty());
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                  "RF Budget verdict strip scrolls horizontally when the dock is narrow",
                  "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
@@ -473,8 +476,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(widget.lastItemRects().verdict_scroll_max_x > 0.0f);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget verdict draws one line per failing limit",
-                 "[rf_budget][widget]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget verdict draws one line per failing limit", "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
     ReceiverRequirementsSet requirements;
     ReceiverRequirementsConfig config;
@@ -546,7 +549,7 @@ RfBudgetSeries finiteSeries(std::vector<double> values) {
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                  "RF Budget worst-case table sits above the sweep inside the default panel",
                  "[rf_budget][widget]") {
     RfBudget budget = fourStageBudget();
@@ -630,7 +633,7 @@ void drawSteadyState(RfBudgetWidget &widget, RfBudget &budget,
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                  "RF Budget verdict strip fits at 540 and 744 px and scrolls at 443 px",
                  "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
@@ -657,7 +660,7 @@ TEST_CASE_METHOD(ImGuiFixture,
     }
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                  "RF Budget Mode overrides combo tags the modes that have a budget record",
                  "[rf_budget][widget]") {
     ReceiverRequirementsSet requirements;
@@ -682,7 +685,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     REQUIRE(widget.overrideModeLabels() == std::vector<std::string>{"HF receive", "LF receive"});
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget cascade names the mode's input level and SNR bandwidth",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget cascade names the mode's input level and SNR bandwidth",
                  "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
     ReceiverRequirementsConfig config;
@@ -736,8 +740,8 @@ float rectWidth(const float rect[4]) { return rect[2] - rect[0]; }
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget source combo is sized from its labels",
-                 "[rf_budget][widget]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget source combo is sized from its labels", "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
     RfBudgetWidget widget;
     const ImVec2 size(900.0f, 760.0f);
@@ -765,7 +769,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget source combo is sized from its labels"
     REQUIRE(stage.source_combo[2] <= stage.block[2]);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget feed preview elides a long stage name and keeps its port",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget feed preview elides a long stage name and keeps its port",
                  "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
     std::string error;
@@ -797,8 +802,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF Budget feed preview elides a long stage name 
     REQUIRE(rects.stages[0].feed_preview[0] == "Budget input");
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "RF Budget part preview elides a long part number",
-                 "[rf_budget][widget]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget part preview elides a long part number", "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
     budget.stages[0].source = RfBudgetStageSource::Library;
     budget.stages[0].part_number = "ZX60-33LN-S+ long part number with a long suffix 0000";

@@ -16,20 +16,20 @@ using Catch::Approx;
 namespace {
 
 // Test files live in a per-process directory that is removed when the test ends.
-class Scratch {
+class Scratch_test_ampf_file {
   public:
-    Scratch()
+    Scratch_test_ampf_file()
         : m_dir(std::filesystem::temp_directory_path() /
                 ("rfsim_ampf_file_" + test_temp_paths::processTag() + "_" +
                  std::to_string(++s_count))) {
         std::filesystem::create_directories(m_dir);
     }
-    ~Scratch() {
+    ~Scratch_test_ampf_file() {
         std::error_code ec;
         std::filesystem::remove_all(m_dir, ec);
     }
-    Scratch(const Scratch &) = delete;
-    Scratch &operator=(const Scratch &) = delete;
+    Scratch_test_ampf_file(const Scratch_test_ampf_file &) = delete;
+    Scratch_test_ampf_file &operator=(const Scratch_test_ampf_file &) = delete;
 
     std::string write(const std::string &name, const std::string &text) const {
         const auto path = m_dir / name;
@@ -65,7 +65,7 @@ void requireFileError(const AmpfParseResult &result, const std::string &path,
 } // namespace
 
 TEST_CASE("amp-f line 1 must be exactly '# amp-f v1'", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const std::string rest = "DEVICE A\n# COLUMNS: S21_dB\nBEGIN\n1000 1.0\nEND\n";
     for (const std::string first :
          {"# amp-f v2", "#amp-f v1", " # amp-f v1", "# amp-f v1 ", "DEVICE A"}) {
@@ -77,7 +77,7 @@ TEST_CASE("amp-f line 1 must be exactly '# amp-f v1'", "[ampf][parse]") {
 }
 
 TEST_CASE("amp-f needs one DEVICE line before the first block", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     SECTION("missing") {
         const auto path = scratch.write("no_device.ampf", "# amp-f v1\n# COLUMNS: S21_dB\n");
         requireFileError(AmpfParser::parse(path), path, "no DEVICE line");
@@ -99,7 +99,7 @@ TEST_CASE("amp-f needs one DEVICE line before the first block", "[ampf][parse]")
 }
 
 TEST_CASE("amp-f needs one COLUMNS comment before the first block", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     SECTION("missing") {
         const auto path = scratch.write("no_columns.ampf", "# amp-f v1\nDEVICE A\n");
         requireFileError(AmpfParser::parse(path), path, "# COLUMNS");
@@ -121,7 +121,7 @@ TEST_CASE("amp-f needs one COLUMNS comment before the first block", "[ampf][pars
 }
 
 TEST_CASE("amp-f data rows hold N+1 fields, each a decimal number or NaN", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const std::string head = "# amp-f v1\nDEVICE A\n# COLUMNS: S21_dB NF_dB\nBEGIN\n";
     SECTION("too few fields") {
         const auto path = scratch.write("few.ampf", head + "1000 2.0\nEND\n");
@@ -150,7 +150,7 @@ TEST_CASE("amp-f data rows hold N+1 fields, each a decimal number or NaN", "[amp
 }
 
 TEST_CASE("amp-f blocks need BEGIN, END, and at least one data row", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     SECTION("BEGIN without END") {
         const auto path = scratch.write("no_end.ampf", kHead + "BEGIN\n1000 1.0\n");
         requireError(AmpfParser::parse(path), path, 4, "without END");
@@ -178,7 +178,7 @@ TEST_CASE("amp-f blocks need BEGIN, END, and at least one data row", "[ampf][par
 }
 
 TEST_CASE("amp-f header-only files are valid and hold no blocks", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const auto path = scratch.write("header_only.ampf", kHead);
     const auto result = AmpfParser::parse(path);
     REQUIRE(result.file.has_value());
@@ -188,7 +188,7 @@ TEST_CASE("amp-f header-only files are valid and hold no blocks", "[ampf][parse]
 }
 
 TEST_CASE("amp-f preambles hold at most two VAR lines and no repeated keys", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     SECTION("third VAR line") {
         const auto path = scratch.write(
             "three_var.ampf", kHead + "VAR A=1\nVAR B=2\nVAR C=3\nBEGIN\n1000 1.0\nEND\n");
@@ -236,7 +236,7 @@ TEST_CASE("amp-f preambles hold at most two VAR lines and no repeated keys", "[a
 
 TEST_CASE("amp-f DEVICE keys and VAR keys cannot overlap, and VAR and COND keys cannot overlap",
           "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const std::string head = "# amp-f v1\nDEVICE A VCC=5\n# COLUMNS: S21_dB\n";
     SECTION("DEVICE key set as a VAR (rule 6)") {
         const auto path = scratch.write("rule6.ampf", head + "VAR VCC=3\nBEGIN\n1000 1.0\nEND\n");
@@ -258,7 +258,7 @@ TEST_CASE("amp-f DEVICE keys and VAR keys cannot overlap, and VAR and COND keys 
 
 TEST_CASE("amp-f blocks inherit DEVICE defaults unless a COND line overrides them",
           "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const auto path = scratch.write(
         "inherit.ampf", "# amp-f v1\nDEVICE A VCC=5.0 TEMP=25 FREQ_UNITS=GHz\n# COLUMNS: S21_dB\n"
                         "BEGIN\n1 1.0\nEND\n"
@@ -287,7 +287,7 @@ TEST_CASE("amp-f blocks inherit DEVICE defaults unless a COND line overrides the
 }
 
 TEST_CASE("amp-f keys absent from DEVICE and COND stay unknown", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const auto path = scratch.write("unknown.ampf", kHead + "BEGIN\n1000 1.0\nEND\n");
     const auto result = AmpfParser::parse(path);
     REQUIRE(result.file.has_value());
@@ -297,7 +297,7 @@ TEST_CASE("amp-f keys absent from DEVICE and COND stay unknown", "[ampf][parse]"
 }
 
 TEST_CASE("amp-f blocks with the same identity are rejected at the second block", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const std::string head = "# amp-f v1\nDEVICE A TEMP=25\n# COLUMNS: S21_dB\n";
     SECTION("two blocks inherit the same default") {
         const auto path = scratch.write("dup_default.ampf",
@@ -321,7 +321,7 @@ TEST_CASE("amp-f blocks with the same identity are rejected at the second block"
 }
 
 TEST_CASE("amp-f comments and blank lines are rejected between BEGIN and END", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     SECTION("comment inside a block") {
         const auto path =
             scratch.write("comment_in.ampf", kHead + "BEGIN\n1000 1.0\n# note\nEND\n");
@@ -340,7 +340,7 @@ TEST_CASE("amp-f comments and blank lines are rejected between BEGIN and END", "
 }
 
 TEST_CASE("amp-f comments and blank lines are allowed outside a data block", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const auto path =
         scratch.write("comments_ok.ampf",
                       "# amp-f v1\n# any comment\n\nDEVICE A  # trailing\n# COLUMNS: S21_dB\n\n"
@@ -364,7 +364,7 @@ TEST_CASE("amp-f FREQ_UNITS scales frequencies and defaults to MHz", "[ampf][par
         {" FREQ_UNITS=MHz", "1000", 1.0e9},
         {" FREQ_UNITS=GHz", "1", 1.0e9},
     };
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     for (const auto &c : cases) {
         const auto path = scratch.write("units.ampf", "# amp-f v1\nDEVICE A" + c.device_suffix +
                                                           "\n# COLUMNS: S21_dB\nBEGIN\n" +
@@ -377,7 +377,7 @@ TEST_CASE("amp-f FREQ_UNITS scales frequencies and defaults to MHz", "[ampf][par
 }
 
 TEST_CASE("amp-f FREQ_UNITS values are exact and appear once on DEVICE", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     SECTION("unknown unit") {
         const auto path =
             scratch.write("thz.ampf", "# amp-f v1\nDEVICE A FREQ_UNITS=THz\n# COLUMNS: S21_dB\n");
@@ -397,7 +397,7 @@ TEST_CASE("amp-f FREQ_UNITS values are exact and appear once on DEVICE", "[ampf]
 }
 
 TEST_CASE("amp-f accepts CRLF line endings", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const auto path = scratch.write(
         "crlf.ampf", "# amp-f v1\r\nDEVICE A\r\n# COLUMNS: S21_dB\r\nBEGIN\r\n1000 2.0\r\nEND\r\n");
     const auto result = AmpfParser::parse(path);
@@ -408,7 +408,7 @@ TEST_CASE("amp-f accepts CRLF line endings", "[ampf][parse]") {
 }
 
 TEST_CASE("amp-f keeps every declared column in order", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const auto path = scratch.write(
         "columns.ampf", "# amp-f v1\nDEVICE A\n# COLUMNS: S21_dB S21_deg OIP3_dBm OIP2_dBm\n"
                         "BEGIN\n1000 1 2 3 4\nEND\n");
@@ -425,7 +425,7 @@ TEST_CASE("amp-f keeps every declared column in order", "[ampf][parse]") {
 
 TEST_CASE("amp-f rows may be unsorted, and valueAt interpolates and holds at the ends",
           "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const auto path =
         scratch.write("interp.ampf", kHead + "BEGIN\n2000 20.0\n1000 10.0\n4000 40.0\nEND\n");
     const auto result = AmpfParser::parse(path);
@@ -440,7 +440,7 @@ TEST_CASE("amp-f rows may be unsorted, and valueAt interpolates and holds at the
 }
 
 TEST_CASE("amp-f a missing cell makes interpolation across it NaN", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const auto path =
         scratch.write("gap.ampf", kHead + "BEGIN\n1000 10.0\n2000 NaN\n3000 30.0\nEND\n");
     const auto result = AmpfParser::parse(path);
@@ -454,7 +454,7 @@ TEST_CASE("amp-f a missing cell makes interpolation across it NaN", "[ampf][pars
 }
 
 TEST_CASE("amp-f files over the size limit are rejected before parsing", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const auto path = scratch.write("large.ampf", "");
     std::filesystem::resize_file(path, AmpfParser::kMaxFileBytes + 1);
     requireFileError(AmpfParser::parse(path), path, "size limit");
@@ -462,7 +462,7 @@ TEST_CASE("amp-f files over the size limit are rejected before parsing", "[ampf]
 
 TEST_CASE("selectAmpfBlock matches exact identities and reports none, one, or many",
           "[ampf][select]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const auto path =
         scratch.write("select.ampf", kHead + "VAR VG=2.5\nCOND TEMP=-40\nBEGIN\n1 1.0\nEND\n"
                                              "VAR VG=5.0\nCOND TEMP=-40\nBEGIN\n1 2.0\nEND\n"
@@ -490,7 +490,7 @@ TEST_CASE("selectAmpfBlock matches exact identities and reports none, one, or ma
 }
 
 TEST_CASE("amp-f worked example from the spec parses to three blocks", "[ampf][parse]") {
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const auto path = scratch.write("worked.ampf",
                                     "# amp-f v1\n"
                                     "# source: HMC1131 datasheet fig.4 - gain and NF vs frequency\n"
@@ -567,7 +567,7 @@ TEST_CASE("amp-f numbers keep a dot decimal under a comma-decimal numeric locale
         return;
     }
 
-    Scratch scratch;
+    Scratch_test_ampf_file scratch;
     const auto path =
         scratch.write("locale.ampf", "# amp-f v1\nDEVICE A VG=2.5\n# COLUMNS: S21_dB\n"
                                      "BEGIN\n1000 1.25\nEND\n");

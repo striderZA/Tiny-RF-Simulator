@@ -8,7 +8,7 @@
 // stays the numeric sum, so the generated spectrum is unchanged.
 //
 // Standalone executable: adding TEST_CASEs to the main `tests` binary hits the
-// MinGW-w64 registration ceiling (see tests/AGENTS.md).
+// its own target (see tests/AGENTS.md).
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>

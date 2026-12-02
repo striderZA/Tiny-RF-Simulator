@@ -13,8 +13,7 @@
 // accessors, so the app's own destination composition is what is exercised.
 //
 // Built as its own executable rather than appended to the main `tests` binary
-// because this MinGW-w64 toolchain silently drops any TEST_CASE registered
-// beyond the ceiling in tests.exe (see the comment above test_component_authoring
+// pooling would change the include surface this suite pins via its guard (see the
 // in tests/CMakeLists.txt).
 #include "amplifier_engine.h"
 #include "app.h"
@@ -50,13 +49,13 @@
 
 namespace {
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_path_containment {
+    ImGuiFixture_test_path_containment() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_path_containment() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -120,7 +119,8 @@ void writeProject(const std::filesystem::path &path, const nlohmann::json &compo
 // relative path resolves against the project dir (not the CWD) and loads.
 // ---------------------------------------------------------------------------
 #ifndef TEST_EXTERNAL_PROJECT_DATA_ONLY
-TEST_CASE_METHOD(ImGuiFixture, "Project load neutralizes S-param paths outside the project dir",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Project load neutralizes S-param paths outside the project dir",
                  "[containment][project]") {
     auto base = scratchDir("containment_project_test");
     const auto project_path = base / "proj.rfsim";
@@ -163,7 +163,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Project load neutralizes S-param paths outside t
     std::filesystem::remove(decoy);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Project save persists in-project S-param paths as relative",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Project save persists in-project S-param paths as relative",
                  "[containment][project]") {
     auto base = scratchDir("containment_roundtrip_test");
     const auto project_path = base / "proj.rfsim";
@@ -210,7 +211,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Project save persists in-project S-param paths a
 // carries only `sparam_path`. Project load resolves it against the project dir,
 // and the engine must then load the file it names.
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture, "Project load loads an in-project legacy-only sparam_path",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Project load loads an in-project legacy-only sparam_path",
                  "[containment][project][legacy]") {
     auto base = scratchDir("containment_legacy_key_" + test_temp_paths::processTag());
     const auto project_path = base / "proj.rfsim";
@@ -418,7 +420,8 @@ TEST_CASE("Component authoring derives the copied S-param name from a sanitized 
     CHECK(model.buildDefinition().data_files.front().path == "component.s2p");
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Component authoring save keeps the copied S-param inside the root",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Component authoring save keeps the copied S-param inside the root",
                  "[containment][issue120][issue184]") {
     namespace fs = std::filesystem;
     const auto base =
@@ -479,7 +482,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Component authoring save keeps the copied S-para
     fs::remove_all(base);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
                  "Component authoring edit overwrites in place, never under a destination root",
                  "[containment][issue120][issue184]") {
     namespace fs = std::filesystem;
@@ -541,7 +544,7 @@ TEST_CASE_METHOD(ImGuiFixture,
 }
 
 TEST_CASE_METHOD(
-    ImGuiFixture,
+    ImGuiFixture_test_path_containment,
     "Component authoring refuses to overwrite another component's S-param asset (issue #184)",
     "[containment][issue184]") {
     namespace fs = std::filesystem;
@@ -588,7 +591,7 @@ TEST_CASE_METHOD(
     fs::remove_all(base);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
                  "Component authoring preserves an edited S-param asset when definition save fails",
                  "[containment][issue184]") {
     namespace fs = std::filesystem;
@@ -714,7 +717,7 @@ nlohmann::json ampfComponent(const std::string &ampf_filepath) {
 } // namespace
 
 #ifndef TEST_EXTERNAL_PROJECT_DATA_ONLY
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
                  "Project load neutralizes AMP and AMP-F paths outside the project dir",
                  "[containment][project][amp]") {
     auto base = scratchDir("containment_amp_project_test");
@@ -776,7 +779,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     std::filesystem::remove(decoy_f);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Project save persists in-project AMP and AMP-F paths as relative",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Project save persists in-project AMP and AMP-F paths as relative",
                  "[containment][project][amp]") {
     auto base = scratchDir("containment_amp_roundtrip_test");
     const auto project_path = base / "proj.rfsim";
@@ -837,7 +841,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Project save persists in-project AMP and AMP-F p
 }
 #endif // !TEST_EXTERNAL_PROJECT_DATA_ONLY
 #ifdef TEST_EXTERNAL_PROJECT_DATA_ONLY
-TEST_CASE_METHOD(ImGuiFixture, "Project save copies an external S-param file and reloads its model",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Project save copies an external S-param file and reloads its model",
                  "[containment][project][external]") {
     const auto tag = test_temp_paths::processTag();
     const auto base = scratchDir("containment_external_sparam_" + tag);
@@ -883,7 +888,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Project save copies an external S-param file and
     std::filesystem::remove(external);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Project save copies external AMP and AMP-F files and reloads them",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Project save copies external AMP and AMP-F files and reloads them",
                  "[containment][project][external][amp]") {
     const auto tag = test_temp_paths::processTag();
     const auto base = scratchDir("containment_external_amp_" + tag);
@@ -927,7 +933,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Project save copies external AMP and AMP-F files
     std::filesystem::remove(external_f);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Failed external data copy preserves the previous project file",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Failed external data copy preserves the previous project file",
                  "[containment][project][external][failure]") {
     const auto tag = test_temp_paths::processTag();
     const auto base = scratchDir("containment_external_failure_" + tag);
@@ -953,7 +960,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Failed external data copy preserves the previous
     std::filesystem::remove_all(base);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Project save without external data has no data copies",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Project save without external data has no data copies",
                  "[containment][project][external]") {
     const auto tag = test_temp_paths::processTag();
     const auto base = scratchDir("containment_no_external_" + tag);
@@ -963,7 +971,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Project save without external data has no data c
     CHECK(app.lastSavedDataFiles().empty());
     std::filesystem::remove_all(base);
 }
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
                  "Project save resolves relative live model paths against the engine CWD",
                  "[containment][project][external]") {
     const auto tag = test_temp_paths::processTag();
@@ -1004,7 +1012,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     std::filesystem::remove_all(base);
     std::filesystem::remove(external);
 }
-TEST_CASE_METHOD(ImGuiFixture, "Failed project save rolls back earlier external data copies",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Failed project save rolls back earlier external data copies",
                  "[containment][project][external][failure]") {
     const auto tag = test_temp_paths::processTag();
     const auto base = scratchDir("containment_external_rollback_" + tag);
@@ -1033,7 +1042,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Failed project save rolls back earlier external 
     std::filesystem::remove(external);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Project save refuses to overwrite a changed rf_data destination",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Project save refuses to overwrite a changed rf_data destination",
                  "[containment][project][external][collision]") {
     const auto tag = test_temp_paths::processTag();
     const auto base = scratchDir("containment_external_collision_" + tag);
@@ -1069,7 +1079,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Project save refuses to overwrite a changed rf_d
     std::filesystem::remove_all(base);
     std::filesystem::remove(external);
 }
-TEST_CASE_METHOD(ImGuiFixture, "Project save rejects symlinked RF data sources and destinations",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Project save rejects symlinked RF data sources and destinations",
                  "[containment][project][external][symlink]") {
     const auto tag = test_temp_paths::processTag();
     const auto base = scratchDir("containment_external_symlink_" + tag);
@@ -1141,7 +1152,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Project save rejects symlinked RF data sources a
     std::filesystem::remove(source_link);
     std::filesystem::remove(external);
 }
-TEST_CASE_METHOD(ImGuiFixture, "Project save refuses an oversized external RF data file",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Project save refuses an oversized external RF data file",
                  "[containment][project][external][size]") {
     const auto tag = test_temp_paths::processTag();
     const auto base = scratchDir("containment_external_oversize_" + tag);
@@ -1234,7 +1246,8 @@ struct JunctionGuard {
 
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "Issue #222: project save refuses an RF data junction",
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Issue #222: project save refuses an RF data junction",
                  "[containment][project][external][junction]") {
     const auto tag = test_temp_paths::processTag();
     const auto base = scratchDir("containment_rf_data_junction_" + tag);

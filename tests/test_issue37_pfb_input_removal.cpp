@@ -19,20 +19,20 @@
 #include "signal_generator_engine.h"
 #include <catch2/catch_test_macros.hpp>
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_issue37_pfb_input_removal {
+    ImGuiFixture_test_issue37_pfb_input_removal() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_issue37_pfb_input_removal() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
     }
 };
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_issue37_pfb_input_removal,
                  "Removing an upstream node immediately nulls downstream dangling input "
                  "pointers (issue #37)",
                  "[app][regression][issue37]") {

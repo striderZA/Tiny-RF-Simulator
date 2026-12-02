@@ -22,9 +22,9 @@ namespace {
 
 // A component that accepts a swept value but throws when its own baseline is
 // written back, so execution succeeds and only restoration fails.
-class BaselineRejectingEngine final : public ComponentEngineBase {
+class BaselineRejectingEngine_test_flow_boundary final : public ComponentEngineBase {
   public:
-    BaselineRejectingEngine(int id, NodeGraphEngine &graph, double baseline)
+    BaselineRejectingEngine_test_flow_boundary(int id, NodeGraphEngine &graph, double baseline)
         : ComponentEngineBase(id, graph, "BaselineRejector", 0, 1), m_baseline(baseline),
           m_value(baseline) {}
 
@@ -52,9 +52,9 @@ class BaselineRejectingEngine final : public ComponentEngineBase {
 
 // A well-behaved neighbour, declared after the rejecting engine so its successful
 // restoration proves the restore loop continued past the failure.
-class TrackingEngine final : public ComponentEngineBase {
+class TrackingEngine_test_flow_boundary final : public ComponentEngineBase {
   public:
-    TrackingEngine(int id, NodeGraphEngine &graph, double initial)
+    TrackingEngine_test_flow_boundary(int id, NodeGraphEngine &graph, double initial)
         : ComponentEngineBase(id, graph, "Tracking", 0, 1), m_value(initial) {}
 
     std::string_view type_name() const override { return "tracking"; }
@@ -112,7 +112,7 @@ TEST_CASE("A flow without conditions measures one row and leaves the circuit as 
     NodeGraphEngine graph;
     ViewManager view;
     ComponentRegistry components{graph, view};
-    auto &tracking = components.add<TrackingEngine>(1, graph, 5.0);
+    auto &tracking = components.add<TrackingEngine_test_flow_boundary>(1, graph, 5.0);
     const auto before = tracking.serialize();
 
     const auto outcome = RunFlowWithinBoundary(probeSpec({}, 1), components.all(), graph);
@@ -130,8 +130,8 @@ TEST_CASE("A restore failure is reported and later engines are still restored",
     NodeGraphEngine graph;
     ViewManager view;
     ComponentRegistry components{graph, view};
-    auto &rejecting = components.add<BaselineRejectingEngine>(1, graph, 5.0);
-    auto &tracking = components.add<TrackingEngine>(2, graph, 5.0);
+    auto &rejecting = components.add<BaselineRejectingEngine_test_flow_boundary>(1, graph, 5.0);
+    auto &tracking = components.add<TrackingEngine_test_flow_boundary>(2, graph, 5.0);
 
     const auto outcome = RunFlowWithinBoundary(probeSpec({Condition{1, "value", {2.0}}}, 2),
                                                components.all(), graph);
@@ -148,7 +148,7 @@ TEST_CASE("An execution failure is reported and the circuit is still restored",
     ViewManager view;
     ComponentRegistry components{graph, view};
     components.add<ThrowingUpdateEngine>(1, graph);
-    auto &tracking = components.add<TrackingEngine>(2, graph, 5.0);
+    auto &tracking = components.add<TrackingEngine_test_flow_boundary>(2, graph, 5.0);
 
     const auto outcome = RunFlowWithinBoundary(probeSpec({}, 2), components.all(), graph);
 
@@ -162,7 +162,7 @@ TEST_CASE("A snapshot failure refuses the run before anything executes", "[test_
     ViewManager view;
     ComponentRegistry components{graph, view};
     components.add<ThrowingSnapshotEngine>(1, graph);
-    auto &tracking = components.add<TrackingEngine>(2, graph, 5.0);
+    auto &tracking = components.add<TrackingEngine_test_flow_boundary>(2, graph, 5.0);
 
     const auto outcome = RunFlowWithinBoundary(probeSpec({}, 2), components.all(), graph);
 
@@ -176,7 +176,7 @@ TEST_CASE("Incremental flow sessions restore state between bounded slices",
     NodeGraphEngine graph;
     ViewManager view;
     ComponentRegistry components{graph, view};
-    auto &tracking = components.add<TrackingEngine>(1, graph, 5.0);
+    auto &tracking = components.add<TrackingEngine_test_flow_boundary>(1, graph, 5.0);
     const auto before = tracking.serialize();
     FlowRunSession session(probeSpec({Condition{1, "value", {1.0, 2.0, 3.0}}}, 1), components.all(),
                            graph);

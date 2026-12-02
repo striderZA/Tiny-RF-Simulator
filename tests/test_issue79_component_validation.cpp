@@ -14,7 +14,7 @@
 // boundary, so a direct caller cannot bypass the gate by handing over a
 // ComponentDefinition whose cached `issues` were never populated.
 //
-// Kept out of the main `tests` binary for the MinGW-w64 registration-ceiling
+// Joins no pooled binary: it pins the editor-services include surface via its
 // reason documented in tests/AGENTS.md and tests/CMakeLists.txt.
 
 #include <catch2/catch_approx.hpp>

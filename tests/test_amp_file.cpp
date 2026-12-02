@@ -17,20 +17,20 @@ namespace {
 const std::string kNetwork = "S RI R 50\nFREQ GHZ\n1.0 0.5 0.0 2.0 0.0 0.0 0.0 0.3 0.0\n";
 
 // Test files live in a per-process directory that is removed when the test ends.
-class Scratch {
+class Scratch_test_amp_file {
   public:
-    Scratch()
+    Scratch_test_amp_file()
         : m_dir(std::filesystem::temp_directory_path() /
                 ("rfsim_amp_file_" + test_temp_paths::processTag() + "_" +
                  std::to_string(++s_count))) {
         std::filesystem::create_directories(m_dir);
     }
-    ~Scratch() {
+    ~Scratch_test_amp_file() {
         std::error_code ec;
         std::filesystem::remove_all(m_dir, ec);
     }
-    Scratch(const Scratch &) = delete;
-    Scratch &operator=(const Scratch &) = delete;
+    Scratch_test_amp_file(const Scratch_test_amp_file &) = delete;
+    Scratch_test_amp_file &operator=(const Scratch_test_amp_file &) = delete;
 
     std::string write(const std::string &name, const std::string &text) const {
         const auto path = m_dir / name;
@@ -55,7 +55,7 @@ void requireDiagnostic(const AmpParseResult &result, const std::string &path, in
 } // namespace
 
 TEST_CASE("AMP scalar OIP3 is one value at every frequency", "[amp][parse]") {
-    Scratch scratch;
+    Scratch_test_amp_file scratch;
     const auto result =
         AmpFileParser::parse(scratch.write("scalar.amp", kNetwork + "OIP3 dBm\nFREQ GHz\n30.5\n"));
 
@@ -69,7 +69,7 @@ TEST_CASE("AMP scalar OIP3 is one value at every frequency", "[amp][parse]") {
 
 TEST_CASE("AMP scalar IP3 ignores the units on its FREQ line", "[amp][parse]") {
     // The MathWorks page says the second header line of a scalar section is ignored.
-    Scratch scratch;
+    Scratch_test_amp_file scratch;
     const auto result = AmpFileParser::parse(
         scratch.write("scalar_freq_units.amp", kNetwork + "OIP3 dBm\nFREQ THZ\n30.5\n"));
 
@@ -79,7 +79,7 @@ TEST_CASE("AMP scalar IP3 ignores the units on its FREQ line", "[amp][parse]") {
 }
 
 TEST_CASE("AMP per-frequency IIP3 sorts rows and reads per-line frequency units", "[amp][parse]") {
-    Scratch scratch;
+    Scratch_test_amp_file scratch;
     const auto result = AmpFileParser::parse(scratch.write(
         "per_frequency.amp", kNetwork + "IIP3 dBm\nFREQ GHz\n2.2 14.0\n2.0 10.0\n2100MHZ 12.0\n"));
 
@@ -99,7 +99,7 @@ TEST_CASE("AMP per-frequency IIP3 sorts rows and reads per-line frequency units"
 }
 
 TEST_CASE("AMP IP3 units default to W and convert to dBm", "[amp][parse][units]") {
-    Scratch scratch;
+    Scratch_test_amp_file scratch;
 
     SECTION("a header without units means watts") {
         // 1 W is 30 dBm.
@@ -128,7 +128,7 @@ TEST_CASE("AMP IP3 units default to W and convert to dBm", "[amp][parse][units]"
 }
 
 TEST_CASE("AMP frequency units Hz, kHz, MHz, and GHz scale to Hz", "[amp][parse][units]") {
-    Scratch scratch;
+    Scratch_test_amp_file scratch;
     const auto result = AmpFileParser::parse(scratch.write(
         "frequency_units.amp", kNetwork + "OIP3 dBm\nFREQ KHZ\n2000000 10\n3000MHZ 20\n"));
 
@@ -140,7 +140,7 @@ TEST_CASE("AMP frequency units Hz, kHz, MHz, and GHz scale to Hz", "[amp][parse]
 }
 
 TEST_CASE("AMP comments, blank lines, CRLF endings, and case are accepted", "[amp][parse]") {
-    Scratch scratch;
+    Scratch_test_amp_file scratch;
     const std::string text = "* AMP sample with comments\r\n"
                              "! a second comment line\r\n"
                              "\r\n"
@@ -161,7 +161,7 @@ TEST_CASE("AMP comments, blank lines, CRLF endings, and case are accepted", "[am
 
 TEST_CASE("AMP parser rejects malformed IP3 sections with file and line",
           "[amp][parse][diagnostics]") {
-    Scratch scratch;
+    Scratch_test_amp_file scratch;
     struct Case {
         std::string name;
         std::string text;
@@ -200,7 +200,7 @@ TEST_CASE("AMP parser rejects malformed IP3 sections with file and line",
 }
 
 TEST_CASE("AMP file needs network or power data and an IP3 section", "[amp][parse][diagnostics]") {
-    Scratch scratch;
+    Scratch_test_amp_file scratch;
 
     SECTION("IP3 data alone is not a valid AMP file") {
         const auto path = scratch.write("ip3_only.amp", "OIP3 dBm\nFREQ GHZ\n30\n");
@@ -249,7 +249,7 @@ TEST_CASE("AMP file needs network or power data and an IP3 section", "[amp][pars
 
 TEST_CASE("AMP S, Y, Z, and POUT sections count only with a numeric data row",
           "[amp][parse][diagnostics]") {
-    Scratch scratch;
+    Scratch_test_amp_file scratch;
     struct Marker {
         std::string name;
         std::string header; // the two header lines
@@ -279,7 +279,7 @@ TEST_CASE("AMP S, Y, Z, and POUT sections count only with a numeric data row",
 }
 
 TEST_CASE("AMP file larger than the size cap is rejected before parsing", "[amp][parse][limits]") {
-    Scratch scratch;
+    Scratch_test_amp_file scratch;
     const auto path = scratch.write("oversized.amp", kNetwork + "OIP3 dBm\nFREQ GHZ\n30\n");
     std::filesystem::resize_file(path, 256ULL * 1024 * 1024 + 1);
 

@@ -1,9 +1,8 @@
 // Issue #80 regression coverage: extension-execution hardening, which constrains
 // *where* a tool runs. Issue #45's trust gate (see
 // test_issue45_extension_trust.cpp) decides *whether* it may run at all.
-// Standalone executable (not part of test_extensions.cpp) because the
-// MinGW-w64 toolchain silently drops TEST_CASE registrations beyond the
-// per-binary ceiling; see tests/CMakeLists.txt.
+// Standalone executable (not part of test_extensions.cpp) because the extension
+// fixtures pin their own include/link surface; see tests/CMakeLists.txt.
 //
 // Covered here:
 //  - traversal / special-character extension ids are rejected at manifest
@@ -30,14 +29,14 @@
 #include <string>
 #include <vector>
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_issue80_extension_hardening {
+    ImGuiFixture_test_issue80_extension_hardening() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
 
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_issue80_extension_hardening() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -48,16 +47,17 @@ namespace fs = std::filesystem;
 
 namespace {
 
-struct ScopedRemove {
+struct ScopedRemove_test_issue80_extension_hardening {
     fs::path path;
 
-    ~ScopedRemove() {
+    ~ScopedRemove_test_issue80_extension_hardening() {
         std::error_code ec;
         fs::remove_all(path, ec);
         // A silent failure here is what leaves a plant behind for the next run
         // (see tests/AGENTS.md); name the path instead of hiding it.
         if (ec)
-            WARN("ScopedRemove failed to remove " << path.string() << ": " << ec.message());
+            WARN("ScopedRemove_test_issue80_extension_hardening failed to remove "
+                 << path.string() << ": " << ec.message());
     }
 };
 
@@ -115,7 +115,7 @@ TEST_CASE("external tool runner rejects oversized result files before parsing",
     // parsing of a huge output.
     ExternalToolRunner runner;
     const fs::path work_root = fs::temp_directory_path() / "rfsim_ext80_runner_oversize";
-    ScopedRemove cleanup{work_root};
+    ScopedRemove_test_issue80_extension_hardening cleanup{work_root};
 
     const fs::path tool_dir = work_root / "tool";
     const fs::path script_path = tool_dir / "big_result_tool.py";
@@ -154,7 +154,7 @@ TEST_CASE("external tool runner gives each invocation an isolated workspace",
     const fs::path fixture_root =
         fs::path(PROJECT_SOURCE_DIR) / "tests" / "fixtures" / "extensions";
     const fs::path work_root = fs::temp_directory_path() / "rfsim_ext80_runner_isolated";
-    ScopedRemove cleanup{work_root};
+    ScopedRemove_test_issue80_extension_hardening cleanup{work_root};
 
     const ExtensionManifest manifest =
         makeToolManifest(fixture_root, "vendor.echo-generator", fixture_root / "echo_tool.py");
@@ -185,7 +185,8 @@ TEST_CASE("external tool runner gives each invocation an isolated workspace",
     REQUIRE(first.result_path != second.result_path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "app runExternalTool refuses a workspace escaping the run root",
+TEST_CASE_METHOD(ImGuiFixture_test_issue80_extension_hardening,
+                 "app runExternalTool refuses a workspace escaping the run root",
                  "[extensions][app]") {
     // Regression for issue #80: even a hand-built manifest (which bypasses
     // parse-time id validation) must not be able to push the extension
@@ -194,7 +195,7 @@ TEST_CASE_METHOD(ImGuiFixture, "app runExternalTool refuses a workspace escaping
     std::error_code canonical_ec;
     const fs::path escape_target =
         fs::weakly_canonical(workspace_root / ".." / ".." / "escape80_issue80", canonical_ec);
-    ScopedRemove cleanup{escape_target};
+    ScopedRemove_test_issue80_extension_hardening cleanup{escape_target};
 
     ExtensionManifest manifest = makeToolManifest(
         fs::temp_directory_path(), "../../escape80_issue80", escape_target / "tool.py");

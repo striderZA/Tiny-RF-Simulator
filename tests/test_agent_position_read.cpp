@@ -21,8 +21,8 @@ namespace fs = std::filesystem;
 using nlohmann::json;
 using nlohmann::ordered_json;
 
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_agent_position_read {
+    ImGuiFixture_test_agent_position_read() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
@@ -34,23 +34,23 @@ struct ImGuiFixture {
         ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
     }
 
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_agent_position_read() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
     }
 };
 
-struct AppFixture : ImGuiFixture {
+struct AppFixture_test_agent_position_read : ImGuiFixture_test_agent_position_read {
     RfSimulatorApp app;
     fs::path temp_dir =
         fs::temp_directory_path() / ("agent_position_read_" + test_temp_paths::processTag());
 
-    AppFixture() { fs::create_directories(temp_dir); }
+    AppFixture_test_agent_position_read() { fs::create_directories(temp_dir); }
 
     fs::path makePath(const std::string &name) const { return temp_dir / name; }
 
-    ~AppFixture() {
+    ~AppFixture_test_agent_position_read() {
         std::error_code error;
         fs::remove_all(temp_dir, error);
     }
@@ -63,7 +63,7 @@ void runFrame(const std::function<void()> &fn) {
 
 } // namespace
 
-TEST_CASE_METHOD(AppFixture,
+TEST_CASE_METHOD(AppFixture_test_agent_position_read,
                  "circuit_get reads and saves a GUI-added position before its first draw",
                  "[agent_app][position]") {
     app.newProject();
@@ -90,7 +90,7 @@ TEST_CASE_METHOD(AppFixture,
     CHECK(saved_position.at("y").get<double>() == Catch::Approx(expected_position.y));
 }
 
-TEST_CASE_METHOD(AppFixture,
+TEST_CASE_METHOD(AppFixture_test_agent_position_read,
                  "circuit_get reads and saves a duplicated position before its first draw",
                  "[agent_app][position]") {
     app.newProject();
@@ -133,8 +133,8 @@ TEST_CASE_METHOD(AppFixture,
     CHECK(saved_duplicate_position.at("y").get<double>() == Catch::Approx(expected_position.y));
 }
 
-TEST_CASE_METHOD(AppFixture, "Pan-aware position round trips and material moves",
-                 "[agent_app][position]") {
+TEST_CASE_METHOD(AppFixture_test_agent_position_read,
+                 "Pan-aware position round trips and material moves", "[agent_app][position]") {
     const auto verify_round_trip = [&](ImVec2 pan, bool check_scaled_tolerance) {
         app.newProject();
         ImNodes::EditorContextSet(app.testGraphWidget().context());
@@ -209,7 +209,8 @@ TEST_CASE_METHOD(AppFixture, "Pan-aware position round trips and material moves"
     }
 }
 
-TEST_CASE_METHOD(AppFixture, "A collapsed member moved by the agent keeps its position when saved",
+TEST_CASE_METHOD(AppFixture_test_agent_position_read,
+                 "A collapsed member moved by the agent keeps its position when saved",
                  "[agent_app][position][collapsed]") {
     app.newProject();
     ImNodes::EditorContextSet(app.testGraphWidget().context());
@@ -285,7 +286,8 @@ TEST_CASE_METHOD(AppFixture, "A collapsed member moved by the agent keeps its po
     CHECK(saved_position.at("y").get<double>() == Catch::Approx(expected_position.y));
 }
 
-TEST_CASE_METHOD(AppFixture, "Agent component moves update the canvas and revert restores position",
+TEST_CASE_METHOD(AppFixture_test_agent_position_read,
+                 "Agent component moves update the canvas and revert restores position",
                  "[agent_app]") {
     app.newProject();
 
@@ -340,8 +342,8 @@ TEST_CASE_METHOD(AppFixture, "Agent component moves update the canvas and revert
     CHECK(restored.structured.at("dirty") == true);
 }
 
-TEST_CASE_METHOD(AppFixture, "Agent rejects moving a new component in the same batch",
-                 "[agent_app]") {
+TEST_CASE_METHOD(AppFixture_test_agent_position_read,
+                 "Agent rejects moving a new component in the same batch", "[agent_app]") {
     app.newProject();
 
     const AgentToolResult initial_add = app.testAgentCall(
@@ -367,7 +369,8 @@ TEST_CASE_METHOD(AppFixture, "Agent rejects moving a new component in the same b
     CHECK(result.structured.at("applied").at(0).at("component") == next_component_id);
 }
 
-TEST_CASE_METHOD(AppFixture, "Collapsed group members retain their positions after expansion",
+TEST_CASE_METHOD(AppFixture_test_agent_position_read,
+                 "Collapsed group members retain their positions after expansion",
                  "[agent_app][collapsed]") {
     app.newProject();
     const auto add = [&](double x, double y) {
@@ -410,7 +413,8 @@ TEST_CASE_METHOD(AppFixture, "Collapsed group members retain their positions aft
     CHECK(second_after.y == Catch::Approx(second_before.y));
 }
 
-TEST_CASE_METHOD(AppFixture, "Agent moves to a collapsed member position that survives expansion",
+TEST_CASE_METHOD(AppFixture_test_agent_position_read,
+                 "Agent moves to a collapsed member position that survives expansion",
                  "[agent_app][collapsed]") {
     app.newProject();
     const auto add = [&](double x, double y) {
@@ -474,8 +478,8 @@ TEST_CASE_METHOD(AppFixture, "Agent moves to a collapsed member position that su
           Catch::Approx(target_y));
 }
 
-TEST_CASE_METHOD(AppFixture, "circuit_get positions include the current canvas pan",
-                 "[agent_app]") {
+TEST_CASE_METHOD(AppFixture_test_agent_position_read,
+                 "circuit_get positions include the current canvas pan", "[agent_app]") {
     app.newProject();
     ImNodes::EditorContextSet(app.testGraphWidget().context());
     ImNodes::EditorContextResetPanning(ImVec2(0.0f, 0.0f));
@@ -513,7 +517,8 @@ TEST_CASE_METHOD(AppFixture, "circuit_get positions include the current canvas p
           Catch::Approx(y_before - 40.0));
 }
 
-TEST_CASE_METHOD(AppFixture, "No-op agent move preserves checkpoint history", "[agent_app]") {
+TEST_CASE_METHOD(AppFixture_test_agent_position_read,
+                 "No-op agent move preserves checkpoint history", "[agent_app]") {
     app.newProject();
     const AgentToolResult add = app.testAgentCall(
         "circuit_edit",
@@ -547,7 +552,8 @@ TEST_CASE_METHOD(AppFixture, "No-op agent move preserves checkpoint history", "[
     CHECK(after.structured.at("dirty") == before.structured.at("dirty"));
 }
 
-TEST_CASE_METHOD(AppFixture, "Repeated move at fractional canvas pan is a no-op", "[agent_app]") {
+TEST_CASE_METHOD(AppFixture_test_agent_position_read,
+                 "Repeated move at fractional canvas pan is a no-op", "[agent_app]") {
     app.newProject();
     ImNodes::EditorContextSet(app.testGraphWidget().context());
     ImNodes::EditorContextResetPanning(ImVec2(-13.256257f, 0.5f));
@@ -606,7 +612,8 @@ TEST_CASE_METHOD(AppFixture, "Repeated move at fractional canvas pan is a no-op"
     CHECK(app.testAgentHost().checkpoints().size() == checkpoints_before_material_move + 1);
 }
 
-TEST_CASE_METHOD(AppFixture, "circuit_get handles a library component before editor registration",
+TEST_CASE_METHOD(AppFixture_test_agent_position_read,
+                 "circuit_get handles a library component before editor registration",
                  "[agent_app]") {
     app.newProject();
 

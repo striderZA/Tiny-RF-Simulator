@@ -19,20 +19,20 @@ namespace {
 const std::string kNetwork = "S RI R 50\nFREQ GHZ\n1.0 0.5 0.0 2.0 0.0 0.0 0.0 0.3 0.0\n";
 
 // Writes AMP files in a per-process directory that is removed when the test ends.
-class Scratch {
+class Scratch_test_amplifier_amp_file {
   public:
-    Scratch()
+    Scratch_test_amplifier_amp_file()
         : m_dir(std::filesystem::temp_directory_path() /
                 ("rfsim_amp_engine_" + test_temp_paths::processTag() + "_" +
                  std::to_string(++s_count))) {
         std::filesystem::create_directories(m_dir);
     }
-    ~Scratch() {
+    ~Scratch_test_amplifier_amp_file() {
         std::error_code ec;
         std::filesystem::remove_all(m_dir, ec);
     }
-    Scratch(const Scratch &) = delete;
-    Scratch &operator=(const Scratch &) = delete;
+    Scratch_test_amplifier_amp_file(const Scratch_test_amplifier_amp_file &) = delete;
+    Scratch_test_amplifier_amp_file &operator=(const Scratch_test_amplifier_amp_file &) = delete;
 
     std::string write(const std::string &name, const std::string &text) const {
         const auto path = m_dir / name;
@@ -69,7 +69,7 @@ NonlinearModel::Result scalarProducts(double oip3_dBm, const std::vector<Spectru
 } // namespace
 
 TEST_CASE("AMP OIP3 table sets the third-order products of each tone", "[amp][nonlinear]") {
-    Scratch scratch;
+    Scratch_test_amplifier_amp_file scratch;
     const auto path =
         scratch.write("oip3_table.amp", kNetwork + "OIP3 dBm\nFREQ GHZ\n1.0 10.0\n1.3 20.0\n");
 
@@ -102,7 +102,7 @@ TEST_CASE("AMP OIP3 table sets the third-order products of each tone", "[amp][no
 
 TEST_CASE("AMP IIP3 section sets OIP3 as IIP3 plus the gain at each frequency",
           "[amp][nonlinear]") {
-    Scratch scratch;
+    Scratch_test_amplifier_amp_file scratch;
     const auto path =
         scratch.write("iip3_table.amp", kNetwork + "IIP3 dBm\nFREQ GHZ\n1.0 -10.0\n1.3 -8.0\n");
 
@@ -128,7 +128,7 @@ TEST_CASE("AMP IIP3 section sets OIP3 as IIP3 plus the gain at each frequency",
 }
 
 TEST_CASE("AMP file with both IP3 sections uses its OIP3 section", "[amp][nonlinear]") {
-    Scratch scratch;
+    Scratch_test_amplifier_amp_file scratch;
     // IIP3 alone would give 10 dBm at 1.0 GHz (-10 dBm plus 20 dB). The OIP3 table says 25 dBm.
     const auto path = scratch.write("both_ip3.amp", kNetwork + "IIP3 dBm\nFREQ GHZ\n1.0 -10.0\n" +
                                                         "OIP3 dBm\nFREQ GHZ\n1.0 25.0\n");
@@ -155,7 +155,7 @@ TEST_CASE("AMP file with both IP3 sections uses its OIP3 section", "[amp][nonlin
 
 TEST_CASE("Derived AMP intercepts keep every product finite at a vanishing gain",
           "[amp][nonlinear]") {
-    Scratch scratch;
+    Scratch_test_amplifier_amp_file scratch;
     const auto path =
         scratch.write("vanishing_gain.amp", kNetwork + "IIP3 dBm\nFREQ GHZ\n1.0 0.0\n");
 
@@ -175,7 +175,7 @@ TEST_CASE("Derived AMP intercepts keep every product finite at a vanishing gain"
 }
 
 TEST_CASE("AMP reference and intercepts survive serialize and deserialize", "[amp][project]") {
-    Scratch scratch;
+    Scratch_test_amplifier_amp_file scratch;
     const auto path =
         scratch.write("persist.amp", kNetwork + "OIP3 dBm\nFREQ GHZ\n1.0 10.0\n1.3 20.0\n");
 
@@ -196,7 +196,7 @@ TEST_CASE("AMP reference and intercepts survive serialize and deserialize", "[am
 
 TEST_CASE("A rejected AMP file keeps its reference and falls back to scalar OIP3",
           "[amp][diagnostics]") {
-    Scratch scratch;
+    Scratch_test_amplifier_amp_file scratch;
     const auto path = scratch.write("rejected.amp", kNetwork + "OIP3 dBX\nFREQ GHZ\n1.0 10.0\n");
 
     NodeGraphEngine graph;
@@ -224,7 +224,7 @@ TEST_CASE("A rejected AMP file keeps its reference and falls back to scalar OIP3
 }
 
 TEST_CASE("Clearing the AMP path restores the scalar OIP3", "[amp][nonlinear]") {
-    Scratch scratch;
+    Scratch_test_amplifier_amp_file scratch;
     const auto path =
         scratch.write("cleared.amp", kNetwork + "OIP3 dBm\nFREQ GHZ\n1.0 10.0\n1.3 20.0\n");
 

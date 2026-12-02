@@ -4,9 +4,8 @@
 // so a silent fallback to the shared temp directory fails here instead of
 // reappearing as an intermittent collision.
 //
-// Standalone executable (not part of the main `tests` binary) because the
-// MinGW-w64 toolchain silently drops TEST_CASE registrations beyond a ceiling
-// in tests.exe; this case must actually run on every CI platform.
+// Stays standalone (not part of the pooled binaries) to pin the per-process
+// temp-root redirect itself; this case must actually run on every CI platform.
 #include "test_temp_paths.h"
 
 #include <catch2/catch_test_macros.hpp>

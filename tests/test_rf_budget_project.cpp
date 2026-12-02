@@ -16,13 +16,13 @@
 using nlohmann::json;
 
 namespace {
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_rf_budget_project {
+    ImGuiFixture_test_rf_budget_project() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_rf_budget_project() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -100,8 +100,8 @@ RfBudget modelBudget() {
 }
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "RF budget round-trips through a project file",
-                 "[rf_budget][project]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_project,
+                 "RF budget round-trips through a project file", "[rf_budget][project]") {
     const auto path = tempPath("_round_trip");
     const RfBudget original = modelBudget();
     {
@@ -122,8 +122,8 @@ TEST_CASE_METHOD(ImGuiFixture, "RF budget round-trips through a project file",
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "An incomplete budget survives a project round trip",
-                 "[rf_budget][project]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_project,
+                 "An incomplete budget survives a project round trip", "[rf_budget][project]") {
     const auto path = tempPath("_partial");
     RfBudget partial;
     std::string error;
@@ -151,7 +151,8 @@ TEST_CASE_METHOD(ImGuiFixture, "An incomplete budget survives a project round tr
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "A budget record keeps its mode id out of the next requirements id",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_project,
+                 "A budget record keeps its mode id out of the next requirements id",
                  "[rf_budget][project]") {
     const auto path = tempPath("_id_floor");
     {
@@ -167,8 +168,8 @@ TEST_CASE_METHOD(ImGuiFixture, "A budget record keeps its mode id out of the nex
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Malformed RF budget keeps the rest of the project",
-                 "[rf_budget][project]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_project,
+                 "Malformed RF budget keeps the rest of the project", "[rf_budget][project]") {
     const auto path = tempPath("_malformed");
     auto project = savedProjectWithBudget(path, {{"format", 1}, {"stages", "x"}});
     project["receiver_requirements"] = {{"band_start_hz", 1.0e9},
@@ -198,7 +199,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Malformed RF budget keeps the rest of the projec
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Overflowing RF budget number is invalid, not a parse failure",
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_project,
+                 "Overflowing RF budget number is invalid, not a parse failure",
                  "[rf_budget][project]") {
     const auto path = tempPath("_overflow");
     savedProjectWithBudget(path, validBudget());
@@ -230,7 +232,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Overflowing RF budget number is invalid, not a p
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "New project clears the RF budget", "[rf_budget][project]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_project, "New project clears the RF budget",
+                 "[rf_budget][project]") {
     const auto path = tempPath("_new");
     savedProjectWithBudget(path, validBudget());
     RfSimulatorApp app;
@@ -243,8 +246,8 @@ TEST_CASE_METHOD(ImGuiFixture, "New project clears the RF budget", "[rf_budget][
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "A project without a budget saves no rf_budget key",
-                 "[rf_budget][project]") {
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_project,
+                 "A project without a budget saves no rf_budget key", "[rf_budget][project]") {
     const auto path = tempPath("_absent");
     RfSimulatorApp app;
     CHECK(app.testRfBudget().empty());

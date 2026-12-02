@@ -18,13 +18,13 @@
 using nlohmann::json;
 
 namespace {
-struct ImGuiFixture {
-    ImGuiFixture() {
+struct ImGuiFixture_test_receiver_requirements_project {
+    ImGuiFixture_test_receiver_requirements_project() {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
     }
-    ~ImGuiFixture() {
+    ~ImGuiFixture_test_receiver_requirements_project() {
         ImNodes::DestroyContext();
         ImPlot::DestroyContext();
         ImGui::DestroyContext();
@@ -67,7 +67,8 @@ json savedProjectWithRequirements(const std::string &path, const json &requireme
 }
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements load a legacy object as one Default mode",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "Receiver requirements load a legacy object as one Default mode",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_valid");
     savedProjectWithRequirements(path, validRequirements);
@@ -101,7 +102,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements load a legacy object as on
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements round-trip two modes and the selected mode",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "Receiver requirements round-trip two modes and the selected mode",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_modes_round_trip");
     ReceiverRequirementsSet original;
@@ -139,7 +141,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements round-trip two modes and t
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements with no modes are not saved",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "Receiver requirements with no modes are not saved",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_no_modes");
     RfSimulatorApp app;
@@ -152,7 +155,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements with no modes are not save
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "An emptied receiver requirements set keeps its mode id counter",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "An emptied receiver requirements set keeps its mode id counter",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_emptied_counter");
     {
@@ -168,7 +172,8 @@ TEST_CASE_METHOD(ImGuiFixture, "An emptied receiver requirements set keeps its m
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements format 2 file saves as format 3 with ids",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "Receiver requirements format 2 file saves as format 3 with ids",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_format2_to_3");
     savedProjectWithRequirements(path, json{{"format", 2},
@@ -191,7 +196,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements format 2 file saves as for
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements persist optional metrics and conditions",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "Receiver requirements persist optional metrics and conditions",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_optional");
     RfSimulatorApp app;
@@ -230,7 +236,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements persist optional metrics a
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements persist gain-only and NF-only configs",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "Receiver requirements persist gain-only and NF-only configs",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_partial");
     RfSimulatorApp app;
@@ -268,7 +275,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements persist gain-only and NF-o
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements absent from a legacy project remain absent",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "Receiver requirements absent from a legacy project remain absent",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_legacy");
     {
@@ -289,7 +297,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements absent from a legacy proje
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
                  "Malformed receiver requirements preserve project contents and invalid marker",
                  "[receiver_requirements][project]") {
     SECTION("wrong-shaped object") {
@@ -358,7 +366,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     }
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Invalid receiver requirements survive save and reload",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "Invalid receiver requirements survive save and reload",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_invalid_reload");
     savedProjectWithRequirements(path, json{{"gain_min_db", "bad"}});
@@ -381,8 +390,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Invalid receiver requirements survive save and r
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "New project clears receiver requirements",
-                 "[receiver_requirements][project]") {
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "New project clears receiver requirements", "[receiver_requirements][project]") {
     const auto path = tempPath("_new");
     {
         RfSimulatorApp app;
@@ -420,7 +429,8 @@ TEST_CASE_METHOD(ImGuiFixture, "New project clears receiver requirements",
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "New project clears invalid receiver requirements",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "New project clears invalid receiver requirements",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_new_invalid");
     savedProjectWithRequirements(path, json{{"band_start_hz", "bad"}});
@@ -436,7 +446,8 @@ TEST_CASE_METHOD(ImGuiFixture, "New project clears invalid receiver requirements
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Malformed persisted receiver requirements are invalid",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "Malformed persisted receiver requirements are invalid",
                  "[receiver_requirements][project]") {
     const std::vector<std::pair<std::string, json>> malformed_cases = {
         {"wrong_band_start", json{{"band_start_hz", "1e9"},
@@ -523,7 +534,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Malformed persisted receiver requirements are in
     }
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
                  "Receiver requirements drop the legacy reference tone and keep the input level",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_legacy_tone_input_level");
@@ -589,7 +600,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Non-finite persisted receiver limits are invalid",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "Non-finite persisted receiver limits are invalid",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_non_finite_limit");
     auto project = savedProjectWithRequirements(path, validRequirements);
@@ -617,7 +629,7 @@ TEST_CASE_METHOD(ImGuiFixture, "Non-finite persisted receiver limits are invalid
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture,
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
                  "Overflowing component position is rejected alongside receiver overflow",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_component_position_overflow");
@@ -672,7 +684,8 @@ TEST_CASE_METHOD(ImGuiFixture,
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Nested receiver overflow remains field-invalid without parse loss",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "Nested receiver overflow remains field-invalid without parse loss",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_nested_overflow");
     const json requirements = {
@@ -706,7 +719,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Nested receiver overflow remains field-invalid w
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "BOM-prefixed receiver overflow remains field-invalid",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "BOM-prefixed receiver overflow remains field-invalid",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_bom_non_finite_limit");
     const auto project = savedProjectWithRequirements(path, validRequirements);
@@ -732,7 +746,8 @@ TEST_CASE_METHOD(ImGuiFixture, "BOM-prefixed receiver overflow remains field-inv
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements round-trip out-of-band suppression",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "Receiver requirements round-trip out-of-band suppression",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_oob_round_trip");
     const json requirements = {
@@ -768,7 +783,8 @@ TEST_CASE_METHOD(ImGuiFixture, "Receiver requirements round-trip out-of-band sup
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture, "Malformed out-of-band suppression keeps the requirements invalid",
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
+                 "Malformed out-of-band suppression keeps the requirements invalid",
                  "[receiver_requirements][project]") {
     const auto path = tempPath("_oob_invalid");
     savedProjectWithRequirements(
