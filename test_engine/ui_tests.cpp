@@ -938,14 +938,14 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(s_app->testRemoveComponent(other_node));
         ctx->Yield(2);
     };
-    // Settings > UI Font... opens the monospaced font picker. A family applies to the whole UI at
-    // once and is saved (Windows app.ini); Default restores the built-in font. The case starts from
-    // Default and writes the app.ini UiFont value it found back at the end.
+    // View > Preferences > UI Font... opens the monospaced font picker. A family applies to the
+    // whole UI at once and is saved (Windows app.ini); Default restores the built-in font. The case
+    // starts from Default and writes the app.ini UiFont value it found back at the end.
     t = IM_REGISTER_TEST(e, "rf_simulator", "settings_font_picker");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         const std::string saved_before = s_app->m_state.load("Settings", "UiFont", "");
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/UI Font...");
+        ctx->MenuClick("View/Preferences/UI Font...");
         ctx->Yield(2);
         IM_CHECK(s_app->m_show_settings);
 
@@ -1161,11 +1161,11 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(4);
     };
 
-    // Settings > UI Font... drives the style, the emphasis, and the size through the window. The
-    // family's italic face becomes the body text, Medium is offered only where the family has it,
-    // the size slider rebuilds the atlas once it settles, and Default restores the built-in font
-    // and size. The case starts from the saved choice the harness cleared, so it leaves Default
-    // behind.
+    // View > Preferences > UI Font... drives the style, the emphasis, and the size through the
+    // window. The family's italic face becomes the body text, Medium is offered only where the
+    // family has it, the size slider rebuilds the atlas once it settles, and Default restores the
+    // built-in font and size. The case starts from the saved choice the harness cleared, so it
+    // leaves Default behind.
     t = IM_REGISTER_TEST(e, "rf_simulator", "settings_font_style_and_size");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         const auto candidates = ui_font::enumerateSystemFonts();
@@ -1191,7 +1191,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const float builtin = s_app->m_ui_font.builtinSize();
 
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/UI Font...");
+        ctx->MenuClick("View/Preferences/UI Font...");
         ctx->Yield(2);
         IM_CHECK(s_app->m_show_settings);
 
@@ -1255,7 +1255,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const auto candidates = ui_font::enumerateSystemFonts();
         const float builtin = s_app->m_ui_font.builtinSize();
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/UI Font...");
+        ctx->MenuClick("View/Preferences/UI Font...");
         ctx->Yield(2);
         IM_CHECK(s_app->m_show_settings);
         ctx->SetRef("Settings");
@@ -1296,7 +1296,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     t->TestFunc = [](ImGuiTestContext *ctx) {
         const float builtin = s_app->m_ui_font.builtinSize();
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/UI Font...");
+        ctx->MenuClick("View/Preferences/UI Font...");
         ctx->Yield(2);
         IM_CHECK(s_app->m_show_settings);
         ctx->SetRef("Settings");
@@ -3989,7 +3989,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                                 "UITestLayout.ini");
 
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/Save As...");
+        ctx->MenuClick("View/Layout/Save As...");
         ctx->SetRef("Save Layout As");
         ctx->ItemInputValue("Name", "UITestLayout");
         ctx->ItemClick("Save");
@@ -4007,7 +4007,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(std::filesystem::exists(path));
 
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/Manage...");
+        ctx->MenuClick("View/Layout/Manage...");
         ctx->SetRef("Manage Layouts");
         ctx->ItemClick("UITestLayout/Delete");
         ctx->Yield();
@@ -4017,9 +4017,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(!std::filesystem::exists(path));
     };
 
-    // The whole Layouts group lives under Settings: Load lists the saved presets, Save As
-    // saves them, and Manage opens the manager. Nothing layout-related remains under View.
-    t = IM_REGISTER_TEST(e, "rf_simulator", "layout_group_lives_in_settings");
+    // The whole Layout group lives under View: Load lists the saved presets, Reset Layout
+    // restores the factory dock layout, Save As saves them, and Manage opens the manager.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "layout_group_lives_in_view");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         const auto layout_file = std::filesystem::path(s_app->testLayoutManager().layoutsDir()) /
                                  "SettingsMenuLayout.ini";
@@ -4033,7 +4033,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         std::filesystem::remove(layout_file);
 
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/Save As...");
+        ctx->MenuClick("View/Layout/Save As...");
         ctx->SetRef("Save Layout As");
         ctx->ItemInputValue("Name", "SettingsMenuLayout");
         ctx->ItemClick("Save");
@@ -4043,47 +4043,54 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
 
         // The moved Manage... entry opens the same window and lists the saved layout.
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/Manage...");
+        ctx->MenuClick("View/Layout/Manage...");
         ctx->SetRef("Manage Layouts");
         IM_CHECK(ctx->ItemExists("SettingsMenuLayout/Delete"));
         ctx->ItemClick("Close");
         ctx->SetRef("");
         ctx->Yield();
 
-        // The whole group is reachable from Settings: Load sits beside Save As and Manage.
+        // The whole group is reachable from View: Load, Reset Layout, Save As and Manage
+        // sit inside the Layout submenu; nothing layout-related submits flat in View.
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings");
+        ctx->MenuClick("View");
+        ctx->Yield(2);
+        // Anchor the popup lookup on a known View item so the checks below
+        // cannot pass against the wrong focused window.
+        IM_CHECK(findMenuItem(ctx, "Spectrum Analyzer").ID != 0);
+        IM_CHECK(findMenuItem(ctx, "Layout").ID != 0);
+        IM_CHECK(findMenuItem(ctx, "Preferences").ID != 0);
+        IM_CHECK(findMenuItem(ctx, "Load").ID == 0);
+        IM_CHECK(findMenuItem(ctx, "Reset Layout").ID == 0);
+        IM_CHECK(findMenuItem(ctx, "Save As...").ID == 0);
+        IM_CHECK(findMenuItem(ctx, "Manage...").ID == 0);
+        IM_CHECK(findMenuItem(ctx, "UI Font...").ID == 0);
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->SetRef("");
+        ctx->Yield(2);
+
+        // Layout holds its real items.
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("View/Layout");
         ctx->Yield(2);
         IM_CHECK(findMenuItem(ctx, "Load").ID != 0);
+        IM_CHECK(findMenuItem(ctx, "Reset Layout").ID != 0);
         IM_CHECK(findMenuItem(ctx, "Save As...").ID != 0);
         IM_CHECK(findMenuItem(ctx, "Manage...").ID != 0);
         ctx->KeyPress(ImGuiKey_Escape);
         ctx->SetRef("");
         ctx->Yield(2);
 
-        // Load lists the layout saved through Settings and restores it.
+        // Load lists the layout saved through View > Layout > Save As... and restores it.
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/Load/SettingsMenuLayout");
+        ctx->MenuClick("View/Layout/Load/SettingsMenuLayout");
         ctx->SetRef("");
         ctx->Yield();
         IM_CHECK(std::filesystem::exists(layout_file));
-
-        // The old View > Layouts node is gone entirely.
-        ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("View");
-        ctx->Yield(2);
-        // Anchor the popup lookup on a known View item so the absence checks below
-        // cannot pass against the wrong focused window.
-        IM_CHECK(findMenuItem(ctx, "Spectrum Analyzer").ID != 0);
-        IM_CHECK(findMenuItem(ctx, "Layouts").ID == 0);
-        IM_CHECK(findMenuItem(ctx, "Load").ID == 0);
-        ctx->KeyPress(ImGuiKey_Escape);
-        ctx->SetRef("");
-        ctx->Yield(2);
     };
 
     // With no saved presets the Load submenu must not be drawn at all: a menu
-    // bar submenu with nothing in it is the dead end this group replaces.
+    // submenu with nothing in it is the dead end this group replaces.
     t = IM_REGISTER_TEST(e, "rf_simulator", "layouts_empty_state_omits_load_submenu");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         const std::filesystem::path layouts_dir = s_app->testLayoutManager().layoutsDir();
@@ -4107,30 +4114,34 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(s_app->testLayoutManager().listNamedLayouts().empty());
 
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings");
+        ctx->MenuClick("View");
+        ctx->Yield(2);
+        // Anchor the popup lookup on a known View item so the checks below
+        // cannot pass against the wrong focused window.
+        IM_CHECK(findMenuItem(ctx, "Spectrum Analyzer").ID != 0);
+        // Load is omitted while no presets exist; no zero-item submenu is drawn.
+        IM_CHECK(findMenuItem(ctx, "Load").ID == 0);
+        // View still holds its real submenus.
+        IM_CHECK(findMenuItem(ctx, "Layout").ID != 0);
+        IM_CHECK(findMenuItem(ctx, "Preferences").ID != 0);
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->SetRef("");
+        ctx->Yield(2);
+
+        // Layout keeps its real items without a Load node.
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("View/Layout");
         ctx->Yield(2);
         IM_CHECK(findMenuItem(ctx, "Load").ID == 0);
-        IM_CHECK(findMenuItem(ctx, "Layouts").ID == 0);
-        // Settings still holds its real items.
-        IM_CHECK(findMenuItem(ctx, "UI Font...").ID != 0);
+        IM_CHECK(findMenuItem(ctx, "Reset Layout").ID != 0);
         IM_CHECK(findMenuItem(ctx, "Save As...").ID != 0);
         IM_CHECK(findMenuItem(ctx, "Manage...").ID != 0);
         ctx->KeyPress(ImGuiKey_Escape);
         ctx->SetRef("");
         ctx->Yield(2);
-
-        // View has no Layouts node in either state.
-        ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("View");
-        ctx->Yield(2);
-        IM_CHECK(findMenuItem(ctx, "Spectrum Analyzer").ID != 0);
-        IM_CHECK(findMenuItem(ctx, "Layouts").ID == 0);
-        ctx->KeyPress(ImGuiKey_Escape);
-        ctx->SetRef("");
-        ctx->Yield(2);
     };
 
-    // Check for Updates is manual only: nothing runs until Settings is clicked,
+    // Check for Updates is manual only: nothing runs until Help is clicked,
     // then the dialog reports the stubbed release result without freezing.
     t = IM_REGISTER_TEST(e, "rf_simulator", "check_for_updates_is_user_triggered");
     t->TestFunc = [](ImGuiTestContext *ctx) {
@@ -4333,7 +4344,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         std::filesystem::remove(layout_file);
 
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/Save As...");
+        ctx->MenuClick("View/Layout/Save As...");
         ctx->SetRef("Save Layout As");
         ctx->ItemInputValue("Name", "UtilityRoundTrip");
         ctx->ItemClick("Save");
@@ -4365,7 +4376,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
 
         // Loading the saved layout restores the utility group membership.
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/Load/UtilityRoundTrip");
+        ctx->MenuClick("View/Layout/Load/UtilityRoundTrip");
         ctx->SetRef("");
         waitForUi(
             ctx, [] { return dockedInUtilityGroup(ImGui::FindWindowByName("Filter Calculator")); });
@@ -4509,7 +4520,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const ImVec2 saved_size = space->Size;
 
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/Save As...");
+        ctx->MenuClick("View/Layout/Save As...");
         ctx->SetRef("Save Layout As");
         ctx->ItemInputValue("Name", "UtilitySpacePosSize");
         ctx->ItemClick("Save");
@@ -4522,7 +4533,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(3);
 
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("Settings/Load/UtilitySpacePosSize");
+        ctx->MenuClick("View/Layout/Load/UtilitySpacePosSize");
         ctx->SetRef("");
         waitForUi(ctx, [&] {
             ImGuiWindow *window = ImGui::FindWindowByName("Utility Space");

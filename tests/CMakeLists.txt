@@ -407,7 +407,7 @@ add_standalone_test(test_extensions
 )
 set_tests_properties(test_extensions PROPERTIES RUN_SERIAL TRUE)
 
-# Settings font picker: UI-free model, controller, and (Windows) the startup restore path.
+# UI font picker: UI-free model, controller, and (Windows) the startup restore path.
 set(TEST_UI_FONT_SOURCES
     test_ui_font_model.cpp
     test_ui_font_controller.cpp

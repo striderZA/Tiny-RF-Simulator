@@ -1,16 +1,15 @@
 # Settings
 
-The **Settings** menu sits between **Tools** and **Help** in the menu bar. It holds the simulator's preferences — the interface font, its style and size — and the saved-window-layout actions.
+The **View** menu holds the simulator's preferences — the interface font, its style and size — under **Preferences**, and the saved-window-layout actions under **Layout**. There is no separate Settings menu.
 
 ## Manage saved layouts
 
-The lower part of the **Settings** menu holds the saved window-layout actions:
+**View > Layout** holds the saved window-layout actions:
 
-- **Settings > Load** lists the saved layouts; pick a name to restore that arrangement. With no saved layouts, the **Load** item does not appear.
-- **Settings > Save As...** saves the current arrangement — the main window and the Utility Space — under a name.
-- **Settings > Manage...** opens the Manage Layouts window, where saved layouts can be loaded, renamed, or deleted.
-
-All layout actions live under **Settings**; the **View** menu has no layout submenu.
+- **View > Layout > Load** lists the saved layouts; pick a name to restore that arrangement. With no saved layouts, the **Load** item does not appear.
+- **View > Layout > Reset Layout** returns the main window's panels to the arrangement the simulator ships with. The Utility Space window keeps its own position and layout.
+- **View > Layout > Save As...** saves the current arrangement — the main window and the Utility Space — under a name.
+- **View > Layout > Manage...** opens the Manage Layouts window, where saved layouts can be loaded, renamed, or deleted.
 
 ## Check for updates
 
@@ -56,7 +55,7 @@ Use `--dry-run` to download and verify without changing anything, and `--no-runn
 
 ## Choose a UI font
 
-1. Choose **Settings > UI Font...** to open the Settings window.
+1. Choose **View > Preferences > UI Font...** to open the Settings window.
 2. Pick a family from the **UI font** list. The list holds **Default (built-in)** and every monospaced font the system has installed, sorted by name. Each family appears once, however many styles it has.
 3. Choose a **Style** for the family. The list offers only the styles that family has, such as Regular, Light, Italic, or Bold Italic. Each style appears once. Where a family names several faces alike, such as Regular at several weights, each one is labelled with its weight, for example Regular (100). A variable font file appears as one row, at the weight it draws by default. Its other named weights are not separate rows, because the simulator draws the file's default instance. The style sets the body text. Picking a family starts at Regular.
 4. Under **Bold text uses**, choose **Bold**. Choose **Medium** where the family has a Medium style; the option does not appear otherwise.
