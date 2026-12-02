@@ -1646,8 +1646,10 @@ void RfSimulatorApp::saveFileDialog() {
 
 // The Save branch of the Unsaved Changes popup runs once the save has gone
 // through: dispatch the pending action that asked for the save. Only a
-// non-dirty project counts as saved, so a failed save keeps the action and
-// the popup for another try.
+// non-dirty project counts as saved, so a cancelled or failed save keeps
+// the pending action (the popup itself is already closed by then; the user
+// retries the menu item and the popup reopens because the project is still
+// dirty).
 void RfSimulatorApp::finishPendingActionAfterSave() {
     if (isDirty())
         return;

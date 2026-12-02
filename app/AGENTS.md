@@ -1,24 +1,52 @@
-# app/AGENTS.md
+#app / AGENTS.md
 
 ## Purpose
 Application orchestration and UI for the simulator, including the app-bound project serializer, editor services, component library, instruments, extensions, and agent panel.
 
 ## Ownership
-- `RfSimulatorApp` is the application orchestrator and owns UI, app state, and widgets; `CircuitRuntime` is UI-free and owns the live graph, components, IDs, topology operations, rewiring, and DSP updates.
-- `GraphEditorActions` adapts probe, group, selection, part-number, and group-boundary mutations. `EditorCommands` is the UI-free user-edit entry point; `EditorHistory` holds its undo/redo records (a linear stack of snapshot deltas); `ProjectSerializer` is app-bound and restores project state through the runtime and editor actions.
-- `ComponentRegistry` owns runtime components; `ComponentTypeRegistry` defines component creation, serialization metadata, and inspector dispatch. `simulator::editor_services` is the UI-free boundary for editor services, component library, receiver measurement, and shared output-SNR policy.
+- `RfSimulatorApp` is the application orchestrator and owns UI, app state, and widgets;
+`CircuitRuntime` is UI - free and owns the live graph, components, IDs, topology operations,
+    rewiring, and DSP updates.- `GraphEditorActions` adapts probe, group, selection, part - number,
+    and group - boundary mutations. `EditorCommands` is the UI - free user - edit entry point;
+`EditorHistory` holds its undo / redo records(a linear stack of snapshot deltas);
+`ProjectSerializer` is app -
+    bound and restores project state through the runtime and editor
+        actions.- `ComponentRegistry` owns runtime components; `ComponentTypeRegistry` defines component creation, serialization metadata, and inspector dispatch. `simulator::editor_services` is the UI-free boundary for editor services, component library, receiver measurement, and shared output-SNR policy.
 - `InspectorPanel` reports parameter edits through `onParamChange`, which marks the project dirty; component-bound views are owned and synchronized by the app.
 - `rf_view_ui.h` holds the shared presentation primitives (status badges, section headers, hints, reserved lines) for the Receiver Requirements and RF Budget views. They are non-interactive and submit no focusable item.
 - `ExtensionManager`, `ExtensionTrustStore`, and `ExternalToolRunner` own extension discovery, trust records, and external-tool execution respectively.
-- `ExtensionTrustStore` keys approvals by the weakly canonical extension root, so a copy at another path needs its own approval; the record is `<exe_dir>/extension_trust.json`.
-- `TestFlowWidget` is app-owned; flow validation and execution use the UI-free `test_flow` boundary. Network Analyzer and receiver measurement use app-provided scratch graphs; `PowerMeterEngine` measures output power independently of UI.
+- `ExtensionTrustStore` keys approvals by the weakly canonical extension root, so a copy at another path needs its own approval;
+the record is `<exe_dir> / extension_trust.json`.- `TestFlowWidget` is app - owned;
+flow validation and execution use the UI -
+    free `test_flow` boundary.Network Analyzer and receiver measurement use app -
+    provided scratch graphs; `PowerMeterEngine` measures output power independently of UI.
 - `PFBViewManager` owns the per-PFB Channelizer view (the channel overview and selected-channel spectrum) and its visibility. `clear()` is reserved for bulk engine destruction and runs first in `ProjectSerializer::reset()`, before the engines are destroyed.
-- `NetworkAnalyzerEngine` and `NetworkAnalyzerWidget` are a singleton instrument owned by `RfSimulatorApp`. Each measurement runs in a private scratch graph (`NaScratch`, `IsolatedChainRunner`); the reusable `MeasurementChainPath` stays in `network_analyzer_engine`.
-- `NaHost` is constructed from the runtime's const `components()` view, so Network Analyzer lookups cannot mutate runtime components through it.
-- `ReceiverPerformanceMeasurementEngine` is UI-free and caches output-power and IIP3 measurements over the shared `MeasurementChainPath`. The config and request overloads measure identically.
-- `PfbCalculatorWidget` binds M, K, beta, and the rejection target to the selected PFB through the engine setters. All response math comes from `PfbFilterDesign` in `pfb_channelizer/`, so the tool and the engine cannot drift.
-- `AppAgentHost` (the app-side `IAgentHost`) owns checkpoints, the activity ring, node placement, modal detection, project-file hooks, receiver-requirements and RF-budget hooks, the graph hooks (`graph_list` from `graphCollection()`, `switch_graph` over `switchGraph()`, installed by `RfSimulatorApp`), and component-library roots. Its Project root is `<current working directory>/rf-sim-libraries`; its Global root is `%USERPROFILE%/.rf-sim/libraries` on Windows or `$HOME/.rf-sim/libraries` otherwise. It does not accept caller-selected paths. `AgentPanelWidget` renders the Agent view and holds only callbacks and the transient selected checkpoint id.
-- Checkpoints serialize with `toJson({std::nullopt, false})`; the project name is the current file stem, or none when untitled.
+- `NetworkAnalyzerEngine` and `NetworkAnalyzerWidget` are a singleton instrument owned by `RfSimulatorApp`. Each measurement runs in a private scratch graph (`NaScratch`, `IsolatedChainRunner`);
+the reusable `MeasurementChainPath` stays
+        in `network_analyzer_engine`.- `NaHost` is constructed from the
+        runtime's const `components()` view, so Network Analyzer lookups cannot mutate runtime components through it. - `ReceiverPerformanceMeasurementEngine` is
+            UI -
+    free and caches output -
+    power and IIP3 measurements over the shared `MeasurementChainPath`
+        .The config and request overloads measure identically.- `PfbCalculatorWidget` binds M,
+    K, beta,
+    and the rejection target to the selected PFB through the engine setters.All
+            response math comes from `PfbFilterDesign` in `pfb_channelizer /`,
+    so the tool and the engine cannot drift.- `AppAgentHost` (the app -
+                                                              side `IAgentHost`) owns checkpoints,
+    the activity ring, node placement, modal detection, project - file hooks,
+    receiver - requirements and RF - budget hooks,
+    the graph hooks(`graph_list` from `graphCollection()`, `switch_graph` over `switchGraph()`,
+                    installed by `RfSimulatorApp`),
+    and component - library roots.Its Project root is `<current working directory> / rf - sim
+        - libraries`;
+its Global root is `% USERPROFILE % /.rf -
+        sim / libraries` on
+                  Windows or `$HOME /.rf - sim / libraries` otherwise.It does not accept caller -
+                                     selected paths. `AgentPanelWidget` renders the Agent view and
+                                 holds only callbacks and
+                                 the transient selected checkpoint id.-
+                                     Checkpoints serialize with `toJson({std::nullopt, false})`; the project name is the current file stem, or none when untitled.
 - `ComponentFormModel` and `ComponentFormWidget` are the pure-logic and ImGui pair for the New/Edit Component form.
 - `FileDialogService` (`app/include/file_dialog_service.h`) runs every native file dialog (`pfd::open_file`/`pfd::save_file`, all 15 former synchronous sites) on one owned worker through a blocking-op `FileDialogBackend` (`PfdFileDialogBackend`, built via `makeAppFileDialogService()`), so the GUI thread never blocks on a dialog. `RfSimulatorApp::update_dsp()` pumps it before `AgentServer::pump()`. Exactly one dialog runs at a time (a request while one is open is refused); `busy()` holds from the request until the delivering pump, and the completion runs exactly once on the GUI thread, never on the worker. `AppAgentHost::appModalOpen()` (fed through `setFileDialogService()`) and `InspectorPanel::setFileDialogService()` report the open dialog, so the agent pump parks while one is up and BUSY fires at the 30 s park timeout. Inspector completions re-resolve the engine by graph node id, so a component removed while its dialog is open cannot dangle.
 - `ui_font_model` (`app/include/ui_font_model.h`, UI-free, `simulator::ui_font_model`) owns the UI-font picker rules: the monospaced-only, loadable, one-per-family, case-insensitive sorted list; each family's drawn faces (`familyFaces()`: one row per distinct file content, so identical copies and an oblique copy of the upright bytes are one row; a variable file's row takes the weight of its fvar default instance, and a static file keeps the platform's name; upright first, each by ascending weight; a repeated name is labelled by its weight); the face plan for a base family, style, and emphasis (`planFaces()`: the body face matched by name and then by weight and slant, the Bold or Medium emphasis face, and a note for each fallback); the saved family, size, and emphasis resolution; and the platform reads (`ui_font_system_windows.cpp` lists the families through GDI and each family's faces through DirectWrite, `ui_font_system_fontconfig.cpp` through fontconfig with `FC_SPACING = FC_MONO`, `ui_font_system_none.cpp` elsewhere).
@@ -26,19 +54,37 @@ Application orchestration and UI for the simulator, including the app-bound proj
 
 ## Local Contracts
 - `RfSimulatorApp::saveProject()` and `loadProject()` return success and delegate to `ProjectSerializer::save()` and `load()`; `newProject()` delegates to `reset()`. A failed load that resets project state clears the save target.
-- The Unsaved Changes popup's Save branch saves through the async dialog service; `finishPendingActionAfterSave()` dispatches the pending action on the save's completion and only when `isDirty()` is false, so a cancelled or failed Save As keeps the pending action and the popup. The inline (known-path) save path dispatches the same helper.
+- The Unsaved Changes popup's Save branch saves through the async dialog service; `finishPendingActionAfterSave()` dispatches the pending action on the save's completion and only when `isDirty()` is false, so a cancelled or failed Save As keeps the pending action (the popup is already closed by then; the user retries the menu item and the popup reopens because the project is still dirty). The inline (known-path) save path dispatches the same helper.
 - `ProjectSerializer::save()` stages external RF data and exclusively creates a sibling `<target>.tmp` before writing through that handle and renaming over the target. If creation collides, stale cleanup opens the current regular file at that name; it is not necessarily the entry that caused the collision.
   - Windows deletes the opened stale file through its handle, so a different object swapped in after open is not deleted.
   - POSIX compares the opened descriptor's dev/inode (`fstat`) with the object the name refers to (`lstat`) and unlinks only on a match. A replacement present at the check is refused; a swap between the check and `unlink()` remains a race.
   - Links, folders, and other non-regular entries are refused; stale cleanup fails with a logged reason.
 - A failed handle wrap, write, or rename attempts to remove only the temp object this save created, bound to that object's identity. Cleanup is best-effort and may leave the object in place.
-  - Windows: the writer omits `FILE_SHARE_DELETE`, so while it is open no handle, including the retained `GENERIC_READ` + `FILE_SHARE_DELETE` handle, can request DELETE. The retained handle does not block the rename. After the writer closes, cleanup reopens it with DELETE and deletes through it, so a replacement at the name survives. If the reopen fails, the temp object is left in place and the failure is logged. A process holding the object without `FILE_SHARE_DELETE` makes the reopen and the rename fail; a holder that shares delete delays removal until it closes.
+  - Windows:
+the writer omits `FILE_SHARE_DELETE`, so while it is open no handle,
+    including the retained `GENERIC_READ` + `FILE_SHARE_DELETE` handle,
+    can request DELETE.The retained handle does not block the rename.After the writer closes,
+    cleanup reopens it with DELETE and deletes through it,
+    so a replacement at the name survives.If the reopen fails,
+    the temp object is left in place and the failure is logged.A process holding the object
+        without `FILE_SHARE_DELETE` makes the reopen and the rename fail; a holder that shares delete delays removal until it closes.
   - POSIX checks the created descriptor's dev/inode against the name before unlinking. A replacement present at the check survives, but a swap between check and unlink remains a race.
   - Publish is by name. Between the writer close and the rename, nothing protects the name, and the rename publishes whatever holds it then.
 - Any failed save preserves the previous project file. The serializer attempts identity-bound removal of the temp object, logs when the Windows reopen fails, and does not remove an unrelated replacement entry (POSIX: the check-to-unlink race above). RF-data rollback in `packageExternalProjectData` removes its files and directories by name and is outside this guarantee.
-- `ProjectSerializer::testHooks()` is a test-only seam: fault injection for save-path writes, renames, and stale-entry removal (`failWrite`, `failRename`, `failStaleRemoval`), and observers (`afterStaleOpen`, `beforeFailureCleanup`). Production code never sets it; tests reset it with `testHooks() = {};`.
-- Dirty state is derived from the `EditorCommands` revision. Edits outside `EditorCommands` call `markDirty()`; accepted commands advance the revision, probe add and remove included, and rejected commands do not (a duplicate probe add or an absent probe remove is rejected). Widget parameter edits call `markDirty()` and record through `noteWidgetEdit()`/`flushWidgetEdit()`, which commit one record once the control is released (`IsAnyItemActive()` false).
-- Undo and redo are deltas between `EditorSnapshot`s: components keyed by graph node id, links by pin pair, probe slots in order, groups, grid-space (pan-independent) node positions, and app state. Undo and redo restore a removed component under its original component, graph node, and pin ids (and a group under its id); links are matched by pin pair because a redo reallocates link ids. Each changed key applies only where the current value still equals the side it replaces (the record's `before` for redo, its `after` for undo), so a key edited since the record is left alone. Depth is `EditorHistory::kMaxRecords` (100), a push after an undo drops the redo stack, and a canvas delete (its nodes and links together), a library-part swap, a duplicate, and one agent tool call (`Agent: <tool>`) each record as one delta through a nested edit group.
+- `ProjectSerializer::testHooks()` is a test-only seam: fault injection for save-path writes, renames, and stale-entry removal (`failWrite`, `failRename`, `failStaleRemoval`), and observers (`afterStaleOpen`, `beforeFailureCleanup`). Production code never sets it;
+tests reset it with `testHooks() = {};
+`.- Dirty state is derived from the `EditorCommands` revision.Edits
+        outside `EditorCommands` call `markDirty()`;
+accepted commands advance the revision, probe add and remove included,
+    and rejected commands do not(a duplicate probe add or an absent probe remove is rejected)
+            .Widget parameter edits call `markDirty()` and
+        record through `noteWidgetEdit()`/`flushWidgetEdit()`,
+    which commit one record once the control is released(`IsAnyItemActive()` false).- Undo and redo
+        are deltas between `EditorSnapshot`s : components keyed by graph node id,
+    links by pin pair, probe slots in order, groups, grid - space(pan - independent) node positions,
+    and app state.Undo and redo restore a removed component under its original component, graph node
+    ,
+    and pin ids(and a group under its id); links are matched by pin pair because a redo reallocates link ids. Each changed key applies only where the current value still equals the side it replaces (the record's `before` for redo, its `after` for undo), so a key edited since the record is left alone. Depth is `EditorHistory::kMaxRecords` (100), a push after an undo drops the redo stack, and a canvas delete (its nodes and links together), a library-part swap, a duplicate, and one agent tool call (`Agent: <tool>`) each record as one delta through a nested edit group.
 - `clearHistory()` starts the history over on New, a replacing load, a failed load that reset state, a checkpoint revert, and a graph switch, because those replace the engines and reuse node ids. Undo and redo advance the revision (so the project is dirty) and never change the runtime epoch; the epoch advances only in `CircuitRuntime::clearComponentsAndResetIds()`.
 - App-state keys are `receiver_requirements` (the per-mode `selected_mode` is view state and excluded), `rf_budget`, and `na_points`; undo and redo apply each only while it still holds the recorded value.
 - `markClean()` sets the clean point: `saveProject()` calls it only after a successful save (issue #77); `newProject()` and a successful `loadProject()` call it after the serializer runs.
@@ -65,7 +111,8 @@ Application orchestration and UI for the simulator, including the app-bound proj
 - `ComponentTypeRegistry` is the component registration path; each registered type must have a matching `NodeKind`/symbol and `InspectorPanel` drawer. Keep registry, creation, serialization, and inspector dispatch consistent. Every row also declares a non-empty `abbrev` — the compact form the node canvas shows in place of the label prefix ("Amplifier 103" displays "AMP 103"); the app forwards it to `NodeGraphWidget::registerNodeKind()`.
 - Numeric inspector drawers edit a local value and write it back only when changed; preserve untouched fields passed together to a setter. *(The field contract is in the root AGENTS.md.)*
 - Receiver requirements are optional format-3 project data in the top-level `receiver_requirements` object: named modes with a stable `id` and an optional config each, the `next_mode_id` counter, and the selected mode. Ids are assigned once and never reused within a project. Format 2 and a legacy single object (no `format` key) load with ids `1..n`; an empty set writes no key unless its counter is above 1. On load the counter is also raised above every `rf_budget` record's mode id, so no id a record names is reissued. Malformed objects, fields, or limits are retained as Invalid configuration with a diagnostic and do not abort other project restoration. A config may carry up to 16 `oob_suppression` points anchored to `band_start_hz` or `band_stop_hz`; each resolves to a positive frequency outside the band, needs gain limits, and its budget verdict fails when the cascade gain there exceeds `gain_min_db - min_db`. The live Requirements measurement ignores these points.
-- Format-3 `snr` (`{min_db, bandwidth_hz}`) is a mode limit judged only by the RF budget cascade: the output SNR is the input level minus kTB at `bandwidth_hz` (`common.h` k and T) minus the cumulative NF, so gain cancels. It is worst-case over the band and is reported beside gain, NF, output power, and IIP3 in the Requirements and RF Budget verdicts. No input level leaves it Incomplete. The measured Requirements view has no SNR series: `evaluateReceiverRequirements()` sets `snr_measured` only when one is supplied, so the measured SNR row reads "Budget prediction" and is excluded from the measured Overall (`aggregate()`). A mode whose only limit is SNR reads Overall Incomplete, since nothing measured can pass.
+- Format-3 `snr` (`{
+    min_db, bandwidth_hz}`) is a mode limit judged only by the RF budget cascade: the output SNR is the input level minus kTB at `bandwidth_hz` (`common.h` k and T) minus the cumulative NF, so gain cancels. It is worst-case over the band and is reported beside gain, NF, output power, and IIP3 in the Requirements and RF Budget verdicts. No input level leaves it Incomplete. The measured Requirements view has no SNR series: `evaluateReceiverRequirements()` sets `snr_measured` only when one is supplied, so the measured SNR row reads "Budget prediction" and is excluded from the measured Overall (`aggregate()`). A mode whose only limit is SNR reads Overall Incomplete, since nothing measured can pass.
 - The RF budget is optional format-1 project data in the top-level `rf_budget` object (`app/include/rf_budget.h`, `app/src/rf_budget.cpp`, UI-free in `simulator::editor_services`): one point count, a stage table (name, type, library part or idealized params, one feed per input port), named `(stage, port)` outputs, and per-requirements-mode-id overrides. The budget owns stages, topology, per-mode stage settings, and the point count; it reads requirements only for the mode ids its records key on, so a removed mode's record is kept and reported as orphaned. An empty budget writes no key; malformed data is retained as Invalid configuration with a diagnostic that never aborts the rest of the load, and `reset()` clears it. A well-formed table that `validateRfBudget()` refuses loads intact, so a budget built in steps survives a reload and save; `rfBudgetFromJson()` refuses only shape errors, the view shows the live refusal and can discard a retained invalid marker, and the agent `budget_edit` validates after decoding. `validateRfBudget()` is the single refusal rule (limits, names, source fields, feeds, topology, outputs, mode records) and names the offending stage, output, or port.
 - `rf_budget_stage` (`app/include/rf_budget_stage.h`, `app/src/rf_budget_stage.cpp`, UI-free in `simulator::editor_services`) evaluates one budget stage as a real engine in a private scratch graph (`NodeGraphEngine` + `ViewManager` + `ComponentRegistry`, as `NaScratch` is) and drives it with the Network Analyzer's own `sweepStimulus` comb at −30 dBm on one input port. A library stage matches by type plus case-insensitive part number and is configured through `ComponentLibrary::applyDefinition()`; any issue it reports refuses the stage. An idealized stage's params, then the mode record's overrides, are written through `applyComponentParams()`; the first refusal names the stage or the `stage.key` override and uses `paramWriteMessage()`. An amplifier's `enableNonlinear()` is recorded when the engine is built and switched off for the comb, so gain and NF carry no compression while `AmplifierEngine::oip3At_Hz()` still reports OIP3 (an uncovered point is NaN with its reason); every other type is +inf and linear. Per point and port, a flagged tone or bin is NaN with the S-parameter reason, a missing tone is −inf gain and +inf NF with the no-transmission reason, and an undefined NF is NaN with its reason. Engines are cached by stage name and overrides, so one evaluator serves every mode. `checkRfBudgetParams()` reports the first refused idealized params or override as a JSON pointer.
 - `rf_budget_cascade` (`app/include/rf_budget_cascade.h`, `app/src/rf_budget_cascade.cpp`, UI-free in `simulator::editor_services`) routes a mode's record through the stage fed by the budget input (splitter: every output; `rf_switch_spdt`: `active_throw`; `rf_switch_spdt_2to1`: output 0 only when entered on the active input; other types: output 0) and evaluates one cascade per reached output on `linearSweepFrequencies(band, point_count)`, with one `RfBudgetStageEvaluator` shared by every mode and output. Completeness is per quantity: a stage that passes no signal (−inf gain) keeps cumulative gain, NF (+inf), level (−inf), and later headroom (+inf) infinite with its no-transmission reason, never NaN; a NaN input leaves only the quantities that need it NaN with the first missing input's reason (stage order, then gain, NF, OIP3); NF share uses the finished path total and reports "The path adds no noise." when it is 1. A path with no nonlinear stage has +inf input-referred IIP3 and its verdict is Incomplete with "No nonlinear stage on the path; IIP3 cannot be measured." Headroom is `outputLevelForCompression_dBm(OIP3, 1) − level`, NaN with the stage's OIP3 reason when the stage is linear. Every output not reached names its switch ("Switch 'SW' selects T2 in this mode." or "Switch 'SW' could not be evaluated."). Verdicts come from `evaluateReceiverRequirements()` against the mode's own config; budget records whose id no requirements mode has are reported in `orphaned_mode_ids` (`tests/test_rf_budget_cascade.cpp`). Each configured out-of-band suppression point is appended to the grid exactly, and the verdict judges the unfloored cumulative gain there.
@@ -92,7 +139,9 @@ Application orchestration and UI for the simulator, including the app-bound proj
 - The utility views — Receiver Requirements, RF Budget, Agent, Filter Calculator, Test Flow, How to Use, and Extensions — belong to a second docking group by default. `RfSimulatorApp::drawUtilitySpace()` submits the `Utility Space` host window when `m_show_utility_space` is on and docking is enabled (`WindowState/UtilitySpace`, default on). The host uses an `ImGuiWindowClass` with `ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge` and `ParentViewportId = 0`, so it always owns an unparented platform viewport instead of merging into the main viewport, plus `ImGuiWindowFlags_NoDocking | NoCollapse` so it cannot be docked back into the main dockspace or collapsed; it has a close button and contains the `UtilityDockSpace` dockspace. It is first placed beside the main window and clamped to the primary monitor's work area. Both dockspaces are unclassed, so every view still docks, floats, and moves between the groups freely. When the host is closed, its utility view draw calls and prerequisite evaluations are gated off, so a view's open flag survives and returns with the group; with docking disabled the views still draw as ordinary floating windows. The View utility items, **Help > How to Use**, **Tools > Extensions**, F1, and the agent indicator open the group when it is hidden. Seeding runs once per process: each never-placed utility view is docked into the group through `DockBuilderDockWindow`, whose settings path creates the entry, so the assignment survives to later frames and sessions while a view the user has already placed keeps its own settings. The group's position, size, and dock layout persist through the ImGui ini (default layout and named presets) exactly like the main dockspace; only visibility uses `WindowState`.
 - The PFB properties inspector reports the active channel's integrated noise power in dBm and its effective noise bandwidth in MHz, then its passband SNR (or `-- (no passband tone)`) with the definition, and a line naming Spectrum output 2 as a channelized reconstruction. This channel-level readout is distinct from the two Spectrum outputs (W/Hz) and their analyzer-RBW-integrated display. The analyzer legend labels PFB output 2 `(channelized reconstruction)` in `update_dsp()`.
 - Project replacement notifications are part of the agent epoch contract: New clears checkpoints and notes `NewProject`; tutorial start notes `Tutorial` after its `newProject()` reset; `loadProject()` clears and notes `OpenedProject` only after success or `lastLoadReset()`, leaving checkpoints untouched after an intact failure; a graph switch notes `SwitchedGraph` (`RfSimulatorApp::switchGraph`).
-- Multiple graphs per project store as `GraphRecord { name, state }` records in `GraphCollection { graphs, active }` (`app/include/graph_record.h`, UI-free, not undo). `ProjectSerializer::graphToJson()` serializes one graph's payload (components, links, probe_pins, network_analyzer, groups, graph_state) and `restoreGraphJson()` restores one; both are shared by the v1 top-level path and per-graph records. `fromJson()` detects v2 by the presence of the `graphs` key, never the version field; a file without `graphs` loads as one implicit `"Main"` record (`kDefaultGraphName`) whose state carries only the graph-scoped payload keys. `graphCollection()` exposes the restored collection without touching the live circuit. A malformed graphs array (including an empty one), record, or `active_graph` fails the load without reset (the live project and its save path are kept, like field-level rejects); a wrong-shaped active-record state or top-level `window_state` resets to the empty state and fails, as any wrong-shaped section does.
+- Multiple graphs per project store as `GraphRecord {
+    name, state }` records in `GraphCollection {
+    graphs, active }` (`app/include/graph_record.h`, UI-free, not undo). `ProjectSerializer::graphToJson()` serializes one graph's payload (components, links, probe_pins, network_analyzer, groups, graph_state) and `restoreGraphJson()` restores one; both are shared by the v1 top-level path and per-graph records. `fromJson()` detects v2 by the presence of the `graphs` key, never the version field; a file without `graphs` loads as one implicit `"Main"` record (`kDefaultGraphName`) whose state carries only the graph-scoped payload keys. `graphCollection()` exposes the restored collection without touching the live circuit. A malformed graphs array (including an empty one), record, or `active_graph` fails the load without reset (the live project and its save path are kept, like field-level rejects); a wrong-shaped active-record state or top-level `window_state` resets to the empty state and fails, as any wrong-shaped section does.
 - `ProjectSerializer::switchGraph(target)` captures the live graph into its record
   (`graphToJson` with `sparam_root = nullopt`: live params are already project-relative;
   resolving again would double-apply), refuses the active record like any other refusal (a no-op
@@ -115,20 +164,26 @@ Application orchestration and UI for the simulator, including the app-bound proj
   the `AgentTestFlowRunTask` lifetime, covering completion, cancellation, and exception teardown.
 - Graph collection management (`ProjectSerializer::addGraph/renameGraph/duplicateGraph/removeGraph`,
   TRS-2 step 3) touches only the stored records: all ops refuse a duplicate or blank name and an
-  out-of-range index and leave the collection untouched; `removeGraph` refuses removing the last
-  record. `reset()` seeds one empty `"Main"` record so a fresh project always has a graph to
-  show; `fromJson()` builds its collection *after* `reset()` so a loaded file's records survive
-  the seed. A new record holds an empty payload (restoring it yields an empty live graph, like a
-  fresh project). Duplicating the active record captures the live circuit first, so the copy
-  includes edits made since the last switch. Removing the active record discards its live work
-  (no capture, a capture would resurrect the removed graph into a survivor) and restores the next
-  record, running the same failure policy as a switch.
-- `RfSimulatorApp::addGraph/renameGraph/duplicateGraph/deleteGraph` wrap the serializer ops and
-  mark the project dirty on every success; `deleteGraph(target)` additionally refuses while an
+  out-of-range index and leave the collection untouched;
+`removeGraph` refuses removing the last
+    record. `reset()` seeds one empty `"Main"` record so a fresh project always has a graph to show;
+`fromJson()` builds its collection *after * `reset()` so a loaded file's records survive the seed
+    .A new record holds an empty
+    payload(restoring it yields an empty live graph, like a fresh project)
+    .Duplicating the active record captures the live circuit first,
+    so the copy includes edits made since the last
+        switch.Removing the active record discards its live
+        work(no capture, a capture would resurrect the removed graph into a survivor) and
+        restores the next record,
+    running the same failure policy as a
+        switch.- `RfSimulatorApp::addGraph / renameGraph / duplicateGraph /
+                     deleteGraph` wrap the
+                     serializer ops and mark the project dirty on every success; `deleteGraph(target)` additionally refuses while an
   agent test-flow run is in progress and runs the switch follow-ups (`afterGraphActivation()`)
   when the active record is removed, minus the capture a switch performs. `saveProject()` delegates
   to `ProjectSerializer::save()`, which serializes the whole collection: a multi-graph project
-  writes the v2 format (`version: 2`, a `graphs` array of `{name, state}` records, `active_graph`),
+  writes the v2 format (`version: 2`, a `graphs` array of `{
+    name, state}` records, `active_graph`),
   receiver requirements and the RF budget stay top-level.
 - The graph-management bar (`RfSimulatorApp::drawGraphBar()`) draws as an ordinary row of the Node
   Editor window through the `NodeGraphWidget::drawAboveEditor` hook (empty by default), submitted
@@ -143,17 +198,50 @@ Application orchestration and UI for the simulator, including the app-bound proj
   field. The combo switches records, the name field feeds Add/Rename, Duplicate acts on the active
   record with a generated unique name, and Delete always confirms first ("Delete graph?" modal)
   because the live work of the active graph is discarded by that confirmation. A refused switch
-  leaves the combo on the previous record the next frame; a refused rename or delete keeps its modal
-  open with the typed state.
-- `ProjectSerializer::toJson()` / `fromJson()` own in-memory serialization and restoration. `save()` calls `toJson({project_dir, true})`, adds the project name, then retains atomic file output; `load()` retains file reading, the size cap, and parse recovery before calling `fromJson(root, {project_dir, true}, path)`. Without `sparam_root`, S-parameter paths remain verbatim and are not resolved or contained; `window_state=false` omits or ignores window flags for checkpoint snapshots.
-- Project file shape (`kProjectVersion = 2`): a collection holding one default-`Main` record saves in the v1 top-level shape (`version: 1`, graph payload at the root), so existing consumers of the saved file stay byte-identical; a multi-graph collection, or a single record renamed off `Main`, saves the v2 shape. The v2 save captures the live circuit into the active record first (the duplicateGraph rule), so edits made since the last switch are in the file. `fromJson()` detects v2 by the presence of the `graphs` key, never the version field, and refuses an integer `version` above `kProjectVersion` (older and absent versions load unchanged). `packageExternalProjectData()` walks every record's `state.components` on a v2 root and the top-level array on a v1 root, so per-graph external RF data is relativized and copied whichever shape the save produced.
-- `exitApplication()` stops the agent server before `std::exit(0)`, which skips destructors. Ordinary shutdown stops it in the `RfSimulatorApp` destructor.
-- `AppAgentHost` keeps the newest 20 checkpoints and the newest 50 activity entries. Every `recordActivity()` call logs exactly one `Agent:` INFO line, including when the new entry evicts the oldest.
-- `AppAgentHost::beginCheckpoint()` over an open checkpoint commits the open one as `interrupted: <tool>` and logs a warning, instead of overwriting its snapshot.
-- `AppAgentHost::placeComponents()` honors explicit positions. Automatic placement never moves existing nodes.
-- `revertAgentCheckpoint(id)` accepts only a live checkpoint; a missing or stale id is logged, not silently ignored.
-- Every IIP3 fundamental and IM3 frequency in `ReceiverPerformanceMeasurementEngine` must stay within the inclusive `MIN_FREQ..MAX_FREQ` bounds.
-- `ReceiverRequirementsWidget` edits the selected requirement mode. Mode names may not contain `#`, so the Mode combo can label each item by its name. Choosing a mode does not mark the project dirty: the selection is saved with the project but is view state. The Mode combo and the Add/Rename/Remove mode buttons are disabled while the draft has unapplied edits. Apply validates and commits the draft to the selected mode and keeps the view open; Cancel restores the applied snapshot. An external change (an agent edit) keeps an unapplied draft unless it changes the selected mode's name or config, which discards the draft with a notice. Remove mode asks for confirmation in a modal popup before it deletes, is drawn with `ui::dangerButton`, and the popup removes the mode by its id. The per-frame evaluation covers the selected mode only, and an output-power limit uses that mode's input level, never a generator tone. The applied result renders as a Metric/Limit/Observed/Status table and is hidden while the draft has unapplied edits. The layout is responsive: limit rows flow (a control joins a line only while it fits with its trailing label, else it wraps; the window shows no horizontal scrollbar, so an overflow would be unreachable), the mode selector and name field stretch to the dock, each out-of-band row shows an `n/16` counter, a computed absolute-frequency note, and the rule as a tooltip on Add out-of-band point, and above 980 px of content width the limits form and the results sit side by side (the RF Budget view's over-a-threshold arrangement), with a reserved hint in the results pane while a draft is pending; stacked docks keep the same-frame result after Apply. The mode status line occupies exactly one wrapped line. Both this view and the RF Budget view draw their badges, section headers, and hints from `app/include/rf_view_ui.h`, which submits no focusable item.
+  leaves the combo on the previous record the next frame;
+a refused rename or
+    delete keeps its modal open with the typed
+            state.- `ProjectSerializer::toJson()` / `fromJson()` own in
+        - memory serialization and restoration. `save()` calls `toJson({project_dir, true})`,
+    adds the project name, then retains atomic file output;
+`load()` retains file reading, the size cap,
+    and parse recovery before calling `fromJson(root, {project_dir, true},
+                                                path)`.Without `sparam_root`,
+    S - parameter paths remain verbatim and are not resolved or contained; `window_state=false` omits or ignores window flags for checkpoint snapshots.
+- Project file shape (`kProjectVersion = 2`): a collection holding one default-`Main` record saves in the v1 top-level shape (`version: 1`, graph payload at the root), so existing consumers of the saved file stay byte-identical;
+a multi - graph collection, or a single record renamed off `Main`,
+    saves the v2 shape.The v2 save captures the live circuit into the active record
+    first(the duplicateGraph rule),
+    so edits made since the last
+    switch are in the file. `fromJson()` detects v2 by the presence of the `graphs` key,
+    never the version field,
+    and refuses an integer `version` above `kProjectVersion` (
+            older and absent versions load unchanged)
+            . `packageExternalProjectData()` walks every
+        record's `state.components` on a v2 root and the top-level array on a v1 root, so per-graph external RF data is relativized and copied whichever shape the save produced. - `exitApplication()` stops
+        the agent server before `std::exit(0)`,
+    which skips destructors.Ordinary shutdown stops it in the `RfSimulatorApp` destructor
+            .- `AppAgentHost` keeps the newest 20 checkpoints and the newest
+               50 activity entries.Every `recordActivity()` call logs exactly one `Agent
+    :` INFO line,
+    including when the new entry evicts the oldest.- `AppAgentHost::beginCheckpoint()` over an open
+        checkpoint commits the open one as `interrupted : <tool>` and logs a warning,
+    instead of overwriting its snapshot
+            .- `AppAgentHost::placeComponents()` honors
+               explicit positions.Automatic placement never moves existing nodes
+                   .- `revertAgentCheckpoint(id)` accepts only a live checkpoint;
+a missing or stale id is logged,
+    not silently ignored.- Every IIP3 fundamental and
+        IM3 frequency in `ReceiverPerformanceMeasurementEngine` must stay within the
+                inclusive `MIN_FREQ..MAX_FREQ` bounds.- `ReceiverRequirementsWidget` edits the
+                                                            selected requirement mode.Mode names
+                                                                may not contain `#`,
+    so the Mode combo can label each item by its
+            name.Choosing a mode does not mark the project dirty
+    : the selection is saved with the project but is view state.The Mode combo and
+        the Add / Rename /
+            Remove mode buttons are disabled while the draft has unapplied edits.Apply validates and
+        commits the draft to the selected mode and keeps the view open; Cancel restores the applied snapshot. An external change (an agent edit) keeps an unapplied draft unless it changes the selected mode's name or config, which discards the draft with a notice. Remove mode asks for confirmation in a modal popup before it deletes, is drawn with `ui::dangerButton`, and the popup removes the mode by its id. The per-frame evaluation covers the selected mode only, and an output-power limit uses that mode's input level, never a generator tone. The applied result renders as a Metric/Limit/Observed/Status table and is hidden while the draft has unapplied edits. The layout is responsive: limit rows flow (a control joins a line only while it fits with its trailing label, else it wraps; the window shows no horizontal scrollbar, so an overflow would be unreachable), the mode selector and name field stretch to the dock, each out-of-band row shows an `n/16` counter, a computed absolute-frequency note, and the rule as a tooltip on Add out-of-band point, and above 980 px of content width the limits form and the results sit side by side (the RF Budget view's over-a-threshold arrangement), with a reserved hint in the results pane while a draft is pending; stacked docks keep the same-frame result after Apply. The mode status line occupies exactly one wrapped line. Both this view and the RF Budget view draw their badges, section headers, and hints from `app/include/rf_view_ui.h`, which submits no focusable item.
 - The Receiver Requirements **Measured result** table's Limit and Observed cells wrap inside their columns, so a narrow dock grows the row instead of clipping the range. Test seams: `ReceiverRequirementsWidget::measuredResultHeight()` (the wrap) and `measuredResultWordOverhang()` (no single word wider than its cell; ImGui never breaks a word).
 - **Destructive controls:** a control that discards project data is undoable (through `EditorCommands` or the widget-edit record) or asks first, and is drawn with `ui::dangerButton`/`ui::dangerSmallButton` (`core/include/ui_theme.h`), last in its row behind a `3.0f * ItemSpacing.x` gap. The Properties header `Remove` records a command and is undoable. **Open gap (ES-5):** the Manage Layouts `Delete` deletes a saved layout file immediately, with no confirmation and no undo. The no-dialog rule is binding, so do not add a confirmation dialog; this gap stays recorded here until a non-dialog remedy exists.
 - **Open gap (ES-4):** `undoEdit()`/`redoEdit()` show a notice only on success. A refused undo or redo (a delta that fails to apply; the record stays on the stack) shows nothing to the user; only `LOG_WARN` records it. Remedy: notice when `canUndo()`/`canRedo()` held before the call and the call returned false, with a test seam that forces the apply failure.
