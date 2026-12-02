@@ -6,6 +6,7 @@
 #include "agent_socket.h"
 #include "agent_token.h"
 #include "agent_wire.h"
+#include "logging_core.h"
 
 #include <algorithm>
 #include <chrono>
@@ -777,6 +778,11 @@ struct AgentServer::Impl {
                     }
                     if (!shutting_down) {
                         if (!authenticated && SteadyClock::now() >= hello_deadline) {
+                            // Best-effort: tell the client why it was dropped before closing.
+                            const AgentJson timeout =
+                                rpcError(nullptr, "AUTH_TIMEOUT",
+                                         "client did not complete the hello handshake in time");
+                            (void)writeAgentMessage(*client, timeout);
                             closeSession(client, authenticated, session, client_name,
                                          client_version);
                             authenticated = false;
@@ -849,6 +855,18 @@ struct AgentServer::Impl {
                     break;
             }
         } catch (...) {
+            std::string detail = "unknown exception";
+            try {
+                throw;
+            } catch (const std::exception &error) {
+                detail = error.what();
+            } catch (...) {
+            }
+            try {
+                LOG_ERROR("agent listener thread failed: %s", detail.c_str());
+            } catch (...) {
+                // The log must never become the crash.
+            }
             if (client)
                 client->close();
             std::lock_guard lock(mutex);

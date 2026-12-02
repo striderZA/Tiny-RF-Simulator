@@ -385,6 +385,10 @@ TEST_CASE("a client that never says hello is closed after the configured timeout
     REQUIRE(server.start(&error));
     auto client = TestBridgeClient::connect(scratch.endpoint(), &error);
     REQUIRE(client.has_value());
+    const auto timeout_error = client->receive(2s);
+    REQUIRE(timeout_error.has_value());
+    REQUIRE(timeout_error->contains("error"));
+    CHECK(timeout_error->at("error").at("data").value("code", "") == "AUTH_TIMEOUT");
     CHECK(client->readStatus(error, 2s) == AgentReadStatus::Closed);
     server.stop();
 }
