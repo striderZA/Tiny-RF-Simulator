@@ -3553,6 +3553,10 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
 
         // The longer prefix out-competes the registry's "Digital Step Attenuator" in the
         // longest-prefix match, and the empty abbreviation keeps the full label on the title.
+        // registerNodeKind() is append-only on the shared app, so this entry stays for later
+        // tests: inert, because the empty abbrev reproduces the pre-abbreviation full-label
+        // title for any other DSA and leaves kindForLabel() unchanged (longest prefix wins
+        // with the same kind).
         s_app->testGraphWidget().registerNodeKind("Digital Step Attenuator ",
                                                   NodeKind::DigitalStepAttenuator, "");
         IComponentEngine *sw =
@@ -3569,6 +3573,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                     return n.label;
             return std::string();
         }();
+        IM_CHECK(!label.empty());
         IM_CHECK(ImGui::CalcTextSize(label.c_str()).x > 96.0f);
 
         const float node_w = ImNodes::GetNodeDimensions(sw_node).x;
