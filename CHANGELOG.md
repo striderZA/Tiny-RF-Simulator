@@ -18,6 +18,8 @@
 
 ### Fixed
 
+- **File-dialog worker starts after its state is ready** — the background dialog worker is now started only after its queue, mutex, condition variable, and flags are constructed, removing a rare start-up crash that could take down the app or a test process at random.
+
 - **Settings window fits its content at any UI font size** — the window now auto-fits its height to its content at a fixed width, so the font controls and preview stay above the fold with no scrollbar at the largest size on every platform.
 
 - **Agent server explains why a client was dropped** — a client that does not send its hello before the deadline now receives an `AUTH_TIMEOUT` JSON-RPC error before the connection closes, instead of a silent drop, and a failed agent listener logs the exception detail rather than only the generic status.
