@@ -593,3 +593,135 @@ TEST_CASE("ComponentLibrary marks the lower-precedence duplicate shadowed", "[li
     std::filesystem::remove_all(dir_a);
     std::filesystem::remove_all(dir_b);
 }
+
+namespace library_delete_test {
+
+struct TempRoot {
+    std::filesystem::path path;
+    explicit TempRoot(const std::string &name)
+        : path(std::filesystem::temp_directory_path() /
+               ("test_del_" + name + "_" + test_temp_paths::processTag())) {
+        std::filesystem::create_directories(path);
+    }
+    ~TempRoot() { std::filesystem::remove_all(path); }
+};
+
+std::filesystem::path writePart(const std::filesystem::path &root, const std::string &type_dir,
+                                const std::string &file, const std::string &part_number) {
+    const auto dir = root / type_dir;
+    std::filesystem::create_directories(dir);
+    const auto path = dir / file;
+    std::ofstream out(path);
+    out << "{\n"
+        << "  \"schema_version\": 2,\n"
+        << "  \"type\": \"attenuator\",\n"
+        << "  \"part_number\": \"" << part_number << "\",\n"
+        << "  \"manufacturer\": \"Delete Corp\",\n"
+        << "  \"parameters\": { \"attenuation_dB\": 6.0 }\n"
+        << "}\n";
+    return path;
+}
+
+} // namespace library_delete_test
+
+TEST_CASE("removeEntry deletes a project part and its in-root data file", "[library][delete]") {
+    using namespace library_delete_test;
+    TempRoot root{"proj"};
+    const auto json = writePart(root.path, "attenuator", "del-part.json", "DEL-ATT-001");
+    // In-root data file declared by the JSON.
+    {
+        std::ofstream data(root.path / "attenuator" / "DEL-ATT-001.s2p");
+        data << "# touchstone stub\n";
+    }
+    {
+        // Rewrite the JSON with a data_files entry.
+        std::ofstream out(json);
+        out << "{\n"
+            << "  \"schema_version\": 2,\n"
+            << "  \"type\": \"attenuator\",\n"
+            << "  \"part_number\": \"DEL-ATT-001\",\n"
+            << "  \"manufacturer\": \"Delete Corp\",\n"
+            << "  \"parameters\": { \"attenuation_dB\": 6.0 },\n"
+            << "  \"data_files\": [ {\"type\": \"s_parameters\", \"path\": \"DEL-ATT-001.s2p\"} ]\n"
+            << "}\n";
+    }
+
+    ComponentLibrary lib;
+    lib.scan((root.path / "attenuator").string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 1);
+
+    const auto result =
+        lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(root.path)});
+    REQUIRE(result.status == ComponentLibraryDeleteStatus::Deleted);
+    CHECK_FALSE(std::filesystem::exists(json));
+    CHECK_FALSE(std::filesystem::exists(root.path / "attenuator" / "DEL-ATT-001.s2p"));
+    CHECK(lib.all().empty());
+}
+
+TEST_CASE("removeEntry refuses a definition outside the writable roots", "[library][delete]") {
+    using namespace library_delete_test;
+    TempRoot team{"team"};
+    TempRoot project{"proj2"};
+    const auto json = writePart(team.path, "attenuator", "team-part.json", "TEAM-ATT-001");
+
+    ComponentLibrary lib;
+    lib.scan((team.path / "attenuator").string(), DefinitionSource::Team);
+    REQUIRE(lib.all().size() == 1);
+
+    const auto result =
+        lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(project.path)});
+    CHECK(result.status == ComponentLibraryDeleteStatus::NotDeletable);
+    CHECK_FALSE(result.message.empty());
+    CHECK(std::filesystem::exists(json));
+    CHECK(lib.all().size() == 1);
+}
+
+TEST_CASE("removeEntry refuses when a data file escapes the writable root", "[library][delete]") {
+    using namespace library_delete_test;
+    TempRoot root{"proj3"};
+    TempRoot outside{"outside"};
+    const auto json = writePart(root.path, "attenuator", "esc-part.json", "ESC-ATT-001");
+    const auto external = writePart(outside.path, "attenuator", "shared.s2p", "OTHER");
+    // Point the part's data file at the file outside the writable root (an
+    // absolute path is accepted by the loader when it stays inside the JSON's
+    // directory tree; here it escapes, so the delete must refuse).
+    {
+        std::ofstream out(json);
+        out << "{\n"
+            << "  \"schema_version\": 2,\n"
+            << "  \"type\": \"attenuator\",\n"
+            << "  \"part_number\": \"ESC-ATT-001\",\n"
+            << "  \"manufacturer\": \"Delete Corp\",\n"
+            << "  \"parameters\": { \"attenuation_dB\": 6.0 },\n"
+            << "  \"data_files\": [ {\"type\": \"s_parameters\", \"path\": \""
+            << external.generic_string() << "\"} ]\n"
+            << "}\n";
+    }
+
+    ComponentLibrary lib;
+    lib.scan((root.path / "attenuator").string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 1);
+
+    const auto result =
+        lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(root.path)});
+    CHECK(result.status == ComponentLibraryDeleteStatus::NotDeletable);
+    CHECK(std::filesystem::exists(json));
+    CHECK(std::filesystem::exists(external));
+}
+
+TEST_CASE("removeEntry refuses a parent-traversal source path", "[library][delete]") {
+    using namespace library_delete_test;
+    TempRoot root{"proj4"};
+    // Hand-built definition with a traversal path: never came from scan().
+    ComponentDefinition def{};
+    def.schema_version = 2;
+    def.type = "attenuator";
+    def.part_number = "TRAVERSAL-ATT";
+    def.source = DefinitionSource::Project;
+    def.source_path = (root.path / ".." / "escape.json").string();
+
+    ComponentLibrary lib;
+    const auto result = lib.removeEntry(def, {std::filesystem::weakly_canonical(root.path)});
+    CHECK(result.status == ComponentLibraryDeleteStatus::NotDeletable);
+    CHECK(lib.all().empty());
+}
