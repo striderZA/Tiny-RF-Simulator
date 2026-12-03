@@ -67,7 +67,7 @@ Changing — each call that changes the project is one checkpoint and one undo s
 
 - `circuit_edit` — up to 64 ordered operations: add, remove, move, set_params, connect, disconnect, probe_add, probe_remove. A failed batch stops at the first error and keeps the applied prefix.
 - `network_analyzer_sweep` — reads gain and noise figure between two points, and can set the analyzer's sweep settings.
-- `test_flow_run` — a parameter sweep with measurements, up to 1000 rows; the circuit is restored afterwards. See [Test Flows](test-flows.md).
+- `test_flow_run` — a parameter sweep with measurements, optional measurement bands, and optional min/max checks that add a per-row pass/fail verdict and a `check_summary` to the reply, up to 1000 rows; the circuit is restored afterwards. See [Test Flows](test-flows.md).
 - `requirements_edit` and `budget_edit` — replace the whole requirements or budget set.
 
 Library and project files:

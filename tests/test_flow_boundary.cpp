@@ -200,3 +200,33 @@ TEST_CASE("Incremental flow sessions restore state between bounded slices",
     CHECK(session.outcome().result.rows[2].conditions[0].value == 3.0);
     CHECK(tracking.serialize() == before);
 }
+
+TEST_CASE("A bounded flow session keeps each row's checks across slices",
+          "[test_flow][boundary][checks]") {
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components{graph, view};
+    auto &tracking = components.add<TrackingEngine_test_flow_boundary>(1, graph, 5.0);
+    const auto before = tracking.serialize();
+
+    FlowSpec spec = probeSpec({Condition{1, "value", {1.0, 2.0, 3.0}}}, 1);
+    spec.checks.push_back(Check{metricRef(1, 0, "power_dBm"), false, 0.0, true, 0.0});
+    FlowRunSession session(spec, components.all(), graph);
+
+    REQUIRE_FALSE(session.advance(1, std::chrono::seconds(1)));
+    REQUIRE(session.outcome().result.rows.size() == 1);
+    REQUIRE(session.outcome().result.rows[0].checks.size() == 1);
+    CHECK(session.outcome().result.rows[0].checks[0].metric_ref == metricRef(1, 0, "power_dBm"));
+
+    CHECK_FALSE(session.advance(1, std::chrono::seconds(1)));
+    CHECK(session.advance(1, std::chrono::seconds(1)));
+    REQUIRE(session.complete());
+    REQUIRE(session.outcome().status == BoundaryStatus::Completed);
+    REQUIRE(session.outcome().result.rows.size() == 3);
+    for (const FlowRow &row : session.outcome().result.rows) {
+        REQUIRE(row.checks.size() == 1);
+        CHECK(row.checks[0].metric_ref == metricRef(1, 0, "power_dBm"));
+        CHECK(row.hasChecks());
+    }
+    CHECK(tracking.serialize() == before);
+}

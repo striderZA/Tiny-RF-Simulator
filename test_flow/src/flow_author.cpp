@@ -34,11 +34,31 @@ nlohmann::json buildFlowDocument(const FlowSpec &spec) {
     // document whose shape depends on this helper's mood.
     nlohmann::json measure = nlohmann::json::array();
     for (const Measurement &measurement : spec.measure) {
-        measure.push_back(nlohmann::json{{"component", measurement.component},
-                                         {"port", measurement.port},
-                                         {"metric", measurement.metric}});
+        nlohmann::json entry{{"component", measurement.component},
+                             {"port", measurement.port},
+                             {"metric", measurement.metric}};
+        if (measurement.has_band) {
+            entry["band_start_Hz"] = measurement.band_start_Hz;
+            entry["band_stop_Hz"] = measurement.band_stop_Hz;
+        }
+        measure.push_back(std::move(entry));
     }
     root["measure"] = std::move(measure);
+
+    // Checks are optional and additive: an existing flow without them loads and
+    // runs exactly as before.
+    if (!spec.checks.empty()) {
+        nlohmann::json checks = nlohmann::json::array();
+        for (const Check &check : spec.checks) {
+            nlohmann::json entry{{"metric_ref", check.metric_ref}};
+            if (check.has_min)
+                entry["min"] = check.min;
+            if (check.has_max)
+                entry["max"] = check.max;
+            checks.push_back(std::move(entry));
+        }
+        root["checks"] = std::move(checks);
+    }
     return root;
 }
 

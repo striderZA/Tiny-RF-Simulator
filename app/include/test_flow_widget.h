@@ -168,7 +168,17 @@ class TestFlowWidget {
     bool removeCondition(size_t index);
 
     bool addMeasurement(int component, int port, const std::string &metric);
+    // With an optional band for a band-aware metric; both ends or neither.
+    bool addMeasurement(int component, int port, const std::string &metric,
+                        std::optional<double> band_start_Hz, std::optional<double> band_stop_Hz);
     bool removeMeasurement(size_t index);
+
+    // Adds or replaces the one check on a measurement. At least one limit is
+    // required; a value exactly on a limit passes. The measurement must already
+    // be in spec().
+    bool addCheck(int component, int port, const std::string &metric, std::optional<double> min,
+                  std::optional<double> max);
+    bool removeCheck(const std::string &metric_ref);
 
     // Writes spec() as a flow file and loads it straight back, so the panel then
     // holds exactly what the file holds (and the loader has verified it). False,
@@ -229,8 +239,21 @@ class TestFlowWidget {
     int authoringMeasurementComponent() const { return m_form_meas_component; }
     int authoringMeasurementPort() const { return m_form_meas_port; }
     const std::string &authoringMeasurementMetric() const { return m_form_meas_metric; }
+    const std::string &authoringMeasurementBandStartText() const { return m_form_meas_band_start; }
+    const std::string &authoringMeasurementBandStopText() const { return m_form_meas_band_stop; }
+    const std::string &authoringCheckMinText() const { return m_form_check_min; }
+    const std::string &authoringCheckMaxText() const { return m_form_check_max; }
     void setAuthoringMeasurement(int component, int port, const std::string &metric);
+    // Sets the optional band text for the next Add measurement. Both texts must
+    // parse as finite numbers with the start below the stop, or both be empty.
+    bool setAuthoringMeasurementBand(const std::string &start_text, const std::string &stop_text);
+    // Sets the limit text for the next Add check. Blank means "no limit"; at least
+    // one must be present and each must parse as a finite number.
+    bool setAuthoringCheckLimits(const std::string &min_text, const std::string &max_text);
     bool commitAuthoringMeasurement();
+    // Adds the check in the limit fields to the measurement the measurement form
+    // currently names (which must already be in the flow).
+    bool commitAuthoringCheck();
 
     // One swept input as the panel renders it. `component` is the flow's
     // IComponentEngine::id(); it is resolved by iterating
@@ -261,6 +284,9 @@ class TestFlowWidget {
         int component = -1;
         int port = 0;
         std::string metric;
+        bool has_band = false;
+        double band_start_Hz = 0.0;
+        double band_stop_Hz = 0.0;
         bool component_resolved = false;
         bool port_resolved = false;
         size_t output_ports = 0;
@@ -384,6 +410,10 @@ class TestFlowWidget {
     int m_form_meas_component = -1;
     int m_form_meas_port = 0;
     std::string m_form_meas_metric;
+    std::string m_form_meas_band_start;
+    std::string m_form_meas_band_stop;
+    std::string m_form_check_min;
+    std::string m_form_check_max;
 
     ButtonRects m_button_rects;
 };

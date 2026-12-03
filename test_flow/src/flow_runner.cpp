@@ -193,10 +193,33 @@ FlowLoadResult LoadFlowFile(const std::string &path) {
         if (!mj["metric"].is_string())
             return fail(FlowErrorCode::BadFieldType, where + ".metric must be a string");
         measurement.metric = mj["metric"].get<std::string>();
-        if (MetricRegistry::instance().find(measurement.metric) == nullptr)
+        const MetricDefinition *definition = MetricRegistry::instance().find(measurement.metric);
+        if (definition == nullptr)
             return fail(FlowErrorCode::UnknownMetric, where + ": unknown metric '" +
                                                           measurement.metric +
                                                           "' (known: " + knownMetricNames() + ")");
+
+        const bool has_start = mj.contains("band_start_Hz") && !mj["band_start_Hz"].is_null();
+        const bool has_stop = mj.contains("band_stop_Hz") && !mj["band_stop_Hz"].is_null();
+        if (has_start != has_stop)
+            return fail(FlowErrorCode::InvalidBand,
+                        where + ": give both 'band_start_Hz' and 'band_stop_Hz', or neither");
+        if (has_start) {
+            if (!mj["band_start_Hz"].is_number() || !mj["band_stop_Hz"].is_number())
+                return fail(FlowErrorCode::BadFieldType,
+                            where + ": 'band_start_Hz' and 'band_stop_Hz' must be numbers");
+            const double start = mj["band_start_Hz"].get<double>();
+            const double stop = mj["band_stop_Hz"].get<double>();
+            if (!std::isfinite(start) || !std::isfinite(stop) || !(start < stop))
+                return fail(FlowErrorCode::InvalidBand,
+                            where + ": the band needs a finite start below its stop");
+            if (!definition->acceptsBand())
+                return fail(FlowErrorCode::InvalidBand,
+                            where + ": metric '" + measurement.metric + "' does not take a band");
+            measurement.has_band = true;
+            measurement.band_start_Hz = start;
+            measurement.band_stop_Hz = stop;
+        }
 
         // Two readings of the same metric at the same point would collide in the
         // row and in the JSON key, silently dropping one.
@@ -211,6 +234,54 @@ FlowLoadResult LoadFlowFile(const std::string &path) {
 
         out.spec.measure.push_back(std::move(measurement));
         ++index;
+    }
+
+    if (root.contains("checks") && !root["checks"].is_null()) {
+        if (!root["checks"].is_array())
+            return fail(FlowErrorCode::WrongShape, "'checks' must be an array");
+
+        size_t check_index = 0;
+        for (const auto &cj : root["checks"]) {
+            const std::string where = "checks[" + std::to_string(check_index) + "]";
+            if (!cj.is_object())
+                return fail(FlowErrorCode::WrongShape, where + " must be an object");
+            if (!cj.contains("metric_ref"))
+                return fail(FlowErrorCode::WrongShape, where + " is missing 'metric_ref'");
+            if (!cj["metric_ref"].is_string())
+                return fail(FlowErrorCode::BadFieldType, where + ".metric_ref must be a string");
+
+            Check check;
+            check.metric_ref = cj["metric_ref"].get<std::string>();
+            const auto read_limit = [&](const char *key, bool &has, double &value) -> bool {
+                if (!cj.contains(key) || cj[key].is_null())
+                    return true;
+                if (!cj[key].is_number())
+                    return false;
+                value = cj[key].get<double>();
+                has = true;
+                return std::isfinite(value);
+            };
+            if (!read_limit("min", check.has_min, check.min))
+                return fail(FlowErrorCode::InvalidCheckLimits,
+                            where + ".min must be a finite number");
+            if (!read_limit("max", check.has_max, check.max))
+                return fail(FlowErrorCode::InvalidCheckLimits,
+                            where + ".max must be a finite number");
+            if (!check.has_min && !check.has_max)
+                return fail(FlowErrorCode::InvalidCheckLimits,
+                            where + " needs 'min', 'max', or both");
+            if (check.has_min && check.has_max && check.min > check.max)
+                return fail(FlowErrorCode::InvalidCheckLimits,
+                            where + ": 'min' must not exceed 'max'");
+
+            for (const Check &existing : out.spec.checks) {
+                if (existing.metric_ref == check.metric_ref)
+                    return fail(FlowErrorCode::DuplicateCheckTarget,
+                                where + ": duplicate check on '" + check.metric_ref + "'");
+            }
+            out.spec.checks.push_back(std::move(check));
+            ++check_index;
+        }
     }
 
     out.ok = true;
@@ -266,9 +337,68 @@ std::vector<FlowError> ValidateFlow(const FlowSpec &spec,
                                   std::to_string(outputs) + " output(s))"});
             continue;
         }
-        if (MetricRegistry::instance().find(measurement.metric) == nullptr) {
+        const MetricDefinition *definition = MetricRegistry::instance().find(measurement.metric);
+        if (definition == nullptr) {
             issues.push_back(
                 {FlowErrorCode::UnknownMetric, "unknown metric '" + measurement.metric + "'"});
+            continue;
+        }
+        if (measurement.has_band) {
+            if (!std::isfinite(measurement.band_start_Hz) ||
+                !std::isfinite(measurement.band_stop_Hz) ||
+                !(measurement.band_start_Hz < measurement.band_stop_Hz)) {
+                issues.push_back(
+                    {FlowErrorCode::InvalidBand, "measurement of '" + measurement.metric +
+                                                     "' needs a finite band start below its stop"});
+            } else if (!definition->acceptsBand()) {
+                issues.push_back({FlowErrorCode::InvalidBand,
+                                  "metric '" + measurement.metric + "' does not take a band"});
+            }
+        }
+    }
+
+    for (const Check &check : spec.checks) {
+        const Measurement *target = nullptr;
+        for (const Measurement &measurement : spec.measure) {
+            if (metricRef(measurement.component, measurement.port, measurement.metric) ==
+                check.metric_ref) {
+                target = &measurement;
+                break;
+            }
+        }
+        if (!target) {
+            issues.push_back({FlowErrorCode::UnknownCheckTarget,
+                              "check targets unknown measurement '" + check.metric_ref + "'"});
+            continue;
+        }
+        if (!check.has_min && !check.has_max) {
+            issues.push_back({FlowErrorCode::InvalidCheckLimits,
+                              "check on '" + check.metric_ref + "' needs 'min', 'max', or both"});
+            continue;
+        }
+        if ((check.has_min && !std::isfinite(check.min)) ||
+            (check.has_max && !std::isfinite(check.max))) {
+            issues.push_back({FlowErrorCode::InvalidCheckLimits,
+                              "check on '" + check.metric_ref + "' needs finite limits"});
+            continue;
+        }
+        if (check.has_min && check.has_max && check.min > check.max) {
+            issues.push_back({FlowErrorCode::InvalidCheckLimits,
+                              "check on '" + check.metric_ref + "': 'min' must not exceed 'max'"});
+            continue;
+        }
+        bool duplicate = false;
+        for (const Check &other : spec.checks) {
+            if (&other == &check)
+                break;
+            if (other.metric_ref == check.metric_ref) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (duplicate) {
+            issues.push_back({FlowErrorCode::DuplicateCheckTarget,
+                              "duplicate check on '" + check.metric_ref + "'"});
         }
     }
 
@@ -456,7 +586,10 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
                 component->node().outputs[static_cast<size_t>(measurement.port)];
             const MetricDefinition *definition =
                 MetricRegistry::instance().find(measurement.metric);
-            const double measured = definition->compute(output);
+            const double measured =
+                measurement.has_band ? definition->compute_band(output, measurement.band_start_Hz,
+                                                                measurement.band_stop_Hz)
+                                     : definition->compute(output);
 
             MetricSample sample;
             sample.name = measurement.metric;
@@ -467,6 +600,23 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
             sample.valid = !std::isnan(measured);
             row.metrics.push_back(std::move(sample));
         }
+
+        // Checks read the row's own samples, so a check and the exported metric
+        // can never disagree about the value they judge.
+        for (const Check &check : spec.checks) {
+            const MetricSample *sample = nullptr;
+            for (const MetricSample &candidate : row.metrics) {
+                if (metricRef(candidate.component, candidate.port, candidate.name) ==
+                    check.metric_ref) {
+                    sample = &candidate;
+                    break;
+                }
+            }
+            if (!sample)
+                continue; // ValidateFlow() already refused an unknown target
+            row.checks.push_back(evaluateCheck(check, *sample));
+        }
+
         result.rows.push_back(std::move(row));
 
         if (n_conditions == 0)

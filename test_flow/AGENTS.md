@@ -8,7 +8,7 @@ component output ports.
 
 ## Ownership
 
-- `include/flow_types.h` — `FlowSpec`, `Condition`, `Measurement`, `FlowError`/`FlowErrorCode`
+- `include/flow_types.h` — `FlowSpec`, `Condition`, `Measurement`, `Check`, `metricRef()`, `FlowError`/`FlowErrorCode`
 - `include/flow_params.h` — `applyConditionValue()`: type-preserving write into a component's
   `serialize()` snapshot, plus `resolveConditionSlot()`/`conditionSlotAccepts()` — the same path and
   value rules split so a sweep can be checked by resolving the slot once instead of writing per value
@@ -17,17 +17,19 @@ component output ports.
 - `include/flow_author.h` — `buildFlowDocument()` (the document `LoadFlowFile()` reads back),
   `parseConditionValues()`/`formatConditionValues()` (the value text field's grammar and its inverse),
   `writeFlowFile()` (atomic pretty-JSON write)
-- `include/flow_metrics.h` — `MetricSample`, `MetricDefinition`, `MetricRegistry` (four built-ins)
-- `include/flow_result.h` — `ConditionValue`, `FlowRow`, `FlowResult`, `toJson()`
+- `include/flow_metrics.h` — `MetricSample`, `MetricDefinition` (whole-grid and optional band-limit
+  evaluate), `MetricRegistry` (eight built-ins)
+- `include/flow_result.h` — `ConditionValue`, `CheckResult`, `FlowRow` (with `passed()` and
+  `firstFailedCheck()`), `FlowResult`, `evaluateCheck()`, `toJson()`
 - `include/flow_runner.h` — `LoadFlowFile()`, `ValidateFlow()`, `RunFlow()`
 - `include/flow_boundary.h` — `RunFlowWithinBoundary()` for one-shot callers and `FlowRunSession` for bounded resumable callers; both own all-engine snapshot/restore and rewiring in `src/flow_boundary.cpp`
 - `CMakeLists.txt` — `simulator::test_flow` STATIC target
 
 ## Local Contracts
 
-- Flow files are JSON objects: `version` (required, must be `1`), optional `name` (defaults to the file stem), optional `conditions[]`, and required `measure[]`. A condition is `{component, path, values}`; a measurement is `{component, port, metric}`. `component` is an `IComponentEngine::id()`, never a graph node id.
+- Flow files are JSON objects: `version` (required, must be `1`), optional `name` (defaults to the file stem), optional `conditions[]`, required `measure[]`, and optional `checks[]`. A condition is `{component, path, values}`; a measurement is `{component, port, metric}` with optional `band_start_Hz` and `band_stop_Hz`; a check is `{metric_ref, min?, max?}` where `metric_ref` is `component:port:metric`. `component` is an `IComponentEngine::id()`, never a graph node id. A measurement's identity is `(component, port, metric)`, so one port can report each metric once and therefore carry one band; the loader refuses a duplicate even when the bands differ.
 - **Addressing is positional and volatile.** A load re-creates components in saved order from the counter's base of 100 (`ProjectSerializer::reset()`), so ids assigned in save order survive a clean save/load, but any deletion or reorder shifts every later id — and because ids stay dense, a stale flow reference can then *silently bind to a different component* (often the same type, so the path still applies) instead of failing. Only `ValidateFlow()`/`RunFlow()`'s resolution decides; a flow file is not portable across a circuit edit until flows address something stable.
-- `ValidateFlow(spec, components)` is the single pre-flight: every condition's component and path/value compatibility, then every measurement's component, output port and metric, as a `FlowError` list in the order `RunFlow()` checks them. `RunFlow()` runs this same pass and reports the first issue verbatim, so an attached UI can never call a flow runnable that the harness refuses. It strictly reads the circuit. `RunFlow()` takes `const NodeGraphEngine &` and uses topology/order for reads plus the shared const-graph rewire pass; it never mutates graph topology or editor state.
+- `ValidateFlow(spec, components)` is the single pre-flight: every condition's component and path/value compatibility, then every measurement's component, output port, metric, and band (both ends, finite, start below stop, metric accepts a band), then every check (names a measurement in this flow, has at least one finite limit, `min` not above `max`, no duplicate target), as a `FlowError` list in the order `RunFlow()` checks them. `RunFlow()` runs this same pass and reports the first issue verbatim, so an attached UI can never call a flow runnable that the harness refuses. It strictly reads the circuit. `RunFlow()` takes `const NodeGraphEngine &` and uses topology/order for reads plus the shared const-graph rewire pass; it never mutates graph topology or editor state.
 - `ValidateFlow()` is exhaustive — every value of every condition, not a sample — and stays affordable per frame because it resolves each condition's `path` once with `resolveConditionSlot()` and then checks the values arithmetically with `conditionSlotAccepts()`, with no JSON write per candidate.
 - Execution runs the cartesian product of every condition's `values`; one `FlowRow` is emitted per combination, with the applied values and each measurement. The underlying `RunFlow()` is synchronous and unbounded. `FlowRunSession` runs bounded row slices, restores every original engine state and rewires after each row before it can yield, and leaves a single row indivisible. The Test Flow panel still uses the synchronous boundary and refuses above `TestFlowWidget::kMaxRunRows`; the Agent Server uses the resumable session and caps requests at 1000 rows.
 - This library must not link `simulator::app`, ImGui, implot, or imnodes. It takes
@@ -41,10 +43,14 @@ component output ports.
   value. Boolean, string, null, object and array slots are rejected. `conditionSlotAccepts()` is
   exactly these value rules, which is what lets the pre-flight check a value without writing it.
 - Built-in metrics: `power_dBm` (total power, the same measurement the GUI power meter reports),
-  `peak_power_dBm` and `peak_freq_Hz` (strongest tone), and `noise_floor_dBm_per_Hz` (mean noise
-  density). A metric returns `NaN` when the input is not measurable. For a PFB channel output
-  (port 1) `peak_freq_Hz` is an offset from the active channel centre; the PFB full-band output
-  keeps absolute frequencies.
+  `peak_power_dBm` and `peak_freq_Hz` (strongest tone), `noise_floor_dBm_per_Hz` (mean noise
+  density), `integrated_power_dBm` (tone plus noise power in an optional band), `in_band_noise_dBm`
+  (noise only in an optional band), `peak_to_noise_dB` (strongest in-band tone over in-band noise),
+  and `snr_dB` (strongest tone over the whole grid's integrated noise). A metric returns `NaN` when
+  the input is not measurable. A band is `[band_start_Hz, band_stop_Hz]`, inclusive at both ends and
+  selecting noise bins by their centre; it must be given as both ends on a metric whose
+  `MetricDefinition::compute_band` is set. For a PFB channel output (port 1) `peak_freq_Hz` is an
+  offset from the active channel centre; the PFB full-band output keeps absolute frequencies.
 - `describeConditionPaths(snapshot)` lists every scalar leaf of a snapshot in nlohmann's sorted key
   order, containers descended and never listed (`tones` yields `tones[0].freq_Hz`; an empty container
   yields nothing), so a picker built on it cannot offer a container, a missing key or a non-numeric
@@ -67,6 +73,13 @@ component output ports.
   one value of a list cannot perturb the value the author did not touch.
 - Non-finite metric values encode as JSON `null`; `valid` distinguishes a measurement from a
   failure.
+- A check is evaluated per row against that row's own `MetricSample`: a value exactly on `min` or
+  `max` passes, an unreadable metric fails, and the first failed check is named. `FlowRow::passed()`
+  is true when there are no checks; the JSON row's `passed` is `null` in that case. `toJson()` adds
+  each row's `checks`, `passed`, and `first_failure`, plus a root `check_summary` counting check
+  evaluations (not rows). Checks are a verdict, never a run failure: `FlowResult::ok` stays true.
+- `buildFlowDocument(spec)` writes an optional `checks` section only when checks exist and writes a
+  measurement's band only when `has_band`, so an unchecked, unbanded flow's file shape is unchanged.
 - A fatal flow error yields `ok = false` with zero rows, and the loaded spec is reset — a failed load
   never leaks partially parsed conditions.
 - `RunFlow()` converts component `deserialize()` exceptions into `DeserializeFailed`, attempts to restore

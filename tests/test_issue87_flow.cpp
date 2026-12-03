@@ -323,14 +323,128 @@ TEST_CASE("issue87 metrics: both metrics reject malformed noise identically",
     REQUIRE(parsed["rows"][0]["metrics"]["101:0:power_dBm"]["value"].is_null());
 }
 
-TEST_CASE("issue87 metrics: the registry exposes the four built-ins", "[issue87][metrics]") {
+TEST_CASE("issue87 metrics: the registry exposes the original built-ins", "[issue87][metrics]") {
     const auto names = MetricRegistry::instance().names();
-    REQUIRE(names.size() == 4);
+    REQUIRE(names.size() >= 4);
     REQUIRE(MetricRegistry::instance().find("power_dBm") != nullptr);
     REQUIRE(MetricRegistry::instance().find("peak_power_dBm") != nullptr);
     REQUIRE(MetricRegistry::instance().find("peak_freq_Hz") != nullptr);
     REQUIRE(MetricRegistry::instance().find("noise_floor_dBm_per_Hz") != nullptr);
     REQUIRE(MetricRegistry::instance().find("no_such_metric") == nullptr);
+}
+
+TEST_CASE("issue87 metrics: the registry exposes the eight built-ins", "[issue87][metrics]") {
+    REQUIRE(MetricRegistry::instance().names() ==
+            std::vector<std::string>{"in_band_noise_dBm", "integrated_power_dBm",
+                                     "noise_floor_dBm_per_Hz", "peak_freq_Hz", "peak_power_dBm",
+                                     "peak_to_noise_dB", "power_dBm", "snr_dB"});
+}
+
+TEST_CASE("issue87 metrics: integrated power without a band is total power", "[issue87][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {1e9, 1.1e9};
+    spec.tones = {{1e9, -30.0, 0.0}};
+    spec.noise_total_W = {4.0e-21, 4.0e-21};
+
+    const MetricDefinition *integrated = metric("integrated_power_dBm");
+    const MetricDefinition *total = metric("power_dBm");
+    REQUIRE(integrated != nullptr);
+    REQUIRE(total != nullptr);
+    REQUIRE(integrated->acceptsBand());
+    REQUIRE(integrated->compute(spec) == Approx(total->compute(spec)).margin(1e-9));
+}
+
+TEST_CASE("issue87 metrics: in-band noise integrates only the bin centres inside the band",
+          "[issue87][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {1e9, 1.1e9, 1.2e9}; // 1e8 Hz bins
+    spec.noise_total_W = {4.0e-21, 4.0e-21, 4.0e-21};
+
+    const MetricDefinition *def = metric("in_band_noise_dBm");
+    REQUIRE(def != nullptr);
+    REQUIRE(def->acceptsBand());
+    // Whole grid: 3 * 4e-21 * 1e8 = 1.2e-12 W -> -89.20819 dBm.
+    REQUIRE(def->compute(spec) == Approx(-89.20819).margin(1e-4));
+    // Only the middle bin: 4e-13 W -> -93.97940 dBm.
+    REQUIRE(def->compute_band(spec, 1.05e9, 1.15e9) == Approx(-93.97940).margin(1e-4));
+    // A band with no bin centre inside contributes nothing: a silent -inf.
+    const double empty = def->compute_band(spec, 1.25e9, 1.35e9);
+    REQUIRE(std::isinf(empty));
+    REQUIRE(empty < 0.0);
+}
+
+TEST_CASE("issue87 metrics: integrated power adds tones and noise inside the band",
+          "[issue87][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {1e9, 1.1e9, 1.2e9};
+    spec.tones = {{1.1e9, -10.0, 0.0}}; // 1e-4 W
+    spec.noise_total_W = {4.0e-21, 4.0e-21, 4.0e-21};
+
+    const MetricDefinition *def = metric("integrated_power_dBm");
+    REQUIRE(def != nullptr);
+    // -10 dBm plus 4e-13 W of noise in the one in-band bin.
+    REQUIRE(def->compute_band(spec, 1.05e9, 1.15e9) == Approx(-9.99999826).margin(1e-6));
+    // A band that holds only noise reads the noise power.
+    REQUIRE(def->compute_band(spec, 1.15e9, 1.25e9) == Approx(-93.97940).margin(1e-4));
+}
+
+TEST_CASE("issue87 metrics: peak-to-noise reads the strongest in-band tone over in-band noise",
+          "[issue87][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {1e9, 1.1e9, 1.2e9};
+    spec.tones = {{1.1e9, -10.0, 0.0}};
+    spec.noise_total_W = {4.0e-21, 4.0e-21, 4.0e-21};
+
+    const MetricDefinition *def = metric("peak_to_noise_dB");
+    REQUIRE(def != nullptr);
+    REQUIRE(def->acceptsBand());
+    // Whole grid: -10 - (-89.20819) = 79.20819 dB.
+    REQUIRE(def->compute(spec) == Approx(79.20819).margin(1e-4));
+    // One bin: -10 - (-93.9794) = 83.9794 dB.
+    REQUIRE(def->compute_band(spec, 1.05e9, 1.15e9) == Approx(83.9794).margin(1e-4));
+    // A band without the tone has no peak to compare.
+    REQUIRE(std::isnan(def->compute_band(spec, 1.15e9, 1.25e9)));
+}
+
+TEST_CASE("issue87 metrics: SNR is the strongest tone over integrated noise in the grid",
+          "[issue87][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {1e9, 1.1e9, 1.2e9};
+    spec.tones = {{1.0e9, -30.0, 0.0}, {1.1e9, -10.0, 0.0}};
+    spec.noise_total_W = {4.0e-21, 4.0e-21, 4.0e-21};
+
+    const MetricDefinition *def = metric("snr_dB");
+    REQUIRE(def != nullptr);
+    REQUIRE_FALSE(def->acceptsBand());
+    REQUIRE(def->unit == "dB");
+    // -10 dBm peak over 1.2e-12 W (-89.20819 dBm) of noise.
+    REQUIRE(def->compute(spec) == Approx(79.20819).margin(1e-4));
+
+    // No tones: nothing to compare the noise against.
+    Spectrum no_tones;
+    no_tones.frequencies = spec.frequencies;
+    no_tones.noise_total_W = spec.noise_total_W;
+    REQUIRE(std::isnan(def->compute(no_tones)));
+
+    // Zero noise makes the ratio infinite, which is a valid reading.
+    Spectrum no_noise = spec;
+    no_noise.noise_total_W = {0.0, 0.0, 0.0};
+    const double infinite = def->compute(no_noise);
+    REQUIRE(std::isinf(infinite));
+    REQUIRE(infinite > 0.0);
+}
+
+TEST_CASE("issue87 metrics: a negative noise density makes the band metrics uncomputable",
+          "[issue87][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {1e9, 1.1e9};
+    spec.tones = {{1e9, -10.0, 0.0}};
+    spec.noise_total_W = {-1.0e-21, 4.0e-21};
+
+    REQUIRE(std::isnan(metric("in_band_noise_dBm")->compute(spec)));
+    REQUIRE(std::isnan(metric("integrated_power_dBm")->compute(spec)));
+    REQUIRE(std::isnan(metric("peak_to_noise_dB")->compute(spec)));
+    REQUIRE(std::isnan(metric("snr_dB")->compute(spec)));
 }
 
 TEST_CASE("issue87 json: a finite metric is a JSON number with valid=true", "[issue87][json]") {
@@ -414,6 +528,97 @@ TEST_CASE("issue87 json: a failed result reports its error code name", "[issue87
     REQUIRE(parsed["error"]["code"] == "unknown_metric");
     REQUIRE(parsed["error"]["message"] == "measure[0]: unknown metric 'nope'");
     REQUIRE(parsed["rows"].empty());
+}
+
+TEST_CASE("issue87 checks: a value exactly on a limit passes and one past it fails",
+          "[issue87][checks]") {
+    MetricSample sample;
+    sample.name = "power_dBm";
+    sample.component = 101;
+    sample.port = 0;
+    sample.unit = "dBm";
+    sample.value = 0.0;
+    sample.valid = true;
+
+    Check min_only;
+    min_only.metric_ref = metricRef(101, 0, "power_dBm");
+    min_only.has_min = true;
+    min_only.min = 0.0;
+    REQUIRE(evaluateCheck(min_only, sample).passed);
+
+    sample.value = -0.1;
+    REQUIRE_FALSE(evaluateCheck(min_only, sample).passed);
+
+    Check max_only = min_only;
+    max_only.has_min = false;
+    max_only.has_max = true;
+    max_only.max = 0.0;
+    sample.value = 0.0;
+    REQUIRE(evaluateCheck(max_only, sample).passed);
+    sample.value = 0.1;
+    REQUIRE_FALSE(evaluateCheck(max_only, sample).passed);
+
+    Check range = min_only;
+    range.has_max = true;
+    range.max = 10.0;
+    sample.value = -1.0;
+    REQUIRE_FALSE(evaluateCheck(range, sample).passed);
+    sample.value = 10.0;
+    REQUIRE(evaluateCheck(range, sample).passed);
+
+    // An unreadable metric fails its check rather than passing by default.
+    sample.valid = false;
+    sample.value = std::numeric_limits<double>::quiet_NaN();
+    const CheckResult invalid = evaluateCheck(range, sample);
+    REQUIRE_FALSE(invalid.valid);
+    REQUIRE_FALSE(invalid.passed);
+    REQUIRE(invalid.metric_ref == range.metric_ref);
+    REQUIRE(invalid.metric == "power_dBm");
+}
+
+TEST_CASE("issue87 checks: the JSON export carries each verdict and a check summary",
+          "[issue87][checks]") {
+    FlowResult result;
+    result.ok = true;
+    result.name = "checked";
+    FlowRow passing;
+    passing.metrics.push_back(MetricSample{"power_dBm", 101, 0, 1.0, "dBm", true});
+    Check check;
+    check.metric_ref = metricRef(101, 0, "power_dBm");
+    check.has_min = true;
+    check.min = 0.0;
+    check.has_max = true;
+    check.max = 2.0;
+    passing.checks.push_back(evaluateCheck(check, passing.metrics.front()));
+    result.rows.push_back(passing);
+
+    FlowRow failing = passing;
+    failing.metrics.front().value = 3.0;
+    failing.checks.front() = evaluateCheck(check, failing.metrics.front());
+    result.rows.push_back(failing);
+
+    const nlohmann::json parsed = nlohmann::json::parse(result.toJson().dump());
+    REQUIRE(parsed["rows"][0]["passed"] == true);
+    REQUIRE(parsed["rows"][0]["first_failure"].is_null());
+    REQUIRE(parsed["rows"][0]["checks"][0]["passed"] == true);
+    REQUIRE(parsed["rows"][0]["checks"][0]["min"] == 0.0);
+    REQUIRE(parsed["rows"][0]["checks"][0]["max"] == 2.0);
+    REQUIRE(parsed["rows"][1]["passed"] == false);
+    REQUIRE(parsed["rows"][1]["first_failure"] == "101:0:power_dBm");
+    REQUIRE(parsed["rows"][1]["checks"][0]["passed"] == false);
+    REQUIRE(parsed["check_summary"]["passed"] == 1);
+    REQUIRE(parsed["check_summary"]["failed"] == 1);
+
+    // A row with no checks has no verdict, not a silent pass.
+    FlowResult unchecked;
+    unchecked.ok = true;
+    unchecked.rows.push_back(FlowRow{});
+    const nlohmann::json none = nlohmann::json::parse(unchecked.toJson().dump());
+    REQUIRE(none["rows"][0]["passed"].is_null());
+    REQUIRE(none["rows"][0]["first_failure"].is_null());
+    REQUIRE(none["rows"][0]["checks"].empty());
+    REQUIRE(none["check_summary"]["passed"] == 0);
+    REQUIRE(none["check_summary"]["failed"] == 0);
 }
 
 TEST_CASE("issue87 params: writes a float slot in place", "[issue87][params]") {
@@ -693,6 +898,151 @@ TEST_CASE("issue87 loader: out-of-range integer fields are rejected", "[issue87]
     REQUIRE(bad_port.error.code == FlowErrorCode::BadFieldType);
 }
 
+namespace {
+
+constexpr int kGenId = 100;
+constexpr int kAmpId = 101;
+constexpr int kAttenId = 102;
+constexpr int kAdcId = 200;
+constexpr int kPfbId = 201;
+
+} // namespace
+
+TEST_CASE("issue87 loader: checks and a measurement band load, and older flows still do",
+          "[issue87][loader][checks]") {
+    const auto loaded = LoadFlowFile(writeTempFlow("issue87_band_checks.flow.json", R"({
+        "version": 1,
+        "measure": [
+            {"component": 101, "port": 0, "metric": "in_band_noise_dBm",
+             "band_start_Hz": 1.0e9, "band_stop_Hz": 2.0e9}
+        ],
+        "checks": [
+            {"metric_ref": "101:0:in_band_noise_dBm", "max": -100.0},
+            {"metric_ref": "101:0:in_band_noise_dBm", "min": -110.0, "max": -90.0}
+        ]
+    })"));
+    REQUIRE_FALSE(loaded.ok);
+    REQUIRE(loaded.error.code == FlowErrorCode::DuplicateCheckTarget);
+
+    const auto valid = LoadFlowFile(writeTempFlow("issue87_band_check.flow.json", R"({
+        "version": 1,
+        "measure": [
+            {"component": 101, "port": 0, "metric": "in_band_noise_dBm",
+             "band_start_Hz": 1.0e9, "band_stop_Hz": 2.0e9}
+        ],
+        "checks": [
+            {"metric_ref": "101:0:in_band_noise_dBm", "min": -110.0, "max": -90.0}
+        ]
+    })"));
+    REQUIRE(valid.ok);
+    REQUIRE(valid.spec.measure[0].has_band);
+    REQUIRE(valid.spec.measure[0].band_start_Hz == 1.0e9);
+    REQUIRE(valid.spec.measure[0].band_stop_Hz == 2.0e9);
+    REQUIRE(valid.spec.checks.size() == 1);
+    REQUIRE(valid.spec.checks[0].metric_ref == "101:0:in_band_noise_dBm");
+    REQUIRE(valid.spec.checks[0].has_min);
+    REQUIRE(valid.spec.checks[0].min == -110.0);
+    REQUIRE(valid.spec.checks[0].has_max);
+    REQUIRE(valid.spec.checks[0].max == -90.0);
+
+    // A flow written before checks existed has neither section and is unchanged.
+    const auto legacy = LoadFlowFile(writeTempFlow("issue87_checked_legacy.flow.json", R"({
+        "version": 1,
+        "measure": [{"component": 101, "port": 0, "metric": "power_dBm"}]
+    })"));
+    REQUIRE(legacy.ok);
+    REQUIRE(legacy.spec.checks.empty());
+    REQUIRE_FALSE(legacy.spec.measure[0].has_band);
+}
+
+TEST_CASE("issue87 loader: malformed checks and bands are refused", "[issue87][loader][checks]") {
+    const auto missing_min_max = LoadFlowFile(
+        writeTempFlow("issue87_check_empty.flow.json",
+                      R"({"version": 1, "measure": [{"component": 1, "metric": "power_dBm"}],
+            "checks": [{"metric_ref": "1:0:power_dBm"}]})"));
+    REQUIRE_FALSE(missing_min_max.ok);
+    REQUIRE(missing_min_max.error.code == FlowErrorCode::InvalidCheckLimits);
+
+    const auto inverted = LoadFlowFile(
+        writeTempFlow("issue87_check_inverted.flow.json",
+                      R"({"version": 1, "measure": [{"component": 1, "metric": "power_dBm"}],
+            "checks": [{"metric_ref": "1:0:power_dBm", "min": 5, "max": 1}]})"));
+    REQUIRE_FALSE(inverted.ok);
+    REQUIRE(inverted.error.code == FlowErrorCode::InvalidCheckLimits);
+
+    const auto bad_type = LoadFlowFile(
+        writeTempFlow("issue87_check_type.flow.json",
+                      R"({"version": 1, "measure": [{"component": 1, "metric": "power_dBm"}],
+            "checks": [{"metric_ref": 7, "min": 1}]})"));
+    REQUIRE_FALSE(bad_type.ok);
+    REQUIRE(bad_type.error.code == FlowErrorCode::BadFieldType);
+
+    const auto half_band = LoadFlowFile(
+        writeTempFlow("issue87_band_half.flow.json",
+                      R"({"version": 1, "measure": [{"component": 1, "metric": "in_band_noise_dBm",
+            "band_start_Hz": 1e9}]})"));
+    REQUIRE_FALSE(half_band.ok);
+    REQUIRE(half_band.error.code == FlowErrorCode::InvalidBand);
+
+    const auto inverted_band = LoadFlowFile(
+        writeTempFlow("issue87_band_inverted.flow.json",
+                      R"({"version": 1, "measure": [{"component": 1, "metric": "in_band_noise_dBm",
+            "band_start_Hz": 2e9, "band_stop_Hz": 1e9}]})"));
+    REQUIRE_FALSE(inverted_band.ok);
+    REQUIRE(inverted_band.error.code == FlowErrorCode::InvalidBand);
+
+    const auto band_on_plain_metric = LoadFlowFile(
+        writeTempFlow("issue87_band_plain.flow.json",
+                      R"({"version": 1, "measure": [{"component": 1, "metric": "power_dBm",
+            "band_start_Hz": 1e9, "band_stop_Hz": 2e9}]})"));
+    REQUIRE_FALSE(band_on_plain_metric.ok);
+    REQUIRE(band_on_plain_metric.error.code == FlowErrorCode::InvalidBand);
+}
+
+TEST_CASE("issue87 validation: checks must name a measurement and need a finite range",
+          "[issue87][checks]") {
+    NodeGraphEngine graph;
+    AmplifierEngine amp(kAmpId, graph);
+    std::vector<IComponentEngine *> comps{&amp};
+
+    FlowSpec spec;
+    spec.measure.push_back(Measurement{kAmpId, 0, "power_dBm"});
+    const auto issues = [&](const Check &check) {
+        FlowSpec candidate = spec;
+        candidate.checks.push_back(check);
+        return ValidateFlow(candidate, comps);
+    };
+
+    Check unknown;
+    unknown.metric_ref = metricRef(kAmpId, 1, "power_dBm");
+    unknown.has_min = true;
+    unknown.min = 0.0;
+    REQUIRE(issues(unknown).front().code == FlowErrorCode::UnknownCheckTarget);
+
+    Check empty;
+    empty.metric_ref = metricRef(kAmpId, 0, "power_dBm");
+    REQUIRE(issues(empty).front().code == FlowErrorCode::InvalidCheckLimits);
+
+    Check inverted;
+    inverted.metric_ref = metricRef(kAmpId, 0, "power_dBm");
+    inverted.has_min = true;
+    inverted.min = 5.0;
+    inverted.has_max = true;
+    inverted.max = 1.0;
+    REQUIRE(issues(inverted).front().code == FlowErrorCode::InvalidCheckLimits);
+
+    Check valid;
+    valid.metric_ref = metricRef(kAmpId, 0, "power_dBm");
+    valid.has_min = true;
+    valid.min = 0.0;
+    REQUIRE(issues(valid).empty());
+
+    // A band on a metric that does not take one is refused by the same pass.
+    FlowSpec banded;
+    banded.measure.push_back(Measurement{kAmpId, 0, "snr_dB", true, 1e9, 2e9});
+    REQUIRE(ValidateFlow(banded, comps).front().code == FlowErrorCode::InvalidBand);
+}
+
 TEST_CASE("issue87 runner: dangling links do not create a false cycle", "[issue87][runner]") {
     NodeGraphEngine graph;
     AmplifierEngine downstream(101, graph);
@@ -817,12 +1167,6 @@ TEST_CASE("issue87 loader: a failure after a valid measurement still returns an 
 }
 
 namespace {
-
-constexpr int kGenId = 100;
-constexpr int kAmpId = 101;
-constexpr int kAttenId = 102;
-constexpr int kAdcId = 200;
-constexpr int kPfbId = 201;
 
 std::string fixture(const std::string &name) {
     return std::string(PROJECT_SOURCE_DIR) + "/tests/flows/" + name;
@@ -1561,6 +1905,71 @@ TEST_CASE("issue155 discovery: the offered paths are exactly the sweepable leave
     REQUIRE(describeConditionPaths(nlohmann::json{{"a", 1}})[0].path == "a");
 }
 
+TEST_CASE("issue87 checks: a sweep passes and fails on both sides of its limit",
+          "[issue87][checks][runner]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(kGenId, graph);
+    AmplifierEngine amp(kAmpId, graph);
+    gen.addTone(1e9, -30.0, 0.0);
+    amp.deserialize(nlohmann::json{{"gain_dB", 20.0}, {"nf_dB", 3.0}});
+    graph.addLink(gen.outputPinId(), amp.inputPinId());
+    std::vector<IComponentEngine *> comps{&gen, &amp};
+
+    FlowSpec spec;
+    spec.name = "checked sweep";
+    spec.conditions.push_back(Condition{kGenId, "tones[0].power_dBm", {-30.0, -20.0, -10.0}});
+    spec.measure.push_back(Measurement{kAmpId, 0, "power_dBm"});
+    const std::string ref = metricRef(kAmpId, 0, "power_dBm");
+
+    // Max 5 dBm: -10, 0 pass, 10 fails at the expected last row.
+    spec.checks.push_back(Check{ref, false, 0.0, true, 5.0});
+    const FlowResult high = RunFlow(spec, comps, graph);
+    REQUIRE(high.ok);
+    REQUIRE(high.rows.size() == 3);
+    REQUIRE(high.rows[0].passed());
+    REQUIRE(high.rows[1].passed());
+    REQUIRE_FALSE(high.rows[2].passed());
+    REQUIRE(high.rows[2].firstFailedCheck() != nullptr);
+    REQUIRE(high.rows[2].firstFailedCheck()->metric_ref == ref);
+    REQUIRE(high.rows[2].checks.front().value == Approx(10.0).margin(0.01));
+
+    // Minim 0 dBm: the low row fails and the middle row passes.
+    spec.checks.clear();
+    spec.checks.push_back(Check{ref, true, 0.0, false, 0.0});
+    const FlowResult low = RunFlow(spec, comps, graph);
+    REQUIRE(low.rows[0].passed() == false);
+    REQUIRE(low.rows[1].passed());
+    REQUIRE(low.rows[2].passed());
+    REQUIRE(low.rows[0].firstFailedCheck()->value == Approx(-10.0).margin(0.01));
+}
+
+TEST_CASE("issue87 runner: a banded measurement is scoped to its band", "[issue87][runner]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(kGenId, graph);
+    AmplifierEngine amp(kAmpId, graph);
+    gen.addTone(1e9, -20.0, 0.0);
+    amp.deserialize(nlohmann::json{{"gain_dB", 10.0}, {"nf_dB", 3.0}});
+    graph.addLink(gen.outputPinId(), amp.inputPinId());
+    std::vector<IComponentEngine *> comps{&gen, &amp};
+
+    FlowSpec spec;
+    spec.name = "banded";
+    spec.measure.push_back(Measurement{kAmpId, 0, "peak_to_noise_dB", true, 0.9e9, 1.1e9});
+    const FlowResult result = RunFlow(spec, comps, graph);
+    REQUIRE(result.ok);
+    REQUIRE(result.rows.size() == 1);
+    REQUIRE(result.rows[0].metrics[0].valid);
+    REQUIRE(result.rows[0].metrics[0].value > 0.0);
+
+    // A band that does not contain the tone has no peak to compare.
+    spec.measure[0].band_start_Hz = 2.0e9;
+    spec.measure[0].band_stop_Hz = 3.0e9;
+    const FlowResult empty = RunFlow(spec, comps, graph);
+    REQUIRE(empty.ok);
+    REQUIRE_FALSE(empty.rows[0].metrics[0].valid);
+    REQUIRE(std::isnan(empty.rows[0].metrics[0].value));
+}
+
 TEST_CASE("issue155 authoring: a built document is the flow the loader reads back",
           "[issue155][author]") {
     FlowSpec spec;
@@ -1743,4 +2152,40 @@ TEST_CASE("issue155 authoring: a failed write leaves the previous file byte-iden
 
     // The file the failed writes were aimed at is still the last good one.
     REQUIRE(nlohmann::json::parse(readFlowText(scratch.path)) == second_doc);
+}
+
+TEST_CASE("issue87 authoring: band and checks survive the document round trip",
+          "[issue87][author][checks]") {
+    FlowSpec spec;
+    spec.name = "banded checked";
+    spec.measure.push_back(Measurement{101, 0, "in_band_noise_dBm", true, 1e9, 2e9});
+    spec.checks.push_back(Check{"101:0:in_band_noise_dBm", true, -110.0, true, -90.0});
+
+    const nlohmann::json document = buildFlowDocument(spec);
+    REQUIRE(document["measure"][0]["band_start_Hz"] == 1e9);
+    REQUIRE(document["measure"][0]["band_stop_Hz"] == 2e9);
+    REQUIRE(document["checks"][0]["metric_ref"] == "101:0:in_band_noise_dBm");
+    REQUIRE(document["checks"][0]["min"] == -110.0);
+    REQUIRE(document["checks"][0]["max"] == -90.0);
+
+    const ScopedFlowPath scratch{flowScratchPath("band_checks_round_trip")};
+    std::string error;
+    REQUIRE(writeFlowFile(scratch.path, document, &error));
+    const FlowLoadResult loaded = LoadFlowFile(scratch.path);
+    REQUIRE(loaded.ok);
+    REQUIRE(loaded.spec.measure[0].has_band);
+    REQUIRE(loaded.spec.measure[0].band_start_Hz == 1e9);
+    REQUIRE(loaded.spec.measure[0].band_stop_Hz == 2e9);
+    REQUIRE(loaded.spec.checks.size() == 1);
+    REQUIRE(loaded.spec.checks[0].metric_ref == "101:0:in_band_noise_dBm");
+    REQUIRE(loaded.spec.checks[0].has_min);
+    REQUIRE(loaded.spec.checks[0].min == -110.0);
+    REQUIRE(loaded.spec.checks[0].has_max);
+    REQUIRE(loaded.spec.checks[0].max == -90.0);
+
+    // No checks means no `checks` section, so an unchecked flow's file shape is
+    // unchanged.
+    FlowSpec plain;
+    plain.measure.push_back(Measurement{101, 0, "power_dBm"});
+    REQUIRE_FALSE(buildFlowDocument(plain).contains("checks"));
 }

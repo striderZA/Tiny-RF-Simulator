@@ -1135,3 +1135,43 @@ TEST_CASE("Numeric outputs the API can emit as null accept null", "[catalog]") {
         }
     }
 }
+
+TEST_CASE("Test-flow schemas declare measurement bands, checks, and verdicts", "[catalog]") {
+    const auto requiredContains = [](const nlohmann::json &schema, const char *name) {
+        const auto &required = schema.at("required");
+        return std::find(required.begin(), required.end(), name) != required.end();
+    };
+
+    const auto *tool = findAgentTool("test_flow_run");
+    REQUIRE(tool != nullptr);
+
+    const auto &input = tool->input_schema.at("properties");
+    const auto &measure = input.at("measure").at("items").at("properties");
+    CHECK(measure.contains("band_start_Hz"));
+    CHECK(measure.contains("band_stop_Hz"));
+    REQUIRE(input.contains("checks"));
+    const auto &check_input = input.at("checks").at("items");
+    CHECK(check_input.value("additionalProperties", true) == false);
+    for (const char *name : {"metric_ref", "min", "max"}) {
+        CAPTURE(name);
+        CHECK(check_input.at("properties").contains(name));
+    }
+    CHECK(requiredContains(check_input, "metric_ref"));
+
+    const auto &success = tool->output_schema.at("anyOf").at(0);
+    REQUIRE(success.at("properties").contains("check_summary"));
+    CHECK(requiredContains(success, "check_summary"));
+    const auto &summary = success.at("properties").at("check_summary");
+    CHECK(requiredContains(summary, "passed"));
+    CHECK(requiredContains(summary, "failed"));
+
+    const auto &row = success.at("properties").at("rows").at("items");
+    CHECK(requiredContains(row, "checks"));
+    CHECK(requiredContains(row, "passed"));
+    CHECK(requiredContains(row, "first_failure"));
+    const auto &check = row.at("properties").at("checks").at("items");
+    for (const char *name : {"metric_ref", "value", "unit", "valid", "passed"}) {
+        CAPTURE(name);
+        CHECK(requiredContains(check, name));
+    }
+}

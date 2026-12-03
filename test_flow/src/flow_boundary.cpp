@@ -189,7 +189,7 @@ struct FlowRunSession::Impl {
     }
 
     FlowSpec rowSpec() const {
-        FlowSpec row{spec.version, spec.name, {}, spec.measure};
+        FlowSpec row{spec.version, spec.name, {}, spec.measure, spec.checks};
         row.conditions.reserve(spec.conditions.size());
         for (std::size_t index = 0; index < spec.conditions.size(); ++index) {
             Condition condition = spec.conditions[index];

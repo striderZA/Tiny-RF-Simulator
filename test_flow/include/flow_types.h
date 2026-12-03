@@ -23,6 +23,10 @@ enum class FlowErrorCode {
     CyclicGraph,
     DeserializeFailed,
     SerializeFailed,
+    UnknownCheckTarget,
+    DuplicateCheckTarget,
+    InvalidCheckLimits,
+    InvalidBand,
 };
 
 inline const char *flowErrorCodeName(FlowErrorCode code) {
@@ -59,6 +63,14 @@ inline const char *flowErrorCodeName(FlowErrorCode code) {
         return "deserialize_failed";
     case FlowErrorCode::SerializeFailed:
         return "serialize_failed";
+    case FlowErrorCode::UnknownCheckTarget:
+        return "unknown_check_target";
+    case FlowErrorCode::DuplicateCheckTarget:
+        return "duplicate_check_target";
+    case FlowErrorCode::InvalidCheckLimits:
+        return "invalid_check_limits";
+    case FlowErrorCode::InvalidBand:
+        return "invalid_band";
     }
     return "unknown";
 }
@@ -76,11 +88,34 @@ struct Condition {
     std::vector<double> values;
 };
 
-// One output reading, from `component`'s output port `port`.
+// One output reading, from `component`'s output port `port`. Metrics that take a
+// band (integrated_power_dBm, in_band_noise_dBm, peak_to_noise_dB) use
+// [band_start_Hz, band_stop_Hz], inclusive at both ends; both are absent for a
+// whole-grid reading.
 struct Measurement {
     int component = -1;
     int port = 0;
     std::string metric;
+    bool has_band = false;
+    double band_start_Hz = 0.0;
+    double band_stop_Hz = 0.0;
+};
+
+// "component:port:metric" — the key a measurement's metric is stored under in a
+// row and in the exported JSON, and the reference a Check names.
+inline std::string metricRef(int component, int port, const std::string &metric) {
+    return std::to_string(component) + ":" + std::to_string(port) + ":" + metric;
+}
+
+// One acceptance limit on a measurement's value. `metric_ref` is metricRef() of
+// a measurement in the same flow; at least one of the limits is present. A value
+// exactly on a limit passes.
+struct Check {
+    std::string metric_ref;
+    bool has_min = false;
+    double min = 0.0;
+    bool has_max = false;
+    double max = 0.0;
 };
 
 struct FlowSpec {
@@ -88,4 +123,5 @@ struct FlowSpec {
     std::string name;
     std::vector<Condition> conditions;
     std::vector<Measurement> measure;
+    std::vector<Check> checks;
 };

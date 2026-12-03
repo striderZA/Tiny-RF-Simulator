@@ -9,6 +9,46 @@ nlohmann::json encodeValue(double value) {
 
 } // namespace
 
+CheckResult evaluateCheck(const Check &check, const MetricSample &sample) {
+    CheckResult result;
+    result.metric_ref = check.metric_ref;
+    result.metric = sample.name;
+    result.component = sample.component;
+    result.port = sample.port;
+    result.unit = sample.unit;
+    result.value = sample.value;
+    result.valid = sample.valid;
+    result.has_min = check.has_min;
+    result.min = check.min;
+    result.has_max = check.has_max;
+    result.max = check.max;
+
+    // An unreadable metric cannot satisfy a limit: failing is the honest verdict,
+    // because nothing proved the value is acceptable.
+    result.passed = sample.valid;
+    if (result.passed && check.has_min)
+        result.passed = sample.value >= check.min;
+    if (result.passed && check.has_max)
+        result.passed = sample.value <= check.max;
+    return result;
+}
+
+bool FlowRow::passed() const {
+    for (const CheckResult &check : checks) {
+        if (!check.passed)
+            return false;
+    }
+    return true;
+}
+
+const CheckResult *FlowRow::firstFailedCheck() const {
+    for (const CheckResult &check : checks) {
+        if (!check.passed)
+            return &check;
+    }
+    return nullptr;
+}
+
 nlohmann::json FlowResult::toJson() const {
     nlohmann::json root;
     root["version"] = 1;
@@ -22,6 +62,8 @@ nlohmann::json FlowResult::toJson() const {
         root["error"] = error_json;
     }
 
+    size_t checks_passed = 0;
+    size_t checks_failed = 0;
     nlohmann::json rows_json = nlohmann::json::array();
     for (const auto &row : rows) {
         nlohmann::json row_json;
@@ -43,8 +85,40 @@ nlohmann::json FlowResult::toJson() const {
         }
         row_json["metrics"] = metrics_json;
 
-        rows_json.push_back(row_json);
+        nlohmann::json checks_json = nlohmann::json::array();
+        for (const auto &check : row.checks) {
+            if (check.passed)
+                ++checks_passed;
+            else
+                ++checks_failed;
+            nlohmann::json entry;
+            entry["metric_ref"] = check.metric_ref;
+            entry["value"] = encodeValue(check.value);
+            entry["unit"] = check.unit;
+            entry["valid"] = check.valid;
+            if (check.has_min)
+                entry["min"] = check.min;
+            if (check.has_max)
+                entry["max"] = check.max;
+            entry["passed"] = check.passed;
+            checks_json.push_back(std::move(entry));
+        }
+        row_json["checks"] = std::move(checks_json);
+
+        // A row without checks has no verdict; null says so instead of claiming a
+        // pass nobody asked for.
+        if (row.hasChecks())
+            row_json["passed"] = row.passed();
+        else
+            row_json["passed"] = nullptr;
+
+        const CheckResult *first_failure = row.firstFailedCheck();
+        row_json["first_failure"] =
+            first_failure ? nlohmann::json(first_failure->metric_ref) : nlohmann::json(nullptr);
+
+        rows_json.push_back(std::move(row_json));
     }
     root["rows"] = rows_json;
+    root["check_summary"] = {{"passed", checks_passed}, {"failed", checks_failed}};
     return root;
 }

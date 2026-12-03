@@ -12,8 +12,10 @@
 #include "ui_theme.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <fstream>
@@ -73,6 +75,28 @@ std::string formatValue(double value) {
     char buffer[64] = {};
     std::snprintf(buffer, sizeof(buffer), "%.6g", value);
     return buffer;
+}
+
+// Parses a whole text as a finite number. An empty text means "not set" and is
+// accepted as an absent value.
+bool parseOptionalNumber(const std::string &text, std::optional<double> &value, std::string &error,
+                         const char *field) {
+    value.reset();
+    if (text.empty())
+        return true;
+    char *end = nullptr;
+    errno = 0;
+    const double parsed = std::strtod(text.c_str(), &end);
+    if (end == text.c_str() || *end != '\0') {
+        error = std::string(field) + " must be a number";
+        return false;
+    }
+    if (errno == ERANGE || !std::isfinite(parsed)) {
+        error = std::string(field) + " must be a finite number";
+        return false;
+    }
+    value = parsed;
+    return true;
 }
 
 // "a, b, c" with a trailing hint when the sweep has more values than the
@@ -539,8 +563,26 @@ bool TestFlowWidget::removeCondition(size_t index) {
 }
 
 bool TestFlowWidget::addMeasurement(int component, int port, const std::string &metric) {
+    return addMeasurement(component, port, metric, std::nullopt, std::nullopt);
+}
+
+bool TestFlowWidget::addMeasurement(int component, int port, const std::string &metric,
+                                    std::optional<double> band_start_Hz,
+                                    std::optional<double> band_stop_Hz) {
+    if (band_start_Hz.has_value() != band_stop_Hz.has_value()) {
+        setStatus("A band needs both a start and a stop, or neither.");
+        return false;
+    }
+
+    Measurement measurement{component, port, metric};
+    if (band_start_Hz) {
+        measurement.has_band = true;
+        measurement.band_start_Hz = *band_start_Hz;
+        measurement.band_stop_Hz = *band_stop_Hz;
+    }
+
     FlowSpec candidate;
-    candidate.measure.push_back(Measurement{component, port, metric});
+    candidate.measure.push_back(measurement);
     const std::vector<FlowError> issues = ValidateFlow(candidate, m_components.all());
     if (!issues.empty()) {
         setStatus(issues.front().message);
@@ -558,7 +600,7 @@ bool TestFlowWidget::addMeasurement(int component, int port, const std::string &
     }
 
     FlowSpec &draft = mutableDraft();
-    draft.measure.push_back(Measurement{component, port, metric});
+    draft.measure.push_back(measurement);
     setStatus("Measurement added: " + std::to_string(component) + " port " + std::to_string(port) +
               " " + metric + ".");
     return true;
@@ -569,9 +611,102 @@ bool TestFlowWidget::removeMeasurement(size_t index) {
         setStatus("No such measurement to remove.");
         return false;
     }
+    const std::string ref = metricRef(spec().measure[index].component, spec().measure[index].port,
+                                      spec().measure[index].metric);
     FlowSpec &draft = mutableDraft();
     draft.measure.erase(draft.measure.begin() + static_cast<std::ptrdiff_t>(index));
+    // A check on a measurement that no longer exists could not run, so it goes
+    // with it rather than leaving the flow un-saveable.
+    draft.checks.erase(std::remove_if(draft.checks.begin(), draft.checks.end(),
+                                      [&](const Check &check) { return check.metric_ref == ref; }),
+                       draft.checks.end());
     setStatus("Measurement removed.");
+    return true;
+}
+
+bool TestFlowWidget::addCheck(int component, int port, const std::string &metric,
+                              std::optional<double> min, std::optional<double> max) {
+    if (!min && !max) {
+        setStatus("A check needs a minimum, a maximum, or both.");
+        return false;
+    }
+    if (min && max && *min > *max) {
+        setStatus("A check's minimum must not exceed its maximum.");
+        return false;
+    }
+    const std::string ref = metricRef(component, port, metric);
+    bool measured = false;
+    for (const Measurement &measurement : spec().measure) {
+        if (metricRef(measurement.component, measurement.port, measurement.metric) == ref) {
+            measured = true;
+            break;
+        }
+    }
+    if (!measured) {
+        setStatus("Add the measurement '" + ref + "' before checking it.");
+        return false;
+    }
+
+    Check check;
+    check.metric_ref = ref;
+    check.has_min = min.has_value();
+    check.min = min.value_or(0.0);
+    check.has_max = max.has_value();
+    check.max = max.value_or(0.0);
+
+    // Validate the whole spec with the new check, so the panel refuses exactly
+    // what the harness would.
+    FlowSpec candidate = spec();
+    bool replaced = false;
+    for (Check &existing : candidate.checks) {
+        if (existing.metric_ref == ref) {
+            existing = check;
+            replaced = true;
+            break;
+        }
+    }
+    if (!replaced)
+        candidate.checks.push_back(check);
+    const std::vector<FlowError> issues = ValidateFlow(candidate, m_components.all());
+    if (!issues.empty()) {
+        setStatus(issues.front().message);
+        return false;
+    }
+
+    FlowSpec &draft = mutableDraft();
+    bool applied = false;
+    for (Check &existing : draft.checks) {
+        if (existing.metric_ref == ref) {
+            existing = check;
+            applied = true;
+            break;
+        }
+    }
+    if (!applied)
+        draft.checks.push_back(check);
+    setStatus("Check " + (replaced ? std::string("updated") : std::string("added")) + " on '" +
+              ref + "'.");
+    return true;
+}
+
+bool TestFlowWidget::removeCheck(const std::string &metric_ref) {
+    bool present = false;
+    for (const Check &check : spec().checks) {
+        if (check.metric_ref == metric_ref) {
+            present = true;
+            break;
+        }
+    }
+    if (!present) {
+        setStatus("No check on '" + metric_ref + "'.");
+        return false;
+    }
+    FlowSpec &draft = mutableDraft();
+    draft.checks.erase(
+        std::remove_if(draft.checks.begin(), draft.checks.end(),
+                       [&](const Check &check) { return check.metric_ref == metric_ref; }),
+        draft.checks.end());
+    setStatus("Check removed.");
     return true;
 }
 
@@ -614,12 +749,86 @@ void TestFlowWidget::setAuthoringMeasurement(int component, int port, const std:
     m_form_meas_metric = metric;
 }
 
+bool TestFlowWidget::setAuthoringMeasurementBand(const std::string &start_text,
+                                                 const std::string &stop_text) {
+    m_form_meas_band_start = start_text;
+    m_form_meas_band_stop = stop_text;
+    std::optional<double> start;
+    std::optional<double> stop;
+    std::string error;
+    if (!parseOptionalNumber(start_text, start, error, "Band start") ||
+        !parseOptionalNumber(stop_text, stop, error, "Band stop")) {
+        setStatus(error);
+        return false;
+    }
+    if (start.has_value() != stop.has_value()) {
+        setStatus("A band needs both a start and a stop, or neither.");
+        return false;
+    }
+    if (start && !(*start < *stop)) {
+        setStatus("The band start must be below its stop.");
+        return false;
+    }
+    return true;
+}
+
+bool TestFlowWidget::setAuthoringCheckLimits(const std::string &min_text,
+                                             const std::string &max_text) {
+    m_form_check_min = min_text;
+    m_form_check_max = max_text;
+    std::optional<double> min;
+    std::optional<double> max;
+    std::string error;
+    if (!parseOptionalNumber(min_text, min, error, "Check minimum") ||
+        !parseOptionalNumber(max_text, max, error, "Check maximum")) {
+        setStatus(error);
+        return false;
+    }
+    if (!min && !max) {
+        setStatus("A check needs a minimum, a maximum, or both.");
+        return false;
+    }
+    if (min && max && *min > *max) {
+        setStatus("A check's minimum must not exceed its maximum.");
+        return false;
+    }
+    return true;
+}
+
 bool TestFlowWidget::commitAuthoringMeasurement() {
     if (m_form_meas_component < 0) {
         setStatus("Pick a measurement component first.");
         return false;
     }
-    return addMeasurement(m_form_meas_component, m_form_meas_port, m_form_meas_metric);
+    std::optional<double> start;
+    std::optional<double> stop;
+    std::string error;
+    if (!parseOptionalNumber(m_form_meas_band_start, start, error, "Band start") ||
+        !parseOptionalNumber(m_form_meas_band_stop, stop, error, "Band stop")) {
+        setStatus(error);
+        return false;
+    }
+    if (start.has_value() != stop.has_value()) {
+        setStatus("A band needs both a start and a stop, or neither.");
+        return false;
+    }
+    return addMeasurement(m_form_meas_component, m_form_meas_port, m_form_meas_metric, start, stop);
+}
+
+bool TestFlowWidget::commitAuthoringCheck() {
+    if (m_form_meas_component < 0) {
+        setStatus("Pick the measurement to check first.");
+        return false;
+    }
+    std::optional<double> min;
+    std::optional<double> max;
+    std::string error;
+    if (!parseOptionalNumber(m_form_check_min, min, error, "Check minimum") ||
+        !parseOptionalNumber(m_form_check_max, max, error, "Check maximum")) {
+        setStatus(error);
+        return false;
+    }
+    return addCheck(m_form_meas_component, m_form_meas_port, m_form_meas_metric, min, max);
 }
 
 bool TestFlowWidget::saveFlow(const std::string &path) {
@@ -702,6 +911,9 @@ TestFlowWidget::FlowPreview TestFlowWidget::preview() const {
         entry.component = measurement.component;
         entry.port = measurement.port;
         entry.metric = measurement.metric;
+        entry.has_band = measurement.has_band;
+        entry.band_start_Hz = measurement.band_start_Hz;
+        entry.band_stop_Hz = measurement.band_stop_Hz;
         if (IComponentEngine *component = findById(components, measurement.component)) {
             entry.component_resolved = true;
             entry.component_label = std::string(component->type_name());
@@ -872,17 +1084,20 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
         }
 
         ImGui::SeparatorText("Measurements");
-        if (ImGui::BeginTable("measurements", 5,
+        if (ImGui::BeginTable("measurements", 7,
                               ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                                   ImGuiTableFlags_SizingFixedFit)) {
             ImGui::TableSetupColumn("Component");
             ImGui::TableSetupColumn("Output Port");
             ImGui::TableSetupColumn("Metric");
+            ImGui::TableSetupColumn("Band");
+            ImGui::TableSetupColumn("Check");
             ImGui::TableSetupColumn("Status");
             ImGui::TableSetupColumn("##actions");
             ImGui::TableHeadersRow();
             for (size_t i = 0; i < state.measurements.size(); ++i) {
                 const MeasurementEntry &entry = state.measurements[i];
+                const std::string ref = metricRef(entry.component, entry.port, entry.metric);
                 ImGui::PushID(static_cast<int>(i));
                 ImGui::TableNextRow();
 
@@ -900,6 +1115,36 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
 
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted(entry.metric.c_str());
+
+                ImGui::TableNextColumn();
+                if (entry.has_band)
+                    ImGui::Text("%s .. %s Hz", formatValue(entry.band_start_Hz).c_str(),
+                                formatValue(entry.band_stop_Hz).c_str());
+                else
+                    ImGui::TextUnformatted("-");
+
+                ImGui::TableNextColumn();
+                const Check *check = nullptr;
+                for (const Check &candidate : spec().checks) {
+                    if (candidate.metric_ref == ref) {
+                        check = &candidate;
+                        break;
+                    }
+                }
+                if (check) {
+                    if (check->has_min && check->has_max)
+                        ImGui::Text("%s .. %s", formatValue(check->min).c_str(),
+                                    formatValue(check->max).c_str());
+                    else if (check->has_min)
+                        ImGui::Text(">= %s", formatValue(check->min).c_str());
+                    else
+                        ImGui::Text("<= %s", formatValue(check->max).c_str());
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("clear check"))
+                        removeCheck(ref);
+                } else {
+                    ImGui::TextUnformatted("-");
+                }
 
                 ImGui::TableNextColumn();
                 if (entry.port_resolved)
@@ -926,9 +1171,24 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
         ImGui::SeparatorText("Results");
         size_t condition_columns = 0;
         size_t metric_columns = 0;
+        bool has_checks = false;
+        size_t checks_passed = 0;
+        size_t checks_failed = 0;
         for (const FlowRow &row : m_result->rows) {
             condition_columns = std::max(condition_columns, row.conditions.size());
             metric_columns = std::max(metric_columns, row.metrics.size());
+            has_checks = has_checks || row.hasChecks();
+            for (const CheckResult &check : row.checks) {
+                if (check.passed)
+                    ++checks_passed;
+                else
+                    ++checks_failed;
+            }
+        }
+        if (has_checks) {
+            ImGui::Text("Checks: %zu passed / %zu failed", checks_passed, checks_failed);
+            if (checks_failed > 0)
+                ImGui::TextColored(kIssueColor, "%zu check(s) failed.", checks_failed);
         }
 
         // One row per FlowRow, addressed by its index so every cell keeps a
@@ -936,7 +1196,8 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
         // are clipped: submitting every row of a 10000-row result each frame
         // costs tens of milliseconds and would auto-fit the window to the whole
         // result instead of scrolling inside it.
-        const int columns = 1 + static_cast<int>(condition_columns + metric_columns);
+        const int columns =
+            (has_checks ? 2 : 1) + static_cast<int>(condition_columns + metric_columns);
         const float table_height = ImGui::GetTextLineHeightWithSpacing() * kResultTableRows;
         if (columns > 1 && ImGui::BeginTable("results", columns,
                                              ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
@@ -944,6 +1205,8 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                                                  ImGuiTableFlags_SizingFixedFit,
                                              ImVec2(0.0f, table_height))) {
             ImGui::TableSetupColumn("Row");
+            if (has_checks)
+                ImGui::TableSetupColumn("Pass/Fail");
             std::string label;
             for (size_t i = 0; i < condition_columns; ++i) {
                 label = "Condition " + std::to_string(i);
@@ -968,6 +1231,18 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
 
                     ImGui::TableNextColumn();
                     ImGui::Text("%zu", row_index);
+
+                    if (has_checks) {
+                        ImGui::TableNextColumn();
+                        const CheckResult *failed = row.firstFailedCheck();
+                        if (!row.hasChecks())
+                            ImGui::TextUnformatted("-");
+                        else if (failed)
+                            ImGui::TextColored(kIssueColor, "Fail (%s)",
+                                               failed->metric_ref.c_str());
+                        else
+                            ImGui::TextUnformatted("Pass");
+                    }
 
                     for (size_t c = 0; c < condition_columns; ++c) {
                         ImGui::TableNextColumn();
@@ -1169,9 +1444,42 @@ void TestFlowWidget::drawAuthoringForms() {
         ImGui::EndCombo();
     }
 
+    // Optional band for the metric being added; blank means the whole grid.
+    char band_start[64] = {};
+    char band_stop[64] = {};
+    std::snprintf(band_start, sizeof(band_start), "%s", m_form_meas_band_start.c_str());
+    std::snprintf(band_stop, sizeof(band_stop), "%s", m_form_meas_band_stop.c_str());
+    ImGui::SetNextItemWidth(140);
+    if (ImGui::InputTextWithHint("Band start (Hz)", "whole grid", band_start, sizeof(band_start)))
+        setAuthoringMeasurementBand(band_start, m_form_meas_band_stop);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(140);
+    if (ImGui::InputTextWithHint("Band stop (Hz)", "whole grid", band_stop, sizeof(band_stop)))
+        setAuthoringMeasurementBand(m_form_meas_band_start, band_stop);
+
     ImGui::BeginDisabled(m_form_meas_component < 0);
     if (ImGui::Button("Add measurement"))
         commitAuthoringMeasurement();
+    ImGui::EndDisabled();
+
+    // Acceptance limits for the measurement the form names. The measurement must
+    // already be in the flow; the button says so when it is not.
+    ImGui::SeparatorText("Acceptance check");
+    char check_min[64] = {};
+    char check_max[64] = {};
+    std::snprintf(check_min, sizeof(check_min), "%s", m_form_check_min.c_str());
+    std::snprintf(check_max, sizeof(check_max), "%s", m_form_check_max.c_str());
+    ImGui::SetNextItemWidth(140);
+    if (ImGui::InputTextWithHint("Check min", "no minimum", check_min, sizeof(check_min)))
+        setAuthoringCheckLimits(check_min, m_form_check_max);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(140);
+    if (ImGui::InputTextWithHint("Check max", "no maximum", check_max, sizeof(check_max)))
+        setAuthoringCheckLimits(m_form_check_min, check_max);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(m_form_meas_component < 0);
+    if (ImGui::Button("Add check"))
+        commitAuthoringCheck();
     ImGui::EndDisabled();
 }
 
