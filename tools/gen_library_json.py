@@ -26,55 +26,53 @@ def load_config(repo: pathlib.Path) -> dict:
         return json.load(f)
 
 
-def read_touchstone_header(path: pathlib.Path):
-    """Return (num_ports, ref_impedance) from the # option line; None if absent.
+UNIT_SCALE = {"HZ": 1.0, "KHZ": 1e3, "MHZ": 1e6, "GHZ": 1e9}
 
-    Port count comes from a full 1+2N^2 data line (continuation lines of
-    multi-row Touchstone rows are shorter and give nothing).
+
+def read_touchstone_header(path: pathlib.Path):
+    """Return (freq_unit_scale_to_Hz, ref_impedance) from the # option line.
+
+    Port count is NOT in the option line; callers take it from the filename
+    extension (.s2p=2, .s3p=3, .s4p=4). Returns None if no option line.
     """
-    n = None
-    r = 50.0
-    acc = []  # numeric fields accumulated toward one full 1+2N^2 point
+    r = None
+    scale = None
     with path.open(encoding="utf-8", errors="replace") as f:
         for line in f:
             s = line.strip()
-            if s and not s.startswith("!") and not s.startswith("#"):
-                acc.extend(s.split())
-                if len(acc) >= 5 and len(acc) % 2 == 1:
-                    n = ports_from_columns(acc)
-                    if n and len(acc) == 1 + 2 * n * n:
-                        acc = []  # complete point consumed; next point starts fresh
-                        continue
-                    n = None
             if s.startswith("#"):
-                m = re.match(r"^#\s*\S+\s+S\s+(?:DB|MA|RI)\s+R\s+([\d.]+)", s, re.I)
+                m = re.match(
+                    r"^#\s*(HZ|KHZ|MHZ|GHZ)\s+\S+\s+(DB|MA|RI)\s+R\s+([\d.]+)",
+                    s, re.I)
                 if m:
-                    # ports are not in the option line; count data columns instead
-                    r = float(m.group(1))
-    return (n, r) if n else None
+                    scale = UNIT_SCALE[m.group(1).upper()]
+                    r = float(m.group(3))
+    if scale is None:
+        return None
+    return (scale, r if r is not None else 50.0)
 
 
-def ports_from_columns(fields):
-    """1 + 2*N^2 columns on a one-row line -> N."""
-    if not fields:
-        return None
-    k = len(fields) - 1
-    if k <= 0 or k % 2:
-        return None
-    n2 = k // 2
-    n = int(math.isqrt(n2))
-    return n if n * n == n2 else None
+PORTS_FROM_EXT = {".s1p": 1, ".s2p": 2, ".s3p": 3, ".s4p": 4}
+
+
+def ports_of(path: pathlib.Path) -> int | None:
+    """Port count from the filename extension; extensions match content repo-wide."""
+    return PORTS_FROM_EXT.get(path.suffix.lower())
 
 
 def read_s21_db(path: pathlib.Path, num_ports: int):
-    """Return sorted [(freq_Hz?, S21_dB)] rows for the forward transmission parameter.
+    """Return sorted [(freq_Hz, S21_dB)] rows for the forward transmission parameter.
 
     The dB value follows the file's own parameter order: 2-port Touchstone pairs
     read S11, S21, S12, S22 (pair index 1), N>2 ports read row-major (pair
-    index N). Frequencies are returned in file units — scale by the caller.
+    index N). Frequencies are scaled to Hz using the option-line unit token.
     """
     pair_idx = 1 if num_ports == 2 else num_ports
     per_point = 1 + 2 * num_ports * num_ports
+    hdr = read_touchstone_header(path)
+    if hdr is None:
+        return []
+    unit_scale, _ = hdr
     rows = []
     acc = []
     with path.open(encoding="utf-8", errors="replace") as f:
@@ -86,7 +84,7 @@ def read_s21_db(path: pathlib.Path, num_ports: int):
             while len(acc) >= per_point:
                 point, acc = acc[:per_point], acc[per_point:]
                 try:
-                    freq = float(point[0])
+                    freq = float(point[0]) * unit_scale
                     db = float(point[1 + 2 * pair_idx])
                 except ValueError:
                     continue
@@ -94,27 +92,59 @@ def read_s21_db(path: pathlib.Path, num_ports: int):
     return rows
 
 
-def classify_filter(rows):
-    """Return (filter_type, cutoff_Hz or None, note) from S21(dB) vs freq (assumed Hz rows)."""
+def classify_filter(rows, part_number: str = ""):
+    """Return (filter_type, cutoff_Hz or None, note) from S21(dB) vs freq (Hz rows).
+
+    The vendor catalog prefix is authoritative for the type; the S21 shape is
+    a warning-only cross-check. Cutoffs are the max(S21)-3 dB crossings of
+    the measured trace (relative to the passband peak, so insertion loss
+    does not shift them).
+    """
     if not rows:
         return (None, None, "no data rows")
+    prefix_type = None
+    pn = part_number.upper()
+    for prefix, ftype in (("MFLP", "LPF"), ("LFCN", "LPF"), ("LFCG", "LPF"),
+                          ("MFHP", "HPF"), ("RHPF", "HPF"), ("RHP", "HPF"),
+                          ("MFBP", "BPF")):
+        if pn.startswith(prefix):
+            prefix_type = ftype
+            break
+    if pn.startswith(("H2G46", "L2G46")):
+        prefix_type = None  # Marki P/N does not encode the type; measured shape decides
+
     rows.sort()
-    lo, hi = rows[0][0], rows[-1][0]
-    pass_start = next((f for f, d in rows if d > -3.0), None)
-    pass_end = next((f for f, d in reversed(rows) if d > -3.0), None)
+    peak = max(d for _, d in rows)
+    thresh = peak - 3.0
+    pass_start = next((f for f, d in rows if d > thresh), None)
+    pass_end = next((f for f, d in reversed(rows) if d > thresh), None)
     if pass_start is None:
         return (None, None, "no 3 dB passband found")
     # "band present below the passband" = there are rows below it and they fall
-    # at least 20 dB; no rows below (or all in-band) means the passband reaches DC.
-    lowband = any(d < -20.0 for f, d in rows if f < pass_start)
-    highband = any(d < -20.0 for f, d in rows if f > pass_end)
-    if lowband and highband:
-        return ("BPF", (pass_start, pass_end), None)
-    if not lowband and not highband:
-        return (None, None, f"no rejection on either side (rows {lo:g}..{hi:g})")
-    if not lowband:
-        return ("LPF", (pass_end, pass_end), None)
-    return ("HPF", (pass_start, pass_start), None)
+    # at least 20 dB below the peak; no rows below (or all in-band) means the
+    # passband reaches DC.
+    lowband = any(d < peak - 20.0 for f, d in rows if f < pass_start)
+    highband = any(d < peak - 20.0 for f, d in rows if f > pass_end)
+    shape = ("BPF" if lowband and highband else
+             "HPF" if lowband else "LPF" if highband else None)
+    if shape is None:
+        if prefix_type is None:
+            return (None, None, f"no rejection on either side of the passband")
+        return (prefix_type,
+                (pass_start, pass_end) if prefix_type == "BPF" else (pass_end, pass_end)
+                if prefix_type == "LPF" else (pass_start, pass_start),
+                "type from part-number prefix; shape inconclusive")
+    if prefix_type and shape != prefix_type:
+        # prefix wins; the disagreement is reported in the returned note
+        return (prefix_type,
+                (pass_start, pass_end) if prefix_type == "BPF" else (pass_end, pass_end)
+                if prefix_type == "LPF" else (pass_start, pass_start),
+                f"S21 shape suggests {shape}, part-number prefix says {prefix_type}; prefix kept")
+    # prefix_type None (H2G/L2G): the measured shape decides
+    return (shape,
+            (pass_start, pass_end) if shape == "BPF" else (pass_end, pass_end)
+            if shape == "LPF" else (pass_start, pass_start),
+            None)
 
 
 def parse_ampf(path: pathlib.Path):
@@ -164,7 +194,8 @@ def fmt(v: float) -> str:
     return f"{v:g}"
 
 
-def write_ampf_v1(repo: pathlib.Path, part_dir: pathlib.Path, part_number: str, blocks):
+def write_ampf_v1(repo: pathlib.Path, part_dir: pathlib.Path, part_number: str, blocks,
+                  dry_run: bool = False):
     out = part_dir / f"{part_dir.name.lower()}_ampf_v1.txt"
     lines = ["# amp-f v1",
              f"DEVICE {part_number} FREQ_UNITS=GHz",
@@ -175,7 +206,8 @@ def write_ampf_v1(repo: pathlib.Path, part_dir: pathlib.Path, part_number: str, 
         for freq, nf, oip3, oip2, p1db in b["rows"]:
             lines.append(f"{fmt(freq)} {fmt(nf)} {fmt(oip3)} {fmt(oip2)} {fmt(p1db)}")
         lines.append("END")
-    if not out.exists() or out.read_text(encoding="utf-8") != "\n".join(lines) + "\n":
+    if not dry_run and (not out.exists()
+                        or out.read_text(encoding="utf-8") != "\n".join(lines) + "\n"):
         out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out.name
 
@@ -195,10 +227,12 @@ def default_block(blocks, override):
 
 
 def emit(repo: pathlib.Path, config: dict, category: str, part: pathlib.Path, report: list,
-         warned: set = None):
+         warned: set = None, dry_run: bool = False, emitted: list = None):
     part_name = part.name
     if warned is None:
         warned = set()
+    if emitted is None:
+        emitted = []
     key = f"{category}/{part_name}"
     overrides = config.get("parts", {}).get(key, {})
     if overrides.get("emit") is False:
