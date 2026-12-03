@@ -20,7 +20,11 @@ human commits per category.
   parts and prior-applied renames reach the index). `--dry-run` prints the
   rename plan. Refuses `.git/` and `.githooks/`; never stages or writes into
   part directories that were untracked before the run (the human's in-flight
-  work).
+  work). Case-only rename drift is repaired: `tracked_files` returns the
+  exact-case index names, and when the disk holds the normalised name while
+  the index still holds the old case (an intervening `git reset` under
+  `core.ignorecase`), the loop plans a two-step rename from the index name to
+  the `normalise()` target so a re-run reproduces the pristine tree.
 
 ## Work Guidance
 
@@ -47,4 +51,10 @@ human commits per category.
 
 - Run `gen_library_json.py --check` against a cloned data repo; exit 0 proves
   JSON and data are in lockstep.
-- Second `migrate_layout.py` run is a no-op (idempotence).
+- Full run on a pristine-HEAD clone with `team-library.json` copied in (HEAD
+  predates the config): expect 38 R100 renames + 24 adds, zero untracked
+  pollution.
+- Drift leg: apply, `git reset`, re-run — the set is restored identically
+  (case-only drift is re-planned from the index name); audit the would-be
+  commit tree with `git write-tree` + `git ls-tree -r` and confirm lowercase
+  `.s2p` paths where the JSONs reference them.
