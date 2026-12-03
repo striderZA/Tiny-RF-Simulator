@@ -312,6 +312,33 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     m_library_browser->onEditComponent = [this](const ComponentDefinition &def) {
         openEditComponentForm(def);
     };
+    m_library_browser->onDeleteComponent = [this](const ComponentDefinition &def) {
+        namespace fs = std::filesystem;
+        // The writable roots are the same ones refreshExtensions() scans:
+        // the Project root beside the project, and the personal Global root.
+        fs::path project_root = m_current_project_path.empty()
+                                    ? fs::current_path()
+                                    : fs::path(m_current_project_path).parent_path();
+        if (project_root.empty())
+            project_root = fs::current_path();
+        std::vector<fs::path> roots{project_root / "rf-sim-libraries"};
+#ifdef _WIN32
+        const char *home = std::getenv("USERPROFILE");
+#else
+        const char *home = std::getenv("HOME");
+#endif
+        if (home)
+            roots.push_back(fs::path(home) / ".rf-sim" / "libraries");
+        const auto result = m_library.removeEntry(def, roots);
+        if (result.status == ComponentLibraryDeleteStatus::Deleted) {
+            LOG_INFO("ComponentLibrary: deleted %s (%s)", def.part_number.c_str(),
+                     def.source_path.c_str());
+            refreshExtensions();
+        } else {
+            LOG_WARN("ComponentLibrary: could not delete %s: %s", def.part_number.c_str(),
+                     result.message.c_str());
+        }
+    };
 
     m_spectrum_widget = std::make_unique<SpectrumAnalyzerWidget>(m_spectrum_engine,
                                                                  m_circuit_runtime.viewManager());
