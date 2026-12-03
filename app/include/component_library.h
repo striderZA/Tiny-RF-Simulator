@@ -37,6 +37,11 @@ std::string sanitizePathSegment(const std::string &s, const std::string &fallbac
 std::optional<std::filesystem::path> dataFileCopyDestination(const std::string &dest_dir,
                                                              const std::string &name);
 
+// Where a definition was loaded from, recorded at scan/load time by
+// ComponentLibrary. Deletion and editing are allowed only for the
+// user-writable sources (Project, Global); Team and Built-in are read-only.
+enum class DefinitionSource { BuiltIn, Global, Team, Project };
+
 struct ComponentDefinition {
     int schema_version;
     std::string type;        // "amplifier"
@@ -46,12 +51,26 @@ struct ComponentDefinition {
     nlohmann::json parameters;
     nlohmann::json test_conditions;
     std::string notes;
-    std::string source_path; // filesystem path for diagnostics
+    std::string source_path;                            // filesystem path for diagnostics
+    DefinitionSource source = DefinitionSource::Global; // set by loadFile/scan
+    // True when an identical (type, part_number) definition was already
+    // indexed from a higher-precedence root. Display-only: not serialized.
+    bool shadowed = false;
     std::vector<DataFileRef> data_files;
     std::vector<ValidationIssue> issues;
 };
 
 enum class ComponentLibraryCreateStatus { Created, InvalidDefinition, AlreadyExists, IoError };
+
+// Removal of a user-owned library entry from disk and the index. Team and
+// Built-in rows are read-only; anything outside the caller's writable roots
+// is refused before any file is touched.
+enum class ComponentLibraryDeleteStatus { Deleted, NotDeletable, IoError };
+
+struct ComponentLibraryDeleteResult {
+    ComponentLibraryDeleteStatus status = ComponentLibraryDeleteStatus::IoError;
+    std::string message; // refusal reason or IO error
+};
 
 struct ComponentLibraryCreateResult {
     ComponentLibraryCreateStatus status = ComponentLibraryCreateStatus::IoError;
@@ -68,10 +87,15 @@ std::optional<std::filesystem::path> componentDataFilePath(const ComponentDefini
 
 class ComponentLibrary {
   public:
-    void loadFile(const std::string &filepath);
+    void loadFile(const std::string &filepath, DefinitionSource source = DefinitionSource::Global);
     std::vector<const ComponentDefinition *> all() const;
-    void scan(const std::string &directory);
+    void scan(const std::string &directory, DefinitionSource source = DefinitionSource::Global);
     std::vector<const ComponentDefinition *> byType(const std::string &type) const;
+    // The winning definition for this row: a shadowed definition resolves to
+    // the higher-precedence copy with the same (type, normalized part
+    // number); a non-shadowed definition resolves to itself. Returns nullptr
+    // only for a definition not in the index.
+    const ComponentDefinition *winner(const ComponentDefinition &def) const;
     // `component_id` reuses an existing component id (in-place replacement); nullopt reserves
     // a fresh one from the runtime.
     IComponentEngine *instantiate(const ComponentDefinition &def, CircuitRuntime &runtime,
@@ -89,6 +113,23 @@ class ComponentLibrary {
     ComponentLibraryCreateResult createUserEntry(ComponentDefinition definition,
                                                  const std::filesystem::path &library_root);
 
+    // Deletes a user-owned definition's data files and JSON from disk and drops it from the
+    // index. `writable_roots` are absolute roots the caller vouches are user-writable (the
+    // Project and Global library roots). Refuses with NotDeletable — deleting nothing — when
+    // the definition's source is not Project or Global, its source_path is outside every
+    // writable root, or any declared data file resolves outside the root containing its JSON.
+    // IoError means the JSON could not be removed: the row stays for retry, but the data
+    // files may already be gone (the JSON is the entry's identity on disk).
+    ComponentLibraryDeleteResult
+    removeEntry(const ComponentDefinition &def,
+                const std::vector<std::filesystem::path> &writable_roots);
+
   private:
+    // Appends `def` to m_definitions. When a (type, normalized part number)
+    // match already exists, the entry with the lower-precedence
+    // DefinitionSource is marked shadowed (enum order BuiltIn < Global <
+    // Team < Project); the earliest same-source copy stays the winner. Every
+    // insertion path routes through this.
+    void insertShadowAware(ComponentDefinition &&def);
     std::vector<ComponentDefinition> m_definitions;
 };

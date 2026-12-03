@@ -4,7 +4,9 @@ The Component Library lists reusable parts you can place on the canvas. Open it 
 
 ## Browse parts
 
-The panel groups parts in a collapsible tree: **type**, then **manufacturer**, then the parts. A row shows the part number and, when set, its description; a part with data files carries a `[DATA]` prefix. Hover a row for its manufacturer, type, notes, data files, and the JSON file it came from.
+The panel groups parts in a collapsible tree: **type**, then **manufacturer**, then the parts. A row shows the part number and, when set, its description. Each row carries a source badge — `[Built-in]`, `[Project]`, `[Global]`, or `[Team]` — naming the root the definition came from. Hover a row for its manufacturer, type, notes, data files, the precedence order, and the JSON file it came from (`Source: <badge> — <path>`).
+
+When two roots define the same type and part number, the higher-precedence copy wins and the other row carries a `[DUP]` badge with a tooltip note. The precedence order, highest first: **Project** (`rf-sim-libraries` beside the project file — or beside the working directory when no project is open) > **Team** > **Global** > **Built-in** > extension data packs. Clicking a `[DUP]` row inserts the winning copy.
 
 The filter box narrows the tree by part number, manufacturer, or description — not by type or notes.
 
@@ -89,11 +91,15 @@ Built-in definitions have no **Edit** button; they cannot be changed in place.
 2. Fill **Part Number** (required), and optionally **Manufacturer**, **Description**, and **Notes** — the description shows in the browser, the notes in the tooltip.
 3. Set the type's parameters, for example **Gain (dB)** for an amplifier, or the filter type and cutoffs for a filter. Each field shows its range; a field outside it is flagged in red, and **Save** stays disabled until every issue is fixed.
 4. Types that support it offer an **S-parameter File** picker (`.s2p` through `.s9p`). The file is copied beside the definition, so the part travels with its data.
-5. Pick **Save To**: **Project** (`./rf-sim-libraries`, relative to the folder the simulator was started from) or **Global** (`~/.rf-sim/libraries` on Linux, `%USERPROFILE%\.rf-sim\libraries` on Windows).
+5. Pick **Save To**: **Project** (`rf-sim-libraries` in the project file's folder, or the folder the simulator was started from when no project is open) or **Global** (`~/.rf-sim/libraries` on Linux, `%USERPROFILE%\.rf-sim\libraries` on Windows).
 
 **Save** writes the definition as JSON — `<root>/<type>/<manufacturer>/<part number>.json` — and the part appears in the browser immediately, no **Refresh** needed. Saving marks the project dirty even though the circuit did not change, and [undo](undo-redo.md) does not remove the file.
 
 A part's **Edit** button (user-defined parts only) reopens the same form pre-filled and writes back to the same file. Editing a definition affects future inserts; components already on the canvas keep their copied parameters until you swap them.
+
+### Delete a part
+
+Project and Global parts carry a **Delete** button; Team and Built-in parts are read-only and have neither **Edit** nor **Delete**. Delete asks first: a **Delete part?** popup names the part and states that its JSON and data files are removed from disk; **Cancel** keeps it, **Delete** removes the files and the row disappears. A deletion that is refused or fails (for example the definition's file lies outside the writable library roots, or the JSON cannot be removed) is logged and the row stays. Deleting a library part never touches placed components: they keep their copied parameters.
 
 ## Refresh
 
@@ -103,7 +109,7 @@ Click **Refresh** to rescan every library root — global, team, project, built-
 
 A team can share parts through a shared directory scanned in addition to the personal roots. Set it under **View > Preferences > UI Font...** in the Settings window, **Team library root**: **Browse...** picks the directory, **Clear** turns the feature off. The choice is saved in the user's cross-platform settings file (`settings.ini`, `[Library] TeamRoot`) — not in the Windows-only `app.ini` — and an empty value means the feature is off.
 
-When set, the root is scanned on every rescan between the Global root (`~/.rf-sim/libraries`) and the project-local `rf-sim-libraries`. Definitions there appear in the browser exactly like the other roots' parts; **Refresh** re-scans the team root the same way.
+When set, the root is scanned on every rescan between the project-local `rf-sim-libraries` (highest precedence) and the Global root (`~/.rf-sim/libraries`). Definitions there appear in the browser with the `[Team]` badge; they cannot be edited or deleted from the app. **Refresh** re-scans the team root the same way.
 
 
 ## Swap a placed part

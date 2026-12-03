@@ -300,10 +300,12 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     m_library_browser = std::make_unique<LibraryBrowserWidget>(m_library);
     m_library_browser->onInsert = [this](const ComponentDefinition &def) {
         // One record for the insert. A library part lands at the grid origin; the record carries
-        // that position so a redo puts it back there.
-        m_editor_commands.beginEditGroup("Add " + def.part_number);
+        // that position so a redo puts it back there. A [DUP] row inserts its
+        // winning copy: precedence decides, as everywhere else.
+        const ComponentDefinition &resolved = *m_library.winner(def);
+        m_editor_commands.beginEditGroup("Add " + resolved.part_number);
         EditGroupGuard group(m_editor_commands);
-        (void)m_editor_commands.addLibraryPart(m_library, def);
+        (void)m_editor_commands.addLibraryPart(m_library, resolved);
         group.close();
     };
 
@@ -311,6 +313,33 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     m_library_browser->onRefresh = [this]() { refreshExtensions(); };
     m_library_browser->onEditComponent = [this](const ComponentDefinition &def) {
         openEditComponentForm(def);
+    };
+    m_library_browser->onDeleteComponent = [this](const ComponentDefinition &def) {
+        namespace fs = std::filesystem;
+        // The writable roots are the same ones refreshExtensions() scans:
+        // the Project root beside the project, and the personal Global root.
+        fs::path project_root = m_current_project_path.empty()
+                                    ? fs::current_path()
+                                    : fs::path(m_current_project_path).parent_path();
+        if (project_root.empty())
+            project_root = fs::current_path();
+        std::vector<fs::path> roots{project_root / "rf-sim-libraries"};
+#ifdef _WIN32
+        const char *home = std::getenv("USERPROFILE");
+#else
+        const char *home = std::getenv("HOME");
+#endif
+        if (home)
+            roots.push_back(fs::path(home) / ".rf-sim" / "libraries");
+        const auto result = m_library.removeEntry(def, roots);
+        if (result.status == ComponentLibraryDeleteStatus::Deleted) {
+            LOG_INFO("ComponentLibrary: deleted %s (%s)", def.part_number.c_str(),
+                     def.source_path.c_str());
+            refreshExtensions();
+        } else {
+            LOG_WARN("ComponentLibrary: could not delete %s: %s", def.part_number.c_str(),
+                     result.message.c_str());
+        }
     };
 
     m_spectrum_widget = std::make_unique<SpectrumAnalyzerWidget>(m_spectrum_engine,
@@ -1192,28 +1221,34 @@ void RfSimulatorApp::refreshExtensions() {
     m_extension_manager.rescan(project_root);
     m_library = ComponentLibrary{};
 
-#ifdef _WIN32
-    const char *home = std::getenv("USERPROFILE");
-#else
-    const char *home = std::getenv("HOME");
-#endif
-    if (home) {
-        m_library.scan((fs::path(home) / ".rf-sim" / "libraries").string());
+    // Precedence (highest first): Project > Team > Global > Built-in >
+    // extension data packs. Each scan records its DefinitionSource; a later
+    // (lower-precedence) duplicate is marked shadowed by the library.
+    // The Project root is beside the project file (the CWD when no project
+    // is open) — the same root the Save-To picker and Delete use.
+    const fs::path project_library_root = project_root / "rf-sim-libraries";
+    if (fs::exists(project_library_root)) {
+        m_library.scan(project_library_root.string(), DefinitionSource::Project);
     }
     // Team library root ([Library] TeamRoot in the SettingsStore): scanned
-    // between the Global and Project roots, after the Global root above and
-    // before the project-local `rf-sim-libraries` below. Empty = feature off.
+    // after the Project root and before the Global root. Empty = feature off.
     // A missing or unreadable directory is simply skipped, like the other
     // roots. Refresh re-scans it through this same path.
     {
         SettingsStore settings;
         const std::string team_root = settings.load("Library", "TeamRoot", "");
         if (!team_root.empty()) {
-            m_library.scan(team_root);
+            m_library.scan(team_root, DefinitionSource::Team);
         }
     }
-    if (fs::exists("rf-sim-libraries")) {
-        m_library.scan("rf-sim-libraries");
+#ifdef _WIN32
+    const char *home = std::getenv("USERPROFILE");
+#else
+    const char *home = std::getenv("HOME");
+#endif
+    if (home) {
+        m_library.scan((fs::path(home) / ".rf-sim" / "libraries").string(),
+                       DefinitionSource::Global);
     }
     // Built-in examples: prefer the exe-relative install location
     // (<exe_dir>/component_data/library) so installed binaries find their
@@ -1223,14 +1258,14 @@ void RfSimulatorApp::refreshExtensions() {
     const std::filesystem::path exe_builtin_library =
         std::filesystem::path(appExeDir()) / "component_data" / "library";
     if (std::filesystem::exists(exe_builtin_library)) {
-        m_library.scan(exe_builtin_library.string());
+        m_library.scan(exe_builtin_library.string(), DefinitionSource::BuiltIn);
     } else if (std::filesystem::exists("component_data/library")) {
-        m_library.scan("component_data/library");
+        m_library.scan("component_data/library", DefinitionSource::BuiltIn);
     }
 
     for (const auto *pack : m_extension_manager.dataPacks()) {
         for (const auto &root : pack->library_roots)
-            m_library.scan(root.string());
+            m_library.scan(root.string(), DefinitionSource::BuiltIn);
     }
 }
 
@@ -2163,7 +2198,8 @@ void RfSimulatorApp::drawComponentFormModal() {
                              static_cast<int>(type_names.size())))
                 openNewComponentForm(authorable[type_idx]->type);
 
-            const char *roots[] = {"Project (./rf-sim-libraries)", "Global (~/.rf-sim/libraries)"};
+            static const char *roots[] = {"Project (rf-sim-libraries)",
+                                          "Global (~/.rf-sim/libraries)"};
             static int root_idx = 0;
             ImGui::Combo("Save To", &root_idx, roots, 2);
             const char *home = std::getenv(
@@ -2173,10 +2209,14 @@ void RfSimulatorApp::drawComponentFormModal() {
                 "HOME"
 #endif
             );
+            const std::filesystem::path project_root =
+                m_current_project_path.empty()
+                    ? std::filesystem::current_path()
+                    : std::filesystem::path(m_current_project_path).parent_path();
             m_component_form_destination_root =
-                root_idx == 0 ? "rf-sim-libraries"
+                root_idx == 0 ? (project_root / "rf-sim-libraries").string()
                 : home        ? (std::filesystem::path(home) / ".rf-sim" / "libraries").string()
-                              : "rf-sim-libraries";
+                              : (project_root / "rf-sim-libraries").string();
             ImGui::Separator();
         }
 

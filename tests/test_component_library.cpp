@@ -523,3 +523,308 @@ TEST_CASE("Built-in component library catalogue is complete and loadable", "[lib
     CHECK(library.byType("equalizer").size() == 4);
     CHECK(library.byType("adc").size() == 6);
 }
+TEST_CASE("ComponentLibrary records the definition source at scan", "[library][source]") {
+    // Valid amplifier definition written to a temp file, scanned with an
+    // explicit source; a second loadFile call with no source defaults to
+    // Global (the pre-existing behaviour for direct callers).
+    const std::string json = R"({
+        "schema_version": 1,
+        "type": "amplifier",
+        "part_number": "SOURCE-AMP-001",
+        "manufacturer": "Source Corp",
+        "parameters": {
+            "gain_dB": 20.0,
+            "nf_dB": 2.5,
+            "oip3_dBm": 30.0,
+            "p1db_dBm": 15.0
+        }
+    })";
+    const auto path = write_temp_json(json);
+
+    ComponentLibrary scanned;
+    scanned.scan(std::filesystem::path(path).parent_path().string(), DefinitionSource::Team);
+    REQUIRE(scanned.all().size() == 1);
+    CHECK(scanned.all().front()->source == DefinitionSource::Team);
+    CHECK(scanned.all().front()->source_path == path);
+
+    ComponentLibrary loaded;
+    loaded.loadFile(path);
+    REQUIRE(loaded.all().size() == 1);
+    CHECK(loaded.all().front()->source == DefinitionSource::Global);
+}
+
+TEST_CASE("ComponentLibrary marks the lower-precedence duplicate shadowed", "[library][source]") {
+    // The same (type, part_number) defined in two roots: the earlier
+    // (higher-precedence) scan wins and stays unmarked; the later copy is
+    // flagged shadowed and both stay visible through byType().
+    const auto make_json = [](const std::string &part) {
+        return "{\n    \"schema_version\": 1,\n    \"type\": \"amplifier\",\n    \"part_number\": "
+               "\"" +
+               part +
+               "\",\n    \"manufacturer\": \"Dup Corp\",\n    \"parameters\": {\n"
+               "        \"gain_dB\": 20.0,\n        \"nf_dB\": 2.5,\n"
+               "        \"oip3_dBm\": 30.0,\n        \"p1db_dBm\": 15.0\n    }\n}";
+    };
+
+    const auto dir_a =
+        std::filesystem::temp_directory_path() / ("test_dup_a_" + test_temp_paths::processTag());
+    const auto dir_b =
+        std::filesystem::temp_directory_path() / ("test_dup_b_" + test_temp_paths::processTag());
+    std::filesystem::create_directories(dir_a);
+    std::filesystem::create_directories(dir_b);
+    {
+        std::ofstream a(dir_a / "dup.json");
+        a << make_json("DUP-AMP-001");
+        std::ofstream b(dir_b / "dup.json");
+        b << make_json("DUP-AMP-001");
+    }
+
+    ComponentLibrary lib;
+    lib.scan(dir_a.string(), DefinitionSource::Project);
+    lib.scan(dir_b.string(), DefinitionSource::Global);
+
+    auto defs = lib.byType("amplifier");
+    REQUIRE(defs.size() == 2);
+    CHECK(defs[0]->source == DefinitionSource::Project);
+    CHECK(defs[0]->shadowed == false);
+    CHECK(defs[1]->source == DefinitionSource::Global);
+    CHECK(defs[1]->shadowed == true);
+
+    std::filesystem::remove_all(dir_a);
+    std::filesystem::remove_all(dir_b);
+}
+
+namespace library_delete_test {
+
+struct TempRoot {
+    std::filesystem::path path;
+    explicit TempRoot(const std::string &name)
+        : path(std::filesystem::temp_directory_path() /
+               ("test_del_" + name + "_" + test_temp_paths::processTag())) {
+        std::filesystem::create_directories(path);
+    }
+    ~TempRoot() { std::filesystem::remove_all(path); }
+};
+
+std::filesystem::path writePart(const std::filesystem::path &root, const std::string &type_dir,
+                                const std::string &file, const std::string &part_number) {
+    const auto dir = root / type_dir;
+    std::filesystem::create_directories(dir);
+    const auto path = dir / file;
+    std::ofstream out(path);
+    out << "{\n"
+        << "  \"schema_version\": 2,\n"
+        << "  \"type\": \"attenuator\",\n"
+        << "  \"part_number\": \"" << part_number << "\",\n"
+        << "  \"manufacturer\": \"Delete Corp\",\n"
+        << "  \"parameters\": { \"attenuation_dB\": 6.0 }\n"
+        << "}\n";
+    return path;
+}
+
+} // namespace library_delete_test
+
+TEST_CASE("removeEntry deletes a project part and its in-root data file", "[library][delete]") {
+    using namespace library_delete_test;
+    TempRoot root{"proj"};
+    const auto json = writePart(root.path, "attenuator", "del-part.json", "DEL-ATT-001");
+    // In-root data file declared by the JSON.
+    {
+        std::ofstream data(root.path / "attenuator" / "DEL-ATT-001.s2p");
+        data << "# touchstone stub\n";
+    }
+    {
+        // Rewrite the JSON with a data_files entry.
+        std::ofstream out(json);
+        out << "{\n"
+            << "  \"schema_version\": 2,\n"
+            << "  \"type\": \"attenuator\",\n"
+            << "  \"part_number\": \"DEL-ATT-001\",\n"
+            << "  \"manufacturer\": \"Delete Corp\",\n"
+            << "  \"parameters\": { \"attenuation_dB\": 6.0 },\n"
+            << "  \"data_files\": [ {\"type\": \"s_parameters\", \"path\": \"DEL-ATT-001.s2p\"} ]\n"
+            << "}\n";
+    }
+
+    ComponentLibrary lib;
+    lib.scan((root.path / "attenuator").string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 1);
+
+    const auto result =
+        lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(root.path)});
+    REQUIRE(result.status == ComponentLibraryDeleteStatus::Deleted);
+    CHECK_FALSE(std::filesystem::exists(json));
+    CHECK_FALSE(std::filesystem::exists(root.path / "attenuator" / "DEL-ATT-001.s2p"));
+    CHECK(lib.all().empty());
+}
+
+TEST_CASE("removeEntry refuses a definition outside the writable roots", "[library][delete]") {
+    using namespace library_delete_test;
+    TempRoot team{"team"};
+    TempRoot project{"proj2"};
+    const auto json = writePart(team.path, "attenuator", "team-part.json", "TEAM-ATT-001");
+
+    ComponentLibrary lib;
+    lib.scan((team.path / "attenuator").string(), DefinitionSource::Team);
+    REQUIRE(lib.all().size() == 1);
+
+    const auto result =
+        lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(project.path)});
+    CHECK(result.status == ComponentLibraryDeleteStatus::NotDeletable);
+    CHECK_FALSE(result.message.empty());
+    CHECK(std::filesystem::exists(json));
+    CHECK(lib.all().size() == 1);
+}
+
+TEST_CASE("removeEntry refuses when a data file escapes the writable root", "[library][delete]") {
+    using namespace library_delete_test;
+    TempRoot root{"proj3"};
+    TempRoot outside{"outside"};
+    const auto json = writePart(root.path, "attenuator", "esc-part.json", "ESC-ATT-001");
+    const auto external = writePart(outside.path, "attenuator", "shared.s2p", "OTHER");
+    // Point the part's data file at the file outside the writable root (an
+    // absolute path is accepted by the loader when it stays inside the JSON's
+    // directory tree; here it escapes, so the delete must refuse).
+    {
+        std::ofstream out(json);
+        out << "{\n"
+            << "  \"schema_version\": 2,\n"
+            << "  \"type\": \"attenuator\",\n"
+            << "  \"part_number\": \"ESC-ATT-001\",\n"
+            << "  \"manufacturer\": \"Delete Corp\",\n"
+            << "  \"parameters\": { \"attenuation_dB\": 6.0 },\n"
+            << "  \"data_files\": [ {\"type\": \"s_parameters\", \"path\": \""
+            << external.generic_string() << "\"} ]\n"
+            << "}\n";
+    }
+
+    ComponentLibrary lib;
+    lib.scan((root.path / "attenuator").string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 1);
+
+    const auto result =
+        lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(root.path)});
+    CHECK(result.status == ComponentLibraryDeleteStatus::NotDeletable);
+    CHECK(std::filesystem::exists(json));
+    CHECK(std::filesystem::exists(external));
+}
+
+TEST_CASE("removeEntry refuses a parent-traversal source path", "[library][delete]") {
+    using namespace library_delete_test;
+    TempRoot root{"proj4"};
+    // Hand-built definition with a traversal path: never came from scan().
+    ComponentDefinition def{};
+    def.schema_version = 2;
+    def.type = "attenuator";
+    def.part_number = "TRAVERSAL-ATT";
+    def.source = DefinitionSource::Project;
+    def.source_path = (root.path / ".." / "escape.json").string();
+
+    ComponentLibrary lib;
+    const auto result = lib.removeEntry(def, {std::filesystem::weakly_canonical(root.path)});
+    CHECK(result.status == ComponentLibraryDeleteStatus::NotDeletable);
+    CHECK(lib.all().empty());
+}
+
+TEST_CASE("removeEntry keeps the entry and reports IoError when the JSON cannot be removed",
+          "[library][delete]") {
+    using namespace library_delete_test;
+    TempRoot root{"proj5"};
+    const auto json = writePart(root.path, "attenuator", "stuck.json", "STUCK-ATT-001");
+
+    ComponentLibrary lib;
+    lib.scan((root.path / "attenuator").string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 1);
+    // Replace the JSON with a non-empty directory after loading: the
+    // in-memory definition keeps the path, but fs::remove cannot delete a
+    // directory that still holds a file.
+    std::filesystem::remove(json);
+    std::filesystem::create_directories(json / "blocking");
+    {
+        std::ofstream keep(json / "blocking" / "held.txt");
+        keep << "x";
+    }
+
+    const auto result =
+        lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(root.path)});
+    CHECK(result.status == ComponentLibraryDeleteStatus::IoError);
+    CHECK(lib.all().size() == 1);
+    CHECK(std::filesystem::exists(json));
+}
+
+TEST_CASE("winner resolves shadowed rows to the highest-precedence source", "[library][source]") {
+    // The enum order BuiltIn < Global < Team < Project is the precedence
+    // order, independent of the order entries were indexed in: a Project
+    // copy saved (upserted) after Global and Built-in copies scanned is the
+    // winner, and the row inserted last can be the winner.
+    const auto make_def = [](DefinitionSource source, const char *root_name, const char *pn,
+                             const char *gain) {
+        ComponentDefinition def{};
+        def.schema_version = 2;
+        def.type = "amplifier";
+        def.part_number = pn;
+        def.manufacturer = "Dup Corp";
+        def.source = source;
+        def.source_path = std::string(root_name) + "/WIN-AMP.json";
+        def.parameters = {
+            {"gain_dB", std::stod(gain)}, {"nf_dB", 2.5}, {"oip3_dBm", 30.0}, {"p1db_dBm", 15.0}};
+        return def;
+    };
+
+    ComponentLibrary lib;
+    lib.upsert(make_def(DefinitionSource::Global, "global", "WIN-AMP", "10"));
+    lib.upsert(make_def(DefinitionSource::BuiltIn, "builtin", "WIN-AMP", "20"));
+    lib.upsert(make_def(DefinitionSource::Project, "project", "WIN-AMP", "30"));
+    lib.upsert(make_def(DefinitionSource::Global, "global2", "WIN-AMP", "40"));
+
+    auto defs = lib.byType("amplifier");
+    REQUIRE(defs.size() == 4);
+    CHECK(defs[3]->source == DefinitionSource::Global);
+    CHECK(defs[3]->shadowed == true);
+    // Global and Built-in lost their winner status to the Project copy; the
+    // earliest same-source copy stays the winner within one source.
+    const ComponentDefinition *project_copy = nullptr;
+    for (const auto *def : defs)
+        if (def->source == DefinitionSource::Project)
+            project_copy = def;
+    REQUIRE(project_copy != nullptr);
+    CHECK(project_copy->shadowed == false);
+    CHECK(lib.winner(*project_copy) == project_copy);
+    for (const auto *def : defs) {
+        if (def == project_copy)
+            continue;
+        CHECK(def->shadowed == true);
+        CHECK(lib.winner(*def) == project_copy);
+        CHECK(def->parameters.at("gain_dB") != 30.0);
+    }
+    CHECK(lib.winner(*project_copy)->parameters.at("gain_dB") == 30.0);
+}
+
+TEST_CASE("earliest same-source copy wins a same-source duplicate tie", "[library][source]") {
+    // With no higher-precedence source present, two copies from the same
+    // source shadow the later one and the earliest copy is the winner.
+    const auto make_def = [](const char *root_name, const char *gain) {
+        ComponentDefinition def{};
+        def.schema_version = 2;
+        def.type = "amplifier";
+        def.part_number = "TIE-AMP";
+        def.manufacturer = "Dup Corp";
+        def.source = DefinitionSource::Global;
+        def.source_path = std::string(root_name) + "/TIE-AMP.json";
+        def.parameters = {
+            {"gain_dB", std::stod(gain)}, {"nf_dB", 2.5}, {"oip3_dBm", 30.0}, {"p1db_dBm", 15.0}};
+        return def;
+    };
+
+    ComponentLibrary lib;
+    lib.upsert(make_def("g1", "10"));
+    lib.upsert(make_def("g2", "20"));
+
+    auto defs = lib.byType("amplifier");
+    REQUIRE(defs.size() == 2);
+    CHECK(defs[0]->shadowed == false);
+    CHECK(defs[1]->shadowed == true);
+    CHECK(lib.winner(*defs[0]) == defs[0]);
+    CHECK(lib.winner(*defs[1]) == defs[0]);
+    CHECK(lib.winner(*defs[0])->parameters.at("gain_dB") == 10.0);
+}

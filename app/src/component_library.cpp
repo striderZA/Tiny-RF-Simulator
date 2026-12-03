@@ -339,6 +339,27 @@ std::vector<ValidationIssue> ComponentLibrary::validate(const std::string &type,
     return issues;
 }
 
+void ComponentLibrary::insertShadowAware(ComponentDefinition &&def) {
+    const std::string wanted_part = normalizedPartNumber(def.part_number);
+    // The enum order BuiltIn < Global < Team < Project is the precedence
+    // order. Every colliding entry from a strictly lower-precedence source
+    // loses its winner status to the arriving copy (it carries the [DUP]
+    // badge instead); any equal or higher-source match shadows the new
+    // entry, the earliest same-source copy staying the winner.
+    bool lost = false;
+    for (auto &existing : m_definitions) {
+        if (existing.type != def.type || normalizedPartNumber(existing.part_number) != wanted_part)
+            continue;
+        if (existing.source < def.source)
+            existing.shadowed = true;
+        else
+            lost = true;
+    }
+    if (lost)
+        def.shadowed = true;
+    m_definitions.push_back(std::move(def));
+}
+
 void ComponentLibrary::upsert(const ComponentDefinition &def) {
     // Issue #79: an invalid definition must never enter the in-memory library,
     // where it would surface in the browser (insertion UI). loadFile() drops
@@ -358,8 +379,86 @@ void ComponentLibrary::upsert(const ComponentDefinition &def) {
             return;
         }
     }
-    m_definitions.push_back(def);
+    insertShadowAware(ComponentDefinition(def));
 }
+
+ComponentLibraryDeleteResult
+ComponentLibrary::removeEntry(const ComponentDefinition &def,
+                              const std::vector<fs::path> &writable_roots) {
+    const auto refuse = [](std::string reason) {
+        ComponentLibraryDeleteResult result;
+        result.status = ComponentLibraryDeleteStatus::NotDeletable;
+        result.message = std::move(reason);
+        LOG_WARN("ComponentLibrary: delete refused: %s", result.message.c_str());
+        return result;
+    };
+
+    if (def.source != DefinitionSource::Project && def.source != DefinitionSource::Global)
+        return refuse("this part's source root is read-only (Team and Built-in parts cannot "
+                      "be deleted)");
+    if (def.source_path.empty())
+        return refuse("the part has no source file on disk");
+
+    // The JSON must sit inside one of the writable roots. A `..`-carrying
+    // path cannot match a canonical root prefix, so traversal is refused here too.
+    const fs::path json_path(def.source_path);
+    const fs::path *containing_root = nullptr;
+    for (const auto &root : writable_roots) {
+        if (pathWithinRoot(root, json_path)) {
+            containing_root = &root;
+            break;
+        }
+    }
+    if (!containing_root)
+        return refuse("the part's file lies outside the user-writable library roots");
+
+    // Collect every deletion target before touching the disk, so a refusal
+    // never leaves a partial deletion behind. Data files resolve and are
+    // contained exactly as instantiate() resolves them, against the JSON's
+    // own directory.
+    const fs::path json_dir = json_path.parent_path();
+    std::vector<fs::path> targets;
+    targets.reserve(def.data_files.size() + 1);
+    for (const DataFileRef &ref : def.data_files) {
+        const auto resolved = resolveDataFilePath(json_dir, ref.path);
+        if (!resolved)
+            return refuse("data file '" + ref.path +
+                          "' does not resolve inside the part's "
+                          "directory");
+        targets.push_back(*resolved);
+    }
+    targets.push_back(json_path);
+
+    for (const auto &target : targets) {
+        std::error_code ec;
+        fs::remove(target, ec);
+        if (ec)
+            LOG_WARN("ComponentLibrary: could not remove %s: %s", target.string().c_str(),
+                     ec.message().c_str());
+    }
+
+    // Drop the index entry only after the disk work. A failed JSON removal
+    // leaves the row in place so the user can retry; the data files may be
+    // gone but the JSON is the entry's identity on disk.
+    const std::string stored_path = json_path.string();
+    ComponentLibraryDeleteResult result;
+    if (!fs::exists(json_path)) {
+        for (auto it = m_definitions.begin(); it != m_definitions.end(); ++it) {
+            if (it->source_path == stored_path) {
+                m_definitions.erase(it);
+                break;
+            }
+        }
+        result.status = ComponentLibraryDeleteStatus::Deleted;
+    } else {
+        LOG_WARN("ComponentLibrary: could not remove %s: entry kept for retry",
+                 stored_path.c_str());
+        result.status = ComponentLibraryDeleteStatus::IoError;
+        result.message = "could not remove " + stored_path;
+    }
+    return result;
+}
+
 ComponentLibraryCreateResult ComponentLibrary::createUserEntry(ComponentDefinition definition,
                                                                const fs::path &library_root) {
     ComponentLibraryCreateResult result;
@@ -546,7 +645,7 @@ ComponentLibraryCreateResult ComponentLibrary::createUserEntry(ComponentDefiniti
     definition.source_path = destination.string();
     definition.issues.clear();
     try {
-        m_definitions.push_back(std::move(definition));
+        insertShadowAware(std::move(definition));
     } catch (...) {
         std::error_code remove_error;
         fs::remove(destination, remove_error);
@@ -560,7 +659,7 @@ ComponentLibraryCreateResult ComponentLibrary::createUserEntry(ComponentDefiniti
     return result;
 }
 
-void ComponentLibrary::loadFile(const std::string &filepath) {
+void ComponentLibrary::loadFile(const std::string &filepath, DefinitionSource source) {
     std::ifstream ifs(filepath);
     if (!ifs.is_open()) {
         LOG_WARN("ComponentLibrary: cannot open file: %s", filepath.c_str());
@@ -661,7 +760,8 @@ void ComponentLibrary::loadFile(const std::string &filepath) {
             return;
         }
 
-        m_definitions.push_back(std::move(def));
+        def.source = source;
+        insertShadowAware(std::move(def));
     } catch (const nlohmann::json::exception &e) {
         // Covers parse_error AND type_error (e.g. a required field present but
         // wrong-typed). A malformed library entry is skipped, not fatal.
@@ -684,7 +784,7 @@ std::vector<const ComponentDefinition *> ComponentLibrary::all() const {
     return result;
 }
 
-void ComponentLibrary::scan(const std::string &directory) {
+void ComponentLibrary::scan(const std::string &directory, DefinitionSource source) {
     std::error_code ec;
     if (!fs::exists(directory, ec) || ec) {
         if (ec)
@@ -710,7 +810,7 @@ void ComponentLibrary::scan(const std::string &directory) {
             }
             std::error_code entry_ec;
             if (it->is_regular_file(entry_ec) && it->path().extension() == ".json") {
-                loadFile(it->path().string());
+                loadFile(it->path().string(), source);
             }
             if (entry_ec) {
                 LOG_WARN("ComponentLibrary: status error for %s: %s", it->path().string().c_str(),
@@ -735,6 +835,24 @@ std::vector<const ComponentDefinition *> ComponentLibrary::byType(const std::str
             result.push_back(&def);
     }
     return result;
+}
+
+const ComponentDefinition *ComponentLibrary::winner(const ComponentDefinition &def) const {
+    // The enum order BuiltIn < Global < Team < Project is the precedence
+    // order, not the scan order: a copy saved into the Project root after a
+    // Global copy scanned outranks it. Among the (type, normalized part
+    // number) matches, the highest-precedence source wins; the earliest
+    // entry breaks a same-source tie. `def` itself is in the list.
+    const std::string wanted_part = normalizedPartNumber(def.part_number);
+    const ComponentDefinition *best = nullptr;
+    for (const auto &existing : m_definitions) {
+        if (&existing != &def && (existing.type != def.type ||
+                                  normalizedPartNumber(existing.part_number) != wanted_part))
+            continue;
+        if (!best || existing.source > best->source)
+            best = &existing;
+    }
+    return best ? best : &def;
 }
 
 std::vector<std::string> ComponentLibrary::applyDefinition(const ComponentDefinition &def,

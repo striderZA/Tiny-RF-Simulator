@@ -1,10 +1,36 @@
 #include "library_browser_widget.h"
 #include "component_library.h"
+#include "ui_theme.h"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <imgui.h>
 #include <map>
+
+namespace {
+
+// Short badge shown in the row label for a definition's source root.
+const char *sourceBadge(DefinitionSource source) {
+    switch (source) {
+    case DefinitionSource::BuiltIn:
+        return "[Built-in]";
+    case DefinitionSource::Project:
+        return "[Project]";
+    case DefinitionSource::Global:
+        return "[Global]";
+    case DefinitionSource::Team:
+        return "[Team]";
+    }
+    return "[?]";
+}
+
+// A part is user-owned when its root is writable: Edit and Delete exist only
+// for Project and Global parts; Team and Built-in are read-only.
+bool isUserOwned(const ComponentDefinition &def) {
+    return def.source == DefinitionSource::Project || def.source == DefinitionSource::Global;
+}
+
+} // namespace
 
 LibraryBrowserWidget::LibraryBrowserWidget(ComponentLibrary &library) : m_library(&library) {}
 
@@ -72,9 +98,19 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                             if (!def->data_files.empty()) {
                                 item_label += "[DATA] ";
                             }
+                            item_label += sourceBadge(def->source);
+                            item_label += ' ';
+                            if (def->shadowed) {
+                                item_label += "[DUP] ";
+                            }
                             item_label += def->part_number;
                             if (!def->description.empty())
                                 item_label += "  " + def->description;
+                            // "###" anchors the selectable's ID to the stable
+                            // source path, so the label-prefix badges ([!],
+                            // [DATA], source badge, [DUP]) never change which
+                            // item the test engine addresses.
+                            item_label += "###" + def->source_path;
                             if (ImGui::Selectable(item_label.c_str(), false,
                                                   ImGuiSelectableFlags_AllowOverlap)) {
                                 if (onInsert)
@@ -103,17 +139,27 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                                         tooltip += issue.message + "\n";
                                     }
                                 }
-                                tooltip += "Source: " + def->source_path;
+                                tooltip += "Precedence: Project > Team > Global > Built-in\n";
+                                if (def->shadowed)
+                                    tooltip += "Shadowed by an identical part from a "
+                                               "higher-precedence root.\n";
+                                tooltip += "Source: ";
+                                tooltip += sourceBadge(def->source);
+                                tooltip += " - " + def->source_path + "\n";
                                 ImGui::SetTooltip("%s", tooltip.c_str());
                             }
-                            bool is_builtin = def->source_path.find("component_data/library") !=
-                                              std::string::npos;
-                            if (!is_builtin) {
+                            if (isUserOwned(*def)) {
                                 ImGui::SameLine();
                                 std::string edit_label = "Edit##" + def->source_path;
                                 if (ImGui::SmallButton(edit_label.c_str())) {
                                     if (onEditComponent)
                                         onEditComponent(*def);
+                                }
+                                ImGui::SameLine();
+                                std::string delete_label = "Delete##" + def->source_path;
+                                if (ImGui::SmallButton(delete_label.c_str())) {
+                                    m_delete_pending = def;
+                                    m_delete_open_requested = true;
                                 }
                             }
                         }
@@ -123,6 +169,37 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                 ImGui::TreePop();
             }
         }
+    }
+
+    // Confirm popup for library-part deletion, shared by every Delete button:
+    // it names the part once, remembers which part was armed in
+    // m_delete_pending, and removes the part only on the confirmed click. The
+    // popup is opened here, at the same ID scope BeginPopupModal runs in — the
+    // Delete buttons sit inside open tree nodes, whose ID stack would hash a
+    // different popup ID.
+    if (m_delete_open_requested) {
+        m_delete_open_requested = false;
+        ImGui::OpenPopup("Delete part?");
+    }
+    if (ImGui::BeginPopupModal("Delete part?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (m_delete_pending) {
+            ImGui::Text("Delete %s?", m_delete_pending->part_number.c_str());
+            ImGui::Spacing();
+            ImGui::Text("This removes the part's JSON and its data files from disk.");
+            ImGui::Spacing();
+            if (ui::dangerButton("Delete")) {
+                if (onDeleteComponent)
+                    onDeleteComponent(*m_delete_pending);
+                m_delete_pending = nullptr;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) {
+                m_delete_pending = nullptr;
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::EndPopup();
     }
     ImGui::End();
 }

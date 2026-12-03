@@ -178,6 +178,13 @@ std::optional<std::string> AppAgentHost::componentLibraryRoot(std::string_view s
     namespace fs = std::filesystem;
     if (scope == "project") {
         std::error_code ec;
+        // The Project root is beside the project file (the CWD when no
+        // project is open) — the same rule refreshExtensions() scans by.
+        if (m_hooks.project_path) {
+            const auto project_path = m_hooks.project_path();
+            if (project_path && !project_path->empty())
+                return (fs::path(*project_path).parent_path() / "rf-sim-libraries").string();
+        }
         const fs::path root = fs::current_path(ec);
         if (ec)
             return std::nullopt;

@@ -104,7 +104,7 @@ Call `component_types` with a `type` to check `authorable` and read `library_fie
 }
 ```
 
-`scope` is `project` by default or `global`. Project entries persist under `./rf-sim-libraries`, relative to the simulator process's current working directory. Global entries persist under `$HOME/.rf-sim/libraries` on POSIX or `%USERPROFILE%/.rf-sim/libraries` on Windows. Successful entries are available immediately to `library_search` and can be placed with `circuit_edit`.
+`scope` is `project` by default or `global`. Project entries persist under `rf-sim-libraries` in the project file's folder, or in the working directory when no project is open — the same root the app scans. Global entries persist under `$HOME/.rf-sim/libraries` on POSIX or `%USERPROFILE%/.rf-sim/libraries` on Windows. Successful entries are available immediately to `library_search` and can be placed with `circuit_edit`.
 
 Creation writes only a validated JSON definition. Invalid definitions are rejected without publishing an entry; existing type/part-number pairs and destination files are never overwritten. The tool does not accept arbitrary paths, file references, `data_files`, asset uploads, or `.rflib` imports. It does not change circuit epoch, revision, or dirty state, and it does not create an Agent checkpoint; checkpoint reverts cannot undo library creation.
 
