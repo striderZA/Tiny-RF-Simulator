@@ -1,6 +1,24 @@
 ## [Unreleased]
 
+## [0.33.3] - 2026-12-03
+
+### Added
+
+- **S-Parameter Viewer gains markers, zoom, and pan** — the plot now carries four markers, M1 through M4, each with its own checkbox and an analyzer-style vertical line. Drag a marker to the frequency of interest and the readout strip shows its frequency, magnitude in dB, and phase in degrees. Drag across the plot to zoom the frequency axis, **Reset Zoom** returns to the full span, and the middle mouse button pans; the magnitude axis stays auto-fitted. Markers, zoom, and pan are view state: they do not enter the project, do not mark it dirty, and are not undo.
+
+- **Team library root shares a parts folder across a team** — the Settings window gains **Team library root**, with **Browse...** to choose a directory and **Clear** to turn the feature off. A chosen root is scanned on every library refresh between the project root and the Global root, and its definitions appear in the browser with a `[Team]` badge. The choice is saved in the cross-platform `settings.ini`, not the Windows-only `app.ini`, and an empty value means the feature is off.
+
+- **Library parts name their source and can be deleted** — every library browser row now carries a source badge: `[Built-in]`, `[Project]`, `[Global]`, or `[Team]`. When two roots define the same type and part number, the higher-precedence copy wins and the other row is marked `[DUP]` with a tooltip note; clicking a duplicate row inserts the winner. Precedence, highest first: Project, Team, Global, Built-in, then extension data packs. Project and Global parts gain a **Delete** button whose confirmation names the part and states that its JSON and data files are removed from disk; Team and Built-in parts stay read-only.
+
+### Changed
+
+- **S-Parameter Viewer components stack in columns** — each added component now draws as its own column, side by side, so several stages fit in view without scrolling. A column wraps to a new row when the panel width runs out instead of overflowing, and selection and removal behave as before.
+
+- **The project library root follows the project file** — `rf-sim-libraries` is now resolved beside the open project file instead of the folder the simulator was started from, and beside the working directory only when no project is open. The browser scan, **Save To: Project**, and the agent's project-scope library tools all use this root, so a project's own parts travel with the project.
+
 ### Fixed
+
+- **Agent server explains why a client was dropped** — a client that does not send its hello before the deadline now receives an `AUTH_TIMEOUT` JSON-RPC error before the connection closes, instead of a silent drop, and a failed agent listener logs the exception detail rather than only the generic status.
 
 - **Ideal Equalizer no longer gains above its reference** — the ideal gain profile clamps at the reference gain: with a positive slope, the curve above the reference frequency now flattens at the reference instead of climbing above it, so the equalizer only ever attenuates relative to its reference point. The slope stays visible below the reference frequency, negative slopes are unchanged, and the per-bin noise follows the same clamped profile.
 

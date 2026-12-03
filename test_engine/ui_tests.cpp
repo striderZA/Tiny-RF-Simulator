@@ -660,6 +660,45 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
 
     t = IM_REGISTER_TEST(e, "rf_simulator", "component_library_builtin_no_delete");
     t->TestFunc = [](ImGuiTestContext *ctx) {
+        namespace fs = std::filesystem;
+        struct TestState {
+            RfSimulatorApp &app;
+            std::string original_project_path;
+            fs::path root;
+            ~TestState() {
+                std::error_code ec;
+                app.m_current_project_path = original_project_path;
+                app.refreshExtensions();
+                fs::remove_all(root, ec);
+            }
+        };
+
+        // This test needs a writable Project definition to compare against the
+        // Built-in row. Create one instead of relying on whatever the previous
+        // test left behind or on a developer's personal library roots. The
+        // working directory stays the repository root so the source-tree
+        // Built-in library still resolves.
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const fs::path root =
+            fs::temp_directory_path() / ("rf_sim_builtin43_" + std::to_string(stamp));
+        TestState state{*s_app, s_app->m_current_project_path, root};
+
+        const fs::path definition_path =
+            root / "rf-sim-libraries" / "attenuator" / "builtin43.json";
+        fs::create_directories(definition_path.parent_path());
+        {
+            std::ofstream file(definition_path);
+            file << "{\n"
+                 << "  \"schema_version\": 1,\n"
+                 << "  \"type\": \"attenuator\",\n"
+                 << "  \"part_number\": \"BUILTIN43-ATT\",\n"
+                 << "  \"manufacturer\": \"Builtin 43\",\n"
+                 << "  \"parameters\": { \"attenuation_dB\": 6.0 }\n"
+                 << "}\n";
+        }
+        s_app->m_current_project_path = (root / "builtin43.rfsim").string();
+        s_app->refreshExtensions();
+
         ctx->SetRef("");
         ImGuiWindow *library_window = ImGui::FindWindowByName("Component Library");
         const bool library_was_visible = library_window && library_window->Active;
