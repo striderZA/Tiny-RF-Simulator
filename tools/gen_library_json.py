@@ -201,7 +201,7 @@ def fmt(v: float) -> str:
 
 
 def write_ampf_v1(repo: pathlib.Path, part_dir: pathlib.Path, part_number: str, blocks,
-                  dry_run: bool = False, report: list = None, key: str = ""):
+                  dry_run: bool = False, report: list = None):
     out = part_dir / f"{part_dir.name.lower()}_ampf_v1.txt"
     lines = ["# amp-f v1",
              f"DEVICE {part_number} FREQ_UNITS=GHz",
