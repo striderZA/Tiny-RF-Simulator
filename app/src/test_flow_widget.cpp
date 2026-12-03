@@ -12,8 +12,10 @@
 #include "ui_theme.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <fstream>
@@ -73,6 +75,28 @@ std::string formatValue(double value) {
     char buffer[64] = {};
     std::snprintf(buffer, sizeof(buffer), "%.6g", value);
     return buffer;
+}
+
+// Parses a whole text as a finite number. An empty text means "not set" and is
+// accepted as an absent value.
+bool parseOptionalNumber(const std::string &text, std::optional<double> &value, std::string &error,
+                         const char *field) {
+    value.reset();
+    if (text.empty())
+        return true;
+    char *end = nullptr;
+    errno = 0;
+    const double parsed = std::strtod(text.c_str(), &end);
+    if (end == text.c_str() || *end != '\0') {
+        error = std::string(field) + " must be a number";
+        return false;
+    }
+    if (errno == ERANGE || !std::isfinite(parsed)) {
+        error = std::string(field) + " must be a finite number";
+        return false;
+    }
+    value = parsed;
+    return true;
 }
 
 // "a, b, c" with a trailing hint when the sweep has more values than the
@@ -539,8 +563,26 @@ bool TestFlowWidget::removeCondition(size_t index) {
 }
 
 bool TestFlowWidget::addMeasurement(int component, int port, const std::string &metric) {
+    return addMeasurement(component, port, metric, std::nullopt, std::nullopt);
+}
+
+bool TestFlowWidget::addMeasurement(int component, int port, const std::string &metric,
+                                    std::optional<double> band_start_Hz,
+                                    std::optional<double> band_stop_Hz) {
+    if (band_start_Hz.has_value() != band_stop_Hz.has_value()) {
+        setStatus("A band needs both a start and a stop, or neither.");
+        return false;
+    }
+
+    Measurement measurement{component, port, metric};
+    if (band_start_Hz) {
+        measurement.has_band = true;
+        measurement.band_start_Hz = *band_start_Hz;
+        measurement.band_stop_Hz = *band_stop_Hz;
+    }
+
     FlowSpec candidate;
-    candidate.measure.push_back(Measurement{component, port, metric});
+    candidate.measure.push_back(measurement);
     const std::vector<FlowError> issues = ValidateFlow(candidate, m_components.all());
     if (!issues.empty()) {
         setStatus(issues.front().message);
@@ -558,7 +600,7 @@ bool TestFlowWidget::addMeasurement(int component, int port, const std::string &
     }
 
     FlowSpec &draft = mutableDraft();
-    draft.measure.push_back(Measurement{component, port, metric});
+    draft.measure.push_back(measurement);
     setStatus("Measurement added: " + std::to_string(component) + " port " + std::to_string(port) +
               " " + metric + ".");
     return true;
@@ -569,9 +611,102 @@ bool TestFlowWidget::removeMeasurement(size_t index) {
         setStatus("No such measurement to remove.");
         return false;
     }
+    const std::string ref = metricRef(spec().measure[index].component, spec().measure[index].port,
+                                      spec().measure[index].metric);
     FlowSpec &draft = mutableDraft();
     draft.measure.erase(draft.measure.begin() + static_cast<std::ptrdiff_t>(index));
+    // A check on a measurement that no longer exists could not run, so it goes
+    // with it rather than leaving the flow un-saveable.
+    draft.checks.erase(std::remove_if(draft.checks.begin(), draft.checks.end(),
+                                      [&](const Check &check) { return check.metric_ref == ref; }),
+                       draft.checks.end());
     setStatus("Measurement removed.");
+    return true;
+}
+
+bool TestFlowWidget::addCheck(int component, int port, const std::string &metric,
+                              std::optional<double> min, std::optional<double> max) {
+    if (!min && !max) {
+        setStatus("A check needs a minimum, a maximum, or both.");
+        return false;
+    }
+    if (min && max && *min > *max) {
+        setStatus("A check's minimum must not exceed its maximum.");
+        return false;
+    }
+    const std::string ref = metricRef(component, port, metric);
+    bool measured = false;
+    for (const Measurement &measurement : spec().measure) {
+        if (metricRef(measurement.component, measurement.port, measurement.metric) == ref) {
+            measured = true;
+            break;
+        }
+    }
+    if (!measured) {
+        setStatus("Add the measurement '" + ref + "' before checking it.");
+        return false;
+    }
+
+    Check check;
+    check.metric_ref = ref;
+    check.has_min = min.has_value();
+    check.min = min.value_or(0.0);
+    check.has_max = max.has_value();
+    check.max = max.value_or(0.0);
+
+    // Validate the whole spec with the new check, so the panel refuses exactly
+    // what the harness would.
+    FlowSpec candidate = spec();
+    bool replaced = false;
+    for (Check &existing : candidate.checks) {
+        if (existing.metric_ref == ref) {
+            existing = check;
+            replaced = true;
+            break;
+        }
+    }
+    if (!replaced)
+        candidate.checks.push_back(check);
+    const std::vector<FlowError> issues = ValidateFlow(candidate, m_components.all());
+    if (!issues.empty()) {
+        setStatus(issues.front().message);
+        return false;
+    }
+
+    FlowSpec &draft = mutableDraft();
+    bool applied = false;
+    for (Check &existing : draft.checks) {
+        if (existing.metric_ref == ref) {
+            existing = check;
+            applied = true;
+            break;
+        }
+    }
+    if (!applied)
+        draft.checks.push_back(check);
+    setStatus("Check " + (replaced ? std::string("updated") : std::string("added")) + " on '" +
+              ref + "'.");
+    return true;
+}
+
+bool TestFlowWidget::removeCheck(const std::string &metric_ref) {
+    bool present = false;
+    for (const Check &check : spec().checks) {
+        if (check.metric_ref == metric_ref) {
+            present = true;
+            break;
+        }
+    }
+    if (!present) {
+        setStatus("No check on '" + metric_ref + "'.");
+        return false;
+    }
+    FlowSpec &draft = mutableDraft();
+    draft.checks.erase(
+        std::remove_if(draft.checks.begin(), draft.checks.end(),
+                       [&](const Check &check) { return check.metric_ref == metric_ref; }),
+        draft.checks.end());
+    setStatus("Check removed.");
     return true;
 }
 
