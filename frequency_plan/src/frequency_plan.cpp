@@ -1,0 +1,419 @@
+#include "frequency_plan.h"
+
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace frequency_plan {
+namespace {
+
+constexpr int kMinOrder = 1;
+constexpr int kMaxOrder = 15;
+
+bool nearlyEqual(double a, double b) {
+    const double scale = std::max({1.0, std::abs(a), std::abs(b)});
+    return std::abs(a - b) <= 1e-9 * scale;
+}
+
+bool validate(const ConversionPlan &plan, int max_order, std::string &error) {
+    if (max_order < kMinOrder || max_order > kMaxOrder) {
+        error = "Order limit must be between " + std::to_string(kMinOrder) + " and " +
+                std::to_string(kMaxOrder);
+        return false;
+    }
+    if (plan.lo_Hz <= 0.0) {
+        error = "LO frequency must be positive";
+        return false;
+    }
+    if (!plan.rf_band.valid() || plan.rf_band.stop_Hz <= 0.0) {
+        error = "RF band must be an ordered, positive range";
+        return false;
+    }
+    if (!plan.if_band.valid() || plan.if_band.stop_Hz <= 0.0) {
+        error = "IF band must be an ordered, positive range";
+        return false;
+    }
+    if (plan.side == ConversionSide::LowSide && plan.rf_band.stop_Hz <= plan.lo_Hz) {
+        error = "Low-side conversion needs the RF band above the LO";
+        return false;
+    }
+    if (plan.side == ConversionSide::HighSide && plan.rf_band.start_Hz >= plan.lo_Hz) {
+        error = "High-side conversion needs the RF band below the LO";
+        return false;
+    }
+    return true;
+}
+
+bool onWantedSide(ConversionSide side, double rf_Hz, double lo_Hz) {
+    return side == ConversionSide::LowSide ? rf_Hz >= lo_Hz : rf_Hz <= lo_Hz;
+}
+
+ResponseKind classify(int m, int n, bool difference, double rf_Hz, double lo_Hz,
+                      ConversionSide side) {
+    if (m == 1 && n == 1 && difference)
+        return onWantedSide(side, rf_Hz, lo_Hz) ? ResponseKind::Wanted : ResponseKind::Image;
+    if (m == 1 && n == 2 && difference)
+        return ResponseKind::HalfIf;
+    return ResponseKind::Spur;
+}
+
+SpurResponse makeResponse(int m, int n, double lo_Hz, double rf_Hz, double if_Hz,
+                          const FrequencyBand &if_band, bool rf_in_band, double if_center_Hz,
+                          ResponseKind kind) {
+    SpurResponse response;
+    response.lo_multiple = m;
+    response.rf_multiple = n;
+    response.lo_Hz = lo_Hz;
+    response.rf_Hz = rf_Hz;
+    response.if_Hz = if_Hz;
+    response.if_offset_Hz = if_Hz - if_center_Hz;
+    response.in_band = if_band.contains(if_Hz);
+    response.rf_in_band = rf_in_band;
+    response.kind = kind;
+    return response;
+}
+
+void addUnique(std::vector<SpurResponse> &responses, SpurResponse response) {
+    for (auto &existing : responses) {
+        if (existing.lo_multiple != response.lo_multiple ||
+            existing.rf_multiple != response.rf_multiple ||
+            !nearlyEqual(existing.rf_Hz, response.rf_Hz))
+            continue;
+        // Keep the entry that knows the RF frequency lies inside the plan's band.
+        existing.rf_in_band = existing.rf_in_band || response.rf_in_band;
+        return;
+    }
+    responses.push_back(std::move(response));
+}
+
+void sortResponses(std::vector<SpurResponse> &responses) {
+    std::sort(responses.begin(), responses.end(), [](const SpurResponse &a, const SpurResponse &b) {
+        if (a.rf_Hz != b.rf_Hz)
+            return a.rf_Hz < b.rf_Hz;
+        if (a.order() != b.order())
+            return a.order() < b.order();
+        if (a.lo_multiple != b.lo_multiple)
+            return a.lo_multiple < b.lo_multiple;
+        return a.rf_multiple < b.rf_multiple;
+    });
+}
+
+std::string formatMHz(double hz) {
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(3) << hz / 1e6;
+    return out.str();
+}
+
+std::string fixedNumber(double value) {
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(3) << value;
+    return out.str();
+}
+
+std::string firstSpurSummary(const std::vector<SpurResponse> &responses, int spurious_count) {
+    const SpurResponse *first = nullptr;
+    for (const auto &response : responses) {
+        if (response.kind == ResponseKind::Wanted || !response.rf_in_band || !response.in_band)
+            continue;
+        if (first == nullptr || response.order() < first->order() ||
+            (response.order() == first->order() && response.rf_Hz < first->rf_Hz))
+            first = &response;
+    }
+    if (first == nullptr)
+        return "No in-band spurious responses";
+    std::ostringstream out;
+    out << spurious_count << (spurious_count == 1 ? " spurious response" : " spurious responses")
+        << " in band; first: order " << first->order() << " at " << formatMHz(first->rf_Hz)
+        << " MHz (" << responseKindName(first->kind) << ")";
+    return out.str();
+}
+
+} // namespace
+
+const char *responseKindName(ResponseKind kind) {
+    switch (kind) {
+    case ResponseKind::Wanted:
+        return "Wanted";
+    case ResponseKind::Image:
+        return "Image";
+    case ResponseKind::HalfIf:
+        return "Half-IF";
+    case ResponseKind::Spur:
+        return "Spur";
+    }
+    return "Spur";
+}
+
+std::vector<SpurResponse> productsAt(double rf_Hz, double lo_Hz, const FrequencyBand &if_band,
+                                     ConversionSide side, int max_order) {
+    std::vector<SpurResponse> products;
+    if (max_order < kMinOrder || rf_Hz <= 0.0 || lo_Hz <= 0.0 || !if_band.valid())
+        return products;
+
+    const double if_center = if_band.center_Hz();
+    for (int m = 1; m <= max_order; ++m) {
+        for (int n = 1; n <= max_order - m; ++n) {
+            const double difference = std::abs(m * lo_Hz - n * rf_Hz);
+            products.push_back(makeResponse(m, n, lo_Hz, rf_Hz, difference, if_band, true,
+                                            if_center, classify(m, n, true, rf_Hz, lo_Hz, side)));
+            const double sum = m * lo_Hz + n * rf_Hz;
+            products.push_back(makeResponse(m, n, lo_Hz, rf_Hz, sum, if_band, true, if_center,
+                                            ResponseKind::Spur));
+        }
+    }
+    std::sort(products.begin(), products.end(), [](const SpurResponse &a, const SpurResponse &b) {
+        if (a.order() != b.order())
+            return a.order() < b.order();
+        if (std::abs(a.if_offset_Hz) != std::abs(b.if_offset_Hz))
+            return std::abs(a.if_offset_Hz) < std::abs(b.if_offset_Hz);
+        if (a.if_Hz != b.if_Hz)
+            return a.if_Hz < b.if_Hz;
+        if (a.lo_multiple != b.lo_multiple)
+            return a.lo_multiple < b.lo_multiple;
+        return a.rf_multiple < b.rf_multiple;
+    });
+    return products;
+}
+
+ConversionAnalysis analyzeConversion(const ConversionPlan &plan, int max_order) {
+    ConversionAnalysis analysis;
+    if (!validate(plan, max_order, analysis.error))
+        return analysis;
+    analysis.valid = true;
+    analysis.if_center_Hz = plan.if_band.center_Hz();
+
+    const double lo = plan.lo_Hz;
+    const double if_center = plan.if_band.center_Hz();
+    const double if_lo = plan.if_band.start_Hz;
+    const double if_hi = plan.if_band.stop_Hz;
+
+    if (plan.side == ConversionSide::LowSide) {
+        analysis.wanted_rf_Hz = lo + if_center;
+        analysis.image_rf_Hz = lo - if_center;
+        analysis.wanted_rf_band = {lo + if_lo, lo + if_hi};
+        analysis.image_rf_band = {lo - if_hi, lo - if_lo};
+    } else {
+        analysis.wanted_rf_Hz = lo - if_center;
+        analysis.image_rf_Hz = lo + if_center;
+        analysis.wanted_rf_band = {lo - if_hi, lo - if_lo};
+        analysis.image_rf_band = {lo + if_lo, lo + if_hi};
+    }
+    analysis.wanted_in_band = plan.rf_band.contains(analysis.wanted_rf_Hz);
+
+    const auto add = [&](int m, int n, double rf_Hz, bool difference, ResponseKind kind) {
+        const double if_Hz = difference ? std::abs(m * lo - n * rf_Hz) : (m * lo + n * rf_Hz);
+        addUnique(analysis.responses, makeResponse(m, n, lo, rf_Hz, if_Hz, plan.if_band,
+                                                   plan.rf_band.contains(rf_Hz), if_center, kind));
+    };
+
+    // Every product whose RF root lies inside the RF band, clipped to it.
+    for (int m = 1; m <= max_order; ++m) {
+        for (int n = 1; n <= max_order - m; ++n) {
+            const auto addInterval = [&](double start_Hz, double stop_Hz, bool difference) {
+                double clipped_start = std::max(start_Hz, plan.rf_band.start_Hz);
+                double clipped_stop = std::min(stop_Hz, plan.rf_band.stop_Hz);
+                const double tolerance =
+                    1e-9 * std::max({1.0, std::abs(clipped_start), std::abs(clipped_stop)});
+                if (clipped_stop + tolerance < clipped_start)
+                    return;
+                if (clipped_stop < clipped_start)
+                    clipped_stop = clipped_start;
+                const double rf_Hz = 0.5 * (clipped_start + clipped_stop);
+                add(m, n, rf_Hz, difference, classify(m, n, difference, rf_Hz, lo, plan.side));
+            };
+            // |m*LO - n*RF| = IF: the two positive RF intervals.
+            addInterval((m * lo - if_hi) / n, (m * lo - if_lo) / n, true);
+            addInterval((m * lo + if_lo) / n, (m * lo + if_hi) / n, true);
+            // m*LO + n*RF = IF: the (usually negative) sum interval.
+            addInterval((if_lo - m * lo) / n, (if_hi - m * lo) / n, false);
+        }
+    }
+
+    // The named plan responses are reported even when they lie outside the RF band: the
+    // image and half-IF are what the plan is being checked for.
+    if (analysis.image_rf_Hz > 0.0)
+        add(1, 1, analysis.image_rf_Hz, true, ResponseKind::Image);
+    if (analysis.wanted_rf_Hz > 0.0)
+        add(1, 1, analysis.wanted_rf_Hz, true, ResponseKind::Wanted);
+    const double half_if_upper = (lo + if_center) / 2.0;
+    const double half_if_lower = (lo - if_center) / 2.0;
+    if (half_if_upper > 0.0)
+        add(1, 2, half_if_upper, true, ResponseKind::HalfIf);
+    if (half_if_lower > 0.0 && !nearlyEqual(half_if_lower, half_if_upper))
+        add(1, 2, half_if_lower, true, ResponseKind::HalfIf);
+
+    sortResponses(analysis.responses);
+    analysis.products = productsAt(analysis.wanted_rf_Hz, lo, plan.if_band, plan.side, max_order);
+
+    int spurious_count = 0;
+    for (const auto &response : analysis.responses)
+        if (response.kind != ResponseKind::Wanted && response.rf_in_band && response.in_band)
+            ++spurious_count;
+    analysis.has_spurious = spurious_count > 0;
+    analysis.summary = firstSpurSummary(analysis.responses, spurious_count);
+    return analysis;
+}
+
+ChainAnalysis analyzeChain(const std::vector<ConversionPlan> &stages, int max_order) {
+    ChainAnalysis chain;
+    if (stages.empty()) {
+        chain.error = "Add at least one conversion";
+        return chain;
+    }
+    for (std::size_t i = 0; i < stages.size(); ++i) {
+        std::string error;
+        if (!validate(stages[i], max_order, error)) {
+            chain.error = "Conversion " + std::to_string(i + 1) + ": " + error;
+            return chain;
+        }
+    }
+    chain.valid = true;
+
+    struct Path {
+        double origin_rf_Hz = 0.0;
+        int total_order = 0;
+        std::vector<SpurResponse> stages;
+    };
+
+    std::vector<Path> paths;
+    const auto first = analyzeConversion(stages.front(), max_order);
+    for (const auto &response : first.responses) {
+        // A response outside the first RF band is rejected by the front-end filter and does
+        // not reach the later stages.
+        if (!response.in_band || !response.rf_in_band)
+            continue;
+        paths.push_back({response.rf_Hz, response.order(), {response}});
+    }
+
+    for (std::size_t i = 1; i < stages.size(); ++i) {
+        std::vector<Path> next;
+        for (const auto &path : paths) {
+            const double input_rf_Hz = path.stages.back().if_Hz;
+            if (!stages[i].rf_band.contains(input_rf_Hz))
+                continue;
+            const auto products = productsAt(input_rf_Hz, stages[i].lo_Hz, stages[i].if_band,
+                                             stages[i].side, max_order);
+            for (const auto &product : products) {
+                if (!product.in_band)
+                    continue;
+                Path extended = path;
+                extended.stages.push_back(product);
+                extended.total_order += product.order();
+                next.push_back(std::move(extended));
+            }
+        }
+        paths = std::move(next);
+    }
+
+    for (auto &path : paths) {
+        ChainResponse response;
+        response.rf_Hz = path.origin_rf_Hz;
+        response.final_if_Hz = path.stages.back().if_Hz;
+        response.total_order = path.total_order;
+        response.spurious = false;
+        for (const auto &stage : path.stages)
+            if (stage.kind != ResponseKind::Wanted)
+                response.spurious = true;
+        response.kind = response.spurious ? ResponseKind::Spur : ResponseKind::Wanted;
+        response.stages = std::move(path.stages);
+
+        bool duplicate = false;
+        for (const auto &existing : chain.responses) {
+            if (!nearlyEqual(existing.rf_Hz, response.rf_Hz) ||
+                !nearlyEqual(existing.final_if_Hz, response.final_if_Hz) ||
+                existing.total_order != response.total_order ||
+                existing.spurious != response.spurious ||
+                existing.stages.size() != response.stages.size())
+                continue;
+            bool same = true;
+            for (std::size_t k = 0; k < response.stages.size(); ++k) {
+                if (response.stages[k].lo_multiple != existing.stages[k].lo_multiple ||
+                    response.stages[k].rf_multiple != existing.stages[k].rf_multiple ||
+                    !nearlyEqual(response.stages[k].rf_Hz, existing.stages[k].rf_Hz)) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate)
+            chain.responses.push_back(std::move(response));
+    }
+
+    std::sort(chain.responses.begin(), chain.responses.end(),
+              [](const ChainResponse &a, const ChainResponse &b) {
+                  if (a.rf_Hz != b.rf_Hz)
+                      return a.rf_Hz < b.rf_Hz;
+                  if (a.total_order != b.total_order)
+                      return a.total_order < b.total_order;
+                  return a.final_if_Hz < b.final_if_Hz;
+              });
+
+    int spurious_count = 0;
+    for (const auto &response : chain.responses)
+        if (response.spurious)
+            ++spurious_count;
+    chain.has_spurious = spurious_count > 0;
+    if (spurious_count == 0) {
+        chain.summary = "No in-band spurious responses";
+    } else {
+        const ChainResponse *first = nullptr;
+        for (const auto &response : chain.responses)
+            if (response.spurious &&
+                (first == nullptr || response.total_order < first->total_order))
+                first = &response;
+        std::ostringstream out;
+        out << spurious_count
+            << (spurious_count == 1 ? " spurious response" : " spurious responses")
+            << " in band; first: order " << first->total_order << " at " << formatMHz(first->rf_Hz)
+            << " MHz";
+        chain.summary = out.str();
+    }
+    return chain;
+}
+
+std::string conversionCsv(const ConversionAnalysis &analysis) {
+    std::ostringstream out;
+    out << "table,kind,order,lo_multiple,rf_multiple,lo_Hz,rf_Hz,if_Hz,if_offset_Hz,in_band,"
+           "rf_in_band\n";
+    for (const auto &response : analysis.responses) {
+        out << "response," << responseKindName(response.kind) << ',' << response.order() << ','
+            << response.lo_multiple << ',' << response.rf_multiple << ','
+            << fixedNumber(response.lo_Hz) << ',' << fixedNumber(response.rf_Hz) << ','
+            << fixedNumber(response.if_Hz) << ',' << fixedNumber(response.if_offset_Hz) << ','
+            << (response.in_band ? 1 : 0) << ',' << (response.rf_in_band ? 1 : 0) << '\n';
+    }
+    for (const auto &product : analysis.products) {
+        out << "product," << responseKindName(product.kind) << ',' << product.order() << ','
+            << product.lo_multiple << ',' << product.rf_multiple << ','
+            << fixedNumber(product.lo_Hz) << ',' << fixedNumber(product.rf_Hz) << ','
+            << fixedNumber(product.if_Hz) << ',' << fixedNumber(product.if_offset_Hz) << ','
+            << (product.in_band ? 1 : 0) << ',' << (product.rf_in_band ? 1 : 0) << '\n';
+    }
+    return out.str();
+}
+
+std::string chainCsv(const ChainAnalysis &analysis) {
+    std::ostringstream out;
+    out << "table,kind,total_order,spurious,rf_Hz,final_if_Hz,stages\n";
+    for (const auto &response : analysis.responses) {
+        std::ostringstream stages;
+        for (std::size_t i = 0; i < response.stages.size(); ++i) {
+            if (i > 0)
+                stages << ';';
+            stages << response.stages[i].lo_multiple << 'x' << response.stages[i].rf_multiple;
+        }
+        out << "chain," << responseKindName(response.kind) << ',' << response.total_order << ','
+            << (response.spurious ? 1 : 0) << ',' << fixedNumber(response.rf_Hz) << ','
+            << fixedNumber(response.final_if_Hz) << ',' << stages.str() << '\n';
+    }
+    return out.str();
+}
+
+} // namespace frequency_plan

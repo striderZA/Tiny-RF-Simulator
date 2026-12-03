@@ -209,6 +209,12 @@ add_standalone_test(test_flow_harness
          simulator::pfb_channelizer_engine simulator::node_graph_engine
 )
 
+# Frequency planning: the UI-free image/half-IF/spur calculations.
+add_standalone_test(test_frequency_plan
+    SOURCES test_frequency_plan.cpp
+    LIBS simulator::frequency_plan
+)
+
 # Agent protocol framing and the MCP bridge (both protocol eras).
 add_standalone_test(test_agent_protocol
     SOURCES test_agent_protocol.cpp
