@@ -30,6 +30,15 @@ class PfdFileDialogBackend final : public FileDialogBackend {
             return {};
         return {path};
     }
+
+    std::vector<std::string> selectFolder(const std::string &title,
+                                          const std::string &default_path) override {
+        auto dialog = std::make_shared<pfd::select_folder>(title, default_path);
+        auto path = dialog->result();
+        if (path.empty())
+            return {};
+        return {path};
+    }
 };
 } // namespace
 

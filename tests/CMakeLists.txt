@@ -267,6 +267,11 @@ if(WIN32)
     )
 endif()
 
+add_standalone_test(test_settings_store
+    SOURCES test_settings_store.cpp
+    LIBS simulator::settings_store
+)
+
 # ---------------------------------------------------------------------------
 # App-linked groups (RfSimulatorApp, ImGui, or app-level panels)
 # ---------------------------------------------------------------------------

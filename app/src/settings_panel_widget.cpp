@@ -1,10 +1,12 @@
 #include "settings_panel_widget.h"
 
+#include "file_dialog_service.h"
 #include "imgui.h"
 #include "ui_font_controller.h"
 
 #include <cfloat>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -26,8 +28,9 @@ void heading(const UiFontController &fonts, const char *text) {
 
 void SettingsPanelWidget::draw(bool *p_open, UiFontController &fonts) {
     // Fits the largest UI font (24 px) without a scrollbar: the controls and preview are below the
-    // fold otherwise.
-    ImGui::SetNextWindowSize(ImVec2(540, 800), ImGuiCond_FirstUseEver);
+    // fold otherwise. The height leaves room for the Team library root section added below the
+    // font controls (test seam: settings_window_fits_24px).
+    ImGui::SetNextWindowSize(ImVec2(540, 940), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Settings", p_open)) {
         ImGui::End();
         return;
@@ -118,6 +121,32 @@ void SettingsPanelWidget::draw(bool *p_open, UiFontController &fonts) {
     ImGui::PushFont(fonts.emphasisFont(), ImGui::GetStyle().FontSizeBase);
     ImGui::TextWrapped("%s", kBoldSampleLine);
     ImGui::PopFont();
+
+    heading(fonts, "Team library root");
+    ImGui::TextWrapped("Directory scanned for shared team component libraries, between the Global "
+                       "and Project roots. Leave empty to turn the feature off.");
+    ImGui::TextUnformatted(m_team_root.empty() ? "(empty - feature off)" : m_team_root.c_str());
+    if (ImGui::SmallButton("Browse...")) {
+        if (m_file_dialog) {
+            const std::string start = m_team_root.empty() ? "." : m_team_root;
+            const bool ok = m_file_dialog->requestSelectFolder(
+                "Choose Team library root", start, [this](const std::vector<std::string> &paths) {
+                    if (!paths.empty() && m_on_team_root_changed) {
+                        m_team_root = paths.front();
+                        m_on_team_root_changed(m_team_root);
+                    }
+                });
+            if (!ok) {
+                // Another dialog is open; the user retries when it closes.
+            }
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Clear")) {
+        m_team_root.clear();
+        if (m_on_team_root_changed)
+            m_on_team_root_changed(m_team_root);
+    }
 
     ImGui::End();
 }
