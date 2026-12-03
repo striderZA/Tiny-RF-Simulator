@@ -261,7 +261,7 @@ def emit(repo: pathlib.Path, config: dict, category: str, part: pathlib.Path, re
     if ptype not in ELIGIBLE:
         report.append(f"ERROR {category}/: type '{ptype}' is not an eligible "
                       f"library type (one of {sorted(ELIGIBLE)}) — refusing")
-        return "error"
+        return None
 
     files = overrides.get("files")
     if files is None:
@@ -432,10 +432,13 @@ def main():
     if args.check:
         changed += sum(1 for ln in report
                        if ln.startswith("CHECK-FAIL ") and "_ampf_v1" in ln)
+    errors = sum(1 for ln in report if ln.startswith("ERROR "))
     for line in report:
         print(line, file=sys.stderr)
-    if args.check and changed:
-        print(f"{changed} file(s) differ", file=sys.stderr)
+    if (args.check and changed) or errors:
+        if args.check and changed:
+            print(f"{changed} file(s) differ", file=sys.stderr)
+        print(f"{errors} error(s); refusing", file=sys.stderr)
         return 1
     print(f"{'checked' if args.check else 'wrote'} {changed} definition(s)",
           file=sys.stderr)
