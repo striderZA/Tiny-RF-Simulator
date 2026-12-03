@@ -3,11 +3,17 @@
 
 Usage:
     python gen_library_json.py --repo <data-repo-root> [--check]
+        [--skip-dir NAME]...
 
 Reads <root>/team-library.json (category->type map, per-part overrides) and
 writes one <part>.json inside every mapped category's part directory.
 Deterministic output: fixed key order, 2-space indent, trailing newline.
---check re-generates in memory and exits 1 on any difference.
+--check re-generates in memory and exits 1 on any difference (nothing is
+written, including the converted ampf files). --skip-dir excludes a part
+directory name from emission entirely (used for untracked in-flight work).
+Every emitted file path (JSON and converted ampf) is printed to stdout, one
+per line, so tooling can stage exactly the outputs; the summary goes to
+stderr.
 """
 import argparse
 import json
@@ -304,8 +310,9 @@ def emit(repo: pathlib.Path, config: dict, category: str, part: pathlib.Path, re
     if ptype == "amplifier":
         missing_scalars = []
         # Compute nf/oip2/oip3/p1db from the default ampf block's midband row;
-        # gain from the default Touchstone's S21 at the midband row. A scalar
-        # with no data source is omitted with a note, never guessed.
+        # gain from the default Touchstone's passband peak S21 (single-ended
+        # 2-port only). A scalar with no data source is omitted with a note,
+        # never guessed.
         ampf_scalars = {}
         ampf_blocks = None
         if ampf_path.exists():
