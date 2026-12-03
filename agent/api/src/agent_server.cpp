@@ -169,10 +169,9 @@ struct AgentServer::Impl {
         bool close_connection = false;
         std::optional<AgentJson> id;
         std::optional<AgentToolResult> deferred_result;
-        // Set only for in-process submit() calls whose executor yields: the completion runs later
-        // and would overwrite the moved-out result before flushOutbox serializes it. The
-        // listener thread then serializes it fresh, bounded. Network calls never defer; their
-        // result is complete when queued.
+        // Set for network calls only (enqueueNetworkCall sets has_request; submit passes
+        // false, so its replies are never queued): serialization is deferred to flushOutbox
+        // on the listener thread so the bounded dump runs outside queueResult's mutex.
         std::optional<std::uint64_t> epoch;
     };
 
@@ -492,10 +491,9 @@ struct AgentServer::Impl {
     }
 
     void queueResult(const PendingCall &pending, AgentToolResult result) {
-        // Deferred only for in-process submit() calls whose executor yields: the completion
-        // runs later and would overwrite the moved-out result before serialization. Network
-        // calls never defer; their result is complete when queued, and is serialized and
-        // bounded here (see responseForCall).
+        // Called only for calls with a wire request (has_request): the result is serialized
+        // in flushOutbox on the listener thread, outside the mutex below, so the pump never
+        // dumps a large reply. finishCall copies the result when a completion also needs it.
         if (!pending.has_request)
             return;
         OutgoingResponse response{pending.session, {}, false, pending.id, std::move(result),
@@ -516,10 +514,9 @@ struct AgentServer::Impl {
             completions.emplace_back(std::move(pending.done), std::move(result));
     }
 
-    // Lock ordering is mutex -> pump_mutex inside stop() and pump(); lifecycle_mutex is taken
-    // first in start()/stop() alone and is never held while taking the other two. Pump
-    // completion handlers run after pump_lock.unlock() so they can take any of these locks
-    // without deadlocking against the pump.
+    // Lock order: lifecycle_mutex -> pump_mutex -> mutex; stop() holds lifecycle_mutex across
+    // pump_mutex and mutex. Completions run after every lock is released, so handlers may take
+    // any of these locks.
     void pump() {
         std::unique_lock pump_lock(pump_mutex);
         std::vector<std::pair<Completion, AgentToolResult>> completions;
@@ -688,9 +685,10 @@ struct AgentServer::Impl {
             }
 
             // Reserve most of the 16.7 ms frame for the remaining app update and rendering.
-            // A yielded task has no per-call yield cap: a task that always returns nullopt stays
-            // active indefinitely by design (it is the executor's responsibility to finish), and
-            // the modal park path is what bounds how long it can starve later calls.
+            // No per-task yield cap: an always-yielding task stays active until its executor
+            // returns a result and is resumed before later calls each pump. The pump budget is
+            // checked only after the first completed call, so a long pump never prevents the
+            // active task's next slice.
             const auto task_budget = std::min(config.pump_budget, std::chrono::milliseconds{6});
             std::optional<AgentToolResult> result;
             try {
