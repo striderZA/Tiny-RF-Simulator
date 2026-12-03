@@ -341,8 +341,6 @@ ChainAnalysis analyzeChain(const std::vector<ConversionPlan> &stages, int max_or
     chain.valid = true;
 
     struct Path {
-        double origin_rf_start_Hz = 0.0;
-        double origin_rf_stop_Hz = 0.0;
         int total_order = 0;
         std::vector<SpurResponse> stages;
     };
@@ -354,7 +352,7 @@ ChainAnalysis analyzeChain(const std::vector<ConversionPlan> &stages, int max_or
         // not reach the later stages.
         if (!response.in_band || !response.rf_in_band)
             continue;
-        paths.push_back({response.rf_start_Hz, response.rf_stop_Hz, response.order(), {response}});
+        paths.push_back({response.order(), {response}});
     }
 
     // Each later stage is evaluated over its whole RF band, then each candidate response is
@@ -403,6 +401,57 @@ ChainAnalysis analyzeChain(const std::vector<ConversionPlan> &stages, int max_or
                 if (!staged.in_band)
                     continue;
                 Path extended = path;
+                // Narrow every earlier stage to the RF band that actually drives the
+                // surviving input band of this stage, so the stored origin RF band matches
+                // the stored final IF.
+                double target_start = overlap_start;
+                double target_stop = overlap_stop;
+                bool narrowed_valid = true;
+                for (std::size_t k = extended.stages.size(); k-- > 0;) {
+                    SpurResponse &stage = extended.stages[k];
+                    const double lo = stages[k].lo_Hz;
+                    const double m = stage.lo_multiple;
+                    const double n = stage.rf_multiple;
+                    const auto ifAt = [&](double rf_Hz) {
+                        return stage.difference ? std::abs(m * lo - n * rf_Hz) : m * lo + n * rf_Hz;
+                    };
+                    double rf_start = stage.rf_start_Hz;
+                    double rf_stop = stage.rf_stop_Hz;
+                    if (stage.difference) {
+                        const bool increasing = ifAt(rf_stop) >= ifAt(rf_start);
+                        const auto invert = [&](double if_Hz) {
+                            return increasing ? (m * lo + if_Hz) / n : (m * lo - if_Hz) / n;
+                        };
+                        rf_start = invert(target_start);
+                        rf_stop = invert(target_stop);
+                    } else {
+                        rf_start = (target_start - m * lo) / n;
+                        rf_stop = (target_stop - m * lo) / n;
+                    }
+                    if (rf_start > rf_stop)
+                        std::swap(rf_start, rf_stop);
+                    rf_start = std::max(rf_start, stage.rf_start_Hz);
+                    rf_stop = std::min(rf_stop, stage.rf_stop_Hz);
+                    if (rf_stop < rf_start)
+                        rf_stop = rf_start;
+                    stage.rf_start_Hz = rf_start;
+                    stage.rf_stop_Hz = rf_stop;
+                    stage.rf_Hz = 0.5 * (rf_start + rf_stop);
+                    stage.if_start_Hz = target_start;
+                    stage.if_stop_Hz = target_stop;
+                    stage.if_Hz = 0.5 * (target_start + target_stop);
+                    stage.if_offset_Hz = stage.if_Hz - stages[k].if_band.center_Hz();
+                    stage.in_band = stages[k].if_band.contains(stage.if_start_Hz) ||
+                                    stages[k].if_band.contains(stage.if_stop_Hz);
+                    if (!stage.in_band) {
+                        narrowed_valid = false;
+                        break;
+                    }
+                    target_start = rf_start;
+                    target_stop = rf_stop;
+                }
+                if (!narrowed_valid)
+                    continue;
                 extended.stages.push_back(staged);
                 extended.total_order += staged.order();
                 next.push_back(std::move(extended));
@@ -413,9 +462,9 @@ ChainAnalysis analyzeChain(const std::vector<ConversionPlan> &stages, int max_or
 
     for (auto &path : paths) {
         ChainResponse response;
-        response.rf_start_Hz = path.origin_rf_start_Hz;
-        response.rf_stop_Hz = path.origin_rf_stop_Hz;
-        response.rf_Hz = 0.5 * (path.origin_rf_start_Hz + path.origin_rf_stop_Hz);
+        response.rf_start_Hz = path.stages.front().rf_start_Hz;
+        response.rf_stop_Hz = path.stages.front().rf_stop_Hz;
+        response.rf_Hz = 0.5 * (response.rf_start_Hz + response.rf_stop_Hz);
         response.final_if_Hz = path.stages.back().if_Hz;
         response.total_order = path.total_order;
         response.spurious = false;

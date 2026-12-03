@@ -276,9 +276,11 @@ TEST_CASE("a two-conversion chain evaluates the whole first IF band", "[frequenc
     for (const auto &response : chain.responses) {
         if (response.spurious)
             continue;
-        if (response.rf_start_Hz <= 2400e6 && 2400e6 <= response.rf_stop_Hz &&
-            response.final_if_Hz >= 85e6 && response.final_if_Hz <= 95e6)
+        if (std::abs(response.rf_start_Hz - 2390e6) <= 1e3 &&
+            std::abs(response.rf_stop_Hz - 2395e6) <= 1e3) {
             wanted_path = true;
+            CHECK(response.final_if_Hz == Approx(92.5e6).margin(1e3));
+        }
     }
     CHECK(wanted_path);
 }
