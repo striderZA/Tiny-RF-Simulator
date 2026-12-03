@@ -6,16 +6,25 @@ One-shot migration and generation tooling for the RF component-library data
 repo (`C:\Jaco\projects\bitbucket\rf\rf-component-library`). These scripts live
 in the simulator repository but operate on the data repo via `--repo
 <data-repo-root>`; nothing in the data repo is committed by any script — the
-human commits per category.
+human commits per category. The migration (TRS-41) is applied and committed
+there; `gen_library_json.py` is also vendored verbatim at the data repo's
+`tools/gen_library_json.py`, where a committed `.githooks/pre-push` runs it in
+`--check` mode as the push gate. The sim copy is the master: re-vendor after
+any change here.
 
 ## Ownership
 
 - `gen_library_json.py` — writes one `<part>.json` per part directory from
   `team-library.json` (explicit file lists, no globs). `--check` exits 1 when
-  any committed JSON differs from regenerated output. stdout prints one
-  repo-relative path per emitted file (JSON and converted ampf) —
-  `migrate_layout.py` stages exactly that list; the summary goes to stderr.
-  `--skip-dir NAME` excludes a part directory from emission.
+  any committed JSON or converted ampf v1 file differs from regenerated
+  output. stdout prints one repo-relative path per emitted file (JSON and
+  converted ampf) — `migrate_layout.py` stages exactly that list; the summary
+  goes to stderr. `--skip-dir NAME` excludes a part directory from emission.
+  A mapped category whose type is outside the eligible set (amplifier,
+  attenuator, splitter, filter, equalizer, combiner — the
+  `supports_sparam_file` types of `component_type_registry.cpp`) refuses with
+  ERROR and emits nothing; a category with no mapping only warns and skips
+  (baluns/bias-t/limiters/switches stay warn-only until .s3p engines exist).
 - `migrate_layout.py` — normalises filenames with `git mv` (two-step for
   case-only renames on Windows), runs the generator (passing untracked
   in-flight part dirs as `--skip-dir`), then stages the generator's emitted

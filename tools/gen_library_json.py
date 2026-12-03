@@ -201,7 +201,7 @@ def fmt(v: float) -> str:
 
 
 def write_ampf_v1(repo: pathlib.Path, part_dir: pathlib.Path, part_number: str, blocks,
-                  dry_run: bool = False):
+                  dry_run: bool = False, report: list = None):
     out = part_dir / f"{part_dir.name.lower()}_ampf_v1.txt"
     lines = ["# amp-f v1",
              f"DEVICE {part_number} FREQ_UNITS=GHz",
@@ -212,9 +212,15 @@ def write_ampf_v1(repo: pathlib.Path, part_dir: pathlib.Path, part_number: str, 
         for freq, nf, oip3, oip2, p1db in b["rows"]:
             lines.append(f"{fmt(freq)} {fmt(nf)} {fmt(oip3)} {fmt(oip2)} {fmt(p1db)}")
         lines.append("END")
-    if not dry_run and (not out.exists()
-                        or out.read_text(encoding="utf-8") != "\n".join(lines) + "\n"):
-        out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    text = "\n".join(lines) + "\n"
+    if dry_run:
+        if report is not None:
+            if not out.exists():
+                report.append(f"CHECK-FAIL {out}: missing ampf v1 conversion")
+            elif out.read_text(encoding="utf-8") != text:
+                report.append(f"CHECK-FAIL {out}: ampf v1 conversion differs")
+    elif not out.exists() or out.read_text(encoding="utf-8") != text:
+        out.write_text(text, encoding="utf-8")
     return out.name
 
 
@@ -249,6 +255,12 @@ def emit(repo: pathlib.Path, config: dict, category: str, part: pathlib.Path, re
         if f"WARN  {category}/" not in warned:
             warned.add(f"WARN  {category}/")
             report.append(f"WARN  {category}/: no category_types mapping; no JSON emitted")
+        return None
+    ELIGIBLE = {"amplifier", "attenuator", "splitter", "filter", "equalizer",
+                "combiner"}
+    if ptype not in ELIGIBLE:
+        report.append(f"ERROR {category}/: type '{ptype}' is not an eligible "
+                      f"library type (one of {sorted(ELIGIBLE)}) — refusing")
         return None
 
     files = overrides.get("files")
@@ -319,7 +331,7 @@ def emit(repo: pathlib.Path, config: dict, category: str, part: pathlib.Path, re
             ampf_blocks = parse_ampf(ampf_path)
         if ampf_blocks:
             converted = write_ampf_v1(repo, part, overrides.get("part_number", part_name.upper()),
-                                      ampf_blocks, dry_run=dry_run)
+                                      ampf_blocks, dry_run=dry_run, report=report)
             if converted:
                 emitted.append(f"{category}/{part_name}/{converted}")
             block_sel = default_block(ampf_blocks, overrides.get("ampf_block"))
@@ -415,10 +427,18 @@ def main():
             elif out.read_text(encoding="utf-8") != render(doc) if out.exists() else True:
                 out.write_text(render(doc), encoding="utf-8")
                 changed += 1
+    # ampf v1 CHECK-FAIL lines are appended to the report by write_ampf_v1
+    # during the emit loop; count them into the drift total so --check exits 1.
+    if args.check:
+        changed += sum(1 for ln in report
+                       if ln.startswith("CHECK-FAIL ") and "_ampf_v1" in ln)
+    errors = sum(1 for ln in report if ln.startswith("ERROR "))
     for line in report:
         print(line, file=sys.stderr)
-    if args.check and changed:
-        print(f"{changed} file(s) differ", file=sys.stderr)
+    if (args.check and changed) or errors:
+        if args.check and changed:
+            print(f"{changed} file(s) differ", file=sys.stderr)
+        print(f"{errors} error(s); refusing", file=sys.stderr)
         return 1
     print(f"{'checked' if args.check else 'wrote'} {changed} definition(s)",
           file=sys.stderr)
