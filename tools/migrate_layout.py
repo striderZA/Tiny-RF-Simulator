@@ -5,10 +5,14 @@ Usage:
     python migrate_layout.py --repo <data-repo-root> [--dry-run] [--script <gen_library_json.py>]
 
 Renames files per the TRS-39 normalisation rules with `git mv` (two-step for
-case-only renames on Windows), runs the JSON generator, then `git add`s only
-the per-category paths it touched. No commit is made; the human commits per
-category. Never touches `.git/` or `.githooks/`; never stages files that were
-untracked before the run (they stay for separate `feat:` commits).
+case-only renames on Windows), runs the JSON generator (skipping untracked
+in-flight part dirs via --skip-dir), then stages the generator's emitted
+paths plus a whole-part reconcile add per non-skipped part dir, so
+rename-free parts (e.g. the amplifiers) and renames a previous run already
+applied reach the index as one coherent staged set. No commit is made; the
+human decides the commit split. Never touches `.git/` or `.githooks/`; never
+writes into or stages files under part directories that were untracked
+before the run (the human's in-flight work).
 """
 import argparse
 import pathlib
@@ -26,7 +30,11 @@ def sh(args, cwd):
 
 def tracked_files(repo: pathlib.Path):
     out = sh(["git", "ls-files", "--", "."], repo)
-    return {line.strip().lower() for line in out.splitlines() if line.strip()}
+    # {lowercase: exact index case}; the exact case is what a case-only
+    # rename drift check compares against (git reset can revert the index
+    # case while the worktree keeps the renamed name).
+    return {line.strip().lower(): line.strip()
+            for line in out.splitlines() if line.strip()}
 
 
 def untracked_dirs(repo: pathlib.Path):
@@ -106,11 +114,23 @@ def main():
                 if conflict:
                     conflicts.append(f"{category}/{part.name}/{f.name}")
                     continue
-                if new_name == f.name:
-                    continue
-                old_rel = f.relative_to(repo).as_posix()
-                if old_rel.lower() not in tracked:
+                rel = f.relative_to(repo).as_posix()
+                index_name = tracked.get(rel.lower())
+                if index_name is None:
                     conflicts.append(f"UNTRACKED {category}/{part.name}/{f.name}")
+                    continue
+                if index_name != rel:
+                    # the index holds a different case than the disk (a prior
+                    # reset reverted the index); target = normalise of the
+                    # index name so drift-repair matches a pristine run
+                    idx = pathlib.PurePosixPath(index_name)
+                    target, c2 = normalise(idx.name, dir_pn)
+                    if c2:
+                        conflicts.append(f"{category}/{part.name}/{idx.name}")
+                        continue
+                    renames.append((repo / index_name, part / target, category))
+                    continue
+                if new_name == f.name:
                     continue
                 renames.append((f, part / new_name, category))
 
