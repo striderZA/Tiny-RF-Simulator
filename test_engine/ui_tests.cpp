@@ -680,22 +680,160 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             library_opened_by_test = true;
         }
         ctx->WindowFocus("Component Library");
+        ctx->WindowResize("Component Library", ImVec2(600, 500));
         ctx->Yield(2);
 
-        // Every Built-in row (source_path under the built-in library) must
-        // draw no Delete and no Edit button.
-        int builtin_rows = 0;
-        for (const auto *def : s_app->testComponentLibrary().all()) {
-            if (def->source != DefinitionSource::BuiltIn)
-                continue;
-            ++builtin_rows;
-            ctx->SetRef("Component Library");
-            IM_CHECK_EQ(ctx->ItemExists(("Delete##" + def->source_path).c_str()), false);
-            IM_CHECK_EQ(ctx->ItemExists(("Edit##" + def->source_path).c_str()), false);
+        // Expand the type and manufacturer tree nodes, exactly like
+        // component_library_edit_does_not_insert: collapsed nodes do not
+        // submit their row children, so a label lookup can only prove a row
+        // is hidden, not absent.
+        ImGuiWindow *window = ImGui::FindWindowByName("Component Library");
+        IM_CHECK(window != nullptr);
+        if (!window) {
+            restore_library_visibility();
+            return;
         }
-        ctx->SetRef("");
-        IM_CHECK(builtin_rows > 0);
+        const auto all_defs = s_app->testComponentLibrary().all();
+        const ComponentDefinition *builtin = nullptr;
+        const ComponentDefinition *writable = nullptr;
+        for (const auto *def : all_defs) {
+            if (def->source == DefinitionSource::BuiltIn && !builtin)
+                builtin = def;
+            if ((def->source == DefinitionSource::Project ||
+                 def->source == DefinitionSource::Global) &&
+                !writable)
+                writable = def;
+        }
+        IM_CHECK(builtin != nullptr);
+        IM_CHECK(writable != nullptr);
+        if (!builtin || !writable) {
+            restore_library_visibility();
+            return;
+        }
 
+        // The two rows must share one (type, manufacturer) group for the
+        // scoped lookup below; pick the writable row matching builtin's group
+        // if the defaults differ, else fall back to the delete test's
+        // separate group.
+        const auto in_group = [&](const ComponentDefinition *def, const ComponentDefinition *g) {
+            return def->type == g->type && def->manufacturer == g->manufacturer;
+        };
+        if (!in_group(writable, builtin)) {
+            for (const auto *def : all_defs)
+                if ((def->source == DefinitionSource::Project ||
+                     def->source == DefinitionSource::Global) &&
+                    in_group(def, builtin))
+                    writable = def;
+        }
+
+        const auto expand_group = [&](const ComponentDefinition &def) {
+            const auto mfg_count =
+                std::count_if(all_defs.begin(), all_defs.end(), [&](const auto *d) {
+                    return d->type == def.type && d->manufacturer == def.manufacturer;
+                });
+            const std::string mfg_label = def.manufacturer + " (" + std::to_string(mfg_count) + ")";
+            ctx->SetRef("Component Library");
+            const auto type_item = ctx->ItemInfo(def.type.c_str(), ImGuiTestOpFlags_NoError);
+            if (type_item.ID == 0)
+                return false;
+            if (window->StateStorage.GetInt(type_item.ID, 0) == 0) {
+                ctx->ItemClick(def.type.c_str());
+                ctx->Yield(2);
+            }
+            ctx->SetRef(("Component Library/" + def.type).c_str());
+            const ImGuiID mfg_id = ImHashStr(mfg_label.c_str(), 0, type_item.ID);
+            if (window->StateStorage.GetInt(mfg_id, 0) == 0) {
+                ctx->ItemClick(mfg_label.c_str());
+                ctx->Yield(2);
+            }
+            if (window->StateStorage.GetInt(mfg_id, -1) != 1)
+                return false;
+            ctx->SetRef(("Component Library/" + def.type + "/" + mfg_label).c_str());
+            return true;
+        };
+
+        // Positive control: the writable row's Delete button exists under the
+        // same scoped lookup this test asserts absence with. Without this the
+        // IM_CHECK_EQ(false) below cannot distinguish a read-only row from an
+        // unsubmitted one.
+        IM_CHECK(expand_group(*writable));
+        ctx->SetRef(("Component Library/" + writable->type + "/" + writable->manufacturer).c_str());
+        // Resolve the manufacturer node id the way the edit test does.
+        const auto mfg_count_w =
+            std::count_if(all_defs.begin(), all_defs.end(), [&](const auto *d) {
+                return d->type == writable->type && d->manufacturer == writable->manufacturer;
+            });
+        const std::string mfg_label_w =
+            writable->manufacturer + " (" + std::to_string(mfg_count_w) + ")";
+        ctx->SetRef("Component Library");
+        const auto type_item_w = ctx->ItemInfo(writable->type.c_str(), ImGuiTestOpFlags_NoError);
+        IM_CHECK(type_item_w.ID != 0);
+        if (type_item_w.ID == 0) {
+            restore_library_visibility();
+            return;
+        }
+        ctx->SetRef(("Component Library/" + writable->type).c_str());
+        const ImGuiID mfg_id_w = ImHashStr(mfg_label_w.c_str(), 0, type_item_w.ID);
+        IM_CHECK(mfg_id_w != 0);
+        ctx->SetRef(("Component Library/" + writable->type + "/" + mfg_label_w).c_str());
+        // The row itself must be submitted too: the Delete lookup below
+        // otherwise proves nothing about a row that never rendered.
+        IM_CHECK(ctx->ItemInfo(ImHashStr(writable->source_path.c_str(), 0, mfg_id_w)).ID != 0);
+        const auto writable_delete =
+            ctx->ItemInfo(ImHashStr(("Delete##" + writable->source_path).c_str(), 0, mfg_id_w),
+                          ImGuiTestOpFlags_NoError);
+        IM_CHECK(writable_delete.ID != 0);
+        if (writable_delete.ID == 0) {
+            restore_library_visibility();
+            return;
+        }
+
+        // The Built-in row in the same group must show no Delete and no Edit
+        // button. If the two rows share a group the scoped lookup proves it
+        // directly; otherwise expand the built-in row's own group first.
+        if (in_group(writable, builtin)) {
+            IM_CHECK_EQ(
+                ctx->ItemInfo(ImHashStr(("Delete##" + builtin->source_path).c_str(), 0, mfg_id_w),
+                              ImGuiTestOpFlags_NoError)
+                    .ID,
+                0u);
+            IM_CHECK_EQ(
+                ctx->ItemInfo(ImHashStr(("Edit##" + builtin->source_path).c_str(), 0, mfg_id_w),
+                              ImGuiTestOpFlags_NoError)
+                    .ID,
+                0u);
+        } else {
+            IM_CHECK(expand_group(*builtin));
+            const auto mfg_count_b =
+                std::count_if(all_defs.begin(), all_defs.end(), [&](const auto *d) {
+                    return d->type == builtin->type && d->manufacturer == builtin->manufacturer;
+                });
+            const std::string mfg_label_b =
+                builtin->manufacturer + " (" + std::to_string(mfg_count_b) + ")";
+            ctx->SetRef("Component Library");
+            const auto type_item_b = ctx->ItemInfo(builtin->type.c_str(), ImGuiTestOpFlags_NoError);
+            IM_CHECK(type_item_b.ID != 0);
+            if (type_item_b.ID == 0) {
+                restore_library_visibility();
+                return;
+            }
+            ctx->SetRef(("Component Library/" + builtin->type).c_str());
+            const ImGuiID mfg_id_b = ImHashStr(mfg_label_b.c_str(), 0, type_item_b.ID);
+            IM_CHECK(mfg_id_b != 0);
+            ctx->SetRef(("Component Library/" + builtin->type + "/" + mfg_label_b).c_str());
+            IM_CHECK_EQ(
+                ctx->ItemInfo(ImHashStr(("Delete##" + builtin->source_path).c_str(), 0, mfg_id_b),
+                              ImGuiTestOpFlags_NoError)
+                    .ID,
+                0u);
+            IM_CHECK_EQ(
+                ctx->ItemInfo(ImHashStr(("Edit##" + builtin->source_path).c_str(), 0, mfg_id_b),
+                              ImGuiTestOpFlags_NoError)
+                    .ID,
+                0u);
+        }
+
+        ctx->SetRef("");
         restore_library_visibility();
     };
 
