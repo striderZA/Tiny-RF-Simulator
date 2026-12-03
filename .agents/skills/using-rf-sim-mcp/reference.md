@@ -133,7 +133,7 @@ Use `component_types {type}` first. Its `library_fields` list registered keys an
 }
 ```
 
-- `scope` is `project` by default or `global`. Project writes under `./rf-sim-libraries` relative to the simulator process's current working directory, the same root the app scans. Global writes under `$HOME/.rf-sim/libraries` (POSIX) or `%USERPROFILE%/.rf-sim/libraries` (Windows).
+- `scope` is `project` by default or `global`. Project writes under `rf-sim-libraries` in the project file's folder, or in the working directory when no project is open — the same root the app scans. Global writes under `$HOME/.rf-sim/libraries` (POSIX) or `%USERPROFILE%/.rf-sim/libraries` (Windows).
 - Success returns `{epoch, scope, library_path, part_number, type, manufacturer}`. `library_path` is relative to the selected root. The completed JSON is indexed immediately, so `library_search` and `circuit_edit` placement can use it in the same session; future app scans load it from disk.
 - Invalid definitions return `INVALID_ARGUMENT` with `details.path` and publish no definition. A duplicate type/part number or destination collision is refused; existing entries are never overwritten.
 - Creation does not add or move a circuit instance, change circuit epoch/revision/dirty state, or create a checkpoint. Agent-panel checkpoint reverts cannot undo library creation.
