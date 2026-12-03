@@ -18,6 +18,8 @@ class SParameterViewerModel {
         int color_slot = -1;
         std::vector<double> frequencies_Hz;
         std::vector<double> magnitude_dB;
+        // Unwrapped phase in degrees, same point count as magnitude_dB.
+        std::vector<double> phase_deg;
     };
 
     struct Component {
