@@ -1138,7 +1138,7 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
                                      double band_stop_Hz) {
     m_item_rects.band_summary_top_y = ImGui::GetCursorScreenPos().y;
     if (ImGui::BeginTable(
-            "budget_band_summary", 7,
+            "budget_band_summary", 11,
             ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
                 ImGuiTableFlags_ScrollX | ImGuiTableFlags_NoSavedSettings,
             ImVec2(0.0f, scrollTableHeight(static_cast<int>(cascade.stages.size()))))) {
@@ -1149,6 +1149,10 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
         ImGui::TableSetupColumn("Cum noise figure (dB)");
         ImGui::TableSetupColumn("Level (dBm)");
         ImGui::TableSetupColumn("P1dB head (dB)");
+        ImGui::TableSetupColumn("MDS (dBm)");
+        ImGui::TableSetupColumn("SFDR (dB)");
+        ImGui::TableSetupColumn("DR3 (dB)");
+        ImGui::TableSetupColumn("P1dB out (dBm)");
         ImGui::TableHeadersRow();
         for (const RfBudgetStageResult &stage : cascade.stages) {
             ImGui::TableNextRow();
@@ -1172,6 +1176,18 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
             ImGui::TableNextColumn();
             drawSeriesRangeCell(stage.p1db_headroom_dB, evaluation.reasons, cascade.frequencies_Hz,
                                 band_start_Hz, band_stop_Hz);
+            ImGui::TableNextColumn();
+            drawSeriesRangeCell(stage.mds_dBm, evaluation.reasons, cascade.frequencies_Hz,
+                                band_start_Hz, band_stop_Hz);
+            ImGui::TableNextColumn();
+            drawSeriesRangeCell(stage.sfdr_dB, evaluation.reasons, cascade.frequencies_Hz,
+                                band_start_Hz, band_stop_Hz);
+            ImGui::TableNextColumn();
+            drawSeriesRangeCell(stage.dr3_dB, evaluation.reasons, cascade.frequencies_Hz,
+                                band_start_Hz, band_stop_Hz);
+            ImGui::TableNextColumn();
+            drawSeriesRangeCell(stage.p1db_out_dBm, evaluation.reasons, cascade.frequencies_Hz,
+                                band_start_Hz, band_stop_Hz);
         }
         ImGui::EndTable();
         // The cursor sits one item spacing below the table's bottom edge.
@@ -1190,7 +1206,7 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
     ImGui::Text("%.6g Hz", cascade.frequencies_Hz[static_cast<std::size_t>(m_cascade_point)]);
 
     const std::size_t point = static_cast<std::size_t>(m_cascade_point);
-    if (ImGui::BeginTable("budget_cascade", 10,
+    if (ImGui::BeginTable("budget_cascade", 14,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_NoSavedSettings)) {
@@ -1204,6 +1220,10 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
         ImGui::TableSetupColumn("Level (dBm)");
         ImGui::TableSetupColumn("Noise figure share (%)");
         ImGui::TableSetupColumn("P1dB head (dB)");
+        ImGui::TableSetupColumn("MDS (dBm)");
+        ImGui::TableSetupColumn("SFDR (dB)");
+        ImGui::TableSetupColumn("DR3 (dB)");
+        ImGui::TableSetupColumn("P1dB out (dBm)");
         ImGui::TableHeadersRow();
         for (const RfBudgetStageResult &stage : cascade.stages) {
             ImGui::TableNextRow();
@@ -1227,6 +1247,14 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
             drawSeriesCell(stage.nf_share_percent, point, evaluation.reasons);
             ImGui::TableNextColumn();
             drawSeriesCell(stage.p1db_headroom_dB, point, evaluation.reasons);
+            ImGui::TableNextColumn();
+            drawSeriesCell(stage.mds_dBm, point, evaluation.reasons);
+            ImGui::TableNextColumn();
+            drawSeriesCell(stage.sfdr_dB, point, evaluation.reasons);
+            ImGui::TableNextColumn();
+            drawSeriesCell(stage.dr3_dB, point, evaluation.reasons);
+            ImGui::TableNextColumn();
+            drawSeriesCell(stage.p1db_out_dBm, point, evaluation.reasons);
         }
         ImGui::EndTable();
     }

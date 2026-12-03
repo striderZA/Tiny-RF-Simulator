@@ -46,6 +46,13 @@ void markUncovered(AmplifierInterceptAt &at, const char *reason) {
     at.reason = reason;
 }
 
+void markUncovered(AmplifierIntercept2At &at, const char *reason) {
+    if (!at.covered)
+        return;
+    at.covered = false;
+    at.reason = reason;
+}
+
 // An amp-f selection as JSON: each VAR or COND key with its value.
 nlohmann::json selectionToJson(const AmpfValues &values) {
     nlohmann::json json = nlohmann::json::object();
@@ -137,6 +144,34 @@ AmplifierEngine::intercept3Function(const NonlinearModel::GainFn &gain) const {
 // intercept3Function().
 AmplifierInterceptAt AmplifierEngine::oip3At_Hz(double freq_Hz) const {
     return interceptAt3(freq_Hz, smallSignalGain());
+}
+
+// OIP2 at freq_Hz for the stored file and scalar values, with the active mode's small-signal
+// gain. With no active amp-f block the scalar applies, covered. An active block's OIP2 wins; a
+// missing OIP2 falls to IIP2 plus gain, then the scalar. Only the block's coverage and a
+// gain-derived value outside the S-parameter band are reported uncovered.
+AmplifierIntercept2At AmplifierEngine::oip2At_Hz(double freq_Hz) const {
+    AmplifierIntercept2At at;
+    at.oip2_dBm = m_nonlinear.oip2_dBm();
+    if (!ampfBlockSelected())
+        return at;
+    const AmpfBlock *block = activeAmpfBlock();
+    const NonlinearModel::GainFn gain = smallSignalGain();
+    at.oip2_dBm = ampfOip2Function(gain)(freq_Hz);
+
+    bool gain_derived = false;
+    const int oip2 = m_ampf->columnIndex("OIP2_dBm");
+    if (oip2 < 0 || !std::isfinite(block->valueAt(static_cast<std::size_t>(oip2), freq_Hz))) {
+        const int iip2 = m_ampf->columnIndex("IIP2_dBm");
+        gain_derived =
+            iip2 >= 0 && std::isfinite(block->valueAt(static_cast<std::size_t>(iip2), freq_Hz));
+    }
+    if (!block->covers(freq_Hz))
+        markUncovered(at, "amp-f data does not cover this frequency.");
+    else if (gain_derived && m_sparam_mode && m_sparam_data.loaded() &&
+             !m_sparam_data.inBand(freq_Hz))
+        markUncovered(at, "S-parameter gain data does not cover this frequency.");
+    return at;
 }
 
 // Linear amplitude gain at each frequency for the active mode: |S21| in S-parameter mode, and

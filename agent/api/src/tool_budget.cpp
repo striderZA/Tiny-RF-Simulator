@@ -203,6 +203,30 @@ Json seriesJson(const RfBudgetSeries &series, std::size_t start, std::size_t cou
     return {{"values", std::move(values)}, {"reasons", std::move(reasons)}};
 }
 
+Json figureRangeJson(const RfBudgetFigureRange &range) {
+    return {{"min", range.minimum ? budgetNumber(*range.minimum) : Json(nullptr)},
+            {"max", range.maximum ? budgetNumber(*range.maximum) : Json(nullptr)}};
+}
+
+Json figuresJson(const RfBudgetOutputFigures &figures) {
+    return {{"noise_floor_dbm", figureRangeJson(figures.noise_floor_dBm)},
+            {"mds_dbm", figureRangeJson(figures.mds_dBm)},
+            {"sfdr_db", figureRangeJson(figures.sfdr_dB)},
+            {"dr2_db", figureRangeJson(figures.dr2_dB)},
+            {"dr3_db", figureRangeJson(figures.dr3_dB)},
+            {"oip3_out_dbm", figureRangeJson(figures.oip3_out_dBm)},
+            {"p1db_out_dbm", figureRangeJson(figures.p1db_out_dBm)}};
+}
+
+const ReceiverRequirementsConfig *findModeConfig(const ReceiverRequirementsSet &requirements,
+                                                 std::uint32_t mode_id) {
+    for (const ReceiverRequirementsMode &mode : requirements.modes) {
+        if (mode.id == mode_id)
+            return mode.config ? &*mode.config : nullptr;
+    }
+    return nullptr;
+}
+
 Json stagesJson(const std::vector<RfBudgetStageResult> &stages, std::size_t start,
                 std::size_t count) {
     Json result = Json::array();
@@ -214,12 +238,21 @@ Json stagesJson(const std::vector<RfBudgetStageResult> &stages, std::size_t star
             {"gain_db", seriesJson(stage.gain_dB, start, count)},
             {"nf_db", seriesJson(stage.nf_dB, start, count)},
             {"oip3_dbm", seriesJson(stage.oip3_dBm, start, count)},
+            {"oip2_dbm", seriesJson(stage.oip2_dBm, start, count)},
             {"cumulative_gain_db", seriesJson(stage.cumulative_gain_dB, start, count)},
             {"cumulative_nf_db", seriesJson(stage.cumulative_nf_dB, start, count)},
             {"cumulative_iip3_dbm", seriesJson(stage.cumulative_iip3_dBm, start, count)},
+            {"cumulative_iip2_dbm", seriesJson(stage.cumulative_iip2_dBm, start, count)},
             {"level_dbm", seriesJson(stage.level_dBm, start, count)},
             {"nf_share_percent", seriesJson(stage.nf_share_percent, start, count)},
             {"p1db_headroom_db", seriesJson(stage.p1db_headroom_dB, start, count)},
+            {"noise_floor_dbm", seriesJson(stage.noise_floor_dBm, start, count)},
+            {"mds_dbm", seriesJson(stage.mds_dBm, start, count)},
+            {"sfdr_db", seriesJson(stage.sfdr_dB, start, count)},
+            {"dr2_db", seriesJson(stage.dr2_dB, start, count)},
+            {"dr3_db", seriesJson(stage.dr3_dB, start, count)},
+            {"oip3_out_dbm", seriesJson(stage.oip3_out_dBm, start, count)},
+            {"p1db_out_dbm", seriesJson(stage.p1db_out_dBm, start, count)},
         });
     }
     return result;
@@ -233,10 +266,16 @@ AgentToolResult budgetResult(std::uint64_t epoch, std::uint64_t revision, bool d
 
     Json modes = Json::array();
     for (const RfBudgetModeResult &mode : evaluation.modes) {
+        const ReceiverRequirementsConfig *config = findModeConfig(requirements, mode.mode_id);
         Json outputs = Json::array();
-        for (const RfBudgetCascade &cascade : mode.cascades)
-            outputs.push_back(
-                {{"output", cascade.output}, {"verdict", verdictJson(cascade.verdict)}});
+        for (const RfBudgetCascade &cascade : mode.cascades) {
+            Json figures = Json(nullptr);
+            if (config)
+                figures = figuresJson(summarizeRfBudgetFigures(cascade, *config));
+            outputs.push_back({{"output", cascade.output},
+                               {"verdict", verdictJson(cascade.verdict)},
+                               {"figures", std::move(figures)}});
+        }
         Json unreached = Json::array();
         for (const RfBudgetUnreachedOutput &entry : mode.unreached)
             unreached.push_back({{"output", entry.output}, {"reason", entry.reason}});

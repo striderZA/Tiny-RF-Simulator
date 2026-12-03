@@ -637,20 +637,41 @@ Json budgetVerdictSchema() {
         {"overall", "gain", "noise_figure", "output_power", "iip3", "snr", "oob_suppression"});
 }
 
+Json budgetFigureRangeSchema() {
+    return objectSchema(
+        properties({{"min", budgetValueSchema("Smallest finite in-band value; null when none.")},
+                    {"max", budgetValueSchema("Largest finite in-band value; null when none.")}}),
+        {"min", "max"});
+}
+
+Json budgetOutputFiguresSchema() {
+    return objectSchema(properties({{"noise_floor_dbm", budgetFigureRangeSchema()},
+                                    {"mds_dbm", budgetFigureRangeSchema()},
+                                    {"sfdr_db", budgetFigureRangeSchema()},
+                                    {"dr2_db", budgetFigureRangeSchema()},
+                                    {"dr3_db", budgetFigureRangeSchema()},
+                                    {"oip3_out_dbm", budgetFigureRangeSchema()},
+                                    {"p1db_out_dbm", budgetFigureRangeSchema()}}),
+                        {"noise_floor_dbm", "mds_dbm", "sfdr_db", "dr2_db", "dr3_db",
+                         "oip3_out_dbm", "p1db_out_dbm"});
+}
+
 Json budgetModeResultSchema() {
     return objectSchema(
-        properties({{"mode_id", integerSchema("Stable requirements mode id.", 1)},
-                    {"name", stringSchema("Mode name.")},
-                    {"status", enumSchema({"budgeted", "not_budgeted", "not_configured"})},
-                    {"outputs", arraySchema(objectSchema(
-                                    properties({{"output", stringSchema("Budget output name.")},
-                                                {"verdict", budgetVerdictSchema()}}),
-                                    {"output", "verdict"}))},
-                    {"unreached",
-                     arraySchema(objectSchema(
-                         properties({{"output", stringSchema("Budget output name.")},
-                                     {"reason", stringSchema("Why the output is not reached.")}}),
-                         {"output", "reason"}))}}),
+        properties(
+            {{"mode_id", integerSchema("Stable requirements mode id.", 1)},
+             {"name", stringSchema("Mode name.")},
+             {"status", enumSchema({"budgeted", "not_budgeted", "not_configured"})},
+             {"outputs", arraySchema(objectSchema(
+                             properties({{"output", stringSchema("Budget output name.")},
+                                         {"verdict", budgetVerdictSchema()},
+                                         {"figures", nullableSchema(budgetOutputFiguresSchema())}}),
+                             {"output", "verdict", "figures"}))},
+             {"unreached",
+              arraySchema(objectSchema(
+                  properties({{"output", stringSchema("Budget output name.")},
+                              {"reason", stringSchema("Why the output is not reached.")}}),
+                  {"output", "reason"}))}}),
         {"mode_id", "name", "status", "outputs", "unreached"});
 }
 
@@ -666,17 +687,36 @@ Json budgetSeriesSchema() {
 Json budgetStageResultSchema() {
     Json fields = properties({});
     for (const std::string_view name :
-         {"gain_db", "nf_db", "oip3_dbm", "cumulative_gain_db", "cumulative_nf_db",
-          "cumulative_iip3_dbm", "level_dbm", "nf_share_percent", "p1db_headroom_db"}) {
+         {"gain_db", "nf_db", "oip3_dbm", "oip2_dbm", "cumulative_gain_db", "cumulative_nf_db",
+          "cumulative_iip3_dbm", "cumulative_iip2_dbm", "level_dbm", "nf_share_percent",
+          "p1db_headroom_db", "noise_floor_dbm", "mds_dbm", "sfdr_db", "dr2_db", "dr3_db",
+          "oip3_out_dbm", "p1db_out_dbm"}) {
         fields[std::string(name)] = budgetSeriesSchema();
     }
     fields["stage"] = stringSchema("Stage name.");
     fields["input_port"] = integerSchema("Input port index used on this route.", 0);
     fields["output_port"] = integerSchema("Output port index used on this route.", 0);
-    return objectSchema(std::move(fields),
-                        {"stage", "input_port", "output_port", "gain_db", "nf_db", "oip3_dbm",
-                         "cumulative_gain_db", "cumulative_nf_db", "cumulative_iip3_dbm",
-                         "level_dbm", "nf_share_percent", "p1db_headroom_db"});
+    return objectSchema(std::move(fields), {"stage",
+                                            "input_port",
+                                            "output_port",
+                                            "gain_db",
+                                            "nf_db",
+                                            "oip3_dbm",
+                                            "oip2_dbm",
+                                            "cumulative_gain_db",
+                                            "cumulative_nf_db",
+                                            "cumulative_iip3_dbm",
+                                            "cumulative_iip2_dbm",
+                                            "level_dbm",
+                                            "nf_share_percent",
+                                            "p1db_headroom_db",
+                                            "noise_floor_dbm",
+                                            "mds_dbm",
+                                            "sfdr_db",
+                                            "dr2_db",
+                                            "dr3_db",
+                                            "oip3_out_dbm",
+                                            "p1db_out_dbm"});
 }
 
 Json budgetFeedSchema() {

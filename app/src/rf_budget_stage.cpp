@@ -237,6 +237,7 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
             response.nf_dB.push_back(makeSeries(point_count, kNaN, reason));
         }
         response.oip3_dBm = makeSeries(point_count, kNaN, reason);
+        response.oip2_dBm = makeSeries(point_count, kNaN, reason);
         return response;
     };
     if (entry->stage_reason != 0)
@@ -249,10 +250,13 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
         return notBuilt(response.stage_reason);
     }
 
-    // OIP3 comes from the amplifier's own intercept chain; passives are linear by contract.
+    // OIP2 and OIP3 come from the amplifier's own intercept chains; passives are linear by
+    // contract. Both intercepts share the same linearity reason.
     if (entry->amplifier && entry->nonlinear) {
         response.oip3_dBm.values.resize(point_count);
         response.oip3_dBm.reasons.resize(point_count);
+        response.oip2_dBm.values.resize(point_count);
+        response.oip2_dBm.reasons.resize(point_count);
         for (std::size_t i = 0; i < point_count; ++i) {
             const AmplifierInterceptAt at = entry->amplifier->oip3At_Hz(frequencies_Hz[i]);
             if (at.covered) {
@@ -263,12 +267,22 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
                 response.oip3_dBm.reasons[i] =
                     m_reasons.add("Stage '" + stage.name + "': " + at.reason);
             }
+            const AmplifierIntercept2At at2 = entry->amplifier->oip2At_Hz(frequencies_Hz[i]);
+            if (at2.covered) {
+                response.oip2_dBm.values[i] = at2.oip2_dBm;
+                response.oip2_dBm.reasons[i] = 0;
+            } else {
+                response.oip2_dBm.values[i] = kNaN;
+                response.oip2_dBm.reasons[i] =
+                    m_reasons.add("Stage '" + stage.name + "': " + at2.reason);
+            }
         }
     } else {
         const std::uint16_t reason = m_reasons.add(
             entry->amplifier ? "Stage '" + stage.name + "' is linear (nonlinearity off)."
                              : "Stage '" + stage.name + "' is linear.");
         response.oip3_dBm = makeSeries(point_count, kInf, reason);
+        response.oip2_dBm = makeSeries(point_count, kInf, reason);
     }
 
     Spectrum stimulus = sweepStimulus(frequencies_Hz, kCombPower_dBm);

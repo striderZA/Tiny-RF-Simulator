@@ -22,12 +22,26 @@ struct RfBudgetStageResult {
     RfBudgetSeries gain_dB;
     RfBudgetSeries nf_dB;
     RfBudgetSeries oip3_dBm;
+    RfBudgetSeries oip2_dBm;
     RfBudgetSeries cumulative_gain_dB;
     RfBudgetSeries cumulative_nf_dB;
     RfBudgetSeries cumulative_iip3_dBm; // input-referred
+    RfBudgetSeries cumulative_iip2_dBm; // input-referred, reciprocal square-root sum
     RfBudgetSeries level_dBm;
     RfBudgetSeries nf_share_percent;
     RfBudgetSeries p1db_headroom_dB;
+    // Receiver figures of merit. `noise_floor_dBm` and `mds_dBm` are the same input-referred
+    // integrated noise power at the mode's SNR bandwidth (MDS at a 0 dB detection threshold);
+    // SFDR and DR3 read 2/3 (IIP3 - MDS), DR2 reads 1/2 (IIP2 - MDS). OIP3-out adds the
+    // cumulative gain to IIP3, and P1dB-out is the engine's inverse-compression law at 1 dB on
+    // that output intercept. NaN carries a reason, e.g. no SNR bandwidth or no nonlinear stage.
+    RfBudgetSeries noise_floor_dBm;
+    RfBudgetSeries mds_dBm;
+    RfBudgetSeries sfdr_dB;
+    RfBudgetSeries dr2_dB;
+    RfBudgetSeries dr3_dB;
+    RfBudgetSeries oip3_out_dBm;
+    RfBudgetSeries p1db_out_dBm;
 };
 
 // One entered stage on a route: its evaluated response and the pins the signal uses.
@@ -39,15 +53,15 @@ struct RfBudgetPathHop {
 
 // Friis, reciprocal IIP3, level, NF share, and headroom per point, in hop order. `mode_name`
 // names the mode in the missing-input-level reason; `reasons` interns every refusal sentence.
-std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetPathHop> &hops,
-                                                     std::optional<double> input_level_dBm,
-                                                     std::string_view mode_name,
-                                                     RfBudgetReasonTable &reasons);
+std::vector<RfBudgetStageResult>
+cascadeRfBudgetPath(const std::vector<RfBudgetPathHop> &hops, std::optional<double> input_level_dBm,
+                    std::string_view mode_name, RfBudgetReasonTable &reasons,
+                    std::optional<double> bandwidth_Hz = std::nullopt);
 
 // Blanks the readouts of each point whose finite cumulative gain is below the Network Analyzer's
-// -100 dB floor: cumulative gain, cumulative NF, level, and headroom. A value that is already
-// blank keeps its reason. The running sums and IIP3 keep the true gain. Call it after the verdict,
-// which judges the unfloored values.
+// -100 dB floor: cumulative gain, cumulative NF, level, headroom, and every figure of merit. A
+// value that is already blank keeps its reason. The running sums, IIP3, and IIP2 keep the true
+// gain. Call it after the verdict, which judges the unfloored values.
 void floorRfBudgetReadouts(std::vector<RfBudgetStageResult> &stages, RfBudgetReasonTable &reasons);
 
 // Which bound a failure breaks: the output sits below a minimum or above a maximum.
@@ -72,6 +86,23 @@ struct RfBudgetFailure {
     double stage_value = 0.0;
 };
 
+// The in-band minimum and maximum of one figure on the output's last stage. Absent when the
+// figure has no finite in-band value.
+struct RfBudgetFigureRange {
+    std::optional<double> minimum;
+    std::optional<double> maximum;
+};
+
+struct RfBudgetOutputFigures {
+    RfBudgetFigureRange noise_floor_dBm;
+    RfBudgetFigureRange mds_dBm;
+    RfBudgetFigureRange sfdr_dB;
+    RfBudgetFigureRange dr2_dB;
+    RfBudgetFigureRange dr3_dB;
+    RfBudgetFigureRange oip3_out_dBm;
+    RfBudgetFigureRange p1db_out_dBm;
+};
+
 // One output a mode reaches, and the requirements verdict for its cascade totals.
 struct RfBudgetCascade {
     std::string output;
@@ -82,6 +113,11 @@ struct RfBudgetCascade {
     // then each failing OOB point). Judged on the unfloored cumulative values, like the verdict.
     std::vector<RfBudgetFailure> failures;
 };
+
+// The output cascade's figures over the mode's in-band points, from the last stage's series.
+// Out-of-band suppression samples and NaN points do not contribute.
+RfBudgetOutputFigures summarizeRfBudgetFigures(const RfBudgetCascade &cascade,
+                                               const ReceiverRequirementsConfig &config);
 
 struct RfBudgetUnreachedOutput {
     std::string output;

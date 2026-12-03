@@ -427,3 +427,59 @@ TEST_CASE("amp-f OIP3 column compresses each tone by its own closed form (issue 
     CHECK(out[1].power_dBm ==
           Approx(15.0 + 20.0 * std::log10(1.0 - std::pow(10.0, -1.5))).margin(0.01));
 }
+
+TEST_CASE("oip2At_Hz follows the amp-f OIP2 column, IIP2 plus gain, and the scalar",
+          "[ampf][intercept]") {
+    Scratch_test_amplifier_ampf scratch;
+    NodeGraphEngine graph;
+    AmplifierEngine amp(0, graph);
+    amp.setGain_dB(20.0);
+    amp.setOIP2_dBm(5.0);
+    amp.setEnableNonlinear(true);
+
+    SECTION("OIP2 column, with coverage outside its rows") {
+        const auto path = scratch.write("oip2.ampf", kHead + "# COLUMNS: OIP2_dBm\n"
+                                                             "BEGIN\n1000 10.0\n1300 20.0\nEND\n");
+        amp.setAmpfFilepath(path);
+        REQUIRE(amp.ampfBlockSelected());
+
+        const auto at_f1 = amp.oip2At_Hz(1.0e9);
+        CHECK(at_f1.covered);
+        CHECK(at_f1.oip2_dBm == Approx(10.0));
+        const auto at_f2 = amp.oip2At_Hz(1.3e9);
+        CHECK(at_f2.covered);
+        CHECK(at_f2.oip2_dBm == Approx(20.0));
+        const auto outside = amp.oip2At_Hz(2.0e9);
+        CHECK_FALSE(outside.covered);
+        CHECK(outside.oip2_dBm == Approx(20.0));
+        CHECK(outside.reason == "amp-f data does not cover this frequency.");
+    }
+
+    SECTION("IIP2 column gives OIP2 as IIP2 plus the gain") {
+        const auto path = scratch.write("iip2.ampf", kHead + "# COLUMNS: IIP2_dBm\n"
+                                                             "BEGIN\n1000 -10.0\n1300 -8.0\nEND\n");
+        amp.setAmpfFilepath(path);
+        REQUIRE(amp.ampfBlockSelected());
+
+        const auto at_f1 = amp.oip2At_Hz(1.0e9);
+        CHECK(at_f1.covered);
+        CHECK(at_f1.oip2_dBm == Approx(10.0));
+        const auto at_f2 = amp.oip2At_Hz(1.3e9);
+        CHECK(at_f2.covered);
+        CHECK(at_f2.oip2_dBm == Approx(12.0));
+    }
+
+    SECTION("a missing OIP2 cell falls back to the scalar") {
+        const auto path = scratch.write("nan.ampf", kHead + "# COLUMNS: OIP2_dBm\n"
+                                                            "BEGIN\n1000 NaN\n1300 20.0\nEND\n");
+        amp.setAmpfFilepath(path);
+        REQUIRE(amp.ampfBlockSelected());
+
+        const auto at_nan = amp.oip2At_Hz(1.0e9);
+        CHECK(at_nan.covered);
+        CHECK(at_nan.oip2_dBm == Approx(5.0));
+        const auto at_value = amp.oip2At_Hz(1.3e9);
+        CHECK(at_value.covered);
+        CHECK(at_value.oip2_dBm == Approx(20.0));
+    }
+}

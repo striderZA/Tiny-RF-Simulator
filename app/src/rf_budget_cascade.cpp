@@ -54,16 +54,22 @@ int declaredOutputCount(std::string_view type) {
 // to the next carries the infinite no-transmission and the first missing-input reasons.
 void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
                std::optional<double> input_level_dBm, std::uint16_t no_level_reason,
+               std::optional<double> bandwidth_Hz, std::uint16_t no_bandwidth_reason,
                RfBudgetReasonTable &reasons) {
     double gain_before = 1.0; // product of the gains before the current stage
     double gain_sum_dB = 0.0;
     double f_previous = 1.0; // F_c of the previous stage
     double iip3_inv_mW = 0.0;
+    double iip2_inv_sqrt = 0.0;
     bool gain_missing_before = false;
     std::uint16_t gain_missing_reason = 0;
     bool transmission = false;
     std::uint16_t transmission_reason = 0;
     std::uint16_t iip3_missing_reason = 0;
+    std::uint16_t iip2_missing_reason = 0;
+    const bool has_bandwidth = bandwidth_Hz && *bandwidth_Hz > 0.0;
+    const double bandwidth_dB = has_bandwidth ? 10.0 * std::log10(*bandwidth_Hz) : 0.0;
+    const double kT_dBm = 10.0 * std::log10(k * T) + 30.0; // -174 dBm/Hz at 290 K
 
     for (std::size_t index = 0; index < results.size(); ++index) {
         RfBudgetStageResult &out = results[index];
@@ -73,12 +79,16 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
         const std::uint16_t nf_reason = out.nf_dB.reasons[point];
         const double oip3 = out.oip3_dBm.values[point];
         const std::uint16_t oip3_reason = out.oip3_dBm.reasons[point];
+        const double oip2 = out.oip2_dBm.values[point];
+        const std::uint16_t oip2_reason = out.oip2_dBm.reasons[point];
 
         const bool g_missing = std::isnan(g);
         const bool g_stops = std::isinf(g) && g < 0.0;
         const bool nf_missing = std::isnan(nf);
         const bool oip3_missing = std::isnan(oip3);
         const bool oip3_linear = std::isinf(oip3) && oip3 > 0.0;
+        const bool oip2_missing = std::isnan(oip2);
+        const bool oip2_linear = std::isinf(oip2) && oip2 > 0.0;
         const bool now_transmission = transmission || g_stops;
         const std::uint16_t stop_reason = transmission ? transmission_reason : g_reason;
 
@@ -154,6 +164,37 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
             cumulative_iip3_reason = iip3_inv_mW > 0.0 ? 0 : reason;
         }
 
+        // Input-referred IIP2: 1/sqrt(IIP2) = sum of sqrt(G_through/OIP2). G_through includes the
+        // current stage's gain, matching the intercept the stage reports at its own output.
+        double cumulative_iip2 = kNaN;
+        std::uint16_t cumulative_iip2_reason = 0;
+        if (std::isnan(iip2_inv_sqrt)) {
+            cumulative_iip2_reason = iip2_missing_reason;
+        } else if (oip2_missing) {
+            iip2_inv_sqrt = kNaN;
+            iip2_missing_reason = oip2_reason;
+            cumulative_iip2_reason = iip2_missing_reason;
+        } else if (oip2_linear) {
+            const std::uint16_t reason =
+                reasons.add("No nonlinear stage up to '" + out.stage + "'.");
+            cumulative_iip2 = iip2_inv_sqrt > 0.0 ? -20.0 * std::log10(iip2_inv_sqrt) : kInf;
+            cumulative_iip2_reason = iip2_inv_sqrt > 0.0 ? 0 : reason;
+        } else if (!now_transmission && (gain_missing_before || g_missing)) {
+            iip2_inv_sqrt = kNaN;
+            iip2_missing_reason = gain_missing_before ? gain_missing_reason : g_reason;
+            cumulative_iip2_reason = iip2_missing_reason;
+        } else {
+            if (!now_transmission) {
+                const double gain_through = gain_before * std::pow(10.0, g / 10.0);
+                const double oip2_mW = std::pow(10.0, oip2 / 10.0);
+                iip2_inv_sqrt += std::sqrt(gain_through / oip2_mW);
+            }
+            const std::uint16_t reason =
+                reasons.add("No nonlinear stage up to '" + out.stage + "'.");
+            cumulative_iip2 = iip2_inv_sqrt > 0.0 ? -20.0 * std::log10(iip2_inv_sqrt) : kInf;
+            cumulative_iip2_reason = iip2_inv_sqrt > 0.0 ? 0 : reason;
+        }
+
         // Signal level at this stage's output.
         double level = kNaN;
         std::uint16_t level_reason = 0;
@@ -191,18 +232,106 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
                 headroom_reason = oip3_reason;
         }
 
+        // Receiver figures of merit. The bandwidth is the mode's SNR bandwidth; without one the
+        // noise floor and every figure derived from it have no value and carry that reason.
+        double noise_floor = kNaN;
+        std::uint16_t noise_floor_reason = 0;
+        if (!has_bandwidth) {
+            noise_floor_reason = no_bandwidth_reason;
+        } else if (std::isnan(cumulative_nf)) {
+            noise_floor_reason = cumulative_nf_reason;
+        } else {
+            noise_floor = kT_dBm + bandwidth_dB + cumulative_nf;
+        }
+        const double mds = noise_floor;
+        const std::uint16_t mds_reason = noise_floor_reason;
+
+        double oip3_out = kNaN;
+        std::uint16_t oip3_out_reason = 0;
+        if (now_transmission) {
+            oip3_out = -kInf;
+            oip3_out_reason = stop_reason;
+        } else if (std::isnan(cumulative_iip3)) {
+            oip3_out_reason = cumulative_iip3_reason;
+        } else if (std::isnan(cumulative_gain)) {
+            oip3_out_reason = cumulative_gain_reason;
+        } else {
+            oip3_out = cumulative_iip3 + cumulative_gain;
+            if (std::isinf(oip3_out) && oip3_out > 0.0)
+                oip3_out_reason = cumulative_iip3_reason;
+        }
+
+        double p1db_out = kNaN;
+        std::uint16_t p1db_out_reason = 0;
+        if (std::isnan(oip3_out)) {
+            p1db_out_reason = oip3_out_reason;
+        } else if (std::isinf(oip3_out) && oip3_out > 0.0) {
+            p1db_out = kInf;
+            p1db_out_reason = oip3_out_reason;
+        } else {
+            p1db_out = NonlinearModel::outputLevelForCompression_dBm(oip3_out, 1.0);
+            if (std::isnan(p1db_out))
+                p1db_out_reason = oip3_out_reason;
+        }
+
+        double sfdr = kNaN;
+        double dr3 = kNaN;
+        std::uint16_t dynamic_range_reason = 0;
+        if (!has_bandwidth) {
+            dynamic_range_reason = no_bandwidth_reason;
+        } else if (std::isnan(noise_floor)) {
+            dynamic_range_reason = noise_floor_reason;
+        } else if (std::isnan(cumulative_iip3)) {
+            dynamic_range_reason = cumulative_iip3_reason;
+        } else if (std::isinf(cumulative_iip3) && cumulative_iip3 > 0.0) {
+            dynamic_range_reason = cumulative_iip3_reason;
+        } else {
+            sfdr = (2.0 / 3.0) * (cumulative_iip3 - noise_floor);
+            dr3 = sfdr;
+        }
+
+        double dr2 = kNaN;
+        std::uint16_t dr2_reason = 0;
+        if (!has_bandwidth) {
+            dr2_reason = no_bandwidth_reason;
+        } else if (std::isnan(noise_floor)) {
+            dr2_reason = noise_floor_reason;
+        } else if (std::isnan(cumulative_iip2)) {
+            dr2_reason = cumulative_iip2_reason;
+        } else if (std::isinf(cumulative_iip2) && cumulative_iip2 > 0.0) {
+            dr2_reason = cumulative_iip2_reason;
+        } else {
+            dr2 = 0.5 * (cumulative_iip2 - noise_floor);
+        }
+
         out.cumulative_gain_dB.values[point] = cumulative_gain;
         out.cumulative_gain_dB.reasons[point] = cumulative_gain_reason;
         out.cumulative_nf_dB.values[point] = cumulative_nf;
         out.cumulative_nf_dB.reasons[point] = cumulative_nf_reason;
         out.cumulative_iip3_dBm.values[point] = cumulative_iip3;
         out.cumulative_iip3_dBm.reasons[point] = cumulative_iip3_reason;
+        out.cumulative_iip2_dBm.values[point] = cumulative_iip2;
+        out.cumulative_iip2_dBm.reasons[point] = cumulative_iip2_reason;
         out.level_dBm.values[point] = level;
         out.level_dBm.reasons[point] = level_reason;
         out.nf_share_percent.values[point] = share;
         out.nf_share_percent.reasons[point] = share_reason;
         out.p1db_headroom_dB.values[point] = headroom;
         out.p1db_headroom_dB.reasons[point] = headroom_reason;
+        out.noise_floor_dBm.values[point] = noise_floor;
+        out.noise_floor_dBm.reasons[point] = noise_floor_reason;
+        out.mds_dBm.values[point] = mds;
+        out.mds_dBm.reasons[point] = mds_reason;
+        out.sfdr_dB.values[point] = sfdr;
+        out.sfdr_dB.reasons[point] = dynamic_range_reason;
+        out.dr2_dB.values[point] = dr2;
+        out.dr2_dB.reasons[point] = dr2_reason;
+        out.dr3_dB.values[point] = dr3;
+        out.dr3_dB.reasons[point] = dynamic_range_reason;
+        out.oip3_out_dBm.values[point] = oip3_out;
+        out.oip3_out_dBm.reasons[point] = oip3_out_reason;
+        out.p1db_out_dBm.values[point] = p1db_out;
+        out.p1db_out_dBm.reasons[point] = p1db_out_reason;
 
         // Advance the cascade state.
         if (now_transmission) {
@@ -289,7 +418,8 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
 std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetPathHop> &hops,
                                                      std::optional<double> input_level_dBm,
                                                      std::string_view mode_name,
-                                                     RfBudgetReasonTable &reasons) {
+                                                     RfBudgetReasonTable &reasons,
+                                                     std::optional<double> bandwidth_Hz) {
     std::vector<RfBudgetStageResult> results;
     if (hops.empty())
         return results;
@@ -314,12 +444,21 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
         result.gain_dB = makeSeries(point_count);
         result.nf_dB = makeSeries(point_count);
         result.oip3_dBm = makeSeries(point_count);
+        result.oip2_dBm = makeSeries(point_count);
         result.cumulative_gain_dB = makeSeries(point_count);
         result.cumulative_nf_dB = makeSeries(point_count);
         result.cumulative_iip3_dBm = makeSeries(point_count);
+        result.cumulative_iip2_dBm = makeSeries(point_count);
         result.level_dBm = makeSeries(point_count);
         result.nf_share_percent = makeSeries(point_count);
         result.p1db_headroom_dB = makeSeries(point_count);
+        result.noise_floor_dBm = makeSeries(point_count);
+        result.mds_dBm = makeSeries(point_count);
+        result.sfdr_dB = makeSeries(point_count);
+        result.dr2_dB = makeSeries(point_count);
+        result.dr3_dB = makeSeries(point_count);
+        result.oip3_out_dBm = makeSeries(point_count);
+        result.p1db_out_dBm = makeSeries(point_count);
         if (hop.response) {
             result.stage = hop.response->stage;
             const std::size_t port = static_cast<std::size_t>(hop.output_port);
@@ -328,6 +467,7 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
             if (hop.output_port >= 0 && port < hop.response->nf_dB.size())
                 result.nf_dB = normalized(hop.response->nf_dB[port], point_count);
             result.oip3_dBm = normalized(hop.response->oip3_dBm, point_count);
+            result.oip2_dBm = normalized(hop.response->oip2_dBm, point_count);
         }
         results.push_back(std::move(result));
     }
@@ -335,8 +475,14 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
     const std::uint16_t no_level_reason =
         input_level_dBm ? 0
                         : reasons.add("Mode '" + std::string(mode_name) + "' has no input level.");
+    const std::uint16_t no_bandwidth_reason =
+        bandwidth_Hz
+            ? 0
+            : reasons.add("Mode '" + std::string(mode_name) +
+                          "' has no SNR bandwidth; MDS and dynamic range are not predicted.");
     for (std::size_t point = 0; point < point_count; ++point)
-        fillPoint(results, point, input_level_dBm, no_level_reason, reasons);
+        fillPoint(results, point, input_level_dBm, no_level_reason, bandwidth_Hz,
+                  no_bandwidth_reason, reasons);
     return results;
 }
 
@@ -359,8 +505,45 @@ void floorRfBudgetReadouts(std::vector<RfBudgetStageResult> &stages, RfBudgetRea
             blank(out.cumulative_nf_dB);
             blank(out.level_dBm);
             blank(out.p1db_headroom_dB);
+            blank(out.noise_floor_dBm);
+            blank(out.mds_dBm);
+            blank(out.sfdr_dB);
+            blank(out.dr2_dB);
+            blank(out.dr3_dB);
+            blank(out.oip3_out_dBm);
+            blank(out.p1db_out_dBm);
         }
     }
+}
+
+RfBudgetOutputFigures summarizeRfBudgetFigures(const RfBudgetCascade &cascade,
+                                               const ReceiverRequirementsConfig &config) {
+    RfBudgetOutputFigures figures;
+    if (cascade.stages.empty())
+        return figures;
+    const RfBudgetStageResult &last = cascade.stages.back();
+    const auto scan = [&](const RfBudgetSeries &series, RfBudgetFigureRange &range) {
+        const std::size_t count = std::min({series.values.size(), cascade.frequencies_Hz.size()});
+        for (std::size_t i = 0; i < count; ++i) {
+            const double frequency = cascade.frequencies_Hz[i];
+            const double value = series.values[i];
+            if (!std::isfinite(frequency) || frequency < config.band_start_Hz ||
+                frequency > config.band_stop_Hz || !std::isfinite(value))
+                continue;
+            if (!range.minimum || value < *range.minimum)
+                range.minimum = value;
+            if (!range.maximum || value > *range.maximum)
+                range.maximum = value;
+        }
+    };
+    scan(last.noise_floor_dBm, figures.noise_floor_dBm);
+    scan(last.mds_dBm, figures.mds_dBm);
+    scan(last.sfdr_dB, figures.sfdr_dB);
+    scan(last.dr2_dB, figures.dr2_dB);
+    scan(last.dr3_dB, figures.dr3_dB);
+    scan(last.oip3_out_dBm, figures.oip3_out_dBm);
+    scan(last.p1db_out_dBm, figures.p1db_out_dBm);
+    return figures;
 }
 
 namespace {
@@ -683,8 +866,11 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
                 RfBudgetCascade cascade;
                 cascade.output = output.name;
                 cascade.frequencies_Hz = state.grid;
+                const std::optional<double> bandwidth_Hz =
+                    state.config.snr ? std::optional<double>(state.config.snr->bandwidth_Hz)
+                                     : std::nullopt;
                 cascade.stages = cascadeRfBudgetPath(child_hops, state.input_level_dBm,
-                                                     state.mode_name, state.reasons);
+                                                     state.mode_name, state.reasons, bandwidth_Hz);
                 finalizeVerdict(cascade, state.config, state.reasons);
                 floorRfBudgetReadouts(cascade.stages, state.reasons);
                 state.cascades.push_back(std::move(cascade));

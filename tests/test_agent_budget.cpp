@@ -4,6 +4,8 @@
 
 #include "agent_api.h"
 #include "agent_host.h"
+#include "common.h"
+#include "nonlinear_model.h"
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 
@@ -210,6 +212,8 @@ TEST_CASE("budget_get reports verdicts per mode and output", "[agent_budget]") {
     CHECK(modes.at(0).at("status") == "budgeted");
     REQUIRE(modes.at(0).at("outputs").size() == 1);
     CHECK(modes.at(0).at("outputs").at(0).at("output") == "RX");
+    const auto &figures = modes.at(0).at("outputs").at(0).at("figures");
+    CHECK(figures.at("mds_dbm").at("min").is_null());
     const auto &verdict = modes.at(0).at("outputs").at(0).at("verdict");
     CHECK(verdict.at("overall") == "pass");
     CHECK(verdict.at("gain").at("status") == "pass");
@@ -248,6 +252,9 @@ TEST_CASE("budget_cascade pages per-frequency series", "[agent_budget]") {
     CHECK(stage.at("stage") == "LNA");
     CHECK(stage.at("gain_db").at("values").size() == 2);
     CHECK(stage.at("gain_db").at("reasons").size() == 2);
+    CHECK(stage.at("oip2_dbm").at("values").size() == 2);
+    CHECK(stage.at("cumulative_iip2_dbm").at("values").size() == 2);
+    CHECK(stage.at("mds_dbm").at("values").at(0).is_null());
     CHECK(first.structured.at("verdict").at("gain").at("status") == "pass");
     CHECK_FALSE(first.structured.at("reasons").empty());
 
@@ -528,4 +535,39 @@ TEST_CASE("budget_edit refuses a budget whose reply would not fit, and stores no
     CHECK(*fixture.host.rf_budget == stored);
     CHECK(fixture.commands.revision() == before);
     CHECK(fixture.host.checkpoint_begins == 0);
+}
+
+TEST_CASE("budget_get summarises figures of merit per output", "[agent_budget][figures]") {
+    ApiFixture fixture;
+    ReceiverRequirementsSet requirements = twoModeSet();
+    requirements.modes[0].config->snr = ReceiverSNRLimit{0.0, 1.0e6};
+    fixture.host.requirements = requirements;
+    fixture.host.rf_budget = stageBudget();
+
+    const auto result = fixture.call("budget_get");
+    REQUIRE_FALSE(result.is_error);
+    const auto &figures = result.structured.at("modes").at(0).at("outputs").at(0).at("figures");
+
+    // 14 dB gain, 3 dB NF, 30 dBm OIP3, and the 100 dBm scalar OIP2 at a 1 MHz bandwidth.
+    const double mds = 10.0 * std::log10(k * T) + 30.0 + 60.0 + 3.0;
+    const double sfdr = (2.0 / 3.0) * (16.0 - mds);
+    const double dr2 = 0.5 * (86.0 - mds);
+    const double p1db_out = NonlinearModel::outputLevelForCompression_dBm(30.0, 1.0);
+    CHECK(asNumber(figures.at("mds_dbm").at("min")) == Approx(mds).margin(1e-3));
+    CHECK(asNumber(figures.at("mds_dbm").at("max")) == Approx(mds).margin(1e-3));
+    CHECK(asNumber(figures.at("noise_floor_dbm").at("max")) == Approx(mds).margin(1e-3));
+    CHECK(asNumber(figures.at("sfdr_db").at("min")) == Approx(sfdr).margin(1e-3));
+    CHECK(asNumber(figures.at("dr3_db").at("min")) == Approx(sfdr).margin(1e-3));
+    CHECK(asNumber(figures.at("dr2_db").at("min")) == Approx(dr2).margin(1e-3));
+    CHECK(asNumber(figures.at("oip3_out_dbm").at("min")) == Approx(30.0).margin(1e-3));
+    CHECK(asNumber(figures.at("p1db_out_dbm").at("min")) == Approx(p1db_out).margin(1e-3));
+
+    const auto cascade =
+        fixture.call("budget_cascade", {{"mode_id", 1}, {"output", "RX"}, {"count", 1}});
+    REQUIRE_FALSE(cascade.is_error);
+    const auto &stage = cascade.structured.at("stages").at(0);
+    CHECK(asNumber(stage.at("mds_dbm").at("values").at(0)) == Approx(mds).margin(1e-3));
+    CHECK(asNumber(stage.at("sfdr_db").at("values").at(0)) == Approx(sfdr).margin(1e-3));
+    CHECK(asNumber(stage.at("dr2_db").at("values").at(0)) == Approx(dr2).margin(1e-3));
+    CHECK(asNumber(stage.at("p1db_out_dbm").at("values").at(0)) == Approx(p1db_out).margin(1e-3));
 }
