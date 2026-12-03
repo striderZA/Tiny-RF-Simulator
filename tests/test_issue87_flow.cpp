@@ -898,6 +898,16 @@ TEST_CASE("issue87 loader: out-of-range integer fields are rejected", "[issue87]
     REQUIRE(bad_port.error.code == FlowErrorCode::BadFieldType);
 }
 
+namespace {
+
+constexpr int kGenId = 100;
+constexpr int kAmpId = 101;
+constexpr int kAttenId = 102;
+constexpr int kAdcId = 200;
+constexpr int kPfbId = 201;
+
+} // namespace
+
 TEST_CASE("issue87 loader: checks and a measurement band load, and older flows still do",
           "[issue87][loader][checks]") {
     const auto loaded = LoadFlowFile(writeTempFlow("issue87_band_checks.flow.json", R"({
@@ -1157,12 +1167,6 @@ TEST_CASE("issue87 loader: a failure after a valid measurement still returns an 
 }
 
 namespace {
-
-constexpr int kGenId = 100;
-constexpr int kAmpId = 101;
-constexpr int kAttenId = 102;
-constexpr int kAdcId = 200;
-constexpr int kPfbId = 201;
 
 std::string fixture(const std::string &name) {
     return std::string(PROJECT_SOURCE_DIR) + "/tests/flows/" + name;
