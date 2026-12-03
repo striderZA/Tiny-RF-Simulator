@@ -560,7 +560,7 @@ ComponentLibraryCreateResult ComponentLibrary::createUserEntry(ComponentDefiniti
     return result;
 }
 
-void ComponentLibrary::loadFile(const std::string &filepath) {
+void ComponentLibrary::loadFile(const std::string &filepath, DefinitionSource source) {
     std::ifstream ifs(filepath);
     if (!ifs.is_open()) {
         LOG_WARN("ComponentLibrary: cannot open file: %s", filepath.c_str());
@@ -661,6 +661,7 @@ void ComponentLibrary::loadFile(const std::string &filepath) {
             return;
         }
 
+        def.source = source;
         m_definitions.push_back(std::move(def));
     } catch (const nlohmann::json::exception &e) {
         // Covers parse_error AND type_error (e.g. a required field present but
@@ -684,7 +685,7 @@ std::vector<const ComponentDefinition *> ComponentLibrary::all() const {
     return result;
 }
 
-void ComponentLibrary::scan(const std::string &directory) {
+void ComponentLibrary::scan(const std::string &directory, DefinitionSource source) {
     std::error_code ec;
     if (!fs::exists(directory, ec) || ec) {
         if (ec)
@@ -710,7 +711,7 @@ void ComponentLibrary::scan(const std::string &directory) {
             }
             std::error_code entry_ec;
             if (it->is_regular_file(entry_ec) && it->path().extension() == ".json") {
-                loadFile(it->path().string());
+                loadFile(it->path().string(), source);
             }
             if (entry_ec) {
                 LOG_WARN("ComponentLibrary: status error for %s: %s", it->path().string().c_str(),

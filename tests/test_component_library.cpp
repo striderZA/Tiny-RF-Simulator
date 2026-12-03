@@ -523,3 +523,32 @@ TEST_CASE("Built-in component library catalogue is complete and loadable", "[lib
     CHECK(library.byType("equalizer").size() == 4);
     CHECK(library.byType("adc").size() == 6);
 }
+TEST_CASE("ComponentLibrary records the definition source at scan", "[library][source]") {
+    // Valid amplifier definition written to a temp file, scanned with an
+    // explicit source; a second loadFile call with no source defaults to
+    // Global (the pre-existing behaviour for direct callers).
+    const std::string json = R"({
+        "schema_version": 1,
+        "type": "amplifier",
+        "part_number": "SOURCE-AMP-001",
+        "manufacturer": "Source Corp",
+        "parameters": {
+            "gain_dB": 20.0,
+            "nf_dB": 2.5,
+            "oip3_dBm": 30.0,
+            "p1db_dBm": 15.0
+        }
+    })";
+    const auto path = write_temp_json(json);
+
+    ComponentLibrary scanned;
+    scanned.scan(std::filesystem::path(path).parent_path().string(), DefinitionSource::Team);
+    REQUIRE(scanned.all().size() == 1);
+    CHECK(scanned.all().front()->source == DefinitionSource::Team);
+    CHECK(scanned.all().front()->source_path == path);
+
+    ComponentLibrary loaded;
+    loaded.loadFile(path);
+    REQUIRE(loaded.all().size() == 1);
+    CHECK(loaded.all().front()->source == DefinitionSource::Global);
+}

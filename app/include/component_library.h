@@ -37,6 +37,11 @@ std::string sanitizePathSegment(const std::string &s, const std::string &fallbac
 std::optional<std::filesystem::path> dataFileCopyDestination(const std::string &dest_dir,
                                                              const std::string &name);
 
+// Where a definition was loaded from, recorded at scan/load time by
+// ComponentLibrary. Deletion and editing are allowed only for the
+// user-writable sources (Project, Global); Team and Built-in are read-only.
+enum class DefinitionSource { BuiltIn, Global, Team, Project };
+
 struct ComponentDefinition {
     int schema_version;
     std::string type;        // "amplifier"
@@ -46,7 +51,8 @@ struct ComponentDefinition {
     nlohmann::json parameters;
     nlohmann::json test_conditions;
     std::string notes;
-    std::string source_path; // filesystem path for diagnostics
+    std::string source_path;                            // filesystem path for diagnostics
+    DefinitionSource source = DefinitionSource::Global; // set by loadFile/scan
     std::vector<DataFileRef> data_files;
     std::vector<ValidationIssue> issues;
 };
@@ -68,9 +74,9 @@ std::optional<std::filesystem::path> componentDataFilePath(const ComponentDefini
 
 class ComponentLibrary {
   public:
-    void loadFile(const std::string &filepath);
+    void loadFile(const std::string &filepath, DefinitionSource source = DefinitionSource::Global);
     std::vector<const ComponentDefinition *> all() const;
-    void scan(const std::string &directory);
+    void scan(const std::string &directory, DefinitionSource source = DefinitionSource::Global);
     std::vector<const ComponentDefinition *> byType(const std::string &type) const;
     // `component_id` reuses an existing component id (in-place replacement); nullopt reserves
     // a fresh one from the runtime.
