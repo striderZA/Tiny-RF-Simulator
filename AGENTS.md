@@ -230,6 +230,7 @@ Link to the owning document instead of restating its rules or commands on anothe
 - [agent/AGENTS.md](agent/AGENTS.md) — Agent protocol framing, shared errors, and agent-domain boundaries
 - [docs/AGENTS.md](docs/AGENTS.md) — User documentation base: plain-Markdown page contract, vanilla-syntax rule, README index, broken-link gate
 - [scripts/AGENTS.md](scripts/AGENTS.md) — Release, changelog, format, docs-link, and release-archive verification scripts and the rules that bind them
+- [tools/AGENTS.md](tools/AGENTS.md) — rf-component-library migration/generation tooling (`gen_library_json.py`, `migrate_layout.py`): per-part JSON definitions, filename normalisation, per-category staging
 
 <!-- OPENWIKI:START -->
 
