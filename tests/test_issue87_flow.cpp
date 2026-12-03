@@ -323,14 +323,128 @@ TEST_CASE("issue87 metrics: both metrics reject malformed noise identically",
     REQUIRE(parsed["rows"][0]["metrics"]["101:0:power_dBm"]["value"].is_null());
 }
 
-TEST_CASE("issue87 metrics: the registry exposes the four built-ins", "[issue87][metrics]") {
+TEST_CASE("issue87 metrics: the registry exposes the original built-ins", "[issue87][metrics]") {
     const auto names = MetricRegistry::instance().names();
-    REQUIRE(names.size() == 4);
+    REQUIRE(names.size() >= 4);
     REQUIRE(MetricRegistry::instance().find("power_dBm") != nullptr);
     REQUIRE(MetricRegistry::instance().find("peak_power_dBm") != nullptr);
     REQUIRE(MetricRegistry::instance().find("peak_freq_Hz") != nullptr);
     REQUIRE(MetricRegistry::instance().find("noise_floor_dBm_per_Hz") != nullptr);
     REQUIRE(MetricRegistry::instance().find("no_such_metric") == nullptr);
+}
+
+TEST_CASE("issue87 metrics: the registry exposes the eight built-ins", "[issue87][metrics]") {
+    REQUIRE(MetricRegistry::instance().names() ==
+            std::vector<std::string>{"in_band_noise_dBm", "integrated_power_dBm",
+                                     "noise_floor_dBm_per_Hz", "peak_freq_Hz", "peak_power_dBm",
+                                     "peak_to_noise_dB", "power_dBm", "snr_dB"});
+}
+
+TEST_CASE("issue87 metrics: integrated power without a band is total power", "[issue87][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {1e9, 1.1e9};
+    spec.tones = {{1e9, -30.0, 0.0}};
+    spec.noise_total_W = {4.0e-21, 4.0e-21};
+
+    const MetricDefinition *integrated = metric("integrated_power_dBm");
+    const MetricDefinition *total = metric("power_dBm");
+    REQUIRE(integrated != nullptr);
+    REQUIRE(total != nullptr);
+    REQUIRE(integrated->acceptsBand());
+    REQUIRE(integrated->compute(spec) == Approx(total->compute(spec)).margin(1e-9));
+}
+
+TEST_CASE("issue87 metrics: in-band noise integrates only the bin centres inside the band",
+          "[issue87][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {1e9, 1.1e9, 1.2e9}; // 1e8 Hz bins
+    spec.noise_total_W = {4.0e-21, 4.0e-21, 4.0e-21};
+
+    const MetricDefinition *def = metric("in_band_noise_dBm");
+    REQUIRE(def != nullptr);
+    REQUIRE(def->acceptsBand());
+    // Whole grid: 3 * 4e-21 * 1e8 = 1.2e-12 W -> -89.20819 dBm.
+    REQUIRE(def->compute(spec) == Approx(-89.20819).margin(1e-4));
+    // Only the middle bin: 4e-13 W -> -93.97940 dBm.
+    REQUIRE(def->compute_band(spec, 1.05e9, 1.15e9) == Approx(-93.97940).margin(1e-4));
+    // A band with no bin centre inside contributes nothing: a silent -inf.
+    const double empty = def->compute_band(spec, 1.25e9, 1.35e9);
+    REQUIRE(std::isinf(empty));
+    REQUIRE(empty < 0.0);
+}
+
+TEST_CASE("issue87 metrics: integrated power adds tones and noise inside the band",
+          "[issue87][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {1e9, 1.1e9, 1.2e9};
+    spec.tones = {{1.1e9, -10.0, 0.0}}; // 1e-4 W
+    spec.noise_total_W = {4.0e-21, 4.0e-21, 4.0e-21};
+
+    const MetricDefinition *def = metric("integrated_power_dBm");
+    REQUIRE(def != nullptr);
+    // -10 dBm plus 4e-13 W of noise in the one in-band bin.
+    REQUIRE(def->compute_band(spec, 1.05e9, 1.15e9) == Approx(-9.99999826).margin(1e-6));
+    // A band that holds only noise reads the noise power.
+    REQUIRE(def->compute_band(spec, 1.15e9, 1.25e9) == Approx(-93.97940).margin(1e-4));
+}
+
+TEST_CASE("issue87 metrics: peak-to-noise reads the strongest in-band tone over in-band noise",
+          "[issue87][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {1e9, 1.1e9, 1.2e9};
+    spec.tones = {{1.1e9, -10.0, 0.0}};
+    spec.noise_total_W = {4.0e-21, 4.0e-21, 4.0e-21};
+
+    const MetricDefinition *def = metric("peak_to_noise_dB");
+    REQUIRE(def != nullptr);
+    REQUIRE(def->acceptsBand());
+    // Whole grid: -10 - (-89.20819) = 79.20819 dB.
+    REQUIRE(def->compute(spec) == Approx(79.20819).margin(1e-4));
+    // One bin: -10 - (-93.9794) = 83.9794 dB.
+    REQUIRE(def->compute_band(spec, 1.05e9, 1.15e9) == Approx(83.9794).margin(1e-4));
+    // A band without the tone has no peak to compare.
+    REQUIRE(std::isnan(def->compute_band(spec, 1.15e9, 1.25e9)));
+}
+
+TEST_CASE("issue87 metrics: SNR is the strongest tone over integrated noise in the grid",
+          "[issue87][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {1e9, 1.1e9, 1.2e9};
+    spec.tones = {{1.0e9, -30.0, 0.0}, {1.1e9, -10.0, 0.0}};
+    spec.noise_total_W = {4.0e-21, 4.0e-21, 4.0e-21};
+
+    const MetricDefinition *def = metric("snr_dB");
+    REQUIRE(def != nullptr);
+    REQUIRE_FALSE(def->acceptsBand());
+    REQUIRE(def->unit == "dB");
+    // -10 dBm peak over 1.2e-12 W (-89.20819 dBm) of noise.
+    REQUIRE(def->compute(spec) == Approx(79.20819).margin(1e-4));
+
+    // No tones: nothing to compare the noise against.
+    Spectrum no_tones;
+    no_tones.frequencies = spec.frequencies;
+    no_tones.noise_total_W = spec.noise_total_W;
+    REQUIRE(std::isnan(def->compute(no_tones)));
+
+    // Zero noise makes the ratio infinite, which is a valid reading.
+    Spectrum no_noise = spec;
+    no_noise.noise_total_W = {0.0, 0.0, 0.0};
+    const double infinite = def->compute(no_noise);
+    REQUIRE(std::isinf(infinite));
+    REQUIRE(infinite > 0.0);
+}
+
+TEST_CASE("issue87 metrics: a negative noise density makes the band metrics uncomputable",
+          "[issue87][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {1e9, 1.1e9};
+    spec.tones = {{1e9, -10.0, 0.0}};
+    spec.noise_total_W = {-1.0e-21, 4.0e-21};
+
+    REQUIRE(std::isnan(metric("in_band_noise_dBm")->compute(spec)));
+    REQUIRE(std::isnan(metric("integrated_power_dBm")->compute(spec)));
+    REQUIRE(std::isnan(metric("peak_to_noise_dB")->compute(spec)));
+    REQUIRE(std::isnan(metric("snr_dB")->compute(spec)));
 }
 
 TEST_CASE("issue87 json: a finite metric is a JSON number with valid=true", "[issue87][json]") {
