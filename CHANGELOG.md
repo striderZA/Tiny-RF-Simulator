@@ -22,6 +22,8 @@
 
 ### Fixed
 
+- **Settings window fits its content at any UI font size** — the window now auto-fits its height to its content at a fixed width, so the font controls and preview stay above the fold with no scrollbar at the largest size on every platform.
+
 - **Agent server explains why a client was dropped** — a client that does not send its hello before the deadline now receives an `AUTH_TIMEOUT` JSON-RPC error before the connection closes, instead of a silent drop, and a failed agent listener logs the exception detail rather than only the generic status.
 
 - **Ideal Equalizer no longer gains above its reference** — the ideal gain profile clamps at the reference gain: with a positive slope, the curve above the reference frequency now flattens at the reference instead of climbing above it, so the equalizer only ever attenuates relative to its reference point. The slope stays visible below the reference frequency, negative slopes are unchanged, and the per-bin noise follows the same clamped profile.
