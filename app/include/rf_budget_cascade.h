@@ -22,9 +22,11 @@ struct RfBudgetStageResult {
     RfBudgetSeries gain_dB;
     RfBudgetSeries nf_dB;
     RfBudgetSeries oip3_dBm;
+    RfBudgetSeries oip2_dBm;
     RfBudgetSeries cumulative_gain_dB;
     RfBudgetSeries cumulative_nf_dB;
     RfBudgetSeries cumulative_iip3_dBm; // input-referred
+    RfBudgetSeries cumulative_iip2_dBm; // input-referred, reciprocal square-root sum
     RfBudgetSeries level_dBm;
     RfBudgetSeries nf_share_percent;
     RfBudgetSeries p1db_headroom_dB;
@@ -39,10 +41,10 @@ struct RfBudgetPathHop {
 
 // Friis, reciprocal IIP3, level, NF share, and headroom per point, in hop order. `mode_name`
 // names the mode in the missing-input-level reason; `reasons` interns every refusal sentence.
-std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetPathHop> &hops,
-                                                     std::optional<double> input_level_dBm,
-                                                     std::string_view mode_name,
-                                                     RfBudgetReasonTable &reasons);
+std::vector<RfBudgetStageResult>
+cascadeRfBudgetPath(const std::vector<RfBudgetPathHop> &hops, std::optional<double> input_level_dBm,
+                    std::string_view mode_name, RfBudgetReasonTable &reasons,
+                    std::optional<double> bandwidth_Hz = std::nullopt);
 
 // Blanks the readouts of each point whose finite cumulative gain is below the Network Analyzer's
 // -100 dB floor: cumulative gain, cumulative NF, level, and headroom. A value that is already
