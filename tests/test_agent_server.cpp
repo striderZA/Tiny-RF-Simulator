@@ -261,6 +261,8 @@ TEST_CASE("bad first lines close silently", "[agent_server]") {
         auto client = TestBridgeClient::connect(scratch.endpoint(), &error);
         REQUIRE(client.has_value());
         REQUIRE(client->sendRawLine("GET / HTTP/1.1"));
+        // A pre-auth framing failure closes silently; only the hello deadline sends AUTH_TIMEOUT.
+        CHECK(client->receive(std::chrono::milliseconds{200}) == std::nullopt);
         CHECK(client->readStatus(error, 2s) == AgentReadStatus::Closed);
         server.stop();
     }
@@ -373,7 +375,8 @@ TEST_CASE("catalog mismatch is answered and then closed", "[agent_server]") {
     server.stop();
 }
 
-TEST_CASE("a client that never says hello is closed after the configured timeout",
+TEST_CASE("a client that never says hello is sent AUTH_TIMEOUT and closed after the configured "
+          "timeout",
           "[agent_server]") {
     ScratchDirectory_test_agent_server scratch;
     TestExecutor executor;
@@ -385,6 +388,11 @@ TEST_CASE("a client that never says hello is closed after the configured timeout
     REQUIRE(server.start(&error));
     auto client = TestBridgeClient::connect(scratch.endpoint(), &error);
     REQUIRE(client.has_value());
+    const auto timeout_error = client->receive(2s);
+    REQUIRE(timeout_error.has_value());
+    REQUIRE(timeout_error->contains("error"));
+    CHECK(timeout_error->at("id").is_null());
+    CHECK(timeout_error->at("error").at("data").value("code", "") == "AUTH_TIMEOUT");
     CHECK(client->readStatus(error, 2s) == AgentReadStatus::Closed);
     server.stop();
 }

@@ -32,6 +32,7 @@ target_link_libraries(agent_api
     PUBLIC
         simulator::agent_protocol
         simulator::editor_services
+        simulator::logging_core
         simulator::network_analyzer_engine
         simulator::spectrum_analyzer_engine
         simulator::power_meter_engine
