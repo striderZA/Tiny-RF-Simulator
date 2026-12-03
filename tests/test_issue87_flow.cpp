@@ -898,6 +898,141 @@ TEST_CASE("issue87 loader: out-of-range integer fields are rejected", "[issue87]
     REQUIRE(bad_port.error.code == FlowErrorCode::BadFieldType);
 }
 
+TEST_CASE("issue87 loader: checks and a measurement band load, and older flows still do",
+          "[issue87][loader][checks]") {
+    const auto loaded = LoadFlowFile(writeTempFlow("issue87_band_checks.flow.json", R"({
+        "version": 1,
+        "measure": [
+            {"component": 101, "port": 0, "metric": "in_band_noise_dBm",
+             "band_start_Hz": 1.0e9, "band_stop_Hz": 2.0e9}
+        ],
+        "checks": [
+            {"metric_ref": "101:0:in_band_noise_dBm", "max": -100.0},
+            {"metric_ref": "101:0:in_band_noise_dBm", "min": -110.0, "max": -90.0}
+        ]
+    })"));
+    REQUIRE_FALSE(loaded.ok);
+    REQUIRE(loaded.error.code == FlowErrorCode::DuplicateCheckTarget);
+
+    const auto valid = LoadFlowFile(writeTempFlow("issue87_band_check.flow.json", R"({
+        "version": 1,
+        "measure": [
+            {"component": 101, "port": 0, "metric": "in_band_noise_dBm",
+             "band_start_Hz": 1.0e9, "band_stop_Hz": 2.0e9}
+        ],
+        "checks": [
+            {"metric_ref": "101:0:in_band_noise_dBm", "min": -110.0, "max": -90.0}
+        ]
+    })"));
+    REQUIRE(valid.ok);
+    REQUIRE(valid.spec.measure[0].has_band);
+    REQUIRE(valid.spec.measure[0].band_start_Hz == 1.0e9);
+    REQUIRE(valid.spec.measure[0].band_stop_Hz == 2.0e9);
+    REQUIRE(valid.spec.checks.size() == 1);
+    REQUIRE(valid.spec.checks[0].metric_ref == "101:0:in_band_noise_dBm");
+    REQUIRE(valid.spec.checks[0].has_min);
+    REQUIRE(valid.spec.checks[0].min == -110.0);
+    REQUIRE(valid.spec.checks[0].has_max);
+    REQUIRE(valid.spec.checks[0].max == -90.0);
+
+    // A flow written before checks existed has neither section and is unchanged.
+    const auto legacy = LoadFlowFile(writeTempFlow("issue87_checked_legacy.flow.json", R"({
+        "version": 1,
+        "measure": [{"component": 101, "port": 0, "metric": "power_dBm"}]
+    })"));
+    REQUIRE(legacy.ok);
+    REQUIRE(legacy.spec.checks.empty());
+    REQUIRE_FALSE(legacy.spec.measure[0].has_band);
+}
+
+TEST_CASE("issue87 loader: malformed checks and bands are refused", "[issue87][loader][checks]") {
+    const auto missing_min_max = LoadFlowFile(
+        writeTempFlow("issue87_check_empty.flow.json",
+                      R"({"version": 1, "measure": [{"component": 1, "metric": "power_dBm"}],
+            "checks": [{"metric_ref": "1:0:power_dBm"}]})"));
+    REQUIRE_FALSE(missing_min_max.ok);
+    REQUIRE(missing_min_max.error.code == FlowErrorCode::InvalidCheckLimits);
+
+    const auto inverted = LoadFlowFile(
+        writeTempFlow("issue87_check_inverted.flow.json",
+                      R"({"version": 1, "measure": [{"component": 1, "metric": "power_dBm"}],
+            "checks": [{"metric_ref": "1:0:power_dBm", "min": 5, "max": 1}]})"));
+    REQUIRE_FALSE(inverted.ok);
+    REQUIRE(inverted.error.code == FlowErrorCode::InvalidCheckLimits);
+
+    const auto bad_type = LoadFlowFile(
+        writeTempFlow("issue87_check_type.flow.json",
+                      R"({"version": 1, "measure": [{"component": 1, "metric": "power_dBm"}],
+            "checks": [{"metric_ref": 7, "min": 1}]})"));
+    REQUIRE_FALSE(bad_type.ok);
+    REQUIRE(bad_type.error.code == FlowErrorCode::BadFieldType);
+
+    const auto half_band = LoadFlowFile(
+        writeTempFlow("issue87_band_half.flow.json",
+                      R"({"version": 1, "measure": [{"component": 1, "metric": "in_band_noise_dBm",
+            "band_start_Hz": 1e9}]})"));
+    REQUIRE_FALSE(half_band.ok);
+    REQUIRE(half_band.error.code == FlowErrorCode::InvalidBand);
+
+    const auto inverted_band = LoadFlowFile(
+        writeTempFlow("issue87_band_inverted.flow.json",
+                      R"({"version": 1, "measure": [{"component": 1, "metric": "in_band_noise_dBm",
+            "band_start_Hz": 2e9, "band_stop_Hz": 1e9}]})"));
+    REQUIRE_FALSE(inverted_band.ok);
+    REQUIRE(inverted_band.error.code == FlowErrorCode::InvalidBand);
+
+    const auto band_on_plain_metric = LoadFlowFile(
+        writeTempFlow("issue87_band_plain.flow.json",
+                      R"({"version": 1, "measure": [{"component": 1, "metric": "power_dBm",
+            "band_start_Hz": 1e9, "band_stop_Hz": 2e9}]})"));
+    REQUIRE_FALSE(band_on_plain_metric.ok);
+    REQUIRE(band_on_plain_metric.error.code == FlowErrorCode::InvalidBand);
+}
+
+TEST_CASE("issue87 validation: checks must name a measurement and need a finite range",
+          "[issue87][checks]") {
+    NodeGraphEngine graph;
+    AmplifierEngine amp(kAmpId, graph);
+    std::vector<IComponentEngine *> comps{&amp};
+
+    FlowSpec spec;
+    spec.measure.push_back(Measurement{kAmpId, 0, "power_dBm"});
+    const auto issues = [&](const Check &check) {
+        FlowSpec candidate = spec;
+        candidate.checks.push_back(check);
+        return ValidateFlow(candidate, comps);
+    };
+
+    Check unknown;
+    unknown.metric_ref = metricRef(kAmpId, 1, "power_dBm");
+    unknown.has_min = true;
+    unknown.min = 0.0;
+    REQUIRE(issues(unknown).front().code == FlowErrorCode::UnknownCheckTarget);
+
+    Check empty;
+    empty.metric_ref = metricRef(kAmpId, 0, "power_dBm");
+    REQUIRE(issues(empty).front().code == FlowErrorCode::InvalidCheckLimits);
+
+    Check inverted;
+    inverted.metric_ref = metricRef(kAmpId, 0, "power_dBm");
+    inverted.has_min = true;
+    inverted.min = 5.0;
+    inverted.has_max = true;
+    inverted.max = 1.0;
+    REQUIRE(issues(inverted).front().code == FlowErrorCode::InvalidCheckLimits);
+
+    Check valid;
+    valid.metric_ref = metricRef(kAmpId, 0, "power_dBm");
+    valid.has_min = true;
+    valid.min = 0.0;
+    REQUIRE(issues(valid).empty());
+
+    // A band on a metric that does not take one is refused by the same pass.
+    FlowSpec banded;
+    banded.measure.push_back(Measurement{kAmpId, 0, "snr_dB", true, 1e9, 2e9});
+    REQUIRE(ValidateFlow(banded, comps).front().code == FlowErrorCode::InvalidBand);
+}
+
 TEST_CASE("issue87 runner: dangling links do not create a false cycle", "[issue87][runner]") {
     NodeGraphEngine graph;
     AmplifierEngine downstream(101, graph);
