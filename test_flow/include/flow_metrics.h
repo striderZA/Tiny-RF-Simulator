@@ -20,6 +20,11 @@ struct MetricDefinition {
     // Value of the metric for `spec`. Returns NaN when the metric is not
     // computable, and may return -inf for a well-formed but silent spectrum.
     std::function<double(const Spectrum &)> compute;
+    // Band-limited variant over [start_Hz, stop_Hz], inclusive. Null for a metric
+    // that ignores a band; `acceptsBand()` reports which.
+    std::function<double(const Spectrum &, double start_Hz, double stop_Hz)> compute_band;
+
+    bool acceptsBand() const { return static_cast<bool>(compute_band); }
 };
 
 // Name -> metric. Adding a metric is one function in flow_metrics.cpp plus one
