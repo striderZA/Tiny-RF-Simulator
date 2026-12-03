@@ -62,6 +62,16 @@ struct ComponentDefinition {
 
 enum class ComponentLibraryCreateStatus { Created, InvalidDefinition, AlreadyExists, IoError };
 
+// Removal of a user-owned library entry from disk and the index. Team and
+// Built-in rows are read-only; anything outside the caller's writable roots
+// is refused before any file is touched.
+enum class ComponentLibraryDeleteStatus { Deleted, NotDeletable, IoError };
+
+struct ComponentLibraryDeleteResult {
+    ComponentLibraryDeleteStatus status = ComponentLibraryDeleteStatus::IoError;
+    std::string message; // refusal reason or IO error
+};
+
 struct ComponentLibraryCreateResult {
     ComponentLibraryCreateStatus status = ComponentLibraryCreateStatus::IoError;
     std::filesystem::path path;
@@ -97,6 +107,15 @@ class ComponentLibrary {
     // Validates and atomically creates a new JSON-only user-library entry, then indexes it live.
     ComponentLibraryCreateResult createUserEntry(ComponentDefinition definition,
                                                  const std::filesystem::path &library_root);
+
+    // Deletes a user-owned definition's data files and JSON from disk and drops it from the
+    // index. `writable_roots` are absolute roots the caller vouches are user-writable (the
+    // Project and Global library roots). Refuses with NotDeletable — deleting nothing — when
+    // the definition's source is not Project or Global, its source_path is outside every
+    // writable root, or any declared data file resolves outside the root containing its JSON.
+    ComponentLibraryDeleteResult
+    removeEntry(const ComponentDefinition &def,
+                const std::vector<std::filesystem::path> &writable_roots);
 
   private:
     // Appends `def` to m_definitions, marking it shadowed when an identical

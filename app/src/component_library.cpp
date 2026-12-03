@@ -372,6 +372,77 @@ void ComponentLibrary::upsert(const ComponentDefinition &def) {
     }
     insertShadowAware(ComponentDefinition(def));
 }
+
+ComponentLibraryDeleteResult
+ComponentLibrary::removeEntry(const ComponentDefinition &def,
+                              const std::vector<fs::path> &writable_roots) {
+    const auto refuse = [](std::string reason) {
+        ComponentLibraryDeleteResult result;
+        result.status = ComponentLibraryDeleteStatus::NotDeletable;
+        result.message = std::move(reason);
+        LOG_WARN("ComponentLibrary: delete refused: %s", result.message.c_str());
+        return result;
+    };
+
+    if (def.source != DefinitionSource::Project && def.source != DefinitionSource::Global)
+        return refuse("this part's source root is read-only (Team and Built-in parts cannot "
+                      "be deleted)");
+    if (def.source_path.empty())
+        return refuse("the part has no source file on disk");
+
+    // The JSON must sit inside one of the writable roots. A `..`-carrying
+    // path cannot match a canonical root prefix, so traversal is refused here too.
+    const fs::path json_path(def.source_path);
+    const fs::path *containing_root = nullptr;
+    for (const auto &root : writable_roots) {
+        if (pathWithinRoot(root, json_path)) {
+            containing_root = &root;
+            break;
+        }
+    }
+    if (!containing_root)
+        return refuse("the part's file lies outside the user-writable library roots");
+
+    // Collect every deletion target before touching the disk, so a refusal
+    // never leaves a partial deletion behind. Data files resolve and are
+    // contained exactly as instantiate() resolves them, against the JSON's
+    // own directory.
+    const fs::path json_dir = json_path.parent_path();
+    std::vector<fs::path> targets;
+    targets.reserve(def.data_files.size() + 1);
+    for (const DataFileRef &ref : def.data_files) {
+        const auto resolved = resolveDataFilePath(json_dir, ref.path);
+        if (!resolved)
+            return refuse("data file '" + ref.path +
+                          "' does not resolve inside the part's "
+                          "directory");
+        targets.push_back(*resolved);
+    }
+    targets.push_back(json_path);
+
+    for (const auto &target : targets) {
+        std::error_code ec;
+        fs::remove(target, ec);
+        if (ec)
+            LOG_WARN("ComponentLibrary: could not remove %s: %s", target.string().c_str(),
+                     ec.message().c_str());
+    }
+
+    // Drop the index entry only after the disk work; a failed JSON removal leaves
+    // the row in place so the user can retry.
+    const std::string stored_path = json_path.string();
+    for (auto it = m_definitions.begin(); it != m_definitions.end(); ++it) {
+        if (it->source_path == stored_path) {
+            m_definitions.erase(it);
+            break;
+        }
+    }
+
+    ComponentLibraryDeleteResult result;
+    result.status = ComponentLibraryDeleteStatus::Deleted;
+    return result;
+}
+
 ComponentLibraryCreateResult ComponentLibrary::createUserEntry(ComponentDefinition definition,
                                                                const fs::path &library_root) {
     ComponentLibraryCreateResult result;
