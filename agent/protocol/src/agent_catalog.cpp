@@ -489,8 +489,9 @@ Json testFlowRunSuccessSchema() {
                             {"conditions", "metrics"});
     return objectSchema(properties({{"epoch", integerSchema("Current circuit epoch.", 0)},
                                     {"row_count", integerSchema("Rows in the sweep.", 1, 1000)},
-                                    {"rows", arraySchema(std::move(row), 1, 1000)}}),
-                        {"epoch", "row_count", "rows"});
+                                    {"rows", arraySchema(std::move(row), 1, 1000)},
+                                    {"check_summary", std::move(summary)}}),
+                        {"epoch", "row_count", "rows", "check_summary"});
 }
 
 Json iip3InputSchema() {
