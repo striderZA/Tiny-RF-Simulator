@@ -23,6 +23,7 @@ using OrderedJson = nlohmann::ordered_json;
 
 constexpr std::size_t kMaxConditions = 4;
 constexpr std::size_t kMaxMeasurements = 8;
+constexpr std::size_t kMaxChecks = 16;
 constexpr std::uint64_t kMaxRows = 1000;
 constexpr const char *kLatchHint = "reload the project before running flows again";
 
@@ -111,12 +112,32 @@ Condition parseCondition(const OrderedJson &item, std::size_t index) {
 
 Measurement parseMeasurement(const OrderedJson &item, std::size_t index) {
     const std::string base = "/measure/" + std::to_string(index);
-    checkKeys(item, base, {"component", "port", "metric"});
+    checkKeys(item, base, {"component", "port", "metric", "band_start_Hz", "band_stop_Hz"});
     Measurement measurement;
     measurement.component = requiredIndex(item, base, "component");
     measurement.port = requiredIndex(item, base, "port");
     measurement.metric = requiredString(item, base, "metric");
     return measurement;
+}
+
+Check parseCheck(const OrderedJson &item, std::size_t index) {
+    const std::string base = "/checks/" + std::to_string(index);
+    checkKeys(item, base, {"metric_ref", "min", "max"});
+    Check check;
+    check.metric_ref = requiredString(item, base, "metric_ref");
+    if (item.contains("min") && !item.at("min").is_null()) {
+        check.min = finiteNumber(item.at("min"), base + "/min");
+        check.has_min = true;
+    }
+    if (item.contains("max") && !item.at("max").is_null()) {
+        check.max = finiteNumber(item.at("max"), base + "/max");
+        check.has_max = true;
+    }
+    if (!check.has_min && !check.has_max)
+        invalid(base, "give 'min', 'max', or both");
+    if (check.has_min && check.has_max && check.min > check.max)
+        invalid(base + "/min", "expected 'min' not to exceed 'max'");
+    return check;
 }
 
 // Rows the sweep produces: the product of the value counts, so no conditions give one row. The
@@ -144,6 +165,10 @@ AgentErrorCode agentCodeFor(FlowErrorCode code) {
     case FlowErrorCode::EmptyMeasurement:
     case FlowErrorCode::DuplicateConditionTarget:
     case FlowErrorCode::DuplicateMeasurement:
+    case FlowErrorCode::UnknownCheckTarget:
+    case FlowErrorCode::DuplicateCheckTarget:
+    case FlowErrorCode::InvalidCheckLimits:
+    case FlowErrorCode::InvalidBand:
     case FlowErrorCode::FileUnreadable:
     case FlowErrorCode::InvalidJson:
     case FlowErrorCode::UnsupportedVersion:
@@ -172,7 +197,39 @@ Json encodeRow(const FlowRow &row) {
                            {"value", agentNumber(sample.value)},
                            {"unit", sample.unit},
                            {"valid", sample.valid}});
-    return {{"conditions", std::move(conditions)}, {"metrics", std::move(metrics)}};
+    Json checks = Json::array();
+    for (const CheckResult &check : row.checks) {
+        Json entry{{"metric_ref", check.metric_ref},
+                   {"value", agentNumber(check.value)},
+                   {"unit", check.unit},
+                   {"valid", check.valid},
+                   {"passed", check.passed}};
+        if (check.has_min)
+            entry["min"] = check.min;
+        if (check.has_max)
+            entry["max"] = check.max;
+        checks.push_back(std::move(entry));
+    }
+    const CheckResult *failure = row.firstFailedCheck();
+    return {{"conditions", std::move(conditions)},
+            {"metrics", std::move(metrics)},
+            {"checks", std::move(checks)},
+            {"passed", row.hasChecks() ? Json(row.passed()) : Json(nullptr)},
+            {"first_failure", failure ? Json(failure->metric_ref) : Json(nullptr)}};
+}
+
+Json encodeCheckSummary(const FlowResult &result) {
+    std::size_t passed = 0;
+    std::size_t failed = 0;
+    for (const FlowRow &row : result.rows) {
+        for (const CheckResult &check : row.checks) {
+            if (check.passed)
+                ++passed;
+            else
+                ++failed;
+        }
+    }
+    return Json{{"passed", passed}, {"failed", failed}};
 }
 
 Json encodeRows(const FlowResult &result) {
@@ -187,7 +244,7 @@ parseTestFlowRequest(const AgentCall &call, std::uint64_t epoch,
                      const std::string &last_replacement_cause,
                      const std::vector<std::string> &undone_summaries,
                      const std::string &flow_latch_message, FlowSpec &spec) {
-    AgentArgs args(call.arguments, {"epoch", "conditions", "measure"});
+    AgentArgs args(call.arguments, {"epoch", "conditions", "measure", "checks"});
     const std::uint64_t sent_epoch = args.requiredUInt64("epoch");
     if (sent_epoch != epoch)
         return staleMeasurementEpochError(epoch, last_replacement_cause, undone_summaries);
@@ -215,6 +272,17 @@ parseTestFlowRequest(const AgentCall &call, std::uint64_t epoch,
     for (std::size_t index = 0; index < measure_list.size(); ++index)
         measurements.push_back(parseMeasurement(measure_list[index], index));
 
+    std::vector<Check> checks;
+    if (call.arguments.contains("checks") && !call.arguments.at("checks").is_null()) {
+        const OrderedJson &list = call.arguments.at("checks");
+        if (!list.is_array())
+            invalid("/checks", "expected an array");
+        if (list.size() > kMaxChecks)
+            invalid("/checks", "give at most 16 checks");
+        for (std::size_t index = 0; index < list.size(); ++index)
+            checks.push_back(parseCheck(list[index], index));
+    }
+
     for (std::size_t later = 1; later < conditions.size(); ++later)
         for (std::size_t earlier = 0; earlier < later; ++earlier)
             if (conditions[earlier].component == conditions[later].component &&
@@ -228,6 +296,11 @@ parseTestFlowRequest(const AgentCall &call, std::uint64_t epoch,
                 measurements[earlier].metric == measurements[later].metric)
                 invalid("/measure/" + std::to_string(later),
                         "two measurements read the same metric on the same port");
+    for (std::size_t later = 1; later < checks.size(); ++later)
+        for (std::size_t earlier = 0; earlier < later; ++earlier)
+            if (checks[earlier].metric_ref == checks[later].metric_ref)
+                invalid("/checks/" + std::to_string(later),
+                        "two checks limit the same measurement");
 
     const std::uint64_t rows = rowCountOf(conditions);
     if (rows > kMaxRows) {
@@ -238,7 +311,7 @@ parseTestFlowRequest(const AgentCall &call, std::uint64_t epoch,
         fail(std::move(error));
     }
 
-    spec = FlowSpec{1, "agent", std::move(conditions), std::move(measurements)};
+    spec = FlowSpec{1, "agent", std::move(conditions), std::move(measurements), std::move(checks)};
     return std::nullopt;
 }
 
@@ -359,8 +432,10 @@ class AgentTestFlowRunTask final : public IAgentCallTask {
 
         AgentToolResult reply;
         Json rows = encoded_rows ? std::move(*encoded_rows) : encodeRows(result);
-        reply.structured =
-            Json{{"epoch", epoch}, {"row_count", result.rows.size()}, {"rows", std::move(rows)}};
+        reply.structured = Json{{"epoch", epoch},
+                                {"row_count", result.rows.size()},
+                                {"rows", std::move(rows)},
+                                {"check_summary", encodeCheckSummary(result)}};
         return reply;
     }
 
