@@ -86,6 +86,23 @@ struct RfBudgetFailure {
     double stage_value = 0.0;
 };
 
+// The in-band minimum and maximum of one figure on the output's last stage. Absent when the
+// figure has no finite in-band value.
+struct RfBudgetFigureRange {
+    std::optional<double> minimum;
+    std::optional<double> maximum;
+};
+
+struct RfBudgetOutputFigures {
+    RfBudgetFigureRange noise_floor_dBm;
+    RfBudgetFigureRange mds_dBm;
+    RfBudgetFigureRange sfdr_dB;
+    RfBudgetFigureRange dr2_dB;
+    RfBudgetFigureRange dr3_dB;
+    RfBudgetFigureRange oip3_out_dBm;
+    RfBudgetFigureRange p1db_out_dBm;
+};
+
 // One output a mode reaches, and the requirements verdict for its cascade totals.
 struct RfBudgetCascade {
     std::string output;
@@ -96,6 +113,11 @@ struct RfBudgetCascade {
     // then each failing OOB point). Judged on the unfloored cumulative values, like the verdict.
     std::vector<RfBudgetFailure> failures;
 };
+
+// The output cascade's figures over the mode's in-band points, from the last stage's series.
+// Out-of-band suppression samples and NaN points do not contribute.
+RfBudgetOutputFigures summarizeRfBudgetFigures(const RfBudgetCascade &cascade,
+                                               const ReceiverRequirementsConfig &config);
 
 struct RfBudgetUnreachedOutput {
     std::string output;

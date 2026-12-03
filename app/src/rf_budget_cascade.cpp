@@ -516,6 +516,36 @@ void floorRfBudgetReadouts(std::vector<RfBudgetStageResult> &stages, RfBudgetRea
     }
 }
 
+RfBudgetOutputFigures summarizeRfBudgetFigures(const RfBudgetCascade &cascade,
+                                               const ReceiverRequirementsConfig &config) {
+    RfBudgetOutputFigures figures;
+    if (cascade.stages.empty())
+        return figures;
+    const RfBudgetStageResult &last = cascade.stages.back();
+    const auto scan = [&](const RfBudgetSeries &series, RfBudgetFigureRange &range) {
+        const std::size_t count = std::min({series.values.size(), cascade.frequencies_Hz.size()});
+        for (std::size_t i = 0; i < count; ++i) {
+            const double frequency = cascade.frequencies_Hz[i];
+            const double value = series.values[i];
+            if (!std::isfinite(frequency) || frequency < config.band_start_Hz ||
+                frequency > config.band_stop_Hz || !std::isfinite(value))
+                continue;
+            if (!range.minimum || value < *range.minimum)
+                range.minimum = value;
+            if (!range.maximum || value > *range.maximum)
+                range.maximum = value;
+        }
+    };
+    scan(last.noise_floor_dBm, figures.noise_floor_dBm);
+    scan(last.mds_dBm, figures.mds_dBm);
+    scan(last.sfdr_dB, figures.sfdr_dB);
+    scan(last.dr2_dB, figures.dr2_dB);
+    scan(last.dr3_dB, figures.dr3_dB);
+    scan(last.oip3_out_dBm, figures.oip3_out_dBm);
+    scan(last.p1db_out_dBm, figures.p1db_out_dBm);
+    return figures;
+}
+
 namespace {
 
 struct RouteState {
