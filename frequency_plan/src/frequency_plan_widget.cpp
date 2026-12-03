@@ -149,7 +149,7 @@ frequency_plan::ConversionPlan FrequencyPlanWidget::secondConversion() const {
     plan.rf_band = {m_inputs.if_center_Hz - 0.5 * m_inputs.if_bandwidth_Hz,
                     m_inputs.if_center_Hz + 0.5 * m_inputs.if_bandwidth_Hz};
     plan.lo_Hz = m_inputs.lo2_Hz;
-    plan.side = frequency_plan::ConversionSide::LowSide;
+    plan.side = m_inputs.side2;
     const double half_band = 0.5 * m_inputs.if2_bandwidth_Hz;
     plan.if_band = {m_inputs.if2_center_Hz - half_band, m_inputs.if2_center_Hz + half_band};
     return plan;
@@ -206,6 +206,11 @@ void FrequencyPlanWidget::draw(const char *title, bool *p_open,
         ImGui::SeparatorText("Second conversion");
         utils::inputFrequency("LO 2 (MHz)", m_inputs.lo2_Hz, 1.0, 10.0, "%.3f", 0.0,
                               kMaxFrequency_Hz);
+        int side2 = m_inputs.side2 == frequency_plan::ConversionSide::LowSide ? 0 : 1;
+        if (ImGui::Combo("Side 2", &side2, "Low-side\0High-side\0")) {
+            m_inputs.side2 = side2 == 0 ? frequency_plan::ConversionSide::LowSide
+                                        : frequency_plan::ConversionSide::HighSide;
+        }
         utils::inputFrequency("IF 2 centre (MHz)", m_inputs.if2_center_Hz, 1.0, 10.0, "%.3f", 0.001,
                               kMaxFrequency_Hz);
         utils::inputFrequency("IF 2 bandwidth (MHz)", m_inputs.if2_bandwidth_Hz, 0.1, 1.0, "%.3f",

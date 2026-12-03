@@ -10,6 +10,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -99,6 +100,27 @@ TEST_CASE_METHOD(FrequencyPlanImGuiFixture,
     const auto path = test_temp_paths::kProcessTempRoot.root() / "frequency_plan_chain.csv";
     REQUIRE(widget.exportCsv(path.string()));
     CHECK(firstLine(path).rfind("table,kind,total_order", 0) == 0);
+}
+
+TEST_CASE_METHOD(FrequencyPlanImGuiFixture, "a high-side second conversion reaches the final IF",
+                 "[frequency_plan]") {
+    FrequencyPlanWidget widget;
+    widget.inputs().two_conversions = true;
+    widget.inputs().if_bandwidth_Hz = 20e6;
+    widget.inputs().lo2_Hz = 500e6;
+    widget.inputs().side2 = frequency_plan::ConversionSide::HighSide;
+    widget.inputs().if2_center_Hz = 100e6;
+    widget.inputs().if2_bandwidth_Hz = 20e6;
+    drawFrame(widget);
+    REQUIRE(widget.chainAnalysis().valid);
+    bool found_wanted = false;
+    for (const auto &response : widget.chainAnalysis().responses) {
+        if (!response.spurious && std::abs(response.rf_Hz - 2.4e9) <= 1e3) {
+            found_wanted = true;
+            CHECK(response.final_if_Hz == Catch::Approx(100e6));
+        }
+    }
+    CHECK(found_wanted);
 }
 
 TEST_CASE_METHOD(FrequencyPlanImGuiFixture,

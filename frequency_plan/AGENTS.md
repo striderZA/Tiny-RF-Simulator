@@ -34,7 +34,8 @@ panel that presents it in the Utility Space.
   offset, then IF. The list is de-duplicated by `(m, n, RF)`.
 - A two-conversion chain feeds each panel-visible in-band response of the previous stage into the
   next stage; a response outside the first RF band is rejected there and does not chain. Total
-  order sums the stages.
+  order sums the stages. Each stage carries its own `ConversionSide`; the panel's second
+  conversion has its own side selector.
 - Panel inputs and results are view state: they do not enter `ProjectSerializer`, do not mark the
   project dirty, and are not undo. `RfSimulatorApp` persists only the panel visibility as
   `WindowState/FrequencyPlanner` through `SessionState` (Windows only).

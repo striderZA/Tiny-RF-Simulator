@@ -232,18 +232,22 @@ ConversionAnalysis analyzeConversion(const ConversionPlan &plan, int max_order) 
         }
     }
 
-    // The named plan responses are reported even when they lie outside the RF band: the
-    // image and half-IF are what the plan is being checked for.
-    if (analysis.image_rf_Hz > 0.0)
-        add(1, 1, analysis.image_rf_Hz, true, ResponseKind::Image);
-    if (analysis.wanted_rf_Hz > 0.0)
-        add(1, 1, analysis.wanted_rf_Hz, true, ResponseKind::Wanted);
-    const double half_if_upper = (lo + if_center) / 2.0;
-    const double half_if_lower = (lo - if_center) / 2.0;
-    if (half_if_upper > 0.0)
-        add(1, 2, half_if_upper, true, ResponseKind::HalfIf);
-    if (half_if_lower > 0.0 && !nearlyEqual(half_if_lower, half_if_upper))
-        add(1, 2, half_if_lower, true, ResponseKind::HalfIf);
+    // The named plan responses are reported even when they lie outside the RF band, but never
+    // above the order limit: the image/wanted are order 2, the half-IF is order 3.
+    if (max_order >= 2) {
+        if (analysis.image_rf_Hz > 0.0)
+            add(1, 1, analysis.image_rf_Hz, true, ResponseKind::Image);
+        if (analysis.wanted_rf_Hz > 0.0)
+            add(1, 1, analysis.wanted_rf_Hz, true, ResponseKind::Wanted);
+    }
+    if (max_order >= 3) {
+        const double half_if_upper = (lo + if_center) / 2.0;
+        const double half_if_lower = (lo - if_center) / 2.0;
+        if (half_if_upper > 0.0)
+            add(1, 2, half_if_upper, true, ResponseKind::HalfIf);
+        if (half_if_lower > 0.0 && !nearlyEqual(half_if_lower, half_if_upper))
+            add(1, 2, half_if_lower, true, ResponseKind::HalfIf);
+    }
 
     sortResponses(analysis.responses);
     analysis.products = productsAt(analysis.wanted_rf_Hz, lo, plan.if_band, plan.side, max_order);

@@ -106,6 +106,29 @@ TEST_CASE("an in-band spur summary names its order and RF frequency", "[frequenc
     CHECK(analysis.summary.find("1600.000") != std::string::npos);
 }
 
+TEST_CASE("the order limit also bounds the named responses", "[frequency_plan]") {
+    const auto plan = makePlan(1500e6, 2500e6, 2000e6, ConversionSide::LowSide, 395e6, 405e6);
+
+    // Order 1 has no mixer product (every product has m,n >= 1, so the lowest order is 2).
+    const auto order1 = analyzeConversion(plan, 1);
+    REQUIRE(order1.valid);
+    CHECK(order1.responses.empty());
+
+    // Order 2 keeps the wanted and image but drops the order-3 half-IF.
+    const auto order2 = analyzeConversion(plan, 2);
+    REQUIRE(order2.valid);
+    CHECK_FALSE(order2.responses.empty());
+    for (const auto &response : order2.responses)
+        CHECK(response.order() <= 2);
+    CHECK(findResponse(order2, ResponseKind::Image, 1, 1, 1600e6) != nullptr);
+    CHECK(findResponse(order2, ResponseKind::HalfIf, 1, 2, 1200e6) == nullptr);
+
+    // Order 3 brings the half-IF back.
+    const auto order3 = analyzeConversion(plan, 3);
+    REQUIRE(order3.valid);
+    CHECK(findResponse(order3, ResponseKind::HalfIf, 1, 2, 1200e6) != nullptr);
+}
+
 TEST_CASE("the order limit is monotone and stable", "[frequency_plan]") {
     // A wide RF band lets order 4 and 5 products land in the IF passband.
     const auto plan = makePlan(1000e6, 3000e6, 2000e6, ConversionSide::LowSide, 395e6, 405e6);

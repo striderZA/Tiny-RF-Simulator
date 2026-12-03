@@ -21,6 +21,7 @@ class FrequencyPlanWidget {
         int max_order = 5;
         bool two_conversions = false;
         double lo2_Hz = 300e6;
+        frequency_plan::ConversionSide side2 = frequency_plan::ConversionSide::LowSide;
         double if2_center_Hz = 100e6;
         double if2_bandwidth_Hz = 10e6;
     };

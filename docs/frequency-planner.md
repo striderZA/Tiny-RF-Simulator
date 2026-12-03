@@ -20,8 +20,8 @@ engine, and its inputs are not saved in the project.
 | **Order limit** | The highest product order `m + n` to report, from 1 to 15. |
 
 **Two conversions** reveals a second conversion. Its RF input is the first conversion's IF, so
-it needs only the second LO and IF centre/bandwidth. The table then lists the paths that reach
-the final IF.
+it needs only the second LO, its side, and the IF centre/bandwidth. The table then lists the
+paths that reach the final IF.
 
 ## Products
 
