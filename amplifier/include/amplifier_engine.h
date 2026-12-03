@@ -19,6 +19,15 @@ struct AmplifierInterceptAt {
     std::string reason;
 };
 
+// Second-order output intercept at one frequency, with the same coverage rule as OIP3. The scalar
+// OIP2 is the fallback, so a value always exists; `covered` says whether the selected amp-f block
+// supplied it at this frequency.
+struct AmplifierIntercept2At {
+    double oip2_dBm = 0.0;
+    bool covered = true;
+    std::string reason;
+};
+
 class AmplifierEngine : public ComponentEngineBase {
   public:
     AmplifierEngine(int id, NodeGraphEngine &graph);
@@ -114,6 +123,10 @@ class AmplifierEngine : public ComponentEngineBase {
     // OIP3 at freq_Hz through update()'s chain (amp-f block, AMP file, scalar), with the active
     // mode's small-signal gain. Independent of enableNonlinear().
     AmplifierInterceptAt oip3At_Hz(double freq_Hz) const;
+
+    // OIP2 at freq_Hz through update()'s chain: the selected amp-f block's OIP2 or IIP2 plus gain,
+    // else the scalar OIP2. Independent of enableNonlinear().
+    AmplifierIntercept2At oip2At_Hz(double freq_Hz) const;
 
   private:
     double m_gain_dB = 0.0;

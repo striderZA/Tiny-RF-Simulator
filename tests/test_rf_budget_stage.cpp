@@ -183,13 +183,17 @@ TEST_CASE("idealized amplifier gives its typed gain, NF, and OIP3", "[rf_budget]
     REQUIRE(response.gain_dB.size() == 1);
     REQUIRE(response.nf_dB.size() == 1);
     REQUIRE(response.oip3_dBm.values.size() == frequencies.size());
+    REQUIRE(response.oip2_dBm.values.size() == frequencies.size());
     for (std::size_t i = 0; i < frequencies.size(); ++i) {
         CHECK(response.gain_dB[0].values[i] == Approx(20.0).margin(kMargin));
         CHECK(response.nf_dB[0].values[i] == Approx(3.0).margin(kMargin));
         CHECK(response.oip3_dBm.values[i] == Approx(30.0).margin(kMargin));
+        // The scalar OIP2 default applies while no amp-f block overrides it.
+        CHECK(response.oip2_dBm.values[i] == Approx(100.0).margin(kMargin));
         CHECK(response.gain_dB[0].reasons[i] == 0);
         CHECK(response.nf_dB[0].reasons[i] == 0);
         CHECK(response.oip3_dBm.reasons[i] == 0);
+        CHECK(response.oip2_dBm.reasons[i] == 0);
     }
 }
 
@@ -209,7 +213,9 @@ TEST_CASE("attenuator NF equals its loss", "[rf_budget][stage]") {
         CHECK(response.gain_dB[0].values[i] == Approx(-6.0).margin(kMargin));
         CHECK(response.nf_dB[0].values[i] == Approx(6.0).margin(kMargin));
         CHECK(response.oip3_dBm.values[i] == kInf);
+        CHECK(response.oip2_dBm.values[i] == kInf);
         CHECK(reasons.at(response.oip3_dBm.reasons[i]) == "Stage 'ATT' is linear.");
+        CHECK(reasons.at(response.oip2_dBm.reasons[i]) == "Stage 'ATT' is linear.");
     }
 }
 

@@ -36,6 +36,7 @@ struct RfBudgetStageResponse {
     std::uint16_t stage_reason = 0;
     std::vector<RfBudgetSeries> gain_dB, nf_dB; // per output port
     RfBudgetSeries oip3_dBm;
+    RfBudgetSeries oip2_dBm;
     int active_throw = -1;
 };
 
