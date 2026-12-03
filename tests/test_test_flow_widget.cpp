@@ -2009,3 +2009,99 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     REQUIRE(save_calls == 1);
     REQUIRE(open_calls == 0);
 }
+
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: banded measurements and checks author, save, and reload",
+                 "[test_flow][widget][panel][authoring][checks]") {
+    RfSimulatorApp app;
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    TestFlowWidget &widget = app.testTestFlowWidget();
+
+    // A band is carried with the measurement and reaches the file.
+    REQUIRE(widget.addMeasurement(amplifier.id(), 0, "in_band_noise_dBm", 1.0e9, 2.0e9));
+    REQUIRE(widget.spec().measure.size() == 1);
+    REQUIRE(widget.spec().measure[0].has_band);
+    REQUIRE(widget.spec().measure[0].band_start_Hz == 1.0e9);
+    REQUIRE(widget.spec().measure[0].band_stop_Hz == 2.0e9);
+
+    // A metric that ignores a band is refused, and the refusal creates no draft.
+    TestFlowWidget other(app.testComponents(), app.testGraphEngine());
+    REQUIRE_FALSE(other.addMeasurement(amplifier.id(), 0, "power_dBm", 1.0e9, 2.0e9));
+    REQUIRE_FALSE(other.draftActive());
+
+    // Half a band is refused.
+    REQUIRE_FALSE(
+        widget.addMeasurement(amplifier.id(), 0, "in_band_noise_dBm", 1.0e9, std::nullopt));
+
+    REQUIRE(widget.addCheck(amplifier.id(), 0, "in_band_noise_dBm", std::nullopt, -100.0));
+    REQUIRE(widget.spec().checks.size() == 1);
+    REQUIRE(widget.spec().checks[0].metric_ref ==
+            metricRef(amplifier.id(), 0, "in_band_noise_dBm"));
+    REQUIRE(widget.spec().checks[0].has_max);
+    REQUIRE(widget.preview().runnable);
+
+    const fs::path path = uniqueTempPath("band_check_round_trip");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    REQUIRE(widget.saveFlow(path.string()));
+    REQUIRE(widget.spec().measure[0].has_band);
+    REQUIRE(widget.spec().checks.size() == 1);
+
+    // Removing the measurement removes its check too, so the flow stays valid.
+    REQUIRE(widget.removeMeasurement(0));
+    REQUIRE(widget.spec().checks.empty());
+    REQUIRE(widget.preview().runnable);
+}
+
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: a checked run reports per-row verdicts and exports them",
+                 "[test_flow][widget][checks]") {
+    RfSimulatorApp app;
+    SignalGeneratorEngine &generator =
+        *app.testComponents().byType<SignalGeneratorEngine>().front();
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    REQUIRE(app.testConnectLink(generator.outputPinId(), amplifier.inputPinId()).has_value());
+
+    const fs::path flow_path = uniqueTempPath("checked_sweep");
+    const fs::path export_path = uniqueTempPath("checked_export");
+    ScopedRemove_test_test_flow_widget flow_cleanup{flow_path};
+    ScopedRemove_test_test_flow_widget export_cleanup{export_path};
+    writeText(flow_path, sweepFlowJson(generator.id(), amplifier.id()));
+
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    REQUIRE(widget.loadFlow(flow_path.string()));
+
+    // A generous maximum passes every row.
+    REQUIRE(widget.addCheck(amplifier.id(), 0, "power_dBm", std::nullopt, 1000.0));
+    REQUIRE(widget.run());
+    REQUIRE(widget.result().has_value());
+    REQUIRE(widget.result()->rows.size() == 3);
+    for (const FlowRow &row : widget.result()->rows) {
+        REQUIRE(row.hasChecks());
+        REQUIRE(row.passed());
+        REQUIRE(row.firstFailedCheck() == nullptr);
+    }
+
+    // Replacing the check with an impossible maximum fails every row and names
+    // the first failed check.
+    REQUIRE(widget.addCheck(amplifier.id(), 0, "power_dBm", std::nullopt, -1000.0));
+    REQUIRE(widget.spec().checks.size() == 1);
+    REQUIRE(widget.run());
+    REQUIRE(widget.result().has_value());
+    for (const FlowRow &row : widget.result()->rows) {
+        REQUIRE_FALSE(row.passed());
+        REQUIRE(row.firstFailedCheck() != nullptr);
+        REQUIRE(row.firstFailedCheck()->metric_ref == metricRef(amplifier.id(), 0, "power_dBm"));
+    }
+
+    REQUIRE(widget.exportResult(export_path.string()));
+    std::ifstream in(export_path, std::ios::binary);
+    REQUIRE(in.is_open());
+    const nlohmann::json exported = nlohmann::json::parse(in);
+    REQUIRE(exported["check_summary"]["passed"] == 0);
+    REQUIRE(exported["check_summary"]["failed"] == 3);
+    REQUIRE(exported["rows"][0]["passed"] == false);
+    REQUIRE(exported["rows"][0]["first_failure"] == metricRef(amplifier.id(), 0, "power_dBm"));
+    REQUIRE(exported["rows"][0]["checks"][0]["max"] == -1000.0);
+}
