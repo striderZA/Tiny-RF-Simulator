@@ -96,14 +96,16 @@ void EqualizerEngine::update(double dt) {
 
     const size_t N = out.frequencies.size();
 
-    // Apply gain vs frequency profile
+    // Apply gain vs frequency profile. An equalizer attenuates relative to the
+    // reference: the gain never exceeds m_ref_gain_dB, so a positive slope
+    // flattens at the reference instead of climbing above it.
     out.tones = in_ptr ? in_ptr->tones : std::vector<Spectrum::Tone>{};
     out.is_complex_baseband = in_ptr ? in_ptr->is_complex_baseband : false;
     out.out_of_band = in_ptr ? in_ptr->out_of_band : std::vector<bool>{};
     for (auto &t : out.tones) {
         double f = std::max(std::abs(t.freq_Hz), 1.0);
         double ratio = std::max(f / m_ref_freq_Hz, 1e-30);
-        double gain_db = m_ref_gain_dB + m_slope_dB_per_decade * std::log10(ratio);
+        double gain_db = m_ref_gain_dB + std::min(0.0, m_slope_dB_per_decade * std::log10(ratio));
         t.power_dBm += gain_db;
         // No phase rotation in ideal mode
     }
@@ -131,7 +133,7 @@ void EqualizerEngine::update(double dt) {
     for (size_t i = 0; i < N; ++i) {
         double f = std::max(std::abs(out.frequencies[i]), 1.0);
         double ratio = std::max(f / m_ref_freq_Hz, 1e-30);
-        double gain_db = m_ref_gain_dB + m_slope_dB_per_decade * std::log10(ratio);
+        double gain_db = m_ref_gain_dB + std::min(0.0, m_slope_dB_per_decade * std::log10(ratio));
         double gain_linear = dbToLinear(gain_db);
         double nin = (in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0);
         out.noise_W[i] = gain_linear * nin;
