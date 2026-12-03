@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **RF Budget reports receiver figures of merit** — each output now carries MDS, input-referred noise floor, SFDR, DR2, DR3, output IP3, and output P1dB alongside the existing cascade. Input-referred IIP2 joins IIP3 using `1/√IIP2 = Σ √(G_through/OIP2)`, and the noise floor and dynamic ranges use the mode's SNR bandwidth: `MDS = kTB + NF`, `SFDR = DR3 = ⅔(IIP3 − MDS)`, and `DR2 = ½(IIP2 − MDS)`. Without an SNR bandwidth, or without a nonlinear stage for the dynamic ranges, the value is blank and names its reason. The **Worst case over the band** and **At one frequency** tables gain MDS, SFDR, DR3, and output P1dB columns, and the agent `budget_cascade` series plus the `budget_get` per-output `figures` summary expose the same values.
+
 ## [0.33.3] - 2026-12-03
 
 ### Added
