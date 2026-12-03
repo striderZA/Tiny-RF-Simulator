@@ -24,6 +24,21 @@ and placed components, with per-component and per-S-parameter visibility.
 - The added list and the toggles are view state: not project data, not dirty, not undo.
 - A source already in the list is refused (`AddResult::AlreadyAdded`) and a file that does not
   load adds nothing (`AddResult::LoadFailed`).
+- Each trace carries the file grid's `magnitude_dB` and `phase_deg` (degrees, the principal
+  value of std::arg, (-180, 180]), the same point count as `frequencies_Hz`.
+- Zoom, pan, and markers are view state: not project data, not dirty, not undo. The zoom is
+  limited to the frequency axis (a left-drag band sets the x range; the y axis stays AutoFit);
+  `setZoomRange()` is the programmatic seam and "Reset Zoom" clears the range so both axes
+  return to AutoFit. The plot pans with the middle mouse button; the context-global ImPlot
+  input map is set to Middle before `BeginPlot` and restored after `EndPlot` so another plot
+  in the same frame keeps its own Pan button.
+- `SParameterMarkerModel` (`include/s_parameter_viewer_markers.h`, UI-free) owns the four
+  marker positions and selection; markers resolve to the nearest point of the readout axis.
+- The marker readout axis is the first visible trace's own grid, re-resolved every frame so
+  hiding or removing that trace retargets the readout to the next visible one; with no visible
+  trace the readout is empty and the strip says so. Markers draw as analyzer-style DragLineX
+  lines with an M1..M4 checkbox row and a readout strip showing frequency, magnitude in dB,
+  and phase in degrees.
 
 ## Work Guidance
 
@@ -35,7 +50,8 @@ and placed components, with per-component and per-S-parameter visibility.
 ## Verification
 
 - `ctest --test-dir build -R '^test_sparameter_viewer$' --output-on-failure` covers adding two
-  real components, component and single-S-parameter toggles, and stable labels and colours.
+  real components, component and single-S-parameter toggles, stable labels and colours, the
+  marker readout model, the zoom-range lifecycle, and readout retargeting.
 
 ## Child DOX Index
 

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 SParameterViewerModel::AddResult SParameterViewerModel::addComponent(const std::string &key,
                                                                      const std::string &label,
@@ -30,10 +31,13 @@ SParameterViewerModel::AddResult SParameterViewerModel::addComponent(const std::
         trace.color_slot = m_next_color_slot++;
         trace.frequencies_Hz = data.freqs();
         trace.magnitude_dB.reserve(trace.frequencies_Hz.size());
+        trace.phase_deg.reserve(trace.frequencies_Hz.size());
         for (std::size_t point = 0; point < data.freqs().size(); ++point) {
-            const double magnitude =
-                std::abs(data.params()[point][static_cast<std::size_t>(index)]);
+            const std::complex<double> value =
+                data.params()[point][static_cast<std::size_t>(index)];
+            const double magnitude = std::abs(value);
             trace.magnitude_dB.push_back(20.0 * std::log10(std::max(magnitude, 1e-12)));
+            trace.phase_deg.push_back(std::arg(value) * 180.0 / std::numbers::pi);
         }
         component.traces.push_back(std::move(trace));
     }

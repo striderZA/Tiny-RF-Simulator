@@ -12,6 +12,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <set>
 #include <string>
 #include <vector>
@@ -195,4 +196,119 @@ TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
     REQUIRE(visible.size() == 7);
     for (const auto &entry : visible)
         CHECK_FALSE((entry.component_key == "am" && entry.parameter_label == "S21"));
+}
+
+TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
+                 "each trace carries magnitude and phase on its own grid",
+                 "[sparameter_viewer][markers]") {
+    SParameterViewerModel model;
+    REQUIRE(model.addComponent("am", "AM1143 (library)", am1143Path()) ==
+            SParameterViewerModel::AddResult::Added);
+    const auto &trace = model.components()[0].traces[0];
+    REQUIRE(trace.magnitude_dB.size() == trace.frequencies_Hz.size());
+    REQUIRE(trace.phase_deg.size() == trace.frequencies_Hz.size());
+    // A passive-component magnitude can be positive or negative; phase stays in (-180, 180].
+    for (const double phase : trace.phase_deg)
+        CHECK(phase > -180.0);
+    CHECK(std::abs(trace.phase_deg.back()) <= 180.0);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
+                 "a zoom range replaces AutoFit and Reset Zoom returns to it",
+                 "[sparameter_viewer][zoom]") {
+    SParameterViewerModel model;
+    REQUIRE(model.addComponent("am", "AM1143 (library)", am1143Path()) ==
+            SParameterViewerModel::AddResult::Added);
+    SParameterViewerWidget widget(model);
+    drawViewerFrame(widget);
+    CHECK_FALSE(widget.zoomRangeSet());
+
+    widget.setZoomRange(2e9, 6e9);
+    CHECK(widget.zoomRangeSet());
+    CHECK(widget.zoomRangeLo() == 2e9);
+    CHECK(widget.zoomRangeHi() == 6e9);
+    drawViewerFrame(widget); // must not assert with a fixed x axis and AutoFit y axis
+
+    widget.markers().setEnabled(0, true);
+    widget.markers().place(0, 3e9);
+    drawViewerFrame(widget); // markers resolve inside a zoomed span
+    CHECK(widget.markers()
+              .readout(0, widget.readoutAxis(), widget.readoutMagnitude(), widget.readoutPhase())
+              .valid);
+}
+
+TEST_CASE("marker model resolves to the nearest axis point and reads the trace values",
+          "[sparameter_viewer][markers]") {
+    SParameterMarkerModel markers;
+    const std::vector<double> axis = {1e6, 2e6, 3e6};
+    const std::vector<double> mag = {-1.0, -3.0, -9.0};
+    const std::vector<double> phase = {10.0, 20.0, 30.0};
+
+    // An off marker resolves to nothing.
+    CHECK(markers.readout(0, axis, mag, phase).valid == false);
+    CHECK(markers.resolveIndex(0, axis) == -1);
+
+    markers.setEnabled(0, true);
+    markers.setEnabled(1, true);
+    markers.place(0, 2.4e6);
+    markers.place(1, 0.5e6); // below the first point: nearest is the edge point
+
+    const auto m1 = markers.readout(0, axis, mag, phase);
+    REQUIRE(m1.valid);
+    CHECK(m1.frequency_Hz == 2e6);
+    CHECK(m1.magnitude_dB == -3.0);
+    CHECK(m1.phase_deg == 20.0);
+
+    const auto m2 = markers.readout(1, axis, mag, phase);
+    REQUIRE(m2.valid);
+    CHECK(m2.frequency_Hz == 1e6);
+    CHECK(m2.magnitude_dB == -1.0);
+
+    // Exact tie prefers the lower point.
+    markers.place(1, 2.5e6);
+    CHECK(markers.readout(1, axis, mag, phase).frequency_Hz == 2e6);
+
+    // Disabling drops the readout but keeps the position.
+    markers.setEnabled(1, false);
+    CHECK(markers.readout(1, axis, mag, phase).valid == false);
+    markers.setEnabled(1, true);
+    CHECK(markers.readout(1, axis, mag, phase).frequency_Hz == 2e6);
+    CHECK(markers.enabledCount() == 2);
+    CHECK(markers.anyEnabled());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
+                 "draw fills the marker readout from the first visible trace and retargets "
+                 "when it is hidden",
+                 "[sparameter_viewer][markers]") {
+    SParameterViewerModel model;
+    REQUIRE(model.addComponent("am", "AM1143 (library)", am1143Path()) ==
+            SParameterViewerModel::AddResult::Added);
+    REQUIRE(model.addComponent("adm", "ADM-8344PSM (library)", admPath()) ==
+            SParameterViewerModel::AddResult::Added);
+    SParameterViewerWidget widget(model);
+    widget.markers().setEnabled(0, true);
+    widget.markers().place(0, 1e9);
+    drawViewerFrame(widget);
+
+    const auto reading = widget.markers().readout(0, widget.readoutAxis(),
+                                                  widget.readoutMagnitude(), widget.readoutPhase());
+    REQUIRE(reading.valid);
+    // The readout axis is the first visible trace's own grid: AM1143's, not a merged grid.
+    CHECK(widget.readoutAxis() == model.components()[0].traces[0].frequencies_Hz);
+    CHECK(widget.readoutLabel().find("AM1143") != std::string::npos);
+
+    // Hiding the first component retargets the marker readout to the next visible trace.
+    REQUIRE(model.setComponentVisible("am", false));
+    drawViewerFrame(widget);
+    CHECK(widget.readoutAxis() == model.components()[1].traces[0].frequencies_Hz);
+    const auto retargeted = widget.markers().readout(
+        0, widget.readoutAxis(), widget.readoutMagnitude(), widget.readoutPhase());
+    CHECK(retargeted.valid);
+
+    // No visible trace at all: the readout is empty and the strip has no source.
+    REQUIRE(model.setComponentVisible("adm", false));
+    drawViewerFrame(widget);
+    CHECK(widget.readoutAxis().empty());
+    CHECK(widget.readoutLabel().empty());
 }

@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.20)
 project(s_parameter_viewer LANGUAGES CXX)
 
 # ---- Trace model (UI-free) ----
-add_library(s_parameter_viewer_model STATIC src/s_parameter_viewer_model.cpp)
+add_library(s_parameter_viewer_model STATIC src/s_parameter_viewer_model.cpp
+                                            src/s_parameter_viewer_markers.cpp)
 add_library(simulator::s_parameter_viewer_model ALIAS s_parameter_viewer_model)
 target_include_directories(s_parameter_viewer_model PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(s_parameter_viewer_model PUBLIC simulator::touchstone_parser)

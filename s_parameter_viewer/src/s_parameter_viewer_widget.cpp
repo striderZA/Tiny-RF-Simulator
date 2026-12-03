@@ -4,7 +4,10 @@
 #include "implot.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
+#include <string>
 
 namespace {
 
@@ -18,6 +21,16 @@ ImVec4 colorForSlot(int slot) {
     ImGui::ColorConvertHSVtoRGB(hue, 0.65f, 0.95f, r, g, b);
     return ImVec4(r, g, b, 1.0f);
 }
+
+// Marker colors stay distinct from the trace colours so a marker is never mistaken for a trace.
+// Same palette as the spectrum analyzer's markers.
+const ImVec4 kMarkerColors[SParameterMarkerModel::kMaxMarkers] = {
+    ImVec4(1.00f, 0.85f, 0.20f, 1.0f), // M1 yellow (reference)
+    ImVec4(0.95f, 0.35f, 0.85f, 1.0f), // M2 magenta
+    ImVec4(0.30f, 0.85f, 1.00f, 1.0f), // M3 cyan
+    ImVec4(1.00f, 0.35f, 0.35f, 1.0f), // M4 red
+};
+const char *const kMarkerNames[SParameterMarkerModel::kMaxMarkers] = {"M1", "M2", "M3", "M4"};
 
 } // namespace
 
@@ -118,16 +131,40 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
 
     ImGui::Separator();
 
+    // Marker readout source: cleared each frame, then filled by the first visible trace the
+    // plot draws, so hiding or removing it retargets the readout.
+    m_readout_freqs.clear();
+    m_readout_magnitude.clear();
+    m_readout_phase.clear();
+    m_readout_label.clear();
+
     if (m_model.visibleEntries().empty()) {
         ImGui::TextDisabled("No visible traces. Enable a component or an S-parameter above.");
         ImGui::End();
         return;
     }
 
+    // Pan with the middle mouse button: left drag stays free for the frequency-axis zoom
+    // band. The input map is context-global, so the previous Pan button is restored after
+    // EndPlot so another plot in the same frame keeps its own.
+    ImPlotInputMap &input = ImPlot::GetInputMap();
+    const ImGuiMouseButton previous_pan = input.Pan;
+    input.Pan = ImGuiMouseButton_Middle;
+
     if (ImPlot::BeginPlot("S-Parameters", ImVec2(-1.0f, -1.0f))) {
-        ImPlot::SetupAxes("Frequency (Hz)", "Magnitude (dB)", ImPlotAxisFlags_AutoFit,
-                          ImPlotAxisFlags_AutoFit);
+        // A zoom range fixes the x axis; without one both axes AutoFit. The range is applied
+        // ImPlotCond_Always once, on the frame the zoom lands, then the axis stays unlocked so
+        // middle-button panning and scroll zoom work inside it. Reset Zoom clears the range and
+        // returns to AutoFit. Y always AutoFit: the zoom is limited to the frequency axis.
+        const ImPlotAxisFlags x_flags = m_zoom_set ? ImPlotAxisFlags_None : ImPlotAxisFlags_AutoFit;
+        ImPlot::SetupAxes("Frequency (Hz)", "Magnitude (dB)", x_flags, ImPlotAxisFlags_AutoFit);
+        if (m_zoom_set && m_zoom_pending) {
+            ImPlot::SetupAxisLimits(ImAxis_X1, m_zoom_range_lo, m_zoom_range_hi, ImPlotCond_Always);
+            m_zoom_pending = false;
+        }
         ImPlot::SetupLegend(ImPlotLocation_NorthEast);
+        ImPlot::SetupFinish();
+
         for (const auto &component : m_model.components()) {
             if (!component.visible)
                 continue;
@@ -140,10 +177,161 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
                                  static_cast<int>(trace.frequencies_Hz.size()),
                                  {ImPlotProp_LineColor, colorForSlot(trace.color_slot),
                                   ImPlotProp_LineWeight, 1.5f});
+                // Marker readout source: the first visible trace's axis and values. Markers
+                // read one shared axis, like the analyzer's combined readout axis.
+                if (m_readout_freqs.empty() && !trace.frequencies_Hz.empty()) {
+                    m_readout_freqs = trace.frequencies_Hz;
+                    m_readout_magnitude = trace.magnitude_dB;
+                    m_readout_phase = trace.phase_deg;
+                    m_readout_label = label;
+                }
+            }
+        }
+
+        // Markers overlay the traces; a grabbed marker line must not also
+        // start the drag-to-zoom band.
+        const bool marker_tool_active = drawMarkersOnPlot();
+
+        // Drag-to-zoom: a left-drag band limits the frequency axis, the y range stays
+        // AutoFit. Same interaction as the spectrum analyzer.
+        if (ImPlot::IsPlotHovered() && !marker_tool_active &&
+            ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            ImPlotPoint p = ImPlot::GetPlotMousePos();
+            m_zoom.active = true;
+            m_zoom.start_freq_Hz = p.x;
+            m_zoom.end_freq_Hz = p.x;
+        }
+        if (m_zoom.active && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            ImPlotPoint p = ImPlot::GetPlotMousePos();
+            m_zoom.end_freq_Hz = p.x;
+        }
+        if (m_zoom.active) {
+            const double x1 = m_zoom.start_freq_Hz;
+            const double x2 = m_zoom.end_freq_Hz;
+            ImPlotPoint p1p = ImPlot::PlotToPixels(x1, 0.0);
+            ImPlotPoint p2p = ImPlot::PlotToPixels(x2, 0.0);
+            // The release gate compares pixels while the plot is still current; after
+            // EndPlot, PlotToPixels is not valid.
+            m_zoom.band_px = std::abs(p2p.x - p1p.x);
+            if (m_zoom.band_px > 5.0) {
+                ImPlotRect range = ImPlot::GetPlotLimits();
+                ImPlotPoint p1 = ImPlot::PlotToPixels(x1, range.Y.Min);
+                ImPlotPoint p2 = ImPlot::PlotToPixels(x2, range.Y.Max);
+                ImPlot::GetPlotDrawList()->AddRectFilled(ImVec2(p1.x, p1.y), ImVec2(p2.x, p2.y),
+                                                         IM_COL32(100, 150, 255, 40));
             }
         }
         ImPlot::EndPlot();
     }
 
+    // Restore the context-global pan button so another plot in the same frame keeps its own.
+    ImPlot::GetInputMap().Pan = previous_pan;
+
+    // Apply zoom on release
+    if (m_zoom.active && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        m_zoom.active = false;
+        if (m_zoom.band_px > 5.0) {
+            const double lo = std::min(m_zoom.start_freq_Hz, m_zoom.end_freq_Hz);
+            const double hi = std::max(m_zoom.start_freq_Hz, m_zoom.end_freq_Hz);
+            setZoomRange(lo, hi);
+        }
+    }
+
+    // Reset Zoom returns to the AutoFit view: the range clears so the axis fits the traces
+    // again, like the spectrum analyzer's Reset Zoom.
+    if (ImGui::Button("Reset Zoom")) {
+        m_zoom_set = false;
+        m_zoom_pending = false;
+    }
+
+    // Marker row: M1..M4 checkboxes in their marker colour, like the spectrum analyzer.
+    for (int i = 0; i < SParameterMarkerModel::kMaxMarkers; ++i) {
+        bool on = m_markers.enabled(i);
+        ImGui::PushStyleColor(ImGuiCol_Text, kMarkerColors[i]);
+        if (ImGui::Checkbox(kMarkerNames[i], &on)) {
+            m_markers.setEnabled(i, on);
+            m_markers.select(i);
+        }
+        ImGui::PopStyleColor();
+        if (i + 1 < SParameterMarkerModel::kMaxMarkers)
+            ImGui::SameLine();
+    }
+
+    // Readout strip: one line per enabled marker, in the marker colour. The markers read the
+    // first visible trace's axis; name that trace above the strip.
+    if (m_markers.anyEnabled()) {
+        if (m_readout_label.empty())
+            ImGui::TextDisabled("No visible trace for the marker readout.");
+        else
+            ImGui::Text("Markers read: %s", m_readout_label.c_str());
+    }
+    for (int i = 0; i < SParameterMarkerModel::kMaxMarkers; ++i) {
+        if (!m_markers.enabled(i))
+            continue;
+        const SParameterMarkerModel::Readout reading =
+            m_markers.readout(i, m_readout_freqs, m_readout_magnitude, m_readout_phase);
+        if (reading.valid) {
+            ImGui::PushStyleColor(ImGuiCol_Text, kMarkerColors[i]);
+            ImGui::Text("M%d: %.6g Hz, %.3f dB, %.2f\xC2\xB0", i + 1, reading.frequency_Hz,
+                        reading.magnitude_dB, reading.phase_deg);
+            ImGui::PopStyleColor();
+        } else {
+            ImGui::TextDisabled("M%d: place the marker on the frequency axis", i + 1);
+        }
+    }
+
     ImGui::End();
+}
+
+bool SParameterViewerWidget::drawMarkersOnPlot() {
+    bool marker_tool_active = false;
+    for (int i = 0; i < SParameterMarkerModel::kMaxMarkers; ++i) {
+        if (!m_markers.enabled(i))
+            continue;
+
+        // Instrument-style vertical line: grabbing it anywhere moves the marker along the
+        // frequency axis, not just the point symbol. Same tool as the spectrum analyzer.
+        double x = m_markers.placed(i) ? m_markers.frequency(i) : plotCentreX();
+        bool clicked = false;
+        bool hovered = false;
+        bool held = false;
+        ImPlot::DragLineX(i + 1, &x, kMarkerColors[i], i == m_markers.selected() ? 2.0f : 1.0f,
+                          ImPlotDragToolFlags_NoFit, &clicked, &hovered, &held);
+        if (clicked || held)
+            m_markers.select(i);
+        marker_tool_active = marker_tool_active || hovered || held;
+        m_markers.place(i, x);
+
+        const SParameterMarkerModel::Readout reading =
+            m_markers.readout(i, m_readout_freqs, m_readout_magnitude, m_readout_phase);
+        if (!reading.valid)
+            continue;
+
+        char point_id[24];
+        char name[8];
+        std::snprintf(point_id, sizeof point_id, "##markerpoint%d", i + 1);
+        std::snprintf(name, sizeof name, "M%d", i + 1);
+
+        ImPlotSpec point_spec;
+        point_spec.Marker = ImPlotMarker_Circle;
+        point_spec.MarkerSize = 6.0f;
+        point_spec.MarkerFillColor = kMarkerColors[i];
+        point_spec.MarkerLineColor = kMarkerColors[i];
+        point_spec.LineWeight = 1.0f;
+        point_spec.Flags = ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit;
+        ImPlot::PlotScatter(point_id, &reading.frequency_Hz, &reading.magnitude_dB, 1, point_spec);
+
+        ImPlotSpec text_spec;
+        text_spec.Flags = ImPlotItemFlags_NoLegend | ImPlotItemFlags_NoFit;
+        ImPlot::PushStyleColor(ImPlotCol_InlayText, kMarkerColors[i]);
+        ImPlot::PlotText(name, reading.frequency_Hz, reading.magnitude_dB, ImVec2(5.0f, -18.0f),
+                         text_spec);
+        ImPlot::PopStyleColor();
+    }
+    return marker_tool_active;
+}
+
+double SParameterViewerWidget::plotCentreX() const {
+    const ImPlotRect range = ImPlot::GetPlotLimits();
+    return 0.5 * (range.X.Min + range.X.Max);
 }

@@ -1,9 +1,20 @@
 #pragma once
 
+#include "s_parameter_viewer_markers.h"
 #include "s_parameter_viewer_model.h"
 
 #include <string>
 #include <vector>
+
+// Frequency-axis drag-zoom band, like the spectrum analyzer's DragZoomState: the x range only.
+struct SParameterDragZoomState {
+    bool active = false;
+    double start_freq_Hz = 0.0;
+    double end_freq_Hz = 0.0;
+    // Band width in pixels while active, 0 otherwise: the release gate compares pixels while
+    // the plot is still current, not after EndPlot.
+    double band_px = 0.0;
+};
 
 // Floating/utility panel for comparing the S-parameter files already linked to components.
 // The app feeds the available sources each frame; the model owns the added components and
@@ -29,11 +40,43 @@ class SParameterViewerWidget {
     }
     // Test seam: the last Add refusal or load failure, empty when the last Add succeeded.
     const std::string &addError() const { return m_add_error; }
+    // Test seams for the zoom and marker view state the plot drives.
+    const SParameterDragZoomState &lastZoom() const { return m_zoom; }
+    void setZoomRange(double start_freq_Hz, double stop_freq_Hz) {
+        m_zoom_range_lo = start_freq_Hz;
+        m_zoom_range_hi = stop_freq_Hz;
+        m_zoom_set = true;
+        m_zoom_pending = true;
+    }
+    bool zoomRangeSet() const { return m_zoom_set; }
+    double zoomRangeLo() const { return m_zoom_range_lo; }
+    double zoomRangeHi() const { return m_zoom_range_hi; }
+    SParameterMarkerModel &markers() { return m_markers; }
+    const SParameterMarkerModel &markers() const { return m_markers; }
+    // Test seam: the axis and values the last draw() resolved the marker readout to, empty
+    // when no visible trace filled it.
+    const std::vector<double> &readoutAxis() const { return m_readout_freqs; }
+    const std::vector<double> &readoutMagnitude() const { return m_readout_magnitude; }
+    const std::vector<double> &readoutPhase() const { return m_readout_phase; }
+    const std::string &readoutLabel() const { return m_readout_label; }
 
   private:
+    bool drawMarkersOnPlot();
+    double plotCentreX() const;
     SParameterViewerModel &m_model;
     std::vector<Source> m_sources;
     int m_selected_source = 0;
     std::string m_add_error;
     std::vector<SParameterViewerModel::LegendEntry> m_legend_entries;
+    SParameterDragZoomState m_zoom;
+    bool m_zoom_set = false;
+    bool m_zoom_pending = false;
+    double m_zoom_range_lo = 0.0;
+    double m_zoom_range_hi = 0.0;
+    SParameterMarkerModel m_markers;
+    // The first visible trace's axis and values, re-resolved every frame; the markers read it.
+    std::vector<double> m_readout_freqs;
+    std::vector<double> m_readout_magnitude;
+    std::vector<double> m_readout_phase;
+    std::string m_readout_label;
 };
