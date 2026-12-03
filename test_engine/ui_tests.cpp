@@ -391,7 +391,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         }
         const std::string edit_label = "Edit##" + definition.source_path;
         ctx->SetRef((type_ref + "/" + manufacturer_label).c_str());
-        IM_CHECK(ctx->ItemExists(definition.part_number.c_str()));
+        IM_CHECK(ctx->ItemInfo(ImHashStr(definition.source_path.c_str(), 0, manufacturer_id)).ID !=
+                 0);
         const ImGuiID edit_id = ImHashStr(edit_label.c_str(), 0, manufacturer_id);
         const auto edit_info = ctx->ItemInfo(edit_id);
         IM_CHECK(edit_info.ID != 0);
@@ -521,6 +522,181 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                          [](const auto *def) { return def->part_number == "ISSUE256-NEW"; });
         if (updated != definitions.end())
             IM_CHECK((*updated)->parameters.at("attenuation_dB").get<double>() == 8.0);
+    };
+
+    t = IM_REGISTER_TEST(e, "rf_simulator", "component_library_delete_confirms");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        namespace fs = std::filesystem;
+        struct TestState {
+            RfSimulatorApp &app;
+            fs::path original_cwd;
+            std::string original_project_path;
+            fs::path root;
+            ~TestState() {
+                std::error_code ec;
+                fs::current_path(original_cwd, ec);
+                app.m_current_project_path = original_project_path;
+                app.refreshExtensions();
+                fs::remove_all(root, ec);
+            }
+        };
+
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const fs::path root =
+            fs::temp_directory_path() / ("rf_sim_delete43_" + std::to_string(stamp));
+        TestState state{*s_app, fs::current_path(), s_app->m_current_project_path, root};
+
+        const fs::path definition_path = root / "rf-sim-libraries" / "attenuator" / "del43.json";
+        fs::create_directories(definition_path.parent_path());
+        {
+            std::ofstream file(definition_path);
+            file << "{\n"
+                 << "  \"schema_version\": 1,\n"
+                 << "  \"type\": \"attenuator\",\n"
+                 << "  \"part_number\": \"DEL43-ATT\",\n"
+                 << "  \"manufacturer\": \"Delete 43\",\n"
+                 << "  \"parameters\": { \"attenuation_dB\": 6.0 }\n"
+                 << "}\n";
+        }
+        fs::current_path(root);
+        s_app->m_current_project_path = (root / "del43.rfsim").string();
+        s_app->refreshExtensions();
+
+        const auto definitions = s_app->testComponentLibrary().all();
+        const auto fixture =
+            std::find_if(definitions.begin(), definitions.end(),
+                         [](const auto *def) { return def->part_number == "DEL43-ATT"; });
+        IM_CHECK(fixture != definitions.end());
+        if (fixture == definitions.end())
+            return;
+        const std::string delete_label = "Delete##" + (*fixture)->source_path;
+
+        ImGuiWindow *library_window = ImGui::FindWindowByName("Component Library");
+        const bool library_was_visible = library_window && library_window->Active;
+        bool library_opened_by_test = false;
+        const auto restore_library_visibility = [&]() {
+            if (!library_opened_by_test)
+                return;
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+            ctx->SetRef("");
+            ctx->Yield(2);
+            library_opened_by_test = false;
+        };
+        if (!library_was_visible) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+            ctx->SetRef("");
+            library_opened_by_test = true;
+        }
+        ctx->WindowFocus("Component Library");
+        ctx->WindowResize("Component Library", ImVec2(600, 500));
+        ctx->Yield(2);
+
+        // Expand the type and manufacturer tree nodes holding the part, the
+        // way component_library_edit_does_not_insert does.
+        ImGuiWindow *window = ImGui::FindWindowByName("Component Library");
+        IM_CHECK(window != nullptr);
+        if (!window)
+            return;
+        const std::string &type = (*fixture)->type;
+        const std::string &manufacturer = (*fixture)->manufacturer;
+        const auto all_defs = s_app->testComponentLibrary().all();
+        const auto mfg_count =
+            std::count_if(all_defs.begin(), all_defs.end(), [&](const auto *def) {
+                return def->type == type && def->manufacturer == manufacturer;
+            });
+        const std::string mfg_label = manufacturer + " (" + std::to_string(mfg_count) + ")";
+        ctx->SetRef("Component Library");
+        const auto type_item = ctx->ItemInfo(type.c_str(), ImGuiTestOpFlags_NoError);
+        IM_CHECK(type_item.ID != 0);
+        if (type_item.ID == 0) {
+            restore_library_visibility();
+            return;
+        }
+        if (window->StateStorage.GetInt(type_item.ID, 0) == 0) {
+            ctx->ItemClick(type.c_str());
+            ctx->Yield(2);
+        }
+        const std::string type_ref = "Component Library/" + type;
+        const ImGuiID mfg_id = ImHashStr(mfg_label.c_str(), 0, type_item.ID);
+        ctx->SetRef(type_ref.c_str());
+        if (window->StateStorage.GetInt(mfg_id, 0) == 0) {
+            ctx->ItemClick(mfg_label.c_str());
+            ctx->Yield(2);
+        }
+        ctx->SetRef((type_ref + "/" + mfg_label).c_str());
+        IM_CHECK_EQ(window->StateStorage.GetInt(mfg_id, -1), 1);
+
+        // The label embeds a path whose '/' characters are path separators in
+        // test-engine references, so look the row up by its hashed ID (the
+        // component_library_edit_does_not_insert approach).
+        const ImGuiID delete_id = ImHashStr(delete_label.c_str(), 0, mfg_id);
+        const auto delete_info = ctx->ItemInfo(delete_id, ImGuiTestOpFlags_NoError);
+        const bool delete_exists = delete_info.ID != 0;
+        IM_CHECK(delete_exists);
+        if (!delete_exists) {
+            restore_library_visibility();
+            return;
+        }
+        ctx->MouseMoveToPos(delete_info.RectFull.GetCenter());
+        ctx->MouseClick(ImGuiMouseButton_Left);
+        ctx->Yield(2);
+
+        IM_CHECK(ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup));
+        ctx->SetRef("");
+        ctx->ItemClick("**/Delete part?/Delete");
+        ctx->Yield(3);
+
+        const auto after = s_app->testComponentLibrary().all();
+        const auto gone = std::none_of(after.begin(), after.end(), [](const auto *def) {
+            return def->part_number == "DEL43-ATT";
+        });
+        IM_CHECK(gone);
+        IM_CHECK_EQ(fs::exists(definition_path), false);
+
+        restore_library_visibility();
+    };
+
+    t = IM_REGISTER_TEST(e, "rf_simulator", "component_library_builtin_no_delete");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ctx->SetRef("");
+        ImGuiWindow *library_window = ImGui::FindWindowByName("Component Library");
+        const bool library_was_visible = library_window && library_window->Active;
+        bool library_opened_by_test = false;
+        const auto restore_library_visibility = [&]() {
+            if (!library_opened_by_test)
+                return;
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+            ctx->SetRef("");
+            ctx->Yield(2);
+            library_opened_by_test = false;
+        };
+        if (!library_was_visible) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+            ctx->SetRef("");
+            library_opened_by_test = true;
+        }
+        ctx->WindowFocus("Component Library");
+        ctx->Yield(2);
+
+        // Every Built-in row (source_path under the built-in library) must
+        // draw no Delete and no Edit button.
+        int builtin_rows = 0;
+        for (const auto *def : s_app->testComponentLibrary().all()) {
+            if (def->source != DefinitionSource::BuiltIn)
+                continue;
+            ++builtin_rows;
+            ctx->SetRef("Component Library");
+            IM_CHECK_EQ(ctx->ItemExists(("Delete##" + def->source_path).c_str()), false);
+            IM_CHECK_EQ(ctx->ItemExists(("Edit##" + def->source_path).c_str()), false);
+        }
+        ctx->SetRef("");
+        IM_CHECK(builtin_rows > 0);
+
+        restore_library_visibility();
     };
 
     t = IM_REGISTER_TEST(e, "rf_simulator", "canvas_context_menu");
