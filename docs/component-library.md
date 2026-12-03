@@ -4,7 +4,9 @@ The Component Library lists reusable parts you can place on the canvas. Open it 
 
 ## Browse parts
 
-The panel groups parts in a collapsible tree: **type**, then **manufacturer**, then the parts. A row shows the part number and, when set, its description; a part with data files carries a `[DATA]` prefix. Hover a row for its manufacturer, type, notes, data files, and the JSON file it came from.
+The panel groups parts in a collapsible tree: **type**, then **manufacturer**, then the parts. A row shows the part number and, when set, its description. Each row carries a source badge — `[Built-in]`, `[Project]`, `[Global]`, or `[Team]` — naming the root the definition came from. Hover a row for its manufacturer, type, notes, data files, the precedence order, and the JSON file it came from (`Source: <badge> — <path>`).
+
+When two roots define the same type and part number, the higher-precedence copy wins and the other row carries a `[DUP]` badge with a tooltip note. The precedence order, highest first: **Project** (`rf-sim-libraries` beside the project) > **Team** > **Global** > **Built-in** > extension data packs. Inserting the part always takes the winner.
 
 The filter box narrows the tree by part number, manufacturer, or description — not by type or notes.
 
@@ -95,6 +97,10 @@ Built-in definitions have no **Edit** button; they cannot be changed in place.
 
 A part's **Edit** button (user-defined parts only) reopens the same form pre-filled and writes back to the same file. Editing a definition affects future inserts; components already on the canvas keep their copied parameters until you swap them.
 
+### Delete a part
+
+Project and Global parts carry a **Delete** button; Team and Built-in parts are read-only and have neither **Edit** nor **Delete**. Delete asks first: a **Delete part?** popup names the part and states that its JSON and data files are removed from disk; **Cancel** keeps it, **Delete** removes the files and the row disappears. A deletion that is refused (for example the definition's file lies outside the writable library roots) is logged and the row stays. Deleting a library part never touches placed components: they keep their copied parameters.
+
 ## Refresh
 
 Click **Refresh** to rescan every library root — global, team, project, built-in, and extension data packs. Use it after editing or deleting definition files outside the app, or after adding an extension data pack. Refresh never touches placed components or the project's dirty state.
@@ -103,7 +109,7 @@ Click **Refresh** to rescan every library root — global, team, project, built-
 
 A team can share parts through a shared directory scanned in addition to the personal roots. Set it under **View > Preferences > UI Font...** in the Settings window, **Team library root**: **Browse...** picks the directory, **Clear** turns the feature off. The choice is saved in the user's cross-platform settings file (`settings.ini`, `[Library] TeamRoot`) — not in the Windows-only `app.ini` — and an empty value means the feature is off.
 
-When set, the root is scanned on every rescan between the Global root (`~/.rf-sim/libraries`) and the project-local `rf-sim-libraries`. Definitions there appear in the browser exactly like the other roots' parts; **Refresh** re-scans the team root the same way.
+When set, the root is scanned on every rescan between the project-local `rf-sim-libraries` (highest precedence) and the Global root (`~/.rf-sim/libraries`). Definitions there appear in the browser with the `[Team]` badge; they cannot be edited or deleted from the app. **Refresh** re-scans the team root the same way.
 
 
 ## Swap a placed part
