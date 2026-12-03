@@ -232,6 +232,78 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
                 headroom_reason = oip3_reason;
         }
 
+        // Receiver figures of merit. The bandwidth is the mode's SNR bandwidth; without one the
+        // noise floor and every figure derived from it have no value and carry that reason.
+        double noise_floor = kNaN;
+        std::uint16_t noise_floor_reason = 0;
+        if (!has_bandwidth) {
+            noise_floor_reason = no_bandwidth_reason;
+        } else if (std::isnan(cumulative_nf)) {
+            noise_floor_reason = cumulative_nf_reason;
+        } else {
+            noise_floor = kT_dBm + bandwidth_dB + cumulative_nf;
+        }
+        const double mds = noise_floor;
+        const std::uint16_t mds_reason = noise_floor_reason;
+
+        double oip3_out = kNaN;
+        std::uint16_t oip3_out_reason = 0;
+        if (now_transmission) {
+            oip3_out = -kInf;
+            oip3_out_reason = stop_reason;
+        } else if (std::isnan(cumulative_iip3)) {
+            oip3_out_reason = cumulative_iip3_reason;
+        } else if (std::isnan(cumulative_gain)) {
+            oip3_out_reason = cumulative_gain_reason;
+        } else {
+            oip3_out = cumulative_iip3 + cumulative_gain;
+            if (std::isinf(oip3_out) && oip3_out > 0.0)
+                oip3_out_reason = cumulative_iip3_reason;
+        }
+
+        double p1db_out = kNaN;
+        std::uint16_t p1db_out_reason = 0;
+        if (std::isnan(oip3_out)) {
+            p1db_out_reason = oip3_out_reason;
+        } else if (std::isinf(oip3_out) && oip3_out > 0.0) {
+            p1db_out = kInf;
+            p1db_out_reason = oip3_out_reason;
+        } else {
+            p1db_out = NonlinearModel::outputLevelForCompression_dBm(oip3_out, 1.0);
+            if (std::isnan(p1db_out))
+                p1db_out_reason = oip3_out_reason;
+        }
+
+        double sfdr = kNaN;
+        double dr3 = kNaN;
+        std::uint16_t dynamic_range_reason = 0;
+        if (!has_bandwidth) {
+            dynamic_range_reason = no_bandwidth_reason;
+        } else if (std::isnan(noise_floor)) {
+            dynamic_range_reason = noise_floor_reason;
+        } else if (std::isnan(cumulative_iip3)) {
+            dynamic_range_reason = cumulative_iip3_reason;
+        } else if (std::isinf(cumulative_iip3) && cumulative_iip3 > 0.0) {
+            dynamic_range_reason = cumulative_iip3_reason;
+        } else {
+            sfdr = (2.0 / 3.0) * (cumulative_iip3 - noise_floor);
+            dr3 = sfdr;
+        }
+
+        double dr2 = kNaN;
+        std::uint16_t dr2_reason = 0;
+        if (!has_bandwidth) {
+            dr2_reason = no_bandwidth_reason;
+        } else if (std::isnan(noise_floor)) {
+            dr2_reason = noise_floor_reason;
+        } else if (std::isnan(cumulative_iip2)) {
+            dr2_reason = cumulative_iip2_reason;
+        } else if (std::isinf(cumulative_iip2) && cumulative_iip2 > 0.0) {
+            dr2_reason = cumulative_iip2_reason;
+        } else {
+            dr2 = 0.5 * (cumulative_iip2 - noise_floor);
+        }
+
         out.cumulative_gain_dB.values[point] = cumulative_gain;
         out.cumulative_gain_dB.reasons[point] = cumulative_gain_reason;
         out.cumulative_nf_dB.values[point] = cumulative_nf;
@@ -246,6 +318,20 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
         out.nf_share_percent.reasons[point] = share_reason;
         out.p1db_headroom_dB.values[point] = headroom;
         out.p1db_headroom_dB.reasons[point] = headroom_reason;
+        out.noise_floor_dBm.values[point] = noise_floor;
+        out.noise_floor_dBm.reasons[point] = noise_floor_reason;
+        out.mds_dBm.values[point] = mds;
+        out.mds_dBm.reasons[point] = mds_reason;
+        out.sfdr_dB.values[point] = sfdr;
+        out.sfdr_dB.reasons[point] = dynamic_range_reason;
+        out.dr2_dB.values[point] = dr2;
+        out.dr2_dB.reasons[point] = dr2_reason;
+        out.dr3_dB.values[point] = dr3;
+        out.dr3_dB.reasons[point] = dynamic_range_reason;
+        out.oip3_out_dBm.values[point] = oip3_out;
+        out.oip3_out_dBm.reasons[point] = oip3_out_reason;
+        out.p1db_out_dBm.values[point] = p1db_out;
+        out.p1db_out_dBm.reasons[point] = p1db_out_reason;
 
         // Advance the cascade state.
         if (now_transmission) {
@@ -366,6 +452,13 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
         result.level_dBm = makeSeries(point_count);
         result.nf_share_percent = makeSeries(point_count);
         result.p1db_headroom_dB = makeSeries(point_count);
+        result.noise_floor_dBm = makeSeries(point_count);
+        result.mds_dBm = makeSeries(point_count);
+        result.sfdr_dB = makeSeries(point_count);
+        result.dr2_dB = makeSeries(point_count);
+        result.dr3_dB = makeSeries(point_count);
+        result.oip3_out_dBm = makeSeries(point_count);
+        result.p1db_out_dBm = makeSeries(point_count);
         if (hop.response) {
             result.stage = hop.response->stage;
             const std::size_t port = static_cast<std::size_t>(hop.output_port);
@@ -412,6 +505,13 @@ void floorRfBudgetReadouts(std::vector<RfBudgetStageResult> &stages, RfBudgetRea
             blank(out.cumulative_nf_dB);
             blank(out.level_dBm);
             blank(out.p1db_headroom_dB);
+            blank(out.noise_floor_dBm);
+            blank(out.mds_dBm);
+            blank(out.sfdr_dB);
+            blank(out.dr2_dB);
+            blank(out.dr3_dB);
+            blank(out.oip3_out_dBm);
+            blank(out.p1db_out_dBm);
         }
     }
 }

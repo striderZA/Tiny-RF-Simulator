@@ -30,6 +30,18 @@ struct RfBudgetStageResult {
     RfBudgetSeries level_dBm;
     RfBudgetSeries nf_share_percent;
     RfBudgetSeries p1db_headroom_dB;
+    // Receiver figures of merit. `noise_floor_dBm` and `mds_dBm` are the same input-referred
+    // integrated noise power at the mode's SNR bandwidth (MDS at a 0 dB detection threshold);
+    // SFDR and DR3 read 2/3 (IIP3 - MDS), DR2 reads 1/2 (IIP2 - MDS). OIP3-out adds the
+    // cumulative gain to IIP3, and P1dB-out is the engine's inverse-compression law at 1 dB on
+    // that output intercept. NaN carries a reason, e.g. no SNR bandwidth or no nonlinear stage.
+    RfBudgetSeries noise_floor_dBm;
+    RfBudgetSeries mds_dBm;
+    RfBudgetSeries sfdr_dB;
+    RfBudgetSeries dr2_dB;
+    RfBudgetSeries dr3_dB;
+    RfBudgetSeries oip3_out_dBm;
+    RfBudgetSeries p1db_out_dBm;
 };
 
 // One entered stage on a route: its evaluated response and the pins the signal uses.
@@ -47,9 +59,9 @@ cascadeRfBudgetPath(const std::vector<RfBudgetPathHop> &hops, std::optional<doub
                     std::optional<double> bandwidth_Hz = std::nullopt);
 
 // Blanks the readouts of each point whose finite cumulative gain is below the Network Analyzer's
-// -100 dB floor: cumulative gain, cumulative NF, level, and headroom. A value that is already
-// blank keeps its reason. The running sums and IIP3 keep the true gain. Call it after the verdict,
-// which judges the unfloored values.
+// -100 dB floor: cumulative gain, cumulative NF, level, headroom, and every figure of merit. A
+// value that is already blank keeps its reason. The running sums, IIP3, and IIP2 keep the true
+// gain. Call it after the verdict, which judges the unfloored values.
 void floorRfBudgetReadouts(std::vector<RfBudgetStageResult> &stages, RfBudgetReasonTable &reasons);
 
 // Which bound a failure breaks: the output sits below a minimum or above a maximum.
