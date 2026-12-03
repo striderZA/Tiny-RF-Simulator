@@ -31,25 +31,28 @@ TEST_CASE("Equalizer ideal mode applies slope", "[equalizer]") {
     NodeGraphEngine graph;
     EqualizerEngine eq(0, graph);
     eq.setRefGain_dB(0.0);
-    eq.setRefFreq_Hz(100e6);
-    eq.setSlope_dBPerDecade(10.0); // +10 dB per decade
+    eq.setRefFreq_Hz(1e9);
+    eq.setSlope_dBPerDecade(10.0); // +10 dB per decade above ref, clamped at ref
 
     SignalGeneratorEngine gen(1, graph);
-    gen.addTone(100e6, -20.0); // at ref freq: gain = 0 dB
-    gen.addTone(1e9, -20.0);   // 1 decade up: gain = +10 dB
+    gen.addTone(1e9, -20.0);   // at ref freq: gain = 0 dB
+    gen.addTone(100e6, -20.0); // 1 decade down: gain = -10 dB
+    gen.addTone(10e6, -20.0);  // 2 decades down: gain = -20 dB
     gen.update(0.0);
 
     eq.node().inputs[0] = &gen.node().outputs[0];
     eq.update(0.0);
 
     const auto &out = eq.node().outputs[0];
-    REQUIRE(out.tones.size() == 2);
+    REQUIRE(out.tones.size() == 3);
 
     for (const auto &t : out.tones) {
-        if (std::abs(t.freq_Hz - 100e6) < 1.0)
+        if (std::abs(t.freq_Hz - 1e9) < 1.0)
             REQUIRE(t.power_dBm == Approx(-20.0).margin(0.01));
-        else if (std::abs(t.freq_Hz - 1e9) < 1.0)
-            REQUIRE(t.power_dBm == Approx(-10.0).margin(0.01));
+        else if (std::abs(t.freq_Hz - 100e6) < 1.0)
+            REQUIRE(t.power_dBm == Approx(-30.0).margin(0.01));
+        else if (std::abs(t.freq_Hz - 10e6) < 1.0)
+            REQUIRE(t.power_dBm == Approx(-40.0).margin(0.01));
     }
 }
 
@@ -76,6 +79,38 @@ TEST_CASE("Equalizer ideal mode applies ref gain + slope combined", "[equalizer]
             REQUIRE(t.power_dBm == Approx(-25.0).margin(0.01));
         else if (std::abs(t.freq_Hz - 500e6) < 1.0)
             REQUIRE(t.power_dBm == Approx(-31.0).margin(0.5));
+    }
+}
+
+TEST_CASE("Equalizer clamps gain at the reference when slope is positive", "[equalizer]") {
+    NodeGraphEngine graph;
+    EqualizerEngine eq(0, graph);
+    eq.setRefGain_dB(0.0);
+    eq.setRefFreq_Hz(100e6);
+    eq.setSlope_dBPerDecade(10.0); // +10 dB per decade
+
+    SignalGeneratorEngine gen(1, graph);
+    gen.addTone(100e6, -20.0); // at ref freq: gain = 0 dB
+    gen.addTone(1e9, -20.0);   // 1 decade up: raw gain +10 dB, clamped to ref (0 dB)
+    gen.addTone(10e9, -20.0);  // 2 decades up: clamped to ref (0 dB)
+    gen.addTone(10e6, -20.0);  // 1 decade below: gain = -10 dB (slope still visible)
+    gen.update(0.0);
+
+    eq.node().inputs[0] = &gen.node().outputs[0];
+    eq.update(0.0);
+
+    const auto &out = eq.node().outputs[0];
+    REQUIRE(out.tones.size() == 4);
+
+    for (const auto &t : out.tones) {
+        if (std::abs(t.freq_Hz - 100e6) < 1.0)
+            REQUIRE(t.power_dBm == Approx(-20.0).margin(0.01));
+        else if (std::abs(t.freq_Hz - 1e9) < 1.0)
+            REQUIRE(t.power_dBm == Approx(-20.0).margin(0.01));
+        else if (std::abs(t.freq_Hz - 10e9) < 1.0)
+            REQUIRE(t.power_dBm == Approx(-20.0).margin(0.01));
+        else if (std::abs(t.freq_Hz - 10e6) < 1.0)
+            REQUIRE(t.power_dBm == Approx(-30.0).margin(0.01));
     }
 }
 
