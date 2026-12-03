@@ -3,7 +3,7 @@
 ## Purpose
 
 One-shot migration and generation tooling for the RF component-library data
-repo (`C:\Jaco\projects\bitbucket\rf\rf-component-library`). These scripts live
+repo (`<data-repo-root>`). These scripts live
 in the simulator repository but operate on the data repo via `--repo
 <data-repo-root>`; nothing in the data repo is committed by any script — the
 human commits per category. The migration (TRS-41) is applied and committed
