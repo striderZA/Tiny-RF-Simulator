@@ -26,6 +26,11 @@ and placed components, with per-component and per-S-parameter visibility.
   load adds nothing (`AddResult::LoadFailed`).
 - Each trace carries the file grid's `magnitude_dB` and `phase_deg` (degrees, the principal
   value of std::arg, (-180, 180]), the same point count as `frequencies_Hz`.
+- The component list stacks horizontally: each component draws as one column (visible
+  checkbox, label, Remove, then its trace toggles stacked inside), and a column joins the
+  current row while it fits the panel width, wrapping to a new row when it does not. Selection
+  and removal interactions are unchanged. `SParameterViewerWidget::lastComponentListLayout()`
+  is the test seam; the layout is view state and does not enter `ProjectSerializer`.
 - Zoom, pan, and markers are view state: not project data, not dirty, not undo. The zoom is
   limited to the frequency axis (a left-drag band sets the x range; the y axis stays AutoFit);
   `setZoomRange()` is the programmatic seam and "Reset Zoom" clears the range so both axes
@@ -51,7 +56,8 @@ and placed components, with per-component and per-S-parameter visibility.
 
 - `ctest --test-dir build -R '^test_sparameter_viewer$' --output-on-failure` covers adding two
   real components, component and single-S-parameter toggles, stable labels and colours, the
-  marker readout model, the zoom-range lifecycle, and readout retargeting.
+  marker readout model, the zoom-range lifecycle, readout retargeting, and the horizontal
+  component-column layout with its wrap when the panel width runs out.
 
 ## Child DOX Index
 

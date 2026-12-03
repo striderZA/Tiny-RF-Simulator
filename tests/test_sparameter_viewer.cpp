@@ -312,3 +312,41 @@ TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
     CHECK(widget.readoutAxis().empty());
     CHECK(widget.readoutLabel().empty());
 }
+
+TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
+                 "the component list stacks horizontally and wraps when the width runs out",
+                 "[sparameter_viewer]") {
+    SParameterViewerModel model;
+    REQUIRE(model.addComponent("am", "AM1143 (library)", am1143Path()) ==
+            SParameterViewerModel::AddResult::Added);
+    REQUIRE(model.addComponent("adm", "ADM-8344PSM (library)", admPath()) ==
+            SParameterViewerModel::AddResult::Added);
+
+    SParameterViewerWidget widget(model);
+    widget.setSources(
+        {{"am", "AM1143 (library)", am1143Path()}, {"adm", "ADM-8344PSM (library)", admPath()}});
+
+    // The two components share one row: side by side, each in its own column.
+    drawViewerFrame(widget);
+    const ComponentListLayout wide = widget.lastComponentListLayout();
+    REQUIRE(wide.columns.size() == 2);
+    CHECK(wide.row_count == 1);
+    CHECK(wide.columns[0].index == 0);
+    CHECK(wide.columns[1].index == 1);
+    CHECK(wide.columns[1].x > wide.columns[0].x + wide.columns[0].width);
+    CHECK(wide.columns[0].y == wide.columns[1].y);
+
+    // A panel too narrow for a second column wraps the next component to a second row
+    // instead of overflowing: x stays at the content start, y increases once.
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(280.0f, 700.0f), ImGuiCond_Always);
+    widget.draw("S-Parameter Viewer");
+    ImGui::Render();
+    const ComponentListLayout narrow = widget.lastComponentListLayout();
+    REQUIRE(narrow.columns.size() == 2);
+    CHECK(narrow.row_count == 2);
+    CHECK(narrow.columns[0].x == narrow.columns[1].x);
+    CHECK(narrow.columns[1].y > narrow.columns[0].y);
+    CHECK(narrow.columns[0].width <= 280.0f - 40.0f - 40.0f);
+}

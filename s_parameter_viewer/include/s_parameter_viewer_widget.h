@@ -6,6 +6,21 @@
 #include <string>
 #include <vector>
 
+// Test seam for the component list's horizontal layout, like the spectrum analyzer's
+// ConfigLayout: each added component occupies one column starting at `x` (window-local
+// content px) on the row whose top is `y`; x increases with each column, y repeats while a
+// column fits on the current row.
+struct ComponentListLayout {
+    struct Column {
+        int index = 0;
+        float x = 0.0f;
+        float y = 0.0f;
+        float width = 0.0f;
+    };
+    std::vector<Column> columns;
+    int row_count = 1;
+};
+
 // Frequency-axis drag-zoom band, like the spectrum analyzer's DragZoomState: the x range only.
 struct SParameterDragZoomState {
     bool active = false;
@@ -59,6 +74,11 @@ class SParameterViewerWidget {
     const std::vector<double> &readoutMagnitude() const { return m_readout_magnitude; }
     const std::vector<double> &readoutPhase() const { return m_readout_phase; }
     const std::string &readoutLabel() const { return m_readout_label; }
+    // Test seam: the component list's layout from the last draw(), with one column per
+    // component in model order.
+    const ComponentListLayout &lastComponentListLayout() const {
+        return m_last_component_list_layout;
+    }
 
   private:
     bool drawMarkersOnPlot();
@@ -79,4 +99,5 @@ class SParameterViewerWidget {
     std::vector<double> m_readout_magnitude;
     std::vector<double> m_readout_phase;
     std::string m_readout_label;
+    ComponentListLayout m_last_component_list_layout;
 };
