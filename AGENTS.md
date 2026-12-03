@@ -175,6 +175,10 @@ Link to the owning document instead of restating its rules or commands on anothe
 - Splitter outputs pass `gain·noise_in` and add `kT(1−gain)` per bin, the attenuator model at the split gain (0.5, −3.01 dB). A kT input reads NF 3.01 dB. S-parameter mode uses per-output `|S2,1|²` / `|S3,1|²` as the gain (row-major 3-port, output row, input column 0); only a loaded 3-port file enables the mode, any other file or a failed load falls back to manual mode. A flat −3 dB 3-port file reproduces manual mode exactly.
 - Combiner noise per bin is `Σ gain_i·noise_i` over connected inputs, plus `kT·max(0, 1 − Σ gain_i)`, plus `gain_i·kT` for each absent input (a 290 K termination). Manual mode uses gain 0.5 per input; S-parameter mode uses `|S21|²` and `|S31|²`. Both modes share this rule in `combinerBinNoise()`; one connected input reduces to the attenuator.
 
+## Ideal Equalizer Gain Contract
+
+- The ideal equalizer's gain profile is `ref_gain_dB + min(0, slope_dB_per_decade * log10(f / ref_freq_Hz))`: the gain never exceeds the reference gain, so a positive slope flattens the curve at the reference above the reference frequency. The slope stays visible below the reference frequency, and negative slopes are unchanged. The per-bin noise path uses the same clamped gain. S-parameter mode applies S21 unclamped.
+
 ## Mixer Noise Contract
 
 - `MixerEngine` scales input noise by conversion gain and adds it to both sidebands: each input bin's density `G·n` goes to the nearest output-grid bin at `|f − LO|` and at `f + LO`. Noise follows the double-sideband (DSB) convention, the same full-gain-per-sideband rule as tones: a flat input gives `2·G·S` in an output bin whose two images (`LO ± f`) both lie in the input band, and `G·S` where only one image exists (for example after an RF band-pass filter). Sideband images that fall beyond the output grid's edges are dropped, so the integrated output is not conserved on a finite grid. Mixer-added noise (NF) remains distributed over the output grid. This assumes the DSB convention; the LO power that would set the real sideband split is not modelled (issue #282).
