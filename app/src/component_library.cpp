@@ -428,18 +428,25 @@ ComponentLibrary::removeEntry(const ComponentDefinition &def,
                      ec.message().c_str());
     }
 
-    // Drop the index entry only after the disk work; a failed JSON removal leaves
-    // the row in place so the user can retry.
+    // Drop the index entry only after the disk work. A failed JSON removal
+    // leaves the row in place so the user can retry; the data files may be
+    // gone but the JSON is the entry's identity on disk.
     const std::string stored_path = json_path.string();
-    for (auto it = m_definitions.begin(); it != m_definitions.end(); ++it) {
-        if (it->source_path == stored_path) {
-            m_definitions.erase(it);
-            break;
-        }
-    }
-
     ComponentLibraryDeleteResult result;
-    result.status = ComponentLibraryDeleteStatus::Deleted;
+    if (!fs::exists(json_path)) {
+        for (auto it = m_definitions.begin(); it != m_definitions.end(); ++it) {
+            if (it->source_path == stored_path) {
+                m_definitions.erase(it);
+                break;
+            }
+        }
+        result.status = ComponentLibraryDeleteStatus::Deleted;
+    } else {
+        LOG_WARN("ComponentLibrary: could not remove %s: entry kept for retry",
+                 stored_path.c_str());
+        result.status = ComponentLibraryDeleteStatus::IoError;
+        result.message = "could not remove " + stored_path;
+    }
     return result;
 }
 

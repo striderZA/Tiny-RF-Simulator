@@ -725,3 +725,29 @@ TEST_CASE("removeEntry refuses a parent-traversal source path", "[library][delet
     CHECK(result.status == ComponentLibraryDeleteStatus::NotDeletable);
     CHECK(lib.all().empty());
 }
+
+TEST_CASE("removeEntry keeps the entry and reports IoError when the JSON cannot be removed",
+          "[library][delete]") {
+    using namespace library_delete_test;
+    TempRoot root{"proj5"};
+    const auto json = writePart(root.path, "attenuator", "stuck.json", "STUCK-ATT-001");
+
+    ComponentLibrary lib;
+    lib.scan((root.path / "attenuator").string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 1);
+    // Replace the JSON with a non-empty directory after loading: the
+    // in-memory definition keeps the path, but fs::remove cannot delete a
+    // directory that still holds a file.
+    std::filesystem::remove(json);
+    std::filesystem::create_directories(json / "blocking");
+    {
+        std::ofstream keep(json / "blocking" / "held.txt");
+        keep << "x";
+    }
+
+    const auto result =
+        lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(root.path)});
+    CHECK(result.status == ComponentLibraryDeleteStatus::IoError);
+    CHECK(lib.all().size() == 1);
+    CHECK(std::filesystem::exists(json));
+}
