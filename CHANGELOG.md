@@ -2,6 +2,8 @@
 
 ### Added
 
+- **Test Flows judge a result, not just record it** — the flow harness gains four metrics: `integrated_power_dBm` (tones and noise inside an optional inclusive band), `in_band_noise_dBm` (noise only), `peak_to_noise_dB` (strongest in-band tone over in-band noise), and `snr_dB` (strongest tone over the whole grid's integrated noise). `integrated_power_dBm`, `in_band_noise_dBm`, and `peak_to_noise_dB` accept `band_start_Hz`/`band_stop_Hz`. A new optional top-level `checks` array sets a `min`, a `max`, or both on a measurement named by `component:port:metric`; every row then carries a pass/fail verdict, the first failed check, and the exported JSON gains `check_summary`. A value exactly on a limit passes, an unreadable metric fails. The panel authors bands and checks, shows per-row **Pass/Fail** with a `Checks: n passed / m failed` summary, and `test_flow_run` returns the same verdicts. Existing flows without checks load and run unchanged.
+
 - **RF Budget reports receiver figures of merit** — each output now carries MDS, input-referred noise floor, SFDR, DR2, DR3, output IP3, and output P1dB alongside the existing cascade. Input-referred IIP2 joins IIP3 using `1/√IIP2 = Σ √(G_through/OIP2)`, and the noise floor and dynamic ranges use the mode's SNR bandwidth: `MDS = kTB + NF`, `SFDR = DR3 = ⅔(IIP3 − MDS)`, and `DR2 = ½(IIP2 − MDS)`. Without an SNR bandwidth, or without a nonlinear stage for the dynamic ranges, the value is blank and names its reason. The **Worst case over the band** and **At one frequency** tables gain MDS, SFDR, DR3, and output P1dB columns, and the agent `budget_cascade` series plus the `budget_get` per-output `figures` summary expose the same values.
 
 ## [0.33.3] - 2026-12-03
