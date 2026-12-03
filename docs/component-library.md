@@ -99,7 +99,7 @@ A part's **Edit** button (user-defined parts only) reopens the same form pre-fil
 
 ### Delete a part
 
-Project and Global parts carry a **Delete** button; Team and Built-in parts are read-only and have neither **Edit** nor **Delete**. Delete asks first: a **Delete part?** popup names the part and states that its JSON and data files are removed from disk; **Cancel** keeps it, **Delete** removes the files and the row disappears. A deletion that is refused (for example the definition's file lies outside the writable library roots) is logged and the row stays. Deleting a library part never touches placed components: they keep their copied parameters.
+Project and Global parts carry a **Delete** button; Team and Built-in parts are read-only and have neither **Edit** nor **Delete**. Delete asks first: a **Delete part?** popup names the part and states that its JSON and data files are removed from disk; **Cancel** keeps it, **Delete** removes the files and the row disappears. A deletion that is refused or fails (for example the definition's file lies outside the writable library roots, or the JSON cannot be removed) is logged and the row stays. Deleting a library part never touches placed components: they keep their copied parameters.
 
 ## Refresh
 
