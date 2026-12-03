@@ -2598,3 +2598,112 @@ TEST_CASE("probe_remove accepts the endpoint circuit_get reports for an input pr
     REQUIRE(refused.is_error);
     CHECK(errorFor(refused).at("code") == "INVALID_ARGUMENT");
 }
+
+TEST_CASE("test_flow_run reports per-row check verdicts and a check summary",
+          "[agent_api][test_flow_run][checks]") {
+    ApiFixture fixture;
+    auto *generator = fixture.add<SignalGeneratorEngine>("generator");
+    auto *amplifier = fixture.add<AmplifierEngine>("amplifier");
+    REQUIRE(generator != nullptr);
+    REQUIRE(amplifier != nullptr);
+    REQUIRE_FALSE(
+        setGeneratorTones(fixture, *generator,
+                          nlohmann::ordered_json::array(
+                              {{{"freq_Hz", 1.0e9}, {"power_dBm", -20.0}, {"phase_deg", 0.0}}}))
+            .is_error);
+    REQUIRE(
+        fixture.commands.connect(generator->outputPinId(), amplifier->inputPinId()).has_value());
+    const std::string ref = std::to_string(amplifier->id()) + ":0:power_dBm";
+
+    const auto request = [&](const nlohmann::ordered_json &checks) {
+        return nlohmann::ordered_json{
+            {"epoch", fixture.api.epoch()},
+            {"conditions",
+             nlohmann::ordered_json::array({sweepCondition(generator->id(), "tones[0].power_dBm",
+                                                           sweepValues(3, -30.0, 10.0))})},
+            {"measure",
+             nlohmann::ordered_json::array({measureMetric(amplifier->id(), 0, "power_dBm")})},
+            {"checks", checks}};
+    };
+
+    const auto passing = fixture.call(
+        "test_flow_run",
+        request(nlohmann::ordered_json::array({{{"metric_ref", ref}, {"max", 1000.0}}})));
+    REQUIRE_FALSE(passing.is_error);
+    CHECK(passing.structured.at("check_summary").at("passed") == 3);
+    CHECK(passing.structured.at("check_summary").at("failed") == 0);
+    const auto &passing_rows = passing.structured.at("rows");
+    REQUIRE(passing_rows.size() == 3);
+    CHECK(passing_rows[0].at("passed") == true);
+    CHECK(passing_rows[0].at("first_failure").is_null());
+    CHECK(passing_rows[0].at("checks").size() == 1);
+    CHECK(passing_rows[0].at("checks")[0].at("metric_ref") == ref);
+    CHECK(passing_rows[0].at("checks")[0].at("max") == 1000.0);
+    CHECK(passing_rows[0].at("checks")[0].at("passed") == true);
+
+    const auto failing = fixture.call(
+        "test_flow_run",
+        request(nlohmann::ordered_json::array({{{"metric_ref", ref}, {"min", 1000.0}}})));
+    REQUIRE_FALSE(failing.is_error);
+    CHECK(failing.structured.at("check_summary").at("passed") == 0);
+    CHECK(failing.structured.at("check_summary").at("failed") == 3);
+    const auto &failing_rows = failing.structured.at("rows");
+    CHECK(failing_rows[0].at("passed") == false);
+    CHECK(failing_rows[0].at("first_failure") == ref);
+    CHECK(failing_rows[0].at("checks")[0].at("passed") == false);
+}
+
+TEST_CASE("test_flow_run accepts a measurement band and refuses one on a plain metric",
+          "[agent_api][test_flow_run][checks]") {
+    ApiFixture fixture;
+    auto *generator = fixture.add<SignalGeneratorEngine>("generator");
+    auto *amplifier = fixture.add<AmplifierEngine>("amplifier");
+    REQUIRE(generator != nullptr);
+    REQUIRE(amplifier != nullptr);
+    REQUIRE_FALSE(
+        setGeneratorTones(fixture, *generator,
+                          nlohmann::ordered_json::array(
+                              {{{"freq_Hz", 1.0e9}, {"power_dBm", -20.0}, {"phase_deg", 0.0}}}))
+            .is_error);
+    REQUIRE(
+        fixture.commands.connect(generator->outputPinId(), amplifier->inputPinId()).has_value());
+
+    nlohmann::ordered_json banded = measureMetric(amplifier->id(), 0, "in_band_noise_dBm");
+    banded["band_start_Hz"] = 0.9e9;
+    banded["band_stop_Hz"] = 1.1e9;
+    const auto accepted = fixture.call(
+        "test_flow_run",
+        {{"epoch", fixture.api.epoch()},
+         {"measure", nlohmann::ordered_json::array({banded})},
+         {"checks", nlohmann::ordered_json::array(
+                        {{{"metric_ref", std::to_string(amplifier->id()) + ":0:in_band_noise_dBm"},
+                          {"max", 0.0}}})}});
+    REQUIRE_FALSE(accepted.is_error);
+    CHECK(accepted.structured.at("row_count") == 1);
+    CHECK(accepted.structured.at("check_summary").at("failed") == 0);
+
+    nlohmann::ordered_json plain = measureMetric(amplifier->id(), 0, "power_dBm");
+    plain["band_start_Hz"] = 0.9e9;
+    plain["band_stop_Hz"] = 1.1e9;
+    const auto refused =
+        fixture.call("test_flow_run", {{"epoch", fixture.api.epoch()},
+                                       {"measure", nlohmann::ordered_json::array({plain})}});
+    REQUIRE(refused.is_error);
+    CHECK(errorFor(refused).at("code") == "INVALID_ARGUMENT");
+}
+
+TEST_CASE("test_flow_run refuses a check that names no measurement",
+          "[agent_api][test_flow_run][checks]") {
+    ApiFixture fixture;
+    auto *amplifier = fixture.add<AmplifierEngine>("amplifier");
+    REQUIRE(amplifier != nullptr);
+    const auto refused = fixture.call(
+        "test_flow_run",
+        {{"epoch", fixture.api.epoch()},
+         {"measure",
+          nlohmann::ordered_json::array({measureMetric(amplifier->id(), 0, "power_dBm")})},
+         {"checks",
+          nlohmann::ordered_json::array({{{"metric_ref", "999:0:power_dBm"}, {"min", 0.0}}})}});
+    REQUIRE(refused.is_error);
+    CHECK(errorFor(refused).at("code") == "INVALID_ARGUMENT");
+}
