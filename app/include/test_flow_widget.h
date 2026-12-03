@@ -239,6 +239,10 @@ class TestFlowWidget {
     int authoringMeasurementComponent() const { return m_form_meas_component; }
     int authoringMeasurementPort() const { return m_form_meas_port; }
     const std::string &authoringMeasurementMetric() const { return m_form_meas_metric; }
+    const std::string &authoringMeasurementBandStartText() const { return m_form_meas_band_start; }
+    const std::string &authoringMeasurementBandStopText() const { return m_form_meas_band_stop; }
+    const std::string &authoringCheckMinText() const { return m_form_check_min; }
+    const std::string &authoringCheckMaxText() const { return m_form_check_max; }
     void setAuthoringMeasurement(int component, int port, const std::string &metric);
     // Sets the optional band text for the next Add measurement. Both texts must
     // parse as finite numbers with the start below the stop, or both be empty.
