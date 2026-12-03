@@ -319,6 +319,22 @@ parseTestFlowRequest(const AgentCall &call, std::uint64_t epoch,
             if (checks[earlier].metric_ref == checks[later].metric_ref)
                 invalid("/checks/" + std::to_string(later),
                         "two checks limit the same measurement");
+    // The reference is resolved here, not only inside ValidateFlow(), so the
+    // agent's parse-level rejections are all reported before the run seam and the
+    // error names the offending check.
+    for (std::size_t index = 0; index < checks.size(); ++index) {
+        bool found = false;
+        for (const Measurement &measurement : measurements) {
+            if (metricRef(measurement.component, measurement.port, measurement.metric) ==
+                checks[index].metric_ref) {
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            invalid("/checks/" + std::to_string(index) + "/metric_ref",
+                    "no measurement has this reference");
+    }
 
     const std::uint64_t rows = rowCountOf(conditions);
     if (rows > kMaxRows) {

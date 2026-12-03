@@ -2706,4 +2706,5 @@ TEST_CASE("test_flow_run refuses a check that names no measurement",
           nlohmann::ordered_json::array({{{"metric_ref", "999:0:power_dBm"}, {"min", 0.0}}})}});
     REQUIRE(refused.is_error);
     CHECK(errorFor(refused).at("code") == "INVALID_ARGUMENT");
+    CHECK(errorFor(refused).at("details").at("path") == "/checks/0/metric_ref");
 }
