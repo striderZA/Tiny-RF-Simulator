@@ -91,6 +91,11 @@ class ComponentLibrary {
     std::vector<const ComponentDefinition *> all() const;
     void scan(const std::string &directory, DefinitionSource source = DefinitionSource::Global);
     std::vector<const ComponentDefinition *> byType(const std::string &type) const;
+    // The winning definition for this row: a shadowed definition resolves to
+    // the higher-precedence copy with the same (type, normalized part
+    // number); a non-shadowed definition resolves to itself. Returns nullptr
+    // only for a definition not in the index.
+    const ComponentDefinition *winner(const ComponentDefinition &def) const;
     // `component_id` reuses an existing component id (in-place replacement); nullopt reserves
     // a fresh one from the runtime.
     IComponentEngine *instantiate(const ComponentDefinition &def, CircuitRuntime &runtime,
@@ -113,13 +118,17 @@ class ComponentLibrary {
     // Project and Global library roots). Refuses with NotDeletable — deleting nothing — when
     // the definition's source is not Project or Global, its source_path is outside every
     // writable root, or any declared data file resolves outside the root containing its JSON.
+    // IoError means the JSON could not be removed: the row stays for retry, but the data
+    // files may already be gone (the JSON is the entry's identity on disk).
     ComponentLibraryDeleteResult
     removeEntry(const ComponentDefinition &def,
                 const std::vector<std::filesystem::path> &writable_roots);
 
   private:
-    // Appends `def` to m_definitions, marking it shadowed when an identical
-    // (type, normalized part number) definition is already indexed. Every
+    // Appends `def` to m_definitions. When a (type, normalized part number)
+    // match already exists, the entry with the lower-precedence
+    // DefinitionSource is marked shadowed (enum order BuiltIn < Global <
+    // Team < Project); the earliest same-source copy stays the winner. Every
     // insertion path routes through this.
     void insertShadowAware(ComponentDefinition &&def);
     std::vector<ComponentDefinition> m_definitions;

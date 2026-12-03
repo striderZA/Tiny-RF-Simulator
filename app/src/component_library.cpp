@@ -341,13 +341,22 @@ std::vector<ValidationIssue> ComponentLibrary::validate(const std::string &type,
 
 void ComponentLibrary::insertShadowAware(ComponentDefinition &&def) {
     const std::string wanted_part = normalizedPartNumber(def.part_number);
-    for (const auto &existing : m_definitions) {
-        if (existing.type == def.type &&
-            normalizedPartNumber(existing.part_number) == wanted_part) {
-            def.shadowed = true;
-            break;
-        }
+    // The enum order BuiltIn < Global < Team < Project is the precedence
+    // order. Every colliding entry from a strictly lower-precedence source
+    // loses its winner status to the arriving copy (it carries the [DUP]
+    // badge instead); any equal or higher-source match shadows the new
+    // entry, the earliest same-source copy staying the winner.
+    bool lost = false;
+    for (auto &existing : m_definitions) {
+        if (existing.type != def.type || normalizedPartNumber(existing.part_number) != wanted_part)
+            continue;
+        if (existing.source < def.source)
+            existing.shadowed = true;
+        else
+            lost = true;
     }
+    if (lost)
+        def.shadowed = true;
     m_definitions.push_back(std::move(def));
 }
 
@@ -826,6 +835,24 @@ std::vector<const ComponentDefinition *> ComponentLibrary::byType(const std::str
             result.push_back(&def);
     }
     return result;
+}
+
+const ComponentDefinition *ComponentLibrary::winner(const ComponentDefinition &def) const {
+    // The enum order BuiltIn < Global < Team < Project is the precedence
+    // order, not the scan order: a copy saved into the Project root after a
+    // Global copy scanned outranks it. Among the (type, normalized part
+    // number) matches, the highest-precedence source wins; the earliest
+    // entry breaks a same-source tie. `def` itself is in the list.
+    const std::string wanted_part = normalizedPartNumber(def.part_number);
+    const ComponentDefinition *best = nullptr;
+    for (const auto &existing : m_definitions) {
+        if (&existing != &def && (existing.type != def.type ||
+                                  normalizedPartNumber(existing.part_number) != wanted_part))
+            continue;
+        if (!best || existing.source > best->source)
+            best = &existing;
+    }
+    return best ? best : &def;
 }
 
 std::vector<std::string> ComponentLibrary::applyDefinition(const ComponentDefinition &def,
