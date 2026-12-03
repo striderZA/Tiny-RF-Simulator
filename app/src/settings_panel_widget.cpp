@@ -27,11 +27,12 @@ void heading(const UiFontController &fonts, const char *text) {
 } // namespace
 
 void SettingsPanelWidget::draw(bool *p_open, UiFontController &fonts) {
-    // Fits the largest UI font (24 px) without a scrollbar: the controls and preview are below the
-    // fold otherwise. The height leaves room for the Team library root section added below the
-    // font controls (test seam: settings_window_fits_24px).
-    ImGui::SetNextWindowSize(ImVec2(540, 940), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Settings", p_open)) {
+    // Fit the content at any UI font: the controls and preview fall below the fold at the largest
+    // size otherwise (test seam: settings_window_fits_24px). The width stays fixed at 540 and the
+    // window height follows the content, so a font-size change re-fits without a stale fixed
+    // height.
+    ImGui::SetNextWindowSizeConstraints(ImVec2(540, 0), ImVec2(540, FLT_MAX));
+    if (!ImGui::Begin("Settings", p_open, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::End();
         return;
     }
