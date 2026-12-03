@@ -1901,6 +1901,71 @@ TEST_CASE("issue155 discovery: the offered paths are exactly the sweepable leave
     REQUIRE(describeConditionPaths(nlohmann::json{{"a", 1}})[0].path == "a");
 }
 
+TEST_CASE("issue87 checks: a sweep passes and fails on both sides of its limit",
+          "[issue87][checks][runner]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(kGenId, graph);
+    AmplifierEngine amp(kAmpId, graph);
+    gen.addTone(1e9, -30.0, 0.0);
+    amp.deserialize(nlohmann::json{{"gain_dB", 20.0}, {"nf_dB", 3.0}});
+    graph.addLink(gen.outputPinId(), amp.inputPinId());
+    std::vector<IComponentEngine *> comps{&gen, &amp};
+
+    FlowSpec spec;
+    spec.name = "checked sweep";
+    spec.conditions.push_back(Condition{kGenId, "tones[0].power_dBm", {-30.0, -20.0, -10.0}});
+    spec.measure.push_back(Measurement{kAmpId, 0, "power_dBm"});
+    const std::string ref = metricRef(kAmpId, 0, "power_dBm");
+
+    // Max 5 dBm: -10, 0 pass, 10 fails at the expected last row.
+    spec.checks.push_back(Check{ref, false, 0.0, true, 5.0});
+    const FlowResult high = RunFlow(spec, comps, graph);
+    REQUIRE(high.ok);
+    REQUIRE(high.rows.size() == 3);
+    REQUIRE(high.rows[0].passed());
+    REQUIRE(high.rows[1].passed());
+    REQUIRE_FALSE(high.rows[2].passed());
+    REQUIRE(high.rows[2].firstFailedCheck() != nullptr);
+    REQUIRE(high.rows[2].firstFailedCheck()->metric_ref == ref);
+    REQUIRE(high.rows[2].checks.front().value == Approx(10.0).margin(0.01));
+
+    // Minim 0 dBm: the low row fails and the middle row passes.
+    spec.checks.clear();
+    spec.checks.push_back(Check{ref, true, 0.0, false, 0.0});
+    const FlowResult low = RunFlow(spec, comps, graph);
+    REQUIRE(low.rows[0].passed() == false);
+    REQUIRE(low.rows[1].passed());
+    REQUIRE(low.rows[2].passed());
+    REQUIRE(low.rows[0].firstFailedCheck()->value == Approx(-10.0).margin(0.01));
+}
+
+TEST_CASE("issue87 runner: a banded measurement is scoped to its band", "[issue87][runner]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(kGenId, graph);
+    AmplifierEngine amp(kAmpId, graph);
+    gen.addTone(1e9, -20.0, 0.0);
+    amp.deserialize(nlohmann::json{{"gain_dB", 10.0}, {"nf_dB", 3.0}});
+    graph.addLink(gen.outputPinId(), amp.inputPinId());
+    std::vector<IComponentEngine *> comps{&gen, &amp};
+
+    FlowSpec spec;
+    spec.name = "banded";
+    spec.measure.push_back(Measurement{kAmpId, 0, "peak_to_noise_dB", true, 0.9e9, 1.1e9});
+    const FlowResult result = RunFlow(spec, comps, graph);
+    REQUIRE(result.ok);
+    REQUIRE(result.rows.size() == 1);
+    REQUIRE(result.rows[0].metrics[0].valid);
+    REQUIRE(result.rows[0].metrics[0].value > 0.0);
+
+    // A band that does not contain the tone has no peak to compare.
+    spec.measure[0].band_start_Hz = 2.0e9;
+    spec.measure[0].band_stop_Hz = 3.0e9;
+    const FlowResult empty = RunFlow(spec, comps, graph);
+    REQUIRE(empty.ok);
+    REQUIRE_FALSE(empty.rows[0].metrics[0].valid);
+    REQUIRE(std::isnan(empty.rows[0].metrics[0].value));
+}
+
 TEST_CASE("issue155 authoring: a built document is the flow the loader reads back",
           "[issue155][author]") {
     FlowSpec spec;
@@ -2083,4 +2148,40 @@ TEST_CASE("issue155 authoring: a failed write leaves the previous file byte-iden
 
     // The file the failed writes were aimed at is still the last good one.
     REQUIRE(nlohmann::json::parse(readFlowText(scratch.path)) == second_doc);
+}
+
+TEST_CASE("issue87 authoring: band and checks survive the document round trip",
+          "[issue87][author][checks]") {
+    FlowSpec spec;
+    spec.name = "banded checked";
+    spec.measure.push_back(Measurement{101, 0, "in_band_noise_dBm", true, 1e9, 2e9});
+    spec.checks.push_back(Check{"101:0:in_band_noise_dBm", true, -110.0, true, -90.0});
+
+    const nlohmann::json document = buildFlowDocument(spec);
+    REQUIRE(document["measure"][0]["band_start_Hz"] == 1e9);
+    REQUIRE(document["measure"][0]["band_stop_Hz"] == 2e9);
+    REQUIRE(document["checks"][0]["metric_ref"] == "101:0:in_band_noise_dBm");
+    REQUIRE(document["checks"][0]["min"] == -110.0);
+    REQUIRE(document["checks"][0]["max"] == -90.0);
+
+    const ScopedFlowPath scratch{flowScratchPath("band_checks_round_trip")};
+    std::string error;
+    REQUIRE(writeFlowFile(scratch.path, document, &error));
+    const FlowLoadResult loaded = LoadFlowFile(scratch.path);
+    REQUIRE(loaded.ok);
+    REQUIRE(loaded.spec.measure[0].has_band);
+    REQUIRE(loaded.spec.measure[0].band_start_Hz == 1e9);
+    REQUIRE(loaded.spec.measure[0].band_stop_Hz == 2e9);
+    REQUIRE(loaded.spec.checks.size() == 1);
+    REQUIRE(loaded.spec.checks[0].metric_ref == "101:0:in_band_noise_dBm");
+    REQUIRE(loaded.spec.checks[0].has_min);
+    REQUIRE(loaded.spec.checks[0].min == -110.0);
+    REQUIRE(loaded.spec.checks[0].has_max);
+    REQUIRE(loaded.spec.checks[0].max == -90.0);
+
+    // No checks means no `checks` section, so an unchecked flow's file shape is
+    // unchanged.
+    FlowSpec plain;
+    plain.measure.push_back(Measurement{101, 0, "power_dBm"});
+    REQUIRE_FALSE(buildFlowDocument(plain).contains("checks"));
 }
