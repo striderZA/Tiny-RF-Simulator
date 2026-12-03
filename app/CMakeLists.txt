@@ -154,6 +154,7 @@ target_link_libraries(app
         simulator::spectrum_analyzer_engine
         simulator::network_analyzer_widget
         simulator::s_parameter_viewer_widget
+        simulator::frequency_plan_widget
         simulator::node_graph_engine
         simulator::power_meter_engine
         simulator::power_meter_widget

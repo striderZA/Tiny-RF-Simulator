@@ -215,6 +215,12 @@ add_standalone_test(test_frequency_plan
     LIBS simulator::frequency_plan
 )
 
+# Frequency Planner panel: a headless frame, the table, and the CSV export.
+add_standalone_test(test_frequency_plan_widget
+    SOURCES test_frequency_plan_widget.cpp
+    LIBS simulator::frequency_plan_widget
+)
+
 # Agent protocol framing and the MCP bridge (both protocol eras).
 add_standalone_test(test_agent_protocol
     SOURCES test_agent_protocol.cpp

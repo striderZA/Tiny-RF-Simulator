@@ -346,6 +346,7 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
                                                                  m_circuit_runtime.viewManager());
     m_na_widget = std::make_unique<NetworkAnalyzerWidget>(m_na_engine, m_circuit_runtime.graph());
     m_sparam_viewer_widget = std::make_unique<SParameterViewerWidget>(m_sparam_viewer_model);
+    m_frequency_plan_widget = std::make_unique<FrequencyPlanWidget>();
     m_receiver_requirements_widget = std::make_unique<ReceiverRequirementsWidget>();
     m_receiver_requirements_widget->onChange = [this]() {
         markDirty();
@@ -628,6 +629,7 @@ void RfSimulatorApp::load_window_states() {
     m_show_utility_space = m_state.loadBool("WindowState", "UtilitySpace", true);
     m_show_receiver_requirements = m_state.loadBool("WindowState", "ReceiverRequirements", false);
     m_show_rf_budget = m_state.loadBool("WindowState", "RfBudget", false);
+    m_show_frequency_planner = m_state.loadBool("WindowState", "FrequencyPlanner", false);
     m_show_calculator = m_state.loadBool("WindowState", "FilterCalculator", false);
     m_show_test_flow = m_state.loadBool("WindowState", "TestFlow", false);
     m_show_agent = m_state.loadBool("WindowState", "Agent", false);
@@ -1757,6 +1759,14 @@ void RfSimulatorApp::saveTestFlowDialog() {
                                            });
 }
 
+void RfSimulatorApp::exportFrequencyPlanDialog() {
+    m_file_dialog_service->requestSaveFile("Export Frequency Plan", {"CSV (*.csv)", "*.csv"}, ".",
+                                           [this](const std::vector<std::string> &result) {
+                                               if (!result.empty())
+                                                   m_frequency_plan_widget->exportCsv(result[0]);
+                                           });
+}
+
 void RfSimulatorApp::openFileDialog() {
     m_file_dialog_service->requestOpenFile(
         "Open Project", {"RF Simulator Project (*.rfsim)", "*.rfsim", "All Files", "*"},
@@ -2373,6 +2383,7 @@ constexpr const char *kUtilityViewTitles[] = {
     "How to Use",
     "Extensions",
     "S-Parameter Viewer",
+    "Frequency Planner",
 };
 constexpr char kUtilitySpaceTitle[] = "Utility Space";
 constexpr char kUtilityDockSpaceId[] = "UtilityDockSpace";
@@ -2626,6 +2637,7 @@ void RfSimulatorApp::draw_ui() {
             };
             utility_view_item("Receiver Requirements", m_show_receiver_requirements);
             utility_view_item("RF Budget", m_show_rf_budget);
+            utility_view_item("Frequency Planner", m_show_frequency_planner);
             utility_view_item("Filter Calculator", m_show_calculator);
             utility_view_item("Test Flow", m_show_test_flow);
             utility_view_item("S-Parameter Viewer", m_show_sparam_viewer);
@@ -3111,6 +3123,11 @@ void RfSimulatorApp::draw_ui() {
         m_sparam_viewer_widget->draw("S-Parameter Viewer", &m_show_sparam_viewer);
     }
 
+    if (utility_views_visible && m_show_frequency_planner) {
+        m_frequency_plan_widget->draw("Frequency Planner", &m_show_frequency_planner,
+                                      [this]() { exportFrequencyPlanDialog(); });
+    }
+
     if (m_show_power_meter)
         m_power_meter_widget->draw("Power Meter", &m_show_power_meter);
 
@@ -3191,6 +3208,7 @@ RfSimulatorApp::~RfSimulatorApp() {
     m_state.saveBool("WindowState", "PowerMeter", m_show_power_meter);
     m_state.saveBool("WindowState", "ReceiverRequirements", m_show_receiver_requirements);
     m_state.saveBool("WindowState", "RfBudget", m_show_rf_budget);
+    m_state.saveBool("WindowState", "FrequencyPlanner", m_show_frequency_planner);
     m_state.saveBool("WindowState", "Properties", m_show_properties);
     m_pfb_views.saveVisibility(m_circuit_runtime.components(), m_state);
     m_state.saveBool("WindowState", "NodeEditor", m_show_node_editor);

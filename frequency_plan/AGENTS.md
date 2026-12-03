@@ -1,0 +1,62 @@
+# frequency_plan — AGENTS.md
+
+## Purpose
+
+Frequency-planning and spur calculator: a UI-free engine for the image, half-IF, `m·LO ± n·RF`
+products, receiver spurious responses, and two-conversion chains, plus the **Frequency Planner**
+panel that presents it in the Utility Space.
+
+## Ownership
+
+- `frequency_plan::analyzeConversion()` / `analyzeChain()` / `productsAt()` in
+  `include/frequency_plan.h` and `src/frequency_plan.cpp` own all calculation. The module links
+  no ImGui, ImPlot, ImNodes, GLFW, or `simulator::app`.
+- `FrequencyPlanWidget` (`include/frequency_plan_widget.h`, `src/frequency_plan_widget.cpp`) owns
+  the input fields, the response and chain tables, the charts, and the CSV button callback. It
+  calls the engine; it never touches the circuit.
+- `RfSimulatorApp` owns one widget and feeds the CSV save dialog through its
+  `FileDialogService`.
+
+## Local Contracts
+
+- Products use `m, n >= 1`; the order is `m + n` and the limit is `1..15`. The engine validates
+  the bands, the LO, and the side; an invalid plan returns `valid == false` with an `error`,
+  never a guessed result.
+- The wanted conversion is the `1×1` difference product on the selected side. The image is the
+  other `1×1` root, mirrored about the LO. The half-IF is the `1×2` difference response at
+  `(LO ± IF) / 2`. Both named responses are listed even when they fall outside the RF band, with
+  `rf_in_band == false`; `has_spurious` and the status line count only non-wanted responses whose
+  RF frequency is inside the RF band and whose IF is inside the IF passband.
+- The RF band selects the wanted side but may extend across the LO so image frequencies are in
+  the sweep. A low-side plan is refused when the whole RF band is below the LO; a high-side plan
+  when it is above.
+- Responses are sorted by RF frequency, then order, then multiples; products by order, then
+  offset, then IF. The list is de-duplicated by `(m, n, RF)`.
+- A two-conversion chain feeds each panel-visible in-band response of the previous stage into the
+  next stage; a response outside the first RF band is rejected there and does not chain. Total
+  order sums the stages.
+- Panel inputs and results are view state: they do not enter `ProjectSerializer`, do not mark the
+  project dirty, and are not undo. `RfSimulatorApp` persists only the panel visibility as
+  `WindowState/FrequencyPlanner` through `SessionState` (Windows only).
+- `exportCsv()` writes the table currently shown: the response and product rows in
+  single-conversion mode, the chain rows in two-conversion mode. The widget never opens a dialog;
+  the app's `exportFrequencyPlanDialog()` supplies the path.
+
+## Work Guidance
+
+- Keep the engine UI-free so headless tests drive it directly.
+- Use `utils::inputFrequency()` for every frequency field and `utils::inputDouble()` for the
+  order limit, per the shared UI input contract in the root AGENTS.md.
+- Add a new user-visible control with an exact label the UI test can find.
+
+## Verification
+
+- `ctest --test-dir build -R '^test_frequency_plan$' --output-on-failure` covers image and
+  half-IF reporting, high- and low-side mirroring, the monotone order limit, the
+  no-in-band-spur result, product classification, the two-conversion image path, validation
+  refusals, and the CSV headers. `-R '^test_frequency_plan_widget$'` covers a headless frame
+  of the panel and its exports.
+
+## Child DOX Index
+
+None.

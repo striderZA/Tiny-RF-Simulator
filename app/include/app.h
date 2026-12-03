@@ -15,6 +15,7 @@
 #include "extension_manager.h"
 #include "extension_trust_store.h"
 #include "external_tool_runner.h"
+#include "frequency_plan_widget.h"
 #include "git_status.h"
 #include "graph_editor_actions.h"
 
@@ -98,6 +99,7 @@ class RfSimulatorApp {
     bool m_show_sparam_viewer = false;
     bool m_show_receiver_requirements = false;
     bool m_show_rf_budget = false;
+    bool m_show_frequency_planner = false;
     bool m_show_power_meter = false;
     // Test Flow panel visibility; persisted through SessionState
     // (WindowState/TestFlow) exactly like the other panel toggles.
@@ -356,6 +358,8 @@ class RfSimulatorApp {
     void openTestFlowDialog();
     void exportTestFlowDialog();
     void saveTestFlowDialog();
+    // Native CSV save dialog for the Frequency Planner.
+    void exportFrequencyPlanDialog();
 
   private:
     // Node Editor graph-management bar state (TRS-2 step 3).
@@ -465,6 +469,7 @@ class RfSimulatorApp {
     std::unique_ptr<PowerMeterWidget> m_power_meter_widget;
     std::unique_ptr<ReceiverRequirementsWidget> m_receiver_requirements_widget;
     std::unique_ptr<RfBudgetWidget> m_rf_budget_widget;
+    std::unique_ptr<FrequencyPlanWidget> m_frequency_plan_widget;
     std::unique_ptr<NodeGraphWidget> m_graph_widget;
 
     std::vector<std::unique_ptr<SignalGeneratorWidget>> m_generator_widgets;
