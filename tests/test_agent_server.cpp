@@ -663,6 +663,31 @@ TEST_CASE("oversized tool results are replaced with a bounded internal error", "
     server.stop();
 }
 
+TEST_CASE("a large but bounded result round-trips under the protocol line limit",
+          "[agent_server]") {
+    ScratchDirectory_test_agent_server scratch;
+    TestExecutor executor;
+    // Large enough that the doubled structured payload exercises the bounding comparison,
+    // still comfortably inside the limit.
+    const std::string payload(std::size_t{300} * 1024, 'a');
+    executor.result_override = AgentToolResult{false, nlohmann::json{{"payload", payload}}};
+    TestHost host;
+    AgentServer server(executor, host, configFor(scratch));
+    std::string error;
+    REQUIRE(server.start(&error));
+    auto client = TestBridgeClient::connect(scratch.endpoint(), &error);
+    REQUIRE(client.has_value());
+    REQUIRE(client->hello());
+    REQUIRE(client->call("big"));
+    const auto response = pumpUntilReply(server, *client);
+    REQUIRE(response.has_value());
+    REQUIRE(response->contains("id"));
+    CHECK(response->at("result").at("is_error") == false);
+    CHECK(response->at("result").at("structured").at("payload") == payload);
+    CHECK(response->dump().size() <= kAgentMaxLineBytes);
+    server.stop();
+}
+
 TEST_CASE("Calls nested beyond the depth limit are refused and the server keeps serving",
           "[agent_server]") {
     ScratchDirectory_test_agent_server scratch;
