@@ -1669,13 +1669,15 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         s_app->m_ui_font.setSize(ui_font::kMaxSizePx, false);
         ctx->Yield(4);
         ImGuiWindow *window = ImGui::FindWindowByName("Settings");
-        IM_CHECK(window != nullptr);
+        float scroll_max_y = 0.0f;
+        float scroll_max_x = 0.0f;
         if (window != nullptr) {
-            IM_CHECK(window->ScrollMax.y <= 0.0f);
-            IM_CHECK(window->ScrollMax.x <= 0.0f);
+            scroll_max_y = window->ScrollMax.y;
+            scroll_max_x = window->ScrollMax.x;
         }
         // At 24 px the Default row can sit below the list's visible part, so return to the built-in
-        // size before choosing Default, as the other Settings cases do.
+        // size before choosing Default, as the other Settings cases do. Restore before asserting so
+        // a failure cannot leave the 24 px font applied to the rest of the suite.
         s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin)), false);
         ctx->Yield(4);
         ctx->ItemClick("**/Default (built-in)");
@@ -1684,6 +1686,12 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         s_app->m_show_settings = false;
         ctx->SetRef("");
         ctx->Yield(2);
+
+        IM_CHECK(window != nullptr);
+        if (window != nullptr) {
+            IM_CHECK(scroll_max_y <= 0.0f);
+            IM_CHECK(scroll_max_x <= 0.0f);
+        }
     };
 
     // ES-3 (Review Focus 4): Ctrl+Z while a Properties field is being edited belongs to the

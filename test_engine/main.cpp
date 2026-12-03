@@ -17,8 +17,10 @@ int main() {
     if (!glfwInit())
         return 1;
 
-    // UI cases resize the Node Editor to 900x700; keep the test viewport large enough for docking.
-    GLFWwindow *window = glfwCreateWindow(1280, 960, "RF Simulator UI Tests", nullptr, nullptr);
+    // UI cases resize the Node Editor to 900x700; keep the test viewport large enough for docking,
+    // and tall enough that the auto-fitting Settings window (about 940 px at the largest UI font)
+    // is not clipped by the client height.
+    GLFWwindow *window = glfwCreateWindow(1280, 1024, "RF Simulator UI Tests", nullptr, nullptr);
     if (!window) {
         glfwTerminate();
         return 1;
