@@ -63,10 +63,14 @@ AgentJson rpcError(const AgentJson &id, std::string code, std::string message) {
 
 constexpr auto kAgentWriteTimeout = std::chrono::milliseconds{5000};
 
+bool writeAgentLine(AgentChannel &channel, const std::string &line) {
+    return line.size() <= kAgentMaxLineBytes && channel.writeLine(line, kAgentWriteTimeout);
+}
+
 bool writeAgentMessage(AgentChannel &channel, const AgentJson &message) {
     try {
         const std::string line = message.dump();
-        return line.size() <= kAgentMaxLineBytes && channel.writeLine(line, kAgentWriteTimeout);
+        return writeAgentLine(channel, line);
     } catch (...) {
         return false;
     }
@@ -81,22 +85,27 @@ AgentJson rpcCallResult(const AgentJson &id, const AgentToolResult &result) {
               {"text", result.structured.dump()}}}};
 }
 
-std::optional<AgentJson> boundedRpcCallResult(const AgentJson &id, const AgentToolResult &result,
-                                              std::optional<std::uint64_t> epoch) {
+// Returns the reply's serialized protocol line, already bounded: the dump made for the
+// size check is reused as the reply, so a queued result is serialized exactly once. If even
+// the compact internal-error fallback exceeds the line limit, no sendable reply exists and
+// the caller must close the connection (the drop path).
+std::optional<std::string> boundedRpcCallResult(const AgentJson &id, const AgentToolResult &result,
+                                                std::optional<std::uint64_t> epoch) {
     const auto encode_if_bounded =
-        [&id](const AgentToolResult &candidate) -> std::optional<AgentJson> {
+        [&id](const AgentToolResult &candidate) -> std::optional<std::string> {
         try {
             AgentJson response = rpcCallResult(id, candidate);
-            if (response.dump().size() <= kAgentMaxLineBytes)
-                return response;
+            std::string line = response.dump();
+            if (line.size() <= kAgentMaxLineBytes)
+                return line;
         } catch (...) {
             // Keep serializer details out of client-facing errors.
         }
         return std::nullopt;
     };
 
-    if (auto response = encode_if_bounded(result))
-        return response;
+    if (auto line = encode_if_bounded(result))
+        return line;
 
     const AgentToolResult error = agentErrorResult(
         AgentError{AgentErrorCode::Internal, "Agent tool result exceeds the 1 MiB protocol limit"},
@@ -154,10 +163,16 @@ struct AgentServer::Impl {
 
     struct OutgoingResponse {
         std::uint64_t session = 0;
-        AgentJson message = nullptr;
+        // The reply's serialized protocol line, already bounded (see boundedRpcCallResult).
+        // Kept in serialized form so the listener thread never re-serializes a large result.
+        std::string message_line;
         bool close_connection = false;
         std::optional<AgentJson> id;
         std::optional<AgentToolResult> deferred_result;
+        // Set only for in-process submit() calls whose executor yields: the completion runs later
+        // and would overwrite the moved-out result before flushOutbox serializes it. The
+        // listener thread then serializes it fresh, bounded. Network calls never defer; their
+        // result is complete when queued.
         std::optional<std::uint64_t> epoch;
     };
 
@@ -466,17 +481,25 @@ struct AgentServer::Impl {
     OutgoingResponse responseForCall(std::uint64_t session, const AgentJson &id,
                                      const AgentToolResult &result,
                                      std::optional<std::uint64_t> epoch) const {
-        auto message = boundedRpcCallResult(id, result, epoch);
-        if (!message)
-            return {session, nullptr, true};
-        return {session, std::move(*message), false};
+        // Serialize and bound the reply once, at queue time: boundedRpcCallResult reuses the
+        // dump made for the size check, so the listener thread writes the queued line and
+        // never re-serializes a large result. The deferred_result path (see OutgoingResponse)
+        // is the only exception.
+        auto line = boundedRpcCallResult(id, result, epoch);
+        if (!line)
+            return {session, {}, true};
+        return {session, std::move(*line), false};
     }
 
     void queueResult(const PendingCall &pending, AgentToolResult result) {
+        // Deferred only for in-process submit() calls whose executor yields: the completion
+        // runs later and would overwrite the moved-out result before serialization. Network
+        // calls never defer; their result is complete when queued, and is serialized and
+        // bounded here (see responseForCall).
         if (!pending.has_request)
             return;
-        OutgoingResponse response{pending.session, nullptr,           false,
-                                  pending.id,      std::move(result), epochSnapshot()};
+        OutgoingResponse response{pending.session, {}, false, pending.id, std::move(result),
+                                  epochSnapshot()};
         std::lock_guard lock(mutex);
         outbox.push_back(std::move(response));
     }
@@ -493,6 +516,10 @@ struct AgentServer::Impl {
             completions.emplace_back(std::move(pending.done), std::move(result));
     }
 
+    // Lock ordering is mutex -> pump_mutex inside stop() and pump(); lifecycle_mutex is taken
+    // first in start()/stop() alone and is never held while taking the other two. Pump
+    // completion handlers run after pump_lock.unlock() so they can take any of these locks
+    // without deadlocking against the pump.
     void pump() {
         std::unique_lock pump_lock(pump_mutex);
         std::vector<std::pair<Completion, AgentToolResult>> completions;
@@ -661,6 +688,9 @@ struct AgentServer::Impl {
             }
 
             // Reserve most of the 16.7 ms frame for the remaining app update and rendering.
+            // A yielded task has no per-call yield cap: a task that always returns nullopt stays
+            // active indefinitely by design (it is the executor's responsibility to finish), and
+            // the modal park path is what bounds how long it can starve later calls.
             const auto task_budget = std::min(config.pump_budget, std::chrono::milliseconds{6});
             std::optional<AgentToolResult> result;
             try {
@@ -930,6 +960,10 @@ struct AgentServer::Impl {
 
         std::optional<std::uint64_t> epoch;
         {
+            // TOCTOU window: active_session can change between the hello-detection check above
+            // and this re-read. The check here re-closes the gap: a session that was replaced
+            // while its hello line was being validated fails this check and the caller drops
+            // the connection, so a stale channel can never become the authenticated one.
             std::lock_guard lock(mutex);
             if (active_session != session)
                 return false;
@@ -1046,15 +1080,16 @@ struct AgentServer::Impl {
                 have_response = true;
             }
             if (response.deferred_result) {
+                // The one deferred path: serialize fresh, bounded, here on the listener thread.
                 if (!response.id)
                     return false;
-                const auto message =
+                const auto line =
                     boundedRpcCallResult(*response.id, *response.deferred_result, response.epoch);
-                if (!message)
+                if (!line)
                     return false;
-                response.message = *message;
+                response.message_line = std::move(*line);
             }
-            if (response.close_connection || !writeAgentMessage(*client, response.message))
+            if (response.close_connection || !writeAgentLine(*client, response.message_line))
                 return false;
         }
     }
