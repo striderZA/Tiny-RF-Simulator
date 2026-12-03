@@ -213,6 +213,54 @@ FlowLoadResult LoadFlowFile(const std::string &path) {
         ++index;
     }
 
+    if (root.contains("checks") && !root["checks"].is_null()) {
+        if (!root["checks"].is_array())
+            return fail(FlowErrorCode::WrongShape, "'checks' must be an array");
+
+        size_t check_index = 0;
+        for (const auto &cj : root["checks"]) {
+            const std::string where = "checks[" + std::to_string(check_index) + "]";
+            if (!cj.is_object())
+                return fail(FlowErrorCode::WrongShape, where + " must be an object");
+            if (!cj.contains("metric_ref"))
+                return fail(FlowErrorCode::WrongShape, where + " is missing 'metric_ref'");
+            if (!cj["metric_ref"].is_string())
+                return fail(FlowErrorCode::BadFieldType, where + ".metric_ref must be a string");
+
+            Check check;
+            check.metric_ref = cj["metric_ref"].get<std::string>();
+            const auto read_limit = [&](const char *key, bool &has, double &value) -> bool {
+                if (!cj.contains(key) || cj[key].is_null())
+                    return true;
+                if (!cj[key].is_number())
+                    return false;
+                value = cj[key].get<double>();
+                has = true;
+                return std::isfinite(value);
+            };
+            if (!read_limit("min", check.has_min, check.min))
+                return fail(FlowErrorCode::InvalidCheckLimits,
+                            where + ".min must be a finite number");
+            if (!read_limit("max", check.has_max, check.max))
+                return fail(FlowErrorCode::InvalidCheckLimits,
+                            where + ".max must be a finite number");
+            if (!check.has_min && !check.has_max)
+                return fail(FlowErrorCode::InvalidCheckLimits,
+                            where + " needs 'min', 'max', or both");
+            if (check.has_min && check.has_max && check.min > check.max)
+                return fail(FlowErrorCode::InvalidCheckLimits,
+                            where + ": 'min' must not exceed 'max'");
+
+            for (const Check &existing : out.spec.checks) {
+                if (existing.metric_ref == check.metric_ref)
+                    return fail(FlowErrorCode::DuplicateCheckTarget,
+                                where + ": duplicate check on '" + check.metric_ref + "'");
+            }
+            out.spec.checks.push_back(std::move(check));
+            ++check_index;
+        }
+    }
+
     out.ok = true;
     return out;
 }
@@ -269,6 +317,7 @@ std::vector<FlowError> ValidateFlow(const FlowSpec &spec,
         if (MetricRegistry::instance().find(measurement.metric) == nullptr) {
             issues.push_back(
                 {FlowErrorCode::UnknownMetric, "unknown metric '" + measurement.metric + "'"});
+            continue;
         }
     }
 
@@ -467,6 +516,23 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
             sample.valid = !std::isnan(measured);
             row.metrics.push_back(std::move(sample));
         }
+
+        // Checks read the row's own samples, so a check and the exported metric
+        // can never disagree about the value they judge.
+        for (const Check &check : spec.checks) {
+            const MetricSample *sample = nullptr;
+            for (const MetricSample &candidate : row.metrics) {
+                if (metricRef(candidate.component, candidate.port, candidate.name) ==
+                    check.metric_ref) {
+                    sample = &candidate;
+                    break;
+                }
+            }
+            if (!sample)
+                continue; // ValidateFlow() already refused an unknown target
+            row.checks.push_back(evaluateCheck(check, *sample));
+        }
+
         result.rows.push_back(std::move(row));
 
         if (n_conditions == 0)
