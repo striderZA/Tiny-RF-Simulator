@@ -1,6 +1,11 @@
 # Settings
 
-The **View** menu holds the simulator's preferences — the interface font, its style and size — under **Preferences**, and the saved-window-layout actions under **Layout**. There is no separate Settings menu.
+The **View** menu holds the simulator's preferences — the interface font, its style and size, and the Team library root — under **Preferences**, and the saved-window-layout actions under **Layout**. There is no separate Settings menu.
+
+## Team library root
+
+The Settings window's **Team library root** section picks the directory scanned for shared team component libraries, between the Global and Project roots. **Browse...** chooses it, **Clear** turns the feature off; the value is saved in the cross-platform `settings.ini` (`[Library] TeamRoot`). See [component-library.md](component-library.md#team-library-root) for what the scan covers.
+
 
 ## Manage saved layouts
 

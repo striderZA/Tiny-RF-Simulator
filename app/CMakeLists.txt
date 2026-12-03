@@ -164,6 +164,7 @@ target_link_libraries(app
         simulator::tutorial
         simulator::test_flow
         common
+        simulator::settings_store
 )
 if(WIN32)
     target_link_libraries(app PRIVATE shell32)

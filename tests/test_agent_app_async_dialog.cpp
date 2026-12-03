@@ -59,6 +59,12 @@ class FakeBackend : public FileDialogBackend {
         return m_chosen;
     }
 
+    std::vector<std::string> selectFolder(const std::string &, const std::string &) override {
+        started.store(true);
+        waitReleased();
+        return m_chosen;
+    }
+
     // The test arms this before the request; the service worker waits on it.
     void setRelease(std::atomic<bool> &release) { m_release = &release; }
     void respond(std::vector<std::string> chosen) { m_chosen = std::move(chosen); }

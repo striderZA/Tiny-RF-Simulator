@@ -35,6 +35,12 @@ class FileDialogBackend {
     virtual std::vector<std::string> saveFile(const std::string &title,
                                               const std::vector<std::string> &filters,
                                               const std::string &default_name) = 0;
+
+    // Blocking folder picker: returns the chosen directory path, or an empty
+    // vector when the user cancelled. Same worker/busy contract as the other
+    // ops.
+    virtual std::vector<std::string> selectFolder(const std::string &title,
+                                                  const std::string &default_path) = 0;
 };
 
 class FileDialogService {
@@ -57,6 +63,11 @@ class FileDialogService {
     // Starts an async save-file dialog. Same contract as requestOpenFile().
     bool requestSaveFile(std::string title, std::vector<std::string> filters,
                          std::string default_name, OpenResult done);
+
+    // Starts an async folder picker. Same contract as requestOpenFile(): the
+    // completion receives the chosen directory, or an empty vector when the
+    // user cancelled.
+    bool requestSelectFolder(std::string title, std::string default_path, OpenResult done);
 
     // Delivers the finished dialog's result. Call once per frame from the GUI
     // thread.

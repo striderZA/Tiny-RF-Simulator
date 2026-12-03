@@ -13,6 +13,7 @@
 #include "logging_widget.h"
 #include "output_snr.h"
 #include "pfb_channelizer_engine.h"
+#include "settings_store.h"
 #include "ui_theme.h"
 #include <algorithm>
 #include <chrono>
@@ -103,6 +104,19 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     // agent host parks the agent queue while one is open (see appModalOpen()).
     m_file_dialog_service = makeAppFileDialogService();
     m_editor_commands.onComponentsChanged = [this]() { syncComponentViews(); };
+
+    // The Team library root: persisted in the cross-platform SettingsStore
+    // ([Library] TeamRoot), editable in the Settings panel, and scanned by
+    // refreshExtensions() between the Global and Project roots. Empty =
+    // feature off. The browse dialog is the service's async folder picker.
+    SettingsStore settings;
+    m_settings_panel.setTeamRoot(settings.load("Library", "TeamRoot", ""));
+    m_settings_panel.setFileDialogService(m_file_dialog_service.get());
+    m_settings_panel.setOnTeamRootChanged([this](const std::string &root) {
+        SettingsStore store;
+        store.save("Library", "TeamRoot", root.c_str());
+        refreshExtensions();
+    });
 
     // The widget's edit requests are forwarded verbatim: EditorCommands owns
     // each edit's side effects (group boundaries, view sync, revision), so the
@@ -1185,6 +1199,18 @@ void RfSimulatorApp::refreshExtensions() {
 #endif
     if (home) {
         m_library.scan((fs::path(home) / ".rf-sim" / "libraries").string());
+    }
+    // Team library root ([Library] TeamRoot in the SettingsStore): scanned
+    // between the Global and Project roots, after the Global root above and
+    // before the project-local `rf-sim-libraries` below. Empty = feature off.
+    // A missing or unreadable directory is simply skipped, like the other
+    // roots. Refresh re-scans it through this same path.
+    {
+        SettingsStore settings;
+        const std::string team_root = settings.load("Library", "TeamRoot", "");
+        if (!team_root.empty()) {
+            m_library.scan(team_root);
+        }
     }
     if (fs::exists("rf-sim-libraries")) {
         m_library.scan("rf-sim-libraries");

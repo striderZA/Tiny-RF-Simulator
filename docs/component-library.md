@@ -97,7 +97,14 @@ A part's **Edit** button (user-defined parts only) reopens the same form pre-fil
 
 ## Refresh
 
-Click **Refresh** to rescan every library root — global, project, built-in, and extension data packs. Use it after editing or deleting definition files outside the app, or after adding an extension data pack. Refresh never touches placed components or the project's dirty state.
+Click **Refresh** to rescan every library root — global, team, project, built-in, and extension data packs. Use it after editing or deleting definition files outside the app, or after adding an extension data pack. Refresh never touches placed components or the project's dirty state.
+
+## Team library root
+
+A team can share parts through a shared directory scanned in addition to the personal roots. Set it under **View > Preferences > UI Font...** in the Settings window, **Team library root**: **Browse...** picks the directory, **Clear** turns the feature off. The choice is saved in the user's cross-platform settings file (`settings.ini`, `[Library] TeamRoot`) — not in the Windows-only `app.ini` — and an empty value means the feature is off.
+
+When set, the root is scanned on every rescan between the Global root (`~/.rf-sim/libraries`) and the project-local `rf-sim-libraries`. Definitions there appear in the browser exactly like the other roots' parts; **Refresh** re-scans the team root the same way.
+
 
 ## Swap a placed part
 

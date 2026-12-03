@@ -205,6 +205,9 @@ class ImmediateFileDialogBackend : public FileDialogBackend {
                                       const std::string &) override {
         return {};
     }
+    std::vector<std::string> selectFolder(const std::string &, const std::string &) override {
+        return {};
+    }
 };
 
 } // namespace

@@ -19,6 +19,7 @@ struct FileDialogService::Impl {
         std::vector<std::string> filters;
         std::string default_name;
         bool save = false;
+        bool folder = false;
     };
 
     explicit Impl(std::unique_ptr<FileDialogBackend> backend)
@@ -59,7 +60,8 @@ struct FileDialogService::Impl {
                 m_queue.pop_front();
             }
             const std::vector<std::string> paths =
-                request.save
+                request.folder ? m_backend->selectFolder(request.title, request.default_name)
+                : request.save
                     ? m_backend->saveFile(request.title, request.filters, request.default_name)
                     : m_backend->openFile(request.title, request.filters);
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -107,6 +109,18 @@ bool FileDialogService::requestSaveFile(std::string title, std::vector<std::stri
     request.filters = std::move(filters);
     request.default_name = std::move(default_name);
     request.save = true;
+    if (!m_impl->start(std::move(request)))
+        return false;
+    m_impl->m_done = std::move(done);
+    return true;
+}
+
+bool FileDialogService::requestSelectFolder(std::string title, std::string default_path,
+                                            OpenResult done) {
+    Impl::Request request;
+    request.title = std::move(title);
+    request.default_name = std::move(default_path);
+    request.folder = true;
     if (!m_impl->start(std::move(request)))
         return false;
     m_impl->m_done = std::move(done);
