@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- **Ideal Equalizer no longer gains above its reference** — the ideal gain profile clamps at the reference gain: with a positive slope, the curve above the reference frequency now flattens at the reference instead of climbing above it, so the equalizer only ever attenuates relative to its reference point. The slope stays visible below the reference frequency, negative slopes are unchanged, and the per-bin noise follows the same clamped profile.
+
 ## [0.33.2] - 2026-12-02
 
 ### Added
