@@ -16,7 +16,9 @@ target_link_libraries(test_ui PRIVATE
 )
 
 include(CTest)
-add_test(NAME test_ui COMMAND test_ui)
+# The app's CWD-relative fallback scan (`component_data/library` in the
+# working directory) needs the repo root, like every other test suite.
+add_test(NAME test_ui COMMAND test_ui WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
 # test_ui is the only test that drives the app's exe-relative state, and every
 # other test executable in build/bin shares those paths: ui_tests.cpp saves and
