@@ -1028,6 +1028,46 @@ TEST_CASE("Output schemas accept the success or the common error shape", "[catal
     }
 }
 
+TEST_CASE("Budget output schemas declare the cascade figures", "[catalog]") {
+    const auto requiredContains = [](const nlohmann::json &schema, const char *name) {
+        const auto &required = schema.at("required");
+        return std::find(required.begin(), required.end(), name) != required.end();
+    };
+
+    const auto *get = findAgentTool("budget_get");
+    REQUIRE(get != nullptr);
+    const auto &get_success = get->output_schema.at("anyOf").at(0);
+    const auto &output_item = get_success.at("properties")
+                                  .at("modes")
+                                  .at("items")
+                                  .at("properties")
+                                  .at("outputs")
+                                  .at("items");
+    REQUIRE(output_item.at("properties").contains("figures"));
+    CHECK(requiredContains(output_item, "figures"));
+    const auto &figures = output_item.at("properties").at("figures");
+    REQUIRE(figures.contains("anyOf"));
+    const auto &figures_object = figures.at("anyOf").at(0);
+    CHECK(figures_object.value("additionalProperties", true) == false);
+    for (const char *name : {"noise_floor_dbm", "mds_dbm", "sfdr_db", "dr2_db", "dr3_db",
+                             "oip3_out_dbm", "p1db_out_dbm"}) {
+        CAPTURE(name);
+        CHECK(figures_object.at("properties").contains(name));
+        CHECK(requiredContains(figures_object, name));
+    }
+
+    const auto *cascade = findAgentTool("budget_cascade");
+    REQUIRE(cascade != nullptr);
+    const auto &cascade_success = cascade->output_schema.at("anyOf").at(0);
+    const auto &stage_item = cascade_success.at("properties").at("stages").at("items");
+    for (const char *name : {"oip2_dbm", "cumulative_iip2_dbm", "noise_floor_dbm", "mds_dbm",
+                             "sfdr_db", "dr2_db", "dr3_db", "oip3_out_dbm", "p1db_out_dbm"}) {
+        CAPTURE(name);
+        CHECK(stage_item.at("properties").contains(name));
+        CHECK(requiredContains(stage_item, name));
+    }
+}
+
 TEST_CASE("Schemas use only supported JSON Schema keywords", "[catalog]") {
     CHECK(schemaUsesOnlyAllowedKeywords(agentErrorSchema()));
     for (const auto &tool : agentToolCatalog()) {

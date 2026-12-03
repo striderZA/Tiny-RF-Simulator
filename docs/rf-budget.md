@@ -2,7 +2,7 @@
 
 The RF Budget predicts what a receiver chain will do before you wire it. Open it from **View > RF Budget**. The View item toggles the dockable panel, its visibility persists between runs, and the panel opens in the [Utility Space](utility-views.md) group beside the main window.
 
-You describe the chain as a horizontal signal flow — the budget input on the left, one compact block per stage (Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), or Digital Step Attenuator), the outputs on the right — give one or more [requirement modes](receiver-requirements.md) a budget record, and the budget predicts each mode's gain, noise figure, output power, IIP3, SNR, and out-of-band suppression at every output, with a verdict per output.
+You describe the chain as a horizontal signal flow — the budget input on the left, one compact block per stage (Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), or Digital Step Attenuator), the outputs on the right — give one or more [requirement modes](receiver-requirements.md) a budget record, and the budget predicts each mode's gain, noise figure, output power, IIP3, SNR, and out-of-band suppression at every output, with a verdict per output. It also reports the receiver figures of merit — MDS, noise floor, SFDR, DR2, DR3, output IP3, and output P1dB — on the same grid.
 
 A budget **Pass** is a prediction, not a verification: the budget evaluates the component models without touching the live circuit. Confirm on the real circuit with the [Network Analyzer](network-analyzer.md) or a [power](power-meter.md) reading.
 
@@ -61,10 +61,21 @@ The **Cascade** section evaluates the selected mode:
 - The **verdict strip** shows one pill per metric — **Overall, Gain, NF, Output power, IIP3, SNR, OOB** — for the selected output. Hover a header for its full name: NF is noise figure, OOB is out-of-band suppression. When the dock is narrower than the strip, it scrolls horizontally instead of clipping, so the SNR and OOB pills stay reachable.
 - **Overall** fails if any enabled metric fails, passes only if every enabled metric passes, and is otherwise **Incomplete**. Unlike the measured Overall on [Receiver Requirements](receiver-requirements.md), it counts SNR and out-of-band suppression.
 - Under the strip, each failed limit gets one red line: the limit (min or max with its unit), the output's worst value and the frequency where it sits, and the first stage whose cumulative value breaks the limit at that frequency. An out-of-band point names its own frequency and the suppression at that stage. The lines wrap rather than scroll.
-- **Worst case over the band** tabulates each stage's gain and noise figure, the cumulative gain and noise figure, level, and P1dB headroom as in-band minimum to maximum. It sits right under the failure lines, above the sweep, so the stage values need no scrolling past the plots.
+- **Worst case over the band** tabulates each stage's gain and noise figure, the cumulative gain and noise figure, level, P1dB headroom, and the figures of merit (MDS, SFDR, DR3, output P1dB) as in-band minimum to maximum. It sits right under the failure lines, above the sweep, so the stage values need no scrolling past the plots.
 - The **Sweep** plots total gain and total noise figure across the band with the mode's requirement limits drawn as reference lines. They sit below the worst-case table. Each plot is at least 120 px tall, so at the default 760 x 800 px panel the two stacked plots run past the panel bottom and need scrolling.
-- **At one frequency** slides a point along the grid and tabulates per-stage gain, noise figure, OIP3, cumulative Friis and IIP3, level, noise figure share, and headroom at that exact frequency.
+- **At one frequency** slides a point along the grid and tabulates per-stage gain, noise figure, OIP3, cumulative Friis and IIP3, level, noise figure share, headroom, and the same figures of merit at that exact frequency.
 
 A stage or metric that cannot be evaluated shows its reason instead of a number — for example a chain with no nonlinear stage reports that IIP3 cannot be measured and reads **Incomplete**.
 
 Output power and SNR are predicted from the mode's **Input level**: output power is input level plus cumulative gain, and SNR is input level minus thermal noise in the **SNR bandwidth** minus the cumulative noise figure. A mode without an input level reads **Incomplete** for both. Out-of-band suppression is judged at each of the mode's configured points on the budget's grid.
+
+## Figures of merit
+
+The budget derives these per output from the same cumulative gain, noise figure, and intercepts it already uses:
+
+- **Noise floor and MDS** are the input-referred thermal noise integrated over the mode's **SNR bandwidth** B: `−174 dBm/Hz + 10·log10(B) + NF`. MDS is that floor at a 0 dB detection threshold; a required SNR would add to it. Without an SNR limit there is no B, so both read `-` with the reason.
+- **IIP2** is input-referred and cascades as `1/√IIP2 = Σ √(G_through/OIP2)`, where `G_through` is the power gain through each nonlinear stage. A single stage reads its output OIP2 less its gain.
+- **SFDR and DR3** are `⅔(IIP3 − MDS)`; **DR2** is `½(IIP2 − MDS)`. A chain with no nonlinear stage reports `-` with the reason instead of a number.
+- **Output IP3** is the input-referred IIP3 plus the cumulative gain. **Output P1dB** is the engine's inverse-compression law at 1 dB applied to that output intercept.
+
+The figures are available in the agent `budget_cascade` series and as a per-output minimum/maximum summary under `figures` in `budget_get`.

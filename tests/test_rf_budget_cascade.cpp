@@ -1,5 +1,6 @@
 // RF budget routes, cascade math, and per-mode verdicts (Plan 2, Task 7). Synthetic stage
 // responses pin the math; real idealized and library stages pin the routes and verdicts.
+#include "common.h"
 #include "component_library.h"
 #include "nonlinear_model.h"
 #include "receiver_requirements.h"
@@ -48,12 +49,14 @@ RfBudgetSeries flat(std::size_t count, double value, std::uint16_t reason = 0) {
 }
 
 RfBudgetStageResponse responseOf(std::string name, RfBudgetSeries gain, RfBudgetSeries nf,
-                                 RfBudgetSeries oip3, int active_throw = -1) {
+                                 RfBudgetSeries oip3, int active_throw = -1,
+                                 RfBudgetSeries oip2 = {}) {
     RfBudgetStageResponse response;
     response.stage = std::move(name);
     response.gain_dB.push_back(std::move(gain));
     response.nf_dB.push_back(std::move(nf));
     response.oip3_dBm = std::move(oip3);
+    response.oip2_dBm = std::move(oip2);
     response.active_throw = active_throw;
     return response;
 }
@@ -1259,4 +1262,130 @@ TEST_CASE("the setting stage is judged at the path's worst point, not each stage
     CHECK(failure.worst_frequency_Hz == Approx(1.0e9).margin(1.0));
     CHECK(failure.stage == "BACK");
     CHECK(failure.stage_value == Approx(0.0).margin(1e-3));
+}
+
+TEST_CASE("cascade figures read MDS, SFDR, DR3, output IP3, and output P1dB",
+          "[rf_budget][cascade][figures]") {
+    RfBudgetReasonTable reasons;
+    const std::size_t points = 3;
+    const RfBudgetStageResponse amplifier = responseOf("LNA", flat(points, 20.0), flat(points, 3.0),
+                                                       flat(points, 20.0), -1, flat(points, 40.0));
+
+    const double bandwidth_Hz = 1.0e6;
+    const auto stages =
+        cascadeRfBudgetPath({{&amplifier, 0, 0}}, -30.0, "Band 1", reasons, bandwidth_Hz);
+    REQUIRE(stages.size() == 1);
+    const double kTB_dBm = 10.0 * std::log10(k * T) + 30.0 + 10.0 * std::log10(bandwidth_Hz);
+    const double expected_mds = kTB_dBm + 3.0;
+    const double expected_sfdr = (2.0 / 3.0) * (0.0 - expected_mds);
+
+    for (std::size_t i = 0; i < points; ++i) {
+        CHECK(stages[0].noise_floor_dBm.values[i] == Approx(expected_mds).margin(kMargin));
+        CHECK(stages[0].mds_dBm.values[i] == Approx(expected_mds).margin(kMargin));
+        CHECK(stages[0].sfdr_dB.values[i] == Approx(expected_sfdr).margin(kMargin));
+        CHECK(stages[0].dr3_dB.values[i] == Approx(expected_sfdr).margin(kMargin));
+        // A single stage's input-referred IIP2 is its output OIP2 less its gain.
+        CHECK(stages[0].cumulative_iip2_dBm.values[i] == Approx(20.0).margin(kMargin));
+        CHECK(stages[0].dr2_dB.values[i] == Approx(0.5 * (20.0 - expected_mds)).margin(kMargin));
+        CHECK(stages[0].oip3_out_dBm.values[i] == Approx(20.0).margin(kMargin));
+        CHECK(stages[0].p1db_out_dBm.values[i] ==
+              Approx(NonlinearModel::outputLevelForCompression_dBm(20.0, 1.0)).margin(kMargin));
+        CHECK(stages[0].sfdr_dB.reasons[i] == 0);
+    }
+}
+
+TEST_CASE("two stages combine IIP2 with a reciprocal square-root sum",
+          "[rf_budget][cascade][figures]") {
+    RfBudgetReasonTable reasons;
+    const std::size_t points = 3;
+    const RfBudgetStageResponse first = responseOf("A1", flat(points, 20.0), flat(points, 2.0),
+                                                   flat(points, 30.0), -1, flat(points, 30.0));
+    const RfBudgetStageResponse second = responseOf("A2", flat(points, 10.0), flat(points, 2.0),
+                                                    flat(points, 20.0), -1, flat(points, 20.0));
+
+    const auto stages =
+        cascadeRfBudgetPath({{&first, 0, 0}, {&second, 0, 0}}, -30.0, "Band 1", reasons, 1.0e6);
+    REQUIRE(stages.size() == 2);
+
+    // 1/sqrt(IIP2) = sqrt(G1/OIP2_1) + sqrt(G1*G2/OIP2_2), gains and intercepts in power.
+    const double inv_sqrt = std::sqrt(100.0 / 1000.0) + std::sqrt(1000.0 / 100.0);
+    const double expected = -20.0 * std::log10(inv_sqrt);
+    for (std::size_t i = 0; i < points; ++i) {
+        CHECK(stages[0].cumulative_iip2_dBm.values[i] == Approx(10.0).margin(kMargin));
+        CHECK(stages[1].cumulative_iip2_dBm.values[i] == Approx(expected).margin(kMargin));
+    }
+}
+
+TEST_CASE("a linear chain has noise floor and MDS but no dynamic range",
+          "[rf_budget][cascade][figures]") {
+    RfBudgetReasonTable reasons;
+    const std::uint16_t linear = reasons.add("Stage 'ATT' is linear.");
+    const std::size_t points = 3;
+    const RfBudgetStageResponse attenuator =
+        responseOf("ATT", flat(points, -6.0), flat(points, 6.0), flat(points, kInf, linear), -1,
+                   flat(points, kInf, linear));
+
+    const auto stages = cascadeRfBudgetPath({{&attenuator, 0, 0}}, -30.0, "Band 1", reasons, 1.0e6);
+    REQUIRE(stages.size() == 1);
+    const double expected_mds = 10.0 * std::log10(k * T) + 30.0 + 10.0 * std::log10(1.0e6) + 6.0;
+    for (std::size_t i = 0; i < points; ++i) {
+        CHECK(stages[0].mds_dBm.values[i] == Approx(expected_mds).margin(kMargin));
+        CHECK(std::isnan(stages[0].sfdr_dB.values[i]));
+        CHECK(std::isnan(stages[0].dr2_dB.values[i]));
+        CHECK(std::isnan(stages[0].dr3_dB.values[i]));
+        CHECK(stages[0].oip3_out_dBm.values[i] == kInf);
+        CHECK(stages[0].p1db_out_dBm.values[i] == kInf);
+        CHECK(reasons.at(stages[0].sfdr_dB.reasons[i]) == "No nonlinear stage up to 'ATT'.");
+        CHECK(reasons.at(stages[0].dr2_dB.reasons[i]) == "No nonlinear stage up to 'ATT'.");
+    }
+}
+
+TEST_CASE("figures of merit need the mode's SNR bandwidth", "[rf_budget][cascade][figures]") {
+    RfBudgetReasonTable reasons;
+    const std::size_t points = 2;
+    const RfBudgetStageResponse amplifier = responseOf("LNA", flat(points, 20.0), flat(points, 3.0),
+                                                       flat(points, 20.0), -1, flat(points, 40.0));
+
+    const auto stages = cascadeRfBudgetPath({{&amplifier, 0, 0}}, -30.0, "Band 1", reasons);
+    REQUIRE(stages.size() == 1);
+    for (std::size_t i = 0; i < points; ++i) {
+        CHECK(std::isnan(stages[0].noise_floor_dBm.values[i]));
+        CHECK(std::isnan(stages[0].mds_dBm.values[i]));
+        CHECK(std::isnan(stages[0].sfdr_dB.values[i]));
+        CHECK(std::isnan(stages[0].dr2_dB.values[i]));
+        CHECK(std::isnan(stages[0].dr3_dB.values[i]));
+        CHECK(stages[0].oip3_out_dBm.values[i] == Approx(20.0).margin(kMargin));
+        CHECK(stages[0].p1db_out_dBm.values[i] ==
+              Approx(NonlinearModel::outputLevelForCompression_dBm(20.0, 1.0)).margin(kMargin));
+        CHECK(reasons.at(stages[0].mds_dBm.reasons[i]) ==
+              "Mode 'Band 1' has no SNR bandwidth; MDS and dynamic range are not predicted.");
+    }
+}
+
+TEST_CASE("figure summary uses finite in-band points of the last stage",
+          "[rf_budget][cascade][figures]") {
+    RfBudgetCascade cascade;
+    cascade.frequencies_Hz = {1.0e9, 1.5e9, 2.5e9};
+    RfBudgetStageResult stage;
+    stage.mds_dBm = series({-100.0, -90.0, -80.0});
+    stage.sfdr_dB = series({70.0, 60.0, 50.0});
+    stage.oip3_out_dBm = series({20.0, 25.0, 30.0});
+    cascade.stages.push_back(std::move(stage));
+
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 1.0e9;
+    config.band_stop_Hz = 2.0e9;
+    const RfBudgetOutputFigures figures = summarizeRfBudgetFigures(cascade, config);
+    REQUIRE(figures.mds_dBm.minimum.has_value());
+    REQUIRE(figures.mds_dBm.maximum.has_value());
+    CHECK(*figures.mds_dBm.minimum == Approx(-100.0));
+    CHECK(*figures.mds_dBm.maximum == Approx(-90.0));
+    REQUIRE(figures.sfdr_dB.minimum.has_value());
+    REQUIRE(figures.sfdr_dB.maximum.has_value());
+    CHECK(*figures.sfdr_dB.minimum == Approx(60.0));
+    CHECK(*figures.sfdr_dB.maximum == Approx(70.0));
+    REQUIRE(figures.oip3_out_dBm.minimum.has_value());
+    CHECK(*figures.oip3_out_dBm.minimum == Approx(20.0));
+    CHECK(*figures.oip3_out_dBm.maximum == Approx(25.0));
+    CHECK_FALSE(figures.dr2_dB.minimum.has_value());
 }
