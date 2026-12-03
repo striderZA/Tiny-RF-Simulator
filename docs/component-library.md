@@ -6,7 +6,7 @@ The Component Library lists reusable parts you can place on the canvas. Open it 
 
 The panel groups parts in a collapsible tree: **type**, then **manufacturer**, then the parts. A row shows the part number and, when set, its description. Each row carries a source badge — `[Built-in]`, `[Project]`, `[Global]`, or `[Team]` — naming the root the definition came from. Hover a row for its manufacturer, type, notes, data files, the precedence order, and the JSON file it came from (`Source: <badge> — <path>`).
 
-When two roots define the same type and part number, the higher-precedence copy wins and the other row carries a `[DUP]` badge with a tooltip note. The precedence order, highest first: **Project** (`rf-sim-libraries` beside the project) > **Team** > **Global** > **Built-in** > extension data packs. Inserting the part always takes the winner.
+When two roots define the same type and part number, the higher-precedence copy wins and the other row carries a `[DUP]` badge with a tooltip note. The precedence order, highest first: **Project** (`rf-sim-libraries` beside the project file — or beside the working directory when no project is open) > **Team** > **Global** > **Built-in** > extension data packs. Clicking a `[DUP]` row inserts the winning copy.
 
 The filter box narrows the tree by part number, manufacturer, or description — not by type or notes.
 
@@ -91,7 +91,7 @@ Built-in definitions have no **Edit** button; they cannot be changed in place.
 2. Fill **Part Number** (required), and optionally **Manufacturer**, **Description**, and **Notes** — the description shows in the browser, the notes in the tooltip.
 3. Set the type's parameters, for example **Gain (dB)** for an amplifier, or the filter type and cutoffs for a filter. Each field shows its range; a field outside it is flagged in red, and **Save** stays disabled until every issue is fixed.
 4. Types that support it offer an **S-parameter File** picker (`.s2p` through `.s9p`). The file is copied beside the definition, so the part travels with its data.
-5. Pick **Save To**: **Project** (`./rf-sim-libraries`, relative to the folder the simulator was started from) or **Global** (`~/.rf-sim/libraries` on Linux, `%USERPROFILE%\.rf-sim\libraries` on Windows).
+5. Pick **Save To**: **Project** (`rf-sim-libraries` in the project file's folder, or the folder the simulator was started from when no project is open) or **Global** (`~/.rf-sim/libraries` on Linux, `%USERPROFILE%\.rf-sim\libraries` on Windows).
 
 **Save** writes the definition as JSON — `<root>/<type>/<manufacturer>/<part number>.json` — and the part appears in the browser immediately, no **Refresh** needed. Saving marks the project dirty even though the circuit did not change, and [undo](undo-redo.md) does not remove the file.
 
