@@ -32,10 +32,12 @@ panel that presents it in the Utility Space.
   when it is above.
 - Responses are sorted by RF frequency, then order, then multiples; products by order, then
   offset, then IF. The list is de-duplicated by `(m, n, RF)`.
-- A two-conversion chain feeds each panel-visible in-band response of the previous stage into the
-  next stage; a response outside the first RF band is rejected there and does not chain. Total
-  order sums the stages. Each stage carries its own `ConversionSide`; the panel's second
-  conversion has its own side selector.
+- A two-conversion chain feeds the whole IF band of each panel-visible in-band response into the
+  next stage and intersects the next stage's response bands with it; a response outside the
+  first RF band is rejected there and does not chain. Total order sums the stages. Each stage
+  carries its own `ConversionSide`; the panel's second conversion has its own side selector.
+- A product at a single RF is classified by its own IF: only a `1×2` difference product that
+  lands at the wanted IF is `HalfIf`; other `1×2` products are spurs.
 - Panel inputs and results are view state: they do not enter `ProjectSerializer`, do not mark the
   project dirty, and are not undo. `RfSimulatorApp` persists only the panel visibility as
   `WindowState/FrequencyPlanner` through `SessionState` (Windows only).

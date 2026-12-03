@@ -12,7 +12,7 @@ engine, and its inputs are not saved in the project.
 
 | Field | Meaning |
 | --- | --- |
-| **RF start / RF stop (MHz)** | The receive band the plan must cover. The band selects the side of the LO the wanted conversion uses; it may also extend across the LO so image frequencies are included in the sweep. |
+| **RF start / RF stop (MHz)** | The receive band. **Side** chooses which side of the LO the wanted conversion uses; the band must be consistent with that choice (low-side needs part of the band above the LO, high-side below). The band may also extend across the LO so image frequencies are included in the sweep. |
 | **LO (MHz)** | The local-oscillator frequency. |
 | **Side** | **Low-side** puts the LO below the wanted RF (`IF = RF − LO`); **High-side** puts it above (`IF = LO − RF`). |
 | **IF centre (MHz)** | The wanted IF frequency. The image is mirrored about the LO at the same offset. |

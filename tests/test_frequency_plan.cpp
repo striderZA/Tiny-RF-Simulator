@@ -170,8 +170,8 @@ TEST_CASE("a narrow plan reports no in-band spurious response", "[frequency_plan
 }
 
 TEST_CASE("products at the wanted RF include in-band and out-of-band rows", "[frequency_plan]") {
-    const auto products =
-        productsAt(2400e6, 2000e6, band(395e6, 405e6), ConversionSide::LowSide, 3);
+    const auto products = productsAt(2400e6, 2000e6, band(395e6, 405e6), band(1500e6, 2500e6),
+                                     ConversionSide::LowSide, 3);
     REQUIRE(!products.empty());
     bool has_wanted = false;
     bool has_out_of_band = false;
@@ -187,6 +187,51 @@ TEST_CASE("products at the wanted RF include in-band and out-of-band rows", "[fr
     CHECK(has_out_of_band);
     for (std::size_t i = 1; i < products.size(); ++i)
         CHECK(products[i - 1].order() <= products[i].order());
+}
+
+TEST_CASE("products are classified by their own IF, not just their multiples", "[frequency_plan]") {
+    const auto products = productsAt(2400e6, 2000e6, band(395e6, 405e6), band(1500e6, 2500e6),
+                                     ConversionSide::LowSide, 3);
+    bool saw_unrelated_1x2 = false;
+    for (const auto &product : products) {
+        if (product.kind != ResponseKind::HalfIf)
+            continue;
+        // Only the 1x2 product that actually lands at the wanted IF is the half-IF response.
+        CHECK(product.if_Hz == Approx(400e6));
+    }
+    for (const auto &product : products) {
+        if (product.lo_multiple != 1 || product.rf_multiple != 2 || !product.difference)
+            continue;
+        if (std::abs(product.if_Hz - 2800e6) <= 1e3) {
+            saw_unrelated_1x2 = true;
+            CHECK(product.kind == ResponseKind::Spur);
+        }
+    }
+    CHECK(saw_unrelated_1x2);
+}
+
+TEST_CASE("a product outside the RF band is flagged as such", "[frequency_plan]") {
+    // Wanted RF is 2400 MHz, outside the 1500..2001 MHz receive band.
+    const auto products = productsAt(2400e6, 2000e6, band(395e6, 405e6), band(1500e6, 2001e6),
+                                     ConversionSide::LowSide, 3);
+    REQUIRE(!products.empty());
+    for (const auto &product : products)
+        CHECK_FALSE(product.rf_in_band);
+}
+
+TEST_CASE("a clipped continuous half-IF band is listed once", "[frequency_plan]") {
+    // LO 100 MHz, IF 195..205 MHz, RF 150..160 MHz. The (1,2) root band is 147.5..152.5 MHz;
+    // clipping it to the RF band leaves 150..152.5 MHz, and the named root at 150 MHz lies
+    // inside that interval.
+    const auto plan = makePlan(150e6, 160e6, 100e6, ConversionSide::LowSide, 195e6, 205e6);
+    const auto analysis = analyzeConversion(plan, 5);
+    REQUIRE(analysis.valid);
+    int half_if_rows = 0;
+    for (const auto &response : analysis.responses)
+        if (response.kind == ResponseKind::HalfIf && response.lo_multiple == 1 &&
+            response.rf_multiple == 2)
+            ++half_if_rows;
+    CHECK(half_if_rows == 1);
 }
 
 TEST_CASE("a two-conversion chain carries the image through to the final IF", "[frequency_plan]") {
@@ -215,6 +260,27 @@ TEST_CASE("a two-conversion chain carries the image through to the final IF", "[
     // Sorted by RF frequency.
     for (std::size_t i = 1; i < chain.responses.size(); ++i)
         CHECK(chain.responses[i - 1].rf_Hz <= chain.responses[i].rf_Hz + 1e-3);
+}
+
+TEST_CASE("a two-conversion chain evaluates the whole first IF band", "[frequency_plan]") {
+    // Stage 1 IF1 390..410 MHz; stage 2 LO 300 MHz, IF2 85..95 MHz. The wanted path runs at
+    // RF 2390..2395 -> IF1 390..395 -> IF2 90..95 MHz, away from the first IF centre (400).
+    std::vector<ConversionPlan> stages = {
+        makePlan(1500e6, 2500e6, 2000e6, ConversionSide::LowSide, 390e6, 410e6),
+        makePlan(390e6, 410e6, 300e6, ConversionSide::LowSide, 85e6, 95e6),
+    };
+    const auto chain = analyzeChain(stages, 5);
+    REQUIRE(chain.valid);
+    CHECK_FALSE(chain.responses.empty());
+    bool wanted_path = false;
+    for (const auto &response : chain.responses) {
+        if (response.spurious)
+            continue;
+        if (response.rf_start_Hz <= 2400e6 && 2400e6 <= response.rf_stop_Hz &&
+            response.final_if_Hz >= 85e6 && response.final_if_Hz <= 95e6)
+            wanted_path = true;
+    }
+    CHECK(wanted_path);
 }
 
 TEST_CASE("invalid plans are refused with a reason", "[frequency_plan]") {
@@ -247,6 +313,12 @@ TEST_CASE("invalid plans are refused with a reason", "[frequency_plan]") {
         const auto analysis = analyzeConversion(plan, 5);
         CHECK_FALSE(analysis.valid);
         CHECK_FALSE(analysis.error.empty());
+    }
+    SECTION("high-side IF above the LO") {
+        const auto plan = makePlan(50e6, 90e6, 100e6, ConversionSide::HighSide, 195e6, 205e6);
+        const auto analysis = analyzeConversion(plan, 5);
+        CHECK_FALSE(analysis.valid);
+        CHECK(analysis.error.find("IF band") != std::string::npos);
     }
     SECTION("an empty chain") {
         const auto chain = analyzeChain({}, 5);

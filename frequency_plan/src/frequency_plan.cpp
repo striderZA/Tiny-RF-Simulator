@@ -44,6 +44,10 @@ bool validate(const ConversionPlan &plan, int max_order, std::string &error) {
         error = "High-side conversion needs the RF band below the LO";
         return false;
     }
+    if (plan.side == ConversionSide::HighSide && plan.lo_Hz <= plan.if_band.stop_Hz) {
+        error = "High-side conversion needs the LO above the IF band";
+        return false;
+    }
     return true;
 }
 
@@ -60,9 +64,20 @@ ResponseKind classify(int m, int n, bool difference, double rf_Hz, double lo_Hz,
     return ResponseKind::Spur;
 }
 
+// A product at a single RF tone is the half-IF response only when it actually lands at the
+// wanted IF. Every other 1x2 difference product is an ordinary spur.
+ResponseKind classifyProduct(int m, int n, bool difference, double rf_Hz, double lo_Hz,
+                             double if_Hz, double if_center_Hz, ConversionSide side) {
+    if (m == 1 && n == 1 && difference)
+        return onWantedSide(side, rf_Hz, lo_Hz) ? ResponseKind::Wanted : ResponseKind::Image;
+    if (m == 1 && n == 2 && difference && nearlyEqual(if_Hz, if_center_Hz))
+        return ResponseKind::HalfIf;
+    return ResponseKind::Spur;
+}
+
 SpurResponse makeResponse(int m, int n, double lo_Hz, double rf_Hz, double if_Hz,
                           const FrequencyBand &if_band, bool rf_in_band, double if_center_Hz,
-                          ResponseKind kind) {
+                          ResponseKind kind, bool difference = true) {
     SpurResponse response;
     response.lo_multiple = m;
     response.rf_multiple = n;
@@ -70,19 +85,45 @@ SpurResponse makeResponse(int m, int n, double lo_Hz, double rf_Hz, double if_Hz
     response.rf_Hz = rf_Hz;
     response.if_Hz = if_Hz;
     response.if_offset_Hz = if_Hz - if_center_Hz;
+    response.rf_start_Hz = rf_Hz;
+    response.rf_stop_Hz = rf_Hz;
+    response.if_start_Hz = if_Hz;
+    response.if_stop_Hz = if_Hz;
+    response.difference = difference;
     response.in_band = if_band.contains(if_Hz);
     response.rf_in_band = rf_in_band;
     response.kind = kind;
     return response;
 }
 
-void addUnique(std::vector<SpurResponse> &responses, SpurResponse response) {
+void addUnique(std::vector<SpurResponse> &responses, SpurResponse response, double if_center_Hz) {
     for (auto &existing : responses) {
         if (existing.lo_multiple != response.lo_multiple ||
-            existing.rf_multiple != response.rf_multiple ||
-            !nearlyEqual(existing.rf_Hz, response.rf_Hz))
+            existing.rf_multiple != response.rf_multiple || existing.kind != response.kind ||
+            existing.difference != response.difference)
             continue;
-        // Keep the entry that knows the RF frequency lies inside the plan's band.
+        const double scale =
+            std::max({1.0, std::abs(existing.rf_start_Hz), std::abs(existing.rf_stop_Hz),
+                      std::abs(response.rf_start_Hz), std::abs(response.rf_stop_Hz)});
+        const double tolerance = 1e-9 * scale;
+        const bool contained = response.rf_start_Hz >= existing.rf_start_Hz - tolerance &&
+                               response.rf_stop_Hz <= existing.rf_stop_Hz + tolerance;
+        if (contained) {
+            // Keep the entry that knows the RF frequency lies inside the plan's band.
+            existing.rf_in_band = existing.rf_in_band || response.rf_in_band;
+            return;
+        }
+        const bool overlaps = response.rf_start_Hz <= existing.rf_stop_Hz + tolerance &&
+                              response.rf_stop_Hz >= existing.rf_start_Hz - tolerance;
+        if (!overlaps)
+            continue;
+        existing.rf_start_Hz = std::min(existing.rf_start_Hz, response.rf_start_Hz);
+        existing.rf_stop_Hz = std::max(existing.rf_stop_Hz, response.rf_stop_Hz);
+        existing.if_start_Hz = std::min(existing.if_start_Hz, response.if_start_Hz);
+        existing.if_stop_Hz = std::max(existing.if_stop_Hz, response.if_stop_Hz);
+        existing.rf_Hz = 0.5 * (existing.rf_start_Hz + existing.rf_stop_Hz);
+        existing.if_Hz = 0.5 * (existing.if_start_Hz + existing.if_stop_Hz);
+        existing.if_offset_Hz = existing.if_Hz - if_center_Hz;
         existing.rf_in_band = existing.rf_in_band || response.rf_in_band;
         return;
     }
@@ -148,20 +189,23 @@ const char *responseKindName(ResponseKind kind) {
 }
 
 std::vector<SpurResponse> productsAt(double rf_Hz, double lo_Hz, const FrequencyBand &if_band,
-                                     ConversionSide side, int max_order) {
+                                     const FrequencyBand &rf_band, ConversionSide side,
+                                     int max_order) {
     std::vector<SpurResponse> products;
     if (max_order < kMinOrder || rf_Hz <= 0.0 || lo_Hz <= 0.0 || !if_band.valid())
         return products;
 
     const double if_center = if_band.center_Hz();
+    const bool rf_in_band = rf_band.contains(rf_Hz);
     for (int m = 1; m <= max_order; ++m) {
         for (int n = 1; n <= max_order - m; ++n) {
             const double difference = std::abs(m * lo_Hz - n * rf_Hz);
-            products.push_back(makeResponse(m, n, lo_Hz, rf_Hz, difference, if_band, true,
-                                            if_center, classify(m, n, true, rf_Hz, lo_Hz, side)));
+            products.push_back(makeResponse(
+                m, n, lo_Hz, rf_Hz, difference, if_band, rf_in_band, if_center,
+                classifyProduct(m, n, true, rf_Hz, lo_Hz, difference, if_center, side), true));
             const double sum = m * lo_Hz + n * rf_Hz;
-            products.push_back(makeResponse(m, n, lo_Hz, rf_Hz, sum, if_band, true, if_center,
-                                            ResponseKind::Spur));
+            products.push_back(makeResponse(m, n, lo_Hz, rf_Hz, sum, if_band, rf_in_band, if_center,
+                                            ResponseKind::Spur, false));
         }
     }
     std::sort(products.begin(), products.end(), [](const SpurResponse &a, const SpurResponse &b) {
@@ -203,10 +247,28 @@ ConversionAnalysis analyzeConversion(const ConversionPlan &plan, int max_order) 
     }
     analysis.wanted_in_band = plan.rf_band.contains(analysis.wanted_rf_Hz);
 
-    const auto add = [&](int m, int n, double rf_Hz, bool difference, ResponseKind kind) {
-        const double if_Hz = difference ? std::abs(m * lo - n * rf_Hz) : (m * lo + n * rf_Hz);
-        addUnique(analysis.responses, makeResponse(m, n, lo, rf_Hz, if_Hz, plan.if_band,
-                                                   plan.rf_band.contains(rf_Hz), if_center, kind));
+    const auto productIf = [&](int m, int n, double rf_Hz, bool difference) {
+        return difference ? std::abs(m * lo - n * rf_Hz) : (m * lo + n * rf_Hz);
+    };
+    const auto add = [&](int m, int n, double rf_start_Hz, double rf_stop_Hz, bool difference,
+                         ResponseKind kind) {
+        const double start = std::min(rf_start_Hz, rf_stop_Hz);
+        const double stop = std::max(rf_start_Hz, rf_stop_Hz);
+        const double if_a = productIf(m, n, start, difference);
+        const double if_b = productIf(m, n, stop, difference);
+        SpurResponse response =
+            makeResponse(m, n, lo, 0.5 * (start + stop), 0.5 * (if_a + if_b), plan.if_band,
+                         plan.rf_band.contains(0.5 * (start + stop)), if_center, kind, difference);
+        response.rf_start_Hz = start;
+        response.rf_stop_Hz = stop;
+        response.if_start_Hz = std::min(if_a, if_b);
+        response.if_stop_Hz = std::max(if_a, if_b);
+        response.if_Hz = 0.5 * (response.if_start_Hz + response.if_stop_Hz);
+        response.if_offset_Hz = response.if_Hz - if_center;
+        response.in_band = plan.if_band.contains(response.if_Hz) ||
+                           plan.if_band.contains(response.if_start_Hz) ||
+                           plan.if_band.contains(response.if_stop_Hz);
+        addUnique(analysis.responses, response, if_center);
     };
 
     // Every product whose RF root lies inside the RF band, clipped to it.
@@ -222,7 +284,8 @@ ConversionAnalysis analyzeConversion(const ConversionPlan &plan, int max_order) 
                 if (clipped_stop < clipped_start)
                     clipped_stop = clipped_start;
                 const double rf_Hz = 0.5 * (clipped_start + clipped_stop);
-                add(m, n, rf_Hz, difference, classify(m, n, difference, rf_Hz, lo, plan.side));
+                add(m, n, clipped_start, clipped_stop, difference,
+                    classify(m, n, difference, rf_Hz, lo, plan.side));
             };
             // |m*LO - n*RF| = IF: the two positive RF intervals.
             addInterval((m * lo - if_hi) / n, (m * lo - if_lo) / n, true);
@@ -236,21 +299,22 @@ ConversionAnalysis analyzeConversion(const ConversionPlan &plan, int max_order) 
     // above the order limit: the image/wanted are order 2, the half-IF is order 3.
     if (max_order >= 2) {
         if (analysis.image_rf_Hz > 0.0)
-            add(1, 1, analysis.image_rf_Hz, true, ResponseKind::Image);
+            add(1, 1, analysis.image_rf_Hz, analysis.image_rf_Hz, true, ResponseKind::Image);
         if (analysis.wanted_rf_Hz > 0.0)
-            add(1, 1, analysis.wanted_rf_Hz, true, ResponseKind::Wanted);
+            add(1, 1, analysis.wanted_rf_Hz, analysis.wanted_rf_Hz, true, ResponseKind::Wanted);
     }
     if (max_order >= 3) {
         const double half_if_upper = (lo + if_center) / 2.0;
         const double half_if_lower = (lo - if_center) / 2.0;
         if (half_if_upper > 0.0)
-            add(1, 2, half_if_upper, true, ResponseKind::HalfIf);
+            add(1, 2, half_if_upper, half_if_upper, true, ResponseKind::HalfIf);
         if (half_if_lower > 0.0 && !nearlyEqual(half_if_lower, half_if_upper))
-            add(1, 2, half_if_lower, true, ResponseKind::HalfIf);
+            add(1, 2, half_if_lower, half_if_lower, true, ResponseKind::HalfIf);
     }
 
     sortResponses(analysis.responses);
-    analysis.products = productsAt(analysis.wanted_rf_Hz, lo, plan.if_band, plan.side, max_order);
+    analysis.products =
+        productsAt(analysis.wanted_rf_Hz, lo, plan.if_band, plan.rf_band, plan.side, max_order);
 
     int spurious_count = 0;
     for (const auto &response : analysis.responses)
@@ -277,7 +341,8 @@ ChainAnalysis analyzeChain(const std::vector<ConversionPlan> &stages, int max_or
     chain.valid = true;
 
     struct Path {
-        double origin_rf_Hz = 0.0;
+        double origin_rf_start_Hz = 0.0;
+        double origin_rf_stop_Hz = 0.0;
         int total_order = 0;
         std::vector<SpurResponse> stages;
     };
@@ -289,23 +354,57 @@ ChainAnalysis analyzeChain(const std::vector<ConversionPlan> &stages, int max_or
         // not reach the later stages.
         if (!response.in_band || !response.rf_in_band)
             continue;
-        paths.push_back({response.rf_Hz, response.order(), {response}});
+        paths.push_back({response.rf_start_Hz, response.rf_stop_Hz, response.order(), {response}});
     }
 
+    // Each later stage is evaluated over its whole RF band, then each candidate response is
+    // intersected with the incoming IF band. Evaluating only at the previous IF centre would
+    // miss every path that lands away from that one point.
     for (std::size_t i = 1; i < stages.size(); ++i) {
+        const auto stage_analysis = analyzeConversion(stages[i], max_order);
+        const double stage_if_center = stages[i].if_band.center_Hz();
         std::vector<Path> next;
         for (const auto &path : paths) {
-            const double input_rf_Hz = path.stages.back().if_Hz;
-            if (!stages[i].rf_band.contains(input_rf_Hz))
+            const SpurResponse &previous = path.stages.back();
+            const double input_start = previous.if_start_Hz;
+            const double input_stop = previous.if_stop_Hz;
+            if (input_stop <= 0.0)
                 continue;
-            const auto products = productsAt(input_rf_Hz, stages[i].lo_Hz, stages[i].if_band,
-                                             stages[i].side, max_order);
-            for (const auto &product : products) {
-                if (!product.in_band)
+            for (const auto &candidate : stage_analysis.responses) {
+                if (!candidate.in_band || !candidate.rf_in_band)
+                    continue;
+                double overlap_start = std::max(candidate.rf_start_Hz, input_start);
+                double overlap_stop = std::min(candidate.rf_stop_Hz, input_stop);
+                const double tolerance =
+                    1e-9 * std::max({1.0, std::abs(overlap_start), std::abs(overlap_stop)});
+                if (overlap_stop + tolerance < overlap_start)
+                    continue;
+                if (overlap_stop < overlap_start)
+                    overlap_stop = overlap_start;
+                const auto productIf = [&](double rf_Hz) {
+                    return candidate.difference ? std::abs(candidate.lo_multiple * stages[i].lo_Hz -
+                                                           candidate.rf_multiple * rf_Hz)
+                                                : candidate.lo_multiple * stages[i].lo_Hz +
+                                                      candidate.rf_multiple * rf_Hz;
+                };
+                const double if_a = productIf(overlap_start);
+                const double if_b = productIf(overlap_stop);
+                SpurResponse staged = candidate;
+                staged.rf_start_Hz = overlap_start;
+                staged.rf_stop_Hz = overlap_stop;
+                staged.rf_Hz = 0.5 * (overlap_start + overlap_stop);
+                staged.if_start_Hz = std::min(if_a, if_b);
+                staged.if_stop_Hz = std::max(if_a, if_b);
+                staged.if_Hz = 0.5 * (staged.if_start_Hz + staged.if_stop_Hz);
+                staged.if_offset_Hz = staged.if_Hz - stage_if_center;
+                staged.in_band = stages[i].if_band.contains(staged.if_Hz) ||
+                                 stages[i].if_band.contains(staged.if_start_Hz) ||
+                                 stages[i].if_band.contains(staged.if_stop_Hz);
+                if (!staged.in_band)
                     continue;
                 Path extended = path;
-                extended.stages.push_back(product);
-                extended.total_order += product.order();
+                extended.stages.push_back(staged);
+                extended.total_order += staged.order();
                 next.push_back(std::move(extended));
             }
         }
@@ -314,7 +413,9 @@ ChainAnalysis analyzeChain(const std::vector<ConversionPlan> &stages, int max_or
 
     for (auto &path : paths) {
         ChainResponse response;
-        response.rf_Hz = path.origin_rf_Hz;
+        response.rf_start_Hz = path.origin_rf_start_Hz;
+        response.rf_stop_Hz = path.origin_rf_stop_Hz;
+        response.rf_Hz = 0.5 * (path.origin_rf_start_Hz + path.origin_rf_stop_Hz);
         response.final_if_Hz = path.stages.back().if_Hz;
         response.total_order = path.total_order;
         response.spurious = false;

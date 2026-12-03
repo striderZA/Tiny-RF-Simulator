@@ -45,9 +45,17 @@ struct SpurResponse {
     double rf_Hz = 0.0;
     double if_Hz = 0.0;
     double if_offset_Hz = 0.0;
+    // The continuous RF band that produces this response, and the IF band it maps to. A named
+    // response outside the RF band is a point (start == stop).
+    double rf_start_Hz = 0.0;
+    double rf_stop_Hz = 0.0;
+    double if_start_Hz = 0.0;
+    double if_stop_Hz = 0.0;
+    // True for the difference product |m*LO - n*RF|, false for the sum m*LO + n*RF.
+    bool difference = true;
     // The product reaches the IF passband.
     bool in_band = false;
-    // The RF frequency is inside the plan's RF band, so a front-end filter passes it.
+    // The RF band is inside the plan's RF band, so a front-end filter passes it.
     bool rf_in_band = false;
     ResponseKind kind = ResponseKind::Spur;
 
@@ -75,7 +83,9 @@ struct ConversionAnalysis {
 };
 
 struct ChainResponse {
-    double rf_Hz = 0.0;       // original stage-1 RF frequency
+    double rf_Hz = 0.0;       // original stage-1 RF frequency (band centre)
+    double rf_start_Hz = 0.0; // stage-1 RF band that reaches the final IF
+    double rf_stop_Hz = 0.0;
     double final_if_Hz = 0.0; // IF of the last stage
     int total_order = 0;
     bool spurious = false;
@@ -93,12 +103,15 @@ struct ChainAnalysis {
 
 ConversionAnalysis analyzeConversion(const ConversionPlan &plan, int max_order);
 
-// Mixing products of one RF tone against the LO, classified against `if_band`. `side` decides
-// whether the difference product at this RF is the wanted conversion or its image.
+// Mixing products of one RF tone against the LO, classified against `if_band`. `rf_band` sets
+// each product's `rf_in_band` flag. `side` decides whether the difference product at this RF is
+// the wanted conversion or its image.
 std::vector<SpurResponse> productsAt(double rf_Hz, double lo_Hz, const FrequencyBand &if_band,
-                                     ConversionSide side, int max_order);
+                                     const FrequencyBand &rf_band, ConversionSide side,
+                                     int max_order);
 
-// Stage 1's in-band responses feed stage 2, and so on. Each stage uses `max_order`.
+// Stage 1's in-band responses feed stage 2 over their whole IF band, and so on. Each stage uses
+// `max_order`.
 ChainAnalysis analyzeChain(const std::vector<ConversionPlan> &stages, int max_order);
 
 // Stable CSV export of the table the panel shows.
