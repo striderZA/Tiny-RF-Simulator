@@ -12,7 +12,10 @@ human commits per category.
 
 - `gen_library_json.py` — writes one `<part>.json` per part directory from
   `team-library.json` (explicit file lists, no globs). `--check` exits 1 when
-  any committed JSON differs from regenerated output.
+  any committed JSON differs from regenerated output. stdout prints one
+  repo-relative path per emitted file (JSON and converted ampf) —
+  `migrate_layout.py` stages exactly that list; the summary goes to stderr.
+  `--skip-dir NAME` excludes a part directory from emission.
 - `migrate_layout.py` — normalises filenames with `git mv` (two-step for
   case-only renames on Windows), runs the generator (passing untracked
   in-flight part dirs as `--skip-dir`), then stages the generator's emitted
