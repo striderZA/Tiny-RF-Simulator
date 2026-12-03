@@ -552,3 +552,44 @@ TEST_CASE("ComponentLibrary records the definition source at scan", "[library][s
     REQUIRE(loaded.all().size() == 1);
     CHECK(loaded.all().front()->source == DefinitionSource::Global);
 }
+
+TEST_CASE("ComponentLibrary marks the lower-precedence duplicate shadowed", "[library][source]") {
+    // The same (type, part_number) defined in two roots: the earlier
+    // (higher-precedence) scan wins and stays unmarked; the later copy is
+    // flagged shadowed and both stay visible through byType().
+    const auto make_json = [](const std::string &part) {
+        return "{\n    \"schema_version\": 1,\n    \"type\": \"amplifier\",\n    \"part_number\": "
+               "\"" +
+               part +
+               "\",\n    \"manufacturer\": \"Dup Corp\",\n    \"parameters\": {\n"
+               "        \"gain_dB\": 20.0,\n        \"nf_dB\": 2.5,\n"
+               "        \"oip3_dBm\": 30.0,\n        \"p1db_dBm\": 15.0\n    }\n}";
+    };
+
+    const auto dir_a =
+        std::filesystem::temp_directory_path() / ("test_dup_a_" + test_temp_paths::processTag());
+    const auto dir_b =
+        std::filesystem::temp_directory_path() / ("test_dup_b_" + test_temp_paths::processTag());
+    std::filesystem::create_directories(dir_a);
+    std::filesystem::create_directories(dir_b);
+    {
+        std::ofstream a(dir_a / "dup.json");
+        a << make_json("DUP-AMP-001");
+        std::ofstream b(dir_b / "dup.json");
+        b << make_json("DUP-AMP-001");
+    }
+
+    ComponentLibrary lib;
+    lib.scan(dir_a.string(), DefinitionSource::Project);
+    lib.scan(dir_b.string(), DefinitionSource::Global);
+
+    auto defs = lib.byType("amplifier");
+    REQUIRE(defs.size() == 2);
+    CHECK(defs[0]->source == DefinitionSource::Project);
+    CHECK(defs[0]->shadowed == false);
+    CHECK(defs[1]->source == DefinitionSource::Global);
+    CHECK(defs[1]->shadowed == true);
+
+    std::filesystem::remove_all(dir_a);
+    std::filesystem::remove_all(dir_b);
+}

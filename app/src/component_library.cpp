@@ -339,6 +339,18 @@ std::vector<ValidationIssue> ComponentLibrary::validate(const std::string &type,
     return issues;
 }
 
+void ComponentLibrary::insertShadowAware(ComponentDefinition &&def) {
+    const std::string wanted_part = normalizedPartNumber(def.part_number);
+    for (const auto &existing : m_definitions) {
+        if (existing.type == def.type &&
+            normalizedPartNumber(existing.part_number) == wanted_part) {
+            def.shadowed = true;
+            break;
+        }
+    }
+    m_definitions.push_back(std::move(def));
+}
+
 void ComponentLibrary::upsert(const ComponentDefinition &def) {
     // Issue #79: an invalid definition must never enter the in-memory library,
     // where it would surface in the browser (insertion UI). loadFile() drops
@@ -358,7 +370,7 @@ void ComponentLibrary::upsert(const ComponentDefinition &def) {
             return;
         }
     }
-    m_definitions.push_back(def);
+    insertShadowAware(ComponentDefinition(def));
 }
 ComponentLibraryCreateResult ComponentLibrary::createUserEntry(ComponentDefinition definition,
                                                                const fs::path &library_root) {
@@ -546,7 +558,7 @@ ComponentLibraryCreateResult ComponentLibrary::createUserEntry(ComponentDefiniti
     definition.source_path = destination.string();
     definition.issues.clear();
     try {
-        m_definitions.push_back(std::move(definition));
+        insertShadowAware(std::move(definition));
     } catch (...) {
         std::error_code remove_error;
         fs::remove(destination, remove_error);
@@ -662,7 +674,7 @@ void ComponentLibrary::loadFile(const std::string &filepath, DefinitionSource so
         }
 
         def.source = source;
-        m_definitions.push_back(std::move(def));
+        insertShadowAware(std::move(def));
     } catch (const nlohmann::json::exception &e) {
         // Covers parse_error AND type_error (e.g. a required field present but
         // wrong-typed). A malformed library entry is skipped, not fatal.

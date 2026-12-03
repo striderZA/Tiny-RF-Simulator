@@ -53,6 +53,9 @@ struct ComponentDefinition {
     std::string notes;
     std::string source_path;                            // filesystem path for diagnostics
     DefinitionSource source = DefinitionSource::Global; // set by loadFile/scan
+    // True when an identical (type, part_number) definition was already
+    // indexed from a higher-precedence root. Display-only: not serialized.
+    bool shadowed = false;
     std::vector<DataFileRef> data_files;
     std::vector<ValidationIssue> issues;
 };
@@ -96,5 +99,9 @@ class ComponentLibrary {
                                                  const std::filesystem::path &library_root);
 
   private:
+    // Appends `def` to m_definitions, marking it shadowed when an identical
+    // (type, normalized part number) definition is already indexed. Every
+    // insertion path routes through this.
+    void insertShadowAware(ComponentDefinition &&def);
     std::vector<ComponentDefinition> m_definitions;
 };

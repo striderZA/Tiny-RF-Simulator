@@ -1192,28 +1192,31 @@ void RfSimulatorApp::refreshExtensions() {
     m_extension_manager.rescan(project_root);
     m_library = ComponentLibrary{};
 
-#ifdef _WIN32
-    const char *home = std::getenv("USERPROFILE");
-#else
-    const char *home = std::getenv("HOME");
-#endif
-    if (home) {
-        m_library.scan((fs::path(home) / ".rf-sim" / "libraries").string());
+    // Precedence (highest first): Project > Team > Global > Built-in >
+    // extension data packs. Each scan records its DefinitionSource; a later
+    // (lower-precedence) duplicate is marked shadowed by the library.
+    if (fs::exists("rf-sim-libraries")) {
+        m_library.scan("rf-sim-libraries", DefinitionSource::Project);
     }
     // Team library root ([Library] TeamRoot in the SettingsStore): scanned
-    // between the Global and Project roots, after the Global root above and
-    // before the project-local `rf-sim-libraries` below. Empty = feature off.
+    // after the Project root and before the Global root. Empty = feature off.
     // A missing or unreadable directory is simply skipped, like the other
     // roots. Refresh re-scans it through this same path.
     {
         SettingsStore settings;
         const std::string team_root = settings.load("Library", "TeamRoot", "");
         if (!team_root.empty()) {
-            m_library.scan(team_root);
+            m_library.scan(team_root, DefinitionSource::Team);
         }
     }
-    if (fs::exists("rf-sim-libraries")) {
-        m_library.scan("rf-sim-libraries");
+#ifdef _WIN32
+    const char *home = std::getenv("USERPROFILE");
+#else
+    const char *home = std::getenv("HOME");
+#endif
+    if (home) {
+        m_library.scan((fs::path(home) / ".rf-sim" / "libraries").string(),
+                       DefinitionSource::Global);
     }
     // Built-in examples: prefer the exe-relative install location
     // (<exe_dir>/component_data/library) so installed binaries find their
@@ -1223,14 +1226,14 @@ void RfSimulatorApp::refreshExtensions() {
     const std::filesystem::path exe_builtin_library =
         std::filesystem::path(appExeDir()) / "component_data" / "library";
     if (std::filesystem::exists(exe_builtin_library)) {
-        m_library.scan(exe_builtin_library.string());
+        m_library.scan(exe_builtin_library.string(), DefinitionSource::BuiltIn);
     } else if (std::filesystem::exists("component_data/library")) {
-        m_library.scan("component_data/library");
+        m_library.scan("component_data/library", DefinitionSource::BuiltIn);
     }
 
     for (const auto *pack : m_extension_manager.dataPacks()) {
         for (const auto &root : pack->library_roots)
-            m_library.scan(root.string());
+            m_library.scan(root.string(), DefinitionSource::BuiltIn);
     }
 }
 
