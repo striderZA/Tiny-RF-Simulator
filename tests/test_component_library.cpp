@@ -751,3 +751,80 @@ TEST_CASE("removeEntry keeps the entry and reports IoError when the JSON cannot 
     CHECK(lib.all().size() == 1);
     CHECK(std::filesystem::exists(json));
 }
+
+TEST_CASE("winner resolves shadowed rows to the highest-precedence source", "[library][source]") {
+    // The enum order BuiltIn < Global < Team < Project is the precedence
+    // order, independent of the order entries were indexed in: a Project
+    // copy saved (upserted) after Global and Built-in copies scanned is the
+    // winner, and the row inserted last can be the winner.
+    const auto make_def = [](DefinitionSource source, const char *root_name, const char *pn,
+                             const char *gain) {
+        ComponentDefinition def{};
+        def.schema_version = 2;
+        def.type = "amplifier";
+        def.part_number = pn;
+        def.manufacturer = "Dup Corp";
+        def.source = source;
+        def.source_path = std::string(root_name) + "/WIN-AMP.json";
+        def.parameters = {
+            {"gain_dB", std::stod(gain)}, {"nf_dB", 2.5}, {"oip3_dBm", 30.0}, {"p1db_dBm", 15.0}};
+        return def;
+    };
+
+    ComponentLibrary lib;
+    lib.upsert(make_def(DefinitionSource::Global, "global", "WIN-AMP", "10"));
+    lib.upsert(make_def(DefinitionSource::BuiltIn, "builtin", "WIN-AMP", "20"));
+    lib.upsert(make_def(DefinitionSource::Project, "project", "WIN-AMP", "30"));
+    lib.upsert(make_def(DefinitionSource::Global, "global2", "WIN-AMP", "40"));
+
+    auto defs = lib.byType("amplifier");
+    REQUIRE(defs.size() == 4);
+    CHECK(defs[3]->source == DefinitionSource::Global);
+    CHECK(defs[3]->shadowed == true);
+    // Global and Built-in lost their winner status to the Project copy; the
+    // earliest same-source copy stays the winner within one source.
+    const ComponentDefinition *project_copy = nullptr;
+    for (const auto *def : defs)
+        if (def->source == DefinitionSource::Project)
+            project_copy = def;
+    REQUIRE(project_copy != nullptr);
+    CHECK(project_copy->shadowed == false);
+    CHECK(lib.winner(*project_copy) == project_copy);
+    for (const auto *def : defs) {
+        if (def == project_copy)
+            continue;
+        CHECK(def->shadowed == true);
+        CHECK(lib.winner(*def) == project_copy);
+        CHECK(def->parameters.at("gain_dB") != 30.0);
+    }
+    CHECK(lib.winner(*project_copy)->parameters.at("gain_dB") == 30.0);
+}
+
+TEST_CASE("earliest same-source copy wins a same-source duplicate tie", "[library][source]") {
+    // With no higher-precedence source present, two copies from the same
+    // source shadow the later one and the earliest copy is the winner.
+    const auto make_def = [](const char *root_name, const char *gain) {
+        ComponentDefinition def{};
+        def.schema_version = 2;
+        def.type = "amplifier";
+        def.part_number = "TIE-AMP";
+        def.manufacturer = "Dup Corp";
+        def.source = DefinitionSource::Global;
+        def.source_path = std::string(root_name) + "/TIE-AMP.json";
+        def.parameters = {
+            {"gain_dB", std::stod(gain)}, {"nf_dB", 2.5}, {"oip3_dBm", 30.0}, {"p1db_dBm", 15.0}};
+        return def;
+    };
+
+    ComponentLibrary lib;
+    lib.upsert(make_def("g1", "10"));
+    lib.upsert(make_def("g2", "20"));
+
+    auto defs = lib.byType("amplifier");
+    REQUIRE(defs.size() == 2);
+    CHECK(defs[0]->shadowed == false);
+    CHECK(defs[1]->shadowed == true);
+    CHECK(lib.winner(*defs[0]) == defs[0]);
+    CHECK(lib.winner(*defs[1]) == defs[0]);
+    CHECK(lib.winner(*defs[0])->parameters.at("gain_dB") == 10.0);
+}
