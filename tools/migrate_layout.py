@@ -141,23 +141,43 @@ def main():
             sh(["git", "mv", old_rel, new_rel], repo)
         staged.add(category)
 
-    gen = subprocess.run([sys.executable, args.script, "--repo", str(repo)],
-                         capture_output=True, text=True)
+    cmd = [sys.executable, args.script, "--repo", str(repo)]
+    for d in sorted(newly_untracked):
+        cmd += ["--skip-dir", d]
+    gen = subprocess.run(cmd, capture_output=True, text=True)
     sys.stderr.write(gen.stderr)
     if gen.returncode != 0:
         print("generator failed; nothing staged", file=sys.stderr)
         return 1
 
-    for category in sorted(staged):
-        # per-part add: a whole-category `git add` would sweep the human's
-        # untracked in-flight part dirs, which must stay unstaged.
+    # Stage exactly the generator's emitted outputs plus team-library.json.
+    # git mv already staged the renames. The emitted-file list is the source
+    # of truth: a part with no renames (e.g. every amplifier) still gets its
+    # JSON and converted ampf file into the index. Untracked in-flight part
+    # dirs are passed to the generator as --skip-dir so nothing is written
+    # into them; the startswith() guard below is belt-and-suspenders in case
+    # a standalone generator run left files there anyway.
+    emitted = [ln.strip() for ln in gen.stdout.splitlines() if ln.strip()]
+    for rel in emitted:
+        if any(rel.startswith(f"{d}/") for d in newly_untracked):
+            continue  # the human's in-flight part dirs stay untouched
+        sh(["git", "add", "--", rel], repo)
+    # A prior apply may have left the new-name files on disk while the index
+    # still holds the old names (renames list empty on the second pass). Stage
+    # every non-skipped part directory whole: it stages the old-name
+    # deletions and new-name additions together, and any stray file inside a
+    # tracked part dir is migration-owned. Untracked in-flight part dirs are
+    # never touched.
+    for category in sorted(staged | set(config.get("category_types", {}))):
         cat_dir = repo / category
+        if not cat_dir.is_dir():
+            continue
         for part in sorted(cat_dir.iterdir()):
             if not part.is_dir() or part.name in newly_untracked:
                 continue
             sh(["git", "add", "--", f"{category}/{part.name}"], repo)
     sh(["git", "add", "--", "team-library.json"], repo)
-    print(f"staged renames + generated JSONs in {sorted(staged)} plus team-library.json")
+    print(f"staged renames, {len(emitted)} emitted file(s) plus team-library.json")
     return 0
 
 
