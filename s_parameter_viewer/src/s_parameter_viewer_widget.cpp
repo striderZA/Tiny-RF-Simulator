@@ -100,8 +100,38 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
     }
 
     std::string remove_key;
+    // Each component is one horizontal column, so several stages fit side by side. A column
+    // joins the current row while it fits the panel's width, otherwise it wraps to a fresh
+    // row: the panel shows no horizontal scrollbar, so an overflow would be unreachable.
+    // Trace toggles stack inside the column.
+    const ImGuiStyle &style = ImGui::GetStyle();
+    ComponentListLayout &layout = m_last_component_list_layout;
+    layout = ComponentListLayout{};
+    int row_count = 0;
+    float row_used_right = 0.0f;
+    float row_content_right = 0.0f;
     for (const auto &component : m_model.components()) {
+        const float content_start_x = ImGui::GetCursorScreenPos().x;
+        // The column's own width: the widest trace label, the indent, and the header row
+        // (visible checkbox, label, Remove button) with the spacing between.
+        float column_width = 0.0f;
+        for (const auto &trace : component.traces)
+            column_width = std::max(column_width, ImGui::CalcTextSize(trace.label.c_str()).x);
+        column_width += 24.0f + style.ItemSpacing.x + ImGui::GetFrameHeight() +
+                        style.ItemInnerSpacing.x + ImGui::CalcTextSize(component.label.c_str()).x +
+                        style.ItemSpacing.x + ImGui::CalcTextSize("Remove").x + 4.0f;
+        const bool first_on_row = row_used_right <= content_start_x;
+        if (!first_on_row) {
+            if (row_content_right - row_used_right - style.ItemSpacing.x >= column_width)
+                ImGui::SameLine();
+            else
+                ++row_count;
+        }
+        const float column_x = ImGui::GetCursorScreenPos().x - content_start_x;
+        const float column_y = ImGui::GetCursorScreenPos().y;
+
         ImGui::PushID(component.key.c_str());
+        ImGui::BeginGroup();
         bool component_visible = component.visible;
         if (ImGui::Checkbox("##component_visible", &component_visible))
             m_model.setComponentVisible(component.key, component_visible);
@@ -124,8 +154,16 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
             ImGui::PopID();
         }
         ImGui::Unindent(24.0f);
+        ImGui::EndGroup();
         ImGui::PopID();
+
+        layout.columns.push_back({static_cast<int>(layout.columns.size()), column_x, column_y,
+                                  ImGui::GetItemRectSize().x});
+        row_used_right = ImGui::GetItemRectMax().x;
+        if (first_on_row)
+            row_content_right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     }
+    layout.row_count = std::max(1, row_count + 1);
     if (!remove_key.empty())
         m_model.removeComponent(remove_key);
 
