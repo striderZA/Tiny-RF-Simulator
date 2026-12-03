@@ -261,16 +261,15 @@ def emit(repo: pathlib.Path, config: dict, category: str, part: pathlib.Path, re
         default_file = sorted(plus)[0] if plus else sorted(files)[0]
 
     notes = overrides.get("notes", "")
-    sparam_ref = None
+    ref = None
     for f in files:
         hdr = read_touchstone_header(part / f)
         if hdr:
-            sparam_ref = hdr
+            ref = hdr[1]
             break
-    if not sparam_ref:
+    if ref is None:
         report.append(f"ERROR {key}: no parseable Touchstone header")
         return None
-    num_ports, ref = sparam_ref
     extra_notes = []
     if abs(ref - 50.0) > 1e-9:
         extra_notes.append(f"reference impedance {ref:g} ohm (renormalised on load)")
@@ -278,22 +277,20 @@ def emit(repo: pathlib.Path, config: dict, category: str, part: pathlib.Path, re
     parameters = dict(overrides.get("parameters", {}))
     data_files = []
     ampf_path = part / f"{part_name}_ampf.txt"
-    if ptype == "amplifier" and ampf_path.exists():
-        blocks = parse_ampf(ampf_path)
-        if blocks:
-            converted = write_ampf_v1(repo, part, overrides.get("part_number", part_name.upper()), blocks)
-            block_sel = default_block(blocks, overrides.get("ampf_block"))
-            parameters.setdefault("ampf_filepath", converted)
-            parameters.setdefault("ampf_block", block_sel)
-        else:
-            extra_notes.append("ampf file present but unparseable; converted intercepts omitted")
 
     if ptype == "filter":
-        rows = read_s21_db(part / default_file, num_ports)
-        ftype, cutoff, why = classify_filter(rows)
+        n = ports_of(part / default_file)
+        if n is None:
+            report.append(f"ERROR {key}: unknown Touchstone extension for {default_file}")
+            return None
+        rows = read_s21_db(part / default_file, n)
+        ftype, cutoff, why = classify_filter(
+            rows, overrides.get("part_number", part_name.upper()))
         if ftype is None:
             report.append(f"WARN  {key}: no filter classification ({why}); no JSON emitted")
             return None
+        if why:
+            report.append(f"WARN  {key}: {why}")
         parameters.setdefault("filter_type", ftype)
         if ftype in ("LPF", "HPF"):
             parameters.setdefault("fc_low_Hz", cutoff[0])
@@ -301,14 +298,52 @@ def emit(repo: pathlib.Path, config: dict, category: str, part: pathlib.Path, re
         else:
             parameters.setdefault("fc_low_Hz", cutoff[0])
             parameters.setdefault("fc_high_Hz", cutoff[1])
-        extra_notes.append(f"classified {ftype} from {default_file} (3 dB crossing)")
+        extra_notes.append(f"classified {ftype} from {default_file} "
+                           f"(peak-relative 3 dB crossing)")
 
     if ptype == "amplifier":
-        for key_p, default_v in (("gain_dB", None), ("nf_dB", None), ("oip2_dBm", None),
-                                 ("oip3_dBm", None), ("p1db_dBm", None)):
-            if key_p not in parameters:
-                report.append(f"WARN  {key}: missing amplifier scalar {key_p}; no JSON emitted")
-                return None
+        missing_scalars = []
+        # Compute nf/oip2/oip3/p1db from the default ampf block's midband row;
+        # gain from the default Touchstone's S21 at the midband row. A scalar
+        # with no data source is omitted with a note, never guessed.
+        ampf_scalars = {}
+        ampf_blocks = None
+        if ampf_path.exists():
+            ampf_blocks = parse_ampf(ampf_path)
+        if ampf_blocks:
+            converted = write_ampf_v1(repo, part, overrides.get("part_number", part_name.upper()),
+                                      ampf_blocks, dry_run=dry_run)
+            if converted:
+                emitted.append(f"{category}/{part_name}/{converted}")
+            block_sel = default_block(ampf_blocks, overrides.get("ampf_block"))
+            parameters.setdefault("ampf_filepath", converted)
+            parameters.setdefault("ampf_block", block_sel)
+            src = next((b for b in ampf_blocks
+                        if cond_value(b["cond_T"]) == block_sel.get("T")),
+                       ampf_blocks[0])
+            if src and src["rows"]:
+                row = src["rows"][len(src["rows"]) // 2]
+                # columns: freq_GHz, NF, OIP3, OIP2, OP1dB
+                ampf_scalars = {"nf_dB": row[1], "oip3_dBm": row[2],
+                                "oip2_dBm": row[3], "p1db_dBm": row[4]}
+        elif ampf_path.exists():
+            extra_notes.append("ampf file present but unparseable; converted intercepts omitted")
+        n = ports_of(part / default_file)
+        rows = read_s21_db(part / default_file, n) if n else []
+        # Computed gain only from a single-ended 2-port: a differential 4-port's
+        # |S21| (e.g. adl5580, about -12.6 dB) is not the single-ended gain.
+        if rows and n == 2:
+            rows.sort()
+            parameters.setdefault("gain_dB", round(max(d for _, d in rows), 1))
+            extra_notes.append("gain_dB is the measured passband peak S21")
+        for key_p in ("gain_dB", "nf_dB", "oip2_dBm", "oip3_dBm", "p1db_dBm"):
+            if key_p in ampf_scalars:
+                parameters.setdefault(key_p, ampf_scalars[key_p])
+            elif key_p not in parameters:
+                missing_scalars.append(key_p)
+        if missing_scalars:
+            extra_notes.append("no measured source for: " + ", ".join(missing_scalars)
+                               + " (omitted, not guessed)")
 
     variants = [f for f in files if f != default_file]
     other = f" Other measured variants: {', '.join(variants)}." if variants else ""
@@ -339,22 +374,33 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True)
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--skip-dir", action="append", default=[],
+                    metavar="NAME",
+                    help="part directory name to not emit (repeatable); used to keep "
+                         "untracked in-flight work out of generated output")
     args = ap.parse_args()
     repo = pathlib.Path(args.repo)
     config = load_config(repo)
     report = []
     warned = set()
     changed = 0
+    emitted = []
     for category in sorted(p.name for p in repo.iterdir()
                            if p.is_dir() and not p.name.startswith(".")):
         cat_dir = repo / category
         for part in sorted(cat_dir.iterdir()):
             if not part.is_dir() or part.name == "src":
                 continue
-            doc = emit(repo, config, category, part, report, warned)
+            doc = emit(repo, config, category, part, report, warned,
+                       dry_run=args.check, emitted=emitted) \
+                if part.name not in args.skip_dir else None
+            if part.name in args.skip_dir:
+                report.append(f"SKIP  {category}/{part.name}: untracked in-flight "
+                              f"part dir, not emitted")
             if doc is None:
                 continue
             out = part / f"{part.name}.json"
+            emitted.append(out.relative_to(repo).as_posix())
             if args.check:
                 if not out.exists() or out.read_text(encoding="utf-8") != render(doc):
                     report.append(f"CHECK-FAIL {out}")
@@ -367,7 +413,10 @@ def main():
     if args.check and changed:
         print(f"{changed} file(s) differ", file=sys.stderr)
         return 1
-    print(f"{'checked' if args.check else 'wrote'} {changed} definition(s)")
+    print(f"{'checked' if args.check else 'wrote'} {changed} definition(s)",
+          file=sys.stderr)
+    for rel in emitted:
+        print(rel)
     return 0
 
 
