@@ -3,12 +3,11 @@
 ### Added
 
 - **Test Flows judge a result, not just record it** — the flow harness gains four metrics: `integrated_power_dBm` (tones and noise inside an optional inclusive band), `in_band_noise_dBm` (noise only), `peak_to_noise_dB` (strongest in-band tone over in-band noise), and `snr_dB` (strongest tone over the whole grid's integrated noise). `integrated_power_dBm`, `in_band_noise_dBm`, and `peak_to_noise_dB` accept `band_start_Hz`/`band_stop_Hz`. A new optional top-level `checks` array sets a `min`, a `max`, or both on a measurement named by `component:port:metric`; every row then carries a pass/fail verdict, the first failed check, and the exported JSON gains `check_summary`. A value exactly on a limit passes, an unreadable metric fails. The panel authors bands and checks, shows per-row **Pass/Fail** with a `Checks: n passed / m failed` summary, and `test_flow_run` returns the same verdicts. Existing flows without checks load and run unchanged.
-
-- **RF Budget reports receiver figures of merit** — each output now carries MDS, input-referred noise floor, SFDR, DR2, DR3, output IP3, and output P1dB alongside the existing cascade. Input-referred IIP2 joins IIP3 using `1/√IIP2 = Σ √(G_through/OIP2)`, and the noise floor and dynamic ranges use the mode's SNR bandwidth: `MDS = kTB + NF`, `SFDR = DR3 = ⅔(IIP3 − MDS)`, and `DR2 = ½(IIP2 − MDS)`. Without an SNR bandwidth, or without a nonlinear stage for the dynamic ranges, the value is blank and names its reason. The **Worst case over the band** and **At one frequency** tables gain MDS, SFDR, DR3, and output P1dB columns, and the agent `budget_cascade` series plus the `budget_get` per-output `figures` summary expose the same values.
-
 ## [0.33.3] - 2026-12-03
 
 ### Added
+
+- **RF Budget reports receiver figures of merit** — each output now carries MDS, input-referred noise floor, SFDR, DR2, DR3, output IP3, and output P1dB alongside the existing cascade. Input-referred IIP2 joins IIP3 using `1/√IIP2 = Σ √(G_through/OIP2)`, and the noise floor and dynamic ranges use the mode's SNR bandwidth: `MDS = kTB + NF`, `SFDR = DR3 = ⅔(IIP3 − MDS)`, and `DR2 = ½(IIP2 − MDS)`. Without an SNR bandwidth, or without a nonlinear stage for the dynamic ranges, the value is blank and names its reason. The **Worst case over the band** and **At one frequency** tables gain MDS, SFDR, DR3, and output P1dB columns, and the agent `budget_cascade` series plus the `budget_get` per-output `figures` summary expose the same values.
 
 - **S-Parameter Viewer gains markers, zoom, and pan** — the plot now carries four markers, M1 through M4, each with its own checkbox and an analyzer-style vertical line. Drag a marker to the frequency of interest and the readout strip shows its frequency, magnitude in dB, and phase in degrees. Drag across the plot to zoom the frequency axis, **Reset Zoom** returns to the full span, and the middle mouse button pans; the magnitude axis stays auto-fitted. Markers, zoom, and pan are view state: they do not enter the project, do not mark it dirty, and are not undo.
 
@@ -23,6 +22,8 @@
 - **The project library root follows the project file** — `rf-sim-libraries` is now resolved beside the open project file instead of the folder the simulator was started from, and beside the working directory only when no project is open. The browser scan, **Save To: Project**, and the agent's project-scope library tools all use this root, so a project's own parts travel with the project.
 
 ### Fixed
+
+- **File-dialog worker starts after its state is ready** — the background dialog worker is now started only after its queue, mutex, condition variable, and flags are constructed, removing a rare start-up crash that could take down the app or a test process at random.
 
 - **Settings window fits its content at any UI font size** — the window now auto-fits its height to its content at a fixed width, so the font controls and preview stay above the fold with no scrollbar at the largest size on every platform.
 

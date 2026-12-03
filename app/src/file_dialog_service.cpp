@@ -22,8 +22,12 @@ struct FileDialogService::Impl {
         bool folder = false;
     };
 
-    explicit Impl(std::unique_ptr<FileDialogBackend> backend)
-        : m_backend(std::move(backend)), m_worker([this] { run(); }) {}
+    // Start the worker only after every member the thread reads is constructed.
+    // Starting it in the mem-initializer list races run() against m_mutex, m_cv,
+    // and the atomics, which are still uninitialized at that point.
+    explicit Impl(std::unique_ptr<FileDialogBackend> backend) : m_backend(std::move(backend)) {
+        m_worker = std::thread([this] { run(); });
+    }
 
     ~Impl() {
         {
