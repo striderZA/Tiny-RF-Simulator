@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Migrate rf-component-library to per-part layout: normalise filenames, generate JSONs, stage.
+
+Usage:
+    python migrate_layout.py --repo <data-repo-root> [--dry-run] [--script <gen_library_json.py>]
+
+Renames files per the TRS-39 normalisation rules with `git mv` (two-step for
+case-only renames on Windows), runs the JSON generator, then `git add`s only
+the per-category paths it touched. No commit is made; the human commits per
+category. Never touches `.git/` or `.githooks/`; never stages files that were
+untracked before the run (they stay for separate `feat:` commits).
+"""
+import argparse
+import pathlib
+import re
+import subprocess
+import sys
+
+
+def sh(args, cwd):
+    result = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(f"{' '.join(args)} failed in {cwd}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def tracked_files(repo: pathlib.Path):
+    out = sh(["git", "ls-files", "--", "."], repo)
+    return {line.strip().lower() for line in out.splitlines() if line.strip()}
+
+
+def untracked_dirs(repo: pathlib.Path):
+    out = sh(["git", "status", "--porcelain"], repo)
+    dirs = set()
+    for line in out.splitlines():
+        if line.startswith("?? "):
+            dirs.add(pathlib.Path(line[3:].strip()).name)
+    return dirs
+
+
+def normalise(name: str, part_number: str):
+    """Return (new_name, conflict_flag). conflict means: leave the file, flag it."""
+    m = re.match(r"^(.*?)[.](s\d?p)$", name, re.I)
+    if not m:
+        return (name, False)
+    stem, ext = m.group(1), m.group(2).lower()
+    lead = re.split(r"[_ ]", stem, 1)[0]
+    if lead.upper() != part_number.upper():
+        return (name, True)
+    rest = stem[len(lead):]
+    rest = rest.replace(" ", "_")
+    rest = re.sub(r"_{2,}", "_", rest)
+    rest = re.sub(r"[pP]lus(\d+) ?[dD]eg[Cc]", r"plus\1c", rest)
+    rest = re.sub(r"[mM]inus(\d+) ?[dD]eg[Cc]", r"minus\1c", rest)
+    rest = re.sub(r"_{2,}", "_", rest)
+    rest = rest.strip("_")
+    new = f"{lead}_{rest}.{ext}" if rest else f"{lead}.{ext}"
+    return (new, False)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--script", default=str(pathlib.Path(__file__).with_name("gen_library_json.py")))
+    args = ap.parse_args()
+    repo = pathlib.Path(args.repo)
+    if not (repo / "team-library.json").exists():
+        print("ERROR: no team-library.json in repo root", file=sys.stderr)
+        return 2
+    config_text = (repo / "team-library.json").read_text(encoding="utf-8")
+
+    import json
+    config = json.loads(config_text)
+    tracked = tracked_files(repo)
+    newly_untracked = untracked_dirs(repo)  # human's in-flight work: never rename/stage
+
+    categories = sorted(p.name for p in repo.iterdir()
+                        if p.is_dir() and not p.name.startswith("."))
+    renames = []       # (abs_old, abs_new)
+    conflicts = []
+    skipped_untracked = []
+    per_category = {}  # category -> [rename count]
+
+    for category in categories:
+        if config["category_types"].get(category) is None and \
+           not any(k.startswith(category + "/") for k in config.get("parts", {})):
+            continue  # untouched category
+        for part in sorted((repo / category).iterdir()):
+            if not part.is_dir() or part.name in ("src",) or category not in (
+                    *config["category_types"], *(k.split("/")[0] for k in config.get("parts", {}))):
+                continue
+            if part.name in newly_untracked:
+                skipped_untracked.append(f"{category}/{part.name}/")
+                continue
+            # Token conflict is judged against the DIRECTORY-implied part number:
+            # a file whose vendor token differs from its directory (RHPF-500+,
+            # MFLP-00044GSM) is left unchanged and flagged, never renamed.
+            pn = config.get("parts", {}).get(f"{category}/{part.name}", {}).get(
+                "part_number", part.name.upper())
+            dir_pn = part.name.upper()
+            for f in sorted(part.iterdir()):
+                if not f.is_file():
+                    continue
+                new_name, conflict = normalise(f.name, dir_pn)
+                if conflict:
+                    conflicts.append(f"{category}/{part.name}/{f.name}")
+                    continue
+                if new_name == f.name:
+                    continue
+                old_rel = f.relative_to(repo).as_posix()
+                if old_rel.lower() not in tracked:
+                    conflicts.append(f"UNTRACKED {category}/{part.name}/{f.name}")
+                    continue
+                renames.append((f, part / new_name, category))
+
+    # Dry-run report
+    for old, new, category in renames:
+        case_only = old.name.lower() == new.name.lower()
+        print(f"{category}/{old.parent.name}: {old.name} -> {new.name}"
+              + ("   [case-only]" if case_only else ""))
+    for c in conflicts:
+        print(f"CONFLICT (left unchanged, manual decision): {c}")
+    for d in skipped_untracked:
+        print(f"SKIPPED UNTRACKED PART DIR (human's in-flight work): {d}")
+    print(f"{len(renames)} rename(s), {len(conflicts)} conflict(s), "
+          f"{len(skipped_untracked)} untracked part dir(s)")
+    if args.dry_run:
+        return 0
+
+    # Apply: git mv (two-step for case-only), then generator, then per-category add.
+    staged = set()
+    for old, new, category in renames:
+        old_rel = old.relative_to(repo).as_posix()
+        new_rel = new.relative_to(repo).as_posix()
+        if old.name.lower() == new.name.lower() and old.name != new.name:
+            tmp_rel = new_rel + ".mvtmp"
+            sh(["git", "mv", old_rel, tmp_rel], repo)
+            sh(["git", "mv", tmp_rel, new_rel], repo)
+        else:
+            sh(["git", "mv", old_rel, new_rel], repo)
+        staged.add(category)
+
+    gen = subprocess.run([sys.executable, args.script, "--repo", str(repo)],
+                         capture_output=True, text=True)
+    sys.stderr.write(gen.stderr)
+    if gen.returncode != 0:
+        print("generator failed; nothing staged", file=sys.stderr)
+        return 1
+
+    for category in sorted(staged):
+        # per-part add: a whole-category `git add` would sweep the human's
+        # untracked in-flight part dirs, which must stay unstaged.
+        cat_dir = repo / category
+        for part in sorted(cat_dir.iterdir()):
+            if not part.is_dir() or part.name in newly_untracked:
+                continue
+            sh(["git", "add", "--", f"{category}/{part.name}"], repo)
+    sh(["git", "add", "--", "team-library.json"], repo)
+    print(f"staged renames + generated JSONs in {sorted(staged)} plus team-library.json")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
