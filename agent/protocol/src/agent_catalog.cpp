@@ -666,8 +666,10 @@ Json budgetSeriesSchema() {
 Json budgetStageResultSchema() {
     Json fields = properties({});
     for (const std::string_view name :
-         {"gain_db", "nf_db", "oip3_dbm", "cumulative_gain_db", "cumulative_nf_db",
-          "cumulative_iip3_dbm", "level_dbm", "nf_share_percent", "p1db_headroom_db"}) {
+         {"gain_db", "nf_db", "oip3_dbm", "oip2_dbm", "cumulative_gain_db", "cumulative_nf_db",
+          "cumulative_iip3_dbm", "cumulative_iip2_dbm", "level_dbm", "nf_share_percent",
+          "p1db_headroom_db", "noise_floor_dbm", "mds_dbm", "sfdr_db", "dr2_db", "dr3_db",
+          "oip3_out_dbm", "p1db_out_dbm"}) {
         fields[std::string(name)] = budgetSeriesSchema();
     }
     fields["stage"] = stringSchema("Stage name.");
