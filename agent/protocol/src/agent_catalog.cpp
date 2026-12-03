@@ -484,9 +484,27 @@ Json testFlowRunSuccessSchema() {
                     {"unit", stringSchema("Unit of the value.")},
                     {"valid", booleanSchema("False when the metric has no reading.")}}),
         {"component", "port", "name", "value", "unit", "valid"});
-    Json row = objectSchema(properties({{"conditions", arraySchema(std::move(condition), 0, 4)},
-                                        {"metrics", arraySchema(std::move(metric), 1, 8)}}),
-                            {"conditions", "metrics"});
+    Json check = objectSchema(
+        properties({{"metric_ref", stringSchema("Measurement the check judged.")},
+                    {"value", nullableSchema(numberSchema("Metric value; null when not finite."))},
+                    {"unit", stringSchema("Unit of the value.")},
+                    {"valid", booleanSchema("False when the metric has no reading.")},
+                    {"min", numberSchema("Lower limit, when set.")},
+                    {"max", numberSchema("Upper limit, when set.")},
+                    {"passed", booleanSchema("True when the value satisfies the limits.")}}),
+        {"metric_ref", "value", "unit", "valid", "passed"});
+    Json row = objectSchema(
+        properties({{"conditions", arraySchema(std::move(condition), 0, 4)},
+                    {"metrics", arraySchema(std::move(metric), 1, 8)},
+                    {"checks", arraySchema(std::move(check), 0, 16)},
+                    {"passed", nullableSchema(booleanSchema(
+                                   "Row verdict; null when the flow has no checks on this row."))},
+                    {"first_failure",
+                     nullableSchema(stringSchema("metric_ref of the first failed check."))}}),
+        {"conditions", "metrics", "checks", "passed", "first_failure"});
+    Json summary = objectSchema(properties({{"passed", integerSchema("Checks that passed.", 0)},
+                                            {"failed", integerSchema("Checks that failed.", 0)}}),
+                                {"passed", "failed"});
     return objectSchema(properties({{"epoch", integerSchema("Current circuit epoch.", 0)},
                                     {"row_count", integerSchema("Rows in the sweep.", 1, 1000)},
                                     {"rows", arraySchema(std::move(row), 1, 1000)},
@@ -1098,37 +1116,51 @@ const std::vector<AgentToolDefinition> &agentToolCatalog() {
                                    201)}}),
                  {}, Json{{"part_number", "AM1143"}}),
              dataFileReadSuccessSchema(), readOnlyAnnotations()),
-        tool("test_flow_run", "Run Test Flow",
-             "Run a parametric sweep of component parameters in one call. Each row sets the "
-             "swept values, measures the output ports, and restores the circuit, so the project "
-             "is left unchanged. Returns at most 1000 rows.",
-             inputSchema(
-                 properties(
-                     {{"epoch", integerSchema("Epoch from the latest circuit read.", 0)},
-                      {"conditions",
-                       arraySchema(
-                           objectSchema(
-                               properties(
-                                   {{"component", integerSchema("Swept component id.", 0)},
-                                    {"path",
-                                     stringSchema("Parameter path, e.g. tones[0].power_dBm.")},
-                                    {"values", arraySchema(numberSchema("Swept value."), 1)}}),
-                               {"component", "path", "values"}),
-                           0, 4)},
-                      {"measure",
-                       arraySchema(
-                           objectSchema(
-                               properties(
-                                   {{"component", integerSchema("Measured component id.", 0)},
-                                    {"port", integerSchema("Output port index.", 0)},
-                                    {"metric", stringSchema("Metric name, e.g. power_dBm.")}}),
-                               {"component", "port", "metric"}),
-                           1, 8)}}),
-                 {"epoch", "measure"},
-                 Json{{"epoch", 0},
-                      {"measure", Json::array({Json{
-                                      {"component", 1}, {"port", 0}, {"metric", "power_dBm"}}})}}),
-             testFlowRunSuccessSchema(), idempotentAnnotations()),
+        tool(
+            "test_flow_run", "Run Test Flow",
+            "Run a parametric sweep of component parameters in one call. Each row sets the "
+            "swept values, measures the output ports, and restores the circuit, so the project "
+            "is left unchanged. Returns at most 1000 rows.",
+            inputSchema(
+                properties(
+                    {{"epoch", integerSchema("Epoch from the latest circuit read.", 0)},
+                     {"conditions",
+                      arraySchema(
+                          objectSchema(
+                              properties(
+                                  {{"component", integerSchema("Swept component id.", 0)},
+                                   {"path",
+                                    stringSchema("Parameter path, e.g. tones[0].power_dBm.")},
+                                   {"values", arraySchema(numberSchema("Swept value."), 1)}}),
+                              {"component", "path", "values"}),
+                          0, 4)},
+                     {"measure",
+                      arraySchema(
+                          objectSchema(
+                              properties({{"component", integerSchema("Measured component id.", 0)},
+                                          {"port", integerSchema("Output port index.", 0)},
+                                          {"metric", stringSchema("Metric name, e.g. power_dBm.")},
+                                          {"band_start_Hz",
+                                           numberSchema("Band start in Hz for a banded metric.")},
+                                          {"band_stop_Hz",
+                                           numberSchema("Band stop in Hz, above band_start_Hz.")}}),
+                              {"component", "port", "metric"}),
+                          1, 8)},
+                     {"checks",
+                      arraySchema(
+                          objectSchema(
+                              properties(
+                                  {{"metric_ref",
+                                    stringSchema("component:port:metric of a measurement.")},
+                                   {"min", numberSchema("Lower limit; a value on it passes.")},
+                                   {"max", numberSchema("Upper limit; a value on it passes.")}}),
+                              {"metric_ref"}),
+                          0, 16)}}),
+                {"epoch", "measure"},
+                Json{{"epoch", 0},
+                     {"measure", Json::array({Json{
+                                     {"component", 1}, {"port", 0}, {"metric", "power_dBm"}}})}}),
+            testFlowRunSuccessSchema(), idempotentAnnotations()),
         tool("receiver_measure", "Receiver Measure",
              "Measure a receiver chain's output power and IIP3 over a frequency sweep between two "
              "output ports. Each call advances the sweep by up to 4 ms, so repeat the call while "

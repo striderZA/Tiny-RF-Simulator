@@ -117,6 +117,24 @@ Measurement parseMeasurement(const OrderedJson &item, std::size_t index) {
     measurement.component = requiredIndex(item, base, "component");
     measurement.port = requiredIndex(item, base, "port");
     measurement.metric = requiredString(item, base, "metric");
+
+    const bool has_start = item.contains("band_start_Hz") && !item.at("band_start_Hz").is_null();
+    const bool has_stop = item.contains("band_stop_Hz") && !item.at("band_stop_Hz").is_null();
+    if (has_start != has_stop)
+        invalid(base, "give both 'band_start_Hz' and 'band_stop_Hz', or neither");
+    if (has_start) {
+        const double start = finiteNumber(item.at("band_start_Hz"), base + "/band_start_Hz");
+        const double stop = finiteNumber(item.at("band_stop_Hz"), base + "/band_stop_Hz");
+        if (!(start < stop))
+            invalid(base + "/band_start_Hz", "expected a start below 'band_stop_Hz'");
+        const MetricDefinition *definition = MetricRegistry::instance().find(measurement.metric);
+        if (definition && !definition->acceptsBand())
+            invalid(base + "/band_start_Hz",
+                    "metric '" + measurement.metric + "' does not take a band");
+        measurement.has_band = true;
+        measurement.band_start_Hz = start;
+        measurement.band_stop_Hz = stop;
+    }
     return measurement;
 }
 
