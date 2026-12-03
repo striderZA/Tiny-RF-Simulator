@@ -530,6 +530,97 @@ TEST_CASE("issue87 json: a failed result reports its error code name", "[issue87
     REQUIRE(parsed["rows"].empty());
 }
 
+TEST_CASE("issue87 checks: a value exactly on a limit passes and one past it fails",
+          "[issue87][checks]") {
+    MetricSample sample;
+    sample.name = "power_dBm";
+    sample.component = 101;
+    sample.port = 0;
+    sample.unit = "dBm";
+    sample.value = 0.0;
+    sample.valid = true;
+
+    Check min_only;
+    min_only.metric_ref = metricRef(101, 0, "power_dBm");
+    min_only.has_min = true;
+    min_only.min = 0.0;
+    REQUIRE(evaluateCheck(min_only, sample).passed);
+
+    sample.value = -0.1;
+    REQUIRE_FALSE(evaluateCheck(min_only, sample).passed);
+
+    Check max_only = min_only;
+    max_only.has_min = false;
+    max_only.has_max = true;
+    max_only.max = 0.0;
+    sample.value = 0.0;
+    REQUIRE(evaluateCheck(max_only, sample).passed);
+    sample.value = 0.1;
+    REQUIRE_FALSE(evaluateCheck(max_only, sample).passed);
+
+    Check range = min_only;
+    range.has_max = true;
+    range.max = 10.0;
+    sample.value = -1.0;
+    REQUIRE_FALSE(evaluateCheck(range, sample).passed);
+    sample.value = 10.0;
+    REQUIRE(evaluateCheck(range, sample).passed);
+
+    // An unreadable metric fails its check rather than passing by default.
+    sample.valid = false;
+    sample.value = std::numeric_limits<double>::quiet_NaN();
+    const CheckResult invalid = evaluateCheck(range, sample);
+    REQUIRE_FALSE(invalid.valid);
+    REQUIRE_FALSE(invalid.passed);
+    REQUIRE(invalid.metric_ref == range.metric_ref);
+    REQUIRE(invalid.metric == "power_dBm");
+}
+
+TEST_CASE("issue87 checks: the JSON export carries each verdict and a check summary",
+          "[issue87][checks]") {
+    FlowResult result;
+    result.ok = true;
+    result.name = "checked";
+    FlowRow passing;
+    passing.metrics.push_back(MetricSample{"power_dBm", 101, 0, 1.0, "dBm", true});
+    Check check;
+    check.metric_ref = metricRef(101, 0, "power_dBm");
+    check.has_min = true;
+    check.min = 0.0;
+    check.has_max = true;
+    check.max = 2.0;
+    passing.checks.push_back(evaluateCheck(check, passing.metrics.front()));
+    result.rows.push_back(passing);
+
+    FlowRow failing = passing;
+    failing.metrics.front().value = 3.0;
+    failing.checks.front() = evaluateCheck(check, failing.metrics.front());
+    result.rows.push_back(failing);
+
+    const nlohmann::json parsed = nlohmann::json::parse(result.toJson().dump());
+    REQUIRE(parsed["rows"][0]["passed"] == true);
+    REQUIRE(parsed["rows"][0]["first_failure"].is_null());
+    REQUIRE(parsed["rows"][0]["checks"][0]["passed"] == true);
+    REQUIRE(parsed["rows"][0]["checks"][0]["min"] == 0.0);
+    REQUIRE(parsed["rows"][0]["checks"][0]["max"] == 2.0);
+    REQUIRE(parsed["rows"][1]["passed"] == false);
+    REQUIRE(parsed["rows"][1]["first_failure"] == "101:0:power_dBm");
+    REQUIRE(parsed["rows"][1]["checks"][0]["passed"] == false);
+    REQUIRE(parsed["check_summary"]["passed"] == 1);
+    REQUIRE(parsed["check_summary"]["failed"] == 1);
+
+    // A row with no checks has no verdict, not a silent pass.
+    FlowResult unchecked;
+    unchecked.ok = true;
+    unchecked.rows.push_back(FlowRow{});
+    const nlohmann::json none = nlohmann::json::parse(unchecked.toJson().dump());
+    REQUIRE(none["rows"][0]["passed"].is_null());
+    REQUIRE(none["rows"][0]["first_failure"].is_null());
+    REQUIRE(none["rows"][0]["checks"].empty());
+    REQUIRE(none["check_summary"]["passed"] == 0);
+    REQUIRE(none["check_summary"]["failed"] == 0);
+}
+
 TEST_CASE("issue87 params: writes a float slot in place", "[issue87][params]") {
     nlohmann::json snapshot = {{"gain_dB", 20.0}};
     std::string error;
