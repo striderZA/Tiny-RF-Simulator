@@ -40,8 +40,13 @@ the exported S2P all describe the same ladder.
   attenuation at the stopband meets the target; 0 means none does. It uses the same ladder
   evaluation as the plot, so the hint cannot disagree with the response.
 - `touchstoneS2P()` writes v1.0 `# Hz S RI R <impedance>` with S11 S21 S12 S22 and a DC row.
-  Real/imaginary values keep a zero S11 finite where a dB column would write `-inf`.
-- The panel is view state: no project field, no dirty flag, no undo record.
+  Real/imaginary values keep a zero S11 finite where a dB column would write `-inf`. The grid
+  is 401 linear points from DC to 4·cutoff, then 200 log-spaced points to 20 GHz (the whole
+  grid is linear when 4·cutoff is above 20 GHz), so the Touchstone reader never clamps a
+  placed filter to an edge value inside the simulator band.
+- The panel is view state: no project field, no dirty flag, no undo record. A stopband at
+  or below the cutoff passes no stopband to `metrics()`, so the rejection row is omitted and
+  the panel shows an amber reason; `orderForRejection()` still returns 0.
 - The export refuses an existing part and a blank part number, sanitizes the part and
   manufacturer into path segments, and writes the S2P before the JSON. A failed JSON write
   removes both files. The JSON is a `filter` definition with `filter_type: LPF`,

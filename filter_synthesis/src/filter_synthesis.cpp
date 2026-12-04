@@ -17,6 +17,10 @@ constexpr double kMaxCutoff_Hz = 20e9;
 constexpr double kMinRipple_dB = 0.01;
 constexpr double kMaxRipple_dB = 3.0;
 constexpr int kMetricsSamples = 2001;
+constexpr double kSimulatorMax_Hz = 20e9;
+constexpr double kS2pPassbandMultiple = 4.0;
+constexpr int kS2pPassbandSamples = 401;
+constexpr int kS2pStopbandSamples = 200;
 
 // Normalized shunt-first prototype element values (1 ohm, 1 rad/s). Bessel values are the
 // standard maximally-flat-group-delay prototypes, normalized to -3 dB at 1 rad/s; they are
@@ -77,6 +81,25 @@ std::vector<double> linearFrequencies(double stop_Hz, int points) {
     std::vector<double> frequencies(static_cast<std::size_t>(points));
     for (int i = 0; i < points; ++i) {
         frequencies[static_cast<std::size_t>(i)] = stop_Hz * i / (points - 1);
+    }
+    return frequencies;
+}
+
+// S2P grid: dense and linear through the passband and transition, then log-spaced so a
+// placed filter keeps resolving the stopband all the way to the simulator's upper edge.
+std::vector<double> s2pFrequencies(const Design &design, double max_Hz) {
+    std::vector<double> frequencies;
+    frequencies.reserve(kS2pPassbandSamples + kS2pStopbandSamples);
+    const double pass_end = std::min(kS2pPassbandMultiple * design.cutoff_Hz, max_Hz);
+    for (int i = 0; i < kS2pPassbandSamples; ++i) {
+        frequencies.push_back(pass_end * i / (kS2pPassbandSamples - 1));
+    }
+    if (max_Hz > pass_end && pass_end > 0.0) {
+        for (int i = 1; i <= kS2pStopbandSamples; ++i) {
+            const double t = static_cast<double>(i) / kS2pStopbandSamples;
+            frequencies.push_back(pass_end * std::pow(max_Hz / pass_end, t));
+        }
+        frequencies.back() = max_Hz;
     }
     return frequencies;
 }
@@ -295,8 +318,8 @@ int orderForRejection(const DesignRequest &request, double stopband_Hz, double r
     return 0;
 }
 
-std::string touchstoneS2P(const Design &design, double stop_Hz, int points) {
-    if (!design.valid || !finitePositive(stop_Hz) || points < 2)
+std::string touchstoneS2P(const Design &design, double max_Hz) {
+    if (!design.valid || !finitePositive(max_Hz))
         return {};
 
     std::string text;
@@ -308,7 +331,7 @@ std::string touchstoneS2P(const Design &design, double stop_Hz, int points) {
     std::snprintf(line, sizeof(line), "# Hz S RI R %.12g\n", design.impedance_ohm);
     text += line;
 
-    const auto frequencies = linearFrequencies(stop_Hz, points);
+    const auto frequencies = s2pFrequencies(design, max_Hz);
     for (const double frequency : frequencies) {
         const SParameters s = sParametersAt(design, frequency);
         std::snprintf(line, sizeof(line), "%.12g %.12g %.12g %.12g %.12g %.12g %.12g %.12g %.12g\n",

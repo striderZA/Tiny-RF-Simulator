@@ -68,7 +68,11 @@ void FilterSynthesisWidget::refresh() {
     request.cutoff_Hz = m_inputs.cutoff_Hz;
     request.passband_ripple_dB = m_inputs.ripple_dB;
     m_design = filter_synthesis::synthesize(request);
-    m_metrics = filter_synthesis::metrics(m_design, m_inputs.stopband_Hz);
+    // A stopband at or below the cutoff is not a rejection: pass no stopband so the metrics
+    // table omits the row; the panel shows the amber reason instead.
+    const double stopband_Hz =
+        m_inputs.stopband_Hz > m_inputs.cutoff_Hz ? m_inputs.stopband_Hz : 0.0;
+    m_metrics = filter_synthesis::metrics(m_design, stopband_Hz);
 
     m_suggested_order = 0;
     if (m_design.valid && m_inputs.stopband_Hz > m_inputs.cutoff_Hz)

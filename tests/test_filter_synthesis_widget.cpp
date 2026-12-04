@@ -78,6 +78,20 @@ TEST_CASE_METHOD(FilterSynthesisImGuiFixture,
     CHECK(widget.metrics().passband_ripple_db == Approx(0.5).margin(0.02));
 }
 
+TEST_CASE_METHOD(FilterSynthesisImGuiFixture,
+                 "a stopband at or below the cutoff is not reported as a rejection",
+                 "[filter_synthesis_widget]") {
+    FilterSynthesisWidget widget;
+    widget.inputs().cutoff_Hz = 100e6;
+    widget.inputs().stopband_Hz = 50e6;
+    widget.inputs().rejection_dB = 40.0;
+    drawFrame(widget);
+
+    REQUIRE(widget.design().valid);
+    CHECK_FALSE(widget.metrics().has_stopband);
+    CHECK(widget.suggestedOrder() == 0);
+}
+
 TEST_CASE_METHOD(FilterSynthesisImGuiFixture, "the Bessel table reaches order ten",
                  "[filter_synthesis_widget]") {
     FilterSynthesisWidget widget;

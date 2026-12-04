@@ -153,7 +153,7 @@ TEST_CASE("the exported S2P reloads as a two-port with the designed response",
           "[filter_synthesis]") {
     const Design design = makeDesign(FilterFamily::Chebyshev, 5, 200e6, 0.2);
     REQUIRE(design.valid);
-    const std::string text = touchstoneS2P(design, 600e6, 301);
+    const std::string text = touchstoneS2P(design);
     REQUIRE(text.find("# Hz S RI R 50") != std::string::npos);
 
     const auto path = test_temp_paths::kProcessTempRoot.root() / "filter_synthesis.s2p";
@@ -166,14 +166,45 @@ TEST_CASE("the exported S2P reloads as a two-port with the designed response",
     SParameterData data;
     REQUIRE(data.load(path.string()));
     CHECK(data.numPorts() == 2);
-    CHECK(data.freqs().size() == 301);
+    // 401 linear points from DC to 4*cutoff (800 MHz) plus 200 log-spaced points to 20 GHz.
+    CHECK(data.freqs().size() == 601);
     CHECK(data.freqs().front() == Approx(0.0));
+    CHECK(data.freqs().back() == Approx(20e9).margin(1.0));
+    const auto passband_points =
+        std::count_if(data.freqs().begin(), data.freqs().end(),
+                      [&design](double f) { return f <= design.cutoff_Hz; });
+    CHECK(passband_points >= 100);
 
     const SParameters designed = sParametersAt(design, 200e6);
-    const double loaded_s21 = std::abs(data.interpolate(200e6, 1)); // S21 = row 1, column 0
+    // SParameterData stores row-major S11, S12, S21, S22; S21 is index 2.
+    const double loaded_s21 = std::abs(data.interpolate(200e6, 2));
+    const double loaded_s12 = std::abs(data.interpolate(200e6, 1));
     const double loaded_s11 = std::abs(data.interpolate(200e6, 0));
     CHECK(loaded_s21 == Approx(std::abs(designed.s21)).epsilon(1e-6));
+    CHECK(loaded_s12 == Approx(std::abs(designed.s12)).epsilon(1e-6));
     CHECK(loaded_s11 == Approx(std::abs(designed.s11)).epsilon(1e-5));
+
+    // A library-placed filter reads the file's true stopband above 3* cutoff instead of the
+    // nearest-edge clamp: 5* cutoff (1 GHz) matches the ladder within interpolation error.
+    const double engine_5fc = std::abs(sParametersAt(design, 5.0 * design.cutoff_Hz).s21);
+    const double loaded_5fc = std::abs(data.interpolate(5.0 * design.cutoff_Hz, 2));
+    CHECK(20.0 * std::log10(loaded_5fc) == Approx(20.0 * std::log10(engine_5fc)).margin(1.0));
+}
+
+TEST_CASE("an S2P grid ends at the simulator band when 4*cutoff is above it",
+          "[filter_synthesis]") {
+    const Design design = makeDesign(FilterFamily::Butterworth, 3, 10e9);
+    REQUIRE(design.valid);
+    const auto path = test_temp_paths::kProcessTempRoot.root() / "filter_band_edge.s2p";
+    {
+        std::ofstream out(path, std::ios::binary);
+        REQUIRE(out.good());
+        out << touchstoneS2P(design);
+    }
+    SParameterData data;
+    REQUIRE(data.load(path.string()));
+    CHECK(data.freqs().size() == 401);
+    CHECK(data.freqs().back() == Approx(20e9).margin(1.0));
 }
 
 TEST_CASE("invalid requests are refused with a reason", "[filter_synthesis]") {

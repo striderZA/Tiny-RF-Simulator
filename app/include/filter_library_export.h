@@ -17,8 +17,6 @@ struct FilterLibraryExportRequest {
     std::string manufacturer;
     std::string description;
     std::filesystem::path library_root; // rf-sim-libraries
-    double stop_Hz = 0.0;               // 0 uses 3 * cutoff
-    int points = 401;
 };
 
 struct FilterLibraryExportResult {

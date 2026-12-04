@@ -50,8 +50,9 @@ TEST_CASE("a synthesized filter exports as a library part and reloads", "[filter
     SParameterData data;
     REQUIRE(data.load(result.data_path.string()));
     CHECK(data.numPorts() == 2);
-    CHECK(data.freqs().size() == 401);
-    CHECK(std::abs(data.interpolate(100e6, 1)) == Approx(0.70795).margin(1e-3));
+    CHECK(data.freqs().size() == 601);
+    CHECK(data.freqs().back() == Approx(20e9).margin(1.0));
+    CHECK(std::abs(data.interpolate(100e6, 2)) == Approx(0.70795).margin(1e-3));
 
     std::ifstream in(result.definition_path);
     REQUIRE(in.good());

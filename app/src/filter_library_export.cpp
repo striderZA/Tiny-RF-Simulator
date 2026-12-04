@@ -35,7 +35,14 @@ FilterLibraryExportResult exportFilterToLibrary(const FilterLibraryExportRequest
     const std::string manufacturer_segment = sanitizePathSegment(request.manufacturer, "unknown");
     const fs::path directory = request.library_root / "filters" / manufacturer_segment;
     const fs::path definition_path = directory / (part_segment + ".json");
-    const fs::path data_path = directory / (part_segment + ".s2p");
+    // Reuse the component-authoring containment rule for the copied data file name.
+    const auto data_destination =
+        dataFileCopyDestination(directory.string(), part_segment + ".s2p");
+    if (!data_destination) {
+        result.error = "Refusing unsafe S-parameter file name for part '" + part_segment + "'.";
+        return result;
+    }
+    const fs::path data_path = *data_destination;
 
     std::error_code ec;
     if (fs::exists(definition_path, ec) || fs::exists(data_path, ec)) {
@@ -50,9 +57,7 @@ FilterLibraryExportResult exportFilterToLibrary(const FilterLibraryExportRequest
         return result;
     }
 
-    const double stop_Hz = request.stop_Hz > 0.0 ? request.stop_Hz : 3.0 * request.design.cutoff_Hz;
-    const std::string s2p =
-        filter_synthesis::touchstoneS2P(request.design, stop_Hz, request.points);
+    const std::string s2p = filter_synthesis::touchstoneS2P(request.design);
     if (s2p.empty()) {
         result.error = "The S2P export could not be generated.";
         return result;

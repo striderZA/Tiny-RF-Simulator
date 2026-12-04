@@ -101,6 +101,10 @@ int orderForRejection(const DesignRequest &request, double stopband_Hz, double r
 
 // Touchstone v1.0 two-port text: `# Hz S RI R <impedance>`, S11 S21 S12 S22 per row, with a
 // DC row. Real/imaginary values keep a zero S11 finite where a dB column would write -inf.
-std::string touchstoneS2P(const Design &design, double stop_Hz, int points = 401);
+// The grid is 401 linear points from DC to 4*cutoff, then 200 log-spaced points out to
+// `max_Hz` (20 GHz by default, the simulator's band), so a placed filter reads its true
+// stopband instead of the Touchstone reader's nearest-edge clamp. When 4*cutoff exceeds
+// `max_Hz`, the whole grid is linear to `max_Hz`.
+std::string touchstoneS2P(const Design &design, double max_Hz = 20e9);
 
 } // namespace filter_synthesis

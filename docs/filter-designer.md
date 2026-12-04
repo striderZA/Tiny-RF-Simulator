@@ -32,13 +32,13 @@ The plot draws **S21** (insertion loss) and **S11** (return loss) from DC to thr
 | Rejection at stopband | Attenuation at **Stopband (MHz)** |
 | Group delay at DC | Delay at DC from the ladder's phase |
 
-An invalid input (a cutoff of zero, an order outside 1 to 10, a ripple outside its range, or a stopband at or below the cutoff) shows its reason instead of a design.
+An invalid input (a cutoff of zero, an order outside 1 to 10, or a ripple outside its range) shows its reason instead of a design. A stopband at or below the cutoff shows an amber reason and omits the rejection row.
 
 ## Export to the project library
 
 Enter the **Part number**, **Manufacturer**, and **Description**, then press **Export to Project Library**. The panel writes two files beside the project:
 
-- `rf-sim-libraries/filters/<manufacturer>/<part>.s2p` — a Touchstone v1.0 two-port file with S11, S21, S12, and S22 from DC to three times the cutoff.
+- `rf-sim-libraries/filters/<manufacturer>/<part>.s2p` — a Touchstone v1.0 two-port file with S11, S21, S12, and S22. It is dense and linear through the passband and transition, then log-spaced out to 20 GHz, so a placed filter reads its real stopband across the simulator band instead of a clamped edge value.
 - `rf-sim-libraries/filters/<manufacturer>/<part>.json` — a **filter** library entry with `filter_type: LPF`, the cutoff, and the S2P as its data file.
 
 The library is rescanned after a successful export, so the part appears in the Component Library at once and can be placed like any other part. An existing part with the same name is never overwritten; change the part number instead.
