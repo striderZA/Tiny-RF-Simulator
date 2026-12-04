@@ -86,3 +86,39 @@ TEST_CASE("sweep noise figure comes from output noise over gain", "[sweep_respon
     CHECK(sweepNoiseFigure_dB(k * T * 100.0, 10.0) == Catch::Approx(10.0).margin(1e-9));
     CHECK(std::isnan(sweepNoiseFigure_dB(0.0, 10.0)));
 }
+
+TEST_CASE("sweep stimulus carries the chosen source noise temperature", "[sweep_response]") {
+    // computeTotalNoise() needs two bins, so use a two-point grid.
+    const auto cold = sweepStimulus({1.0e9, 2.0e9}, -30.0);
+    CHECK(cold.noise_total_W[0] == Catch::Approx(k * T));
+    CHECK(cold.noise_total_W[1] == Catch::Approx(k * T));
+    const auto hot = sweepStimulus({1.0e9, 2.0e9}, -30.0, 600.0);
+    CHECK(hot.noise_total_W[0] == Catch::Approx(k * 600.0));
+    CHECK(hot.noise_total_W[1] == Catch::Approx(k * 600.0));
+    CHECK(hot.noise_added_W[0] == 0.0);
+}
+
+TEST_CASE("source excess noise ratio follows its noise temperature", "[sweep_response]") {
+    CHECK(noiseTemperatureEnrDb(2.0 * T) == Catch::Approx(10.0 * std::log10(1.0)).margin(1e-9));
+    CHECK(noiseTemperatureEnrDb(10.0 * T) == Catch::Approx(10.0 * std::log10(9.0)).margin(1e-9));
+    CHECK(std::isinf(noiseTemperatureEnrDb(T)));
+    CHECK(std::isinf(noiseTemperatureEnrDb(T * 0.5)));
+}
+
+// With a source excess ratio ENR and a device noise factor F, Y - 1 = ENR_linear / F, so the
+// Y-factor formula returns F in dB. This is the identity the analyzer's Y-factor mode relies on.
+TEST_CASE("Y-factor noise figure recovers the noise factor", "[sweep_response]") {
+    constexpr double enr_dB = 15.0;
+    const double enr_linear = std::pow(10.0, enr_dB / 10.0);
+    const double noise_factor = 2.0; // 3.01 dB
+    const double cold = k * T * noise_factor;
+    const double hot = k * T * (noise_factor + enr_linear);
+    CHECK(yFactorNoiseFigure_dB(hot, cold, enr_dB) ==
+          Catch::Approx(10.0 * std::log10(2.0)).margin(1e-9));
+
+    // Y == 1, a cold-hot inversion, or a non-positive source ENR cannot produce a figure.
+    CHECK(std::isnan(yFactorNoiseFigure_dB(cold, cold, enr_dB)));
+    CHECK(std::isnan(yFactorNoiseFigure_dB(cold * 0.5, cold, enr_dB)));
+    CHECK(std::isnan(yFactorNoiseFigure_dB(hot, cold, 0.0)));
+    CHECK(std::isnan(yFactorNoiseFigure_dB(0.0, 0.0, enr_dB)));
+}

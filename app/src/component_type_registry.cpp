@@ -550,6 +550,9 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
                    "Sets a generator tone phase."),
         stateField("fs_Hz", "Sample Rate", "Hz", FieldKind::Number,
                    "Sets the generator's output sample rate."),
+        bounded(stateField("noise_temperature_K", "Noise Temperature", "K", FieldKind::Number,
+                           "Sets the generator's emitted thermal noise temperature."),
+                0.0, 1e6),
     };
     gen.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
         return static_cast<IComponentEngine *>(&registry.add<SignalGeneratorEngine>(id, graph));

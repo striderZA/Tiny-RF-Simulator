@@ -568,6 +568,67 @@ TEST_CASE("NetworkAnalyzer: gain accuracy against a real attenuator chain", "[ne
 }
 
 // ---------------------------------------------------------------------------
+// 3. Y-factor NF — a pad's Y-factor noise figure equals its attenuation, and a
+//    pad-plus-amplifier cascade matches Friis. The analyzer switches its
+//    synthetic source between 290 K and the hot temperature its ENR names.
+// ---------------------------------------------------------------------------
+TEST_CASE("NetworkAnalyzer: Y-factor noise figure of a 3 dB attenuator", "[network_analyzer]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    AttenuatorEngine atten(2, graph);
+    atten.setAttenuation(3.0103);
+    graph.addLink(gen.outputPinId(), atten.inputPinId());
+    TestNaHost host({&gen, &atten});
+    NetworkAnalyzerEngine na(graph, host);
+    na.setStartFrequency(1e9);
+    na.setStopFrequency(2e9);
+    na.setPoints(21);
+    na.setStimulusPower(-30.0);
+    na.setPointA(gen.outputPinId());
+    na.setPointB(atten.outputPinId());
+    na.setNoiseFigureMode(NetworkAnalyzerEngine::NoiseFigureMode::YFactor);
+    na.setSourceEnrDb(15.0);
+    na.update();
+
+    REQUIRE(na.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor);
+    REQUIRE(na.sourceEnrDb() == 15.0);
+    for (double nf : na.noiseFigureDb())
+        REQUIRE_THAT(nf, WithinAbs(3.0103, 0.05));
+}
+
+// Attenuator (3.0103 dB) -> Amplifier (20 dB, 5 dB NF): F = F1 + (F2 - 1)/G1.
+TEST_CASE("NetworkAnalyzer: Y-factor cascade noise figure matches Friis", "[network_analyzer]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    AttenuatorEngine pad(2, graph);
+    pad.setAttenuation(3.0103);
+    AmplifierEngine amp(3, graph);
+    amp.setGain_dB(20.0);
+    amp.setNF_dB(5.0);
+    graph.addLink(gen.outputPinId(), pad.inputPinId());
+    graph.addLink(pad.outputPinId(), amp.inputPinId());
+    TestNaHost host({&gen, &pad, &amp});
+    NetworkAnalyzerEngine na(graph, host);
+    na.setStartFrequency(1e9);
+    na.setStopFrequency(2e9);
+    na.setPoints(21);
+    na.setStimulusPower(-30.0);
+    na.setPointA(gen.outputPinId());
+    na.setPointB(amp.outputPinId());
+    na.setNoiseFigureMode(NetworkAnalyzerEngine::NoiseFigureMode::YFactor);
+    na.setSourceEnrDb(15.0);
+    na.update();
+
+    const double f1 = std::pow(10.0, 3.0103 / 10.0);
+    const double f2 = std::pow(10.0, 5.0 / 10.0);
+    const double g1 = 1.0 / f1;
+    const double expected = 10.0 * std::log10(f1 + (f2 - 1.0) / g1);
+    REQUIRE(na.noiseFigureDb().size() == 21);
+    for (double nf : na.noiseFigureDb())
+        REQUIRE_THAT(nf, WithinAbs(expected, 0.1));
+}
+
+// ---------------------------------------------------------------------------
 // 3. NF accuracy — Generator -> Amplifier(manual gain/NF), A/B on their
 //    outputs: noiseFigureDb == configured NF across the sweep.
 // ---------------------------------------------------------------------------
@@ -1203,6 +1264,47 @@ TEST_CASE("NetworkAnalyzer: mixer LO translation is reproduced on the clone chai
         REQUIRE(std::isnan(nf));
 }
 
+// The single-source Y-factor formula assumes one input temperature per output point. A mixer's
+// double-sideband image summation violates that: at an interior point both RF images carry the
+// source excess, so the hot/cold ratio doubles against the same cold floor and Y-factor reads
+// 10*log10(2) below the kT figure. An endpoint has one image, so the two modes agree there.
+TEST_CASE("NetworkAnalyzer: Y-factor and kT diverge at a DSB mixer's image-summed points",
+          "[network_analyzer][mixer]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    MixerEngine mixer(2, graph);
+    mixer.setLoFreq_Hz(100e6); // == the 100 MHz grid step below
+    mixer.setConversionGain_dB(0.0);
+    mixer.setNF_dB(3.0);
+    graph.addLink(gen.outputPinId(), mixer.inputPinId());
+    TestNaHost host({&gen, &mixer});
+    NetworkAnalyzerEngine na(graph, host);
+    na.setStartFrequency(1e9);
+    na.setStopFrequency(2e9);
+    na.setPoints(11);
+    na.setPointA(gen.outputPinId());
+    na.setPointB(mixer.outputPinId());
+
+    na.setNoiseFigureMode(NetworkAnalyzerEngine::NoiseFigureMode::kT);
+    na.update();
+    const std::vector<double> kt_nf = na.noiseFigureDb();
+    REQUIRE(kt_nf.size() == 11);
+    for (double nf : kt_nf)
+        REQUIRE(std::isfinite(nf));
+
+    na.setNoiseFigureMode(NetworkAnalyzerEngine::NoiseFigureMode::YFactor);
+    na.setSourceEnrDb(15.0);
+    na.update();
+    const auto &y_nf = na.noiseFigureDb();
+    REQUIRE(y_nf.size() == kt_nf.size());
+    for (size_t i = 0; i < y_nf.size(); ++i) {
+        REQUIRE(std::isfinite(y_nf[i]));
+        const bool endpoint = i == 0 || i + 1 == y_nf.size();
+        const double expected = kt_nf[i] - (endpoint ? 0.0 : 10.0 * std::log10(2.0));
+        REQUIRE_THAT(y_nf[i], WithinAbs(expected, 0.1));
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Engine state basics.
 // ---------------------------------------------------------------------------
@@ -1234,6 +1336,8 @@ TEST_CASE("NetworkAnalyzer: engine serialize/deserialize round-trip", "[network_
     na.setStimulusPower(-15.0);
     na.setPointA(gen.outputPinId());
     na.setPointB(atten.outputPinId());
+    na.setNoiseFigureMode(NetworkAnalyzerEngine::NoiseFigureMode::YFactor);
+    na.setSourceEnrDb(12.5);
 
     const auto j = na.serialize();
 
@@ -1245,6 +1349,8 @@ TEST_CASE("NetworkAnalyzer: engine serialize/deserialize round-trip", "[network_
     REQUIRE(restored.stimulusPower() == -15.0);
     REQUIRE(restored.pointAPin() == gen.outputPinId());
     REQUIRE(restored.pointBPin() == atten.outputPinId());
+    REQUIRE(restored.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor);
+    REQUIRE(restored.sourceEnrDb() == 12.5);
 }
 
 // ---------------------------------------------------------------------------

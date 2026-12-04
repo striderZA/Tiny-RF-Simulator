@@ -92,7 +92,8 @@ const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
          {{"tones[].freq_Hz", {FieldKind::Number, "Hz"}},
           {"tones[].power_dBm", {FieldKind::Number, "dBm"}},
           {"tones[].phase_deg", {FieldKind::Number, "deg"}},
-          {"fs_Hz", {FieldKind::Number, "Hz"}}}},
+          {"fs_Hz", {FieldKind::Number, "Hz"}},
+          {"noise_temperature_K", {FieldKind::Number, "K"}}}},
         {"coax",
          {{"preset_index", {FieldKind::Enum, ""}},
           {"length_m", {FieldKind::Number, "m"}},
@@ -272,6 +273,9 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
             } else if (descriptor->type == "digital_step_attenuator" && field.key == "code") {
                 CHECK(field.min == 0.0);
                 CHECK(field.max == 65535.0);
+            } else if (descriptor->type == "generator" && field.key == "noise_temperature_K") {
+                CHECK(field.min == 0.0);
+                CHECK(field.max == 1e6);
             } else {
                 CHECK((std::isinf(field.min) && field.min < 0.0));
                 CHECK((std::isinf(field.max) && field.max > 0.0));

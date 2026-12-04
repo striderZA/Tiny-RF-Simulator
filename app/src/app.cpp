@@ -222,6 +222,12 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
         state["rf_budget"] = rfBudgetToJson(m_rf_budget);
         state["na_points"] =
             nlohmann::json::array({m_na_engine.pointAPin(), m_na_engine.pointBPin()});
+        state["na_noise_figure"] =
+            nlohmann::json{{"mode", m_na_engine.noiseFigureMode() ==
+                                            NetworkAnalyzerEngine::NoiseFigureMode::YFactor
+                                        ? "yfactor"
+                                        : "kt"},
+                           {"enr_db", m_na_engine.sourceEnrDb()}};
         return state;
     };
     m_editor_commands.applyAppState = [this](const std::string &key, const nlohmann::json &value) {
@@ -252,6 +258,14 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
         if (key == "na_points" && value.is_array() && value.size() == 2) {
             m_na_engine.setPointA(value[0].get<int>());
             m_na_engine.setPointB(value[1].get<int>());
+            return;
+        }
+        if (key == "na_noise_figure" && value.is_object()) {
+            const std::string mode = value.value("mode", std::string("kt"));
+            m_na_engine.setNoiseFigureMode(mode == "yfactor"
+                                               ? NetworkAnalyzerEngine::NoiseFigureMode::YFactor
+                                               : NetworkAnalyzerEngine::NoiseFigureMode::kT);
+            m_na_engine.setSourceEnrDb(value.value("enr_db", 15.0));
         }
     };
     m_serializer = std::make_unique<ProjectSerializer>(

@@ -1234,6 +1234,10 @@ nlohmann::json ProjectSerializer::graphToJson(const ProjectJsonOptions &options)
     na_json["stop_freq_hz"] = m_na_engine.stopFrequency();
     na_json["points"] = m_na_engine.points();
     na_json["stimulus_power_dBm"] = m_na_engine.stimulusPower();
+    na_json["noise_figure_mode"] =
+        m_na_engine.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor ? "yfactor"
+                                                                                         : "kt";
+    na_json["source_enr_dB"] = m_na_engine.sourceEnrDb();
     const auto pin_as_comp_port = [&](int pin_id) -> nlohmann::json {
         auto it = pin_map.find(pin_id);
         if (it == pin_map.end())
@@ -1760,6 +1764,12 @@ bool ProjectSerializer::restoreGraphJson(const nlohmann::json &payload,
         }
         m_na_engine.setStimulusPower(
             number_field("stimulus_power_dBm", m_na_engine.stimulusPower()));
+        m_na_engine.setSourceEnrDb(number_field("source_enr_dB", m_na_engine.sourceEnrDb()));
+        if (saved_na.contains("noise_figure_mode") && saved_na["noise_figure_mode"].is_string()) {
+            m_na_engine.setNoiseFigureMode(saved_na["noise_figure_mode"] == "yfactor"
+                                               ? NetworkAnalyzerEngine::NoiseFigureMode::YFactor
+                                               : NetworkAnalyzerEngine::NoiseFigureMode::kT);
+        }
         const auto restore_point = [&](const nlohmann::json &pj,
                                        void (NetworkAnalyzerEngine::*set)(int)) {
             if (!pj.is_object())
