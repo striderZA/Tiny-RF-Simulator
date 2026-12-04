@@ -50,6 +50,13 @@ const std::vector<FieldSerializationCase> &fieldSerializationCases() {
         {"adc", "nsd_dBm_per_Hz", "nsd_dBm_per_Hz", -132.5, -132.5},
         {"adc", "decimation", "decimation", 4, 4},
         {"adc", "nco_fs_fraction", "nco_fs_fraction", 0.125, 0.125},
+        {"adc", "full_scale_dBm", "full_scale_dBm", 7.5, 7.5},
+        {"adc", "enable_clipping", "enable_clipping", true, true},
+        {"adc", "bits", "bits", 14, 14},
+        {"adc", "enob", "enob", 11.5, 11.5},
+        {"adc", "aperture_jitter_fs", "aperture_jitter_fs", 250.0, 250.0},
+        {"adc", "sfdr_dBc", "sfdr_dBc", 72.0, 72.0},
+        {"adc", "spur_order", "spur_order", 3, 3},
         {"digital_step_attenuator", "bit_depth", "bit_depth", 4, 4},
         {"digital_step_attenuator", "step_dB", "step_dB", 1.25, 1.25},
         {"digital_step_attenuator", "ref_loss_dB", "ref_loss_dB", 0.8, 0.8},
@@ -80,7 +87,14 @@ Json validLibraryParameters(const std::string &type) {
         return {{"fs_Hz", 1.0e9},
                 {"nsd_dBm_per_Hz", -150.0},
                 {"decimation", 2},
-                {"nco_fs_fraction", 0.25}};
+                {"nco_fs_fraction", 0.25},
+                {"full_scale_dBm", 10.0},
+                {"enable_clipping", false},
+                {"bits", 0},
+                {"enob", 0.0},
+                {"aperture_jitter_fs", 0.0},
+                {"sfdr_dBc", 0.0},
+                {"spur_order", 2}};
     if (type == "digital_step_attenuator")
         return {{"bit_depth", 6}, {"step_dB", 0.5}, {"ref_loss_dB", 1.4}};
     return Json::object();
