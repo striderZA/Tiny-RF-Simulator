@@ -494,7 +494,9 @@ Json testFlowRunSuccessSchema() {
                     {"passed", booleanSchema("True when the value satisfies the limits.")}}),
         {"metric_ref", "value", "unit", "valid", "passed"});
     Json row = objectSchema(
-        properties({{"conditions", arraySchema(std::move(condition), 0, 4)},
+        properties({{"sample",
+                     integerSchema("Monte Carlo sample index; omitted for a corner-only row.", 0)},
+                    {"conditions", arraySchema(std::move(condition), 0, 4)},
                     {"metrics", arraySchema(std::move(metric), 1, 8)},
                     {"checks", arraySchema(std::move(check), 0, 16)},
                     {"passed", nullableSchema(booleanSchema(
@@ -508,7 +510,9 @@ Json testFlowRunSuccessSchema() {
     return objectSchema(properties({{"epoch", integerSchema("Current circuit epoch.", 0)},
                                     {"row_count", integerSchema("Rows in the sweep.", 1, 1000)},
                                     {"rows", arraySchema(std::move(row), 1, 1000)},
-                                    {"check_summary", std::move(summary)}}),
+                                    {"check_summary", std::move(summary)},
+                                    {"monte_carlo", std::move(monte_carlo)},
+                                    {"statistics", std::move(statistics)}}),
                         {"epoch", "row_count", "rows", "check_summary"});
 }
 
