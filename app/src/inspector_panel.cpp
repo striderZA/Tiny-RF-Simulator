@@ -632,6 +632,12 @@ void InspectorPanel::drawAdcProperties(AdcEngine &engine, int index) {
 
     ImGui::SeparatorText("Non-idealities");
 
+    bool clipping = engine.clippingEnabled();
+    if (ImGui::Checkbox("Clip at Full Scale", &clipping)) {
+        engine.setClippingEnabled(clipping);
+        m_param_edited = true;
+    }
+
     double full_scale = engine.fullScale_dBm();
     if (utils::inputDouble("Full Scale (dBm)", full_scale, 1, 10, "%.1f", -30.0, 60.0)) {
         engine.setFullScale_dBm(full_scale);

@@ -64,12 +64,21 @@ class AdcEngine : public ComponentEngineBase {
     }
 
     // ---- Non-ideality parameters ----
-    // Full-scale input sine power. A tone above it is clamped and reported as clipped.
+    // Full-scale input sine power. Used as the quantization reference and, when clipping is
+    // enabled, the level at which an input tone is clamped.
     double fullScale_dBm() const { return m_full_scale_dBm; }
     void setFullScale_dBm(double full_scale_dBm) {
         const double clamped = std::clamp(full_scale_dBm, -30.0, 60.0);
         if (clamped != m_full_scale_dBm) {
             m_full_scale_dBm = clamped;
+            m_dirty = true;
+        }
+    }
+    // Clipping is opt-in so an existing project's tones are never clamped by a new default.
+    bool clippingEnabled() const { return m_enable_clipping; }
+    void setClippingEnabled(bool enabled) {
+        if (enabled != m_enable_clipping) {
+            m_enable_clipping = enabled;
             m_dirty = true;
         }
     }
@@ -151,6 +160,7 @@ class AdcEngine : public ComponentEngineBase {
     double m_nco_fs_fraction = 0.25;
 
     double m_full_scale_dBm = 10.0;
+    bool m_enable_clipping = false;
     int m_bits = 0;
     double m_enob = 0.0;
     double m_aperture_jitter_fs = 0.0;

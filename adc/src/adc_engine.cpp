@@ -144,8 +144,9 @@ void AdcEngine::update(double /*dt*/) {
     out.is_complex_baseband = true;
 
     // -- Input level, clipping, and tone-derived non-idealities --
-    // Clipping clamps a tone above full scale before any mapping; the readouts keep the
-    // pre-clamp level so the backoff reports how far over range the input was.
+    // Clipping is opt-in, so a project that never enables it passes every tone unchanged.
+    // When enabled, a tone above full scale is clamped before any mapping; the readouts keep
+    // the pre-clamp level so the backoff reports how far over range the input was.
     const bool real_input = !input->is_complex_baseband;
     std::vector<Spectrum::Tone> physical = input->tones;
     m_last_clipped = false;
@@ -158,7 +159,7 @@ void AdcEngine::update(double /*dt*/) {
             m_last_input_dBm = tone.power_dBm;
             m_last_input_Hz = std::abs(tone.freq_Hz);
         }
-        if (tone.power_dBm > m_full_scale_dBm) {
+        if (m_enable_clipping && tone.power_dBm > m_full_scale_dBm) {
             tone.power_dBm = m_full_scale_dBm;
             m_last_clipped = true;
         }
@@ -237,6 +238,7 @@ nlohmann::json AdcEngine::serialize() const {
             {"decimation", m_decimation},
             {"nco_fs_fraction", m_nco_fs_fraction},
             {"full_scale_dBm", m_full_scale_dBm},
+            {"enable_clipping", m_enable_clipping},
             {"bits", m_bits},
             {"enob", m_enob},
             {"aperture_jitter_fs", m_aperture_jitter_fs},
@@ -252,6 +254,7 @@ void AdcEngine::deserialize(const nlohmann::json &j) {
     setDecimation(j.value("decimation", 2));
     setNcoFsFraction(j.value("nco_fs_fraction", 0.25));
     setFullScale_dBm(j.value("full_scale_dBm", 10.0));
+    setClippingEnabled(j.value("enable_clipping", false));
     setBits(j.value("bits", 0));
     setEnob(j.value("enob", 0.0));
     setApertureJitter_fs(j.value("aperture_jitter_fs", 0.0));

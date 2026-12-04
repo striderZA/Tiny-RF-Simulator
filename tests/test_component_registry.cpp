@@ -138,8 +138,8 @@ TEST_CASE("ComponentRegistry remove updates byType", "[registry]") {
 TEST_CASE("ADC component type exposes non-ideality state fields", "[registry][adc]") {
     const auto *adc = ComponentTypeRegistry::instance().find("adc");
     REQUIRE(adc != nullptr);
-    for (const char *key :
-         {"full_scale_dBm", "bits", "enob", "aperture_jitter_fs", "sfdr_dBc", "spur_order"}) {
+    for (const char *key : {"full_scale_dBm", "enable_clipping", "bits", "enob",
+                            "aperture_jitter_fs", "sfdr_dBc", "spur_order"}) {
         INFO("state field: " << key);
         CHECK(findStateField(*adc, key) != nullptr);
     }

@@ -89,6 +89,7 @@ const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
           {"decimation", {FieldKind::Number, ""}},
           {"nco_fs_fraction", {FieldKind::Number, "×Fs"}},
           {"full_scale_dBm", {FieldKind::Number, "dBm"}},
+          {"enable_clipping", {FieldKind::Bool, ""}},
           {"bits", {FieldKind::Number, "bits"}},
           {"enob", {FieldKind::Number, "bits"}},
           {"aperture_jitter_fs", {FieldKind::Number, "fs"}},

@@ -155,6 +155,7 @@ TEST_CASE("ADC non-ideality parameters serialize and legacy files keep defaults"
     AdcEngine adc(100, graph);
     adc.setFs_Hz(kFs);
     adc.setFullScale_dBm(7.5);
+    adc.setClippingEnabled(true);
     adc.setBits(14);
     adc.setEnob(11.5);
     adc.setApertureJitter_fs(250.0);
@@ -163,6 +164,7 @@ TEST_CASE("ADC non-ideality parameters serialize and legacy files keep defaults"
 
     const auto saved = adc.serialize();
     REQUIRE(saved.at("full_scale_dBm").get<double>() == Approx(7.5));
+    REQUIRE(saved.at("enable_clipping").get<bool>());
     REQUIRE(saved.at("bits").get<int>() == 14);
     REQUIRE(saved.at("enob").get<double>() == Approx(11.5));
     REQUIRE(saved.at("aperture_jitter_fs").get<double>() == Approx(250.0));
@@ -172,6 +174,7 @@ TEST_CASE("ADC non-ideality parameters serialize and legacy files keep defaults"
     AdcEngine restored(101, graph);
     restored.deserialize(saved);
     REQUIRE(restored.fullScale_dBm() == Approx(7.5));
+    REQUIRE(restored.clippingEnabled());
     REQUIRE(restored.bits() == 14);
     REQUIRE(restored.enob() == Approx(11.5));
     REQUIRE(restored.apertureJitter_fs() == Approx(250.0));
@@ -186,6 +189,7 @@ TEST_CASE("ADC non-ideality parameters serialize and legacy files keep defaults"
                         {"decimation", 2},
                         {"nco_fs_fraction", 0.25}});
     REQUIRE(legacy.fullScale_dBm() == Approx(10.0));
+    REQUIRE_FALSE(legacy.clippingEnabled());
     REQUIRE(legacy.bits() == 0);
     REQUIRE(legacy.enob() == Approx(0.0));
     REQUIRE(legacy.apertureJitter_fs() == Approx(0.0));
