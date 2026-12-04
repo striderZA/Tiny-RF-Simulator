@@ -68,9 +68,10 @@ void NetworkAnalyzerEngine::computeMeasurement() {
     }
 
     std::string signature = path->signature();
-    char sweep_buf[192];
-    std::snprintf(sweep_buf, sizeof(sweep_buf), "%.17g,%.17g,%d,%.17g,%d,%d", m_start_freq,
-                  m_stop_freq, m_points, m_stimulus_power_dBm, m_point_a_pin, m_point_b_pin);
+    char sweep_buf[224];
+    std::snprintf(sweep_buf, sizeof(sweep_buf), "%.17g,%.17g,%d,%.17g,%d,%d,%d,%.17g", m_start_freq,
+                  m_stop_freq, m_points, m_stimulus_power_dBm, m_point_a_pin, m_point_b_pin,
+                  static_cast<int>(m_noise_figure_mode), m_source_enr_dB);
     signature += sweep_buf;
     if (signature == m_cached_signature)
         return;
@@ -82,17 +83,18 @@ void NetworkAnalyzerEngine::computeMeasurement() {
     IsolatedChainRunner runner(m_host);
     if (!runner.prepare(*path))
         return;
-    const Spectrum *response = runner.run(m_stimulus);
-    if (!response)
-        return;
 
-    // Gain reads the first matching tone at f (see the header): at a 2:1 switch that is the
-    // selected throw's tone when present, otherwise the other throw's leakage if any, and never a
-    // sum of throws.
-    const auto points = readSweepResponse(m_stimulus_freqs, *response);
+    // The cold run always runs: it sets gain, the response phase, and the kT noise figure. Gain
+    // reads the first matching tone at f (see the header): at a 2:1 switch that is the selected
+    // throw's tone when present, otherwise the other throw's leakage if any, and never a sum of
+    // throws.
+    const Spectrum *cold_response = runner.run(m_stimulus);
+    if (!cold_response)
+        return;
+    const auto cold_points = readSweepResponse(m_stimulus_freqs, *cold_response);
     std::vector<double> response_phase(N, nan);
     for (size_t i = 0; i < N; ++i) {
-        const SweepPointResponse &point = points[i];
+        const SweepPointResponse &point = cold_points[i];
         // A tone an S-parameter block flagged out of band carries a held edge value, not a
         // measurement: leave the point NaN.
         if (!point.tone_dBm || point.tone_out_of_band)
@@ -103,12 +105,36 @@ void NetworkAnalyzerEngine::computeMeasurement() {
         m_gain_dB[i] = gain_dB;
         if (point.tone_phase_deg)
             response_phase[i] = *point.tone_phase_deg;
-
-        // Likewise a bin flagged out of band leaves NF NaN.
-        if (!point.noise_total_W || point.noise_out_of_band)
-            continue;
-        m_nf_dB[i] = sweepNoiseFigure_dB(*point.noise_total_W, gain_dB);
     }
+
+    if (m_noise_figure_mode == NoiseFigureMode::kT) {
+        for (size_t i = 0; i < N; ++i) {
+            // A bin flagged out of band leaves NF NaN.
+            const SweepPointResponse &point = cold_points[i];
+            if (!std::isfinite(m_gain_dB[i]) || !point.noise_total_W || point.noise_out_of_band)
+                continue;
+            m_nf_dB[i] = sweepNoiseFigure_dB(*point.noise_total_W, m_gain_dB[i]);
+        }
+    } else if (m_source_enr_dB > 0.0 && std::isfinite(m_source_enr_dB)) {
+        // Y-factor: source hot temperature = T * (1 + ENR_linear) over the 290 K cold run.
+        const double hot_temperature = T * (1.0 + std::pow(10.0, m_source_enr_dB / 10.0));
+        Spectrum hot_stimulus =
+            sweepStimulus(m_stimulus_freqs, m_stimulus_power_dBm, hot_temperature);
+        const Spectrum *hot_response = runner.run(hot_stimulus);
+        if (hot_response) {
+            const auto hot_points = readSweepResponse(m_stimulus_freqs, *hot_response);
+            for (size_t i = 0; i < N; ++i) {
+                const SweepPointResponse &cold = cold_points[i];
+                const SweepPointResponse &hot = hot_points[i];
+                if (!std::isfinite(m_gain_dB[i]) || !cold.noise_total_W || cold.noise_out_of_band ||
+                    !hot.noise_total_W || hot.noise_out_of_band)
+                    continue;
+                m_nf_dB[i] =
+                    yFactorNoiseFigure_dB(*hot.noise_total_W, *cold.noise_total_W, m_source_enr_dB);
+            }
+        }
+    }
+
     // Group delay follows the same measured points; an absent point carries a NaN into the
     // derivative.
     m_group_delay_s = rf_dsp::groupDelaySeconds(m_stimulus_freqs, response_phase);
@@ -123,12 +149,15 @@ void NetworkAnalyzerEngine::update() {
 }
 
 nlohmann::json NetworkAnalyzerEngine::serialize() const {
-    return {{"start_freq_hz", m_start_freq},
-            {"stop_freq_hz", m_stop_freq},
-            {"points", m_points},
-            {"stimulus_power_dBm", m_stimulus_power_dBm},
-            {"point_a_pin", m_point_a_pin},
-            {"point_b_pin", m_point_b_pin}};
+    return {
+        {"start_freq_hz", m_start_freq},
+        {"stop_freq_hz", m_stop_freq},
+        {"points", m_points},
+        {"stimulus_power_dBm", m_stimulus_power_dBm},
+        {"noise_figure_mode", m_noise_figure_mode == NoiseFigureMode::YFactor ? "yfactor" : "kt"},
+        {"source_enr_dB", m_source_enr_dB},
+        {"point_a_pin", m_point_a_pin},
+        {"point_b_pin", m_point_b_pin}};
 }
 
 void NetworkAnalyzerEngine::deserialize(const nlohmann::json &j) {
@@ -136,6 +165,11 @@ void NetworkAnalyzerEngine::deserialize(const nlohmann::json &j) {
     m_stop_freq = j.value("stop_freq_hz", 6e9);
     m_points = std::clamp(j.value("points", 201), 2, 2001);
     m_stimulus_power_dBm = j.value("stimulus_power_dBm", -30.0);
+    m_noise_figure_mode = j.value("noise_figure_mode", std::string("kt")) == "yfactor"
+                              ? NoiseFigureMode::YFactor
+                              : NoiseFigureMode::kT;
+    const double enr_dB = j.value("source_enr_dB", 15.0);
+    m_source_enr_dB = std::isfinite(enr_dB) ? enr_dB : 15.0;
     m_point_a_pin = j.value("point_a_pin", -1);
     m_point_b_pin = j.value("point_b_pin", -1);
     m_sweep_params_dirty = true;

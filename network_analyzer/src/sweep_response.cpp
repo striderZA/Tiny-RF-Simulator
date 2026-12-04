@@ -67,14 +67,15 @@ std::vector<double> linearSweepFrequencies(double start_Hz, double stop_Hz, int 
     return frequencies;
 }
 
-Spectrum sweepStimulus(const std::vector<double> &frequencies_Hz, double power_dBm) {
+Spectrum sweepStimulus(const std::vector<double> &frequencies_Hz, double power_dBm,
+                       double noise_temperature_K) {
     Spectrum out;
     out.frequencies = frequencies_Hz;
     out.tones.resize(frequencies_Hz.size());
     for (std::size_t i = 0; i < frequencies_Hz.size(); ++i)
         out.tones[i] = {frequencies_Hz[i], power_dBm, 0.0};
 
-    out.noise_W.assign(frequencies_Hz.size(), k * T);
+    out.noise_W.assign(frequencies_Hz.size(), k * noise_temperature_K);
     out.noise_added_W.assign(frequencies_Hz.size(), 0.0);
     out.phase_deg.assign(frequencies_Hz.size(), 0.0);
     out.computeTotalNoise();
@@ -117,4 +118,20 @@ double sweepNoiseFigure_dB(double noise_total_W, double gain_dB) {
     if (!(nf_linear > 0.0))
         return std::numeric_limits<double>::quiet_NaN();
     return 10.0 * std::log10(nf_linear);
+}
+
+double noiseTemperatureEnrDb(double noise_temperature_K) {
+    if (!(noise_temperature_K > T))
+        return -std::numeric_limits<double>::infinity();
+    return 10.0 * std::log10(noise_temperature_K / T - 1.0);
+}
+
+double yFactorNoiseFigure_dB(double noise_hot_W, double noise_cold_W, double enr_dB) {
+    if (!(noise_hot_W > 0.0) || !std::isfinite(noise_hot_W) || !(noise_cold_W > 0.0) ||
+        !std::isfinite(noise_cold_W) || !(enr_dB > 0.0) || !std::isfinite(enr_dB))
+        return std::numeric_limits<double>::quiet_NaN();
+    const double y_minus_one = noise_hot_W / noise_cold_W - 1.0;
+    if (!(y_minus_one > 0.0))
+        return std::numeric_limits<double>::quiet_NaN();
+    return enr_dB - 10.0 * std::log10(y_minus_one);
 }

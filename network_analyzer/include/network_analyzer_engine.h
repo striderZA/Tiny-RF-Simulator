@@ -38,12 +38,25 @@ class NodeGraphEngine;
 // outputPinId()/inputPinId(), no writing to outputs[0] of a real graph node.
 class NetworkAnalyzerEngine {
   public:
+    // How the analyzer derives noise figure from its sweep.
+    //   kT      — output noise referred to the input against kT at 290 K through the measured
+    //             gain.
+    //   YFactor — the synthetic source is run cold (290 K) and hot (ENR over 290 K), and
+    //             NF = ENR - 10*log10(Y - 1) with Y = P_hot / P_cold at each point.
+    enum class NoiseFigureMode { kT, YFactor };
+
     NetworkAnalyzerEngine(const NodeGraphEngine &graph, IMeasurementChainHost &host);
 
     void setStartFrequency(double hz);
     void setStopFrequency(double hz);
     void setPoints(int n); // clamped to [2, 2001]
     void setStimulusPower(double dBm);
+
+    void setNoiseFigureMode(NoiseFigureMode mode) { m_noise_figure_mode = mode; }
+    NoiseFigureMode noiseFigureMode() const { return m_noise_figure_mode; }
+    // Excess noise ratio of the Y-factor synthetic source, over the 290 K cold state.
+    void setSourceEnrDb(double enr_db) { m_source_enr_dB = enr_db; }
+    double sourceEnrDb() const { return m_source_enr_dB; }
 
     // Point A/B are output pin ids — the same identifier space NodeGraphEngine's
     // probe mechanism uses (resolved to a SignalNode+output_index via the same
@@ -85,6 +98,8 @@ class NetworkAnalyzerEngine {
     double m_stop_freq = 6e9;
     int m_points = 201;
     double m_stimulus_power_dBm = -30.0; // small-signal/linear by default
+    NoiseFigureMode m_noise_figure_mode = NoiseFigureMode::kT;
+    double m_source_enr_dB = 15.0; // typical noise-source ENR; only used in Y-factor mode
     int m_point_a_pin = -1;
     int m_point_b_pin = -1;
     bool m_sweep_params_dirty = true;
