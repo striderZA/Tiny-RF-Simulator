@@ -89,6 +89,13 @@ jobs:
         env:
           TAG_VERSION: ${{ needs.classify-release.outputs.version }}
         run: |
+          # An Unreleased section is working material, never a release's notes:
+          # the extractor refuses it so a section left under the wrong heading
+          # fails here instead of publishing notes that skip it.
+          if grep -q '^## \[Unreleased\]' CHANGELOG.md; then
+            echo "ERROR: CHANGELOG.md still has an [Unreleased] section; fold it into the release section first"
+            exit 1
+          fi
           CMAKE_VERSION=$(grep -oP 'VERSION \K[0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt)
           if [ "$TAG_VERSION" != "$CMAKE_VERSION" ]; then
             echo "ERROR: Tag version ($TAG_VERSION) does not match CMakeLists.txt version ($CMAKE_VERSION)"
@@ -345,6 +352,18 @@ jobs:
             rf-simulator-windows-x86_64.zip \
             --library-root rf-simulator-windows/component_data/library --min-parts 62
 
+      # The two installer scripts attach beside the archives. They are copied
+      # from the repo (the checked-out tag) before SHA256SUMS is generated, so
+      # they are checksummed like every other published asset — the one-liner
+      # pipe pulls the script over TLS, and the checksum gives a manual download
+      # something to verify against. Their asset names are fixed: they must
+      # equal the installer scripts' own repo filenames, because the documented
+      # one-liners download `releases/latest/download/install.sh` and
+      # `.../install.ps1`; a mismatch breaks the installers' URL, not just the
+      # attachment.
+      - name: Attach install scripts
+        run: cp scripts/install/install.sh scripts/install/install.ps1 .
+
       # Every published asset is checksummed (SHA256SUMS itself is exempt: a
       # file cannot contain its own digest). Generated after verification so a
       # failed verification never publishes checksums of unverified archives.
@@ -352,7 +371,8 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum rf-simulator-linux-x86_64.tar.gz \
-            rf-simulator-windows-x86_64.zip > SHA256SUMS
+            rf-simulator-windows-x86_64.zip \
+            install.sh install.ps1 > SHA256SUMS
           cat SHA256SUMS
 
       - name: Create Release (draft)
@@ -365,4 +385,6 @@ jobs:
             rf-simulator-linux-x86_64.tar.gz
             rf-simulator-windows-x86_64.zip
             SHA256SUMS
+            install.sh
+            install.ps1
           draft: true
