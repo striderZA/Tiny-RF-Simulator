@@ -1,0 +1,207 @@
+#!/bin/sh
+# Offline tests for scripts/install/install.sh. Builds a fixture archive and
+# serves it with a fake fetcher through PATH, so no network is used.
+#
+# install.sh hardcodes the GitHub URLs, so the test overrides curl on PATH with
+# a stub that serves files from a fixture folder keyed by URL. The stub script
+# receives the same arguments update.sh's fetch would pass curl.
+set -eu
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+INSTALL="$SCRIPT_DIR/install.sh"
+ROOT=$(mktemp -d "${TMPDIR:-/tmp}/rf-sim-install-test.XXXXXX") ||
+    { echo "could not create a temporary folder" >&2; exit 1; }
+cleanup() {
+    rm -rf "$ROOT"
+}
+trap cleanup EXIT HUP INT TERM
+
+fail() {
+    echo "FAIL: $*" >&2
+    for log in "$ROOT"/*.log; do
+        [ -e "$log" ] || continue
+        echo "--- $log ---" >&2
+        cat "$log" >&2
+    done
+    exit 1
+}
+
+SYSTEM=$(uname -s 2>/dev/null || echo unknown)
+case "$SYSTEM" in
+MINGW* | MSYS* | CYGWIN* | Windows_NT | Windows*) PLATFORM=windows ;;
+*) PLATFORM=linux ;;
+esac
+if [ "$PLATFORM" != linux ]; then
+    echo "skip - install.sh is Linux-only; these tests run on Linux"
+    exit 0
+fi
+
+# ---------------------------------------------------------------- fixtures
+FIXTURE="$ROOT/fixture"
+ASSET="rf-simulator-linux-x86_64.tar.gz"
+ARCHIVE="$FIXTURE/$ASSET"
+SUMS="$FIXTURE/SHA256SUMS"
+
+rm -rf "$FIXTURE"
+mkdir -p "$FIXTURE/src/component_data/library"
+printf '#!/bin/sh\necho new-app\n' >"$FIXTURE/src/rf-simulator-linux"
+chmod +x "$FIXTURE/src/rf-simulator-linux"
+printf '#!/bin/sh\necho new mcp\n' >"$FIXTURE/src/rf-sim-mcp"
+chmod +x "$FIXTURE/src/rf-sim-mcp"
+printf '{"part": "fixture"}\n' >"$FIXTURE/src/component_data/library/part.json"
+tar -czf "$ARCHIVE" -C "$FIXTURE/src" rf-simulator-linux rf-sim-mcp component_data
+
+if command -v sha256sum >/dev/null 2>&1; then
+    HASH=$(sha256sum "$ARCHIVE" | awk '{ print $1 }')
+else
+    HASH=$(shasum -a 256 "$ARCHIVE" | awk '{ print $1 }')
+fi
+printf '%s  %s\n' "$HASH" "$ASSET" >"$SUMS"
+printf '%s  %s\n' "$HASH" "rf-simulator-windows-x86_64.zip" >>"$SUMS"
+
+# --------------------------------------------------------------- curl stub
+# Serves fixture files for the URLs install.sh fetches. Refuses anything else.
+FAKEBIN="$ROOT/fake-bin"
+mkdir -p "$FAKEBIN" "$FAKEBIN/home"
+STUB="$FAKEBIN/curl"
+cat >"$STUB" <<EOF
+#!/bin/sh
+url=""
+out=""
+prev=""
+for arg in "\$@"; do
+    case "\$prev" in
+    -o) out="\$arg"; prev=""; continue ;;
+    esac
+    case "\$arg" in
+    -o) prev="\$arg" ;;
+    -fsSL|--max-time|--connect-timeout) prev="\$arg" ;;
+    -*) prev="\$arg" ;;
+    *) url="\$arg" ;;
+    esac
+done
+case "\$url" in
+    *"/releases/latest/download/$ASSET") src="$ARCHIVE" ;;
+    *"/releases/latest/download/SHA256SUMS") src="$SUMS" ;;
+    *"/releases/download/v1.2.3/$ASSET") src="$ARCHIVE" ;;
+    *"/releases/download/v1.2.3/SHA256SUMS") src="$SUMS" ;;
+    *) echo "stub curl: refused \$url" >&2; exit 22 ;;
+esac
+cp "\$src" "\$out"
+EOF
+chmod +x "$STUB"
+
+# install.sh uses $HOME/.local as its default prefix; point HOME at the test
+# root so the test does not touch the real one. tar, awk and friends come from
+# the real PATH after the stub dir.
+run_install() {
+    # $1 = log name under $ROOT (default out.log); the rest go to install.sh.
+    log=${1:-out.log}
+    if [ "${1#*.log}" != "$1" ]; then
+        shift
+    fi
+    HOME="$FAKEBIN/home" PATH="$FAKEBIN:$PATH" sh "$INSTALL" "$@" >"$ROOT/$log" 2>&1
+}
+
+seed_install() {
+    install=$1
+    rm -rf "$install"
+    mkdir -p "$install/.local/share/rf-simulator" "$install/.local/bin"
+    SHARE="$install/.local/share/rf-simulator"
+    printf '#!/bin/sh\necho old-app\n' >"$SHARE/rf-simulator-linux"
+    chmod +x "$SHARE/rf-simulator-linux"
+    mkdir -p "$SHARE/component_data/library"
+    printf '{"part": "old"}\n' >"$SHARE/component_data/library/part.json"
+    mkdir -p "$SHARE/layouts"
+    printf 'old layout\n' >"$SHARE/layouts/main.ini"
+    printf 'keep me\n' >"$SHARE/extension_trust.json"
+    mkdir -p "$install/.local/bin"
+    ln -s "$SHARE/rf-simulator-linux" "$install/.local/bin/rf-simulator"
+    ln -s "$SHARE/rf-sim-mcp" "$install/.local/bin/rf-sim-mcp"
+}
+
+# -------------------------------------------------- happy path, fresh install
+HOME="$FAKEBIN/home" run_install fresh.log ||
+    fail "fresh install failed: $(cat "$ROOT/fresh.log")"
+[ -x "$FAKEBIN/home/.local/share/rf-simulator/rf-simulator-linux" ] ||
+    fail "the app was not installed"
+grep -q 'new-app' "$FAKEBIN/home/.local/share/rf-simulator/rf-simulator-linux" ||
+    fail "the installed app is not the fixture app"
+[ -x "$FAKEBIN/home/.local/bin/rf-simulator" ] || fail "no rf-simulator symlink"
+[ -x "$FAKEBIN/home/.local/bin/rf-sim-mcp" ] || fail "no rf-sim-mcp symlink"
+[ "$(readlink "$FAKEBIN/home/.local/bin/rf-simulator")" = "$FAKEBIN/home/.local/share/rf-simulator/rf-simulator-linux" ] ||
+    fail "the symlink does not point at the installed app"
+echo "ok - fresh install lands in ~/.local/share and links ~/.local/bin"
+
+# --------------------------------------------- upgrade keeps user files
+INSTALL_DIR="$ROOT/install-upgrade"
+seed_install "$INSTALL_DIR"
+mkdir -p "$INSTALL_DIR/.local"
+run_install fresh.log --prefix "$INSTALL_DIR/.local" || fail "upgrade run failed: $(cat "$ROOT/fresh.log")"
+SHARE="$INSTALL_DIR/.local/share/rf-simulator"
+grep -q 'new-app' "$SHARE/rf-simulator-linux" || fail "the app was not replaced"
+grep -q 'fixture' "$SHARE/component_data/library/part.json" ||
+    fail "component_data was not replaced"
+grep -q 'old layout' "$SHARE/layouts/main.ini" || fail "layouts/ was not kept on upgrade"
+grep -q 'keep me' "$SHARE/extension_trust.json" || fail "extension_trust.json was not kept"
+[ "$(readlink "$INSTALL_DIR/.local/bin/rf-simulator")" = "$SHARE/rf-simulator-linux" ] ||
+    fail "the symlink was not retargeted"
+echo "ok - upgrade replaces the app and keeps layouts and trust records"
+
+# --------------------------------------------------------- --dry-run
+INSTALL_DRY="$ROOT/install-dry"
+seed_install "$INSTALL_DRY"
+run_install dry.log --dry-run --prefix "$INSTALL_DRY/.local" || fail "dry run failed: $(cat "$ROOT/dry.log")"
+grep -q 'Dry run:' "$ROOT/dry.log" || fail "dry run did not report its plan"
+grep -q 'old-app' "$INSTALL_DRY/.local/share/rf-simulator/rf-simulator-linux" ||
+    fail "dry run replaced the app"
+echo "ok - dry run verifies without changing anything"
+
+# ---------------------------------------------------- --version path
+run_install version.log --version 1.2.3 --dry-run --prefix "$INSTALL_DRY/.local" ||
+    fail "the --version run failed: $(cat "$ROOT/version.log")"
+grep -q "releases/download/v1.2.3" "$ROOT/version.log" ||
+    fail "the version URL was not used: $(cat "$ROOT/version.log")"
+echo "ok - --version 1.2.3 downloads from the versioned release URL"
+
+# ------------------------------------------------- checksum mismatch
+BAD="$ROOT/bad-$ASSET"
+printf 'this is not the fixture archive\n' >"$BAD"
+mv "$ARCHIVE" "$ARCHIVE.good"
+cp "$BAD" "$ARCHIVE"
+run_install mismatch.log --dry-run --prefix "$INSTALL_DRY/.local" &&
+    fail "a corrupt download was accepted"
+grep -q 'Checksum mismatch' "$ROOT/mismatch.log" || fail "the mismatch was not named"
+mv "$ARCHIVE.good" "$ARCHIVE"
+echo "ok - a checksum mismatch is refused"
+
+# -------------------------------------------------- missing SHA256SUMS entry
+printf '%s  some-other-file.zip\n' "$HASH" >"$SUMS"
+run_install noentry.log --dry-run --prefix "$INSTALL_DRY/.local" &&
+    fail "a SHA256SUMS without the asset was accepted"
+grep -q 'no entry for' "$ROOT/noentry.log" || fail "the missing entry was not named"
+printf '%s  %s\n' "$HASH" "$ASSET" >"$SUMS"
+printf '%s  %s\n' "$HASH" "rf-simulator-windows-x86_64.zip" >>"$SUMS"
+echo "ok - a SHA256SUMS without the asset is refused"
+
+# ---------------------------------------------- SHA256SUMS not downloadable
+mv "$SUMS" "$SUMS.hidden"
+run_install nosums.log --dry-run --prefix "$INSTALL_DRY/.local" &&
+    fail "a missing SHA256SUMS was accepted"
+grep -q 'Could not download SHA256SUMS' "$ROOT/nosums.log" || fail "the refusal was not named"
+mv "$SUMS.hidden" "$SUMS"
+echo "ok - a failed SHA256SUMS download is refused"
+
+# ------------------------------------------------------ macOS refusal
+FAKE_DARWIN="$ROOT/fake-darwin"
+mkdir -p "$FAKE_DARWIN"
+printf '#!/bin/sh\necho Darwin\n' >"$FAKE_DARWIN/uname"
+chmod +x "$FAKE_DARWIN/uname"
+if PATH="$FAKE_DARWIN:/usr/bin:/bin" sh "$INSTALL" >"$ROOT/darwin.log" 2>&1; then
+    fail "install.sh ran on a simulated macOS"
+fi
+grep -q 'macOS is not supported' "$ROOT/darwin.log" ||
+    fail "the macOS refusal was not named: $(cat "$ROOT/darwin.log")"
+echo "ok - macOS is refused explicitly"
+
+echo "install.sh tests passed"
