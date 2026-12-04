@@ -7,6 +7,7 @@
 #include "utils.h"
 #include "view_manager.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <initializer_list>
 #include <iterator>
@@ -273,6 +274,16 @@ float SpectrumAnalyzerWidget::markerAreaReserve() const {
         reserve += ImGui::GetFrameHeightWithSpacing() * 4.0f +
                    ImGui::GetTextLineHeightWithSpacing() * 2.0f + 8.0f;
     }
+    if (m_channel_power.visible()) {
+        // Header, auto-centre row, up to four stacked field rows, and a three-row table.
+        reserve += ImGui::GetFrameHeightWithSpacing() * 9.0f +
+                   ImGui::GetTextLineHeightWithSpacing() * 3.0f + 8.0f;
+    }
+    if (m_obw.visible()) {
+        // Header, the occupied-fraction row, and three readout lines.
+        reserve += ImGui::GetFrameHeightWithSpacing() * 2.0f +
+                   ImGui::GetTextLineHeightWithSpacing() * 4.0f + 8.0f;
+    }
     if (!m_markers.anyEnabled())
         return reserve;
 
@@ -375,6 +386,15 @@ void SpectrumAnalyzerWidget::drawMarkerControls(const std::vector<double> &freq_
     bool im3_visible = m_im3.visible();
     if (ImGui::Checkbox("IM3", &im3_visible))
         m_im3.setVisible(im3_visible);
+
+    // A third row: the two modulated-signal blocks do not fit beside the five controls above.
+    bool channel_power_visible = m_channel_power.visible();
+    if (ImGui::Checkbox("Channel Power", &channel_power_visible))
+        m_channel_power.setVisible(channel_power_visible);
+    ImGui::SameLine();
+    bool obw_visible = m_obw.visible();
+    if (ImGui::Checkbox("OBW", &obw_visible))
+        m_obw.setVisible(obw_visible);
 
     if (!m_markers.anyEnabled())
         return;
@@ -768,6 +788,171 @@ void SpectrumAnalyzerWidget::drawIm3Table() {
             ImGui::TextUnformatted("-");
     }
     ImGui::EndTable();
+}
+
+void SpectrumAnalyzerWidget::drawChannelPowerTable() {
+    if (!m_channel_power.visible())
+        return;
+
+    ImGui::TextUnformatted("Channel power / ACLR - tone-model surrogate");
+    if (ImGui::IsItemHovered() && ImGui::BeginTooltip()) {
+        ImGui::TextUnformatted("Integrates the measured source's stored tones and noise, so it");
+        ImGui::TextUnformatted("reads true band power independent of RBW and VBW.");
+        ImGui::TextUnformatted("This is an adjacent-channel ratio for the modelled multi-tone");
+        ImGui::TextUnformatted("signal, not a modulated-waveform ACPR. It does not measure EVM");
+        ImGui::TextUnformatted("or draw a constellation.");
+        ImGui::EndTooltip();
+    }
+
+    const float fields_right_limit =
+        ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    const float field_width =
+        std::max(60.0f, std::min(160.0f, ImGui::GetContentRegionAvail().x * 0.5f));
+    m_channel_power_fields_fit = true;
+    auto note_field_fit = [&](const char *label) {
+        // The input frame's right edge plus the spacing and the label must stay inside the
+        // panel. GetItemRectMax() covers the frame only, not the label that follows it.
+        const float label_right = ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemInnerSpacing.x +
+                                  ImGui::CalcTextSize(label).x;
+        if (label_right > fields_right_limit + 0.5f)
+            m_channel_power_fields_fit = false;
+    };
+
+    bool auto_centre = m_channel_power.autoCentre();
+    if (ImGui::Checkbox("Auto centre (strongest tone)", &auto_centre))
+        m_channel_power.setAutoCentre(auto_centre);
+    if (!auto_centre) {
+        double centre = m_channel_power.centre_Hz();
+        ImGui::SetNextItemWidth(field_width);
+        if (utils::inputFrequency("Centre (MHz)", centre, 1.0, 100.0, "%.3f", MIN_FREQ, MAX_FREQ)) {
+            m_channel_power.setCentre_Hz(centre);
+        }
+        note_field_fit("Centre (MHz)");
+    }
+
+    // One field per row with an explicit width. ImGui's default item width is 65% of the
+    // window; side by side, the second field and its label are pushed off the right edge at
+    // every panel width.
+    double main_bw = m_channel_power.mainBandwidth_Hz();
+    ImGui::SetNextItemWidth(field_width);
+    if (utils::inputFrequency("Main BW (MHz)", main_bw, 0.001, 1.0, "%.3f", 1e3, MAX_FREQ)) {
+        m_channel_power.setMainBandwidth_Hz(main_bw);
+    }
+    note_field_fit("Main BW (MHz)");
+
+    double adjacent_bw = m_channel_power.adjacentBandwidth_Hz();
+    ImGui::SetNextItemWidth(field_width);
+    if (utils::inputFrequency("Adj BW (MHz)", adjacent_bw, 0.001, 1.0, "%.3f", 1e3, MAX_FREQ)) {
+        m_channel_power.setAdjacentBandwidth_Hz(adjacent_bw);
+    }
+    note_field_fit("Adj BW (MHz)");
+
+    double spacing = m_channel_power.channelSpacing_Hz();
+    ImGui::SetNextItemWidth(field_width);
+    if (utils::inputFrequency("Spacing (MHz)", spacing, 0.001, 1.0, "%.3f", 1e3, MAX_FREQ)) {
+        m_channel_power.setChannelSpacing_Hz(spacing);
+    }
+    note_field_fit("Spacing (MHz)");
+
+    const ChannelPowerModel::Result &result = m_channel_power.result();
+    switch (result.status) {
+    case ChannelPowerModel::Status::NeedSpectrum:
+        ImGui::TextUnformatted("No usable spectrum in the measurement source.");
+        return;
+    case ChannelPowerModel::Status::NoCentre:
+        ImGui::TextUnformatted("Auto centre: no tone inside the span. Set a centre manually.");
+        return;
+    case ChannelPowerModel::Status::InvalidBands:
+        ImGui::TextUnformatted(
+            "Invalid bands: spacing must be at least half the main plus adjacent bandwidths.");
+        return;
+    case ChannelPowerModel::Status::OutOfSpan:
+        ImGui::TextUnformatted("A channel band is outside the displayed span.");
+        return;
+    case ChannelPowerModel::Status::NoPower:
+        ImGui::TextUnformatted("No power in the main channel.");
+        return;
+    case ChannelPowerModel::Status::Measured:
+        break;
+    }
+
+    const ImGuiTableFlags flags = ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg |
+                                  ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_BordersOuter;
+    if (!ImGui::BeginTable("Channel Power Table", 4, flags))
+        return;
+    ImGui::TableSetupColumn("Channel");
+    ImGui::TableSetupColumn("Band (MHz)");
+    ImGui::TableSetupColumn("dBm");
+    ImGui::TableSetupColumn("ACLR (dBc)");
+    ImGui::TableHeadersRow();
+
+    auto drawRow = [](const char *name, const ChannelPowerModel::Channel &channel, bool show_aclr,
+                      double aclr_dBc) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        ImGui::TextUnformatted(name);
+        ImGui::TableSetColumnIndex(1);
+        ImGui::Text("%.3f - %.3f", channel.start_Hz / 1e6, channel.stop_Hz / 1e6);
+        ImGui::TableSetColumnIndex(2);
+        if (std::isfinite(channel.power_dBm))
+            ImGui::Text("%.2f", channel.power_dBm);
+        else
+            ImGui::TextUnformatted("-");
+        ImGui::TableSetColumnIndex(3);
+        if (show_aclr && std::isfinite(aclr_dBc))
+            ImGui::Text("%+.2f", aclr_dBc);
+        else
+            ImGui::TextUnformatted("-");
+    };
+    drawRow("Main", result.main, false, 0.0);
+    drawRow("Lower adj", result.lower, true, result.aclr_lower_dBc);
+    drawRow("Upper adj", result.upper, true, result.aclr_upper_dBc);
+    ImGui::EndTable();
+
+    if (std::isfinite(result.aclr_worst_dBc))
+        ImGui::Text("Worst ACLR: %+.2f dBc  (centre %.3f MHz)", result.aclr_worst_dBc,
+                    result.centre_Hz / 1e6);
+    else
+        ImGui::Text("Worst ACLR: --  (centre %.3f MHz)", result.centre_Hz / 1e6);
+}
+
+void SpectrumAnalyzerWidget::drawOccupiedBandwidthTable() {
+    if (!m_obw.visible())
+        return;
+
+    ImGui::TextUnformatted("Occupied bandwidth");
+    if (ImGui::IsItemHovered() && ImGui::BeginTooltip()) {
+        ImGui::TextUnformatted("Narrowest band holding the chosen share of the measured");
+        ImGui::TextUnformatted("source's stored power (tones plus noise density).");
+        ImGui::EndTooltip();
+    }
+
+    double percent = m_obw.fraction() * 100.0;
+    if (utils::inputDouble("Occupied (%)", percent, 1.0, 5.0, "%.1f", 1.0, 100.0))
+        m_obw.setFraction(percent / 100.0);
+
+    const OccupiedBandwidthModel::Result &result = m_obw.result();
+    switch (result.status) {
+    case OccupiedBandwidthModel::Status::NeedSpectrum:
+        ImGui::TextUnformatted("No usable spectrum in the measurement source.");
+        return;
+    case OccupiedBandwidthModel::Status::InvalidFraction:
+        ImGui::TextUnformatted("Occupied fraction must be above 0 and at most 100%.");
+        return;
+    case OccupiedBandwidthModel::Status::InvalidSpan:
+        ImGui::TextUnformatted("The span start must be below its stop.");
+        return;
+    case OccupiedBandwidthModel::Status::NoPower:
+        ImGui::TextUnformatted("No power in the displayed span.");
+        return;
+    case OccupiedBandwidthModel::Status::Measured:
+        break;
+    }
+
+    ImGui::Text("Total %.2f dBm, contained %.2f dBm", result.total_power_dBm,
+                result.contained_power_dBm);
+    ImGui::Text("Edges %.3f - %.3f MHz", result.lower_edge_Hz / 1e6, result.upper_edge_Hz / 1e6);
+    ImGui::Text("Occupied bandwidth %.3f MHz", result.occupied_bandwidth_Hz / 1e6);
 }
 
 std::string SpectrumAnalyzerWidget::probeLabelAt(int index) const {
@@ -1166,6 +1351,10 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
     }
     m_im3.measure(*freq_axis, m_readout_dBm, m_engine.startFrequency(), m_engine.stopFrequency(),
                   m_engine.rbw(), im3_tones);
+    // Channel power and OBW integrate the stored spectra (tones plus noise density), not the
+    // RBW-normalized readout trace, so their numbers do not move with RBW/VBW.
+    m_channel_power.measure(measure_specs, m_engine.startFrequency(), m_engine.stopFrequency());
+    m_obw.measure(measure_specs, m_engine.startFrequency(), m_engine.stopFrequency());
     const std::vector<double> &readout_dBm = m_readout_dBm;
     if (readout_dBm.empty()) {
         // The plot loop below is skipped here; advance each plotted hold so it matches the readout.
@@ -1427,6 +1616,8 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
     drawPeakTable();
     drawHarmonicTable();
     drawIm3Table();
+    drawChannelPowerTable();
+    drawOccupiedBandwidthTable();
 
     ImGui::End();
 }

@@ -1,11 +1,13 @@
 #pragma once
 #include "spectrum.h"
+#include "spectrum_analyzer_channel_power.h"
 #include "spectrum_analyzer_display.h"
 #include "spectrum_analyzer_engine.h"
 #include "spectrum_analyzer_harmonics.h"
 #include "spectrum_analyzer_im3.h"
 #include "spectrum_analyzer_markers.h"
 #include "spectrum_analyzer_measurement.h"
+#include "spectrum_analyzer_occupied_bandwidth.h"
 #include "spectrum_analyzer_peak_table.h"
 #include "view_manager.h"
 #include <map>
@@ -78,6 +80,20 @@ class SpectrumAnalyzerWidget {
     const Im3Model &im3() const { return m_im3; }
     void setIm3Visible(bool visible) { m_im3.setVisible(visible); }
 
+    // Channel power / ACLR (tone-model surrogate) view state. Not project data; its
+    // visibility persists like the harmonic and IM3 blocks.
+    const ChannelPowerModel &channelPower() const { return m_channel_power; }
+    void setChannelPowerVisible(bool visible) { m_channel_power.setVisible(visible); }
+
+    // Occupied bandwidth view state. Not project data; its visibility persists like the
+    // channel-power block.
+    const OccupiedBandwidthModel &occupiedBandwidth() const { return m_obw; }
+    void setOccupiedBandwidthVisible(bool visible) { m_obw.setVisible(visible); }
+
+    // Test seam: whether every channel-power parameter field and its label fitted inside
+    // the panel content width in the last draw(). False means a label is clipped.
+    bool lastChannelPowerFieldsFit() const { return m_channel_power_fields_fit; }
+
     // The pixel rect of the plot's data area in the last draw(); test seam for
     // frequency-to-pixel mapping in the headless UI test.
     struct PlotArea {
@@ -129,6 +145,9 @@ class SpectrumAnalyzerWidget {
     PeakTableModel m_peaks;
     HarmonicModel m_harmonics;
     Im3Model m_im3;
+    ChannelPowerModel m_channel_power;
+    OccupiedBandwidthModel m_obw;
+    bool m_channel_power_fields_fit = true;
     DragZoomState m_zoom;
     int m_drag_marker = -1;
     std::vector<PFBChannelizerEngine *> m_pfb_ptrs;
@@ -185,6 +204,8 @@ class SpectrumAnalyzerWidget {
     void drawPeakTable();
     void drawHarmonicTable();
     void drawIm3Table();
+    void drawChannelPowerTable();
+    void drawOccupiedBandwidthTable();
     // Top configuration block: the fields drawn as one column or two (see draw()).
     void drawFrequencyFields();
     void drawTraceFields();

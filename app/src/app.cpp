@@ -704,6 +704,13 @@ void RfSimulatorApp::load_window_states() {
     // The IM3 measurement is view state on the same terms.
     if (m_spectrum_widget)
         m_spectrum_widget->setIm3Visible(m_state.loadBool("SpectrumAnalyzer", "Im3", false));
+    // Channel power / ACLR and occupied bandwidth are view state too.
+    if (m_spectrum_widget)
+        m_spectrum_widget->setChannelPowerVisible(
+            m_state.loadBool("SpectrumAnalyzer", "ChannelPower", false));
+    if (m_spectrum_widget)
+        m_spectrum_widget->setOccupiedBandwidthVisible(
+            m_state.loadBool("SpectrumAnalyzer", "OccupiedBandwidth", false));
 }
 
 bool RfSimulatorApp::duplicateComponent(int graph_node_id) {
@@ -3345,6 +3352,10 @@ RfSimulatorApp::~RfSimulatorApp() {
         m_state.saveBool("SpectrumAnalyzer", "PeakTable", m_spectrum_widget->peakTable().visible());
         m_state.saveBool("SpectrumAnalyzer", "Harmonics", m_spectrum_widget->harmonics().visible());
         m_state.saveBool("SpectrumAnalyzer", "Im3", m_spectrum_widget->im3().visible());
+        m_state.saveBool("SpectrumAnalyzer", "ChannelPower",
+                         m_spectrum_widget->channelPower().visible());
+        m_state.saveBool("SpectrumAnalyzer", "OccupiedBandwidth",
+                         m_spectrum_widget->occupiedBandwidth().visible());
     }
 }
 

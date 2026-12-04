@@ -182,6 +182,29 @@ Tick **IM3** beside **Harmonics** to measure the third-order intermodulation pro
 
 The tone line names both fundamentals' frequencies and levels, or says why two tones are missing. The block is view state: it does not enter the project, does not count as an unsaved change, and is not undone, and its show/hide state persists between runs on Windows.
 
+## Channel power / ACLR
+
+Tick **Channel Power** below **IM3** to measure the power in a main channel and in the lower and upper adjacent channels of the **Measure on** source, and the adjacent-channel ratio.
+
+- The measurement integrates the source's **stored** tones (coherent groups) and noise density times bin width over each band. It therefore reads true band power and does not move with **RBW**, **VBW**, or the display trace. Summing the displayed trace instead would overcount noise by the ratio of the resolution bandwidth to the bin spacing.
+- **Auto centre (strongest tone)** is on by default and places the main channel on the strongest tone inside the span. Turn it off to type a **Centre (MHz)**. A span with no tone reports `Auto centre: no tone inside the span.`
+- **Main BW (MHz)**, **Adj BW (MHz)**, and **Spacing (MHz)** define the bands. The lower and upper adjacent channels sit `Spacing` away from the centre on each side, each `Adj BW` wide. The spacing must be at least half the sum of the main and adjacent bandwidths, so the bands never overlap; otherwise the block reads `Invalid bands`.
+- All three bands must lie inside the displayed span. A band outside it reads `A channel band is outside the displayed span.` rather than being clamped or extrapolated.
+- The table reports each band's frequency range and power, the adjacent-channel ratio in dBc (`adjacent dBm - main dBm`), and the worst (least negative) ratio. A silent adjacent band reads `-` for both its power and its ratio. A main channel with no power reads `No power in the main channel.`
+- **This block is a surrogate.** It is an adjacent-channel ratio for the modelled multi-tone signal, which the Generator builds by adding tones. It is not a modulated-waveform ACPR/ACLR: the engine has no complex waveform, and this block does not measure EVM or draw a constellation.
+
+The block is view state: it does not enter the project, does not count as an unsaved change, and is not undone, and its show/hide state persists between runs on Windows.
+
+## Occupied bandwidth
+
+Tick **OBW** beside **Channel Power** to measure the narrowest band that holds a chosen fraction of the **Measure on** source's power.
+
+- **Occupied (%)** defaults to 99.0 and accepts 1 to 100. The measurement builds a power-versus-frequency point list from the source's stored tones (coherent groups) and noise density times bin width inside the displayed span, then finds the narrowest contiguous band holding that fraction of the total.
+- The readout names the total and contained power, the lower and upper edges, and the occupied bandwidth. A spectrum with no power in the span reads `No power in the displayed span.`; a fraction outside 0 to 100% reads `Occupied fraction must be above 0 and at most 100%.`
+- On a real-domain source the stored spectrum has mirrored `+-f` content. The two clusters are separate points; set the span around the cluster you want to read. On a one-sided complex-baseband source (an ADC or PFB output) there is one cluster.
+
+The block is view state: it does not enter the project, does not count as an unsaved change, and is not undone, and its show/hide state persists between runs on Windows.
+
 ## Nothing probed
 
 With no probes the panel reads `No node probed`. With probes but no signal it names the problem, for example `Unable to display spectrum (no frequency grid).`

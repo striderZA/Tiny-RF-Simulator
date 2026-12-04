@@ -1,4 +1,5 @@
 #include "flow_metrics.h"
+#include "band_power.h"
 #include "power_meter_engine.h"
 
 #include <algorithm>
@@ -6,29 +7,8 @@
 #include <limits>
 
 namespace {
-constexpr double kFrequencyTolerance = 1e-12;
 
 double nan() { return std::numeric_limits<double>::quiet_NaN(); }
-
-bool nearlyEqual(double left, double right) {
-    const double scale = std::max({1.0, std::abs(left), std::abs(right)});
-    return std::abs(left - right) <= kFrequencyTolerance * scale;
-}
-
-bool validFrequencyGrid(const std::vector<double> &frequencies) {
-    if (frequencies.size() < 2)
-        return false;
-    const double bin_width = frequencies[1] - frequencies[0];
-    if (!std::isfinite(bin_width) || bin_width <= 0.0)
-        return false;
-    for (size_t i = 0; i < frequencies.size(); ++i) {
-        if (!std::isfinite(frequencies[i]) || (i > 0 && frequencies[i] <= frequencies[i - 1]))
-            return false;
-        if (i > 1 && !nearlyEqual(frequencies[i] - frequencies[i - 1], bin_width))
-            return false;
-    }
-    return true;
-}
 
 // Total power in dBm — the same measurement the GUI power meter reports.
 double totalPower_dBm(const Spectrum &spec) {
@@ -58,149 +38,65 @@ double peakFreq_Hz(const Spectrum &spec) {
     return tone ? tone->freq_Hz : nan();
 }
 
-// Inclusive band for the band-aware metrics; absent means the whole grid.
-struct BandRange {
-    bool has = false;
-    double start_Hz = 0.0;
-    double stop_Hz = 0.0;
-
-    bool contains(double frequency_Hz) const {
-        return !has || (frequency_Hz >= start_Hz && frequency_Hz <= stop_Hz);
-    }
-};
-
-bool finiteTones(const Spectrum &spec) {
-    for (const auto &tone : spec.tones) {
-        if (!std::isfinite(tone.freq_Hz) || !std::isfinite(tone.power_dBm) ||
-            !std::isfinite(tone.phase_deg))
-            return false;
-    }
-    return true;
-}
-
 double toDbm(double watts) {
     if (watts == 0.0)
         return -std::numeric_limits<double>::infinity();
     return 10.0 * std::log10(watts) + 30.0;
 }
 
-// Total noise power (W) over the bin centres inside `band`. A spectrum with no
-// noise array is silent (0 W); malformed noise or a non-uniform grid is not
-// computable (NaN).
-double noiseWatts(const Spectrum &spec, const BandRange &band) {
-    if (spec.noise_total_W.empty())
-        return 0.0;
-    if (!validFrequencyGrid(spec.frequencies))
-        return nan();
-    if (spec.noise_total_W.size() != spec.frequencies.size())
-        return nan();
-    const double bin_width = spec.frequencies[1] - spec.frequencies[0];
-    double sum = 0.0;
-    for (size_t i = 0; i < spec.noise_total_W.size(); ++i) {
-        const double density = spec.noise_total_W[i];
-        if (!std::isfinite(density) || density < 0.0)
-            return nan();
-        if (!band.contains(spec.frequencies[i]))
-            continue;
-        sum += density * bin_width;
-        if (!std::isfinite(sum))
-            return nan();
-    }
-    return sum;
+double integratedPower_dBm(const Spectrum &spec, const rf_power::Band &band) {
+    const rf_power::BandPower power = rf_power::bandPower(spec, band);
+    return power.valid ? toDbm(power.total_W) : nan();
 }
 
-// Coherent tone groups (W) whose frequency lies inside `band`. Returns false for
-// malformed tone data.
-bool toneGroupWatts(const Spectrum &spec, const BandRange &band,
-                    std::vector<std::pair<double, double>> *out) {
-    if (!finiteTones(spec))
-        return false;
-    out->clear();
-    for (const auto &group : coherentToneWatts(spec.tones)) {
-        if (band.contains(group.first))
-            out->push_back(group);
-    }
-    return true;
+double inBandNoise_dBm(const Spectrum &spec, const rf_power::Band &band) {
+    const rf_power::BandPower power = rf_power::bandPower(spec, band);
+    return power.valid ? toDbm(power.noise_W) : nan();
 }
 
-double tonePowerWatts(const std::vector<std::pair<double, double>> &groups) {
-    double sum = 0.0;
-    for (const auto &group : groups) {
-        sum += group.second;
-        if (!std::isfinite(sum))
-            return nan();
-    }
-    return sum;
-}
-
-double integratedPower_dBm(const Spectrum &spec, const BandRange &band) {
-    std::vector<std::pair<double, double>> groups;
-    if (!toneGroupWatts(spec, band, &groups))
+double peakToNoise_dB(const Spectrum &spec, const rf_power::Band &band) {
+    const rf_power::BandPower power = rf_power::bandPower(spec, band);
+    if (!power.valid || !power.has_tone)
         return nan();
-    double watts = tonePowerWatts(groups);
-    if (std::isnan(watts))
-        return nan();
-    const double noise = noiseWatts(spec, band);
-    if (std::isnan(noise))
-        return nan();
-    watts += noise;
-    if (!std::isfinite(watts))
-        return nan();
-    return toDbm(watts);
-}
-
-double inBandNoise_dBm(const Spectrum &spec, const BandRange &band) {
-    const double noise = noiseWatts(spec, band);
-    return std::isnan(noise) ? nan() : toDbm(noise);
-}
-
-double peakToNoise_dB(const Spectrum &spec, const BandRange &band) {
-    std::vector<std::pair<double, double>> groups;
-    if (!toneGroupWatts(spec, band, &groups) || groups.empty())
-        return nan();
-    double peak_watts = 0.0;
-    for (const auto &group : groups)
-        peak_watts = std::max(peak_watts, group.second);
-    const double noise = noiseWatts(spec, band);
-    if (std::isnan(noise))
-        return nan();
-    return toDbm(peak_watts) - toDbm(noise);
+    return toDbm(power.peak_tone_W) - toDbm(power.noise_W);
 }
 
 double snr_dB(const Spectrum &spec) {
     const Spectrum::Tone *tone = strongestTone(spec);
     if (!tone)
         return nan();
-    const double noise = noiseWatts(spec, BandRange{});
-    if (std::isnan(noise))
+    const rf_power::BandPower power = rf_power::bandPower(spec, {});
+    if (!power.valid)
         return nan();
-    return tone->power_dBm - toDbm(noise);
+    return tone->power_dBm - toDbm(power.noise_W);
 }
 
 double integratedPower_whole_dBm(const Spectrum &spec) {
-    return integratedPower_dBm(spec, BandRange{});
+    return integratedPower_dBm(spec, rf_power::Band{});
 }
 
 double integratedPower_band_dBm(const Spectrum &spec, double start_Hz, double stop_Hz) {
-    return integratedPower_dBm(spec, BandRange{true, start_Hz, stop_Hz});
+    return integratedPower_dBm(spec, rf_power::Band{true, start_Hz, stop_Hz});
 }
 
-double inBandNoise_whole_dBm(const Spectrum &spec) { return inBandNoise_dBm(spec, BandRange{}); }
+double inBandNoise_whole_dBm(const Spectrum &spec) {
+    return inBandNoise_dBm(spec, rf_power::Band{});
+}
 
 double inBandNoise_band_dBm(const Spectrum &spec, double start_Hz, double stop_Hz) {
-    return inBandNoise_dBm(spec, BandRange{true, start_Hz, stop_Hz});
+    return inBandNoise_dBm(spec, rf_power::Band{true, start_Hz, stop_Hz});
 }
 
-double peakToNoise_whole_dB(const Spectrum &spec) { return peakToNoise_dB(spec, BandRange{}); }
+double peakToNoise_whole_dB(const Spectrum &spec) { return peakToNoise_dB(spec, rf_power::Band{}); }
 
 double peakToNoise_band_dB(const Spectrum &spec, double start_Hz, double stop_Hz) {
-    return peakToNoise_dB(spec, BandRange{true, start_Hz, stop_Hz});
+    return peakToNoise_dB(spec, rf_power::Band{true, start_Hz, stop_Hz});
 }
 
 // noise_total_W is a per-Hz density (W/Hz) — PowerMeterEngine integrates it as
 // density * bin_width — so the mean over the grid converts to dBm/Hz directly.
 double noiseFloor_dBm_per_Hz(const Spectrum &spec) {
-    if (!validFrequencyGrid(spec.frequencies))
+    if (!rf_power::validFrequencyGrid(spec.frequencies))
         return nan();
     if (!spec.noise_total_W.empty() && spec.noise_total_W.size() != spec.frequencies.size())
         return nan();
