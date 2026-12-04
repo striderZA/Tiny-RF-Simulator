@@ -1556,3 +1556,130 @@ TEST_CASE("figure summary uses finite in-band points of the last stage",
     CHECK(*figures.oip3_out_dBm.maximum == Approx(25.0));
     CHECK_FALSE(figures.dr2_dB.minimum.has_value());
 }
+
+TEST_CASE("two conversions produce two IF planes with the right totals",
+          "[rf_budget][cascade][mixer]") {
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(
+        idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+    budget.stages.push_back(idealStage("MIX1", "mixer",
+                                       {{"lo_freq_Hz", 9.0e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 10.0},
+                                        {"image_rejection_dB", 200.0},
+                                        {"sideband", 0}},
+                                       {fromStage("LNA")}));
+    budget.stages.push_back(
+        idealStage("IFA1", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromStage("MIX1")}));
+    budget.stages.push_back(idealStage("MIX2", "mixer",
+                                       {{"lo_freq_Hz", 1.5e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 10.0},
+                                        {"image_rejection_dB", 200.0},
+                                        {"sideband", 1}},
+                                       {fromStage("IFA1")}));
+    budget.stages.push_back(
+        idealStage("IFA2", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromStage("MIX2")}));
+    budget.outputs.push_back({"IF2", "IFA2", 0});
+    budget.modes.push_back(emptyRecord(1));
+
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "RF", bandConfigAt(10.0e9, 11.0e9)));
+    requirements.next_mode_id = 2;
+
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    const auto &mode = modeById(evaluation, 1);
+    REQUIRE(mode.cascades.size() == 1);
+    const RfBudgetCascade &cascade = mode.cascades[0];
+    REQUIRE(cascade.stages.size() == 5);
+    CHECK(cascade.stages[0].plane == 0);
+    CHECK(cascade.stages[1].plane == 0);
+    CHECK(cascade.stages[2].plane == 1);
+    CHECK(cascade.stages[3].plane == 1);
+    CHECK(cascade.stages[4].plane == 2);
+
+    const std::vector<double> gains{20.0, -6.0, 20.0, -6.0, 20.0};
+    const std::vector<double> nfs{3.0, 10.0, 3.0, 10.0, 3.0};
+    const double expected_nf = friisNoiseFigure_dB(gains, nfs);
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+        CHECK(cascade.stages.back().cumulative_gain_dB.values[i] == Approx(48.0).margin(kMargin));
+        CHECK(cascade.stages.back().cumulative_nf_dB.values[i] == Approx(expected_nf).margin(1e-9));
+    }
+
+    // Plane frequencies trace the two conversions.
+    const RfBudgetStageResult *ifa1 = findStage(cascade, "IFA1");
+    const RfBudgetStageResult *mix2 = findStage(cascade, "MIX2");
+    const RfBudgetStageResult *ifa2 = findStage(cascade, "IFA2");
+    REQUIRE(ifa1 != nullptr);
+    REQUIRE(mix2 != nullptr);
+    REQUIRE(ifa2 != nullptr);
+    CHECK(ifa1->input_frequency_Hz.values[0] == Approx(1.0e9).margin(1.0));
+    CHECK(mix2->input_frequency_Hz.values[0] == Approx(1.0e9).margin(1.0));
+    CHECK(ifa2->input_frequency_Hz.values[0] == Approx(0.5e9).margin(1.0));
+    CHECK(mix2->image_frequency_Hz.values[0] == Approx(2.0e9).margin(1.0));
+}
+
+TEST_CASE("a stage after the mixer is evaluated on the converted plane",
+          "[rf_budget][cascade][mixer]") {
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(
+        idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 9.0e9},
+                                        {"conv_gain_dB", 0.0},
+                                        {"nf_dB", 10.0},
+                                        {"image_rejection_dB", 200.0},
+                                        {"sideband", 0}},
+                                       {fromStage("LNA")}));
+    budget.stages.push_back(idealStage(
+        "IF_BPF", "filter", {{"filter_type", 2}, {"fc_low_Hz", 1.25e9}, {"fc_high_Hz", 1.35e9}},
+        {fromStage("MIX")}));
+    budget.outputs.push_back({"IF", "IF_BPF", 0});
+    budget.modes.push_back(emptyRecord(1));
+
+    // 10.0, 10.1, 10.2, 10.3, 10.4 GHz convert to 1.0..1.4 GHz; only 10.3 GHz lands in the BPF.
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "RF", bandConfigAt(10.0e9, 10.4e9)));
+    requirements.next_mode_id = 2;
+
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    const auto &mode = modeById(evaluation, 1);
+    REQUIRE(mode.cascades.size() == 1);
+    const RfBudgetCascade &cascade = mode.cascades[0];
+    REQUIRE(cascade.stages.size() == 3);
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+        const double gain = cascade.stages.back().gain_dB.values[i];
+        if (i == 3) {
+            CHECK(gain == Approx(0.0).margin(kMargin));
+        } else {
+            CHECK(gain == -kInf);
+        }
+    }
+}
+
+TEST_CASE("a same-frequency chain keeps the RF plane and no image term",
+          "[rf_budget][cascade][mixer]") {
+    RfBudget budget = chainBudget();
+    budget.modes.push_back(emptyRecord(1));
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirementSet(), library);
+    const auto &cascade = modeById(evaluation, 1).cascades.at(0);
+    REQUIRE(cascade.stages.size() == 2);
+    for (const RfBudgetStageResult &stage : cascade.stages) {
+        CHECK(stage.plane == 0);
+        CHECK_FALSE(stage.is_mixer);
+        for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+            CHECK(stage.input_frequency_Hz.values[i] ==
+                  Approx(cascade.frequencies_Hz[i]).margin(1e-9));
+            CHECK(std::isnan(stage.image_frequency_Hz.values[i]));
+            CHECK(std::isnan(stage.image_noise_dB.values[i]));
+        }
+    }
+    const double expected_nf = friisNoiseFigure_dB({20.0, -6.0}, {3.0, 6.0});
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i)
+        CHECK(cascade.stages.back().cumulative_nf_dB.values[i] == Approx(expected_nf).margin(1e-9));
+}
