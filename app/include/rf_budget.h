@@ -21,8 +21,8 @@ constexpr int kMinRfBudgetPoints = 2;
 constexpr int kMaxRfBudgetPoints = 401;
 constexpr int kDefaultRfBudgetPoints = 201;
 
-// The analog, non-converting component types a budget can hold, with the pin
-// counts their engines report.
+// The component types a budget can hold, with the pin counts their engines report. A mixer is
+// the one type that converts between frequency planes.
 struct RfBudgetStageType {
     std::string_view type;
     int inputs;
