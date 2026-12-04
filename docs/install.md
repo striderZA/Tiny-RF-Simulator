@@ -1,19 +1,8 @@
 # Install
 
-Tiny RF Simulator ships as release archives on the [GitHub Releases page](https://github.com/striderZA/Tiny-RF-Simulator/releases). Download the archive for your system from the newest release. Every release also publishes a `SHA256SUMS` file you can use to check your download:
-
-```bash
-sha256sum -c SHA256SUMS --ignore-missing
-```
-
-| System | Archive | Contents |
-| --- | --- | --- |
-| Linux (x86_64) | `rf-simulator-linux-x86_64.tar.gz` | Two executables at the top level, `rf-simulator-linux` and the agent bridge `rf-sim-mcp`, plus the `component_data/` folder with the built-in component library |
-| Windows (x86_64) | `rf-simulator-windows-x86_64.zip` | A folder, `rf-simulator-windows`, with `tiny-rf-simulator.exe`, the agent bridge `rf-sim-mcp.exe`, three runtime DLLs, and the `component_data/` folder with the built-in component library |
-
 ## Install with one command
 
-Every release also attaches the installer scripts themselves, so you can install from the newest release without downloading anything by hand.
+The installers are attached to each release as `install.sh` and `install.ps1`, so you can install from the newest release without downloading anything by hand.
 
 **Linux (or Windows Subsystem for Linux):**
 
@@ -27,19 +16,32 @@ curl -fsSL https://github.com/striderZA/Tiny-RF-Simulator/releases/latest/downlo
 powershell -ExecutionPolicy ByPass -c "irm https://github.com/striderZA/Tiny-RF-Simulator/releases/latest/download/install.ps1 | iex"
 ```
 
-On Windows PowerShell 5.1, piping into `iex` can fail on a downloaded script. If the one-liner prints an error, download `install.ps1` from the release page and run it with:
+The commands install the newest release into a per-user location — `~/.local/share/rf-simulator` on Linux (with `rf-simulator` and `rf-sim-mcp` linked into `~/.local/bin`; create `~/.local/bin` and put it on your `PATH` if it is not there yet) and `%LOCALAPPDATA%\rf-simulator` on Windows (with a user-`PATH` entry and a Start Menu shortcut unless you pass `-NoPath` / `-NoShortcut`). Running the same command again upgrades in place and preserves your settings: the files the simulator writes beside its executable (the window layout, named layouts, the tutorial marker, and extension trust records) are kept.
+
+The piped form installs with the defaults only. To pass options, download `install.ps1` from the release page and run it as a file:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -Scope Process -File install.ps1
+powershell -ExecutionPolicy Bypass -Scope Process -File .\install.ps1 -Version X.Y.Z
 ```
 
-The commands install the newest release and keep the files the simulator writes beside its executable (the window layout, named layouts, the tutorial marker, and extension trust records) across an upgrade, so running the same command again upgrades in place and preserves your settings.
+## Install from an archive
+
+Alternatively, download the archive for your system from the newest release on the [GitHub Releases page](https://github.com/striderZA/Tiny-RF-Simulator/releases). Every release also publishes a `SHA256SUMS` file you can use to check your download:
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+| System | Archive | Contents |
+| --- | --- | --- |
+| Linux (x86_64) | `rf-simulator-linux-x86_64.tar.gz` | Two executables at the top level, `rf-simulator-linux` and the agent bridge `rf-sim-mcp`, plus the `component_data/` folder with the built-in component library |
+| Windows (x86_64) | `rf-simulator-windows-x86_64.zip` | A folder, `rf-simulator-windows`, with `tiny-rf-simulator.exe`, the agent bridge `rf-sim-mcp.exe`, three runtime DLLs, and the `component_data/` folder with the built-in component library |
 
 ## Install with a script
 
-You can also download the installer from the repository (`scripts/install/`) and run it with its options. Both download the release archive and its `SHA256SUMS` file, verify the checksum, install the app, and keep the files listed above across an upgrade.
+You can also download the installer from the repository (`scripts/install/`) and run it with its options. Both download the release archive and its `SHA256SUMS` file, verify the checksum, install the app into the locations described above, and keep the files listed there across an upgrade.
 
-**Linux:** run `scripts/install/install.sh` with `sh` or `bash`. It refuses to run on macOS. It installs into `~/.local/share/rf-simulator` and links `rf-simulator` and `rf-sim-mcp` into `~/.local/bin`. Options: `--version X.Y.Z` installs a specific release instead of the newest, `--prefix DIR` installs under a different folder, `--dry-run` verifies the download without changing anything.
+**Linux:** run `scripts/install/install.sh` with `sh` or `bash`. It refuses to run on macOS. Options: `--version X.Y.Z` installs a specific release instead of the newest, `--prefix DIR` installs under a different folder, `--dry-run` verifies the download without changing anything.
 
 **Windows:** run `scripts/install/install.ps1` with PowerShell (right-click, **Run with PowerShell**, or `powershell -ExecutionPolicy Bypass -File install.ps1`). It refuses to run while `tiny-rf-simulator.exe` or `rf-sim-mcp.exe` is running. Options: `-Version X.Y.Z` installs a specific release instead of the newest, `-InstallDir DIR` picks a different folder, `-DryRun` verifies the download without changing anything, `-NoPath` skips the user-`PATH` entry, `-NoShortcut` skips the Start Menu shortcut.
 
@@ -47,7 +49,7 @@ Both scripts are idempotent: running them again upgrades the installed copy in p
 
 ## Linux
 
-The installer puts the executables and `component_data/` in `~/.local/share/rf-simulator` and links `rf-simulator` and `rf-sim-mcp` into `~/.local/bin` (create `~/.local/bin` and put it on your `PATH` if it is not there yet). With the installer, start the simulator from any terminal or menu:
+The installer puts the executables and `component_data/` in `~/.local/share/rf-simulator` and links `rf-simulator` and `rf-sim-mcp` into `~/.local/bin`, so the simulator starts from any terminal:
 
 ```bash
 rf-simulator
@@ -64,7 +66,7 @@ Both executables in the archive are already marked executable. `rf-sim-mcp` is t
 
 ## Windows
 
-The installer puts the app in `%LOCALAPPDATA%\rf-simulator`, adds that folder to your user `PATH` (restart your terminal, or sign out and back in, for the change to take effect), and creates a Start Menu shortcut, so **Tiny RF Simulator** appears in the Start Menu and `tiny-rf-simulator` runs from any new terminal.
+The installer puts the app in `%LOCALAPPDATA%\rf-simulator`, adds that folder to your user `PATH`, and creates a Start Menu shortcut (unless you passed `-NoPath` or `-NoShortcut`; restart your terminal, or sign out and back in, for the `PATH` change to take effect), so **Tiny RF Simulator** appears in the Start Menu and `tiny-rf-simulator` runs from any new terminal.
 
 Running from an archive instead: extract `rf-simulator-windows-x86_64.zip`, open the `rf-simulator-windows` folder, and run `tiny-rf-simulator.exe`.
 

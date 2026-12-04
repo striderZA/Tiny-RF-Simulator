@@ -355,7 +355,9 @@ jobs:
       # `.../install.ps1`; a mismatch breaks the installers' URL, not just the
       # attachment.
       - name: Attach install scripts
-        run: cp scripts/install/install.sh scripts/install/install.ps1 .
+        run: |
+          set -euo pipefail
+          cp scripts/install/install.sh scripts/install/install.ps1 .
 
       # Every published asset is checksummed (SHA256SUMS itself is exempt: a
       # file cannot contain its own digest). Generated after verification so a
