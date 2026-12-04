@@ -25,7 +25,12 @@ struct Band {
 };
 
 struct BandPower {
-    bool valid = false;       // false for malformed spectrum data
+    // Why a reading is invalid; `valid` is (error == None). Consumers that report a reason
+    // (the Power Meter) map these; consumers that only need a value ignore them.
+    enum class Error { None, InvalidGrid, InvalidNoise, InvalidTone };
+
+    bool valid = false; // false for malformed spectrum data
+    Error error = Error::None;
     double tone_W = 0.0;      // sum of coherent tone groups inside the band
     double noise_W = 0.0;     // integrated noise density inside the band
     double total_W = 0.0;     // tone_W + noise_W
@@ -74,12 +79,14 @@ inline bool validFrequencyGrid(const std::vector<double> &frequencies) {
 // result invalid; a well-formed but silent spectrum is valid with zero power.
 inline BandPower bandPower(const Spectrum &spec, const Band &band) {
     BandPower power;
-    if (!validFrequencyGrid(spec.frequencies))
+    if (!validFrequencyGrid(spec.frequencies)) {
+        power.error = BandPower::Error::InvalidGrid;
         return power;
-    if (!spec.noise_total_W.empty() && spec.noise_total_W.size() != spec.frequencies.size())
+    }
+    if (!detail::finiteTones(spec.tones)) {
+        power.error = BandPower::Error::InvalidTone;
         return power;
-    if (!detail::finiteTones(spec.tones))
-        return power;
+    }
 
     const double bin_width = spec.frequencies[1] - spec.frequencies[0];
 
@@ -89,20 +96,37 @@ inline BandPower bandPower(const Spectrum &spec, const Band &band) {
         power.has_tone = true;
         power.tone_W += watts;
         power.peak_tone_W = std::max(power.peak_tone_W, watts);
+        if (!std::isfinite(power.tone_W) || !std::isfinite(power.peak_tone_W)) {
+            power.error = BandPower::Error::InvalidTone;
+            return power;
+        }
+    }
+
+    if (!spec.noise_total_W.empty() && spec.noise_total_W.size() != spec.frequencies.size()) {
+        power.error = BandPower::Error::InvalidNoise;
+        return power;
     }
 
     for (size_t i = 0; i < spec.noise_total_W.size(); ++i) {
         const double density = spec.noise_total_W[i];
-        if (!std::isfinite(density) || density < 0.0)
+        if (!std::isfinite(density) || density < 0.0) {
+            power.error = BandPower::Error::InvalidNoise;
             return power;
+        }
         if (!band.contains(spec.frequencies[i]))
             continue;
         power.noise_W += density * bin_width;
+        if (!std::isfinite(power.noise_W)) {
+            power.error = BandPower::Error::InvalidNoise;
+            return power;
+        }
     }
 
     power.total_W = power.tone_W + power.noise_W;
-    if (!std::isfinite(power.total_W))
+    if (!std::isfinite(power.total_W)) {
+        power.error = BandPower::Error::InvalidNoise;
         return power;
+    }
     power.valid = true;
     return power;
 }

@@ -158,7 +158,7 @@ Link to the owning document instead of restating its rules or commands on anothe
 - Bands must not overlap (spacing at least half the main plus adjacent bandwidths) and must lie inside the displayed span. A band that cannot be measured reports its status (`NoCentre`, `InvalidBands`, `OutOfSpan`, `NoPower`, `NeedSpectrum`), never a guessed value.
 - `OccupiedBandwidthModel` (`spectrum_analyzer/include/spectrum_analyzer_occupied_bandwidth.h`, UI-free) owns the show/hide flag and the requested fraction. It builds a tone+noise point list from the selected spectra inside the span and reports the narrowest contiguous band holding that fraction. On a real-domain source the mirrored `+-f` clusters are separate points; set the span around the cluster to read.
 - Both blocks are view state: they do not enter `ProjectSerializer`, do not mark the project dirty, and are not undo. `RfSimulatorApp` persists their visibility under `[SpectrumAnalyzer] ChannelPower` and `[SpectrumAnalyzer] OccupiedBandwidth` through `SessionState` (Windows only).
-- The one band-power path is `common/band_power.h` (`rf_power::bandPower`, `rf_power::Band`); the test-flow band metrics use it too. Do not integrate the RBW-normalized display trace for a band power: summing those bins over a band overcounts noise by ENBW/bin width.
+- The one band-power path is `common/band_power.h` (`rf_power::bandPower`, `rf_power::Band`); the test-flow band metrics and the Power Meter's whole-grid total use it too (`BandPower::Error` carries the reason the meter maps to its own error). Do not integrate the RBW-normalized display trace for a band power: summing those bins over a band overcounts noise by ENBW/bin width.
 
 ## Touchstone Parsing Contract
 

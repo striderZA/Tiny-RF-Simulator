@@ -38,6 +38,7 @@ TEST_CASE("band power integrates a tone and the noise density inside the band") 
     const rf_power::BandPower power = rf_power::bandPower(spec, band);
 
     REQUIRE(power.valid);
+    CHECK(power.error == rf_power::BandPower::Error::None);
     REQUIRE(power.has_tone);
     // Five bin centres: 8, 9, 10, 11, 12 MHz.
     CHECK(power.tone_W == Catch::Approx(kTone_W).epsilon(1e-9));
@@ -102,22 +103,30 @@ TEST_CASE("malformed spectra read as invalid") {
     SECTION("non-uniform grid") {
         Spectrum spec = uniformSpectrum(0.0, kMHz, 5);
         spec.frequencies[3] += 0.5 * kMHz;
-        CHECK_FALSE(rf_power::bandPower(spec, {}).valid);
+        const auto power = rf_power::bandPower(spec, {});
+        CHECK_FALSE(power.valid);
+        CHECK(power.error == rf_power::BandPower::Error::InvalidGrid);
     }
     SECTION("noise array does not match the grid") {
         Spectrum spec = uniformSpectrum(0.0, kMHz, 5, kDensity);
         spec.noise_total_W.pop_back();
-        CHECK_FALSE(rf_power::bandPower(spec, {}).valid);
+        const auto power = rf_power::bandPower(spec, {});
+        CHECK_FALSE(power.valid);
+        CHECK(power.error == rf_power::BandPower::Error::InvalidNoise);
     }
     SECTION("negative noise density") {
         Spectrum spec = uniformSpectrum(0.0, kMHz, 5, kDensity);
         spec.noise_total_W[2] = -kDensity;
-        CHECK_FALSE(rf_power::bandPower(spec, {}).valid);
+        const auto power = rf_power::bandPower(spec, {});
+        CHECK_FALSE(power.valid);
+        CHECK(power.error == rf_power::BandPower::Error::InvalidNoise);
     }
     SECTION("non-finite tone") {
         Spectrum spec = uniformSpectrum(0.0, kMHz, 5);
         spec.tones.push_back({0.0, std::nan(""), 0.0, false});
-        CHECK_FALSE(rf_power::bandPower(spec, {}).valid);
+        const auto power = rf_power::bandPower(spec, {});
+        CHECK_FALSE(power.valid);
+        CHECK(power.error == rf_power::BandPower::Error::InvalidTone);
     }
 }
 
