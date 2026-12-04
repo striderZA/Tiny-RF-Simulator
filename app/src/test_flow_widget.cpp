@@ -5,8 +5,11 @@
 #include "flow_author.h"
 #include "flow_boundary.h"
 #include "flow_metrics.h"
+#include "flow_monte_carlo.h"
 #include "flow_params.h"
+#include "flow_statistics.h"
 #include "imgui.h"
+#include "implot.h"
 #include "node_graph_engine.h"
 #include "signal_node.h"
 #include "ui_theme.h"
@@ -101,6 +104,73 @@ bool parseOptionalNumber(const std::string &text, std::optional<double> &value, 
 
 // "a, b, c" with a trailing hint when the sweep has more values than the
 // preview keeps.
+std::string formatDistribution(const Distribution &distribution) {
+    switch (distribution.kind) {
+    case DistributionKind::None:
+        return "values";
+    case DistributionKind::Uniform:
+        return "uniform(" + formatValue(distribution.min) + " .. " + formatValue(distribution.max) +
+               ")";
+    case DistributionKind::Gaussian:
+        return "gaussian(mean " + formatValue(distribution.mean) + ", sigma " +
+               formatValue(distribution.sigma) + ")";
+    case DistributionKind::LogNormal:
+        return "log-normal(mean " + formatValue(distribution.mean) + ", sigma " +
+               formatValue(distribution.sigma) + ")";
+    }
+    return "distribution";
+}
+
+bool parseDistributionTexts(DistributionKind kind, const std::string &mean_text,
+                            const std::string &sigma_text, const std::string &min_text,
+                            const std::string &max_text, Distribution *distribution,
+                            std::string *error) {
+    Distribution parsed;
+    parsed.kind = kind;
+    std::optional<double> value;
+    if (kind == DistributionKind::Uniform) {
+        if (!parseOptionalNumber(min_text, value, *error, "Minimum"))
+            return false;
+        if (!value)
+            return *error = "A uniform distribution needs a minimum.", false;
+        parsed.min = *value;
+        parsed.has_min = true;
+        if (!parseOptionalNumber(max_text, value, *error, "Maximum"))
+            return false;
+        if (!value)
+            return *error = "A uniform distribution needs a maximum.", false;
+        parsed.max = *value;
+        parsed.has_max = true;
+    } else {
+        if (!parseOptionalNumber(mean_text, value, *error, "Mean"))
+            return false;
+        if (!value)
+            return *error = "Mean is required.", false;
+        parsed.mean = *value;
+        if (!parseOptionalNumber(sigma_text, value, *error, "Sigma"))
+            return false;
+        if (!value)
+            return *error = "Sigma is required.", false;
+        parsed.sigma = *value;
+        if (!parseOptionalNumber(min_text, value, *error, "Minimum"))
+            return false;
+        if (value) {
+            parsed.min = *value;
+            parsed.has_min = true;
+        }
+        if (!parseOptionalNumber(max_text, value, *error, "Maximum"))
+            return false;
+        if (value) {
+            parsed.max = *value;
+            parsed.has_max = true;
+        }
+    }
+    if (!validateDistribution(parsed, error))
+        return false;
+    *distribution = parsed;
+    return true;
+}
+
 std::string formatValueList(const std::vector<double> &values, size_t total) {
     std::string out;
     for (size_t i = 0; i < values.size(); ++i) {
