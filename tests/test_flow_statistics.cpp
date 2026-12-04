@@ -73,7 +73,8 @@ TEST_CASE("statistics: mean, sample SD, and interpolated percentiles", "[statist
 
 TEST_CASE("statistics: unreadable readings count but do not enter the moments", "[statistics]") {
     FlowResult result = resultOf({rowWith(1.0), rowWith(0.0, false), rowWith(3.0)});
-    const MetricStatistics &metric = computeStatistics(result).metrics[0];
+    const FlowStatistics statistics = computeStatistics(result);
+    const MetricStatistics &metric = statistics.metrics[0];
     CHECK(metric.count == 3);
     CHECK(metric.valid_count == 2);
     CHECK(metric.mean == Catch::Approx(2.0));
@@ -83,7 +84,8 @@ TEST_CASE("statistics: unreadable readings count but do not enter the moments", 
 TEST_CASE("statistics: a valid -inf reading is counted but excluded from moments", "[statistics]") {
     FlowResult result =
         resultOf({rowWith(1.0), rowWith(3.0), rowWith(-std::numeric_limits<double>::infinity())});
-    const MetricStatistics &metric = computeStatistics(result).metrics[0];
+    const FlowStatistics statistics = computeStatistics(result);
+    const MetricStatistics &metric = statistics.metrics[0];
     CHECK(metric.count == 3);
     CHECK(metric.valid_count == 2);
     CHECK(std::isfinite(metric.mean));
@@ -113,7 +115,8 @@ TEST_CASE("statistics: Cpk uses the checked limits", "[statistics]") {
     FlowResult result = resultOf({rowWith(1.0, true, true, true), rowWith(2.0, true, true, true),
                                   rowWith(3.0, true, true, true), rowWith(4.0, true, true, true),
                                   rowWith(5.0, true, true, true)});
-    const MetricStatistics &metric = computeStatistics(result).metrics[0];
+    const FlowStatistics statistics = computeStatistics(result);
+    const MetricStatistics &metric = statistics.metrics[0];
     REQUIRE(metric.cpk_valid);
     const double sd = std::sqrt(2.5);
     CHECK(metric.cpk == Catch::Approx(std::min(3.0, 3.0) / (3.0 * sd)));
@@ -123,7 +126,8 @@ TEST_CASE("statistics: Cpk uses the checked limits", "[statistics]") {
     one_sided.rows[0].checks[0].has_min = false;
     one_sided.rows[1].checks[0].has_min = false;
     one_sided.rows[2].checks[0].has_min = false;
-    const MetricStatistics &upper = computeStatistics(one_sided).metrics[0];
+    const FlowStatistics upper_statistics = computeStatistics(one_sided);
+    const MetricStatistics &upper = upper_statistics.metrics[0];
     REQUIRE(upper.cpk_valid);
     CHECK(upper.cpk == Catch::Approx((6.0 - 2.0) / (3.0 * 1.0)));
 }
