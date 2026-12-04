@@ -1520,6 +1520,148 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
             }
             ImGui::EndTable();
         }
+
+        if (m_result->monte_carlo.enabled) {
+            const FlowStatistics statistics = computeStatistics(*m_result);
+            ImGui::SeparatorText("Monte Carlo statistics");
+            if (statistics.has_yield)
+                ImGui::Text("Yield: %.2f%% (%zu of %zu rows passed)", statistics.yield * 100.0,
+                            statistics.passed_rows, statistics.rows_with_checks);
+            else
+                ImGui::TextUnformatted("Yield: unavailable (the flow has no checks).");
+
+            if (!statistics.metrics.empty() &&
+                ImGui::BeginTable("statistics", 13,
+                                  ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                                      ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit)) {
+                for (const char *column : {"Metric", "N", "Valid", "Mean", "SD", "Min", "Max", "P1",
+                                           "P5", "P50", "P95", "P99", "Yield", "Cpk"})
+                    ImGui::TableSetupColumn(column);
+                ImGui::TableHeadersRow();
+                for (const MetricStatistics &metric : statistics.metrics) {
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(metric.metric_ref.c_str());
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%zu", metric.count);
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%zu", metric.valid_count);
+                    for (double value : {metric.mean, metric.sd, metric.min, metric.max, metric.p1,
+                                         metric.p5, metric.p50, metric.p95, metric.p99}) {
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(formatValue(value).c_str());
+                    }
+                    ImGui::TableNextColumn();
+                    if (metric.has_yield)
+                        ImGui::Text("%.2f%%", metric.yield * 100.0);
+                    else
+                        ImGui::TextUnformatted("-");
+                    ImGui::TableNextColumn();
+                    if (metric.cpk_valid)
+                        ImGui::TextUnformatted(formatValue(metric.cpk).c_str());
+                    else
+                        ImGui::TextUnformatted("-");
+                }
+                ImGui::EndTable();
+            }
+
+            for (const MetricStatistics &metric : statistics.metrics) {
+                if (metric.valid_count == 0)
+                    continue;
+                const std::string header = "Histogram: " + metric.metric_ref;
+                if (!ImGui::CollapsingHeader(header.c_str()))
+                    continue;
+                const std::vector<HistogramBin> bins =
+                    metricHistogram(*m_result, metric.metric_ref, 20);
+                if (bins.empty())
+                    continue;
+                std::vector<double> centres;
+                std::vector<double> counts;
+                centres.reserve(bins.size());
+                counts.reserve(bins.size());
+                double width = 0.0;
+                for (const HistogramBin &bin : bins) {
+                    centres.push_back((bin.lower + bin.upper) * 0.5);
+                    counts.push_back(static_cast<double>(bin.count));
+                    width = bin.upper - bin.lower;
+                }
+                const std::string plot = "##histogram_" + metric.metric_ref;
+                if (ImPlot::BeginPlot(plot.c_str(), ImVec2(-1.0f, 140.0f))) {
+                    ImPlot::SetupAxes((metric.name + " (" + metric.unit + ")").c_str(), "Count");
+                    ImPlot::PlotBars("Count", centres.data(), counts.data(),
+                                     static_cast<int>(centres.size()),
+                                     width > 0.0 ? width * 0.8 : 1.0);
+                    ImPlot::EndPlot();
+                }
+            }
+
+            if (!statistics.metrics.empty() && !m_result->rows.empty()) {
+                const size_t condition_count = m_result->rows.front().conditions.size();
+                if (condition_count > 0) {
+                    ImGui::SeparatorText("Scatter");
+                    if (m_scatter_condition < 0 ||
+                        static_cast<size_t>(m_scatter_condition) >= condition_count)
+                        m_scatter_condition = 0;
+                    std::string condition_label =
+                        m_result->rows.front()
+                            .conditions[static_cast<size_t>(m_scatter_condition)]
+                            .path;
+                    if (ImGui::BeginCombo("Parameter", condition_label.c_str())) {
+                        for (size_t index = 0; index < condition_count; ++index) {
+                            const std::string label = m_result->rows.front().conditions[index].path;
+                            if (ImGui::Selectable(label.c_str(), static_cast<size_t>(
+                                                                     m_scatter_condition) == index))
+                                m_scatter_condition = static_cast<int>(index);
+                        }
+                        ImGui::EndCombo();
+                    }
+                    bool metric_known = false;
+                    for (const MetricStatistics &metric : statistics.metrics) {
+                        if (metric.metric_ref == m_scatter_metric)
+                            metric_known = true;
+                    }
+                    if (!metric_known)
+                        m_scatter_metric = statistics.metrics.front().metric_ref;
+                    ImGui::SameLine();
+                    if (ImGui::BeginCombo("Metric", m_scatter_metric.c_str())) {
+                        for (const MetricStatistics &metric : statistics.metrics) {
+                            if (ImGui::Selectable(metric.metric_ref.c_str(),
+                                                  metric.metric_ref == m_scatter_metric))
+                                m_scatter_metric = metric.metric_ref;
+                        }
+                        ImGui::EndCombo();
+                    }
+
+                    const std::vector<ScatterPoint> points = metricScatter(
+                        *m_result, static_cast<size_t>(m_scatter_condition), m_scatter_metric);
+                    std::vector<double> pass_x;
+                    std::vector<double> pass_y;
+                    std::vector<double> fail_x;
+                    std::vector<double> fail_y;
+                    for (const ScatterPoint &point : points) {
+                        if (!point.valid)
+                            continue;
+                        if (point.has_verdict && !point.passed) {
+                            fail_x.push_back(point.x);
+                            fail_y.push_back(point.y);
+                        } else {
+                            pass_x.push_back(point.x);
+                            pass_y.push_back(point.y);
+                        }
+                    }
+                    if (ImPlot::BeginPlot("##scatter", ImVec2(-1.0f, 180.0f))) {
+                        ImPlot::SetupAxes(condition_label.c_str(), m_scatter_metric.c_str());
+                        if (!pass_x.empty())
+                            ImPlot::PlotScatter("Pass", pass_x.data(), pass_y.data(),
+                                                static_cast<int>(pass_x.size()));
+                        if (!fail_x.empty())
+                            ImPlot::PlotScatter("Fail", fail_x.data(), fail_y.data(),
+                                                static_cast<int>(fail_x.size()));
+                        ImPlot::EndPlot();
+                    }
+                }
+            }
+        }
     }
 
     ImGui::End();
