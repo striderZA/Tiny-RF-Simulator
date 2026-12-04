@@ -1,5 +1,6 @@
 #include "flow_boundary.h"
 
+#include "flow_monte_carlo.h"
 #include "flow_runner.h"
 #include "rewire.h"
 
@@ -113,7 +114,7 @@ struct FlowRunSession::Impl {
     Impl(const FlowSpec &flow, std::span<IComponentEngine *const> live_components,
          const NodeGraphEngine &live_graph)
         : spec(flow), components(live_components.begin(), live_components.end()),
-          graph(&live_graph), counter(spec.conditions.size(), 0) {
+          graph(&live_graph) {
         std::string snapshot_error;
         if (!captureSnapshots(componentView(), snapshots, snapshot_error)) {
             outcome = {BoundaryStatus::SnapshotFailed, {}, std::move(snapshot_error)};
@@ -143,13 +144,18 @@ struct FlowRunSession::Impl {
                 row_count = 0;
                 break;
             }
-            if (row_count > std::numeric_limits<std::uint64_t>::max() / count) {
-                row_count = std::numeric_limits<std::uint64_t>::max();
-                break;
-            }
-            row_count *= count;
         }
+        std::string plan_error;
+        if (!buildFlowRows(spec, slot_kinds, &row_plan, &plan_error)) {
+            outcome.result.name = spec.name;
+            outcome.result.error.code = FlowErrorCode::InvalidMonteCarlo;
+            outcome.result.error.message = plan_error;
+            completeWithRestore();
+            return;
+        }
+        row_count = row_plan.size();
         outcome.result.name = spec.name;
+        outcome.result.monte_carlo = spec.monte_carlo;
     }
 
     std::span<IComponentEngine *const> componentView() const {
@@ -179,21 +185,13 @@ struct FlowRunSession::Impl {
         is_complete = true;
     }
 
-    void advanceCounter() {
-        for (std::size_t index = counter.size(); index > 0;) {
-            --index;
-            if (++counter[index] < spec.conditions[index].values.size())
-                return;
-            counter[index] = 0;
-        }
-    }
-
-    FlowSpec rowSpec() const {
+    FlowSpec rowSpec(std::size_t row_index) const {
         FlowSpec row{spec.version, spec.name, {}, spec.measure, spec.checks};
         row.conditions.reserve(spec.conditions.size());
         for (std::size_t index = 0; index < spec.conditions.size(); ++index) {
             Condition condition = spec.conditions[index];
-            condition.values = {condition.values[counter[index]]};
+            condition.distribution = Distribution{};
+            condition.values = {row_plan[row_index].values[index]};
             row.conditions.push_back(std::move(condition));
         }
         return row;
@@ -210,7 +208,7 @@ struct FlowRunSession::Impl {
         while (rows_completed < row_count && processed < max_rows) {
             FlowResult row_result;
             try {
-                row_result = RunFlow(rowSpec(), componentView(), *graph);
+                row_result = RunFlow(rowSpec(rows_completed), componentView(), *graph);
             } catch (const std::exception &error) {
                 execution_error = error.what();
                 break;
@@ -226,6 +224,7 @@ struct FlowRunSession::Impl {
                 execution_error = "flow produced no row";
                 break;
             }
+            row_result.rows.front().sample = row_plan[rows_completed].sample;
             outcome.result.rows.push_back(std::move(row_result.rows.front()));
             const std::string row_restore_error =
                 restoreSnapshots(snapshots, componentView(), *graph);
@@ -236,8 +235,6 @@ struct FlowRunSession::Impl {
             }
             ++rows_completed;
             ++processed;
-            if (rows_completed < row_count)
-                advanceCounter();
             if (rows_completed < row_count && std::chrono::steady_clock::now() - started >= budget)
                 break;
         }
@@ -284,7 +281,7 @@ struct FlowRunSession::Impl {
     const NodeGraphEngine *graph;
     std::vector<Snapshot> snapshots;
     BoundaryOutcome outcome;
-    std::vector<std::size_t> counter;
+    std::vector<FlowRowPlan> row_plan;
     std::uint64_t row_count = 1;
     std::uint64_t rows_completed = 0;
     bool is_complete = false;
