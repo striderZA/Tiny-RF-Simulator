@@ -264,6 +264,38 @@ TEST_CASE("design report requirements aggregate every output of a mode", "[desig
     CHECK(html.find("10.00 to 20.00 dB") != std::string::npos);
 }
 
+TEST_CASE("design report all-pass outputs aggregate to pass", "[design_report]") {
+    Fixture fixture;
+    ReceiverRequirementsMode mode;
+    mode.name = "HF receive";
+    mode.id = 7;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 100.0e6;
+    config.band_stop_Hz = 300.0e6;
+    config.gain = ReceiverGainLimits{5.0, 30.0};
+    mode.config = config;
+    fixture.requirements.modes.push_back(mode);
+
+    RfBudgetModeResult result;
+    result.mode_id = 7;
+    result.mode_name = "HF receive";
+    result.status = RfBudgetModeStatus::Budgeted;
+    for (int index = 0; index < 2; ++index) {
+        RfBudgetCascade cascade;
+        cascade.output = index == 0 ? "Main out" : "Aux out";
+        cascade.verdict.gain.status = ReceiverRequirementStatus::Pass;
+        cascade.verdict.gain.observed_min = index == 0 ? 10.0 : 20.0;
+        cascade.verdict.gain.observed_max = cascade.verdict.gain.observed_min;
+        cascade.verdict.overall = ReceiverRequirementStatus::Pass;
+        result.cascades.push_back(std::move(cascade));
+    }
+    fixture.evaluation.modes.push_back(std::move(result));
+
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    CHECK(html.find("HF receive <span class=\"status pass\">Pass</span>") != std::string::npos);
+    CHECK(html.find("10.00 to 20.00 dB") != std::string::npos);
+}
+
 TEST_CASE("design report CSV carries every table and escapes text", "[design_report]") {
     Fixture fixture = budgetFixture();
     fixture.evaluation.modes[0].mode_name = "HF, receive";

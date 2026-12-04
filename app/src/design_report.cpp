@@ -309,6 +309,16 @@ void mergeMetric(ReceiverMetricEvaluation &target, const ReceiverMetricEvaluatio
 // passing first output cannot hide a failing later one.
 ReceiverRequirementsEvaluation aggregateVerdict(const RfBudgetModeResult &mode) {
     ReceiverRequirementsEvaluation result;
+    // A default metric reads Incomplete, which outranks Pass. Start every
+    // metric at NotConfigured so a mode whose outputs all pass aggregates to
+    // Pass instead of Incomplete.
+    result.gain.status = ReceiverRequirementStatus::NotConfigured;
+    result.noise_figure.status = ReceiverRequirementStatus::NotConfigured;
+    result.output_power.status = ReceiverRequirementStatus::NotConfigured;
+    result.iip3.status = ReceiverRequirementStatus::NotConfigured;
+    result.snr.status = ReceiverRequirementStatus::NotConfigured;
+    result.oob_suppression.status = ReceiverRequirementStatus::NotConfigured;
+    result.overall = ReceiverRequirementStatus::NotConfigured;
     for (const RfBudgetCascade &cascade : mode.cascades) {
         const ReceiverRequirementsEvaluation &verdict = cascade.verdict;
         mergeMetric(result.gain, verdict.gain);
