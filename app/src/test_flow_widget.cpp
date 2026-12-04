@@ -904,12 +904,6 @@ bool TestFlowWidget::commitAuthoringForm() {
         setStatus(m_form_error);
         return false;
     }
-    std::vector<double> values;
-    if (!parseConditionValues(m_form_values, &values, &m_form_error)) {
-        setStatus(m_form_error);
-        return false;
-    }
-
     const std::optional<size_t> editing =
         m_form_edit_index >= 0 ? std::optional<size_t>(static_cast<size_t>(m_form_edit_index))
                                : std::nullopt;
@@ -929,6 +923,11 @@ bool TestFlowWidget::commitAuthoringForm() {
         m_form_error.clear();
         m_form_edit_index = -1;
         return true;
+    }
+    std::vector<double> values;
+    if (!parseConditionValues(m_form_values, &values, &m_form_error)) {
+        setStatus(m_form_error);
+        return false;
     }
     if (!placeCondition(editing, m_form_component, m_form_path, values, nullptr)) {
         // Also surface it beside the field: a form-level refusal belongs where the
@@ -1531,7 +1530,7 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                 ImGui::TextUnformatted("Yield: unavailable (the flow has no checks).");
 
             if (!statistics.metrics.empty() &&
-                ImGui::BeginTable("statistics", 13,
+                ImGui::BeginTable("statistics", 14,
                                   ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                                       ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit)) {
                 for (const char *column : {"Metric", "N", "Valid", "Mean", "SD", "Min", "Max", "P1",

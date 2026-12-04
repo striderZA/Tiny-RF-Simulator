@@ -2125,7 +2125,12 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     distribution.kind = DistributionKind::Gaussian;
     distribution.mean = -20.0;
     distribution.sigma = 1.0;
-    REQUIRE(widget.addDistributionCondition(generator.id(), "tones[0].power_dBm", distribution));
+    widget.setAuthoringComponent(generator.id());
+    REQUIRE(widget.setAuthoringPath("tones[0].power_dBm"));
+    REQUIRE(widget.setAuthoringDistribution(DistributionKind::Gaussian, "-20", "1", "", ""));
+    // The values field is empty for a distribution, so the form must not try to
+    // parse it as a value list.
+    REQUIRE(widget.commitAuthoringForm());
 
     const TestFlowWidget::FlowPreview state = widget.preview();
     REQUIRE(state.loaded);
