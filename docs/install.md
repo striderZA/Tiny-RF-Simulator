@@ -1,6 +1,10 @@
 # Install
 
-Tiny RF Simulator ships as release archives on the [GitHub Releases page](https://github.com/striderZA/Tiny-RF-Simulator/releases). Download the archive for your system from the newest release.
+Tiny RF Simulator ships as release archives on the [GitHub Releases page](https://github.com/striderZA/Tiny-RF-Simulator/releases). Download the archive for your system from the newest release. Every release also publishes a `SHA256SUMS` file you can use to check your download:
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+```
 
 | System | Archive | Contents |
 | --- | --- | --- |
