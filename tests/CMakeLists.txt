@@ -221,6 +221,12 @@ add_standalone_test(test_frequency_plan
     LIBS simulator::frequency_plan
 )
 
+# Phase noise: the UI-free L(f) mask, integration, jitter, SNR, and reciprocal mixing.
+add_standalone_test(test_phase_noise
+    SOURCES test_phase_noise.cpp
+    LIBS simulator::phase_noise
+)
+
 # Frequency Planner panel: a headless frame, the table, and the CSV export.
 add_standalone_test(test_frequency_plan_widget
     SOURCES test_frequency_plan_widget.cpp
