@@ -228,6 +228,12 @@ add_standalone_test(test_phase_noise
     LIBS simulator::phase_noise
 )
 
+# Filter synthesis: Butterworth, Chebyshev, and Bessel ladders, order selection, and S2P text.
+add_standalone_test(test_filter_synthesis
+    SOURCES test_filter_synthesis.cpp
+    LIBS simulator::filter_synthesis simulator::touchstone_parser
+)
+
 # Frequency Planner panel: a headless frame, the table, and the CSV export.
 add_standalone_test(test_frequency_plan_widget
     SOURCES test_frequency_plan_widget.cpp
@@ -397,6 +403,7 @@ add_standalone_test(test_component_library
             test_component_dispatch.cpp
             test_issue79_component_validation.cpp
             test_issue174_parameter_keys.cpp
+            test_filter_library_export.cpp
     LIBS simulator::app
 )
 # test_component_dispatch.cpp constructs RfSimulatorApp, which writes the shared exe-relative app.ini.
