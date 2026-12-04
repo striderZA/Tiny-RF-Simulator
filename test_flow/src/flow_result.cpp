@@ -1,4 +1,7 @@
 #include "flow_result.h"
+
+#include "flow_statistics.h"
+
 #include <cmath>
 
 namespace {
@@ -67,6 +70,8 @@ nlohmann::json FlowResult::toJson() const {
     nlohmann::json rows_json = nlohmann::json::array();
     for (const auto &row : rows) {
         nlohmann::json row_json;
+        if (monte_carlo.enabled)
+            row_json["sample"] = row.sample;
 
         nlohmann::json conditions_json = nlohmann::json::object();
         for (const auto &condition : row.conditions)
@@ -120,5 +125,18 @@ nlohmann::json FlowResult::toJson() const {
     }
     root["rows"] = rows_json;
     root["check_summary"] = {{"passed", checks_passed}, {"failed", checks_failed}};
+
+    // Monte Carlo results carry their settings and statistics; a corner-only
+    // flow's export stays byte-identical to the pre-Monte-Carlo shape.
+    if (monte_carlo.enabled) {
+        root["monte_carlo"] = {
+            {"samples", monte_carlo.samples},
+            {"seed", monte_carlo.seed},
+            {"sampling", monte_carlo.sampling == MonteCarloSampling::LatinHypercube
+                             ? "latin_hypercube"
+                             : "random"}};
+        if (ok)
+            root["statistics"] = statisticsToJson(computeStatistics(*this));
+    }
     return root;
 }
