@@ -1,4 +1,6 @@
 #include "signal_generator_engine.h"
+#include <cmath>
+#include <limits>
 #include <nlohmann/json.hpp>
 
 SignalGeneratorEngine::SignalGeneratorEngine(int id, NodeGraphEngine &graph)
@@ -49,11 +51,11 @@ void SignalGeneratorEngine::update(double) {
     }
 
     // Source-vs-added noise contract: with no RF input nothing can pass
-    // through, so noise_W stays zero and the k*T thermal floor this source
-    // emits is accounted entirely as self-added noise (noise_added_W). The
-    // numeric noise_total_W is unchanged (0 + k*T).
+    // through, so noise_W stays zero and the k*T_source thermal floor this
+    // source emits is accounted entirely as self-added noise (noise_added_W).
+    // The numeric noise_total_W is unchanged (0 + k*T_source).
     out.noise_W.assign(N, 0.0);
-    out.noise_added_W.assign(N, k * T);
+    out.noise_added_W.assign(N, k * m_noise_temperature_K);
 
     out.phase_deg.assign(N, 0.0);
 
@@ -73,7 +75,7 @@ nlohmann::json SignalGeneratorEngine::serialize() const {
         tones.push_back(
             {{"freq_Hz", t.freq_Hz}, {"power_dBm", t.power_dBm}, {"phase_deg", t.phase_deg}});
     }
-    return {{"tones", tones}, {"fs_Hz", m_fs_Hz}};
+    return {{"tones", tones}, {"fs_Hz", m_fs_Hz}, {"noise_temperature_K", m_noise_temperature_K}};
 }
 
 void SignalGeneratorEngine::deserialize(const nlohmann::json &j) {
@@ -85,7 +87,15 @@ void SignalGeneratorEngine::deserialize(const nlohmann::json &j) {
         }
     }
     m_fs_Hz = j.value("fs_Hz", 0.0);
+    const double noise_temperature = j.value("noise_temperature_K", T);
+    m_noise_temperature_K = noise_temperature > 0.0 ? noise_temperature : 0.0;
     m_dirty = true;
+}
+
+double SignalGeneratorEngine::noiseEnrDb() const {
+    if (!(m_noise_temperature_K > T))
+        return -std::numeric_limits<double>::infinity();
+    return 10.0 * std::log10(m_noise_temperature_K / T - 1.0);
 }
 
 std::string SignalGeneratorEngine::hoverSummary() const {

@@ -55,3 +55,37 @@ TEST_CASE("Generator noise contract survives tone edits and clean re-updates",
         REQUIRE(out.noise_total_W[i] == Approx(k * T).epsilon(1e-30));
     }
 }
+
+TEST_CASE("Generator noise temperature sets its emitted thermal floor", "[generator][noise]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(0, graph);
+    gen.setNoiseTemperatureK(600.0);
+    gen.update(0.0);
+
+    const auto &out = gen.node().outputs[0];
+    REQUIRE(!out.frequencies.empty());
+    for (size_t i = 0; i < out.frequencies.size(); ++i) {
+        REQUIRE(out.noise_W[i] == 0.0);
+        REQUIRE(out.noise_added_W[i] == Approx(k * 600.0).epsilon(1e-30));
+        REQUIRE(out.noise_total_W[i] == Approx(k * 600.0).epsilon(1e-30));
+    }
+    // 600 K is 290 K * (1 + ENR): ENR = 10*log10(600/290 - 1).
+    REQUIRE(gen.noiseEnrDb() == Approx(10.0 * std::log10(600.0 / T - 1.0)).margin(1e-9));
+    REQUIRE(gen.noiseTemperatureK() == Approx(600.0));
+}
+
+TEST_CASE("Generator noise temperature round-trips through serialize", "[generator][noise]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(0, graph);
+    gen.setNoiseTemperatureK(1200.0);
+
+    const auto saved = gen.serialize();
+    SignalGeneratorEngine restored(1, graph);
+    restored.deserialize(saved);
+    restored.update(0.0);
+
+    REQUIRE(restored.noiseTemperatureK() == Approx(1200.0));
+    const auto &out = restored.node().outputs[0];
+    REQUIRE(!out.frequencies.empty());
+    REQUIRE(out.noise_total_W[0] == Approx(k * 1200.0).epsilon(1e-30));
+}

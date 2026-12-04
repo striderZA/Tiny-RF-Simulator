@@ -644,6 +644,18 @@ void InspectorPanel::drawGeneratorProperties(SignalGeneratorEngine &engine, int 
         m_param_edited = true;
     }
 
+    ImGui::SeparatorText("Noise");
+    double noise_temperature = engine.noiseTemperatureK();
+    if (utils::inputDouble("Noise Temp (K)", noise_temperature, 10.0, 100.0, "%.0f", 0.0, 1e6)) {
+        engine.setNoiseTemperatureK(noise_temperature);
+        m_param_edited = true;
+    }
+    const double enr = engine.noiseEnrDb();
+    if (std::isfinite(enr))
+        ImGui::TextDisabled("ENR over 290 K: %.2f dB", enr);
+    else
+        ImGui::TextDisabled("ENR over 290 K: none (source at or below 290 K)");
+
     if (ImGui::BeginTable("gen_tones", 5, ImGuiTableFlags_Borders)) {
         ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, 30.0f);
         ImGui::TableSetupColumn("Frequency (MHz)");
