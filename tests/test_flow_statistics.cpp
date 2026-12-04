@@ -80,6 +80,18 @@ TEST_CASE("statistics: unreadable readings count but do not enter the moments", 
     CHECK(metric.sd == Catch::Approx(std::sqrt(2.0)));
 }
 
+TEST_CASE("statistics: a valid -inf reading is counted but excluded from moments", "[statistics]") {
+    FlowResult result =
+        resultOf({rowWith(1.0), rowWith(3.0), rowWith(-std::numeric_limits<double>::infinity())});
+    const MetricStatistics &metric = computeStatistics(result).metrics[0];
+    CHECK(metric.count == 3);
+    CHECK(metric.valid_count == 2);
+    CHECK(std::isfinite(metric.mean));
+    CHECK(metric.mean == Catch::Approx(2.0));
+    CHECK(std::isfinite(metric.sd));
+    CHECK(std::isfinite(metric.p50));
+}
+
 TEST_CASE("statistics: yield counts rows whose check passed", "[statistics]") {
     FlowResult result =
         resultOf({rowWith(1.0, true, true, true), rowWith(2.0, true, true, true),
