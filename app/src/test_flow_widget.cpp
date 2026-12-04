@@ -373,11 +373,9 @@ size_t TestFlowWidget::saturatingMultiply(size_t left, size_t right) {
 }
 
 size_t TestFlowWidget::expectedRowCount(const FlowSpec &spec) {
-    // No conditions is a single measurement pass, not zero rows.
-    size_t rows = 1;
-    for (const Condition &condition : spec.conditions)
-        rows = saturatingMultiply(rows, condition.values.size());
-    return rows;
+    const std::uint64_t rows = flowRowCount(spec);
+    return static_cast<size_t>(std::min<std::uint64_t>(
+        rows, static_cast<std::uint64_t>(std::numeric_limits<size_t>::max())));
 }
 
 // ---------------------------------------------------------------------------
@@ -486,6 +484,11 @@ void TestFlowWidget::setAuthoringComponent(int component) {
     m_form_component = component;
     m_form_path.clear();
     m_form_values.clear();
+    m_form_distribution = DistributionKind::None;
+    m_form_dist_mean.clear();
+    m_form_dist_sigma.clear();
+    m_form_dist_min.clear();
+    m_form_dist_max.clear();
     m_form_error.clear();
 }
 
@@ -542,7 +545,49 @@ bool TestFlowWidget::beginEditingCondition(size_t index) {
     // The row's own values win over the seed setAuthoringPath() just took from the
     // circuit: editing starts from what the flow says.
     m_form_values = formatConditionValues(condition.values);
+    if (condition.sampled()) {
+        m_form_distribution = condition.distribution.kind;
+        m_form_dist_mean = condition.distribution.kind == DistributionKind::Uniform
+                               ? std::string()
+                               : formatConditionValues({condition.distribution.mean});
+        m_form_dist_sigma = condition.distribution.kind == DistributionKind::Uniform
+                                ? std::string()
+                                : formatConditionValues({condition.distribution.sigma});
+        m_form_dist_min = condition.distribution.has_min
+                              ? formatConditionValues({condition.distribution.min})
+                              : std::string();
+        m_form_dist_max = condition.distribution.has_max
+                              ? formatConditionValues({condition.distribution.max})
+                              : std::string();
+    } else {
+        m_form_distribution = DistributionKind::None;
+        m_form_dist_mean.clear();
+        m_form_dist_sigma.clear();
+        m_form_dist_min.clear();
+        m_form_dist_max.clear();
+    }
     m_form_edit_index = static_cast<int>(index);
+    m_form_error.clear();
+    return true;
+}
+
+bool TestFlowWidget::setAuthoringDistribution(DistributionKind kind, const std::string &mean_text,
+                                              const std::string &sigma_text,
+                                              const std::string &min_text,
+                                              const std::string &max_text) {
+    m_form_distribution = kind;
+    m_form_dist_mean = mean_text;
+    m_form_dist_sigma = sigma_text;
+    m_form_dist_min = min_text;
+    m_form_dist_max = max_text;
+    if (kind == DistributionKind::None) {
+        m_form_error.clear();
+        return true;
+    }
+    Distribution parsed;
+    if (!parseDistributionTexts(kind, mean_text, sigma_text, min_text, max_text, &parsed,
+                                &m_form_error))
+        return false;
     m_form_error.clear();
     return true;
 }
@@ -560,13 +605,21 @@ bool TestFlowWidget::placeCondition(std::optional<size_t> editing, int component
         setStatus("A condition needs at least one value.");
         return false;
     }
+    if (sampled && !distribution->active()) {
+        setStatus("A distribution condition needs a type.");
+        return false;
+    }
 
     // The candidate is checked by the harness's own pre-flight, on its own, so a
     // refusal here is exactly the verdict Run would reach later — same rule, same
     // wording — and a value the slot cannot take is caught at the edit instead of
     // being authored into a flow that cannot run.
     FlowSpec candidate;
-    candidate.conditions.push_back(Condition{component, path, values});
+    candidate.monte_carlo = spec().monte_carlo;
+    Condition condition{component, path, sampled ? std::vector<double>{} : values};
+    if (sampled)
+        condition.distribution = *distribution;
+    candidate.conditions.push_back(std::move(condition));
     const std::vector<FlowError> issues = ValidateFlow(candidate, m_components.all());
     if (!issues.empty()) {
         setStatus(issues.front().message);
@@ -591,21 +644,31 @@ bool TestFlowWidget::placeCondition(std::optional<size_t> editing, int component
     }
 
     FlowSpec &draft = mutableDraft();
+    Condition placed{component, path, sampled ? std::vector<double>{} : values};
+    if (sampled)
+        placed.distribution = *distribution;
     const bool updating = editing.has_value() && *editing < draft.conditions.size();
     if (updating)
-        draft.conditions[*editing] = Condition{component, path, values};
+        draft.conditions[*editing] = std::move(placed);
     else
-        draft.conditions.push_back(Condition{component, path, values});
+        draft.conditions.push_back(std::move(placed));
 
+    std::string detail = sampled ? " (" + formatDistribution(*distribution) + ")."
+                                 : " (" + std::to_string(values.size()) +
+                                       (values.size() == 1 ? " value)." : " values).");
     setStatus((updating ? "Condition updated: " : "Condition added: ") + std::to_string(component) +
-              " " + path + " (" + std::to_string(values.size()) +
-              (values.size() == 1 ? " value)." : " values)."));
+              " " + path + detail);
     return true;
 }
 
 bool TestFlowWidget::addCondition(int component, const std::string &path,
                                   const std::vector<double> &values) {
-    return placeCondition(std::nullopt, component, path, values);
+    return placeCondition(std::nullopt, component, path, values, nullptr);
+}
+
+bool TestFlowWidget::addDistributionCondition(int component, const std::string &path,
+                                              const Distribution &distribution) {
+    return placeCondition(std::nullopt, component, path, {}, &distribution);
 }
 
 bool TestFlowWidget::updateCondition(size_t index, int component, const std::string &path,
@@ -614,7 +677,17 @@ bool TestFlowWidget::updateCondition(size_t index, int component, const std::str
         setStatus("No such condition to update.");
         return false;
     }
-    return placeCondition(index, component, path, values);
+    return placeCondition(index, component, path, values, nullptr);
+}
+
+bool TestFlowWidget::updateDistributionCondition(size_t index, int component,
+                                                 const std::string &path,
+                                                 const Distribution &distribution) {
+    if (index >= spec().conditions.size()) {
+        setStatus("No such condition to update.");
+        return false;
+    }
+    return placeCondition(index, component, path, {}, &distribution);
 }
 
 bool TestFlowWidget::removeCondition(size_t index) {
@@ -802,7 +875,24 @@ bool TestFlowWidget::commitAuthoringForm() {
     const std::optional<size_t> editing =
         m_form_edit_index >= 0 ? std::optional<size_t>(static_cast<size_t>(m_form_edit_index))
                                : std::nullopt;
-    if (!placeCondition(editing, m_form_component, m_form_path, values)) {
+    if (m_form_distribution != DistributionKind::None) {
+        Distribution distribution;
+        std::string error;
+        if (!parseDistributionTexts(m_form_distribution, m_form_dist_mean, m_form_dist_sigma,
+                                    m_form_dist_min, m_form_dist_max, &distribution, &error)) {
+            m_form_error = error;
+            setStatus(error);
+            return false;
+        }
+        if (!placeCondition(editing, m_form_component, m_form_path, {}, &distribution)) {
+            m_form_error = m_status;
+            return false;
+        }
+        m_form_error.clear();
+        m_form_edit_index = -1;
+        return true;
+    }
+    if (!placeCondition(editing, m_form_component, m_form_path, values, nullptr)) {
         // Also surface it beside the field: a form-level refusal belongs where the
         // author is looking, and the status line carries the same wording.
         m_form_error = m_status;
