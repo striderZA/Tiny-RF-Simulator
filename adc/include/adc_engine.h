@@ -1,8 +1,11 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <limits>
 
+#include "common.h"
 #include "component_engine_base.h"
 #include "node_graph_engine.h"
 #include "signal_node.h"
@@ -60,9 +63,101 @@ class AdcEngine : public ComponentEngineBase {
         }
     }
 
+    // ---- Non-ideality parameters ----
+    // Full-scale input sine power. A tone above it is clamped and reported as clipped.
+    double fullScale_dBm() const { return m_full_scale_dBm; }
+    void setFullScale_dBm(double full_scale_dBm) {
+        const double clamped = std::clamp(full_scale_dBm, -30.0, 60.0);
+        if (clamped != m_full_scale_dBm) {
+            m_full_scale_dBm = clamped;
+            m_dirty = true;
+        }
+    }
+    // Resolution bits; 0 disables the derived quantization noise.
+    int bits() const { return m_bits; }
+    void setBits(int bits) {
+        const int clamped = std::clamp(bits, 0, 32);
+        if (clamped != m_bits) {
+            m_bits = clamped;
+            m_dirty = true;
+        }
+    }
+    // Effective number of bits; positive overrides `bits` for the quantization noise.
+    double enob() const { return m_enob; }
+    void setEnob(double enob) {
+        const double clamped = std::clamp(enob, 0.0, 32.0);
+        if (clamped != m_enob) {
+            m_enob = clamped;
+            m_dirty = true;
+        }
+    }
+    // RMS aperture jitter in femtoseconds; 0 disables the jitter noise.
+    double apertureJitter_fs() const { return m_aperture_jitter_fs; }
+    void setApertureJitter_fs(double jitter_fs) {
+        const double clamped = std::clamp(jitter_fs, 0.0, 1e6);
+        if (clamped != m_aperture_jitter_fs) {
+            m_aperture_jitter_fs = clamped;
+            m_dirty = true;
+        }
+    }
+    // Worst harmonic spur level below the fundamental; 0 disables spur generation.
+    double sfdr_dBc() const { return m_sfdr_dBc; }
+    void setSfdr_dBc(double sfdr_dBc) {
+        const double clamped = std::clamp(sfdr_dBc, 0.0, 200.0);
+        if (clamped != m_sfdr_dBc) {
+            m_sfdr_dBc = clamped;
+            m_dirty = true;
+        }
+    }
+    // Harmonic order of the SFDR spur: 2 (second), 3, 4 or 5.
+    int spurOrder() const { return m_spur_order; }
+    void setSpurOrder(int order) {
+        const int clamped = std::clamp(order, 2, 5);
+        if (clamped != m_spur_order) {
+            m_spur_order = clamped;
+            m_dirty = true;
+        }
+    }
+
+    // ---- Derived readouts ----
+    // Positive ENOB when set, otherwise the resolution bits; 0 means quantization is off.
+    double effectiveBits() const { return m_enob > 0.0 ? m_enob : static_cast<double>(m_bits); }
+    // Ideal quantization SNR, 6.02*ENOB + 1.76 dB; +infinity when quantization is off.
+    double idealSnr_dB() const {
+        const double effective = effectiveBits();
+        if (!(effective > 0.0))
+            return std::numeric_limits<double>::infinity();
+        return 6.02 * effective + 1.76;
+    }
+    // Aperture-jitter SNR limit at one input frequency; +infinity without jitter.
+    double jitterLimitedSnr_dB(double input_Hz) const {
+        return apertureJitterSnr_dB(input_Hz, m_aperture_jitter_fs * 1e-15);
+    }
+    // True when the last update clamped an input tone above full scale.
+    bool clipped() const { return m_last_clipped; }
+    // Strongest input tone before clamping, and its full-scale backoff; NaN when no tone.
+    double inputLevel_dBm() const { return m_last_input_dBm; }
+    double inputFrequency_Hz() const { return m_last_input_Hz; }
+    double inputBackoff_dB() const {
+        if (!std::isfinite(m_last_input_dBm))
+            return std::numeric_limits<double>::quiet_NaN();
+        return m_full_scale_dBm - m_last_input_dBm;
+    }
+
   private:
     double m_fs_Hz = 1e9;
     double m_nsd_dBm_per_Hz = -155.0;
     int m_decimation = 2;
     double m_nco_fs_fraction = 0.25;
+
+    double m_full_scale_dBm = 10.0;
+    int m_bits = 0;
+    double m_enob = 0.0;
+    double m_aperture_jitter_fs = 0.0;
+    double m_sfdr_dBc = 0.0;
+    int m_spur_order = 2;
+
+    bool m_last_clipped = false;
+    double m_last_input_dBm = std::numeric_limits<double>::quiet_NaN();
+    double m_last_input_Hz = std::numeric_limits<double>::quiet_NaN();
 };
