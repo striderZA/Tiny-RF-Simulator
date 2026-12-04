@@ -203,6 +203,8 @@ add_standalone_test(test_flow_harness
     SOURCES test_flow_boundary.cpp
             test_flow_monte_carlo.cpp
             test_flow_monte_carlo_rows.cpp
+            test_flow_monte_carlo_schema.cpp
+            test_flow_monte_carlo_schema_author.cpp
             test_issue87_flow.cpp
             test_issue130_flow_indices.cpp
     LIBS simulator::test_flow simulator::editor_services common
