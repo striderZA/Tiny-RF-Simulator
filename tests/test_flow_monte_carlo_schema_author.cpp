@@ -126,4 +126,14 @@ TEST_CASE("monte carlo schema: ValidateFlow resolves a sampled path", "[monte_ca
     spec.monte_carlo.enabled = false;
     spec.monte_carlo.samples = 0;
     CHECK_FALSE(ValidateFlow(spec, components).empty());
+
+    // The pre-flight also refuses the flow-level shapes, so an in-memory spec
+    // cannot preview as runnable and then fail when the rows are built.
+    spec.monte_carlo = {true, 10, 1, MonteCarloSampling::Random};
+    spec.conditions[0].values = {1.0};
+    CHECK_FALSE(ValidateFlow(spec, components).empty());
+
+    spec.conditions[0].values.clear();
+    spec.monte_carlo.samples = 0;
+    CHECK_FALSE(ValidateFlow(spec, components).empty());
 }

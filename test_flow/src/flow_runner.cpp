@@ -409,6 +409,18 @@ std::vector<FlowError> ValidateFlow(const FlowSpec &spec,
                                     std::span<IComponentEngine *const> components) {
     std::vector<FlowError> issues;
 
+    // The flow-level shape is checked here too, so this pre-flight is the single
+    // verdict a caller can trust: an in-memory spec with values and a
+    // distribution on one condition, an out-of-range sample count, or a sampled
+    // condition without a monte_carlo section must not preview as runnable.
+    std::string monte_carlo_error;
+    if (!validateMonteCarlo(spec, &monte_carlo_error)) {
+        const FlowErrorCode code = monte_carlo_error.find("distribution") != std::string::npos
+                                       ? FlowErrorCode::InvalidDistribution
+                                       : FlowErrorCode::InvalidMonteCarlo;
+        issues.push_back({code, monte_carlo_error});
+    }
+
     for (const auto &condition : spec.conditions) {
         IComponentEngine *component = engineById(components, condition.component);
         if (!component) {
