@@ -7,6 +7,7 @@ The main window keeps the editing surfaces and instruments: the Node Editor, Pro
 ## Opening and closing
 
 - **View > Utility Space** opens and closes the second window. It also has a close button in its title bar.
+- On Windows (and other platforms with multi-viewport support) the window carries a native title bar and frame: minimize and maximize boxes, resize borders, and Windows snap (Win+Left, Win+Right, Win+Up). Its native close button closes the group. On a backend that cannot create separate OS windows (for example Wayland) the in-app title bar, move handle, and close button remain.
 - The utility panels hide with the group and return when it is reopened, keeping their dock layout. Opening any utility view from **View**, **Help > How to Use**, or **Tools > Extensions...** reopens the group if it was closed.
 - The group cannot be collapsed, so a panel reopened from its **View** item is always visible again. Panels you close with their **X** button reopen docked where they were.
 

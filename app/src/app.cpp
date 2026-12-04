@@ -2527,16 +2527,27 @@ void RfSimulatorApp::drawUtilitySpace() {
     // NoAutoMerge keeps the host in its own platform viewport even when it
     // overlaps the main viewport. NoDocking keeps it out of the main
     // dockspace, so it is always a separate OS window rather than a pane.
+    const bool viewports_on = (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0;
     ImGuiWindowClass window_class;
     window_class.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge;
+    // Clear NoDecoration so a platform viewport gets the native title bar,
+    // resize borders, minimize/maximize boxes and Windows snap. It only
+    // affects a viewport that exists, so the fallback path is unchanged.
+    window_class.ViewportFlagsOverrideClear = ImGuiViewportFlags_NoDecoration;
     window_class.ParentViewportId = 0; // top-level: do not parent it to the main window
     ImGui::SetNextWindowClass(&window_class);
     ImGui::SetNextWindowPos(pos, ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(kUtilitySpaceDefaultSize, ImGuiCond_FirstUseEver);
-    // The close button is mirrored by View > Utility Space. NoCollapse keeps
-    // docked views from vanishing behind a collapsed title bar.
-    if (ImGui::Begin(kUtilitySpaceTitle, &m_show_utility_space,
-                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
+    // With a native OS title bar present, drop the ImGui one so the host does
+    // not show two. Without viewports (for example Wayland) the ImGui title
+    // bar is the only title, move handle and close button, so keep it.
+    // NoCollapse keeps docked views from vanishing behind a collapsed title
+    // bar; the native close button clears m_show_utility_space through the
+    // platform close request, mirrored by View > Utility Space.
+    ImGuiWindowFlags host_flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking;
+    if (viewports_on)
+        host_flags |= ImGuiWindowFlags_NoTitleBar;
+    if (ImGui::Begin(kUtilitySpaceTitle, &m_show_utility_space, host_flags)) {
         const ImGuiID utility_root = ImGui::GetID(kUtilityDockSpaceId);
         ImGui::DockSpace(utility_root);
         // Once per process: dock every never-placed utility view into the

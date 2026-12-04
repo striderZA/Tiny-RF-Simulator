@@ -23,6 +23,11 @@
 - **Frequency Planner checks an LO/IF plan before the chain is built** — a new **View > Frequency Planner** panel reports the wanted IF, the image, the half-IF response, and every `m·LO ± n·RF` product up to an order limit. Enter the RF band, LO, side, IF centre and bandwidth, then read the response table, the spurious-response and product charts, and whether any non-wanted response lands inside both the RF band and the IF passband. **Two conversions** chains a second conversion and reports the paths that reach the final IF. **Export CSV...** writes the table. The planner is a calculator: it does not change the circuit, the project, or any simulation engine, and its inputs are view state.
 
 - **Test Flows judge a result, not just record it** — the flow harness gains four metrics: `integrated_power_dBm` (tones and noise inside an optional inclusive band), `in_band_noise_dBm` (noise only), `peak_to_noise_dB` (strongest in-band tone over in-band noise), and `snr_dB` (strongest tone over the whole grid's integrated noise). `integrated_power_dBm`, `in_band_noise_dBm`, and `peak_to_noise_dB` accept `band_start_Hz`/`band_stop_Hz`. A new optional top-level `checks` array sets a `min`, a `max`, or both on a measurement named by `component:port:metric`; every row then carries a pass/fail verdict, the first failed check, and the exported JSON gains `check_summary`. A value exactly on a limit passes, an unreadable metric fails. The panel authors bands and checks, shows per-row **Pass/Fail** with a `Checks: n passed / m failed` summary, and `test_flow_run` returns the same verdicts. Existing flows without checks load and run unchanged.
+
+### Changed
+
+- **Utility Space is a native window** — on Windows (and other platforms with multi-viewport support) the Utility Space group now has a native OS title bar, resize borders, minimize and maximize boxes, responds to Windows snap (Win+Left, Win+Right, Win+Up), and its native close button closes the group, which **View > Utility Space** reopens. Its panels still dock, float, and move between the two windows. On a backend that cannot create separate OS windows (for example Wayland) the in-app title bar, move handle, and close button remain.
+
 ## [0.33.3] - 2026-12-03
 
 ### Added

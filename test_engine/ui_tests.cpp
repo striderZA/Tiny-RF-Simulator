@@ -4969,6 +4969,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(space->Active);
         IM_CHECK((space->WindowClass.ViewportFlagsOverrideSet & ImGuiViewportFlags_NoAutoMerge) !=
                  0);
+        IM_CHECK(
+            (space->WindowClass.ViewportFlagsOverrideClear & ImGuiViewportFlags_NoDecoration) != 0);
+        IM_CHECK(space->WindowClass.ParentViewportId == 0);
         IM_CHECK(space->DockNode == nullptr);
         IM_CHECK(space->DockIsActive == false);
         IM_CHECK((space->Flags & ImGuiWindowFlags_NoDocking) != 0);
@@ -4978,8 +4981,13 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
             IM_CHECK(space->Viewport != ImGui::GetMainViewport());
             IM_CHECK(space->ViewportOwned);
+            // The native OS title bar replaces the ImGui one, so no double bar.
+            IM_CHECK((space->Flags & ImGuiWindowFlags_NoTitleBar) != 0);
         } else {
             IM_CHECK(space->Viewport == ImGui::GetMainViewport());
+            // Without a platform viewport the ImGui title bar, move handle and
+            // close button must remain.
+            IM_CHECK((space->Flags & ImGuiWindowFlags_NoTitleBar) == 0);
         }
     };
 

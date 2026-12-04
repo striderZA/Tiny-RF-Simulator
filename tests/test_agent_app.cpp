@@ -331,6 +331,13 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
     CHECK(space->Viewport == ImGui::GetMainViewport());
     CHECK(space->DockNode == nullptr);
     CHECK((space->Flags & ImGuiWindowFlags_NoDocking) != 0);
+    // The host always asks for a decorated platform viewport; with no
+    // platform viewport the ImGui title bar, move handle and close button
+    // stay, so NoTitleBar must not be set here.
+    CHECK((space->WindowClass.ViewportFlagsOverrideSet & ImGuiViewportFlags_NoAutoMerge) != 0);
+    CHECK((space->WindowClass.ViewportFlagsOverrideClear & ImGuiViewportFlags_NoDecoration) != 0);
+    CHECK(space->WindowClass.ParentViewportId == 0);
+    CHECK((space->Flags & ImGuiWindowFlags_NoTitleBar) == 0);
     ImGuiWindow *help = ImGui::FindWindowByName("How to Use");
     REQUIRE(help != nullptr);
     CHECK(help->Active);
