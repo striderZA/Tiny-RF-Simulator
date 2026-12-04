@@ -11,7 +11,7 @@ hold no external assets, so the HTML opens in any browser and prints as-is.
 
 The report is a snapshot of the project **as evaluated at export time**. It is not project data,
 does not mark the project dirty, and does not undo. Markers, hidden traces, and other view state
-are not included, so the same project produces the same report.
+are not included, so the report reflects the evaluated project rather than the view.
 
 ## What the report contains
 
