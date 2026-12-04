@@ -196,6 +196,34 @@ const RfBudgetModeResult &modeById(const RfBudgetEvaluation &evaluation, std::ui
     return missing;
 }
 
+const RfBudgetStageResult *findStage(const RfBudgetCascade &cascade, std::string_view name) {
+    for (const RfBudgetStageResult &stage : cascade.stages) {
+        if (stage.stage == name)
+            return &stage;
+    }
+    return nullptr;
+}
+
+// Standard Friis noise factor over the given stage gains and NFs in dB.
+double friisNoiseFigure_dB(const std::vector<double> &gains_dB, const std::vector<double> &nfs_dB) {
+    double f_total = 0.0;
+    double gain_before = 1.0;
+    for (std::size_t i = 0; i < gains_dB.size(); ++i) {
+        const double f_stage = std::pow(10.0, nfs_dB[i] / 10.0);
+        f_total += (f_stage - (i == 0 ? 0.0 : 1.0)) / gain_before;
+        gain_before *= std::pow(10.0, gains_dB[i] / 10.0);
+    }
+    return 10.0 * std::log10(f_total);
+}
+
+ReceiverRequirementsConfig bandConfigAt(double start_Hz, double stop_Hz) {
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = start_Hz;
+    config.band_stop_Hz = stop_Hz;
+    config.measurement_conditions.input_level_dBm = -30.0;
+    return config;
+}
+
 } // namespace
 
 TEST_CASE("Friis, IIP3, level, and headroom for an amplifier then an attenuator",
@@ -528,6 +556,145 @@ TEST_CASE("splitter feeds every output", "[rf_budget][cascade]") {
     CHECK(stageNames(mode.cascades[0]) == std::vector<std::string>{"SPLIT", "A1"});
     CHECK(mode.cascades[1].output == "RX2");
     CHECK(stageNames(mode.cascades[1]) == std::vector<std::string>{"SPLIT", "A2"});
+}
+
+TEST_CASE("a superheterodyne chain matches Friis at the IF", "[rf_budget][cascade][mixer]") {
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(
+        idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+    budget.stages.push_back(idealStage(
+        "BPF", "filter", {{"filter_type", 2}, {"fc_low_Hz", 0.5e9}, {"fc_high_Hz", 3.0e9}},
+        {fromStage("LNA")}));
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 2.5e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 10.0},
+                                        {"iip3_dBm", 15.0},
+                                        {"image_rejection_dB", 200.0},
+                                        {"sideband", 1}},
+                                       {fromStage("BPF")}));
+    budget.stages.push_back(
+        idealStage("IFA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromStage("MIX")}));
+    budget.outputs.push_back({"IF", "IFA", 0});
+    budget.modes.push_back(emptyRecord(1));
+
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirementSet(), library);
+    const auto &mode = modeById(evaluation, 1);
+    REQUIRE(mode.cascades.size() == 1);
+    const RfBudgetCascade &cascade = mode.cascades[0];
+    REQUIRE(cascade.stages.size() == 4);
+    CHECK(cascade.stages[0].plane == 0);
+    CHECK(cascade.stages[1].plane == 0);
+    CHECK(cascade.stages[2].plane == 0);
+    CHECK(cascade.stages[3].plane == 1);
+
+    const std::vector<double> gains{20.0, 0.0, -6.0, 20.0};
+    const std::vector<double> nfs{3.0, 0.0, 10.0, 3.0};
+    const double expected_nf = friisNoiseFigure_dB(gains, nfs);
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+        CHECK(cascade.stages.back().cumulative_gain_dB.values[i] == Approx(34.0).margin(kMargin));
+        CHECK(cascade.stages.back().cumulative_nf_dB.values[i] == Approx(expected_nf).margin(1e-9));
+    }
+
+    // The IF amplifier is evaluated on the converted plane, not the RF grid.
+    const RfBudgetStageResult *ifa = findStage(cascade, "IFA");
+    REQUIRE(ifa != nullptr);
+    CHECK(ifa->input_frequency_Hz.values[0] == Approx(1.5e9).margin(1.0));
+    CHECK(ifa->input_frequency_Hz.values.back() == Approx(0.5e9).margin(1.0));
+
+    // Image frequency and its (negligible) noise contribution.
+    const RfBudgetStageResult *mix = findStage(cascade, "MIX");
+    REQUIRE(mix != nullptr);
+    CHECK(mix->is_mixer);
+    CHECK(mix->image_frequency_Hz.values[0] == Approx(4.0e9).margin(1.0));
+    CHECK(mix->image_noise_dB.values[0] == Approx(3.0 - 200.0).margin(kMargin));
+    CHECK(mix->sideband == 1);
+}
+
+TEST_CASE("image rejection raises the image noise contribution by the IRR change",
+          "[rf_budget][cascade][mixer]") {
+    const auto budget_with_irr = [](double irr) {
+        RfBudget budget;
+        budget.point_count = 3;
+        budget.stages.push_back(
+            idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+        budget.stages.push_back(idealStage("MIX", "mixer",
+                                           {{"lo_freq_Hz", 2.5e9},
+                                            {"conv_gain_dB", -6.0},
+                                            {"nf_dB", 10.0},
+                                            {"image_rejection_dB", irr},
+                                            {"sideband", 1}},
+                                           {fromStage("LNA")}));
+        budget.outputs.push_back({"IF", "MIX", 0});
+        budget.modes.push_back(emptyRecord(1));
+        return budget;
+    };
+    ComponentLibrary library;
+    const RfBudgetEvaluation high =
+        evaluateRfBudget(budget_with_irr(30.0), requirementSet(), library);
+    const RfBudgetEvaluation low =
+        evaluateRfBudget(budget_with_irr(10.0), requirementSet(), library);
+    const auto &high_cascade = modeById(high, 1).cascades.at(0);
+    const auto &low_cascade = modeById(low, 1).cascades.at(0);
+    const RfBudgetStageResult *high_mix = findStage(high_cascade, "MIX");
+    const RfBudgetStageResult *low_mix = findStage(low_cascade, "MIX");
+    REQUIRE(high_mix != nullptr);
+    REQUIRE(low_mix != nullptr);
+
+    CHECK(high_mix->image_noise_dB.values[0] == Approx(3.0 - 30.0).margin(kMargin));
+    CHECK(low_mix->image_noise_dB.values[0] == Approx(3.0 - 10.0).margin(kMargin));
+    CHECK(low_mix->image_noise_dB.values[0] - high_mix->image_noise_dB.values[0] ==
+          Approx(20.0).margin(1e-9));
+    // Image rejection never changes the mixer's own noise figure.
+    CHECK(high_mix->nf_dB.values[0] == Approx(10.0).margin(kMargin));
+    CHECK(low_mix->nf_dB.values[0] == Approx(10.0).margin(kMargin));
+
+    // The Friis update with the image term: F = F_before*(1 + i) + (F_mixer - 1)/G_before.
+    const double f_before = std::pow(10.0, 3.0 / 10.0);
+    const double g_before = 100.0;
+    const double f_mixer = std::pow(10.0, 10.0 / 10.0);
+    const auto expected_nf = [&](double irr) {
+        const double image_scale = std::pow(10.0, -irr / 10.0);
+        return 10.0 * std::log10(f_before * (1.0 + image_scale) + (f_mixer - 1.0) / g_before);
+    };
+    CHECK(high_cascade.stages.back().cumulative_nf_dB.values[0] ==
+          Approx(expected_nf(30.0)).margin(1e-9));
+    CHECK(low_cascade.stages.back().cumulative_nf_dB.values[0] ==
+          Approx(expected_nf(10.0)).margin(1e-9));
+
+    // The noise-figure shares still sum to the whole path.
+    double share_sum = 0.0;
+    for (const RfBudgetStageResult &stage : low_cascade.stages)
+        share_sum += stage.nf_share_percent.values[0];
+    CHECK(share_sum == Approx(100.0).margin(1e-6));
+}
+
+TEST_CASE("a first-stage mixer with no image rejection adds the source image term",
+          "[rf_budget][cascade][mixer]") {
+    RfBudget budget;
+    budget.point_count = 3;
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 2.5e9},
+                                        {"conv_gain_dB", 0.0},
+                                        {"nf_dB", 0.0},
+                                        {"image_rejection_dB", 0.0},
+                                        {"sideband", 1}},
+                                       {fromInput()}));
+    budget.outputs.push_back({"IF", "MIX", 0});
+    budget.modes.push_back(emptyRecord(1));
+
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirementSet(), library);
+    const auto &cascade = modeById(evaluation, 1).cascades.at(0);
+    // F_total = F_mixer + 1 with a noiseless mixer: the classic 3.01 dB double-sideband reading.
+    const double expected = 10.0 * std::log10(2.0);
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i)
+        CHECK(cascade.stages.back().cumulative_nf_dB.values[i] == Approx(expected).margin(1e-9));
+    const RfBudgetStageResult *mix = findStage(cascade, "MIX");
+    REQUIRE(mix != nullptr);
+    CHECK(mix->image_noise_dB.values[0] == Approx(0.0).margin(1e-9));
 }
 
 TEST_CASE("switched bank follows the selected 2:1 input", "[rf_budget][cascade]") {
