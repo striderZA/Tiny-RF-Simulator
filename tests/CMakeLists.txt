@@ -378,6 +378,12 @@ add_standalone_test(test_sparameter_viewer
          simulator::node_graph_engine
 )
 
+# Shared phase-unwrap, group-delay, and flatness math (common/group_delay.h).
+add_standalone_test(test_group_delay
+    SOURCES test_group_delay.cpp
+    LIBS common
+)
+
 # Headless-frame coverage of the Spectrum Analyzer level fields (Ref and Min level) and the
 # plot legend's stable trace identity.
 add_standalone_test(test_spectrum_analyzer_app
