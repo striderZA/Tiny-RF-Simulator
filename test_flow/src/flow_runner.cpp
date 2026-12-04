@@ -204,8 +204,59 @@ FlowLoadResult LoadFlowFile(const std::string &path) {
             } else {
                 if (!cj["distribution"].is_string())
                     return fail(FlowErrorCode::BadFieldType,
-                                where + ".values must contain only numbers");
-                condition.values.push_back(vj.get<double>());
+                                where + ".distribution must be a string");
+                const std::string name = cj["distribution"].get<std::string>();
+                if (name == "uniform")
+                    condition.distribution.kind = DistributionKind::Uniform;
+                else if (name == "gaussian")
+                    condition.distribution.kind = DistributionKind::Gaussian;
+                else if (name == "log_normal")
+                    condition.distribution.kind = DistributionKind::LogNormal;
+                else
+                    return fail(FlowErrorCode::InvalidDistribution,
+                                where + ".distribution must be 'uniform', 'gaussian' or "
+                                        "'log_normal'");
+
+                const auto read_number = [&](const char *key, double &out) -> bool {
+                    if (!cj.contains(key))
+                        return false;
+                    if (!cj[key].is_number())
+                        return false;
+                    out = cj[key].get<double>();
+                    return std::isfinite(out);
+                };
+                const bool uniform = condition.distribution.kind == DistributionKind::Uniform;
+                if (uniform) {
+                    if (!read_number("min", condition.distribution.min) ||
+                        !read_number("max", condition.distribution.max))
+                        return fail(FlowErrorCode::InvalidDistribution,
+                                    where +
+                                        ": a uniform distribution needs finite 'min' and 'max'");
+                    condition.distribution.has_min = true;
+                    condition.distribution.has_max = true;
+                } else {
+                    if (!read_number("mean", condition.distribution.mean) ||
+                        !read_number("sigma", condition.distribution.sigma))
+                        return fail(FlowErrorCode::InvalidDistribution,
+                                    where + ": a " + name +
+                                        " distribution needs finite 'mean' and 'sigma'");
+                    if (cj.contains("min") && !cj["min"].is_null()) {
+                        if (!read_number("min", condition.distribution.min))
+                            return fail(FlowErrorCode::InvalidDistribution,
+                                        where + ".min must be a finite number");
+                        condition.distribution.has_min = true;
+                    }
+                    if (cj.contains("max") && !cj["max"].is_null()) {
+                        if (!read_number("max", condition.distribution.max))
+                            return fail(FlowErrorCode::InvalidDistribution,
+                                        where + ".max must be a finite number");
+                        condition.distribution.has_max = true;
+                    }
+                }
+                std::string distribution_error;
+                if (!validateDistribution(condition.distribution, &distribution_error))
+                    return fail(FlowErrorCode::InvalidDistribution,
+                                where + ": " + distribution_error);
             }
             for (const auto &existing : out.spec.conditions) {
                 if (existing.component == condition.component && existing.path == condition.path)
