@@ -9,8 +9,9 @@
 #include <vector>
 
 // One measurement's statistics over a run's rows. A statistic is absent when it
-// has no meaning for that run: `valid_count == 0` leaves the moments at zero,
-// and a metric with no check has `has_yield == false` and `cpk_valid == false`.
+// has no meaning for that run: `valid_count == 0` leaves the moments NaN (JSON
+// null), and a metric with no check has `has_yield == false` and
+// `cpk_valid == false`.
 struct MetricStatistics {
     std::string metric_ref;
     std::string name;
