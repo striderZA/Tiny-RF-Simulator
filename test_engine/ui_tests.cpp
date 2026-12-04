@@ -4996,23 +4996,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     // p_open, which is the same m_show_utility_space flag that View > Utility
     // Space reads and writes.
     t = IM_REGISTER_TEST(e, "rf_simulator", "utility_space_native_close_hides_the_group");
-    // UpdatePlatformWindows() clears request flags at the end of every frame,
-    // so the flag must be raised after NewFrame and before the app's Begin —
-    // the same point where the GLFW backend's close callback runs. The test
-    // engine's GuiFunc runs exactly there; TestFunc (which runs after the
-    // app's draw) only arms the request for the next frame.
-    static bool request_close = false;
-    t->GuiFunc = [](ImGuiTestContext *) {
-        if (!request_close)
-            return;
-        request_close = false;
-        ImGuiWindow *space = ImGui::FindWindowByName("Utility Space");
-        if (space != nullptr && space->Viewport != nullptr &&
-            space->Viewport != ImGui::GetMainViewport())
-            space->Viewport->PlatformRequestClose = true;
-    };
     t->TestFunc = [](ImGuiTestContext *ctx) {
-        request_close = false;
         ensureUtilitySpaceVisible(ctx);
         ctx->Yield(2);
         ImGuiWindow *space = ImGui::FindWindowByName("Utility Space");
@@ -5026,7 +5010,12 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             space->Viewport == nullptr || space->Viewport == ImGui::GetMainViewport())
             return;
         IM_CHECK(space->ViewportOwned);
-        request_close = true;
+        // The engine queues this request and raises the flag before the next
+        // NewFrame, so Begin reads it exactly as it reads the backend's close
+        // callback. Setting the flag here directly would not work: TestFunc
+        // runs after the app's draw, and UpdatePlatformWindows() clears
+        // request flags at the end of every frame.
+        ctx->ViewportPlatform_CloseWindow(space->Viewport);
         waitForUi(ctx, [] { return !s_app->m_show_utility_space; });
         IM_CHECK(!s_app->m_show_utility_space);
         ensureUtilitySpaceVisible(ctx);
