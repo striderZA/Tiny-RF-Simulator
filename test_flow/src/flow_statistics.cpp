@@ -143,6 +143,18 @@ FlowStatistics computeStatistics(const FlowResult &result) {
             }
         }
 
+        if (statistics.valid_count == 0) {
+            statistics.mean = std::numeric_limits<double>::quiet_NaN();
+            statistics.sd = statistics.mean;
+            statistics.min = statistics.mean;
+            statistics.max = statistics.mean;
+            statistics.p1 = statistics.mean;
+            statistics.p5 = statistics.mean;
+            statistics.p50 = statistics.mean;
+            statistics.p95 = statistics.mean;
+            statistics.p99 = statistics.mean;
+        }
+
         if (statistics.checked_rows > 0) {
             statistics.has_yield = true;
             statistics.yield = static_cast<double>(statistics.passed_rows) /

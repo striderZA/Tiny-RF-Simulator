@@ -15,9 +15,9 @@ double normalizeConditionSample(double value, ConditionSlotKind kind) {
     case ConditionSlotKind::Float:
         return value;
     case ConditionSlotKind::Signed:
-        return std::round(value);
+        return std::clamp(std::round(value), -9.0e18, 9.0e18);
     case ConditionSlotKind::Unsigned:
-        return std::max(0.0, std::round(value));
+        return std::clamp(std::round(value), 0.0, 1.8e19);
     }
     return value;
 }

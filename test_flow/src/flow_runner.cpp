@@ -437,9 +437,22 @@ std::vector<FlowError> ValidateFlow(const FlowSpec &spec,
                 continue;
             }
             std::string distribution_error;
-            if (!validateDistribution(condition.distribution, &distribution_error))
+            if (!validateDistribution(condition.distribution, &distribution_error)) {
                 issues.push_back({FlowErrorCode::InvalidDistribution,
                                   conditionPathErrorPrefix(condition.path) + distribution_error});
+                continue;
+            }
+            if (kind != ConditionSlotKind::Float) {
+                const auto bound_fits = [&](bool has, double bound) {
+                    return !has || conditionSlotAccepts(kind, normalizeConditionSample(bound, kind),
+                                                        &error);
+                };
+                if (!bound_fits(condition.distribution.has_min, condition.distribution.min) ||
+                    !bound_fits(condition.distribution.has_max, condition.distribution.max)) {
+                    issues.push_back({FlowErrorCode::InvalidDistribution,
+                                      conditionPathErrorPrefix(condition.path) + error});
+                }
+            }
             continue;
         }
         for (double value : condition.values) {
