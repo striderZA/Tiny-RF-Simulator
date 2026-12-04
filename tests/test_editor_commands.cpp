@@ -1786,6 +1786,42 @@ TEST_CASE_METHOD(ImGuiFixture_test_editor_commands, "Undo restores an RF budget 
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Undo restores the Network Analyzer noise figure mode and source ENR",
+                 "[editor_commands][app][undo][network_analyzer]") {
+    RfSimulatorApp app;
+    app.testEditorCommands().clearHistory();
+
+    // An earlier record must survive: a later mode edit is the record undo removes first.
+    REQUIRE(app.testAddComponentAtPosition("amplifier", ImVec2(100.0f, 100.0f)) != nullptr);
+    REQUIRE(app.testEditorCommands().undoCount() == 1);
+    const std::size_t with_amplifier = app.testComponents().all().size();
+
+    NetworkAnalyzerEngine &na = app.testNetworkAnalyzerEngine();
+    REQUIRE(na.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::kT);
+    const double default_enr = na.sourceEnrDb();
+    na.setNoiseFigureMode(NetworkAnalyzerEngine::NoiseFigureMode::YFactor);
+    na.setSourceEnrDb(22.0);
+    app.testNoteWidgetEdit("Set analyzer points");
+    app.testFlushWidgetEdit();
+
+    REQUIRE(app.testEditorCommands().undoCount() == 2);
+    REQUIRE(app.testEditorCommands().undoLabel() == "Set analyzer points");
+    REQUIRE(app.testEditorCommands().undo());
+    REQUIRE(na.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::kT);
+    REQUIRE(na.sourceEnrDb() == default_enr);
+    REQUIRE(app.testComponents().all().size() == with_amplifier);
+
+    // The earlier add is the next record, not skipped by the mode change.
+    REQUIRE(app.testEditorCommands().undo());
+    REQUIRE(app.testComponents().all().size() == with_amplifier - 1);
+
+    REQUIRE(app.testEditorCommands().redo());
+    REQUIRE(app.testEditorCommands().redo());
+    REQUIRE(na.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor);
+    REQUIRE(na.sourceEnrDb() == 22.0);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
                  "Panning records nothing and undo after a pan restores grid positions",
                  "[editor_commands][app][undo]") {
     RfSimulatorApp app;
