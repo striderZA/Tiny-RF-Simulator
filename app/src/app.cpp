@@ -5,6 +5,7 @@
 #include "coax_cable_engine.h"
 #include "combiner_engine.h"
 #include "component_params.h"
+#include "design_report.h"
 #include "file_dialog_service.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -19,6 +20,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -68,6 +70,29 @@ static std::string appExeDir() {
     if (parent.empty())
         return std::filesystem::current_path().string();
     return parent.string();
+}
+
+// Local wall-clock time for the report header, so a reader knows when the
+// project was evaluated. Deterministic tests pass their own text instead.
+static std::string currentLocalTimestamp() {
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char text[32] = {};
+    std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", &local);
+    return text;
+}
+
+// The project file's stem, or "Untitled project" before the first save.
+static std::string projectDisplayName(const std::string &path) {
+    if (path.empty())
+        return "Untitled project";
+    const std::string name = std::filesystem::path(path).stem().string();
+    return name.empty() ? "Untitled project" : name;
 }
 
 namespace {
@@ -1767,6 +1792,42 @@ void RfSimulatorApp::exportFrequencyPlanDialog() {
                                            });
 }
 
+bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &error) {
+    refreshRfBudgetEvaluation();
+    design_report::Inputs inputs;
+    inputs.project_name = projectDisplayName(m_current_project_path);
+    inputs.project_path = m_current_project_path;
+    const GraphCollection &collection = graphCollection();
+    if (collection.active >= 0 &&
+        static_cast<std::size_t>(collection.active) < collection.graphs.size())
+        inputs.active_graph = collection.graphs[collection.active].name;
+    inputs.app_version = appVersion();
+    inputs.generated_at = currentLocalTimestamp();
+    inputs.requirements = &m_receiver_requirements;
+    inputs.evaluation = &m_rf_budget_evaluation;
+    const std::optional<FlowResult> &flow = m_test_flow_widget->result();
+    inputs.flow = flow ? &*flow : nullptr;
+    return design_report::writeReport(path, inputs, error);
+}
+
+void RfSimulatorApp::exportDesignReportDialog() {
+    m_file_dialog_service->requestSaveFile(
+        "Export Design Report", {"HTML report (*.html)", "*.html"}, "design-report.html",
+        [this](const std::vector<std::string> &result) {
+            if (result.empty())
+                return;
+            std::string error;
+            if (!exportDesignReport(result[0], error)) {
+                LOG_ERROR("Design report export failed: %s", error.c_str());
+                return;
+            }
+            std::filesystem::path csv = result[0];
+            csv.replace_extension(".csv");
+            LOG_INFO("Design report written to %s (CSV: %s)", result[0].c_str(),
+                     csv.string().c_str());
+        });
+}
+
 void RfSimulatorApp::openFileDialog() {
     m_file_dialog_service->requestOpenFile(
         "Open Project", {"RF Simulator Project (*.rfsim)", "*.rfsim", "All Files", "*"},
@@ -2551,6 +2612,10 @@ void RfSimulatorApp::draw_ui() {
             }
             if (ImGui::MenuItem("Save As...", kShortcutSaveAs.display))
                 saveFileDialog();
+            ImGui::Separator();
+            if (ImGui::MenuItem("Export Design Report..."))
+                exportDesignReportDialog();
+            ImGui::Separator();
             if (ImGui::MenuItem("Close Project", kShortcutCloseProject.display)) {
                 if (isDirty()) {
                     m_pending_action = PendingAction::Close;

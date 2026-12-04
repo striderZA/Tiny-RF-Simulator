@@ -123,6 +123,7 @@ add_library(app STATIC
     src/pfb_calculator_widget.cpp
     src/project_serializer.cpp
     src/test_flow_widget.cpp
+    src/design_report.cpp
     src/receiver_requirements_widget.cpp
     src/rf_budget_widget.cpp
     src/ui_font_controller.cpp
