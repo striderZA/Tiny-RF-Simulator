@@ -1,5 +1,6 @@
 #include "frequency_plan_widget.h"
 
+#include "common.h"
 #include "imgui.h"
 #include "implot.h"
 #include "utils.h"
@@ -426,7 +427,8 @@ void FrequencyPlanWidget::drawPhaseNoiseSection() {
             ImGui::TableSetColumnIndex(1);
             ImGui::SetNextItemWidth(-1.0f);
             double level = phase_inputs.blockers[i].level_dBm;
-            if (utils::inputDouble("##pn_blocker_level", level, 1.0, 10.0, "%.2f", -174.0, 60.0))
+            if (utils::inputDouble("##pn_blocker_level", level, 1.0, 10.0, "%.2f", MIN_POWER,
+                                   MAX_POWER))
                 phase_inputs.blockers[i].level_dBm = level;
             ImGui::TableSetColumnIndex(2);
             if (ImGui::SmallButton("Remove"))
