@@ -59,3 +59,31 @@ order, coloured by whether the path is the wanted conversion or spurious.
 **Export CSV...** writes the table currently shown: the response table with its product rows, or
 the chain table in two-conversion mode. The panel's visibility is remembered with the other
 window toggles on Windows.
+
+## Phase noise and reciprocal mixing
+
+The bottom of the panel carries a **Phase noise and reciprocal mixing** section. It is an
+analytic calculator: it reads the planner's **LO (MHz)** as the carrier and its **IF bandwidth
+(MHz)** as the channel bandwidth, and its own inputs are view state that is not saved in the
+project.
+
+| Field | Meaning |
+| --- | --- |
+| **L(f) mask** | Offsets in Hz and single-sideband phase noise in dBc/Hz. The value between two points is a straight line on a dB-versus-log-offset plot, and the nearest endpoint holds outside the mask. **Add L(f) point** and **Remove** edit the table. |
+| **Blockers** | Each blocker's offset from the wanted channel in Hz and its level in dBm. **Add blocker** adds a row. |
+| **Integration low/high (Hz)** | The offset band integrated for RMS phase, jitter, and phase-noise-limited SNR. |
+| **Spot offset (Hz)** | The offset whose spot L(f) is reported. |
+
+The section reports the spot L(f), the integrated noise in dBc, the integrated phase in degrees
+RMS, the integrated jitter in fs, ps, or ns, the phase-noise-limited SNR, and the reciprocal
+mixing floor in the IF channel. With no blockers it reads **Reciprocal mixing: no blockers**
+rather than a dBm value. The **Phase-noise mask** chart plots L(f) against offset on a
+logarithmic offset axis.
+
+The conventions are single-sideband. For a mask `L(f)` integrated over the band, the
+double-sideband mean-square phase error is `σφ² = 2∫L(f)df`, the RMS jitter is
+`σφ / (2π·f_LO)`, and the phase-noise-limited SNR is `-10·log10(σφ²)`. A blocker at offset `Δf`
+contributes `P_block + L(Δf) + 10·log10(B_IF)` to the IF, and several blockers add in linear
+power. Changing the planner's LO changes the jitter; changing its IF bandwidth changes the
+reciprocal-mixing floor by `10·log10` of the bandwidth ratio.
+

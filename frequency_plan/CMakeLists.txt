@@ -14,6 +14,7 @@ target_include_directories(frequency_plan_widget PUBLIC ${PROJECT_SOURCE_DIR}/in
 target_link_libraries(frequency_plan_widget
     PUBLIC
         simulator::frequency_plan
+        simulator::phase_noise
         simulator::core
         implot
 )

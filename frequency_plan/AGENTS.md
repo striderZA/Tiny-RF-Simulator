@@ -4,7 +4,8 @@
 
 Frequency-planning and spur calculator: a UI-free engine for the image, half-IF, `m·LO ± n·RF`
 products, receiver spurious responses, and two-conversion chains, plus the **Frequency Planner**
-panel that presents it in the Utility Space.
+panel that presents it in the Utility Space. The panel also carries the phase-noise and
+reciprocal-mixing section backed by the `phase_noise` engine.
 
 ## Ownership
 
@@ -13,7 +14,8 @@ panel that presents it in the Utility Space.
   no ImGui, ImPlot, ImNodes, GLFW, or `simulator::app`.
 - `FrequencyPlanWidget` (`include/frequency_plan_widget.h`, `src/frequency_plan_widget.cpp`) owns
   the input fields, the response and chain tables, the charts, and the CSV button callback. It
-  calls the engine; it never touches the circuit.
+  also draws `drawPhaseNoiseSection()` and calls `phase_noise::evaluate()` with the planner LO as
+  carrier and the IF bandwidth as channel bandwidth. It never touches the circuit.
 - `RfSimulatorApp` owns one widget and feeds the CSV save dialog through its
   `FileDialogService`.
 
@@ -43,6 +45,11 @@ panel that presents it in the Utility Space.
 - Panel inputs and results are view state: they do not enter `ProjectSerializer`, do not mark the
   project dirty, and are not undo. `RfSimulatorApp` persists only the panel visibility as
   `WindowState/FrequencyPlanner` through `SessionState` (Windows only).
+- The phase-noise section's mask, blockers, integration band, and spot offset live on
+  `FrequencyPlanWidget::Inputs::phase_noise`; the carrier and channel bandwidth are the planner's
+  LO and IF bandwidth, and `phaseNoiseResult()` is the test seam. The section draws on every
+  `draw()` return path, including an invalid plan, and reads **no blockers** rather than `0 dBm`.
+  Its formulas and conventions belong to [phase_noise/AGENTS.md](../phase_noise/AGENTS.md).
 - `exportCsv()` writes the table currently shown: the response and product rows in
   single-conversion mode, the chain rows in two-conversion mode. The widget never opens a dialog;
   the app's `exportFrequencyPlanDialog()` supplies the path.
@@ -60,7 +67,8 @@ panel that presents it in the Utility Space.
   half-IF reporting, high- and low-side mirroring, the monotone order limit, the
   no-in-band-spur result, product classification, the two-conversion image path, validation
   refusals, and the CSV headers. `-R '^test_frequency_plan_widget$'` covers a headless frame
-  of the panel and its exports.
+  of the panel and its exports, and the phase-noise section's LO/IF-bandwidth inputs, no-blocker
+  readout, and invalid-mask path.
 
 ## Child DOX Index
 

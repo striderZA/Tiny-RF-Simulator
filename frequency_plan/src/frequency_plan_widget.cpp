@@ -1,5 +1,6 @@
 #include "frequency_plan_widget.h"
 
+#include "common.h"
 #include "imgui.h"
 #include "implot.h"
 #include "utils.h"
@@ -23,6 +24,28 @@ std::string formatMHz(double hz) {
 std::string formatNumber(double value) {
     char buffer[40];
     std::snprintf(buffer, sizeof(buffer), "%.3f", value);
+    return buffer;
+}
+
+std::string formatJitter(double seconds) {
+    char buffer[40];
+    if (std::abs(seconds) < 1e-12)
+        std::snprintf(buffer, sizeof(buffer), "%.3f fs", seconds * 1e15);
+    else if (std::abs(seconds) < 1e-9)
+        std::snprintf(buffer, sizeof(buffer), "%.3f ps", seconds * 1e12);
+    else
+        std::snprintf(buffer, sizeof(buffer), "%.3f ns", seconds * 1e9);
+    return buffer;
+}
+
+std::string formatOffset(double hz) {
+    char buffer[40];
+    if (hz >= 1e6)
+        std::snprintf(buffer, sizeof(buffer), "%.3f MHz", hz / 1e6);
+    else if (hz >= 1e3)
+        std::snprintf(buffer, sizeof(buffer), "%.3f kHz", hz / 1e3);
+    else
+        std::snprintf(buffer, sizeof(buffer), "%.3f Hz", hz);
     return buffer;
 }
 
@@ -160,6 +183,11 @@ void FrequencyPlanWidget::recompute() {
     m_analysis = frequency_plan::analyzeConversion(first, m_inputs.max_order);
     m_chain_analysis =
         frequency_plan::analyzeChain({first, secondConversion()}, m_inputs.max_order);
+
+    auto phase_inputs = m_inputs.phase_noise;
+    phase_inputs.carrier_Hz = m_inputs.lo_Hz;
+    phase_inputs.channel_bandwidth_Hz = m_inputs.if_bandwidth_Hz;
+    m_phase_noise_result = phase_noise::evaluate(phase_inputs);
 }
 
 void FrequencyPlanWidget::draw(const char *title, bool *p_open,
@@ -221,6 +249,7 @@ void FrequencyPlanWidget::draw(const char *title, bool *p_open,
 
     if (!m_analysis.valid) {
         ImGui::TextColored(ImVec4(0.95f, 0.65f, 0.25f, 1.0f), "%s", m_analysis.error.c_str());
+        drawPhaseNoiseSection();
         ImGui::End();
         return;
     }
@@ -271,6 +300,7 @@ void FrequencyPlanWidget::draw(const char *title, bool *p_open,
             }
             drawChainPlot(m_chain_analysis.responses);
         }
+        drawPhaseNoiseSection();
         ImGui::End();
         return;
     }
@@ -317,7 +347,156 @@ void FrequencyPlanWidget::draw(const char *title, bool *p_open,
     drawResponsePlot("Spurious responses", m_analysis.responses);
     drawProductPlot(m_analysis.products);
 
+    drawPhaseNoiseSection();
     ImGui::End();
+}
+
+void FrequencyPlanWidget::drawPhaseNoiseSection() {
+    ImGui::Separator();
+    if (!ImGui::CollapsingHeader("Phase noise and reciprocal mixing",
+                                 ImGuiTreeNodeFlags_DefaultOpen))
+        return;
+
+    ImGui::TextWrapped(
+        "Single-sideband L(f) in dBc/Hz at offsets from the LO. The panel integrates the mask "
+        "over the offset band for RMS phase and jitter, and converts each blocker into noise "
+        "in the IF channel through reciprocal mixing.");
+    ImGui::Text("Carrier (LO): %.3f MHz    Channel bandwidth (IF): %.3f MHz", m_inputs.lo_Hz / 1e6,
+                m_inputs.if_bandwidth_Hz / 1e6);
+
+    auto &phase_inputs = m_inputs.phase_noise;
+
+    ImGui::SeparatorText("L(f) mask");
+    if (ImGui::BeginTable("phase_noise_mask_table", 3,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("Offset (Hz)");
+        ImGui::TableSetupColumn("L(f) (dBc/Hz)");
+        ImGui::TableSetupColumn("");
+        ImGui::TableHeadersRow();
+        int remove_index = -1;
+        for (std::size_t i = 0; i < phase_inputs.mask.points.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::SetNextItemWidth(-1.0f);
+            double offset = phase_inputs.mask.points[i].offset_Hz;
+            if (utils::inputFrequency("##pn_offset", offset, 100.0, 1000.0, "%.4g", 1e-3, 1e12,
+                                      1.0))
+                phase_inputs.mask.points[i].offset_Hz = offset;
+            ImGui::TableSetColumnIndex(1);
+            ImGui::SetNextItemWidth(-1.0f);
+            double level = phase_inputs.mask.points[i].level_dBcPerHz;
+            if (utils::inputDouble("##pn_level", level, 1.0, 10.0, "%.2f", -300.0, 100.0))
+                phase_inputs.mask.points[i].level_dBcPerHz = level;
+            ImGui::TableSetColumnIndex(2);
+            if (ImGui::SmallButton("Remove"))
+                remove_index = static_cast<int>(i);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+        if (remove_index >= 0)
+            phase_inputs.mask.points.erase(phase_inputs.mask.points.begin() + remove_index);
+    }
+    if (ImGui::SmallButton("Add L(f) point")) {
+        phase_noise::MaskPoint point{1e3, -100.0};
+        if (!phase_inputs.mask.points.empty()) {
+            point = phase_inputs.mask.points.back();
+            point.offset_Hz = std::min(point.offset_Hz * 10.0, 1e12);
+            point.level_dBcPerHz -= 10.0;
+        }
+        phase_inputs.mask.points.push_back(point);
+    }
+
+    ImGui::SeparatorText("Blockers");
+    if (ImGui::BeginTable("phase_noise_blocker_table", 3,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("Offset from wanted (Hz)");
+        ImGui::TableSetupColumn("Level (dBm)");
+        ImGui::TableSetupColumn("");
+        ImGui::TableHeadersRow();
+        int remove_index = -1;
+        for (std::size_t i = 0; i < phase_inputs.blockers.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::SetNextItemWidth(-1.0f);
+            double offset = phase_inputs.blockers[i].offset_Hz;
+            if (utils::inputFrequency("##pn_blocker_offset", offset, 100.0, 1000.0, "%.4g", 1e-3,
+                                      1e12, 1.0))
+                phase_inputs.blockers[i].offset_Hz = offset;
+            ImGui::TableSetColumnIndex(1);
+            ImGui::SetNextItemWidth(-1.0f);
+            double level = phase_inputs.blockers[i].level_dBm;
+            if (utils::inputDouble("##pn_blocker_level", level, 1.0, 10.0, "%.2f", MIN_POWER,
+                                   MAX_POWER))
+                phase_inputs.blockers[i].level_dBm = level;
+            ImGui::TableSetColumnIndex(2);
+            if (ImGui::SmallButton("Remove"))
+                remove_index = static_cast<int>(i);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+        if (remove_index >= 0)
+            phase_inputs.blockers.erase(phase_inputs.blockers.begin() + remove_index);
+    }
+    if (ImGui::SmallButton("Add blocker"))
+        phase_inputs.blockers.push_back({1e6, -20.0});
+
+    ImGui::SeparatorText("Bands");
+    double integration_low = phase_inputs.integration_low_Hz;
+    if (utils::inputFrequency("Integration low (Hz)", integration_low, 100.0, 1000.0, "%.4g", 1e-3,
+                              1e12, 1.0))
+        phase_inputs.integration_low_Hz = integration_low;
+    double integration_high = phase_inputs.integration_high_Hz;
+    if (utils::inputFrequency("Integration high (Hz)", integration_high, 100.0, 1000.0, "%.4g",
+                              1e-3, 1e12, 1.0))
+        phase_inputs.integration_high_Hz = integration_high;
+    double spot_offset = phase_inputs.spot_offset_Hz;
+    if (utils::inputFrequency("Spot offset (Hz)", spot_offset, 100.0, 1000.0, "%.4g", 1e-3, 1e12,
+                              1.0))
+        phase_inputs.spot_offset_Hz = spot_offset;
+
+    ImGui::SeparatorText("Results");
+    if (!m_phase_noise_result.valid) {
+        ImGui::TextColored(ImVec4(0.95f, 0.65f, 0.25f, 1.0f), "%s",
+                           m_phase_noise_result.error.c_str());
+        return;
+    }
+    ImGui::Text("Spot L(f) at %s: %.2f dBc/Hz", formatOffset(phase_inputs.spot_offset_Hz).c_str(),
+                m_phase_noise_result.spot_dBcPerHz);
+    ImGui::Text("Integrated noise: %.2f dBc", m_phase_noise_result.integrated_noise_dBc);
+    ImGui::Text("Integrated phase: %.4g deg RMS", m_phase_noise_result.integrated_phase_deg);
+    ImGui::Text("Integrated jitter: %s RMS", formatJitter(m_phase_noise_result.jitter_s).c_str());
+    // The same phase-noise limit through the shared aperture-jitter helper.
+    ImGui::Text("Phase-noise-limited SNR: %.2f dB",
+                phase_noise::jitterLimitedSnr_dB(m_inputs.lo_Hz, m_phase_noise_result.jitter_s));
+    if (m_phase_noise_result.reciprocal.has_blockers) {
+        ImGui::Text("Reciprocal mixing in the IF channel: %.2f dBm",
+                    m_phase_noise_result.reciprocal.noise_dBm);
+    } else {
+        ImGui::TextUnformatted("Reciprocal mixing: no blockers");
+    }
+
+    if (m_phase_noise_result.valid && phase_inputs.mask.points.size() >= 2) {
+        auto points = phase_inputs.mask.points;
+        std::sort(points.begin(), points.end(),
+                  [](const phase_noise::MaskPoint &a, const phase_noise::MaskPoint &b) {
+                      return a.offset_Hz < b.offset_Hz;
+                  });
+        std::vector<double> offsets;
+        std::vector<double> levels;
+        for (const auto &point : points) {
+            offsets.push_back(point.offset_Hz);
+            levels.push_back(point.level_dBcPerHz);
+        }
+        if (ImPlot::BeginPlot("Phase-noise mask", ImVec2(-1.0f, 190.0f))) {
+            ImPlot::SetupAxes("Offset (Hz)", "L(f) (dBc/Hz)");
+            ImPlot::SetupAxisScale(ImAxis_X1, ImPlotScale_Log10);
+            ImPlot::PlotLine("L(f)", offsets.data(), levels.data(),
+                             static_cast<int>(offsets.size()));
+            ImPlot::EndPlot();
+        }
+    }
 }
 
 bool FrequencyPlanWidget::exportCsv(const std::string &path) {
