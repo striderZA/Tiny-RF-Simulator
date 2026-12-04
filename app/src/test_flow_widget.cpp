@@ -553,8 +553,10 @@ void TestFlowWidget::cancelEditingCondition() {
 }
 
 bool TestFlowWidget::placeCondition(std::optional<size_t> editing, int component,
-                                    const std::string &path, const std::vector<double> &values) {
-    if (values.empty()) {
+                                    const std::string &path, const std::vector<double> &values,
+                                    const Distribution *distribution) {
+    const bool sampled = distribution != nullptr;
+    if (!sampled && values.empty()) {
         setStatus("A condition needs at least one value.");
         return false;
     }
