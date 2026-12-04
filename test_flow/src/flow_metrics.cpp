@@ -79,7 +79,9 @@ double integratedPower_band_dBm(const Spectrum &spec, double start_Hz, double st
     return integratedPower_dBm(spec, rf_power::Band{true, start_Hz, stop_Hz});
 }
 
-double inBandNoise_whole_dBm(const Spectrum &spec) { return inBandNoise_dBm(spec, BandRange{}); }
+double inBandNoise_whole_dBm(const Spectrum &spec) {
+    return inBandNoise_dBm(spec, rf_power::Band{});
+}
 
 double inBandNoise_band_dBm(const Spectrum &spec, double start_Hz, double stop_Hz) {
     return inBandNoise_dBm(spec, rf_power::Band{true, start_Hz, stop_Hz});

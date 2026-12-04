@@ -17,6 +17,7 @@
 #include "spectrum_analyzer_widget.h"
 #include "utils.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
@@ -172,6 +173,23 @@ TEST_CASE_METHOD(AnalyzerFixture, "a 60 dBm reference reaches the rendered plot 
     CHECK(axis.upper == MAX_REF_POWER_DBM);
     CHECK(axis.lower == MIN_POWER);
     CHECK(levelAxisValid(axis.upper, axis.lower));
+}
+
+TEST_CASE_METHOD(AnalyzerFixture,
+                 "channel power and OBW blocks draw and measure the probed spectrum",
+                 "[spectrum_analyzer][channel_power]") {
+    m_widget.setChannelPowerVisible(true);
+    m_widget.setOccupiedBandwidthVisible(true);
+    drawAnalyzerFrame(m_widget);
+
+    CHECK(m_widget.channelPower().visible());
+    CHECK(m_widget.occupiedBandwidth().visible());
+    // The fixture grid has noise but no tone, so auto-centring has no carrier.
+    CHECK(m_widget.channelPower().result().status == ChannelPowerModel::Status::NoCentre);
+    // Three equally spaced noise bins: 99% needs all three, so the width is the 20 MHz span.
+    const auto &obw = m_widget.occupiedBandwidth().result();
+    REQUIRE(obw.status == OccupiedBandwidthModel::Status::Measured);
+    CHECK(obw.occupied_bandwidth_Hz == Catch::Approx(20.0e6));
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_spectrum_analyzer_levels,

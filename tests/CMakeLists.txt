@@ -170,9 +170,13 @@ add_standalone_test(test_spectrum_analyzer_models
             test_spectrum_analyzer_peak_table.cpp
             test_spectrum_analyzer_harmonics.cpp
             test_spectrum_analyzer_im3.cpp
+            test_band_power.cpp
+            test_spectrum_analyzer_channel_power.cpp
+            test_spectrum_analyzer_occupied_bandwidth.cpp
     LIBS simulator::spectrum_analyzer_markers simulator::spectrum_analyzer_measurement
          simulator::spectrum_analyzer_peak_table simulator::spectrum_analyzer_harmonics
-         simulator::spectrum_analyzer_im3
+         simulator::spectrum_analyzer_im3 simulator::spectrum_analyzer_channel_power
+         simulator::spectrum_analyzer_occupied_bandwidth
 )
 
 # UI-free editor services. test_editor_services_boundary checks that no UI include path is
