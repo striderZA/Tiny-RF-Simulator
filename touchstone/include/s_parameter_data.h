@@ -21,6 +21,12 @@ class SParameterData {
     }
 
     std::complex<double> interpolate(double freq_Hz, int param_idx) const;
+    // Applies one forward coefficient to a tone: power by |S|^2 in dB and phase by arg(S).
+    // Every S-parameter engine uses this, so tone and per-bin phase stay consistent.
+    void applyToTone(Spectrum::Tone &tone, int param_idx) const;
+    // Sets out.phase_deg[bin] = in->phase_deg[bin] + arg(S(out.frequencies[bin])) in degrees.
+    // A missing or short input phase starts from zero. out.frequencies must already be set.
+    void applyToBinPhase(const Spectrum *in, Spectrum &out, int param_idx) const;
     void applyToSpectrum(const Spectrum &in, Spectrum &out, int param_idx) const;
     // Sets out.out_of_band (per bin) and Tone::out_of_band (per tone) for every frequency outside
     // the file band. Flags already on in carry into out. Uses out.frequencies and out.tones.

@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cmath>
 #include <nlohmann/json.hpp>
-#include <numbers>
 
 namespace {
 
@@ -185,10 +184,8 @@ void CombinerEngine::update(double dt) {
         // Apply S21 to input 0 tones
         if (in0) {
             for (const auto &t : in0->tones) {
-                auto S = m_sparam_data.interpolate(t.freq_Hz, idx_S21);
                 Spectrum::Tone t_out = t;
-                t_out.power_dBm += 20.0 * std::log10(std::abs(S));
-                t_out.phase_deg += std::arg(S) * 180.0 / std::numbers::pi;
+                m_sparam_data.applyToTone(t_out, idx_S21);
                 combined_tones.push_back(t_out);
             }
         }
@@ -196,10 +193,8 @@ void CombinerEngine::update(double dt) {
         // Apply S31 to input 1 tones
         if (in1) {
             for (const auto &t : in1->tones) {
-                auto S = m_sparam_data.interpolate(t.freq_Hz, idx_S31);
                 Spectrum::Tone t_out = t;
-                t_out.power_dBm += 20.0 * std::log10(std::abs(S));
-                t_out.phase_deg += std::arg(S) * 180.0 / std::numbers::pi;
+                m_sparam_data.applyToTone(t_out, idx_S31);
                 combined_tones.push_back(t_out);
             }
         }
@@ -228,12 +223,9 @@ void CombinerEngine::update(double dt) {
             out.noise_total_W[i] = bin.through_W + bin.added_W;
         }
 
-        out.phase_deg.assign(N, 0.0);
-        for (size_t i = 0; i < N; ++i) {
-            auto S21 = m_sparam_data.interpolate(out.frequencies[i], idx_S21);
-            const double base = (in0 && i < in0->phase_deg.size()) ? in0->phase_deg[i] : 0.0;
-            out.phase_deg[i] = base + std::arg(S21) * 180.0 / std::numbers::pi;
-        }
+        // The output's bin phase follows input 0's path (S21), as before: the two inputs carry
+        // different coefficients, so no single phase describes the combined bins.
+        m_sparam_data.applyToBinPhase(in0, out, idx_S21);
         out.fs_Hz = in0 ? in0->fs_Hz : (in1 ? in1->fs_Hz : 0.0);
         out.bumpGeneration();
         return;

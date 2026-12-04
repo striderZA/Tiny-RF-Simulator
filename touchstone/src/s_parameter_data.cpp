@@ -160,18 +160,9 @@ void SParameterData::applyToSpectrum(const Spectrum &in, Spectrum &out, int para
 
     out.tones = in.tones;
     out.is_complex_baseband = in.is_complex_baseband;
-    for (auto &t : out.tones) {
-        auto S = interpolate(t.freq_Hz, param_idx);
-        double mag = std::max(std::abs(S), std::numeric_limits<double>::min());
-        t.power_dBm += 20.0 * std::log10(mag);
-        t.phase_deg += std::arg(S) * 180.0 / std::numbers::pi;
-    }
-
-    if (!in.phase_deg.empty()) {
-        out.phase_deg = in.phase_deg;
-    } else {
-        out.phase_deg.assign(N, 0.0);
-    }
+    for (auto &t : out.tones)
+        applyToTone(t, param_idx);
+    applyToBinPhase(&in, out, param_idx);
 
     if (N < 2) {
         out.noise_W.assign(N, 0.0);

@@ -2,7 +2,6 @@
 #include "common.h"
 #include <cmath>
 #include <nlohmann/json.hpp>
-#include <numbers>
 
 SplitterEngine::SplitterEngine(int id, NodeGraphEngine &graph)
     : ComponentEngineBase(id, graph, "Splitter", 1, 2) {}
@@ -82,19 +81,17 @@ void SplitterEngine::update(double dt) {
             out.tones.clear();
             if (in_ptr) {
                 for (const auto &t : in_ptr->tones) {
-                    auto S = m_sparam_data.interpolate(t.freq_Hz, param_idx);
                     Spectrum::Tone t_out = t;
-                    t_out.power_dBm += 20.0 * std::log10(std::abs(S));
-                    t_out.phase_deg += std::arg(S) * 180.0 / std::numbers::pi;
+                    m_sparam_data.applyToTone(t_out, param_idx);
                     out.tones.push_back(t_out);
                 }
             }
 
+            m_sparam_data.applyToBinPhase(in_ptr, out, param_idx);
             if (N < 2) {
                 out.noise_W.assign(N, 0.0);
                 out.noise_added_W.assign(N, 0.0);
                 out.noise_total_W.assign(N, 0.0);
-                out.phase_deg.assign(N, 0.0);
                 out.bumpGeneration();
                 continue;
             }
@@ -102,7 +99,6 @@ void SplitterEngine::update(double dt) {
             out.noise_W.assign(N, 0.0);
             out.noise_added_W.assign(N, 0.0);
             out.noise_total_W.resize(N);
-            out.phase_deg.assign(N, 0.0);
 
             for (size_t i = 0; i < N; ++i) {
                 auto S = m_sparam_data.interpolate(out.frequencies[i], param_idx);
@@ -114,10 +110,6 @@ void SplitterEngine::update(double dt) {
                 out.noise_W[i] = gain * nin;
                 out.noise_added_W[i] = k * T * (1.0 - gain);
                 out.noise_total_W[i] = out.noise_W[i] + out.noise_added_W[i];
-
-                const double base =
-                    (in_ptr && i < in_ptr->phase_deg.size() ? in_ptr->phase_deg[i] : 0.0);
-                out.phase_deg[i] = base + std::arg(S) * 180.0 / std::numbers::pi;
             }
 
             m_sparam_data.markOutOfBand(in_ptr, out);

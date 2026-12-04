@@ -2,7 +2,6 @@
 #include "logging_core.h"
 #include <cmath>
 #include <nlohmann/json.hpp>
-#include <numbers>
 
 AmplifierEngine::AmplifierEngine(int id, NodeGraphEngine &graph)
     : ComponentEngineBase(id, graph, "Amplifier", 1, 1) {}
@@ -348,12 +347,8 @@ void AmplifierEngine::update(double dt) {
         const size_t N = out.frequencies.size();
 
         // Apply S21 complex gain to tones
-        for (auto &t : out.tones) {
-            auto S = m_sparam_data.interpolate(t.freq_Hz, m_sparam_fwd_idx);
-            double mag = std::abs(S);
-            t.power_dBm += 20.0 * std::log10(mag);
-            t.phase_deg += std::arg(S) * 180.0 / std::numbers::pi;
-        }
+        for (auto &t : out.tones)
+            m_sparam_data.applyToTone(t, m_sparam_fwd_idx);
         m_sparam_data.markOutOfBand(in_ptr, out);
 
         // Nonlinear processing
@@ -368,10 +363,7 @@ void AmplifierEngine::update(double dt) {
                 out.tones[i].power_dBm += result.tone_compression_dB[i];
         }
 
-        if (in_ptr && !in_ptr->phase_deg.empty())
-            out.phase_deg = in_ptr->phase_deg;
-        else
-            out.phase_deg.assign(N, 0.0);
+        m_sparam_data.applyToBinPhase(in_ptr, out, m_sparam_fwd_idx);
 
         if (N < 2) {
             out.noise_W.assign(N, 0.0);
