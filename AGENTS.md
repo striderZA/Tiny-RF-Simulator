@@ -87,6 +87,12 @@ Link to the owning document instead of restating its rules or commands on anothe
 - Field widths come from the column, never from the value shown, so a value that changes width moves no field.
 - The layout is view state: it does not enter `ProjectSerializer` and is not undo. `SpectrumAnalyzerWidget::lastConfigLayout()` is the test seam.
 
+## Generator Noise Temperature and Y-Factor Contract
+
+- `SignalGeneratorEngine` emits a flat thermal floor of `k · noise_temperature_K` at every output bin, stored as self-added noise. The default is 290 K; 0 K is a noiseless source. `serialize()` stores `noise_temperature_K`, the registry exposes it as a state field, and the Inspector derives and shows the ENR over 290 K.
+- The Network Analyzer's **Noise figure mode** is `kT` (default) or `YFactor`. Y-factor runs the isolated chain cold (290 K) and hot (`T · (1 + 10^(ENR/10))`) and computes `NF = ENR − 10·log10(Y − 1)` from the two output noise powers; `kT` keeps `10·log10(P_out / (G·kT))`. Both modes inherit the gain point's tone choice and read NaN where gain is unavailable.
+- The Y-factor ENR belongs to the analyzer's synthetic source, not the generator at Point A, because the analyzer replaces that source's output. The mode and ENR serialize with the project and are edited as one undo record.
+
 ## Spectrum Analyzer Single-Sided Contract
 
 - **Spectrum** (Double-sided | Single-sided) is view state: not project data, not dirty, not undo. Changing it clears Max Hold, Min Hold, and Video Average history, as RBW and VBW do.
