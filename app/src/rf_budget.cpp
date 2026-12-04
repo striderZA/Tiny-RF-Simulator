@@ -42,10 +42,6 @@ const RfBudgetStageType *stageTypeInfo(std::string_view type) {
     return nullptr;
 }
 
-bool hasParams(const nlohmann::ordered_json &params) {
-    return !params.is_null() && !params.empty();
-}
-
 std::optional<std::string> nameError(const std::string &name, const char *kind) {
     const std::string label = std::string(kind) + " name ";
     if (name != trimAsciiWhitespace(name))
@@ -131,8 +127,13 @@ const std::vector<RfBudgetStageType> &rfBudgetStageTypes() {
         {"amplifier", 1, 1},      {"attenuator", 1, 1},          {"filter", 1, 1},
         {"coax", 1, 1},           {"equalizer", 1, 1},           {"splitter", 1, 2},
         {"rf_switch_spdt", 1, 2}, {"rf_switch_spdt_2to1", 2, 1}, {"digital_step_attenuator", 1, 1},
+        {"mixer", 1, 1},
     };
     return types;
+}
+
+bool isRfBudgetMixerSettingKey(std::string_view key) {
+    return key == "iip3_dBm" || key == "image_rejection_dB" || key == "sideband";
 }
 
 bool RfBudgetStage::operator==(const RfBudgetStage &other) const {
@@ -177,17 +178,19 @@ std::optional<std::string> validateRfBudget(const RfBudget &budget) {
     }
 
     for (const RfBudgetStage &stage : budget.stages) {
-        if (stage.type == "mixer")
-            return "Mixer stages are not supported: the budget keeps every signal at its input "
-                   "frequency.";
         const RfBudgetStageType *type = stageTypeInfo(stage.type);
         if (!type)
             return "Stage type '" + stage.type + "' is not supported in a budget.";
         if (stage.source == RfBudgetStageSource::Library) {
             if (stage.part_number.empty())
                 return "Stage '" + stage.name + "' is a library stage and needs a part number.";
-            if (hasParams(stage.params))
+            for (auto it = stage.params.begin(); it != stage.params.end(); ++it) {
+                // A library mixer may carry its budget-only settings; its LO, gain, and NF come
+                // from the part.
+                if (stage.type == "mixer" && isRfBudgetMixerSettingKey(it.key()))
+                    continue;
                 return "Stage '" + stage.name + "' is a library stage and takes no params.";
+            }
         } else if (!stage.part_number.empty()) {
             return "Stage '" + stage.name + "' is idealized and takes no part number.";
         }
@@ -631,11 +634,6 @@ bool stageNameTaken(const RfBudget &budget, std::string_view name, std::size_t e
 } // namespace
 
 bool addRfBudgetStage(RfBudget &budget, std::string_view type, std::string &error) {
-    if (type == "mixer") {
-        error = "Mixer stages are not supported: the budget keeps every signal at its input "
-                "frequency.";
-        return false;
-    }
     const RfBudgetStageType *info = stageTypeInfo(type);
     if (!info) {
         error = "Stage type '" + std::string(type) + "' is not supported in a budget.";

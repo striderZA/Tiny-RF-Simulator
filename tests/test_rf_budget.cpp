@@ -42,6 +42,26 @@ RfBudget chainBudget() {
     return budget;
 }
 
+// LNA -> mixer -> IF amplifier. The mixer carries its budget-only image settings in params.
+RfBudget mixerBudget() {
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(
+        idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 2.5e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 10.0},
+                                        {"iip3_dBm", 15.0},
+                                        {"image_rejection_dB", 20.0},
+                                        {"sideband", 1}},
+                                       {fromStage("LNA")}));
+    budget.stages.push_back(
+        idealStage("IFA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromStage("MIX")}));
+    budget.outputs.push_back({"IF", "IFA", 0});
+    return budget;
+}
+
 // Splitter into two amplifiers, one output per branch.
 RfBudget branchBudget() {
     RfBudget budget;
@@ -91,6 +111,14 @@ TEST_CASE("budgets with chains, branches, and a switched bank are valid", "[rf_b
     CHECK_FALSE(validateRfBudget(chainBudget()).has_value());
     CHECK_FALSE(validateRfBudget(branchBudget()).has_value());
     CHECK_FALSE(validateRfBudget(bankBudget()).has_value());
+    CHECK_FALSE(validateRfBudget(mixerBudget()).has_value());
+
+    // A library mixer keeps its budget-only settings but takes no engine params.
+    RfBudget library_mixer = mixerBudget();
+    library_mixer.stages[1].source = RfBudgetStageSource::Library;
+    library_mixer.stages[1].part_number = "MXR-1";
+    library_mixer.stages[1].params = {{"image_rejection_dB", 20.0}};
+    CHECK_FALSE(validateRfBudget(library_mixer).has_value());
 }
 
 TEST_CASE("format 1 round-trips", "[rf_budget][model]") {
@@ -132,6 +160,22 @@ TEST_CASE("format 1 round-trips", "[rf_budget][model]") {
     CHECK(partial_decoded == partial);
     REQUIRE(partial_decoded.stages.back().inputs.size() == 2);
     CHECK_FALSE(partial_decoded.stages.back().inputs[1].has_value());
+}
+
+TEST_CASE("mixer budget settings round-trip", "[rf_budget][model]") {
+    const RfBudget budget = mixerBudget();
+    const nlohmann::json encoded = rfBudgetToJson(budget);
+    REQUIRE(encoded["stages"][1]["type"] == "mixer");
+    CHECK(encoded["stages"][1]["params"]["image_rejection_dB"] == 20.0);
+    CHECK(encoded["stages"][1]["params"]["sideband"] == 1);
+    CHECK(encoded["stages"][1]["params"]["iip3_dBm"] == 15.0);
+    const RfBudget decoded = rfBudgetFromJson(encoded);
+    CHECK(decoded.invalid_reason.empty());
+    CHECK(decoded == budget);
+    CHECK(isRfBudgetMixerSettingKey("iip3_dBm"));
+    CHECK(isRfBudgetMixerSettingKey("image_rejection_dB"));
+    CHECK(isRfBudgetMixerSettingKey("sideband"));
+    CHECK_FALSE(isRfBudgetMixerSettingKey("conv_gain_dB"));
 }
 
 TEST_CASE("refusals name the offending stage", "[rf_budget][model]") {
@@ -233,11 +277,12 @@ TEST_CASE("refusals name the offending stage", "[rf_budget][model]") {
             {"idealized_with_part", budget, "Stage 'LNA' is idealized and takes no part number."});
     }
     {
-        RfBudget budget = chainBudget();
-        budget.stages[1].type = "mixer";
-        cases.push_back({"mixer_stage", budget,
-                         "Mixer stages are not supported: the budget keeps every signal at its "
-                         "input frequency."});
+        RfBudget budget = mixerBudget();
+        budget.stages[1].source = RfBudgetStageSource::Library;
+        budget.stages[1].part_number = "MXR-1";
+        budget.stages[1].params = {{"conv_gain_dB", -6.0}};
+        cases.push_back({"library_mixer_with_engine_param", budget,
+                         "Stage 'MIX' is a library stage and takes no params."});
     }
     {
         RfBudget budget = chainBudget();
@@ -465,7 +510,7 @@ TEST_CASE("budget equality compares numbers by value, not by JSON type", "[rf_bu
 
 TEST_CASE("stage type table matches the engines", "[rf_budget][model]") {
     const auto &types = rfBudgetStageTypes();
-    CHECK(types.size() == 9);
+    CHECK(types.size() == 10);
     CircuitRuntime runtime;
     for (const auto &entry : types) {
         INFO(entry.type);
@@ -497,9 +542,12 @@ TEST_CASE("add stage feeds the first stage from the budget input", "[rf_budget][
     CHECK_FALSE(budget.stages[1].inputs[0].has_value());
     CHECK_FALSE(budget.stages[1].inputs[1].has_value());
 
-    CHECK_FALSE(addRfBudgetStage(budget, "mixer", error));
-    CHECK(error == "Mixer stages are not supported: the budget keeps every signal at its input "
-                   "frequency.");
+    REQUIRE(addRfBudgetStage(budget, "mixer", error));
+    REQUIRE(budget.stages.size() == 3);
+    CHECK(budget.stages[2].name == "Stage 3");
+    CHECK(budget.stages[2].type == "mixer");
+    REQUIRE(budget.stages[2].inputs.size() == 1);
+    CHECK_FALSE(budget.stages[2].inputs[0].has_value());
     CHECK_FALSE(addRfBudgetStage(budget, "combiner", error));
     CHECK(error == "Stage type 'combiner' is not supported in a budget.");
 }

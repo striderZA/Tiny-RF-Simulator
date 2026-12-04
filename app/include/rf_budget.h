@@ -30,6 +30,11 @@ struct RfBudgetStageType {
 };
 const std::vector<RfBudgetStageType> &rfBudgetStageTypes();
 
+// Budget-only mixer settings stored in a mixer stage's `params` beside the engine's own
+// lo_freq_Hz, conv_gain_dB, and nf_dB keys: iip3_dBm, image_rejection_dB, and sideband. They are
+// never written to a component engine.
+bool isRfBudgetMixerSettingKey(std::string_view key);
+
 enum class RfBudgetStageSource { Library, Idealized };
 
 struct RfBudgetFeed {
