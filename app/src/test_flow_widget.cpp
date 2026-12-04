@@ -1371,6 +1371,43 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
         ImGui::Text("Expected rows: %zu", state.expected_rows);
         for (const std::string &issue : state.issues)
             ImGui::TextColored(kIssueColor, "%s", issue.c_str());
+
+        ImGui::SeparatorText("Monte Carlo");
+        MonteCarloConfig monte_carlo = spec().monte_carlo;
+        bool enabled = monte_carlo.enabled;
+        if (ImGui::Checkbox("Sample distributions", &enabled)) {
+            if (setMonteCarlo(enabled,
+                              enabled && monte_carlo.samples == 0 ? 100 : monte_carlo.samples,
+                              monte_carlo.seed, monte_carlo.sampling)) {
+                monte_carlo = spec().monte_carlo;
+            }
+        }
+        if (monte_carlo.enabled) {
+            int samples = static_cast<int>(std::min<std::size_t>(
+                monte_carlo.samples, static_cast<std::size_t>(std::numeric_limits<int>::max())));
+            ImGui::SetNextItemWidth(120);
+            if (ImGui::InputInt("Samples", &samples)) {
+                samples = std::clamp(samples, 1, static_cast<int>(kMaxMonteCarloSamples));
+                setMonteCarlo(true, static_cast<std::size_t>(samples), monte_carlo.seed,
+                              monte_carlo.sampling);
+            }
+            ImGui::SameLine();
+            ImU64 seed = static_cast<ImU64>(monte_carlo.seed);
+            ImGui::SetNextItemWidth(180);
+            if (ImGui::InputScalar("Seed", ImGuiDataType_U64, &seed))
+                setMonteCarlo(true, monte_carlo.samples, static_cast<std::uint64_t>(seed),
+                              monte_carlo.sampling);
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(150);
+            int sampling = monte_carlo.sampling == MonteCarloSampling::LatinHypercube ? 1 : 0;
+            if (ImGui::Combo("Sampling", &sampling, "Random\0Latin hypercube\0"))
+                setMonteCarlo(true, monte_carlo.samples, monte_carlo.seed,
+                              sampling == 1 ? MonteCarloSampling::LatinHypercube
+                                            : MonteCarloSampling::Random);
+        } else if (!state.conditions.empty()) {
+            ImGui::TextDisabled(
+                "Enable sampling to run a condition's distribution instead of its values.");
+        }
     }
 
     drawAuthoringForms();
@@ -1565,18 +1602,58 @@ void TestFlowWidget::drawAuthoringForms() {
         ImGui::EndCombo();
     }
 
-    // The values field is the model's own text, so the parse verdict and the
-    // refusal a commit would give are visible while typing. The ImGui buffer is
-    // sized from that text (with headroom for typing) rather than fixed: a fixed
-    // one truncated a long sweep on the next keystroke, which stored the truncated
-    // text back and silently dropped values from the list.
-    if (m_values_buffer.size() < m_form_values.size() + kValuesBufferHeadroom)
-        m_values_buffer.resize(m_form_values.size() + kValuesBufferHeadroom);
-    std::snprintf(m_values_buffer.data(), m_values_buffer.size(), "%s", m_form_values.c_str());
-    ImGui::SetNextItemWidth(420);
-    if (ImGui::InputTextWithHint("Values", "e.g. -30, -20, -10", m_values_buffer.data(),
-                                 m_values_buffer.size()))
-        setAuthoringValuesText(m_values_buffer.data());
+    int distribution_mode = static_cast<int>(m_form_distribution);
+    ImGui::SetNextItemWidth(170);
+    if (ImGui::Combo("Definition", &distribution_mode, "Values\0Uniform\0Gaussian\0Log-normal\0")) {
+        setAuthoringDistribution(static_cast<DistributionKind>(distribution_mode), m_form_dist_mean,
+                                 m_form_dist_sigma, m_form_dist_min, m_form_dist_max);
+    }
+
+    if (m_form_distribution == DistributionKind::None) {
+        // The values field is the model's own text, so the parse verdict and the
+        // refusal a commit would give are visible while typing. The ImGui buffer
+        // is sized from that text (with headroom for typing) rather than fixed: a
+        // fixed one truncated a long sweep on the next keystroke, which stored the
+        // truncated text back and silently dropped values from the list.
+        if (m_values_buffer.size() < m_form_values.size() + kValuesBufferHeadroom)
+            m_values_buffer.resize(m_form_values.size() + kValuesBufferHeadroom);
+        std::snprintf(m_values_buffer.data(), m_values_buffer.size(), "%s", m_form_values.c_str());
+        ImGui::SetNextItemWidth(420);
+        if (ImGui::InputTextWithHint("Values", "e.g. -30, -20, -10", m_values_buffer.data(),
+                                     m_values_buffer.size()))
+            setAuthoringValuesText(m_values_buffer.data());
+    } else {
+        char mean_text[64] = {};
+        char sigma_text[64] = {};
+        char min_text[64] = {};
+        char max_text[64] = {};
+        std::snprintf(mean_text, sizeof(mean_text), "%s", m_form_dist_mean.c_str());
+        std::snprintf(sigma_text, sizeof(sigma_text), "%s", m_form_dist_sigma.c_str());
+        std::snprintf(min_text, sizeof(min_text), "%s", m_form_dist_min.c_str());
+        std::snprintf(max_text, sizeof(max_text), "%s", m_form_dist_max.c_str());
+        bool changed = false;
+        if (m_form_distribution != DistributionKind::Uniform) {
+            ImGui::SetNextItemWidth(140);
+            changed |= ImGui::InputText("Mean", mean_text, sizeof(mean_text));
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(140);
+            changed |= ImGui::InputText("Sigma", sigma_text, sizeof(sigma_text));
+        }
+        ImGui::SetNextItemWidth(140);
+        changed |= ImGui::InputTextWithHint(
+            m_form_distribution == DistributionKind::Uniform ? "Min" : "Min (optional)",
+            m_form_distribution == DistributionKind::Uniform ? "lower bound" : "no clamp", min_text,
+            sizeof(min_text));
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(140);
+        changed |= ImGui::InputTextWithHint(
+            m_form_distribution == DistributionKind::Uniform ? "Max" : "Max (optional)",
+            m_form_distribution == DistributionKind::Uniform ? "upper bound" : "no clamp", max_text,
+            sizeof(max_text));
+        if (changed)
+            setAuthoringDistribution(m_form_distribution, mean_text, sigma_text, min_text,
+                                     max_text);
+    }
     if (!m_form_error.empty())
         ImGui::TextColored(kIssueColor, "%s", m_form_error.c_str());
 
