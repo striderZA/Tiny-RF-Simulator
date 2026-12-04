@@ -138,10 +138,21 @@ struct FlowRunSession::Impl {
             return;
         }
 
-        for (const Condition &condition : spec.conditions) {
-            const auto count = static_cast<std::uint64_t>(condition.values.size());
-            if (count == 0) {
-                row_count = 0;
+        // Precompute every row once, so the Monte Carlo draws come from the seed
+        // rather than from how many slices the caller happened to run. A sampled
+        // value must be rounded into its slot before RunFlow() applies it, which
+        // is the same pass the synchronous runner makes.
+        std::vector<ConditionSlotKind> slot_kinds(spec.conditions.size(), ConditionSlotKind::Float);
+        for (std::size_t c = 0; c < spec.conditions.size(); ++c) {
+            const Condition &condition = spec.conditions[c];
+            for (const auto &snapshot : snapshots) {
+                if (snapshot.id != condition.component)
+                    continue;
+                std::string error;
+                if (!resolveConditionSlot(snapshot.state, condition.path, &slot_kinds[c], &error)) {
+                    failWithRestore(BoundaryStatus::ExecutionFailed, error);
+                    return;
+                }
                 break;
             }
         }
