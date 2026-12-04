@@ -77,5 +77,4 @@ class FilterSynthesisWidget {
     std::string m_export_message;
     bool m_export_succeeded = false;
     ExportSnapshot m_export_snapshot;
-    bool m_export_requested = false;
 };

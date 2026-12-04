@@ -56,6 +56,10 @@ TEST_CASE("a third-order Butterworth builds the classic shunt-first ladder", "[f
     CHECK(std::abs(sParametersAt(design, 0.0).s21) == Approx(1.0));
     CHECK(std::abs(sParametersAt(design, 0.0).s11) == Approx(0.0).margin(1e-12));
     CHECK(s21Db(design, 100e6) == Approx(-3.0103).margin(1e-3));
+
+    // A lossless ladder reads +0 dB at DC, never negative zero.
+    CHECK(metrics(design).dc_loss_db == 0.0);
+    CHECK_FALSE(std::signbit(metrics(design).dc_loss_db));
 }
 
 TEST_CASE("every supported Butterworth order is -3 dB at the cutoff", "[filter_synthesis]") {
@@ -205,6 +209,29 @@ TEST_CASE("an S2P grid ends at the simulator band when 4*cutoff is above it",
     REQUIRE(data.load(path.string()));
     CHECK(data.freqs().size() == 401);
     CHECK(data.freqs().back() == Approx(20e9).margin(1.0));
+}
+
+TEST_CASE("S-parameters stay physical at the top of the simulator band", "[filter_synthesis]") {
+    struct Case {
+        FilterFamily family;
+        int order;
+    };
+    for (const Case &test : {Case{FilterFamily::Butterworth, 10}, Case{FilterFamily::Chebyshev, 9},
+                             Case{FilterFamily::Bessel, 10}}) {
+        const Design design = makeDesign(test.family, test.order);
+        REQUIRE(design.valid);
+        for (const double frequency_Hz : {15e9, 18.9e9, 20e9}) {
+            const SParameters s = sParametersAt(design, frequency_Hz);
+            // The ladder is reciprocal: reverse transmission is forward transmission, and
+            // neither column may grow beyond a passive network's bound.
+            CHECK(std::abs(s.s12 - s.s21) < 1e-15);
+            CHECK(std::abs(s.s12) <= 1.0 + 1e-12);
+            CHECK(std::abs(s.s11) * std::abs(s.s11) + std::abs(s.s21) * std::abs(s.s21) ==
+                  Approx(1.0).margin(1e-12));
+            CHECK(std::abs(s.s12) * std::abs(s.s12) + std::abs(s.s22) * std::abs(s.s22) ==
+                  Approx(1.0).margin(1e-12));
+        }
+    }
 }
 
 TEST_CASE("invalid requests are refused with a reason", "[filter_synthesis]") {

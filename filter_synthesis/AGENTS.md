@@ -24,6 +24,10 @@ the exported S2P all describe the same ladder.
 
 ## Local Contracts
 
+- `sParametersAt()` cascades each element's bounded scattering matrix, not its ABCD matrix, so
+  a high-order ladder far in the stopband keeps a reciprocal `S12 = S21`. The ABCD form
+  cancelled two huge products in `2(AD-BC)/denominator` and produced nonphysical reverse
+  transmission.
 - The ladder is shunt-first: element 0 is a shunt capacitor, element 1 a series inductor.
   Element values denormalize as `L = g·Z0/ωc` and `C = g/(Z0·ωc)` at `ωc = 2π·cutoff_Hz`.
 - Butterworth uses `g_k = 2·sin((2k−1)π/(2n))` for every order. Chebyshev uses the Matthaei

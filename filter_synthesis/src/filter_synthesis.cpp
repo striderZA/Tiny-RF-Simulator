@@ -17,7 +17,6 @@ constexpr double kMaxCutoff_Hz = 20e9;
 constexpr double kMinRipple_dB = 0.01;
 constexpr double kMaxRipple_dB = 3.0;
 constexpr int kMetricsSamples = 2001;
-constexpr double kSimulatorMax_Hz = 20e9;
 constexpr double kS2pPassbandMultiple = 4.0;
 constexpr int kS2pPassbandSamples = 401;
 constexpr int kS2pStopbandSamples = 200;
@@ -104,33 +103,53 @@ std::vector<double> s2pFrequencies(const Design &design, double max_Hz) {
     return frequencies;
 }
 
-struct Abcd {
-    std::complex<double> a{1.0, 0.0};
-    std::complex<double> b{0.0, 0.0};
-    std::complex<double> c{0.0, 0.0};
-    std::complex<double> d{1.0, 0.0};
+// Scattering matrix of a two-port. A series inductor and a shunt capacitor are reciprocal
+// and symmetric, so their S12 equals their S21. Cascading scattering matrices keeps every
+// intermediate bounded; an ABCD cascade lets A, B, C, and D grow without bound and then
+// cancels them in S12 = 2(AD-BC)/denominator, which loses all significance for a high-order
+// ladder far in the stopband.
+struct Scatter {
+    std::complex<double> s11{0.0, 0.0};
+    std::complex<double> s12{0.0, 0.0};
+    std::complex<double> s21{0.0, 0.0};
+    std::complex<double> s22{0.0, 0.0};
 };
 
-Abcd multiply(const Abcd &left, const Abcd &right) {
-    Abcd out;
-    out.a = left.a * right.a + left.b * right.c;
-    out.b = left.a * right.b + left.b * right.d;
-    out.c = left.c * right.a + left.d * right.c;
-    out.d = left.c * right.b + left.d * right.d;
+Scatter cascade(const Scatter &left, const Scatter &right) {
+    const std::complex<double> denominator = 1.0 - left.s22 * right.s11;
+    if (std::abs(denominator) == 0.0)
+        return {};
+    Scatter out;
+    out.s11 = left.s11 + left.s12 * right.s11 * left.s21 / denominator;
+    out.s12 = left.s12 * right.s12 / denominator;
+    out.s21 = right.s21 * left.s21 / denominator;
+    out.s22 = right.s22 + right.s21 * left.s22 * right.s12 / denominator;
     return out;
 }
 
-Abcd cascade(const Design &design, double frequency_Hz) {
+Scatter cascade(const Design &design, double frequency_Hz) {
     const std::complex<double> jw{0.0, 2.0 * std::numbers::pi * frequency_Hz};
-    Abcd total;
+    const double z0 = design.impedance_ohm;
+    // A through connection starts the chain.
+    Scatter total;
+    total.s12 = 1.0;
+    total.s21 = 1.0;
     for (const LadderElement &element : design.elements) {
-        Abcd stage;
+        const std::complex<double> impedance = jw * element.value;
+        Scatter stage;
         if (element.kind == ElementKind::SeriesInductor) {
-            stage.b = jw * element.value;
+            stage.s11 = impedance / (2.0 * z0 + impedance);
+            stage.s22 = stage.s11;
+            stage.s12 = 2.0 * z0 / (2.0 * z0 + impedance);
+            stage.s21 = stage.s12;
         } else {
-            stage.c = jw * element.value;
+            const std::complex<double> admittance = impedance;
+            stage.s11 = -admittance * z0 / (2.0 + admittance * z0);
+            stage.s22 = stage.s11;
+            stage.s12 = 2.0 / (2.0 + admittance * z0);
+            stage.s21 = stage.s12;
         }
-        total = multiply(total, stage);
+        total = cascade(total, stage);
     }
     return total;
 }
@@ -225,16 +244,11 @@ SParameters sParametersAt(const Design &design, double frequency_Hz) {
     if (!design.valid || !std::isfinite(frequency_Hz) || frequency_Hz < 0.0)
         return result;
 
-    const Abcd abcd = cascade(design, frequency_Hz);
-    const double z0 = design.impedance_ohm;
-    const std::complex<double> denominator = abcd.a + abcd.b / z0 + abcd.c * z0 + abcd.d;
-    if (std::abs(denominator) == 0.0)
-        return result;
-
-    result.s11 = (abcd.a + abcd.b / z0 - abcd.c * z0 - abcd.d) / denominator;
-    result.s21 = 2.0 / denominator;
-    result.s12 = 2.0 * (abcd.a * abcd.d - abcd.b * abcd.c) / denominator;
-    result.s22 = (-abcd.a + abcd.b / z0 - abcd.c * z0 + abcd.d) / denominator;
+    const Scatter scatter = cascade(design, frequency_Hz);
+    result.s11 = scatter.s11;
+    result.s12 = scatter.s12;
+    result.s21 = scatter.s21;
+    result.s22 = scatter.s22;
     return result;
 }
 
@@ -283,7 +297,8 @@ Metrics metrics(const Design &design, double stopband_Hz) {
         if (std::isfinite(point.s11_db))
             max_s11_db = std::max(max_s11_db, point.s11_db);
     }
-    out.dc_loss_db = -s21_db.front();
+    // A lossless ladder reads 0 dB at DC; write +0 so the panel never shows "-0.000".
+    out.dc_loss_db = 0.0 - s21_db.front();
     out.insertion_loss_db = -s21_db.back();
     out.passband_variation_db = rf_dsp::bandRippleDb(s21_db, frequencies, 0.0, design.cutoff_Hz);
     out.passband_ripple_db =

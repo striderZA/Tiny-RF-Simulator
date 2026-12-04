@@ -22,8 +22,9 @@ namespace fs = std::filesystem;
 
 namespace {
 
-filter_library_export::FilterLibraryExportResult makeExport(const fs::path &root,
-                                                            const std::string &part = "LPF-100M") {
+filter_library_export::FilterLibraryExportResult
+makeExport(const fs::path &root, const std::string &part = "LPF-100M",
+           const std::string &manufacturer = "Acme RF") {
     filter_library_export::FilterLibraryExportRequest request;
     filter_synthesis::DesignRequest design_request;
     design_request.family = filter_synthesis::FilterFamily::Butterworth;
@@ -31,7 +32,7 @@ filter_library_export::FilterLibraryExportResult makeExport(const fs::path &root
     design_request.cutoff_Hz = 100e6;
     request.design = filter_synthesis::synthesize(design_request);
     request.part_number = part;
-    request.manufacturer = "Acme RF";
+    request.manufacturer = manufacturer;
     request.description = "Fifth-order Butterworth lowpass";
     request.library_root = root;
     return filter_library_export::exportFilterToLibrary(request);
@@ -98,6 +99,22 @@ TEST_CASE("exporting the same part twice is refused without touching the files",
     CHECK(second.error.find("already exists") != std::string::npos);
     CHECK(fs::exists(first.definition_path));
     CHECK(fs::exists(first.data_path));
+}
+
+TEST_CASE("the same part number under another manufacturer is refused", "[filter_library_export]") {
+    const fs::path root =
+        test_temp_paths::kProcessTempRoot.root() / "project-lib-cross-manufacturer";
+    const auto first = makeExport(root, "LPF-X", "Acme RF");
+    REQUIRE(first.ok);
+    const auto second = makeExport(root, "LPF-X", "Other Corp");
+    CHECK_FALSE(second.ok);
+    CHECK(second.error.find("already exists") != std::string::npos);
+
+    ComponentLibrary library;
+    library.scan(root.string(), DefinitionSource::Project);
+    const auto filters = library.byType("filter");
+    CHECK(filters.size() == 1);
+    CHECK(filters.front()->part_number == "LPF-X");
 }
 
 TEST_CASE("an invalid design or an empty part number is refused", "[filter_library_export]") {

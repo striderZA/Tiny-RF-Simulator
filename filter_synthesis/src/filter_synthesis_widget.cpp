@@ -141,7 +141,7 @@ void FilterSynthesisWidget::draw(const char *title, bool *open,
                            static_cast<double>(filter_synthesis::kMaxOrder)))
         m_inputs.order = static_cast<int>(order + 0.5);
 
-    utils::inputFrequency("Cutoff (MHz)", m_inputs.cutoff_Hz, 1.0, 10.0, "%.3f", 0.001,
+    utils::inputFrequency("Cutoff (MHz)", m_inputs.cutoff_Hz, 1.0, 10.0, "%.3f", 1e3,
                           kMaxCutoff_Hz);
     if (m_inputs.family == filter_synthesis::FilterFamily::Chebyshev)
         utils::inputDouble("Passband ripple (dB)", m_inputs.ripple_dB, 0.01, 0.1, "%.2f", 0.01,
