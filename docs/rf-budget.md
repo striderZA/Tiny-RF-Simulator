@@ -2,7 +2,7 @@
 
 The RF Budget predicts what a receiver chain will do before you wire it. Open it from **View > RF Budget**. The View item toggles the dockable panel, its visibility persists between runs, and the panel opens in the [Utility Space](utility-views.md) group beside the main window.
 
-You describe the chain as a horizontal signal flow — the budget input on the left, one compact block per stage (Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), or Digital Step Attenuator), the outputs on the right — give one or more [requirement modes](receiver-requirements.md) a budget record, and the budget predicts each mode's gain, noise figure, output power, IIP3, SNR, and out-of-band suppression at every output, with a verdict per output. It also reports the receiver figures of merit — MDS, noise floor, SFDR, DR2, DR3, output IP3, and output P1dB — on the same grid.
+You describe the chain as a horizontal signal flow — the budget input on the left, one compact block per stage (Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), Digital Step Attenuator, or Mixer), the outputs on the right — give one or more [requirement modes](receiver-requirements.md) a budget record, and the budget predicts each mode's gain, noise figure, output power, IIP3, SNR, and out-of-band suppression at every output, with a verdict per output. It also reports the receiver figures of merit — MDS, noise floor, SFDR, DR2, DR3, output IP3, and output P1dB — on the same grid.
 
 A budget **Pass** is a prediction, not a verification: the budget evaluates the component models without touching the live circuit. Confirm on the real circuit with the [Network Analyzer](network-analyzer.md) or a [power](power-meter.md) reading.
 
@@ -11,12 +11,13 @@ A budget **Pass** is a prediction, not a verification: the budget evaluates the 
 The **Signal chain** strip reads like the wiring it describes: a **Budget input** block on the left, one block per stage flowing left to right in chain order, and an **Outputs** block closing the strip on the right. When the dock is narrower than the chain, the strip scrolls horizontally instead of reflowing, so the left-to-right reading survives any dock width.
 
 - **Add Stage** appends a block, named `Stage 1`, `Stage 2`, and so on. The first stage is fed from the **Budget input** automatically.
-- Each block's **Type** list offers **Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), Digital Step Attenuator**.
+- Each block's **Type** list offers **Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), Digital Step Attenuator, Mixer**.
 - **Source** picks **Idealized** or **Library**. An idealized stage edits its numbers through the **Params...** editor — each field starts at its default and an **Override** button sets it. A library stage instead picks a part from the [Component Library](component-library.md).
 - Each input port has its own feed combo right in the block: **Unfed** (drawn as a warning, since an unfed stage never reaches the cascade), the **Budget input**, or another stage's output. A splitter feeds all of its outputs; a switch follows its active throw.
 - **Rename...** and **Remove** act on the block. **Remove** asks first, and removing a stage unfeds whatever it drove.
+- A block's plane label reads **RF** before the first mixer, then **IF1**, **IF2**, and so on; a mixer block shows **RF -> IF1** and a one-line summary of its LO, sideband, IRR, and IIP3.
 
-The budget needs one stage fed from the budget input, every stage reachable from it, and no loops. Mixer stages are not supported. Up to 32 stages fit.
+The budget needs one stage fed from the budget input, every stage reachable from it, and no loops. Up to 32 stages fit.
 
 ## Add outputs
 
@@ -34,6 +35,24 @@ flowchart LR
 ```
 
 **Points** (2 to 401, default 201) sets the shared frequency grid, which runs over the selected mode's band.
+
+## Cross a mixer
+
+A **Mixer** stage converts the chain from one frequency plane to the next. Its **Params...** editor offers the engine settings — **LO Frequency**, **Conversion Gain**, **Noise Figure** — and three budget-only settings:
+
+- **Input IP3** is the mixer's input-referred intercept; the cascade uses it as the output intercept plus the conversion gain. Leaving it unset makes the mixer linear.
+- **Image rejection** (dB) is how much the mixer rejects the image. Lower it toward 0 for a mixer with no image filter.
+- **Sideband** picks **Low side** (the wanted RF is above the LO) or **High side** (the wanted RF is below the LO).
+
+A library mixer takes LO, conversion gain, and NF from the part, but still accepts the three settings above in its **Params...** editor and in mode overrides.
+
+The cascade maps each stage's input frequencies through the mixer: the IF stages are evaluated at `|f - LO|`, not at the RF grid. A second mixer maps the first IF to the second, so a two-conversion chain reports **RF -> IF1 -> IF2** with the cumulative gain and noise figure of the whole path.
+
+The image noise is added to the mixer's Friis term. Referred to the budget input it is the noise factor before the mixer times `10^(-IRR/10)`, which reads as `NF before the mixer - IRR` in dB above kT. With an image rejection of 0 dB a noiseless first-stage mixer reads the classic 3.01 dB double-sideband noise figure; 30 dB makes the image term negligible. Image rejection only changes the image term, never the mixer's own NF.
+
+The **Image noise (dB)** column shows that contribution for a mixer, and **At one frequency** names the mixer's LO, sideband, input and image frequencies, IRR, and image-noise contribution at the selected point. Out-of-band suppression points stay on the RF band; the cascade evaluates them through the same plane mapping.
+
+A chain with no mixer keeps one RF plane and evaluates exactly as before.
 
 ## Budget a mode
 
@@ -61,9 +80,9 @@ The **Cascade** section evaluates the selected mode:
 - The **verdict strip** shows one pill per metric — **Overall, Gain, NF, Output power, IIP3, SNR, OOB** — for the selected output. Hover a header for its full name: NF is noise figure, OOB is out-of-band suppression. When the dock is narrower than the strip, it scrolls horizontally instead of clipping, so the SNR and OOB pills stay reachable.
 - **Overall** fails if any enabled metric fails, passes only if every enabled metric passes, and is otherwise **Incomplete**. Unlike the measured Overall on [Receiver Requirements](receiver-requirements.md), it counts SNR and out-of-band suppression.
 - Under the strip, each failed limit gets one red line: the limit (min or max with its unit), the output's worst value and the frequency where it sits, and the first stage whose cumulative value breaks the limit at that frequency. An out-of-band point names its own frequency and the suppression at that stage. The lines wrap rather than scroll.
-- **Worst case over the band** tabulates each stage's gain and noise figure, the cumulative gain and noise figure, level, P1dB headroom, and the figures of merit (MDS, SFDR, DR3, output P1dB) as in-band minimum to maximum. It sits right under the failure lines, above the sweep, so the stage values need no scrolling past the plots.
+- **Worst case over the band** tabulates each stage's plane, gain and noise figure, the image-noise contribution for a mixer, the cumulative gain and noise figure, level, P1dB headroom, and the figures of merit (MDS, SFDR, DR3, output P1dB) as in-band minimum to maximum. It sits right under the failure lines, above the sweep, so the stage values need no scrolling past the plots.
 - The **Sweep** plots total gain and total noise figure across the band with the mode's requirement limits drawn as reference lines. They sit below the worst-case table. Each plot is at least 120 px tall, so at the default 760 x 800 px panel the two stacked plots run past the panel bottom and need scrolling.
-- **At one frequency** slides a point along the grid and tabulates per-stage gain, noise figure, OIP3, cumulative Friis and IIP3, level, noise figure share, headroom, and the same figures of merit at that exact frequency.
+- **At one frequency** slides a point along the grid and tabulates per-stage plane, gain, noise figure, image-noise contribution, OIP3, cumulative Friis and IIP3, level, noise figure share, headroom, and the same figures of merit at that exact frequency. Below the table, each mixer names its LO, sideband, image frequency, IRR, and image-noise contribution.
 
 A stage or metric that cannot be evaluated shows its reason instead of a number — for example a chain with no nonlinear stage reports that IIP3 cannot be measured and reads **Incomplete**.
 

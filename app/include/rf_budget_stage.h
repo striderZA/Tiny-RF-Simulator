@@ -38,6 +38,12 @@ struct RfBudgetStageResponse {
     RfBudgetSeries oip3_dBm;
     RfBudgetSeries oip2_dBm;
     int active_throw = -1;
+    // A mixer reports flat conversion gain and NF; the cascade maps its input plane to the IF
+    // plane and folds the image term using these settings. Non-mixers leave is_mixer false.
+    bool is_mixer = false;
+    double lo_freq_Hz = 0.0;
+    double image_rejection_dB = 0.0;
+    int sideband = 0; // 0: low side (RF above LO); 1: high side (RF below LO)
 };
 
 // Builds each stage as a real engine in a private scratch graph and drives it with the Network
@@ -67,6 +73,11 @@ struct RfBudgetParamIssue {
     std::string path; // JSON pointer
     ParamWriteResult result;
 };
+
+// The budget-only mixer settings, as editor/override field descriptors: iip3_dBm,
+// image_rejection_dB, and sideband. The engine's own LO, conversion-gain, and NF fields come from
+// the component type descriptor.
+const std::vector<ParameterField> &rfBudgetMixerSettingFields();
 
 // Idealized params, then each mode record's overrides, written to a scratch engine of the type
 // through applyComponentParams; library-stage overrides use a default engine of the type. Returns

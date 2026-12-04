@@ -74,6 +74,12 @@ std::vector<const ParameterField *> editableFields(std::string_view type) {
             field.kind == FieldKind::Bool)
             fields.push_back(&field);
     }
+    // Budget-only mixer settings are not engine state; they are stored in the stage's params
+    // beside the engine's LO, conversion-gain, and NF keys.
+    if (type == "mixer") {
+        for (const ParameterField &field : rfBudgetMixerSettingFields())
+            fields.push_back(&field);
+    }
     return fields;
 }
 
@@ -98,6 +104,56 @@ const ParameterField *findField(std::string_view type, std::string_view key) {
 
 bool paramsHas(const RfBudgetStage &stage, const std::string &key) {
     return stage.params.contains(key) && !stage.params[key].is_null();
+}
+
+// "RF", "IF1", "IF2": the plane a stage reads. A mixer starts the next plane.
+std::string planeName(int plane) { return plane <= 0 ? "RF" : "IF" + std::to_string(plane); }
+
+std::string formatFrequencyShort(double hz) {
+    char buffer[32];
+    const double magnitude = std::abs(hz);
+    if (magnitude >= 1.0e9)
+        std::snprintf(buffer, sizeof(buffer), "%.4g GHz", hz / 1.0e9);
+    else if (magnitude >= 1.0e6)
+        std::snprintf(buffer, sizeof(buffer), "%.4g MHz", hz / 1.0e6);
+    else if (magnitude >= 1.0e3)
+        std::snprintf(buffer, sizeof(buffer), "%.4g kHz", hz / 1.0e3);
+    else
+        std::snprintf(buffer, sizeof(buffer), "%.4g Hz", hz);
+    return buffer;
+}
+
+std::optional<double> stageParamNumber(const RfBudgetStage &stage, const char *key) {
+    const auto it = stage.params.find(key);
+    if (it == stage.params.end() || !it->is_number())
+        return std::nullopt;
+    return it->get<double>();
+}
+
+// The mixer block's one-line settings summary, e.g. "LO 2.5 GHz | high side | IRR 20 dB".
+std::string mixerSummary(const RfBudgetStage &stage) {
+    std::string text;
+    const auto append = [&text](const std::string &part) {
+        text += (text.empty() ? "" : " | ") + part;
+    };
+    if (const auto lo = stageParamNumber(stage, "lo_freq_Hz"))
+        append("LO " + formatFrequencyShort(*lo));
+    if (const auto side = stageParamNumber(stage, "sideband"))
+        append(*side >= 0.5 ? "high side" : "low side");
+    if (const auto irr = stageParamNumber(stage, "image_rejection_dB"))
+        append("IRR " + std::to_string(static_cast<int>(std::lround(*irr))) + " dB");
+    if (const auto iip3 = stageParamNumber(stage, "iip3_dBm"))
+        append("IIP3 " + std::to_string(static_cast<int>(std::lround(*iip3))) + " dBm");
+    return text.empty() ? "Mixer settings in Params..." : text;
+}
+
+int stagePlane(const RfBudget &budget, std::size_t index) {
+    int plane = 0;
+    for (std::size_t i = 0; i < index && i < budget.stages.size(); ++i) {
+        if (budget.stages[i].type == "mixer")
+            ++plane;
+    }
+    return plane;
 }
 
 // A mode combo entry says whether the mode has a budget record, so the difference between
@@ -518,6 +574,13 @@ void RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &li
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", stage.name.c_str());
 
+        // The frequency plane this block reads; a mixer starts the next one.
+        const int plane = stagePlane(budget, index);
+        if (stage.type == "mixer")
+            ImGui::TextDisabled("%s -> %s", planeName(plane).c_str(), planeName(plane + 1).c_str());
+        else
+            ImGui::TextDisabled("%s", planeName(plane).c_str());
+
         // Type.
         ImGui::SetNextItemWidth(-FLT_MIN);
         if (ImGui::BeginCombo("##type", stageTypeLabel(stage.type).c_str())) {
@@ -581,6 +644,16 @@ void RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &li
             if (parts.empty())
                 ImGui::TextDisabled("No %s parts in the library.",
                                     stageTypeLabel(stage.type).c_str());
+            // A library mixer still edits its budget-only image settings (IRR, side band,
+            // IIP3); LO, conversion gain, and NF come from the part.
+            if (stage.type == "mixer") {
+                if (ImGui::Button("Params...", ImVec2(-FLT_MIN, 0.0f))) {
+                    m_modal = Modal::StageParams;
+                    m_modal_stage = index;
+                    m_error.clear();
+                }
+                recordRect(rects.params_button);
+            }
         } else {
             ImGui::SameLine();
             if (ImGui::Button("Params...", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f))) {
@@ -639,6 +712,9 @@ void RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &li
                 rects.feed_unfed[port < 2 ? port : 1] = true;
             ImGui::PopID();
         }
+
+        if (stage.type == "mixer")
+            ImGui::TextDisabled("%s", mixerSummary(stage).c_str());
 
         if (ImGui::SmallButton("Rename..."))
             openRenameStage(index, budget);
@@ -1138,13 +1214,15 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
                                      double band_stop_Hz) {
     m_item_rects.band_summary_top_y = ImGui::GetCursorScreenPos().y;
     if (ImGui::BeginTable(
-            "budget_band_summary", 11,
+            "budget_band_summary", 13,
             ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
                 ImGuiTableFlags_ScrollX | ImGuiTableFlags_NoSavedSettings,
             ImVec2(0.0f, scrollTableHeight(static_cast<int>(cascade.stages.size()))))) {
         ImGui::TableSetupColumn("Stage");
+        ImGui::TableSetupColumn("Plane");
         ImGui::TableSetupColumn("Gain (dB)");
         ImGui::TableSetupColumn("Noise figure (dB)");
+        ImGui::TableSetupColumn("Image noise (dB)");
         ImGui::TableSetupColumn("Cum gain (dB)");
         ImGui::TableSetupColumn("Cum noise figure (dB)");
         ImGui::TableSetupColumn("Level (dBm)");
@@ -1159,11 +1237,23 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
             ImGui::TableNextColumn();
             ImGui::Text("%s (%d/%d)", stage.stage.c_str(), stage.input_port, stage.output_port);
             ImGui::TableNextColumn();
+            if (stage.is_mixer)
+                ImGui::Text("%s -> %s", planeName(stage.plane).c_str(),
+                            planeName(stage.plane + 1).c_str());
+            else
+                ImGui::TextUnformatted(planeName(stage.plane).c_str());
+            ImGui::TableNextColumn();
             drawSeriesRangeCell(stage.gain_dB, evaluation.reasons, cascade.frequencies_Hz,
                                 band_start_Hz, band_stop_Hz);
             ImGui::TableNextColumn();
             drawSeriesRangeCell(stage.nf_dB, evaluation.reasons, cascade.frequencies_Hz,
                                 band_start_Hz, band_stop_Hz);
+            ImGui::TableNextColumn();
+            if (stage.is_mixer)
+                drawSeriesRangeCell(stage.image_noise_dB, evaluation.reasons,
+                                    cascade.frequencies_Hz, band_start_Hz, band_stop_Hz);
+            else
+                ImGui::TextDisabled("-");
             ImGui::TableNextColumn();
             drawSeriesRangeCell(stage.cumulative_gain_dB, evaluation.reasons,
                                 cascade.frequencies_Hz, band_start_Hz, band_stop_Hz);
@@ -1206,13 +1296,15 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
     ImGui::Text("%.6g Hz", cascade.frequencies_Hz[static_cast<std::size_t>(m_cascade_point)]);
 
     const std::size_t point = static_cast<std::size_t>(m_cascade_point);
-    if (ImGui::BeginTable("budget_cascade", 14,
+    if (ImGui::BeginTable("budget_cascade", 16,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_NoSavedSettings)) {
         ImGui::TableSetupColumn("Stage");
+        ImGui::TableSetupColumn("Plane");
         ImGui::TableSetupColumn("Gain (dB)");
         ImGui::TableSetupColumn("Noise figure (dB)");
+        ImGui::TableSetupColumn("Image noise (dB)");
         ImGui::TableSetupColumn("OIP3 (dBm)");
         ImGui::TableSetupColumn("Cum gain (dB)");
         ImGui::TableSetupColumn("Cum noise figure (dB)");
@@ -1230,9 +1322,20 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
             ImGui::TableNextColumn();
             ImGui::Text("%s (%d/%d)", stage.stage.c_str(), stage.input_port, stage.output_port);
             ImGui::TableNextColumn();
+            if (stage.is_mixer)
+                ImGui::Text("%s -> %s", planeName(stage.plane).c_str(),
+                            planeName(stage.plane + 1).c_str());
+            else
+                ImGui::TextUnformatted(planeName(stage.plane).c_str());
+            ImGui::TableNextColumn();
             drawSeriesCell(stage.gain_dB, point, evaluation.reasons);
             ImGui::TableNextColumn();
             drawSeriesCell(stage.nf_dB, point, evaluation.reasons);
+            ImGui::TableNextColumn();
+            if (stage.is_mixer)
+                drawSeriesCell(stage.image_noise_dB, point, evaluation.reasons);
+            else
+                ImGui::TextDisabled("-");
             ImGui::TableNextColumn();
             drawSeriesCell(stage.oip3_dBm, point, evaluation.reasons);
             ImGui::TableNextColumn();
@@ -1257,6 +1360,25 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
             drawSeriesCell(stage.p1db_out_dBm, point, evaluation.reasons);
         }
         ImGui::EndTable();
+    }
+
+    // Mixer detail at the selected point: LO, side, input and image frequency, and the image
+    // noise contribution referred to the budget input.
+    for (const RfBudgetStageResult &stage : cascade.stages) {
+        if (!stage.is_mixer || point >= stage.image_noise_dB.values.size())
+            continue;
+        const double image_noise = stage.image_noise_dB.values[point];
+        char image_text[48];
+        if (std::isfinite(image_noise))
+            std::snprintf(image_text, sizeof(image_text), "%.2f dB above kT", image_noise);
+        else
+            std::snprintf(image_text, sizeof(image_text), "unavailable");
+        ImGui::TextDisabled("%s: LO %s, %s side, input %s, image %s, IRR %.1f dB, image noise %s",
+                            stage.stage.c_str(), formatFrequencyShort(stage.lo_freq_Hz).c_str(),
+                            stage.sideband == 0 ? "low" : "high",
+                            formatFrequencyShort(stage.input_frequency_Hz.values[point]).c_str(),
+                            formatFrequencyShort(stage.image_frequency_Hz.values[point]).c_str(),
+                            stage.image_rejection_dB, image_text);
     }
 }
 
@@ -1369,104 +1491,116 @@ void RfBudgetWidget::drawModals(RfBudget &budget) {
             } else {
                 RfBudgetStage &stage = budget.stages[m_modal_stage];
                 ImGui::Text("%s (%s)", stage.name.c_str(), stageTypeLabel(stage.type).c_str());
+                std::vector<const ParameterField *> fields;
+                bool show_unknown = false;
                 if (stage.source == RfBudgetStageSource::Library) {
-                    ImGui::TextDisabled("A library stage takes no params; edit the part instead.");
+                    if (stage.type == "mixer") {
+                        ImGui::TextDisabled(
+                            "A library mixer reads LO, conversion gain, and NF from the part.");
+                        for (const ParameterField &field : rfBudgetMixerSettingFields())
+                            fields.push_back(&field);
+                    } else {
+                        ImGui::TextDisabled(
+                            "A library stage takes no params; edit the part instead.");
+                    }
                 } else {
+                    fields = editableFields(stage.type);
+                    show_unknown = true;
                     if (!stage.params.is_object())
                         stage.params = nlohmann::ordered_json::object();
-                    for (const ParameterField *field : editableFields(stage.type)) {
-                        ImGui::PushID(field->key.c_str());
-                        const bool present = paramsHas(stage, field->key);
-                        const std::string label = field->unit.empty()
-                                                      ? field->label
-                                                      : field->label + " (" + field->unit + ")";
-                        if (field->kind == FieldKind::Bool) {
-                            if (!present) {
-                                ImGui::TextDisabled("%s: default", label.c_str());
-                                ImGui::SameLine();
-                                if (ImGui::SmallButton("Override")) {
-                                    stage.params[field->key] = false;
-                                    markChanged();
-                                }
-                            } else {
-                                const nlohmann::ordered_json &stored = stage.params[field->key];
-                                bool value = stored.is_boolean() ? stored.get<bool>()
-                                                                 : (stored.is_number() &&
-                                                                    stored.get<double>() != 0.0);
-                                if (ImGui::Checkbox(label.c_str(), &value)) {
-                                    stage.params[field->key] = value;
-                                    markChanged();
-                                }
-                                ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
-                                if (ui::dangerSmallButton("Clear")) {
-                                    stage.params.erase(field->key);
-                                    markChanged();
-                                }
+                }
+                for (const ParameterField *field : fields) {
+                    ImGui::PushID(field->key.c_str());
+                    const bool present = paramsHas(stage, field->key);
+                    const std::string label = field->unit.empty()
+                                                  ? field->label
+                                                  : field->label + " (" + field->unit + ")";
+                    if (field->kind == FieldKind::Bool) {
+                        if (!present) {
+                            ImGui::TextDisabled("%s: default", label.c_str());
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton("Override")) {
+                                stage.params[field->key] = false;
+                                markChanged();
                             }
-                        } else if (field->kind == FieldKind::Enum) {
-                            if (!present) {
-                                ImGui::TextDisabled("%s: default", label.c_str());
-                                ImGui::SameLine();
-                                if (ImGui::SmallButton("Override")) {
-                                    stage.params[field->key] = 0;
-                                    markChanged();
-                                }
-                            } else {
-                                int current =
-                                    stage.params[field->key].is_number()
-                                        ? static_cast<int>(stage.params[field->key].get<double>())
-                                        : 0;
-                                const char *preview =
-                                    current >= 0 && static_cast<std::size_t>(current) <
-                                                        field->enum_values.size()
-                                        ? field->enum_values[static_cast<std::size_t>(current)]
-                                              .c_str()
-                                        : "(index)";
-                                ImGui::SetNextItemWidth(160.0f);
-                                if (ImGui::BeginCombo(label.c_str(), preview)) {
-                                    for (std::size_t option = 0; option < field->enum_values.size();
-                                         ++option) {
-                                        const bool selected = static_cast<int>(option) == current;
-                                        if (ImGui::Selectable(field->enum_values[option].c_str(),
-                                                              selected) &&
-                                            !selected) {
-                                            stage.params[field->key] = static_cast<int>(option);
-                                            markChanged();
-                                        }
-                                    }
-                                    ImGui::EndCombo();
-                                }
-                                ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
-                                if (ui::dangerSmallButton("Clear")) {
-                                    stage.params.erase(field->key);
-                                    markChanged();
-                                }
+                        } else {
+                            const nlohmann::ordered_json &stored = stage.params[field->key];
+                            bool value = stored.is_boolean()
+                                             ? stored.get<bool>()
+                                             : (stored.is_number() && stored.get<double>() != 0.0);
+                            if (ImGui::Checkbox(label.c_str(), &value)) {
+                                stage.params[field->key] = value;
+                                markChanged();
                             }
-                        } else if (field->kind == FieldKind::Number) {
-                            if (!present) {
-                                ImGui::TextDisabled("%s: default", label.c_str());
-                                ImGui::SameLine();
-                                if (ImGui::SmallButton("Override")) {
-                                    stage.params[field->key] =
-                                        std::clamp(0.0, field->min, field->max);
-                                    markChanged();
-                                }
-                            } else if (stage.params[field->key].is_number()) {
-                                double value = stage.params[field->key].get<double>();
-                                if (utils::inputDouble(label, value, 0.1, 1.0, "%.6g", field->min,
-                                                       field->max)) {
-                                    stage.params[field->key] = value;
-                                    markChanged();
-                                }
-                                ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
-                                if (ui::dangerSmallButton("Clear")) {
-                                    stage.params.erase(field->key);
-                                    markChanged();
-                                }
+                            ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
+                            if (ui::dangerSmallButton("Clear")) {
+                                stage.params.erase(field->key);
+                                markChanged();
                             }
                         }
-                        ImGui::PopID();
+                    } else if (field->kind == FieldKind::Enum) {
+                        if (!present) {
+                            ImGui::TextDisabled("%s: default", label.c_str());
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton("Override")) {
+                                stage.params[field->key] = 0;
+                                markChanged();
+                            }
+                        } else {
+                            int current =
+                                stage.params[field->key].is_number()
+                                    ? static_cast<int>(stage.params[field->key].get<double>())
+                                    : 0;
+                            const char *preview =
+                                current >= 0 && static_cast<std::size_t>(current) <
+                                                    field->enum_values.size()
+                                    ? field->enum_values[static_cast<std::size_t>(current)].c_str()
+                                    : "(index)";
+                            ImGui::SetNextItemWidth(160.0f);
+                            if (ImGui::BeginCombo(label.c_str(), preview)) {
+                                for (std::size_t option = 0; option < field->enum_values.size();
+                                     ++option) {
+                                    const bool selected = static_cast<int>(option) == current;
+                                    if (ImGui::Selectable(field->enum_values[option].c_str(),
+                                                          selected) &&
+                                        !selected) {
+                                        stage.params[field->key] = static_cast<int>(option);
+                                        markChanged();
+                                    }
+                                }
+                                ImGui::EndCombo();
+                            }
+                            ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
+                            if (ui::dangerSmallButton("Clear")) {
+                                stage.params.erase(field->key);
+                                markChanged();
+                            }
+                        }
+                    } else if (field->kind == FieldKind::Number) {
+                        if (!present) {
+                            ImGui::TextDisabled("%s: default", label.c_str());
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton("Override")) {
+                                stage.params[field->key] = std::clamp(0.0, field->min, field->max);
+                                markChanged();
+                            }
+                        } else if (stage.params[field->key].is_number()) {
+                            double value = stage.params[field->key].get<double>();
+                            if (utils::inputDouble(label, value, 0.1, 1.0, "%.6g", field->min,
+                                                   field->max)) {
+                                stage.params[field->key] = value;
+                                markChanged();
+                            }
+                            ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
+                            if (ui::dangerSmallButton("Clear")) {
+                                stage.params.erase(field->key);
+                                markChanged();
+                            }
+                        }
                     }
+                    ImGui::PopID();
+                }
+                if (show_unknown) {
                     std::vector<std::string> unknown;
                     for (auto it = stage.params.begin(); it != stage.params.end(); ++it) {
                         if (!findField(stage.type, it.key()))

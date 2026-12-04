@@ -19,6 +19,21 @@ struct RfBudgetStageResult {
     std::string stage;
     int input_port = 0;
     int output_port = 0;
+    // The frequency plane this stage reads: 0 is RF, then IF1, IF2 after each mixer.
+    int plane = 0;
+    // Mixer identity and settings. A non-mixer leaves is_mixer false and the series below NaN.
+    bool is_mixer = false;
+    double lo_freq_Hz = 0.0;
+    double image_rejection_dB = 0.0;
+    int sideband = 0;
+    // The frequency at this stage's input for each cascade point (the RF grid for a same-
+    // frequency chain, the mapped IF after a mixer).
+    RfBudgetSeries input_frequency_Hz;
+    // The image frequency |2*LO - f_in|, and the image-noise contribution referred to the
+    // budget input in dB above kT (cumulative NF before the mixer minus IRR). Both NaN off a
+    // mixer.
+    RfBudgetSeries image_frequency_Hz;
+    RfBudgetSeries image_noise_dB;
     RfBudgetSeries gain_dB;
     RfBudgetSeries nf_dB;
     RfBudgetSeries oip3_dBm;
@@ -49,6 +64,9 @@ struct RfBudgetPathHop {
     const RfBudgetStageResponse *response = nullptr;
     int input_port = 0;
     int output_port = 0;
+    // One entry per cascade point: the frequency at this stage's input, and its plane index.
+    std::vector<double> input_frequencies_Hz;
+    int plane = 0;
 };
 
 // Friis, reciprocal IIP3, level, NF share, and headroom per point, in hop order. `mode_name`

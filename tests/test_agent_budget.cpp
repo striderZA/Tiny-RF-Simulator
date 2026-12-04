@@ -75,6 +75,27 @@ RfBudget stageBudget() {
     return budget;
 }
 
+// LNA into a mixer with budget-only image settings into an IF amplifier.
+RfBudget mixerBudget() {
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(
+        idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 2.5e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 10.0},
+                                        {"iip3_dBm", 15.0},
+                                        {"image_rejection_dB", 20.0},
+                                        {"sideband", 1}},
+                                       {fromStage("LNA")}));
+    budget.stages.push_back(
+        idealStage("IFA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromStage("MIX")}));
+    budget.outputs.push_back({"IF", "IFA", 0});
+    budget.modes.push_back(RfBudgetModeRecord{1, {}});
+    return budget;
+}
+
 // A band-pass filter that passes no signal at the first grid point.
 RfBudget stopbandBudget() {
     RfBudget budget;
@@ -438,6 +459,82 @@ TEST_CASE("an identical budget_edit changes nothing", "[agent_budget]") {
     CHECK(fixture.commands.revision() == before);
     CHECK(fixture.host.checkpoint_begins == 0);
     CHECK(fixture.host.checkpoint_commits == 0);
+}
+
+TEST_CASE("budget_cascade reports a mixer's plane and image series", "[agent_budget][mixer]") {
+    ApiFixture fixture;
+    fixture.host.requirements = twoModeSet();
+    fixture.host.rf_budget = mixerBudget();
+
+    const auto result = fixture.call("budget_cascade", {{"mode_id", 1}, {"output", "IF"}});
+    REQUIRE_FALSE(result.is_error);
+    const auto &stages = result.structured.at("stages");
+    REQUIRE(stages.size() == 3);
+    CHECK(stages.at(0).at("is_mixer") == false);
+    CHECK(stages.at(0).at("plane") == 0);
+    CHECK(stages.at(1).at("is_mixer") == true);
+    CHECK(stages.at(1).at("plane") == 0);
+    CHECK(stages.at(1).at("lo_freq_hz") == 2.5e9);
+    CHECK(stages.at(1).at("image_rejection_db") == 20.0);
+    CHECK(stages.at(1).at("sideband") == "high");
+    CHECK(stages.at(1).at("image_noise_db").at("values").at(0) == Approx(3.0 - 20.0).margin(1e-9));
+    CHECK(stages.at(2).at("plane") == 1);
+    CHECK(stages.at(2).at("input_frequency_hz").at("values").at(0) == Approx(1.5e9).margin(1.0));
+    CHECK(stages.at(0).at("image_noise_db").at("values").at(0).is_null());
+
+    const auto get = fixture.call("budget_get");
+    REQUIRE_FALSE(get.is_error);
+    const auto &params = get.structured.at("budget").at("stages").at(1).at("params");
+    CHECK(params.at("image_rejection_dB") == 20.0);
+    CHECK(params.at("sideband") == 1);
+}
+
+TEST_CASE("budget_edit accepts a mixer and refuses a bad image setting", "[agent_budget][mixer]") {
+    ApiFixture fixture;
+    fixture.host.requirements = twoModeSet();
+    fixture.host.rf_budget = stageBudget();
+
+    const auto accepted = fixture.call(
+        "budget_edit", {{"epoch", fixture.api.epoch()}, {"budget", rfBudgetToJson(mixerBudget())}});
+    REQUIRE_FALSE(accepted.is_error);
+    REQUIRE(fixture.host.rf_budget.has_value());
+    CHECK(*fixture.host.rf_budget == mixerBudget());
+
+    Json payload = rfBudgetToJson(mixerBudget());
+    payload["stages"][1]["params"]["image_rejection_dB"] = -1.0;
+    const auto refused =
+        fixture.call("budget_edit", {{"epoch", fixture.api.epoch()}, {"budget", payload}});
+    const auto &error = errorFor(refused);
+    CHECK(error.at("code") == "PARAM_REJECTED");
+    CHECK(error.at("details").at("path") == "/budget/stages/1/params");
+    CHECK(error.at("details").at("reason") == "TYPE_MISMATCH");
+    CHECK(error.at("details").at("expected") == "a finite number from 0 to 200");
+    CHECK(*fixture.host.rf_budget == mixerBudget());
+}
+
+TEST_CASE("budget_get and budget_edit keep a library mixer's settings", "[agent_budget][mixer]") {
+    ApiFixture fixture;
+    fixture.host.requirements = twoModeSet();
+    RfBudget budget = mixerBudget();
+    budget.stages[1].source = RfBudgetStageSource::Library;
+    budget.stages[1].part_number = "ZAD-1-1+";
+    budget.stages[1].params = {{"image_rejection_dB", 25.0}, {"sideband", 0.0}, {"iip3_dBm", 12.0}};
+    fixture.host.rf_budget = budget;
+
+    const auto get = fixture.call("budget_get");
+    REQUIRE_FALSE(get.is_error);
+    const auto &get_params = get.structured.at("budget").at("stages").at(1).at("params");
+    CHECK(get_params.at("image_rejection_dB") == 25.0);
+    CHECK(get_params.at("sideband") == 0.0);
+    CHECK(get_params.at("iip3_dBm") == 12.0);
+
+    const auto edited = fixture.call(
+        "budget_edit", {{"epoch", fixture.api.epoch()}, {"budget", rfBudgetToJson(budget)}});
+    REQUIRE_FALSE(edited.is_error);
+    const auto &edited_params = edited.structured.at("budget").at("stages").at(1).at("params");
+    CHECK(edited_params.at("image_rejection_dB") == 25.0);
+    CHECK(edited_params.at("sideband") == 0.0);
+    CHECK(edited_params.at("iip3_dBm") == 12.0);
 }
 
 TEST_CASE("budget_edit refuses bad params with PARAM_REJECTED at the stage", "[agent_budget]") {

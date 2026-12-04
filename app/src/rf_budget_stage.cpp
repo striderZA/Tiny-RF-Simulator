@@ -4,6 +4,7 @@
 #include "component_library.h"
 #include "component_registry.h"
 #include "component_type_registry.h"
+#include "mixer_engine.h"
 #include "node_graph_engine.h"
 #include "sweep_response.h"
 
@@ -64,6 +65,88 @@ bool isSwitchType(std::string_view type) {
     return type == "rf_switch_spdt" || type == "rf_switch_spdt_2to1";
 }
 
+// Budget-only mixer settings, merged from the stage's params and the mode's overrides.
+struct MixerSettings {
+    bool iip3_set = false;
+    double iip3_dBm = 0.0;
+    double image_rejection_dB = 0.0;
+    int sideband = 0; // 0: low side (RF above LO); 1: high side (RF below LO)
+};
+
+nlohmann::ordered_json engineParamsOnly(const nlohmann::ordered_json &params) {
+    nlohmann::ordered_json filtered = nlohmann::ordered_json::object();
+    for (auto it = params.begin(); it != params.end(); ++it) {
+        if (!isRfBudgetMixerSettingKey(it.key()))
+            filtered[it.key()] = it.value();
+    }
+    return filtered;
+}
+
+std::map<std::string, double> engineOverridesOnly(const std::map<std::string, double> &overrides) {
+    std::map<std::string, double> filtered;
+    for (const auto &[key, value] : overrides) {
+        if (!isRfBudgetMixerSettingKey(key))
+            filtered.emplace(key, value);
+    }
+    return filtered;
+}
+
+// Reads one mixer setting into `settings`. On a bad value, writes a refusal naming the key and
+// returns false.
+bool applyMixerSetting(const std::string &key, const nlohmann::json &value, MixerSettings &settings,
+                       ParamWriteResult &failure) {
+    const bool number = value.is_number() && std::isfinite(value.get<double>());
+    const double number_value = number ? value.get<double>() : 0.0;
+    if (key == "iip3_dBm") {
+        if (!number) {
+            failure =
+                ParamWriteResult{ParamWriteStatus::TypeMismatch, key, "a finite number in dBm"};
+            return false;
+        }
+        settings.iip3_set = true;
+        settings.iip3_dBm = number_value;
+        return true;
+    }
+    if (key == "image_rejection_dB") {
+        if (!number || number_value < 0.0 || number_value > 200.0) {
+            failure = ParamWriteResult{ParamWriteStatus::TypeMismatch, key,
+                                       "a finite number from 0 to 200"};
+            return false;
+        }
+        settings.image_rejection_dB = number_value;
+        return true;
+    }
+    if (key == "sideband") {
+        if (!number || (number_value != 0.0 && number_value != 1.0)) {
+            failure = ParamWriteResult{ParamWriteStatus::TypeMismatch, key,
+                                       "0 (low side) or 1 (high side)"};
+            return false;
+        }
+        settings.sideband = number_value == 0.0 ? 0 : 1;
+        return true;
+    }
+    return true;
+}
+
+bool readMixerSettings(const RfBudgetStage &stage, const std::map<std::string, double> *overrides,
+                       MixerSettings &settings, ParamWriteResult &failure) {
+    for (auto it = stage.params.begin(); it != stage.params.end(); ++it) {
+        if (!isRfBudgetMixerSettingKey(it.key()))
+            continue;
+        if (!applyMixerSetting(it.key(), it.value(), settings, failure))
+            return false;
+    }
+    if (overrides) {
+        for (const auto &[key, value] : *overrides) {
+            if (!isRfBudgetMixerSettingKey(key))
+                continue;
+            if (!applyMixerSetting(key, nlohmann::json(value), settings, failure))
+                return false;
+        }
+    }
+    return true;
+}
+
 std::string escapePointerToken(const std::string &token) {
     std::string escaped;
     escaped.reserve(token.size());
@@ -94,6 +177,34 @@ nlohmann::ordered_json overrideParams(const std::map<std::string, double> &overr
 
 } // namespace
 
+const std::vector<ParameterField> &rfBudgetMixerSettingFields() {
+    static const std::vector<ParameterField> fields = {
+        ParameterField{
+            "iip3_dBm", "Input IP3", "dBm", FieldKind::Number, false, -100.0, 100.0, {}, {}, ""},
+        ParameterField{"image_rejection_dB",
+                       "Image rejection",
+                       "dB",
+                       FieldKind::Number,
+                       false,
+                       0.0,
+                       200.0,
+                       {},
+                       {},
+                       ""},
+        ParameterField{"sideband",
+                       "Sideband",
+                       "",
+                       FieldKind::Enum,
+                       false,
+                       0.0,
+                       1.0,
+                       {"Low side", "High side"},
+                       {},
+                       ""},
+    };
+    return fields;
+}
+
 std::uint16_t RfBudgetReasonTable::add(const std::string &reason) {
     for (std::size_t index = 0; index < m_reasons.size(); ++index) {
         if (m_reasons[index] == reason)
@@ -114,6 +225,9 @@ struct RfBudgetStageEvaluator::CacheEntry {
     std::unique_ptr<StageScratch> scratch;
     IComponentEngine *engine = nullptr;
     AmplifierEngine *amplifier = nullptr;
+    MixerEngine *mixer_engine = nullptr;
+    MixerSettings mixer;
+    bool is_mixer = false;
     std::uint16_t stage_reason = 0;
     int output_count = 1;
     int active_throw = -1;
@@ -167,8 +281,10 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
                 entry->stage_reason = m_reasons.add(join(issues));
         }
     } else {
+        const nlohmann::ordered_json params =
+            stage.type == "mixer" ? engineParamsOnly(stage.params) : stage.params;
         const ParamWriteResult result =
-            applyComponentParams(*engine, descriptor->state_fields, stage.params);
+            applyComponentParams(*engine, descriptor->state_fields, params);
         if (!result.ok()) {
             entry->stage_reason = m_reasons.add("Stage '" + stage.name +
                                                 "' params refused: " + paramWriteMessage(result));
@@ -176,11 +292,30 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
     }
 
     if (entry->stage_reason == 0 && !overrides.empty()) {
-        const ParamWriteResult result =
-            applyComponentParams(*engine, descriptor->state_fields, overrideParams(overrides));
-        if (!result.ok()) {
-            entry->stage_reason = m_reasons.add("Mode override '" + stage.name + "." + result.path +
-                                                "' refused: " + paramWriteMessage(result));
+        const std::map<std::string, double> engine_overrides =
+            stage.type == "mixer" ? engineOverridesOnly(overrides) : overrides;
+        if (!engine_overrides.empty()) {
+            const ParamWriteResult result = applyComponentParams(*engine, descriptor->state_fields,
+                                                                 overrideParams(engine_overrides));
+            if (!result.ok()) {
+                entry->stage_reason =
+                    m_reasons.add("Mode override '" + stage.name + "." + result.path +
+                                  "' refused: " + paramWriteMessage(result));
+            }
+        }
+    }
+
+    if (entry->stage_reason == 0 && stage.type == "mixer") {
+        ParamWriteResult failure;
+        if (!readMixerSettings(stage, &overrides, entry->mixer, failure)) {
+            entry->stage_reason = m_reasons.add("Stage '" + stage.name + "' setting " +
+                                                paramWriteMessage(failure) + ".");
+        } else {
+            entry->is_mixer = true;
+            entry->mixer_engine = dynamic_cast<MixerEngine *>(engine);
+            if (!entry->mixer_engine)
+                entry->stage_reason =
+                    m_reasons.add("Stage '" + stage.name + "' is not a mixer engine.");
         }
     }
 
@@ -248,6 +383,29 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
         response.stage_reason = m_reasons.add("Stage '" + stage.name + "' has no input port " +
                                               std::to_string(input_port) + ".");
         return notBuilt(response.stage_reason);
+    }
+
+    // A mixer's budget response is its flat conversion gain and NF: the engine's sweep grid stays
+    // on the input plane, so its converted tones are not read at the IF here. The cascade maps
+    // the plane and folds the image term.
+    if (entry->is_mixer) {
+        const double gain_dB = entry->mixer_engine->conversionGain_dB();
+        const double nf_dB = entry->mixer_engine->nf_dB();
+        response.gain_dB.push_back(makeSeries(point_count, gain_dB, 0));
+        response.nf_dB.push_back(makeSeries(point_count, nf_dB, 0));
+        if (entry->mixer.iip3_set) {
+            response.oip3_dBm = makeSeries(point_count, gain_dB + entry->mixer.iip3_dBm, 0);
+        } else {
+            response.oip3_dBm = makeSeries(
+                point_count, kInf, m_reasons.add("Stage '" + stage.name + "' has no IIP3 set."));
+        }
+        response.oip2_dBm =
+            makeSeries(point_count, kInf, m_reasons.add("Mixer OIP2 is not modelled."));
+        response.is_mixer = true;
+        response.lo_freq_Hz = entry->mixer_engine->loFreq_Hz();
+        response.image_rejection_dB = entry->mixer.image_rejection_dB;
+        response.sideband = entry->mixer.sideband;
+        return response;
     }
 
     // OIP2 and OIP3 come from the amplifier's own intercept chains; passives are linear by
@@ -359,11 +517,21 @@ std::optional<RfBudgetParamIssue> checkRfBudgetParams(const RfBudget &budget) {
         check.scratch = std::make_unique<StageScratch>();
         check.engine = check.descriptor ? check.scratch->build(stage.type) : nullptr;
         if (check.engine && stage.source == RfBudgetStageSource::Idealized) {
+            const nlohmann::ordered_json params =
+                stage.type == "mixer" ? engineParamsOnly(stage.params) : stage.params;
             const ParamWriteResult result =
-                applyComponentParams(*check.engine, check.descriptor->state_fields, stage.params);
+                applyComponentParams(*check.engine, check.descriptor->state_fields, params);
             if (!result.ok()) {
                 return RfBudgetParamIssue{"/budget/stages/" + std::to_string(index) + "/params",
                                           result};
+            }
+        }
+        if (stage.type == "mixer") {
+            MixerSettings settings;
+            ParamWriteResult failure;
+            if (!readMixerSettings(stage, nullptr, settings, failure)) {
+                return RfBudgetParamIssue{"/budget/stages/" + std::to_string(index) + "/params",
+                                          failure};
             }
         }
         checks.push_back(std::move(check));
@@ -378,12 +546,22 @@ std::optional<RfBudgetParamIssue> checkRfBudgetParams(const RfBudget &budget) {
                 });
             if (check == checks.end() || !check->engine)
                 continue;
+            const std::string override_path = "/budget/modes/" + std::to_string(mode_index) +
+                                              "/overrides/" + escapePointerToken(stage_name);
+            if (check->stage->type == "mixer") {
+                MixerSettings settings;
+                ParamWriteResult failure;
+                if (!readMixerSettings(*check->stage, &values, settings, failure))
+                    return RfBudgetParamIssue{override_path, failure};
+            }
+            const std::map<std::string, double> engine_overrides =
+                check->stage->type == "mixer" ? engineOverridesOnly(values) : values;
+            if (engine_overrides.empty())
+                continue;
             const ParamWriteResult result = applyComponentParams(
-                *check->engine, check->descriptor->state_fields, overrideParams(values));
+                *check->engine, check->descriptor->state_fields, overrideParams(engine_overrides));
             if (!result.ok()) {
-                return RfBudgetParamIssue{"/budget/modes/" + std::to_string(mode_index) +
-                                              "/overrides/" + escapePointerToken(stage_name),
-                                          result};
+                return RfBudgetParamIssue{override_path, result};
             }
         }
     }

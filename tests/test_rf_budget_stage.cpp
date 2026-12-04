@@ -262,6 +262,128 @@ TEST_CASE("splitter outputs read -3.0103 dB and NF 3.0103 dB on both ports", "[r
     }
 }
 
+TEST_CASE("idealized mixer gives flat conversion gain, NF, and IIP3", "[rf_budget][stage]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+
+    const RfBudgetStage mix = idealStage("MIX", "mixer",
+                                         {{"lo_freq_Hz", 2.5e9},
+                                          {"conv_gain_dB", -6.0},
+                                          {"nf_dB", 10.0},
+                                          {"iip3_dBm", 15.0},
+                                          {"image_rejection_dB", 20.0},
+                                          {"sideband", 1}});
+    const auto frequencies = grid(1.0e9, 2.0e9, 5);
+    const RfBudgetStageResponse response = evaluator.evaluate(mix, nullptr, frequencies, 0);
+
+    CHECK(response.stage_reason == 0);
+    CHECK(response.is_mixer);
+    CHECK(response.lo_freq_Hz == Approx(2.5e9).margin(kMargin));
+    CHECK(response.image_rejection_dB == Approx(20.0).margin(kMargin));
+    CHECK(response.sideband == 1);
+    REQUIRE(response.gain_dB.size() == 1);
+    REQUIRE(response.nf_dB.size() == 1);
+    for (std::size_t i = 0; i < frequencies.size(); ++i) {
+        CHECK(response.gain_dB[0].values[i] == Approx(-6.0).margin(kMargin));
+        CHECK(response.nf_dB[0].values[i] == Approx(10.0).margin(kMargin));
+        // Input-referred IIP3 plus conversion gain is the output intercept.
+        CHECK(response.oip3_dBm.values[i] == Approx(9.0).margin(kMargin));
+        CHECK(response.gain_dB[0].reasons[i] == 0);
+    }
+}
+
+TEST_CASE("a mixer without IIP3 reads linear with its reason", "[rf_budget][stage]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+
+    const RfBudgetStage mix = idealStage(
+        "MIX", "mixer", {{"lo_freq_Hz", 2.5e9}, {"conv_gain_dB", -6.0}, {"nf_dB", 10.0}});
+    const auto frequencies = grid(1.0e9, 2.0e9, 3);
+    const RfBudgetStageResponse response = evaluator.evaluate(mix, nullptr, frequencies, 0);
+
+    REQUIRE(response.stage_reason == 0);
+    REQUIRE(response.oip3_dBm.values.size() == frequencies.size());
+    for (std::size_t i = 0; i < frequencies.size(); ++i) {
+        CHECK(response.oip3_dBm.values[i] == kInf);
+        CHECK(reasons.at(response.oip3_dBm.reasons[i]) == "Stage 'MIX' has no IIP3 set.");
+    }
+}
+
+TEST_CASE("a mode override sets the mixer image settings", "[rf_budget][stage]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+
+    const RfBudgetStage mix = idealStage("MIX", "mixer",
+                                         {{"lo_freq_Hz", 2.5e9},
+                                          {"conv_gain_dB", -6.0},
+                                          {"nf_dB", 10.0},
+                                          {"image_rejection_dB", 20.0},
+                                          {"sideband", 1}});
+    const std::map<std::string, double> overrides{{"image_rejection_dB", 40.0}, {"sideband", 0.0}};
+    const auto frequencies = grid(1.0e9, 2.0e9, 3);
+    const RfBudgetStageResponse response = evaluator.evaluate(mix, &overrides, frequencies, 0);
+
+    REQUIRE(response.stage_reason == 0);
+    CHECK(response.image_rejection_dB == Approx(40.0).margin(kMargin));
+    CHECK(response.sideband == 0);
+    // The engine keys are untouched by the budget-only override.
+    CHECK(response.gain_dB[0].values[0] == Approx(-6.0).margin(kMargin));
+}
+
+TEST_CASE("a bad mixer setting becomes a stage reason", "[rf_budget][stage]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+
+    const RfBudgetStage mix = idealStage("MIX", "mixer",
+                                         {{"lo_freq_Hz", 2.5e9},
+                                          {"conv_gain_dB", -6.0},
+                                          {"nf_dB", 10.0},
+                                          {"image_rejection_dB", -1.0}});
+    const auto frequencies = grid(1.0e9, 2.0e9, 3);
+    const RfBudgetStageResponse response = evaluator.evaluate(mix, nullptr, frequencies, 0);
+
+    REQUIRE(response.stage_reason != 0);
+    CHECK(reasons.at(response.stage_reason) ==
+          "Stage 'MIX' setting 'image_rejection_dB' must be a finite number from 0 to 200.");
+    for (const double value : response.gain_dB[0].values)
+        CHECK(std::isnan(value));
+}
+
+TEST_CASE("a library mixer supplies LO, conversion gain, and NF", "[rf_budget][stage]") {
+    ComponentLibrary library;
+    library.scan(std::string(PROJECT_SOURCE_DIR) + "/component_data/library");
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+
+    RfBudgetStage mix = libraryStage("MIX", "mixer", "ZAD-1-1+");
+    mix.params = {{"image_rejection_dB", 25.0}, {"sideband", 1}};
+    const auto frequencies = grid(1.0e8, 2.0e8, 3);
+    const RfBudgetStageResponse response = evaluator.evaluate(mix, nullptr, frequencies, 0);
+
+    REQUIRE(response.stage_reason == 0);
+    CHECK(response.is_mixer);
+    CHECK(response.lo_freq_Hz == Approx(1.0e8).margin(1.0));
+    CHECK(response.gain_dB[0].values[0] == Approx(-4.83).margin(kMargin));
+    CHECK(response.nf_dB[0].values[0] == Approx(5.3).margin(kMargin));
+    CHECK(response.image_rejection_dB == Approx(25.0).margin(kMargin));
+}
+
+TEST_CASE("checkRfBudgetParams points at a bad mixer setting", "[rf_budget][stage]") {
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(idealStage("MIX", "mixer", {{"lo_freq_Hz", 2.5e9}, {"sideband", 2.0}}));
+    budget.outputs.push_back({"IF", "MIX", 0});
+    const auto issue = checkRfBudgetParams(budget);
+    REQUIRE(issue.has_value());
+    CHECK(issue->path == "/budget/stages/0/params");
+    CHECK(issue->result.path == "sideband");
+    CHECK(paramWriteMessage(issue->result) == "'sideband' must be 0 (low side) or 1 (high side)");
+}
+
 TEST_CASE("ideal BPF stopband is no transmission", "[rf_budget][stage]") {
     ComponentLibrary library;
     RfBudgetReasonTable reasons;

@@ -11,6 +11,7 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -106,6 +107,25 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
             cumulative_gain = gain_sum_dB + g;
         }
 
+        // Image noise: the pre-mixer chain's noise at the image frequency converts too, attenuated
+        // by the mixer's image rejection. Referred to the budget input it is
+        // F_before * 10^(-IRR/10), so the readout is NF_before - IRR in dB above kT.
+        double image_noise = kNaN;
+        double image_frequency = kNaN;
+        if (out.is_mixer) {
+            const double f_before = f_previous; // 1 at the first stage
+            if (!now_transmission && !gain_missing_before && std::isfinite(f_before) &&
+                f_before > 0.0) {
+                const double image_scale = std::pow(10.0, -out.image_rejection_dB / 10.0);
+                const double image_term = f_before * image_scale;
+                if (image_term > 0.0)
+                    image_noise = 10.0 * std::log10(image_term);
+            }
+            const double f_in = out.input_frequency_Hz.values[point];
+            if (std::isfinite(f_in))
+                image_frequency = std::abs(2.0 * out.lo_freq_Hz - f_in);
+        }
+
         // Cumulative NF (Friis). The current stage's own gain is not an input, so a missing gain
         // here leaves this point's NF intact and only empties later stages.
         double cumulative_nf = kNaN;
@@ -122,7 +142,14 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
             cumulative_nf = kNaN;
             cumulative_nf_reason = nf_reason;
         } else {
-            const double f_stage = std::pow(10.0, nf / 10.0);
+            double f_stage = std::pow(10.0, nf / 10.0);
+            if (out.is_mixer && std::isfinite(f_previous) && f_previous > 0.0 &&
+                std::isfinite(gain_before)) {
+                // F_eff = F_mixer + F_before*G_before*10^(-IRR/10), so the Friis update yields
+                // F_total = F_before*(1 + 10^(-IRR/10)) + (F_mixer - 1)/G_before.
+                f_stage +=
+                    f_previous * gain_before * std::pow(10.0, -out.image_rejection_dB / 10.0);
+            }
             const double f_total =
                 index == 0 ? f_stage : f_previous + (f_stage - 1.0) / gain_before;
             if (f_total > 0.0 && !std::isnan(f_total)) {
@@ -332,6 +359,8 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
         out.oip3_out_dBm.reasons[point] = oip3_out_reason;
         out.p1db_out_dBm.values[point] = p1db_out;
         out.p1db_out_dBm.reasons[point] = p1db_out_reason;
+        out.image_frequency_Hz.values[point] = image_frequency;
+        out.image_noise_dB.values[point] = image_noise;
 
         // Advance the cascade state.
         if (now_transmission) {
@@ -362,6 +391,7 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
     gain_missing_reason = 0;
     transmission = false;
     transmission_reason = 0;
+    double f_before = 1.0; // cumulative noise factor through the stages before the current one
     for (std::size_t index = 0; index < results.size(); ++index) {
         RfBudgetStageResult &out = results[index];
         const double g = out.gain_dB.values[point];
@@ -386,7 +416,11 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
         } else if (std::isnan(nf)) {
             share_reason = nf_reason;
         } else {
-            const double f_stage = std::pow(10.0, nf / 10.0);
+            double f_stage = std::pow(10.0, nf / 10.0);
+            if (out.is_mixer && std::isfinite(f_before) && f_before > 0.0 &&
+                std::isfinite(gain_before)) {
+                f_stage += f_before * gain_before * std::pow(10.0, -out.image_rejection_dB / 10.0);
+            }
             const double denominator = std::pow(10.0, total_nf_dB / 10.0) - 1.0;
             const double numerator = (f_stage - 1.0) / gain_before;
             if (denominator > 0.0 && std::isfinite(numerator))
@@ -403,10 +437,21 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
                 transmission_reason = g_reason;
             }
             gain_before = 0.0;
+            f_before = kNaN;
         } else {
             if (g_missing && !gain_missing_before) {
                 gain_missing_before = true;
                 gain_missing_reason = g_reason;
+            }
+            if (!gain_missing_before && !std::isnan(nf) && std::isfinite(f_before) &&
+                std::isfinite(gain_before) && gain_before > 0.0) {
+                double f_stage = std::pow(10.0, nf / 10.0);
+                if (out.is_mixer)
+                    f_stage +=
+                        f_before * gain_before * std::pow(10.0, -out.image_rejection_dB / 10.0);
+                f_before += (f_stage - 1.0) / gain_before;
+            } else {
+                f_before = kNaN;
             }
             gain_before = gain_missing_before ? kNaN : gain_before * std::pow(10.0, g / 10.0);
         }
@@ -441,8 +486,12 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
         RfBudgetStageResult result;
         result.input_port = hop.input_port;
         result.output_port = hop.output_port;
+        result.plane = hop.plane;
         result.gain_dB = makeSeries(point_count);
         result.nf_dB = makeSeries(point_count);
+        result.input_frequency_Hz = makeSeries(point_count);
+        result.image_frequency_Hz = makeSeries(point_count);
+        result.image_noise_dB = makeSeries(point_count);
         result.oip3_dBm = makeSeries(point_count);
         result.oip2_dBm = makeSeries(point_count);
         result.cumulative_gain_dB = makeSeries(point_count);
@@ -461,6 +510,10 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
         result.p1db_out_dBm = makeSeries(point_count);
         if (hop.response) {
             result.stage = hop.response->stage;
+            result.is_mixer = hop.response->is_mixer;
+            result.lo_freq_Hz = hop.response->lo_freq_Hz;
+            result.image_rejection_dB = hop.response->image_rejection_dB;
+            result.sideband = hop.response->sideband;
             const std::size_t port = static_cast<std::size_t>(hop.output_port);
             if (hop.output_port >= 0 && port < hop.response->gain_dB.size())
                 result.gain_dB = normalized(hop.response->gain_dB[port], point_count);
@@ -468,6 +521,11 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
                 result.nf_dB = normalized(hop.response->nf_dB[port], point_count);
             result.oip3_dBm = normalized(hop.response->oip3_dBm, point_count);
             result.oip2_dBm = normalized(hop.response->oip2_dBm, point_count);
+        }
+        const std::size_t frequency_count = std::min(point_count, hop.input_frequencies_Hz.size());
+        for (std::size_t i = 0; i < frequency_count; ++i) {
+            result.input_frequency_Hz.values[i] = hop.input_frequencies_Hz[i];
+            result.input_frequency_Hz.reasons[i] = 0;
         }
         results.push_back(std::move(result));
     }
@@ -512,6 +570,7 @@ void floorRfBudgetReadouts(std::vector<RfBudgetStageResult> &stages, RfBudgetRea
             blank(out.dr3_dB);
             blank(out.oip3_out_dBm);
             blank(out.p1db_out_dBm);
+            blank(out.image_noise_dB);
         }
     }
 }
@@ -548,6 +607,10 @@ RfBudgetOutputFigures summarizeRfBudgetFigures(const RfBudgetCascade &cascade,
 
 namespace {
 
+// A stage response depends on the plane frequencies it is evaluated on, not only its port: the
+// same stage could be reached through two different conversions in one mode.
+using RfBudgetResponseKey = std::tuple<std::size_t, int, std::vector<double>>;
+
 struct RouteState {
     const RfBudget &budget;
     const std::map<std::string, std::map<std::string, double>> &overrides;
@@ -557,7 +620,7 @@ struct RouteState {
     std::optional<double> input_level_dBm;
     std::string_view mode_name;
     RfBudgetReasonTable &reasons;
-    std::map<std::pair<std::size_t, int>, RfBudgetStageResponse> responses;
+    std::map<RfBudgetResponseKey, RfBudgetStageResponse> responses;
     std::vector<char> done;
     std::vector<std::uint16_t> blocked_reason; // first blocked reason per output; 0 if none
     std::vector<RfBudgetCascade> cascades;
@@ -764,7 +827,7 @@ void finalizeVerdict(RfBudgetCascade &cascade, const ReceiverRequirementsConfig 
 
 void walk(RouteState &state, std::size_t stage_index, int input_port,
           const std::vector<RfBudgetPathHop> &hops, std::uint16_t blocked_reason,
-          std::vector<char> &on_path) {
+          std::vector<char> &on_path, const std::vector<double> &plane_frequencies, int plane) {
     const RfBudgetStage &stage = state.budget.stages[stage_index];
     const int declared_outputs = declaredOutputCount(stage.type);
 
@@ -790,7 +853,8 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
                     if (!feed || !feed->stage || *feed->stage != stage.name || feed->port != port)
                         continue;
                     on_path[next] = 1;
-                    walk(state, next, static_cast<int>(port_index), hops, blocked_reason, on_path);
+                    walk(state, next, static_cast<int>(port_index), hops, blocked_reason, on_path,
+                         plane_frequencies, plane);
                     on_path[next] = 0;
                 }
             }
@@ -803,10 +867,21 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
     if (override_entry != state.overrides.end())
         stage_overrides = &override_entry->second;
     RfBudgetStageResponse evaluated =
-        state.evaluator.evaluate(stage, stage_overrides, state.grid, input_port);
-    const auto key = std::make_pair(stage_index, input_port);
+        state.evaluator.evaluate(stage, stage_overrides, plane_frequencies, input_port);
+    const RfBudgetResponseKey key{stage_index, input_port, plane_frequencies};
     RfBudgetStageResponse &response =
         state.responses.emplace(key, std::move(evaluated)).first->second;
+
+    // A mixer converts the plane; every other stage keeps it. CHILD frequencies drive the next
+    // stage, so an IF filter is evaluated at the mapped IF rather than the RF grid.
+    std::vector<double> output_frequencies = plane_frequencies;
+    int output_plane = plane;
+    if (response.stage_reason == 0 && response.is_mixer) {
+        output_frequencies.resize(plane_frequencies.size());
+        for (std::size_t i = 0; i < plane_frequencies.size(); ++i)
+            output_frequencies[i] = std::abs(plane_frequencies[i] - response.lo_freq_Hz);
+        output_plane = plane + 1;
+    }
 
     const int response_outputs =
         std::min<int>(declared_outputs, static_cast<int>(response.gain_dB.size()));
@@ -850,7 +925,7 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
 
             std::vector<RfBudgetPathHop> child_hops = hops;
             if (reached)
-                child_hops.push_back({&response, input_port, port});
+                child_hops.push_back({&response, input_port, port, plane_frequencies, plane});
 
             for (std::size_t o = 0; o < state.budget.outputs.size(); ++o) {
                 const RfBudgetOutput &output = state.budget.outputs[o];
@@ -887,7 +962,7 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
                         continue;
                     on_path[next] = 1;
                     walk(state, next, static_cast<int>(port_index), child_hops, child_blocked,
-                         on_path);
+                         on_path, output_frequencies, output_plane);
                     on_path[next] = 0;
                 }
             }
@@ -981,7 +1056,7 @@ RfBudgetEvaluation evaluateRfBudget(const RfBudget &budget,
                     continue;
                 const std::vector<RfBudgetPathHop> hops;
                 on_path[index] = 1;
-                walk(state, index, static_cast<int>(port), hops, 0, on_path);
+                walk(state, index, static_cast<int>(port), hops, 0, on_path, state.grid, 0);
                 on_path[index] = 0;
             }
         }
