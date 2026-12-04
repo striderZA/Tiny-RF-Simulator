@@ -275,8 +275,8 @@ float SpectrumAnalyzerWidget::markerAreaReserve() const {
                    ImGui::GetTextLineHeightWithSpacing() * 2.0f + 8.0f;
     }
     if (m_channel_power.visible()) {
-        // Header, auto-centre row, two band-field rows, a status line, and a three-row table.
-        reserve += ImGui::GetFrameHeightWithSpacing() * 7.0f +
+        // Header, auto-centre row, up to four stacked field rows, and a three-row table.
+        reserve += ImGui::GetFrameHeightWithSpacing() * 9.0f +
                    ImGui::GetTextLineHeightWithSpacing() * 3.0f + 8.0f;
     }
     if (m_obw.visible()) {
@@ -804,29 +804,55 @@ void SpectrumAnalyzerWidget::drawChannelPowerTable() {
         ImGui::EndTooltip();
     }
 
+    const float fields_right_limit =
+        ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    const float field_width =
+        std::max(60.0f, std::min(160.0f, ImGui::GetContentRegionAvail().x * 0.5f));
+    m_channel_power_fields_fit = true;
+    auto note_field_fit = [&](const char *label) {
+        // The input frame's right edge plus the spacing and the label must stay inside the
+        // panel. GetItemRectMax() covers the frame only, not the label that follows it.
+        const float label_right = ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemInnerSpacing.x +
+                                  ImGui::CalcTextSize(label).x;
+        if (label_right > fields_right_limit + 0.5f)
+            m_channel_power_fields_fit = false;
+    };
+
     bool auto_centre = m_channel_power.autoCentre();
     if (ImGui::Checkbox("Auto centre (strongest tone)", &auto_centre))
         m_channel_power.setAutoCentre(auto_centre);
     if (!auto_centre) {
         double centre = m_channel_power.centre_Hz();
+        ImGui::SetNextItemWidth(field_width);
         if (utils::inputFrequency("Centre (MHz)", centre, 1.0, 100.0, "%.3f", MIN_FREQ, MAX_FREQ)) {
             m_channel_power.setCentre_Hz(centre);
         }
+        note_field_fit("Centre (MHz)");
     }
 
+    // One field per row with an explicit width. ImGui's default item width is 65% of the
+    // window; side by side, the second field and its label are pushed off the right edge at
+    // every panel width.
     double main_bw = m_channel_power.mainBandwidth_Hz();
+    ImGui::SetNextItemWidth(field_width);
     if (utils::inputFrequency("Main BW (MHz)", main_bw, 0.001, 1.0, "%.3f", 1e3, MAX_FREQ)) {
         m_channel_power.setMainBandwidth_Hz(main_bw);
     }
-    ImGui::SameLine();
+    note_field_fit("Main BW (MHz)");
+
     double adjacent_bw = m_channel_power.adjacentBandwidth_Hz();
+    ImGui::SetNextItemWidth(field_width);
     if (utils::inputFrequency("Adj BW (MHz)", adjacent_bw, 0.001, 1.0, "%.3f", 1e3, MAX_FREQ)) {
         m_channel_power.setAdjacentBandwidth_Hz(adjacent_bw);
     }
+    note_field_fit("Adj BW (MHz)");
+
     double spacing = m_channel_power.channelSpacing_Hz();
+    ImGui::SetNextItemWidth(field_width);
     if (utils::inputFrequency("Spacing (MHz)", spacing, 0.001, 1.0, "%.3f", 1e3, MAX_FREQ)) {
         m_channel_power.setChannelSpacing_Hz(spacing);
     }
+    note_field_fit("Spacing (MHz)");
 
     const ChannelPowerModel::Result &result = m_channel_power.result();
     switch (result.status) {

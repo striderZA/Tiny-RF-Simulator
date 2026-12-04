@@ -51,10 +51,10 @@ std::size_t warningsAbout(const std::string &field) {
     return count;
 }
 
-void drawAnalyzerFrame(SpectrumAnalyzerWidget &widget) {
+void drawAnalyzerFrame(SpectrumAnalyzerWidget &widget, float width = 640.0f) {
     ImGui::NewFrame();
     ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(640.0f, 700.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(width, 700.0f), ImGuiCond_Always);
     widget.draw("Spectrum Analyzer");
     ImGui::Render();
 }
@@ -190,6 +190,16 @@ TEST_CASE_METHOD(AnalyzerFixture,
     const auto &obw = m_widget.occupiedBandwidth().result();
     REQUIRE(obw.status == OccupiedBandwidthModel::Status::Measured);
     CHECK(obw.occupied_bandwidth_Hz == Catch::Approx(20.0e6));
+}
+
+TEST_CASE_METHOD(AnalyzerFixture,
+                 "channel-power parameter labels stay inside the panel at every width",
+                 "[spectrum_analyzer][channel_power]") {
+    m_widget.setChannelPowerVisible(true);
+    for (float width : {240.0f, 360.0f, 640.0f, 1860.0f}) {
+        drawAnalyzerFrame(m_widget, width);
+        CHECK(m_widget.lastChannelPowerFieldsFit());
+    }
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_spectrum_analyzer_levels,

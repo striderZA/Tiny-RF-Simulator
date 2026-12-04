@@ -90,6 +90,10 @@ class SpectrumAnalyzerWidget {
     const OccupiedBandwidthModel &occupiedBandwidth() const { return m_obw; }
     void setOccupiedBandwidthVisible(bool visible) { m_obw.setVisible(visible); }
 
+    // Test seam: whether every channel-power parameter field and its label fitted inside
+    // the panel content width in the last draw(). False means a label is clipped.
+    bool lastChannelPowerFieldsFit() const { return m_channel_power_fields_fit; }
+
     // The pixel rect of the plot's data area in the last draw(); test seam for
     // frequency-to-pixel mapping in the headless UI test.
     struct PlotArea {
@@ -143,6 +147,7 @@ class SpectrumAnalyzerWidget {
     Im3Model m_im3;
     ChannelPowerModel m_channel_power;
     OccupiedBandwidthModel m_obw;
+    bool m_channel_power_fields_fit = true;
     DragZoomState m_zoom;
     int m_drag_marker = -1;
     std::vector<PFBChannelizerEngine *> m_pfb_ptrs;
