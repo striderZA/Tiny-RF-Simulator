@@ -705,19 +705,46 @@ Json budgetSeriesSchema() {
 
 Json budgetStageResultSchema() {
     Json fields = properties({});
-    for (const std::string_view name :
-         {"gain_db", "nf_db", "oip3_dbm", "oip2_dbm", "cumulative_gain_db", "cumulative_nf_db",
-          "cumulative_iip3_dbm", "cumulative_iip2_dbm", "level_dbm", "nf_share_percent",
-          "p1db_headroom_db", "noise_floor_dbm", "mds_dbm", "sfdr_db", "dr2_db", "dr3_db",
-          "oip3_out_dbm", "p1db_out_dbm"}) {
+    for (const std::string_view name : {"gain_db",
+                                        "nf_db",
+                                        "oip3_dbm",
+                                        "oip2_dbm",
+                                        "cumulative_gain_db",
+                                        "cumulative_nf_db",
+                                        "cumulative_iip3_dbm",
+                                        "cumulative_iip2_dbm",
+                                        "level_dbm",
+                                        "nf_share_percent",
+                                        "p1db_headroom_db",
+                                        "noise_floor_dbm",
+                                        "mds_dbm",
+                                        "sfdr_db",
+                                        "dr2_db",
+                                        "dr3_db",
+                                        "oip3_out_dbm",
+                                        "p1db_out_dbm",
+                                        "input_frequency_hz",
+                                        "image_frequency_hz",
+                                        "image_noise_db"}) {
         fields[std::string(name)] = budgetSeriesSchema();
     }
     fields["stage"] = stringSchema("Stage name.");
     fields["input_port"] = integerSchema("Input port index used on this route.", 0);
     fields["output_port"] = integerSchema("Output port index used on this route.", 0);
+    fields["plane"] =
+        integerSchema("Input frequency plane: 0 is RF, then IF1, IF2 after each mixer.", 0);
+    fields["is_mixer"] = booleanSchema("True for a mixer stage.");
+    fields["lo_freq_hz"] = numberSchema("Mixer LO frequency; 0 for a non-mixer.");
+    fields["image_rejection_db"] = numberSchema("Mixer image rejection in dB; 0 for a non-mixer.");
+    fields["sideband"] = enumSchema({"low", "high"});
     return objectSchema(std::move(fields), {"stage",
                                             "input_port",
                                             "output_port",
+                                            "plane",
+                                            "is_mixer",
+                                            "lo_freq_hz",
+                                            "image_rejection_db",
+                                            "sideband",
                                             "gain_db",
                                             "nf_db",
                                             "oip3_dbm",
@@ -735,7 +762,10 @@ Json budgetStageResultSchema() {
                                             "dr2_db",
                                             "dr3_db",
                                             "oip3_out_dbm",
-                                            "p1db_out_dbm"});
+                                            "p1db_out_dbm",
+                                            "input_frequency_hz",
+                                            "image_frequency_hz",
+                                            "image_noise_db"});
 }
 
 Json budgetFeedSchema() {
@@ -750,11 +780,18 @@ Json budgetStageSchema() {
     return objectSchema(
         properties(
             {{"name", stringSchema("Unique stage name.")},
-             {"type", stringSchema("Supported budget stage type.")},
+             {"type", stringSchema("Supported budget stage type: amplifier, attenuator, filter, "
+                                   "coax, equalizer, splitter, rf_switch_spdt, "
+                                   "rf_switch_spdt_2to1, digital_step_attenuator, mixer.")},
              {"source", enumSchema({"idealized", "library"})},
              {"part_number", stringSchema("Library part number; library stages only.")},
-             {"params", Json{{"type", "object"},
-                             {"description", "Idealized engine parameters; idealized only."}}},
+             {"params",
+              Json{
+                  {"type", "object"},
+                  {"description",
+                   "Idealized engine parameters, plus the budget-only mixer settings iip3_dBm, "
+                   "image_rejection_dB, and sideband (0 low side, 1 high side). A library mixer "
+                   "may carry only the mixer settings; its LO, gain, and NF come from the part."}}},
              {"inputs", arraySchema(budgetFeedSchema(), 1, 2)}}),
         {"name", "type", "inputs"});
 }
