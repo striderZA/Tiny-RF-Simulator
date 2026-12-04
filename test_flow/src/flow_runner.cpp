@@ -2,6 +2,7 @@
 
 #include "component_interface.h"
 #include "flow_metrics.h"
+#include "flow_monte_carlo.h"
 #include "flow_params.h"
 #include "node_graph_engine.h"
 #include "rewire.h"
@@ -65,6 +66,17 @@ std::optional<int> checkedJsonInt(const nlohmann::json &value) {
     return std::nullopt;
 }
 
+std::optional<std::uint64_t> checkedJsonUInt64(const nlohmann::json &value) {
+    if (value.is_number_unsigned())
+        return value.get<std::uint64_t>();
+    if (value.is_number_integer()) {
+        const std::int64_t number = value.get<std::int64_t>();
+        if (number >= 0)
+            return static_cast<std::uint64_t>(number);
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 FlowLoadResult LoadFlowFile(const std::string &path) {
@@ -110,6 +122,44 @@ FlowLoadResult LoadFlowFile(const std::string &path) {
         out.spec.name = root["name"].get<std::string>();
     }
 
+    if (root.contains("monte_carlo") && !root["monte_carlo"].is_null()) {
+        const nlohmann::json &mj = root["monte_carlo"];
+        if (!mj.is_object())
+            return fail(FlowErrorCode::WrongShape, "'monte_carlo' must be an object");
+        if (!mj.contains("samples"))
+            return fail(FlowErrorCode::WrongShape, "monte_carlo is missing 'samples'");
+        const auto samples = checkedJsonInt(mj["samples"]);
+        if (!samples)
+            return fail(FlowErrorCode::InvalidMonteCarlo,
+                        "monte_carlo.samples must be a representable integer");
+        if (*samples < 1 || static_cast<std::size_t>(*samples) > kMaxMonteCarloSamples)
+            return fail(FlowErrorCode::InvalidMonteCarlo,
+                        "monte_carlo.samples must be between 1 and " +
+                            std::to_string(kMaxMonteCarloSamples));
+        out.spec.monte_carlo.enabled = true;
+        out.spec.monte_carlo.samples = static_cast<std::size_t>(*samples);
+
+        if (mj.contains("seed") && !mj["seed"].is_null()) {
+            const auto seed = checkedJsonUInt64(mj["seed"]);
+            if (!seed)
+                return fail(FlowErrorCode::InvalidMonteCarlo,
+                            "monte_carlo.seed must be a non-negative integer");
+            out.spec.monte_carlo.seed = *seed;
+        }
+        if (mj.contains("sampling") && !mj["sampling"].is_null()) {
+            if (!mj["sampling"].is_string())
+                return fail(FlowErrorCode::BadFieldType, "monte_carlo.sampling must be a string");
+            const std::string sampling = mj["sampling"].get<std::string>();
+            if (sampling == "random")
+                out.spec.monte_carlo.sampling = MonteCarloSampling::Random;
+            else if (sampling == "latin_hypercube")
+                out.spec.monte_carlo.sampling = MonteCarloSampling::LatinHypercube;
+            else
+                return fail(FlowErrorCode::InvalidMonteCarlo,
+                            "monte_carlo.sampling must be 'random' or 'latin_hypercube'");
+        }
+    }
+
     if (root.contains("conditions") && !root["conditions"].is_null()) {
         if (!root["conditions"].is_array())
             return fail(FlowErrorCode::WrongShape, "'conditions' must be an array");
@@ -129,18 +179,30 @@ FlowLoadResult LoadFlowFile(const std::string &path) {
                 return fail(FlowErrorCode::WrongShape, where + " is missing 'path'");
             if (!cj["path"].is_string())
                 return fail(FlowErrorCode::BadFieldType, where + ".path must be a string");
-            if (!cj.contains("values"))
-                return fail(FlowErrorCode::WrongShape, where + " is missing 'values'");
-            if (!cj["values"].is_array())
-                return fail(FlowErrorCode::WrongShape, where + ".values must be an array");
-            if (cj["values"].empty())
-                return fail(FlowErrorCode::WrongShape, where + ".values must not be empty");
+            const bool has_values = cj.contains("values") && !cj["values"].is_null();
+            const bool has_distribution =
+                cj.contains("distribution") && !cj["distribution"].is_null();
+            if (has_values == has_distribution)
+                return fail(FlowErrorCode::WrongShape,
+                            where + " needs exactly one of 'values' or 'distribution'");
 
             Condition condition;
             condition.component = *component_id;
             condition.path = cj["path"].get<std::string>();
-            for (const auto &vj : cj["values"]) {
-                if (!vj.is_number())
+
+            if (has_values) {
+                if (!cj["values"].is_array())
+                    return fail(FlowErrorCode::WrongShape, where + ".values must be an array");
+                if (cj["values"].empty())
+                    return fail(FlowErrorCode::WrongShape, where + ".values must not be empty");
+                for (const auto &vj : cj["values"]) {
+                    if (!vj.is_number())
+                        return fail(FlowErrorCode::BadFieldType,
+                                    where + ".values must contain only numbers");
+                    condition.values.push_back(vj.get<double>());
+                }
+            } else {
+                if (!cj["distribution"].is_string())
                     return fail(FlowErrorCode::BadFieldType,
                                 where + ".values must contain only numbers");
                 condition.values.push_back(vj.get<double>());
@@ -284,6 +346,10 @@ FlowLoadResult LoadFlowFile(const std::string &path) {
         }
     }
 
+    std::string monte_carlo_error;
+    if (!validateMonteCarlo(out.spec, &monte_carlo_error))
+        return fail(FlowErrorCode::InvalidMonteCarlo, monte_carlo_error);
+
     out.ok = true;
     return out;
 }
@@ -310,6 +376,19 @@ std::vector<FlowError> ValidateFlow(const FlowSpec &spec,
         std::string error;
         if (!resolveConditionSlot(snapshot, condition.path, &kind, &error)) {
             issues.push_back({FlowErrorCode::PathNotApplicable, error});
+            continue;
+        }
+        if (condition.sampled()) {
+            if (!spec.monte_carlo.enabled) {
+                issues.push_back({FlowErrorCode::InvalidMonteCarlo,
+                                  "condition on '" + condition.path +
+                                      "' uses a distribution but the flow has no 'monte_carlo'"});
+                continue;
+            }
+            std::string distribution_error;
+            if (!validateDistribution(condition.distribution, &distribution_error))
+                issues.push_back({FlowErrorCode::InvalidDistribution,
+                                  conditionPathErrorPrefix(condition.path) + distribution_error});
             continue;
         }
         for (double value : condition.values) {
