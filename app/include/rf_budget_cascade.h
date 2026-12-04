@@ -119,6 +119,9 @@ struct RfBudgetOutputFigures {
     RfBudgetFigureRange dr3_dB;
     RfBudgetFigureRange oip3_out_dBm;
     RfBudgetFigureRange p1db_out_dBm;
+    // Flatness: the peak-to-peak of the last stage's cumulative gain over the in-band points
+    // (max - min). Absent when fewer than two in-band points carry a value.
+    std::optional<double> gain_ripple_dB;
 };
 
 // One output a mode reaches, and the requirements verdict for its cascade totals.

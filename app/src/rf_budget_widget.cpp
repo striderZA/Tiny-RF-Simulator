@@ -2,6 +2,7 @@
 
 #include "component_library.h"
 #include "component_type_registry.h"
+#include "group_delay.h"
 #include "imgui.h"
 #include "implot.h"
 #include "rf_view_ui.h"
@@ -1280,6 +1281,16 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
                                 band_start_Hz, band_stop_Hz);
         }
         ImGui::EndTable();
+        // Flatness is the output's cumulative-gain peak-to-peak over the mode's band.
+        if (!cascade.stages.empty()) {
+            const double ripple =
+                rf_dsp::bandRippleDb(cascade.stages.back().cumulative_gain_dB.values,
+                                     cascade.frequencies_Hz, band_start_Hz, band_stop_Hz);
+            if (std::isfinite(ripple))
+                ImGui::Text("Gain ripple over the band: %.2f dB", ripple);
+            else
+                ImGui::TextDisabled("Gain ripple over the band: no data");
+        }
         // The cursor sits one item spacing below the table's bottom edge.
         m_item_rects.band_summary_bottom_y =
             ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y;

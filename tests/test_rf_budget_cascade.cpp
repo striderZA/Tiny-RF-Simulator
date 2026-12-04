@@ -1557,6 +1557,27 @@ TEST_CASE("figure summary uses finite in-band points of the last stage",
     CHECK_FALSE(figures.dr2_dB.minimum.has_value());
 }
 
+TEST_CASE("figure summary reports gain ripple as the in-band peak-to-peak",
+          "[rf_budget][cascade][figures]") {
+    RfBudgetCascade cascade;
+    cascade.frequencies_Hz = {1.0e9, 1.5e9, 2.5e9};
+    RfBudgetStageResult stage;
+    stage.cumulative_gain_dB = series({10.0, 13.0, 20.0});
+    cascade.stages.push_back(std::move(stage));
+
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 1.0e9;
+    config.band_stop_Hz = 2.0e9;
+    const RfBudgetOutputFigures figures = summarizeRfBudgetFigures(cascade, config);
+    REQUIRE(figures.gain_ripple_dB.has_value());
+    CHECK(*figures.gain_ripple_dB == Approx(3.0));
+
+    // A band with one in-band point has no ripple to report.
+    config.band_stop_Hz = 1.2e9;
+    const RfBudgetOutputFigures single = summarizeRfBudgetFigures(cascade, config);
+    CHECK_FALSE(single.gain_ripple_dB.has_value());
+}
+
 TEST_CASE("two conversions produce two IF planes with the right totals",
           "[rf_budget][cascade][mixer]") {
     RfBudget budget;

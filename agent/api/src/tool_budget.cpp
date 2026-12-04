@@ -215,7 +215,9 @@ Json figuresJson(const RfBudgetOutputFigures &figures) {
             {"dr2_db", figureRangeJson(figures.dr2_dB)},
             {"dr3_db", figureRangeJson(figures.dr3_dB)},
             {"oip3_out_dbm", figureRangeJson(figures.oip3_out_dBm)},
-            {"p1db_out_dbm", figureRangeJson(figures.p1db_out_dBm)}};
+            {"p1db_out_dbm", figureRangeJson(figures.p1db_out_dBm)},
+            {"gain_ripple_db",
+             figures.gain_ripple_dB ? budgetNumber(*figures.gain_ripple_dB) : Json(nullptr)}};
 }
 
 const ReceiverRequirementsConfig *findModeConfig(const ReceiverRequirementsSet &requirements,
