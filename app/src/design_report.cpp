@@ -1,6 +1,7 @@
 #include "design_report.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -914,8 +915,8 @@ std::string renderHtml(const Inputs &inputs) {
         out << "<dt>Generated</dt><dd>" << htmlEscape(inputs.generated_at) << "</dd>\n";
     out << "</dl>\n";
     out << "<p class=\"note\">This report covers the project as evaluated at export time. "
-           "Markers, hidden traces, and other view state are not included, so the same "
-           "project produces the same report.</p>\n";
+           "Markers, hidden traces, and other view state are not included, so the "
+           "report reflects the evaluated project rather than the view.</p>\n";
 
     appendRequirementsSection(out, inputs);
     appendBudgetSection(out, inputs);
@@ -1096,6 +1097,14 @@ bool writeReport(const std::string &path, const Inputs &inputs, std::string &err
     const std::filesystem::path html_path(path);
     std::filesystem::path csv_path = html_path;
     csv_path.replace_extension(".csv");
+    // A save name that already ends in .csv would make the CSV path the HTML
+    // path, truncating the report just written. Pick a distinct companion.
+    std::string extension = html_path.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    if (extension == ".csv") {
+        csv_path = html_path.parent_path() / (html_path.stem().string() + "-report.csv");
+    }
 
     {
         std::ofstream html(html_path, std::ios::binary | std::ios::trunc);

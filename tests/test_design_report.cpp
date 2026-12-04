@@ -340,6 +340,26 @@ TEST_CASE("design report CSV carries every table and escapes text", "[design_rep
     CHECK(csv.find("Gain sweep") != std::string::npos);
 }
 
+TEST_CASE("design report does not let a csv save name overwrite the html", "[design_report]") {
+    const Fixture fixture = budgetFixture();
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "design_report_collide.csv";
+    std::string error;
+    REQUIRE(design_report::writeReport(path.string(), inputsFor(fixture), error));
+    CHECK(error.empty());
+
+    const std::string html = readFile(path);
+    CHECK(html.find("<!DOCTYPE html>") == 0);
+
+    const std::filesystem::path csv_path = path.parent_path() / "design_report_collide-report.csv";
+    REQUIRE(std::filesystem::exists(csv_path));
+    const std::string csv = readFile(csv_path);
+    CHECK(csv.find("# Design Review Report") != std::string::npos);
+
+    std::filesystem::remove(path);
+    std::filesystem::remove(csv_path);
+}
+
 TEST_CASE("design report writes the HTML and its sibling CSV", "[design_report]") {
     const Fixture fixture = budgetFixture();
     const std::filesystem::path path =
