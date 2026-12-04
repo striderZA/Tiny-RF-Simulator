@@ -2708,3 +2708,107 @@ TEST_CASE("test_flow_run refuses a check that names no measurement",
     CHECK(errorFor(refused).at("code") == "INVALID_ARGUMENT");
     CHECK(errorFor(refused).at("details").at("path") == "/checks/0/metric_ref");
 }
+
+TEST_CASE("test_flow_run samples a distribution reproducibly and reports statistics",
+          "[agent_api][test_flow_run][monte_carlo]") {
+    ApiFixture fixture;
+    auto *generator = fixture.add<SignalGeneratorEngine>("generator");
+    REQUIRE(generator != nullptr);
+    REQUIRE_FALSE(
+        setGeneratorTones(fixture, *generator,
+                          nlohmann::ordered_json::array(
+                              {{{"freq_Hz", 1.0e9}, {"power_dBm", -20.0}, {"phase_deg", 0.0}}}))
+            .is_error);
+
+    const auto request = [&](std::uint64_t seed) {
+        return nlohmann::ordered_json{
+            {"epoch", fixture.api.epoch()},
+            {"conditions", nlohmann::ordered_json::array({{{"component", generator->id()},
+                                                           {"path", "tones[0].power_dBm"},
+                                                           {"distribution", "gaussian"},
+                                                           {"mean", -20.0},
+                                                           {"sigma", 1.0}}})},
+            {"monte_carlo", {{"samples", 60}, {"seed", seed}, {"sampling", "random"}}},
+            {"measure",
+             nlohmann::ordered_json::array({measureMetric(generator->id(), 0, "peak_power_dBm")})},
+            {"checks", nlohmann::ordered_json::array(
+                           {{{"metric_ref", std::to_string(generator->id()) + ":0:peak_power_dBm"},
+                             {"min", -100.0}}})}};
+    };
+
+    const auto first = fixture.call("test_flow_run", request(123));
+    REQUIRE_FALSE(first.is_error);
+    CHECK(first.structured.at("row_count") == 60);
+    CHECK(first.structured.at("monte_carlo").at("samples") == 60);
+    CHECK(first.structured.at("monte_carlo").at("seed") == 123);
+    const auto &rows = first.structured.at("rows");
+    REQUIRE(rows.size() == 60);
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        CHECK(rows[i].at("sample") == i);
+    CHECK(first.structured.at("statistics").at("rows") == 60);
+    REQUIRE(first.structured.at("statistics").at("metrics").size() == 1);
+    const auto &metric = first.structured.at("statistics").at("metrics")[0];
+    CHECK(metric.at("mean").get<double>() == Catch::Approx(-20.0).margin(0.5));
+    CHECK(metric.at("sd").get<double>() == Catch::Approx(1.0).margin(0.4));
+    CHECK(metric.at("has_yield") == true);
+    CHECK(metric.at("yield") == 1.0);
+
+    const auto second = fixture.call("test_flow_run", request(123));
+    REQUIRE_FALSE(second.is_error);
+    CHECK(first.structured.at("rows") == second.structured.at("rows"));
+    CHECK(first.structured.at("statistics") == second.structured.at("statistics"));
+
+    const auto changed = fixture.call("test_flow_run", request(124));
+    REQUIRE_FALSE(changed.is_error);
+    CHECK(changed.structured.at("rows") != second.structured.at("rows"));
+}
+
+TEST_CASE("test_flow_run refuses invalid Monte Carlo shapes",
+          "[agent_api][test_flow_run][monte_carlo]") {
+    ApiFixture fixture;
+    auto *generator = fixture.add<SignalGeneratorEngine>("generator");
+    REQUIRE(generator != nullptr);
+
+    const auto both = fixture.call(
+        "test_flow_run",
+        {{"epoch", fixture.api.epoch()},
+         {"conditions",
+          nlohmann::ordered_json::array({{{"component", generator->id()},
+                                          {"path", "tones[0].power_dBm"},
+                                          {"values", nlohmann::ordered_json::array({-20.0})},
+                                          {"distribution", "gaussian"},
+                                          {"mean", -20.0},
+                                          {"sigma", 1.0}}})},
+         {"monte_carlo", {{"samples", 10}, {"seed", 0}}},
+         {"measure",
+          nlohmann::ordered_json::array({measureMetric(generator->id(), 0, "peak_power_dBm")})}});
+    REQUIRE(both.is_error);
+    CHECK(errorFor(both).at("code") == "INVALID_ARGUMENT");
+
+    const auto no_mc = fixture.call(
+        "test_flow_run",
+        {{"epoch", fixture.api.epoch()},
+         {"conditions", nlohmann::ordered_json::array({{{"component", generator->id()},
+                                                        {"path", "tones[0].power_dBm"},
+                                                        {"distribution", "uniform"},
+                                                        {"min", -21.0},
+                                                        {"max", -19.0}}})},
+         {"measure",
+          nlohmann::ordered_json::array({measureMetric(generator->id(), 0, "peak_power_dBm")})}});
+    REQUIRE(no_mc.is_error);
+    CHECK(errorFor(no_mc).at("code") == "INVALID_ARGUMENT");
+
+    const auto too_many = fixture.call(
+        "test_flow_run",
+        {{"epoch", fixture.api.epoch()},
+         {"conditions", nlohmann::ordered_json::array({{{"component", generator->id()},
+                                                        {"path", "tones[0].power_dBm"},
+                                                        {"distribution", "gaussian"},
+                                                        {"mean", -20.0},
+                                                        {"sigma", 1.0}}})},
+         {"monte_carlo", {{"samples", 1001}, {"seed", 0}}},
+         {"measure",
+          nlohmann::ordered_json::array({measureMetric(generator->id(), 0, "peak_power_dBm")})}});
+    REQUIRE(too_many.is_error);
+    CHECK(errorFor(too_many).at("code") == "INVALID_ARGUMENT");
+}
