@@ -3,3 +3,4 @@
 # (git-bash/MSYS on Windows, or any POSIX shell).
 .githooks/* text eol=lf
 scripts/*.sh text eol=lf
+scripts/install/*.sh text eol=lf
