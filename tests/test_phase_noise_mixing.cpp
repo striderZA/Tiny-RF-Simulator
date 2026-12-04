@@ -127,6 +127,10 @@ TEST_CASE("evaluate refuses unusable inputs", "[phase_noise]") {
     refuses(bad);
 
     bad = good;
+    bad.integration_high_Hz = bad.integration_low_Hz;
+    refuses(bad);
+
+    bad = good;
     bad.spot_offset_Hz = 0.0;
     refuses(bad);
 

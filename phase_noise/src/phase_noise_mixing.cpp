@@ -63,9 +63,9 @@ PhaseNoiseResult evaluate(const PhaseNoiseInputs &inputs) {
         return refuse("The channel bandwidth must be positive.");
     if (!(inputs.integration_low_Hz > 0.0) || !std::isfinite(inputs.integration_low_Hz))
         return refuse("The integration band must start above zero.");
-    if (!(inputs.integration_high_Hz >= inputs.integration_low_Hz) ||
+    if (!(inputs.integration_high_Hz > inputs.integration_low_Hz) ||
         !std::isfinite(inputs.integration_high_Hz))
-        return refuse("The integration band must end at or above its start.");
+        return refuse("The integration band must end above its start.");
     if (!(inputs.spot_offset_Hz > 0.0) || !std::isfinite(inputs.spot_offset_Hz))
         return refuse("The spot offset must be positive.");
     for (const auto &blocker : inputs.blockers) {

@@ -29,8 +29,8 @@ aperture-jitter-to-SNR helper. The Frequency Planner draws it as a panel section
   NaN `noise_dBm`; it is never `0 dBm`.
 - `Mask::valid()` accepts unsorted points but refuses an empty mask, a non-finite or non-positive
   offset, a non-finite level, and duplicate offsets. `evaluate()` also refuses a non-positive
-  carrier, channel bandwidth, integration start, spot offset, or an integration band that ends
-  below its start, and reports the reason in `error`.
+  carrier, channel bandwidth, integration start, spot offset, or an integration band that ends at
+  or below its start, and reports the reason in `error`.
 - The helper and mask are pure arithmetic: no project data, no dirty flag, no undo.
 
 ## Work Guidance
