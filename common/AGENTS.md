@@ -15,6 +15,7 @@ Own the header-only data model shared by all RF Simulator modules: `SignalNode`,
 - `common/include/group.h` — `Group` and `GroupBoundaryPin` (subcircuit grouping data)
 - `common/iq_stream.h` — `IQStream` (used by the digital chain)
 - `common/nonlinear_model.h` — Amplifier nonlinear model helpers: compression, harmonics, IMD, and the optional per-frequency OIP3 and OIP2 functions on `process()`
+- `common/group_delay.h` — `rf_dsp::unwrapPhaseDeg()`, `groupDelaySeconds()` (`-(1/360)·dφ/df`, centred interior and one-sided edges), and `bandRippleDb()`; shared by the S-parameter viewer, Network Analyzer, and RF budget
 - `common/session_state.h` — Windows `app.ini` persistence
 - `common/settings_store.h` + `common/src/settings_store.cpp` — cross-platform INI settings (`SettingsStore`, `simulator::settings_store` static target beside the INTERFACE `common`)
 - `common/CMakeLists.txt` — `simulator::common` INTERFACE library exposing all of the above
