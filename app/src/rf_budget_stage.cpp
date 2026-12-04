@@ -4,6 +4,7 @@
 #include "component_library.h"
 #include "component_registry.h"
 #include "component_type_registry.h"
+#include "mixer_engine.h"
 #include "node_graph_engine.h"
 #include "sweep_response.h"
 
@@ -114,6 +115,9 @@ struct RfBudgetStageEvaluator::CacheEntry {
     std::unique_ptr<StageScratch> scratch;
     IComponentEngine *engine = nullptr;
     AmplifierEngine *amplifier = nullptr;
+    MixerEngine *mixer_engine = nullptr;
+    MixerSettings mixer;
+    bool is_mixer = false;
     std::uint16_t stage_reason = 0;
     int output_count = 1;
     int active_throw = -1;
@@ -168,7 +172,7 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
         }
     } else {
         const ParamWriteResult result =
-            applyComponentParams(*engine, descriptor->state_fields, stage.params);
+            applyComponentParams(*engine, descriptor->state_fields, params);
         if (!result.ok()) {
             entry->stage_reason = m_reasons.add("Stage '" + stage.name +
                                                 "' params refused: " + paramWriteMessage(result));
@@ -181,6 +185,20 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
         if (!result.ok()) {
             entry->stage_reason = m_reasons.add("Mode override '" + stage.name + "." + result.path +
                                                 "' refused: " + paramWriteMessage(result));
+        }
+    }
+
+    if (entry->stage_reason == 0 && stage.type == "mixer") {
+        ParamWriteResult failure;
+        if (!readMixerSettings(stage, &overrides, entry->mixer, failure)) {
+            entry->stage_reason = m_reasons.add("Stage '" + stage.name + "' setting " +
+                                                paramWriteMessage(failure) + ".");
+        } else {
+            entry->is_mixer = true;
+            entry->mixer_engine = dynamic_cast<MixerEngine *>(engine);
+            if (!entry->mixer_engine)
+                entry->stage_reason =
+                    m_reasons.add("Stage '" + stage.name + "' is not a mixer engine.");
         }
     }
 
@@ -360,10 +378,18 @@ std::optional<RfBudgetParamIssue> checkRfBudgetParams(const RfBudget &budget) {
         check.engine = check.descriptor ? check.scratch->build(stage.type) : nullptr;
         if (check.engine && stage.source == RfBudgetStageSource::Idealized) {
             const ParamWriteResult result =
-                applyComponentParams(*check.engine, check.descriptor->state_fields, stage.params);
+                applyComponentParams(*check.engine, check.descriptor->state_fields, params);
             if (!result.ok()) {
                 return RfBudgetParamIssue{"/budget/stages/" + std::to_string(index) + "/params",
                                           result};
+            }
+        }
+        if (stage.type == "mixer") {
+            MixerSettings settings;
+            ParamWriteResult failure;
+            if (!readMixerSettings(stage, nullptr, settings, failure)) {
+                return RfBudgetParamIssue{"/budget/stages/" + std::to_string(index) + "/params",
+                                          failure};
             }
         }
         checks.push_back(std::move(check));
@@ -381,9 +407,7 @@ std::optional<RfBudgetParamIssue> checkRfBudgetParams(const RfBudget &budget) {
             const ParamWriteResult result = applyComponentParams(
                 *check->engine, check->descriptor->state_fields, overrideParams(values));
             if (!result.ok()) {
-                return RfBudgetParamIssue{"/budget/modes/" + std::to_string(mode_index) +
-                                              "/overrides/" + escapePointerToken(stage_name),
-                                          result};
+                return RfBudgetParamIssue{override_path, result};
             }
         }
     }
