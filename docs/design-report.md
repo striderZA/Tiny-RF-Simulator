@@ -6,8 +6,10 @@ covers the evaluated [Receiver Requirements](receiver-requirements.md), the
 [RF Budget](rf-budget.md) cascades, and the last [Test Flow](test-flows.md) result.
 
 The command opens a native save dialog for the HTML file. The CSV is written beside it with the
-same stem: saving `link-budget.html` also writes `link-budget.csv`. Both files are plain text and
-hold no external assets, so the HTML opens in any browser and prints as-is.
+same stem: saving `link-budget.html` also writes `link-budget.csv`. If the chosen name already ends
+in `.csv`, the companion is written as `<stem>-report.csv` so neither file replaces the other.
+Both files are plain text and hold no external assets, so the HTML opens in any browser and
+prints as-is.
 
 The report is a snapshot of the project **as evaluated at export time**. It is not project data,
 does not mark the project dirty, and does not undo. Markers, hidden traces, and other view state
@@ -21,7 +23,7 @@ are not included, so the report reflects the evaluated project rather than the v
 | RF budget | One block per mode and reached output: the requirements verdict, the band figures of merit (noise floor, MDS, SFDR, DR2, DR3, OIP3 out, P1dB out), every failed limit as a sentence, and the stage table. |
 | Stage table | Each stage's in and out ports and its band range for gain, noise figure, OIP3, cumulative gain and noise figure, input-referred IIP3, level, noise share, P1dB headroom, MDS, SFDR, DR2, DR3, output OIP3, and output P1dB. |
 | Plots | Inline SVG charts of the output's cumulative gain and noise figure against frequency, and of the output level. |
-| Test flow | The last successful flow run: each row's conditions, metric readings, checks, and verdict, plus a passed and failed count. |
+| Test flow | The most recent flow run, successful or failed: each row's conditions, metric readings, checks, and verdict, plus a passed and failed count. A failed run shows a Fail badge and its error line. |
 
 A budget point that is NaN or infinite is not a usable readout, so the report prints
 **unavailable** with the reason the cascade recorded, exactly as the budget view explains a
