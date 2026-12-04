@@ -144,3 +144,25 @@ TEST_CASE("monte carlo: the inverse normal CDF is symmetric and accurate", "[mon
     CHECK(inverseNormalCdf(0.025) == Catch::Approx(-1.959963984540054).margin(1e-8));
     CHECK(inverseNormalCdf(0.001) == Catch::Approx(-3.090232306167813).margin(1e-7));
 }
+
+TEST_CASE("monte carlo: three Gaussian stages sum to the analytic mean and SD", "[monte_carlo]") {
+    FlowSpec spec;
+    spec.monte_carlo = {true, 10000, 314, MonteCarloSampling::Random};
+    for (int stage = 0; stage < 3; ++stage) {
+        Condition condition = gaussianCondition(10.0, 1.0);
+        condition.component = 100 + stage;
+        spec.conditions.push_back(condition);
+    }
+    std::vector<FlowRowPlan> rows;
+    std::string error;
+    REQUIRE(buildFlowRows(
+        spec, {ConditionSlotKind::Float, ConditionSlotKind::Float, ConditionSlotKind::Float}, &rows,
+        &error));
+    std::vector<double> sums;
+    sums.reserve(rows.size());
+    for (const FlowRowPlan &row : rows)
+        sums.push_back(row.values[0] + row.values[1] + row.values[2]);
+    const double mean = meanOf(sums);
+    CHECK(mean == Catch::Approx(30.0).margin(0.1));
+    CHECK(sampleSdOf(sums, mean) == Catch::Approx(std::sqrt(3.0)).margin(0.1));
+}
