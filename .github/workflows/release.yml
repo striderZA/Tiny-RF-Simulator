@@ -345,6 +345,16 @@ jobs:
             rf-simulator-windows-x86_64.zip \
             --library-root rf-simulator-windows/component_data/library --min-parts 62
 
+      # Every published asset is checksummed (SHA256SUMS itself is exempt: a
+      # file cannot contain its own digest). Generated after verification so a
+      # failed verification never publishes checksums of unverified archives.
+      - name: Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          sha256sum rf-simulator-linux-x86_64.tar.gz \
+            rf-simulator-windows-x86_64.zip > SHA256SUMS
+          cat SHA256SUMS
+
       - name: Create Release (draft)
         # workflow_dispatch validates and packages the same artifacts but never publishes.
         if: github.event_name == 'push'
@@ -354,4 +364,5 @@ jobs:
           files: |
             rf-simulator-linux-x86_64.tar.gz
             rf-simulator-windows-x86_64.zip
+            SHA256SUMS
           draft: true
