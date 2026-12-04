@@ -147,6 +147,8 @@ add_standalone_test(test_signal_domain
             test_signal_generator_noise.cpp
             test_issue117_numeric_correctness.cpp
             test_adc_configuration.cpp
+            test_adc_quantization.cpp
+            test_adc_spurs_clipping.cpp
     LIBS ${TEST_ENGINE_LIBS}
 )
 
