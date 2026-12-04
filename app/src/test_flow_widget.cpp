@@ -707,6 +707,44 @@ bool TestFlowWidget::removeCondition(size_t index) {
     return true;
 }
 
+bool TestFlowWidget::setMonteCarlo(bool enabled, std::size_t samples, std::uint64_t seed,
+                                   MonteCarloSampling sampling) {
+    if (!enabled) {
+        for (const Condition &condition : spec().conditions) {
+            if (condition.sampled()) {
+                setStatus("Monte Carlo cannot be turned off while a condition uses a "
+                          "distribution.");
+                return false;
+            }
+        }
+    }
+    if (enabled)
+        samples = std::clamp<std::size_t>(samples, 1, kMaxMonteCarloSamples);
+
+    FlowSpec candidate = spec();
+    candidate.monte_carlo.enabled = enabled;
+    candidate.monte_carlo.samples = enabled ? samples : 0;
+    candidate.monte_carlo.seed = seed;
+    candidate.monte_carlo.sampling = sampling;
+    std::string error;
+    if (!validateMonteCarlo(candidate, &error)) {
+        setStatus("Monte Carlo refused: " + error);
+        return false;
+    }
+
+    FlowSpec &draft = mutableDraft();
+    draft.monte_carlo = candidate.monte_carlo;
+    if (!enabled) {
+        setStatus("Monte Carlo sampling off.");
+        return true;
+    }
+    setStatus(
+        "Monte Carlo: " + std::to_string(samples) + " sample(s), seed " + std::to_string(seed) +
+        ", " +
+        (sampling == MonteCarloSampling::LatinHypercube ? "Latin hypercube." : "random sampling."));
+    return true;
+}
+
 bool TestFlowWidget::addMeasurement(int component, int port, const std::string &metric) {
     return addMeasurement(component, port, metric, std::nullopt, std::nullopt);
 }
@@ -1041,9 +1079,13 @@ TestFlowWidget::FlowPreview TestFlowWidget::preview() const {
         ConditionEntry entry;
         entry.component = condition.component;
         entry.path = condition.path;
-        entry.value_count = condition.values.size();
-        const size_t shown = std::min(entry.value_count, kPreviewValues);
-        entry.values.assign(condition.values.begin(), condition.values.begin() + shown);
+        entry.sampled = condition.sampled();
+        entry.distribution = condition.distribution;
+        entry.value_count = entry.sampled ? flow.monte_carlo.samples : condition.values.size();
+        if (!entry.sampled) {
+            const size_t shown = std::min(entry.value_count, kPreviewValues);
+            entry.values.assign(condition.values.begin(), condition.values.begin() + shown);
+        }
         if (IComponentEngine *component = findById(components, condition.component)) {
             entry.resolved = true;
             entry.component_label = std::string(component->type_name());
@@ -1210,7 +1252,11 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                     ImGui::TextUnformatted(entry.path.c_str());
 
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(formatValueList(entry.values, entry.value_count).c_str());
+                if (entry.sampled)
+                    ImGui::TextUnformatted(formatDistribution(entry.distribution).c_str());
+                else
+                    ImGui::TextUnformatted(
+                        formatValueList(entry.values, entry.value_count).c_str());
 
                 ImGui::TableNextColumn();
                 ImGui::Text("%zu", entry.value_count);
