@@ -11,6 +11,16 @@ sha256sum -c SHA256SUMS --ignore-missing
 | Linux (x86_64) | `rf-simulator-linux-x86_64.tar.gz` | Two executables at the top level, `rf-simulator-linux` and the agent bridge `rf-sim-mcp`, plus the `component_data/` folder with the built-in component library |
 | Windows (x86_64) | `rf-simulator-windows-x86_64.zip` | A folder, `rf-simulator-windows`, with `tiny-rf-simulator.exe`, the agent bridge `rf-sim-mcp.exe`, three runtime DLLs, and the `component_data/` folder with the built-in component library |
 
+## Install with a script
+
+Installers are available in the repository under `scripts/install/`. Both download the release archive and its `SHA256SUMS` file, verify the checksum, install the app, and keep the files the simulator writes beside its executable (the window layout, named layouts, the tutorial marker, and extension trust records) across an upgrade.
+
+**Linux:** run `scripts/install/install.sh` with `sh` or `bash`. It refuses to run on macOS. It installs into `~/.local/share/rf-simulator` and links `rf-simulator` and `rf-sim-mcp` into `~/.local/bin` (create `~/.local/bin` and put it on your `PATH` if it is not there yet). Options: `--version X.Y.Z` installs a specific release instead of the newest, `--prefix DIR` installs under a different folder, `--dry-run` verifies the download without changing anything.
+
+**Windows:** run `scripts/install/install.ps1` with PowerShell (right-click, **Run with PowerShell**, or `powershell -ExecutionPolicy Bypass -File install.ps1`). It installs into `%LOCALAPPDATA%\rf-simulator`, adds that folder to your user `PATH`, and creates a Start Menu shortcut; `-NoPath` and `-NoShortcut` skip those. It refuses to run while `tiny-rf-simulator.exe` or `rf-sim-mcp.exe` is running. Other options: `-Version X.Y.Z` installs a specific release instead of the newest, `-InstallDir DIR` picks a different folder, `-DryRun` verifies the download without changing anything. If you let the script change your `PATH`, restart your terminal (or sign out and back in) for the change to take effect.
+
+Both scripts are idempotent: running them again upgrades the installed copy in place and keeps the files listed under *Files the app writes* below.
+
 ## Linux
 
 Extract the archive, then start the simulator from the folder you extracted into:
