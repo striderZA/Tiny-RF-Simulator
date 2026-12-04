@@ -6973,6 +6973,17 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK_EQ(app.m_current_project_path, path);
     };
 
+    // The File menu carries the design-review report export next to the project commands.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "file_menu_has_design_report_export");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("File");
+        ctx->Yield(2);
+        IM_CHECK(findMenuItem(ctx, "Export Design Report...").ID != 0);
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->SetRef("");
+    };
+
     // TRS-2 step 3: the node editor header hosts a graph combo plus
     // Add/Rename/Delete/Duplicate. A pure switch leaves the project dirty
     // state exactly as it was; a collection edit marks it dirty.

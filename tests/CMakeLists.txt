@@ -410,6 +410,12 @@ add_standalone_test(test_rf_budget_app
 )
 set_tests_properties(test_rf_budget_app PROPERTIES RUN_SERIAL TRUE)
 
+# Design-review report writer: escaping, NaN/infinity, section presence, CSV, and file output.
+add_standalone_test(test_design_report
+    SOURCES test_design_report.cpp
+    LIBS simulator::app
+)
+
 add_standalone_test(test_agent_app
     SOURCES test_agent_app.cpp
             test_agent_app_async_dialog.cpp
