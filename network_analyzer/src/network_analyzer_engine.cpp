@@ -1,6 +1,7 @@
 #include "network_analyzer_engine.h"
 
 #include "common.h"
+#include "group_delay.h"
 #include "sweep_response.h"
 
 #include <algorithm>
@@ -50,15 +51,18 @@ void NetworkAnalyzerEngine::rebuildStimulus() {
     m_stimulus = sweepStimulus(m_stimulus_freqs, m_stimulus_power_dBm);
     m_gain_dB.assign(m_stimulus_freqs.size(), std::numeric_limits<double>::quiet_NaN());
     m_nf_dB.assign(m_stimulus_freqs.size(), std::numeric_limits<double>::quiet_NaN());
+    m_group_delay_s.assign(m_stimulus_freqs.size(), std::numeric_limits<double>::quiet_NaN());
 }
 
 void NetworkAnalyzerEngine::computeMeasurement() {
     const size_t N = m_stimulus_freqs.size();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
 
     auto path = findMeasurementChainPath(m_graph, m_host, m_point_a_pin, m_point_b_pin);
     if (!path || path->components.size() < 2) {
-        m_gain_dB.assign(N, std::numeric_limits<double>::quiet_NaN());
-        m_nf_dB.assign(N, std::numeric_limits<double>::quiet_NaN());
+        m_gain_dB.assign(N, nan);
+        m_nf_dB.assign(N, nan);
+        m_group_delay_s.assign(N, nan);
         m_cached_signature.clear();
         return;
     }
@@ -74,6 +78,7 @@ void NetworkAnalyzerEngine::computeMeasurement() {
 
     m_gain_dB.assign(N, std::numeric_limits<double>::quiet_NaN());
     m_nf_dB.assign(N, std::numeric_limits<double>::quiet_NaN());
+    m_group_delay_s.assign(N, nan);
     IsolatedChainRunner runner(m_host);
     if (!runner.prepare(*path))
         return;
@@ -85,6 +90,7 @@ void NetworkAnalyzerEngine::computeMeasurement() {
     // selected throw's tone when present, otherwise the other throw's leakage if any, and never a
     // sum of throws.
     const auto points = readSweepResponse(m_stimulus_freqs, *response);
+    std::vector<double> response_phase(N, nan);
     for (size_t i = 0; i < N; ++i) {
         const SweepPointResponse &point = points[i];
         // A tone an S-parameter block flagged out of band carries a held edge value, not a
@@ -95,12 +101,17 @@ void NetworkAnalyzerEngine::computeMeasurement() {
         if (gain_dB < -100.0)
             continue; // indistinguishable from noise floor -> no data
         m_gain_dB[i] = gain_dB;
+        if (point.tone_phase_deg)
+            response_phase[i] = *point.tone_phase_deg;
 
         // Likewise a bin flagged out of band leaves NF NaN.
         if (!point.noise_total_W || point.noise_out_of_band)
             continue;
         m_nf_dB[i] = sweepNoiseFigure_dB(*point.noise_total_W, gain_dB);
     }
+    // Group delay follows the same measured points; an absent point carries a NaN into the
+    // derivative.
+    m_group_delay_s = rf_dsp::groupDelaySeconds(m_stimulus_freqs, response_phase);
 }
 
 void NetworkAnalyzerEngine::update() {

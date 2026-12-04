@@ -9,10 +9,16 @@
 #include "s_parameter_data.h"
 #include "s_parameter_viewer_model.h"
 #include "s_parameter_viewer_widget.h"
+#include "test_temp_paths.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <numbers>
 #include <set>
 #include <string>
 #include <vector>
@@ -207,10 +213,78 @@ TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
     const auto &trace = model.components()[0].traces[0];
     REQUIRE(trace.magnitude_dB.size() == trace.frequencies_Hz.size());
     REQUIRE(trace.phase_deg.size() == trace.frequencies_Hz.size());
-    // A passive-component magnitude can be positive or negative; phase stays in (-180, 180].
-    for (const double phase : trace.phase_deg)
-        CHECK(phase > -180.0);
-    CHECK(std::abs(trace.phase_deg.back()) <= 180.0);
+    REQUIRE(trace.group_delay_s.size() == trace.frequencies_Hz.size());
+    // Phase is unwrapped: consecutive points never jump by more than 180 degrees.
+    for (std::size_t i = 1; i < trace.phase_deg.size(); ++i) {
+        if (!std::isfinite(trace.phase_deg[i - 1]) || !std::isfinite(trace.phase_deg[i]))
+            continue;
+        CHECK(std::abs(trace.phase_deg[i] - trace.phase_deg[i - 1]) <= 180.0 + 1e-9);
+    }
+}
+
+namespace {
+
+// A 2-port delay line: S21 = exp(-j*2*pi*f*tau), port matched, reverse isolation.
+std::filesystem::path writeDelayLineS2p(double delay_s) {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("viewer_delay_" + test_temp_paths::processTag() + ".s2p");
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << "# HZ S RI R 50\n";
+    for (int i = 0; i < 21; ++i) {
+        const double frequency = 0.5e9 + i * 0.1e9;
+        const double phase = -2.0 * std::numbers::pi * frequency * delay_s;
+        // 2-port Touchstone order is S11 S21 S12 S22.
+        out << frequency << " 0 0 " << std::cos(phase) << ' ' << std::sin(phase) << " 0 0 0 0\n";
+    }
+    return path;
+}
+
+} // namespace
+
+TEST_CASE("the viewer model derives group delay from a known 1 ns delay line",
+          "[sparameter_viewer][group_delay]") {
+    const auto path = writeDelayLineS2p(1e-9);
+    SParameterViewerModel model;
+    REQUIRE(model.addComponent("delay", "Delay line", path.string()) ==
+            SParameterViewerModel::AddResult::Added);
+    std::filesystem::remove(path);
+
+    const auto &component = model.components()[0];
+    const auto found = std::find_if(component.traces.begin(), component.traces.end(),
+                                    [](const auto &trace) { return trace.label == "S21"; });
+    REQUIRE(found != component.traces.end());
+    REQUIRE(found->group_delay_s.size() == found->frequencies_Hz.size());
+    REQUIRE(!found->group_delay_s.empty());
+    for (double delay : found->group_delay_s)
+        CHECK(delay == Catch::Approx(1e-9).epsilon(1e-6));
+
+    // The unwrapped phase follows the delay ramp, not the principal value: the total change is
+    // -360 * tau * span, so the 0.5-2.5 GHz span drops 540 degrees.
+    const double span_Hz = found->frequencies_Hz.back() - found->frequencies_Hz.front();
+    CHECK(found->phase_deg.front() - found->phase_deg.back() ==
+          Catch::Approx(360.0 * 1e-9 * span_Hz).epsilon(1e-9));
+}
+
+TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
+                 "the plot selector draws magnitude, phase, or group delay",
+                 "[sparameter_viewer][group_delay]") {
+    SParameterViewerModel model;
+    REQUIRE(model.addComponent("am", "AM1143 (library)", am1143Path()) ==
+            SParameterViewerModel::AddResult::Added);
+    SParameterViewerWidget widget(model);
+    const auto &first = model.components()[0].traces[0];
+
+    drawViewerFrame(widget);
+    CHECK(widget.plotMode() == SParameterViewerWidget::PlotMode::Magnitude);
+    CHECK(widget.lastPlottedValues() == first.magnitude_dB);
+
+    widget.setPlotMode(SParameterViewerWidget::PlotMode::Phase);
+    drawViewerFrame(widget);
+    CHECK(widget.lastPlottedValues() == first.phase_deg);
+
+    widget.setPlotMode(SParameterViewerWidget::PlotMode::GroupDelay);
+    drawViewerFrame(widget);
+    CHECK(widget.lastPlottedValues() == first.group_delay_s);
 }
 
 TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,

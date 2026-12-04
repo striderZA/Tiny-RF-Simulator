@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <nlohmann/json.hpp>
-#include <numbers>
 
 // The label is the graph node title; derived classes pass their own so the
 // canvas resolves their NodeKind from the ComponentTypeRegistry prefix.
@@ -65,17 +64,10 @@ void AttenuatorEngine::update(double dt) {
 
         out.tones = in_ptr ? in_ptr->tones : std::vector<Spectrum::Tone>{};
         out.is_complex_baseband = in_ptr ? in_ptr->is_complex_baseband : false;
-        for (auto &t : out.tones) {
-            auto S = m_sparam_data.interpolate(t.freq_Hz, idx);
-            t.power_dBm += 20.0 * std::log10(std::abs(S));
-            t.phase_deg += std::arg(S) * 180.0 / std::numbers::pi;
-        }
+        for (auto &t : out.tones)
+            m_sparam_data.applyToTone(t, idx);
         m_sparam_data.markOutOfBand(in_ptr, out);
-
-        if (in_ptr && !in_ptr->phase_deg.empty())
-            out.phase_deg = in_ptr->phase_deg;
-        else
-            out.phase_deg.assign(N, 0.0);
+        m_sparam_data.applyToBinPhase(in_ptr, out, idx);
 
         if (N < 2) {
             out.noise_W.assign(N, 0.0);
@@ -83,12 +75,6 @@ void AttenuatorEngine::update(double dt) {
             out.noise_total_W.assign(N, 0.0);
             out.bumpGeneration();
             return;
-        }
-
-        // Per-bin phase follows S21, as coax does: arg(S21) is added to the input phase.
-        for (size_t i = 0; i < std::min(N, out.phase_deg.size()); ++i) {
-            auto S = m_sparam_data.interpolate(out.frequencies[i], idx);
-            out.phase_deg[i] += std::arg(S) * 180.0 / std::numbers::pi;
         }
 
         // Passive noise model: noise_total = noise_in * |S21|^2 + k*T*(1 - |S21|^2)

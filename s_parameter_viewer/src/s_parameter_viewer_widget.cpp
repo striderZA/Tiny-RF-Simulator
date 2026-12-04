@@ -174,6 +174,7 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
     m_readout_freqs.clear();
     m_readout_magnitude.clear();
     m_readout_phase.clear();
+    m_last_plotted_values.clear();
     m_readout_label.clear();
 
     if (m_model.visibleEntries().empty()) {
@@ -181,6 +182,15 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
         ImGui::End();
         return;
     }
+
+    int plot_mode = static_cast<int>(m_plot_mode);
+    const char *const plot_modes[] = {"Magnitude (dB)", "Phase (deg)", "Group delay (s)"};
+    ImGui::SetNextItemWidth(200.0f);
+    if (ImGui::Combo("Plot", &plot_mode, plot_modes, IM_ARRAYSIZE(plot_modes)))
+        m_plot_mode = static_cast<PlotMode>(plot_mode);
+    const char *y_label = m_plot_mode == PlotMode::Magnitude ? "Magnitude (dB)"
+                          : m_plot_mode == PlotMode::Phase   ? "Phase (deg)"
+                                                             : "Group delay (s)";
 
     // Pan with the middle mouse button: left drag stays free for the frequency-axis zoom
     // band. The input map is context-global, so the previous Pan button is restored after
@@ -195,7 +205,7 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
         // middle-button panning and scroll zoom work inside it. Reset Zoom clears the range and
         // returns to AutoFit. Y always AutoFit: the zoom is limited to the frequency axis.
         const ImPlotAxisFlags x_flags = m_zoom_set ? ImPlotAxisFlags_None : ImPlotAxisFlags_AutoFit;
-        ImPlot::SetupAxes("Frequency (Hz)", "Magnitude (dB)", x_flags, ImPlotAxisFlags_AutoFit);
+        ImPlot::SetupAxes("Frequency (Hz)", y_label, x_flags, ImPlotAxisFlags_AutoFit);
         if (m_zoom_set && m_zoom_pending) {
             ImPlot::SetupAxisLimits(ImAxis_X1, m_zoom_range_lo, m_zoom_range_hi, ImPlotCond_Always);
             m_zoom_pending = false;
@@ -210,8 +220,11 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
                 if (!trace.visible)
                     continue;
                 const std::string label = component.label + " \xC2\xB7 " + trace.label;
-                ImPlot::PlotLine(label.c_str(), trace.frequencies_Hz.data(),
-                                 trace.magnitude_dB.data(),
+                const std::vector<double> &plotted =
+                    m_plot_mode == PlotMode::Magnitude ? trace.magnitude_dB
+                    : m_plot_mode == PlotMode::Phase   ? trace.phase_deg
+                                                       : trace.group_delay_s;
+                ImPlot::PlotLine(label.c_str(), trace.frequencies_Hz.data(), plotted.data(),
                                  static_cast<int>(trace.frequencies_Hz.size()),
                                  {ImPlotProp_LineColor, colorForSlot(trace.color_slot),
                                   ImPlotProp_LineWeight, 1.5f});
@@ -221,14 +234,16 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
                     m_readout_freqs = trace.frequencies_Hz;
                     m_readout_magnitude = trace.magnitude_dB;
                     m_readout_phase = trace.phase_deg;
+                    m_last_plotted_values = plotted;
                     m_readout_label = label;
                 }
             }
         }
 
-        // Markers overlay the traces; a grabbed marker line must not also
-        // start the drag-to-zoom band.
-        const bool marker_tool_active = drawMarkersOnPlot();
+        // Markers overlay the magnitude trace; a grabbed marker line must not also
+        // start the drag-to-zoom band. They are hidden on the phase and group-delay plots,
+        // whose vertical scale is not dB.
+        const bool marker_tool_active = m_plot_mode == PlotMode::Magnitude && drawMarkersOnPlot();
 
         // Drag-to-zoom: a left-drag band limits the frequency axis, the y range stays
         // AutoFit. Same interaction as the spectrum analyzer.

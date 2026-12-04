@@ -1,5 +1,6 @@
 #include "s_parameter_viewer_model.h"
 
+#include "group_delay.h"
 #include "s_parameter_data.h"
 
 #include <algorithm>
@@ -39,6 +40,8 @@ SParameterViewerModel::AddResult SParameterViewerModel::addComponent(const std::
             trace.magnitude_dB.push_back(20.0 * std::log10(std::max(magnitude, 1e-12)));
             trace.phase_deg.push_back(std::arg(value) * 180.0 / std::numbers::pi);
         }
+        trace.phase_deg = rf_dsp::unwrapPhaseDeg(trace.phase_deg);
+        trace.group_delay_s = rf_dsp::groupDelaySeconds(trace.frequencies_Hz, trace.phase_deg);
         component.traces.push_back(std::move(trace));
     }
 

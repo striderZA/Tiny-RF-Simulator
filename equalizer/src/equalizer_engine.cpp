@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <nlohmann/json.hpp>
-#include <numbers>
 
 EqualizerEngine::EqualizerEngine(int id, NodeGraphEngine &graph)
     : ComponentEngineBase(id, graph, "Equalizer", 1, 1) {}
@@ -42,17 +41,10 @@ void EqualizerEngine::update(double dt) {
 
         out.tones = in_ptr ? in_ptr->tones : std::vector<Spectrum::Tone>{};
         out.is_complex_baseband = in_ptr ? in_ptr->is_complex_baseband : false;
-        for (auto &t : out.tones) {
-            auto S = m_sparam_data.interpolate(t.freq_Hz, idx);
-            t.power_dBm += 20.0 * std::log10(std::abs(S));
-            t.phase_deg += std::arg(S) * 180.0 / std::numbers::pi;
-        }
+        for (auto &t : out.tones)
+            m_sparam_data.applyToTone(t, idx);
         m_sparam_data.markOutOfBand(in_ptr, out);
-
-        if (in_ptr && !in_ptr->phase_deg.empty())
-            out.phase_deg = in_ptr->phase_deg;
-        else
-            out.phase_deg.assign(N, 0.0);
+        m_sparam_data.applyToBinPhase(in_ptr, out, idx);
 
         if (N < 2) {
             out.noise_W.assign(N, 0.0);

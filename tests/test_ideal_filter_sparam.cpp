@@ -1,3 +1,4 @@
+#include "amplifier_engine.h"
 #include "attenuator_engine.h"
 #include "combiner_engine.h"
 #include "equalizer_engine.h"
@@ -5,6 +6,7 @@
 #include "node_graph_engine.h"
 #include "signal_generator_engine.h"
 #include "spectrum.h"
+#include "splitter_engine.h"
 #include "test_temp_paths.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -181,6 +183,115 @@ TEST_CASE("S-parameter engines use conjugate responses on symmetric frequencies"
     combiner.update(0.0);
     check_response("combiner0", combiner.node().outputs[0], 0);
     check_response("combiner2", combiner.node().outputs[0], 2);
+}
+
+// A 3-port file whose every coefficient is the same ideal delay line. One file therefore drives
+// all six S-parameter engines, and their phase transfer must agree.
+static std::filesystem::path writeDelayLineS3p(double delay_s) {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("delay_line_" + test_temp_paths::processTag() + ".s3p");
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << "# HZ S RI R 50\n";
+    for (double frequency : {1.0e9, 1.2e9, 1.4e9, 2.0e9}) {
+        const double phase = -2.0 * std::numbers::pi * frequency * delay_s;
+        const double real = std::cos(phase);
+        const double imag = std::sin(phase);
+        out << frequency;
+        for (int pair = 0; pair < 9; ++pair)
+            out << ' ' << real << ' ' << imag;
+        out << '\n';
+    }
+    return path;
+}
+
+static Spectrum two_tone_spectrum(double frequency_0_Hz, double frequency_1_Hz, double phase_deg) {
+    Spectrum input;
+    input.frequencies = {frequency_0_Hz, frequency_1_Hz};
+    input.tones = {{frequency_0_Hz, -10.0, phase_deg}, {frequency_1_Hz, -10.0, phase_deg}};
+    input.noise_W = {1e-20, 1e-20};
+    input.noise_added_W = {0.0, 0.0};
+    input.noise_total_W = {1e-20, 1e-20};
+    input.phase_deg = {phase_deg, phase_deg};
+    return input;
+}
+
+TEST_CASE("all six S-parameter engines apply the same forward phase to tones and bins",
+          "[sparam][phase]") {
+    constexpr double kDelay_s = 1e-9;
+    constexpr double kLow_Hz = 1.0e9;
+    constexpr double kHigh_Hz = 1.2e9;
+    constexpr double kInputPhase_deg = 5.0;
+    const auto s3p = writeDelayLineS3p(kDelay_s);
+    const auto input = two_tone_spectrum(kLow_Hz, kHigh_Hz, kInputPhase_deg);
+
+    // Principal value of the delay line's phase at a tone.
+    const auto expected_phase = [&](double frequency_Hz) {
+        return kInputPhase_deg + std::remainder(-360.0 * frequency_Hz * kDelay_s, 360.0);
+    };
+
+    // `tone_offset` picks the first of this output's two tones; the combiner emits input 0's
+    // two tones before input 1's.
+    const auto check = [&](const char *engine, const Spectrum &output,
+                           std::size_t tone_offset = 0) {
+        INFO(engine);
+        REQUIRE(output.tones.size() >= tone_offset + 2);
+        REQUIRE(output.phase_deg.size() == 2);
+        CHECK(output.tones[tone_offset + 0].phase_deg ==
+              Approx(expected_phase(kLow_Hz)).margin(1e-6));
+        CHECK(output.tones[tone_offset + 1].phase_deg ==
+              Approx(expected_phase(kHigh_Hz)).margin(1e-6));
+        CHECK(output.phase_deg[0] == Approx(expected_phase(kLow_Hz)).margin(1e-6));
+        CHECK(output.phase_deg[1] == Approx(expected_phase(kHigh_Hz)).margin(1e-6));
+    };
+
+    NodeGraphEngine amp_graph;
+    AmplifierEngine amp(0, amp_graph);
+    amp.setSParamFilepath(s3p.string());
+    amp.node().inputs[0] = &input;
+    amp.update(0.0);
+    check("amplifier", amp.node().outputs[0]);
+
+    NodeGraphEngine filter_graph;
+    IdealFilterEngine filter(0, filter_graph);
+    filter.setSParamFilepath(s3p.string());
+    filter.node().inputs[0] = &input;
+    filter.update(0.0);
+    check("filter", filter.node().outputs[0]);
+
+    NodeGraphEngine equalizer_graph;
+    EqualizerEngine equalizer(0, equalizer_graph);
+    equalizer.setSParamFilepath(s3p.string());
+    equalizer.node().inputs[0] = &input;
+    equalizer.update(0.0);
+    check("equalizer", equalizer.node().outputs[0]);
+
+    NodeGraphEngine attenuator_graph;
+    AttenuatorEngine attenuator(0, attenuator_graph);
+    attenuator.setSParamFilepath(s3p.string());
+    attenuator.node().inputs[0] = &input;
+    attenuator.update(0.0);
+    check("attenuator", attenuator.node().outputs[0]);
+
+    NodeGraphEngine splitter_graph;
+    SplitterEngine splitter(0, splitter_graph);
+    splitter.setSParamFilepath(s3p.string());
+    splitter.node().inputs[0] = &input;
+    splitter.update(0.0);
+    check("splitter output 1", splitter.node().outputs[0]);
+    check("splitter output 2", splitter.node().outputs[1]);
+
+    NodeGraphEngine combiner_graph;
+    CombinerEngine combiner(0, combiner_graph);
+    combiner.setSParamFilepath(s3p.string());
+    combiner.setSParamMode(true);
+    combiner.node().inputs[0] = &input;
+    combiner.node().inputs[1] = &input;
+    combiner.update(0.0);
+    // Each input contributes its two tones; both carry the same phase.
+    check("combiner input 1", combiner.node().outputs[0], 0);
+    check("combiner input 2", combiner.node().outputs[0], 2);
+
+    std::filesystem::remove(s3p);
 }
 
 TEST_CASE("IdealFilter S-param flags out-of-band tones and sweep points",

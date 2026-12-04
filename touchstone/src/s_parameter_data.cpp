@@ -131,6 +131,23 @@ std::complex<double> SParameterData::interpolate(double freq_Hz, int param_idx) 
     return negative_frequency ? std::conj(response) : response;
 }
 
+void SParameterData::applyToTone(Spectrum::Tone &tone, int param_idx) const {
+    const auto S = interpolate(tone.freq_Hz, param_idx);
+    const double magnitude = std::max(std::abs(S), std::numeric_limits<double>::min());
+    tone.power_dBm += 20.0 * std::log10(magnitude);
+    tone.phase_deg += std::arg(S) * 180.0 / std::numbers::pi;
+}
+
+void SParameterData::applyToBinPhase(const Spectrum *in, Spectrum &out, int param_idx) const {
+    const std::size_t count = out.frequencies.size();
+    out.phase_deg.assign(count, 0.0);
+    for (std::size_t i = 0; i < count; ++i) {
+        const double base = (in && i < in->phase_deg.size()) ? in->phase_deg[i] : 0.0;
+        out.phase_deg[i] =
+            base + std::arg(interpolate(out.frequencies[i], param_idx)) * 180.0 / std::numbers::pi;
+    }
+}
+
 void SParameterData::markOutOfBand(const Spectrum *in, Spectrum &out) const {
     const size_t N = out.frequencies.size();
     std::vector<bool> flags(N, false);
@@ -160,18 +177,9 @@ void SParameterData::applyToSpectrum(const Spectrum &in, Spectrum &out, int para
 
     out.tones = in.tones;
     out.is_complex_baseband = in.is_complex_baseband;
-    for (auto &t : out.tones) {
-        auto S = interpolate(t.freq_Hz, param_idx);
-        double mag = std::max(std::abs(S), std::numeric_limits<double>::min());
-        t.power_dBm += 20.0 * std::log10(mag);
-        t.phase_deg += std::arg(S) * 180.0 / std::numbers::pi;
-    }
-
-    if (!in.phase_deg.empty()) {
-        out.phase_deg = in.phase_deg;
-    } else {
-        out.phase_deg.assign(N, 0.0);
-    }
+    for (auto &t : out.tones)
+        applyToTone(t, param_idx);
+    applyToBinPhase(&in, out, param_idx);
 
     if (N < 2) {
         out.noise_W.assign(N, 0.0);

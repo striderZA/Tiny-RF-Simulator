@@ -1,6 +1,7 @@
 #include "rf_budget_cascade.h"
 
 #include "common.h"
+#include "group_delay.h"
 #include "nonlinear_model.h"
 #include "sweep_response.h"
 
@@ -602,6 +603,11 @@ RfBudgetOutputFigures summarizeRfBudgetFigures(const RfBudgetCascade &cascade,
     scan(last.dr3_dB, figures.dr3_dB);
     scan(last.oip3_out_dBm, figures.oip3_out_dBm);
     scan(last.p1db_out_dBm, figures.p1db_out_dBm);
+    const double ripple =
+        rf_dsp::bandRippleDb(last.cumulative_gain_dB.values, cascade.frequencies_Hz,
+                             config.band_start_Hz, config.band_stop_Hz);
+    if (std::isfinite(ripple))
+        figures.gain_ripple_dB = ripple;
     return figures;
 }
 

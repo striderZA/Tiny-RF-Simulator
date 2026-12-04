@@ -718,9 +718,12 @@ Json budgetOutputFiguresSchema() {
                                     {"dr2_db", budgetFigureRangeSchema()},
                                     {"dr3_db", budgetFigureRangeSchema()},
                                     {"oip3_out_dbm", budgetFigureRangeSchema()},
-                                    {"p1db_out_dbm", budgetFigureRangeSchema()}}),
+                                    {"p1db_out_dbm", budgetFigureRangeSchema()},
+                                    {"gain_ripple_db",
+                                     budgetValueSchema("In-band peak-to-peak of the cumulative "
+                                                       "gain; null with fewer than two points.")}}),
                         {"noise_floor_dbm", "mds_dbm", "sfdr_db", "dr2_db", "dr3_db",
-                         "oip3_out_dbm", "p1db_out_dbm"});
+                         "oip3_out_dbm", "p1db_out_dbm", "gain_ripple_db"});
 }
 
 Json budgetModeResultSchema() {

@@ -64,6 +64,8 @@ class NetworkAnalyzerEngine {
     const std::vector<double> &sweepFrequencies() const { return m_stimulus_freqs; }
     const std::vector<double> &gainDb() const { return m_gain_dB; }
     const std::vector<double> &noiseFigureDb() const { return m_nf_dB; }
+    // dy/dx of the unwrapped response phase: tau(f) = -(1/360)*d(phase_deg)/df, in seconds.
+    const std::vector<double> &groupDelayS() const { return m_group_delay_s; }
 
     // Called each frame while visible: path discovery and the component-state
     // signature are cheap; the clone-and-cascade is skipped when the path or
@@ -90,6 +92,7 @@ class NetworkAnalyzerEngine {
     std::vector<double> m_stimulus_freqs; // == m_stimulus.frequencies
     std::vector<double> m_gain_dB;
     std::vector<double> m_nf_dB;
+    std::vector<double> m_group_delay_s;
     std::string m_cached_signature; // see computeMeasurement()'s dirty-check
     Spectrum m_stimulus;            // private tone-comb stimulus, not attached to any node
 

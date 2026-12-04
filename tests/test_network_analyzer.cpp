@@ -23,14 +23,18 @@
 #include "signal_generator_engine.h"
 #include "spectrum.h"
 #include "splitter_engine.h"
+#include "test_temp_paths.h"
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <limits>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <string_view>
 #include <tuple>
 #include <vector>
@@ -615,6 +619,53 @@ TEST_CASE("NetworkAnalyzer: splitter output reads 3.01 dB noise figure",
         REQUIRE_THAT(g, WithinAbs(-3.0103, 0.05));
     for (double nf : na.noiseFigureDb())
         REQUIRE_THAT(nf, WithinAbs(3.0103, 0.05));
+}
+
+namespace {
+
+// A matched 2-port delay line: S21 = exp(-j*2*pi*f*tau).
+std::filesystem::path writeAnalyzerDelayLineS2p(double delay_s) {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("na_delay_" + test_temp_paths::processTag() + ".s2p");
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << "# HZ S RI R 50\n";
+    for (int i = 0; i < 41; ++i) {
+        const double frequency = 0.5e9 + i * 0.05e9;
+        const double phase = -2.0 * std::numbers::pi * frequency * delay_s;
+        out << frequency << " 0 0 " << std::cos(phase) << ' ' << std::sin(phase) << " 0 0 0 0\n";
+    }
+    return path;
+}
+
+} // namespace
+
+// Group delay is the derivative of the unwrapped response phase: a known 1 ns line must read
+// 1 ns across the sweep, with a tone/bin phase that agrees with the S-parameter engines.
+TEST_CASE("NetworkAnalyzer: group delay of a known 1 ns delay line reads 1 ns",
+          "[network_analyzer][group_delay]") {
+    const auto path = writeAnalyzerDelayLineS2p(1e-9);
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    AmplifierEngine amp(2, graph);
+    amp.setSParamFilepath(path.string());
+    REQUIRE(amp.sparamLoaded());
+    graph.addLink(gen.outputPinId(), amp.inputPinId());
+    TestNaHost host({&gen, &amp});
+    NetworkAnalyzerEngine na(graph, host);
+    na.setStartFrequency(0.8e9);
+    na.setStopFrequency(2.2e9);
+    na.setPoints(29); // 50 MHz steps, aligned with the file grid so no interpolation error
+    na.setStimulusPower(-30.0);
+    na.setPointA(gen.outputPinId());
+    na.setPointB(amp.outputPinId());
+    na.update();
+
+    REQUIRE(na.groupDelayS().size() == 29);
+    for (double delay : na.groupDelayS()) {
+        REQUIRE(std::isfinite(delay));
+        REQUIRE_THAT(delay, WithinAbs(1e-9, 1e-12));
+    }
+    std::filesystem::remove(path);
 }
 
 // Points outside an S-parameter file's band hold the edge value, so the analyzer must not

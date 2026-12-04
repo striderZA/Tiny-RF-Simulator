@@ -193,6 +193,19 @@ void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
     else
         ImGui::TextDisabled("Avg NF: no data");
 
+    // Group delay is the derivative of the response phase, so it has its own scale and plot.
+    const auto &group_delay = m_engine.groupDelayS();
+    ImGui::SeparatorText("Group delay");
+    if (ImPlot::BeginPlot("Group Delay vs Frequency", ImVec2(-1, 140))) {
+        ImPlot::SetupAxes("Frequency (Hz)", "Group delay (s)", ImPlotAxisFlags_AutoFit,
+                          ImPlotAxisFlags_AutoFit);
+        if (!freqs.empty() && freqs.size() == group_delay.size()) {
+            ImPlot::PlotLine("Group delay (s)", freqs.data(), group_delay.data(),
+                             static_cast<int>(freqs.size()));
+        }
+        ImPlot::EndPlot();
+    }
+
     if (m_param_edited && onParamChange)
         onParamChange();
 
