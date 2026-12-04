@@ -12,6 +12,11 @@ Application orchestration and UI for the simulator, including the app-bound proj
 - `ExtensionManager`, `ExtensionTrustStore`, and `ExternalToolRunner` own extension discovery, trust records, and external-tool execution respectively.
 - `ExtensionTrustStore` keys approvals by the weakly canonical extension root, so a copy at another path needs its own approval; the record is `<exe_dir>/extension_trust.json`.
 - `TestFlowWidget` is app-owned; flow validation and execution use the UI-free `test_flow` boundary. Network Analyzer and receiver measurement use app-provided scratch graphs; `PowerMeterEngine` measures output power independently of UI.
+- `TestFlowWidget` authors per-condition distributions and flow-level Monte Carlo settings
+  (`setMonteCarlo()`), previews sampled rows through `flowRowCount()`, and renders the result's yield,
+  per-metric statistics table, histograms, and parameter-vs-metric scatter with ImPlot. Distribution
+  mode is form state; the committed condition and `monte_carlo` section are flow data. Disabling
+  Monte Carlo while a condition samples is refused.
 - `PFBViewManager` owns the per-PFB Channelizer view (the channel overview and selected-channel spectrum) and its visibility. `clear()` is reserved for bulk engine destruction and runs first in `ProjectSerializer::reset()`, before the engines are destroyed.
 - `NetworkAnalyzerEngine` and `NetworkAnalyzerWidget` are a singleton instrument owned by `RfSimulatorApp`. Each measurement runs in a private scratch graph (`NaScratch`, `IsolatedChainRunner`); the reusable `MeasurementChainPath` stays in `network_analyzer_engine`.
 - `NaHost` is constructed from the runtime's const `components()` view, so Network Analyzer lookups cannot mutate runtime components through it.
