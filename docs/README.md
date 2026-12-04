@@ -59,5 +59,5 @@ Reference material for file formats and models, aimed at preparing data for the 
 | [ampf_v1_spec.md](resources/ampf_v1_spec.md) | amp-f v1 file format spec — parser reference for `.ampf` intercept files |
 | [amplifier_nonlinear_model.md](resources/amplifier_nonlinear_model.md) | Nonlinear amplifier model (gain compression, harmonics, IMD) — engineering reference for the amplifier module |
 | [pfb_channelizer_info.md](resources/pfb_channelizer_info.md) | Polyphase filter bank channelizer — theory, design notes, and the simulator's 1x/2x oversampling contract |
-| [rf_adc_info.md](resources/rf_adc_info.md) | RF ADC software twin — semi-idealized sampling model (aliasing, Nyquist zones, NSD) |
+| [rf_adc_info.md](resources/rf_adc_info.md) | RF ADC software twin — sampling model (aliasing, Nyquist zones, NSD, quantization/ENOB, jitter, SFDR, clipping) |
 | [touchstone_v2_parser_spec.md](resources/touchstone_v2_parser_spec.md) | Touchstone v2.0 file format spec — parser reference for `.s2p`/`.s3p`/`.s4p` support |
