@@ -612,11 +612,33 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
 
     FlowResult result;
     result.name = spec.name;
+    result.monte_carlo = spec.monte_carlo;
+
+    // Resolve each condition's slot once so a sampled value can be rounded into
+    // an integer or unsigned field before applyConditionValue() sees it. The
+    // pre-flight already resolved every path; this is the value-shape pass.
+    std::vector<ConditionSlotKind> slot_kinds(spec.conditions.size(), ConditionSlotKind::Float);
+    for (size_t c = 0; c < spec.conditions.size(); ++c) {
+        const Condition &condition = spec.conditions[c];
+        for (const auto &baseline : baselines) {
+            if (baseline.first != condition.component)
+                continue;
+            std::string error;
+            if (!resolveConditionSlot(baseline.second, condition.path, &slot_kinds[c], &error))
+                return fail(spec, FlowErrorCode::PathNotApplicable, error);
+            break;
+        }
+    }
+
+    std::vector<FlowRowPlan> plan;
+    std::string plan_error;
+    if (!buildFlowRows(spec, slot_kinds, &plan, &plan_error))
+        return fail(spec, FlowErrorCode::InvalidMonteCarlo, plan_error);
 
     const size_t n_conditions = spec.conditions.size();
-    std::vector<size_t> counter(n_conditions, 0);
-    while (true) {
+    for (const FlowRowPlan &planned : plan) {
         FlowRow row;
+        row.sample = planned.sample;
         row.conditions.reserve(n_conditions);
         row.metrics.reserve(spec.measure.size());
 
@@ -627,7 +649,7 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
 
         for (size_t c = 0; c < n_conditions; ++c) {
             const Condition &condition = spec.conditions[c];
-            const double value = condition.values[counter[c]];
+            const double value = planned.values[c];
             for (size_t b = 0; b < baselines.size(); ++b) {
                 if (baselines[b].first != condition.component)
                     continue;
@@ -748,24 +770,6 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
         }
 
         result.rows.push_back(std::move(row));
-
-        if (n_conditions == 0)
-            break;
-
-        // Advance the odometer: the last condition varies fastest. A complete
-        // wrap means the last row has already been produced.
-        bool wrapped = false;
-        size_t k = n_conditions;
-        while (k > 0) {
-            --k;
-            if (++counter[k] < spec.conditions[k].values.size())
-                break;
-            counter[k] = 0;
-            if (k == 0)
-                wrapped = true;
-        }
-        if (wrapped)
-            break;
     }
 
     result.ok = true;
