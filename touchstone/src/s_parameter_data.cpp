@@ -131,6 +131,23 @@ std::complex<double> SParameterData::interpolate(double freq_Hz, int param_idx) 
     return negative_frequency ? std::conj(response) : response;
 }
 
+void SParameterData::applyToTone(Spectrum::Tone &tone, int param_idx) const {
+    const auto S = interpolate(tone.freq_Hz, param_idx);
+    const double magnitude = std::max(std::abs(S), std::numeric_limits<double>::min());
+    tone.power_dBm += 20.0 * std::log10(magnitude);
+    tone.phase_deg += std::arg(S) * 180.0 / std::numbers::pi;
+}
+
+void SParameterData::applyToBinPhase(const Spectrum *in, Spectrum &out, int param_idx) const {
+    const std::size_t count = out.frequencies.size();
+    out.phase_deg.assign(count, 0.0);
+    for (std::size_t i = 0; i < count; ++i) {
+        const double base = (in && i < in->phase_deg.size()) ? in->phase_deg[i] : 0.0;
+        out.phase_deg[i] =
+            base + std::arg(interpolate(out.frequencies[i], param_idx)) * 180.0 / std::numbers::pi;
+    }
+}
+
 void SParameterData::markOutOfBand(const Spectrum *in, Spectrum &out) const {
     const size_t N = out.frequencies.size();
     std::vector<bool> flags(N, false);
