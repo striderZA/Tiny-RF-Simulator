@@ -465,7 +465,9 @@ void FrequencyPlanWidget::drawPhaseNoiseSection() {
     ImGui::Text("Integrated noise: %.2f dBc", m_phase_noise_result.integrated_noise_dBc);
     ImGui::Text("Integrated phase: %.4g deg RMS", m_phase_noise_result.integrated_phase_deg);
     ImGui::Text("Integrated jitter: %s RMS", formatJitter(m_phase_noise_result.jitter_s).c_str());
-    ImGui::Text("Phase-noise-limited SNR: %.2f dB", m_phase_noise_result.snr_dB);
+    // The same phase-noise limit through the shared aperture-jitter helper.
+    ImGui::Text("Phase-noise-limited SNR: %.2f dB",
+                phase_noise::jitterLimitedSnr_dB(m_inputs.lo_Hz, m_phase_noise_result.jitter_s));
     if (m_phase_noise_result.reciprocal.has_blockers) {
         ImGui::Text("Reciprocal mixing in the IF channel: %.2f dBm",
                     m_phase_noise_result.reciprocal.noise_dBm);
