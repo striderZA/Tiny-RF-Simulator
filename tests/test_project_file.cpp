@@ -659,6 +659,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
         na.setStopFrequency(2.5e9);
         na.setPoints(51);
         na.setStimulusPower(-15.0);
+        na.setNoiseFigureMode(NetworkAnalyzerEngine::NoiseFigureMode::YFactor);
+        na.setSourceEnrDb(18.5);
         const auto gens = app.testComponents().byType<SignalGeneratorEngine>();
         const auto amps = app.testComponents().byType<AmplifierEngine>();
         REQUIRE(gens.size() == 1);
@@ -675,6 +677,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
         REQUIRE(na.stopFrequency() == Approx(2.5e9));
         REQUIRE(na.points() == 51);
         REQUIRE(na.stimulusPower() == Approx(-15.0));
+        REQUIRE(na.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor);
+        REQUIRE(na.sourceEnrDb() == Approx(18.5));
         // Points restore to the reloaded components' output pins (the raw pin
         // ids are regenerated on load; the {comp, port} mapping must resolve).
         const auto gens = app.testComponents().byType<SignalGeneratorEngine>();
@@ -728,6 +732,9 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
     app.loadProject(path_without_points);
     REQUIRE(app.testNetworkAnalyzerEngine().pointAPin() == -1);
     REQUIRE(app.testNetworkAnalyzerEngine().pointBPin() == -1);
+    REQUIRE(app.testNetworkAnalyzerEngine().noiseFigureMode() ==
+            NetworkAnalyzerEngine::NoiseFigureMode::kT);
+    REQUIRE(app.testNetworkAnalyzerEngine().sourceEnrDb() == Approx(15.0));
 
     std::remove(path_with_points.c_str());
     std::remove(path_without_points.c_str());
