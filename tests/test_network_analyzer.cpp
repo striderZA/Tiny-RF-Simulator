@@ -1264,6 +1264,47 @@ TEST_CASE("NetworkAnalyzer: mixer LO translation is reproduced on the clone chai
         REQUIRE(std::isnan(nf));
 }
 
+// The single-source Y-factor formula assumes one input temperature per output point. A mixer's
+// double-sideband image summation violates that: at an interior point both RF images carry the
+// source excess, so the hot/cold ratio doubles against the same cold floor and Y-factor reads
+// 10*log10(2) below the kT figure. An endpoint has one image, so the two modes agree there.
+TEST_CASE("NetworkAnalyzer: Y-factor and kT diverge at a DSB mixer's image-summed points",
+          "[network_analyzer][mixer]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    MixerEngine mixer(2, graph);
+    mixer.setLoFreq_Hz(100e6); // == the 100 MHz grid step below
+    mixer.setConversionGain_dB(0.0);
+    mixer.setNF_dB(3.0);
+    graph.addLink(gen.outputPinId(), mixer.inputPinId());
+    TestNaHost host({&gen, &mixer});
+    NetworkAnalyzerEngine na(graph, host);
+    na.setStartFrequency(1e9);
+    na.setStopFrequency(2e9);
+    na.setPoints(11);
+    na.setPointA(gen.outputPinId());
+    na.setPointB(mixer.outputPinId());
+
+    na.setNoiseFigureMode(NetworkAnalyzerEngine::NoiseFigureMode::kT);
+    na.update();
+    const std::vector<double> kt_nf = na.noiseFigureDb();
+    REQUIRE(kt_nf.size() == 11);
+    for (double nf : kt_nf)
+        REQUIRE(std::isfinite(nf));
+
+    na.setNoiseFigureMode(NetworkAnalyzerEngine::NoiseFigureMode::YFactor);
+    na.setSourceEnrDb(15.0);
+    na.update();
+    const auto &y_nf = na.noiseFigureDb();
+    REQUIRE(y_nf.size() == kt_nf.size());
+    for (size_t i = 0; i < y_nf.size(); ++i) {
+        REQUIRE(std::isfinite(y_nf[i]));
+        const bool endpoint = i == 0 || i + 1 == y_nf.size();
+        const double expected = kt_nf[i] - (endpoint ? 0.0 : 10.0 * std::log10(2.0));
+        REQUIRE_THAT(y_nf[i], WithinAbs(expected, 0.1));
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Engine state basics.
 // ---------------------------------------------------------------------------
