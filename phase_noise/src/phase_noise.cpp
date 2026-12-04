@@ -4,6 +4,8 @@
 #include <cmath>
 #include <limits>
 
+#include "common.h"
+
 namespace phase_noise {
 namespace {
 
@@ -133,10 +135,7 @@ double phaseNoiseLimitedSnr_dB(const Mask &mask, double low_Hz, double high_Hz) 
 }
 
 double jitterLimitedSnr_dB(double input_Hz, double rms_jitter_s) {
-    if (!(input_Hz > 0.0) || !(rms_jitter_s > 0.0) || !std::isfinite(input_Hz) ||
-        !std::isfinite(rms_jitter_s))
-        return std::numeric_limits<double>::infinity();
-    return -20.0 * std::log10(2.0 * kPi * input_Hz * rms_jitter_s);
+    return apertureJitterSnr_dB(input_Hz, rms_jitter_s);
 }
 
 } // namespace phase_noise

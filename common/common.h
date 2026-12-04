@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <vector>
 
 constexpr double MIN_FREQ = -20e9;
@@ -38,6 +39,16 @@ inline double noiseTemperatureEnrDb(double noise_temperature_K) {
 inline double addedNoiseDensity_W_per_Hz(double nf_dB, double gain_linear) {
     double Te = calculateNoiseTemp(nf_dB);
     return k * Te * gain_linear;
+}
+
+// Aperture-jitter SNR limit for a sine at input_Hz sampled with an RMS timing jitter.
+// A non-positive input or jitter has no limit (+infinity). Shared by the ADC and the
+// phase-noise calculator so the two cannot drift.
+inline double apertureJitterSnr_dB(double input_Hz, double rms_jitter_s) {
+    if (!(input_Hz > 0.0) || !(rms_jitter_s > 0.0) || !std::isfinite(input_Hz) ||
+        !std::isfinite(rms_jitter_s))
+        return std::numeric_limits<double>::infinity();
+    return -20.0 * std::log10(2.0 * std::numbers::pi * input_Hz * rms_jitter_s);
 }
 
 // DEPRECATED: use addedNoiseDensity_W_per_Hz for density (W/Hz) model

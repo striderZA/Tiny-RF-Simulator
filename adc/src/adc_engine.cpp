@@ -22,10 +22,9 @@ static double alias_frequency(double f_RF, double Fs) {
     return f;
 }
 
-static std::vector<Spectrum::Tone> map_tones_to_complex(const Spectrum &input, double Fs,
-                                                        int decimation, double nco_fs_fraction) {
-    const auto source_tones =
-        input.is_complex_baseband ? input.tones : conjugateSymmetricExpand(input.tones);
+static std::vector<Spectrum::Tone>
+map_tone_components_to_complex(const std::vector<Spectrum::Tone> &source_tones, double Fs,
+                               int decimation, double nco_fs_fraction) {
     std::map<double, std::complex<double>> accumulated;
     const double nco_Hz = nco_fs_fraction * Fs;
     const double output_edge = Fs / (2.0 * decimation);
@@ -120,6 +119,9 @@ void AdcEngine::update(double /*dt*/) {
         out.phase_deg.clear();
         out.fs_Hz = output_fs;
         out.is_complex_baseband = true;
+        m_last_clipped = false;
+        m_last_input_dBm = std::numeric_limits<double>::quiet_NaN();
+        m_last_input_Hz = std::numeric_limits<double>::quiet_NaN();
         out.bumpGeneration();
         return;
     }
@@ -141,11 +143,78 @@ void AdcEngine::update(double /*dt*/) {
     out.fs_Hz = output_fs;
     out.is_complex_baseband = true;
 
-    // -- Noise mapping + NSD --
+    // -- Input level, clipping, and tone-derived non-idealities --
+    // Clipping is opt-in, so a project that never enables it passes every tone unchanged.
+    // When enabled, a tone above full scale is clamped before any mapping; the readouts keep
+    // the pre-clamp level so the backoff reports how far over range the input was.
+    const bool real_input = !input->is_complex_baseband;
+    std::vector<Spectrum::Tone> physical = input->tones;
+    m_last_clipped = false;
+    m_last_input_dBm = std::numeric_limits<double>::quiet_NaN();
+    m_last_input_Hz = std::numeric_limits<double>::quiet_NaN();
+    for (auto &tone : physical) {
+        if (!std::isfinite(tone.power_dBm))
+            continue;
+        if (!std::isfinite(m_last_input_dBm) || tone.power_dBm > m_last_input_dBm) {
+            m_last_input_dBm = tone.power_dBm;
+            m_last_input_Hz = std::abs(tone.freq_Hz);
+        }
+        if (m_enable_clipping && tone.power_dBm > m_full_scale_dBm) {
+            tone.power_dBm = m_full_scale_dBm;
+            m_last_clipped = true;
+        }
+    }
+
+    // Aperture jitter: each input tone contributes (2*pi*f*t_j)^2 times its power. The sum
+    // is spread one-sided across the real Nyquist band like quantization noise.
+    double jitter_noise_W = 0.0;
+    const double jitter_s = m_aperture_jitter_fs * 1e-15;
+    if (jitter_s > 0.0) {
+        for (const auto &tone : physical) {
+            const double f_Hz = std::abs(tone.freq_Hz);
+            if (!(f_Hz > 0.0))
+                continue;
+            const double omega_t = 2.0 * std::numbers::pi * f_Hz * jitter_s;
+            jitter_noise_W += 0.001 * dbToLinear(tone.power_dBm) * omega_t * omega_t;
+        }
+    }
+
+    // SFDR: one harmonic spur per input tone, at the configured order and SFDR below the
+    // fundamental. It is a real tone like the fundamental, so it is expanded and aliased by
+    // the same path.
+    std::vector<Spectrum::Tone> with_spurs = physical;
+    if (m_sfdr_dBc > 0.0 && !physical.empty()) {
+        with_spurs.reserve(physical.size() * 2);
+        const double order = static_cast<double>(m_spur_order);
+        for (const auto &tone : physical) {
+            with_spurs.push_back(
+                {tone.freq_Hz * order, tone.power_dBm - m_sfdr_dBc, tone.phase_deg * order, false});
+        }
+    }
+    const std::vector<Spectrum::Tone> &source_tones =
+        real_input ? conjugateSymmetricExpand(with_spurs) : with_spurs;
+
+    // -- Noise mapping + NSD + quantization + jitter --
     const double nsd_W_per_Hz = 0.001 * dbToLinear(m_nsd_dBm_per_Hz);
-    const double real_input_noise_scale = input->is_complex_baseband ? 1.0 : 0.5;
+    const double real_input_noise_scale = real_input ? 0.5 : 1.0;
+    // Ideal quantization noise: total noise power over the real Nyquist band Fs/2 is the
+    // full-scale sine power reduced by 6.02*ENOB + 1.76 dB.
+    double quantization_nsd_W_per_Hz = 0.0;
+    const double effective_bits = effectiveBits();
+    if (effective_bits > 0.0) {
+        const double fs_power_W = 0.001 * dbToLinear(m_full_scale_dBm);
+        quantization_nsd_W_per_Hz =
+            fs_power_W * dbToLinear(-(6.02 * effective_bits + 1.76)) / (m_fs_Hz / 2.0);
+    }
+    const double jitter_nsd_W_per_Hz = jitter_noise_W / (m_fs_Hz / 2.0);
+    // The sampler quantizes a real voltage and its aperture error is a real mechanism, so
+    // their one-sided density is halved into each complex output bin regardless of the
+    // input domain. Only input-referred noise and the configured NSD follow the domain.
+    constexpr double sampler_noise_scale = 0.5;
     out.noise_W.assign(N, 0.0);
-    out.noise_added_W.assign(N, nsd_W_per_Hz * real_input_noise_scale);
+    out.noise_added_W.assign(N, nsd_W_per_Hz * real_input_noise_scale +
+                                    (quantization_nsd_W_per_Hz + jitter_nsd_W_per_Hz) *
+                                        sampler_noise_scale);
     out.noise_total_W.resize(N, 0.0);
     out.phase_deg.assign(N, 0.0);
 
@@ -157,7 +226,8 @@ void AdcEngine::update(double /*dt*/) {
     out.computeTotalNoise();
 
     // -- Tone mapping: real-domain conjugate expansion -> signed alias -> DDC -> LPF --
-    out.tones = map_tones_to_complex(*input, m_fs_Hz, m_decimation, m_nco_fs_fraction);
+    out.tones =
+        map_tone_components_to_complex(source_tones, m_fs_Hz, m_decimation, m_nco_fs_fraction);
 
     out.bumpGeneration();
 }
@@ -166,7 +236,14 @@ nlohmann::json AdcEngine::serialize() const {
     return {{"sample_rate_Hz", m_fs_Hz},
             {"nsd_dBm_per_Hz", m_nsd_dBm_per_Hz},
             {"decimation", m_decimation},
-            {"nco_fs_fraction", m_nco_fs_fraction}};
+            {"nco_fs_fraction", m_nco_fs_fraction},
+            {"full_scale_dBm", m_full_scale_dBm},
+            {"enable_clipping", m_enable_clipping},
+            {"bits", m_bits},
+            {"enob", m_enob},
+            {"aperture_jitter_fs", m_aperture_jitter_fs},
+            {"sfdr_dBc", m_sfdr_dBc},
+            {"spur_order", m_spur_order}};
 }
 
 void AdcEngine::deserialize(const nlohmann::json &j) {
@@ -176,10 +253,23 @@ void AdcEngine::deserialize(const nlohmann::json &j) {
     m_nsd_dBm_per_Hz = j.value("nsd_dBm_per_Hz", -155.0);
     setDecimation(j.value("decimation", 2));
     setNcoFsFraction(j.value("nco_fs_fraction", 0.25));
+    setFullScale_dBm(j.value("full_scale_dBm", 10.0));
+    setClippingEnabled(j.value("enable_clipping", false));
+    setBits(j.value("bits", 0));
+    setEnob(j.value("enob", 0.0));
+    setApertureJitter_fs(j.value("aperture_jitter_fs", 0.0));
+    setSfdr_dBc(j.value("sfdr_dBc", 0.0));
+    setSpurOrder(j.value("spur_order", 2));
     m_dirty = true;
 }
 
 std::string AdcEngine::hoverSummary() const {
-    return "Fs: " + std::to_string(m_fs_Hz / 1e6) +
-           " MHz | NSD: " + std::to_string(m_nsd_dBm_per_Hz) + " dBm/Hz";
+    std::string summary = "Fs: " + std::to_string(m_fs_Hz / 1e6) +
+                          " MHz | NSD: " + std::to_string(m_nsd_dBm_per_Hz) + " dBm/Hz" +
+                          " | FS: " + std::to_string(m_full_scale_dBm) + " dBm";
+    if (m_last_clipped)
+        summary += " | CLIP";
+    else if (std::isfinite(m_last_input_dBm))
+        summary += " | backoff: " + std::to_string(inputBackoff_dB()) + " dB";
+    return summary;
 }

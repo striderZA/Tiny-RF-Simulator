@@ -5,10 +5,11 @@
 
 This model targets a **real-input RF ADC** (e.g. AD9680, LTC2208 class) operating in one of its Nyquist zones. "Semi-idealized" means:
 
-- Linear, time-invariant sampling (no nonlinearity, no harmonic distortion, no intermodulation)
+- Linear sampling: no harmonic distortion or intermodulation beyond the single SFDR spur described below
 - Quantization noise is **white and Gaussian** (valid when the ADC is not clipping and dither is implicit)
-- Jitter is **not** modelled (can be added later as phase noise on the sampling clock)
-- Full-scale input maps to a fixed digital code range
+- Aperture jitter is modelled as white noise set by the RMS sampling-clock jitter
+- Full-scale input maps to a fixed digital code range; a tone above it is clamped and flagged only when clipping is enabled (it is off by default)
+- One harmonic spur per tone models the SFDR limit; the spur is a tone, not a full nonlinear series
 
 Everything after the ADC is pure digital arithmetic.
 
@@ -156,6 +157,18 @@ def add_quantization_noise(signal, B, Fs, V_FS=2.0):
 ```
 
 > **Practical note:** Real ADCs have an **Effective Number of Bits (ENOB)** lower than B due to thermal noise, aperture jitter, DNL/INL. Replace `B` with `ENOB` in the formula above for a more accurate NSD model. ENOB is read from the datasheet SNR figure: `ENOB = (SNR_dB − 1.76) / 6.02`.
+
+### Engine implementation (frequency-domain)
+
+`AdcEngine` carries a flat noise density, not a sample stream, so each non-ideality is reduced to a density or a tone:
+
+- **Full scale** (`full_scale_dBm`, default +10 dBm) is the input sine power at 0 dBFS and the quantization reference. The Inspector reports the strongest input tone and its **backoff** (full scale minus that level, so an over-range input reads negative).
+- **Quantization / ENOB**: total noise power over the real Nyquist band is `P_FS · 10^(−(6.02·ENOB + 1.76)/10)`, giving a one-sided density of that power divided by `Fs/2`. `enob` overrides `bits` when positive; both at 0 turns the derived quantization noise off. Half that density is written into every complex output bin: the sampler is a real mechanism, so this does not depend on the input domain. A full-scale sine summed over both real-tone images against the integrated output noise reads `6.02·ENOB + 1.76 dB` at D = 1, and so does a full-power complex tone. Decimation keeps only `1/D` of that noise in the channel, as an ideal digital filter would.
+- **Aperture jitter** (`aperture_jitter_fs`, RMS femtoseconds, 0 = off): each input tone contributes `P_tone · (2π·f_in·t_j)²` total noise, summed over tones and spread like quantization noise. One tone then reads the closed-form limit `−20·log10(2π·f_in·t_j)`, falling 6.02 dB per doubling of `f_in`.
+- **SFDR** (`sfdr_dBc`, 0 = off): one harmonic spur per input tone at `spur_order · f_in` (`spur_order` 2–5), `sfdr_dBc` below the fundamental. The spur is a real tone like the fundamental, so the same conjugate expansion, Nyquist alias, NCO, and decimation decide where it lands.
+- **Clipping** (`enable_clipping`, off by default): when enabled, an input tone above `full_scale_dBm` is clamped to it before mapping and the engine reports the clip on its Inspector. The clamp is per tone and preserves phase. With the toggle off, a legacy project's tones pass unchanged.
+
+The derived quantization and jitter densities add to the configured NSD. Disable the derived terms (bits/ENOB and jitter at 0) when the NSD already represents the datasheet's total noise, or use one of them alone.
 
 ---
 
@@ -408,6 +421,10 @@ iq, Fs_out = rf_adc_twin(
 4. **Spectral inversion**: inject a two-tone signal in an even zone; verify that after DDC the tone ordering is correct (not mirrored).
 5. **Decimation filter stopband**: inject an interferer at exactly `Fs/D` from the channel centre; verify it is attenuated by at least the designed stopband rejection.
 6. **Image rejection**: inject a tone at `−f_c` (mirror of desired channel). Verify it is suppressed by the lowpass filter after mixing.
+7. **Quantization SNR**: with D = 1 and a full-scale real sine, sum both output images and divide by the integrated output noise; the result reads `6.02·ENOB + 1.76 dB`.
+8. **Jitter slope**: jitter-limited SNR falls 6.02 dB per doubling of the input frequency, matching `−20·log10(2π·f_in·t_j)`.
+9. **SFDR spur placement**: a spur enabled at order `n` appears at the same alias and DDC frequency as an `n·f_in` tone and reads `sfdr_dBc` below the fundamental.
+10. **Over-range**: with clipping enabled, a tone above full scale is clamped to full scale, the backoff reads negative, and the clipping flag is set. At or below full scale the flag is clear. With clipping off (the default) no tone is clamped.
 
 ---
 
@@ -416,7 +433,12 @@ iq, Fs_out = rf_adc_twin(
 | Parameter | Symbol | Typical values | Notes |
 |---|---|---|---|
 | Sample rate | `Fs` | 250 MSPS – 10 GSPS | Sets Nyquist zone boundaries |
-| ADC bits / ENOB | `B` | 12–16 / 8–14 | Use ENOB for NSD accuracy |
+| ADC bits / ENOB | `B` | 12–16 / 8–14 | Use ENOB for NSD accuracy; 0 disables quantization noise |
+| Full-scale power | `full_scale_dBm` | +7 to +10 dBm | 0 dBFS reference; a tone above it clips when enabled |
+| Clip at full scale | `enable_clipping` | off / on | Opt-in; off keeps legacy tones unchanged |
+| Aperture jitter | `t_j` | 50–500 fs RMS | Jitter noise; 0 disables it |
+| SFDR | — | 60–90 dBc | Harmonic spur level; 0 disables it |
+| Spur order | — | 2–5 | Harmonic that carries the SFDR spur |
 | Full-scale range | `V_FS` | 1–2 V p-p | Datasheet "input full-scale" |
 | Decimation factor | `D` | 4–256 | `Fs_out = Fs/D` |
 | NCO frequency | `f_c` | 0 to `Fs/2` | Digital alias of RF channel centre |
