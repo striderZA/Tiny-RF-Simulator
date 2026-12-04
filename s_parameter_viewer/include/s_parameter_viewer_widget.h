@@ -42,7 +42,14 @@ class SParameterViewerWidget {
         std::string path;
     };
 
+    // What the plot draws. The marker overlay remains on the magnitude plot, because markers
+    // are placed and read in dB.
+    enum class PlotMode { Magnitude, Phase, GroupDelay };
+
     explicit SParameterViewerWidget(SParameterViewerModel &model);
+
+    void setPlotMode(PlotMode mode) { m_plot_mode = mode; }
+    PlotMode plotMode() const { return m_plot_mode; }
 
     // Available components for the Add control. Replaced every frame by the app.
     void setSources(std::vector<Source> sources);
@@ -74,6 +81,8 @@ class SParameterViewerWidget {
     const std::vector<double> &readoutMagnitude() const { return m_readout_magnitude; }
     const std::vector<double> &readoutPhase() const { return m_readout_phase; }
     const std::string &readoutLabel() const { return m_readout_label; }
+    // Test seam: the series drawn for the first visible trace in the last draw().
+    const std::vector<double> &lastPlottedValues() const { return m_last_plotted_values; }
     // Test seam: the component list's layout from the last draw(), with one column per
     // component in model order.
     const ComponentListLayout &lastComponentListLayout() const {
@@ -84,6 +93,7 @@ class SParameterViewerWidget {
     bool drawMarkersOnPlot();
     double plotCentreX() const;
     SParameterViewerModel &m_model;
+    PlotMode m_plot_mode = PlotMode::Magnitude;
     std::vector<Source> m_sources;
     int m_selected_source = 0;
     std::string m_add_error;
@@ -98,6 +108,7 @@ class SParameterViewerWidget {
     std::vector<double> m_readout_freqs;
     std::vector<double> m_readout_magnitude;
     std::vector<double> m_readout_phase;
+    std::vector<double> m_last_plotted_values;
     std::string m_readout_label;
     ComponentListLayout m_last_component_list_layout;
 };

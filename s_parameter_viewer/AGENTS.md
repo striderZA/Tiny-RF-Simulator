@@ -24,8 +24,12 @@ and placed components, with per-component and per-S-parameter visibility.
 - The added list and the toggles are view state: not project data, not dirty, not undo.
 - A source already in the list is refused (`AddResult::AlreadyAdded`) and a file that does not
   load adds nothing (`AddResult::LoadFailed`).
-- Each trace carries the file grid's `magnitude_dB` and `phase_deg` (degrees, the principal
-  value of std::arg, (-180, 180]), the same point count as `frequencies_Hz`.
+- Each trace carries the file grid's `magnitude_dB`, `phase_deg`, and `group_delay_s`, the same
+  point count as `frequencies_Hz`. Phase is unwrapped across the trace (`rf_dsp::unwrapPhaseDeg`)
+  and group delay is derived from it (`rf_dsp::groupDelaySeconds`); do not store the principal
+  value.
+- The **Plot** selector draws magnitude, phase, or group delay; markers stay on the magnitude
+  plot because they are placed and read in dB. The selection is view state.
 - The component list stacks horizontally: each component draws as one column (visible
   checkbox, label, Remove, then its trace toggles stacked inside), and a column joins the
   current row while it fits the panel width, wrapping to a new row when it does not. Selection

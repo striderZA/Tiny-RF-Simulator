@@ -20,6 +20,8 @@ class SParameterViewerModel {
         std::vector<double> magnitude_dB;
         // Unwrapped phase in degrees, same point count as magnitude_dB.
         std::vector<double> phase_deg;
+        // Group delay in seconds, derived from the unwrapped phase on the same grid.
+        std::vector<double> group_delay_s;
     };
 
     struct Component {
