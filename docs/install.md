@@ -21,7 +21,7 @@ The commands install the newest release into a per-user location — `~/.local/s
 The piped form installs with the defaults only. To pass options, download `install.ps1` from the release page and run it as a file:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version X.Y.Z
+powershell -ExecutionPolicy ByPass -File .\install.ps1 -Version X.Y.Z
 ```
 
 ## Install from an archive
@@ -43,7 +43,7 @@ You can also download the installer from the repository (`scripts/install/`) and
 
 **Linux:** run `scripts/install/install.sh` with `sh` or `bash`. It refuses to run on macOS. Options: `--version X.Y.Z` installs a specific release instead of the newest, `--prefix DIR` installs under a different folder, `--dry-run` verifies the download without changing anything.
 
-**Windows:** run `scripts/install/install.ps1` with PowerShell (right-click, **Run with PowerShell**, or `powershell -ExecutionPolicy Bypass -File install.ps1`). It refuses to run while `tiny-rf-simulator.exe` or `rf-sim-mcp.exe` is running. Options: `-Version X.Y.Z` installs a specific release instead of the newest, `-InstallDir DIR` picks a different folder, `-DryRun` verifies the download without changing anything, `-NoPath` skips the user-`PATH` entry, `-NoShortcut` skips the Start Menu shortcut.
+**Windows:** run `scripts/install/install.ps1` with PowerShell (right-click, **Run with PowerShell**, or `powershell -ExecutionPolicy ByPass -File install.ps1`). It refuses to run while `tiny-rf-simulator.exe` or `rf-sim-mcp.exe` is running. Options: `-Version X.Y.Z` installs a specific release instead of the newest, `-InstallDir DIR` picks a different folder, `-DryRun` verifies the download without changing anything, `-NoPath` skips the user-`PATH` entry, `-NoShortcut` skips the Start Menu shortcut.
 
 Both scripts are idempotent: running them again upgrades the installed copy in place and keeps the files listed under *Files the app writes* below.
 
