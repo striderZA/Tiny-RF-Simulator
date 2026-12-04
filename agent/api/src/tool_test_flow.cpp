@@ -127,15 +127,60 @@ Condition parseCondition(const OrderedJson &item, std::size_t index) {
     Condition condition;
     condition.component = requiredIndex(item, base, "component");
     condition.path = requiredString(item, base, "path");
-    const OrderedJson &values = requiredMember(item, base, "values");
-    const std::string values_path = base + "/values";
-    if (!values.is_array())
-        invalid(values_path, "expected an array");
-    if (values.empty())
-        invalid(values_path, "expected at least one value");
-    for (std::size_t position = 0; position < values.size(); ++position)
-        condition.values.push_back(
-            finiteNumber(values[position], values_path + "/" + std::to_string(position)));
+
+    const bool has_values = item.contains("values") && !item.at("values").is_null();
+    const bool has_distribution =
+        item.contains("distribution") && !item.at("distribution").is_null();
+    if (has_values == has_distribution)
+        invalid(base, "give exactly one of 'values' or 'distribution'");
+
+    if (has_values) {
+        const std::string values_path = base + "/values";
+        if (!item.at("values").is_array())
+            invalid(values_path, "expected an array");
+        if (item.at("values").empty())
+            invalid(values_path, "expected at least one value");
+        for (std::size_t position = 0; position < item.at("values").size(); ++position)
+            condition.values.push_back(finiteNumber(item.at("values")[position],
+                                                    values_path + "/" + std::to_string(position)));
+        return condition;
+    }
+
+    const OrderedJson &kind = item.at("distribution");
+    if (!kind.is_string())
+        invalid(base + "/distribution", "expected a string");
+    const std::string name = kind.get<std::string>();
+    if (name == "uniform")
+        condition.distribution.kind = DistributionKind::Uniform;
+    else if (name == "gaussian")
+        condition.distribution.kind = DistributionKind::Gaussian;
+    else if (name == "log_normal")
+        condition.distribution.kind = DistributionKind::LogNormal;
+    else
+        invalid(base + "/distribution", "expected 'uniform', 'gaussian' or 'log_normal'");
+
+    if (condition.distribution.kind == DistributionKind::Uniform) {
+        condition.distribution.min = finiteNumber(requiredMember(item, base, "min"), base + "/min");
+        condition.distribution.max = finiteNumber(requiredMember(item, base, "max"), base + "/max");
+        condition.distribution.has_min = true;
+        condition.distribution.has_max = true;
+    } else {
+        condition.distribution.mean =
+            finiteNumber(requiredMember(item, base, "mean"), base + "/mean");
+        condition.distribution.sigma =
+            finiteNumber(requiredMember(item, base, "sigma"), base + "/sigma");
+        if (item.contains("min") && !item.at("min").is_null()) {
+            condition.distribution.min = finiteNumber(item.at("min"), base + "/min");
+            condition.distribution.has_min = true;
+        }
+        if (item.contains("max") && !item.at("max").is_null()) {
+            condition.distribution.max = finiteNumber(item.at("max"), base + "/max");
+            condition.distribution.has_max = true;
+        }
+    }
+    std::string error;
+    if (!validateDistribution(condition.distribution, &error))
+        invalid(base + "/distribution", error);
     return condition;
 }
 
@@ -356,7 +401,45 @@ parseTestFlowRequest(const AgentCall &call, std::uint64_t epoch,
                     "no measurement has this reference");
     }
 
-    const std::uint64_t rows = rowCountOf(conditions);
+    MonteCarloConfig monte_carlo;
+    if (call.arguments.contains("monte_carlo") && !call.arguments.at("monte_carlo").is_null()) {
+        const OrderedJson &mc = call.arguments.at("monte_carlo");
+        const std::string base = "/monte_carlo";
+        checkKeys(mc, base, {"samples", "seed", "sampling"});
+        const OrderedJson &samples = requiredMember(mc, base, "samples");
+        const auto parsed_samples = checkedIndex(samples);
+        if (!parsed_samples || *parsed_samples < 1 ||
+            static_cast<std::size_t>(*parsed_samples) > kMaxMonteCarloSamples)
+            invalid(base + "/samples",
+                    "expected an integer from 1 to " + std::to_string(kMaxMonteCarloSamples));
+        monte_carlo.enabled = true;
+        monte_carlo.samples = static_cast<std::size_t>(*parsed_samples);
+        if (mc.contains("seed") && !mc.at("seed").is_null()) {
+            const auto seed = checkedUInt64(mc.at("seed"));
+            if (!seed)
+                invalid(base + "/seed", "expected a non-negative integer");
+            monte_carlo.seed = *seed;
+        }
+        if (mc.contains("sampling") && !mc.at("sampling").is_null()) {
+            if (!mc.at("sampling").is_string())
+                invalid(base + "/sampling", "expected a string");
+            const std::string sampling = mc.at("sampling").get<std::string>();
+            if (sampling == "random")
+                monte_carlo.sampling = MonteCarloSampling::Random;
+            else if (sampling == "latin_hypercube")
+                monte_carlo.sampling = MonteCarloSampling::LatinHypercube;
+            else
+                invalid(base + "/sampling", "expected 'random' or 'latin_hypercube'");
+        }
+    }
+
+    spec = FlowSpec{
+        1, "agent", std::move(conditions), std::move(measurements), std::move(checks), monte_carlo};
+    std::string monte_carlo_error;
+    if (!validateMonteCarlo(spec, &monte_carlo_error))
+        invalid("/monte_carlo", monte_carlo_error);
+
+    const std::uint64_t rows = flowRowCount(spec);
     if (rows > kMaxRows) {
         AgentError error{AgentErrorCode::InvalidArgument, "the sweep has " + std::to_string(rows) +
                                                               " rows; the limit is " +
@@ -506,7 +589,8 @@ class AgentTestFlowRunTask final : public IAgentCallTask {
     void appendNewRows() {
         const auto &rows = m_session.outcome().result.rows;
         for (; m_encoded_count < rows.size(); ++m_encoded_count)
-            m_encoded_rows.push_back(encodeRow(rows[m_encoded_count]));
+            m_encoded_rows.push_back(
+                encodeRow(rows[m_encoded_count], m_session.outcome().result.monte_carlo.enabled));
     }
 
     AgentApi &m_api;
