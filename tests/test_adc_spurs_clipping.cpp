@@ -115,7 +115,21 @@ TEST_CASE("ADC over-range input clamps at full scale and raises the clipping fla
     REQUIRE(adc.inputLevel_dBm() == Approx(16.0));
     REQUIRE(adc.inputBackoff_dB() == Approx(-6.0));
 
+    // Levels above and below the +10 dBm full-scale default are equally untouched.
+    for (const double level_dBm : {12.0, 20.0}) {
+        INFO("level=" << level_dBm);
+        in.tones.front().power_dBm = level_dBm;
+        in.bumpGeneration();
+        adc.update(0.0);
+        fundamental = toneNear(adc.node().outputs[0], -150e6, 1.0);
+        REQUIRE(fundamental.has_value());
+        REQUIRE(fundamental->power_dBm == Approx(level_dBm - 10.0 * std::log10(2.0)).margin(1e-6));
+        REQUIRE_FALSE(adc.clipped());
+    }
+
     // Enabling the opt-in clip clamps the tone and raises the flag.
+    in.tones.front().power_dBm = 16.0;
+    in.bumpGeneration();
     adc.setClippingEnabled(true);
     adc.update(0.0);
     fundamental = toneNear(adc.node().outputs[0], -150e6, 1.0);
