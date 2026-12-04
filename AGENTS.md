@@ -155,6 +155,13 @@ Link to the owning document instead of restating its rules or commands on anothe
 ## S-parameter Contract
 
 - `SParameterData::interpolate()` evaluates negative frequencies at `|f|` and returns the conjugate response, matching a real-valued network's frequency symmetry.
+- `SParameterData::applyToTone()` and `SParameterData::applyToBinPhase()` are the single application path for a forward coefficient: tone power and phase, and the per-bin phase `input phase + arg(S)`. All six S-parameter engines (amplifier, attenuator, ideal filter, equalizer, splitter, combiner) use them, and `applyToSpectrum()` does too; do not inline `arg(S)`/`10*log10` math in an engine again.
+
+## Group Delay and Flatness Contract
+
+- `common/group_delay.h` (`rf_dsp`) owns the shared phase math: `unwrapPhaseDeg()` removes 360° jumps, `groupDelaySeconds()` is `-(1/360)·dφ_deg/df` with a centred interior difference and one-sided edges (NaN where a point or its neighbour has no value), and `bandRippleDb()` is the in-band peak-to-peak with fewer than two points reading NaN. Group delay is NaN at a point with no value; a finite point beside a gap uses its one remaining neighbour.
+- The S-Parameter Viewer model stores unwrapped phase and derives `Trace::group_delay_s` on load; the plot switches between magnitude, phase, and group delay, and markers stay on the magnitude plot because they are placed in dB.
+- The Network Analyzer publishes `groupDelayS()` from the same measured tone phases as gain, with no value where the point has none. The RF budget's `RfBudgetOutputFigures::gain_ripple_dB` is the in-band peak-to-peak of the last stage's cumulative gain, shown in the worst-case table and in the agent `figures` summary.
 
 ## S-Parameter Viewer Contract
 
