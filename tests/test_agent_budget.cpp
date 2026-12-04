@@ -512,6 +512,31 @@ TEST_CASE("budget_edit accepts a mixer and refuses a bad image setting", "[agent
     CHECK(*fixture.host.rf_budget == mixerBudget());
 }
 
+TEST_CASE("budget_get and budget_edit keep a library mixer's settings", "[agent_budget][mixer]") {
+    ApiFixture fixture;
+    fixture.host.requirements = twoModeSet();
+    RfBudget budget = mixerBudget();
+    budget.stages[1].source = RfBudgetStageSource::Library;
+    budget.stages[1].part_number = "ZAD-1-1+";
+    budget.stages[1].params = {{"image_rejection_dB", 25.0}, {"sideband", 0.0}, {"iip3_dBm", 12.0}};
+    fixture.host.rf_budget = budget;
+
+    const auto get = fixture.call("budget_get");
+    REQUIRE_FALSE(get.is_error);
+    const auto &get_params = get.structured.at("budget").at("stages").at(1).at("params");
+    CHECK(get_params.at("image_rejection_dB") == 25.0);
+    CHECK(get_params.at("sideband") == 0.0);
+    CHECK(get_params.at("iip3_dBm") == 12.0);
+
+    const auto edited = fixture.call(
+        "budget_edit", {{"epoch", fixture.api.epoch()}, {"budget", rfBudgetToJson(budget)}});
+    REQUIRE_FALSE(edited.is_error);
+    const auto &edited_params = edited.structured.at("budget").at("stages").at(1).at("params");
+    CHECK(edited_params.at("image_rejection_dB") == 25.0);
+    CHECK(edited_params.at("sideband") == 0.0);
+    CHECK(edited_params.at("iip3_dBm") == 12.0);
+}
+
 TEST_CASE("budget_edit refuses bad params with PARAM_REJECTED at the stage", "[agent_budget]") {
     ApiFixture fixture;
     fixture.host.requirements = twoModeSet();

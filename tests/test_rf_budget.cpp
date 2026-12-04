@@ -176,6 +176,25 @@ TEST_CASE("mixer budget settings round-trip", "[rf_budget][model]") {
     CHECK(isRfBudgetMixerSettingKey("image_rejection_dB"));
     CHECK(isRfBudgetMixerSettingKey("sideband"));
     CHECK_FALSE(isRfBudgetMixerSettingKey("conv_gain_dB"));
+
+    // A library mixer keeps its budget-only settings on the wire too, so they survive a
+    // project save/reload and appear in every budget reply.
+    RfBudget library_budget = mixerBudget();
+    library_budget.stages[1].source = RfBudgetStageSource::Library;
+    library_budget.stages[1].part_number = "ZAD-1-1+";
+    library_budget.stages[1].params = {
+        {"image_rejection_dB", 25.0}, {"sideband", 0}, {"iip3_dBm", 12.0}};
+    REQUIRE_FALSE(validateRfBudget(library_budget).has_value());
+    const nlohmann::json library_encoded = rfBudgetToJson(library_budget);
+    REQUIRE(library_encoded["stages"][1].contains("params"));
+    CHECK(library_encoded["stages"][1]["params"]["image_rejection_dB"] == 25.0);
+    CHECK(library_encoded["stages"][1]["params"]["sideband"] == 0);
+    CHECK(library_encoded["stages"][1]["params"]["iip3_dBm"] == 12.0);
+    const RfBudget library_decoded = rfBudgetFromJson(library_encoded);
+    CHECK(library_decoded.invalid_reason.empty());
+    CHECK(library_decoded == library_budget);
+    CHECK(library_decoded.stages[1].source == RfBudgetStageSource::Library);
+    CHECK(library_decoded.stages[1].part_number == "ZAD-1-1+");
 }
 
 TEST_CASE("refusals name the offending stage", "[rf_budget][model]") {

@@ -853,6 +853,34 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget, "RF Budget draws a mixer bl
     REQUIRE(rects.stages[0].block[0] < rects.stages[1].block[0]);
 }
 
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget, "RF Budget offers Params for a library mixer",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    std::string error;
+    REQUIRE(addRfBudgetStage(budget, "mixer", error));
+    budget.stages[0].source = RfBudgetStageSource::Library;
+    budget.stages[0].part_number = "ZAD-1-1+";
+    budget.stages[0].params = {{"image_rejection_dB", 25.0}, {"sideband", 0.0}};
+    REQUIRE(addRfBudgetOutput(budget, 0, 0, error));
+
+    RfBudgetWidget widget;
+    const ImVec2 size(900.0f, 760.0f);
+    drawBudgetFrame(widget, budget, size);
+    drawBudgetFrame(widget, budget, size);
+    const RfBudgetWidget::StageRects &stage = widget.lastItemRects().stages[0];
+    REQUIRE_FALSE(rectIsEmpty(stage.part_combo));
+    REQUIRE_FALSE(rectIsEmpty(stage.params_button));
+
+    // The Params button opens the stage modal, which offers the mixer settings.
+    clickRect(widget, budget, size, widget.lastItemRects().stages[0].params_button);
+    bool params_open = false;
+    drawBudgetFrame(widget, budget, size, [&] {
+        params_open =
+            ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    });
+    REQUIRE(params_open);
+}
+
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                  "RF Budget cascade draws the mixer plane and image columns",
                  "[rf_budget][widget]") {

@@ -123,6 +123,44 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_project,
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_project,
+                 "A library mixer keeps its image settings through a project file",
+                 "[rf_budget][project][mixer]") {
+    const auto path = tempPath("_library_mixer");
+    RfBudget original;
+    RfBudgetStage mixer;
+    mixer.name = "MIX";
+    mixer.type = "mixer";
+    mixer.source = RfBudgetStageSource::Library;
+    mixer.part_number = "ZAD-1-1+";
+    mixer.params = {{"image_rejection_dB", 25.0}, {"sideband", 0}, {"iip3_dBm", 12.0}};
+    mixer.inputs = {RfBudgetFeed{std::nullopt, 0}};
+    original.point_count = 41;
+    original.stages = {mixer};
+    original.outputs = {{"IF", "MIX", 0}};
+    original.modes = {{1, {}}};
+    REQUIRE_FALSE(validateRfBudget(original).has_value());
+
+    {
+        RfSimulatorApp app;
+        app.testRfBudget() = original;
+        app.saveProject(path);
+    }
+    const json saved = loadJson(path);
+    REQUIRE(saved["rf_budget"]["stages"][0].contains("params"));
+    CHECK(saved["rf_budget"]["stages"][0]["params"]["image_rejection_dB"] == 25.0);
+    CHECK(saved["rf_budget"]["stages"][0]["params"]["sideband"] == 0);
+    CHECK(saved["rf_budget"]["stages"][0]["params"]["iip3_dBm"] == 12.0);
+    {
+        RfSimulatorApp app;
+        app.loadProject(path);
+        CHECK(app.testRfBudget() == original);
+        CHECK(app.testRfBudget().stages[0].source == RfBudgetStageSource::Library);
+        CHECK(app.testRfBudget().stages[0].params["image_rejection_dB"] == 25.0);
+    }
+    std::filesystem::remove(path);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_project,
                  "An incomplete budget survives a project round trip", "[rf_budget][project]") {
     const auto path = tempPath("_partial");
     RfBudget partial;

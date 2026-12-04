@@ -644,6 +644,16 @@ void RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &li
             if (parts.empty())
                 ImGui::TextDisabled("No %s parts in the library.",
                                     stageTypeLabel(stage.type).c_str());
+            // A library mixer still edits its budget-only image settings (IRR, side band,
+            // IIP3); LO, conversion gain, and NF come from the part.
+            if (stage.type == "mixer") {
+                if (ImGui::Button("Params...", ImVec2(-FLT_MIN, 0.0f))) {
+                    m_modal = Modal::StageParams;
+                    m_modal_stage = index;
+                    m_error.clear();
+                }
+                recordRect(rects.params_button);
+            }
         } else {
             ImGui::SameLine();
             if (ImGui::Button("Params...", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f))) {
