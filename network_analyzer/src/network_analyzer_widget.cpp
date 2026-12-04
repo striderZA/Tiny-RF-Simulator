@@ -144,6 +144,21 @@ void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
         m_engine.setStimulusPower(power);
         m_param_edited = true;
     }
+    int nf_mode =
+        m_engine.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor ? 1 : 0;
+    const char *nf_modes[] = {"kT (290 K source)", "Y-factor"};
+    if (ImGui::Combo("Noise figure mode", &nf_mode, nf_modes, 2)) {
+        m_engine.setNoiseFigureMode(nf_mode == 1 ? NetworkAnalyzerEngine::NoiseFigureMode::YFactor
+                                                 : NetworkAnalyzerEngine::NoiseFigureMode::kT);
+        m_param_edited = true;
+    }
+    if (m_engine.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor) {
+        double enr = m_engine.sourceEnrDb();
+        if (utils::inputDouble("Source ENR (dB)", enr, 0.5, 2.0, "%.1f", 0.0, 60.0)) {
+            m_engine.setSourceEnrDb(enr);
+            m_param_edited = true;
+        }
+    }
 
     ImGui::Separator();
 

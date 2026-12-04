@@ -39,6 +39,18 @@ class SignalGeneratorEngine : public ComponentEngineBase {
         }
     }
 
+    // Flat thermal floor the generator emits at every bin: k * noise_temperature_K. The default
+    // 290 K is the standard reference; 0 K means a noiseless source. ENR is derived over 290 K.
+    double noiseTemperatureK() const { return m_noise_temperature_K; }
+    void setNoiseTemperatureK(double kelvin) {
+        const double clamped = kelvin > 0.0 ? kelvin : 0.0;
+        if (clamped != m_noise_temperature_K) {
+            m_noise_temperature_K = clamped;
+            m_dirty = true;
+        }
+    }
+    double noiseEnrDb() const;
+
     void update(double dt) override;
     nlohmann::json serialize() const override;
     void deserialize(const nlohmann::json &) override;
@@ -46,6 +58,7 @@ class SignalGeneratorEngine : public ComponentEngineBase {
   private:
     std::vector<Spectrum::Tone> m_tones;
     double m_fs_Hz = 0.0;
+    double m_noise_temperature_K = T;
 
     void rebuildFrequencyGrid();
 };

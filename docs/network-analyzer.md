@@ -34,6 +34,17 @@ A **Group delay** plot below the averages shows the derivative of the unwrapped 
 
 Gain at a point is the response tone at that frequency minus the stimulus power; a point more than 100 dB down is treated as no data. Noise figure is the output noise referred back to the input against thermal noise (kT at 290 K) through the measured gain.
 
+## Noise figure mode
+
+**Noise figure mode** sits with the sweep controls and picks how the analyzer turns output noise into a noise figure.
+
+- **kT (290 K source)** is the default. The analyzer assumes a source at 290 K and reports `NF = 10·log10(P_noise,out / (G·kT))`.
+- **Y-factor** switches the analyzer's source between a cold 290 K termination and a hot one. **Source ENR (dB)** sets the hot source's excess noise ratio, so its noise temperature is `290 K · (1 + 10^(ENR/10))`. The analyzer runs the isolated chain twice at each sweep point and reports `Y = P_hot / P_cold` and `NF = ENR − 10·log10(Y − 1)`. A source ENR of 0 dB or less has no hot state, so every point reads no data. On a chain where each output point carries one input frequency — an attenuator, amplifier, filter, or a same-frequency cascade — the two modes return the same figure, and the Y-factor form is what a noise-figure meter measures. A mixer's double-sideband image noise breaks that equality: one output bin can sum two input images, which the single-source Y-factor formula does not model, so use the kT mode for a mixer chain.
+
+The Y-factor source is the analyzer's own synthetic stimulus, not the generator's output, because the analyzer replaces the source at Point A. Its ENR is the analyzer setting above. A generator's **Noise Temp (K)** in the Inspector sets the thermal floor the real generator emits into the live circuit (`k · T`) and is otherwise independent of the analyzer's source. The generator also shows its equivalent ENR over 290 K.
+
+The noise figure mode and source ENR are saved with the project.
+
 Points with no data are absent from the traces and skipped by the averages. The panel shows no per-point reason. No data happens when:
 
 - there is no forward path from A to B, or the topology is unsupported — for example a combiner inside the measured chain, a cycle, or a second live source feeding the chain;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <limits>
 #include <vector>
 
 constexpr double MIN_FREQ = -20e9;
@@ -24,6 +25,14 @@ inline double dbToLinear(double dB) { return std::pow(10.0, dB / 10.0); }
 inline double calculateNoiseTemp(double nf_dB) {
     double F = dbToLinear(nf_dB);
     return T * (F - 1.0);
+}
+
+// Excess noise ratio of a source at noise_temperature_K over the 290 K reference:
+// 10*log10(noise_temperature_K / T - 1). At or below T there is no excess noise, so it is -inf.
+inline double noiseTemperatureEnrDb(double noise_temperature_K) {
+    if (!(noise_temperature_K > T))
+        return -std::numeric_limits<double>::infinity();
+    return 10.0 * std::log10(noise_temperature_K / T - 1.0);
 }
 
 inline double addedNoiseDensity_W_per_Hz(double nf_dB, double gain_linear) {
