@@ -13,8 +13,7 @@ double linearFromDb(double dB) { return std::pow(10.0, dB / 10.0); }
 ReciprocalMixingResult reciprocalMixing(const Mask &mask, const std::vector<Blocker> &blockers,
                                         double channel_bandwidth_Hz) {
     ReciprocalMixingResult result;
-    if (blockers.empty() || !(channel_bandwidth_Hz > 0.0) ||
-        !std::isfinite(channel_bandwidth_Hz))
+    if (blockers.empty() || !(channel_bandwidth_Hz > 0.0) || !std::isfinite(channel_bandwidth_Hz))
         return result;
 
     double total_linear = 0.0;
@@ -39,8 +38,8 @@ ReciprocalMixingResult reciprocalMixing(const Mask &mask, const std::vector<Bloc
 
 PhaseNoiseInputs defaultPhaseNoiseInputs() {
     PhaseNoiseInputs inputs;
-    inputs.mask.points = {{10.0, -60.0},  {100.0, -80.0}, {1e3, -100.0}, {1e4, -110.0},
-                          {1e5, -120.0}, {1e6, -140.0}, {1e7, -150.0}};
+    inputs.mask.points = {{10.0, -60.0}, {100.0, -80.0}, {1e3, -100.0}, {1e4, -110.0},
+                          {1e5, -120.0}, {1e6, -140.0},  {1e7, -150.0}};
     return inputs;
 }
 
@@ -78,16 +77,15 @@ PhaseNoiseResult evaluate(const PhaseNoiseInputs &inputs) {
 
     result.valid = true;
     result.spot_dBcPerHz = spotNoise_dBcPerHz(inputs.mask, inputs.spot_offset_Hz);
-    result.integrated_noise_dBc =
-        integratedNoisePower_dBc(inputs.mask, inputs.integration_low_Hz, inputs.integration_high_Hz);
+    result.integrated_noise_dBc = integratedNoisePower_dBc(inputs.mask, inputs.integration_low_Hz,
+                                                           inputs.integration_high_Hz);
     result.integrated_phase_deg =
         integratedPhaseDegrees(inputs.mask, inputs.integration_low_Hz, inputs.integration_high_Hz);
     result.jitter_s = integratedJitter_s(inputs.mask, inputs.integration_low_Hz,
                                          inputs.integration_high_Hz, inputs.carrier_Hz);
     result.snr_dB =
         phaseNoiseLimitedSnr_dB(inputs.mask, inputs.integration_low_Hz, inputs.integration_high_Hz);
-    result.reciprocal =
-        reciprocalMixing(inputs.mask, inputs.blockers, inputs.channel_bandwidth_Hz);
+    result.reciprocal = reciprocalMixing(inputs.mask, inputs.blockers, inputs.channel_bandwidth_Hz);
     return result;
 }
 
