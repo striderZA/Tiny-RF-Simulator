@@ -21,7 +21,7 @@ The commands install the newest release into a per-user location — `~/.local/s
 The piped form installs with the defaults only. To pass options, download `install.ps1` from the release page and run it as a file:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -Scope Process -File .\install.ps1 -Version X.Y.Z
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version X.Y.Z
 ```
 
 ## Install from an archive
