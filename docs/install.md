@@ -16,7 +16,7 @@ curl -fsSL https://github.com/striderZA/Tiny-RF-Simulator/releases/latest/downlo
 powershell -ExecutionPolicy ByPass -c "irm https://github.com/striderZA/Tiny-RF-Simulator/releases/latest/download/install.ps1 | iex"
 ```
 
-The commands install the newest release into a per-user location — `~/.local/share/rf-simulator` on Linux (with `rf-simulator` and `rf-sim-mcp` linked into `~/.local/bin`; create `~/.local/bin` and put it on your `PATH` if it is not there yet) and `%LOCALAPPDATA%\rf-simulator` on Windows (with a user-`PATH` entry and a Start Menu shortcut unless you pass `-NoPath` / `-NoShortcut`). Running the same command again upgrades in place and preserves your settings: the files the simulator writes beside its executable (the window layout, named layouts, the tutorial marker, and extension trust records) are kept.
+The commands install the newest release into a per-user location — `~/.local/share/rf-simulator` on Linux (with `rf-simulator` and `rf-sim-mcp` linked into `~/.local/bin`; create `~/.local/bin` and put it on your `PATH` if it is not there yet) and `%LOCALAPPDATA%\rf-simulator` on Windows (with a user-`PATH` entry and a Start Menu shortcut unless you pass `-NoPath` / `-NoShortcut`). Running the same command again upgrades in place and preserves your settings: the files the simulator writes beside its executable (the window layout, named layouts, the tutorial marker, extension trust records, and on Windows the session state `app.ini`) are kept.
 
 The piped form installs with the defaults only. To pass options, download `install.ps1` from the release page and run it as a file:
 
