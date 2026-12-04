@@ -87,7 +87,13 @@ const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
          {{"sample_rate_Hz", {FieldKind::Number, "Hz"}},
           {"nsd_dBm_per_Hz", {FieldKind::Number, "dBm/Hz"}},
           {"decimation", {FieldKind::Number, ""}},
-          {"nco_fs_fraction", {FieldKind::Number, "×Fs"}}}},
+          {"nco_fs_fraction", {FieldKind::Number, "×Fs"}},
+          {"full_scale_dBm", {FieldKind::Number, "dBm"}},
+          {"bits", {FieldKind::Number, "bits"}},
+          {"enob", {FieldKind::Number, "bits"}},
+          {"aperture_jitter_fs", {FieldKind::Number, "fs"}},
+          {"sfdr_dBc", {FieldKind::Number, "dBc"}},
+          {"spur_order", {FieldKind::Number, ""}}}},
         {"generator",
          {{"tones[].freq_Hz", {FieldKind::Number, "Hz"}},
           {"tones[].power_dBm", {FieldKind::Number, "dBm"}},
@@ -276,6 +282,24 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
             } else if (descriptor->type == "generator" && field.key == "noise_temperature_K") {
                 CHECK(field.min == 0.0);
                 CHECK(field.max == 1e6);
+            } else if (descriptor->type == "adc" && field.key == "full_scale_dBm") {
+                CHECK(field.min == -30.0);
+                CHECK(field.max == 60.0);
+            } else if (descriptor->type == "adc" && field.key == "bits") {
+                CHECK(field.min == 0.0);
+                CHECK(field.max == 32.0);
+            } else if (descriptor->type == "adc" && field.key == "enob") {
+                CHECK(field.min == 0.0);
+                CHECK(field.max == 32.0);
+            } else if (descriptor->type == "adc" && field.key == "aperture_jitter_fs") {
+                CHECK(field.min == 0.0);
+                CHECK(field.max == 1e6);
+            } else if (descriptor->type == "adc" && field.key == "sfdr_dBc") {
+                CHECK(field.min == 0.0);
+                CHECK(field.max == 200.0);
+            } else if (descriptor->type == "adc" && field.key == "spur_order") {
+                CHECK(field.min == 2.0);
+                CHECK(field.max == 5.0);
             } else {
                 CHECK((std::isinf(field.min) && field.min < 0.0));
                 CHECK((std::isinf(field.max) && field.max > 0.0));

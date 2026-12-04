@@ -629,6 +629,64 @@ void InspectorPanel::drawAdcProperties(AdcEngine &engine, int index) {
         engine.setNcoFsFraction(nco);
         m_param_edited = true;
     }
+
+    ImGui::SeparatorText("Non-idealities");
+
+    double full_scale = engine.fullScale_dBm();
+    if (utils::inputDouble("Full Scale (dBm)", full_scale, 1, 10, "%.1f", -30.0, 60.0)) {
+        engine.setFullScale_dBm(full_scale);
+        m_param_edited = true;
+    }
+
+    double bits = engine.bits();
+    if (utils::inputDouble("Resolution (bits)", bits, 1, 1, "%.0f", 0.0, 32.0)) {
+        engine.setBits(static_cast<int>(std::lround(bits)));
+        m_param_edited = true;
+    }
+
+    double enob = engine.enob();
+    if (utils::inputDouble("ENOB (0 = bits)", enob, 0.1, 1.0, "%.1f", 0.0, 32.0)) {
+        engine.setEnob(enob);
+        m_param_edited = true;
+    }
+
+    double jitter_fs = engine.apertureJitter_fs();
+    if (utils::inputDouble("Aperture Jitter (fs)", jitter_fs, 1, 10, "%.1f", 0.0, 1e6)) {
+        engine.setApertureJitter_fs(jitter_fs);
+        m_param_edited = true;
+    }
+
+    double sfdr = engine.sfdr_dBc();
+    if (utils::inputDouble("SFDR (dBc, 0 = off)", sfdr, 1, 10, "%.1f", 0.0, 200.0)) {
+        engine.setSfdr_dBc(sfdr);
+        m_param_edited = true;
+    }
+
+    double spur_order = engine.spurOrder();
+    if (utils::inputDouble("Spur Order", spur_order, 1, 1, "%.0f", 2.0, 5.0)) {
+        engine.setSpurOrder(static_cast<int>(std::lround(spur_order)));
+        m_param_edited = true;
+    }
+
+    if (engine.effectiveBits() > 0.0)
+        ImGui::Text("Ideal SNR: %.1f dB (%.2g bits)", engine.idealSnr_dB(), engine.effectiveBits());
+    else
+        ImGui::TextDisabled("Quantization noise: off");
+
+    const double jitter_s = engine.apertureJitter_fs() * 1e-15;
+    if (jitter_s > 0.0 && std::isfinite(engine.inputFrequency_Hz()) &&
+        engine.inputFrequency_Hz() > 0.0)
+        ImGui::Text("Jitter SNR limit @ %.3g MHz: %.1f dB", engine.inputFrequency_Hz() / 1e6,
+                    engine.jitterLimitedSnr_dB(engine.inputFrequency_Hz()));
+
+    if (engine.clipped())
+        ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f),
+                           "Over-range: input clipped to full scale");
+    else if (std::isfinite(engine.inputLevel_dBm()))
+        ImGui::Text("Input: %.1f dBm | backoff %.1f dB", engine.inputLevel_dBm(),
+                    engine.inputBackoff_dB());
+    else
+        ImGui::TextDisabled("Input: no tone");
 }
 
 void InspectorPanel::drawGeneratorProperties(SignalGeneratorEngine &engine, int index) {

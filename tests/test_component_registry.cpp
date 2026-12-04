@@ -1,4 +1,5 @@
 #include "component_registry.h"
+#include "component_type_registry.h"
 #include "node_graph_engine.h"
 #include "view_manager.h"
 #include <catch2/catch_test_macros.hpp>
@@ -132,4 +133,14 @@ TEST_CASE("ComponentRegistry remove updates byType", "[registry]") {
     reg.remove(b.graphNodeId());
     CHECK(reg.byType<TestEngineB>().empty());
     CHECK(reg.size() == 0);
+}
+
+TEST_CASE("ADC component type exposes non-ideality state fields", "[registry][adc]") {
+    const auto *adc = ComponentTypeRegistry::instance().find("adc");
+    REQUIRE(adc != nullptr);
+    for (const char *key :
+         {"full_scale_dBm", "bits", "enob", "aperture_jitter_fs", "sfdr_dBc", "spur_order"}) {
+        INFO("state field: " << key);
+        CHECK(findStateField(*adc, key) != nullptr);
+    }
 }
