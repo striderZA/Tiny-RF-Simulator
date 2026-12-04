@@ -8,7 +8,7 @@ This model targets a **real-input RF ADC** (e.g. AD9680, LTC2208 class) operatin
 - Linear sampling: no harmonic distortion or intermodulation beyond the single SFDR spur described below
 - Quantization noise is **white and Gaussian** (valid when the ADC is not clipping and dither is implicit)
 - Aperture jitter is modelled as white noise set by the RMS sampling-clock jitter
-- Full-scale input maps to a fixed digital code range; a tone above it is clamped and flagged
+- Full-scale input maps to a fixed digital code range; a tone above it is clamped and flagged only when clipping is enabled (it is off by default)
 - One harmonic spur per tone models the SFDR limit; the spur is a tone, not a full nonlinear series
 
 Everything after the ADC is pure digital arithmetic.

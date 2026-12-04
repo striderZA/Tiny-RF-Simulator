@@ -1,8 +1,9 @@
 // ADC non-ideality contract, part 2:
 // - SFDR generates one harmonic spur per input tone at the configured order, at the SFDR
 //   level below the fundamental, placed by the same alias and DDC mapping as the tone.
-// - Full scale is an input sine power (dBm). A tone above it is clamped to full scale and the
-//   engine reports clipping; backoff is full scale minus the strongest input tone.
+// - Full scale is an input sine power (dBm). When clipping is enabled, a tone above it is
+//   clamped to full scale and the engine reports clipping; backoff is full scale minus the
+//   strongest input tone regardless of the toggle. Clipping is off by default.
 // - The setters clamp and snap their ranges.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -89,8 +90,7 @@ TEST_CASE("ADC SFDR spur lands on the aliased harmonic at SFDR below the fundame
     REQUIRE_FALSE(toneNear(adc.node().outputs[0], 50e6, 1.0).has_value());
 }
 
-TEST_CASE("ADC over-range input clamps at full scale and raises the clipping flag",
-          "[adc][nonideality][clip]") {
+TEST_CASE("ADC over-range input clamps only when clipping is enabled", "[adc][nonideality][clip]") {
     NodeGraphEngine graph;
     AdcEngine adc(90, graph);
     adc.setFs_Hz(kFs);
