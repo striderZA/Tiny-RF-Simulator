@@ -296,6 +296,34 @@ TEST_CASE("design report all-pass outputs aggregate to pass", "[design_report]")
     CHECK(html.find("10.00 to 20.00 dB") != std::string::npos);
 }
 
+TEST_CASE("design report keeps an unreached mode Incomplete", "[design_report]") {
+    Fixture fixture = budgetFixture();
+    fixture.evaluation.modes[0].cascades.clear();
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    CHECK(html.find("HF receive <span class=\"status incomplete\">Incomplete</span>") !=
+          std::string::npos);
+    CHECK(html.find("No output is reached") != std::string::npos);
+}
+
+TEST_CASE("design report plots only the in-band sweep", "[design_report]") {
+    Fixture fixture = budgetFixture();
+    RfBudgetCascade &cascade = fixture.evaluation.modes[0].cascades[0];
+    // The cascade grid appends out-of-band suppression samples; the plot and
+    // band ranges must not widen to include them.
+    cascade.frequencies_Hz.push_back(1.0e9);
+    RfBudgetStageResult &stage = cascade.stages[0];
+    stage.cumulative_gain_dB.values.push_back(15.0);
+    stage.cumulative_gain_dB.reasons.push_back(0);
+    stage.cumulative_nf_dB.values.push_back(2.0);
+    stage.cumulative_nf_dB.reasons.push_back(0);
+    stage.level_dBm.values.push_back(-15.0);
+    stage.level_dBm.reasons.push_back(0);
+
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    CHECK(html.find("300 MHz") != std::string::npos);
+    CHECK(html.find("1 GHz") == std::string::npos);
+}
+
 TEST_CASE("design report CSV carries every table and escapes text", "[design_report]") {
     Fixture fixture = budgetFixture();
     fixture.evaluation.modes[0].mode_name = "HF, receive";

@@ -309,6 +309,10 @@ void mergeMetric(ReceiverMetricEvaluation &target, const ReceiverMetricEvaluatio
 // passing first output cannot hide a failing later one.
 ReceiverRequirementsEvaluation aggregateVerdict(const RfBudgetModeResult &mode) {
     ReceiverRequirementsEvaluation result;
+    // No reached output means nothing was judged; the default Incomplete
+    // evaluation says that, while NotConfigured would claim no limits exist.
+    if (mode.cascades.empty())
+        return result;
     // A default metric reads Incomplete, which outranks Pass. Start every
     // metric at NotConfigured so a mode whose outputs all pass aggregates to
     // Pass instead of Incomplete.
@@ -350,7 +354,7 @@ void appendRequirementsSection(std::ostringstream &out, const Inputs &inputs) {
             inputs.evaluation ? findRfBudgetModeResult(*inputs.evaluation, mode.id) : nullptr;
         const ReceiverRequirementsEvaluation evaluation =
             budget ? aggregateVerdict(*budget) : ReceiverRequirementsEvaluation{};
-        if (budget && !budget->cascades.empty())
+        if (budget)
             out << statusBadge(evaluation.overall);
         out << "</h3>\n";
         if (!mode.config) {
@@ -490,7 +494,8 @@ struct PlotSeries {
 // A compact inline SVG line plot. Non-finite points break the line; a series
 // with no finite point is omitted. Labels are escaped by the caller's values.
 std::string svgPlot(const std::string &title, const std::vector<double> &frequencies,
-                    std::vector<PlotSeries> series, const char *y_unit) {
+                    std::vector<PlotSeries> series, const char *y_unit, double low_Hz,
+                    double high_Hz) {
     constexpr double kWidth = 760.0;
     constexpr double kHeight = 260.0;
     constexpr double kLeft = 64.0;
@@ -510,7 +515,7 @@ std::string svgPlot(const std::string &title, const std::vector<double> &frequen
         for (std::size_t index = 0; index < count; ++index) {
             const double x = frequencies[index];
             const double y = entry.series->values[index];
-            if (!std::isfinite(x) || !std::isfinite(y))
+            if (!std::isfinite(x) || x < low_Hz || x > high_Hz || !std::isfinite(y))
                 continue;
             if (!any_finite) {
                 x_min = x_max = x;
@@ -581,7 +586,7 @@ std::string svgPlot(const std::string &title, const std::vector<double> &frequen
         for (std::size_t index = 0; index < count; ++index) {
             const double x = frequencies[index];
             const double y = entry.series->values[index];
-            if (!std::isfinite(x) || !std::isfinite(y)) {
+            if (!std::isfinite(x) || x < low_Hz || x > high_Hz || !std::isfinite(y)) {
                 if (!current.empty()) {
                     segments.push_back(current);
                     current.clear();
@@ -611,7 +616,8 @@ std::string svgPlot(const std::string &title, const std::vector<double> &frequen
     return out.str();
 }
 
-void appendPlots(std::ostringstream &out, const RfBudgetCascade &cascade) {
+void appendPlots(std::ostringstream &out, const RfBudgetCascade &cascade,
+                 const ReceiverRequirementsConfig &config) {
     if (cascade.stages.empty() || cascade.frequencies_Hz.empty())
         return;
     const RfBudgetStageResult &last = cascade.stages.back();
@@ -619,9 +625,10 @@ void appendPlots(std::ostringstream &out, const RfBudgetCascade &cascade) {
     out << svgPlot("Output gain and noise figure", cascade.frequencies_Hz,
                    {{"Cumulative gain (dB)", &last.cumulative_gain_dB, "#1f6fb2"},
                     {"Cumulative noise figure (dB)", &last.cumulative_nf_dB, "#c26a1b"}},
-                   "dB");
+                   "dB", config.band_start_Hz, config.band_stop_Hz);
     out << svgPlot("Output level", cascade.frequencies_Hz,
-                   {{"Level (dBm)", &last.level_dBm, "#2f8f5b"}}, "dBm");
+                   {{"Level (dBm)", &last.level_dBm, "#2f8f5b"}}, "dBm", config.band_start_Hz,
+                   config.band_stop_Hz);
     out << "</div>\n";
 }
 
@@ -670,7 +677,7 @@ void appendBudgetSection(std::ostringstream &out, const Inputs &inputs) {
                 const ReceiverRequirementsConfig fallback;
                 const ReceiverRequirementsConfig &plot_config = config ? *config : fallback;
                 appendStageTable(out, cascade, plot_config, inputs.evaluation->reasons);
-                appendPlots(out, cascade);
+                appendPlots(out, cascade, plot_config);
             }
         }
         if (!mode.unreached.empty()) {
