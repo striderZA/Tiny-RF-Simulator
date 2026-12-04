@@ -124,6 +124,7 @@ add_library(app STATIC
     src/project_serializer.cpp
     src/test_flow_widget.cpp
     src/design_report.cpp
+    src/filter_library_export.cpp
     src/receiver_requirements_widget.cpp
     src/rf_budget_widget.cpp
     src/ui_font_controller.cpp
@@ -156,6 +157,8 @@ target_link_libraries(app
         simulator::network_analyzer_widget
         simulator::s_parameter_viewer_widget
         simulator::frequency_plan_widget
+        simulator::filter_synthesis_widget
+        simulator::filter_synthesis
         simulator::node_graph_engine
         simulator::power_meter_engine
         simulator::power_meter_widget

@@ -40,6 +40,7 @@ https://github.com/user-attachments/assets/485a0066-385e-4c6b-bf4e-6d2ae6bc48cf
 - 📘 **Guided tutorial** — first-run walkthrough with panel highlighting
 - 🧪 **Test Flow** — author repeatable parameter sweeps on a live circuit, capture built-in measurements, preview results, and export them as JSON (`View > Test Flow`)
 - 🧮 **PFB Filter Calculator** — plot the Kaiser prototype response, compare filter metrics with a rejection target, and apply designs to PFB channelizers (`View > Filter Calculator`)
+- 🎛️ **Filter Designer** — synthesize a Butterworth, Chebyshev, or Bessel lowpass ladder, read its insertion loss, ripple, return loss, and rejection, and export it as an S2P part into the project library (`View > Filter Designer`)
 - 📐 **Receiver Requirements** — band, gain, and noise-figure limits, with a pass, fail, or incomplete status for each check (`View > Receiver Requirements`)
 - ⚡ **Receiver output power and IIP3 checks** — output power measured at each mode's input level, and two-tone IIP3 sweeps, reported alongside gain and noise figure
 
