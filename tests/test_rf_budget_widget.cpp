@@ -826,3 +826,93 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     drawBudgetFrame(widget, budget, size);
     REQUIRE(widget.lastItemRects().stages[0].part_preview == "ZX60");
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget, "RF Budget draws a mixer block with its plane",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    std::string error;
+    REQUIRE(addRfBudgetStage(budget, "mixer", error));
+    budget.stages[0].params = {
+        {"lo_freq_Hz", 2.5e9}, {"conv_gain_dB", -6.0},       {"nf_dB", 10.0},
+        {"iip3_dBm", 15.0},    {"image_rejection_dB", 20.0}, {"sideband", 1}};
+    REQUIRE(addRfBudgetStage(budget, "amplifier", error));
+    budget.stages[1].inputs[0] = RfBudgetFeed{std::string("Stage 1"), 0};
+    REQUIRE(addRfBudgetOutput(budget, 1, 0, error));
+
+    RfBudgetWidget widget;
+    const ImVec2 size(1200.0f, 760.0f);
+    drawBudgetFrame(widget, budget, size);
+    drawBudgetFrame(widget, budget, size);
+
+    const RfBudgetWidget::ItemRects &rects = widget.lastItemRects();
+    REQUIRE(rects.stages.size() == 2);
+    REQUIRE_FALSE(rectIsEmpty(rects.stages[0].block));
+    REQUIRE_FALSE(rectIsEmpty(rects.stages[0].params_button));
+    REQUIRE_FALSE(rects.stages[0].feed_unfed[0]);
+    REQUIRE_FALSE(rects.stages[1].feed_unfed[0]);
+    REQUIRE(rects.stages[0].block[0] < rects.stages[1].block[0]);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget cascade draws the mixer plane and image columns",
+                 "[rf_budget][widget]") {
+    const auto flat = [](const std::vector<double> &values) {
+        RfBudgetSeries series;
+        series.values = values;
+        series.reasons.assign(values.size(), 0);
+        return series;
+    };
+
+    RfBudgetStageResult mixer;
+    mixer.stage = "MIX";
+    mixer.is_mixer = true;
+    mixer.plane = 0;
+    mixer.lo_freq_Hz = 2.5e9;
+    mixer.image_rejection_dB = 20.0;
+    mixer.sideband = 1;
+    mixer.gain_dB = flat({-6.0, -6.0, -6.0});
+    mixer.nf_dB = flat({10.0, 10.0, 10.0});
+    mixer.input_frequency_Hz = flat({1.0e9, 1.5e9, 2.0e9});
+    mixer.image_frequency_Hz = flat({4.0e9, 3.5e9, 3.0e9});
+    mixer.image_noise_dB = flat({-17.0, -17.0, -17.0});
+    mixer.cumulative_gain_dB = flat({-6.0, -6.0, -6.0});
+    mixer.cumulative_nf_dB = flat({10.1, 10.1, 10.1});
+
+    RfBudgetStageResult ifa;
+    ifa.stage = "IFA";
+    ifa.plane = 1;
+    ifa.gain_dB = flat({20.0, 20.0, 20.0});
+    ifa.nf_dB = flat({3.0, 3.0, 3.0});
+    ifa.input_frequency_Hz = flat({1.5e9, 1.0e9, 0.5e9});
+    ifa.cumulative_gain_dB = flat({14.0, 14.0, 14.0});
+    ifa.cumulative_nf_dB = flat({10.3, 10.3, 10.3});
+
+    RfBudgetCascade cascade;
+    cascade.output = "IF";
+    cascade.frequencies_Hz = {1.0e9, 1.5e9, 2.0e9};
+    cascade.stages = {mixer, ifa};
+    RfBudgetModeResult mode;
+    mode.mode_id = 1;
+    mode.mode_name = "RF";
+    mode.status = RfBudgetModeStatus::Budgeted;
+    mode.cascades.push_back(cascade);
+    RfBudgetEvaluation evaluation;
+    evaluation.modes.push_back(mode);
+
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 1.0e9;
+    config.band_stop_Hz = 2.0e9;
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back({"RF", config, 1});
+    requirements.next_mode_id = 2;
+
+    RfBudget budget;
+    RfBudgetWidget widget;
+    const ImVec2 size(1200.0f, 760.0f);
+    drawBudgetFrame(widget, budget, requirements, evaluation, size);
+    drawBudgetFrame(widget, budget, requirements, evaluation, size);
+    // The worst-case table is open by default and records its top edge.
+    REQUIRE(widget.lastItemRects().band_summary_top_y > 0.0f);
+    REQUIRE(widget.lastItemRects().band_summary_bottom_y >
+            widget.lastItemRects().band_summary_top_y);
+}
