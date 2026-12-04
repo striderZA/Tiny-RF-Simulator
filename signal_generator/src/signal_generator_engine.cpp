@@ -1,6 +1,4 @@
 #include "signal_generator_engine.h"
-#include <cmath>
-#include <limits>
 #include <nlohmann/json.hpp>
 
 SignalGeneratorEngine::SignalGeneratorEngine(int id, NodeGraphEngine &graph)
@@ -93,9 +91,7 @@ void SignalGeneratorEngine::deserialize(const nlohmann::json &j) {
 }
 
 double SignalGeneratorEngine::noiseEnrDb() const {
-    if (!(m_noise_temperature_K > T))
-        return -std::numeric_limits<double>::infinity();
-    return 10.0 * std::log10(m_noise_temperature_K / T - 1.0);
+    return noiseTemperatureEnrDb(m_noise_temperature_K);
 }
 
 std::string SignalGeneratorEngine::hoverSummary() const {

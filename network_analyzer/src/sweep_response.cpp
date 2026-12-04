@@ -120,12 +120,6 @@ double sweepNoiseFigure_dB(double noise_total_W, double gain_dB) {
     return 10.0 * std::log10(nf_linear);
 }
 
-double noiseTemperatureEnrDb(double noise_temperature_K) {
-    if (!(noise_temperature_K > T))
-        return -std::numeric_limits<double>::infinity();
-    return 10.0 * std::log10(noise_temperature_K / T - 1.0);
-}
-
 double yFactorNoiseFigure_dB(double noise_hot_W, double noise_cold_W, double enr_dB) {
     if (!(noise_hot_W > 0.0) || !std::isfinite(noise_hot_W) || !(noise_cold_W > 0.0) ||
         !std::isfinite(noise_cold_W) || !(enr_dB > 0.0) || !std::isfinite(enr_dB))
