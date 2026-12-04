@@ -19,13 +19,52 @@ nlohmann::json buildFlowDocument(const FlowSpec &spec) {
     if (!spec.conditions.empty()) {
         nlohmann::json conditions = nlohmann::json::array();
         for (const Condition &condition : spec.conditions) {
-            nlohmann::json values = nlohmann::json::array();
-            for (double value : condition.values)
-                values.push_back(value);
-            conditions.push_back(nlohmann::json{
-                {"component", condition.component}, {"path", condition.path}, {"values", values}});
+            nlohmann::json entry{{"component", condition.component}, {"path", condition.path}};
+            if (condition.sampled()) {
+                const Distribution &distribution = condition.distribution;
+                switch (distribution.kind) {
+                case DistributionKind::Uniform:
+                    entry["distribution"] = "uniform";
+                    break;
+                case DistributionKind::Gaussian:
+                    entry["distribution"] = "gaussian";
+                    break;
+                case DistributionKind::LogNormal:
+                    entry["distribution"] = "log_normal";
+                    break;
+                case DistributionKind::None:
+                    break;
+                }
+                if (distribution.kind == DistributionKind::Uniform ||
+                    distribution.kind == DistributionKind::Gaussian ||
+                    distribution.kind == DistributionKind::LogNormal) {
+                    if (distribution.kind != DistributionKind::Uniform) {
+                        entry["mean"] = distribution.mean;
+                        entry["sigma"] = distribution.sigma;
+                    }
+                    if (distribution.has_min)
+                        entry["min"] = distribution.min;
+                    if (distribution.has_max)
+                        entry["max"] = distribution.max;
+                }
+            } else {
+                nlohmann::json values = nlohmann::json::array();
+                for (double value : condition.values)
+                    values.push_back(value);
+                entry["values"] = std::move(values);
+            }
+            conditions.push_back(std::move(entry));
         }
         root["conditions"] = std::move(conditions);
+    }
+
+    if (spec.monte_carlo.enabled) {
+        root["monte_carlo"] = {
+            {"samples", spec.monte_carlo.samples},
+            {"seed", spec.monte_carlo.seed},
+            {"sampling", spec.monte_carlo.sampling == MonteCarloSampling::LatinHypercube
+                             ? "latin_hypercube"
+                             : "random"}};
     }
 
     // `measure` is the one required section, and a flow without it cannot be
