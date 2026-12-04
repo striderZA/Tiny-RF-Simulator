@@ -2,6 +2,7 @@
 
 #include "flow_metrics.h"
 #include "flow_types.h"
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
@@ -35,6 +36,7 @@ struct CheckResult {
 CheckResult evaluateCheck(const Check &check, const MetricSample &sample);
 
 struct FlowRow {
+    std::uint32_t sample = 0; // Monte Carlo sample index; 0 for a corner-only row
     std::vector<ConditionValue> conditions;
     std::vector<MetricSample> metrics;
     std::vector<CheckResult> checks;
@@ -50,6 +52,7 @@ struct FlowResult {
     bool ok = false;
     FlowError error;
     std::string name;
+    MonteCarloConfig monte_carlo;
     std::vector<FlowRow> rows;
 
     // Machine-readable capture. Standard JSON cannot represent NaN/infinity,

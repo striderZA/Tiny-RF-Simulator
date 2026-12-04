@@ -5,8 +5,11 @@
 #include "flow_author.h"
 #include "flow_boundary.h"
 #include "flow_metrics.h"
+#include "flow_monte_carlo.h"
 #include "flow_params.h"
+#include "flow_statistics.h"
 #include "imgui.h"
+#include "implot.h"
 #include "node_graph_engine.h"
 #include "signal_node.h"
 #include "ui_theme.h"
@@ -101,6 +104,73 @@ bool parseOptionalNumber(const std::string &text, std::optional<double> &value, 
 
 // "a, b, c" with a trailing hint when the sweep has more values than the
 // preview keeps.
+std::string formatDistribution(const Distribution &distribution) {
+    switch (distribution.kind) {
+    case DistributionKind::None:
+        return "values";
+    case DistributionKind::Uniform:
+        return "uniform(" + formatValue(distribution.min) + " .. " + formatValue(distribution.max) +
+               ")";
+    case DistributionKind::Gaussian:
+        return "gaussian(mean " + formatValue(distribution.mean) + ", sigma " +
+               formatValue(distribution.sigma) + ")";
+    case DistributionKind::LogNormal:
+        return "log-normal(mean " + formatValue(distribution.mean) + ", sigma " +
+               formatValue(distribution.sigma) + ")";
+    }
+    return "distribution";
+}
+
+bool parseDistributionTexts(DistributionKind kind, const std::string &mean_text,
+                            const std::string &sigma_text, const std::string &min_text,
+                            const std::string &max_text, Distribution *distribution,
+                            std::string *error) {
+    Distribution parsed;
+    parsed.kind = kind;
+    std::optional<double> value;
+    if (kind == DistributionKind::Uniform) {
+        if (!parseOptionalNumber(min_text, value, *error, "Minimum"))
+            return false;
+        if (!value)
+            return *error = "A uniform distribution needs a minimum.", false;
+        parsed.min = *value;
+        parsed.has_min = true;
+        if (!parseOptionalNumber(max_text, value, *error, "Maximum"))
+            return false;
+        if (!value)
+            return *error = "A uniform distribution needs a maximum.", false;
+        parsed.max = *value;
+        parsed.has_max = true;
+    } else {
+        if (!parseOptionalNumber(mean_text, value, *error, "Mean"))
+            return false;
+        if (!value)
+            return *error = "Mean is required.", false;
+        parsed.mean = *value;
+        if (!parseOptionalNumber(sigma_text, value, *error, "Sigma"))
+            return false;
+        if (!value)
+            return *error = "Sigma is required.", false;
+        parsed.sigma = *value;
+        if (!parseOptionalNumber(min_text, value, *error, "Minimum"))
+            return false;
+        if (value) {
+            parsed.min = *value;
+            parsed.has_min = true;
+        }
+        if (!parseOptionalNumber(max_text, value, *error, "Maximum"))
+            return false;
+        if (value) {
+            parsed.max = *value;
+            parsed.has_max = true;
+        }
+    }
+    if (!validateDistribution(parsed, error))
+        return false;
+    *distribution = parsed;
+    return true;
+}
+
 std::string formatValueList(const std::vector<double> &values, size_t total) {
     std::string out;
     for (size_t i = 0; i < values.size(); ++i) {
@@ -303,11 +373,9 @@ size_t TestFlowWidget::saturatingMultiply(size_t left, size_t right) {
 }
 
 size_t TestFlowWidget::expectedRowCount(const FlowSpec &spec) {
-    // No conditions is a single measurement pass, not zero rows.
-    size_t rows = 1;
-    for (const Condition &condition : spec.conditions)
-        rows = saturatingMultiply(rows, condition.values.size());
-    return rows;
+    const std::uint64_t rows = flowRowCount(spec);
+    return static_cast<size_t>(std::min<std::uint64_t>(
+        rows, static_cast<std::uint64_t>(std::numeric_limits<size_t>::max())));
 }
 
 // ---------------------------------------------------------------------------
@@ -416,6 +484,11 @@ void TestFlowWidget::setAuthoringComponent(int component) {
     m_form_component = component;
     m_form_path.clear();
     m_form_values.clear();
+    m_form_distribution = DistributionKind::None;
+    m_form_dist_mean.clear();
+    m_form_dist_sigma.clear();
+    m_form_dist_min.clear();
+    m_form_dist_max.clear();
     m_form_error.clear();
 }
 
@@ -472,7 +545,49 @@ bool TestFlowWidget::beginEditingCondition(size_t index) {
     // The row's own values win over the seed setAuthoringPath() just took from the
     // circuit: editing starts from what the flow says.
     m_form_values = formatConditionValues(condition.values);
+    if (condition.sampled()) {
+        m_form_distribution = condition.distribution.kind;
+        m_form_dist_mean = condition.distribution.kind == DistributionKind::Uniform
+                               ? std::string()
+                               : formatConditionValues({condition.distribution.mean});
+        m_form_dist_sigma = condition.distribution.kind == DistributionKind::Uniform
+                                ? std::string()
+                                : formatConditionValues({condition.distribution.sigma});
+        m_form_dist_min = condition.distribution.has_min
+                              ? formatConditionValues({condition.distribution.min})
+                              : std::string();
+        m_form_dist_max = condition.distribution.has_max
+                              ? formatConditionValues({condition.distribution.max})
+                              : std::string();
+    } else {
+        m_form_distribution = DistributionKind::None;
+        m_form_dist_mean.clear();
+        m_form_dist_sigma.clear();
+        m_form_dist_min.clear();
+        m_form_dist_max.clear();
+    }
     m_form_edit_index = static_cast<int>(index);
+    m_form_error.clear();
+    return true;
+}
+
+bool TestFlowWidget::setAuthoringDistribution(DistributionKind kind, const std::string &mean_text,
+                                              const std::string &sigma_text,
+                                              const std::string &min_text,
+                                              const std::string &max_text) {
+    m_form_distribution = kind;
+    m_form_dist_mean = mean_text;
+    m_form_dist_sigma = sigma_text;
+    m_form_dist_min = min_text;
+    m_form_dist_max = max_text;
+    if (kind == DistributionKind::None) {
+        m_form_error.clear();
+        return true;
+    }
+    Distribution parsed;
+    if (!parseDistributionTexts(kind, mean_text, sigma_text, min_text, max_text, &parsed,
+                                &m_form_error))
+        return false;
     m_form_error.clear();
     return true;
 }
@@ -483,9 +598,15 @@ void TestFlowWidget::cancelEditingCondition() {
 }
 
 bool TestFlowWidget::placeCondition(std::optional<size_t> editing, int component,
-                                    const std::string &path, const std::vector<double> &values) {
-    if (values.empty()) {
+                                    const std::string &path, const std::vector<double> &values,
+                                    const Distribution *distribution) {
+    const bool sampled = distribution != nullptr;
+    if (!sampled && values.empty()) {
         setStatus("A condition needs at least one value.");
+        return false;
+    }
+    if (sampled && !distribution->active()) {
+        setStatus("A distribution condition needs a type.");
         return false;
     }
 
@@ -494,7 +615,11 @@ bool TestFlowWidget::placeCondition(std::optional<size_t> editing, int component
     // wording — and a value the slot cannot take is caught at the edit instead of
     // being authored into a flow that cannot run.
     FlowSpec candidate;
-    candidate.conditions.push_back(Condition{component, path, values});
+    candidate.monte_carlo = spec().monte_carlo;
+    Condition condition{component, path, sampled ? std::vector<double>{} : values};
+    if (sampled)
+        condition.distribution = *distribution;
+    candidate.conditions.push_back(std::move(condition));
     const std::vector<FlowError> issues = ValidateFlow(candidate, m_components.all());
     if (!issues.empty()) {
         setStatus(issues.front().message);
@@ -519,21 +644,31 @@ bool TestFlowWidget::placeCondition(std::optional<size_t> editing, int component
     }
 
     FlowSpec &draft = mutableDraft();
+    Condition placed{component, path, sampled ? std::vector<double>{} : values};
+    if (sampled)
+        placed.distribution = *distribution;
     const bool updating = editing.has_value() && *editing < draft.conditions.size();
     if (updating)
-        draft.conditions[*editing] = Condition{component, path, values};
+        draft.conditions[*editing] = std::move(placed);
     else
-        draft.conditions.push_back(Condition{component, path, values});
+        draft.conditions.push_back(std::move(placed));
 
+    std::string detail = sampled ? " (" + formatDistribution(*distribution) + ")."
+                                 : " (" + std::to_string(values.size()) +
+                                       (values.size() == 1 ? " value)." : " values).");
     setStatus((updating ? "Condition updated: " : "Condition added: ") + std::to_string(component) +
-              " " + path + " (" + std::to_string(values.size()) +
-              (values.size() == 1 ? " value)." : " values)."));
+              " " + path + detail);
     return true;
 }
 
 bool TestFlowWidget::addCondition(int component, const std::string &path,
                                   const std::vector<double> &values) {
-    return placeCondition(std::nullopt, component, path, values);
+    return placeCondition(std::nullopt, component, path, values, nullptr);
+}
+
+bool TestFlowWidget::addDistributionCondition(int component, const std::string &path,
+                                              const Distribution &distribution) {
+    return placeCondition(std::nullopt, component, path, {}, &distribution);
 }
 
 bool TestFlowWidget::updateCondition(size_t index, int component, const std::string &path,
@@ -542,7 +677,17 @@ bool TestFlowWidget::updateCondition(size_t index, int component, const std::str
         setStatus("No such condition to update.");
         return false;
     }
-    return placeCondition(index, component, path, values);
+    return placeCondition(index, component, path, values, nullptr);
+}
+
+bool TestFlowWidget::updateDistributionCondition(size_t index, int component,
+                                                 const std::string &path,
+                                                 const Distribution &distribution) {
+    if (index >= spec().conditions.size()) {
+        setStatus("No such condition to update.");
+        return false;
+    }
+    return placeCondition(index, component, path, {}, &distribution);
 }
 
 bool TestFlowWidget::removeCondition(size_t index) {
@@ -559,6 +704,44 @@ bool TestFlowWidget::removeCondition(size_t index) {
     else if (m_form_edit_index > static_cast<int>(index))
         --m_form_edit_index;
     setStatus("Condition removed.");
+    return true;
+}
+
+bool TestFlowWidget::setMonteCarlo(bool enabled, std::size_t samples, std::uint64_t seed,
+                                   MonteCarloSampling sampling) {
+    if (!enabled) {
+        for (const Condition &condition : spec().conditions) {
+            if (condition.sampled()) {
+                setStatus("Monte Carlo cannot be turned off while a condition uses a "
+                          "distribution.");
+                return false;
+            }
+        }
+    }
+    if (enabled)
+        samples = std::clamp<std::size_t>(samples, 1, kMaxMonteCarloSamples);
+
+    FlowSpec candidate = spec();
+    candidate.monte_carlo.enabled = enabled;
+    candidate.monte_carlo.samples = enabled ? samples : 0;
+    candidate.monte_carlo.seed = seed;
+    candidate.monte_carlo.sampling = sampling;
+    std::string error;
+    if (!validateMonteCarlo(candidate, &error)) {
+        setStatus("Monte Carlo refused: " + error);
+        return false;
+    }
+
+    FlowSpec &draft = mutableDraft();
+    draft.monte_carlo = candidate.monte_carlo;
+    if (!enabled) {
+        setStatus("Monte Carlo sampling off.");
+        return true;
+    }
+    setStatus(
+        "Monte Carlo: " + std::to_string(samples) + " sample(s), seed " + std::to_string(seed) +
+        ", " +
+        (sampling == MonteCarloSampling::LatinHypercube ? "Latin hypercube." : "random sampling."));
     return true;
 }
 
@@ -721,16 +904,32 @@ bool TestFlowWidget::commitAuthoringForm() {
         setStatus(m_form_error);
         return false;
     }
+    const std::optional<size_t> editing =
+        m_form_edit_index >= 0 ? std::optional<size_t>(static_cast<size_t>(m_form_edit_index))
+                               : std::nullopt;
+    if (m_form_distribution != DistributionKind::None) {
+        Distribution distribution;
+        std::string error;
+        if (!parseDistributionTexts(m_form_distribution, m_form_dist_mean, m_form_dist_sigma,
+                                    m_form_dist_min, m_form_dist_max, &distribution, &error)) {
+            m_form_error = error;
+            setStatus(error);
+            return false;
+        }
+        if (!placeCondition(editing, m_form_component, m_form_path, {}, &distribution)) {
+            m_form_error = m_status;
+            return false;
+        }
+        m_form_error.clear();
+        m_form_edit_index = -1;
+        return true;
+    }
     std::vector<double> values;
     if (!parseConditionValues(m_form_values, &values, &m_form_error)) {
         setStatus(m_form_error);
         return false;
     }
-
-    const std::optional<size_t> editing =
-        m_form_edit_index >= 0 ? std::optional<size_t>(static_cast<size_t>(m_form_edit_index))
-                               : std::nullopt;
-    if (!placeCondition(editing, m_form_component, m_form_path, values)) {
+    if (!placeCondition(editing, m_form_component, m_form_path, values, nullptr)) {
         // Also surface it beside the field: a form-level refusal belongs where the
         // author is looking, and the status line carries the same wording.
         m_form_error = m_status;
@@ -879,9 +1078,13 @@ TestFlowWidget::FlowPreview TestFlowWidget::preview() const {
         ConditionEntry entry;
         entry.component = condition.component;
         entry.path = condition.path;
-        entry.value_count = condition.values.size();
-        const size_t shown = std::min(entry.value_count, kPreviewValues);
-        entry.values.assign(condition.values.begin(), condition.values.begin() + shown);
+        entry.sampled = condition.sampled();
+        entry.distribution = condition.distribution;
+        entry.value_count = entry.sampled ? flow.monte_carlo.samples : condition.values.size();
+        if (!entry.sampled) {
+            const size_t shown = std::min(entry.value_count, kPreviewValues);
+            entry.values.assign(condition.values.begin(), condition.values.begin() + shown);
+        }
         if (IComponentEngine *component = findById(components, condition.component)) {
             entry.resolved = true;
             entry.component_label = std::string(component->type_name());
@@ -1048,7 +1251,11 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                     ImGui::TextUnformatted(entry.path.c_str());
 
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(formatValueList(entry.values, entry.value_count).c_str());
+                if (entry.sampled)
+                    ImGui::TextUnformatted(formatDistribution(entry.distribution).c_str());
+                else
+                    ImGui::TextUnformatted(
+                        formatValueList(entry.values, entry.value_count).c_str());
 
                 ImGui::TableNextColumn();
                 ImGui::Text("%zu", entry.value_count);
@@ -1163,6 +1370,43 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
         ImGui::Text("Expected rows: %zu", state.expected_rows);
         for (const std::string &issue : state.issues)
             ImGui::TextColored(kIssueColor, "%s", issue.c_str());
+
+        ImGui::SeparatorText("Monte Carlo");
+        MonteCarloConfig monte_carlo = spec().monte_carlo;
+        bool enabled = monte_carlo.enabled;
+        if (ImGui::Checkbox("Sample distributions", &enabled)) {
+            if (setMonteCarlo(enabled,
+                              enabled && monte_carlo.samples == 0 ? 100 : monte_carlo.samples,
+                              monte_carlo.seed, monte_carlo.sampling)) {
+                monte_carlo = spec().monte_carlo;
+            }
+        }
+        if (monte_carlo.enabled) {
+            int samples = static_cast<int>(std::min<std::size_t>(
+                monte_carlo.samples, static_cast<std::size_t>(std::numeric_limits<int>::max())));
+            ImGui::SetNextItemWidth(120);
+            if (ImGui::InputInt("Samples", &samples)) {
+                samples = std::clamp(samples, 1, static_cast<int>(kMaxMonteCarloSamples));
+                setMonteCarlo(true, static_cast<std::size_t>(samples), monte_carlo.seed,
+                              monte_carlo.sampling);
+            }
+            ImGui::SameLine();
+            ImU64 seed = static_cast<ImU64>(monte_carlo.seed);
+            ImGui::SetNextItemWidth(180);
+            if (ImGui::InputScalar("Seed", ImGuiDataType_U64, &seed))
+                setMonteCarlo(true, monte_carlo.samples, static_cast<std::uint64_t>(seed),
+                              monte_carlo.sampling);
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(150);
+            int sampling = monte_carlo.sampling == MonteCarloSampling::LatinHypercube ? 1 : 0;
+            if (ImGui::Combo("Sampling", &sampling, "Random\0Latin hypercube\0"))
+                setMonteCarlo(true, monte_carlo.samples, monte_carlo.seed,
+                              sampling == 1 ? MonteCarloSampling::LatinHypercube
+                                            : MonteCarloSampling::Random);
+        } else if (!state.conditions.empty()) {
+            ImGui::TextDisabled(
+                "Enable sampling to run a condition's distribution instead of its values.");
+        }
     }
 
     drawAuthoringForms();
@@ -1275,6 +1519,148 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
             }
             ImGui::EndTable();
         }
+
+        if (m_result->monte_carlo.enabled) {
+            const FlowStatistics statistics = computeStatistics(*m_result);
+            ImGui::SeparatorText("Monte Carlo statistics");
+            if (statistics.has_yield)
+                ImGui::Text("Yield: %.2f%% (%zu of %zu rows passed)", statistics.yield * 100.0,
+                            statistics.passed_rows, statistics.rows_with_checks);
+            else
+                ImGui::TextUnformatted("Yield: unavailable (the flow has no checks).");
+
+            if (!statistics.metrics.empty() &&
+                ImGui::BeginTable("statistics", 14,
+                                  ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                                      ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit)) {
+                for (const char *column : {"Metric", "N", "Valid", "Mean", "SD", "Min", "Max", "P1",
+                                           "P5", "P50", "P95", "P99", "Yield", "Cpk"})
+                    ImGui::TableSetupColumn(column);
+                ImGui::TableHeadersRow();
+                for (const MetricStatistics &metric : statistics.metrics) {
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(metric.metric_ref.c_str());
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%zu", metric.count);
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%zu", metric.valid_count);
+                    for (double value : {metric.mean, metric.sd, metric.min, metric.max, metric.p1,
+                                         metric.p5, metric.p50, metric.p95, metric.p99}) {
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(formatValue(value).c_str());
+                    }
+                    ImGui::TableNextColumn();
+                    if (metric.has_yield)
+                        ImGui::Text("%.2f%%", metric.yield * 100.0);
+                    else
+                        ImGui::TextUnformatted("-");
+                    ImGui::TableNextColumn();
+                    if (metric.cpk_valid)
+                        ImGui::TextUnformatted(formatValue(metric.cpk).c_str());
+                    else
+                        ImGui::TextUnformatted("-");
+                }
+                ImGui::EndTable();
+            }
+
+            for (const MetricStatistics &metric : statistics.metrics) {
+                if (metric.valid_count == 0)
+                    continue;
+                const std::string header = "Histogram: " + metric.metric_ref;
+                if (!ImGui::CollapsingHeader(header.c_str()))
+                    continue;
+                const std::vector<HistogramBin> bins =
+                    metricHistogram(*m_result, metric.metric_ref, 20);
+                if (bins.empty())
+                    continue;
+                std::vector<double> centres;
+                std::vector<double> counts;
+                centres.reserve(bins.size());
+                counts.reserve(bins.size());
+                double width = 0.0;
+                for (const HistogramBin &bin : bins) {
+                    centres.push_back((bin.lower + bin.upper) * 0.5);
+                    counts.push_back(static_cast<double>(bin.count));
+                    width = bin.upper - bin.lower;
+                }
+                const std::string plot = "##histogram_" + metric.metric_ref;
+                if (ImPlot::BeginPlot(plot.c_str(), ImVec2(-1.0f, 140.0f))) {
+                    ImPlot::SetupAxes((metric.name + " (" + metric.unit + ")").c_str(), "Count");
+                    ImPlot::PlotBars("Count", centres.data(), counts.data(),
+                                     static_cast<int>(centres.size()),
+                                     width > 0.0 ? width * 0.8 : 1.0);
+                    ImPlot::EndPlot();
+                }
+            }
+
+            if (!statistics.metrics.empty() && !m_result->rows.empty()) {
+                const size_t condition_count = m_result->rows.front().conditions.size();
+                if (condition_count > 0) {
+                    ImGui::SeparatorText("Scatter");
+                    if (m_scatter_condition < 0 ||
+                        static_cast<size_t>(m_scatter_condition) >= condition_count)
+                        m_scatter_condition = 0;
+                    std::string condition_label =
+                        m_result->rows.front()
+                            .conditions[static_cast<size_t>(m_scatter_condition)]
+                            .path;
+                    if (ImGui::BeginCombo("Parameter", condition_label.c_str())) {
+                        for (size_t index = 0; index < condition_count; ++index) {
+                            const std::string label = m_result->rows.front().conditions[index].path;
+                            if (ImGui::Selectable(label.c_str(), static_cast<size_t>(
+                                                                     m_scatter_condition) == index))
+                                m_scatter_condition = static_cast<int>(index);
+                        }
+                        ImGui::EndCombo();
+                    }
+                    bool metric_known = false;
+                    for (const MetricStatistics &metric : statistics.metrics) {
+                        if (metric.metric_ref == m_scatter_metric)
+                            metric_known = true;
+                    }
+                    if (!metric_known)
+                        m_scatter_metric = statistics.metrics.front().metric_ref;
+                    ImGui::SameLine();
+                    if (ImGui::BeginCombo("Metric", m_scatter_metric.c_str())) {
+                        for (const MetricStatistics &metric : statistics.metrics) {
+                            if (ImGui::Selectable(metric.metric_ref.c_str(),
+                                                  metric.metric_ref == m_scatter_metric))
+                                m_scatter_metric = metric.metric_ref;
+                        }
+                        ImGui::EndCombo();
+                    }
+
+                    const std::vector<ScatterPoint> points = metricScatter(
+                        *m_result, static_cast<size_t>(m_scatter_condition), m_scatter_metric);
+                    std::vector<double> pass_x;
+                    std::vector<double> pass_y;
+                    std::vector<double> fail_x;
+                    std::vector<double> fail_y;
+                    for (const ScatterPoint &point : points) {
+                        if (!point.valid)
+                            continue;
+                        if (point.has_verdict && !point.passed) {
+                            fail_x.push_back(point.x);
+                            fail_y.push_back(point.y);
+                        } else {
+                            pass_x.push_back(point.x);
+                            pass_y.push_back(point.y);
+                        }
+                    }
+                    if (ImPlot::BeginPlot("##scatter", ImVec2(-1.0f, 180.0f))) {
+                        ImPlot::SetupAxes(condition_label.c_str(), m_scatter_metric.c_str());
+                        if (!pass_x.empty())
+                            ImPlot::PlotScatter("Pass", pass_x.data(), pass_y.data(),
+                                                static_cast<int>(pass_x.size()));
+                        if (!fail_x.empty())
+                            ImPlot::PlotScatter("Fail", fail_x.data(), fail_y.data(),
+                                                static_cast<int>(fail_x.size()));
+                        ImPlot::EndPlot();
+                    }
+                }
+            }
+        }
     }
 
     ImGui::End();
@@ -1357,18 +1743,58 @@ void TestFlowWidget::drawAuthoringForms() {
         ImGui::EndCombo();
     }
 
-    // The values field is the model's own text, so the parse verdict and the
-    // refusal a commit would give are visible while typing. The ImGui buffer is
-    // sized from that text (with headroom for typing) rather than fixed: a fixed
-    // one truncated a long sweep on the next keystroke, which stored the truncated
-    // text back and silently dropped values from the list.
-    if (m_values_buffer.size() < m_form_values.size() + kValuesBufferHeadroom)
-        m_values_buffer.resize(m_form_values.size() + kValuesBufferHeadroom);
-    std::snprintf(m_values_buffer.data(), m_values_buffer.size(), "%s", m_form_values.c_str());
-    ImGui::SetNextItemWidth(420);
-    if (ImGui::InputTextWithHint("Values", "e.g. -30, -20, -10", m_values_buffer.data(),
-                                 m_values_buffer.size()))
-        setAuthoringValuesText(m_values_buffer.data());
+    int distribution_mode = static_cast<int>(m_form_distribution);
+    ImGui::SetNextItemWidth(170);
+    if (ImGui::Combo("Definition", &distribution_mode, "Values\0Uniform\0Gaussian\0Log-normal\0")) {
+        setAuthoringDistribution(static_cast<DistributionKind>(distribution_mode), m_form_dist_mean,
+                                 m_form_dist_sigma, m_form_dist_min, m_form_dist_max);
+    }
+
+    if (m_form_distribution == DistributionKind::None) {
+        // The values field is the model's own text, so the parse verdict and the
+        // refusal a commit would give are visible while typing. The ImGui buffer
+        // is sized from that text (with headroom for typing) rather than fixed: a
+        // fixed one truncated a long sweep on the next keystroke, which stored the
+        // truncated text back and silently dropped values from the list.
+        if (m_values_buffer.size() < m_form_values.size() + kValuesBufferHeadroom)
+            m_values_buffer.resize(m_form_values.size() + kValuesBufferHeadroom);
+        std::snprintf(m_values_buffer.data(), m_values_buffer.size(), "%s", m_form_values.c_str());
+        ImGui::SetNextItemWidth(420);
+        if (ImGui::InputTextWithHint("Values", "e.g. -30, -20, -10", m_values_buffer.data(),
+                                     m_values_buffer.size()))
+            setAuthoringValuesText(m_values_buffer.data());
+    } else {
+        char mean_text[64] = {};
+        char sigma_text[64] = {};
+        char min_text[64] = {};
+        char max_text[64] = {};
+        std::snprintf(mean_text, sizeof(mean_text), "%s", m_form_dist_mean.c_str());
+        std::snprintf(sigma_text, sizeof(sigma_text), "%s", m_form_dist_sigma.c_str());
+        std::snprintf(min_text, sizeof(min_text), "%s", m_form_dist_min.c_str());
+        std::snprintf(max_text, sizeof(max_text), "%s", m_form_dist_max.c_str());
+        bool changed = false;
+        if (m_form_distribution != DistributionKind::Uniform) {
+            ImGui::SetNextItemWidth(140);
+            changed |= ImGui::InputText("Mean", mean_text, sizeof(mean_text));
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(140);
+            changed |= ImGui::InputText("Sigma", sigma_text, sizeof(sigma_text));
+        }
+        ImGui::SetNextItemWidth(140);
+        changed |= ImGui::InputTextWithHint(
+            m_form_distribution == DistributionKind::Uniform ? "Min" : "Min (optional)",
+            m_form_distribution == DistributionKind::Uniform ? "lower bound" : "no clamp", min_text,
+            sizeof(min_text));
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(140);
+        changed |= ImGui::InputTextWithHint(
+            m_form_distribution == DistributionKind::Uniform ? "Max" : "Max (optional)",
+            m_form_distribution == DistributionKind::Uniform ? "upper bound" : "no clamp", max_text,
+            sizeof(max_text));
+        if (changed)
+            setAuthoringDistribution(m_form_distribution, mean_text, sigma_text, min_text,
+                                     max_text);
+    }
     if (!m_form_error.empty())
         ImGui::TextColored(kIssueColor, "%s", m_form_error.c_str());
 

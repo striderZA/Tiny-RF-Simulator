@@ -27,11 +27,11 @@ component output ports.
 
 ## Local Contracts
 
-- Flow files are JSON objects: `version` (required, must be `1`), optional `name` (defaults to the file stem), optional `conditions[]`, required `measure[]`, and optional `checks[]`. A condition is `{component, path, values}`; a measurement is `{component, port, metric}` with optional `band_start_Hz` and `band_stop_Hz`; a check is `{metric_ref, min?, max?}` where `metric_ref` is `component:port:metric`. `component` is an `IComponentEngine::id()`, never a graph node id. A measurement's identity is `(component, port, metric)`, so one port can report each metric once and therefore carry one band; the loader refuses a duplicate even when the bands differ.
+- Flow files are JSON objects: `version` (required, must be `1`), optional `name` (defaults to the file stem), optional `conditions[]`, required `measure[]`, optional `checks[]`, and optional `monte_carlo`. The version stays `1` for Monte Carlo flows: `distribution`, `monte_carlo`, and the result's new keys are additive, so a corner-only document and its export are unchanged. A condition is `{component, path, values}` or `{component, path, distribution, ...}`; a measurement is `{component, port, metric}` with optional `band_start_Hz` and `band_stop_Hz`; a check is `{metric_ref, min?, max?}` where `metric_ref` is `component:port:metric`. `component` is an `IComponentEngine::id()`, never a graph node id. A measurement's identity is `(component, port, metric)`, so one port can report each metric once and therefore carry one band; the loader refuses a duplicate even when the bands differ.
 - **Addressing is positional and volatile.** A load re-creates components in saved order from the counter's base of 100 (`ProjectSerializer::reset()`), so ids assigned in save order survive a clean save/load, but any deletion or reorder shifts every later id — and because ids stay dense, a stale flow reference can then *silently bind to a different component* (often the same type, so the path still applies) instead of failing. Only `ValidateFlow()`/`RunFlow()`'s resolution decides; a flow file is not portable across a circuit edit until flows address something stable.
 - `ValidateFlow(spec, components)` is the single pre-flight: every condition's component and path/value compatibility, then every measurement's component, output port, metric, and band (both ends, finite, start below stop, metric accepts a band), then every check (names a measurement in this flow, has at least one finite limit, `min` not above `max`, no duplicate target), as a `FlowError` list in the order `RunFlow()` checks them. `RunFlow()` runs this same pass and reports the first issue verbatim, so an attached UI can never call a flow runnable that the harness refuses. It strictly reads the circuit. `RunFlow()` takes `const NodeGraphEngine &` and uses topology/order for reads plus the shared const-graph rewire pass; it never mutates graph topology or editor state.
 - `ValidateFlow()` is exhaustive — every value of every condition, not a sample — and stays affordable per frame because it resolves each condition's `path` once with `resolveConditionSlot()` and then checks the values arithmetically with `conditionSlotAccepts()`, with no JSON write per candidate.
-- Execution runs the cartesian product of every condition's `values`; one `FlowRow` is emitted per combination, with the applied values and each measurement. The underlying `RunFlow()` is synchronous and unbounded. `FlowRunSession` runs bounded row slices, restores every original engine state and rewires after each row before it can yield, and leaves a single row indivisible. The Test Flow panel still uses the synchronous boundary and refuses above `TestFlowWidget::kMaxRunRows`; the Agent Server uses the resumable session and caps requests at 1000 rows.
+- Execution runs the corner product of every non-sampled condition's `values` times the Monte Carlo sample count; one `FlowRow` is emitted per combination, with the applied values, its sample index, and each measurement. The underlying `RunFlow()` is synchronous and unbounded. `FlowRunSession` runs bounded row slices, restores every original engine state and rewires after each row before it can yield, and leaves a single row indivisible. The Test Flow panel still uses the synchronous boundary and refuses above `TestFlowWidget::kMaxRunRows`; the Agent Server uses the resumable session and caps requests at 1000 rows.
 - This library must not link `simulator::app`, ImGui, implot, or imnodes. It takes
   `std::span<IComponentEngine *const>` rather than `ComponentRegistry`, which lives in `app/`.
 - Condition `path`s address the target engine's **`serialize()` keys**, not inspector field keys
@@ -80,6 +80,25 @@ component output ports.
   evaluations (not rows). Checks are a verdict, never a run failure: `FlowResult::ok` stays true.
 - `buildFlowDocument(spec)` writes an optional `checks` section only when checks exist and writes a
   measurement's band only when `has_band`, so an unchecked, unbanded flow's file shape is unchanged.
+- A condition is exactly one of `values` (corner/case mode) or `distribution`. A distribution is
+  `{"distribution": "uniform|gaussian|log_normal", ...}` with `min`/`max` for uniform and
+  `mean`/`sigma` (log-space for log-normal) plus optional `min`/`max` clamps otherwise. Every sampled
+  condition requires the flow-level `monte_carlo` object: `{"samples": 1..10000, "seed": uint64,
+  "sampling": "random|latin_hypercube"}`; defaults are seed 0 and random. `validateDistribution()` and
+  `validateMonteCarlo()` are the shared rule, used by the loader, pre-flight, agent tool, and widget.
+- `flow_monte_carlo.h` owns the deterministic sampler and row plan. `flowRowCount()` is corner values
+  times samples (saturating, one row without conditions), and `buildFlowRows()` is the only expansion:
+  corner rows are the outer loop and every corner runs all samples. Sampling uses SplitMix64 and an
+  inverse-normal CDF, never `std::` distributions, so a seed reproduces across platforms. Integer slots
+  round (away from zero on a tie) and unsigned slots clamp at zero before `applyConditionValue()`.
+- Monte Carlo row counts are `corner product × samples`. The panel still caps a synchronous run at
+  `TestFlowWidget::kMaxRunRows` (10000); the agent caps a request at 1000 rows including samples.
+- `flow_statistics.h` is UI-free: `computeStatistics()` reports per-metric count, mean, sample SD,
+  min/max, p1/p5/p50/p95/p99, yield, and Cpk, plus the run's overall yield; `metricHistogram()` and
+  `metricScatter()` feed the panel. Yield is `passed / checked` rows and is absent (not 100%) without
+  checks; Cpk is absent when SD is zero or no limit exists.
+- Only a Monte Carlo result's JSON gains `monte_carlo`, per-row `sample`, and `statistics`; a
+  corner-only result stays byte-identical to the pre-Monte-Carlo shape.
 - A fatal flow error yields `ok = false` with zero rows, and the loaded spec is reset — a failed load
   never leaks partially parsed conditions.
 - `RunFlow()` converts component `deserialize()` exceptions into `DeserializeFailed`, attempts to restore

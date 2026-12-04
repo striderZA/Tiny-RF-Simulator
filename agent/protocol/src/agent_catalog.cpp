@@ -494,7 +494,9 @@ Json testFlowRunSuccessSchema() {
                     {"passed", booleanSchema("True when the value satisfies the limits.")}}),
         {"metric_ref", "value", "unit", "valid", "passed"});
     Json row = objectSchema(
-        properties({{"conditions", arraySchema(std::move(condition), 0, 4)},
+        properties({{"sample",
+                     integerSchema("Monte Carlo sample index; omitted for a corner-only row.", 0)},
+                    {"conditions", arraySchema(std::move(condition), 0, 4)},
                     {"metrics", arraySchema(std::move(metric), 1, 8)},
                     {"checks", arraySchema(std::move(check), 0, 16)},
                     {"passed", nullableSchema(booleanSchema(
@@ -505,10 +507,56 @@ Json testFlowRunSuccessSchema() {
     Json summary = objectSchema(properties({{"passed", integerSchema("Checks that passed.", 0)},
                                             {"failed", integerSchema("Checks that failed.", 0)}}),
                                 {"passed", "failed"});
+    Json metric_statistics = objectSchema(
+        properties({{"metric_ref", stringSchema("component:port:metric.")},
+                    {"component", integerSchema("Measured component id.", 0)},
+                    {"port", integerSchema("Output port index.", 0)},
+                    {"name", stringSchema("Metric name.")},
+                    {"unit", stringSchema("Unit of the value.")},
+                    {"count", integerSchema("Rows carrying this measurement.", 0)},
+                    {"valid_count", integerSchema("Rows with a finite reading.", 0)},
+                    {"mean", nullableSchema(numberSchema("Mean of the valid readings."))},
+                    {"sd", nullableSchema(numberSchema("Sample standard deviation."))},
+                    {"min", nullableSchema(numberSchema("Smallest valid reading."))},
+                    {"max", nullableSchema(numberSchema("Largest valid reading."))},
+                    {"p1", nullableSchema(numberSchema("1st percentile."))},
+                    {"p5", nullableSchema(numberSchema("5th percentile."))},
+                    {"p50", nullableSchema(numberSchema("Median."))},
+                    {"p95", nullableSchema(numberSchema("95th percentile."))},
+                    {"p99", nullableSchema(numberSchema("99th percentile."))},
+                    {"has_limits", booleanSchema("True when a check limits this metric.")},
+                    {"has_min", booleanSchema("Lower limit present.")},
+                    {"min_limit", nullableSchema(numberSchema("Lower limit."))},
+                    {"has_max", booleanSchema("Upper limit present.")},
+                    {"max_limit", nullableSchema(numberSchema("Upper limit."))},
+                    {"checked_rows", integerSchema("Rows with a check on this metric.", 0)},
+                    {"passed_rows", integerSchema("Rows whose check passed.", 0)},
+                    {"has_yield", booleanSchema("True when this metric has a check.")},
+                    {"yield", nullableSchema(numberSchema("Passed rows divided by checked rows."))},
+                    {"cpk_valid", booleanSchema("True when Cpk is computable.")},
+                    {"cpk", nullableSchema(numberSchema("Process capability index."))}}),
+        {"metric_ref", "component", "port", "name", "unit", "count", "valid_count", "has_limits",
+         "checked_rows", "passed_rows", "has_yield", "cpk_valid"});
+    Json statistics = objectSchema(
+        properties(
+            {{"rows", integerSchema("Rows in the run.", 0)},
+             {"rows_with_checks", integerSchema("Rows carrying checks.", 0)},
+             {"passed_rows", integerSchema("Rows whose checks all passed.", 0)},
+             {"has_yield", booleanSchema("True when the run has checks.")},
+             {"yield", nullableSchema(numberSchema("rows passing all checks / checked rows."))},
+             {"metrics", arraySchema(std::move(metric_statistics), 0, 8)}}),
+        {"rows", "rows_with_checks", "passed_rows", "has_yield", "metrics"});
+    Json monte_carlo =
+        objectSchema(properties({{"samples", integerSchema("Number of samples.", 1, 10000)},
+                                 {"seed", integerSchema("Deterministic seed.", 0)},
+                                 {"sampling", enumSchema({"random", "latin_hypercube"})}}),
+                     {"samples", "seed", "sampling"});
     return objectSchema(properties({{"epoch", integerSchema("Current circuit epoch.", 0)},
                                     {"row_count", integerSchema("Rows in the sweep.", 1, 1000)},
                                     {"rows", arraySchema(std::move(row), 1, 1000)},
-                                    {"check_summary", std::move(summary)}}),
+                                    {"check_summary", std::move(summary)},
+                                    {"monte_carlo", std::move(monte_carlo)},
+                                    {"statistics", std::move(statistics)}}),
                         {"epoch", "row_count", "rows", "check_summary"});
 }
 
@@ -1164,13 +1212,24 @@ const std::vector<AgentToolDefinition> &agentToolCatalog() {
                      {"conditions",
                       arraySchema(
                           objectSchema(
-                              properties(
-                                  {{"component", integerSchema("Swept component id.", 0)},
-                                   {"path",
-                                    stringSchema("Parameter path, e.g. tones[0].power_dBm.")},
-                                   {"values", arraySchema(numberSchema("Swept value."), 1)}}),
-                              {"component", "path", "values"}),
+                              properties({{"component", integerSchema("Swept component id.", 0)},
+                                          {"path", stringSchema(
+                                                       "Parameter path, e.g. tones[0].power_dBm.")},
+                                          {"values", arraySchema(numberSchema("Swept value."), 1)},
+                                          {"distribution",
+                                           enumSchema({"uniform", "gaussian", "log_normal"})},
+                                          {"mean", numberSchema("Gaussian/log-normal mean.")},
+                                          {"sigma", numberSchema("Gaussian/log-normal sigma.")},
+                                          {"min", numberSchema("Uniform lower bound or clamp.")},
+                                          {"max", numberSchema("Uniform upper bound or clamp.")}}),
+                              {"component", "path"}),
                           0, 4)},
+                     {"monte_carlo",
+                      objectSchema(
+                          properties({{"samples", integerSchema("Samples to draw.", 1, 10000)},
+                                      {"seed", integerSchema("Deterministic seed.", 0)},
+                                      {"sampling", enumSchema({"random", "latin_hypercube"})}}),
+                          {"samples"})},
                      {"measure",
                       arraySchema(
                           objectSchema(

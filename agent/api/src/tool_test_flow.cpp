@@ -1,6 +1,8 @@
 #include "agent_args.h"
 #include "agent_tools.h"
 #include "flow_boundary.h"
+#include "flow_monte_carlo.h"
+#include "flow_statistics.h"
 
 #include "logging_core.h"
 #include <algorithm>
@@ -92,21 +94,93 @@ double finiteNumber(const OrderedJson &value, const std::string &path) {
     return number;
 }
 
+std::optional<int> checkedIndex(const OrderedJson &value) {
+    if (value.is_number_unsigned()) {
+        const auto number = value.get<std::uint64_t>();
+        if (number <= static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+            return static_cast<int>(number);
+        return std::nullopt;
+    }
+    if (value.is_number_integer()) {
+        const auto number = value.get<std::int64_t>();
+        if (number >= 0 && number <= std::numeric_limits<int>::max())
+            return static_cast<int>(number);
+    }
+    return std::nullopt;
+}
+
+std::optional<std::uint64_t> checkedUInt64(const OrderedJson &value) {
+    if (value.is_number_unsigned())
+        return value.get<std::uint64_t>();
+    if (value.is_number_integer()) {
+        const auto number = value.get<std::int64_t>();
+        if (number >= 0)
+            return static_cast<std::uint64_t>(number);
+    }
+    return std::nullopt;
+}
+
 Condition parseCondition(const OrderedJson &item, std::size_t index) {
     const std::string base = "/conditions/" + std::to_string(index);
-    checkKeys(item, base, {"component", "path", "values"});
+    checkKeys(item, base,
+              {"component", "path", "values", "distribution", "mean", "sigma", "min", "max"});
     Condition condition;
     condition.component = requiredIndex(item, base, "component");
     condition.path = requiredString(item, base, "path");
-    const OrderedJson &values = requiredMember(item, base, "values");
-    const std::string values_path = base + "/values";
-    if (!values.is_array())
-        invalid(values_path, "expected an array");
-    if (values.empty())
-        invalid(values_path, "expected at least one value");
-    for (std::size_t position = 0; position < values.size(); ++position)
-        condition.values.push_back(
-            finiteNumber(values[position], values_path + "/" + std::to_string(position)));
+
+    const bool has_values = item.contains("values") && !item.at("values").is_null();
+    const bool has_distribution =
+        item.contains("distribution") && !item.at("distribution").is_null();
+    if (has_values == has_distribution)
+        invalid(base, "give exactly one of 'values' or 'distribution'");
+
+    if (has_values) {
+        const std::string values_path = base + "/values";
+        if (!item.at("values").is_array())
+            invalid(values_path, "expected an array");
+        if (item.at("values").empty())
+            invalid(values_path, "expected at least one value");
+        for (std::size_t position = 0; position < item.at("values").size(); ++position)
+            condition.values.push_back(finiteNumber(item.at("values")[position],
+                                                    values_path + "/" + std::to_string(position)));
+        return condition;
+    }
+
+    const OrderedJson &kind = item.at("distribution");
+    if (!kind.is_string())
+        invalid(base + "/distribution", "expected a string");
+    const std::string name = kind.get<std::string>();
+    if (name == "uniform")
+        condition.distribution.kind = DistributionKind::Uniform;
+    else if (name == "gaussian")
+        condition.distribution.kind = DistributionKind::Gaussian;
+    else if (name == "log_normal")
+        condition.distribution.kind = DistributionKind::LogNormal;
+    else
+        invalid(base + "/distribution", "expected 'uniform', 'gaussian' or 'log_normal'");
+
+    if (condition.distribution.kind == DistributionKind::Uniform) {
+        condition.distribution.min = finiteNumber(requiredMember(item, base, "min"), base + "/min");
+        condition.distribution.max = finiteNumber(requiredMember(item, base, "max"), base + "/max");
+        condition.distribution.has_min = true;
+        condition.distribution.has_max = true;
+    } else {
+        condition.distribution.mean =
+            finiteNumber(requiredMember(item, base, "mean"), base + "/mean");
+        condition.distribution.sigma =
+            finiteNumber(requiredMember(item, base, "sigma"), base + "/sigma");
+        if (item.contains("min") && !item.at("min").is_null()) {
+            condition.distribution.min = finiteNumber(item.at("min"), base + "/min");
+            condition.distribution.has_min = true;
+        }
+        if (item.contains("max") && !item.at("max").is_null()) {
+            condition.distribution.max = finiteNumber(item.at("max"), base + "/max");
+            condition.distribution.has_max = true;
+        }
+    }
+    std::string error;
+    if (!validateDistribution(condition.distribution, &error))
+        invalid(base + "/distribution", error);
     return condition;
 }
 
@@ -158,20 +232,6 @@ Check parseCheck(const OrderedJson &item, std::size_t index) {
     return check;
 }
 
-// Rows the sweep produces: the product of the value counts, so no conditions give one row. The
-// product saturates, so an absurd sweep is refused rather than wrapping around.
-std::uint64_t rowCountOf(const std::vector<Condition> &conditions) {
-    constexpr std::uint64_t kSaturated = std::numeric_limits<std::uint64_t>::max();
-    std::uint64_t rows = 1;
-    for (const Condition &condition : conditions) {
-        const auto count = static_cast<std::uint64_t>(condition.values.size());
-        if (count != 0 && rows > kSaturated / count)
-            return kSaturated;
-        rows *= count;
-    }
-    return rows;
-}
-
 AgentErrorCode agentCodeFor(FlowErrorCode code) {
     switch (code) {
     case FlowErrorCode::ComponentNotFound:
@@ -187,6 +247,8 @@ AgentErrorCode agentCodeFor(FlowErrorCode code) {
     case FlowErrorCode::DuplicateCheckTarget:
     case FlowErrorCode::InvalidCheckLimits:
     case FlowErrorCode::InvalidBand:
+    case FlowErrorCode::InvalidDistribution:
+    case FlowErrorCode::InvalidMonteCarlo:
     case FlowErrorCode::FileUnreadable:
     case FlowErrorCode::InvalidJson:
     case FlowErrorCode::UnsupportedVersion:
@@ -202,7 +264,7 @@ AgentErrorCode agentCodeFor(FlowErrorCode code) {
     return AgentErrorCode::Internal;
 }
 
-Json encodeRow(const FlowRow &row) {
+Json encodeRow(const FlowRow &row, bool include_sample) {
     Json conditions = Json::array();
     for (const ConditionValue &swept : row.conditions)
         conditions.push_back(
@@ -229,11 +291,14 @@ Json encodeRow(const FlowRow &row) {
         checks.push_back(std::move(entry));
     }
     const CheckResult *failure = row.firstFailedCheck();
-    return {{"conditions", std::move(conditions)},
-            {"metrics", std::move(metrics)},
-            {"checks", std::move(checks)},
-            {"passed", row.hasChecks() ? Json(row.passed()) : Json(nullptr)},
-            {"first_failure", failure ? Json(failure->metric_ref) : Json(nullptr)}};
+    Json encoded{{"conditions", std::move(conditions)},
+                 {"metrics", std::move(metrics)},
+                 {"checks", std::move(checks)},
+                 {"passed", row.hasChecks() ? Json(row.passed()) : Json(nullptr)},
+                 {"first_failure", failure ? Json(failure->metric_ref) : Json(nullptr)}};
+    if (include_sample)
+        encoded["sample"] = row.sample;
+    return encoded;
 }
 
 Json encodeCheckSummary(const FlowResult &result) {
@@ -253,7 +318,7 @@ Json encodeCheckSummary(const FlowResult &result) {
 Json encodeRows(const FlowResult &result) {
     Json rows = Json::array();
     for (const FlowRow &row : result.rows)
-        rows.push_back(encodeRow(row));
+        rows.push_back(encodeRow(row, result.monte_carlo.enabled));
     return rows;
 }
 
@@ -262,7 +327,7 @@ parseTestFlowRequest(const AgentCall &call, std::uint64_t epoch,
                      const std::string &last_replacement_cause,
                      const std::vector<std::string> &undone_summaries,
                      const std::string &flow_latch_message, FlowSpec &spec) {
-    AgentArgs args(call.arguments, {"epoch", "conditions", "measure", "checks"});
+    AgentArgs args(call.arguments, {"epoch", "conditions", "measure", "checks", "monte_carlo"});
     const std::uint64_t sent_epoch = args.requiredUInt64("epoch");
     if (sent_epoch != epoch)
         return staleMeasurementEpochError(epoch, last_replacement_cause, undone_summaries);
@@ -336,7 +401,45 @@ parseTestFlowRequest(const AgentCall &call, std::uint64_t epoch,
                     "no measurement has this reference");
     }
 
-    const std::uint64_t rows = rowCountOf(conditions);
+    MonteCarloConfig monte_carlo;
+    if (call.arguments.contains("monte_carlo") && !call.arguments.at("monte_carlo").is_null()) {
+        const OrderedJson &mc = call.arguments.at("monte_carlo");
+        const std::string base = "/monte_carlo";
+        checkKeys(mc, base, {"samples", "seed", "sampling"});
+        const OrderedJson &samples = requiredMember(mc, base, "samples");
+        const auto parsed_samples = checkedIndex(samples);
+        if (!parsed_samples || *parsed_samples < 1 ||
+            static_cast<std::size_t>(*parsed_samples) > kMaxMonteCarloSamples)
+            invalid(base + "/samples",
+                    "expected an integer from 1 to " + std::to_string(kMaxMonteCarloSamples));
+        monte_carlo.enabled = true;
+        monte_carlo.samples = static_cast<std::size_t>(*parsed_samples);
+        if (mc.contains("seed") && !mc.at("seed").is_null()) {
+            const auto seed = checkedUInt64(mc.at("seed"));
+            if (!seed)
+                invalid(base + "/seed", "expected a non-negative integer");
+            monte_carlo.seed = *seed;
+        }
+        if (mc.contains("sampling") && !mc.at("sampling").is_null()) {
+            if (!mc.at("sampling").is_string())
+                invalid(base + "/sampling", "expected a string");
+            const std::string sampling = mc.at("sampling").get<std::string>();
+            if (sampling == "random")
+                monte_carlo.sampling = MonteCarloSampling::Random;
+            else if (sampling == "latin_hypercube")
+                monte_carlo.sampling = MonteCarloSampling::LatinHypercube;
+            else
+                invalid(base + "/sampling", "expected 'random' or 'latin_hypercube'");
+        }
+    }
+
+    spec = FlowSpec{
+        1, "agent", std::move(conditions), std::move(measurements), std::move(checks), monte_carlo};
+    std::string monte_carlo_error;
+    if (!validateMonteCarlo(spec, &monte_carlo_error))
+        invalid("/monte_carlo", monte_carlo_error);
+
+    const std::uint64_t rows = flowRowCount(spec);
     if (rows > kMaxRows) {
         AgentError error{AgentErrorCode::InvalidArgument, "the sweep has " + std::to_string(rows) +
                                                               " rows; the limit is " +
@@ -344,8 +447,6 @@ parseTestFlowRequest(const AgentCall &call, std::uint64_t epoch,
         error.details = {{"path", "/conditions"}, {"requested", rows}, {"limit", kMaxRows}};
         fail(std::move(error));
     }
-
-    spec = FlowSpec{1, "agent", std::move(conditions), std::move(measurements), std::move(checks)};
     return std::nullopt;
 }
 
@@ -470,6 +571,15 @@ class AgentTestFlowRunTask final : public IAgentCallTask {
                                 {"row_count", result.rows.size()},
                                 {"rows", std::move(rows)},
                                 {"check_summary", encodeCheckSummary(result)}};
+        if (result.monte_carlo.enabled) {
+            reply.structured["monte_carlo"] = {
+                {"samples", result.monte_carlo.samples},
+                {"seed", result.monte_carlo.seed},
+                {"sampling", result.monte_carlo.sampling == MonteCarloSampling::LatinHypercube
+                                 ? "latin_hypercube"
+                                 : "random"}};
+            reply.structured["statistics"] = statisticsToJson(computeStatistics(result));
+        }
         return reply;
     }
 
@@ -479,7 +589,8 @@ class AgentTestFlowRunTask final : public IAgentCallTask {
     void appendNewRows() {
         const auto &rows = m_session.outcome().result.rows;
         for (; m_encoded_count < rows.size(); ++m_encoded_count)
-            m_encoded_rows.push_back(encodeRow(rows[m_encoded_count]));
+            m_encoded_rows.push_back(
+                encodeRow(rows[m_encoded_count], m_session.outcome().result.monte_carlo.enabled));
     }
 
     AgentApi &m_api;

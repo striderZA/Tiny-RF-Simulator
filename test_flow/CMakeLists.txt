@@ -5,7 +5,12 @@ add_library(test_flow STATIC
     src/flow_author.cpp
     src/flow_boundary.cpp
     src/flow_metrics.cpp
+    src/flow_monte_carlo.cpp
+    src/flow_monte_carlo_validate.cpp
     src/flow_params.cpp
+    src/flow_sample_math.cpp
+    src/flow_statistics.cpp
+    src/flow_statistics_export.cpp
     src/flow_result.cpp
     src/flow_runner.cpp
 )

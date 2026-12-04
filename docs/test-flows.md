@@ -46,9 +46,23 @@ An optional **check** judges a measurement on every row. In the **Acceptance che
 
 A check refers to its measurement by `component:port:metric`. Removing the measurement removes its check too.
 
+## Sample tolerances (Monte Carlo)
+
+A condition can sweep explicit values (corner mode) or sample a distribution. In the condition form, set **Definition** to **Uniform**, **Gaussian**, or **Log-normal**, then fill the fields: **Min** and **Max** for uniform, **Mean** and **Sigma** for the others (for log-normal these are the mean and sigma of the logarithm), and optional **Min (optional)**/**Max (optional)** clamps. A distribution condition requires the flow-level sampling switch, so enable **Sample distributions** first.
+
+The **Monte Carlo** controls set:
+
+- **Samples**: how many draws to run, 1 to 10 000.
+- **Seed**: the deterministic seed. The same seed and flow reproduce every row and every statistic; a different seed gives different draws.
+- **Sampling**: `Random` independent draws, or `Latin hypercube`, which stratifies each sampled parameter so every stratum is used once.
+
+Each sampled condition draws one value per sample, and any explicit-value conditions still multiply the run as corners. **Expected rows** is the corner product times the sample count. The panel's 10 000-row limit and the agent's 1 000-row limit count those rows, so reduce samples or corners to fit.
+
+The sampler is built into the flow engine: it uses its own random streams and transforms rather than the platform's random library, so a seed is reproducible across runs and machines.
+
 ## Run the flow
 
-The panel previews the sweep before it runs: **Expected rows: N** counts every combination of all conditions' values, and every validation problem is listed in red above **Run**. **Run** stays disabled until the flow is valid and the row count is within the panel's 10 000-row limit.
+The panel previews the sweep before it runs: **Expected rows: N** counts every combination of all conditions' values (times the sample count for a Monte Carlo flow), and every validation problem is listed in red above **Run**. **Run** stays disabled until the flow is valid and the row count is within the panel's 10 000-row limit.
 
 **Run** applies the sweep row by row: each row sets the conditions, takes the measurements, then restores the circuit's parameters, links, and dirty flag exactly as they were before the next row. A clean run leaves the circuit untouched. On success the status reads `Flow completed: N row(s).`
 
@@ -74,6 +88,8 @@ The **Results** table appears after a successful run. One row per sweep combinat
 
 Click **Export...** to save the results as JSON. Each row lists the conditions it applied — the value the component actually took after normalization — and each metric's value, unit, and validity. With checks, each row also carries its `checks` array, a `passed` verdict (`null` when the flow has no checks), and the `first_failure` metric reference, and the root carries a `check_summary`. Non-finite readings export as `null`.
 
+A Monte Carlo result also shows **Yield** (rows whose checks all passed) and a statistics table per metric: count, valid count, mean, sample standard deviation, min, max, p1/p5/p50/p95/p99, the metric's own yield, and Cpk where a limit exists. A histogram is drawn for every metric, and the **Scatter** controls plot a chosen condition value against a chosen metric, colouring failing rows separately. The JSON export gains a `monte_carlo` object, a per-row `sample` index, and a `statistics` object; a corner-only flow's export keeps its previous shape.
+
 ## Save, reload, and open
 
 - **Save Flow...** writes the flow as JSON (`JSON flow (*.json)`), then loads the saved file straight back so the panel and the file agree. A flow needs at least one measurement before it can be saved.
@@ -97,8 +113,16 @@ A flow file is plain JSON:
   "checks": [
     { "metric_ref": "101:0:power_dBm", "min": -20, "max": 10 },
     { "metric_ref": "101:0:in_band_noise_dBm", "max": -80 }
-  ]
+  ],
+  "monte_carlo": { "samples": 500, "seed": 42, "sampling": "latin_hypercube" }
 }
+```
+
+A sampled condition replaces `values` with a distribution and requires `monte_carlo`:
+
+```json
+{ "component": 100, "path": "gain_dB", "distribution": "gaussian",
+  "mean": 20, "sigma": 1.5, "min": 10, "max": 30 }
 ```
 
 Conditions are optional; `measure` must have at least one entry. A band is optional and needs both `band_start_Hz` and `band_stop_Hz`, start below stop. `checks` is optional and additive: a flow without it loads and runs exactly as before. Each check names a measurement by `metric_ref` and needs `min`, `max`, or both. The file is written atomically, so a failed save never truncates a hand-authored flow.

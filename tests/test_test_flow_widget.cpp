@@ -2105,3 +2105,87 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     REQUIRE(exported["rows"][0]["first_failure"] == metricRef(amplifier.id(), 0, "power_dBm"));
     REQUIRE(exported["rows"][0]["checks"][0]["max"] == -1000.0);
 }
+
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: a distribution condition and Monte Carlo settings run",
+                 "[test_flow][widget][monte_carlo]") {
+    RfSimulatorApp app;
+    SignalGeneratorEngine &generator =
+        *app.testComponents().byType<SignalGeneratorEngine>().front();
+    TestFlowWidget &widget = app.testTestFlowWidget();
+
+    REQUIRE(widget.newFlowFromCircuit());
+    REQUIRE(widget.setMonteCarlo(true, 25, 77, MonteCarloSampling::LatinHypercube));
+    CHECK(widget.monteCarlo().enabled);
+    CHECK(widget.monteCarlo().samples == 25);
+    CHECK(widget.monteCarlo().seed == 77);
+
+    Distribution distribution;
+    distribution.kind = DistributionKind::Gaussian;
+    distribution.mean = -20.0;
+    distribution.sigma = 1.0;
+    widget.setAuthoringComponent(generator.id());
+    REQUIRE(widget.setAuthoringPath("tones[0].power_dBm"));
+    REQUIRE(widget.setAuthoringDistribution(DistributionKind::Gaussian, "-20", "1", "", ""));
+    // The values field is empty for a distribution, so the form must not try to
+    // parse it as a value list.
+    REQUIRE(widget.commitAuthoringForm());
+
+    const TestFlowWidget::FlowPreview state = widget.preview();
+    REQUIRE(state.loaded);
+    REQUIRE(state.conditions.size() == 1);
+    CHECK(state.conditions[0].sampled);
+    CHECK(state.expected_rows == 25);
+    CHECK(state.issues.empty());
+
+    REQUIRE(widget.run());
+    const std::optional<FlowResult> &result = widget.result();
+    REQUIRE(result.has_value());
+    REQUIRE(result->ok);
+    REQUIRE(result->rows.size() == 25);
+    for (size_t i = 0; i < result->rows.size(); ++i)
+        CHECK(result->rows[i].sample == i);
+    const nlohmann::json json = result->toJson();
+    REQUIRE(json.contains("statistics"));
+    CHECK(json["statistics"]["rows"] == 25);
+    CHECK(json["rows"][0].contains("sample"));
+
+    // The result view draws a summary table, histograms, and the scatter plot.
+    drawFrame(widget, [] {}, [] {});
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: Monte Carlo settings refuse invalid transitions",
+                 "[test_flow][widget][monte_carlo]") {
+    RfSimulatorApp app;
+    SignalGeneratorEngine &generator =
+        *app.testComponents().byType<SignalGeneratorEngine>().front();
+    TestFlowWidget &widget = app.testTestFlowWidget();
+
+    REQUIRE(widget.newFlowFromCircuit());
+    Distribution distribution;
+    distribution.kind = DistributionKind::Uniform;
+    distribution.has_min = true;
+    distribution.min = -21.0;
+    distribution.has_max = true;
+    distribution.max = -19.0;
+
+    // A distribution cannot be authored before the flow is sampled; the refusal
+    // is the harness's own explanation, not a second rule.
+    CHECK_FALSE(
+        widget.addDistributionCondition(generator.id(), "tones[0].power_dBm", distribution));
+    CHECK(widget.statusMessage().find("monte_carlo") != std::string::npos);
+
+    REQUIRE(widget.setMonteCarlo(true, 0, 1, MonteCarloSampling::Random));
+    CHECK(widget.monteCarlo().samples == 1); // clamped into the valid range
+    REQUIRE(widget.addDistributionCondition(generator.id(), "tones[0].power_dBm", distribution));
+    CHECK_FALSE(widget.setMonteCarlo(false, 0, 0, MonteCarloSampling::Random));
+    CHECK(widget.monteCarlo().enabled);
+
+    // The authoring form's distribution text rejects an incomplete Gaussian.
+    widget.setAuthoringComponent(generator.id());
+    REQUIRE(widget.setAuthoringPath("tones[0].power_dBm"));
+    CHECK_FALSE(widget.setAuthoringDistribution(DistributionKind::Gaussian, "", "1.0", "", ""));
+    CHECK(widget.authoringDistributionKind() == DistributionKind::Gaussian);
+}

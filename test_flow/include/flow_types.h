@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,8 @@ enum class FlowErrorCode {
     DuplicateCheckTarget,
     InvalidCheckLimits,
     InvalidBand,
+    InvalidDistribution,
+    InvalidMonteCarlo,
 };
 
 inline const char *flowErrorCodeName(FlowErrorCode code) {
@@ -71,6 +74,10 @@ inline const char *flowErrorCodeName(FlowErrorCode code) {
         return "invalid_check_limits";
     case FlowErrorCode::InvalidBand:
         return "invalid_band";
+    case FlowErrorCode::InvalidDistribution:
+        return "invalid_distribution";
+    case FlowErrorCode::InvalidMonteCarlo:
+        return "invalid_monte_carlo";
     }
     return "unknown";
 }
@@ -80,12 +87,51 @@ struct FlowError {
     std::string message;
 };
 
+// A random distribution for a swept parameter. `mean`/`sigma` describe the
+// underlying Gaussian for Gaussian and log-normal draws (for log-normal, the
+// log of the value). `min`/`max` are hard bounds: the bounds of a uniform draw
+// and optional clamps on the others.
+enum class DistributionKind { None, Uniform, Gaussian, LogNormal };
+
+struct Distribution {
+    DistributionKind kind = DistributionKind::None;
+    double mean = 0.0;
+    double sigma = 0.0;
+    bool has_min = false;
+    double min = 0.0;
+    bool has_max = false;
+    double max = 0.0;
+
+    bool active() const { return kind != DistributionKind::None; }
+};
+
+// How a Monte Carlo run draws its samples. `Random` is independent sampling;
+// `LatinHypercube` stratifies every sampled dimension so each stratum is used
+// exactly once.
+enum class MonteCarloSampling { Random, LatinHypercube };
+
+// Flow-level Monte Carlo settings. `enabled` is false for every flow without a
+// `monte_carlo` section, so existing corner/case flows keep their exact
+// behaviour. `samples` is bounded by kMaxMonteCarloSamples (10000).
+struct MonteCarloConfig {
+    bool enabled = false;
+    std::size_t samples = 0;
+    std::uint64_t seed = 0;
+    MonteCarloSampling sampling = MonteCarloSampling::Random;
+};
+
 // One swept input. `path` addresses the target engine's serialize() object
-// (e.g. "gain_dB", "tones[0].power_dBm"); one run happens per entry in `values`.
+// (e.g. "gain_dB", "tones[0].power_dBm"). A condition is exactly one of:
+//   * deterministic corner/case mode: one run per entry in `values`, or
+//   * Monte Carlo mode: `distribution` supplies one sampled value per sample.
+// Mixing the two on the same condition is refused.
 struct Condition {
     int component = -1;
     std::string path;
     std::vector<double> values;
+    Distribution distribution;
+
+    bool sampled() const { return distribution.active(); }
 };
 
 // One output reading, from `component`'s output port `port`. Metrics that take a
@@ -124,4 +170,5 @@ struct FlowSpec {
     std::vector<Condition> conditions;
     std::vector<Measurement> measure;
     std::vector<Check> checks;
+    MonteCarloConfig monte_carlo;
 };

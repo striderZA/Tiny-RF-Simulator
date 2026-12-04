@@ -2,6 +2,7 @@
 
 #include "component_interface.h"
 #include "flow_metrics.h"
+#include "flow_monte_carlo.h"
 #include "flow_params.h"
 #include "node_graph_engine.h"
 #include "rewire.h"
@@ -65,6 +66,17 @@ std::optional<int> checkedJsonInt(const nlohmann::json &value) {
     return std::nullopt;
 }
 
+std::optional<std::uint64_t> checkedJsonUInt64(const nlohmann::json &value) {
+    if (value.is_number_unsigned())
+        return value.get<std::uint64_t>();
+    if (value.is_number_integer()) {
+        const std::int64_t number = value.get<std::int64_t>();
+        if (number >= 0)
+            return static_cast<std::uint64_t>(number);
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 FlowLoadResult LoadFlowFile(const std::string &path) {
@@ -110,6 +122,44 @@ FlowLoadResult LoadFlowFile(const std::string &path) {
         out.spec.name = root["name"].get<std::string>();
     }
 
+    if (root.contains("monte_carlo") && !root["monte_carlo"].is_null()) {
+        const nlohmann::json &mj = root["monte_carlo"];
+        if (!mj.is_object())
+            return fail(FlowErrorCode::WrongShape, "'monte_carlo' must be an object");
+        if (!mj.contains("samples"))
+            return fail(FlowErrorCode::WrongShape, "monte_carlo is missing 'samples'");
+        const auto samples = checkedJsonInt(mj["samples"]);
+        if (!samples)
+            return fail(FlowErrorCode::InvalidMonteCarlo,
+                        "monte_carlo.samples must be a representable integer");
+        if (*samples < 1 || static_cast<std::size_t>(*samples) > kMaxMonteCarloSamples)
+            return fail(FlowErrorCode::InvalidMonteCarlo,
+                        "monte_carlo.samples must be between 1 and " +
+                            std::to_string(kMaxMonteCarloSamples));
+        out.spec.monte_carlo.enabled = true;
+        out.spec.monte_carlo.samples = static_cast<std::size_t>(*samples);
+
+        if (mj.contains("seed") && !mj["seed"].is_null()) {
+            const auto seed = checkedJsonUInt64(mj["seed"]);
+            if (!seed)
+                return fail(FlowErrorCode::InvalidMonteCarlo,
+                            "monte_carlo.seed must be a non-negative integer");
+            out.spec.monte_carlo.seed = *seed;
+        }
+        if (mj.contains("sampling") && !mj["sampling"].is_null()) {
+            if (!mj["sampling"].is_string())
+                return fail(FlowErrorCode::BadFieldType, "monte_carlo.sampling must be a string");
+            const std::string sampling = mj["sampling"].get<std::string>();
+            if (sampling == "random")
+                out.spec.monte_carlo.sampling = MonteCarloSampling::Random;
+            else if (sampling == "latin_hypercube")
+                out.spec.monte_carlo.sampling = MonteCarloSampling::LatinHypercube;
+            else
+                return fail(FlowErrorCode::InvalidMonteCarlo,
+                            "monte_carlo.sampling must be 'random' or 'latin_hypercube'");
+        }
+    }
+
     if (root.contains("conditions") && !root["conditions"].is_null()) {
         if (!root["conditions"].is_array())
             return fail(FlowErrorCode::WrongShape, "'conditions' must be an array");
@@ -129,21 +179,84 @@ FlowLoadResult LoadFlowFile(const std::string &path) {
                 return fail(FlowErrorCode::WrongShape, where + " is missing 'path'");
             if (!cj["path"].is_string())
                 return fail(FlowErrorCode::BadFieldType, where + ".path must be a string");
-            if (!cj.contains("values"))
-                return fail(FlowErrorCode::WrongShape, where + " is missing 'values'");
-            if (!cj["values"].is_array())
-                return fail(FlowErrorCode::WrongShape, where + ".values must be an array");
-            if (cj["values"].empty())
-                return fail(FlowErrorCode::WrongShape, where + ".values must not be empty");
+            const bool has_values = cj.contains("values") && !cj["values"].is_null();
+            const bool has_distribution =
+                cj.contains("distribution") && !cj["distribution"].is_null();
+            if (has_values == has_distribution)
+                return fail(FlowErrorCode::WrongShape,
+                            where + " needs exactly one of 'values' or 'distribution'");
 
             Condition condition;
             condition.component = *component_id;
             condition.path = cj["path"].get<std::string>();
-            for (const auto &vj : cj["values"]) {
-                if (!vj.is_number())
+
+            if (has_values) {
+                if (!cj["values"].is_array())
+                    return fail(FlowErrorCode::WrongShape, where + ".values must be an array");
+                if (cj["values"].empty())
+                    return fail(FlowErrorCode::WrongShape, where + ".values must not be empty");
+                for (const auto &vj : cj["values"]) {
+                    if (!vj.is_number())
+                        return fail(FlowErrorCode::BadFieldType,
+                                    where + ".values must contain only numbers");
+                    condition.values.push_back(vj.get<double>());
+                }
+            } else {
+                if (!cj["distribution"].is_string())
                     return fail(FlowErrorCode::BadFieldType,
-                                where + ".values must contain only numbers");
-                condition.values.push_back(vj.get<double>());
+                                where + ".distribution must be a string");
+                const std::string name = cj["distribution"].get<std::string>();
+                if (name == "uniform")
+                    condition.distribution.kind = DistributionKind::Uniform;
+                else if (name == "gaussian")
+                    condition.distribution.kind = DistributionKind::Gaussian;
+                else if (name == "log_normal")
+                    condition.distribution.kind = DistributionKind::LogNormal;
+                else
+                    return fail(FlowErrorCode::InvalidDistribution,
+                                where + ".distribution must be 'uniform', 'gaussian' or "
+                                        "'log_normal'");
+
+                const auto read_number = [&](const char *key, double &out) -> bool {
+                    if (!cj.contains(key))
+                        return false;
+                    if (!cj[key].is_number())
+                        return false;
+                    out = cj[key].get<double>();
+                    return std::isfinite(out);
+                };
+                const bool uniform = condition.distribution.kind == DistributionKind::Uniform;
+                if (uniform) {
+                    if (!read_number("min", condition.distribution.min) ||
+                        !read_number("max", condition.distribution.max))
+                        return fail(FlowErrorCode::InvalidDistribution,
+                                    where +
+                                        ": a uniform distribution needs finite 'min' and 'max'");
+                    condition.distribution.has_min = true;
+                    condition.distribution.has_max = true;
+                } else {
+                    if (!read_number("mean", condition.distribution.mean) ||
+                        !read_number("sigma", condition.distribution.sigma))
+                        return fail(FlowErrorCode::InvalidDistribution,
+                                    where + ": a " + name +
+                                        " distribution needs finite 'mean' and 'sigma'");
+                    if (cj.contains("min") && !cj["min"].is_null()) {
+                        if (!read_number("min", condition.distribution.min))
+                            return fail(FlowErrorCode::InvalidDistribution,
+                                        where + ".min must be a finite number");
+                        condition.distribution.has_min = true;
+                    }
+                    if (cj.contains("max") && !cj["max"].is_null()) {
+                        if (!read_number("max", condition.distribution.max))
+                            return fail(FlowErrorCode::InvalidDistribution,
+                                        where + ".max must be a finite number");
+                        condition.distribution.has_max = true;
+                    }
+                }
+                std::string distribution_error;
+                if (!validateDistribution(condition.distribution, &distribution_error))
+                    return fail(FlowErrorCode::InvalidDistribution,
+                                where + ": " + distribution_error);
             }
             for (const auto &existing : out.spec.conditions) {
                 if (existing.component == condition.component && existing.path == condition.path)
@@ -284,6 +397,10 @@ FlowLoadResult LoadFlowFile(const std::string &path) {
         }
     }
 
+    std::string monte_carlo_error;
+    if (!validateMonteCarlo(out.spec, &monte_carlo_error))
+        return fail(FlowErrorCode::InvalidMonteCarlo, monte_carlo_error);
+
     out.ok = true;
     return out;
 }
@@ -291,6 +408,18 @@ FlowLoadResult LoadFlowFile(const std::string &path) {
 std::vector<FlowError> ValidateFlow(const FlowSpec &spec,
                                     std::span<IComponentEngine *const> components) {
     std::vector<FlowError> issues;
+
+    // The flow-level shape is checked here too, so this pre-flight is the single
+    // verdict a caller can trust: an in-memory spec with values and a
+    // distribution on one condition, an out-of-range sample count, or a sampled
+    // condition without a monte_carlo section must not preview as runnable.
+    std::string monte_carlo_error;
+    if (!validateMonteCarlo(spec, &monte_carlo_error)) {
+        const FlowErrorCode code = monte_carlo_error.find("distribution") != std::string::npos
+                                       ? FlowErrorCode::InvalidDistribution
+                                       : FlowErrorCode::InvalidMonteCarlo;
+        issues.push_back({code, monte_carlo_error});
+    }
 
     for (const auto &condition : spec.conditions) {
         IComponentEngine *component = engineById(components, condition.component);
@@ -310,6 +439,32 @@ std::vector<FlowError> ValidateFlow(const FlowSpec &spec,
         std::string error;
         if (!resolveConditionSlot(snapshot, condition.path, &kind, &error)) {
             issues.push_back({FlowErrorCode::PathNotApplicable, error});
+            continue;
+        }
+        if (condition.sampled()) {
+            if (!spec.monte_carlo.enabled) {
+                issues.push_back({FlowErrorCode::InvalidMonteCarlo,
+                                  "condition on '" + condition.path +
+                                      "' uses a distribution but the flow has no 'monte_carlo'"});
+                continue;
+            }
+            std::string distribution_error;
+            if (!validateDistribution(condition.distribution, &distribution_error)) {
+                issues.push_back({FlowErrorCode::InvalidDistribution,
+                                  conditionPathErrorPrefix(condition.path) + distribution_error});
+                continue;
+            }
+            if (kind != ConditionSlotKind::Float) {
+                const auto bound_fits = [&](bool has, double bound) {
+                    return !has || conditionSlotAccepts(kind, normalizeConditionSample(bound, kind),
+                                                        &error);
+                };
+                if (!bound_fits(condition.distribution.has_min, condition.distribution.min) ||
+                    !bound_fits(condition.distribution.has_max, condition.distribution.max)) {
+                    issues.push_back({FlowErrorCode::InvalidDistribution,
+                                      conditionPathErrorPrefix(condition.path) + error});
+                }
+            }
             continue;
         }
         for (double value : condition.values) {
@@ -482,11 +637,33 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
 
     FlowResult result;
     result.name = spec.name;
+    result.monte_carlo = spec.monte_carlo;
+
+    // Resolve each condition's slot once so a sampled value can be rounded into
+    // an integer or unsigned field before applyConditionValue() sees it. The
+    // pre-flight already resolved every path; this is the value-shape pass.
+    std::vector<ConditionSlotKind> slot_kinds(spec.conditions.size(), ConditionSlotKind::Float);
+    for (size_t c = 0; c < spec.conditions.size(); ++c) {
+        const Condition &condition = spec.conditions[c];
+        for (const auto &baseline : baselines) {
+            if (baseline.first != condition.component)
+                continue;
+            std::string error;
+            if (!resolveConditionSlot(baseline.second, condition.path, &slot_kinds[c], &error))
+                return fail(spec, FlowErrorCode::PathNotApplicable, error);
+            break;
+        }
+    }
+
+    std::vector<FlowRowPlan> plan;
+    std::string plan_error;
+    if (!buildFlowRows(spec, slot_kinds, &plan, &plan_error))
+        return fail(spec, FlowErrorCode::InvalidMonteCarlo, plan_error);
 
     const size_t n_conditions = spec.conditions.size();
-    std::vector<size_t> counter(n_conditions, 0);
-    while (true) {
+    for (const FlowRowPlan &planned : plan) {
         FlowRow row;
+        row.sample = planned.sample;
         row.conditions.reserve(n_conditions);
         row.metrics.reserve(spec.measure.size());
 
@@ -497,7 +674,7 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
 
         for (size_t c = 0; c < n_conditions; ++c) {
             const Condition &condition = spec.conditions[c];
-            const double value = condition.values[counter[c]];
+            const double value = planned.values[c];
             for (size_t b = 0; b < baselines.size(); ++b) {
                 if (baselines[b].first != condition.component)
                     continue;
@@ -618,24 +795,6 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
         }
 
         result.rows.push_back(std::move(row));
-
-        if (n_conditions == 0)
-            break;
-
-        // Advance the odometer: the last condition varies fastest. A complete
-        // wrap means the last row has already been produced.
-        bool wrapped = false;
-        size_t k = n_conditions;
-        while (k > 0) {
-            --k;
-            if (++counter[k] < spec.conditions[k].values.size())
-                break;
-            counter[k] = 0;
-            if (k == 0)
-                wrapped = true;
-        }
-        if (wrapped)
-            break;
     }
 
     result.ok = true;
