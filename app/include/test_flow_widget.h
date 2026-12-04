@@ -5,6 +5,7 @@
 #include "flow_result.h"
 #include "flow_runner.h"
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -161,10 +162,17 @@ class TestFlowWidget {
     // refuses but ValidateFlow() does not, so allowing it here would let the
     // panel run a flow whose own saved file could not be loaded back.
     bool addCondition(int component, const std::string &path, const std::vector<double> &values);
+    // Adds a sampled condition. A distribution requires the flow's Monte Carlo
+    // section to be enabled; without it the harness refuses the flow, so this
+    // refuses the edit with the harness's own wording.
+    bool addDistributionCondition(int component, const std::string &path,
+                                  const Distribution &distribution);
     // Replaces one condition wholesale. `index` is exempt from the duplicate check
     // against itself; everything else is checked as for addCondition().
     bool updateCondition(size_t index, int component, const std::string &path,
                          const std::vector<double> &values);
+    bool updateDistributionCondition(size_t index, int component, const std::string &path,
+                                     const Distribution &distribution);
     bool removeCondition(size_t index);
 
     bool addMeasurement(int component, int port, const std::string &metric);
@@ -179,6 +187,14 @@ class TestFlowWidget {
     bool addCheck(int component, int port, const std::string &metric, std::optional<double> min,
                   std::optional<double> max);
     bool removeCheck(const std::string &metric_ref);
+
+    // Flow-level Monte Carlo settings. Disabling is refused while a condition
+    // already samples a distribution (the flow would no longer load), and the
+    // sample count is clamped into [1, kMaxMonteCarloSamples]. Enabling without a
+    // draft starts one, so the next save or run carries the settings.
+    const MonteCarloConfig &monteCarlo() const { return spec().monte_carlo; }
+    bool setMonteCarlo(bool enabled, std::size_t samples, std::uint64_t seed,
+                       MonteCarloSampling sampling);
 
     // Writes spec() as a flow file and loads it straight back, so the panel then
     // holds exactly what the file holds (and the loader has verified it). False,
@@ -203,6 +219,19 @@ class TestFlowWidget {
     // storage of record: draw() renders it through a scratch ImGui buffer and
     // writes every keystroke back here, so a headless test drives the same text.
     const std::string &authoringValuesText() const { return m_form_values; }
+
+    // The form's distribution mode. None means the Values field is used; any
+    // other value makes the distribution fields the condition's definition.
+    DistributionKind authoringDistributionKind() const { return m_form_distribution; }
+    const std::string &authoringDistributionMeanText() const { return m_form_dist_mean; }
+    const std::string &authoringDistributionSigmaText() const { return m_form_dist_sigma; }
+    const std::string &authoringDistributionMinText() const { return m_form_dist_min; }
+    const std::string &authoringDistributionMaxText() const { return m_form_dist_max; }
+    // Stores the mode and its text fields and reports whether they parse. A
+    // rejected entry keeps the text so the author can correct it.
+    bool setAuthoringDistribution(DistributionKind kind, const std::string &mean_text,
+                                  const std::string &sigma_text, const std::string &min_text,
+                                  const std::string &max_text);
     // The condition the form is editing, or -1 when the next commit appends a new
     // one.
     int authoringEditIndex() const { return m_form_edit_index; }
@@ -266,6 +295,10 @@ class TestFlowWidget {
         size_t value_count = 0;
         std::vector<double> values;
         bool resolved = false;
+        // True when this condition draws its value from a distribution; the
+        // values vector is then empty and value_count is the sample count.
+        bool sampled = false;
+        Distribution distribution;
         // True only when the path itself resolves to a numeric slot on the
         // resolved component. The preview checks this by the same call the
         // pre-flight makes, so the table cannot show a path as fine that Run is
@@ -368,7 +401,7 @@ class TestFlowWidget {
     IComponentEngine *componentById(int component) const;
     // addCondition()'s body, with `editing` exempt from the duplicate-target check.
     bool placeCondition(std::optional<size_t> editing, int component, const std::string &path,
-                        const std::vector<double> &values);
+                        const std::vector<double> &values, const Distribution *distribution);
     // The Authoring section draw() renders: the component/key/values form for a
     // condition, and the component/port/metric form for a measurement. Everything
     // it offers comes from authoringComponents() and the metric registry, so the
@@ -398,6 +431,11 @@ class TestFlowWidget {
     int m_form_component = -1;
     std::string m_form_path;
     std::string m_form_values;
+    DistributionKind m_form_distribution = DistributionKind::None;
+    std::string m_form_dist_mean;
+    std::string m_form_dist_sigma;
+    std::string m_form_dist_min;
+    std::string m_form_dist_max;
     int m_form_edit_index = -1;
     std::string m_form_error;
     // The values field's ImGui buffer, grown from m_form_values (never shrunk)
@@ -414,6 +452,10 @@ class TestFlowWidget {
     std::string m_form_meas_band_stop;
     std::string m_form_check_min;
     std::string m_form_check_max;
+
+    // Result-view selection: which condition and metric the scatter plots.
+    int m_scatter_condition = 0;
+    std::string m_scatter_metric;
 
     ButtonRects m_button_rects;
 };
