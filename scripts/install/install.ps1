@@ -119,7 +119,23 @@ if (-not $expected) {
     Die "SHA256SUMS has no entry for $Asset."
 }
 
-$actual = (Get-FileHash -Path $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
+# Hashed through the .NET API rather than Get-FileHash: the cmdlet lives in
+# Microsoft.PowerShell.Utility, which some machines' PSModulePath shadows with
+# the PowerShell 7 copy that PowerShell 5.1 cannot load. Streamed, like
+# Get-FileHash, so a large archive is not held in memory whole.
+$sha = [System.Security.Cryptography.SHA256]::Create()
+try {
+    $stream = [System.IO.File]::OpenRead($Archive)
+    try {
+        $actual = ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        $stream.Dispose()
+    }
+}
+finally {
+    $sha.Dispose()
+}
 if ($actual -ne $expected.ToLowerInvariant()) {
     Die "Checksum mismatch for ${Asset}: the download is corrupt. Nothing was changed."
 }

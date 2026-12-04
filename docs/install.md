@@ -74,7 +74,7 @@ Keep the DLL files, `rf-sim-mcp.exe`, and the `component_data` folder in the sam
 
 ## Files the app writes
 
-The app keeps these files beside the executable: the window layout (`rf_simulator_layout.ini`), named layouts (in `layouts/`), the tutorial marker (`.tutorial_completed`), and extension trust records (`extension_trust.json`).
+The app keeps these files beside the executable: the window layout (`rf_simulator_layout.ini`), named layouts (in `layouts/`), the tutorial marker (`.tutorial_completed`), extension trust records (`extension_trust.json`), and on Windows the session state (`app.ini`). The installers keep exactly this list on an upgrade, so all of it survives.
 
 When **Agent Server** is on, the app also writes a connection file for the bridge. The file is kept in your user profile, not beside the executable. See [Agent (MCP)](agent-mcp.md).
 

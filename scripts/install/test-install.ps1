@@ -59,13 +59,30 @@ Copy-Item (Join-Path $Fixture "rf-simulator-windows") -Destination $Staging -Rec
 [System.IO.Compression.ZipFile]::CreateFromDirectory($Staging, $Zip) | Out-Null
 $zipCheck = [System.IO.Compression.ZipFile]::OpenRead($Zip)
 try {
-    if (-not ($zipCheck.Entries | Where-Object { $_.FullName -eq "rf-simulator-windows\tiny-rf-simulator.exe" })) {
+    # Entry separators differ between Windows PowerShell 5.1 ('\') and
+    # PowerShell 7 ('/'); normalize before comparing.
+    $entryNames = @($zipCheck.Entries | ForEach-Object { $_.FullName -replace '\\', '/' })
+    if ($entryNames -notcontains "rf-simulator-windows/tiny-rf-simulator.exe") {
         Fail "the fixture zip does not hold rf-simulator-windows/tiny-rf-simulator.exe"
     }
 }
 finally { $zipCheck.Dispose() }
 
-$Hash = (Get-FileHash -Path $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
+# Same .NET hash as install.ps1 now uses: Get-FileHash is unavailable on this
+# machine's PowerShell 5.1 (shadowed Microsoft.PowerShell.Utility).
+$sha = [System.Security.Cryptography.SHA256]::Create()
+try {
+    $stream = [System.IO.File]::OpenRead($Zip)
+    try {
+        $Hash = ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        $stream.Dispose()
+    }
+}
+finally {
+    $sha.Dispose()
+}
 $Sums = Join-Path $Fixture "SHA256SUMS"
 Set-Content -Path $Sums -Value "$Hash  rf-simulator-windows-x86_64.zip"
 
