@@ -1481,104 +1481,116 @@ void RfBudgetWidget::drawModals(RfBudget &budget) {
             } else {
                 RfBudgetStage &stage = budget.stages[m_modal_stage];
                 ImGui::Text("%s (%s)", stage.name.c_str(), stageTypeLabel(stage.type).c_str());
+                std::vector<const ParameterField *> fields;
+                bool show_unknown = false;
                 if (stage.source == RfBudgetStageSource::Library) {
-                    ImGui::TextDisabled("A library stage takes no params; edit the part instead.");
+                    if (stage.type == "mixer") {
+                        ImGui::TextDisabled(
+                            "A library mixer reads LO, conversion gain, and NF from the part.");
+                        for (const ParameterField &field : rfBudgetMixerSettingFields())
+                            fields.push_back(&field);
+                    } else {
+                        ImGui::TextDisabled(
+                            "A library stage takes no params; edit the part instead.");
+                    }
                 } else {
+                    fields = editableFields(stage.type);
+                    show_unknown = true;
                     if (!stage.params.is_object())
                         stage.params = nlohmann::ordered_json::object();
-                    for (const ParameterField *field : editableFields(stage.type)) {
-                        ImGui::PushID(field->key.c_str());
-                        const bool present = paramsHas(stage, field->key);
-                        const std::string label = field->unit.empty()
-                                                      ? field->label
-                                                      : field->label + " (" + field->unit + ")";
-                        if (field->kind == FieldKind::Bool) {
-                            if (!present) {
-                                ImGui::TextDisabled("%s: default", label.c_str());
-                                ImGui::SameLine();
-                                if (ImGui::SmallButton("Override")) {
-                                    stage.params[field->key] = false;
-                                    markChanged();
-                                }
-                            } else {
-                                const nlohmann::ordered_json &stored = stage.params[field->key];
-                                bool value = stored.is_boolean() ? stored.get<bool>()
-                                                                 : (stored.is_number() &&
-                                                                    stored.get<double>() != 0.0);
-                                if (ImGui::Checkbox(label.c_str(), &value)) {
-                                    stage.params[field->key] = value;
-                                    markChanged();
-                                }
-                                ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
-                                if (ui::dangerSmallButton("Clear")) {
-                                    stage.params.erase(field->key);
-                                    markChanged();
-                                }
+                }
+                for (const ParameterField *field : fields) {
+                    ImGui::PushID(field->key.c_str());
+                    const bool present = paramsHas(stage, field->key);
+                    const std::string label = field->unit.empty()
+                                                  ? field->label
+                                                  : field->label + " (" + field->unit + ")";
+                    if (field->kind == FieldKind::Bool) {
+                        if (!present) {
+                            ImGui::TextDisabled("%s: default", label.c_str());
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton("Override")) {
+                                stage.params[field->key] = false;
+                                markChanged();
                             }
-                        } else if (field->kind == FieldKind::Enum) {
-                            if (!present) {
-                                ImGui::TextDisabled("%s: default", label.c_str());
-                                ImGui::SameLine();
-                                if (ImGui::SmallButton("Override")) {
-                                    stage.params[field->key] = 0;
-                                    markChanged();
-                                }
-                            } else {
-                                int current =
-                                    stage.params[field->key].is_number()
-                                        ? static_cast<int>(stage.params[field->key].get<double>())
-                                        : 0;
-                                const char *preview =
-                                    current >= 0 && static_cast<std::size_t>(current) <
-                                                        field->enum_values.size()
-                                        ? field->enum_values[static_cast<std::size_t>(current)]
-                                              .c_str()
-                                        : "(index)";
-                                ImGui::SetNextItemWidth(160.0f);
-                                if (ImGui::BeginCombo(label.c_str(), preview)) {
-                                    for (std::size_t option = 0; option < field->enum_values.size();
-                                         ++option) {
-                                        const bool selected = static_cast<int>(option) == current;
-                                        if (ImGui::Selectable(field->enum_values[option].c_str(),
-                                                              selected) &&
-                                            !selected) {
-                                            stage.params[field->key] = static_cast<int>(option);
-                                            markChanged();
-                                        }
-                                    }
-                                    ImGui::EndCombo();
-                                }
-                                ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
-                                if (ui::dangerSmallButton("Clear")) {
-                                    stage.params.erase(field->key);
-                                    markChanged();
-                                }
+                        } else {
+                            const nlohmann::ordered_json &stored = stage.params[field->key];
+                            bool value = stored.is_boolean()
+                                             ? stored.get<bool>()
+                                             : (stored.is_number() && stored.get<double>() != 0.0);
+                            if (ImGui::Checkbox(label.c_str(), &value)) {
+                                stage.params[field->key] = value;
+                                markChanged();
                             }
-                        } else if (field->kind == FieldKind::Number) {
-                            if (!present) {
-                                ImGui::TextDisabled("%s: default", label.c_str());
-                                ImGui::SameLine();
-                                if (ImGui::SmallButton("Override")) {
-                                    stage.params[field->key] =
-                                        std::clamp(0.0, field->min, field->max);
-                                    markChanged();
-                                }
-                            } else if (stage.params[field->key].is_number()) {
-                                double value = stage.params[field->key].get<double>();
-                                if (utils::inputDouble(label, value, 0.1, 1.0, "%.6g", field->min,
-                                                       field->max)) {
-                                    stage.params[field->key] = value;
-                                    markChanged();
-                                }
-                                ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
-                                if (ui::dangerSmallButton("Clear")) {
-                                    stage.params.erase(field->key);
-                                    markChanged();
-                                }
+                            ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
+                            if (ui::dangerSmallButton("Clear")) {
+                                stage.params.erase(field->key);
+                                markChanged();
                             }
                         }
-                        ImGui::PopID();
+                    } else if (field->kind == FieldKind::Enum) {
+                        if (!present) {
+                            ImGui::TextDisabled("%s: default", label.c_str());
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton("Override")) {
+                                stage.params[field->key] = 0;
+                                markChanged();
+                            }
+                        } else {
+                            int current =
+                                stage.params[field->key].is_number()
+                                    ? static_cast<int>(stage.params[field->key].get<double>())
+                                    : 0;
+                            const char *preview =
+                                current >= 0 && static_cast<std::size_t>(current) <
+                                                    field->enum_values.size()
+                                    ? field->enum_values[static_cast<std::size_t>(current)].c_str()
+                                    : "(index)";
+                            ImGui::SetNextItemWidth(160.0f);
+                            if (ImGui::BeginCombo(label.c_str(), preview)) {
+                                for (std::size_t option = 0; option < field->enum_values.size();
+                                     ++option) {
+                                    const bool selected = static_cast<int>(option) == current;
+                                    if (ImGui::Selectable(field->enum_values[option].c_str(),
+                                                          selected) &&
+                                        !selected) {
+                                        stage.params[field->key] = static_cast<int>(option);
+                                        markChanged();
+                                    }
+                                }
+                                ImGui::EndCombo();
+                            }
+                            ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
+                            if (ui::dangerSmallButton("Clear")) {
+                                stage.params.erase(field->key);
+                                markChanged();
+                            }
+                        }
+                    } else if (field->kind == FieldKind::Number) {
+                        if (!present) {
+                            ImGui::TextDisabled("%s: default", label.c_str());
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton("Override")) {
+                                stage.params[field->key] = std::clamp(0.0, field->min, field->max);
+                                markChanged();
+                            }
+                        } else if (stage.params[field->key].is_number()) {
+                            double value = stage.params[field->key].get<double>();
+                            if (utils::inputDouble(label, value, 0.1, 1.0, "%.6g", field->min,
+                                                   field->max)) {
+                                stage.params[field->key] = value;
+                                markChanged();
+                            }
+                            ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
+                            if (ui::dangerSmallButton("Clear")) {
+                                stage.params.erase(field->key);
+                                markChanged();
+                            }
+                        }
                     }
+                    ImGui::PopID();
+                }
+                if (show_unknown) {
                     std::vector<std::string> unknown;
                     for (auto it = stage.params.begin(); it != stage.params.end(); ++it) {
                         if (!findField(stage.type, it.key()))
