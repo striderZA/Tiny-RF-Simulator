@@ -98,6 +98,7 @@ std::vector<SweepPointResponse> readSweepResponse(const std::vector<double> &fre
         const double f = frequencies_Hz[i];
         if (const auto tone = lowestNear(tones, f)) {
             out[i].tone_dBm = response.tones[*tone].power_dBm;
+            out[i].tone_phase_deg = response.tones[*tone].phase_deg;
             out[i].tone_out_of_band = response.tones[*tone].out_of_band;
         }
         if (const auto bin = lowestNear(bins, f)) {

@@ -30,6 +30,8 @@ Sweep and point edits mark the project dirty and are one undo step, labelled **S
 
 The plot **Gain / Noise Figure vs Frequency** shows two traces: **Gain (dB)** and **Noise Figure (dB)**. The axes reframe to the current data every frame. Below the plot, **Avg Gain** and **Avg NF** show the mean of the finite points over the sweep, or **no data** when no point produced a value.
 
+A **Group delay** plot below the averages shows the derivative of the unwrapped response phase, `τ(f) = −(1/360)·dφ/df`, in seconds. A known delay line therefore reads its own delay across the sweep; a point with no measured tone has no group delay.
+
 Gain at a point is the response tone at that frequency minus the stimulus power; a point more than 100 dB down is treated as no data. Noise figure is the output noise referred back to the input against thermal noise (kT at 290 K) through the measured gain.
 
 Points with no data are absent from the traces and skipped by the averages. The panel shows no per-point reason. No data happens when:
