@@ -1,6 +1,7 @@
 #pragma once
 
 #include "frequency_plan.h"
+#include "phase_noise_mixing.h"
 
 #include <functional>
 #include <string>
@@ -24,6 +25,9 @@ class FrequencyPlanWidget {
         frequency_plan::ConversionSide side2 = frequency_plan::ConversionSide::LowSide;
         double if2_center_Hz = 100e6;
         double if2_bandwidth_Hz = 10e6;
+        // The phase-noise section's mask, blockers, and offset bands. The panel drives its
+        // carrier from the LO and its reciprocal-mixing bandwidth from the IF bandwidth.
+        phase_noise::PhaseNoiseInputs phase_noise = phase_noise::defaultPhaseNoiseInputs();
     };
 
     FrequencyPlanWidget() = default;
@@ -43,13 +47,16 @@ class FrequencyPlanWidget {
     // Test seams: the analyses produced by the last draw().
     const frequency_plan::ConversionAnalysis &analysis() const { return m_analysis; }
     const frequency_plan::ChainAnalysis &chainAnalysis() const { return m_chain_analysis; }
+    const phase_noise::PhaseNoiseResult &phaseNoiseResult() const { return m_phase_noise_result; }
 
   private:
     frequency_plan::ConversionPlan firstConversion() const;
     frequency_plan::ConversionPlan secondConversion() const;
     void recompute();
+    void drawPhaseNoiseSection();
 
     Inputs m_inputs;
     frequency_plan::ConversionAnalysis m_analysis;
     frequency_plan::ChainAnalysis m_chain_analysis;
+    phase_noise::PhaseNoiseResult m_phase_noise_result;
 };
