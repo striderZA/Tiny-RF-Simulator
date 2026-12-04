@@ -1,0 +1,107 @@
+#include "filter_library_export.h"
+
+#include "component_library.h"
+
+#include <nlohmann/json.hpp>
+
+#include <fstream>
+#include <system_error>
+
+namespace filter_library_export {
+namespace {
+
+namespace fs = std::filesystem;
+
+} // namespace
+
+FilterLibraryExportResult exportFilterToLibrary(const FilterLibraryExportRequest &request) {
+    FilterLibraryExportResult result;
+
+    if (!request.design.valid) {
+        result.error =
+            request.design.error.empty() ? "The filter design is not valid." : request.design.error;
+        return result;
+    }
+    if (request.part_number.find_first_not_of(" \t\r\n") == std::string::npos) {
+        result.error = "Enter a part number before exporting.";
+        return result;
+    }
+    if (request.library_root.empty()) {
+        result.error = "No project library root is available.";
+        return result;
+    }
+
+    const std::string part_segment = sanitizePathSegment(request.part_number, "filter");
+    const std::string manufacturer_segment = sanitizePathSegment(request.manufacturer, "unknown");
+    const fs::path directory = request.library_root / "filters" / manufacturer_segment;
+    const fs::path definition_path = directory / (part_segment + ".json");
+    const fs::path data_path = directory / (part_segment + ".s2p");
+
+    std::error_code ec;
+    if (fs::exists(definition_path, ec) || fs::exists(data_path, ec)) {
+        result.error =
+            "A filter part named '" + part_segment + "' already exists in the project library.";
+        return result;
+    }
+
+    fs::create_directories(directory, ec);
+    if (ec) {
+        result.error = "Could not create the library directory: " + ec.message();
+        return result;
+    }
+
+    const double stop_Hz = request.stop_Hz > 0.0 ? request.stop_Hz : 3.0 * request.design.cutoff_Hz;
+    const std::string s2p =
+        filter_synthesis::touchstoneS2P(request.design, stop_Hz, request.points);
+    if (s2p.empty()) {
+        result.error = "The S2P export could not be generated.";
+        return result;
+    }
+
+    {
+        std::ofstream out(data_path, std::ios::binary);
+        out << s2p;
+        if (!out.good()) {
+            out.close();
+            fs::remove(data_path, ec);
+            result.error = "Could not write " + data_path.string();
+            return result;
+        }
+    }
+
+    nlohmann::json definition;
+    definition["schema_version"] = 1;
+    definition["type"] = "filter";
+    definition["part_number"] = request.part_number;
+    definition["manufacturer"] = request.manufacturer;
+    definition["description"] = request.description;
+    definition["parameters"] = {{"filter_type", "LPF"},
+                                {"fc_low_Hz", request.design.cutoff_Hz},
+                                {"fc_high_Hz", request.design.cutoff_Hz}};
+    definition["data_files"] = nlohmann::json::array(
+        {{{"type", "s_parameters"}, {"path", data_path.filename().string()}}});
+    definition["notes"] = std::string("Synthesized ") +
+                          filter_synthesis::familyName(request.design.family) + " lowpass, order " +
+                          std::to_string(request.design.order) + ", cutoff " +
+                          std::to_string(request.design.cutoff_Hz) + " Hz, " +
+                          std::to_string(request.design.impedance_ohm) + " ohm.";
+
+    {
+        std::ofstream out(definition_path, std::ios::binary);
+        out << definition.dump(2) << "\n";
+        if (!out.good()) {
+            out.close();
+            fs::remove(definition_path, ec);
+            fs::remove(data_path, ec);
+            result.error = "Could not write " + definition_path.string();
+            return result;
+        }
+    }
+
+    result.ok = true;
+    result.definition_path = definition_path;
+    result.data_path = data_path;
+    return result;
+}
+
+} // namespace filter_library_export

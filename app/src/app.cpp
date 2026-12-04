@@ -372,6 +372,7 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     m_na_widget = std::make_unique<NetworkAnalyzerWidget>(m_na_engine, m_circuit_runtime.graph());
     m_sparam_viewer_widget = std::make_unique<SParameterViewerWidget>(m_sparam_viewer_model);
     m_frequency_plan_widget = std::make_unique<FrequencyPlanWidget>();
+    m_filter_synthesis_widget = std::make_unique<FilterSynthesisWidget>();
     m_receiver_requirements_widget = std::make_unique<ReceiverRequirementsWidget>();
     m_receiver_requirements_widget->onChange = [this]() {
         markDirty();
@@ -655,6 +656,7 @@ void RfSimulatorApp::load_window_states() {
     m_show_receiver_requirements = m_state.loadBool("WindowState", "ReceiverRequirements", false);
     m_show_rf_budget = m_state.loadBool("WindowState", "RfBudget", false);
     m_show_frequency_planner = m_state.loadBool("WindowState", "FrequencyPlanner", false);
+    m_show_filter_designer = m_state.loadBool("WindowState", "FilterDesigner", false);
     m_show_calculator = m_state.loadBool("WindowState", "FilterCalculator", false);
     m_show_test_flow = m_state.loadBool("WindowState", "TestFlow", false);
     m_show_agent = m_state.loadBool("WindowState", "Agent", false);
@@ -1792,6 +1794,33 @@ void RfSimulatorApp::exportFrequencyPlanDialog() {
                                            });
 }
 
+bool RfSimulatorApp::exportFilterDesignerToLibrary(const filter_synthesis::Design &design,
+                                                   const std::string &part_number,
+                                                   const std::string &manufacturer,
+                                                   const std::string &description,
+                                                   std::string &error) {
+    namespace fs = std::filesystem;
+    fs::path project_root = m_current_project_path.empty()
+                                ? fs::current_path()
+                                : fs::path(m_current_project_path).parent_path();
+    if (project_root.empty())
+        project_root = fs::current_path();
+
+    filter_library_export::FilterLibraryExportRequest request;
+    request.design = design;
+    request.part_number = part_number;
+    request.manufacturer = manufacturer;
+    request.description = description;
+    request.library_root = project_root / "rf-sim-libraries";
+    const auto result = filter_library_export::exportFilterToLibrary(request);
+    if (!result.ok) {
+        error = result.error;
+        return false;
+    }
+    refreshExtensions();
+    return true;
+}
+
 bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &error) {
     refreshRfBudgetEvaluation();
     design_report::Inputs inputs;
@@ -2445,6 +2474,7 @@ constexpr const char *kUtilityViewTitles[] = {
     "Extensions",
     "S-Parameter Viewer",
     "Frequency Planner",
+    "Filter Designer",
 };
 constexpr char kUtilitySpaceTitle[] = "Utility Space";
 constexpr char kUtilityDockSpaceId[] = "UtilityDockSpace";
@@ -2703,6 +2733,7 @@ void RfSimulatorApp::draw_ui() {
             utility_view_item("Receiver Requirements", m_show_receiver_requirements);
             utility_view_item("RF Budget", m_show_rf_budget);
             utility_view_item("Frequency Planner", m_show_frequency_planner);
+            utility_view_item("Filter Designer", m_show_filter_designer);
             utility_view_item("Filter Calculator", m_show_calculator);
             utility_view_item("Test Flow", m_show_test_flow);
             utility_view_item("S-Parameter Viewer", m_show_sparam_viewer);
@@ -3193,6 +3224,17 @@ void RfSimulatorApp::draw_ui() {
                                       [this]() { exportFrequencyPlanDialog(); });
     }
 
+    if (utility_views_visible && m_show_filter_designer) {
+        m_filter_synthesis_widget->draw(
+            "Filter Designer", &m_show_filter_designer,
+            [this](const filter_synthesis::Design &design, const std::string &part_number,
+                   const std::string &manufacturer, const std::string &description,
+                   std::string &error) {
+                return exportFilterDesignerToLibrary(design, part_number, manufacturer, description,
+                                                     error);
+            });
+    }
+
     if (m_show_power_meter)
         m_power_meter_widget->draw("Power Meter", &m_show_power_meter);
 
@@ -3274,6 +3316,7 @@ RfSimulatorApp::~RfSimulatorApp() {
     m_state.saveBool("WindowState", "ReceiverRequirements", m_show_receiver_requirements);
     m_state.saveBool("WindowState", "RfBudget", m_show_rf_budget);
     m_state.saveBool("WindowState", "FrequencyPlanner", m_show_frequency_planner);
+    m_state.saveBool("WindowState", "FilterDesigner", m_show_filter_designer);
     m_state.saveBool("WindowState", "Properties", m_show_properties);
     m_pfb_views.saveVisibility(m_circuit_runtime.components(), m_state);
     m_state.saveBool("WindowState", "NodeEditor", m_show_node_editor);
