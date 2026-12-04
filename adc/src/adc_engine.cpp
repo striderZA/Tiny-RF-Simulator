@@ -206,9 +206,14 @@ void AdcEngine::update(double /*dt*/) {
             fs_power_W * dbToLinear(-(6.02 * effective_bits + 1.76)) / (m_fs_Hz / 2.0);
     }
     const double jitter_nsd_W_per_Hz = jitter_noise_W / (m_fs_Hz / 2.0);
+    // The sampler quantizes a real voltage and its aperture error is a real mechanism, so
+    // their one-sided density is halved into each complex output bin regardless of the
+    // input domain. Only input-referred noise and the configured NSD follow the domain.
+    constexpr double sampler_noise_scale = 0.5;
     out.noise_W.assign(N, 0.0);
-    out.noise_added_W.assign(N, (nsd_W_per_Hz + quantization_nsd_W_per_Hz + jitter_nsd_W_per_Hz) *
-                                    real_input_noise_scale);
+    out.noise_added_W.assign(N, nsd_W_per_Hz * real_input_noise_scale +
+                                    (quantization_nsd_W_per_Hz + jitter_nsd_W_per_Hz) *
+                                        sampler_noise_scale);
     out.noise_total_W.resize(N, 0.0);
     out.phase_deg.assign(N, 0.0);
 

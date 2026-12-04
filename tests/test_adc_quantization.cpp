@@ -89,6 +89,35 @@ TEST_CASE("ADC quantization noise gives the ideal 6.02N + 1.76 dB SNR", "[adc][n
     REQUIRE(adc.effectiveBits() == Approx(10.0));
 }
 
+TEST_CASE("ADC sampler noise is domain-independent for complex input", "[adc][nonideality]") {
+    NodeGraphEngine graph;
+    AdcEngine adc(61, graph);
+    adc.setFs_Hz(kFs);
+    adc.setDecimation(1);
+    adc.setNcoFsFraction(0.0);
+    adc.setFullScale_dBm(0.0);
+    adc.setBits(12);
+    adc.setEnob(0.0);
+    adc.setApertureJitter_fs(0.0);
+    adc.setSfdr_dBc(0.0);
+    adc.setNsd_dBm_per_Hz(-300.0);
+
+    Spectrum in = makeQuietInput(101, 0.0, kFs / 2.0);
+    in.is_complex_baseband = true;
+    in.tones.push_back({100e6, 0.0, 0.0}); // one complex tone, not conjugate-expanded
+
+    adc.node().inputs[0] = &in;
+    adc.update(0.0);
+
+    const auto &out = adc.node().outputs[0];
+    // A complex input tone keeps its full power in one output tone. Sampler noise is a real
+    // mechanism, so its density is halved independently of the input domain and the SNR is
+    // the same 6.02*ENOB + 1.76 dB.
+    const double snr_dB = 10.0 * std::log10(toneWatts(out) / integratedNoiseWatts(out));
+    REQUIRE(out.tones.size() == 1);
+    REQUIRE(snr_dB == Approx(6.02 * 12.0 + 1.76).margin(0.05));
+}
+
 TEST_CASE("ADC aperture jitter SNR falls 6.02 dB per input-frequency doubling",
           "[adc][nonideality][jitter]") {
     constexpr double Fs = 4e9;
