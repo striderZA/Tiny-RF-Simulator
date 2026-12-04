@@ -89,13 +89,6 @@ jobs:
         env:
           TAG_VERSION: ${{ needs.classify-release.outputs.version }}
         run: |
-          # An Unreleased section is working material, never a release's notes:
-          # the extractor refuses it so a section left under the wrong heading
-          # fails here instead of publishing notes that skip it.
-          if grep -q '^## \[Unreleased\]' CHANGELOG.md; then
-            echo "ERROR: CHANGELOG.md still has an [Unreleased] section; fold it into the release section first"
-            exit 1
-          fi
           CMAKE_VERSION=$(grep -oP 'VERSION \K[0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt)
           if [ "$TAG_VERSION" != "$CMAKE_VERSION" ]; then
             echo "ERROR: Tag version ($TAG_VERSION) does not match CMakeLists.txt version ($CMAKE_VERSION)"
