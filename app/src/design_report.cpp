@@ -1,0 +1,1136 @@
+#include "design_report.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace design_report {
+namespace {
+
+constexpr const char *kDocumentTitle = "Design Review Report";
+
+std::string formatValue(double value, int decimals = 2) {
+    char text[48];
+    std::snprintf(text, sizeof(text), "%.*f", decimals, value);
+    return text;
+}
+
+// Three decimals with trailing zeros trimmed to two, as the views print dB.
+std::string formatDb(double value) {
+    std::string text = formatValue(value, 3);
+    const std::size_t dot = text.find('.');
+    if (dot == std::string::npos)
+        return text;
+    std::size_t end = text.size();
+    while (end > dot + 3 && text[end - 1] == '0')
+        --end;
+    text.erase(end);
+    return text;
+}
+
+// "250 Hz", "30 kHz", "30 MHz", "1.2 GHz": four significant digits.
+std::string formatFrequency(double hz) {
+    char text[48];
+    const double magnitude = std::abs(hz);
+    if (magnitude >= 1.0e9)
+        std::snprintf(text, sizeof(text), "%.4g GHz", hz / 1.0e9);
+    else if (magnitude >= 1.0e6)
+        std::snprintf(text, sizeof(text), "%.4g MHz", hz / 1.0e6);
+    else if (magnitude >= 1.0e3)
+        std::snprintf(text, sizeof(text), "%.4g kHz", hz / 1.0e3);
+    else
+        std::snprintf(text, sizeof(text), "%.4g Hz", hz);
+    return text;
+}
+
+std::string rangeText(double low, double high) {
+    if (low == high)
+        return formatDb(low);
+    std::string low_text = formatDb(low);
+    std::string high_text = formatDb(high);
+    if (low_text == high_text) {
+        low_text = formatValue(low, 6);
+        high_text = formatValue(high, 6);
+    }
+    return low_text + " to " + high_text;
+}
+
+const char *requirementStatusText(ReceiverRequirementStatus status) {
+    switch (status) {
+    case ReceiverRequirementStatus::NotConfigured:
+        return "Not configured";
+    case ReceiverRequirementStatus::InvalidConfiguration:
+        return "Invalid configuration";
+    case ReceiverRequirementStatus::Incomplete:
+        return "Incomplete";
+    case ReceiverRequirementStatus::Pass:
+        return "Pass";
+    case ReceiverRequirementStatus::Fail:
+        return "Fail";
+    }
+    return "Incomplete";
+}
+
+const char *statusClass(ReceiverRequirementStatus status) {
+    switch (status) {
+    case ReceiverRequirementStatus::Pass:
+        return "pass";
+    case ReceiverRequirementStatus::Fail:
+        return "fail";
+    case ReceiverRequirementStatus::NotConfigured:
+    case ReceiverRequirementStatus::InvalidConfiguration:
+        return "neutral";
+    case ReceiverRequirementStatus::Incomplete:
+        return "incomplete";
+    }
+    return "neutral";
+}
+
+std::string statusBadge(ReceiverRequirementStatus status) {
+    return "<span class=\"status " + std::string(statusClass(status)) + "\">" +
+           htmlEscape(requirementStatusText(status)) + "</span>";
+}
+
+const char *budgetStatusText(RfBudgetModeStatus status) {
+    switch (status) {
+    case RfBudgetModeStatus::Budgeted:
+        return "Budgeted";
+    case RfBudgetModeStatus::NotBudgeted:
+        return "Not budgeted";
+    case RfBudgetModeStatus::NotConfigured:
+        return "Not configured";
+    }
+    return "Not configured";
+}
+
+std::string unavailableText(const std::string &reason) {
+    if (reason.empty())
+        return "unavailable";
+    return "unavailable (" + reason + ")";
+}
+
+std::string reasonFor(const RfBudgetSeries &series, const RfBudgetReasonTable &reasons,
+                      std::size_t index) {
+    if (index >= series.reasons.size())
+        return std::string();
+    return reasons.at(series.reasons[index]);
+}
+
+// The first non-empty reason among the in-band points, so a wholly unavailable
+// range still says why.
+std::string firstReason(const RfBudgetSeries &series, const RfBudgetReasonTable &reasons,
+                        const std::vector<double> &frequencies, double low_Hz, double high_Hz) {
+    const std::size_t count = std::min(series.values.size(), frequencies.size());
+    for (std::size_t index = 0; index < count; ++index) {
+        const double frequency = frequencies[index];
+        if (!std::isfinite(frequency) || frequency < low_Hz || frequency > high_Hz)
+            continue;
+        const std::string reason = reasonFor(series, reasons, index);
+        if (!reason.empty())
+            return reason;
+    }
+    return std::string();
+}
+
+// The finite in-band range of one series, or "unavailable" with the reason.
+// NaN and +/-inf are not published readouts.
+std::string seriesRangeText(const RfBudgetSeries &series, const RfBudgetReasonTable &reasons,
+                            const std::vector<double> &frequencies, double low_Hz, double high_Hz) {
+    bool any = false;
+    double low = 0.0;
+    double high = 0.0;
+    const std::size_t count = std::min(series.values.size(), frequencies.size());
+    for (std::size_t index = 0; index < count; ++index) {
+        const double frequency = frequencies[index];
+        if (!std::isfinite(frequency) || frequency < low_Hz || frequency > high_Hz)
+            continue;
+        const double value = series.values[index];
+        if (!std::isfinite(value))
+            continue;
+        if (!any) {
+            low = high = value;
+            any = true;
+            continue;
+        }
+        low = std::min(low, value);
+        high = std::max(high, value);
+    }
+    if (!any)
+        return unavailableText(firstReason(series, reasons, frequencies, low_Hz, high_Hz));
+    return rangeText(low, high);
+}
+
+std::string observedText(const ReceiverMetricEvaluation &metric, const char *unit) {
+    if (!metric.observed_min || !metric.observed_max)
+        return "-";
+    return rangeText(*metric.observed_min, *metric.observed_max) + " " + unit;
+}
+
+std::string limitRange(const std::optional<double> &low, const std::optional<double> &high,
+                       const char *unit) {
+    if (low && high)
+        return "min " + formatDb(*low) + " " + unit + ", max " + formatDb(*high) + " " + unit;
+    if (high)
+        return "max " + formatDb(*high) + " " + unit;
+    if (low)
+        return "min " + formatDb(*low) + " " + unit;
+    return "-";
+}
+
+const ReceiverRequirementsConfig *configForMode(const Inputs &inputs, std::uint32_t mode_id) {
+    if (!inputs.requirements)
+        return nullptr;
+    for (const ReceiverRequirementsMode &mode : inputs.requirements->modes) {
+        if (mode.id == mode_id)
+            return mode.config ? &*mode.config : nullptr;
+    }
+    return nullptr;
+}
+
+std::string modeConditions(const ReceiverRequirementsConfig &config) {
+    std::string text = "Band " + formatFrequency(config.band_start_Hz) + " to " +
+                       formatFrequency(config.band_stop_Hz) + ". ";
+    if (config.measurement_conditions.input_level_dBm)
+        text +=
+            "Input level " + formatDb(*config.measurement_conditions.input_level_dBm) + " dBm. ";
+    else
+        text += "Input level not set. ";
+    if (config.snr)
+        text += "SNR bandwidth " + formatFrequency(config.snr->bandwidth_Hz) + ".";
+    return text;
+}
+
+void appendMetricRow(std::ostringstream &out, const char *name, const std::string &limit,
+                     const std::string &observed, ReceiverRequirementStatus status) {
+    out << "<tr><td>" << htmlEscape(name) << "</td><td>" << htmlEscape(limit) << "</td><td>"
+        << htmlEscape(observed) << "</td><td>" << statusBadge(status) << "</td></tr>\n";
+}
+
+// The configured metric rows shared by the requirements matrix and a budget
+// cascade verdict. Returns false when the config asks for nothing.
+bool appendConfiguredMetricRows(std::ostringstream &out, const ReceiverRequirementsConfig &config,
+                                const ReceiverRequirementsEvaluation &evaluation) {
+    bool any = false;
+    if (config.gain) {
+        any = true;
+        appendMetricRow(out, "Gain",
+                        limitRange(config.gain->minimum_dB, config.gain->maximum_dB, "dB"),
+                        observedText(evaluation.gain, "dB"), evaluation.gain.status);
+    }
+    if (config.nf_max_dB) {
+        any = true;
+        appendMetricRow(out, "Noise figure", "max " + formatDb(*config.nf_max_dB) + " dB",
+                        observedText(evaluation.noise_figure, "dB"),
+                        evaluation.noise_figure.status);
+    }
+    if (config.output_power) {
+        any = true;
+        appendMetricRow(
+            out, "Output power",
+            limitRange(config.output_power->minimum_dBm, config.output_power->maximum_dBm, "dBm"),
+            observedText(evaluation.output_power, "dBm"), evaluation.output_power.status);
+    }
+    if (config.iip3_min_dBm) {
+        any = true;
+        appendMetricRow(out, "IIP3", "min " + formatDb(*config.iip3_min_dBm) + " dBm",
+                        observedText(evaluation.iip3, "dBm"), evaluation.iip3.status);
+    }
+    if (config.snr) {
+        any = true;
+        appendMetricRow(out, "SNR",
+                        "min " + formatDb(config.snr->minimum_dB) + " dB at " +
+                            formatFrequency(config.snr->bandwidth_Hz),
+                        observedText(evaluation.snr, "dB"), evaluation.snr.status);
+    }
+    if (!config.oob_suppression.empty()) {
+        any = true;
+        std::string limit =
+            "min " + formatDb(config.oob_suppression.front().min_dB) + " dB below the in-band gain";
+        if (config.oob_suppression.size() > 1)
+            limit += " (" + std::to_string(config.oob_suppression.size()) + " points)";
+        appendMetricRow(out, "Out-of-band suppression", limit,
+                        observedText(evaluation.oob_suppression, "dB"),
+                        evaluation.oob_suppression.status);
+    }
+    return any;
+}
+
+void appendTableHead(std::ostringstream &out, const std::vector<std::string> &columns) {
+    out << "<thead><tr>";
+    for (const std::string &column : columns)
+        out << "<th>" << htmlEscape(column) << "</th>";
+    out << "</tr></thead>\n";
+}
+
+int statusRank(ReceiverRequirementStatus status) {
+    switch (status) {
+    case ReceiverRequirementStatus::Fail:
+        return 5;
+    case ReceiverRequirementStatus::InvalidConfiguration:
+        return 4;
+    case ReceiverRequirementStatus::Incomplete:
+        return 3;
+    case ReceiverRequirementStatus::Pass:
+        return 2;
+    case ReceiverRequirementStatus::NotConfigured:
+        return 1;
+    }
+    return 0;
+}
+
+ReceiverRequirementStatus worseStatus(ReceiverRequirementStatus left,
+                                      ReceiverRequirementStatus right) {
+    return statusRank(left) >= statusRank(right) ? left : right;
+}
+
+void mergeMetric(ReceiverMetricEvaluation &target, const ReceiverMetricEvaluation &source) {
+    target.status = worseStatus(target.status, source.status);
+    if (source.observed_min)
+        target.observed_min = target.observed_min
+                                  ? std::min(*target.observed_min, *source.observed_min)
+                                  : source.observed_min;
+    if (source.observed_max)
+        target.observed_max = target.observed_max
+                                  ? std::max(*target.observed_max, *source.observed_max)
+                                  : source.observed_max;
+}
+
+// A mode can reach several outputs with different verdicts. The compliance
+// matrix reports the worst status and the union of the observed ranges, so a
+// passing first output cannot hide a failing later one.
+ReceiverRequirementsEvaluation aggregateVerdict(const RfBudgetModeResult &mode) {
+    ReceiverRequirementsEvaluation result;
+    // No reached output means nothing was judged; the default Incomplete
+    // evaluation says that, while NotConfigured would claim no limits exist.
+    if (mode.cascades.empty())
+        return result;
+    // A default metric reads Incomplete, which outranks Pass. Start every
+    // metric at NotConfigured so a mode whose outputs all pass aggregates to
+    // Pass instead of Incomplete.
+    result.gain.status = ReceiverRequirementStatus::NotConfigured;
+    result.noise_figure.status = ReceiverRequirementStatus::NotConfigured;
+    result.output_power.status = ReceiverRequirementStatus::NotConfigured;
+    result.iip3.status = ReceiverRequirementStatus::NotConfigured;
+    result.snr.status = ReceiverRequirementStatus::NotConfigured;
+    result.oob_suppression.status = ReceiverRequirementStatus::NotConfigured;
+    result.overall = ReceiverRequirementStatus::NotConfigured;
+    for (const RfBudgetCascade &cascade : mode.cascades) {
+        const ReceiverRequirementsEvaluation &verdict = cascade.verdict;
+        mergeMetric(result.gain, verdict.gain);
+        mergeMetric(result.noise_figure, verdict.noise_figure);
+        mergeMetric(result.output_power, verdict.output_power);
+        mergeMetric(result.iip3, verdict.iip3);
+        mergeMetric(result.snr, verdict.snr);
+        mergeMetric(result.oob_suppression, verdict.oob_suppression);
+        result.snr_measured = result.snr_measured || verdict.snr_measured;
+        result.overall = worseStatus(result.overall, verdict.overall);
+    }
+    return result;
+}
+
+void appendRequirementsSection(std::ostringstream &out, const Inputs &inputs) {
+    out << "<section id=\"requirements\">\n<h2>Receiver requirements</h2>\n";
+    if (!inputs.requirements || inputs.requirements->modes.empty()) {
+        out << "<p class=\"empty\">No receiver requirements are configured.</p>\n</section>\n";
+        return;
+    }
+    if (!inputs.requirements->invalid_reason.empty()) {
+        out << "<p class=\"failure\">" << htmlEscape(inputs.requirements->invalid_reason)
+            << "</p>\n</section>\n";
+        return;
+    }
+    for (const ReceiverRequirementsMode &mode : inputs.requirements->modes) {
+        out << "<h3>" << htmlEscape(mode.name) << " ";
+        const RfBudgetModeResult *budget =
+            inputs.evaluation ? findRfBudgetModeResult(*inputs.evaluation, mode.id) : nullptr;
+        const ReceiverRequirementsEvaluation evaluation =
+            budget ? aggregateVerdict(*budget) : ReceiverRequirementsEvaluation{};
+        if (budget)
+            out << statusBadge(evaluation.overall);
+        out << "</h3>\n";
+        if (!mode.config) {
+            out << "<p class=\"empty\">Not configured.</p>\n";
+            continue;
+        }
+        out << "<p class=\"config\">" << htmlEscape(modeConditions(*mode.config)) << "</p>\n";
+
+        out << "<table>\n";
+        appendTableHead(out, {"Metric", "Limit", "Observed", "Verdict"});
+        out << "<tbody>\n";
+        const bool any = appendConfiguredMetricRows(out, *mode.config, evaluation);
+        if (!any)
+            out << "<tr><td colspan=\"4\" class=\"empty\">No limits configured.</td></tr>\n";
+        out << "<tr class=\"overall\"><td>Overall</td><td>-</td><td>-</td><td>"
+            << statusBadge(evaluation.overall) << "</td></tr>\n";
+        out << "</tbody>\n</table>\n";
+
+        if (budget) {
+            bool any_point = false;
+            for (const RfBudgetCascade &cascade : budget->cascades) {
+                for (const ReceiverOOBSuppressionEvaluation &point : cascade.verdict.oob_points) {
+                    if (!any_point) {
+                        out << "<ul class=\"points\">\n";
+                        any_point = true;
+                    }
+                    out << "<li>Output " << htmlEscape(cascade.output) << " at "
+                        << htmlEscape(formatFrequency(point.frequency_Hz)) << ": suppression "
+                        << htmlEscape(point.suppression_dB ? formatDb(*point.suppression_dB) + " dB"
+                                                           : "unavailable")
+                        << " (minimum " << htmlEscape(formatDb(point.min_dB)) << " dB) "
+                        << statusBadge(point.status) << "</li>\n";
+                }
+            }
+            if (any_point)
+                out << "</ul>\n";
+        }
+    }
+    out << "</section>\n";
+}
+
+void appendVerdictTable(std::ostringstream &out, const ReceiverRequirementsConfig &config,
+                        const ReceiverRequirementsEvaluation &evaluation) {
+    out << "<table>\n";
+    appendTableHead(out, {"Metric", "Limit", "Observed", "Verdict"});
+    out << "<tbody>\n";
+    appendConfiguredMetricRows(out, config, evaluation);
+    out << "<tr class=\"overall\"><td>Overall</td><td>-</td><td>-</td><td>"
+        << statusBadge(evaluation.overall) << "</td></tr>\n";
+    out << "</tbody>\n</table>\n";
+}
+
+void appendFiguresTable(std::ostringstream &out, const RfBudgetCascade &cascade,
+                        const ReceiverRequirementsConfig &config) {
+    const RfBudgetOutputFigures figures = summarizeRfBudgetFigures(cascade, config);
+    struct Row {
+        const char *name;
+        const char *unit;
+        const RfBudgetFigureRange *range;
+    };
+    const Row rows[] = {
+        {"Noise floor", "dBm", &figures.noise_floor_dBm},
+        {"MDS", "dBm", &figures.mds_dBm},
+        {"SFDR", "dB", &figures.sfdr_dB},
+        {"DR2", "dB", &figures.dr2_dB},
+        {"DR3", "dB", &figures.dr3_dB},
+        {"OIP3 out", "dBm", &figures.oip3_out_dBm},
+        {"P1dB out", "dBm", &figures.p1db_out_dBm},
+    };
+    out << "<table class=\"figures\">\n";
+    appendTableHead(out, {"Figure of merit", "Minimum", "Maximum"});
+    out << "<tbody>\n";
+    for (const Row &row : rows) {
+        const std::string unit = std::string(" ") + row.unit;
+        const std::string low =
+            row.range->minimum ? formatDb(*row.range->minimum) + unit : std::string("unavailable");
+        const std::string high =
+            row.range->maximum ? formatDb(*row.range->maximum) + unit : std::string("unavailable");
+        out << "<tr><td>" << htmlEscape(row.name) << "</td><td>" << htmlEscape(low) << "</td><td>"
+            << htmlEscape(high) << "</td></tr>\n";
+    }
+    out << "</tbody>\n</table>\n";
+}
+
+void appendStageTable(std::ostringstream &out, const RfBudgetCascade &cascade,
+                      const ReceiverRequirementsConfig &config,
+                      const RfBudgetReasonTable &reasons) {
+    const std::vector<std::string> columns = {"Stage",
+                                              "In",
+                                              "Out",
+                                              "Gain (dB)",
+                                              "NF (dB)",
+                                              "OIP3 (dBm)",
+                                              "Cum. gain (dB)",
+                                              "Cum. NF (dB)",
+                                              "IIP3 (dBm)",
+                                              "Level (dBm)",
+                                              "NF share (%)",
+                                              "P1dB headroom (dB)",
+                                              "MDS (dBm)",
+                                              "SFDR (dB)",
+                                              "DR2 (dB)",
+                                              "DR3 (dB)",
+                                              "OIP3 out (dBm)",
+                                              "P1dB out (dBm)"};
+    const auto cell = [&](const RfBudgetSeries &series) {
+        return seriesRangeText(series, reasons, cascade.frequencies_Hz, config.band_start_Hz,
+                               config.band_stop_Hz);
+    };
+    out << "<div class=\"scroll\"><table class=\"stages\">\n";
+    appendTableHead(out, columns);
+    out << "<tbody>\n";
+    for (const RfBudgetStageResult &stage : cascade.stages) {
+        out << "<tr><td>" << htmlEscape(stage.stage) << "</td><td>" << stage.input_port
+            << "</td><td>" << stage.output_port << "</td>";
+        const RfBudgetSeries *series[] = {&stage.gain_dB,          &stage.nf_dB,
+                                          &stage.oip3_dBm,         &stage.cumulative_gain_dB,
+                                          &stage.cumulative_nf_dB, &stage.cumulative_iip3_dBm,
+                                          &stage.level_dBm,        &stage.nf_share_percent,
+                                          &stage.p1db_headroom_dB, &stage.mds_dBm,
+                                          &stage.sfdr_dB,          &stage.dr2_dB,
+                                          &stage.dr3_dB,           &stage.oip3_out_dBm,
+                                          &stage.p1db_out_dBm};
+        for (const RfBudgetSeries *value : series)
+            out << "<td>" << htmlEscape(cell(*value)) << "</td>";
+        out << "</tr>\n";
+    }
+    out << "</tbody>\n</table></div>\n";
+}
+
+struct PlotSeries {
+    std::string label;
+    const RfBudgetSeries *series;
+    const char *color;
+};
+
+// A compact inline SVG line plot. Non-finite points break the line; a series
+// with no finite point is omitted. Labels are escaped by the caller's values.
+std::string svgPlot(const std::string &title, const std::vector<double> &frequencies,
+                    std::vector<PlotSeries> series, const char *y_unit, double low_Hz,
+                    double high_Hz) {
+    constexpr double kWidth = 760.0;
+    constexpr double kHeight = 260.0;
+    constexpr double kLeft = 64.0;
+    constexpr double kRight = 16.0;
+    constexpr double kTop = 34.0;
+    constexpr double kBottom = 36.0;
+    constexpr double kPlotWidth = kWidth - kLeft - kRight;
+    constexpr double kPlotHeight = kHeight - kTop - kBottom;
+
+    bool any_finite = false;
+    double x_min = 0.0;
+    double x_max = 0.0;
+    double y_min = 0.0;
+    double y_max = 0.0;
+    for (const PlotSeries &entry : series) {
+        const std::size_t count = std::min(entry.series->values.size(), frequencies.size());
+        for (std::size_t index = 0; index < count; ++index) {
+            const double x = frequencies[index];
+            const double y = entry.series->values[index];
+            if (!std::isfinite(x) || x < low_Hz || x > high_Hz || !std::isfinite(y))
+                continue;
+            if (!any_finite) {
+                x_min = x_max = x;
+                y_min = y_max = y;
+                any_finite = true;
+            } else {
+                x_min = std::min(x_min, x);
+                x_max = std::max(x_max, x);
+                y_min = std::min(y_min, y);
+                y_max = std::max(y_max, y);
+            }
+        }
+    }
+    std::ostringstream out;
+    out << "<figure class=\"plot\"><figcaption>" << htmlEscape(title) << "</figcaption>\n";
+    if (!any_finite) {
+        out << "<p class=\"empty\">No finite values to plot.</p></figure>\n";
+        return out.str();
+    }
+    if (x_max == x_min)
+        x_max = x_min + 1.0;
+    if (y_max == y_min) {
+        const double pad = std::max(std::abs(y_min) * 0.1, 1.0);
+        y_min -= pad;
+        y_max += pad;
+    } else {
+        const double pad = (y_max - y_min) * 0.05;
+        y_min -= pad;
+        y_max += pad;
+    }
+    const auto x_at = [&](double x) { return kLeft + (x - x_min) / (x_max - x_min) * kPlotWidth; };
+    const auto y_at = [&](double y) { return kTop + (y_max - y) / (y_max - y_min) * kPlotHeight; };
+
+    out << "<svg viewBox=\"0 0 " << kWidth << " " << kHeight << "\" role=\"img\" aria-label=\""
+        << htmlEscape(title) << "\">\n";
+    out << "<rect x=\"" << kLeft << "\" y=\"" << kTop << "\" width=\"" << kPlotWidth
+        << "\" height=\"" << kPlotHeight
+        << "\" fill=\"#ffffff\" stroke=\"#b9c3cd\" stroke-width=\"1\"/>\n";
+    for (int step = 0; step <= 4; ++step) {
+        const double fraction = static_cast<double>(step) / 4.0;
+        const double y = kTop + fraction * kPlotHeight;
+        const double value = y_max - fraction * (y_max - y_min);
+        out << "<line x1=\"" << kLeft << "\" y1=\"" << y << "\" x2=\"" << (kLeft + kPlotWidth)
+            << "\" y2=\"" << y << "\" stroke=\"#e5e9ed\" stroke-width=\"1\"/>\n";
+        out << "<text x=\"" << (kLeft - 6.0) << "\" y=\"" << (y + 4.0)
+            << "\" text-anchor=\"end\" font-size=\"10\" fill=\"#55616d\">"
+            << htmlEscape(formatValue(value, 1)) << "</text>\n";
+    }
+    for (int step = 0; step <= 2; ++step) {
+        const double fraction = static_cast<double>(step) / 2.0;
+        const double x = kLeft + fraction * kPlotWidth;
+        const double value = x_min + fraction * (x_max - x_min);
+        out << "<text x=\"" << x << "\" y=\"" << (kTop + kPlotHeight + 16.0)
+            << "\" text-anchor=\"middle\" font-size=\"10\" fill=\"#55616d\">"
+            << htmlEscape(formatFrequency(value)) << "</text>\n";
+    }
+    out << "<text x=\"" << (kLeft + kPlotWidth / 2.0) << "\" y=\"" << (kHeight - 4.0)
+        << "\" text-anchor=\"middle\" font-size=\"11\" fill=\"#33414e\">Frequency</text>\n";
+    out << "<text transform=\"translate(12 " << (kTop + kPlotHeight / 2.0)
+        << ") rotate(-90)\" text-anchor=\"middle\" font-size=\"11\" fill=\"#33414e\">"
+        << htmlEscape(y_unit) << "</text>\n";
+
+    double legend_y = kTop + 6.0;
+    for (const PlotSeries &entry : series) {
+        std::vector<std::string> segments;
+        std::string current;
+        const std::size_t count = std::min(entry.series->values.size(), frequencies.size());
+        for (std::size_t index = 0; index < count; ++index) {
+            const double x = frequencies[index];
+            const double y = entry.series->values[index];
+            if (!std::isfinite(x) || x < low_Hz || x > high_Hz || !std::isfinite(y)) {
+                if (!current.empty()) {
+                    segments.push_back(current);
+                    current.clear();
+                }
+                continue;
+            }
+            if (!current.empty())
+                current += " ";
+            current += formatValue(x_at(x), 2) + "," + formatValue(y_at(y), 2);
+        }
+        if (!current.empty())
+            segments.push_back(current);
+        if (segments.empty())
+            continue;
+        for (const std::string &points : segments) {
+            out << "<polyline points=\"" << points << "\" fill=\"none\" stroke=\"" << entry.color
+                << "\" stroke-width=\"2\" stroke-linejoin=\"round\"/>\n";
+        }
+        out << "<line x1=\"" << (kLeft + 10.0) << "\" y1=\"" << legend_y << "\" x2=\""
+            << (kLeft + 30.0) << "\" y2=\"" << legend_y << "\" stroke=\"" << entry.color
+            << "\" stroke-width=\"2\"/>\n";
+        out << "<text x=\"" << (kLeft + 35.0) << "\" y=\"" << (legend_y + 4.0)
+            << "\" font-size=\"11\" fill=\"#33414e\">" << htmlEscape(entry.label) << "</text>\n";
+        legend_y += 16.0;
+    }
+    out << "</svg>\n</figure>\n";
+    return out.str();
+}
+
+void appendPlots(std::ostringstream &out, const RfBudgetCascade &cascade,
+                 const ReceiverRequirementsConfig &config) {
+    if (cascade.stages.empty() || cascade.frequencies_Hz.empty())
+        return;
+    const RfBudgetStageResult &last = cascade.stages.back();
+    out << "<div class=\"plots\">\n";
+    out << svgPlot("Output gain and noise figure", cascade.frequencies_Hz,
+                   {{"Cumulative gain (dB)", &last.cumulative_gain_dB, "#1f6fb2"},
+                    {"Cumulative noise figure (dB)", &last.cumulative_nf_dB, "#c26a1b"}},
+                   "dB", config.band_start_Hz, config.band_stop_Hz);
+    out << svgPlot("Output level", cascade.frequencies_Hz,
+                   {{"Level (dBm)", &last.level_dBm, "#2f8f5b"}}, "dBm", config.band_start_Hz,
+                   config.band_stop_Hz);
+    out << "</div>\n";
+}
+
+void appendBudgetSection(std::ostringstream &out, const Inputs &inputs) {
+    out << "<section id=\"budget\">\n<h2>RF budget</h2>\n";
+    if (!inputs.evaluation) {
+        out << "<p class=\"empty\">No RF budget evaluation is available.</p>\n</section>\n";
+        return;
+    }
+    if (!inputs.evaluation->not_evaluated_reason.empty()) {
+        out << "<p class=\"failure\">" << htmlEscape(inputs.evaluation->not_evaluated_reason)
+            << "</p>\n</section>\n";
+        return;
+    }
+    if (inputs.evaluation->modes.empty()) {
+        out << "<p class=\"empty\">The evaluation produced no mode results.</p>\n";
+    }
+    for (const RfBudgetModeResult &mode : inputs.evaluation->modes) {
+        out << "<h3>" << htmlEscape(mode.mode_name) << " <span class=\"pill\">"
+            << htmlEscape(budgetStatusText(mode.status)) << "</span></h3>\n";
+        const ReceiverRequirementsConfig *config = configForMode(inputs, mode.mode_id);
+        if (mode.status != RfBudgetModeStatus::Budgeted) {
+            out << "<p class=\"empty\">";
+            if (mode.status == RfBudgetModeStatus::NotConfigured)
+                out << "This mode has no receiver requirements config.";
+            else
+                out << "This mode has no RF budget record.";
+            out << "</p>\n";
+            continue;
+        }
+        if (mode.cascades.empty())
+            out << "<p class=\"empty\">No output is reached by this mode's budget.</p>\n";
+        for (const RfBudgetCascade &cascade : mode.cascades) {
+            out << "<h4>Output: " << htmlEscape(cascade.output) << "</h4>\n";
+            if (config) {
+                appendVerdictTable(out, *config, cascade.verdict);
+                appendFiguresTable(out, cascade, *config);
+            }
+            if (!cascade.failures.empty()) {
+                out << "<h5>Failures</h5>\n<ul class=\"failures\">\n";
+                for (const RfBudgetFailure &failure : cascade.failures)
+                    out << "<li>" << htmlEscape(rfBudgetFailureText(failure)) << "</li>\n";
+                out << "</ul>\n";
+            }
+            if (!cascade.stages.empty()) {
+                const ReceiverRequirementsConfig fallback;
+                const ReceiverRequirementsConfig &plot_config = config ? *config : fallback;
+                appendStageTable(out, cascade, plot_config, inputs.evaluation->reasons);
+                appendPlots(out, cascade, plot_config);
+            }
+        }
+        if (!mode.unreached.empty()) {
+            out << "<h5>Unreached outputs</h5>\n<ul class=\"points\">\n";
+            for (const RfBudgetUnreachedOutput &output : mode.unreached)
+                out << "<li>" << htmlEscape(output.output) << ": " << htmlEscape(output.reason)
+                    << "</li>\n";
+            out << "</ul>\n";
+        }
+    }
+    if (!inputs.evaluation->orphaned_mode_ids.empty()) {
+        out << "<p class=\"note\">Orphaned budget records (no matching requirements mode): ";
+        for (std::size_t index = 0; index < inputs.evaluation->orphaned_mode_ids.size(); ++index) {
+            if (index != 0)
+                out << ", ";
+            out << inputs.evaluation->orphaned_mode_ids[index];
+        }
+        out << ".</p>\n";
+    }
+    out << "</section>\n";
+}
+
+std::string conditionsText(const FlowRow &row) {
+    std::string text;
+    for (const ConditionValue &condition : row.conditions) {
+        if (!text.empty())
+            text += "; ";
+        text += std::to_string(condition.component) + ":" + condition.path + " = " +
+                formatDb(condition.value);
+    }
+    return text;
+}
+
+std::string metricsText(const FlowRow &row) {
+    std::string text;
+    for (const MetricSample &metric : row.metrics) {
+        if (!text.empty())
+            text += "; ";
+        text += metric.name + " " + std::to_string(metric.component) + ":" +
+                std::to_string(metric.port) + " = ";
+        text += metric.valid ? formatDb(metric.value) + " " + metric.unit : std::string("N/A");
+    }
+    return text;
+}
+
+std::string checksText(const FlowRow &row) {
+    std::string text;
+    for (const CheckResult &check : row.checks) {
+        if (!text.empty())
+            text += "; ";
+        text += check.metric_ref;
+        if (check.has_min)
+            text += " min " + formatDb(check.min);
+        if (check.has_max)
+            text += " max " + formatDb(check.max);
+        text += check.valid ? (check.passed ? " passed" : " failed") : " unreadable";
+    }
+    return text;
+}
+
+std::string rowVerdictText(const FlowRow &row) {
+    if (!row.hasChecks())
+        return "No checks";
+    return row.passed() ? "Passed" : "Failed";
+}
+
+void appendFlowSection(std::ostringstream &out, const Inputs &inputs) {
+    out << "<section id=\"flow\">\n<h2>Test flow</h2>\n";
+    if (!inputs.flow) {
+        out << "<p class=\"empty\">No test-flow result is available.</p>\n</section>\n";
+        return;
+    }
+    const FlowResult &flow = *inputs.flow;
+    // `ok` only means the run completed; the verdict comes from the checks. A
+    // completed run with a failed check must not headline a Pass.
+    bool has_checks = false;
+    bool any_failed = false;
+    for (const FlowRow &row : flow.rows) {
+        if (!row.hasChecks())
+            continue;
+        has_checks = true;
+        any_failed = any_failed || !row.passed();
+    }
+    out << "<h3>" << htmlEscape(flow.name) << " ";
+    if (!flow.ok || any_failed)
+        out << statusBadge(ReceiverRequirementStatus::Fail);
+    else if (has_checks)
+        out << statusBadge(ReceiverRequirementStatus::Pass);
+    else
+        out << "<span class=\"status neutral\">Completed</span>";
+    out << "</h3>\n";
+    if (!flow.ok) {
+        out << "<p class=\"failure\">"
+            << htmlEscape(std::string(flowErrorCodeName(flow.error.code)) + ": " +
+                          flow.error.message)
+            << "</p>\n";
+    }
+    std::size_t passed = 0;
+    std::size_t failed = 0;
+    for (const FlowRow &row : flow.rows) {
+        if (row.hasChecks()) {
+            if (row.passed())
+                ++passed;
+            else
+                ++failed;
+        }
+    }
+    out << "<p class=\"config\">Rows: " << flow.rows.size() << ", checks passed: " << passed
+        << ", failed: " << failed << ".</p>\n";
+    out << "<div class=\"scroll\"><table class=\"flow\">\n";
+    appendTableHead(out, {"Row", "Conditions", "Metrics", "Checks", "Verdict"});
+    out << "<tbody>\n";
+    for (std::size_t index = 0; index < flow.rows.size(); ++index) {
+        const FlowRow &row = flow.rows[index];
+        out << "<tr><td>" << (index + 1) << "</td><td>" << htmlEscape(conditionsText(row))
+            << "</td><td>" << htmlEscape(metricsText(row)) << "</td><td>"
+            << htmlEscape(checksText(row)) << "</td><td>" << htmlEscape(rowVerdictText(row))
+            << "</td></tr>\n";
+    }
+    out << "</tbody>\n</table></div>\n</section>\n";
+}
+
+std::string htmlStyle() {
+    return R"CSS(
+:root { color-scheme: light; }
+body { margin: 0; background: #f4f6f8; color: #222b33;
+       font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 36px 28px 64px; background: #ffffff;
+       box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: -.01em; }
+h2 { margin: 38px 0 10px; padding-top: 14px; border-top: 1px solid #d8dee4; font-size: 21px; }
+h3 { margin: 24px 0 6px; font-size: 17px; }
+h4 { margin: 20px 0 6px; font-size: 15px; color: #33414e; }
+h5 { margin: 14px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #55616d; }
+p, ul { margin: 8px 0; }
+.subtitle { color: #55616d; margin: 0 0 14px; }
+.meta { display: grid; grid-template-columns: 140px 1fr; gap: 2px 14px; font-size: 13.5px; color: #33414e; }
+.meta dt { color: #6b7783; }
+.meta dd { margin: 0; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px; }
+th, td { border: 1px solid #d8dee4; padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: #eef2f5; font-weight: 600; }
+tbody tr:nth-child(even) td { background: #f8fafb; }
+td:first-child { font-weight: 500; }
+.overall td { font-weight: 600; }
+.status { display: inline-block; border-radius: 999px; padding: 0 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.status.pass { background: #e3f5e9; color: #1d6b3a; }
+.status.fail { background: #fce8e8; color: #9b2c2c; }
+.status.incomplete { background: #fff4d6; color: #7a5a00; }
+.status.neutral { background: #eef2f5; color: #55616d; }
+.pill { display: inline-block; border-radius: 4px; padding: 0 6px; font-size: 11px; font-weight: 500; background: #eef2f5; color: #55616d; }
+.empty { color: #6b7783; font-style: italic; }
+.failure { color: #9b2c2c; }
+.note { color: #6b7783; font-size: 13px; }
+.config { color: #55616d; font-size: 13px; }
+ul.failures { margin: 4px 0 10px 20px; padding: 0; }
+ul.failures li { margin: 3px 0; color: #9b2c2c; }
+ul.points { margin: 4px 0 10px 20px; padding: 0; font-size: 13px; }
+.scroll { overflow-x: auto; }
+figure.plot { margin: 14px 0 18px; padding: 10px 12px; border: 1px solid #d8dee4; border-radius: 6px; background: #fbfcfd; }
+figure.plot figcaption { font-weight: 600; font-size: 13px; color: #33414e; margin-bottom: 4px; }
+svg { display: block; width: 100%; height: auto; max-width: 760px; }
+@media print {
+  body { background: #ffffff; }
+  main { box-shadow: none; max-width: none; padding: 0; }
+  h2 { break-after: avoid; }
+  figure.plot, table { break-inside: avoid; }
+}
+)CSS";
+}
+
+} // namespace
+
+std::string htmlEscape(const std::string &text) {
+    std::string escaped;
+    escaped.reserve(text.size());
+    for (const char ch : text) {
+        switch (ch) {
+        case '&':
+            escaped += "&amp;";
+            break;
+        case '<':
+            escaped += "&lt;";
+            break;
+        case '>':
+            escaped += "&gt;";
+            break;
+        case '"':
+            escaped += "&quot;";
+            break;
+        case '\'':
+            escaped += "&#39;";
+            break;
+        default:
+            escaped += ch;
+            break;
+        }
+    }
+    return escaped;
+}
+
+std::string csvField(const std::string &text) {
+    const bool quote = text.find_first_of(",\"\r\n") != std::string::npos;
+    if (!quote)
+        return text;
+    std::string quoted = "\"";
+    for (const char ch : text) {
+        if (ch == '"')
+            quoted += '"';
+        quoted += ch;
+    }
+    quoted += '"';
+    return quoted;
+}
+
+std::string renderHtml(const Inputs &inputs) {
+    std::ostringstream out;
+    out << "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+        << "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+        << "<title>" << kDocumentTitle << "</title>\n<style>" << htmlStyle()
+        << "</style>\n</head>\n<body>\n<main>\n";
+    out << "<h1>" << kDocumentTitle << "</h1>\n";
+    const std::string project =
+        inputs.project_name.empty() ? "Untitled project" : inputs.project_name;
+    out << "<p class=\"subtitle\">" << htmlEscape(project) << "</p>\n";
+    out << "<dl class=\"meta\">\n";
+    if (!inputs.project_path.empty())
+        out << "<dt>Project file</dt><dd>" << htmlEscape(inputs.project_path) << "</dd>\n";
+    if (!inputs.active_graph.empty())
+        out << "<dt>Active graph</dt><dd>" << htmlEscape(inputs.active_graph) << "</dd>\n";
+    if (!inputs.app_version.empty())
+        out << "<dt>Application</dt><dd>" << htmlEscape(inputs.app_version) << "</dd>\n";
+    if (!inputs.generated_at.empty())
+        out << "<dt>Generated</dt><dd>" << htmlEscape(inputs.generated_at) << "</dd>\n";
+    out << "</dl>\n";
+    out << "<p class=\"note\">This report covers the project as evaluated at export time. "
+           "Markers, hidden traces, and other view state are not included, so the "
+           "report reflects the evaluated project rather than the view.</p>\n";
+
+    appendRequirementsSection(out, inputs);
+    appendBudgetSection(out, inputs);
+    appendFlowSection(out, inputs);
+
+    out << "</main>\n</body>\n</html>\n";
+    return out.str();
+}
+
+std::string renderCsv(const Inputs &inputs) {
+    std::ostringstream out;
+    out << "# Design Review Report\n";
+    out << "# Project: "
+        << csvField(inputs.project_name.empty() ? "Untitled project" : inputs.project_name) << "\n";
+    if (!inputs.project_path.empty())
+        out << "# Project file: " << csvField(inputs.project_path) << "\n";
+    if (!inputs.active_graph.empty())
+        out << "# Active graph: " << csvField(inputs.active_graph) << "\n";
+    if (!inputs.app_version.empty())
+        out << "# Application: " << csvField(inputs.app_version) << "\n";
+    if (!inputs.generated_at.empty())
+        out << "# Generated: " << csvField(inputs.generated_at) << "\n";
+
+    out << "\n# Requirements\n";
+    out << "Mode,Metric,Status,Limit,Observed\n";
+    if (inputs.requirements) {
+        for (const ReceiverRequirementsMode &mode : inputs.requirements->modes) {
+            if (!mode.config) {
+                out << csvField(mode.name) << ",Configuration,Not configured,,\n";
+                continue;
+            }
+            const RfBudgetModeResult *budget =
+                inputs.evaluation ? findRfBudgetModeResult(*inputs.evaluation, mode.id) : nullptr;
+            const ReceiverRequirementsEvaluation evaluation =
+                budget ? aggregateVerdict(*budget) : ReceiverRequirementsEvaluation{};
+            const ReceiverRequirementsConfig &config = *mode.config;
+            if (config.gain) {
+                out << csvField(mode.name) << ",Gain,"
+                    << requirementStatusText(evaluation.gain.status) << ","
+                    << csvField(limitRange(config.gain->minimum_dB, config.gain->maximum_dB, "dB"))
+                    << "," << csvField(observedText(evaluation.gain, "dB")) << "\n";
+            }
+            if (config.nf_max_dB) {
+                out << csvField(mode.name) << ",Noise figure,"
+                    << requirementStatusText(evaluation.noise_figure.status) << ","
+                    << csvField("max " + formatDb(*config.nf_max_dB) + " dB") << ","
+                    << csvField(observedText(evaluation.noise_figure, "dB")) << "\n";
+            }
+            if (config.output_power) {
+                out << csvField(mode.name) << ",Output power,"
+                    << requirementStatusText(evaluation.output_power.status) << ","
+                    << csvField(limitRange(config.output_power->minimum_dBm,
+                                           config.output_power->maximum_dBm, "dBm"))
+                    << "," << csvField(observedText(evaluation.output_power, "dBm")) << "\n";
+            }
+            if (config.iip3_min_dBm) {
+                out << csvField(mode.name) << ",IIP3,"
+                    << requirementStatusText(evaluation.iip3.status) << ","
+                    << csvField("min " + formatDb(*config.iip3_min_dBm) + " dBm") << ","
+                    << csvField(observedText(evaluation.iip3, "dBm")) << "\n";
+            }
+            if (config.snr) {
+                out << csvField(mode.name) << ",SNR,"
+                    << requirementStatusText(evaluation.snr.status) << ","
+                    << csvField("min " + formatDb(config.snr->minimum_dB) + " dB at " +
+                                formatFrequency(config.snr->bandwidth_Hz))
+                    << "," << csvField(observedText(evaluation.snr, "dB")) << "\n";
+            }
+            if (!config.oob_suppression.empty()) {
+                out << csvField(mode.name) << ",Out-of-band suppression,"
+                    << requirementStatusText(evaluation.oob_suppression.status) << ","
+                    << csvField("min " + formatDb(config.oob_suppression.front().min_dB) +
+                                " dB below the in-band gain")
+                    << "," << csvField(observedText(evaluation.oob_suppression, "dB")) << "\n";
+            }
+            out << csvField(mode.name) << ",Overall," << requirementStatusText(evaluation.overall)
+                << ",,\n";
+        }
+    }
+
+    out << "\n# Budget stages\n";
+    out << "Mode,Output,Stage,In,Out,Gain (dB),NF (dB),OIP3 (dBm),Cumulative gain (dB),"
+           "Cumulative NF (dB),IIP3 (dBm),Level (dBm),NF share (%),P1dB headroom (dB),"
+           "MDS (dBm),SFDR (dB),DR2 (dB),DR3 (dB),OIP3 out (dBm),P1dB out (dBm)\n";
+    if (inputs.evaluation) {
+        for (const RfBudgetModeResult &mode : inputs.evaluation->modes) {
+            const ReceiverRequirementsConfig *config = configForMode(inputs, mode.mode_id);
+            for (const RfBudgetCascade &cascade : mode.cascades) {
+                for (const RfBudgetStageResult &stage : cascade.stages) {
+                    const auto cell = [&](const RfBudgetSeries &series) {
+                        if (!config)
+                            return std::string("unavailable (no requirements config)");
+                        return seriesRangeText(series, inputs.evaluation->reasons,
+                                               cascade.frequencies_Hz, config->band_start_Hz,
+                                               config->band_stop_Hz);
+                    };
+                    out << csvField(mode.mode_name) << "," << csvField(cascade.output) << ","
+                        << csvField(stage.stage) << "," << stage.input_port << ","
+                        << stage.output_port << ",";
+                    const RfBudgetSeries *series[] = {
+                        &stage.gain_dB,          &stage.nf_dB,
+                        &stage.oip3_dBm,         &stage.cumulative_gain_dB,
+                        &stage.cumulative_nf_dB, &stage.cumulative_iip3_dBm,
+                        &stage.level_dBm,        &stage.nf_share_percent,
+                        &stage.p1db_headroom_dB, &stage.mds_dBm,
+                        &stage.sfdr_dB,          &stage.dr2_dB,
+                        &stage.dr3_dB,           &stage.oip3_out_dBm,
+                        &stage.p1db_out_dBm};
+                    for (std::size_t index = 0; index < std::size(series); ++index) {
+                        if (index != 0)
+                            out << ",";
+                        out << csvField(cell(*series[index]));
+                    }
+                    out << "\n";
+                }
+            }
+        }
+    }
+
+    out << "\n# Failures\n";
+    out << "Mode,Output,Failure\n";
+    if (inputs.evaluation) {
+        for (const RfBudgetModeResult &mode : inputs.evaluation->modes) {
+            for (const RfBudgetCascade &cascade : mode.cascades) {
+                for (const RfBudgetFailure &failure : cascade.failures) {
+                    out << csvField(mode.mode_name) << "," << csvField(cascade.output) << ","
+                        << csvField(rfBudgetFailureText(failure)) << "\n";
+                }
+            }
+        }
+    }
+
+    out << "\n# Figures of merit\n";
+    out << "Mode,Output,Metric,Minimum,Maximum,Unit\n";
+    if (inputs.evaluation) {
+        for (const RfBudgetModeResult &mode : inputs.evaluation->modes) {
+            const ReceiverRequirementsConfig *config = configForMode(inputs, mode.mode_id);
+            if (!config)
+                continue;
+            for (const RfBudgetCascade &cascade : mode.cascades) {
+                const RfBudgetOutputFigures figures = summarizeRfBudgetFigures(cascade, *config);
+                const auto row = [&](const char *name, const char *unit,
+                                     const RfBudgetFigureRange &range) {
+                    out << csvField(mode.mode_name) << "," << csvField(cascade.output) << ","
+                        << csvField(name) << ","
+                        << (range.minimum ? formatDb(*range.minimum) : std::string("unavailable"))
+                        << ","
+                        << (range.maximum ? formatDb(*range.maximum) : std::string("unavailable"))
+                        << "," << unit << "\n";
+                };
+                row("Noise floor", "dBm", figures.noise_floor_dBm);
+                row("MDS", "dBm", figures.mds_dBm);
+                row("SFDR", "dB", figures.sfdr_dB);
+                row("DR2", "dB", figures.dr2_dB);
+                row("DR3", "dB", figures.dr3_dB);
+                row("OIP3 out", "dBm", figures.oip3_out_dBm);
+                row("P1dB out", "dBm", figures.p1db_out_dBm);
+            }
+        }
+    }
+
+    out << "\n# Flow\n";
+    out << "Flow,Row,Verdict,Conditions,Metrics,Checks\n";
+    if (inputs.flow) {
+        const FlowResult &flow = *inputs.flow;
+        for (std::size_t index = 0; index < flow.rows.size(); ++index) {
+            const FlowRow &row = flow.rows[index];
+            out << csvField(flow.name) << "," << (index + 1) << "," << csvField(rowVerdictText(row))
+                << "," << csvField(conditionsText(row)) << "," << csvField(metricsText(row)) << ","
+                << csvField(checksText(row)) << "\n";
+        }
+    }
+    return out.str();
+}
+
+bool writeReport(const std::string &path, const Inputs &inputs, std::string &error) {
+    error.clear();
+    const std::filesystem::path html_path(path);
+    std::filesystem::path csv_path = html_path;
+    csv_path.replace_extension(".csv");
+    // A save name that already ends in .csv would make the CSV path the HTML
+    // path, truncating the report just written. Pick a distinct companion.
+    std::string extension = html_path.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    if (extension == ".csv") {
+        csv_path = html_path.parent_path() / (html_path.stem().string() + "-report.csv");
+    }
+
+    {
+        std::ofstream html(html_path, std::ios::binary | std::ios::trunc);
+        if (!html) {
+            error = "Could not open " + html_path.string() + " for writing.";
+            return false;
+        }
+        html << renderHtml(inputs);
+        if (!html.good()) {
+            error = "Could not write " + html_path.string() + ".";
+            return false;
+        }
+    }
+    {
+        std::ofstream csv(csv_path, std::ios::binary | std::ios::trunc);
+        if (!csv) {
+            error = "Could not open " + csv_path.string() + " for writing.";
+            return false;
+        }
+        csv << renderCsv(inputs);
+        if (!csv.good()) {
+            error = "Could not write " + csv_path.string() + ".";
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace design_report

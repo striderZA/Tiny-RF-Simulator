@@ -1,0 +1,382 @@
+// Design-review report writer: escaping, NaN/infinity, section presence, CSV, and file output.
+#include "design_report.h"
+
+#include "test_temp_paths.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+const double kNaN = std::numeric_limits<double>::quiet_NaN();
+const double kInf = std::numeric_limits<double>::infinity();
+
+RfBudgetSeries series(std::vector<double> values, std::uint16_t reason = 0) {
+    RfBudgetSeries result;
+    result.values = std::move(values);
+    result.reasons.assign(result.values.size(), reason);
+    return result;
+}
+
+ReceiverRequirementsConfig configuredMode() {
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 100.0e6;
+    config.band_stop_Hz = 300.0e6;
+    config.gain = ReceiverGainLimits{5.0, 30.0};
+    config.nf_max_dB = 3.0;
+    config.output_power = ReceiverOutputPowerLimits{-10.0, 10.0};
+    config.iip3_min_dBm = 0.0;
+    config.snr = ReceiverSNRLimit{10.0, 1.0e6};
+    config.measurement_conditions.input_level_dBm = -30.0;
+    return config;
+}
+
+struct Fixture {
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+};
+
+// A budgeted mode with one output whose gain series mixes a finite value, a
+// blank (NaN with a reason), and an infinity that is not a usable readout.
+Fixture budgetFixture() {
+    Fixture fixture;
+    ReceiverRequirementsMode mode;
+    mode.name = "HF receive";
+    mode.id = 7;
+    mode.config = configuredMode();
+    fixture.requirements.modes.push_back(mode);
+    fixture.requirements.next_mode_id = 8;
+
+    RfBudgetModeResult mode_result;
+    mode_result.mode_id = 7;
+    mode_result.mode_name = "HF receive";
+    mode_result.status = RfBudgetModeStatus::Budgeted;
+
+    RfBudgetCascade cascade;
+    cascade.output = "IF out";
+    cascade.frequencies_Hz = {100.0e6, 200.0e6, 300.0e6};
+
+    const std::uint16_t no_value = fixture.evaluation.reasons.add("stage did not build");
+    RfBudgetStageResult stage;
+    stage.stage = "LNA";
+    stage.gain_dB = series({10.0, kNaN, kInf}, no_value);
+    stage.nf_dB = series({2.0, 2.0, 2.0});
+    stage.oip3_dBm = series({kInf, kInf, kInf}, no_value);
+    stage.cumulative_gain_dB = series({10.0, kNaN, 10.0}, no_value);
+    stage.cumulative_nf_dB = series({2.0, 2.0, 2.0});
+    stage.cumulative_iip3_dBm = series({10.0, 10.0, 10.0});
+    stage.level_dBm = series({-20.0, -20.0, -20.0});
+    stage.nf_share_percent = series({100.0, 100.0, 100.0});
+    stage.p1db_headroom_dB = series({10.0, 10.0, 10.0});
+    stage.mds_dBm = series({-110.0, -110.0, -110.0});
+    stage.sfdr_dB = series({70.0, 70.0, 70.0});
+    stage.dr3_dB = series({60.0, 60.0, 60.0});
+    stage.oip3_out_dBm = series({30.0, 30.0, 30.0});
+    stage.p1db_out_dBm = series({10.0, 10.0, 10.0});
+    cascade.stages.push_back(std::move(stage));
+
+    cascade.verdict.gain.status = ReceiverRequirementStatus::Pass;
+    cascade.verdict.gain.observed_min = 10.0;
+    cascade.verdict.gain.observed_max = 10.0;
+    cascade.verdict.noise_figure.status = ReceiverRequirementStatus::Pass;
+    cascade.verdict.noise_figure.observed_min = 2.0;
+    cascade.verdict.noise_figure.observed_max = 2.0;
+    cascade.verdict.output_power.status = ReceiverRequirementStatus::Fail;
+    cascade.verdict.output_power.observed_min = -20.0;
+    cascade.verdict.output_power.observed_max = -20.0;
+    cascade.verdict.overall = ReceiverRequirementStatus::Fail;
+
+    RfBudgetFailure failure;
+    failure.metric = "Output power";
+    failure.unit = "dBm";
+    failure.side = RfBudgetLimitSide::Minimum;
+    failure.limit = -10.0;
+    failure.worst_value = -20.0;
+    failure.worst_frequency_Hz = 200.0e6;
+    failure.stage = "LNA";
+    failure.stage_value = -20.0;
+    cascade.failures.push_back(failure);
+
+    mode_result.cascades.push_back(std::move(cascade));
+    fixture.evaluation.modes.push_back(std::move(mode_result));
+    return fixture;
+}
+
+FlowResult flowFixture() {
+    FlowResult flow;
+    flow.ok = true;
+    flow.name = "Gain sweep";
+    FlowRow row;
+    row.conditions.push_back(ConditionValue{3, "gain_dB", 12.0});
+    MetricSample metric;
+    metric.name = "power_dBm";
+    metric.component = 3;
+    metric.port = 0;
+    metric.unit = "dBm";
+    metric.value = -4.5;
+    metric.valid = true;
+    row.metrics.push_back(metric);
+    CheckResult check;
+    check.metric_ref = "3:0:power_dBm";
+    check.metric = "power_dBm";
+    check.component = 3;
+    check.port = 0;
+    check.unit = "dBm";
+    check.value = -4.5;
+    check.valid = true;
+    check.has_min = true;
+    check.min = -10.0;
+    check.has_max = true;
+    check.max = -1.0;
+    check.passed = true;
+    row.checks.push_back(check);
+    flow.rows.push_back(std::move(row));
+    return flow;
+}
+
+design_report::Inputs inputsFor(const Fixture &fixture, const FlowResult *flow = nullptr) {
+    design_report::Inputs inputs;
+    inputs.project_name = "Link budget";
+    inputs.project_path = "C:/projects/link.rfsim";
+    inputs.active_graph = "Main";
+    inputs.app_version = "0.33.3";
+    inputs.generated_at = "2026-12-04 10:00:00";
+    inputs.requirements = &fixture.requirements;
+    inputs.evaluation = &fixture.evaluation;
+    inputs.flow = flow;
+    return inputs;
+}
+
+std::string readFile(const std::filesystem::path &path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
+}
+
+} // namespace
+
+TEST_CASE("design report escapes HTML metacharacters", "[design_report]") {
+    CHECK(design_report::htmlEscape("") == "");
+    CHECK(design_report::htmlEscape("plain") == "plain");
+    CHECK(design_report::htmlEscape("<script>&\"'") == "&lt;script&gt;&amp;&quot;&#39;");
+}
+
+TEST_CASE("design report quotes CSV fields only when required", "[design_report]") {
+    CHECK(design_report::csvField("plain") == "plain");
+    CHECK(design_report::csvField("a,b") == "\"a,b\"");
+    CHECK(design_report::csvField("say \"hi\"") == "\"say \"\"hi\"\"\"");
+    CHECK(design_report::csvField("line\nbreak") == "\"line\nbreak\"");
+}
+
+TEST_CASE("design report still names its sections with no project data", "[design_report]") {
+    design_report::Inputs inputs;
+    const std::string html = design_report::renderHtml(inputs);
+    CHECK(html.find("<!DOCTYPE html>") == 0);
+    CHECK(html.find("Design Review Report") != std::string::npos);
+    CHECK(html.find("Receiver requirements") != std::string::npos);
+    CHECK(html.find("RF budget") != std::string::npos);
+    CHECK(html.find("Test flow") != std::string::npos);
+    CHECK(html.find("No receiver requirements") != std::string::npos);
+    CHECK(html.find("No RF budget evaluation") != std::string::npos);
+    CHECK(html.find("No test-flow result") != std::string::npos);
+}
+
+TEST_CASE("design report renders requirements, budget stages, failures and plots",
+          "[design_report]") {
+    const Fixture fixture = budgetFixture();
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+
+    CHECK(html.find("HF receive") != std::string::npos);
+    CHECK(html.find("IF out") != std::string::npos);
+    CHECK(html.find("LNA") != std::string::npos);
+    CHECK(html.find("Pass") != std::string::npos);
+    CHECK(html.find("Fail") != std::string::npos);
+    CHECK(html.find("Output power min -10.00 dBm") != std::string::npos);
+    // NaN and +inf both read unavailable, with the interned reason.
+    CHECK(html.find("unavailable") != std::string::npos);
+    CHECK(html.find("stage did not build") != std::string::npos);
+    CHECK(html.find("<svg") != std::string::npos);
+    CHECK(html.find("Cumulative gain") != std::string::npos);
+    CHECK(html.find("Noise floor") != std::string::npos);
+}
+
+TEST_CASE("design report escapes project and stage text", "[design_report]") {
+    Fixture fixture = budgetFixture();
+    fixture.evaluation.modes[0].mode_name = "<b>HF</b> & \"co\"";
+    fixture.evaluation.modes[0].cascades[0].stages[0].stage = "<script>";
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    CHECK(html.find("<script>") == std::string::npos);
+    CHECK(html.find("&lt;script&gt;") != std::string::npos);
+    CHECK(html.find("&lt;b&gt;HF&lt;/b&gt; &amp; &quot;co&quot;") != std::string::npos);
+}
+
+TEST_CASE("design report renders a test-flow result", "[design_report]") {
+    const Fixture fixture = budgetFixture();
+    const FlowResult flow = flowFixture();
+    const std::string html = design_report::renderHtml(inputsFor(fixture, &flow));
+    CHECK(html.find("Gain sweep") != std::string::npos);
+    CHECK(html.find("gain_dB = 12") != std::string::npos);
+    CHECK(html.find("power_dBm") != std::string::npos);
+    CHECK(html.find("-4.50") != std::string::npos);
+    CHECK(html.find("Passed") != std::string::npos);
+}
+
+TEST_CASE("design report flow badge follows failed checks", "[design_report]") {
+    FlowResult flow = flowFixture();
+    flow.rows[0].checks[0].passed = false;
+    design_report::Inputs inputs;
+    inputs.flow = &flow;
+    const std::string html = design_report::renderHtml(inputs);
+    CHECK(html.find("Gain sweep <span class=\"status fail\">Fail</span>") != std::string::npos);
+    CHECK(html.find("Failed") != std::string::npos);
+}
+
+TEST_CASE("design report requirements aggregate every output of a mode", "[design_report]") {
+    Fixture fixture = budgetFixture();
+    RfBudgetCascade first = fixture.evaluation.modes[0].cascades[0];
+    first.verdict.overall = ReceiverRequirementStatus::Pass;
+    first.verdict.gain.status = ReceiverRequirementStatus::Pass;
+    first.verdict.gain.observed_min = 10.0;
+    first.verdict.gain.observed_max = 10.0;
+    first.failures.clear();
+
+    RfBudgetCascade second = first;
+    second.output = "Aux out";
+    second.verdict.overall = ReceiverRequirementStatus::Fail;
+    second.verdict.gain.status = ReceiverRequirementStatus::Fail;
+    second.verdict.gain.observed_min = 20.0;
+    second.verdict.gain.observed_max = 20.0;
+
+    fixture.evaluation.modes[0].cascades = {first, second};
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    // The matrix shows the worst output, and its observed range spans both.
+    CHECK(html.find("HF receive <span class=\"status fail\">Fail</span>") != std::string::npos);
+    CHECK(html.find("10.00 to 20.00 dB") != std::string::npos);
+}
+
+TEST_CASE("design report all-pass outputs aggregate to pass", "[design_report]") {
+    Fixture fixture;
+    ReceiverRequirementsMode mode;
+    mode.name = "HF receive";
+    mode.id = 7;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 100.0e6;
+    config.band_stop_Hz = 300.0e6;
+    config.gain = ReceiverGainLimits{5.0, 30.0};
+    mode.config = config;
+    fixture.requirements.modes.push_back(mode);
+
+    RfBudgetModeResult result;
+    result.mode_id = 7;
+    result.mode_name = "HF receive";
+    result.status = RfBudgetModeStatus::Budgeted;
+    for (int index = 0; index < 2; ++index) {
+        RfBudgetCascade cascade;
+        cascade.output = index == 0 ? "Main out" : "Aux out";
+        cascade.verdict.gain.status = ReceiverRequirementStatus::Pass;
+        cascade.verdict.gain.observed_min = index == 0 ? 10.0 : 20.0;
+        cascade.verdict.gain.observed_max = cascade.verdict.gain.observed_min;
+        cascade.verdict.overall = ReceiverRequirementStatus::Pass;
+        result.cascades.push_back(std::move(cascade));
+    }
+    fixture.evaluation.modes.push_back(std::move(result));
+
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    CHECK(html.find("HF receive <span class=\"status pass\">Pass</span>") != std::string::npos);
+    CHECK(html.find("10.00 to 20.00 dB") != std::string::npos);
+}
+
+TEST_CASE("design report keeps an unreached mode Incomplete", "[design_report]") {
+    Fixture fixture = budgetFixture();
+    fixture.evaluation.modes[0].cascades.clear();
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    CHECK(html.find("HF receive <span class=\"status incomplete\">Incomplete</span>") !=
+          std::string::npos);
+    CHECK(html.find("No output is reached") != std::string::npos);
+}
+
+TEST_CASE("design report plots only the in-band sweep", "[design_report]") {
+    Fixture fixture = budgetFixture();
+    RfBudgetCascade &cascade = fixture.evaluation.modes[0].cascades[0];
+    // The cascade grid appends out-of-band suppression samples; the plot and
+    // band ranges must not widen to include them.
+    cascade.frequencies_Hz.push_back(1.0e9);
+    RfBudgetStageResult &stage = cascade.stages[0];
+    stage.cumulative_gain_dB.values.push_back(15.0);
+    stage.cumulative_gain_dB.reasons.push_back(0);
+    stage.cumulative_nf_dB.values.push_back(2.0);
+    stage.cumulative_nf_dB.reasons.push_back(0);
+    stage.level_dBm.values.push_back(-15.0);
+    stage.level_dBm.reasons.push_back(0);
+
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    CHECK(html.find("300 MHz") != std::string::npos);
+    CHECK(html.find("1 GHz") == std::string::npos);
+}
+
+TEST_CASE("design report CSV carries every table and escapes text", "[design_report]") {
+    Fixture fixture = budgetFixture();
+    fixture.evaluation.modes[0].mode_name = "HF, receive";
+    const FlowResult flow = flowFixture();
+    const std::string csv = design_report::renderCsv(inputsFor(fixture, &flow));
+    CHECK(csv.find("# Requirements") != std::string::npos);
+    CHECK(csv.find("# Budget stages") != std::string::npos);
+    CHECK(csv.find("# Failures") != std::string::npos);
+    CHECK(csv.find("# Figures of merit") != std::string::npos);
+    CHECK(csv.find("# Flow") != std::string::npos);
+    CHECK(csv.find("\"HF, receive\"") != std::string::npos);
+    CHECK(csv.find("LNA") != std::string::npos);
+    CHECK(csv.find("unavailable") != std::string::npos);
+    CHECK(csv.find("Gain sweep") != std::string::npos);
+}
+
+TEST_CASE("design report does not let a csv save name overwrite the html", "[design_report]") {
+    const Fixture fixture = budgetFixture();
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "design_report_collide.csv";
+    std::string error;
+    REQUIRE(design_report::writeReport(path.string(), inputsFor(fixture), error));
+    CHECK(error.empty());
+
+    const std::string html = readFile(path);
+    CHECK(html.find("<!DOCTYPE html>") == 0);
+
+    const std::filesystem::path csv_path = path.parent_path() / "design_report_collide-report.csv";
+    REQUIRE(std::filesystem::exists(csv_path));
+    const std::string csv = readFile(csv_path);
+    CHECK(csv.find("# Design Review Report") != std::string::npos);
+
+    std::filesystem::remove(path);
+    std::filesystem::remove(csv_path);
+}
+
+TEST_CASE("design report writes the HTML and its sibling CSV", "[design_report]") {
+    const Fixture fixture = budgetFixture();
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "design_report_test.html";
+    std::string error;
+    REQUIRE(design_report::writeReport(path.string(), inputsFor(fixture), error));
+    CHECK(error.empty());
+
+    const std::string html = readFile(path);
+    CHECK(html.find("<!DOCTYPE html>") == 0);
+    CHECK(html.find("<svg") != std::string::npos);
+
+    const std::filesystem::path csv_path = path.parent_path() / "design_report_test.csv";
+    REQUIRE(std::filesystem::exists(csv_path));
+    const std::string csv = readFile(csv_path);
+    CHECK(csv.find("# Budget stages") != std::string::npos);
+
+    std::filesystem::remove(path);
+    std::filesystem::remove(csv_path);
+}

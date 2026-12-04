@@ -1,0 +1,50 @@
+#pragma once
+
+#include "flow_result.h"
+#include "receiver_requirements.h"
+#include "rf_budget_cascade.h"
+
+#include <string>
+
+// A self-contained design-review report over the evaluated project: the
+// receiver requirements compliance matrix, each mode's RF budget cascade,
+// per-stage failures, figures of merit, inline SVG plots, and the last test
+// flow result. UI-free so the writer is testable without a window.
+namespace design_report {
+
+// Everything the report renders, captured at export time. `generated_at` is
+// supplied by the caller so tests stay deterministic; an empty value omits the
+// line. `flow` is optional; a null pointer reports that no flow result is
+// available.
+struct Inputs {
+    std::string project_name;
+    std::string project_path;
+    std::string active_graph;
+    std::string app_version;
+    std::string generated_at;
+    const ReceiverRequirementsSet *requirements = nullptr;
+    const RfBudgetEvaluation *evaluation = nullptr;
+    const FlowResult *flow = nullptr;
+};
+
+// The complete HTML document. Every text value is escaped; a NaN or +/-inf
+// budget point reads "unavailable" with the series reason.
+std::string renderHtml(const Inputs &inputs);
+
+// The CSV companion. Tables are separated by a blank line and a `#` section
+// comment; every field is RFC 4180 quoted when needed.
+std::string renderCsv(const Inputs &inputs);
+
+// Escapes a string for an HTML text node or a double-quoted attribute value.
+std::string htmlEscape(const std::string &text);
+
+// Quotes one CSV field: always for a field with a comma, quote, or line break,
+// and doubling embedded quotes.
+std::string csvField(const std::string &text);
+
+// Writes `path` (HTML) and its sibling `<stem>.csv`. On failure `error` names
+// the file that could not be written and why; an already written companion is
+// left in place.
+bool writeReport(const std::string &path, const Inputs &inputs, std::string &error);
+
+} // namespace design_report

@@ -27,6 +27,7 @@ This documentation is for people who run the simulator. It covers the Windows an
 - [Receiver Requirements](receiver-requirements.md) — define band, gain, noise-figure, output-power, and IIP3 limits per mode, and see pass, fail, or incomplete verdicts.
 - [RF Budget](rf-budget.md) — wire a horizontal signal chain and predict each mode's cascade before it is built.
 - [Frequency Planner](frequency-planner.md) — check an LO/IF plan for the image, half-IF, and mixer spurs before drawing the chain.
+- [Design Review Report](design-report.md) — export the requirements, budget cascades, figures of merit, plots, and flow results as one HTML report and CSV.
 
 ## Parts and automation
 

@@ -360,6 +360,10 @@ class RfSimulatorApp {
     void saveTestFlowDialog();
     // Native CSV save dialog for the Frequency Planner.
     void exportFrequencyPlanDialog();
+    // Writes the design-review report (HTML + sibling CSV) for the current
+    // evaluated project. Public so tests can call it without the native dialog.
+    bool exportDesignReport(const std::string &path, std::string &error);
+    void exportDesignReportDialog();
 
   private:
     // Node Editor graph-management bar state (TRS-2 step 3).
