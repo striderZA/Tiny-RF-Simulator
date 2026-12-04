@@ -62,6 +62,42 @@ TEST_CASE("a third-order Butterworth builds the classic shunt-first ladder", "[f
     CHECK_FALSE(std::signbit(metrics(design).dc_loss_db));
 }
 
+TEST_CASE("a high-order exported S2P is physical at the top of the band", "[filter_synthesis]") {
+    struct Case {
+        FilterFamily family;
+        int requested_order;
+        double probe_Hz;
+        bool exact_grid_point; // the probe is the file's last row (20 GHz)
+    };
+    for (const Case &test : {Case{FilterFamily::Butterworth, 10, 20e9, true},
+                             Case{FilterFamily::Butterworth, 8, 15e9, false},
+                             Case{FilterFamily::Chebyshev, 8, 18.9e9, false}}) {
+        const Design design = makeDesign(test.family, test.requested_order);
+        REQUIRE(design.valid);
+        const auto path = test_temp_paths::kProcessTempRoot.root() / "filter_high_order.s2p";
+        {
+            std::ofstream out(path, std::ios::binary);
+            REQUIRE(out.good());
+            out << touchstoneS2P(design);
+        }
+        SParameterData data;
+        REQUIRE(data.load(path.string()));
+        // SParameterData is row-major: index 1 is S12, index 2 is S21.
+        const double s12 = std::abs(data.interpolate(test.probe_Hz, 1));
+        const double s21 = std::abs(data.interpolate(test.probe_Hz, 2));
+        CHECK(s12 == Approx(s21).epsilon(1e-12));
+        CHECK(s12 <= 1.0);
+        CHECK(s21 < 1e-6);
+        if (test.exact_grid_point) {
+            // The reviewer's probe: a 10th-order Butterworth at 100 MHz read a
+            // nonphysical |S12| of ~1.2e4 at 20 GHz before the scattering cascade.
+            CHECK(s12 < 1e-20);
+            CHECK(s21 < 1e-20);
+            CHECK(s21 == Approx(std::abs(sParametersAt(design, test.probe_Hz).s21)).epsilon(1e-9));
+        }
+    }
+}
+
 TEST_CASE("every supported Butterworth order is -3 dB at the cutoff", "[filter_synthesis]") {
     for (int order = 1; order <= kMaxOrder; ++order) {
         const Design design = makeDesign(FilterFamily::Butterworth, order);
