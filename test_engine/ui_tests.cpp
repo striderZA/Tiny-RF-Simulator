@@ -4991,6 +4991,37 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         }
     };
 
+    // The native OS close button reaches Dear ImGui as a platform close
+    // request on the host's viewport; the next Begin must clear the host's
+    // p_open, which is the same m_show_utility_space flag that View > Utility
+    // Space reads and writes.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "utility_space_native_close_hides_the_group");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ensureUtilitySpaceVisible(ctx);
+        ctx->Yield(2);
+        ImGuiWindow *space = ImGui::FindWindowByName("Utility Space");
+        IM_CHECK(space != nullptr);
+        IM_CHECK(s_app->m_show_utility_space);
+        // PlatformRequestClose is only honoured on an owned, non-main
+        // viewport. A backend without multi-viewport support has no OS close
+        // button; the ImGui close button covers that path (see
+        // utility_space_closes_and_reopens_with_its_views).
+        if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) == 0 ||
+            space->Viewport == nullptr || space->Viewport == ImGui::GetMainViewport())
+            return;
+        IM_CHECK(space->ViewportOwned);
+        // The engine queues this request and raises the flag before the next
+        // NewFrame, so Begin reads it exactly as it reads the backend's close
+        // callback. Setting the flag here directly would not work: TestFunc
+        // runs after the app's draw, and UpdatePlatformWindows() clears
+        // request flags at the end of every frame.
+        ctx->ViewportPlatform_CloseWindow(space->Viewport);
+        waitForUi(ctx, [] { return !s_app->m_show_utility_space; });
+        IM_CHECK(!s_app->m_show_utility_space);
+        ensureUtilitySpaceVisible(ctx);
+        IM_CHECK(utilitySpaceVisible());
+    };
+
     // Closing the group hides the docked utility views without closing them;
     // reopening the group brings them back with their layout.
     t = IM_REGISTER_TEST(e, "rf_simulator", "utility_space_closes_and_reopens_with_its_views");
