@@ -151,6 +151,15 @@ Link to the owning document instead of restating its rules or commands on anothe
 - TOI is a spectrum-derived output-intercept estimate `(P1 + P2 - dBc)/2`, averaged over the measured products, valid when at least one product is measured. It is not the Receiver Requirements IIP3 test.
 - The block is view state: it does not enter `ProjectSerializer`, does not mark the project dirty, and is not undo. `RfSimulatorApp` persists its visibility under `[SpectrumAnalyzer] Im3` through `SessionState` (Windows only); the marker-tone switch is session-only.
 
+## Spectrum Analyzer Channel Power and Occupied Bandwidth Contract
+
+- `ChannelPowerModel` (`spectrum_analyzer/include/spectrum_analyzer_channel_power.h`, UI-free) owns the show/hide flag, the auto-centre switch, the main and adjacent bandwidths, the channel spacing, and the last result; the widget supplies the selected measurement source's spectra.
+- It integrates `rf_power::bandPower()` over a main channel and the lower and upper adjacent channels `channelSpacing_Hz` away, so it reads true band power from the stored spectrum and never depends on RBW/VBW. It is an adjacent-channel ratio for the modelled multi-tone signal and is labelled a surrogate: it is not a modulated-waveform ACPR and does not measure EVM or a constellation.
+- Bands must not overlap (spacing at least half the main plus adjacent bandwidths) and must lie inside the displayed span. A band that cannot be measured reports its status (`NoCentre`, `InvalidBands`, `OutOfSpan`, `NoPower`, `NeedSpectrum`), never a guessed value.
+- `OccupiedBandwidthModel` (`spectrum_analyzer/include/spectrum_analyzer_occupied_bandwidth.h`, UI-free) owns the show/hide flag and the requested fraction. It builds a tone+noise point list from the selected spectra inside the span and reports the narrowest contiguous band holding that fraction. On a real-domain source the mirrored `+-f` clusters are separate points; set the span around the cluster to read.
+- Both blocks are view state: they do not enter `ProjectSerializer`, do not mark the project dirty, and are not undo. `RfSimulatorApp` persists their visibility under `[SpectrumAnalyzer] ChannelPower` and `[SpectrumAnalyzer] OccupiedBandwidth` through `SessionState` (Windows only).
+- The one band-power path is `common/band_power.h` (`rf_power::bandPower`, `rf_power::Band`); the test-flow band metrics use it too. Do not integrate the RBW-normalized display trace for a band power: summing those bins over a band overcounts noise by ENBW/bin width.
+
 ## Touchstone Parsing Contract
 
 - Two-port Touchstone v2.0 files require `[Two-Port Data Order]`; the parser honors `12_21` and `21_12`. Files with three or more ports use row-major parameter order.
