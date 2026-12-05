@@ -16,7 +16,7 @@ curl -fsSL https://github.com/striderZA/Tiny-RF-Simulator/releases/latest/downlo
 powershell -ExecutionPolicy ByPass -c "irm https://github.com/striderZA/Tiny-RF-Simulator/releases/latest/download/install.ps1 | iex"
 ```
 
-The commands install the newest release into a per-user location — `~/.local/share/rf-simulator` on Linux (with `rf-simulator` and `rf-sim-mcp` linked into `~/.local/bin`; create `~/.local/bin` and put it on your `PATH` if it is not there yet) and `%LOCALAPPDATA%\rf-simulator` on Windows (with a user-`PATH` entry and a Start Menu shortcut unless you pass `-NoPath` / `-NoShortcut`). Running the same command again upgrades in place and preserves your settings: the files the simulator writes beside its executable (the window layout, named layouts, the tutorial marker, extension trust records, and on Windows the session state `app.ini`) are kept.
+The commands install the newest release into a per-user location — `~/.local/share/rf-simulator` on Linux (with `rf-simulator` and `rf-sim-mcp` linked into `~/.local/bin`; create `~/.local/bin` and put it on your `PATH` if it is not there yet) and `%LOCALAPPDATA%\rf-simulator` on Windows (with a user-`PATH` entry and a Start Menu shortcut unless you pass `-NoPath` / `-NoShortcut`). Running the same command again upgrades in place and preserves your settings: the files the simulator writes beside its executable (the window layout, named layouts, the tutorial marker, extension trust records, and on Windows the session state `app.ini`) are kept. Each installer also sets up the release's agent skills in `~/.agents/skills` (Linux) or `%USERPROFILE%\.agents\skills` (Windows) — see [Agent skills](#agent-skills) below.
 
 The piped form installs with the defaults only. To pass options, download `install.ps1` from the release page and run it as a file:
 
@@ -34,16 +34,16 @@ sha256sum -c SHA256SUMS --ignore-missing
 
 | System | Archive | Contents |
 | --- | --- | --- |
-| Linux (x86_64) | `rf-simulator-linux-x86_64.tar.gz` | Two executables at the top level, `rf-simulator-linux` and the agent bridge `rf-sim-mcp`, plus the `component_data/` folder with the built-in component library |
-| Windows (x86_64) | `rf-simulator-windows-x86_64.zip` | A folder, `rf-simulator-windows`, with `tiny-rf-simulator.exe`, the agent bridge `rf-sim-mcp.exe`, three runtime DLLs, and the `component_data/` folder with the built-in component library |
+| Linux (x86_64) | `rf-simulator-linux-x86_64.tar.gz` | Two executables at the top level, `rf-simulator-linux` and the agent bridge `rf-sim-mcp`, plus the `component_data/` folder with the built-in component library and the `.agents/skills/` folder with the agent skills |
+| Windows (x86_64) | `rf-simulator-windows-x86_64.zip` | A folder, `rf-simulator-windows`, with `tiny-rf-simulator.exe`, the agent bridge `rf-sim-mcp.exe`, three runtime DLLs, the `component_data/` folder with the built-in component library, and the `.agents/skills/` folder with the agent skills |
 
 ## Install with a script
 
 You can also download the installer from the repository (`scripts/install/`) and run it with its options. Both download the release archive and its `SHA256SUMS` file, verify the checksum, install the app into the locations described above, and keep the files listed there across an upgrade.
 
-**Linux:** run `scripts/install/install.sh` with `sh` or `bash`. It refuses to run on macOS. Options: `--version X.Y.Z` installs a specific release instead of the newest, `--prefix DIR` installs under a different folder, `--dry-run` verifies the download without changing anything.
+**Linux:** run `scripts/install/install.sh` with `sh` or `bash`. It refuses to run on macOS. Options: `--version X.Y.Z` installs a specific release instead of the newest, `--prefix DIR` installs under a different folder, `--skills-dir DIR` installs the agent skills somewhere other than `~/.agents/skills`, `--dry-run` verifies the download without changing anything.
 
-**Windows:** run `scripts/install/install.ps1` with PowerShell (right-click, **Run with PowerShell**, or `powershell -ExecutionPolicy ByPass -File install.ps1`). It refuses to run while `tiny-rf-simulator.exe` or `rf-sim-mcp.exe` is running. Options: `-Version X.Y.Z` installs a specific release instead of the newest, `-InstallDir DIR` picks a different folder, `-DryRun` verifies the download without changing anything, `-NoPath` skips the user-`PATH` entry, `-NoShortcut` skips the Start Menu shortcut.
+**Windows:** run `scripts/install/install.ps1` with PowerShell (right-click, **Run with PowerShell**, or `powershell -ExecutionPolicy ByPass -File install.ps1`). It refuses to run while `tiny-rf-simulator.exe` or `rf-sim-mcp.exe` is running. Options: `-Version X.Y.Z` installs a specific release instead of the newest, `-InstallDir DIR` picks a different folder, `-SkillsDir DIR` installs the agent skills somewhere other than `%USERPROFILE%\.agents\skills`, `-DryRun` verifies the download without changing anything, `-NoPath` skips the user-`PATH` entry, `-NoShortcut` skips the Start Menu shortcut.
 
 Both scripts are idempotent: running them again upgrades the installed copy in place and keeps the files listed under *Files the app writes* below.
 
@@ -77,6 +77,12 @@ Keep the DLL files, `rf-sim-mcp.exe`, and the `component_data` folder in the sam
 The app keeps these files beside the executable: the window layout (`rf_simulator_layout.ini`), named layouts (in `layouts/`), the tutorial marker (`.tutorial_completed`), extension trust records (`extension_trust.json`), and on Windows the session state (`app.ini`). The installers keep exactly this list on an upgrade, so all of it survives.
 
 When **Agent Server** is on, the app also writes a connection file for the bridge. The file is kept in your user profile, not beside the executable. See [Agent (MCP)](agent-mcp.md).
+
+## Agent skills
+
+Each release ships the agent skills an MCP client uses when working with the simulator (see [Agent (MCP)](agent-mcp.md)). The installers copy them from the release archive into `~/.agents/skills` (Linux) or `%USERPROFILE%\.agents\skills` (Windows). A different destination: `--skills-dir DIR` / `-SkillsDir DIR`, or the `RF_SIM_SKILLS_DIR` environment variable.
+
+The copy updates only the skills this release ships: their files are overwritten, and files you added inside a shipped skill's folder stay. Skills you or anyone else added that the release does not ship are never touched, and nothing in the skills directory is deleted. An older release whose archive has no skills is installed with a note instead.
 
 ## Built-in parts
 
