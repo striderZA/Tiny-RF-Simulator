@@ -51,12 +51,44 @@ foreach ($dll in "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll")
     Set-Content -Path (Join-Path $AppRoot $dll) -Value "new dll"
 }
 Set-Content -Path (Join-Path $AppRoot "component_data\library\part.json") -Value '{"part": "fixture"}'
+New-Item -ItemType Directory -Path (Join-Path $AppRoot ".agents\skills\using-rf-sim-mcp") -Force | Out-Null
+Set-Content -Path (Join-Path $AppRoot ".agents\skills\using-rf-sim-mcp\SKILL.md") -Value "new skill"
+Set-Content -Path (Join-Path $AppRoot ".agents\skills\using-rf-sim-mcp\reference.md") -Value "new reference"
 $Zip = Join-Path $Fixture "rf-simulator-windows-x86_64.zip"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $Staging = Join-Path $Root "staging"
-New-Item -ItemType Directory -Path $Staging | Out-Null
-Copy-Item (Join-Path $Fixture "rf-simulator-windows") -Destination $Staging -Recurse
-[System.IO.Compression.ZipFile]::CreateFromDirectory($Staging, $Zip) | Out-Null
+$Sums = Join-Path $Fixture "SHA256SUMS"
+
+# Rebuild the fixture zip and its SHA256SUMS entry. Remove-Skills stages the
+# tree without the .agents folder for the no-skills-tree case.
+function Write-FixtureZip {
+    param([switch]$NoSkills)
+    if (Test-Path $Staging) { Remove-Item $Staging -Recurse -Force }
+    New-Item -ItemType Directory -Path $Staging | Out-Null
+    Copy-Item (Join-Path $Fixture "rf-simulator-windows") -Destination $Staging -Recurse
+    if ($NoSkills) {
+        Remove-Item (Join-Path $Staging "rf-simulator-windows\.agents") -Recurse -Force
+    }
+    if (Test-Path $Zip) { Remove-Item $Zip -Force }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($Staging, $Zip) | Out-Null
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($Zip)
+        try {
+            $hash = ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace("-", "").ToLowerInvariant()
+        }
+        finally {
+            $stream.Dispose()
+        }
+    }
+    finally {
+        $sha.Dispose()
+    }
+    Set-Content -Path $Sums -Value "$hash  rf-simulator-windows-x86_64.zip"
+    $script:Hash = $hash
+}
+Write-FixtureZip
+
 $zipCheck = [System.IO.Compression.ZipFile]::OpenRead($Zip)
 try {
     # Entry separators differ between Windows PowerShell 5.1 ('\') and
@@ -67,24 +99,6 @@ try {
     }
 }
 finally { $zipCheck.Dispose() }
-
-# Same .NET hash as install.ps1 now uses: Get-FileHash is unavailable on this
-# machine's PowerShell 5.1 (shadowed Microsoft.PowerShell.Utility).
-$sha = [System.Security.Cryptography.SHA256]::Create()
-try {
-    $stream = [System.IO.File]::OpenRead($Zip)
-    try {
-        $Hash = ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace("-", "").ToLowerInvariant()
-    }
-    finally {
-        $stream.Dispose()
-    }
-}
-finally {
-    $sha.Dispose()
-}
-$Sums = Join-Path $Fixture "SHA256SUMS"
-Set-Content -Path $Sums -Value "$Hash  rf-simulator-windows-x86_64.zip"
 
 # ------------------------------------------------------- stubbed copy
 # Rewrite the Download function body of install.ps1 so each URL maps to a
@@ -250,6 +264,107 @@ if ($shortcut.TargetPath -ne (Join-Path $ShortcutDir "tiny-rf-simulator.exe")) {
 Ok "the Start Menu shortcut is created and points at the app"
 Remove-Item $lnk -Force
 
+# --------------------------------------------------- skills: default location
+# install.ps1 defaults to %USERPROFILE%\.agents\skills; point USERPROFILE at a
+# test folder for one run so the real profile is never touched.
+$OldProfile = $env:USERPROFILE
+try {
+    $ProfileDir = Join-Path $Root "profile"
+    New-Item -ItemType Directory -Path $ProfileDir | Out-Null
+    $env:USERPROFILE = $ProfileDir
+    $DefaultSkillsDir = Join-Path $Root "install-default"
+    New-Item -ItemType Directory -Path $DefaultSkillsDir | Out-Null
+    $rc = Run-Install "skills-default.log" @("-InstallDir", $DefaultSkillsDir, "-NoPath", "-NoShortcut")
+    if ($rc -ne 0) { Fail "the default-skills run failed: $(Get-Content (Join-Path $Root 'skills-default.log') -Raw)" }
+    if ((Get-Content (Join-Path $ProfileDir ".agents\skills\using-rf-sim-mcp\SKILL.md")) -ne "new skill") {
+        Fail "the shipped skill was not installed into the default skills dir"
+    }
+    if ((Get-Content (Join-Path $ProfileDir ".agents\skills\using-rf-sim-mcp\reference.md")) -ne "new reference") {
+        Fail "the skill's reference.md was not installed"
+    }
+}
+finally {
+    $env:USERPROFILE = $OldProfile
+}
+Ok "the default skills dir is %USERPROFILE%\.agents\skills"
+
+# ------------------------------------------------ skills: -SkillsDir override
+$SkillsOverride = Join-Path $Root "skills-override"
+New-Item -ItemType Directory -Path (Join-Path $SkillsOverride "third-party") -Force | Out-Null
+Set-Content -Path (Join-Path $SkillsOverride "third-party\SKILL.md") -Value "foreign"
+$OverrideDir = Join-Path $Root "install-override"
+New-Item -ItemType Directory -Path $OverrideDir | Out-Null
+$rc = Run-Install "skills-override.log" @("-InstallDir", $OverrideDir, "-SkillsDir", $SkillsOverride, "-NoPath", "-NoShortcut")
+if ($rc -ne 0) { Fail "the -SkillsDir run failed: $(Get-Content (Join-Path $Root 'skills-override.log') -Raw)" }
+if ((Get-Content (Join-Path $SkillsOverride "using-rf-sim-mcp\SKILL.md")) -ne "new skill") {
+    Fail "-SkillsDir was not honored"
+}
+if ((Get-Content (Join-Path $SkillsOverride "third-party\SKILL.md")) -ne "foreign") {
+    Fail "a third-party skill was removed by the -SkillsDir run"
+}
+Ok "-SkillsDir installs the skills elsewhere and keeps third-party skills"
+
+# --------------------------------------------------- skills: env override
+$SkillsEnv = Join-Path $Root "skills-env"
+$EnvDir = Join-Path $Root "install-env"
+New-Item -ItemType Directory -Path $EnvDir | Out-Null
+$env:RF_SIM_SKILLS_DIR = $SkillsEnv
+$rc = Run-Install "skills-env.log" @("-InstallDir", $EnvDir, "-NoPath", "-NoShortcut")
+if ($rc -ne 0) { Fail "the env-override run failed: $(Get-Content (Join-Path $Root 'skills-env.log') -Raw)" }
+if ((Get-Content (Join-Path $SkillsEnv "using-rf-sim-mcp\SKILL.md")) -ne "new skill") {
+    Fail "RF_SIM_SKILLS_DIR was not honored"
+}
+Remove-Item Env:\RF_SIM_SKILLS_DIR
+Ok "RF_SIM_SKILLS_DIR installs the skills elsewhere"
+
+# ------------------------------------- skills: upgrade keeps everything else
+$SkillsUpgrade = Join-Path $Root "skills-upgrade"
+New-Item -ItemType Directory -Path (Join-Path $SkillsUpgrade "using-rf-sim-mcp") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $SkillsUpgrade "third-party") -Force | Out-Null
+Set-Content -Path (Join-Path $SkillsUpgrade "using-rf-sim-mcp\SKILL.md") -Value "old skill"
+Set-Content -Path (Join-Path $SkillsUpgrade "using-rf-sim-mcp\my-notes.md") -Value "my notes"
+Set-Content -Path (Join-Path $SkillsUpgrade "third-party\SKILL.md") -Value "foreign"
+$UpgradeSkillsDir = Join-Path $Root "install-upgrade-skills"
+New-Item -ItemType Directory -Path $UpgradeSkillsDir | Out-Null
+$rc = Run-Install "skills-upgrade.log" @("-InstallDir", $UpgradeSkillsDir, "-SkillsDir", $SkillsUpgrade, "-NoPath", "-NoShortcut")
+if ($rc -ne 0) { Fail "the skills upgrade failed: $(Get-Content (Join-Path $Root 'skills-upgrade.log') -Raw)" }
+if ((Get-Content (Join-Path $SkillsUpgrade "using-rf-sim-mcp\SKILL.md")) -ne "new skill") {
+    Fail "the shipped skill was not updated on upgrade"
+}
+if ((Get-Content (Join-Path $SkillsUpgrade "using-rf-sim-mcp\my-notes.md")) -ne "my notes") {
+    Fail "an extra user file inside the shipped skill was removed"
+}
+if ((Get-Content (Join-Path $SkillsUpgrade "third-party\SKILL.md")) -ne "foreign") {
+    Fail "a third-party skill was removed on upgrade"
+}
+Ok "upgrade updates the shipped skill and keeps the rest"
+
+# ------------------------------------------ skills: archive without a tree
+Write-FixtureZip -NoSkills
+$NoSkillsDir = Join-Path $Root "install-no-skills"
+New-Item -ItemType Directory -Path $NoSkillsDir | Out-Null
+$rc = Run-Install "skills-absent.log" @("-InstallDir", $NoSkillsDir, "-SkillsDir", $SkillsUpgrade, "-NoPath", "-NoShortcut")
+if ($rc -ne 0) { Fail "install without a skills tree failed: $(Get-Content (Join-Path $Root 'skills-absent.log') -Raw)" }
+$alog = Get-Content (Join-Path $Root "skills-absent.log") -Raw
+if ($alog -notmatch "ships no agent skills") { Fail "the no-skills note was not printed: $alog" }
+if ((Get-Content (Join-Path $SkillsUpgrade "using-rf-sim-mcp\SKILL.md")) -ne "new skill") {
+    Fail "the no-skills run changed the skills dir"
+}
+Write-FixtureZip
+Ok "an archive without a skills tree is noted, not fatal"
+
+# ------------------------------------------------- skills: dry run
+$DrySkillsDir = Join-Path $Root "install-dry-skills"
+New-Item -ItemType Directory -Path $DrySkillsDir | Out-Null
+$rc = Run-Install "skills-dry.log" @("-InstallDir", $DrySkillsDir, "-SkillsDir", $SkillsUpgrade, "-NoPath", "-NoShortcut", "-DryRun")
+if ($rc -ne 0) { Fail "the skills dry run failed" }
+$dlog = Get-Content (Join-Path $Root "skills-dry.log") -Raw
+if ($dlog -notmatch "Agent skills that would be installed") { Fail "the dry run did not report the skills plan: $dlog" }
+if ((Get-Content (Join-Path $SkillsUpgrade "using-rf-sim-mcp\SKILL.md")) -ne "new skill") {
+    Fail "the dry run changed the skills dir"
+}
+Ok "dry run reports the skills plan without touching anything"
+
 # ------------------------------------------------------------ versioned URL
 $rc = Run-Install "version.log" @("-InstallDir", $DryDir, "-NoPath", "-NoShortcut", "-DryRun", "-Version", "1.2.3")
 if ($rc -ne 0) { Fail "the versioned dry run failed" }
@@ -262,5 +377,6 @@ $env:TEMP = $OldTemp
 Remove-Item Env:\TRS_FIXTURE_ZIP -ErrorAction SilentlyContinue
 Remove-Item Env:\TRS_FIXTURE_SUMS -ErrorAction SilentlyContinue
 Remove-Item Env:\TRS_TEST_ROOT -ErrorAction SilentlyContinue
+Remove-Item Env:\RF_SIM_SKILLS_DIR -ErrorAction SilentlyContinue
 Cleanup
 Write-Host "install.ps1 tests passed"
