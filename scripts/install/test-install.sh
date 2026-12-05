@@ -49,15 +49,26 @@ chmod +x "$FIXTURE/src/rf-simulator-linux"
 printf '#!/bin/sh\necho new mcp\n' >"$FIXTURE/src/rf-sim-mcp"
 chmod +x "$FIXTURE/src/rf-sim-mcp"
 printf '{"part": "fixture"}\n' >"$FIXTURE/src/component_data/library/part.json"
-tar -czf "$ARCHIVE" -C "$FIXTURE/src" rf-simulator-linux rf-sim-mcp component_data
+mkdir -p "$FIXTURE/src/.agents/skills/using-rf-sim-mcp"
+printf -- '---\nname: using-rf-sim-mcp\n---\nnew skill\n' >"$FIXTURE/src/.agents/skills/using-rf-sim-mcp/SKILL.md"
+printf 'new reference\n' >"$FIXTURE/src/.agents/skills/using-rf-sim-mcp/reference.md"
 
-if command -v sha256sum >/dev/null 2>&1; then
-    HASH=$(sha256sum "$ARCHIVE" | awk '{ print $1 }')
-else
-    HASH=$(shasum -a 256 "$ARCHIVE" | awk '{ print $1 }')
-fi
-printf '%s  %s\n' "$HASH" "$ASSET" >"$SUMS"
-printf '%s  %s\n' "$HASH" "rf-simulator-windows-x86_64.zip" >>"$SUMS"
+# Rebuild the fixture archive and its SHA256SUMS entry (the test rewrites the
+# archive for the no-skills-tree case and restores it afterwards).
+write_sums() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        HASH=$(sha256sum "$ARCHIVE" | awk '{ print $1 }')
+    else
+        HASH=$(shasum -a 256 "$ARCHIVE" | awk '{ print $1 }')
+    fi
+    printf '%s  %s\n' "$HASH" "$ASSET" >"$SUMS"
+    printf '%s  %s\n' "$HASH" "rf-simulator-windows-x86_64.zip" >>"$SUMS"
+}
+make_fixture_archive() {
+    tar -czf "$ARCHIVE" -C "$FIXTURE/src" rf-simulator-linux rf-sim-mcp component_data .agents/skills
+    write_sums
+}
+make_fixture_archive
 
 # --------------------------------------------------------------- curl stub
 # Serves fixture files for the URLs install.sh fetches. Refuses anything else.
@@ -191,6 +202,83 @@ run_install nosums.log --dry-run --prefix "$INSTALL_DRY/.local" &&
 grep -q 'Could not download SHA256SUMS' "$ROOT/nosums.log" || fail "the refusal was not named"
 mv "$SUMS.hidden" "$SUMS"
 echo "ok - a failed SHA256SUMS download is refused"
+
+# ------------------------------------------------------ skills: fresh install
+HOME="$FAKEBIN/home" run_install skills-fresh.log ||
+    fail "the skills fresh install failed: $(cat "$ROOT/skills-fresh.log")"
+SKILLS="$FAKEBIN/home/.agents/skills"
+grep -q 'new skill' "$SKILLS/using-rf-sim-mcp/SKILL.md" ||
+    fail "the shipped skill was not installed: $(cat "$ROOT/skills-fresh.log")"
+grep -q 'new reference' "$SKILLS/using-rf-sim-mcp/reference.md" ||
+    fail "the skill's reference.md was not installed"
+echo "ok - fresh install places the shipped skill in ~/.agents/skills"
+
+# ------------------------------------------------- skills: --skills-dir override
+SKILLS_DIR_CASE="$ROOT/skills-dir"
+# The fresh case populated the default skills dir; the override must not touch
+# it again — mark it and check the marker survives.
+printf 'user marker\n' >"$FAKEBIN/home/.agents/skills/only-from-fresh.marker"
+printf 'sentinel\n' >"$FAKEBIN/home/.agents/skills/using-rf-sim-mcp/SKILL.md"
+run_install skills-dir.log --skills-dir "$SKILLS_DIR_CASE" --prefix "$INSTALL_DRY/.local" ||
+    fail "the --skills-dir run failed: $(cat "$ROOT/skills-dir.log")"
+grep -q 'new skill' "$SKILLS_DIR_CASE/using-rf-sim-mcp/SKILL.md" ||
+    fail "--skills-dir was not honored"
+grep -q 'user marker' "$FAKEBIN/home/.agents/skills/only-from-fresh.marker" &&
+grep -q 'sentinel' "$FAKEBIN/home/.agents/skills/using-rf-sim-mcp/SKILL.md" ||
+    fail "the default skills dir changed despite --skills-dir"
+rm -f "$FAKEBIN/home/.agents/skills/only-from-fresh.marker"
+echo "ok - --skills-dir installs the skills elsewhere"
+
+# ------------------------------------------------ skills: env override
+SKILLS_ENV="$ROOT/skills-env"
+RF_SIM_SKILLS_DIR="$SKILLS_ENV" run_install skills-env.log --prefix "$INSTALL_DRY/.local" ||
+    fail "the env-override run failed: $(cat "$ROOT/skills-env.log")"
+grep -q 'new skill' "$SKILLS_ENV/using-rf-sim-mcp/SKILL.md" ||
+    fail "RF_SIM_SKILLS_DIR was not honored"
+echo "ok - RF_SIM_SKILLS_DIR installs the skills elsewhere"
+
+# ------------------------------------------- skills: upgrade keeps foreign data
+UPGRADE_SKILLS="$ROOT/upgrade-skills"
+mkdir -p "$UPGRADE_SKILLS/using-rf-sim-mcp" "$UPGRADE_SKILLS/third-party"
+printf 'old skill\n' >"$UPGRADE_SKILLS/using-rf-sim-mcp/SKILL.md"
+printf 'my notes\n' >"$UPGRADE_SKILLS/using-rf-sim-mcp/my-notes.md"
+printf 'foreign\n' >"$UPGRADE_SKILLS/third-party/SKILL.md"
+run_install skills-upgrade.log --skills-dir "$UPGRADE_SKILLS" --prefix "$INSTALL_DRY/.local" ||
+    fail "the skills upgrade failed: $(cat "$ROOT/skills-upgrade.log")"
+grep -q 'new skill' "$UPGRADE_SKILLS/using-rf-sim-mcp/SKILL.md" ||
+    fail "the shipped skill was not updated on upgrade"
+grep -q 'my notes' "$UPGRADE_SKILLS/using-rf-sim-mcp/my-notes.md" ||
+    fail "an extra user file inside the shipped skill was removed"
+grep -q 'foreign' "$UPGRADE_SKILLS/third-party/SKILL.md" ||
+    fail "a third-party skill was removed"
+echo "ok - upgrade updates the shipped skill and keeps the rest"
+
+# --------------------------------- skills: archive without a skills tree
+NOSKILLS="$ROOT/no-skills-archive"
+mkdir -p "$NOSKILLS"
+rm -rf "$NOSKILLS/src" "$ARCHIVE"
+cp -R "$FIXTURE/src" "$NOSKILLS/src"
+rm -rf "$NOSKILLS/src/.agents/skills"
+tar -czf "$ARCHIVE" -C "$NOSKILLS/src" rf-simulator-linux rf-sim-mcp component_data
+write_sums
+rm -rf "$FAKEBIN/home/.agents"
+run_install skills-absent.log --prefix "$INSTALL_DRY/.local" ||
+    fail "install without a skills tree failed: $(cat "$ROOT/skills-absent.log")"
+grep -q 'agent skills' "$ROOT/skills-absent.log" ||
+    fail "the no-skills note was not printed: $(cat "$ROOT/skills-absent.log")"
+echo "ok - an archive without a skills tree is noted, not fatal"
+# Restore the full fixture archive for the cases that follow.
+make_fixture_archive
+
+# ------------------------------------------------- skills: dry run changes nothing
+mkdir -p "$FAKEBIN/home/.agents/skills/keepme"
+printf 'keep\n' >"$FAKEBIN/home/.agents/skills/keepme/x.md"
+run_install skills-dry.log --dry-run --prefix "$INSTALL_DRY/.local" ||
+    fail "the skills dry run failed: $(cat "$ROOT/skills-dry.log")"
+grep -q 'skills' "$ROOT/skills-dry.log" || fail "the dry run did not mention skills"
+grep -q 'keep' "$FAKEBIN/home/.agents/skills/keepme/x.md" ||
+    fail "the dry run changed the skills dir"
+echo "ok - dry run reports the skills plan without touching anything"
 
 # ------------------------------------------------------ macOS refusal
 FAKE_DARWIN="$ROOT/fake-darwin"

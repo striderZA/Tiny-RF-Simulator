@@ -20,6 +20,7 @@ USER_FILES="rf_simulator_layout.ini layouts .tutorial_completed extension_trust.
 
 PREFIX=""
 VERSION=""
+SKILLS_DIR=""
 DRY_RUN=0
 
 usage() {
@@ -28,10 +29,14 @@ Usage: install.sh [options]
 
 Installs the newest Tiny RF Simulator release for Linux into
 ~/.local/share/rf-simulator and symlinks the executables into ~/.local/bin.
+The release's agent skills are installed into ~/.agents/skills; a skill the
+release ships is updated, skills you added yourself are left alone.
 
 Options:
   --version X.Y.Z   Install a specific release version instead of the newest one.
   --prefix DIR      Install under DIR instead of ~/.local (bin and share subfolders).
+  --skills-dir DIR  Install agent skills into DIR instead of ~/.agents/skills
+                    (or the RF_SIM_SKILLS_DIR environment variable).
   --dry-run         Download and verify, then print what would happen.
   -h, --help        Show this help.
 
@@ -58,6 +63,11 @@ while [ $# -gt 0 ]; do
     --prefix)
         [ $# -ge 2 ] || die "--prefix needs a value"
         PREFIX=$2
+        shift 2
+        ;;
+    --skills-dir)
+        [ $# -ge 2 ] || die "--skills-dir needs a value"
+        SKILLS_DIR=$2
         shift 2
         ;;
     --dry-run)
@@ -173,10 +183,19 @@ fi
 SHARE="$PREFIX/share/rf-simulator"
 BIN="$PREFIX/bin"
 
+if [ -z "$SKILLS_DIR" ]; then
+    SKILLS_DIR="${RF_SIM_SKILLS_DIR:-${HOME:-$PWD}/.agents/skills}"
+fi
+
 if [ "$DRY_RUN" -eq 1 ]; then
     note "Dry run: verified ${VERSION:-the newest release}, would install it into $SHARE."
     note "Files that would be installed: $APP_FILES"
     note "Executables that would be linked into $BIN: rf-simulator, rf-sim-mcp"
+    if [ -d "$WORK/extract/.agents/skills" ] && [ -n "$(ls "$WORK/extract/.agents/skills" 2>/dev/null)" ]; then
+        note "Agent skills that would be installed into $SKILLS_DIR"
+    else
+        note "This release ships no agent skills."
+    fi
     exit 0
 fi
 
@@ -216,6 +235,32 @@ for kept in $KEPT_LIST; do
         mv "$KEPT/$kept" "$SHARE/$kept" || die "Could not restore $kept."
     fi
 done
+
+# Install the release's agent skills into the skills directory. A skill the
+# release ships is updated file by file (extra files you keep inside a shipped
+# skill folder survive), skills you added yourself are untouched, and nothing
+# in the skills directory is ever deleted.
+SKILLS_SRC="$WORK/extract/.agents/skills"
+if [ -d "$SKILLS_SRC" ]; then
+    set -- "$SKILLS_SRC"/*
+    if [ "$#" -eq 0 ] || [ ! -e "$1" ]; then
+        die "The release's agent-skills folder is empty."
+    fi
+    for source in "$SKILLS_SRC"/*; do
+        [ -e "$source" ] || continue
+        [ -d "$source" ] || die "Unexpected file $source in the agent-skills folder."
+        name=$(basename "$source")
+        if [ -e "$SKILLS_DIR/$name" ] && [ ! -d "$SKILLS_DIR/$name" ]; then
+            die "$SKILLS_DIR/$name exists and is not a skill folder; move it away and run this install again."
+        fi
+        mkdir -p "$SKILLS_DIR/$name" || die "Could not create $SKILLS_DIR/$name."
+        cp -R "$source/." "$SKILLS_DIR/$name/" ||
+            die "Could not install the agent skill $name."
+    done
+    note "Agent skills installed into $SKILLS_DIR."
+else
+    note "This release ships no agent skills; nothing was installed there."
+fi
 
 link() {
     # $1 target, $2 link name. Replace a previous symlink; refuse a real file
