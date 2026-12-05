@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.34.1] - 2026-12-05
+
 ### Added
 
 - **Installers set up the agent skills** — both install scripts now install the agent skills that ship inside the release archives (`.agents/skills/`) into `~/.agents/skills` (Linux) or `%USERPROFILE%\.agents\skills` (Windows), overridable with `--skills-dir` / `-SkillsDir` or the `RF_SIM_SKILLS_DIR` environment variable. On an upgrade only the skills the release ships are updated — files you added inside a shipped skill's folder survive, third-party skills are untouched, and nothing in the skills directory is deleted. An older release whose archive carries no skills installs with a note instead.
