@@ -30,7 +30,6 @@ component and the S-parameter. The **Plot** selector switches the vertical axis 
   ±180°.
 - **Group delay** is `−(1/360)·dφ/df`, the derivative of that unwrapped phase. A component with a
   known delay reads that delay across its band; the edge points use a one-sided difference.
-- Markers stay on the magnitude plot, because they are placed and read in dB.
 
 ## Zoom, pan, and markers
 
