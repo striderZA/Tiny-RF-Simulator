@@ -317,12 +317,18 @@ jobs:
           cp artifacts/build-linux/build/bin/tiny-rf-simulator rf-simulator-linux/rf-simulator-linux
           cp artifacts/build-linux/build/bin/rf-sim-mcp rf-simulator-linux/rf-sim-mcp
           cp -R artifacts/build-linux/component_data rf-simulator-linux/component_data
+          # Agent skills ride inside the archives so the installers can set
+          # them up without a second download; the checkout is the tag.
+          # cp -R creates only the last component, so make .agents first.
+          mkdir -p rf-simulator-linux/.agents
+          cp -R .agents/skills rf-simulator-linux/.agents/skills
           chmod +x rf-simulator-linux/rf-simulator-linux rf-simulator-linux/rf-sim-mcp
           tar -czf rf-simulator-linux-x86_64.tar.gz -C rf-simulator-linux \
-            rf-simulator-linux rf-sim-mcp component_data
+            rf-simulator-linux rf-sim-mcp component_data .agents/skills
           tar -tzf rf-simulator-linux-x86_64.tar.gz | grep -Fx 'rf-simulator-linux'
           tar -tzf rf-simulator-linux-x86_64.tar.gz | grep -Fx 'rf-sim-mcp'
           tar -tzf rf-simulator-linux-x86_64.tar.gz | grep -Fx 'component_data/library/filters/mini-circuits/slp-50.json'
+          tar -tzf rf-simulator-linux-x86_64.tar.gz | grep -Fx '.agents/skills/using-rf-sim-mcp/SKILL.md'
 
       - name: Package Windows binaries + DLLs
         run: |
@@ -331,8 +337,11 @@ jobs:
           cp artifacts/build-windows/build/bin/rf-sim-mcp.exe rf-simulator-windows/
           cp artifacts/build-windows/mingw-dlls/*.dll rf-simulator-windows/
           cp -R artifacts/build-windows/component_data rf-simulator-windows/component_data
+          mkdir -p rf-simulator-windows/.agents
+          cp -R .agents/skills rf-simulator-windows/.agents/skills
           zip -r rf-simulator-windows-x86_64.zip rf-simulator-windows/
           unzip -l rf-simulator-windows-x86_64.zip | grep -F 'rf-simulator-windows/component_data/library/filters/mini-circuits/slp-50.json'
+          unzip -l rf-simulator-windows-x86_64.zip | grep -F 'rf-simulator-windows/.agents/skills/using-rf-sim-mcp/SKILL.md'
 
       - name: Verify release archives
         run: |
@@ -340,10 +349,12 @@ jobs:
           bash scripts/test-verify-release-archive.sh
           python3 scripts/verify-release-archive.py \
             rf-simulator-linux-x86_64.tar.gz \
-            --library-root component_data/library --min-parts 62
+            --library-root component_data/library --min-parts 62 \
+            --skills-root .agents/skills
           python3 scripts/verify-release-archive.py \
             rf-simulator-windows-x86_64.zip \
-            --library-root rf-simulator-windows/component_data/library --min-parts 62
+            --library-root rf-simulator-windows/component_data/library --min-parts 62 \
+            --skills-root rf-simulator-windows/.agents/skills
 
       # The two installer scripts attach beside the archives. They are copied
       # from the repo (the checked-out tag) before SHA256SUMS is generated, so

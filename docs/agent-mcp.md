@@ -3,6 +3,8 @@
 The local `rf-sim-mcp` bridge connects an MCP client to the project that is open in Tiny RF Simulator.
 For installation details, see [Install](install.md). For client configuration examples, see the [repository README](../README.md).
 
+The installers set up the agent skills (such as `using-rf-sim-mcp`) into `~/.agents/skills` (Linux) or `%USERPROFILE%\.agents\skills` (Windows); see [Agent skills](install.md#agent-skills).
+
 The bridge can read and edit the circuit, run measurements and sweeps, save or load `.rfsim` project files, edit receiver requirements and the RF budget, and create reusable component-library entries. Library authoring is separate from circuit editing and does not place an instance. The bridge cannot open file dialogs, and it cannot read or write arbitrary files: agents write only the project file, the `rf_data/` copies a save makes, and `library_create` JSON. Both project tools take absolute paths to `.rfsim` files.
 
 ## Connect an agent
