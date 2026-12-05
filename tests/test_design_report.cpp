@@ -516,3 +516,14 @@ TEST_CASE("design report plots label round ticks at the step's resolution", "[de
     // (Covered by the two-decimal labels above; a coarser format would print
     // 2.9 twice.)
 }
+
+TEST_CASE("design report plots label an off-grid limit at its own precision", "[design_report]") {
+    // A 5.5 dB gain minimum is not on the 2 dB tick grid of the default
+    // fixture; its label must print 5.5, not round to the step's decimals.
+    Fixture fixture = budgetFixture();
+    fixture.requirements.modes[0].config->gain = ReceiverGainLimits{5.5, 30.0};
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    CHECK(html.find("Gain min 5.5 dB") != std::string::npos);
+    // An on-grid limit on the same plot keeps the step's own form.
+    CHECK(html.find("Gain max 30 dB") != std::string::npos);
+}

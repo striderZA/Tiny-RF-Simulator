@@ -537,6 +537,20 @@ int tickDecimals(double step) {
     return 6;
 }
 
+// The smallest decimal count that prints `value` exactly at three
+// significant decimals, so an off-grid limit label never rounds to the tick
+// step (`5.5` at a 0-decimal step still reads `5.5`).
+int valueLabelDecimals(double value) {
+    if (!std::isfinite(value))
+        return 1;
+    for (int decimals = 0; decimals <= 6; ++decimals) {
+        const double scaled = value * std::pow(10.0, decimals);
+        if (std::abs(scaled - std::round(scaled)) < 1e-6)
+            return decimals;
+    }
+    return 6;
+}
+
 // Round tick values across [low, high] at `step` spacing. Ticks land on
 // multiples of the step, so consecutive plots with the same span share ticks.
 std::vector<double> ticksInRange(double low, double high, double step) {
@@ -714,13 +728,14 @@ std::string svgPlot(const std::string &title, const std::vector<double> &frequen
         if (!std::isfinite(ref.value))
             continue;
         const double y = y_at(ref.value);
+        const int decimals = valueLabelDecimals(ref.value);
         out << "<line x1=\"" << kLeft << "\" y1=\"" << y << "\" x2=\"" << (kLeft + kPlotWidth)
             << "\" y2=\"" << y
             << "\" style=\"stroke:var(--plot-ref);stroke-width:1.5;stroke-dasharray:6 4\"/>\n";
+        const std::string value_text = formatValue(ref.value, std::max(y_decimals, decimals));
         out << "<text x=\"" << (kLeft + kPlotWidth - 4.0) << "\" y=\"" << (y - 4.0)
             << "\" text-anchor=\"end\" font-size=\"9\" style=\"fill:var(--plot-ref)\">"
-            << htmlEscape(ref.label + " " + formatValue(ref.value, y_decimals) + " " + y_unit)
-            << "</text>\n";
+            << htmlEscape(ref.label + " " + value_text + " " + y_unit) << "</text>\n";
     }
 
     std::ostringstream legend;
