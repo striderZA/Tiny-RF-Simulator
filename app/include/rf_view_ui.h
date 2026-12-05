@@ -3,6 +3,7 @@
 #include "imgui.h"
 #include "receiver_requirements.h"
 #include "receiver_requirements_widget.h"
+#include "ui_tokens.h"
 
 #include <cmath>
 #include <cstddef>
@@ -16,9 +17,16 @@
 // predictable.
 namespace rf_view_ui {
 
-inline ImVec4 passColor() { return ImVec4(0.25f, 0.85f, 0.35f, 1.0f); }
-inline ImVec4 failColor() { return ImVec4(1.00f, 0.35f, 0.35f, 1.0f); }
-inline ImVec4 warnColor() { return ImVec4(1.00f, 0.78f, 0.25f, 1.0f); }
+inline ImVec4 rgbColor(uint32_t rgb) {
+    return ImVec4(static_cast<float>((rgb >> 16) & 0xFF) / 255.0f,
+                  static_cast<float>((rgb >> 8) & 0xFF) / 255.0f,
+                  static_cast<float>(rgb & 0xFF) / 255.0f, 1.0f);
+}
+// The shared token header (core/include/ui_tokens.h) is the single source for the status
+// colours; these wrappers keep the ImVec4 call sites.
+inline ImVec4 passColor() { return rgbColor(ui_tokens::kStatusPass); }
+inline ImVec4 failColor() { return rgbColor(ui_tokens::kStatusFail); }
+inline ImVec4 warnColor() { return rgbColor(ui_tokens::kStatusWarn); }
 
 inline const char *statusText(ReceiverRequirementStatus status) {
     switch (status) {

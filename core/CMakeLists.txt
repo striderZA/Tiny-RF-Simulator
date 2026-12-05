@@ -10,6 +10,13 @@ add_library(core STATIC
 
 add_library(simulator::core ALIAS core)
 
+# UI-free colour token header (core/include/ui_tokens.h). INTERFACE target so
+# UI-free consumers such as node_graph_engine include the tokens without
+# linking the ImGui/GLFW core.
+add_library(ui_tokens INTERFACE)
+target_include_directories(ui_tokens INTERFACE ${PROJECT_SOURCE_DIR}/include)
+add_library(simulator::ui_tokens ALIAS ui_tokens)
+
 # --------------------------------------------------
 # Include directories
 # --------------------------------------------------
