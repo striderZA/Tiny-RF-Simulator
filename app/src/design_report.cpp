@@ -1153,7 +1153,7 @@ ul.points { margin: 4px 0 10px 20px; padding: 0; font-size: 13px; }
 .scroll { overflow-x: auto; }
 figure.plot { margin: 14px 0 18px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--th-bg); }
 figure.plot figcaption { font-weight: 600; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-svg { display: block; width: 100%; height: auto; max-width: 760px; }
+figure.plot > svg { display: block; width: 100%; height: auto; max-width: 760px; }
 svg text { font-variant-numeric: tabular-nums; }
 .plot-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 2px 0; font-size: 12.5px; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--text); white-space: nowrap; }
