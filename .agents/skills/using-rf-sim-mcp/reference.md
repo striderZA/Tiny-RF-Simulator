@@ -153,5 +153,6 @@ Use `component_types {type}` first. Its `library_fields` list registered keys an
 ## Limits
 
 - You cannot open file dialogs or revert projects. `.rfsim` project files are read and written only by `project_save` and `project_load`; `library_create` writes only a validated JSON definition under an existing library root, and `data_file_read` reads only files that a component or library part already references.
-- RF Simulator admits one agent client at a time.
+- RF Simulator admits one agent client at a time; a second connecting client gets `BUSY`.
+- While a modal dialog is open (an ImGui popup or a native file dialog), calls park and return `BUSY` after the 30 s park timeout; the park clock resets when the dialog closes, so a reopened dialog starts fresh.
 - Each reply is capped at 1 MiB. An oversized result becomes `INTERNAL`. `budget_cascade` pages at most 50 points per call, so page through larger budgets. `budget_get` echoes the whole budget and cannot page, so an oversized budget reads back as `INTERNAL`. `budget_edit` refuses an edit whose reply would not fit, before anything is stored (see the `budget_edit` notes above).
