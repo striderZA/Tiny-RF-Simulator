@@ -460,4 +460,8 @@ TEST_CASE("design report emits token-driven dark CSS with a print-light fallback
     CHECK(plotted.find("style=\"fill:var(--plot-bg)") != std::string::npos);
     CHECK(plotted.find("fill=\"var(") == std::string::npos);
     CHECK(plotted.find("stroke=\"var(") == std::string::npos);
+    // Series colours come from the shared tokens.
+    CHECK(html.find("--plot-series-1: #6db3f2") != std::string::npos);
+    CHECK(html.find("--plot-series-2: #f0a04b") != std::string::npos);
+    CHECK(html.find("--plot-series-3: #58c98a") != std::string::npos);
 }
