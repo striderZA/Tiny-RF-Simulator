@@ -119,7 +119,33 @@ def definition_errors(name: str, document: object, archive_names: set[str],
     return errors, (part_number.strip(), part_type.strip(), manufacturer.strip())
 
 
-def verify(archive_path: Path, library_root: str, min_parts: int) -> list[str]:
+def verify_skills(archive_path: Path, archive_names: set[str], skills_root: str) -> list[str]:
+    """Check the bundled agent-skills tree: present, non-empty, safely rooted."""
+    root = skills_root.strip("/")
+    prefix = root + "/"
+    errors: list[str] = []
+    skills = set()
+    for name in sorted(archive_names):
+        if not name.startswith(prefix):
+            continue
+        relative = name[len(prefix):]
+        parts = PurePosixPath(relative).parts
+        if PurePosixPath(relative).is_absolute() or any(part in (".", "..") for part in parts):
+            errors.append(f"{name} is outside the skills root")
+            continue
+        if len(parts) >= 1 and parts[0]:
+            skills.add(parts[0])
+    if not skills:
+        errors.append(f"{archive_path} has no skills under {root}")
+        return errors
+    for skill in sorted(skills):
+        if f"{root}/{skill}/SKILL.md" not in archive_names:
+            errors.append(f"skill {skill} has no SKILL.md")
+    return errors
+
+
+def verify(archive_path: Path, library_root: str, min_parts: int,
+           skills_root: str | None = None) -> list[str]:
     root = library_root.strip("/")
     prefix = root + "/"
     errors: list[str] = []
@@ -127,13 +153,13 @@ def verify(archive_path: Path, library_root: str, min_parts: int) -> list[str]:
 
     try:
         with Archive(archive_path) as archive:
-            names = archive.names()
-            archive_names = set(names)
+            archive_names = set(archive.names())
             json_names = sorted(
-                name for name in names if name.startswith(prefix) and name.endswith(".json")
+                name for name in archive_names
+                if name.startswith(prefix) and name.endswith(".json")
             )
             if not json_names:
-                return [f"{archive_path} has no {root} definitions"]
+                errors.append(f"{archive_path} has no {root} definitions")
 
             for name in json_names:
                 try:
@@ -147,6 +173,9 @@ def verify(archive_path: Path, library_root: str, min_parts: int) -> list[str]:
                     parts.append(part)
     except (OSError, tarfile.TarError, zipfile.BadZipFile) as error:
         return [f"{archive_path} cannot be read: {error}"]
+
+    if skills_root is not None:
+        errors.extend(verify_skills(archive_path, archive_names, skills_root))
 
     if len(json_names) < min_parts:
         errors.append(
@@ -174,6 +203,12 @@ def main() -> int:
         help="archive-relative library directory, for example component_data/library",
     )
     parser.add_argument(
+        "--skills-root",
+        default=None,
+        help="optional archive-relative agent-skills directory to verify, "
+        "for example .agents/skills",
+    )
+    parser.add_argument(
         "--min-parts",
         type=int,
         default=1,
@@ -181,7 +216,8 @@ def main() -> int:
     )
     arguments = parser.parse_args()
 
-    errors = verify(arguments.archive, arguments.library_root, arguments.min_parts)
+    errors = verify(arguments.archive, arguments.library_root, arguments.min_parts,
+                    arguments.skills_root)
     for error in errors:
         print(f"ERROR: {error}", file=sys.stderr)
     return 1 if errors else 0
