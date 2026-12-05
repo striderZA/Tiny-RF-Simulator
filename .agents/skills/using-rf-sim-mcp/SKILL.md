@@ -35,7 +35,7 @@ Tools act on the open project. Use `tools/list` for arguments and [reference.md]
 
 ## Graphs
 
-- `circuit_switch_graph {epoch, graph}` makes another record live; `graph` is the record's index in `circuit_get.graphs`, not its name. It returns `BUSY` while a test-flow run is in progress, `NOT_FOUND` for an out-of-range index, and `INVALID_ARGUMENT` when the target is already active. Create, rename, and delete graphs stay in the GUI.
+- `circuit_switch_graph {epoch, graph}` makes another record live; `graph` is the record's index in `circuit_get.graphs`, not its name. It returns `BUSY` while a test-flow run is in progress, `INVALID_ARGUMENT` for a negative index, `NOT_FOUND` for an index at or past the record count, and `INVALID_ARGUMENT` when the target is already active. Create, rename, and delete graphs stay in the GUI.
 - A switch advances the epoch, clears checkpoints, and makes inactive components invisible to every tool; ids may be reassigned, so call `circuit_get` afterwards and re-plan.
 
 ## Projects
