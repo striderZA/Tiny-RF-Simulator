@@ -66,6 +66,7 @@ const std::vector<TutorialStep> steps = {
      "chain reading left to right: the budget input on the left, one compact block per stage "
      "— amplifier, attenuator, filter, coax, equalizer, splitter, RF switch, digital step "
      "attenuator, or mixer — each block "
+     "attenuator, "
      "taking a library part or edited settings and naming what feeds its input ports, and "
      "the outputs on the right, with Add Stage and Add Output building the chain. Budget this "
      "mode gives the selected mode a budget record so it is predicted even with no overrides; "
