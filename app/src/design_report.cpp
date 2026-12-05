@@ -648,24 +648,58 @@ std::string svgPlot(const std::string &title, const std::vector<double> &frequen
     out << "<rect x=\"" << kLeft << "\" y=\"" << kTop << "\" width=\"" << kPlotWidth
         << "\" height=\"" << kPlotHeight
         << "\" style=\"fill:var(--plot-bg);stroke:var(--plot-axis);stroke-width:1\"/>\n";
-    for (int step = 0; step <= 4; ++step) {
-        const double fraction = static_cast<double>(step) / 4.0;
-        const double y = kTop + fraction * kPlotHeight;
-        const double value = y_max - fraction * (y_max - y_min);
-        out << "<line x1=\"" << kLeft << "\" y1=\"" << y << "\" x2=\"" << (kLeft + kPlotWidth)
-            << "\" y2=\"" << y << "\" style=\"stroke:var(--plot-grid);stroke-width:1\"/>\n";
-        out << "<text x=\"" << (kLeft - 6.0) << "\" y=\"" << (y + 4.0)
-            << "\" text-anchor=\"end\" font-size=\"10\" style=\"fill:var(--plot-label)\">"
-            << htmlEscape(formatValue(value, 1)) << "</text>\n";
-    }
-    for (int step = 0; step <= 2; ++step) {
-        const double fraction = static_cast<double>(step) / 2.0;
-        const double x = kLeft + fraction * kPlotWidth;
-        const double value = x_min + fraction * (x_max - x_min);
-        out << "<text x=\"" << x << "\" y=\"" << (kTop + kPlotHeight + 16.0)
-            << "\" text-anchor=\"middle\" font-size=\"10\" style=\"fill:var(--plot-label)\">"
-            << htmlEscape(formatFrequency(value)) << "</text>\n";
-    }
+
+    // Minor grid first, so the major lines draw over them. Five minor
+    // subdivisions per major step, majors excluded.
+    const double y_step = niceStep(y_max - y_min, 8);
+    const double x_step = niceStep(x_max - x_min, 6);
+    const int y_decimals = tickDecimals(y_step);
+    const std::vector<double> y_majors = ticksInRange(y_min, y_max, y_step);
+    const std::vector<double> x_majors = ticksInRange(x_min, x_max, x_step);
+    const auto draw_minor_grid = [&](const std::vector<double> &minor_ticks, bool vertical) {
+        for (const double value : minor_ticks) {
+            if (vertical) {
+                const double x = x_at(value);
+                out << "<line x1=\"" << x << "\" y1=\"" << kTop << "\" x2=\"" << x << "\" y2=\""
+                    << (kTop + kPlotHeight)
+                    << "\" style=\"stroke:var(--plot-grid);stroke-width:1;"
+                       "stroke-dasharray:2 3;opacity:0.6\"/>\n";
+            } else {
+                const double y = y_at(value);
+                out << "<line x1=\"" << kLeft << "\" y1=\"" << y << "\" x2=\""
+                    << (kLeft + kPlotWidth) << "\" y2=\"" << y
+                    << "\" style=\"stroke:var(--plot-grid);stroke-width:1;"
+                       "stroke-dasharray:2 3;opacity:0.6\"/>\n";
+            }
+        }
+    };
+    draw_minor_grid(minorTicksInRange(x_min, x_max, x_step, x_majors), true);
+    draw_minor_grid(minorTicksInRange(y_min, y_max, y_step, y_majors), false);
+
+    const auto draw_x_grid = [&](const std::vector<double> &ticks) {
+        for (const double value : ticks) {
+            const double x = x_at(value);
+            out << "<line x1=\"" << x << "\" y1=\"" << kTop << "\" x2=\"" << x << "\" y2=\""
+                << (kTop + kPlotHeight)
+                << "\" style=\"stroke:var(--plot-grid);stroke-width:1\"/>\n";
+            out << "<text x=\"" << x << "\" y=\"" << (kTop + kPlotHeight + 16.0)
+                << "\" text-anchor=\"middle\" font-size=\"10\" style=\"fill:var(--plot-label)\">"
+                << htmlEscape(formatFrequency(value)) << "</text>\n";
+        }
+    };
+    const auto draw_y_grid = [&](const std::vector<double> &ticks) {
+        for (const double value : ticks) {
+            const double y = y_at(value);
+            out << "<line x1=\"" << kLeft << "\" y1=\"" << y << "\" x2=\"" << (kLeft + kPlotWidth)
+                << "\" y2=\"" << y << "\" style=\"stroke:var(--plot-grid);stroke-width:1\"/>\n";
+            out << "<text x=\"" << (kLeft - 6.0) << "\" y=\"" << (y + 4.0)
+                << "\" text-anchor=\"end\" font-size=\"10\" style=\"fill:var(--plot-label)\">"
+                << htmlEscape(formatValue(value, y_decimals)) << "</text>\n";
+        }
+    };
+    draw_y_grid(y_majors);
+    draw_x_grid(x_majors);
+
     out << "<text x=\"" << (kLeft + kPlotWidth / 2.0) << "\" y=\"" << (kHeight - 4.0)
         << "\" text-anchor=\"middle\" font-size=\"11\" "
            "style=\"fill:var(--plot-title)\">Frequency</text>\n";
@@ -713,16 +747,21 @@ std::string svgPlot(const std::string &title, const std::vector<double> &frequen
         if (segments.empty())
             continue;
         for (const std::string &points : segments) {
-            out << "<polyline points=\"" << points << "\" fill=\"none\" stroke=\"" << entry.color
-                << "\" stroke-width=\"2\" stroke-linejoin=\"round\"/>\n";
+            out << "<polyline points=\"" << points
+                << "\" fill=\"none\" style=\"stroke:" << entry.color
+                << ";stroke-width:2;stroke-linejoin:round\"";
+            if (entry.dash && entry.dash[0] != '\0')
+                out << " stroke-dasharray=\"" << entry.dash << "\"";
+            out << "/>\n";
         }
-        out << "<line x1=\"" << (kLeft + 10.0) << "\" y1=\"" << legend_y << "\" x2=\""
-            << (kLeft + 30.0) << "\" y2=\"" << legend_y << "\" stroke=\"" << entry.color
-            << "\" stroke-width=\"2\"/>\n";
-        out << "<text x=\"" << (kLeft + 35.0) << "\" y=\"" << (legend_y + 4.0)
-            << "\" font-size=\"11\" style=\"fill:var(--plot-title)\">" << htmlEscape(entry.label)
-            << "</text>\n";
-        legend_y += 16.0;
+        // The legend lives outside the plot, one HTML row per series.
+        legend << "<span class=\"legend-item\"><svg class=\"legend-swatch\" width=\"28\" "
+                  "height=\"10\" aria-hidden=\"true\"><line x1=\"0\" y1=\"5\" x2=\"28\" y2=\"5\" "
+                  "style=\"stroke:"
+               << entry.color << ";stroke-width:2\"";
+        if (entry.dash && entry.dash[0] != '\0')
+            legend << " stroke-dasharray=\"" << entry.dash << "\"";
+        legend << "/></svg><span>" << htmlEscape(entry.label) << "</span></span>\n";
     }
 
     out << "</svg>\n";
@@ -751,13 +790,19 @@ void appendPlots(std::ostringstream &out, const RfBudgetCascade &cascade,
         level_refs.push_back({"Power max", config.output_power->maximum_dBm});
     }
     out << "<div class=\"plots\">\n";
-    out << svgPlot("Output gain and noise figure", cascade.frequencies_Hz,
-                   {{"Cumulative gain (dB)", &last.cumulative_gain_dB, "#4a9fe0"},
-                    {"Cumulative noise figure (dB)", &last.cumulative_nf_dB, "#e8973c"}},
-                   "dB", config.band_start_Hz, config.band_stop_Hz);
+    out << svgPlot(
+        "Output gain and noise figure", cascade.frequencies_Hz,
+        {{"Cumulative gain (dB)", &last.cumulative_gain_dB, "var(--plot-series-1)", ""},
+         {"Cumulative noise figure (dB)", &last.cumulative_nf_dB, "var(--plot-series-2)", "7 4"}},
+        "dB", config.band_start_Hz, config.band_stop_Hz, {gain_refs.begin(), gain_refs.end()});
+    out << svgPlot(
+        "Output noise figure", cascade.frequencies_Hz,
+        {{"Cumulative noise figure (dB)", &last.cumulative_nf_dB, "var(--plot-series-2)", "7 4"}},
+        "dB", config.band_start_Hz, config.band_stop_Hz, {nf_refs.begin(), nf_refs.end()});
     out << svgPlot("Output level", cascade.frequencies_Hz,
-                   {{"Level (dBm)", &last.level_dBm, "#46b576"}}, "dBm", config.band_start_Hz,
-                   config.band_stop_Hz);
+                   {{"Level (dBm)", &last.level_dBm, "var(--plot-series-3)", ""}}, "dBm",
+                   config.band_start_Hz, config.band_stop_Hz,
+                   {level_refs.begin(), level_refs.end()});
     out << "</div>\n";
 }
 
@@ -988,7 +1033,11 @@ std::string cssVars(const bool light) {
            ";\n  --incomplete-bg: #3b3016; --incomplete-fg: " + hex(ui_tokens::kStatusWarn) +
            ";\n  --neutral-bg: #2c2c3a; --neutral-fg: #a7b0bd;\n"
            "  --plot-bg: #1e1e26;\n  --plot-grid: #323241;\n  --plot-axis: #55556a;\n"
-           "  --plot-label: #a7b0bd;\n  --plot-title: #cfd4dd;\n";
+           "  --plot-label: #a7b0bd;\n  --plot-title: #cfd4dd;\n"
+           "  --plot-ref: " +
+           hex(ui_tokens::kStatusFail) + ";\n  --plot-series-1: " + hex(ui_tokens::kPlotSeries1) +
+           ";\n  --plot-series-2: " + hex(ui_tokens::kPlotSeries2) +
+           ";\n  --plot-series-3: " + hex(ui_tokens::kPlotSeries3) + ";\n";
 }
 
 // Executive summary: overall verdict, per-mode dashboard, and a table of

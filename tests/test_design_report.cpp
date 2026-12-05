@@ -465,3 +465,54 @@ TEST_CASE("design report emits token-driven dark CSS with a print-light fallback
     CHECK(html.find("--plot-series-2: #f0a04b") != std::string::npos);
     CHECK(html.find("--plot-series-3: #58c98a") != std::string::npos);
 }
+
+TEST_CASE("design report plots draw requirement-limit reference lines", "[design_report]") {
+    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    // Gain min/max, NF max, and output-power limits render as dashed reference
+    // lines labelled with their values.
+    CHECK(html.find("Gain min 5 dB") != std::string::npos);
+    CHECK(html.find("Gain max 30 dB") != std::string::npos);
+    CHECK(html.find("NF max 3.0 dB") != std::string::npos);
+    CHECK(html.find("Power min -10 dBm") != std::string::npos);
+    CHECK(html.find("Power max 10 dBm") != std::string::npos);
+    CHECK(html.find("stroke-dasharray:6 4") != std::string::npos);
+    // A reference value outside the data widens the plotted y range: the gain
+    // plot must include 30 dB even though the series reads 10 dB.
+    CHECK(html.find(">30</text>") != std::string::npos);
+}
+
+TEST_CASE("design report plots keep the legend outside the plot", "[design_report]") {
+    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    CHECK(html.find("<div class=\"plot-legend\">") != std::string::npos);
+    CHECK(html.find("legend-item") != std::string::npos);
+    // A series with no finite point draws nothing and appears in no legend.
+    Fixture fixture = budgetFixture();
+    RfBudgetStageResult &stage = fixture.evaluation.modes[0].cascades[0].stages[0];
+    stage.cumulative_nf_dB = series({kNaN, kNaN, kNaN}, 1);
+    const std::string blanked = design_report::renderHtml(inputsFor(fixture));
+    CHECK(blanked.find("Cumulative noise figure") == std::string::npos);
+}
+
+TEST_CASE("design report plots use dash patterns and tabular tick labels", "[design_report]") {
+    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    // The noise-figure series is dashed so it reads apart from the gain line.
+    CHECK(html.find("stroke-dasharray=\"7 4\"") != std::string::npos);
+    // Axis tick labels carry tabular numerals.
+    CHECK(html.find("svg text { font-variant-numeric: tabular-nums; }") != std::string::npos);
+}
+
+TEST_CASE("design report plots label round ticks at the step's resolution", "[design_report]") {
+    // A narrow NF span with the 3.0 dB limit makes a 0.05 dB major step, whose
+    // tick labels need two decimals to stay distinct.
+    Fixture fixture = budgetFixture();
+    ReceiverRequirementsConfig &config = *fixture.requirements.modes[0].config;
+    config.nf_max_dB = 3.0;
+    RfBudgetStageResult &stage = fixture.evaluation.modes[0].cascades[0].stages[0];
+    stage.cumulative_nf_dB = series({2.9, 3.1, 2.9});
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    CHECK(html.find(">2.90</text>") != std::string::npos);
+    CHECK(html.find(">3.10</text>") != std::string::npos);
+    // No tick label ever repeats at one decimal: every printed value is distinct.
+    // (Covered by the two-decimal labels above; a coarser format would print
+    // 2.9 twice.)
+}
