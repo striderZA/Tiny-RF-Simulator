@@ -1,11 +1,16 @@
 #include "ui_theme.h"
 
+#include "ui_tokens.h"
+
 namespace {
 
-constexpr ImU32 kDangerFill = IM_COL32(0x3A, 0x1A, 0x1A, 0xFF);
-constexpr ImU32 kDangerHovered = IM_COL32(0x4A, 0x20, 0x20, 0xFF);
-constexpr ImU32 kDangerActive = IM_COL32(0x5A, 0x26, 0x26, 0xFF);
-constexpr ImU32 kDangerText = IM_COL32(0xFF, 0x8A, 0x80, 0xFF);
+// The shared danger tokens packed into IM_COL32 layout (red in the low byte).
+constexpr ImU32 kDangerFill = static_cast<ImU32>(ui_tokens::imU32FromRgb(ui_tokens::kDangerFill));
+constexpr ImU32 kDangerHovered =
+    static_cast<ImU32>(ui_tokens::imU32FromRgb(ui_tokens::kDangerHovered));
+constexpr ImU32 kDangerActive =
+    static_cast<ImU32>(ui_tokens::imU32FromRgb(ui_tokens::kDangerActive));
+constexpr ImU32 kDangerText = static_cast<ImU32>(ui_tokens::imU32FromRgb(ui_tokens::kDangerText));
 
 void pushDangerColors() {
     ImGui::PushStyleColor(ImGuiCol_Button, kDangerFill);

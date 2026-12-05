@@ -380,3 +380,84 @@ TEST_CASE("design report writes the HTML and its sibling CSV", "[design_report]"
     std::filesystem::remove(path);
     std::filesystem::remove(csv_path);
 }
+
+TEST_CASE("design report opens with an executive summary and table of contents",
+          "[design_report]") {
+    const Fixture fixture = budgetFixture();
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    // The summary section precedes the requirements section.
+    CHECK(html.find("<section id=\"summary\">") < html.find("<section id=\"requirements\">"));
+    CHECK(html.find("Executive summary") != std::string::npos);
+    CHECK(html.find("Overall verdict") != std::string::npos);
+    CHECK(html.find("HF receive") != std::string::npos);
+    // TOC anchors target the three data sections.
+    CHECK(html.find("<a href=\"#requirements\">") != std::string::npos);
+    CHECK(html.find("<a href=\"#budget\">") != std::string::npos);
+    CHECK(html.find("<a href=\"#flow\">") != std::string::npos);
+}
+
+TEST_CASE("design report summary headline follows the worst verdict", "[design_report]") {
+    SECTION("an all-pass project reads Pass") {
+        // budgetFixture() carries a failing output-power verdict, so build the
+        // all-pass fixture the same way the all-pass aggregation test does.
+        Fixture fixture;
+        ReceiverRequirementsMode mode;
+        mode.name = "HF receive";
+        mode.id = 7;
+        ReceiverRequirementsConfig config;
+        config.band_start_Hz = 100.0e6;
+        config.band_stop_Hz = 300.0e6;
+        config.gain = ReceiverGainLimits{5.0, 30.0};
+        mode.config = config;
+        fixture.requirements.modes.push_back(mode);
+
+        RfBudgetModeResult result;
+        result.mode_id = 7;
+        result.status = RfBudgetModeStatus::Budgeted;
+        RfBudgetCascade cascade;
+        cascade.verdict.overall = ReceiverRequirementStatus::Pass;
+        result.cascades.push_back(cascade);
+        fixture.evaluation.modes.push_back(result);
+
+        const std::string html = design_report::renderHtml(inputsFor(fixture));
+        CHECK(html.find("Overall verdict: <span class=\"status pass\">Pass</span>") !=
+              std::string::npos);
+    }
+    SECTION("a failed flow check makes the headline Fail") {
+        FlowResult flow = flowFixture();
+        flow.rows[0].checks[0].passed = false;
+        const std::string html = design_report::renderHtml(inputsFor(budgetFixture(), &flow));
+        CHECK(html.find("Overall verdict: <span class=\"status fail\">Fail</span>") !=
+              std::string::npos);
+        CHECK(html.find("checks passed 0, failed 1") != std::string::npos);
+    }
+    SECTION("an empty project reads Not configured") {
+        design_report::Inputs inputs;
+        const std::string html = design_report::renderHtml(inputs);
+        CHECK(html.find("Overall verdict: <span class=\"status neutral\">Not configured") !=
+              std::string::npos);
+    }
+}
+
+TEST_CASE("design report emits token-driven dark CSS with a print-light fallback",
+          "[design_report]") {
+    design_report::Inputs inputs;
+    const std::string html = design_report::renderHtml(inputs);
+    // Dark screen scheme: color-scheme dark and the canvas surface token as the page base.
+    CHECK(html.find("color-scheme: dark") != std::string::npos);
+    CHECK(html.find("--bg: #14141c") != std::string::npos);
+    CHECK(html.find("--surface: #232330") != std::string::npos);
+    // Status colours come from the shared tokens.
+    CHECK(html.find("--pass-fg: #40d959") != std::string::npos);
+    CHECK(html.find("--fail-fg: #ff5959") != std::string::npos);
+    // Print swaps to the light token set on the same variables.
+    CHECK(html.find("@media print") != std::string::npos);
+    CHECK(html.find("color-scheme: light") != std::string::npos);
+    CHECK(html.find("--bg: #f4f6f8") != std::string::npos);
+    // SVG plot chrome rides the variables in style attributes, not fill attributes;
+    // a plotted report carries the plot chrome.
+    const std::string plotted = design_report::renderHtml(inputsFor(budgetFixture()));
+    CHECK(plotted.find("style=\"fill:var(--plot-bg)") != std::string::npos);
+    CHECK(plotted.find("fill=\"var(") == std::string::npos);
+    CHECK(plotted.find("stroke=\"var(") == std::string::npos);
+}

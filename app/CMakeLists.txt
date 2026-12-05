@@ -150,6 +150,7 @@ target_link_libraries(app
         simulator::circuit_runtime
         simulator::editor_services
         simulator::core
+        simulator::ui_tokens
         simulator::signal_generator_widget
         simulator::pfb_channelizer_widget
         simulator::spectrum_analyzer_widget

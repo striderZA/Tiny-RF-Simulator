@@ -2,6 +2,7 @@
 
 #include "group.h"
 #include "signal_node.h"
+#include "ui_tokens.h"
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -173,48 +174,49 @@ enum class NodeKind {
     GroupCollapsed
 };
 
-// Packs 0xRRGGBB as an opaque colour in ImGui's IM_COL32 layout (0xAABBGGRR, red in the
-// low byte, blue in bits 16-23). The engine has no imgui include, so the layout is spelled
-// out here; the widget casts the result to ImU32 without swapping channels.
-constexpr uint32_t rgbToImU32(uint32_t rgb) {
-    return 0xFF000000u | ((rgb & 0x0000FFu) << 16) | (rgb & 0x00FF00u) | ((rgb >> 16) & 0x0000FFu);
-}
+// Packs 0xRRGGBB as an opaque colour in ImGui's IM_COL32 layout (0xAABBGGRR, red in the low
+// byte, blue in bits 16-23). The engine has no imgui include, so the layout is spelled out here
+// via ui_tokens::imU32FromRgb; the widget casts the result to ImU32 without swapping channels.
+constexpr uint32_t rgbToImU32(uint32_t rgb) { return ui_tokens::imU32FromRgb(rgb); }
 
-// Per-NodeKind colour, in IM_COL32 layout (see rgbToImU32).
+// Per-NodeKind colour, in IM_COL32 layout (see rgbToImU32). The values come
+// from the shared token header (core/include/ui_tokens.h); this switch only
+// maps the view-layer NodeKind onto them.
 inline uint32_t themeColor(NodeKind k) {
+    using namespace ui_tokens;
     switch (k) {
     case NodeKind::Generator:
-        return rgbToImU32(0x4ADE80); // green
+        return rgbToImU32(kAccentGenerator);
     case NodeKind::Amplifier:
-        return rgbToImU32(0xFB923C); // orange
+        return rgbToImU32(kAccentAmplifier);
     case NodeKind::Mixer:
-        return rgbToImU32(0xC084FC); // purple
+        return rgbToImU32(kAccentMixer);
     case NodeKind::Splitter:
-        return rgbToImU32(0xFACC15); // amber
+        return rgbToImU32(kAccentSplitter);
     case NodeKind::Adc:
-        return rgbToImU32(0x60A5FA); // blue
+        return rgbToImU32(kAccentAdc);
     case NodeKind::PFB:
-        return rgbToImU32(0x22D3EE); // cyan
+        return rgbToImU32(kAccentPfb);
     case NodeKind::IdealFilter:
-        return rgbToImU32(0x2DD4BF); // teal
+        return rgbToImU32(kAccentIdealFilter);
     case NodeKind::CoaxCable:
-        return rgbToImU32(0x94A3B8); // slate
+        return rgbToImU32(kAccentCoaxCable);
     case NodeKind::Equalizer:
-        return rgbToImU32(0x34D399); // emerald
+        return rgbToImU32(kAccentEqualizer);
     case NodeKind::Attenuator:
-        return rgbToImU32(0x64B48C); // muted green
+        return rgbToImU32(kAccentAttenuator);
     case NodeKind::Combiner:
-        return rgbToImU32(0xF87171); // red
+        return rgbToImU32(kAccentCombiner);
     case NodeKind::RFSwitchSPDT:
-        return rgbToImU32(0xE879F9); // fuchsia
+        return rgbToImU32(kAccentSwitch);
     case NodeKind::RFSwitchSPDT2to1:
-        return rgbToImU32(0xE879F9); // fuchsia (same device family as the 1:2 SPDT)
+        return rgbToImU32(kAccentSwitch);
     case NodeKind::DigitalStepAttenuator:
-        return rgbToImU32(0x94C973); // light green (attenuator family, code-selectable)
+        return rgbToImU32(kAccentDigitalStepAttenuator);
     case NodeKind::GroupCollapsed:
-        return rgbToImU32(0x818CF8); // indigo
-    case NodeKind::Unknown:          // fallthrough
+        return rgbToImU32(kAccentGroupCollapsed);
+    case NodeKind::Unknown: // fallthrough
     default:
-        return rgbToImU32(0x9CA3AF); // gray
+        return rgbToImU32(kAccentUnknown);
     }
 }

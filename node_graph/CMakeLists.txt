@@ -12,7 +12,7 @@ target_include_directories(node_graph_engine
     PUBLIC ${PROJECT_SOURCE_DIR}/include
 )
 
-target_link_libraries(node_graph_engine PUBLIC common simulator::logging_core)
+target_link_libraries(node_graph_engine PUBLIC common simulator::logging_core simulator::ui_tokens)
 
 add_library(simulator::node_graph_engine ALIAS node_graph_engine)
 

@@ -3,6 +3,7 @@
 #include "imgui.h"
 #include "imnodes.h"
 #include "logging_core.h"
+#include "ui_tokens.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -622,6 +623,7 @@ void NodeGraphWidget::drawNodes() {
         // Connector glyphs and labels, after EndNode when the node rect is measured. ImNodes
         // anchors an input pin at the node's left edge and an output pin at its right edge, both
         // at the slot centre, so each glyph is centred on that point.
+        // Probe-slot colours are view-side legend colours, not canvas tokens; they stay here.
         static const ImU32 probe_colors[4] = {
             IM_COL32(22, 199, 154, 255), // Teal
             IM_COL32(230, 150, 40, 255), // Orange
@@ -1039,16 +1041,19 @@ void NodeGraphWidget::setupDarkTheme() {
     // ponytail: pushes are popped at the end of the same draw() call (balanced
     // before the closing ImGui::End()). Per-node title/border overrides are
     // pushed inside BeginNode/EndNode and explicitly popped in the same block.
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(20, 20, 28, 255)); // editor window
-    ImNodes::PushColorStyle(ImNodesCol_GridBackground, IM_COL32(30, 30, 38, 255));
-    ImNodes::PushColorStyle(ImNodesCol_GridLine, IM_COL32(50, 50, 65, 100));
-    ImNodes::PushColorStyle(ImNodesCol_GridLinePrimary, IM_COL32(55, 55, 72, 120));
-    ImNodes::PushColorStyle(ImNodesCol_Link, IM_COL32(180, 180, 200, 200));
-    ImNodes::PushColorStyle(ImNodesCol_NodeBackground, IM_COL32(35, 35, 45, 255));
-    ImNodes::PushColorStyle(ImNodesCol_NodeOutline, IM_COL32(80, 80, 100, 255));
-    ImNodes::PushColorStyle(ImNodesCol_TitleBar, IM_COL32(60, 60, 80, 255));
-    ImNodes::PushColorStyle(ImNodesCol_Pin, IM_COL32(200, 200, 220, 255));
-    ImNodes::PushColorStyle(ImNodesCol_PinHovered, IM_COL32(120, 200, 255, 255));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg,
+                          rgbToImU32(ui_tokens::kCanvasEditorBg)); // editor window
+    ImNodes::PushColorStyle(ImNodesCol_GridBackground, rgbToImU32(ui_tokens::kCanvasGridBg));
+    ImNodes::PushColorStyle(ImNodesCol_GridLine,
+                            withAlpha(rgbToImU32(ui_tokens::kCanvasGridLine), 100));
+    ImNodes::PushColorStyle(ImNodesCol_GridLinePrimary,
+                            withAlpha(rgbToImU32(ui_tokens::kCanvasGridLinePrimary), 120));
+    ImNodes::PushColorStyle(ImNodesCol_Link, withAlpha(rgbToImU32(ui_tokens::kCanvasLink), 200));
+    ImNodes::PushColorStyle(ImNodesCol_NodeBackground, rgbToImU32(ui_tokens::kCanvasNodeBg));
+    ImNodes::PushColorStyle(ImNodesCol_NodeOutline, rgbToImU32(ui_tokens::kCanvasNodeOutline));
+    ImNodes::PushColorStyle(ImNodesCol_TitleBar, rgbToImU32(ui_tokens::kCanvasTitleBar));
+    ImNodes::PushColorStyle(ImNodesCol_Pin, rgbToImU32(ui_tokens::kCanvasPin));
+    ImNodes::PushColorStyle(ImNodesCol_PinHovered, rgbToImU32(ui_tokens::kCanvasPinHovered));
 }
 
 // Edit commands shared by the canvas context menu and the app's Edit menu (TRS-20). The context
