@@ -6,6 +6,7 @@ add_library(node_graph_engine STATIC
     src/node_graph_engine.cpp
     src/node_layout.cpp
     src/rewire.cpp
+    src/schematic_export.cpp
 )
 
 target_include_directories(node_graph_engine
