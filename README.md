@@ -27,12 +27,15 @@ https://github.com/user-attachments/assets/485a0066-385e-4c6b-bf4e-6d2ae6bc48cf
 
 ## ✨ Features
 
-- 🔧 **13 component types** — Amplifiers, attenuators, equalizers, mixers, filters, splitters, combiners, RF switches (1:2 and 2:1), coax cable, RF ADC, signal generator, and PFB channelizer
+- 🔧 **14 component types** — Amplifiers, attenuators, digital step attenuators, equalizers, mixers, filters, splitters, combiners, RF switches (1:2 and 2:1), coax cable, RF ADC, signal generator, and PFB channelizer
 - 📊 **Real-time spectrum display** — probe any node in the signal chain with ImPlot
 - 📐 **S-parameter support** — Touchstone file import for accurate component modeling
 - 🧮 **DSP pipeline** — Polyphase filter bank channelizer, noise PSD analysis
 - 🏗️ **Dirty-flag caching** — Efficient recomputation only when parameters change
 - 🔀 **Subcircuits** — collapse part of the schematic into a block for reuse
+- 🗂️ **Multi-graph projects** — a project holds named graphs, each with its own circuit; switch between them in the Node Editor's graph bar
+- 📐 **S-Parameter Viewer** — overlay the Touchstone files linked to parts and placed components, with magnitude, unwrapped phase, group delay, markers, zoom, and pan (`View > S-Parameter Viewer`)
+- 📊 **Spectrum Analyzer measurements** — harmonics, IM3 with TOI estimate, channel power / ACLR, and occupied bandwidth, alongside peak table, four markers, and hold/average trace modes
 - 🧩 **Extensible architecture** — Clean engine+widget pattern for adding new components
 - 🖥️ **Network Analyzer** — measures gain and noise figure of the chain between two probe points
 - ⚡ **Power Meter** — total power readout at any node in the chain
@@ -43,13 +46,28 @@ https://github.com/user-attachments/assets/485a0066-385e-4c6b-bf4e-6d2ae6bc48cf
 - 🎛️ **Filter Designer** — synthesize a Butterworth, Chebyshev, or Bessel lowpass ladder, read its insertion loss, ripple, return loss, and rejection, and export it as an S2P part into the project library (`View > Filter Designer`)
 - 📐 **Receiver Requirements** — band, gain, and noise-figure limits, with a pass, fail, or incomplete status for each check (`View > Receiver Requirements`)
 - ⚡ **Receiver output power and IIP3 checks** — output power measured at each mode's input level, and two-tone IIP3 sweeps, reported alongside gain and noise figure
+- 📄 **Design Review Report** — export the requirements, budget cascades, figures of merit, plots, and flow results as one self-contained HTML report and CSV (`File > Export Design Report...`)
 
 
 ## 🚀 Quick Start
 
 ### Download
 
-Download the newest release from the [Releases page](https://github.com/striderZA/Tiny-RF-Simulator/releases). Use `rf-simulator-linux-x86_64.tar.gz` on Linux or `rf-simulator-windows-x86_64.zip` on Windows. The [user documentation](docs/README.md) covers installing, the first run, and the guided tutorial.
+Install the newest release with one command:
+
+**Linux (or WSL):**
+
+```bash
+curl -fsSL https://github.com/striderZA/Tiny-RF-Simulator/releases/latest/download/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://github.com/striderZA/Tiny-RF-Simulator/releases/latest/download/install.ps1 | iex"
+```
+
+The scripts download the release archive, verify it against the release's `SHA256SUMS`, install into `~/.local/share/rf-simulator` (Linux, with `~/.local/bin` symlinks) or `%LOCALAPPDATA%\rf-simulator` (Windows, with a user-`PATH` entry and a Start Menu shortcut), and set up the agent skills. Or download the archive for your system from the [Releases page](https://github.com/striderZA/Tiny-RF-Simulator/releases) — `rf-simulator-linux-x86_64.tar.gz` on Linux or `rf-simulator-windows-x86_64.zip` on Windows. The [user documentation](docs/README.md) covers installing, the first run, and the guided tutorial.
 
 ### Build from source (developers)
 
@@ -87,9 +105,9 @@ For Claude Code, run:
 claude mcp add rf-sim -- "<install dir>/rf-sim-mcp"
 ```
 
-Replace `<install dir>` with the directory containing the simulator executables. On Windows, use `rf-sim-mcp.exe` in the JSON `command` and Claude Code command.
+Replace `<install dir>` with the directory containing the simulator executables. On Windows, use `rf-sim-mcp.exe` in the JSON `command` and Claude Code command. The release archives ship the repo's agent skills (`.agents/skills/`), and the install scripts put them in `~/.agents/skills` (Linux) or `%USERPROFILE%\.agents\skills` (Windows); see the [user documentation](docs/install.md#agent-skills).
 
-Agents can save and load `.rfsim` projects with `project_save` and `project_load`, which take absolute paths. They can also create validated reusable component-library JSON entries with `library_create`, then find and place them through `library_search` and `circuit_edit`. Project entries persist under `./rf-sim-libraries` relative to the simulator process's current working directory; global entries persist under `$HOME/.rf-sim/libraries` or `%USERPROFILE%/.rf-sim/libraries`. Library creation does not change the circuit and accepts no arbitrary paths or asset files. Agents cannot open file dialogs.
+Agents can save and load `.rfsim` projects with `project_save` and `project_load`, which take absolute paths. They can also create validated reusable component-library JSON entries with `library_create`, then find and place them through `library_search` and `circuit_edit`. Project entries persist under `rf-sim-libraries` beside the open project file (or the working directory when no project is open); global entries persist under `$HOME/.rf-sim/libraries` or `%USERPROFILE%/.rf-sim/libraries`. Library creation does not change the circuit and accepts no arbitrary paths or asset files. Agents cannot open file dialogs.
 
 The local bridge protects the GUI endpoint against access from other local accounts and web pages. It does not protect against software running as the same user or administrators.
 

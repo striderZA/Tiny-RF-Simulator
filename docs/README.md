@@ -41,11 +41,15 @@ This documentation is for people who run the simulator. It covers the Windows an
 
 - [Settings](settings.md) — choose the interface font under **View > Preferences**, its style, and its size, and save or manage named window layouts under **View > Layout**. The choice applies at once and is saved.
 
+## Graphs
+
+A project can hold several [graphs](node-editing.md#graphs) — named records, each with its own circuit. The bar at the top of the Node Editor picks the active graph and adds, duplicates, renames, or deletes records; switching clears the undo history and the editor selection.
+
 ## Project status
 
 With a saved project open, the menu bar shows its filename and the project's current Git commit and working-tree counts. Hover over the Git summary to see the branch and full counts for staged, unstaged, untracked, and conflicted paths. For an untitled project, status is read from the simulator's current working directory. If Git or a repository is unavailable, the header shows `Git unavailable`.
 
-The right edge of the menu bar shows the build you are running: the version and the short commit it was built from, for example `0.31.0 (9e8ded4)`. On a narrow window the project filename and Git summary shorten so that stamp stays visible.
+The right edge of the menu bar shows the build you are running: the version and the short commit it was built from, for example `0.34.0 (9e8ded4)`. On a narrow window the project filename and Git summary shorten so that stamp stays visible.
 
 ## Release notes
 

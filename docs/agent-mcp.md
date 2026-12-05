@@ -58,7 +58,7 @@ Closing the Agent panel does not stop the server.
 
 Read-only — they never change the project and never create a checkpoint:
 
-- `circuit_get` and `component_get` — the circuit, its components, positions, parameters, and the Network Analyzer settings.
+- `circuit_get` and `component_get` — the circuit, its components, positions, parameters, and the Network Analyzer settings. `circuit_get` also reports the project's graph records as `graphs` (names in record order) and `active_graph`, both `null` when the host has no graph state.
 - `component_types` and `library_search` — registered types with their fields, and library parts by part number, manufacturer, or description.
 - `measure_port` — total power, peak, noise floor, tones, and SNR at one output port, with an optional trace. On a PFB channel output (port 1) the tone and peak frequencies are offsets from the active channel centre; the PFB full-band output (port 2) keeps absolute frequencies and reports input-referred tone levels, so a tone reads its input level, and its SNR is the analyzer's RBW measurement.
 - `receiver_measure` — output-power and IIP3 sweeps between two points; repeat the call while it reports `in_progress`.
@@ -68,6 +68,7 @@ Read-only — they never change the project and never create a checkpoint:
 Changing — each call that changes the project is one checkpoint and one undo step:
 
 - `circuit_edit` — up to 64 ordered operations: add, remove, move, set_params, connect, disconnect, probe_add, probe_remove. A failed batch stops at the first error and keeps the applied prefix.
+- `circuit_switch_graph` — switch the live circuit to another stored graph record. Send the current `epoch` and the graph's index in `graphs`; the switch advances the epoch, clears the Agent panel's checkpoints and the undo history, and the next stale call reports the `switched_graph` cause. Creating, renaming, and deleting graphs stays in the GUI. The switch is refused while a test-flow run is in progress.
 - `network_analyzer_sweep` — reads gain and noise figure between two points, and can set the analyzer's sweep settings.
 - `test_flow_run` — a parameter sweep with measurements, optional measurement bands, and optional min/max checks that add a per-row pass/fail verdict and a `check_summary` to the reply, up to 1000 rows; the circuit is restored afterwards. See [Test Flows](test-flows.md).
 - `requirements_edit` and `budget_edit` — replace the whole requirements or budget set.
@@ -81,7 +82,7 @@ Library and project files:
 
 Every read that carries state reports the project's `epoch`, `revision`, and `dirty` flag.
 
-- The **epoch** changes only when the project is replaced: a new project, opening one, the tutorial, or a checkpoint revert. Ordinary edits never change it.
+- The **epoch** changes only when the project is replaced: a new project, opening one, the tutorial, a checkpoint revert, or a graph switch. Ordinary edits never change it.
 - The **revision** advances with every accepted change; `dirty` means the revision is ahead of the last save.
 
 Send the current `epoch` with every edit. If the project was replaced since your last read, the call returns `STALE_EPOCH` naming the cause — read `circuit_get` again and retry. Component ids come from `circuit_get`, not from the label, and they restart at 100 after a replacement. Panning changes reported positions but not the epoch, so re-read positions before moving a component after a pan.
