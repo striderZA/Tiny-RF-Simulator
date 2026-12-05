@@ -1,5 +1,6 @@
 #include "design_report.h"
 
+#include "schematic_export.h"
 #include "ui_tokens.h"
 
 #include <algorithm>
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -1003,9 +1005,40 @@ void appendFlowSection(std::ostringstream &out, const Inputs &inputs) {
     out << "</tbody>\n</table></div>\n</section>\n";
 }
 
-// One CSS custom property per token the report uses, from core/include/ui_tokens.h so the
-// report mirrors the app's palette. `htmlStyle()` emits these as `:root` variables; the print
-// block swaps a light set onto the same variables (the "print-light" fallback).
+// Schematic section: a plain overview always, then one highlighted figure per
+// budgeted mode whose cascade reaches an output (the mode's stage node labels
+// are taken as node labels). Rendered from the snapshot's engine (topology)
+// and its serialized-position map.
+void appendSchematicsSection(std::ostringstream &out, const Inputs &inputs) {
+    out << "<section id=\"schematics\">\n<h2>Schematic</h2>\n";
+    if (!inputs.schematic) {
+        out << "<p class=\"empty\">No schematic snapshot is available.</p>\n</section>\n";
+        return;
+    }
+    const auto &snapshot = *inputs.schematic;
+    out << "<figure class=\"schematic\"><figcaption>Overview</figcaption>\n"
+        << schematic_export::renderSvg(snapshot.graph, snapshot.positions, snapshot.style)
+        << "</figure>\n";
+    if (inputs.evaluation) {
+        for (const RfBudgetModeResult &mode : inputs.evaluation->modes) {
+            std::vector<std::string> stage_labels;
+            for (const RfBudgetCascade &cascade : mode.cascades)
+                for (const RfBudgetStageResult &stage : cascade.stages)
+                    stage_labels.push_back(stage.stage);
+            if (stage_labels.empty())
+                continue; // no reached output for this mode
+            const schematic_export::Highlight highlighted =
+                schematic_export::nodesForStageLabels(snapshot.graph, stage_labels);
+            out << "<figure class=\"schematic\"><figcaption>" << htmlEscape(mode.mode_name)
+                << "</figcaption>\n"
+                << schematic_export::renderSvg(snapshot.graph, snapshot.positions, snapshot.style,
+                                               highlighted)
+                << "</figure>\n";
+        }
+    }
+    out << "</section>\n";
+}
+
 std::string cssVars(const bool light) {
     const auto hex = [](uint32_t rgb) {
         char text[8];
@@ -1037,6 +1070,11 @@ std::string cssVars(const bool light) {
   --plot-series-1: #2b6cb0;
   --plot-series-2: #b45309;
   --plot-series-3: #1d6b3a;
+  --sch-node-bg: #ffffff;
+  --sch-title-bar: #6b7783;
+  --sch-link: #7a8794;
+  --sch-pin: #33414e;
+  --sch-pin-hot: #b3261e;
 )CSS";
     }
     return std::string("\n  --bg: ") + hex(ui_tokens::kCanvasEditorBg) +
@@ -1053,7 +1091,14 @@ std::string cssVars(const bool light) {
            "  --plot-ref: " +
            hex(ui_tokens::kStatusFail) + ";\n  --plot-series-1: " + hex(ui_tokens::kPlotSeries1) +
            ";\n  --plot-series-2: " + hex(ui_tokens::kPlotSeries2) +
-           ";\n  --plot-series-3: " + hex(ui_tokens::kPlotSeries3) + ";\n";
+           ";\n  --plot-series-3: " + hex(ui_tokens::kPlotSeries3) +
+           ";\n"
+           "  --sch-node-bg: " +
+           hex(ui_tokens::kCanvasNodeBg) +
+           ";\n  --sch-title-bar: " + hex(ui_tokens::kCanvasTitleBar) +
+           ";\n  --sch-link: " + hex(ui_tokens::kCanvasLink) +
+           ";\n  --sch-pin: " + hex(ui_tokens::kCanvasPin) +
+           ";\n  --sch-pin-hot: " + hex(ui_tokens::kCanvasPinHovered) + ";\n";
 }
 
 // Executive summary: overall verdict, per-mode dashboard, and a table of
@@ -1125,6 +1170,7 @@ void appendSummarySection(std::ostringstream &out, const Inputs &inputs) {
         << "<li><a href=\"#requirements\">Receiver requirements</a></li>\n"
         << "<li><a href=\"#budget\">RF budget</a></li>\n"
         << "<li><a href=\"#flow\">Test flow</a></li>\n"
+        << "<li><a href=\"#schematics\">Schematic</a></li>\n"
         << "</ul></nav>\n</section>\n";
 }
 
@@ -1174,6 +1220,9 @@ svg text { font-variant-numeric: tabular-nums; }
 .plot-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 2px 0; font-size: 12.5px; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--text); white-space: nowrap; }
 .legend-swatch { display: inline-block; flex: none; width: 28px; height: 10px; }
+figure.schematic { margin: 14px 0 18px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--th-bg); }
+figure.schematic figcaption { font-weight: 600; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+figure.schematic > svg { display: block; width: 100%; height: auto; max-width: 900px; margin: 0 auto; }
 /* Executive summary */
 .toc { border: 1px solid var(--border); border-radius: 6px; padding: 10px 16px; margin: 18px 0; }
 .toc a { color: var(--muted); text-decoration: none; }
@@ -1190,7 +1239,7 @@ table.verdicts td:first-child { font-weight: 600; }
   body { background: var(--bg); color: var(--text); }
   main { box-shadow: none; max-width: none; padding: 0; }
   h2 { break-after: avoid; }
-  figure.plot, table { break-inside: avoid; }
+  figure.plot, figure.schematic, table { break-inside: avoid; }
 }
 )CSS";
 }
@@ -1267,6 +1316,7 @@ std::string renderHtml(const Inputs &inputs) {
     appendRequirementsSection(out, inputs);
     appendBudgetSection(out, inputs);
     appendFlowSection(out, inputs);
+    appendSchematicsSection(out, inputs);
 
     out << "</main>\n</body>\n</html>\n";
     return out.str();

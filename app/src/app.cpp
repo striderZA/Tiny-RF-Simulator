@@ -5,6 +5,7 @@
 #include "coax_cable_engine.h"
 #include "combiner_engine.h"
 #include "component_params.h"
+#include "component_type_registry.h"
 #include "design_report.h"
 #include "file_dialog_service.h"
 #include "imgui.h"
@@ -1842,6 +1843,44 @@ bool RfSimulatorApp::exportFilterDesignerToLibrary(const filter_synthesis::Desig
     return true;
 }
 
+// Label rules for the schematic exporter: the registry's prefix table with
+// NodeGraphWidget's longest-matching-prefix policy (abbrev empty → full label).
+schematic_export::LabelStyle RfSimulatorApp::schematicLabelStyle() const {
+    struct Entry {
+        std::string prefix;
+        NodeKind kind;
+        std::string abbrev;
+    };
+    auto table = std::make_shared<std::vector<Entry>>();
+    for (const auto *desc : ComponentTypeRegistry::instance().all())
+        table->push_back(Entry{desc->label_prefix, desc->kind, desc->abbrev});
+
+    schematic_export::LabelStyle style;
+    style.kind_for_label = [table](const std::string &label) {
+        const Entry *best = nullptr;
+        for (const auto &entry : *table) {
+            if (label.rfind(entry.prefix, 0) != 0)
+                continue;
+            if (!best || entry.prefix.size() > best->prefix.size())
+                best = &entry;
+        }
+        return best ? best->kind : NodeKind::Unknown;
+    };
+    style.abbreviated_label = [table](const std::string &label) {
+        const Entry *best = nullptr;
+        for (const auto &entry : *table) {
+            if (label.rfind(entry.prefix, 0) != 0)
+                continue;
+            if (!best || entry.prefix.size() > best->prefix.size())
+                best = &entry;
+        }
+        if (!best || best->abbrev.empty())
+            return label;
+        return best->abbrev + label.substr(best->prefix.size());
+    };
+    return style;
+}
+
 bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &error) {
     refreshRfBudgetEvaluation();
     design_report::Inputs inputs;
@@ -1857,6 +1896,22 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
     inputs.evaluation = &m_rf_budget_evaluation;
     const std::optional<FlowResult> &flow = m_test_flow_widget->result();
     inputs.flow = flow ? &*flow : nullptr;
+
+    // Schematic snapshot: copy the live graph's topology and take positions
+    // from the widget's save-path source (the same editorPositionForSave()
+    // data the project file carries), then resolve labels from the registry.
+    // syncNodesFromEngine() first, as the save path does, so nodes added
+    // without a render frame are registered before their positions are read.
+    m_graph_widget->syncNodesFromEngine();
+    auto snapshot = std::make_shared<schematic_export::GraphSnapshot>();
+    snapshot->graph = m_circuit_runtime.graph();
+    for (const auto &node : snapshot->graph.nodes())
+        snapshot->positions[node.node_id] = [this, id = node.node_id] {
+            const ImVec2 p = m_graph_widget->editorPositionForSave(id);
+            return schematic_export::Point{p.x, p.y};
+        }();
+    snapshot->style = schematicLabelStyle();
+    inputs.schematic = std::move(snapshot);
     return design_report::writeReport(path, inputs, error);
 }
 

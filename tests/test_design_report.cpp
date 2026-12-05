@@ -527,3 +527,84 @@ TEST_CASE("design report plots label an off-grid limit at its own precision", "[
     // An on-grid limit on the same plot keeps the step's own form.
     CHECK(html.find("Gain max 30 dB") != std::string::npos);
 }
+
+TEST_CASE("design report schematic section renders overview and per-mode highlight views",
+          "[design_report]") {
+    Fixture fixture = budgetFixture();
+    design_report::Inputs inputs = inputsFor(fixture);
+
+    auto snapshot = std::make_shared<schematic_export::GraphSnapshot>();
+    snapshot->graph.addNode("Generator 1", nullptr, 0, 1);
+    snapshot->graph.addNode("LNA", nullptr, 1, 1);
+    snapshot->graph.addLink(snapshot->graph.outputPinId(1), snapshot->graph.inputPinId(2));
+    snapshot->positions[1] = {0.0f, 0.0f};
+    snapshot->positions[2] = {192.0f, 0.0f};
+    schematic_export::LabelStyle style;
+    style.kind_for_label = [](const std::string &label) {
+        return label.rfind("Amplifier", 0) == 0   ? NodeKind::Amplifier
+               : label.rfind("Generator", 0) == 0 ? NodeKind::Generator
+                                                  : NodeKind::Unknown;
+    };
+    style.abbreviated_label = [](const std::string &label) {
+        return label.rfind("Amplifier", 0) == 0
+                   ? "AMP" + label.substr(std::string("Amplifier").size())
+                   : label;
+    };
+    snapshot->style = style;
+    inputs.schematic = snapshot;
+
+    const std::string html = design_report::renderHtml(inputs);
+    // The section exists with an id, a TOC anchor, and the schematic class.
+    CHECK(html.find("<section id=\"schematics\">") != std::string::npos);
+    CHECK(html.find("<a href=\"#schematics\">Schematic</a>") != std::string::npos);
+    // The overview comes first; the mode's figure follows, named for the mode.
+    CHECK(html.find("<figure class=\"schematic\"><figcaption>Overview</figcaption>") !=
+          std::string::npos);
+    CHECK(html.find("<figure class=\"schematic\"><figcaption>HF receive</figcaption>") !=
+          std::string::npos);
+    // The snapshot's serialized positions drive the geometry.
+    CHECK(html.find("<rect x=\"192\" y=\"0\"") != std::string::npos);
+    // Highlighting: the "LNA" stage label matches a node, so its stroke
+    // widens while the off-path generator dims.
+    CHECK(html.find("stroke-width:2.5") != std::string::npos);
+    CHECK(html.find("<g opacity=\"0.35\">") != std::string::npos);
+    CHECK(html.find("</svg>") != std::string::npos);
+}
+
+TEST_CASE("design report notes a missing schematic snapshot inside the section",
+          "[design_report]") {
+    Fixture fixture = budgetFixture();
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    CHECK(html.find("<section id=\"schematics\">") != std::string::npos);
+    CHECK(html.find("No schematic snapshot is available.") != std::string::npos);
+}
+
+TEST_CASE("design report schematic section renders a snapshot without budget modes as overview",
+          "[design_report]") {
+    Fixture fixture;
+    design_report::Inputs inputs = inputsFor(fixture);
+    inputs.schematic = std::make_shared<schematic_export::GraphSnapshot>();
+    const std::string html = design_report::renderHtml(inputs);
+    // No budgeted modes: the plain overview figure, an empty but valid svg.
+    CHECK(html.find("<figure class=\"schematic\"><figcaption>Overview</figcaption>") !=
+          std::string::npos);
+    CHECK(html.find("</svg>") != std::string::npos);
+}
+
+TEST_CASE("design report skips a mode figure when no output is reached", "[design_report]") {
+    Fixture fixture = budgetFixture();
+    design_report::Inputs inputs = inputsFor(fixture);
+    // The default mode cascade in the fixture carries stages; strip them so
+    // the mode has no reached output. `evaluation` points at the fixture's
+    // member, so mutate through a non-const alias to the same object.
+    Fixture &mutable_fixture = fixture;
+    mutable_fixture.evaluation.modes[0].cascades[0].stages.clear();
+    auto snapshot = std::make_shared<schematic_export::GraphSnapshot>();
+    snapshot->style.kind_for_label = [](const std::string &) { return NodeKind::Unknown; };
+    inputs.schematic = snapshot;
+    const std::string html = design_report::renderHtml(inputs);
+    // The overview still renders; no per-mode figure appears.
+    CHECK(html.find("<figure class=\"schematic\"><figcaption>Overview</figcaption>") !=
+          std::string::npos);
+    CHECK(html.find("<figcaption>HF receive</figcaption>") == std::string::npos);
+}
