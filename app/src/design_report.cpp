@@ -1,5 +1,7 @@
 #include "design_report.h"
 
+#include "ui_tokens.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -552,17 +554,19 @@ std::string svgPlot(const std::string &title, const std::vector<double> &frequen
 
     out << "<svg viewBox=\"0 0 " << kWidth << " " << kHeight << "\" role=\"img\" aria-label=\""
         << htmlEscape(title) << "\">\n";
+    // SVG presentation attributes do not resolve var(); the token colours go through
+    // style="..." so the same document prints light via the CSS variable swap.
     out << "<rect x=\"" << kLeft << "\" y=\"" << kTop << "\" width=\"" << kPlotWidth
         << "\" height=\"" << kPlotHeight
-        << "\" fill=\"#ffffff\" stroke=\"#b9c3cd\" stroke-width=\"1\"/>\n";
+        << "\" style=\"fill:var(--plot-bg);stroke:var(--plot-axis);stroke-width:1\"/>\n";
     for (int step = 0; step <= 4; ++step) {
         const double fraction = static_cast<double>(step) / 4.0;
         const double y = kTop + fraction * kPlotHeight;
         const double value = y_max - fraction * (y_max - y_min);
         out << "<line x1=\"" << kLeft << "\" y1=\"" << y << "\" x2=\"" << (kLeft + kPlotWidth)
-            << "\" y2=\"" << y << "\" stroke=\"#e5e9ed\" stroke-width=\"1\"/>\n";
+            << "\" y2=\"" << y << "\" style=\"stroke:var(--plot-grid);stroke-width:1\"/>\n";
         out << "<text x=\"" << (kLeft - 6.0) << "\" y=\"" << (y + 4.0)
-            << "\" text-anchor=\"end\" font-size=\"10\" fill=\"#55616d\">"
+            << "\" text-anchor=\"end\" font-size=\"10\" style=\"fill:var(--plot-label)\">"
             << htmlEscape(formatValue(value, 1)) << "</text>\n";
     }
     for (int step = 0; step <= 2; ++step) {
@@ -570,13 +574,15 @@ std::string svgPlot(const std::string &title, const std::vector<double> &frequen
         const double x = kLeft + fraction * kPlotWidth;
         const double value = x_min + fraction * (x_max - x_min);
         out << "<text x=\"" << x << "\" y=\"" << (kTop + kPlotHeight + 16.0)
-            << "\" text-anchor=\"middle\" font-size=\"10\" fill=\"#55616d\">"
+            << "\" text-anchor=\"middle\" font-size=\"10\" style=\"fill:var(--plot-label)\">"
             << htmlEscape(formatFrequency(value)) << "</text>\n";
     }
     out << "<text x=\"" << (kLeft + kPlotWidth / 2.0) << "\" y=\"" << (kHeight - 4.0)
-        << "\" text-anchor=\"middle\" font-size=\"11\" fill=\"#33414e\">Frequency</text>\n";
+        << "\" text-anchor=\"middle\" font-size=\"11\" "
+           "style=\"fill:var(--plot-title)\">Frequency</text>\n";
     out << "<text transform=\"translate(12 " << (kTop + kPlotHeight / 2.0)
-        << ") rotate(-90)\" text-anchor=\"middle\" font-size=\"11\" fill=\"#33414e\">"
+        << ") rotate(-90)\" text-anchor=\"middle\" font-size=\"11\" "
+           "style=\"fill:var(--plot-title)\">"
         << htmlEscape(y_unit) << "</text>\n";
 
     double legend_y = kTop + 6.0;
@@ -610,7 +616,8 @@ std::string svgPlot(const std::string &title, const std::vector<double> &frequen
             << (kLeft + 30.0) << "\" y2=\"" << legend_y << "\" stroke=\"" << entry.color
             << "\" stroke-width=\"2\"/>\n";
         out << "<text x=\"" << (kLeft + 35.0) << "\" y=\"" << (legend_y + 4.0)
-            << "\" font-size=\"11\" fill=\"#33414e\">" << htmlEscape(entry.label) << "</text>\n";
+            << "\" font-size=\"11\" style=\"fill:var(--plot-title)\">" << htmlEscape(entry.label)
+            << "</text>\n";
         legend_y += 16.0;
     }
     out << "</svg>\n</figure>\n";
@@ -624,11 +631,11 @@ void appendPlots(std::ostringstream &out, const RfBudgetCascade &cascade,
     const RfBudgetStageResult &last = cascade.stages.back();
     out << "<div class=\"plots\">\n";
     out << svgPlot("Output gain and noise figure", cascade.frequencies_Hz,
-                   {{"Cumulative gain (dB)", &last.cumulative_gain_dB, "#1f6fb2"},
-                    {"Cumulative noise figure (dB)", &last.cumulative_nf_dB, "#c26a1b"}},
+                   {{"Cumulative gain (dB)", &last.cumulative_gain_dB, "#4a9fe0"},
+                    {"Cumulative noise figure (dB)", &last.cumulative_nf_dB, "#e8973c"}},
                    "dB", config.band_start_Hz, config.band_stop_Hz);
     out << svgPlot("Output level", cascade.frequencies_Hz,
-                   {{"Level (dBm)", &last.level_dBm, "#2f8f5b"}}, "dBm", config.band_start_Hz,
+                   {{"Level (dBm)", &last.level_dBm, "#46b576"}}, "dBm", config.band_start_Hz,
                    config.band_stop_Hz);
     out << "</div>\n";
 }
@@ -745,6 +752,42 @@ std::string rowVerdictText(const FlowRow &row) {
     return row.passed() ? "Passed" : "Failed";
 }
 
+// One source for the flow verdict used by the summary dashboard and the flow
+// section: `ok` only means the run completed, so the verdict comes from the
+// checks.
+struct FlowVerdict {
+    bool has_checks = false;
+    bool any_failed = false;
+    std::size_t passed = 0;
+    std::size_t failed = 0;
+    // "pass" | "fail" | "neutral": the CSS status class and badge name.
+    const char *badge_class = "neutral";
+    const char *badge_text = "Completed";
+};
+
+FlowVerdict flowVerdict(const FlowResult &flow) {
+    FlowVerdict verdict;
+    for (const FlowRow &row : flow.rows) {
+        if (!row.hasChecks())
+            continue;
+        verdict.has_checks = true;
+        if (row.passed())
+            ++verdict.passed;
+        else {
+            ++verdict.failed;
+            verdict.any_failed = true;
+        }
+    }
+    if (!flow.ok || verdict.any_failed) {
+        verdict.badge_class = "fail";
+        verdict.badge_text = "Fail";
+    } else if (verdict.has_checks) {
+        verdict.badge_class = "pass";
+        verdict.badge_text = "Pass";
+    }
+    return verdict;
+}
+
 void appendFlowSection(std::ostringstream &out, const Inputs &inputs) {
     out << "<section id=\"flow\">\n<h2>Test flow</h2>\n";
     if (!inputs.flow) {
@@ -752,23 +795,10 @@ void appendFlowSection(std::ostringstream &out, const Inputs &inputs) {
         return;
     }
     const FlowResult &flow = *inputs.flow;
-    // `ok` only means the run completed; the verdict comes from the checks. A
-    // completed run with a failed check must not headline a Pass.
-    bool has_checks = false;
-    bool any_failed = false;
-    for (const FlowRow &row : flow.rows) {
-        if (!row.hasChecks())
-            continue;
-        has_checks = true;
-        any_failed = any_failed || !row.passed();
-    }
+    const FlowVerdict verdict = flowVerdict(flow);
     out << "<h3>" << htmlEscape(flow.name) << " ";
-    if (!flow.ok || any_failed)
-        out << statusBadge(ReceiverRequirementStatus::Fail);
-    else if (has_checks)
-        out << statusBadge(ReceiverRequirementStatus::Pass);
-    else
-        out << "<span class=\"status neutral\">Completed</span>";
+    out << "<span class=\"status " << verdict.badge_class << "\">" << verdict.badge_text
+        << "</span>";
     out << "</h3>\n";
     if (!flow.ok) {
         out << "<p class=\"failure\">"
@@ -776,18 +806,8 @@ void appendFlowSection(std::ostringstream &out, const Inputs &inputs) {
                           flow.error.message)
             << "</p>\n";
     }
-    std::size_t passed = 0;
-    std::size_t failed = 0;
-    for (const FlowRow &row : flow.rows) {
-        if (row.hasChecks()) {
-            if (row.passed())
-                ++passed;
-            else
-                ++failed;
-        }
-    }
-    out << "<p class=\"config\">Rows: " << flow.rows.size() << ", checks passed: " << passed
-        << ", failed: " << failed << ".</p>\n";
+    out << "<p class=\"config\">Rows: " << flow.rows.size() << ", checks passed: " << verdict.passed
+        << ", failed: " << verdict.failed << ".</p>\n";
     out << "<div class=\"scroll\"><table class=\"flow\">\n";
     appendTableHead(out, {"Row", "Conditions", "Metrics", "Checks", "Verdict"});
     out << "<tbody>\n";
@@ -801,48 +821,179 @@ void appendFlowSection(std::ostringstream &out, const Inputs &inputs) {
     out << "</tbody>\n</table></div>\n</section>\n";
 }
 
+// One CSS custom property per token the report uses, from core/include/ui_tokens.h so the
+// report mirrors the app's palette. `htmlStyle()` emits these as `:root` variables; the print
+// block swaps a light set onto the same variables (the "print-light" fallback).
+std::string cssVars(const bool light) {
+    const auto hex = [](uint32_t rgb) {
+        char text[8];
+        std::snprintf(text, sizeof(text), "#%06x", rgb);
+        return std::string(text);
+    };
+    if (light) {
+        // Print/light fallback: white paper, dark text; status colours keep their hues but
+        // darken so they read on white.
+        return R"CSS(
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --text: #222b33;
+  --muted: #55616d;
+  --faint: #6b7783;
+  --border: #d8dee4;
+  --th-bg: #eef2f5;
+  --row-alt: #f8fafb;
+  --pass-bg: #e3f5e9; --pass-fg: #1d6b3a;
+  --fail-bg: #fce8e8; --fail-fg: #9b2c2c;
+  --incomplete-bg: #fff4d6; --incomplete-fg: #7a5a00;
+  --neutral-bg: #eef2f5; --neutral-fg: #55616d;
+  --plot-bg: #ffffff;
+  --plot-grid: #e5e9ed;
+  --plot-axis: #b9c3cd;
+  --plot-label: #55616d;
+  --plot-title: #33414e;
+)CSS";
+    }
+    return std::string("\n  --bg: ") + hex(ui_tokens::kCanvasEditorBg) +
+           ";\n  --surface: " + hex(ui_tokens::kCanvasNodeBg) +
+           ";\n  --text: #e8eaf0;\n  --muted: #a7b0bd;\n  --faint: #8b95a3;\n"
+           "  --border: #3a3a4c;\n  --th-bg: #2c2c3a;\n  --row-alt: #26263266;\n"
+           "  --pass-bg: #1d3b26; --pass-fg: " +
+           hex(ui_tokens::kStatusPass) +
+           ";\n  --fail-bg: #3d1d1d; --fail-fg: " + hex(ui_tokens::kStatusFail) +
+           ";\n  --incomplete-bg: #3b3016; --incomplete-fg: " + hex(ui_tokens::kStatusWarn) +
+           ";\n  --neutral-bg: #2c2c3a; --neutral-fg: #a7b0bd;\n"
+           "  --plot-bg: #1e1e26;\n  --plot-grid: #323241;\n  --plot-axis: #55556a;\n"
+           "  --plot-label: #a7b0bd;\n  --plot-title: #cfd4dd;\n";
+}
+
+// Executive summary: overall verdict, per-mode dashboard, and a table of
+// contents. Pure rendering over data the sections already compute
+// (aggregateVerdict, the flow's row counts).
+void appendSummarySection(std::ostringstream &out, const Inputs &inputs) {
+    // The headline verdict is the worst of the requirements modes (the same
+    // aggregation the requirements section reports) and the flow checks.
+    ReceiverRequirementStatus overall = ReceiverRequirementStatus::NotConfigured;
+    if (inputs.requirements) {
+        for (const ReceiverRequirementsMode &mode : inputs.requirements->modes) {
+            const RfBudgetModeResult *budget =
+                inputs.evaluation ? findRfBudgetModeResult(*inputs.evaluation, mode.id) : nullptr;
+            // A mode with no budget result reads Incomplete in its dashboard
+            // row (the default evaluation), so the headline matches it.
+            overall = worseStatus(overall, budget ? aggregateVerdict(*budget).overall
+                                                  : ReceiverRequirementStatus::Incomplete);
+        }
+    }
+    std::optional<FlowVerdict> flow;
+    if (inputs.flow) {
+        flow = flowVerdict(*inputs.flow);
+        if (flow->badge_class == std::string_view{"fail"})
+            overall = worseStatus(overall, ReceiverRequirementStatus::Fail);
+        else if (flow->badge_class == std::string_view{"pass"})
+            overall = worseStatus(overall, ReceiverRequirementStatus::Pass);
+    }
+
+    out << "<section id=\"summary\">\n<h2>Executive summary</h2>\n";
+    out << "<p>Overall verdict: " << statusBadge(overall) << "</p>\n";
+
+    out << "<table class=\"verdicts\">\n";
+    appendTableHead(out, {"Area", "Scope", "Verdict"});
+    out << "<tbody>\n";
+    if (inputs.requirements) {
+        if (inputs.requirements->modes.empty()) {
+            out << "<tr><td>Receiver requirements</td><td>None configured</td><td>"
+                << statusBadge(ReceiverRequirementStatus::NotConfigured) << "</td></tr>\n";
+        } else if (!inputs.requirements->invalid_reason.empty()) {
+            out << "<tr><td>Receiver requirements</td><td colspan=\"2\">"
+                << htmlEscape(inputs.requirements->invalid_reason) << "</td></tr>\n";
+        } else {
+            for (const ReceiverRequirementsMode &mode : inputs.requirements->modes) {
+                const RfBudgetModeResult *budget =
+                    inputs.evaluation ? findRfBudgetModeResult(*inputs.evaluation, mode.id)
+                                      : nullptr;
+                const ReceiverRequirementsEvaluation evaluation =
+                    budget ? aggregateVerdict(*budget) : ReceiverRequirementsEvaluation{};
+                out << "<tr><td>Receiver requirements</td><td>" << htmlEscape(mode.name)
+                    << "</td><td>" << statusBadge(evaluation.overall) << "</td></tr>\n";
+            }
+        }
+    } else {
+        out << "<tr><td>Receiver requirements</td><td>Not available</td><td>"
+            << statusBadge(ReceiverRequirementStatus::NotConfigured) << "</td></tr>\n";
+    }
+    if (inputs.flow) {
+        out << "<tr><td>Test flow</td><td>" << htmlEscape(inputs.flow->name) << " (rows "
+            << inputs.flow->rows.size() << ", checks passed " << flow->passed << ", failed "
+            << flow->failed << ")</td><td><span class=\"status " << flow->badge_class << "\">"
+            << flow->badge_text << "</span></td></tr>\n";
+    } else {
+        out << "<tr><td>Test flow</td><td>Not available</td><td>"
+            << "<span class=\"status neutral\">Completed</span></td></tr>\n";
+    }
+    out << "</tbody>\n</table>\n";
+
+    out << "<nav class=\"toc\"><strong>Contents</strong><ul>\n"
+        << "<li><a href=\"#requirements\">Receiver requirements</a></li>\n"
+        << "<li><a href=\"#budget\">RF budget</a></li>\n"
+        << "<li><a href=\"#flow\">Test flow</a></li>\n"
+        << "</ul></nav>\n</section>\n";
+}
+
 std::string htmlStyle() {
     return R"CSS(
-:root { color-scheme: light; }
-body { margin: 0; background: #f4f6f8; color: #222b33;
+:root { color-scheme: dark; )CSS" +
+           cssVars(false) + R"CSS(
+}
+body { margin: 0; background: var(--bg); color: var(--text);
        font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-main { max-width: 1100px; margin: 0 auto; padding: 36px 28px 64px; background: #ffffff;
-       box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+main { max-width: 1100px; margin: 0 auto; padding: 36px 28px 64px; background: var(--surface);
+       box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: -.01em; }
-h2 { margin: 38px 0 10px; padding-top: 14px; border-top: 1px solid #d8dee4; font-size: 21px; }
+h2 { margin: 38px 0 10px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 21px; }
 h3 { margin: 24px 0 6px; font-size: 17px; }
-h4 { margin: 20px 0 6px; font-size: 15px; color: #33414e; }
-h5 { margin: 14px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #55616d; }
+h4 { margin: 20px 0 6px; font-size: 15px; color: var(--muted); }
+h5 { margin: 14px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--faint); }
 p, ul { margin: 8px 0; }
-.subtitle { color: #55616d; margin: 0 0 14px; }
-.meta { display: grid; grid-template-columns: 140px 1fr; gap: 2px 14px; font-size: 13.5px; color: #33414e; }
-.meta dt { color: #6b7783; }
+.subtitle { color: var(--faint); margin: 0 0 14px; }
+.meta { display: grid; grid-template-columns: 140px 1fr; gap: 2px 14px; font-size: 13.5px; color: var(--muted); }
+.meta dt { color: var(--faint); }
 .meta dd { margin: 0; }
-table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px; }
-th, td { border: 1px solid #d8dee4; padding: 6px 8px; text-align: left; vertical-align: top; }
-th { background: #eef2f5; font-weight: 600; }
-tbody tr:nth-child(even) td { background: #f8fafb; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--th-bg); font-weight: 600; }
+tbody tr:nth-child(even) td { background: var(--row-alt); }
 td:first-child { font-weight: 500; }
 .overall td { font-weight: 600; }
 .status { display: inline-block; border-radius: 999px; padding: 0 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.status.pass { background: #e3f5e9; color: #1d6b3a; }
-.status.fail { background: #fce8e8; color: #9b2c2c; }
-.status.incomplete { background: #fff4d6; color: #7a5a00; }
-.status.neutral { background: #eef2f5; color: #55616d; }
-.pill { display: inline-block; border-radius: 4px; padding: 0 6px; font-size: 11px; font-weight: 500; background: #eef2f5; color: #55616d; }
-.empty { color: #6b7783; font-style: italic; }
-.failure { color: #9b2c2c; }
-.note { color: #6b7783; font-size: 13px; }
-.config { color: #55616d; font-size: 13px; }
+.status.pass { background: var(--pass-bg); color: var(--pass-fg); }
+.status.fail { background: var(--fail-bg); color: var(--fail-fg); }
+.status.incomplete { background: var(--incomplete-bg); color: var(--incomplete-fg); }
+.status.neutral { background: var(--neutral-bg); color: var(--neutral-fg); }
+.pill { display: inline-block; border-radius: 4px; padding: 0 6px; font-size: 11px; font-weight: 500; background: var(--neutral-bg); color: var(--neutral-fg); }
+.empty { color: var(--faint); font-style: italic; }
+.failure { color: var(--fail-fg); }
+.note { color: var(--faint); font-size: 13px; }
+.config { color: var(--muted); font-size: 13px; }
 ul.failures { margin: 4px 0 10px 20px; padding: 0; }
-ul.failures li { margin: 3px 0; color: #9b2c2c; }
+ul.failures li { margin: 3px 0; color: var(--fail-fg); }
 ul.points { margin: 4px 0 10px 20px; padding: 0; font-size: 13px; }
 .scroll { overflow-x: auto; }
-figure.plot { margin: 14px 0 18px; padding: 10px 12px; border: 1px solid #d8dee4; border-radius: 6px; background: #fbfcfd; }
-figure.plot figcaption { font-weight: 600; font-size: 13px; color: #33414e; margin-bottom: 4px; }
+figure.plot { margin: 14px 0 18px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--th-bg); }
+figure.plot figcaption { font-weight: 600; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 svg { display: block; width: 100%; height: auto; max-width: 760px; }
+/* Executive summary */
+.toc { border: 1px solid var(--border); border-radius: 6px; padding: 10px 16px; margin: 18px 0; }
+.toc a { color: var(--muted); text-decoration: none; }
+.toc a:hover { text-decoration: underline; }
+.toc li { margin: 2px 0; }
+table.verdicts td:first-child { font-weight: 600; }
+.count { display: inline-block; min-width: 2.2em; text-align: center; border-radius: 4px; padding: 0 6px; font-size: 12px; font-weight: 600; }
+.count.pass { background: var(--pass-bg); color: var(--pass-fg); }
+.count.fail { background: var(--fail-bg); color: var(--fail-fg); }
+.count.neutral { background: var(--neutral-bg); color: var(--neutral-fg); }
 @media print {
-  body { background: #ffffff; }
+  :root { )CSS" +
+           std::string("color-scheme: light; ") + cssVars(true) + R"CSS( }
+  body { background: var(--bg); color: var(--text); }
   main { box-shadow: none; max-width: none; padding: 0; }
   h2 { break-after: avoid; }
   figure.plot, table { break-inside: avoid; }
@@ -918,6 +1069,7 @@ std::string renderHtml(const Inputs &inputs) {
            "Markers, hidden traces, and other view state are not included, so the "
            "report reflects the evaluated project rather than the view.</p>\n";
 
+    appendSummarySection(out, inputs);
     appendRequirementsSection(out, inputs);
     appendBudgetSection(out, inputs);
     appendFlowSection(out, inputs);
