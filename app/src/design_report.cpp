@@ -537,9 +537,10 @@ int tickDecimals(double step) {
     return 6;
 }
 
-// The smallest decimal count that prints `value` exactly at three
-// significant decimals, so an off-grid limit label never rounds to the tick
-// step (`5.5` at a 0-decimal step still reads `5.5`).
+// The smallest decimal count that prints `value` without rounding it away
+// (the smallest d making value·10^d near-integral), so an off-grid limit
+// label never rounds to the tick step (`5.5` at a 0-decimal step still
+// reads `5.5`).
 int valueLabelDecimals(double value) {
     if (!std::isfinite(value))
         return 1;
