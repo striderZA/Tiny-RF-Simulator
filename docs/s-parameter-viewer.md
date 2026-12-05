@@ -18,6 +18,8 @@ Touchstone reader that the components use, so a file that loads for a component 
 
 ## Comparing traces
 
+The added list stacks horizontally: each added component draws as its own column, side by side, and a column wraps to a new row when the panel width runs out.
+
 Each added component shows one row per S-parameter present in its file — **S11**, **S12**,
 **S21**, **S22** for a two-port file, and the same row-major set for a three- or four-port file.
 The plot draws every visible S-parameter against frequency in Hz, with a legend naming the
@@ -29,6 +31,16 @@ component and the S-parameter. The **Plot** selector switches the vertical axis 
 - **Group delay** is `−(1/360)·dφ/df`, the derivative of that unwrapped phase. A component with a
   known delay reads that delay across its band; the edge points use a one-sided difference.
 - Markers stay on the magnitude plot, because they are placed and read in dB.
+
+## Zoom, pan, and markers
+
+The plot carries four markers, **M1** to **M4**, each with its own checkbox and an analyzer-style vertical line. Drag a marker to the frequency of interest and the readout strip shows its frequency, magnitude in dB, and phase in degrees.
+
+- **Drag across the plot** to zoom the frequency axis; **Reset Zoom** returns to the full span. The magnitude axis stays auto-fitted.
+- **Middle mouse button** pans the frequency axis.
+- Markers stay on the magnitude plot, because they are placed and read in dB.
+
+Markers, zoom, and pan are view state: they are not saved in the project, do not mark it dirty, and are not undo records.
 
 Identity is stable while a component is in the list:
 

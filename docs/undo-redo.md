@@ -34,4 +34,4 @@ Removing a component shows a notice that names it and reminds you of Ctrl+Z.
 
 ## When the history is cleared
 
-Undo cannot reach across a project replacement. The history is cleared by starting a **New** project, opening a project, and by reverting to an agent checkpoint (which also warns you in its dialog). A checkpoint revert removes every change made after that call, including your own.
+Undo cannot reach across a project replacement. The history is cleared by starting a **New** project, opening a project, switching to another [graph](node-editing.md#graphs), and by reverting to an agent checkpoint (which also warns you in its dialog). A checkpoint revert removes every change made after that call, including your own.
