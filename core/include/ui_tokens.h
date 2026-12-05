@@ -55,6 +55,13 @@ inline constexpr uint32_t kAccentDigitalStepAttenuator = 0x94C973; // light gree
 inline constexpr uint32_t kAccentGroupCollapsed = 0x818CF8;        // indigo
 inline constexpr uint32_t kAccentUnknown = 0x9CA3AF;               // gray
 
+// Design-report plot series colours (design_report.cpp svgPlot). Screen values
+// brightened to read on the dark plot surface; the print block darkens the
+// same roles in cssVars(true).
+inline constexpr uint32_t kPlotSeries1 = 0x6DB3F2; // blue
+inline constexpr uint32_t kPlotSeries2 = 0xF0A04B; // orange
+inline constexpr uint32_t kPlotSeries3 = 0x58C98A; // green
+
 // Packs 0xRRGGBB as an opaque colour in ImGui's IM_COL32 layout (0xAABBGGRR, red in the low
 // byte, blue in bits 16-23). ImGui consumers without the imgui include spell the layout out
 // here; callers with `ImU32` cast the result directly.

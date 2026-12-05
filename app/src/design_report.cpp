@@ -491,19 +491,117 @@ void appendStageTable(std::ostringstream &out, const RfBudgetCascade &cascade,
 struct PlotSeries {
     std::string label;
     const RfBudgetSeries *series;
+    // A CSS variable name, e.g. "var(--plot-series-1)": the token colour rides
+    // the variable so the same document prints light.
     const char *color;
+    // SVG stroke-dasharray for the series, or "" for a solid line.
+    const char *dash;
 };
 
+// A horizontal requirement-limit reference line drawn behind the series.
+struct PlotRefLine {
+    std::string label; // e.g. "Gain min"; the value and unit are appended.
+    double value;
+};
+
+// The 1/2/5-times-a-power-of-ten step nearest to span/desired, so axes read
+// in round numbers with roughly the requested tick density.
+double niceStep(double span, int desired) {
+    const double rough = span / static_cast<double>(std::max(desired, 1));
+    if (!(rough > 0.0) || !std::isfinite(rough))
+        return 0.0;
+    const double power = std::pow(10.0, std::floor(std::log10(rough)));
+    double best = 10.0 * power;
+    double best_error = std::numeric_limits<double>::infinity();
+    for (const double multiple : {1.0, 2.0, 5.0, 10.0}) {
+        const double candidate = multiple * power;
+        const double error = std::abs(candidate - rough);
+        if (error < best_error) {
+            best = candidate;
+            best_error = error;
+        }
+    }
+    return best;
+}
+
+// Decimals that print a step without losing resolution: the smallest count
+// that makes the step integral (0.5 -> 1, 0.05 -> 2, 5 -> 0).
+int tickDecimals(double step) {
+    if (!(step > 0.0) || !std::isfinite(step))
+        return 1;
+    for (int decimals = 0; decimals <= 6; ++decimals) {
+        const double scaled = step * std::pow(10.0, decimals);
+        if (std::abs(scaled - std::round(scaled)) < 1e-6)
+            return decimals;
+    }
+    return 6;
+}
+
+// The smallest decimal count that prints `value` without rounding it away
+// (the smallest d making value·10^d near-integral), so an off-grid limit
+// label never rounds to the tick step (`5.5` at a 0-decimal step still
+// reads `5.5`).
+int valueLabelDecimals(double value) {
+    if (!std::isfinite(value))
+        return 1;
+    for (int decimals = 0; decimals <= 6; ++decimals) {
+        const double scaled = value * std::pow(10.0, decimals);
+        if (std::abs(scaled - std::round(scaled)) < 1e-6)
+            return decimals;
+    }
+    return 6;
+}
+
+// Round tick values across [low, high] at `step` spacing. Ticks land on
+// multiples of the step, so consecutive plots with the same span share ticks.
+std::vector<double> ticksInRange(double low, double high, double step) {
+    std::vector<double> ticks;
+    if (!(step > 0.0) || !(high > low))
+        return ticks;
+    const double first = std::ceil(low / step) * step;
+    for (double tick = first; tick <= high + step * 1e-6; tick += step) {
+        // Clamp float drift back onto the step grid.
+        const double snapped = std::round(tick / step) * step;
+        if (snapped >= low - step * 1e-6 && snapped <= high + step * 1e-6)
+            ticks.push_back(snapped);
+        if (ticks.size() > 64)
+            break; // defensive: never flood the SVG with ticks
+    }
+    return ticks;
+}
+
+// The minor ticks inside [low, high] at step/5 spacing, with every major
+// position (an element of `majors`) removed.
+std::vector<double> minorTicksInRange(double low, double high, double step,
+                                      const std::vector<double> &majors) {
+    std::vector<double> minors;
+    for (const double tick : ticksInRange(low, high, step / 5.0)) {
+        bool major = false;
+        for (const double value : majors) {
+            if (std::abs(tick - value) <= step * 1e-6) {
+                major = true;
+                break;
+            }
+        }
+        if (!major)
+            minors.push_back(tick);
+    }
+    return minors;
+}
+
 // A compact inline SVG line plot. Non-finite points break the line; a series
-// with no finite point is omitted. Labels are escaped by the caller's values.
+// with no finite point is omitted from the drawing and the legend. Reference
+// lines widen the y range so a limit is always visible. The legend renders
+// below the SVG as HTML, outside the plot. Labels are escaped by the caller's
+// values.
 std::string svgPlot(const std::string &title, const std::vector<double> &frequencies,
                     std::vector<PlotSeries> series, const char *y_unit, double low_Hz,
-                    double high_Hz) {
+                    double high_Hz, std::vector<PlotRefLine> refs = {}) {
     constexpr double kWidth = 760.0;
     constexpr double kHeight = 260.0;
-    constexpr double kLeft = 64.0;
+    constexpr double kLeft = 60.0;
     constexpr double kRight = 16.0;
-    constexpr double kTop = 34.0;
+    constexpr double kTop = 12.0;
     constexpr double kBottom = 36.0;
     constexpr double kPlotWidth = kWidth - kLeft - kRight;
     constexpr double kPlotHeight = kHeight - kTop - kBottom;
@@ -538,6 +636,12 @@ std::string svgPlot(const std::string &title, const std::vector<double> &frequen
         out << "<p class=\"empty\">No finite values to plot.</p></figure>\n";
         return out.str();
     }
+    for (const PlotRefLine &ref : refs) {
+        if (!std::isfinite(ref.value))
+            continue;
+        y_min = std::min(y_min, ref.value);
+        y_max = std::max(y_max, ref.value);
+    }
     if (x_max == x_min)
         x_max = x_min + 1.0;
     if (y_max == y_min) {
@@ -559,33 +663,83 @@ std::string svgPlot(const std::string &title, const std::vector<double> &frequen
     out << "<rect x=\"" << kLeft << "\" y=\"" << kTop << "\" width=\"" << kPlotWidth
         << "\" height=\"" << kPlotHeight
         << "\" style=\"fill:var(--plot-bg);stroke:var(--plot-axis);stroke-width:1\"/>\n";
-    for (int step = 0; step <= 4; ++step) {
-        const double fraction = static_cast<double>(step) / 4.0;
-        const double y = kTop + fraction * kPlotHeight;
-        const double value = y_max - fraction * (y_max - y_min);
-        out << "<line x1=\"" << kLeft << "\" y1=\"" << y << "\" x2=\"" << (kLeft + kPlotWidth)
-            << "\" y2=\"" << y << "\" style=\"stroke:var(--plot-grid);stroke-width:1\"/>\n";
-        out << "<text x=\"" << (kLeft - 6.0) << "\" y=\"" << (y + 4.0)
-            << "\" text-anchor=\"end\" font-size=\"10\" style=\"fill:var(--plot-label)\">"
-            << htmlEscape(formatValue(value, 1)) << "</text>\n";
-    }
-    for (int step = 0; step <= 2; ++step) {
-        const double fraction = static_cast<double>(step) / 2.0;
-        const double x = kLeft + fraction * kPlotWidth;
-        const double value = x_min + fraction * (x_max - x_min);
-        out << "<text x=\"" << x << "\" y=\"" << (kTop + kPlotHeight + 16.0)
-            << "\" text-anchor=\"middle\" font-size=\"10\" style=\"fill:var(--plot-label)\">"
-            << htmlEscape(formatFrequency(value)) << "</text>\n";
-    }
+
+    // Minor grid first, so the major lines draw over them. Five minor
+    // subdivisions per major step, majors excluded.
+    const double y_step = niceStep(y_max - y_min, 8);
+    const double x_step = niceStep(x_max - x_min, 6);
+    const int y_decimals = tickDecimals(y_step);
+    const std::vector<double> y_majors = ticksInRange(y_min, y_max, y_step);
+    const std::vector<double> x_majors = ticksInRange(x_min, x_max, x_step);
+    const auto draw_minor_grid = [&](const std::vector<double> &minor_ticks, bool vertical) {
+        for (const double value : minor_ticks) {
+            if (vertical) {
+                const double x = x_at(value);
+                out << "<line x1=\"" << x << "\" y1=\"" << kTop << "\" x2=\"" << x << "\" y2=\""
+                    << (kTop + kPlotHeight)
+                    << "\" style=\"stroke:var(--plot-grid);stroke-width:1;"
+                       "stroke-dasharray:2 3;opacity:0.6\"/>\n";
+            } else {
+                const double y = y_at(value);
+                out << "<line x1=\"" << kLeft << "\" y1=\"" << y << "\" x2=\""
+                    << (kLeft + kPlotWidth) << "\" y2=\"" << y
+                    << "\" style=\"stroke:var(--plot-grid);stroke-width:1;"
+                       "stroke-dasharray:2 3;opacity:0.6\"/>\n";
+            }
+        }
+    };
+    draw_minor_grid(minorTicksInRange(x_min, x_max, x_step, x_majors), true);
+    draw_minor_grid(minorTicksInRange(y_min, y_max, y_step, y_majors), false);
+
+    const auto draw_x_grid = [&](const std::vector<double> &ticks) {
+        for (const double value : ticks) {
+            const double x = x_at(value);
+            out << "<line x1=\"" << x << "\" y1=\"" << kTop << "\" x2=\"" << x << "\" y2=\""
+                << (kTop + kPlotHeight)
+                << "\" style=\"stroke:var(--plot-grid);stroke-width:1\"/>\n";
+            out << "<text x=\"" << x << "\" y=\"" << (kTop + kPlotHeight + 16.0)
+                << "\" text-anchor=\"middle\" font-size=\"10\" style=\"fill:var(--plot-label)\">"
+                << htmlEscape(formatFrequency(value)) << "</text>\n";
+        }
+    };
+    const auto draw_y_grid = [&](const std::vector<double> &ticks) {
+        for (const double value : ticks) {
+            const double y = y_at(value);
+            out << "<line x1=\"" << kLeft << "\" y1=\"" << y << "\" x2=\"" << (kLeft + kPlotWidth)
+                << "\" y2=\"" << y << "\" style=\"stroke:var(--plot-grid);stroke-width:1\"/>\n";
+            out << "<text x=\"" << (kLeft - 6.0) << "\" y=\"" << (y + 4.0)
+                << "\" text-anchor=\"end\" font-size=\"10\" style=\"fill:var(--plot-label)\">"
+                << htmlEscape(formatValue(value, y_decimals)) << "</text>\n";
+        }
+    };
+    draw_y_grid(y_majors);
+    draw_x_grid(x_majors);
+
     out << "<text x=\"" << (kLeft + kPlotWidth / 2.0) << "\" y=\"" << (kHeight - 4.0)
         << "\" text-anchor=\"middle\" font-size=\"11\" "
            "style=\"fill:var(--plot-title)\">Frequency</text>\n";
-    out << "<text transform=\"translate(12 " << (kTop + kPlotHeight / 2.0)
+    out << "<text transform=\"translate(10 " << (kTop + kPlotHeight / 2.0)
         << ") rotate(-90)\" text-anchor=\"middle\" font-size=\"11\" "
            "style=\"fill:var(--plot-title)\">"
         << htmlEscape(y_unit) << "</text>\n";
 
-    double legend_y = kTop + 6.0;
+    // Requirement-limit reference lines: dashed, behind the series, labelled
+    // at their right end inside the plot.
+    for (const PlotRefLine &ref : refs) {
+        if (!std::isfinite(ref.value))
+            continue;
+        const double y = y_at(ref.value);
+        const int decimals = valueLabelDecimals(ref.value);
+        out << "<line x1=\"" << kLeft << "\" y1=\"" << y << "\" x2=\"" << (kLeft + kPlotWidth)
+            << "\" y2=\"" << y
+            << "\" style=\"stroke:var(--plot-ref);stroke-width:1.5;stroke-dasharray:6 4\"/>\n";
+        const std::string value_text = formatValue(ref.value, std::max(y_decimals, decimals));
+        out << "<text x=\"" << (kLeft + kPlotWidth - 4.0) << "\" y=\"" << (y - 4.0)
+            << "\" text-anchor=\"end\" font-size=\"9\" style=\"fill:var(--plot-ref)\">"
+            << htmlEscape(ref.label + " " + value_text + " " + y_unit) << "</text>\n";
+    }
+
+    std::ostringstream legend;
     for (const PlotSeries &entry : series) {
         std::vector<std::string> segments;
         std::string current;
@@ -609,18 +763,27 @@ std::string svgPlot(const std::string &title, const std::vector<double> &frequen
         if (segments.empty())
             continue;
         for (const std::string &points : segments) {
-            out << "<polyline points=\"" << points << "\" fill=\"none\" stroke=\"" << entry.color
-                << "\" stroke-width=\"2\" stroke-linejoin=\"round\"/>\n";
+            out << "<polyline points=\"" << points
+                << "\" fill=\"none\" style=\"stroke:" << entry.color
+                << ";stroke-width:2;stroke-linejoin:round\"";
+            if (entry.dash && entry.dash[0] != '\0')
+                out << " stroke-dasharray=\"" << entry.dash << "\"";
+            out << "/>\n";
         }
-        out << "<line x1=\"" << (kLeft + 10.0) << "\" y1=\"" << legend_y << "\" x2=\""
-            << (kLeft + 30.0) << "\" y2=\"" << legend_y << "\" stroke=\"" << entry.color
-            << "\" stroke-width=\"2\"/>\n";
-        out << "<text x=\"" << (kLeft + 35.0) << "\" y=\"" << (legend_y + 4.0)
-            << "\" font-size=\"11\" style=\"fill:var(--plot-title)\">" << htmlEscape(entry.label)
-            << "</text>\n";
-        legend_y += 16.0;
+        // The legend lives outside the plot, one HTML row per series.
+        legend << "<span class=\"legend-item\"><svg class=\"legend-swatch\" width=\"28\" "
+                  "height=\"10\" aria-hidden=\"true\"><line x1=\"0\" y1=\"5\" x2=\"28\" y2=\"5\" "
+                  "style=\"stroke:"
+               << entry.color << ";stroke-width:2\"";
+        if (entry.dash && entry.dash[0] != '\0')
+            legend << " stroke-dasharray=\"" << entry.dash << "\"";
+        legend << "/></svg><span>" << htmlEscape(entry.label) << "</span></span>\n";
     }
-    out << "</svg>\n</figure>\n";
+
+    out << "</svg>\n";
+    if (legend.tellp() > 0)
+        out << "<div class=\"plot-legend\">" << legend.str() << "</div>\n";
+    out << "</figure>\n";
     return out.str();
 }
 
@@ -629,14 +792,33 @@ void appendPlots(std::ostringstream &out, const RfBudgetCascade &cascade,
     if (cascade.stages.empty() || cascade.frequencies_Hz.empty())
         return;
     const RfBudgetStageResult &last = cascade.stages.back();
+    std::vector<PlotRefLine> gain_refs;
+    if (config.gain) {
+        gain_refs.push_back({"Gain min", config.gain->minimum_dB});
+        gain_refs.push_back({"Gain max", config.gain->maximum_dB});
+    }
+    std::vector<PlotRefLine> nf_refs;
+    if (config.nf_max_dB)
+        nf_refs.push_back({"NF max", *config.nf_max_dB});
+    std::vector<PlotRefLine> level_refs;
+    if (config.output_power) {
+        level_refs.push_back({"Power min", config.output_power->minimum_dBm});
+        level_refs.push_back({"Power max", config.output_power->maximum_dBm});
+    }
     out << "<div class=\"plots\">\n";
-    out << svgPlot("Output gain and noise figure", cascade.frequencies_Hz,
-                   {{"Cumulative gain (dB)", &last.cumulative_gain_dB, "#4a9fe0"},
-                    {"Cumulative noise figure (dB)", &last.cumulative_nf_dB, "#e8973c"}},
-                   "dB", config.band_start_Hz, config.band_stop_Hz);
+    out << svgPlot(
+        "Output gain and noise figure", cascade.frequencies_Hz,
+        {{"Cumulative gain (dB)", &last.cumulative_gain_dB, "var(--plot-series-1)", ""},
+         {"Cumulative noise figure (dB)", &last.cumulative_nf_dB, "var(--plot-series-2)", "7 4"}},
+        "dB", config.band_start_Hz, config.band_stop_Hz, {gain_refs.begin(), gain_refs.end()});
+    out << svgPlot(
+        "Output noise figure", cascade.frequencies_Hz,
+        {{"Cumulative noise figure (dB)", &last.cumulative_nf_dB, "var(--plot-series-2)", "7 4"}},
+        "dB", config.band_start_Hz, config.band_stop_Hz, {nf_refs.begin(), nf_refs.end()});
     out << svgPlot("Output level", cascade.frequencies_Hz,
-                   {{"Level (dBm)", &last.level_dBm, "#46b576"}}, "dBm", config.band_start_Hz,
-                   config.band_stop_Hz);
+                   {{"Level (dBm)", &last.level_dBm, "var(--plot-series-3)", ""}}, "dBm",
+                   config.band_start_Hz, config.band_stop_Hz,
+                   {level_refs.begin(), level_refs.end()});
     out << "</div>\n";
 }
 
@@ -851,6 +1033,10 @@ std::string cssVars(const bool light) {
   --plot-axis: #b9c3cd;
   --plot-label: #55616d;
   --plot-title: #33414e;
+  --plot-ref: #b3261e;
+  --plot-series-1: #2b6cb0;
+  --plot-series-2: #b45309;
+  --plot-series-3: #1d6b3a;
 )CSS";
     }
     return std::string("\n  --bg: ") + hex(ui_tokens::kCanvasEditorBg) +
@@ -863,7 +1049,11 @@ std::string cssVars(const bool light) {
            ";\n  --incomplete-bg: #3b3016; --incomplete-fg: " + hex(ui_tokens::kStatusWarn) +
            ";\n  --neutral-bg: #2c2c3a; --neutral-fg: #a7b0bd;\n"
            "  --plot-bg: #1e1e26;\n  --plot-grid: #323241;\n  --plot-axis: #55556a;\n"
-           "  --plot-label: #a7b0bd;\n  --plot-title: #cfd4dd;\n";
+           "  --plot-label: #a7b0bd;\n  --plot-title: #cfd4dd;\n"
+           "  --plot-ref: " +
+           hex(ui_tokens::kStatusFail) + ";\n  --plot-series-1: " + hex(ui_tokens::kPlotSeries1) +
+           ";\n  --plot-series-2: " + hex(ui_tokens::kPlotSeries2) +
+           ";\n  --plot-series-3: " + hex(ui_tokens::kPlotSeries3) + ";\n";
 }
 
 // Executive summary: overall verdict, per-mode dashboard, and a table of
@@ -979,7 +1169,11 @@ ul.points { margin: 4px 0 10px 20px; padding: 0; font-size: 13px; }
 .scroll { overflow-x: auto; }
 figure.plot { margin: 14px 0 18px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--th-bg); }
 figure.plot figcaption { font-weight: 600; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-svg { display: block; width: 100%; height: auto; max-width: 760px; }
+figure.plot > svg { display: block; width: 100%; height: auto; max-width: 760px; }
+svg text { font-variant-numeric: tabular-nums; }
+.plot-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 2px 0; font-size: 12.5px; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--text); white-space: nowrap; }
+.legend-swatch { display: inline-block; flex: none; width: 28px; height: 10px; }
 /* Executive summary */
 .toc { border: 1px solid var(--border); border-radius: 6px; padding: 10px 16px; margin: 18px 0; }
 .toc a { color: var(--muted); text-decoration: none; }
