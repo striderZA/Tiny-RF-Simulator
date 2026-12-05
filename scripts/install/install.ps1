@@ -9,6 +9,7 @@
 param(
     [string]$Version = "",
     [string]$InstallDir = "",
+    [string]$SkillsDir = "",
     [switch]$DryRun,
     [switch]$NoPath,
     [switch]$NoShortcut,
@@ -31,11 +32,15 @@ function Usage {
 Usage: install.ps1 [options]
 
 Installs the newest Tiny RF Simulator release for Windows into
-%LOCALAPPDATA%\rf-simulator.
+%LOCALAPPDATA%\rf-simulator. The release's agent skills are installed into
+%USERPROFILE%\.agents\skills; a skill the release ships is updated, skills
+you added yourself are left alone.
 
 Options:
   -Version X.Y.Z    Install a specific release version instead of the newest one.
   -InstallDir DIR   Install into DIR instead of %LOCALAPPDATA%\rf-simulator.
+  -SkillsDir DIR    Install agent skills into DIR instead of %USERPROFILE%\.agents\skills
+                    (or the RF_SIM_SKILLS_DIR environment variable).
   -DryRun           Download and verify, then print what would happen.
   -NoPath           Do not add the install folder to your user PATH.
   -NoShortcut       Do not create a Start Menu shortcut.
@@ -59,6 +64,15 @@ if (-not $env:LOCALAPPDATA -or -not (Test-Path -LiteralPath $env:LOCALAPPDATA -P
 
 if (-not $InstallDir) {
     $InstallDir = Join-Path $env:LOCALAPPDATA "rf-simulator"
+}
+
+if (-not $SkillsDir) {
+    if ($env:RF_SIM_SKILLS_DIR) {
+        $SkillsDir = $env:RF_SIM_SKILLS_DIR
+    }
+    else {
+        $SkillsDir = Join-Path $env:USERPROFILE ".agents\skills"
+    }
 }
 
 if ($Version) {
@@ -171,6 +185,12 @@ if ($DryRun) {
     $what = if ($Version) { $Version } else { "the newest release" }
     Write-Host "Dry run: verified $what, would install it into $InstallDir."
     Write-Host "Files that would be installed: tiny-rf-simulator.exe, rf-sim-mcp.exe, the runtime DLLs, component_data."
+    if ($names | Where-Object { $_ -like ($appRoot + ".agents/skills/*") }) {
+        Write-Host "Agent skills that would be installed into $SkillsDir."
+    }
+    else {
+        Write-Host "This release ships no agent skills."
+    }
     exit 0
 }
 
@@ -211,6 +231,9 @@ foreach ($item in $UserFiles) {
 }
 
 foreach ($item in (Get-ChildItem -LiteralPath $Source -Force)) {
+    # The agent skills tree installs into the skills directory, not beside
+    # the executable.
+    if ($item.Name -eq ".agents") { continue }
     $dest = Join-Path $InstallDir $item.Name
     if (Test-Path -LiteralPath $dest) {
         try {
@@ -237,6 +260,35 @@ foreach ($kept in $KeptList) {
     else {
         Move-Item -LiteralPath (Join-Path $KeptDir $kept) -Destination $keptDest -Force
     }
+}
+
+# Install the release's agent skills into the skills directory. A skill the
+# release ships is updated file by file (extra files you keep inside a shipped
+# skill folder survive), skills you added yourself are untouched, and nothing
+# in the skills directory is ever deleted.
+$SkillsSrc = Join-Path $Source ".agents\skills"
+if (Test-Path -LiteralPath $SkillsSrc) {
+    $children = @(Get-ChildItem -LiteralPath $SkillsSrc -Force)
+    if ($children.Count -eq 0) {
+        Die "The release's agent-skills folder is empty."
+    }
+    foreach ($child in $children) {
+        if (-not $child.PSIsContainer) {
+            Die "Unexpected file $($child.Name) in the agent-skills folder."
+        }
+        $skillDest = Join-Path $SkillsDir $child.Name
+        if (Test-Path -LiteralPath $skillDest -PathType Leaf) {
+            Die "$skillDest exists and is not a skill folder; move it away and run this install again."
+        }
+        New-Item -ItemType Directory -Path $skillDest -Force | Out-Null
+        foreach ($entry in (Get-ChildItem -LiteralPath $child.FullName -Force)) {
+            Copy-Item -LiteralPath $entry.FullName -Destination $skillDest -Recurse -Force
+        }
+    }
+    Write-Host "Agent skills installed into $SkillsDir."
+}
+else {
+    Write-Host "This release ships no agent skills; nothing was installed there."
 }
 
 # User PATH update: Idempotent, user scope only, and the standard
