@@ -7,6 +7,7 @@
 #include "app_agent_host.h"
 #include "circuit_runtime.h"
 #include "component_type_registry.h"
+#include "design_report.h"
 #include "file_dialog_service.h"
 #include "graph_editor_actions.h"
 #include "imgui.h"
@@ -1766,4 +1767,57 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
     CHECK(app.testProjectEpoch() == epoch + 2);
     REQUIRE(app.testComponents().byType<SignalGeneratorEngine>().size() == 1);
     CHECK(app.testComponents().byType<SignalGeneratorEngine>()[0]->serialize() == generator_state);
+}
+
+// The schematic snapshot the design report embeds assembles from the widget's
+// save-path positions and the registry label rules, end to end.
+TEST_CASE("design report snapshot uses widget save positions and registry labels", "[agent_app]") {
+    AppFixture_test_agent_app f;
+    RfSimulatorApp &app = f.app;
+
+    auto *gen_engine = app.testEditorCommands().createComponent(
+        ComponentTypeRegistry::instance().find("generator")->create);
+    auto *amp_engine = app.testEditorCommands().createComponent(
+        ComponentTypeRegistry::instance().find("amplifier")->create);
+    const int gen = gen_engine->graphNodeId();
+    const int amp = amp_engine->graphNodeId();
+    REQUIRE(app.testEditorCommands().connect(app.testGraphEngine().outputPinId(gen),
+                                             app.testGraphEngine().inputPinId(amp)));
+    runFrame([&]() { app.testGraphWidget().draw("test"); });
+    app.testGraphWidget().setNodeEditorSpacePosition(amp, ImVec2{500.0f, 240.0f});
+
+    std::string error;
+    const std::filesystem::path report = f.makePath("schematic_e2e.html");
+    REQUIRE(app.exportDesignReport(report.string(), error));
+    REQUIRE(error.empty());
+    std::ifstream in(report, std::ios::binary);
+    REQUIRE(in.good());
+    std::ostringstream buffer;
+    buffer << in.rdbuf();
+    const std::string html = buffer.str();
+
+    // The registered label rules abbreviated every title ("Amplifier 101" ->
+    // "AMP 101"); the ids come from the component counter, not the graph node
+    // ids (which run 1.. here). Two extra components come from the fixture's
+    // default project setup before ours.
+    REQUIRE(app.testGraphEngine().nodes().size() == 4);
+    std::string gen_title;
+    std::string amp_title;
+    for (const auto &node : app.testGraphEngine().nodes()) {
+        if (node.node_id == gen)
+            gen_title = node.label;
+        if (node.node_id == amp)
+            amp_title = node.label;
+    }
+    REQUIRE_FALSE(gen_title.empty());
+    REQUIRE_FALSE(amp_title.empty());
+    CHECK(html.find("GEN" + gen_title.substr(std::string("Generator").size()) + "</text>") !=
+          std::string::npos);
+    CHECK(html.find("AMP" + amp_title.substr(std::string("Amplifier").size()) + "</text>") !=
+          std::string::npos);
+    // The amp node draws at the widget position the save path reports.
+    CHECK(html.find("<rect x=\"500\" y=\"240\"") != std::string::npos);
+    // Kind accents come from the shared tokens: generator green, amp orange.
+    CHECK(html.find("#4ADE80") != std::string::npos);
+    CHECK(html.find("#FB923C") != std::string::npos);
 }

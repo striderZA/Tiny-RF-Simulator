@@ -47,6 +47,7 @@
 #include "rf_budget_cascade.h"
 #include "rf_budget_widget.h"
 #include "s_parameter_viewer_widget.h"
+#include "schematic_export.h"
 #include "session_state.h"
 #include "settings_panel_widget.h"
 #include "signal_generator_engine.h"
@@ -373,6 +374,9 @@ class RfSimulatorApp {
     // evaluated project. Public so tests can call it without the native dialog.
     bool exportDesignReport(const std::string &path, std::string &error);
     void exportDesignReportDialog();
+    // Label rules the schematic exporter uses, built from ComponentTypeRegistry
+    // with the same longest-prefix policy NodeGraphWidget applies.
+    schematic_export::LabelStyle schematicLabelStyle() const;
 
   private:
     // Node Editor graph-management bar state (TRS-2 step 3).

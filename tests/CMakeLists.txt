@@ -455,6 +455,13 @@ add_standalone_test(test_design_report
     LIBS simulator::app
 )
 
+# Schematic SVG exporter: positions from the snapshot, topological fallback,
+# escaping, accents, probes, groups, highlight. UI-free.
+add_standalone_test(test_schematic_export
+    SOURCES test_schematic_export.cpp
+    LIBS simulator::node_graph_engine
+)
+
 add_standalone_test(test_agent_app
     SOURCES test_agent_app.cpp
             test_agent_app_async_dialog.cpp

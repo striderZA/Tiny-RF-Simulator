@@ -17,6 +17,16 @@ interaction, schematic symbols), and `rewireComponentInputs()`.
 - `src/node_graph_widget_layout.cpp` — the widget's align, distribute, and snap-to-grid selection read, collapsed-subcircuit refusal, and refusal message
 - `src/node_graph_widget_tooltips.cpp` — pin, node, link, and collapsed-subcircuit hover tooltips (signal summary plus interaction hints, plus the analyzer-measured SNR row on the node-body tooltip)
 - `src/schematic_symbols.cpp` — per-`NodeKind` schematic symbol drawing
+- `include/schematic_export.h` / `src/schematic_export.cpp` — UI-free SVG schematic
+  renderer for the design report (`schematic_export::renderSvg`): walks a
+  `NodeGraphEngine` plus a position snapshot and emits an inline SVG using the
+  shared canvas tokens. Positions come from the serialized project data or the
+  widget (`editorPositionForSave()`), never from the engine (position-free by
+  contract); `layoutMissingTopologically()` layers unplaced nodes by graph
+  depth. Label→kind/abbrev rules are injected (`LabelStyle`) so the module
+  never depends on the app-layer `ComponentTypeRegistry`; the app builds them
+  in `RfSimulatorApp::schematicLabelStyle()`. Compiled into `node_graph_engine`
+  (no ImGui).
 - `include/rewire.h` / `src/rewire.cpp` — `rewireComponentInputs()`, the shared rewire loop
 - `CMakeLists.txt` — `simulator::node_graph_engine` (pure data, no ImGui) and `simulator::node_graph_widget` (ImNodes UI)
 
@@ -86,6 +96,11 @@ interaction, schematic symbols), and `rewireComponentInputs()`.
 ## Verification
 
 - `ctest --test-dir build` must pass with zero failures.
+- `tests/test_schematic_export.cpp` (`test_schematic_export`, UI-free) covers the
+  position-source contract (snapshot drives geometry, placed nodes untouched),
+  the topological fallback, XML escaping, kind accents through `themeColor()`,
+  CSS-variable canvas tokens, probe badges, part numbers, group outlines, and
+  highlight dimming.
 - `tests/test_node_graph_engine.cpp` covers graph add/remove, link topology, probes, id counters, groups, and `themeColor()`; `tests/test_node_graph_rewire.cpp` characterizes empty, unlinked, and graph-only source bindings plus first-link precedence and dangling-link skipping, and benchmarks two-input chains. `tests/test_issue87_flow.cpp` covers shared link policy and flow behavior.
 - `test_engine/ui_tests.cpp::hover_tooltips_node_link_subcircuit`: node-body, link, and collapsed-subcircuit hovers each raise a tooltip window, and an empty-canvas point raises none. The node-body case asserts the `onNodeHover` summary and `snr_dB`. The test checks window existence only, not tooltip text. The SNR value is asserted in `tests/test_node_hover_snr.cpp` up to the callback's `NodeHoverInfo`. No test asserts the rendered `SNR:` string.
 - `tests/test_rf_node_connectors.cpp` (`test_node_editor`): the headless connector probe, which also checks the drawn label text (`ConnectorAnchor::label`): `COM`, `T1`, `T2`, `IN`, and `OUT` appear whole, and a label wider than the strip is trimmed with `...` and still fits it. A 1-in/1-out Amplifier's connectors sit on the body centre line at the node edges, `IsPinHovered` returns each connector's own pin at its point, and no pin is hovered 30 px outside the node. A 1-in/2-out Splitter and a 2-in/1-out Mixer split the body height into equal slots symmetric about the axis, and each slot point hit-tests its pin.

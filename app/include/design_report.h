@@ -3,7 +3,9 @@
 #include "flow_result.h"
 #include "receiver_requirements.h"
 #include "rf_budget_cascade.h"
+#include "schematic_export.h"
 
+#include <memory>
 #include <string>
 
 // A self-contained design-review report over the evaluated project: the
@@ -25,6 +27,10 @@ struct Inputs {
     const ReceiverRequirementsSet *requirements = nullptr;
     const RfBudgetEvaluation *evaluation = nullptr;
     const FlowResult *flow = nullptr;
+    // The active graph's topology plus node positions from the serialized
+    // project data or the widget (never from the engine, which is
+    // position-free). A null snapshot omits the schematic section.
+    std::shared_ptr<const schematic_export::GraphSnapshot> schematic;
 };
 
 // The complete HTML document. Every text value is escaped; a NaN or +/-inf
