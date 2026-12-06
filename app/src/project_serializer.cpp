@@ -358,26 +358,6 @@ bool containsParentTraversal(const fs::path &path) {
     return false;
 }
 
-bool pathWithinRoot(const fs::path &root, const fs::path &candidate) {
-    std::error_code ec;
-    const fs::path canonical_root = fs::weakly_canonical(root, ec);
-    if (ec)
-        return false;
-
-    ec.clear();
-    const fs::path canonical_candidate = fs::weakly_canonical(candidate, ec);
-    if (ec)
-        return false;
-
-    auto root_it = canonical_root.begin();
-    auto candidate_it = canonical_candidate.begin();
-    for (; root_it != canonical_root.end(); ++root_it, ++candidate_it) {
-        if (candidate_it == canonical_candidate.end() || *root_it != *candidate_it)
-            return false;
-    }
-    return true;
-}
-
 // Resolve an S-param path from an untrusted project file against the project
 // directory. Returns the canonical absolute path on success, or nullopt when
 // the path must be neutralized (absolute outside the project dir, '..'
@@ -424,29 +404,6 @@ void resolveSparamParams(nlohmann::json &params, const fs::path &project_dir) {
 }
 // Resolve relative engine paths against the process CWD (the engine's open-file
 // behavior) before persisting project-contained references relative to project_dir.
-void relativizeSparamParams(nlohmann::json &params, const fs::path &project_dir) {
-    if (!params.is_object())
-        return;
-    for (const char *key : kPathParameterKeys) {
-        if (!params.contains(key) || !params[key].is_string())
-            continue;
-        fs::path path(params[key].get<std::string>());
-        if (path.empty())
-            continue;
-        std::error_code ec;
-        if (!path.is_absolute()) {
-            path = fs::absolute(path, ec);
-            if (ec)
-                continue;
-            params[key] = path.string();
-        }
-        if (!pathWithinRoot(project_dir, path))
-            continue;
-        const fs::path relative = fs::relative(path, project_dir, ec);
-        if (!ec)
-            params[key] = relative.generic_string();
-    }
-}
 
 // Save boundary: package every external model file before writing the project. This
 // keeps agent and GUI saves on the same path and prevents a successful save from
