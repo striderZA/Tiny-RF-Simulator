@@ -1361,10 +1361,14 @@ table.verdicts td:first-child { font-weight: 600; }
   body { background: var(--bg); color: var(--text); margin-top: 0; }
   main { box-shadow: none; max-width: none; padding: 0; }
   @page { size: A4; margin: 15mm 12mm 15mm 12mm;
+          /* Margin boxes sit outside the page content area, where nothing
+             paints a background, so they take a paper-visible dark token
+             rather than --cover-text, whose near-white value is meant for
+             text over the dark cover band. */
           @bottom-left { content: "Design Review Report - " var(--project);
-                         color: var(--cover-text); font-family: var(--font-body); font-size: 8.5pt; }
+                         color: var(--muted); font-family: var(--font-body); font-size: 8.5pt; }
           @bottom-right { content: "Page " counter(page) " of " counter(pages);
-                          color: var(--cover-text); font-family: var(--font-body); font-size: 8.5pt; } }
+                          color: var(--muted); font-family: var(--font-body); font-size: 8.5pt; } }
   h2, h3, h4, h5 { break-after: avoid; }
   figure.plot, figure.schematic, table { break-inside: avoid; }
   tr { break-inside: avoid; }

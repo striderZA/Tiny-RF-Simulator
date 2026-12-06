@@ -604,10 +604,16 @@ TEST_CASE("design report prints a running document header with the project name"
     design_report::Inputs inputs = inputsFor(fixture);
     inputs.project_name = "Front end";
     const std::string html = design_report::renderHtml(inputs);
-    // The footer text rides the --cover-text token like the cover band, so the
-    // print-light set keeps it readable on white.
+    // The margin boxes sit outside the page content area, where nothing
+    // paints a background, so their colour must be paper-visible on its own:
+    // the light set's --muted (#55616d), never --cover-text, whose near-white
+    // value is meant for text over the dark cover band and would vanish on
+    // an ordinary Chromium Print-to-PDF.
     CHECK(html.find("--cover-text: #f5f6f8;") != std::string::npos);
-    CHECK(html.find("color: var(--cover-text)") != std::string::npos);
+    CHECK(html.find("color: var(--muted); font-family: var(--font-body); font-size: 8.5pt") !=
+          std::string::npos);
+    CHECK(html.find("color: var(--cover-text); font-family: var(--font-body); font-size: "
+                    "8.5pt") == std::string::npos);
     // The running text names the document and the project, escaped. Pin both
     // the per-document variable and its use: the <title> also contains this
     // string, so a bare find() would pass even if the footer lost the name.
@@ -648,8 +654,7 @@ TEST_CASE("design report cover block bands title, project, date and version", "[
     CHECK(html.find("<header class=\"cover\">") != std::string::npos);
     CHECK(html.find("background: var(--accent)") != std::string::npos);
     // Cover text rides --cover-text.
-    CHECK(html.find("color: var(--cover-text)") != std::string::npos);
-    // The meta grid stays under the band, and the h1 lives inside the cover.
+    CHECK(html.find("--cover-text: #f5f6f8;") != std::string::npos);
     CHECK(html.find("<h1>Design Review Report</h1>") != std::string::npos);
     CHECK(html.find("<h2>Front end</h2>") != std::string::npos);
     CHECK(html.find("<dl class=\"meta\">") != std::string::npos);
@@ -664,9 +669,12 @@ TEST_CASE("design report cover band text is readable on a white page", "[design_
     // both the band and its text stay readable on a white page.
     CHECK(html.find("--accent: #3b3b58;") != std::string::npos);
     CHECK(html.find("--cover-text: #f5f6f8;") != std::string::npos);
-    // The band paints the accent and the text reads the cover token.
+    // The band paints the accent; the cover token stays defined for any
+    // text that sits over the dark band, while the page margin boxes keep
+    // their own paper-visible --muted colour.
     CHECK(html.find("background: var(--accent)") != std::string::npos);
-    CHECK(html.find("color: var(--cover-text)") != std::string::npos);
+    CHECK(html.find("color: var(--muted); font-family: var(--font-body); font-size: 8.5pt") !=
+          std::string::npos);
 }
 
 TEST_CASE("design report cover escapes hostile project text", "[design_report]") {
