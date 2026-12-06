@@ -7086,4 +7086,85 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK_EQ(app.graphCollection().graphs.size(), 1);
         IM_CHECK(app.isDirty());
     };
+
+    // TRS-67: the title-bar Git label is clickable and opens the Git History
+    // tab when a project is open in a git repository.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "git_title_click_opens_history");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        namespace fs = std::filesystem;
+        struct TestState {
+            RfSimulatorApp &app;
+            fs::path original_cwd;
+            std::string original_project_path;
+            bool original_history;
+            bool original_utility_space;
+            fs::path root;
+            ~TestState() {
+                std::error_code ec;
+                fs::current_path(original_cwd, ec);
+                app.m_current_project_path = original_project_path;
+                app.m_show_git_history = original_history;
+                app.m_show_utility_space = original_utility_space;
+                fs::remove_all(root, ec);
+            }
+        };
+
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const fs::path root = fs::temp_directory_path() / ("rf_sim_trs67_" + std::to_string(stamp));
+        fs::create_directories(root);
+        TestState state{*s_app,
+                        fs::current_path(),
+                        s_app->m_current_project_path,
+                        s_app->m_show_git_history,
+                        s_app->m_show_utility_space,
+                        root};
+        ctx->Yield(2);
+
+        // A repository with one commit so the status monitor finds a branch.
+        const std::string run_git = "git -C \"" + root.string() + "\" ";
+        std::system((run_git + "init --quiet").c_str());
+        std::system((run_git + "config user.name \"TRS-67 Test\"").c_str());
+        std::system((run_git + "config user.email trs67@example.test").c_str());
+        {
+            std::ofstream file(root / "tracked.txt");
+            file << "initial\n";
+        }
+        std::system((run_git + "add tracked.txt").c_str());
+        std::system((run_git + "commit --quiet -m baseline").c_str());
+
+        fs::current_path(root);
+        s_app->m_current_project_path = (root / "trs67.rfsim").string();
+        s_app->m_show_git_history = false;
+        // The status monitor refreshes every two seconds; waitForUi polls it.
+
+        // Wait until the label is showing a repository's status.
+        ctx->SetRef("##MainMenuBar");
+        waitForUi(ctx, [&] {
+            return s_app->testGitStatusLabel().find("Git: ") == 0 &&
+                   s_app->testGitStatusLabel() != "Git unavailable";
+        });
+        const std::string label = s_app->testGitStatusLabel();
+        IM_CHECK(label.find("Git: ") == 0);
+
+        // Without a project open the click does nothing, even in a repository.
+        s_app->m_current_project_path.clear();
+        s_app->m_show_git_history = false;
+        s_app->m_show_utility_space = false;
+        ctx->ItemClick(("**/" + label).c_str());
+        ctx->Yield(2);
+        IM_CHECK(!s_app->m_show_git_history);
+        IM_CHECK(!s_app->m_show_utility_space);
+
+        s_app->m_current_project_path = (root / "trs67.rfsim").string();
+        ctx->ItemClick(("**/" + label).c_str());
+        ctx->Yield(2);
+        IM_CHECK(s_app->m_show_git_history);
+        IM_CHECK(s_app->m_show_utility_space);
+
+        // A click never closes an already-open history tab.
+        ctx->ItemClick(("**/" + label).c_str());
+        ctx->Yield(2);
+        IM_CHECK(s_app->m_show_git_history);
+        ctx->SetRef("");
+    };
 }

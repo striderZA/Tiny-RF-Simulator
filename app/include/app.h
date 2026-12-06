@@ -102,6 +102,8 @@ class RfSimulatorApp {
     bool m_show_na = false;
     bool m_show_sparam_viewer = false;
     bool m_show_git_history = false;
+    // The Git label the title bar drew last frame, for the test seam.
+    std::string m_last_git_title;
     bool m_show_receiver_requirements = false;
     bool m_show_rf_budget = false;
     bool m_show_frequency_planner = false;
@@ -253,6 +255,8 @@ class RfSimulatorApp {
     simulator::update_check::UpdateChecker &testUpdateChecker() { return m_update_checker; }
     // The "X.Y.Z (hash)" label drawAbout() shows, for test assertions; defined in app.cpp.
     std::string testAppVersionLabel() const;
+    // The Git label the title bar draws, for test assertions; defined in app.cpp.
+    std::string testGitStatusLabel() const { return m_last_git_title; }
     // Test-only commands keep fixture mutations explicit; read accessors below are const.
     IComponentEngine *testCreateComponent(std::string_view type, int engine_id);
     IComponentEngine *testCreateComponent(
