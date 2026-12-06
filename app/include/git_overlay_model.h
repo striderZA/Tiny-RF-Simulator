@@ -1,0 +1,97 @@
+#pragma once
+
+#include "git_history_model.h"
+
+#include <nlohmann/json.hpp>
+
+#include <string>
+#include <vector>
+
+// UI-free graphical overlay diff (TRS-68). Classifies the selected old
+// revision's components against the live graph's components using the same
+// matcher the structural diff uses, and carries the old snapshot the node
+// editor draws as ghosts. Read-only over git: the caller hands in revision
+// texts it already fetched (GitHistoryModel::lastOldText()); no new git call
+// happens here and none may be added.
+namespace simulator::git_overlay {
+
+// Overlay classification of one node.
+enum class OverlayKind {
+    // The live component has no old partner: green highlight on the live node.
+    AddedLive,
+    // The old component has no live partner: red ghost at its old position.
+    RemovedOld,
+    // A matched pair whose params differ: amber badge on the live node.
+    ChangedLive,
+    // A matched pair with identical params whose position moved: faint ghost
+    // at the old position plus a "moved" badge on the live node.
+    MovedLive,
+};
+
+// One classified node of the overlay.
+struct OverlayNodeState {
+    OverlayKind kind = OverlayKind::AddedLive;
+    // For AddedLive / ChangedLive / MovedLive: the live graph node id.
+    int live_node_id = -1;
+    // For RemovedOld / ChangedLive / MovedLive: the old side's label
+    // ("Type index", matching the diff table's 0-based row label).
+    std::string old_label;
+    // For AddedLive / ChangedLive / MovedLive: "Type node-id", like a canvas
+    // node label.
+    std::string label;
+    // The old editor position (serialized "pos"); false when the old component
+    // carries no position, so nothing is drawn at an old position.
+    bool has_pos = false;
+    float old_x = 0.0f;
+    float old_y = 0.0f;
+    // The live editor position.
+    float new_x = 0.0f;
+    float new_y = 0.0f;
+    // ChangedLive only: the changed parameter keys.
+    std::vector<std::string> changed_params;
+};
+
+// One removed link between old components.
+struct OverlayLinkState {
+    int old_from = -1;
+    int old_to = -1;
+};
+
+// The classified overlay for one graph.
+struct OverlayGraph {
+    std::string name;
+    std::vector<OverlayNodeState> nodes;
+    std::vector<OverlayLinkState> removed_links;
+    // Non-empty when the overlay could not be built: the refusal reason shown
+    // to the user. An empty status marks a usable overlay.
+    std::string status;
+};
+
+// One live component the app gathered from the current engine.
+struct OverlayLiveComponent {
+    int node_id = -1;
+    std::string type;
+    nlohmann::json params = nlohmann::json::object();
+    bool has_pos = false;
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+class GitOverlayModel {
+  public:
+    // Classifies |old_project_json| against |live| for graph |graph_name|.
+    // Reads the old revision only; the live side arrives pre-gathered. Returns
+    // false and fills graph().status when the old text is unusable or does not
+    // carry the named graph.
+    bool build(const std::string &old_project_json, const std::vector<OverlayLiveComponent> &live,
+               const std::string &graph_name);
+
+    // The last build's result. After a failed build the status names the
+    // reason and the node list is empty.
+    const OverlayGraph &graph() const { return m_graph; }
+
+  private:
+    OverlayGraph m_graph;
+};
+
+} // namespace simulator::git_overlay
