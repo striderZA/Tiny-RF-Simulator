@@ -152,6 +152,14 @@ bool GitOverlayModel::build(const std::string &old_project_json,
         old_link.reversed = link.reversed;
         m_graph.old_links.push_back(old_link);
     }
+    // The old pane's own position map: every old component with a serialized
+    // "pos", regardless of matching.
+    for (std::size_t i = 0; i < old_it->components.size(); ++i) {
+        const simulator::git_history::ParsedComponentData &old_component = old_it->components[i];
+        if (old_component.has_pos)
+            m_graph.old_positions[static_cast<int>(i)] = {old_component.pos_x, old_component.pos_y};
+    }
+
     for (const simulator::git_history::ParsedLinkData &link : old_it->links) {
         if (survives(link))
             continue;

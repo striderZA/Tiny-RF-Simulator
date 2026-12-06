@@ -97,9 +97,9 @@ void drawOldGraphPane(ImDrawList *draw_list, const OverlayGraph &graph, const Im
     }
 
     for (const OverlayOldLink &link : graph.old_links) {
-        const auto from = graph.link_endpoints.find(link.old_from);
-        const auto to = graph.link_endpoints.find(link.old_to);
-        if (from == graph.link_endpoints.end() || to == graph.link_endpoints.end())
+        const auto from = graph.old_positions.find(link.old_from);
+        const auto to = graph.old_positions.find(link.old_to);
+        if (from == graph.old_positions.end() || to == graph.old_positions.end())
             continue;
         draw_list->AddLine(
             at(origin, from->second.first + kBodyW, from->second.second + kBodyH * 0.5f),

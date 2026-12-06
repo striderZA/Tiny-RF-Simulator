@@ -157,6 +157,19 @@ TEST_CASE("GitOverlayModel reports a positional move as Moved with both position
         }
     }
     CHECK(saw_moved);
+
+    // The side-by-side pane's own position map carries the old layout for every
+    // positioned old component, matched or not, so the old pane's links anchor
+    // at the old positions even when a pair moved in the live graph.
+    const auto &old_positions = model.graph().old_positions;
+    REQUIRE(old_positions.size() == 4);
+    CHECK(old_positions.at(1).first == 200.0f);
+    CHECK(old_positions.at(3).first == 600.0f);
+    // Overlay-mode removed links still resolve matched endpoints to the live
+    // position, the drawing contract drawOverlayDiff relies on.
+    const auto &endpoints = model.graph().link_endpoints;
+    CHECK(endpoints.at(1).first == 260.0f);
+    CHECK(endpoints.at(3).first == 600.0f);
 }
 
 TEST_CASE("GitOverlayModel handles v2 records and graph-name selection", "[git_overlay][model]") {

@@ -86,6 +86,10 @@ struct OverlayGraph {
     // an endpoint whose old component is unmatched sits at that old position,
     // and one whose partner matched attaches to the live node instead.
     std::map<int, std::pair<float, float>> link_endpoints;
+    // Old-component index -> old editor position, for the side-by-side pane:
+    // every old component that carries a serialized "pos", so the old pane's
+    // links anchor at the old layout even when the pair moved in the live graph.
+    std::map<int, std::pair<float, float>> old_positions;
     // "old label -> new label" for the overlay header, filled by the app from
     // the diff request; empty when unknown.
     std::string summary;

@@ -242,12 +242,36 @@ TEST_CASE_METHOD(ImGuiFixture_git_overlay_view, "The old pane draws every old li
     link.old_from = 0;
     link.old_to = 1;
     graph.old_links.push_back(link);
-    graph.link_endpoints[0] = {0.0f, 0.0f};
-    graph.link_endpoints[1] = {200.0f, 0.0f};
+    graph.old_positions[0] = {0.0f, 0.0f};
+    graph.old_positions[1] = {200.0f, 0.0f};
 
     const auto verts =
         drawnVertices([&](ImDrawList *dl) { drawOldGraphPane(dl, graph, ImVec2(0.0f, 0.0f)); });
     CHECK(hasColour(verts, ui_tokens::imU32FromRgb(ui_tokens::kCanvasLink, 255)));
+}
+
+TEST_CASE_METHOD(ImGuiFixture_git_overlay_view,
+                 "The old pane anchors a link at old positions when the pair moved",
+                 "[git_overlay_view][view]") {
+    OverlayGraph graph;
+    graph.name = "Main";
+    OverlayOldLink link;
+    link.old_from = 0;
+    link.old_to = 1;
+    graph.old_links.push_back(link);
+    // The pair matched and both partners moved in the live graph: link_endpoints
+    // carries the live positions, but the side-by-side pane must anchor at the
+    // old layout.
+    graph.link_endpoints[0] = {500.0f, 500.0f};
+    graph.link_endpoints[1] = {700.0f, 500.0f};
+    graph.old_positions[0] = {0.0f, 0.0f};
+    graph.old_positions[1] = {200.0f, 0.0f};
+
+    const auto verts =
+        drawnVertices([&](ImDrawList *dl) { drawOldGraphPane(dl, graph, ImVec2(0.0f, 0.0f)); });
+    const auto moved = std::any_of(verts.begin(), verts.end(),
+                                   [](const ImDrawVert &v) { return v.pos.x > 400.0f; });
+    CHECK_FALSE(moved);
 }
 
 TEST_CASE_METHOD(ImGuiFixture_git_overlay_view, "UnchangedLive draws nothing in overlay mode",
