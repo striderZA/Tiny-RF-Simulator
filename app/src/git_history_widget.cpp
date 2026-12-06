@@ -212,6 +212,12 @@ void GitHistoryWidget::runDiffIfReady() {
             for (const auto &removed : graph.removed_components)
                 m_table_rows.push_back(
                     {graph.name, "- " + removed.type + " " + std::to_string(removed.index), ""});
+            for (const auto &moved : graph.moved_components)
+                m_table_rows.push_back({graph.name,
+                                        "> " + moved.type + " " + std::to_string(moved.old_index) +
+                                            " -> " + moved.type + " " +
+                                            std::to_string(moved.new_index),
+                                        moved.old_pos + " -> " + moved.new_pos});
             for (const auto &changed : graph.changed_components) {
                 std::string keys;
                 for (std::size_t k = 0; k < changed.changed_params.size(); ++k) {
