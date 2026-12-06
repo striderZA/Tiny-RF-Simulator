@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -447,47 +448,74 @@ void appendFiguresTable(std::ostringstream &out, const RfBudgetCascade &cascade,
 void appendStageTable(std::ostringstream &out, const RfBudgetCascade &cascade,
                       const ReceiverRequirementsConfig &config,
                       const RfBudgetReasonTable &reasons) {
-    const std::vector<std::string> columns = {"Stage",
-                                              "In",
-                                              "Out",
-                                              "Gain (dB)",
-                                              "NF (dB)",
-                                              "OIP3 (dBm)",
-                                              "Cum. gain (dB)",
-                                              "Cum. NF (dB)",
-                                              "IIP3 (dBm)",
-                                              "Level (dBm)",
-                                              "NF share (%)",
-                                              "P1dB headroom (dB)",
-                                              "MDS (dBm)",
-                                              "SFDR (dB)",
-                                              "DR2 (dB)",
-                                              "DR3 (dB)",
-                                              "OIP3 out (dBm)",
-                                              "P1dB out (dBm)"};
-    const auto cell = [&](const RfBudgetSeries &series) {
-        return seriesRangeText(series, reasons, cascade.frequencies_Hz, config.band_start_Hz,
-                               config.band_stop_Hz);
+    // Transposed: one heading and one metric table per stage, so the page
+    // never scrolls sideways. Optional columns carry their units in the
+    // header.
+    const struct {
+        const char *label;
+        const RfBudgetSeries RfBudgetStageResult::*member;
+    } metric_columns[] = {
+        {"Gain", &RfBudgetStageResult::gain_dB},
+        {"NF", &RfBudgetStageResult::nf_dB},
+        {"OIP3", &RfBudgetStageResult::oip3_dBm},
+        {"Cumulative gain", &RfBudgetStageResult::cumulative_gain_dB},
+        {"Cumulative NF", &RfBudgetStageResult::cumulative_nf_dB},
+        {"IIP3", &RfBudgetStageResult::cumulative_iip3_dBm},
+        {"Level", &RfBudgetStageResult::level_dBm},
+        {"NF share", &RfBudgetStageResult::nf_share_percent},
+        {"P1dB headroom", &RfBudgetStageResult::p1db_headroom_dB},
+        {"MDS", &RfBudgetStageResult::mds_dBm},
+        {"SFDR", &RfBudgetStageResult::sfdr_dB},
+        {"DR2", &RfBudgetStageResult::dr2_dB},
+        {"DR3", &RfBudgetStageResult::dr3_dB},
+        {"OIP3 out", &RfBudgetStageResult::oip3_out_dBm},
+        {"P1dB out", &RfBudgetStageResult::p1db_out_dBm},
     };
-    out << "<div class=\"scroll\"><table class=\"stages\">\n";
-    appendTableHead(out, columns);
-    out << "<tbody>\n";
+    out << "<div class=\"stage\">\n";
+    std::map<std::string, int> note_index;
+    std::vector<std::string> note_order;
     for (const RfBudgetStageResult &stage : cascade.stages) {
-        out << "<tr><td>" << htmlEscape(stage.stage) << "</td><td>" << stage.input_port
-            << "</td><td>" << stage.output_port << "</td>";
-        const RfBudgetSeries *series[] = {&stage.gain_dB,          &stage.nf_dB,
-                                          &stage.oip3_dBm,         &stage.cumulative_gain_dB,
-                                          &stage.cumulative_nf_dB, &stage.cumulative_iip3_dBm,
-                                          &stage.level_dBm,        &stage.nf_share_percent,
-                                          &stage.p1db_headroom_dB, &stage.mds_dBm,
-                                          &stage.sfdr_dB,          &stage.dr2_dB,
-                                          &stage.dr3_dB,           &stage.oip3_out_dBm,
-                                          &stage.p1db_out_dBm};
-        for (const RfBudgetSeries *value : series)
-            out << "<td>" << htmlEscape(cell(*value)) << "</td>";
-        out << "</tr>\n";
+        out << "<h4 class=\"stage-title\">" << htmlEscape(stage.stage) << " (Port "
+            << stage.input_port << " out to Port " << stage.output_port << " in)</h4>\n";
+        out << "<table class=\"stage-metrics\">\n";
+        appendTableHead(out, {"Metric", "In-band range"});
+        out << "<tbody>\n";
+        for (const auto &column : metric_columns) {
+            const std::string value =
+                seriesRangeText(stage.*(column.member), reasons, cascade.frequencies_Hz,
+                                config.band_start_Hz, config.band_stop_Hz);
+            out << "<tr><td>" << htmlEscape(column.label) << "</td>";
+            if (value.rfind("unavailable", 0) == 0) {
+                const std::string reason =
+                    value.size() > 14 ? value.substr(13, value.size() - 14) : std::string();
+                if (!reason.empty() && note_index.find(reason) == note_index.end()) {
+                    const int number = static_cast<int>(note_index.size()) + 1;
+                    note_index.emplace(reason, number);
+                    note_order.push_back(reason);
+                }
+                const int number = reason.empty() ? 0 : note_index[reason];
+                out << "<td class=\"dash\"";
+                if (number != 0)
+                    out << " title=\"" << htmlEscape(reason) << "\"";
+                out << ">&#8212;";
+                if (number != 0)
+                    out << "<sup>" << number << "</sup>";
+                out << "</td>";
+            } else {
+                out << "<td>" << htmlEscape(value) << "</td>";
+            }
+            out << "</tr>\n";
+        }
+        out << "</tbody>\n</table>\n";
     }
-    out << "</tbody>\n</table></div>\n";
+    if (!note_order.empty()) {
+        out << "<ol class=\"notes\">\n";
+        for (const std::string &reason : note_order)
+            out << "<li><sup>" << note_index[reason] << "</sup> " << htmlEscape(reason)
+                << ".</li>\n";
+        out << "</ol>\n";
+    }
+    out << "</div>\n";
 }
 
 struct PlotSeries {
@@ -997,10 +1025,31 @@ void appendFlowSection(std::ostringstream &out, const Inputs &inputs) {
     out << "<tbody>\n";
     for (std::size_t index = 0; index < flow.rows.size(); ++index) {
         const FlowRow &row = flow.rows[index];
-        out << "<tr><td>" << (index + 1) << "</td><td>" << htmlEscape(conditionsText(row))
-            << "</td><td>" << htmlEscape(metricsText(row)) << "</td><td>"
-            << htmlEscape(checksText(row)) << "</td><td>" << htmlEscape(rowVerdictText(row))
-            << "</td></tr>\n";
+        out << "<tr><td>" << (index + 1) << "</td><td><ul class=\"flow-list\">";
+        for (const ConditionValue &condition : row.conditions)
+            out << "<li>"
+                << htmlEscape(std::to_string(condition.component) + ":" + condition.path + " = " +
+                              formatDb(condition.value))
+                << "</li>";
+        out << "</ul></td><td><ul class=\"flow-list\">";
+        for (const MetricSample &metric : row.metrics)
+            out << "<li>"
+                << htmlEscape(metric.name + " " + std::to_string(metric.component) + ":" +
+                              std::to_string(metric.port) + " = " +
+                              (metric.valid ? formatDb(metric.value) + " " + metric.unit
+                                            : std::string("N/A")))
+                << "</li>";
+        out << "</ul></td><td><ul class=\"flow-list\">";
+        for (const CheckResult &check : row.checks) {
+            std::string text = check.metric_ref;
+            if (check.has_min)
+                text += " min " + formatDb(check.min);
+            if (check.has_max)
+                text += " max " + formatDb(check.max);
+            text += check.valid ? (check.passed ? " passed" : " failed") : " unreadable";
+            out << "<li>" << htmlEscape(text) << "</li>";
+        }
+        out << "</ul></td><td>" << htmlEscape(rowVerdictText(row)) << "</td></tr>\n";
     }
     out << "</tbody>\n</table></div>\n</section>\n";
 }
@@ -1075,6 +1124,8 @@ std::string cssVars(const bool light) {
   --sch-link: #7a8794;
   --sch-pin: #33414e;
   --sch-pin-hot: #b3261e;
+  --accent: #3b3b58;
+  --cover-text: #f5f6f8;
 )CSS";
     }
     return std::string("\n  --bg: ") + hex(ui_tokens::kCanvasEditorBg) +
@@ -1098,7 +1149,10 @@ std::string cssVars(const bool light) {
            ";\n  --sch-title-bar: " + hex(ui_tokens::kCanvasTitleBar) +
            ";\n  --sch-link: " + hex(ui_tokens::kCanvasLink) +
            ";\n  --sch-pin: " + hex(ui_tokens::kCanvasPin) +
-           ";\n  --sch-pin-hot: " + hex(ui_tokens::kCanvasPinHovered) + ";\n";
+           ";\n  --sch-pin-hot: " + hex(ui_tokens::kCanvasPinHovered) +
+           ";\n"
+           "  --accent: " +
+           hex(ui_tokens::kCanvasTitleBar) + ";\n  --cover-text: #f5f6f8;\n";
 }
 
 // Executive summary: overall verdict, per-mode dashboard, and a table of
@@ -1175,14 +1229,27 @@ void appendSummarySection(std::ostringstream &out, const Inputs &inputs) {
 }
 
 std::string htmlStyle() {
+    // Screens run the app's UI-font stack (--font-body) and tabs read in
+    // --font-mono; @page paginates with a running footer, page numbers, and
+    // whole tables. Print keeps the light token set on the same variables.
     return R"CSS(
 :root { color-scheme: dark; )CSS" +
            cssVars(false) + R"CSS(
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: Consolas, "Cascadia Mono", "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
 }
 body { margin: 0; background: var(--bg); color: var(--text);
-       font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+       font: 15px/1.55 var(--font-body); }
 main { max-width: 1100px; margin: 0 auto; padding: 36px 28px 64px; background: var(--surface);
        box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+/* Cover: the brand band and the document identity live above the report. */
+header.cover { background: var(--bg); margin: -36px -28px 0; padding: 28px 28px 18px; }
+header.cover .band { height: 6px; border-radius: 3px; margin: 0 0 22px;
+                     background: var(--accent); }
+header.cover h1 { margin: 0 0 2px; font-size: 28px; letter-spacing: -.01em; }
+header.cover h2 { margin: 0 0 14px; padding: 0; border: 0; font-size: 18px; color: var(--muted); }
+header.cover h2.status, header.cover h2 span { display: inline-flex; }
+/* The running text and the numbers read in one family everywhere. */
 h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: -.01em; }
 h2 { margin: 38px 0 10px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 21px; }
 h3 { margin: 24px 0 6px; font-size: 17px; }
@@ -1193,7 +1260,8 @@ p, ul { margin: 8px 0; }
 .meta { display: grid; grid-template-columns: 140px 1fr; gap: 2px 14px; font-size: 13.5px; color: var(--muted); }
 .meta dt { color: var(--faint); }
 .meta dd { margin: 0; }
-table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px;
+        font-variant-numeric: tabular-nums; }
 th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
 th { background: var(--th-bg); font-weight: 600; }
 tbody tr:nth-child(even) td { background: var(--row-alt); }
@@ -1212,6 +1280,18 @@ td:first-child { font-weight: 500; }
 ul.failures { margin: 4px 0 10px 20px; padding: 0; }
 ul.failures li { margin: 3px 0; color: var(--fail-fg); }
 ul.points { margin: 4px 0 10px 20px; padding: 0; font-size: 13px; }
+/* Stage blocks replace the 18-column table: one heading and one metric table
+   per stage, so the page never scrolls sideways. */
+.stage { margin: 14px 0; }
+.stage-title { margin: 16px 0 4px; }
+table.stage-metrics { width: auto; min-width: 50%; }
+/* Structured lists replace the semicolon-joined flow cells. */
+ul.flow-list { margin: 0; padding-left: 16px; font-size: 13px; }
+ul.flow-list li { margin: 1px 0; }
+td.dash { text-align: center; font-weight: 400; }
+ol.notes { margin: 4px 0 10px 20px; padding: 0; font-size: 12.5px; color: var(--faint); }
+ol.notes li { margin: 1px 0; }
+sup { line-height: 0; }
 .scroll { overflow-x: auto; }
 figure.plot { margin: 14px 0 18px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--th-bg); }
 figure.plot figcaption { font-weight: 600; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
@@ -1233,13 +1313,26 @@ table.verdicts td:first-child { font-weight: 600; }
 .count.pass { background: var(--pass-bg); color: var(--pass-fg); }
 .count.fail { background: var(--fail-bg); color: var(--fail-fg); }
 .count.neutral { background: var(--neutral-bg); color: var(--neutral-fg); }
+/* Print: the same document paginates. `@page` takes A4 with pre-punched
+   room; the bottom margin boxes carry the running project name and page
+   numbers. The rules reserve layout room off print too, so a page break
+   moves no table. */
+@media screen { body { margin-top: 0.75rem; } }
 @media print {
   :root { )CSS" +
            std::string("color-scheme: light; ") + cssVars(true) + R"CSS( }
-  body { background: var(--bg); color: var(--text); }
+  body { background: var(--bg); color: var(--text); margin-top: 0; }
   main { box-shadow: none; max-width: none; padding: 0; }
-  h2 { break-after: avoid; }
+  @page { size: A4; margin: 15mm 12mm 15mm 12mm;
+          @bottom-left { content: "Design Review Report - " var(--project);
+                         color: var(--cover-text); font-family: var(--font-body); font-size: 8.5pt; }
+          @bottom-right { content: "Page " counter(page) " of " counter(pages);
+                          color: var(--cover-text); font-family: var(--font-body); font-size: 8.5pt; } }
+  h2, h3, h4, h5 { break-after: avoid; }
   figure.plot, figure.schematic, table { break-inside: avoid; }
+  tr { break-inside: avoid; }
+  .plot, .schematic { height: auto; }
+  .scroll { overflow: visible; }
 }
 )CSS";
 }
@@ -1289,15 +1382,18 @@ std::string csvField(const std::string &text) {
 }
 
 std::string renderHtml(const Inputs &inputs) {
+    const std::string project =
+        inputs.project_name.empty() ? "Untitled project" : inputs.project_name;
     std::ostringstream out;
     out << "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
         << "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
-        << "<title>" << kDocumentTitle << "</title>\n<style>" << htmlStyle()
-        << "</style>\n</head>\n<body>\n<main>\n";
+        << "<title>" << kDocumentTitle << " - " << htmlEscape(project) << "</title>\n<style>"
+        << htmlStyle() << "</style>\n</head>\n<body>\n<main>\n";
+    // Cover block: the brand band above the title, the project name, and the
+    // same meta grid the report has always carried.
+    out << "<header class=\"cover\">\n<div class=\"band\"></div>\n";
     out << "<h1>" << kDocumentTitle << "</h1>\n";
-    const std::string project =
-        inputs.project_name.empty() ? "Untitled project" : inputs.project_name;
-    out << "<p class=\"subtitle\">" << htmlEscape(project) << "</p>\n";
+    out << "<h2>" << htmlEscape(project) << "</h2>\n";
     out << "<dl class=\"meta\">\n";
     if (!inputs.project_path.empty())
         out << "<dt>Project file</dt><dd>" << htmlEscape(inputs.project_path) << "</dd>\n";
@@ -1307,7 +1403,7 @@ std::string renderHtml(const Inputs &inputs) {
         out << "<dt>Application</dt><dd>" << htmlEscape(inputs.app_version) << "</dd>\n";
     if (!inputs.generated_at.empty())
         out << "<dt>Generated</dt><dd>" << htmlEscape(inputs.generated_at) << "</dd>\n";
-    out << "</dl>\n";
+    out << "</dl>\n</header>\n";
     out << "<p class=\"note\">This report covers the project as evaluated at export time. "
            "Markers, hidden traces, and other view state are not included, so the "
            "report reflects the evaluated project rather than the view.</p>\n";

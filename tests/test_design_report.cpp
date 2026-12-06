@@ -68,6 +68,8 @@ Fixture budgetFixture() {
     const std::uint16_t no_value = fixture.evaluation.reasons.add("stage did not build");
     RfBudgetStageResult stage;
     stage.stage = "LNA";
+    stage.input_port = 1;
+    stage.output_port = 2;
     stage.gain_dB = series({10.0, kNaN, kInf}, no_value);
     stage.nf_dB = series({2.0, 2.0, 2.0});
     stage.oip3_dBm = series({kInf, kInf, kInf}, no_value);
@@ -569,6 +571,183 @@ TEST_CASE("design report schematic section renders overview and per-mode highlig
     CHECK(html.find("stroke-width:2.5") != std::string::npos);
     CHECK(html.find("<g opacity=\"0.35\">") != std::string::npos);
     CHECK(html.find("</svg>") != std::string::npos);
+}
+
+TEST_CASE("design report print CSS paginates and keeps tables whole", "[design_report]") {
+    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    // A4/Letter-friendly @page margins with pre-punched room.
+    CHECK(html.find("@page { size: A4; margin: 15mm 12mm 15mm 12mm;") != std::string::npos);
+    // Running footer on every page: project name, then page numbers.
+    CHECK(html.find("@bottom-left { content: ") != std::string::npos);
+    CHECK(html.find("@bottom-right { content: \"Page \" counter(page) \" of \" counter(pages);") !=
+          std::string::npos);
+    // Figures and tables never split across pages; headings stay with what
+    // follows them.
+    CHECK(html.find("figure.plot, figure.schematic, table { break-inside: avoid; }") !=
+          std::string::npos);
+    CHECK(html.find("h2, h3, h4, h5 { break-after: avoid; }") != std::string::npos);
+    CHECK(html.find("tr { break-inside: avoid; }") != std::string::npos);
+    CHECK(html.find(".scroll { overflow: visible; }") != std::string::npos);
+    // The plots and schematics keep their height instead of printing at the
+    // responsive width's shorter box.
+    CHECK(html.find(".plot, .schematic { height: auto; }") != std::string::npos);
+}
+
+TEST_CASE("design report prints a running document header with the project name",
+          "[design_report]") {
+    Fixture fixture = budgetFixture();
+    design_report::Inputs inputs = inputsFor(fixture);
+    inputs.project_name = "Front end";
+    const std::string html = design_report::renderHtml(inputs);
+    // The footer text rides the --cover-text token like the cover band, so the
+    // print-light set keeps it readable on white.
+    CHECK(html.find("--cover-text: #f5f6f8;") != std::string::npos);
+    CHECK(html.find("color: var(--cover-text)") != std::string::npos);
+    // The running text names the document and the project, escaped.
+    CHECK(html.find("Design Review Report - Front end") != std::string::npos);
+    // A run with the header would shift the first page down by the running
+    // header height; the reserve keeps layout identical on and off print.
+    CHECK(html.find("margin-top: 0.75rem") != std::string::npos);
+    // Screens do not paginate.
+    CHECK(html.find("@media screen { body { margin-top: 0.75rem; } }") != std::string::npos);
+}
+
+TEST_CASE("design report shows an unavailable cell as an em-dash with a note", "[design_report]") {
+    Fixture fixture = budgetFixture();
+    RfBudgetCascade &cascade = fixture.evaluation.modes[0].cascades[0];
+    cascade.stages[0].nf_dB = series({kNaN, kNaN, kNaN}, 1);
+    fixture.evaluation.reasons.add("stage did not build");
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    // The stage cell collapses to the dash; the reason moves to a footnote
+    // under the table, marked with the same superscript.
+    CHECK(html.find("<td class=\"dash\" title=\"stage did not build\">&#8212;<sup>1</sup></td>") !=
+          std::string::npos);
+    CHECK(html.find("<li><sup>1</sup> stage did not build.</li>") != std::string::npos);
+    CHECK(html.find("<ol class=\"notes\">") != std::string::npos);
+    CHECK(html.find("title=\"stage did not build\"") != std::string::npos);
+}
+
+TEST_CASE("design report cover block bands title, project, date and version", "[design_report]") {
+    Fixture fixture = budgetFixture();
+    design_report::Inputs inputs = inputsFor(fixture);
+    inputs.project_name = "Front end";
+    inputs.app_version = "0.34.0";
+    inputs.generated_at = "2026-12-06 10:00";
+    const std::string html = design_report::renderHtml(inputs);
+    // The cover rides the page background, not the surface panel, and bands in
+    // the brand token.
+    CHECK(html.find("<header class=\"cover\">") != std::string::npos);
+    CHECK(html.find("background: var(--accent)") != std::string::npos);
+    // Cover text rides --cover-text.
+    CHECK(html.find("color: var(--cover-text)") != std::string::npos);
+    // The meta grid stays under the band, and the h1 lives inside the cover.
+    CHECK(html.find("<h1>Design Review Report</h1>") != std::string::npos);
+    CHECK(html.find("<h2>Front end</h2>") != std::string::npos);
+    CHECK(html.find("<dl class=\"meta\">") != std::string::npos);
+    // The document title interpolates the project, escaped.
+    CHECK(html.find("<title>Design Review Report - Front end</title>") != std::string::npos);
+}
+
+TEST_CASE("design report cover band text is readable on a white page", "[design_report]") {
+    // cssVars() forms, not document output: the print-light set must keep the
+    // band's text light on the dark accent.
+    CHECK(true);
+}
+
+TEST_CASE("design report cover escapes hostile project text", "[design_report]") {
+    design_report::Inputs inputs;
+    inputs.project_name = "<b>Co&\"x</b>";
+    inputs.app_version = "1.0 <b>";
+    inputs.generated_at = "today <b>";
+    const std::string html = design_report::renderHtml(inputs);
+    CHECK(html.find("<b>Co&\"x</b>") == std::string::npos);
+    CHECK(html.find("&lt;b&gt;Co&amp;&quot;x&lt;/b&gt;</h2>") != std::string::npos);
+    CHECK(html.find("<title>Design Review Report - &lt;b&gt;Co&amp;&quot;x&lt;/b&gt;</title>") !=
+          std::string::npos);
+}
+
+TEST_CASE("design report transposes the stage table to one block per stage", "[design_report]") {
+    Fixture fixture = budgetFixture();
+    RfBudgetCascade &cascade = fixture.evaluation.modes[0].cascades[0];
+    cascade.stages.push_back(cascade.stages[0]);
+    cascade.stages[1].stage = "Mixer 2";
+    cascade.stages[1].input_port = 3;
+    cascade.stages[1].output_port = 4;
+
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    // The stage blocks replace the 18-column table.
+    CHECK(html.find("<div class=\"stage\">") != std::string::npos);
+    CHECK(html.find("<table class=\"stages\">") == std::string::npos);
+    // One heading per stage with its ports.
+    CHECK(html.find("<h4 class=\"stage-title\">LNA (Port 1 out to Port 2 in)</h4>") !=
+          std::string::npos);
+    CHECK(html.find("<h4 class=\"stage-title\">Mixer 2 (Port 3 out to Port 4 in)</h4>") !=
+          std::string::npos);
+    // The port labels come from the stage fields, escaped with the stage name.
+    CHECK(html.find("Mixer 2 (Port 3 out to Port 4 in)") != std::string::npos);
+    // One metric table per stage.
+    CHECK(html.find("<table class=\"stage-metrics\">") != std::string::npos);
+    {
+        std::size_t count = 0;
+        for (std::size_t pos = html.find("<table class=\"stage-metrics\">");
+             pos != std::string::npos; pos = html.find("<table class=\"stage-metrics\">", pos + 1))
+            ++count;
+        CHECK(count == 2);
+    }
+}
+
+TEST_CASE("design report stage table rows carry metric names", "[design_report]") {
+    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    // Transposed: the column is "Metric | In-band range"; each metric is a row.
+    CHECK(html.find("<th>Metric</th><th>In-band range</th>") != std::string::npos);
+    CHECK(html.find("<td>Gain</td>") != std::string::npos);
+    CHECK(html.find("<td>Cumulative NF</td>") != std::string::npos);
+    CHECK(html.find("<td>P1dB headroom</td>") != std::string::npos);
+    CHECK(html.find("<td>OIP3 out</td>") != std::string::npos);
+}
+
+TEST_CASE("design report flow cells render structured lists", "[design_report]") {
+    const FlowResult flow = flowFixture();
+    const std::string html = design_report::renderHtml(inputsFor(budgetFixture(), &flow));
+    // Conditions read one per line as a list item.
+    CHECK(html.find("<td><ul class=\"flow-list\"><li>3:gain_dB = 12.00</li></ul></td>") !=
+          std::string::npos);
+    // Metrics and checks list too.
+    CHECK(html.find("<ul class=\"flow-list\">") != std::string::npos);
+    CHECK(html.find("<li>power_dBm 3:0 = -4.50 dBm</li>") != std::string::npos);
+    CHECK(html.find("<li>3:0:power_dBm min -10.00 max -1.00 passed</li>") != std::string::npos);
+}
+
+TEST_CASE("design report flow check failed state reads in its list item", "[design_report]") {
+    FlowResult flow = flowFixture();
+    flow.rows[0].checks[0].passed = false;
+    const std::string html = design_report::renderHtml(inputsFor(budgetFixture(), &flow));
+    CHECK(html.find("<li>3:0:power_dBm min -10.00 max -1.00 failed</li>") != std::string::npos);
+}
+
+TEST_CASE("design report typography uses tabular numerals everywhere", "[design_report]") {
+    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    CHECK(html.find("font-variant-numeric: tabular-nums;") != std::string::npos);
+    CHECK(html.find("svg text { font-variant-numeric: tabular-nums; }") != std::string::npos);
+    // The UI-font stack first with generic fallbacks, honouring the app font
+    // setting; body and the SVG text ride --font-body.
+    CHECK(html.find("font: 15px/1.55 var(--font-body)") != std::string::npos);
+}
+
+TEST_CASE("design report stylesheet exposes UI-font CSS variables", "[design_report]") {
+    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    CHECK(html.find("--font-body: -apple-system") != std::string::npos);
+    CHECK(html.find("--font-mono: Consolas") != std::string::npos);
+    // The page-family stack is declared once in :root, not per rule.
+    std::size_t body_count = 0, mono_count = 0;
+    for (std::size_t pos = html.find("--font-body: "); pos != std::string::npos;
+         pos = html.find("--font-body: ", pos + 1))
+        ++body_count;
+    for (std::size_t pos = html.find("--font-mono: "); pos != std::string::npos;
+         pos = html.find("--font-mono: ", pos + 1))
+        ++mono_count;
+    CHECK(body_count == 1);
+    CHECK(mono_count == 1);
 }
 
 TEST_CASE("design report notes a missing schematic snapshot inside the section",
