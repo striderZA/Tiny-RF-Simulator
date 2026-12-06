@@ -182,6 +182,77 @@ TEST_CASE("Structural diff reports added, removed, and changed components", "[gi
     CHECK(graphs[0].added_links.empty());
 }
 
+TEST_CASE("Structural diff reports a position-only move as one moved component",
+          "[git_history][diff]") {
+    // The same generator at a different editor position: one "moved" row, not
+    // removed+added, and not a changed row.
+    const std::string old_json = R"({
+  "version": 1,
+  "components": [
+    {"type": "SignalGenerator", "params": {"amplitude": -10.0, "frequency": 1000000000.0},
+     "pos": {"x": 100.0, "y": 200.0}},
+    {"type": "Amplifier", "params": {"gain_db": 12.0}, "pos": {"x": 400.0, "y": 200.0}}
+  ],
+  "links": []
+})";
+    const std::string new_json = R"({
+  "version": 1,
+  "components": [
+    {"type": "SignalGenerator", "params": {"amplitude": -10.0, "frequency": 1000000000.0},
+     "pos": {"x": 150.0, "y": 260.0}},
+    {"type": "Amplifier", "params": {"gain_db": 12.0}, "pos": {"x": 450.0, "y": 260.0}}
+  ],
+  "links": []
+})";
+    const auto graphs = diffProjectJson(old_json, new_json);
+    REQUIRE(graphs.size() == 1);
+    CHECK(graphs[0].added_components.empty());
+    CHECK(graphs[0].removed_components.empty());
+    CHECK(graphs[0].changed_components.empty());
+    REQUIRE(graphs[0].moved_components.size() == 2);
+    CHECK(graphs[0].moved_components[0].type == "SignalGenerator");
+    CHECK(graphs[0].moved_components[0].old_index == 0);
+    CHECK(graphs[0].moved_components[0].new_index == 0);
+    CHECK(graphs[0].moved_components[0].old_pos == "100.0, 200.0");
+    CHECK(graphs[0].moved_components[0].new_pos == "150.0, 260.0");
+}
+
+TEST_CASE("A moved component with changed parameters stays a changed row", "[git_history][diff]") {
+    const std::string old_json = R"({
+  "version": 1,
+  "components": [
+    {"type": "SignalGenerator", "params": {"amplitude": -10.0, "frequency": 1000000000.0},
+     "pos": {"x": 100.0, "y": 200.0}}
+  ],
+  "links": []
+})";
+    const std::string new_json = R"({
+  "version": 1,
+  "components": [
+    {"type": "SignalGenerator", "params": {"amplitude": -5.0, "frequency": 1000000000.0},
+     "pos": {"x": 150.0, "y": 260.0}}
+  ],
+  "links": []
+})";
+    const auto graphs = diffProjectJson(old_json, new_json);
+    REQUIRE(graphs.size() == 1);
+    CHECK(graphs[0].moved_components.empty());
+    REQUIRE(graphs[0].changed_components.size() == 1);
+    CHECK(graphs[0].changed_components[0].changed_params.size() == 1);
+    CHECK(graphs[0].changed_components[0].changed_params[0].key == "amplitude");
+}
+
+TEST_CASE("A pair with no position on either side is not a move", "[git_history][diff]") {
+    // pos-less components (a hand-written or future file shape) compare equal
+    // when their parameters match: no moved row, no changed row.
+    const auto graphs = diffProjectJson(v1Project(-10, 0, 1), v1Project(-10, 0, 1));
+    REQUIRE(graphs.size() == 1);
+    CHECK(graphs[0].moved_components.empty());
+    CHECK(graphs[0].changed_components.empty());
+    CHECK(graphs[0].added_components.empty());
+    CHECK(graphs[0].removed_components.empty());
+}
+
 TEST_CASE("Structural diff keeps a moved component's links", "[git_history][diff]") {
     // Old: gen(0) -> amp(1). New: mixer inserted at 0, gen moved to 1 with the
     // same parameters; the link survives as gen -> amp after re-matching.

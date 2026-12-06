@@ -25,6 +25,11 @@ constexpr int kPositionalDistanceLimit = 2;
 struct ParsedComponent {
     std::string type;
     json params; // serialized params object, already validated as an object
+    // Editor position ("pos": {x, y}); has_pos is false when either coordinate
+    // is absent or not a number, so a pos-less component never pairs as moved.
+    bool has_pos = false;
+    float pos_x = 0.0f;
+    float pos_y = 0.0f;
 };
 
 struct ParsedLink {
@@ -86,6 +91,18 @@ ParsedGraph parseGraph(const std::string &name, const json &payload) {
             component.type = entry["type"].get<std::string>();
             if (entry.contains("params") && entry["params"].is_object())
                 component.params = entry["params"];
+            // The editor position is optional metadata: the serializer restores
+            // it best effort, so the diff treats a missing or non-numeric
+            // coordinate as "no position" rather than a move.
+            if (entry.contains("pos") && entry["pos"].is_object()) {
+                const json &pos = entry["pos"];
+                if (pos.contains("x") && pos["x"].is_number() && pos.contains("y") &&
+                    pos["y"].is_number()) {
+                    component.has_pos = true;
+                    component.pos_x = pos["x"].get<float>();
+                    component.pos_y = pos["y"].get<float>();
+                }
+            }
             graph.components.push_back(std::move(component));
         }
     }
@@ -494,15 +511,35 @@ std::vector<GraphDiff> diffProjectJson(const std::string &old_json, const std::s
             diff.removed_components.push_back(std::move(removed));
         }
         for (const auto &[old_index, new_index] : match.pairs) {
+            const json &old_params = old_graph.components[old_index].params;
+            const json &new_params = new_graph.components[new_index].params;
+            std::vector<std::string> keys = changedParamKeys(old_params, new_params);
+            if (keys.empty() && old_graph.components[old_index].has_pos &&
+                new_graph.components[new_index].has_pos &&
+                (old_graph.components[old_index].pos_x != new_graph.components[new_index].pos_x ||
+                 old_graph.components[old_index].pos_y != new_graph.components[new_index].pos_y)) {
+                // Identical parameters at a different editor position: one
+                // "moved" row, not a parameter change.
+                ComponentMove moved;
+                moved.type = old_graph.components[old_index].type;
+                moved.old_index = static_cast<int>(old_index);
+                moved.new_index = static_cast<int>(new_index);
+                std::ostringstream old_pos;
+                old_pos << paramScalar(old_graph.components[old_index].pos_x) << ", "
+                        << paramScalar(old_graph.components[old_index].pos_y);
+                std::ostringstream new_pos;
+                new_pos << paramScalar(new_graph.components[new_index].pos_x) << ", "
+                        << paramScalar(new_graph.components[new_index].pos_y);
+                moved.old_pos = old_pos.str();
+                moved.new_pos = new_pos.str();
+                diff.moved_components.push_back(std::move(moved));
+                continue;
+            }
             ComponentChange change;
             change.type = old_graph.components[old_index].type;
             change.old_label = componentLabel(change.type, static_cast<int>(old_index));
             change.new_label = componentLabel(change.type, static_cast<int>(new_index));
-            for (const std::string &key :
-                 changedParamKeys(old_graph.components[old_index].params,
-                                  new_graph.components[new_index].params)) {
-                const json &old_params = old_graph.components[old_index].params;
-                const json &new_params = new_graph.components[new_index].params;
+            for (const std::string &key : keys) {
                 ParamChange param_change;
                 param_change.key = key;
                 param_change.old_value =
