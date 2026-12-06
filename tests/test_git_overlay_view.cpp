@@ -212,3 +212,58 @@ TEST_CASE_METHOD(ImGuiFixture_git_overlay_view, "The summary line carries both r
         [&](ImDrawList *dl) { drawOverlayDiff(dl, OverlayGraph{}, ImVec2(0.0f, 0.0f)); });
     CHECK(with_summary.size() > bare.size());
 }
+
+TEST_CASE_METHOD(ImGuiFixture_git_overlay_view, "The old pane draws every positioned old node",
+                 "[git_overlay_view][view]") {
+    OverlayGraph graph;
+    graph.name = "Main";
+    graph.nodes.push_back(removedNode(0.0f, 0.0f));
+
+    OverlayNodeState unchanged;
+    unchanged.kind = OverlayKind::UnchangedLive;
+    unchanged.old_label = "Generator 0";
+    unchanged.has_pos = true;
+    unchanged.old_x = 200.0f;
+    unchanged.old_y = 100.0f;
+    graph.nodes.push_back(unchanged);
+
+    // The pane draws canvas-coloured boxes for every positioned node,
+    // including UnchangedLive (which overlay mode skips).
+    const auto verts =
+        drawnVertices([&](ImDrawList *dl) { drawOldGraphPane(dl, graph, ImVec2(0.0f, 0.0f)); });
+    CHECK(hasColour(verts, ui_tokens::imU32FromRgb(ui_tokens::kCanvasNodeBg, 255)));
+}
+
+TEST_CASE_METHOD(ImGuiFixture_git_overlay_view, "The old pane draws every old link",
+                 "[git_overlay_view][view]") {
+    OverlayGraph graph;
+    graph.name = "Main";
+    OverlayOldLink link;
+    link.old_from = 0;
+    link.old_to = 1;
+    graph.old_links.push_back(link);
+    graph.link_endpoints[0] = {0.0f, 0.0f};
+    graph.link_endpoints[1] = {200.0f, 0.0f};
+
+    const auto verts =
+        drawnVertices([&](ImDrawList *dl) { drawOldGraphPane(dl, graph, ImVec2(0.0f, 0.0f)); });
+    CHECK(hasColour(verts, ui_tokens::imU32FromRgb(ui_tokens::kCanvasLink, 255)));
+}
+
+TEST_CASE_METHOD(ImGuiFixture_git_overlay_view, "UnchangedLive draws nothing in overlay mode",
+                 "[git_overlay_view][view]") {
+    OverlayGraph graph;
+    graph.name = "Main";
+    OverlayNodeState unchanged;
+    unchanged.kind = OverlayKind::UnchangedLive;
+    unchanged.has_pos = true;
+    unchanged.old_x = 10.0f;
+    unchanged.old_y = 10.0f;
+    unchanged.new_x = 10.0f;
+    unchanged.new_y = 10.0f;
+    graph.nodes.push_back(unchanged);
+
+    const auto verts =
+        drawnVertices([&](ImDrawList *dl) { drawOverlayDiff(dl, graph, ImVec2(0.0f, 0.0f)); });
+    CHECK(verts.empty());
+}

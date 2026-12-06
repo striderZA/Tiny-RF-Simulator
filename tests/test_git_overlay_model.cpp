@@ -75,13 +75,17 @@ TEST_CASE("GitOverlayModel classifies added, removed, changed, and unchanged",
 
     const OverlayGraph &graph = model.graph();
     REQUIRE(graph.name == "Main");
-    // Entries: the changed mixer plus the removed old amplifier. The unchanged
-    // generator and amplifier draw nothing: absent from the list entirely.
-    REQUIRE(graph.nodes.size() == 2);
+    // Entries: the changed mixer plus the removed old amplifier, plus the
+    // unchanged generator and amplifier (UnchangedLive carries no cue and
+    // draws nothing in overlay mode).
+    REQUIRE(graph.nodes.size() == 4);
 
     bool saw_removed = false;
     bool saw_changed = false;
+    bool saw_unchanged = false;
     for (const OverlayNodeState &node : graph.nodes) {
+        if (node.kind == OverlayKind::UnchangedLive)
+            saw_unchanged = true;
         if (node.kind == OverlayKind::RemovedOld) {
             saw_removed = true;
             CHECK(node.old_label == "Amplifier 3");
@@ -101,11 +105,13 @@ TEST_CASE("GitOverlayModel classifies added, removed, changed, and unchanged",
     }
     CHECK(saw_removed);
     CHECK(saw_changed);
-    // The two matched survivors (generator 0, amplifier 1) are unchanged and
-    // are not listed: overlay mode draws nothing for them.
+    CHECK(saw_unchanged);
+    // The two matched survivors (generator 0, amplifier 1) are unchanged:
+    // listed as UnchangedLive, which overlay mode draws nothing for.
     for (const OverlayNodeState &node : graph.nodes)
         CHECK((node.kind == OverlayKind::RemovedOld || node.kind == OverlayKind::ChangedLive ||
-               node.kind == OverlayKind::MovedLive || node.kind == OverlayKind::AddedLive));
+               node.kind == OverlayKind::MovedLive || node.kind == OverlayKind::AddedLive ||
+               node.kind == OverlayKind::UnchangedLive));
 }
 
 TEST_CASE("GitOverlayModel reports added live components with their node ids",
@@ -171,7 +177,7 @@ TEST_CASE("GitOverlayModel handles v2 records and graph-name selection", "[git_o
     // params, same positions) and draw nothing. The old generator's params
     // lack "frequency", so it also reads as changed: two entries, the mixer's
     // AddedLive and the generator's ChangedLive.
-    REQUIRE(model.graph().nodes.size() == 2);
+    REQUIRE(model.graph().nodes.size() == 3);
     bool saw_added = false;
     bool saw_changed = false;
     for (const OverlayNodeState &node : model.graph().nodes) {
