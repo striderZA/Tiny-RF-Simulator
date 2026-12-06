@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.34.3] - 2026-12-06
+
+### Added
+
+- **Git History panel** — a new read-only **View > Git History** panel in the Utility Space shows the recent commit history of the open project's repository (up to 200 commits) and, for any two chosen revisions, a structural summary of what changed in the `.rfsim` project file: components added or removed, parameter values changed, and links added or removed, per graph. Pick the two revisions, press **Summarize**, and the panel lists the differences with the chosen revisions shown beside them. The panel is strictly read-only — it changes nothing in the repository or the project — and it follows the project: opening, closing, saving under a new name, or switching graphs resets it, and a project moved out of (or back into) a repository is re-detected. Its visibility is remembered across sessions like the other Utility Space panels.
+
 ## [0.34.2] - 2026-12-06
 
 ### Added
