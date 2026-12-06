@@ -81,10 +81,11 @@ void GitHistoryWidget::setProjectPath(const std::filesystem::path &path) {
         m_refreshed_empty_notice = false;
         m_old_commit = -1;
         m_new_commit = -1;
+        m_last_diff_ready = false;
     }
 }
 
-void GitHistoryWidget::draw(const char *title, bool *p_open) {
+void GitHistoryWidget::draw(const char *title, bool *p_open, bool *overlay_toggle) {
     if (!ImGui::Begin(title, p_open)) {
         ImGui::End();
         return;
@@ -151,6 +152,10 @@ void GitHistoryWidget::draw(const char *title, bool *p_open) {
 
     if (ImGui::Button("Summarize changes"))
         runDiffIfReady();
+    if (overlay_toggle != nullptr && m_last_diff_ready) {
+        ImGui::SameLine();
+        ImGui::Checkbox("Show overlay diff", overlay_toggle);
+    }
 
     if (!m_status_line.empty()) {
         ImGui::SameLine();
@@ -241,9 +246,13 @@ void GitHistoryWidget::runDiffIfReady() {
             m_status_line += " — " + m_model.diff().note;
         }
         m_status_is_error = false;
+        m_last_diff_ready = true;
+        m_last_diff_request = request;
+        ++m_diff_serial;
     } else {
         m_table_rows.clear();
         m_status_line = m_model.lastError().detail;
         m_status_is_error = true;
+        m_last_diff_ready = false;
     }
 }
