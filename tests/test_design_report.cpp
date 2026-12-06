@@ -603,8 +603,12 @@ TEST_CASE("design report prints a running document header with the project name"
     // print-light set keeps it readable on white.
     CHECK(html.find("--cover-text: #f5f6f8;") != std::string::npos);
     CHECK(html.find("color: var(--cover-text)") != std::string::npos);
-    // The running text names the document and the project, escaped.
-    CHECK(html.find("Design Review Report - Front end") != std::string::npos);
+    // The running text names the document and the project, escaped. Pin both
+    // the per-document variable and its use: the <title> also contains this
+    // string, so a bare find() would pass even if the footer lost the name.
+    CHECK(html.find(":root { --project: \"Front end\"; }") != std::string::npos);
+    CHECK(html.find(' ' + std::string("@bottom-left { content: \"Design Review Report - \" "
+                                      "var(--project);")) != std::string::npos);
     // A run with the header would shift the first page down by the running
     // header height; the reserve keeps layout identical on and off print.
     CHECK(html.find("margin-top: 0.75rem") != std::string::npos);
@@ -703,12 +707,13 @@ TEST_CASE("design report transposes the stage table to one block per stage", "[d
 
 TEST_CASE("design report stage table rows carry metric names", "[design_report]") {
     const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
-    // Transposed: the column is "Metric | In-band range"; each metric is a row.
+    // Transposed: the column is "Metric | In-band range"; each metric is a row
+    // and the label carries the unit the old column header had.
     CHECK(html.find("<th>Metric</th><th>In-band range</th>") != std::string::npos);
-    CHECK(html.find("<td>Gain</td>") != std::string::npos);
-    CHECK(html.find("<td>Cumulative NF</td>") != std::string::npos);
-    CHECK(html.find("<td>P1dB headroom</td>") != std::string::npos);
-    CHECK(html.find("<td>OIP3 out</td>") != std::string::npos);
+    CHECK(html.find("<td>Gain (dB)</td>") != std::string::npos);
+    CHECK(html.find("<td>Cumulative NF (dB)</td>") != std::string::npos);
+    CHECK(html.find("<td>P1dB headroom (dB)</td>") != std::string::npos);
+    CHECK(html.find("<td>OIP3 out (dBm)</td>") != std::string::npos);
 }
 
 TEST_CASE("design report flow cells render structured lists", "[design_report]") {

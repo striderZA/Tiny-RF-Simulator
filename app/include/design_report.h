@@ -24,6 +24,9 @@ struct Inputs {
     std::string active_graph;
     std::string app_version;
     std::string generated_at;
+    // The app's applied UI font family, if one is set; it leads the report's
+    // body font stack. Empty keeps the default system stack alone.
+    std::string font_family;
     const ReceiverRequirementsSet *requirements = nullptr;
     const RfBudgetEvaluation *evaluation = nullptr;
     const FlowResult *flow = nullptr;

@@ -455,21 +455,21 @@ void appendStageTable(std::ostringstream &out, const RfBudgetCascade &cascade,
         const char *label;
         const RfBudgetSeries RfBudgetStageResult::*member;
     } metric_columns[] = {
-        {"Gain", &RfBudgetStageResult::gain_dB},
-        {"NF", &RfBudgetStageResult::nf_dB},
-        {"OIP3", &RfBudgetStageResult::oip3_dBm},
-        {"Cumulative gain", &RfBudgetStageResult::cumulative_gain_dB},
-        {"Cumulative NF", &RfBudgetStageResult::cumulative_nf_dB},
-        {"IIP3", &RfBudgetStageResult::cumulative_iip3_dBm},
-        {"Level", &RfBudgetStageResult::level_dBm},
-        {"NF share", &RfBudgetStageResult::nf_share_percent},
-        {"P1dB headroom", &RfBudgetStageResult::p1db_headroom_dB},
-        {"MDS", &RfBudgetStageResult::mds_dBm},
-        {"SFDR", &RfBudgetStageResult::sfdr_dB},
-        {"DR2", &RfBudgetStageResult::dr2_dB},
-        {"DR3", &RfBudgetStageResult::dr3_dB},
-        {"OIP3 out", &RfBudgetStageResult::oip3_out_dBm},
-        {"P1dB out", &RfBudgetStageResult::p1db_out_dBm},
+        {"Gain (dB)", &RfBudgetStageResult::gain_dB},
+        {"NF (dB)", &RfBudgetStageResult::nf_dB},
+        {"OIP3 (dBm)", &RfBudgetStageResult::oip3_dBm},
+        {"Cumulative gain (dB)", &RfBudgetStageResult::cumulative_gain_dB},
+        {"Cumulative NF (dB)", &RfBudgetStageResult::cumulative_nf_dB},
+        {"IIP3 (dBm)", &RfBudgetStageResult::cumulative_iip3_dBm},
+        {"Level (dBm)", &RfBudgetStageResult::level_dBm},
+        {"NF share (%)", &RfBudgetStageResult::nf_share_percent},
+        {"P1dB headroom (dB)", &RfBudgetStageResult::p1db_headroom_dB},
+        {"MDS (dBm)", &RfBudgetStageResult::mds_dBm},
+        {"SFDR (dB)", &RfBudgetStageResult::sfdr_dB},
+        {"DR2 (dB)", &RfBudgetStageResult::dr2_dB},
+        {"DR3 (dB)", &RfBudgetStageResult::dr3_dB},
+        {"OIP3 out (dBm)", &RfBudgetStageResult::oip3_out_dBm},
+        {"P1dB out (dBm)", &RfBudgetStageResult::p1db_out_dBm},
     };
     out << "<div class=\"stage\">\n";
     std::map<std::string, int> note_index;
@@ -920,13 +920,35 @@ void appendBudgetSection(std::ostringstream &out, const Inputs &inputs) {
     out << "</section>\n";
 }
 
+// One item of each flow cell in reader form; the HTML lists and the CSV
+// companions both build from these, so the two cannot drift.
+std::string conditionItem(const ConditionValue &condition) {
+    return std::to_string(condition.component) + ":" + condition.path + " = " +
+           formatDb(condition.value);
+}
+
+std::string metricItem(const MetricSample &metric) {
+    return metric.name + " " + std::to_string(metric.component) + ":" +
+           std::to_string(metric.port) + " = " +
+           (metric.valid ? formatDb(metric.value) + " " + metric.unit : std::string("N/A"));
+}
+
+std::string checkItem(const CheckResult &check) {
+    std::string text = check.metric_ref;
+    if (check.has_min)
+        text += " min " + formatDb(check.min);
+    if (check.has_max)
+        text += " max " + formatDb(check.max);
+    text += check.valid ? (check.passed ? " passed" : " failed") : " unreadable";
+    return text;
+}
+
 std::string conditionsText(const FlowRow &row) {
     std::string text;
     for (const ConditionValue &condition : row.conditions) {
         if (!text.empty())
             text += "; ";
-        text += std::to_string(condition.component) + ":" + condition.path + " = " +
-                formatDb(condition.value);
+        text += conditionItem(condition);
     }
     return text;
 }
@@ -936,9 +958,7 @@ std::string metricsText(const FlowRow &row) {
     for (const MetricSample &metric : row.metrics) {
         if (!text.empty())
             text += "; ";
-        text += metric.name + " " + std::to_string(metric.component) + ":" +
-                std::to_string(metric.port) + " = ";
-        text += metric.valid ? formatDb(metric.value) + " " + metric.unit : std::string("N/A");
+        text += metricItem(metric);
     }
     return text;
 }
@@ -948,12 +968,7 @@ std::string checksText(const FlowRow &row) {
     for (const CheckResult &check : row.checks) {
         if (!text.empty())
             text += "; ";
-        text += check.metric_ref;
-        if (check.has_min)
-            text += " min " + formatDb(check.min);
-        if (check.has_max)
-            text += " max " + formatDb(check.max);
-        text += check.valid ? (check.passed ? " passed" : " failed") : " unreadable";
+        text += checkItem(check);
     }
     return text;
 }
@@ -1027,28 +1042,13 @@ void appendFlowSection(std::ostringstream &out, const Inputs &inputs) {
         const FlowRow &row = flow.rows[index];
         out << "<tr><td>" << (index + 1) << "</td><td><ul class=\"flow-list\">";
         for (const ConditionValue &condition : row.conditions)
-            out << "<li>"
-                << htmlEscape(std::to_string(condition.component) + ":" + condition.path + " = " +
-                              formatDb(condition.value))
-                << "</li>";
+            out << "<li>" << htmlEscape(conditionItem(condition)) << "</li>";
         out << "</ul></td><td><ul class=\"flow-list\">";
         for (const MetricSample &metric : row.metrics)
-            out << "<li>"
-                << htmlEscape(metric.name + " " + std::to_string(metric.component) + ":" +
-                              std::to_string(metric.port) + " = " +
-                              (metric.valid ? formatDb(metric.value) + " " + metric.unit
-                                            : std::string("N/A")))
-                << "</li>";
+            out << "<li>" << htmlEscape(metricItem(metric)) << "</li>";
         out << "</ul></td><td><ul class=\"flow-list\">";
-        for (const CheckResult &check : row.checks) {
-            std::string text = check.metric_ref;
-            if (check.has_min)
-                text += " min " + formatDb(check.min);
-            if (check.has_max)
-                text += " max " + formatDb(check.max);
-            text += check.valid ? (check.passed ? " passed" : " failed") : " unreadable";
-            out << "<li>" << htmlEscape(text) << "</li>";
-        }
+        for (const CheckResult &check : row.checks)
+            out << "<li>" << htmlEscape(checkItem(check)) << "</li>";
         out << "</ul></td><td>" << htmlEscape(rowVerdictText(row)) << "</td></tr>\n";
     }
     out << "</tbody>\n</table></div>\n</section>\n";
@@ -1228,14 +1228,37 @@ void appendSummarySection(std::ostringstream &out, const Inputs &inputs) {
         << "</ul></nav>\n</section>\n";
 }
 
-std::string htmlStyle() {
+// A CSS <string> literal for a user-supplied value: escape backslash first,
+// then the double quote; newlines and other control characters are dropped
+// because they are invalid raw inside a CSS string, and a trailing backslash
+// is quoted so it cannot escape the closing quote.
+std::string cssStringEscape(const std::string &text) {
+    std::string escaped;
+    escaped.reserve(text.size());
+    for (const char ch : text) {
+        if (ch == '\\' || ch == '"')
+            escaped.push_back('\\');
+        if (ch == '\n' || ch == '\r' || ch == '\t' || ch == '\f' || ch == '\v')
+            continue;
+        escaped.push_back(ch);
+    }
+    return escaped;
+}
+
+std::string htmlStyle(const Inputs &inputs) {
     // Screens run the app's UI-font stack (--font-body) and tabs read in
     // --font-mono; @page paginates with a running footer, page numbers, and
     // whole tables. Print keeps the light token set on the same variables.
+    // A font family chosen in the app leads the body stack, CSS-escaped.
+    const std::string applied = inputs.font_family.empty()
+                                    ? std::string()
+                                    : "\"" + cssStringEscape(inputs.font_family) + "\", ";
     return R"CSS(
 :root { color-scheme: dark; )CSS" +
            cssVars(false) + R"CSS(
-  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-body: )CSS" +
+           applied +
+           R"CSS(-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: Consolas, "Cascadia Mono", "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
 }
 body { margin: 0; background: var(--bg); color: var(--text);
@@ -1388,7 +1411,8 @@ std::string renderHtml(const Inputs &inputs) {
     out << "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
         << "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
         << "<title>" << kDocumentTitle << " - " << htmlEscape(project) << "</title>\n<style>"
-        << htmlStyle() << "</style>\n</head>\n<body>\n<main>\n";
+        << ":root { --project: \"" << cssStringEscape(project) << "\"; }\n"
+        << htmlStyle(inputs) << "</style>\n</head>\n<body>\n<main>\n";
     // Cover block: the brand band above the title, the project name, and the
     // same meta grid the report has always carried.
     out << "<header class=\"cover\">\n<div class=\"band\"></div>\n";
