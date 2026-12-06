@@ -109,6 +109,8 @@ add_library(app STATIC
     src/file_dialog_backend_pfd.cpp
     src/open_url.cpp
     src/git_status.cpp
+    src/git_history_model.cpp
+    src/git_history_widget.cpp
     src/app_agent_host.cpp
     src/agent_panel_widget.cpp
     src/inspector_panel.cpp

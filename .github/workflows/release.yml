@@ -26,7 +26,7 @@ env:
   # test binary falls below MINGW_TEST_CASE_TOTAL_FLOOR. Bump the floors when
   # coverage is added (see .github/actions/build-and-test/action.yml).
   MINGW_TEST_CASE_FLOOR: "301"
-  MINGW_TEST_CASE_TOTAL_FLOOR: "1839"
+  MINGW_TEST_CASE_TOTAL_FLOOR: "1846"
 
 permissions:
   contents: read

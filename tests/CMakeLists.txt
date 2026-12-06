@@ -336,6 +336,7 @@ add_standalone_test(test_project
             test_rf_switch_project.cpp
             test_path_containment.cpp
             test_git_status.cpp
+            test_git_history.cpp
     LIBS simulator::app simulator::touchstone_parser
 )
 target_compile_definitions(test_project PRIVATE

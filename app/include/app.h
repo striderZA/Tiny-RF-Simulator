@@ -21,6 +21,7 @@
 #include "git_status.h"
 #include "graph_editor_actions.h"
 
+#include "git_history_widget.h"
 #include "help_widget.h"
 #include "ideal_filter_engine.h"
 #include "inspector_panel.h"
@@ -100,6 +101,7 @@ class RfSimulatorApp {
     bool m_show_spectrum = true;
     bool m_show_na = false;
     bool m_show_sparam_viewer = false;
+    bool m_show_git_history = false;
     bool m_show_receiver_requirements = false;
     bool m_show_rf_budget = false;
     bool m_show_frequency_planner = false;
@@ -483,6 +485,8 @@ class RfSimulatorApp {
     std::unique_ptr<NetworkAnalyzerWidget> m_na_widget;
     SParameterViewerModel m_sparam_viewer_model;
     std::unique_ptr<SParameterViewerWidget> m_sparam_viewer_widget;
+    simulator::git_history::GitHistoryModel m_git_history_model;
+    std::unique_ptr<GitHistoryWidget> m_git_history_widget;
     std::unique_ptr<PowerMeterWidget> m_power_meter_widget;
     std::unique_ptr<ReceiverRequirementsWidget> m_receiver_requirements_widget;
     std::unique_ptr<RfBudgetWidget> m_rf_budget_widget;
