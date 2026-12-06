@@ -65,7 +65,8 @@ std::string projectJson(int amplitude) {
     return R"({
   "version": 1,
   "components": [
-    {"type": "SignalGenerator", "params": {"amplitude": )" + std::to_string(amplitude) +
+    {"type": "SignalGenerator", "params": {"amplitude": )" +
+           std::to_string(amplitude) +
            R"(, "frequency": 1000000000.0}},
     {"type": "Amplifier", "params": {"gain_db": 12.0}}
   ],
@@ -144,8 +145,7 @@ TEST_CASE("Git history summary survives later draw frames", "[git_history][widge
     }
 }
 
-TEST_CASE("Git history widget resets on a project change while closed",
-          "[git_history][widget]") {
+TEST_CASE("Git history widget resets on a project change while closed", "[git_history][widget]") {
     TempTree_test_git_history_widget tree;
     const fs::path first = tree.root / "first";
     const fs::path second = tree.root / "second";
