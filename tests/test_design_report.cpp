@@ -399,6 +399,7 @@ TEST_CASE("design report opens with an executive summary and table of contents",
 }
 
 TEST_CASE("design report summary headline follows the worst verdict", "[design_report]") {
+    const Fixture fixture = budgetFixture();
     SECTION("an all-pass project reads Pass") {
         // budgetFixture() carries a failing output-power verdict, so build the
         // all-pass fixture the same way the all-pass aggregation test does.
@@ -428,7 +429,7 @@ TEST_CASE("design report summary headline follows the worst verdict", "[design_r
     SECTION("a failed flow check makes the headline Fail") {
         FlowResult flow = flowFixture();
         flow.rows[0].checks[0].passed = false;
-        const std::string html = design_report::renderHtml(inputsFor(budgetFixture(), &flow));
+        const std::string html = design_report::renderHtml(inputsFor(fixture, &flow));
         CHECK(html.find("Overall verdict: <span class=\"status fail\">Fail</span>") !=
               std::string::npos);
         CHECK(html.find("checks passed 0, failed 1") != std::string::npos);
@@ -443,6 +444,7 @@ TEST_CASE("design report summary headline follows the worst verdict", "[design_r
 
 TEST_CASE("design report emits token-driven dark CSS with a print-light fallback",
           "[design_report]") {
+    const Fixture fixture = budgetFixture();
     design_report::Inputs inputs;
     const std::string html = design_report::renderHtml(inputs);
     // Dark screen scheme: color-scheme dark and the canvas surface token as the page base.
@@ -458,7 +460,7 @@ TEST_CASE("design report emits token-driven dark CSS with a print-light fallback
     CHECK(html.find("--bg: #f4f6f8") != std::string::npos);
     // SVG plot chrome rides the variables in style attributes, not fill attributes;
     // a plotted report carries the plot chrome.
-    const std::string plotted = design_report::renderHtml(inputsFor(budgetFixture()));
+    const std::string plotted = design_report::renderHtml(inputsFor(fixture));
     CHECK(plotted.find("style=\"fill:var(--plot-bg)") != std::string::npos);
     CHECK(plotted.find("fill=\"var(") == std::string::npos);
     CHECK(plotted.find("stroke=\"var(") == std::string::npos);
@@ -469,7 +471,8 @@ TEST_CASE("design report emits token-driven dark CSS with a print-light fallback
 }
 
 TEST_CASE("design report plots draw requirement-limit reference lines", "[design_report]") {
-    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    const Fixture fixture = budgetFixture();
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
     // Gain min/max, NF max, and output-power limits render as dashed reference
     // lines labelled with their values.
     CHECK(html.find("Gain min 5 dB") != std::string::npos);
@@ -484,11 +487,11 @@ TEST_CASE("design report plots draw requirement-limit reference lines", "[design
 }
 
 TEST_CASE("design report plots keep the legend outside the plot", "[design_report]") {
-    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    Fixture fixture = budgetFixture();
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
     CHECK(html.find("<div class=\"plot-legend\">") != std::string::npos);
     CHECK(html.find("legend-item") != std::string::npos);
     // A series with no finite point draws nothing and appears in no legend.
-    Fixture fixture = budgetFixture();
     RfBudgetStageResult &stage = fixture.evaluation.modes[0].cascades[0].stages[0];
     stage.cumulative_nf_dB = series({kNaN, kNaN, kNaN}, 1);
     const std::string blanked = design_report::renderHtml(inputsFor(fixture));
@@ -496,7 +499,8 @@ TEST_CASE("design report plots keep the legend outside the plot", "[design_repor
 }
 
 TEST_CASE("design report plots use dash patterns and tabular tick labels", "[design_report]") {
-    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    const Fixture fixture = budgetFixture();
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
     // The noise-figure series is dashed so it reads apart from the gain line.
     CHECK(html.find("stroke-dasharray=\"7 4\"") != std::string::npos);
     // Axis tick labels carry tabular numerals.
@@ -574,7 +578,8 @@ TEST_CASE("design report schematic section renders overview and per-mode highlig
 }
 
 TEST_CASE("design report print CSS paginates and keeps tables whole", "[design_report]") {
-    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    const Fixture fixture = budgetFixture();
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
     // A4/Letter-friendly @page margins with pre-punched room.
     CHECK(html.find("@page { size: A4; margin: 15mm 12mm 15mm 12mm;") != std::string::npos);
     // Running footer on every page: project name, then page numbers.
@@ -653,7 +658,8 @@ TEST_CASE("design report cover block bands title, project, date and version", "[
 }
 
 TEST_CASE("design report cover band text is readable on a white page", "[design_report]") {
-    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    const Fixture fixture = budgetFixture();
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
     // The print-light set keeps the band's text light on the dark accent, so
     // both the band and its text stay readable on a white page.
     CHECK(html.find("--accent: #3b3b58;") != std::string::npos);
@@ -706,7 +712,8 @@ TEST_CASE("design report transposes the stage table to one block per stage", "[d
 }
 
 TEST_CASE("design report stage table rows carry metric names", "[design_report]") {
-    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    const Fixture fixture = budgetFixture();
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
     // Transposed: the column is "Metric | In-band range"; each metric is a row
     // and the label carries the unit the old column header had.
     CHECK(html.find("<th>Metric</th><th>In-band range</th>") != std::string::npos);
@@ -717,8 +724,9 @@ TEST_CASE("design report stage table rows carry metric names", "[design_report]"
 }
 
 TEST_CASE("design report flow cells render structured lists", "[design_report]") {
+    const Fixture fixture = budgetFixture();
     const FlowResult flow = flowFixture();
-    const std::string html = design_report::renderHtml(inputsFor(budgetFixture(), &flow));
+    const std::string html = design_report::renderHtml(inputsFor(fixture, &flow));
     // Conditions read one per line as a list item.
     CHECK(html.find("<td><ul class=\"flow-list\"><li>3:gain_dB = 12.00</li></ul></td>") !=
           std::string::npos);
@@ -729,14 +737,16 @@ TEST_CASE("design report flow cells render structured lists", "[design_report]")
 }
 
 TEST_CASE("design report flow check failed state reads in its list item", "[design_report]") {
+    const Fixture fixture = budgetFixture();
     FlowResult flow = flowFixture();
     flow.rows[0].checks[0].passed = false;
-    const std::string html = design_report::renderHtml(inputsFor(budgetFixture(), &flow));
+    const std::string html = design_report::renderHtml(inputsFor(fixture, &flow));
     CHECK(html.find("<li>3:0:power_dBm min -10.00 max -1.00 failed</li>") != std::string::npos);
 }
 
 TEST_CASE("design report typography uses tabular numerals everywhere", "[design_report]") {
-    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    const Fixture fixture = budgetFixture();
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
     CHECK(html.find("font-variant-numeric: tabular-nums;") != std::string::npos);
     CHECK(html.find("svg text { font-variant-numeric: tabular-nums; }") != std::string::npos);
     // The UI-font stack first with generic fallbacks, honouring the app font
@@ -745,7 +755,8 @@ TEST_CASE("design report typography uses tabular numerals everywhere", "[design_
 }
 
 TEST_CASE("design report stylesheet exposes UI-font CSS variables", "[design_report]") {
-    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    const Fixture fixture = budgetFixture();
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
     CHECK(html.find("--font-body: -apple-system") != std::string::npos);
     CHECK(html.find("--font-mono: Consolas") != std::string::npos);
     // The page-family stack is declared once in :root, not per rule.
@@ -780,6 +791,18 @@ TEST_CASE("design report CSS-escapes hostile font families", "[design_report]") 
     CHECK(html.find("--font-body: \"Evil\\\" \\\\ Name\", -apple-system") != std::string::npos);
     CHECK(html.find('\x01') == std::string::npos);
     CHECK(html.find('\x7f') == std::string::npos);
+}
+
+TEST_CASE("design report CSS-escapes a style-block breakout in project names", "[design_report]") {
+    const Fixture fixture = budgetFixture();
+    design_report::Inputs inputs = inputsFor(fixture);
+    inputs.project_name = "</style>x<img>";
+    const std::string html = design_report::renderHtml(inputs);
+    // The raw name never reaches the stylesheet: '<' is hex-escaped, so the
+    // style block survives and the CSS cannot spill into the body. CSS
+    // decodes the escape, so the footer still shows the name.
+    CHECK(html.find("</style>") == html.rfind("</style>"));
+    CHECK(html.find(":root { --project: \"\\3c /style>x\\3c img>\"; }") != std::string::npos);
 }
 
 TEST_CASE("design report notes a missing schematic snapshot inside the section",

@@ -1235,7 +1235,21 @@ void appendSummarySection(std::ostringstream &out, const Inputs &inputs) {
 std::string cssStringEscape(const std::string &text) {
     std::string escaped;
     escaped.reserve(text.size());
-    for (const char ch : text) {
+    for (std::size_t index = 0; index < text.size(); ++index) {
+        const char ch = text[index];
+        // A CSS string can appear inside a <style> block, so '<' must not
+        // reach the parser raw: a "</style>" sequence in a project name or
+        // font family would otherwise terminate the style block. Hex-escape
+        // it; CSS decodes it and the rendered text is unchanged. A hex
+        // escape greedily eats following hex digits, so pad with a space
+        // when the next character is one.
+        if (ch == '<') {
+            escaped.append("\\3c ");
+            const char next = index + 1 < text.size() ? text[index + 1] : '\0';
+            if (std::isxdigit(static_cast<unsigned char>(next)))
+                escaped.push_back(' ');
+            continue;
+        }
         if (ch == '\\' || ch == '"')
             escaped.push_back('\\');
         if (static_cast<unsigned char>(ch) < 0x20 || static_cast<unsigned char>(ch) == 0x7f)
