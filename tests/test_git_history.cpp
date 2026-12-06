@@ -473,3 +473,105 @@ TEST_CASE("Git history refuses identical sides", "[git_history][errors]") {
     CHECK_FALSE(model.runDiff(both_worktree));
     CHECK(model.lastError().code == DiffError::EmptyRevision);
 }
+
+// ---- Overlay seam (TRS-68): exported parse + match for the graphical overlay ----
+
+TEST_CASE("parseGraphsJson parses v1 and v2 shapes and exposes components, links, and positions",
+          "[git_history][overlay]") {
+    const std::vector<ParsedGraphData> v1 = parseGraphsJson(v1Project(-5, 0, 1));
+    REQUIRE(v1.size() == 1);
+    CHECK(v1[0].name == "Main");
+    REQUIRE(v1[0].components.size() == 2);
+    CHECK(v1[0].components[0].type == "SignalGenerator");
+    CHECK(v1[0].components[0].params["amplitude"] == -5.0);
+    CHECK_FALSE(v1[0].components[0].has_pos);
+    CHECK(v1[0].components[1].type == "Amplifier");
+    REQUIRE(v1[0].links.size() == 1);
+    CHECK(v1[0].links[0].from == 0);
+    CHECK(v1[0].links[0].to == 1);
+
+    const std::vector<ParsedGraphData> v2 = parseGraphsJson(v2Project(7.0, true));
+    REQUIRE(v2.size() == 2);
+    CHECK(v2[0].name == "Main");
+    CHECK(v2[1].name == "Scratch");
+    CHECK(v2[0].components[1].params["gain_db"] == 7.0);
+}
+
+TEST_CASE("parseGraphsJson returns parsed positions from the pos field", "[git_history][overlay]") {
+    const std::string text = R"({
+  "version": 1,
+  "components": [
+    {"type": "SignalGenerator", "params": {}, "pos": {"x": 120.5, "y": -8.0}},
+    {"type": "Amplifier", "params": {}, "pos": {"x": "bad", "y": 4.0}}
+  ],
+  "links": []
+})";
+    const std::vector<ParsedGraphData> graphs = parseGraphsJson(text);
+    REQUIRE(graphs.size() == 1);
+    REQUIRE(graphs[0].components.size() == 2);
+    CHECK(graphs[0].components[0].has_pos);
+    CHECK(graphs[0].components[0].pos_x == 120.5f);
+    CHECK(graphs[0].components[0].pos_y == -8.0f);
+    // A non-numeric coordinate reads as "no position", like the diff's move rule.
+    CHECK_FALSE(graphs[0].components[1].has_pos);
+}
+
+TEST_CASE("parseGraphsJson tolerates malformed input", "[git_history][overlay]") {
+    CHECK(parseGraphsJson("not json").empty());
+    CHECK(parseGraphsJson("[1,2,3]").empty());
+    // Valid JSON with no components array: an empty "Main" graph.
+    const std::vector<ParsedGraphData> empty = parseGraphsJson("{\"version\": 1}");
+    REQUIRE(empty.size() == 1);
+    CHECK(empty[0].components.empty());
+}
+
+TEST_CASE("matchParsedComponents pairs identical params first then nearest positions",
+          "[git_history][overlay]") {
+    const std::string old_text = R"({
+  "components": [
+    {"type": "Amplifier", "params": {"gain_db": 12.0}},
+    {"type": "Amplifier", "params": {"gain_db": 30.0}},
+    {"type": "Mixer", "params": {"lo_hz": 1000000000.0}}
+  ]
+})";
+    const std::string new_text = R"({
+  "components": [
+    {"type": "Amplifier", "params": {"gain_db": 12.0}},
+    {"type": "Amplifier", "params": {"gain_db": 33.0}},
+    {"type": "Mixer", "params": {"lo_hz": 1000000000.0}}
+  ]
+})";
+    const std::vector<ParsedGraphData> old_graphs = parseGraphsJson(old_text);
+    const std::vector<ParsedGraphData> new_graphs = parseGraphsJson(new_text);
+    const MatchResultData match =
+        matchParsedComponents(old_graphs[0].components, new_graphs[0].components);
+    REQUIRE(match.pairs.size() == 3);
+    CHECK(match.pairs.at(0) == 0); // exact params
+    CHECK(match.pairs.at(2) == 2); // exact params
+    CHECK(match.pairs.at(1) == 1); // positional fallback
+}
+
+TEST_CASE("runDiff remembers the fetched texts for the overlay", "[git_history][overlay]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    const fs::path file = repository / "project.rfsim";
+    writeFile(file, v1Project(-10, 0, 1));
+    runGitCommand(repository, "config commit.gpgsign false");
+    runGitCommand(repository, "add project.rfsim");
+    runGitCommand(repository, "commit --quiet -m first");
+    GitHistoryModel model;
+    model.setProjectPath(file);
+    REQUIRE(model.refreshCommits());
+
+    DiffRequest request;
+    request.old_side = DiffSide::OldRevision;
+    request.old_commit_index = 0;
+    request.new_side = DiffSide::Worktree;
+    CHECK(model.runDiff(request));
+    CHECK(model.lastOldText() == v1Project(-10, 0, 1));
+    CHECK(model.lastNewText() == v1Project(-10, 0, 1));
+
+    GitHistoryModel fresh;
+    CHECK(fresh.lastOldText().empty());
+}
