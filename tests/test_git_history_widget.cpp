@@ -115,6 +115,59 @@ void drawFrame(GitHistoryWidget &widget, bool *open = nullptr) {
 
 } // namespace
 
+TEST_CASE("Git history table shows a moved component row with old and new positions",
+          "[git_history][widget]") {
+    TempTree_test_git_history_widget tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    {
+        const std::string original = fs::current_path().string();
+        fs::current_path(repository);
+        writeFile(repository / "project.rfsim", R"({
+  "version": 1,
+  "components": [
+    {"type": "SignalGenerator", "params": {"amplitude": -10.0, "frequency": 1000000000.0},
+     "pos": {"x": 100.0, "y": 200.0}},
+    {"type": "Amplifier", "params": {"gain_db": 12.0}, "pos": {"x": 400.0, "y": 200.0}}
+  ],
+  "links": [{"from": 0, "from_port": 0, "to": 1, "to_port": 0}]
+})");
+        const int status = std::system("git add project.rfsim && git commit --quiet -m first");
+        fs::current_path(original);
+        REQUIRE(status == 0);
+    }
+    {
+        const std::string original = fs::current_path().string();
+        fs::current_path(repository);
+        writeFile(repository / "project.rfsim", R"({
+  "version": 1,
+  "components": [
+    {"type": "SignalGenerator", "params": {"amplitude": -10.0, "frequency": 1000000000.0},
+     "pos": {"x": 150.0, "y": 260.0}},
+    {"type": "Amplifier", "params": {"gain_db": 12.0}, "pos": {"x": 400.0, "y": 200.0}}
+  ],
+  "links": [{"from": 0, "from_port": 0, "to": 1, "to_port": 0}]
+})");
+        const int status = std::system("git add project.rfsim && git commit --quiet -m second");
+        fs::current_path(original);
+        REQUIRE(status == 0);
+    }
+
+    ImGuiFixture_test_git_history_widget fixture;
+    GitHistoryModel model;
+    GitHistoryWidget widget(model);
+    widget.setProjectPath(repository / "project.rfsim");
+    drawFrame(widget);
+    REQUIRE(model.commits().size() == 2);
+    widget.runDiffIfReady();
+
+    REQUIRE(widget.tableRows().size() == 1);
+    const auto &row = widget.tableRows()[0];
+    CHECK(row.graph == "Main");
+    CHECK(row.change == "> SignalGenerator 0 -> SignalGenerator 0");
+    CHECK(row.detail == "100.0, 200.0 -> 150.0, 260.0");
+}
+
 TEST_CASE("Git history summary survives later draw frames", "[git_history][widget]") {
     TempTree_test_git_history_widget tree;
     const fs::path repository = tree.root / "repo";

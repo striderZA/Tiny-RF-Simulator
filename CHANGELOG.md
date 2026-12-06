@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- **Git History folds position-only moves into a "moved" row** — a component matched between the two revisions with identical parameters at a different editor position now reports as one `> old -> new` table row carrying the old and new `x, y` positions in its detail, instead of reading as nothing (or, with changed parameters, burying the move in a `~` row). Position matching uses the project file's `pos` metadata and the existing same-type matching heuristic; a component with no position on either side never reads as a move, and a pair with any parameter change still reports as a parameter change.
+
 ## [0.34.3] - 2026-12-06
 
 ### Added

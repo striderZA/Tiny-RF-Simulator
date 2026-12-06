@@ -26,6 +26,20 @@ struct ParamChange {
     std::string new_value;
 };
 
+// One matched component pair whose parameters are identical and whose editor
+// position changed: the pair reads as "moved", with old -> new shown in the
+// table. A pair with any parameter change is a ComponentChange instead, even
+// when its position also moved.
+struct ComponentMove {
+    std::string type; // project type string, e.g. "Amplifier"
+    int old_index = -1;
+    int new_index = -1;
+    // Formatted "x, y" strings for the table's detail column; absent positions
+    // are not moves, so these are always filled.
+    std::string old_pos;
+    std::string new_pos;
+};
+
 // One matched component pair with the parameter keys that differ.
 struct ComponentChange {
     std::string type;      // project type string, e.g. "Amplifier"
@@ -63,6 +77,7 @@ struct GraphDiff {
     std::vector<ComponentAddRemove> added_components;
     std::vector<ComponentAddRemove> removed_components;
     std::vector<ComponentChange> changed_components;
+    std::vector<ComponentMove> moved_components;
     std::vector<LinkChange> added_links;
     std::vector<LinkChange> removed_links;
 };
