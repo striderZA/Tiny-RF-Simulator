@@ -268,6 +268,9 @@ void NodeGraphWidget::draw(const char *title, bool *p_open) {
         // canvas's own draw list so it paints above the grid and nodes.
         drawNotice(canvas_draw_list);
 
+        if (drawOverlay)
+            drawOverlay(canvas_draw_list);
+
         // Rubber-band selection (Shift+drag on empty space)
         handleRubberBand(editor_hovered);
 
