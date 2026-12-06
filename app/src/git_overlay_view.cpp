@@ -2,6 +2,8 @@
 // list. Pure drawing over the classified model; see git_overlay_view.h.
 #include "git_overlay_view.h"
 
+#include "ui_tokens.h"
+
 #include "imgui.h"
 
 namespace simulator::git_overlay {
@@ -75,6 +77,34 @@ void drawOverlayDiff(ImDrawList *draw_list, const OverlayGraph &graph, const ImV
             at(origin, from->second.first + kBodyW, from->second.second + kBodyH * 0.5f),
             at(origin, to->second.first, to->second.second + kBodyH * 0.5f), kOverlayRemovedLink,
             1.5f);
+    }
+}
+
+void drawOldGraphPane(ImDrawList *draw_list, const OverlayGraph &graph, const ImVec2 &origin) {
+    if (draw_list == nullptr)
+        return;
+
+    if (!graph.summary.empty())
+        draw_list->AddText(origin, ImGui::GetColorU32(ImGuiCol_Text), graph.summary.c_str());
+
+    for (const OverlayNodeState &node : graph.nodes) {
+        if (!node.has_pos)
+            continue;
+        drawGhostBox(draw_list, origin, node.old_x, node.old_y,
+                     ui_tokens::imU32FromRgb(ui_tokens::kCanvasNodeBg, 255),
+                     ui_tokens::imU32FromRgb(ui_tokens::kCanvasNodeOutline, 255),
+                     node.old_label.c_str());
+    }
+
+    for (const OverlayOldLink &link : graph.old_links) {
+        const auto from = graph.link_endpoints.find(link.old_from);
+        const auto to = graph.link_endpoints.find(link.old_to);
+        if (from == graph.link_endpoints.end() || to == graph.link_endpoints.end())
+            continue;
+        draw_list->AddLine(
+            at(origin, from->second.first + kBodyW, from->second.second + kBodyH * 0.5f),
+            at(origin, to->second.first, to->second.second + kBodyH * 0.5f),
+            ui_tokens::imU32FromRgb(ui_tokens::kCanvasLink, 255), 1.0f);
     }
 }
 

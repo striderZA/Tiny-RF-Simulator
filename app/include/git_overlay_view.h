@@ -34,4 +34,11 @@ inline constexpr ImU32 kOverlayGhostText = ui_tokens::imU32FromRgb(ui_tokens::kS
 // nothing for its old-side ghost.
 void drawOverlayDiff(ImDrawList *draw_list, const OverlayGraph &graph, const ImVec2 &origin);
 
+// Draws the old revision as a full schematic pane (the side-by-side toggle):
+// every old component with a position as a plain outline box labelled with its
+// old label, plus every old link between positioned endpoints. Reads the same
+// OverlayGraph; the unchanged and moved states draw like the live canvas they
+// represent.
+void drawOldGraphPane(ImDrawList *draw_list, const OverlayGraph &graph, const ImVec2 &origin);
+
 } // namespace simulator::git_overlay

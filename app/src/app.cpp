@@ -1053,8 +1053,35 @@ std::vector<simulator::git_overlay::OverlayLiveLink> RfSimulatorApp::overlayLive
 // a ghost draws at the stored position offset by gridToScreenOffset() minus
 // the live pan: editor-space -> grid-space -> screen.
 void RfSimulatorApp::drawGitOverlay(ImDrawList *draw_list) {
-    if (!m_show_git_overlay || draw_list == nullptr)
+    if (!m_show_git_overlay || draw_list == nullptr || !m_git_overlay.status.empty())
         return;
+    if (m_git_overlay_side_by_side) {
+        // The old revision in its own corner pane, docked inside the editor
+        // window; the live canvas keeps its own drawing.
+        const ImVec2 window_pos = ImGui::GetWindowPos();
+        const ImVec2 pane_pos(window_pos.x + 8.0f, window_pos.y + 28.0f);
+        ImGui::SetNextWindowPos(pane_pos, ImGuiCond_Appearing);
+        const ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse |
+                                       ImGuiWindowFlags_AlwaysAutoResize |
+                                       ImGuiWindowFlags_NoSavedSettings;
+        const std::string title =
+            "Old revision##git_overlay_pane" + std::string(m_git_overlay.summary);
+        if (ImGui::Begin(title.c_str(), nullptr, flags)) {
+            ImDrawList *pane_list = ImGui::GetWindowDrawList();
+            const ImVec2 pane_origin = ImGui::GetCursorScreenPos();
+            drawOldGraphPane(pane_list, m_git_overlay, pane_origin);
+            float max_x = pane_origin.x;
+            float max_y = pane_origin.y;
+            for (const auto &node : m_git_overlay.nodes)
+                if (node.has_pos) {
+                    max_x = std::max(max_x, pane_origin.x + node.old_x + 96.0f);
+                    max_y = std::max(max_y, pane_origin.y + node.old_y + 64.0f);
+                }
+            ImGui::Dummy(ImVec2(max_x - pane_origin.x, max_y - pane_origin.y));
+        }
+        ImGui::End();
+        return;
+    }
     ImNodes::EditorContextSet(m_graph_widget->context());
     const ImVec2 pan = ImNodes::EditorContextGetPanning();
     const ImVec2 origin(m_graph_widget->gridToScreenOffset().x - pan.x,
@@ -3447,7 +3474,8 @@ void RfSimulatorApp::draw_ui() {
             m_current_project_path.empty()
                 ? std::string()
                 : std::filesystem::path(m_current_project_path).stem().string());
-        m_git_history_widget->draw("Git History", &m_show_git_history, &m_show_git_overlay);
+        m_git_history_widget->draw("Git History", &m_show_git_history, &m_show_git_overlay,
+                                   &m_git_overlay_side_by_side);
         // Rebuild when a new diff arrived, the circuit changed, or the toggle
         // just turned on while no overlay exists yet.
         const int serial = m_git_history_widget->diffSerial();

@@ -28,7 +28,8 @@ class GitHistoryWidget {
     // change site, visible or not.
     void setProjectPath(const std::filesystem::path &path);
 
-    void draw(const char *title, bool *p_open, bool *overlay_toggle = nullptr);
+    void draw(const char *title, bool *p_open, bool *overlay_toggle = nullptr,
+              bool *overlay_side_by_side = nullptr);
 
     // Test seam: runs one diff and rebuilds the summary, as the Summarize
     // button does. Public so a test can drive the rebuild without clicking.

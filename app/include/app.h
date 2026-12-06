@@ -549,6 +549,9 @@ class RfSimulatorApp {
     std::vector<std::string> m_last_saved_data_files;
     // Graphical overlay diff (TRS-68): view state, rebuilt only on demand.
     bool m_show_git_overlay = false;
+    // Side-by-side toggle: the old revision draws in its own pane instead of
+    // over the canvas. View state, like the overlay itself.
+    bool m_git_overlay_side_by_side = false;
     // Rebuild triggers: the runtime epoch (circuit changed) and the widget's
     // diff serial (a new Summarize). Cleared when the toggle flips on.
     std::uint64_t m_git_overlay_epoch = 0;

@@ -104,8 +104,12 @@ bool GitOverlayModel::build(const std::string &old_project_json,
         } else if (position_changed) {
             node.kind = OverlayKind::MovedLive;
             m_graph.nodes.push_back(std::move(node));
+        } else {
+            // Identical pair at an identical position: carries no cue; the
+            // side-by-side old pane draws it.
+            node.kind = OverlayKind::UnchangedLive;
+            m_graph.nodes.push_back(std::move(node));
         }
-        // Identical pair: no overlay entry, nothing drawn.
     }
 
     // Unmatched old components: RemovedOld ghosts at their old positions.
@@ -137,6 +141,17 @@ bool GitOverlayModel::build(const std::string &old_project_json,
                 return true;
         return false;
     };
+    // Every old link, canonicalized like the parser (the smaller component
+    // index holds `from`).
+    for (const simulator::git_history::ParsedLinkData &link : old_it->links) {
+        OverlayOldLink old_link;
+        old_link.old_from = link.reversed ? link.to : link.from;
+        old_link.old_to = link.reversed ? link.from : link.to;
+        old_link.from_port = link.from_port;
+        old_link.to_port = link.to_port;
+        old_link.reversed = link.reversed;
+        m_graph.old_links.push_back(old_link);
+    }
     for (const simulator::git_history::ParsedLinkData &link : old_it->links) {
         if (survives(link))
             continue;

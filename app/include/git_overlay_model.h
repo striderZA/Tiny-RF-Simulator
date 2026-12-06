@@ -17,7 +17,7 @@
 // happens here and none may be added.
 namespace simulator::git_overlay {
 
-// Overlay classification of one node.
+// One classified node of the overlay.
 enum class OverlayKind {
     // The live component has no old partner: green highlight on the live node.
     AddedLive,
@@ -28,6 +28,9 @@ enum class OverlayKind {
     // A matched pair with identical params whose position moved: faint ghost
     // at the old position plus a "moved" badge on the live node.
     MovedLive,
+    // A matched pair with identical params at an identical position. Overlay
+    // mode draws nothing; the side-by-side old pane draws it.
+    UnchangedLive,
 };
 
 // One classified node of the overlay.
@@ -59,11 +62,26 @@ struct OverlayLinkState {
     int old_to = -1;
 };
 
+// One old link, canonicalized with the smaller component index as `from` and
+// `reversed` recording the stored orientation (the parsed-link convention).
+// The side-by-side old pane draws every old link; overlay mode draws only the
+// removed ones.
+struct OverlayOldLink {
+    int old_from = -1;
+    int old_to = -1;
+    int from_port = 0;
+    int to_port = 0;
+    bool reversed = false;
+};
+
 // The classified overlay for one graph.
 struct OverlayGraph {
     std::string name;
     std::vector<OverlayNodeState> nodes;
     std::vector<OverlayLinkState> removed_links;
+    // Every old link (the parsed-link convention above). Overlay mode ignores
+    // it; the side-by-side old pane draws it.
+    std::vector<OverlayOldLink> old_links;
     // Old-component index -> old editor position, for drawing removed links:
     // an endpoint whose old component is unmatched sits at that old position,
     // and one whose partner matched attaches to the live node instead.

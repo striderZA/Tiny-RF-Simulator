@@ -85,7 +85,8 @@ void GitHistoryWidget::setProjectPath(const std::filesystem::path &path) {
     }
 }
 
-void GitHistoryWidget::draw(const char *title, bool *p_open, bool *overlay_toggle) {
+void GitHistoryWidget::draw(const char *title, bool *p_open, bool *overlay_toggle,
+                            bool *overlay_side_by_side) {
     if (!ImGui::Begin(title, p_open)) {
         ImGui::End();
         return;
@@ -155,6 +156,10 @@ void GitHistoryWidget::draw(const char *title, bool *p_open, bool *overlay_toggl
     if (overlay_toggle != nullptr && m_last_diff_ready) {
         ImGui::SameLine();
         ImGui::Checkbox("Show overlay diff", overlay_toggle);
+        if (*overlay_toggle) {
+            ImGui::SameLine();
+            ImGui::Checkbox("Side by side", overlay_side_by_side);
+        }
     }
 
     if (!m_status_line.empty()) {
