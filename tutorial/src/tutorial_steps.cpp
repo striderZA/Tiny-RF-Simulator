@@ -13,7 +13,9 @@ const std::vector<TutorialStep> steps = {
      TutorialTarget::None},
     {"Add a Component",
      "Click a component in the highlighted Component Library panel to insert it into the canvas. "
-     "You can also right-click empty canvas in the Node Editor to pick from a context menu.",
+     "You can also right-click empty canvas in the Node Editor to pick from a context menu. Each "
+     "node shows an abbreviated type title with its part number drawn below the box — hover a "
+     "node to see the complete label.",
      TutorialTarget::ComponentLibrary},
     {"Connect Pins",
      "In the Node Editor, click an output pin and drag to an input pin, then release to create a "
@@ -21,7 +23,9 @@ const std::vector<TutorialStep> steps = {
      TutorialTarget::NodeEditor},
     {"Configure Parameters",
      "Left-click a node to load it into the Properties panel, then adjust a parameter such as "
-     "gain or frequency. Changes take effect immediately.",
+     "gain or frequency. Changes take effect immediately. Components with data-file modes — "
+     "amplifiers, filters, equalizers, splitters, and combiners — offer an S-parameter mode with "
+     "a Browse button that loads a Touchstone file in place of the ideal model.",
      TutorialTarget::Properties},
     {"View Results",
      "Ctrl+click an output pin to probe it — the Spectrum Analyzer plots that node's live signal. "
@@ -31,6 +35,13 @@ const std::vector<TutorialStep> steps = {
      "Pan the canvas by middle-click dragging. Rubber-band select, or Ctrl+click, to pick several "
      "nodes at once — Ctrl+click on a node body also probes that node's first output. Press Delete "
      "to remove them.",
+     TutorialTarget::NodeEditor},
+    {"Multi-Graph Projects",
+     "A project can hold several named graphs. The dropdown on the Node Editor bar picks the "
+     "live one — the others keep their own circuit in the project and switch in whole. "
+     "Add puts a new graph under the typed name, Rename and Duplicate work on the current graph, "
+     "and Delete confirms first. Switching is not an edit: it clears undo and selection and "
+     "leaves the project clean.",
      TutorialTarget::NodeEditor},
     {"Undo and Redo",
      "Ctrl+Z undoes the last change and Ctrl+Shift+Z or Ctrl+Y redoes it, up to 100 steps back. "
@@ -46,7 +57,9 @@ const std::vector<TutorialStep> steps = {
      "New Component... opens a form that defines a reusable part — parameters, ranges, and data "
      "files such as Touchstone models — and saves it to the project or your global library. "
      "Refresh reloads definitions from disk so edited parts appear without a restart; a "
-     "user-defined part's Edit button reopens it in the same form.",
+     "user-defined part's Edit button reopens it in the same form. A team library root — set in "
+     "the Settings panel under View > Preferences > UI Font... — is scanned as shared, read-only "
+     "parts shown with a [Team] tag between the Global and Project roots.",
      TutorialTarget::ComponentLibrary},
     {"Swap a Placed Part",
      "Select a library component, open the Part dropdown in the Properties panel, and pick "
@@ -89,8 +102,8 @@ const std::vector<TutorialStep> steps = {
      TutorialTarget::Agent},
     {"Wrap Up",
      "That's the tour. The panels stay under the View menu, Help > How to Use keeps the full "
-     "reference, and Help > Tutorial restarts this walkthrough any time. Click Finish to mark it "
-     "complete.",
+     "reference, and Help > Tutorial restarts this walkthrough any time — preferences such as "
+     "the UI font live under View > Preferences. Click Finish to mark it complete.",
      TutorialTarget::None},
 };
 
