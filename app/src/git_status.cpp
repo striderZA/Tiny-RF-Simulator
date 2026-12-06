@@ -17,21 +17,10 @@ constexpr std::size_t kMaxStatusOutputBytes = 4 * 1024 * 1024;
 constexpr auto kGitStatusProcessTimeout = std::chrono::seconds(1);
 
 std::optional<std::string> runGitStatus(const std::filesystem::path &working_directory) {
-    simulator::process_capture::Options options;
-    options.working_directory = working_directory;
-    options.timeout = kGitStatusProcessTimeout;
-    options.max_output_bytes = kMaxStatusOutputBytes;
-    options.remove_environment_names = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR",
-                                        "GIT_INDEX_FILE"};
-    const auto result = simulator::process_capture::run(
-        "git",
-        {"-c", "core.fsmonitor=false", "--no-optional-locks", "status", "--porcelain=v2",
-         "--branch", "--untracked-files=normal"},
-        options);
-    if (!result || !result->started || result->timed_out || result->output_truncated ||
-        result->exit_code != 0)
-        return std::nullopt;
-    return result->output;
+    return runGit(working_directory,
+                  {"-c", "core.fsmonitor=false", "--no-optional-locks", "status", "--porcelain=v2",
+                   "--branch", "--untracked-files=normal"},
+                  kGitStatusProcessTimeout, kMaxStatusOutputBytes);
 }
 
 bool isHexHash(std::string_view value) {
@@ -41,6 +30,22 @@ bool isHexHash(std::string_view value) {
 }
 
 } // namespace
+
+std::optional<std::string> runGit(const std::filesystem::path &working_directory,
+                                  const std::vector<std::string> &git_arguments,
+                                  std::chrono::milliseconds timeout, std::size_t max_output_bytes) {
+    simulator::process_capture::Options options;
+    options.working_directory = working_directory;
+    options.timeout = timeout;
+    options.max_output_bytes = max_output_bytes;
+    options.remove_environment_names = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR",
+                                        "GIT_INDEX_FILE"};
+    const auto result = simulator::process_capture::run("git", git_arguments, options);
+    if (!result || !result->started || result->timed_out || result->output_truncated ||
+        result->exit_code != 0)
+        return std::nullopt;
+    return result->output;
+}
 
 std::optional<GitStatus> parseGitStatus(std::string_view output) {
     constexpr std::string_view kOidPrefix = "# branch.oid ";
