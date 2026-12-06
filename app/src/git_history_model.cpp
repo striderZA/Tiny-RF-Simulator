@@ -162,23 +162,6 @@ std::string paramScalar(const json &value) {
     return value.is_array() ? "[array]" : "[object]";
 }
 
-// Key sets that changed in either direction, ordered.
-std::vector<std::string> changedParamKeys(const json &old_params, const json &new_params) {
-    std::set<std::string> keys;
-    for (auto it = old_params.begin(); it != old_params.end(); ++it)
-        keys.insert(it.key());
-    for (auto it = new_params.begin(); it != new_params.end(); ++it)
-        keys.insert(it.key());
-    std::vector<std::string> changed;
-    for (const std::string &key : keys) {
-        const json old_value = old_params.contains(key) ? old_params[key] : json();
-        const json new_value = new_params.contains(key) ? new_params[key] : json();
-        if (old_value != new_value)
-            changed.push_back(key);
-    }
-    return changed;
-}
-
 // Heuristic matching, in the order the UI documents: exact serialized
 // parameters first, then positional nearest-neighbour inside a same-type
 // bucket.
@@ -296,6 +279,23 @@ ParsedGraphData toPublic(const ParsedGraph &g) {
 }
 
 } // namespace
+
+// Key sets that changed in either direction, ordered.
+std::vector<std::string> changedParamKeys(const json &old_params, const json &new_params) {
+    std::set<std::string> keys;
+    for (auto it = old_params.begin(); it != old_params.end(); ++it)
+        keys.insert(it.key());
+    for (auto it = new_params.begin(); it != new_params.end(); ++it)
+        keys.insert(it.key());
+    std::vector<std::string> changed;
+    for (const std::string &key : keys) {
+        const json old_value = old_params.contains(key) ? old_params[key] : json();
+        const json new_value = new_params.contains(key) ? new_params[key] : json();
+        if (old_value != new_value)
+            changed.push_back(key);
+    }
+    return changed;
+}
 
 std::vector<ParsedGraphData> parseGraphsJson(const std::string &project_json) {
     bool ok = false;

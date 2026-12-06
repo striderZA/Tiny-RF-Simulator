@@ -226,4 +226,11 @@ struct MatchResultData {
 MatchResultData matchParsedComponents(const std::vector<ParsedComponentData> &old_components,
                                       const std::vector<ParsedComponentData> &new_components);
 
+// The parameter keys that differ between the two serialized params objects,
+// ordered by key, with values from either side that the other lacks counting as
+// changed. Shared with the overlay's changed badges: one key-diff
+// implementation.
+std::vector<std::string> changedParamKeys(const nlohmann::json &old_params,
+                                          const nlohmann::json &new_params);
+
 } // namespace simulator::git_history
