@@ -22,6 +22,8 @@
 #include "graph_editor_actions.h"
 
 #include "git_history_widget.h"
+#include "git_overlay_model.h"
+#include "git_overlay_view.h"
 #include "help_widget.h"
 #include "ideal_filter_engine.h"
 #include "inspector_panel.h"
@@ -208,6 +210,18 @@ class RfSimulatorApp {
     // graph. A deletion always confirms; the live work of the active graph
     // is discarded by that confirmation.
     void drawGraphBar();
+    // Graphical overlay diff (TRS-68). rebuildGitOverlay() classifies the
+    // widget's stored diff request against the live circuit into
+    // m_git_overlay (a refusal leaves the previous overlay and shows its
+    // status). drawGitOverlay() paints it in the editor canvas; the toggle
+    // lives in the Git History tab.
+    void rebuildGitOverlay();
+    void drawGitOverlay(ImDrawList *draw_list);
+    // Gathers the live circuit's components for the overlay's matcher, in
+    // registry order, with editor positions from the widget.
+    std::vector<simulator::git_overlay::OverlayLiveComponent> overlayLiveComponents();
+    // The live wiring in the same registry index space, for old-link matching.
+    std::vector<simulator::git_overlay::OverlayLiveLink> overlayLiveLinks();
     // Graph collection management (TRS-2 step 3). Each success marks the
     // project dirty; a refusal leaves everything untouched. deleteGraph on
     // the active record discards the live work (the UI confirms first) and
@@ -533,6 +547,15 @@ class RfSimulatorApp {
     std::uint64_t m_library_revision = 0;
     std::unique_ptr<ProjectSerializer> m_serializer;
     std::vector<std::string> m_last_saved_data_files;
+    // Graphical overlay diff (TRS-68): view state, rebuilt only on demand.
+    bool m_show_git_overlay = false;
+    // Rebuild triggers: the runtime epoch (circuit changed) and the widget's
+    // diff serial (a new Summarize). Cleared when the toggle flips on.
+    std::uint64_t m_git_overlay_epoch = 0;
+    int m_git_overlay_diff_serial = 0;
+    simulator::git_overlay::GitOverlayModel m_git_overlay_model;
+    simulator::git_overlay::OverlayGraph m_git_overlay;
+    std::string m_git_overlay_summary;
     GitStatusMonitor m_git_status_monitor;
     PendingAction m_pending_action = PendingAction::None;
     // The recent path a click chose; consumed by PendingAction::OpenRecent.
