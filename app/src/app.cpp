@@ -386,6 +386,7 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
                                                                  m_circuit_runtime.viewManager());
     m_na_widget = std::make_unique<NetworkAnalyzerWidget>(m_na_engine, m_circuit_runtime.graph());
     m_sparam_viewer_widget = std::make_unique<SParameterViewerWidget>(m_sparam_viewer_model);
+    m_git_history_widget = std::make_unique<GitHistoryWidget>(m_git_history_model);
     m_frequency_plan_widget = std::make_unique<FrequencyPlanWidget>();
     m_filter_synthesis_widget = std::make_unique<FilterSynthesisWidget>();
     m_receiver_requirements_widget = std::make_unique<ReceiverRequirementsWidget>();
@@ -662,6 +663,7 @@ void RfSimulatorApp::load_window_states() {
     m_show_spectrum = m_state.loadBool("WindowState", "SpectrumAnalyzer", true);
     m_show_na = m_state.loadBool("WindowState", "NetworkAnalyzer", false);
     m_show_sparam_viewer = m_state.loadBool("WindowState", "SParameterViewer", false);
+    m_show_git_history = m_state.loadBool("WindowState", "GitHistory", false);
     m_show_power_meter = m_state.loadBool("WindowState", "PowerMeter", false);
     m_show_properties = m_state.loadBool("WindowState", "Properties", true);
     m_show_node_editor = m_state.loadBool("WindowState", "NodeEditor", true);
@@ -821,6 +823,7 @@ void RfSimulatorApp::newProject() {
     m_spectrum_widget->setProbeColorSlots({});
     m_current_project_path.clear();
     refreshExtensions();
+    m_git_history_widget->setProjectPath({});
     m_editor_commands.markClean();
     m_editor_commands.clearHistory();
     // The reset replaced every engine, so the panel's snapshots and result refer
@@ -874,6 +877,7 @@ bool RfSimulatorApp::switchGraph(const int target) {
     // New, and refreshExtensions() re-roots discovery at the CWD.
     m_current_project_path.clear();
     refreshExtensions();
+    m_git_history_widget->setProjectPath({});
 
     m_agent_host->clearCheckpoints();
     m_agent_api->noteProjectReplaced(AgentReplacementCause::SwitchedGraph);
@@ -905,6 +909,7 @@ void RfSimulatorApp::afterGraphActivation() {
     // New, and refreshExtensions() re-roots discovery at the CWD.
     m_current_project_path.clear();
     refreshExtensions();
+    m_git_history_widget->setProjectPath({});
 
     m_agent_host->clearCheckpoints();
     m_agent_api->noteProjectReplaced(AgentReplacementCause::SwitchedGraph);
@@ -1697,6 +1702,7 @@ bool RfSimulatorApp::saveProject(const std::string &path) {
     }
     m_last_saved_data_files = std::move(copied_data_files);
     m_current_project_path = path;
+    m_git_history_widget->setProjectPath(path);
     m_editor_commands.markClean();
     noteRecentProject(path);
     return true;
@@ -1715,6 +1721,7 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
             // after a failure the empty project is unsaved, not "old.rfsim"
             // (issue #113). A failure that left state intact keeps the path.
             m_current_project_path.clear();
+            m_git_history_widget->setProjectPath({});
             m_editor_commands.markModified();
             m_editor_commands.clearHistory();
             // Extension discovery is rooted at the project directory, so it
@@ -1740,6 +1747,7 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
     m_current_project_path = path;
     noteRecentProject(path);
     refreshExtensions();
+    m_git_history_widget->setProjectPath(path);
     m_editor_commands.markClean();
     m_editor_commands.clearHistory();
     // A load that replaced the circuit — this successful one, or a failed one
@@ -2711,12 +2719,19 @@ void RfSimulatorApp::draw_ui() {
                     const std::string item_id =
                         path + "###recent_" + std::to_string(recent_index++);
                     if (ImGui::MenuItem(item_id.c_str())) {
+                        // noteRecentProject() erases and re-inserts entries in
+                        // m_recent_projects, invalidating this loop's `path`
+                        // reference before loadProject() finishes reading it;
+                        // the copy survives the mutation (an Open Recent load
+                        // crashed here when the reallocated buffer reached the
+                        // fs::path conversion inside loadProject()).
+                        const std::string chosen_path = path;
                         if (isDirty()) {
-                            m_pending_recent = path;
+                            m_pending_recent = chosen_path;
                             m_pending_action = PendingAction::OpenRecent;
                             m_show_unsaved_dialog = true;
                         } else
-                            loadRecentProject(path);
+                            loadRecentProject(chosen_path);
                     }
                 }
                 ImGui::EndMenu();
@@ -2825,6 +2840,7 @@ void RfSimulatorApp::draw_ui() {
             utility_view_item("Filter Calculator", m_show_calculator);
             utility_view_item("Test Flow", m_show_test_flow);
             utility_view_item("S-Parameter Viewer", m_show_sparam_viewer);
+            utility_view_item("Git History", m_show_git_history);
             utility_view_item("Agent", m_show_agent);
             ImGui::Separator();
             // The saved-layout group: Load lists the saved presets, Save As and Manage act
@@ -3307,6 +3323,15 @@ void RfSimulatorApp::draw_ui() {
         m_sparam_viewer_widget->draw("S-Parameter Viewer", &m_show_sparam_viewer);
     }
 
+    if (utility_views_visible && m_show_git_history) {
+        m_git_history_widget->setProjectDirty(isDirty());
+        m_git_history_widget->setProjectTitle(
+            m_current_project_path.empty()
+                ? std::string()
+                : std::filesystem::path(m_current_project_path).stem().string());
+        m_git_history_widget->draw("Git History", &m_show_git_history);
+    }
+
     if (utility_views_visible && m_show_frequency_planner) {
         m_frequency_plan_widget->draw("Frequency Planner", &m_show_frequency_planner,
                                       [this]() { exportFrequencyPlanDialog(); });
@@ -3400,6 +3425,7 @@ RfSimulatorApp::~RfSimulatorApp() {
     m_state.saveBool("WindowState", "SpectrumAnalyzer", m_show_spectrum);
     m_state.saveBool("WindowState", "NetworkAnalyzer", m_show_na);
     m_state.saveBool("WindowState", "SParameterViewer", m_show_sparam_viewer);
+    m_state.saveBool("WindowState", "GitHistory", m_show_git_history);
     m_state.saveBool("WindowState", "PowerMeter", m_show_power_meter);
     m_state.saveBool("WindowState", "ReceiverRequirements", m_show_receiver_requirements);
     m_state.saveBool("WindowState", "RfBudget", m_show_rf_budget);

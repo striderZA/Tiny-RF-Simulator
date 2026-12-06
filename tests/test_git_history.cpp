@@ -1,0 +1,404 @@
+#include "git_history_model.h"
+
+#include "test_temp_paths.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+
+namespace fs = std::filesystem;
+
+using namespace simulator::git_history;
+
+namespace {
+
+class TempTree_test_git_history {
+  public:
+    TempTree_test_git_history() {
+        static std::atomic<unsigned> sequence{0};
+        root = fs::temp_directory_path() / ("rfsim_git_history_" + test_temp_paths::processTag() +
+                                            "_" + std::to_string(sequence.fetch_add(1)));
+        std::error_code ec;
+        fs::remove_all(root, ec);
+        fs::create_directories(root);
+    }
+
+    ~TempTree_test_git_history() {
+        std::error_code ec;
+        fs::remove_all(root, ec);
+    }
+
+    fs::path root;
+};
+
+void runGitCommand(const fs::path &directory, std::string_view arguments) {
+    const std::string original = fs::current_path().string();
+    fs::current_path(directory);
+    const std::string command = "git " + std::string(arguments);
+    const int status = std::system(command.c_str());
+    fs::current_path(original);
+    REQUIRE(status == 0);
+}
+
+void writeFile(const fs::path &path, std::string_view contents) {
+    std::ofstream output(path, std::ios::binary);
+    REQUIRE(output.is_open());
+    output << contents;
+    REQUIRE(output.good());
+}
+
+void initializeRepository(const fs::path &directory) {
+    fs::create_directories(directory);
+    runGitCommand(directory, "init --quiet");
+    runGitCommand(directory, "config user.name \"TRS-63 Test\"");
+    runGitCommand(directory, "config user.email trs63@example.test");
+    runGitCommand(directory, "config commit.gpgsign false");
+}
+
+// v1 project with one amplifier and one generator, straight from the
+// ProjectSerializer encoding: type + params at the root, links by array index.
+std::string v1Project(int amplitude, int link_from, int link_to) {
+    return R"({
+  "version": 1,
+  "components": [
+    {"type": "SignalGenerator", "params": {"amplitude": )" +
+           std::to_string(amplitude) +
+           R"(, "frequency": 1000000000.0}},
+    {"type": "Amplifier", "params": {"gain_db": 12.0}}
+  ],
+  "links": [
+    {"from": )" +
+           std::to_string(link_from) + R"(, "from_port": 0, "to": )" + std::to_string(link_to) +
+           R"(, "to_port": 0}
+  ]
+})";
+}
+
+// v2 project with two named graphs.
+std::string v2Project(int amp_gain, bool include_main_link) {
+    std::string main_link =
+        include_main_link ? R"(, "links": [{"from": 0, "from_port": 0, "to": 1, "to_port": 0}])"
+                          : "";
+    return R"({
+  "version": 2,
+  "graphs": [
+    {"name": "Main", "state": {"components": [
+        {"type": "SignalGenerator", "params": {"amplitude": -10.0, "frequency": 1000000000.0}},
+        {"type": "Amplifier", "params": {"gain_db": )" +
+           std::to_string(amp_gain) + R"(}}])" + main_link + R"(}},
+    {"name": "Scratch", "state": {"components": [
+        {"type": "Mixer", "params": {"lo_hz": 2000000000.0}}]}}
+  ],
+  "active_graph": 0
+})";
+}
+
+const HistoryDiff &diffOf(GitHistoryModel &model, const DiffRequest &request) {
+    REQUIRE(model.runDiff(request));
+    return model.diff();
+}
+
+} // namespace
+
+TEST_CASE("Git history commit list is capped and parsed", "[git_history][log]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+
+    SECTION("no commits yet") {
+        REQUIRE(model.refreshCommits());
+        REQUIRE(model.repositoryAvailable());
+        CHECK(model.commits().empty());
+    }
+
+    for (int i = 0; i < 5; ++i) {
+        writeFile(repository / "project.rfsim", "rev " + std::to_string(i));
+        runGitCommand(repository, "add project.rfsim");
+        runGitCommand(repository, "commit --quiet -m rev" + std::to_string(i));
+    }
+    REQUIRE(model.refreshCommits());
+    REQUIRE(model.commits().size() == 5);
+    CHECK(model.commits().front().subject == "rev4"); // newest first
+    CHECK(model.commits().front().sha.size() == 40);
+    CHECK(model.commits().front().short_sha.size() == 7);
+    CHECK(model.commits().back().subject == "rev0");
+}
+
+TEST_CASE("Git history commit list caps at kMaxCommits", "[git_history][log]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    writeFile(repository / "project.rfsim", "seed");
+    runGitCommand(repository, "add project.rfsim");
+    runGitCommand(repository, "commit --quiet -m seed");
+    // 250 commits exceeds the cap of 200. Each touches the project file so the
+    // panel's pathspec keeps the whole list.
+    for (int i = 0; i < 249; ++i) {
+        writeFile(repository / "project.rfsim", "fill " + std::to_string(i));
+        runGitCommand(repository, "add project.rfsim");
+        runGitCommand(repository, "commit --quiet -m fill" + std::to_string(i));
+    }
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+    CHECK(model.commits().size() == GitHistoryModel::kMaxCommits);
+}
+
+TEST_CASE("Structural diff reports added, removed, and changed components", "[git_history][diff]") {
+    // Old: generator -10 dBm + amplifier 12 dB, linked. New: generator -5 dBm
+    // (parameter change), amplifier removed, mixer added.
+    const std::string old_json = v1Project(-10, 0, 1);
+    const std::string new_json = R"({
+  "version": 1,
+  "components": [
+    {"type": "SignalGenerator", "params": {"amplitude": -5.0, "frequency": 1000000000.0}},
+    {"type": "Mixer", "params": {"lo_hz": 1500000000.0}}
+  ],
+  "links": []
+})";
+    const auto graphs = diffProjectJson(old_json, new_json);
+    REQUIRE(graphs.size() == 1);
+    CHECK(graphs[0].name == "Main");
+    REQUIRE(graphs[0].added_components.size() == 1);
+    CHECK(graphs[0].added_components[0].type == "Mixer");
+    REQUIRE(graphs[0].removed_components.size() == 1);
+    CHECK(graphs[0].removed_components[0].type == "Amplifier");
+    REQUIRE(graphs[0].changed_components.size() == 1);
+    CHECK(graphs[0].changed_components[0].type == "SignalGenerator");
+    const auto &changed = graphs[0].changed_components[0];
+    REQUIRE(changed.changed_params.size() == 1);
+    CHECK(changed.changed_params[0].key == "amplitude");
+    CHECK(changed.changed_params[0].old_value == "-10");
+    CHECK(changed.changed_params[0].new_value == "-5.0");
+    // The link to the removed amplifier disappeared; nothing new replaced it.
+    REQUIRE(graphs[0].removed_links.size() == 1);
+    CHECK(graphs[0].removed_links[0].to.index == 1);
+    CHECK(graphs[0].added_links.empty());
+}
+
+TEST_CASE("Structural diff keeps a moved component's links", "[git_history][diff]") {
+    // Old: gen(0) -> amp(1). New: mixer inserted at 0, gen moved to 1 with the
+    // same parameters; the link survives as gen -> amp after re-matching.
+    const std::string old_json = v1Project(-10, 0, 1);
+    const std::string new_json = R"({
+  "version": 1,
+  "components": [
+    {"type": "Mixer", "params": {"lo_hz": 1000000000.0}},
+    {"type": "SignalGenerator", "params": {"amplitude": -10.0, "frequency": 1000000000.0}},
+    {"type": "Amplifier", "params": {"gain_db": 12.0}}
+  ],
+  "links": [
+    {"from": 1, "from_port": 0, "to": 2, "to_port": 0}
+  ]
+})";
+    const auto graphs = diffProjectJson(old_json, new_json);
+    REQUIRE(graphs.size() == 1);
+    CHECK(graphs[0].added_components.size() == 1);
+    CHECK(graphs[0].added_components[0].type == "Mixer");
+    CHECK(graphs[0].removed_components.empty());
+    CHECK(graphs[0].changed_components.empty());
+    CHECK(graphs[0].added_links.empty());
+    CHECK(graphs[0].removed_links.empty());
+}
+
+TEST_CASE("Structural diff handles v2 graph records", "[git_history][diff]") {
+    const auto graphs = diffProjectJson(v2Project(12.0, true), v2Project(20.0, false));
+    REQUIRE(graphs.size() == 2);
+    REQUIRE(graphs[0].name == "Main");
+    CHECK(graphs[0].changed_components.size() == 1);
+    CHECK(graphs[0].changed_components[0].type == "Amplifier");
+    CHECK(graphs[0].removed_links.size() == 1);
+    REQUIRE(graphs[1].name == "Scratch");
+    CHECK(graphs[1].added_components.empty());
+}
+
+TEST_CASE("Structural diff reports a graph added or removed wholesale", "[git_history][diff]") {
+    // v1 -> v2 where every record is renamed: the implicit Main disappears and
+    // two new graphs appear.
+    const std::string renamed = R"({
+  "version": 2,
+  "graphs": [
+    {"name": "Shifted", "state": {"components": [
+        {"type": "Mixer", "params": {"lo_hz": 1000000000.0}}]}}
+  ],
+  "active_graph": 0
+})";
+    const auto graphs = diffProjectJson(v1Project(-10, 0, 1), renamed);
+    REQUIRE(graphs.size() == 2);
+    CHECK(graphs[0].name == "Main");
+    CHECK(!graphs[0].removed_components.empty());
+    CHECK(graphs[1].name == "Shifted");
+    CHECK(!graphs[1].added_components.empty());
+}
+
+TEST_CASE("Structural diff of empty inputs is empty", "[git_history][diff]") {
+    CHECK(diffProjectJson("", "{}").empty());
+    CHECK(diffProjectJson("{}", "not json").empty());
+}
+
+TEST_CASE("Git history diff runs against real commits and the worktree", "[git_history][query]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    writeFile(repository / "project.rfsim", v1Project(-10, 0, 1));
+    runGitCommand(repository, "add project.rfsim");
+    runGitCommand(repository, "commit --quiet -m first");
+    writeFile(repository / "project.rfsim", v1Project(-5, 0, 1));
+    runGitCommand(repository, "add project.rfsim");
+    runGitCommand(repository, "commit --quiet -m second");
+
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+    REQUIRE(model.commits().size() == 2);
+
+    DiffRequest request;
+    request.old_side = DiffSide::OldRevision;
+    request.old_commit_index = 1; // "first"
+    request.new_side = DiffSide::NewRevision;
+    request.new_commit_index = 0; // "second"
+    REQUIRE(model.runDiff(request));
+    CHECK(model.diff().old_label == model.commits()[1].short_sha);
+    CHECK(model.diff().new_label == model.commits()[0].short_sha);
+    REQUIRE(model.diff().graphs.size() == 1);
+    REQUIRE(model.diff().graphs[0].changed_components.size() == 1);
+    CHECK(model.diff().graphs[0].changed_components[0].changed_params[0].key == "amplitude");
+    CHECK(model.diff().note.empty());
+
+    // Unsaved in-memory edits are outside the tab's scope: the note names the
+    // on-disk file whenever a side is the worktree.
+    DiffRequest worktree_request = request;
+    worktree_request.new_side = DiffSide::Worktree;
+    REQUIRE(model.runDiff(worktree_request));
+    CHECK(model.diff().new_label == "worktree");
+    CHECK(!model.diff().note.empty());
+}
+
+TEST_CASE("Git history reports its failure modes", "[git_history][errors]") {
+    GitHistoryModel untitled;
+    untitled.setProjectPath({});
+    DiffRequest request;
+    CHECK_FALSE(untitled.runDiff(request));
+    CHECK(untitled.lastError().code == DiffError::NoProjectFile);
+
+    TempTree_test_git_history tree;
+    const fs::path plain = tree.root / "plain";
+    fs::create_directories(plain);
+    GitHistoryModel outside;
+    outside.setProjectPath(plain / "project.rfsim");
+    CHECK_FALSE(outside.refreshCommits());
+    CHECK_FALSE(outside.repositoryAvailable());
+    CHECK_FALSE(outside.runDiff(request));
+    CHECK(outside.lastError().code == DiffError::NotARepository);
+
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    GitHistoryModel empty;
+    empty.setProjectPath(repository / "project.rfsim");
+    REQUIRE(empty.refreshCommits());
+    CHECK(empty.repositoryAvailable());
+    CHECK(empty.commits().empty());
+    CHECK_FALSE(empty.runDiff(request));
+    CHECK(empty.lastError().code == DiffError::EmptyRevision);
+}
+
+TEST_CASE("Git history distinguishes a missing blob from unusable git", "[git_history][errors]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    // The file only exists from the second commit on.
+    runGitCommand(repository, "commit --quiet --allow-empty -m noproject");
+    writeFile(repository / "project.rfsim", v1Project(-10, 0, 1));
+    runGitCommand(repository, "add project.rfsim");
+    runGitCommand(repository, "commit --quiet -m withfile");
+
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+
+    DiffRequest request;
+    request.old_side = DiffSide::OldRevision;
+    request.old_commit_index = 1; // the commit without the file
+    request.new_side = DiffSide::NewRevision;
+    request.new_commit_index = 0;
+    CHECK_FALSE(model.runDiff(request));
+    CHECK(model.lastError().code == DiffError::BlobMissing);
+
+    SECTION("a project change re-proves the repository") {
+        // setProjectPath must reset m_repository_available: a stale true would
+        // let runDiff() skip the NotARepository guard, a stale false would pin
+        // the not-a-repository warning after moving back into a real repository.
+        REQUIRE(model.repositoryAvailable());
+        model.setProjectPath(tree.root / "plain.rfsim");
+        CHECK_FALSE(model.repositoryAvailable());
+        CHECK(model.commits().empty());
+        CHECK(model.diff().graphs.empty());
+    }
+}
+
+TEST_CASE("Git history reads a project in a repository subdirectory", "[git_history][query]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    const fs::path subdirectory = repository / "circuits" / "nested";
+    fs::create_directories(subdirectory);
+    // Committed under its subdirectory path, so a repo-root-relative pathspec
+    // would read as BlobMissing.
+    writeFile(subdirectory / "project.rfsim", v1Project(-10, 0, 1));
+    runGitCommand(repository, "add circuits/nested/project.rfsim");
+    runGitCommand(repository, "commit --quiet -m nested");
+    writeFile(subdirectory / "project.rfsim", v1Project(-5, 0, 1));
+    runGitCommand(repository, "add circuits/nested/project.rfsim");
+    runGitCommand(repository, "commit --quiet -m nested2");
+
+    GitHistoryModel model;
+    model.setProjectPath(subdirectory / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+    REQUIRE(model.commits().size() == 2);
+
+    DiffRequest request;
+    request.old_side = DiffSide::OldRevision;
+    request.old_commit_index = 1;
+    request.new_side = DiffSide::NewRevision;
+    request.new_commit_index = 0;
+    REQUIRE(model.runDiff(request));
+    REQUIRE(model.diff().graphs.size() == 1);
+    REQUIRE(model.diff().graphs[0].changed_components.size() == 1);
+    CHECK(model.diff().graphs[0].changed_components[0].changed_params[0].key == "amplitude");
+}
+
+TEST_CASE("Git history refuses identical sides", "[git_history][errors]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    writeFile(repository / "project.rfsim", v1Project(-10, 0, 1));
+    runGitCommand(repository, "add project.rfsim");
+    runGitCommand(repository, "commit --quiet -m first");
+    writeFile(repository / "project.rfsim", v1Project(-5, 0, 1));
+    runGitCommand(repository, "add project.rfsim");
+    runGitCommand(repository, "commit --quiet -m second");
+
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+
+    DiffRequest same_commit;
+    same_commit.old_side = DiffSide::OldRevision;
+    same_commit.old_commit_index = 0;
+    same_commit.new_side = DiffSide::OldRevision;
+    same_commit.new_commit_index = 0;
+    CHECK_FALSE(model.runDiff(same_commit));
+    CHECK(model.lastError().code == DiffError::EmptyRevision);
+
+    DiffRequest both_worktree;
+    both_worktree.old_side = DiffSide::Worktree;
+    both_worktree.new_side = DiffSide::Worktree;
+    CHECK_FALSE(model.runDiff(both_worktree));
+    CHECK(model.lastError().code == DiffError::EmptyRevision);
+}
