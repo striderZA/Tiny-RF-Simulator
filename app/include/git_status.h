@@ -54,6 +54,15 @@ std::optional<GitStatus> parseGitStatus(std::string_view output);
 // without a shell; command or repository failures return nullopt.
 std::optional<GitStatus> queryGitStatus(const std::filesystem::path &working_directory);
 
+// Runs one git command with working_directory as its cwd and returns its
+// standard output. Git runs without a shell, with a process deadline, an
+// output-size cap, and the environment variables that would redirect git to a
+// different repository stripped. The command fails when git is missing, the
+// process cannot start, the deadline or cap is hit, or git exits non-zero.
+std::optional<std::string> runGit(const std::filesystem::path &working_directory,
+                                  const std::vector<std::string> &git_arguments,
+                                  std::chrono::milliseconds timeout, std::size_t max_output_bytes);
+
 class GitStatusMonitor {
   public:
     static constexpr std::chrono::seconds kRefreshInterval{2};
