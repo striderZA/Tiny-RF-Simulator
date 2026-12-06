@@ -86,14 +86,26 @@ struct OverlayLiveComponent {
     float y = 0.0f;
 };
 
+// One live link between two live components, in the same component-index +
+// port space the saved file uses (registry order), so an old link can be
+// matched against the live wiring.
+struct OverlayLiveLink {
+    int from = -1;
+    int from_port = 0;
+    int to = -1;
+    int to_port = 0;
+};
+
 class GitOverlayModel {
   public:
     // Classifies |old_project_json| against |live| for graph |graph_name|.
     // Reads the old revision only; the live side arrives pre-gathered. Returns
     // false and fills graph().status when the old text is unusable or does not
-    // carry the named graph.
+    // carry the named graph. |live_links| carries the live wiring in the same
+    // component-index space as |live|; an old link survives when its endpoints
+    // map onto an equal live link.
     bool build(const std::string &old_project_json, const std::vector<OverlayLiveComponent> &live,
-               const std::string &graph_name);
+               const std::string &graph_name, const std::vector<OverlayLiveLink> &live_links = {});
 
     // The last build's result. After a failed build the status names the
     // reason and the node list is empty.

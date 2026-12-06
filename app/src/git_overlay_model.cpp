@@ -13,7 +13,8 @@ using simulator::git_history::parseGraphsJson;
 
 bool GitOverlayModel::build(const std::string &old_project_json,
                             const std::vector<OverlayLiveComponent> &live,
-                            const std::string &graph_name) {
+                            const std::string &graph_name,
+                            const std::vector<OverlayLiveLink> &live_links) {
     m_graph = OverlayGraph{};
 
     const std::vector<simulator::git_history::ParsedGraphData> graphs =
@@ -121,21 +122,38 @@ bool GitOverlayModel::build(const std::string &old_project_json,
         m_graph.nodes.push_back(std::move(node));
     }
 
-    // Removed links: at least one endpoint's old component is unmatched. Each
-    // removed link's endpoints resolve to old positions for ghost drawing.
+    // Removed links: an old link whose mapped endpoints no longer sit on an
+    // equal live link. This includes links rewired away while both of their
+    // components survived. A matched endpoint resolves to its live position,
+    // an unmatched one to its own old position, so the view never misses.
+    auto survives = [&](const simulator::git_history::ParsedLinkData &link) {
+        const auto from_it = match.pairs.find(link.from);
+        const auto to_it = match.pairs.find(link.to);
+        if (from_it == match.pairs.end() || to_it == match.pairs.end())
+            return false;
+        for (const OverlayLiveLink &live_link : live_links)
+            if (live_link.from == from_it->second && live_link.from_port == link.from_port &&
+                live_link.to == to_it->second && live_link.to_port == link.to_port)
+                return true;
+        return false;
+    };
     for (const simulator::git_history::ParsedLinkData &link : old_it->links) {
-        if (match.old_matched[static_cast<std::size_t>(link.from)] &&
-            match.old_matched[static_cast<std::size_t>(link.to)])
+        if (survives(link))
             continue;
         OverlayLinkState removed;
         removed.old_from = link.from;
         removed.old_to = link.to;
         m_graph.removed_links.push_back(removed);
         for (const int endpoint : {link.from, link.to}) {
-            const simulator::git_history::ParsedComponentData &old_component =
-                old_it->components[static_cast<std::size_t>(endpoint)];
-            if (old_component.has_pos)
-                m_graph.link_endpoints[endpoint] = {old_component.pos_x, old_component.pos_y};
+            const auto live_it = old_to_live.find(endpoint);
+            if (live_it != old_to_live.end())
+                m_graph.link_endpoints[endpoint] = {live_it->second->x, live_it->second->y};
+            else {
+                const simulator::git_history::ParsedComponentData &old_component =
+                    old_it->components[static_cast<std::size_t>(endpoint)];
+                if (old_component.has_pos)
+                    m_graph.link_endpoints[endpoint] = {old_component.pos_x, old_component.pos_y};
+            }
         }
     }
 
