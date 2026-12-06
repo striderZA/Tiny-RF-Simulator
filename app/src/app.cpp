@@ -3022,16 +3022,16 @@ void RfSimulatorApp::draw_ui() {
         // Selectable so the label is clickable; the disabled text colour keeps
         // the look of the neighbouring passive labels.
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        ImGui::Selectable(git_title.c_str(), false, ImGuiSelectableFlags_None,
-                          ImVec2(ImGui::CalcTextSize(git_title.c_str()).x, 0.0f));
+        const bool clicked =
+            ImGui::Selectable(git_title.c_str(), false, ImGuiSelectableFlags_None,
+                              ImVec2(ImGui::CalcTextSize(git_title.c_str()).x, 0.0f));
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered()) {
             const std::string tooltip = m_git_status_monitor.details();
             ImGui::SetTooltip("%s", tooltip.c_str());
             // A click opens the Git History tab when a project is open in a
             // repository; it never closes an already-open tab.
-            if (!m_current_project_path.empty() && git_status.has_value() &&
-                ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            if (clicked && !m_current_project_path.empty() && git_status.has_value()) {
                 m_show_git_history = true;
                 m_show_utility_space = true;
             }

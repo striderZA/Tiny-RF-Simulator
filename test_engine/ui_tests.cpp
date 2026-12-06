@@ -7135,7 +7135,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         fs::current_path(root);
         s_app->m_current_project_path = (root / "trs67.rfsim").string();
         s_app->m_show_git_history = false;
-        ctx->Yield(60); // The status monitor refreshes every two seconds.
+        // The status monitor refreshes every two seconds; waitForUi polls it.
 
         // Wait until the label is showing a repository's status.
         ctx->SetRef("##MainMenuBar");
