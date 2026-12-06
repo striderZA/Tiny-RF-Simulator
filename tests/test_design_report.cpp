@@ -649,9 +649,14 @@ TEST_CASE("design report cover block bands title, project, date and version", "[
 }
 
 TEST_CASE("design report cover band text is readable on a white page", "[design_report]") {
-    // cssVars() forms, not document output: the print-light set must keep the
-    // band's text light on the dark accent.
-    CHECK(true);
+    const std::string html = design_report::renderHtml(inputsFor(budgetFixture()));
+    // The print-light set keeps the band's text light on the dark accent, so
+    // both the band and its text stay readable on a white page.
+    CHECK(html.find("--accent: #3b3b58;") != std::string::npos);
+    CHECK(html.find("--cover-text: #f5f6f8;") != std::string::npos);
+    // The band paints the accent and the text reads the cover token.
+    CHECK(html.find("background: var(--accent)") != std::string::npos);
+    CHECK(html.find("color: var(--cover-text)") != std::string::npos);
 }
 
 TEST_CASE("design report cover escapes hostile project text", "[design_report]") {
