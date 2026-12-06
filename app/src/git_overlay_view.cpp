@@ -12,12 +12,10 @@ constexpr float kBodyW = 96.0f;
 constexpr float kBodyH = 64.0f;
 constexpr float kBodyRounding = 4.0f;
 
-ImVec2 at(const ImVec2 &origin, float x, float y) {
-    return ImVec2(origin.x + x, origin.y + y);
-}
+ImVec2 at(const ImVec2 &origin, float x, float y) { return ImVec2(origin.x + x, origin.y + y); }
 
-void drawGhostBox(ImDrawList *dl, const ImVec2 &origin, float x, float y, ImU32 fill,
-                  ImU32 outline, const char *title) {
+void drawGhostBox(ImDrawList *dl, const ImVec2 &origin, float x, float y, ImU32 fill, ImU32 outline,
+                  const char *title) {
     const ImVec2 min = at(origin, x, y);
     const ImVec2 max = at(origin, x + kBodyW, y + kBodyH);
     dl->AddRectFilled(min, max, fill, kBodyRounding);

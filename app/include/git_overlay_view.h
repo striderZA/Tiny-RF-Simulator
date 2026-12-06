@@ -20,11 +20,13 @@ namespace simulator::git_overlay {
 // packs the same byte order IM_COL32 lists, so alpha is applied at the call.
 inline constexpr ImU32 kOverlayAddedCue = ui_tokens::imU32FromRgb(ui_tokens::kStatusPass, 255);
 inline constexpr ImU32 kOverlayRemovedFill = ui_tokens::imU32FromRgb(ui_tokens::kStatusFail, 40);
-inline constexpr ImU32 kOverlayRemovedOutline = ui_tokens::imU32FromRgb(ui_tokens::kStatusFail, 200);
+inline constexpr ImU32 kOverlayRemovedOutline =
+    ui_tokens::imU32FromRgb(ui_tokens::kStatusFail, 200);
 inline constexpr ImU32 kOverlayRemovedLink = ui_tokens::imU32FromRgb(ui_tokens::kStatusFail, 160);
 inline constexpr ImU32 kOverlayChangedCue = ui_tokens::imU32FromRgb(ui_tokens::kStatusWarn, 255);
 inline constexpr ImU32 kOverlayMovedCue = ui_tokens::imU32FromRgb(ui_tokens::kStatusWarn, 200);
-inline constexpr ImU32 kOverlayMovedGhost = ui_tokens::imU32FromRgb(ui_tokens::kOverlayMovedGhost, 70);
+inline constexpr ImU32 kOverlayMovedGhost =
+    ui_tokens::imU32FromRgb(ui_tokens::kOverlayMovedGhost, 70);
 inline constexpr ImU32 kOverlayGhostText = ui_tokens::imU32FromRgb(ui_tokens::kStatusFail, 255);
 
 // Draws `graph` shifted by `origin` (editor-space to canvas-space). The node
