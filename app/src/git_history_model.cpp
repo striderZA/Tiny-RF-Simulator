@@ -23,8 +23,8 @@ namespace {
 constexpr int kPositionalDistanceLimit = 2;
 
 struct ParsedComponent {
-    std::string type;
-    json params; // serialized params object, already validated as an object
+    std::string type;      // project type string
+    nlohmann::json params; // serialized params object, already validated as an object
     // Editor position ("pos": {x, y}); has_pos is false when either coordinate
     // is absent or not a number, so a pos-less component never pairs as moved.
     bool has_pos = false;
@@ -259,6 +259,90 @@ MatchResult matchComponents(const std::vector<ParsedComponent> &old_components,
 
 } // namespace
 
+// Overlay-seam adapters (TRS-68): thin conversions between the internal parsed
+// shapes and the public Parsed*Data structures. They add no logic.
+namespace {
+
+ParsedComponentData toPublic(const ParsedComponent &c) {
+    ParsedComponentData out;
+    out.type = c.type;
+    out.params = c.params;
+    out.has_pos = c.has_pos;
+    out.pos_x = c.pos_x;
+    out.pos_y = c.pos_y;
+    return out;
+}
+
+ParsedLinkData toPublic(const ParsedLink &l) {
+    ParsedLinkData out;
+    out.from = l.from;
+    out.from_port = l.from_port;
+    out.to = l.to;
+    out.to_port = l.to_port;
+    out.reversed = l.reversed;
+    return out;
+}
+
+ParsedGraphData toPublic(const ParsedGraph &g) {
+    ParsedGraphData out;
+    out.name = g.name;
+    out.components.reserve(g.components.size());
+    for (const ParsedComponent &c : g.components)
+        out.components.push_back(toPublic(c));
+    out.links.reserve(g.links.size());
+    for (const ParsedLink &l : g.links)
+        out.links.push_back(toPublic(l));
+    return out;
+}
+
+} // namespace
+
+std::vector<ParsedGraphData> parseGraphsJson(const std::string &project_json) {
+    bool ok = false;
+    const json root = parseJson(project_json, ok);
+    if (!ok)
+        return {};
+    std::vector<ParsedGraphData> out;
+    for (const ParsedGraph &graph : parseGraphs(root))
+        out.push_back(toPublic(graph));
+    return out;
+}
+
+MatchResultData matchParsedComponents(const std::vector<ParsedComponentData> &old_components,
+                                      const std::vector<ParsedComponentData> &new_components) {
+    // Same layout: pairs map, two bool vectors. The internal matcher consumes
+    // the public data directly (it reads only type/params), so there is exactly
+    // one matching implementation.
+    std::vector<ParsedComponent> old_in;
+    old_in.reserve(old_components.size());
+    for (const ParsedComponentData &c : old_components) {
+        ParsedComponent p;
+        p.type = c.type;
+        p.params = c.params;
+        p.has_pos = c.has_pos;
+        p.pos_x = c.pos_x;
+        p.pos_y = c.pos_y;
+        old_in.push_back(std::move(p));
+    }
+    std::vector<ParsedComponent> new_in;
+    new_in.reserve(new_components.size());
+    for (const ParsedComponentData &c : new_components) {
+        ParsedComponent p;
+        p.type = c.type;
+        p.params = c.params;
+        p.has_pos = c.has_pos;
+        p.pos_x = c.pos_x;
+        p.pos_y = c.pos_y;
+        new_in.push_back(std::move(p));
+    }
+    const MatchResult internal = matchComponents(old_in, new_in);
+    MatchResultData out;
+    out.pairs = internal.pairs;
+    out.old_matched = internal.old_matched;
+    out.new_matched = internal.new_matched;
+    return out;
+}
+
 void GitHistoryModel::setProjectPath(const std::filesystem::path &project_path) {
     if (m_project_path == project_path)
         return;
@@ -270,6 +354,8 @@ void GitHistoryModel::setProjectPath(const std::filesystem::path &project_path) 
     // runDiff() skip the NotARepository guard, a stale false would pin the
     // not-a-repository warning after moving back into a real repository.
     m_repository_available = false;
+    m_last_old_text.clear();
+    m_last_new_text.clear();
 }
 
 bool GitHistoryModel::refreshCommits() {
@@ -445,6 +531,9 @@ bool GitHistoryModel::runDiff(const DiffRequest &request) {
         diff.note = "The worktree side reads the on-disk file; committed revisions are unchanged.";
     }
     diff.graphs = diffProjectJson(old_text, new_text);
+    // The overlay reuses these already-fetched texts; no second git fetch.
+    m_last_old_text = std::move(old_text);
+    m_last_new_text = std::move(new_text);
     m_diff = std::move(diff);
     return true;
 }
