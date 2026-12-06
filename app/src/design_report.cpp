@@ -1238,7 +1238,7 @@ std::string cssStringEscape(const std::string &text) {
     for (const char ch : text) {
         if (ch == '\\' || ch == '"')
             escaped.push_back('\\');
-        if (ch == '\n' || ch == '\r' || ch == '\t' || ch == '\f' || ch == '\v')
+        if (static_cast<unsigned char>(ch) < 0x20 || static_cast<unsigned char>(ch) == 0x7f)
             continue;
         escaped.push_back(ch);
     }

@@ -760,6 +760,28 @@ TEST_CASE("design report stylesheet exposes UI-font CSS variables", "[design_rep
     CHECK(mono_count == 1);
 }
 
+TEST_CASE("design report leads the font stack with the applied family", "[design_report]") {
+    const Fixture fixture = budgetFixture();
+    design_report::Inputs inputs = inputsFor(fixture);
+    inputs.font_family = "JetBrains Mono";
+    const std::string html = design_report::renderHtml(inputs);
+    CHECK(html.find("--font-body: \"JetBrains Mono\", -apple-system") != std::string::npos);
+    // An empty family keeps the default stack alone.
+    const std::string plain = design_report::renderHtml(inputsFor(fixture));
+    CHECK(plain.find("--font-body: -apple-system") != std::string::npos);
+}
+
+TEST_CASE("design report CSS-escapes hostile font families", "[design_report]") {
+    const Fixture fixture = budgetFixture();
+    design_report::Inputs inputs = inputsFor(fixture);
+    inputs.font_family = "Evil\" \\ Name\x01\x7f";
+    const std::string html = design_report::renderHtml(inputs);
+    // Backslash and quote escaped; control characters dropped.
+    CHECK(html.find("--font-body: \"Evil\\\" \\\\ Name\", -apple-system") != std::string::npos);
+    CHECK(html.find('\x01') == std::string::npos);
+    CHECK(html.find('\x7f') == std::string::npos);
+}
+
 TEST_CASE("design report notes a missing schematic snapshot inside the section",
           "[design_report]") {
     Fixture fixture = budgetFixture();
