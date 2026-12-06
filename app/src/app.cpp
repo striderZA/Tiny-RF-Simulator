@@ -1892,6 +1892,7 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
         inputs.active_graph = collection.graphs[collection.active].name;
     inputs.app_version = appVersion();
     inputs.generated_at = currentLocalTimestamp();
+    inputs.font_family = m_ui_font.appliedFamily();
     inputs.requirements = &m_receiver_requirements;
     inputs.evaluation = &m_rf_budget_evaluation;
     const std::optional<FlowResult> &flow = m_test_flow_widget->result();

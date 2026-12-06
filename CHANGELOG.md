@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **Design Report prints cleanly and opens with a cover band** — **File > Export Design Report...** now opens the report with a brand-colour cover block carrying the title, project, version, and export time, and paginates for Print-to-PDF: A4 with light page colours, a `Design Review Report - <project> … Page x of y` footer, and tables and figures kept whole across page breaks. The 18-column budget stage table is transposed to one metric per row so it reads on paper without horizontal scrolling, and the test-flow cells list their conditions, metrics, and checks one per line instead of semicolon runs. Numeric columns everywhere use tabular numerals, and the report's fonts follow the app's font settings.
+
 ## [0.34.1] - 2026-12-05
 
 ### Added
