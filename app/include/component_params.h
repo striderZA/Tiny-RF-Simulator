@@ -1,6 +1,7 @@
 #pragma once
 
 #include "component_type_registry.h"
+#include <filesystem>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
@@ -51,3 +52,12 @@ ParamWriteResult applyComponentParams(IComponentEngine &engine,
 // "'sparam_filepath' names a data file; idealized stages take no files". Empty when the write
 // applied or changed nothing.
 std::string paramWriteMessage(const ParamWriteResult &result);
+
+// True when |candidate| (weakly canonicalized) lies inside |root|. Shared by
+// the project-save path relativization and the load-boundary containment check.
+bool pathWithinRoot(const std::filesystem::path &root, const std::filesystem::path &candidate);
+
+// Rewrites data-file path parameters in |params|: relative paths resolve
+// against the process CWD, then project-contained absolute paths become
+// project-relative. Empty |project_dir| leaves |params| untouched.
+void relativizeSparamParams(nlohmann::json &params, const std::filesystem::path &project_dir);
