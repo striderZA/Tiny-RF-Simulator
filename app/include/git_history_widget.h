@@ -2,6 +2,7 @@
 
 #include "git_history_model.h"
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -21,7 +22,17 @@ class GitHistoryWidget {
     // Refreshes the commit list when the panel opens or the project changed.
     void requestRefresh() { m_refresh_pending = true; }
 
+    // Adopts a new project file: forwards to the model, then resets the panel
+    // (refresh, summary, picker) so a save-as, load, or close cannot leave the
+    // panel reading the previous project. Called by the app at every project
+    // change site, visible or not.
+    void setProjectPath(const std::filesystem::path &path);
+
     void draw(const char *title, bool *p_open);
+
+    // Test seam: runs one diff and rebuilds the summary, as the Summarize
+    // button does. Public so a test can drive the rebuild without clicking.
+    void runDiffIfReady();
 
     // Test seams: what the last draw() showed. The table rows are flat label
     // pairs the UI test can assert on without driving ImGui.
@@ -35,8 +46,6 @@ class GitHistoryWidget {
     bool statusIsError() const { return m_status_is_error; }
 
   private:
-    void runDiffIfReady();
-
     simulator::git_history::GitHistoryModel &m_model;
     bool m_project_dirty = false;
     std::string m_project_title;

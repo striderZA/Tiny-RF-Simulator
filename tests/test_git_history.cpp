@@ -329,6 +329,17 @@ TEST_CASE("Git history distinguishes a missing blob from unusable git", "[git_hi
     request.new_commit_index = 0;
     CHECK_FALSE(model.runDiff(request));
     CHECK(model.lastError().code == DiffError::BlobMissing);
+
+    SECTION("a project change re-proves the repository") {
+        // setProjectPath must reset m_repository_available: a stale true would
+        // let runDiff() skip the NotARepository guard, a stale false would pin
+        // the not-a-repository warning after moving back into a real repository.
+        REQUIRE(model.repositoryAvailable());
+        model.setProjectPath(tree.root / "plain.rfsim");
+        CHECK_FALSE(model.repositoryAvailable());
+        CHECK(model.commits().empty());
+        CHECK(model.diff().graphs.empty());
+    }
 }
 
 TEST_CASE("Git history reads a project in a repository subdirectory", "[git_history][query]") {

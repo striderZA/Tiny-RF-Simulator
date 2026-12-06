@@ -249,6 +249,10 @@ void GitHistoryModel::setProjectPath(const std::filesystem::path &project_path) 
     m_commits.clear();
     m_diff = HistoryDiff{};
     m_last_error = DiffErrorInfo{};
+    // A moved project must re-prove its repository: a stale true would let
+    // runDiff() skip the NotARepository guard, a stale false would pin the
+    // not-a-repository warning after moving back into a real repository.
+    m_repository_available = false;
 }
 
 bool GitHistoryModel::refreshCommits() {

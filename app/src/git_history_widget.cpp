@@ -14,12 +14,22 @@ std::string linkDetail(const simulator::git_history::LinkChange &change, bool re
            std::to_string(end.port);
 }
 
+const char *previewLabel(const std::vector<simulator::git_history::HistoryCommit> &commits,
+                         const char *worktree_label, bool use_worktree, int selected) {
+    if (use_worktree)
+        return worktree_label;
+    if (selected < 0 || selected >= static_cast<int>(commits.size()))
+        return "(choose)";
+    return commits[selected].short_sha.c_str();
+}
+
 // One commit row of the picker: short hash, subject, relative order. The pair
 // selection drives everything; no commit action exists here.
 void commitCombo(const char *label,
                  const std::vector<simulator::git_history::HistoryCommit> &commits,
                  const char *worktree_label, bool use_worktree, int &selected) {
-    if (ImGui::BeginCombo(label, nullptr, ImGuiComboFlags_HeightLargest)) {
+    if (ImGui::BeginCombo(label, previewLabel(commits, worktree_label, use_worktree, selected),
+                          ImGuiComboFlags_HeightLargest)) {
         if (ImGui::Selectable(worktree_label, use_worktree)) {
             use_worktree = true;
             selected = -1;
@@ -42,15 +52,6 @@ void commitCombo(const char *label,
     }
 }
 
-const char *previewLabel(const std::vector<simulator::git_history::HistoryCommit> &commits,
-                         const char *worktree_label, bool use_worktree, int selected) {
-    if (use_worktree)
-        return worktree_label;
-    if (selected < 0 || selected >= static_cast<int>(commits.size()))
-        return "(choose)";
-    return commits[selected].short_sha.c_str();
-}
-
 } // namespace
 
 GitHistoryWidget::GitHistoryWidget(simulator::git_history::GitHistoryModel &model)
@@ -69,11 +70,21 @@ void GitHistoryWidget::setProjectTitle(std::string title) {
         m_project_title.clear();
 }
 
-void GitHistoryWidget::draw(const char *title, bool *p_open) {
-    m_table_rows.clear();
-    m_status_line.clear();
-    m_status_is_error = false;
+void GitHistoryWidget::setProjectPath(const std::filesystem::path &path) {
+    const bool changed = path != m_model.projectPath();
+    m_model.setProjectPath(path);
+    if (changed) {
+        requestRefresh();
+        m_table_rows.clear();
+        m_status_line.clear();
+        m_status_is_error = false;
+        m_refreshed_empty_notice = false;
+        m_old_commit = -1;
+        m_new_commit = -1;
+    }
+}
 
+void GitHistoryWidget::draw(const char *title, bool *p_open) {
     if (!ImGui::Begin(title, p_open)) {
         ImGui::End();
         return;
@@ -138,53 +149,8 @@ void GitHistoryWidget::draw(const char *title, bool *p_open) {
         return;
     }
 
-    if (ImGui::Button("Summarize changes")) {
-        simulator::git_history::DiffRequest request;
-        request.old_side = m_old_worktree ? simulator::git_history::DiffSide::Worktree
-                                          : simulator::git_history::DiffSide::OldRevision;
-        request.old_commit_index = m_old_commit < 0 ? 0 : static_cast<std::size_t>(m_old_commit);
-        request.new_side = m_new_worktree ? simulator::git_history::DiffSide::Worktree
-                                          : simulator::git_history::DiffSide::NewRevision;
-        request.new_commit_index = m_new_commit < 0 ? 0 : static_cast<std::size_t>(m_new_commit);
-        if (m_model.runDiff(request)) {
-            for (const auto &graph : m_model.diff().graphs) {
-                for (const auto &added : graph.added_components)
-                    m_table_rows.push_back(
-                        {graph.name, "+ " + added.type + " " + std::to_string(added.index), ""});
-                for (const auto &removed : graph.removed_components)
-                    m_table_rows.push_back(
-                        {graph.name, "- " + removed.type + " " + std::to_string(removed.index),
-                         ""});
-                for (const auto &changed : graph.changed_components) {
-                    std::string keys;
-                    for (std::size_t k = 0; k < changed.changed_params.size(); ++k) {
-                        if (k != 0)
-                            keys += ", ";
-                        keys += changed.changed_params[k].key;
-                    }
-                    m_table_rows.push_back({graph.name, "~ " + changed.old_label,
-                                            keys.empty() ? std::string() : keys});
-                }
-                for (const auto &link : graph.added_links) {
-                    m_table_rows.push_back({graph.name, "+ Link", linkDetail(link, link.reversed)});
-                }
-                for (const auto &link : graph.removed_links) {
-                    m_table_rows.push_back({graph.name, "- Link", linkDetail(link, link.reversed)});
-                }
-            }
-            m_status_line = m_model.diff().old_label + " -> " + m_model.diff().new_label;
-            if (m_model.diff().note.empty() && m_project_dirty &&
-                (m_old_worktree || m_new_worktree)) {
-                m_status_line += " — the in-memory project is dirty; the worktree side is the "
-                                 "saved file, not your unsaved edits";
-            } else if (!m_model.diff().note.empty()) {
-                m_status_line += " — " + m_model.diff().note;
-            }
-        } else {
-            m_status_line = m_model.lastError().detail;
-            m_status_is_error = true;
-        }
-    }
+    if (ImGui::Button("Summarize changes"))
+        runDiffIfReady();
 
     if (!m_status_line.empty()) {
         ImGui::SameLine();
@@ -224,4 +190,54 @@ void GitHistoryWidget::draw(const char *title, bool *p_open) {
         }
     }
     ImGui::End();
+}
+
+// Runs one diff and rebuilds the summary rows and status line from the model.
+// The results live in members, so draw() re-renders them every frame without
+// rerunning git; only this method (and a project change) touches them.
+void GitHistoryWidget::runDiffIfReady() {
+    simulator::git_history::DiffRequest request;
+    request.old_side = m_old_worktree ? simulator::git_history::DiffSide::Worktree
+                                      : simulator::git_history::DiffSide::OldRevision;
+    request.old_commit_index = m_old_commit < 0 ? 0 : static_cast<std::size_t>(m_old_commit);
+    request.new_side = m_new_worktree ? simulator::git_history::DiffSide::Worktree
+                                      : simulator::git_history::DiffSide::NewRevision;
+    request.new_commit_index = m_new_commit < 0 ? 0 : static_cast<std::size_t>(m_new_commit);
+    if (m_model.runDiff(request)) {
+        m_table_rows.clear();
+        for (const auto &graph : m_model.diff().graphs) {
+            for (const auto &added : graph.added_components)
+                m_table_rows.push_back(
+                    {graph.name, "+ " + added.type + " " + std::to_string(added.index), ""});
+            for (const auto &removed : graph.removed_components)
+                m_table_rows.push_back(
+                    {graph.name, "- " + removed.type + " " + std::to_string(removed.index), ""});
+            for (const auto &changed : graph.changed_components) {
+                std::string keys;
+                for (std::size_t k = 0; k < changed.changed_params.size(); ++k) {
+                    if (k != 0)
+                        keys += ", ";
+                    keys += changed.changed_params[k].key;
+                }
+                m_table_rows.push_back(
+                    {graph.name, "~ " + changed.old_label, keys.empty() ? std::string() : keys});
+            }
+            for (const auto &link : graph.added_links)
+                m_table_rows.push_back({graph.name, "+ Link", linkDetail(link, link.reversed)});
+            for (const auto &link : graph.removed_links)
+                m_table_rows.push_back({graph.name, "- Link", linkDetail(link, link.reversed)});
+        }
+        m_status_line = m_model.diff().old_label + " -> " + m_model.diff().new_label;
+        if (m_model.diff().note.empty() && m_project_dirty && (m_old_worktree || m_new_worktree)) {
+            m_status_line += " — the in-memory project is dirty; the worktree side is the "
+                             "saved file, not your unsaved edits";
+        } else if (!m_model.diff().note.empty()) {
+            m_status_line += " — " + m_model.diff().note;
+        }
+        m_status_is_error = false;
+    } else {
+        m_table_rows.clear();
+        m_status_line = m_model.lastError().detail;
+        m_status_is_error = true;
+    }
 }

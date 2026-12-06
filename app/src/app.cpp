@@ -823,7 +823,7 @@ void RfSimulatorApp::newProject() {
     m_spectrum_widget->setProbeColorSlots({});
     m_current_project_path.clear();
     refreshExtensions();
-    m_git_history_model.setProjectPath({});
+    m_git_history_widget->setProjectPath({});
     m_editor_commands.markClean();
     m_editor_commands.clearHistory();
     // The reset replaced every engine, so the panel's snapshots and result refer
@@ -877,7 +877,7 @@ bool RfSimulatorApp::switchGraph(const int target) {
     // New, and refreshExtensions() re-roots discovery at the CWD.
     m_current_project_path.clear();
     refreshExtensions();
-    m_git_history_model.setProjectPath({});
+    m_git_history_widget->setProjectPath({});
 
     m_agent_host->clearCheckpoints();
     m_agent_api->noteProjectReplaced(AgentReplacementCause::SwitchedGraph);
@@ -909,7 +909,7 @@ void RfSimulatorApp::afterGraphActivation() {
     // New, and refreshExtensions() re-roots discovery at the CWD.
     m_current_project_path.clear();
     refreshExtensions();
-    m_git_history_model.setProjectPath({});
+    m_git_history_widget->setProjectPath({});
 
     m_agent_host->clearCheckpoints();
     m_agent_api->noteProjectReplaced(AgentReplacementCause::SwitchedGraph);
@@ -1702,7 +1702,7 @@ bool RfSimulatorApp::saveProject(const std::string &path) {
     }
     m_last_saved_data_files = std::move(copied_data_files);
     m_current_project_path = path;
-    m_git_history_model.setProjectPath(path);
+    m_git_history_widget->setProjectPath(path);
     m_editor_commands.markClean();
     noteRecentProject(path);
     return true;
@@ -1721,7 +1721,7 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
             // after a failure the empty project is unsaved, not "old.rfsim"
             // (issue #113). A failure that left state intact keeps the path.
             m_current_project_path.clear();
-            m_git_history_model.setProjectPath({});
+            m_git_history_widget->setProjectPath({});
             m_editor_commands.markModified();
             m_editor_commands.clearHistory();
             // Extension discovery is rooted at the project directory, so it
@@ -1747,7 +1747,7 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
     m_current_project_path = path;
     noteRecentProject(path);
     refreshExtensions();
-    m_git_history_model.setProjectPath(path);
+    m_git_history_widget->setProjectPath(path);
     m_editor_commands.markClean();
     m_editor_commands.clearHistory();
     // A load that replaced the circuit — this successful one, or a failed one
