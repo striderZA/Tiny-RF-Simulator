@@ -260,6 +260,16 @@ add_standalone_test(test_git_history_widget
     LIBS simulator::app
 )
 
+# Git overlay diff model and drawing (TRS-68).
+add_standalone_test(test_git_overlay_model
+    SOURCES test_git_overlay_model.cpp
+    LIBS simulator::app
+)
+add_standalone_test(test_git_overlay_view
+    SOURCES test_git_overlay_view.cpp
+    LIBS simulator::app
+)
+
 # Agent protocol framing and the MCP bridge (both protocol eras).
 add_standalone_test(test_agent_protocol
     SOURCES test_agent_protocol.cpp

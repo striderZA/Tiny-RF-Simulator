@@ -18,6 +18,10 @@ inline constexpr uint32_t kStatusPass = 0x40D959; // rgb(64, 217, 89)
 inline constexpr uint32_t kStatusFail = 0xFF5959; // rgb(255, 89, 89)
 inline constexpr uint32_t kStatusWarn = 0xFFC740; // rgb(255, 199, 64)
 
+// Git overlay diff (git_overlay_view.h). The moved ghost's faint grey has no
+// shared role yet; it lives here so the overlay stays the one definition.
+inline constexpr uint32_t kOverlayMovedGhost = 0xB0B8C4;
+
 // Destructive-action tokens (ui_theme.h). #FF8A80 on #3A1A1A measures 6.85:1,
 // WCAG 2.1.
 inline constexpr uint32_t kDangerFill = 0x3A1A1A;
