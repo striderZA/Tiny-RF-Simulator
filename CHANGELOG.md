@@ -1,8 +1,17 @@
 ## [Unreleased]
 
+## [0.34.2] - 2026-12-06
+
 ### Added
 
+- **Design Report opens with an executive summary and a schematic section** — the exported report now leads with an executive summary: a worst-status headline across the receiver-requirement modes and the test-flow checks, a per-mode verdict dashboard, and a table of contents linking to the requirements, budget, and flow sections. A new **Schematic** section embeds a plain overview of the graph plus one highlighted figure per budgeted mode, with the stages the mode's cascade traverses drawn in a wider accent outline and everything else dimmed. A mode whose cascade reaches no output is skipped, and a missing graph snapshot renders a not-available note instead of a figure.
+- **Design Report plots read like instrument plots** — every `svgPlot` draws each configured requirement limit as a dashed reference line labelled with its value (Gain min, Gain max, NF max, Power min/max), widening the axis so a limit is always visible. Axes use nearest 1/2/5 major ticks at the step's own decimal resolution with minor grid lines in between, the legend moved below the plot as HTML rows, a series with no finite point vanishes from drawing and legend alike, and the noise-figure series draws dashed. An off-grid limit (a 5.5 dB gain minimum) labels at its own precision instead of rounding to the tick step.
 - **Design Report prints cleanly and opens with a cover band** — **File > Export Design Report...** now opens the report with a brand-colour cover block carrying the title, project, version, and export time, and paginates for Print-to-PDF: A4 with light page colours, a `Design Review Report - <project> … Page x of y` footer, and tables and figures kept whole across page breaks. The 18-column budget stage table is transposed to one metric per row so it reads on paper without horizontal scrolling, and the test-flow cells list their conditions, metrics, and checks one per line instead of semicolon runs. Numeric columns everywhere use tabular numerals, and the report's fonts follow the app's font settings.
+- **Shared UI colour tokens** — the app's colour palette (status colours, danger tokens, the node-editor canvas chrome, per-node-kind accents, and the design report's plot series colours) moved into one shared header (`core/include/ui_tokens.h`), consumed by the theme, the status colours, the node canvas, and the report's CSS variables, so a colour used in two places now has one source.
+
+### Changed
+
+- **using-rf-sim-mcp agent skill rewritten for accuracy** — the skill now documents graph discovery and `circuit_switch_graph` (index-not-name, error cases, epoch and checkpoint effects), the `{component, port}` addressing shape, the full budget figures-of-merit list including gain ripple, the frequency-plane scalars and image series in `budget_cascade`, and the timed-call rule (120 s deadline, BUSY's two causes). Verified against the agent sources, with a blind baseline/retest confirming the graph-switch and gain-ripple gaps closed.
 
 ## [0.34.1] - 2026-12-05
 
