@@ -4,7 +4,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 // UI-free graphical overlay diff (TRS-68). Classifies the selected old
@@ -62,6 +64,13 @@ struct OverlayGraph {
     std::string name;
     std::vector<OverlayNodeState> nodes;
     std::vector<OverlayLinkState> removed_links;
+    // Old-component index -> old editor position, for drawing removed links:
+    // an endpoint whose old component is unmatched sits at that old position,
+    // and one whose partner matched attaches to the live node instead.
+    std::map<int, std::pair<float, float>> link_endpoints;
+    // "old label -> new label" for the overlay header, filled by the app from
+    // the diff request; empty when unknown.
+    std::string summary;
     // Non-empty when the overlay could not be built: the refusal reason shown
     // to the user. An empty status marks a usable overlay.
     std::string status;

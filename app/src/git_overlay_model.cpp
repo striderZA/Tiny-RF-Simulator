@@ -121,7 +121,8 @@ bool GitOverlayModel::build(const std::string &old_project_json,
         m_graph.nodes.push_back(std::move(node));
     }
 
-    // Removed links: at least one endpoint's old component is unmatched.
+    // Removed links: at least one endpoint's old component is unmatched. Each
+    // removed link's endpoints resolve to old positions for ghost drawing.
     for (const simulator::git_history::ParsedLinkData &link : old_it->links) {
         if (match.old_matched[static_cast<std::size_t>(link.from)] &&
             match.old_matched[static_cast<std::size_t>(link.to)])
@@ -130,6 +131,12 @@ bool GitOverlayModel::build(const std::string &old_project_json,
         removed.old_from = link.from;
         removed.old_to = link.to;
         m_graph.removed_links.push_back(removed);
+        for (const int endpoint : {link.from, link.to}) {
+            const simulator::git_history::ParsedComponentData &old_component =
+                old_it->components[static_cast<std::size_t>(endpoint)];
+            if (old_component.has_pos)
+                m_graph.link_endpoints[endpoint] = {old_component.pos_x, old_component.pos_y};
+        }
     }
 
     return true;
