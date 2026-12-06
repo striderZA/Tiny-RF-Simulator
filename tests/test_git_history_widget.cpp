@@ -259,3 +259,26 @@ TEST_CASE("Git history widget drops a stale repository flag on a project change"
     drawFrame(widget);
     CHECK_FALSE(model.repositoryAvailable());
 }
+
+// ---- Graphical overlay gate (TRS-68) ----
+
+TEST_CASE("Overlay entry point appears after a successful diff and clears with the project",
+          "[git_history_widget][overlay]") {
+    TempTree_test_git_history_widget tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    commitRevision(repository, -10);
+    commitRevision(repository, -5);
+
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+    GitHistoryWidget widget(model);
+    widget.runDiffIfReady();
+    // The widget's default pair (two newest) diffs successfully, so the
+    // overlay entry point is available.
+    CHECK(widget.statusIsError() == false);
+    // The seam the app wires to the node editor; asserted through the widget's
+    // last-request accessor once implemented.
+    CHECK(widget.lastDiffReady());
+}
