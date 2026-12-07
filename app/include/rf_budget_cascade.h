@@ -38,6 +38,11 @@ struct RfBudgetStageResult {
     RfBudgetSeries nf_dB;
     RfBudgetSeries oip3_dBm;
     RfBudgetSeries oip2_dBm;
+    // An antenna stage's output level IS its EIRP (isotropic-equivalent radiated power, like
+    // the engine's output tones). Non-antenna stages read NaN with reason 0. EIRP is defined
+    // only where the wave is radiated: downstream gain does not change it.
+    bool is_antenna = false;
+    RfBudgetSeries eirp_dBm;
     RfBudgetSeries cumulative_gain_dB;
     RfBudgetSeries cumulative_nf_dB;
     RfBudgetSeries cumulative_iip3_dBm; // input-referred
@@ -119,6 +124,8 @@ struct RfBudgetOutputFigures {
     RfBudgetFigureRange dr3_dB;
     RfBudgetFigureRange oip3_out_dBm;
     RfBudgetFigureRange p1db_out_dBm;
+    // EIRP over the in-band points when the path's last stage is an antenna; absent otherwise.
+    RfBudgetFigureRange eirp_dBm;
     // Flatness: the peak-to-peak of the last stage's cumulative gain over the in-band points
     // (max - min). Absent when fewer than two in-band points carry a value.
     std::optional<double> gain_ripple_dB;

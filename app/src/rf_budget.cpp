@@ -135,6 +135,7 @@ const std::vector<RfBudgetStageType> &rfBudgetStageTypes() {
         {"digital_step_attenuator", 1, 1},
         {"mixer", 1, 1},
         {"adc", 1, 1},
+        {"antenna", 1, 1},
     };
     return types;
 }

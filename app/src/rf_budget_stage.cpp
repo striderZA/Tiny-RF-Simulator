@@ -2,6 +2,7 @@
 
 #include "adc_engine.h"
 #include "amplifier_engine.h"
+#include "antenna_engine.h"
 #include "component_library.h"
 #include "component_registry.h"
 #include "component_type_registry.h"
@@ -229,6 +230,7 @@ struct RfBudgetStageEvaluator::CacheEntry {
     AmplifierEngine *amplifier = nullptr;
     MixerEngine *mixer_engine = nullptr;
     AdcEngine *adc_engine = nullptr;
+    AntennaEngine *antenna_engine = nullptr;
     MixerSettings mixer;
     bool is_mixer = false;
     std::uint16_t stage_reason = 0;
@@ -339,6 +341,7 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
         entry->amplifier->setEnableNonlinear(false);
     }
     entry->adc_engine = dynamic_cast<AdcEngine *>(engine);
+    entry->antenna_engine = dynamic_cast<AntennaEngine *>(engine);
     return entry;
 }
 
@@ -456,6 +459,8 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
 
     // OIP2 and OIP3 come from the amplifier's own intercept chains; passives are linear by
     // contract. Both intercepts share the same linearity reason.
+    if (entry->antenna_engine)
+        response.is_antenna = true;
     if (entry->amplifier && entry->nonlinear) {
         response.oip3_dBm.values.resize(point_count);
         response.oip3_dBm.reasons.resize(point_count);
