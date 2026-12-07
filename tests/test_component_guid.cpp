@@ -106,3 +106,23 @@ TEST_CASE("fallbackFor() derives a distinct stable string from the ids", "[compo
     CHECK(simulator::component_guid::fallbackFor(100, 10001) !=
           simulator::component_guid::fallbackFor(100, 10002));
 }
+
+TEST_CASE("undo of a component deletion restores its GUID", "[component_guid][undo]") {
+    CircuitRuntime runtime;
+    GraphEditorActions actions(runtime);
+    EditorCommands commands(runtime, actions);
+    auto *component = commands.createComponent(descriptor("generator").create);
+    REQUIRE(component != nullptr);
+    const GraphNode *node = findNode(runtime, component->graphNodeId());
+    REQUIRE(node != nullptr);
+    const std::string created_guid = node->guid;
+    CHECK_FALSE(created_guid.empty());
+
+    REQUIRE(commands.removeComponent(component->graphNodeId()));
+    REQUIRE(runtime.components().size() == 0);
+    REQUIRE(commands.undo());
+    REQUIRE(runtime.components().size() == 1);
+    const GraphNode *restored = findNode(runtime, component->graphNodeId());
+    REQUIRE(restored != nullptr);
+    CHECK(restored->guid == created_guid);
+}
