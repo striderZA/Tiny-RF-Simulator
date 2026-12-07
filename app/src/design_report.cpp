@@ -429,6 +429,7 @@ void appendFiguresTable(std::ostringstream &out, const RfBudgetCascade &cascade,
         {"DR3", "dB", &figures.dr3_dB},
         {"OIP3 out", "dBm", &figures.oip3_out_dBm},
         {"P1dB out", "dBm", &figures.p1db_out_dBm},
+        {"EIRP", "dBm", &figures.eirp_dBm},
     };
     out << "<table class=\"figures\">\n";
     appendTableHead(out, {"Figure of merit", "Minimum", "Maximum"});
@@ -1608,6 +1609,7 @@ std::string renderCsv(const Inputs &inputs) {
                 row("DR3", "dB", figures.dr3_dB);
                 row("OIP3 out", "dBm", figures.oip3_out_dBm);
                 row("P1dB out", "dBm", figures.p1db_out_dBm);
+                row("EIRP", "dBm", figures.eirp_dBm);
             }
         }
     }

@@ -1215,7 +1215,7 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
                                      double band_stop_Hz) {
     m_item_rects.band_summary_top_y = ImGui::GetCursorScreenPos().y;
     if (ImGui::BeginTable(
-            "budget_band_summary", 13,
+            "budget_band_summary", 14,
             ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
                 ImGuiTableFlags_ScrollX | ImGuiTableFlags_NoSavedSettings,
             ImVec2(0.0f, scrollTableHeight(static_cast<int>(cascade.stages.size()))))) {
@@ -1232,6 +1232,7 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
         ImGui::TableSetupColumn("SFDR (dB)");
         ImGui::TableSetupColumn("DR3 (dB)");
         ImGui::TableSetupColumn("P1dB out (dBm)");
+        ImGui::TableSetupColumn("EIRP (dBm)");
         ImGui::TableHeadersRow();
         for (const RfBudgetStageResult &stage : cascade.stages) {
             ImGui::TableNextRow();
@@ -1279,6 +1280,12 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
             ImGui::TableNextColumn();
             drawSeriesRangeCell(stage.p1db_out_dBm, evaluation.reasons, cascade.frequencies_Hz,
                                 band_start_Hz, band_stop_Hz);
+            ImGui::TableNextColumn();
+            if (stage.is_antenna)
+                drawSeriesRangeCell(stage.eirp_dBm, evaluation.reasons, cascade.frequencies_Hz,
+                                    band_start_Hz, band_stop_Hz);
+            else
+                ImGui::TextDisabled("-");
         }
         ImGui::EndTable();
         // Flatness is the output's cumulative-gain peak-to-peak over the mode's band.
@@ -1307,7 +1314,7 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
     ImGui::Text("%.6g Hz", cascade.frequencies_Hz[static_cast<std::size_t>(m_cascade_point)]);
 
     const std::size_t point = static_cast<std::size_t>(m_cascade_point);
-    if (ImGui::BeginTable("budget_cascade", 16,
+    if (ImGui::BeginTable("budget_cascade", 17,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_NoSavedSettings)) {
@@ -1327,6 +1334,7 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
         ImGui::TableSetupColumn("SFDR (dB)");
         ImGui::TableSetupColumn("DR3 (dB)");
         ImGui::TableSetupColumn("P1dB out (dBm)");
+        ImGui::TableSetupColumn("EIRP (dBm)");
         ImGui::TableHeadersRow();
         for (const RfBudgetStageResult &stage : cascade.stages) {
             ImGui::TableNextRow();
@@ -1369,6 +1377,11 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
             drawSeriesCell(stage.dr3_dB, point, evaluation.reasons);
             ImGui::TableNextColumn();
             drawSeriesCell(stage.p1db_out_dBm, point, evaluation.reasons);
+            ImGui::TableNextColumn();
+            if (stage.is_antenna)
+                drawSeriesCell(stage.eirp_dBm, point, evaluation.reasons);
+            else
+                ImGui::TextDisabled("-");
         }
         ImGui::EndTable();
     }
