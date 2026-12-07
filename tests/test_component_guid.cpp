@@ -78,6 +78,10 @@ TEST_CASE("generate() emits distinct canonical 8-4-4-4-12 lowercase hex GUIDs",
                 REQUIRE(hex.find(guid[pos]) != std::string::npos);
         }
         REQUIRE(seen.insert(guid).second); // all distinct
+        // RFC 4122 version 4 (first digit of the third group, position 14)
+        // and variant 10xx (first digit of the fourth group, position 19).
+        CHECK(guid[14] == '4');
+        CHECK(std::string("89ab").find(guid[19]) != std::string::npos);
     }
 }
 

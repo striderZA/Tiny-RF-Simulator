@@ -30,11 +30,11 @@ inline std::string generate() {
 
     const std::uint64_t a = next();
     std::uint64_t b = next();
-    // Version 4 nibble is the first hex digit of the third group
-    // (position 14): bits 48-51 of b. Variant 10xx is the first hex digit of
-    // the fourth group (position 19): bits 44-47 of b, pattern 10xx.
-    b = (b & ~0x0000F00000000000ULL) | 0x0000400000000000ULL;
-    b = (b | 0x0000080000000000ULL) & ~0x0000040000000000ULL;
+    // Version 4 nibble is the first hex digit of the third group (position
+    // 14): bits 63-60 of b. Variant 10xx is the first hex digit of the fourth
+    // group (position 19): bits 47-44 of b, pattern 10xx.
+    b = (b & ~0xF000000000000000ULL) | 0x4000000000000000ULL;
+    b = (b | 0x0000800000000000ULL) & ~0x0000400000000000ULL;
 
     static const char *hex = "0123456789abcdef";
     std::string out;
