@@ -2,7 +2,7 @@
 
 The RF Budget predicts what a receiver chain will do before you wire it. Open it from **View > RF Budget**. The View item toggles the dockable panel, its visibility persists between runs, and the panel opens in the [Utility Space](utility-views.md) group beside the main window.
 
-You describe the chain as a horizontal signal flow — the budget input on the left, one compact block per stage (Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), Digital Step Attenuator, or Mixer), the outputs on the right — give one or more [requirement modes](receiver-requirements.md) a budget record, and the budget predicts each mode's gain, noise figure, output power, IIP3, SNR, and out-of-band suppression at every output, with a verdict per output. It also reports the receiver figures of merit — MDS, noise floor, SFDR, DR2, DR3, output IP3, and output P1dB — on the same grid.
+You describe the chain as a horizontal signal flow — the budget input on the left, one compact block per stage (Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), Digital Step Attenuator, Mixer, or ADC), the outputs on the right — give one or more [requirement modes](receiver-requirements.md) a budget record, and the budget predicts each mode's gain, noise figure, output power, IIP3, SNR, and out-of-band suppression at every output, with a verdict per output. It also reports the receiver figures of merit — MDS, noise floor, SFDR, DR2, DR3, output IP3, and output P1dB — on the same grid.
 
 A budget **Pass** is a prediction, not a verification: the budget evaluates the component models without touching the live circuit. Confirm on the real circuit with the [Network Analyzer](network-analyzer.md) or a [power](power-meter.md) reading.
 
@@ -11,11 +11,12 @@ A budget **Pass** is a prediction, not a verification: the budget evaluates the 
 The **Signal chain** strip reads like the wiring it describes: a **Budget input** block on the left, one block per stage flowing left to right in chain order, and an **Outputs** block closing the strip on the right. When the dock is narrower than the chain, the strip scrolls horizontally instead of reflowing, so the left-to-right reading survives any dock width.
 
 - **Add Stage** appends a block, named `Stage 1`, `Stage 2`, and so on. The first stage is fed from the **Budget input** automatically.
-- Each block's **Type** list offers **Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), Digital Step Attenuator, Mixer**.
+- Each block's **Type** list offers **Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), Digital Step Attenuator, Mixer, ADC**.
 - **Source** picks **Idealized** or **Library**. An idealized stage edits its numbers through the **Params...** editor — each field starts at its default and an **Override** button sets it. A library stage instead picks a part from the [Component Library](component-library.md).
 - Each input port has its own feed combo right in the block: **Unfed** (drawn as a warning, since an unfed stage never reaches the cascade), the **Budget input**, or another stage's output. A splitter feeds all of its outputs; a switch follows its active throw.
 - **Rename...** and **Remove** act on the block. **Remove** asks first, and removing a stage unfeds whatever it drove.
 - A block's plane label reads **RF** before the first mixer, then **IF1**, **IF2**, and so on; a mixer block shows **RF -> IF1** and a one-line summary of its LO, sideband, IRR, and IIP3.
+- An **ADC** stage is flat: gain 0 dB and its own internal noise figure at every frequency — the configured noise spectral density plus the quantization noise (from **Full Scale** and **Resolution**/**ENOB**) plus the aperture-jitter noise at that frequency (from **Full Scale** and **Aperture Jitter**). Its SNR limit `6.02·ENOB + 1.76 dB` applies to a full-scale tone, so a smaller signal degrades further. Nyquist aliasing is not modelled: the stage keeps the plane's frequencies, and the live ADC component's aliased, decimated output can differ from the prediction.
 
 The budget needs one stage fed from the budget input, every stage reachable from it, and no loops. Up to 32 stages fit.
 

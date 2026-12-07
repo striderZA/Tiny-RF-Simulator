@@ -668,3 +668,17 @@ TEST_CASE("budget_get summarises figures of merit per output", "[agent_budget][f
     CHECK(asNumber(stage.at("dr2_db").at("values").at(0)) == Approx(dr2).margin(1e-3));
     CHECK(asNumber(stage.at("p1db_out_dbm").at("values").at(0)) == Approx(p1db_out).margin(1e-3));
 }
+
+TEST_CASE("budget_edit accepts an ADC stage", "[agent_budget]") {
+    ApiFixture fixture;
+    fixture.host.requirements = twoModeSet();
+    RfBudget budget = stageBudget();
+    budget.stages[0].type = "adc";
+    budget.stages[0].params = {{"nsd_dBm_per_Hz", -155.0}};
+
+    const auto accepted = fixture.call(
+        "budget_edit", {{"epoch", fixture.api.epoch()}, {"budget", rfBudgetToJson(budget)}});
+    REQUIRE_FALSE(accepted.is_error);
+    REQUIRE(fixture.host.rf_budget.has_value());
+    CHECK(*fixture.host.rf_budget == budget);
+}

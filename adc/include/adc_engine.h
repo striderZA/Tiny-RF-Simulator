@@ -142,6 +142,21 @@ class AdcEngine : public ComponentEngineBase {
     double jitterLimitedSnr_dB(double input_Hz) const {
         return apertureJitterSnr_dB(input_Hz, m_aperture_jitter_fs * 1e-15);
     }
+    // Ideal quantization noise density over the real Nyquist band Fs/2: the full-scale sine
+    // power reduced by 6.02*ENOB + 1.76 dB, spread across Fs/2. 0 when quantization is off.
+    // Shared by update() and the RF budget's ADC stage; do not re-derive the formula.
+    double quantizationNoiseNsd_W_per_Hz() const {
+        const double effective_bits = effectiveBits();
+        if (!(effective_bits > 0.0))
+            return 0.0;
+        const double fs_power_W = 0.001 * dbToLinear(m_full_scale_dBm);
+        return fs_power_W * dbToLinear(-(6.02 * effective_bits + 1.76)) / (m_fs_Hz / 2.0);
+    }
+    // Aperture-jitter noise density over the real Nyquist band Fs/2 for a total jitter noise
+    // power `jitter_noise_W` (0 when quantization is not limited by jitter).
+    double jitterNoiseNsd_W_per_Hz(double jitter_noise_W) const {
+        return jitter_noise_W / (m_fs_Hz / 2.0);
+    }
     // True when the last update clamped an input tone above full scale.
     bool clipped() const { return m_last_clipped; }
     // Strongest input tone before clamping, and its full-scale backoff; NaN when no tone.
