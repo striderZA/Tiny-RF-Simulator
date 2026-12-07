@@ -628,8 +628,9 @@ void InspectorPanel::drawAntennaProperties(AntennaEngine &engine, int index) {
         m_param_edited = true;
     }
 
-    // Display-only reference distance for the boresight power-density readout (TRS-71 §3):
-    // it never touches the Spectrum, so the field is not dirty, not undo, not project-dirty.
+    // Reference distance for the boresight power-density readout (TRS-71 §3). It is
+    // serialized project data: the edit dirties and records like any other param; it
+    // never touches the Spectrum.
     double ref_m = engine.referenceDistance_m();
     if (utils::inputDouble("S_boresight at R (m)", ref_m, 1, 10, "%.1f", 0.1, 1e9)) {
         engine.setReferenceDistance_m(ref_m);

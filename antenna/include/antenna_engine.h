@@ -48,8 +48,9 @@ class AntennaEngine : public ComponentEngineBase {
     // not conducted watts — the wording travels with the pin so a reader never mistakes it.
     static constexpr std::string_view kOutputPinLabel = "radiated (isotropic-equiv.)";
 
-    // Reference distance for the boresight power-density readout. Display-only (it never
-    // touches the Spectrum); serialized with the component so it round-trips. Default 100 m.
+    // Reference distance for the boresight power-density readout. Serialized with the
+    // component so it round-trips (an edit dirties and records like any other param);
+    // it never touches the Spectrum. Default 100 m.
     void setReferenceDistance_m(double r_m);
     double referenceDistance_m() const { return m_reference_distance_m; }
 
