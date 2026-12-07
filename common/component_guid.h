@@ -7,6 +7,7 @@
 //
 // Header-only and UI-free (simulator::common).
 
+#include <atomic>
 #include <cstdint>
 #include <random>
 #include <string>
@@ -16,10 +17,14 @@ namespace simulator::component_guid {
 // A random 128-bit GUID in the canonical lowercase hyphenated
 // 8-4-4-4-12 hex shape, with the RFC 4122 version-4 and variant bits set.
 inline std::string generate() {
-    // Reseed from the random device and mix with splitmix64 so two calls in
-    // the same microsecond cannot collide predictably.
-    static std::random_device device;
-    std::uint64_t s = (static_cast<std::uint64_t>(device()) << 32) | device();
+    // One thread-safe, function-local generator seeded once; MinGW's
+    // libstdc++ random_device can crash under repeated or concurrent use, so
+    // it is never called per invocation. A per-call counter mixed into the
+    // splitmix64 state keeps two calls in the same tick from colliding.
+    static std::mt19937_64 rng{std::random_device{}()};
+    static std::atomic<std::uint64_t> counter{0};
+    std::uint64_t s =
+        rng() ^ (counter.fetch_add(1, std::memory_order_relaxed) * 0x9E3779B97F4A7C15ULL);
     const auto next = [&s]() {
         s += 0x9E3779B97F4A7C15ULL;
         std::uint64_t z = s;

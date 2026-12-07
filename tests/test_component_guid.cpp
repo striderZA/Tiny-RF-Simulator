@@ -113,16 +113,19 @@ TEST_CASE("undo of a component deletion restores its GUID", "[component_guid][un
     EditorCommands commands(runtime, actions);
     auto *component = commands.createComponent(descriptor("generator").create);
     REQUIRE(component != nullptr);
-    const GraphNode *node = findNode(runtime, component->graphNodeId());
+    // Capture the node id before the removal: removeComponent destroys the
+    // engine, so the pointer dangles afterwards.
+    const int node_id = component->graphNodeId();
+    const GraphNode *node = findNode(runtime, node_id);
     REQUIRE(node != nullptr);
     const std::string created_guid = node->guid;
     CHECK_FALSE(created_guid.empty());
 
-    REQUIRE(commands.removeComponent(component->graphNodeId()));
+    REQUIRE(commands.removeComponent(node_id));
     REQUIRE(runtime.components().size() == 0);
     REQUIRE(commands.undo());
     REQUIRE(runtime.components().size() == 1);
-    const GraphNode *restored = findNode(runtime, component->graphNodeId());
+    const GraphNode *restored = findNode(runtime, node_id);
     REQUIRE(restored != nullptr);
     CHECK(restored->guid == created_guid);
 }
