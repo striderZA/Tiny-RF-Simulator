@@ -128,6 +128,7 @@ const std::vector<RfBudgetStageType> &rfBudgetStageTypes() {
         {"coax", 1, 1},           {"equalizer", 1, 1},           {"splitter", 1, 2},
         {"rf_switch_spdt", 1, 2}, {"rf_switch_spdt_2to1", 2, 1}, {"digital_step_attenuator", 1, 1},
         {"mixer", 1, 1},
+        {"adc", 1, 1},
     };
     return types;
 }
