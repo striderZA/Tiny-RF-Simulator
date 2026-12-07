@@ -366,12 +366,22 @@ TEST_CASE("the -100 dB floor blanks a readout, not the running path", "[rf_budge
     // A 110 dB pad takes the chain below the floor; a 20 dB amplifier after it brings it back.
     const RfBudgetStageResponse pad =
         responseOf("PAD", flat(points, -110.0), flat(points, 110.0), flat(points, kInf));
+    // An antenna while the chain is still below the floor: its EIRP follows its level down.
+    RfBudgetStageResponse antenna_low =
+        responseOf("ANT LOW", flat(points, 5.0), flat(points, 0.0), flat(points, kInf));
+    antenna_low.is_antenna = true;
     const RfBudgetStageResponse amp =
         responseOf("AMP", flat(points, 20.0), flat(points, 2.0), flat(points, 30.0));
+    // An antenna after the amplifier: its EIRP is its level, finite again above the floor.
+    RfBudgetStageResponse antenna =
+        responseOf("ANT", flat(points, 25.0), flat(points, 0.0), flat(points, kInf));
+    antenna.is_antenna = true;
 
-    auto stages = cascadeRfBudgetPath({{&pad, 0, 0}, {&amp, 0, 0}}, -30.0, "Band 1", reasons);
+    auto stages =
+        cascadeRfBudgetPath({{&pad, 0, 0}, {&antenna_low, 0, 0}, {&amp, 0, 0}, {&antenna, 0, 0}},
+                            -30.0, "Band 1", reasons);
     floorRfBudgetReadouts(stages, reasons);
-    REQUIRE(stages.size() == 2);
+    REQUIRE(stages.size() == 4);
 
     for (std::size_t i = 0; i < points; ++i) {
         CHECK(std::isnan(stages[0].cumulative_gain_dB.values[i]));
@@ -381,10 +391,26 @@ TEST_CASE("the -100 dB floor blanks a readout, not the running path", "[rf_budge
         CHECK(std::isnan(stages[0].level_dBm.values[i]));
         CHECK(std::isnan(stages[0].p1db_headroom_dB.values[i]));
         CHECK(stages[0].level_dBm.reasons[i] == stages[0].cumulative_gain_dB.reasons[i]);
+        // A non-antenna stage has no EIRP value to blank: NaN with reason 0.
+        CHECK(std::isnan(stages[0].eirp_dBm.values[i]));
+        CHECK(stages[0].eirp_dBm.reasons[i] == 0);
 
-        CHECK(stages[1].cumulative_gain_dB.values[i] == Approx(-90.0).margin(kMargin));
-        CHECK(stages[1].cumulative_gain_dB.reasons[i] == 0);
-        CHECK(stages[1].level_dBm.values[i] == Approx(-120.0).margin(kMargin));
+        // The antenna below the floor: its EIRP is blanked with its level's reason.
+        CHECK(stages[1].is_antenna);
+        CHECK(std::isnan(stages[1].level_dBm.values[i]));
+        CHECK(std::isnan(stages[1].eirp_dBm.values[i]));
+        CHECK(stages[1].eirp_dBm.reasons[i] == stages[1].level_dBm.reasons[i]);
+        CHECK(reasons.at(stages[1].eirp_dBm.reasons[i]).find("below -100 dB") != std::string::npos);
+
+        CHECK(stages[2].cumulative_gain_dB.values[i] == Approx(-85.0).margin(kMargin));
+        CHECK(stages[2].cumulative_gain_dB.reasons[i] == 0);
+        CHECK(stages[2].level_dBm.values[i] == Approx(-115.0).margin(kMargin));
+
+        // The antenna above the floor: its EIRP is its level, finite and unblanked.
+        CHECK(stages[3].is_antenna);
+        CHECK(stages[3].level_dBm.values[i] == Approx(-90.0).margin(kMargin));
+        CHECK(stages[3].eirp_dBm.values[i] == Approx(-90.0).margin(kMargin));
+        CHECK(stages[3].eirp_dBm.reasons[i] == stages[3].level_dBm.reasons[i]);
     }
 }
 
