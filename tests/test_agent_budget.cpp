@@ -682,3 +682,30 @@ TEST_CASE("budget_edit accepts an ADC stage", "[agent_budget]") {
     REQUIRE(fixture.host.rf_budget.has_value());
     CHECK(*fixture.host.rf_budget == budget);
 }
+
+TEST_CASE("budget_get reports EIRP for a budget ending in an antenna", "[agent_budget][antenna]") {
+    ApiFixture fixture;
+    fixture.host.requirements = twoModeSet();
+    RfBudget budget = stageBudget();
+    // The 14 dB amplifier becomes the TX chain into a 13 dBi antenna.
+    budget.stages.push_back(idealStage(
+        "ANT", "antenna", {{"gain_dBi", 13.0}, {"feed_loss_dB", 1.0}}, {fromStage("LNA")}));
+    budget.outputs[0] = RfBudgetOutput{"TX", "ANT", 0};
+    budget.stages[0].params["gain_dB"] = 10.0;
+    fixture.host.rf_budget = budget;
+
+    const auto result = fixture.call("budget_get");
+    REQUIRE_FALSE(result.is_error);
+    const auto &figures = result.structured.at("modes").at(0).at("outputs").at(0).at("figures");
+    // Input -30 dBm + 10 dB amp + (13 dBi - 1 dB feed) = -8 dBm EIRP.
+    CHECK(asNumber(figures.at("eirp_dbm").at("min")) == Approx(-8.0).margin(1e-3));
+    CHECK(asNumber(figures.at("eirp_dbm").at("max")) == Approx(-8.0).margin(1e-3));
+
+    const auto cascade =
+        fixture.call("budget_cascade", {{"mode_id", 1}, {"output", "TX"}, {"count", 1}});
+    REQUIRE_FALSE(cascade.is_error);
+    const auto &ant = cascade.structured.at("stages").at(1);
+    CHECK(ant.at("is_antenna").get<bool>() == true);
+    CHECK(asNumber(ant.at("eirp_dbm").at("values").at(0)) == Approx(-8.0).margin(1e-3));
+    CHECK(cascade.structured.at("stages").at(0).at("is_antenna").get<bool>() == false);
+}

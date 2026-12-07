@@ -529,7 +529,7 @@ TEST_CASE("budget equality compares numbers by value, not by JSON type", "[rf_bu
 
 TEST_CASE("stage type table matches the engines", "[rf_budget][model]") {
     const auto &types = rfBudgetStageTypes();
-    CHECK(types.size() == 11);
+    CHECK(types.size() == 12);
     CircuitRuntime runtime;
     for (const auto &entry : types) {
         INFO(entry.type);
