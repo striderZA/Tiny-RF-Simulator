@@ -1,5 +1,6 @@
 #include "adc_engine.h"
 #include "amplifier_engine.h"
+#include "antenna_engine.h"
 #include "attenuator_engine.h"
 #include "circuit_runtime.h"
 #include "pfb_channelizer_engine.h"
@@ -252,4 +253,39 @@ TEST_CASE("CircuitRuntime same-batch replacement with a same-value upstream edit
 
     REQUIRE(attenuator->node().outputs[0].tones.size() == 1);
     CHECK(attenuator->node().outputs[0].tones[0].freq_Hz == Catch::Approx(200e6));
+}
+
+// TRS-74: the antenna's TX and RX links coexist on one node. A link into the
+// antenna's input marks it TX (a generator feeds the conducted chain); a link
+// out of its output marks it RX (the antenna feeds a receiver chain). The
+// graphLinkAllowed() policy polices neither direction: both are ordinary links.
+TEST_CASE("CircuitRuntime lets TX and RX antenna links coexist on one node",
+          "[circuit_runtime][antenna]") {
+    CircuitRuntime runtime;
+    auto *generator = static_cast<SignalGeneratorEngine *>(
+        runtime.createComponent(createEngine<SignalGeneratorEngine>));
+    auto *antenna =
+        static_cast<AntennaEngine *>(runtime.createComponent(createEngine<AntennaEngine>));
+    auto *amplifier =
+        static_cast<AmplifierEngine *>(runtime.createComponent(createEngine<AmplifierEngine>));
+    REQUIRE(generator);
+    REQUIRE(antenna);
+    REQUIRE(amplifier);
+    generator->addTone(100e6, -10.0);
+    antenna->setGain_dBi(12.0);
+    antenna->setFeedLoss_dB(2.0);
+    amplifier->setGain_dB(6.0);
+
+    // TX: generator output into the antenna's input.
+    REQUIRE(runtime.connect(generator->outputPinId(), antenna->inputPinId()).has_value());
+    // RX: the antenna's output into the receiver chain.
+    REQUIRE(runtime.connect(antenna->outputPinId(), amplifier->inputPinId()).has_value());
+
+    // The chain inside the loop: generator -> antenna -> amplifier.
+    REQUIRE(amplifier->node().inputs[0] == &antenna->node().outputs[0]);
+    runtime.update(0.0);
+    REQUIRE(amplifier->node().outputs[0].tones.size() == 1);
+    CHECK(amplifier->node().outputs[0].tones[0].power_dBm ==
+          Catch::Approx(-10.0 + antenna->effectiveGain_dB() + amplifier->gain_dB()));
+    CHECK(amplifier->node().outputs[0].tones[0].freq_Hz == Catch::Approx(100e6));
 }
