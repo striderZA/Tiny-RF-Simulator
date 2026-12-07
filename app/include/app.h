@@ -552,10 +552,12 @@ class RfSimulatorApp {
     // Side-by-side toggle: the old revision draws in its own pane instead of
     // over the canvas. View state, like the overlay itself.
     bool m_git_overlay_side_by_side = false;
-    // Rebuild triggers: the runtime epoch (circuit changed) and the widget's
-    // diff serial (a new Summarize). Cleared when the toggle flips on.
+    // Rebuild triggers: the runtime epoch (engines replaced), the widget's
+    // diff serial (a new Summarize), and the project revision (an ordinary
+    // component or link edit). Cleared when the toggle flips on.
     std::uint64_t m_git_overlay_epoch = 0;
     int m_git_overlay_diff_serial = 0;
+    std::uint64_t m_git_overlay_revision = 0;
     simulator::git_overlay::GitOverlayModel m_git_overlay_model;
     simulator::git_overlay::OverlayGraph m_git_overlay;
     std::string m_git_overlay_summary;

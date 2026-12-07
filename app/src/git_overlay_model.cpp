@@ -135,10 +135,22 @@ bool GitOverlayModel::build(const std::string &old_project_json,
         const auto to_it = match.pairs.find(link.to);
         if (from_it == match.pairs.end() || to_it == match.pairs.end())
             return false;
-        for (const OverlayLiveLink &live_link : live_links)
-            if (live_link.from == from_it->second && live_link.from_port == link.from_port &&
-                live_link.to == to_it->second && live_link.to_port == link.to_port)
+        // The parser canonicalizes the old link (smaller component index holds
+        // `from`); the live file can store either direction, so canonicalize
+        // the live side the same way before comparing. Ports follow their own
+        // endpoints: a reversed comparison swaps the port pairs too.
+        for (const OverlayLiveLink &live_link : live_links) {
+            const bool same_direction =
+                live_link.from == from_it->second && live_link.to == to_it->second;
+            const bool reversed_direction =
+                live_link.from == to_it->second && live_link.to == from_it->second;
+            const bool forward = same_direction && live_link.from_port == link.from_port &&
+                                 live_link.to_port == link.to_port;
+            const bool reversed = reversed_direction && live_link.from_port == link.to_port &&
+                                  live_link.to_port == link.from_port;
+            if (forward || reversed)
                 return true;
+        }
         return false;
     };
     // Every old link, canonicalized like the parser (the smaller component

@@ -255,6 +255,57 @@ TEST_CASE("GitOverlayModel reports removed links after matching remaps endpoints
     CHECK(model.graph().removed_links[0].old_to == 1);
 }
 
+TEST_CASE("GitOverlayModel survives a stored link written with the larger index as from",
+          "[git_overlay][model]") {
+    // The file format allows either direction: the same wiring stored reversed
+    // (from: 1 -> to: 0) is the parser's canonicalized 0 -> 1, and the live
+    // graph stores the forward 0 -> 1 link.
+    const std::string old_text = R"({
+  "components": [
+    {"type": "SignalGenerator", "params": {"amplitude": -10.0}},
+    {"type": "Amplifier", "params": {"gain_db": 12.0}}
+  ],
+  "links": [{"from": 1, "from_port": 0, "to": 0, "to_port": 0}]
+})";
+    // Live wiring: Generator(5) -> Amplifier(6). The stored direction (which
+    // endpoint is "from" in the live file) must not matter: both directions
+    // carry the same wiring.
+    std::vector<OverlayLiveComponent> live_pair;
+    OverlayLiveComponent gen;
+    gen.node_id = 5;
+    gen.type = "SignalGenerator";
+    gen.params = {{"amplitude", -10.0}, {"frequency", 1000000000.0}};
+    gen.has_pos = true;
+    gen.x = 0.0f;
+    gen.y = 0.0f;
+    live_pair.push_back(gen);
+    OverlayLiveComponent amp;
+    amp.node_id = 6;
+    amp.type = "Amplifier";
+    amp.params = {{"gain_db", 12.0}};
+    amp.has_pos = true;
+    amp.x = 200.0f;
+    amp.y = 0.0f;
+    live_pair.push_back(amp);
+
+    OverlayLiveLink forward;
+    forward.from = 0;
+    forward.from_port = 0;
+    forward.to = 1;
+    forward.to_port = 0;
+    OverlayLiveLink reversed_live;
+    reversed_live.from = 1;
+    reversed_live.from_port = 0;
+    reversed_live.to = 0;
+    reversed_live.to_port = 0;
+
+    for (const OverlayLiveLink &wiring : {forward, reversed_live}) {
+        GitOverlayModel model;
+        REQUIRE(model.build(old_text, live_pair, "Main", {wiring}));
+        CHECK(model.graph().removed_links.empty());
+    }
+}
+
 TEST_CASE("GitOverlayModel refuses malformed or missing old revisions", "[git_overlay][model]") {
     GitOverlayModel model;
     CHECK_FALSE(model.build("not json", liveChain(), "Main"));

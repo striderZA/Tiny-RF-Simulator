@@ -3477,13 +3477,18 @@ void RfSimulatorApp::draw_ui() {
         m_git_history_widget->draw("Git History", &m_show_git_history, &m_show_git_overlay,
                                    &m_git_overlay_side_by_side);
         // Rebuild when a new diff arrived, the circuit changed, or the toggle
-        // just turned on while no overlay exists yet.
+        // just turned on while no overlay exists yet. The project revision
+        // advances on ordinary component/link edits, which do not bump the
+        // runtime epoch.
         const int serial = m_git_history_widget->diffSerial();
         const std::uint64_t epoch = m_circuit_runtime.epoch();
+        const std::uint64_t revision = projectRevision();
         if (m_show_git_overlay &&
-            (m_git_overlay_diff_serial != serial || m_git_overlay_epoch != epoch)) {
+            (m_git_overlay_diff_serial != serial || m_git_overlay_epoch != epoch ||
+             m_git_overlay_revision != revision)) {
             m_git_overlay_diff_serial = serial;
             m_git_overlay_epoch = epoch;
+            m_git_overlay_revision = revision;
             rebuildGitOverlay();
         }
     }
