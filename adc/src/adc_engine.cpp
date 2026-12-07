@@ -199,14 +199,8 @@ void AdcEngine::update(double /*dt*/) {
     const double real_input_noise_scale = real_input ? 0.5 : 1.0;
     // Ideal quantization noise: total noise power over the real Nyquist band Fs/2 is the
     // full-scale sine power reduced by 6.02*ENOB + 1.76 dB.
-    double quantization_nsd_W_per_Hz = 0.0;
-    const double effective_bits = effectiveBits();
-    if (effective_bits > 0.0) {
-        const double fs_power_W = 0.001 * dbToLinear(m_full_scale_dBm);
-        quantization_nsd_W_per_Hz =
-            fs_power_W * dbToLinear(-(6.02 * effective_bits + 1.76)) / (m_fs_Hz / 2.0);
-    }
-    const double jitter_nsd_W_per_Hz = jitter_noise_W / (m_fs_Hz / 2.0);
+    const double quantization_nsd_W_per_Hz = quantizationNoiseNsd_W_per_Hz();
+    const double jitter_nsd_W_per_Hz = jitterNoiseNsd_W_per_Hz(jitter_noise_W);
     // The sampler quantizes a real voltage and its aperture error is a real mechanism, so
     // their one-sided density is halved into each complex output bin regardless of the
     // input domain. Only input-referred noise and the configured NSD follow the domain.

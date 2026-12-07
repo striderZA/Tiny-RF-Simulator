@@ -1704,3 +1704,47 @@ TEST_CASE("a same-frequency chain keeps the RF plane and no image term",
     for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i)
         CHECK(cascade.stages.back().cumulative_nf_dB.values[i] == Approx(expected_nf).margin(1e-9));
 }
+
+TEST_CASE("an ADC stage contributes its internal noise and caps the cascade SNR",
+          "[rf_budget][cascade][adc]") {
+    // A 20 dB / NF 3 dB amplifier into an ADC with only NSD noise (-155 dBm/Hz by default).
+    // The ADC is the last stage: gain 0 dB, so the final cumulative gain stays 20 dB, and its
+    // own factor enters Friis with G_before = 100.
+    RfBudget budget;
+    budget.point_count = 3;
+    budget.stages.push_back(
+        idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+    budget.stages.push_back(idealStage("ADC", "adc", {}, {fromStage("LNA")}));
+    budget.outputs.push_back({"IF", "ADC", 0});
+    budget.modes.push_back(emptyRecord(1));
+
+    ReceiverRequirementsSet requirements = requirementSet();
+    requirements.modes[0].config->snr = ReceiverSNRLimit{90.0, 1.0e6};
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    REQUIRE(evaluation.modes.size() == 1);
+    REQUIRE(evaluation.modes[0].cascades.size() == 1);
+    const RfBudgetCascade &cascade = evaluation.modes[0].cascades[0];
+    REQUIRE(cascade.stages.size() == 2);
+    CHECK(cascade.stages.back().stage == "ADC");
+
+    // ADC NF: F = 1 + nsd_lin/kT with nsd = -155 dBm/Hz.
+    const double nsd_lin = 0.001 * std::pow(10.0, -155.0 / 10.0);
+    const double adc_nf = 10.0 * std::log10(1.0 + nsd_lin / (k * T));
+    // Friis with the ADC last: F_total = F_lna + (F_adc - 1)/100.
+    const double total_nf = 10.0 * std::log10(std::pow(10.0, 3.0 / 10.0) +
+                                              (std::pow(10.0, adc_nf / 10.0) - 1.0) / 100.0);
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+        CHECK(cascade.stages.back().nf_dB.values[i] == Approx(adc_nf).margin(1e-6));
+        CHECK(cascade.stages.back().cumulative_nf_dB.values[i] == Approx(total_nf).margin(1e-6));
+        CHECK(cascade.stages.back().cumulative_gain_dB.values[i] == Approx(20.0).margin(1e-6));
+        // Without the ADC the cascade NF would be 3 dB; the ADC must degrade it.
+        CHECK(cascade.stages.back().cumulative_nf_dB.values[i] > 3.0);
+    }
+
+    // The SNR verdict carries the ADC-limited NF: -30 dBm input, kTB at 1 MHz.
+    const double snr = -30.0 - (10.0 * std::log10(k * T) + 30.0 + 60.0) - total_nf;
+    REQUIRE(cascade.verdict.snr.observed_min.has_value());
+    CHECK(*cascade.verdict.snr.observed_min == Approx(snr).margin(0.01));
+    CHECK(*cascade.verdict.snr.observed_max == Approx(snr).margin(0.01));
+}

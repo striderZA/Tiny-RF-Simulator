@@ -1,5 +1,6 @@
 #include "rf_budget_stage.h"
 
+#include "adc_engine.h"
 #include "amplifier_engine.h"
 #include "component_library.h"
 #include "component_registry.h"
@@ -12,6 +13,7 @@
 #include <cctype>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <string_view>
 #include <utility>
 
@@ -226,6 +228,7 @@ struct RfBudgetStageEvaluator::CacheEntry {
     IComponentEngine *engine = nullptr;
     AmplifierEngine *amplifier = nullptr;
     MixerEngine *mixer_engine = nullptr;
+    AdcEngine *adc_engine = nullptr;
     MixerSettings mixer;
     bool is_mixer = false;
     std::uint16_t stage_reason = 0;
@@ -283,8 +286,11 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
     } else {
         const nlohmann::ordered_json params =
             stage.type == "mixer" ? engineParamsOnly(stage.params) : stage.params;
+        // A round-tripped budget can carry null params; that means "no parameters".
+        const bool empty_params = params.is_null() || (params.is_object() && params.empty());
         const ParamWriteResult result =
-            applyComponentParams(*engine, descriptor->state_fields, params);
+            applyComponentParams(*engine, descriptor->state_fields,
+                                 empty_params ? nlohmann::ordered_json::object() : params);
         if (!result.ok()) {
             entry->stage_reason = m_reasons.add("Stage '" + stage.name +
                                                 "' params refused: " + paramWriteMessage(result));
@@ -332,6 +338,7 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
         entry->nonlinear = entry->amplifier->enableNonlinear();
         entry->amplifier->setEnableNonlinear(false);
     }
+    entry->adc_engine = dynamic_cast<AdcEngine *>(engine);
     return entry;
 }
 
@@ -405,6 +412,45 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
         response.lo_freq_Hz = entry->mixer_engine->loFreq_Hz();
         response.image_rejection_dB = entry->mixer.image_rejection_dB;
         response.sideband = entry->mixer.sideband;
+        return response;
+    }
+
+    // An ADC's budget response is its flat conversion (gain 0 dB: the DDC moves tones in
+    // frequency, not in level) and its own internal noise figure, flat across the plane. The
+    // engine's aliased, decimated output is not read here: a per-point budget read needs a
+    // level- and point-count-independent stage, and Nyquist aliasing is not modelled in a
+    // budget. The internal noise is the one-sided real-domain density N_add(f) = NSD +
+    // quantization NSD + full-scale-referred aperture-jitter NSD; the noise figure of a stage
+    // whose input carries kT is F = 1 + N_add(f)/kT. Quantization and jitter are full-scale
+    // referred, like the engine's own convention, so the figure does not depend on the comb
+    // level or the budget's point count.
+    if (entry->adc_engine) {
+        const AdcEngine *adc = entry->adc_engine;
+        constexpr double kT_W_per_Hz = k * T;
+        RfBudgetSeries gain = makeSeries(point_count, 0.0, 0);
+        RfBudgetSeries nf = makeSeries(point_count, kNaN, 0);
+        for (std::size_t i = 0; i < point_count; ++i) {
+            const double f_Hz = std::abs(frequencies_Hz[i]);
+            const double nsd_lin = 0.001 * dbToLinear(adc->nsd_dBm_per_Hz());
+            const double jitter_W_per_Hz = [&] {
+                const double jitter_s = adc->apertureJitter_fs() * 1e-15;
+                if (!(jitter_s > 0.0) || !(f_Hz > 0.0))
+                    return 0.0;
+                const double omega_t = 2.0 * std::numbers::pi * f_Hz * jitter_s;
+                return 0.001 * dbToLinear(adc->fullScale_dBm()) * omega_t * omega_t /
+                       (adc->fs_Hz() / 2.0);
+            }();
+            const double added = nsd_lin + adc->quantizationNoiseNsd_W_per_Hz() + jitter_W_per_Hz;
+            nf.values[i] = 10.0 * std::log10(1.0 + added / kT_W_per_Hz);
+        }
+        response.gain_dB.push_back(std::move(gain));
+        response.nf_dB.push_back(std::move(nf));
+        response.oip3_dBm = makeSeries(
+            point_count, kInf,
+            m_reasons.add("Stage '" + stage.name + "' is linear (an ADC has no OIP3 model)."));
+        response.oip2_dBm = makeSeries(
+            point_count, kInf,
+            m_reasons.add("Stage '" + stage.name + "' is linear (an ADC has no OIP2 model)."));
         return response;
     }
 
@@ -520,7 +566,8 @@ std::optional<RfBudgetParamIssue> checkRfBudgetParams(const RfBudget &budget) {
             const nlohmann::ordered_json params =
                 stage.type == "mixer" ? engineParamsOnly(stage.params) : stage.params;
             const ParamWriteResult result =
-                applyComponentParams(*check.engine, check.descriptor->state_fields, params);
+                applyComponentParams(*check.engine, check.descriptor->state_fields,
+                                     params.is_null() ? nlohmann::ordered_json::object() : params);
             if (!result.ok()) {
                 return RfBudgetParamIssue{"/budget/stages/" + std::to_string(index) + "/params",
                                           result};
