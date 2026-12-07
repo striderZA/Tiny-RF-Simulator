@@ -183,6 +183,9 @@ std::vector<GraphDiff> diffProjectJson(const std::string &old_json, const std::s
 struct ParsedComponentData {
     std::string type;
     nlohmann::json params = nlohmann::json::object();
+    // The stable component identity the file carried (TRS-69), or empty when
+    // the record had none, a non-string, or a malformed one.
+    std::string guid;
     bool has_pos = false;
     float pos_x = 0.0f;
     float pos_y = 0.0f;

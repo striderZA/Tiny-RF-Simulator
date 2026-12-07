@@ -2,6 +2,7 @@
 
 #include <cstdio>
 
+#include "component_guid.h"
 #include "git_status.h"
 
 #include <nlohmann/json.hpp>
@@ -25,6 +26,8 @@ constexpr int kPositionalDistanceLimit = 2;
 struct ParsedComponent {
     std::string type;      // project type string
     nlohmann::json params; // serialized params object, already validated as an object
+    // The stable component identity the file carried (TRS-69), or empty.
+    std::string guid;
     // Editor position ("pos": {x, y}); has_pos is false when either coordinate
     // is absent or not a number, so a pos-less component never pairs as moved.
     bool has_pos = false;
@@ -89,6 +92,14 @@ ParsedGraph parseGraph(const std::string &name, const json &payload) {
                 continue;
             ParsedComponent component;
             component.type = entry["type"].get<std::string>();
+            // The stable identity only when the file carried a usable string
+            // (TRS-69); anything else reads as GUID-less and the heuristic
+            // decides.
+            if (entry.contains("guid") && entry["guid"].is_string()) {
+                const std::string file_guid = entry["guid"].get<std::string>();
+                if (simulator::component_guid::isStable(file_guid))
+                    component.guid = file_guid;
+            }
             if (entry.contains("params") && entry["params"].is_object())
                 component.params = entry["params"];
             // The editor position is optional metadata: the serializer restores
@@ -177,6 +188,24 @@ MatchResult matchComponents(const std::vector<ParsedComponent> &old_components,
     result.old_matched.assign(old_components.size(), false);
     result.new_matched.assign(new_components.size(), false);
 
+    // Tier 0: the stable file identity pairs exactly, before any heuristic
+    // (TRS-69). A GUID present on one side only never matches this tier, and
+    // a duplicated GUID pairs once — the leftover copy falls to the heuristic.
+    std::map<std::string, int> new_by_guid;
+    for (std::size_t j = 0; j < new_components.size(); ++j)
+        if (!new_components[j].guid.empty())
+            new_by_guid.emplace(new_components[j].guid, static_cast<int>(j));
+    for (std::size_t i = 0; i < old_components.size(); ++i) {
+        if (old_components[i].guid.empty())
+            continue;
+        const auto found = new_by_guid.find(old_components[i].guid);
+        if (found == new_by_guid.end() || result.new_matched[found->second])
+            continue;
+        result.pairs[static_cast<int>(i)] = found->second;
+        result.old_matched[i] = true;
+        result.new_matched[found->second] = true;
+    }
+
     // Same-type buckets keep the heuristic inside one kind of part.
     std::map<std::string, std::vector<int>> old_buckets;
     std::map<std::string, std::vector<int>> new_buckets;
@@ -190,6 +219,14 @@ MatchResult matchComponents(const std::vector<ParsedComponent> &old_components,
         if (new_bucket == new_buckets.end())
             continue;
 
+        // Two records that both carry GUIDs and carry different ones are
+        // different components by identity (TRS-69): the parameter and
+        // position tiers must not pair them, so a removed-and-re-added twin
+        // reads as a real removal and addition.
+        const auto identity_conflict = [&](const ParsedComponent &o, const ParsedComponent &n) {
+            return !o.guid.empty() && !n.guid.empty() && o.guid != n.guid;
+        };
+
         // Tier 1: exact serialized-parameter matches pair first (each side at
         // most once, taken in file order).
         for (const int i : old_indices) {
@@ -198,7 +235,8 @@ MatchResult matchComponents(const std::vector<ParsedComponent> &old_components,
             for (const int j : new_bucket->second) {
                 if (result.new_matched[j])
                     continue;
-                if (old_components[i].params == new_components[j].params) {
+                if (!identity_conflict(old_components[i], new_components[j]) &&
+                    old_components[i].params == new_components[j].params) {
                     result.pairs[i] = j;
                     result.old_matched[i] = true;
                     result.new_matched[j] = true;
@@ -221,6 +259,8 @@ MatchResult matchComponents(const std::vector<ParsedComponent> &old_components,
                     continue;
                 for (const int j : new_bucket->second) {
                     if (result.new_matched[j])
+                        continue;
+                    if (identity_conflict(old_components[i], new_components[j]))
                         continue;
                     const int distance = std::abs(i - j);
                     if (best_old < 0 || distance < best_distance) {
@@ -250,6 +290,7 @@ ParsedComponentData toPublic(const ParsedComponent &c) {
     ParsedComponentData out;
     out.type = c.type;
     out.params = c.params;
+    out.guid = c.guid;
     out.has_pos = c.has_pos;
     out.pos_x = c.pos_x;
     out.pos_y = c.pos_y;
@@ -319,6 +360,7 @@ MatchResultData matchParsedComponents(const std::vector<ParsedComponentData> &ol
         ParsedComponent p;
         p.type = c.type;
         p.params = c.params;
+        p.guid = c.guid;
         p.has_pos = c.has_pos;
         p.pos_x = c.pos_x;
         p.pos_y = c.pos_y;
@@ -330,6 +372,7 @@ MatchResultData matchParsedComponents(const std::vector<ParsedComponentData> &ol
         ParsedComponent p;
         p.type = c.type;
         p.params = c.params;
+        p.guid = c.guid;
         p.has_pos = c.has_pos;
         p.pos_x = c.pos_x;
         p.pos_y = c.pos_y;

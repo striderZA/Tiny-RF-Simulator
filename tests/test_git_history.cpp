@@ -551,6 +551,78 @@ TEST_CASE("matchParsedComponents pairs identical params first then nearest posit
     CHECK(match.pairs.at(1) == 1); // positional fallback
 }
 
+TEST_CASE("matchParsedComponents pairs by GUID before any heuristic",
+          "[git_history][overlay][guid]") {
+    const std::string old_text = R"({
+  "components": [
+    {"type": "Amplifier", "params": {"gain_db": 12.0}, "guid": "aaaa0000-0000-4000-8000-000000000001"},
+    {"type": "Amplifier", "params": {"gain_db": 30.0}, "guid": "aaaa0000-0000-4000-8000-000000000002"},
+    {"type": "Mixer", "params": {"lo_hz": 1000000000.0}, "guid": "aaaa0000-0000-4000-8000-000000000003"}
+  ]
+})";
+    // Both amplifiers moved one slot and changed params completely: the
+    // heuristic would call each removed-and-added, GUIDs pair them exactly.
+    const std::string new_text = R"({
+  "components": [
+    {"type": "Amplifier", "params": {"gain_db": 44.0}, "guid": "aaaa0000-0000-4000-8000-000000000002"},
+    {"type": "Amplifier", "params": {"gain_db": 99.0}, "guid": "aaaa0000-0000-4000-8000-000000000001"},
+    {"type": "Mixer", "params": {"lo_hz": 1000000000.0}, "guid": "aaaa0000-0000-4000-8000-000000000003"}
+  ]
+})";
+    const std::vector<ParsedGraphData> old_graphs = parseGraphsJson(old_text);
+    const std::vector<ParsedGraphData> new_graphs = parseGraphsJson(new_text);
+    const MatchResultData match =
+        matchParsedComponents(old_graphs[0].components, new_graphs[0].components);
+    REQUIRE(match.pairs.size() == 3);
+    CHECK(match.pairs.at(0) == 1);
+    CHECK(match.pairs.at(1) == 0);
+    CHECK(match.pairs.at(2) == 2);
+}
+
+TEST_CASE("a revision pair where one side predates GUIDs falls back to the heuristic",
+          "[git_history][overlay][guid]") {
+    const std::string old_text = R"({
+  "components": [
+    {"type": "Amplifier", "params": {"gain_db": 12.0}},
+    {"type": "Mixer", "params": {"lo_hz": 1000000000.0}}
+  ]
+})";
+    const std::string new_text = R"({
+  "components": [
+    {"type": "Amplifier", "params": {"gain_db": 12.0}, "guid": "aaaa0000-0000-4000-8000-000000000001"},
+    {"type": "Mixer", "params": {"lo_hz": 1000000000.0}, "guid": "aaaa0000-0000-4000-8000-000000000002"}
+  ]
+})";
+    const std::vector<ParsedGraphData> old_graphs = parseGraphsJson(old_text);
+    const std::vector<ParsedGraphData> new_graphs = parseGraphsJson(new_text);
+    const MatchResultData match =
+        matchParsedComponents(old_graphs[0].components, new_graphs[0].components);
+    REQUIRE(match.pairs.size() == 2); // exact-params heuristic still pairs both
+    CHECK(match.pairs.at(0) == 0);
+    CHECK(match.pairs.at(1) == 1);
+}
+
+TEST_CASE("a component replaced with a new GUID of identical params reads as removed and added",
+          "[git_history][overlay][guid]") {
+    const std::string old_text = R"({
+  "components": [
+    {"type": "Amplifier", "params": {"gain_db": 12.0}, "guid": "aaaa0000-0000-4000-8000-000000000001"}
+  ]
+})";
+    const std::string new_text = R"({
+  "components": [
+    {"type": "Amplifier", "params": {"gain_db": 12.0}, "guid": "aaaa0000-0000-4000-8000-000000000002"}
+  ]
+})";
+    const std::vector<ParsedGraphData> old_graphs = parseGraphsJson(old_text);
+    const std::vector<ParsedGraphData> new_graphs = parseGraphsJson(new_text);
+    const MatchResultData match =
+        matchParsedComponents(old_graphs[0].components, new_graphs[0].components);
+    CHECK(match.pairs.empty());
+    CHECK(match.old_matched[0] == false);
+    CHECK(match.new_matched[0] == false);
+}
+
 TEST_CASE("runDiff remembers the fetched texts for the overlay", "[git_history][overlay]") {
     TempTree_test_git_history tree;
     const fs::path repository = tree.root / "repo";
