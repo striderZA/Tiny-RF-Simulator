@@ -977,6 +977,13 @@ std::vector<simulator::git_overlay::OverlayLiveComponent> RfSimulatorApp::overla
         entry.type = desc ? desc->project_type : std::string(component->type_name());
         entry.params = component->serialize();
         relativizeSparamParams(entry.params, project_dir);
+        // The owning node's stable identity (TRS-69).
+        for (const GraphNode &node : m_circuit_runtime.graph().nodes()) {
+            if (node.node_id == component->graphNodeId()) {
+                entry.guid = node.guid;
+                break;
+            }
+        }
         const ImVec2 position = m_graph_widget->editorPositionForSave(component->graphNodeId());
         entry.has_pos = true;
         entry.x = position.x;

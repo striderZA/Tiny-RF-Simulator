@@ -103,6 +103,8 @@ struct OverlayLiveComponent {
     int node_id = -1;
     std::string type;
     nlohmann::json params = nlohmann::json::object();
+    // The stable component identity of the owning graph node (TRS-69).
+    std::string guid;
     bool has_pos = false;
     float x = 0.0f;
     float y = 0.0f;

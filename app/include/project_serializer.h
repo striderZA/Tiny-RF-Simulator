@@ -70,6 +70,12 @@ class ProjectSerializer {
     // serialized payloads; only the active record is live in the runtime.
     const GraphCollection &graphCollection() const { return m_collection; }
 
+    // True when the latest load saw a component record without a stable GUID
+    // (absent, non-string, or malformed). The live circuit already carries
+    // its GUIDs after that load; the flag marks that the next save persists
+    // them, migrating the file (TRS-69).
+    bool guidsMigrated() const { return m_guids_migrated; }
+
     // Switches the live graph: captures the live circuit into its record
     // (graphToJson with sparam_root = nullopt — live params are already
     // project-relative; resolving them again would double-apply), resets the
@@ -137,5 +143,6 @@ class ProjectSerializer {
     bool &m_show_node_editor;
     NetworkAnalyzerEngine &m_na_engine;
     bool m_last_load_reset = false;
+    bool m_guids_migrated = false;
     GraphCollection m_collection;
 };

@@ -32,6 +32,11 @@ std::string nodeLabel(const NodeGraphEngine &graph, int node_id) {
     return node ? node->label : std::string("component");
 }
 
+// Every component gets its stable GUID minted inside CircuitRuntime::
+// createComponent/WithId (TRS-69), which every add path — user menu, agent
+// tool, component library, the seed circuit — goes through. duplicateComponent
+// reaches it too, so a copy never inherits its source's GUID.
+
 } // namespace
 
 EditorCommands::EditorCommands(CircuitRuntime &runtime, GraphEditorActions &editor_actions)
@@ -74,9 +79,10 @@ ComponentAddResult EditorCommands::createComponentWithParams(const ComponentFact
                                                              const nlohmann::ordered_json &params) {
     refreshPositionBaseline();
     IComponentEngine *component = m_runtime.createComponent(factory);
-    return finishComponentAdd(
-        component, params,
-        "Add " + nodeLabel(m_runtime.graph(), component ? component->graphNodeId() : -1));
+    if (component)
+        return finishComponentAdd(
+            component, params,
+            "Add " + nodeLabel(m_runtime.graph(), component ? component->graphNodeId() : -1));
 }
 
 ComponentAddResult EditorCommands::addLibraryPart(ComponentLibrary &library,
@@ -420,6 +426,7 @@ EditorSnapshot EditorCommands::capture() const {
             state.input_pins = node->input_pin_ids;
             state.output_pins = node->output_pin_ids;
             state.part_number = node->part_number;
+            state.guid = node->guid;
         }
         snapshot.components.emplace(node_id, std::move(state));
     }
@@ -615,6 +622,9 @@ void EditorCommands::applyDeltas(const EditorDelta &forward, std::string &step) 
             LOG_WARN("Undo could not restore component %d state", node_id);
         }
         (void)m_editor_actions.setNodePartNumber(node_id, state.part_number);
+        // The stable identity follows the part number: undo of a deletion
+        // rebuilds the node, so its file GUID must be re-applied (TRS-69).
+        (void)m_editor_actions.setNodeGuid(node_id, state.guid);
     }
 
     step = "restoring component state";

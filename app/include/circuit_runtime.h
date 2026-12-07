@@ -19,6 +19,9 @@ class CircuitRuntime {
     // in-place replacement uses it, while the component that held `component_id` is still
     // registered; that predecessor must be removed before the command returns.
     IComponentEngine *createComponentWithId(const ComponentFactory &factory, int component_id);
+    // Mints the built node's stable GUID on every creation path (TRS-69).
+    // The serializer's migration overrides it through setNodeGuid.
+    IComponentEngine *finishCreatedComponent(IComponentEngine *component);
     // Rebuilds a removed component under its original component, node, and pin ids, then rewires
     // its inputs the way connect() does. Refuses (nullptr, nothing changed) when either id is
     // live or the built node's pin lists differ from the arguments; the id counters are always

@@ -1,4 +1,5 @@
 #include "circuit_runtime.h"
+#include "component_guid.h"
 #include "graph_link_policy.h"
 #include "rewire.h"
 #include <algorithm>
@@ -52,12 +53,23 @@ CircuitRuntime::CircuitRuntime() : m_components(m_graph, m_view_manager) {}
 
 IComponentEngine *CircuitRuntime::createComponent(const ComponentFactory &factory) {
     const int reserved_id = m_next_component_id++;
-    return factory(m_components, m_graph, reserved_id);
+    return finishCreatedComponent(factory(m_components, m_graph, reserved_id));
 }
 
 IComponentEngine *CircuitRuntime::createComponentWithId(const ComponentFactory &factory,
                                                         int component_id) {
-    return factory(m_components, m_graph, component_id);
+    return finishCreatedComponent(factory(m_components, m_graph, component_id));
+}
+
+// Every creation path — user menu, agent tool, component library, the seed
+// circuit, and undo restore — mints its node's stable GUID exactly here, so
+// no component can slip through without an identity (TRS-69). The explicit
+// NodeGraphEngine::setNodeGuid stays available for the serializer's
+// file-GUID migration, which overrides the mint.
+IComponentEngine *CircuitRuntime::finishCreatedComponent(IComponentEngine *component) {
+    if (component)
+        m_graph.setNodeGuid(component->graphNodeId(), simulator::component_guid::generate());
+    return component;
 }
 
 IComponentEngine *CircuitRuntime::restoreComponent(const ComponentFactory &factory,

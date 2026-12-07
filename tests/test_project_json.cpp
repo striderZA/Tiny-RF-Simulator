@@ -1,5 +1,6 @@
 #include "amplifier_engine.h"
 #include "app.h"
+#include "component_guid.h"
 #include "ideal_filter_engine.h"
 #include "imgui.h"
 #include "imnodes.h"
@@ -15,6 +16,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <string>
 
 using nlohmann::json;
@@ -877,4 +879,151 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
     REQUIRE(collection.graphs.size() == 1);
     CHECK_FALSE(app.testProjectSerializer().removeGraph(0));
     CHECK(collection.graphs.size() == 1);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_json, "component GUIDs round-trip through save and load",
+                 "[project_json][guid]") {
+    const auto path = tempPath("_guid_roundtrip");
+    RfSimulatorApp app;
+    app.newProject();
+    IComponentEngine *first = app.testCreateComponent("generator", 11001);
+    IComponentEngine *second = app.testCreateComponent("amplifier", 11002);
+    REQUIRE(first != nullptr);
+    REQUIRE(second != nullptr);
+    REQUIRE(app.saveProject(path.string()));
+    json file = json::parse(readBytes(path));
+    REQUIRE(file.at("components").size() == 2);
+    // Every saved record carries a stable GUID.
+    std::set<std::string> saved_guids;
+    for (const json &component : file.at("components")) {
+        REQUIRE(component.contains("guid"));
+        REQUIRE(component.at("guid").is_string());
+        const std::string guid = component.at("guid").get<std::string>();
+        CHECK_FALSE(guid.empty());
+        CHECK(simulator::component_guid::isStable(guid));
+        CHECK(saved_guids.insert(guid).second);
+    }
+
+    // The reloaded circuit restores the same GUIDs on its graph nodes.
+    RfSimulatorApp app2;
+    REQUIRE(app2.loadProject(path.string()));
+    const json reloaded = app2.testProjectSerializer().toJson({std::nullopt, false});
+    REQUIRE(reloaded.at("components").size() == 2);
+    std::set<std::string> reloaded_guids;
+    for (const json &component : reloaded.at("components")) {
+        REQUIRE(component.contains("guid"));
+        reloaded_guids.insert(component.at("guid").get<std::string>());
+    }
+    CHECK(reloaded_guids == saved_guids);
+    CHECK_FALSE(app2.testProjectSerializer().guidsMigrated());
+    std::filesystem::remove(path);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "loading an old GUID-less file migrates and persists GUIDs",
+                 "[project_json][guid]") {
+    const auto path = tempPath("_guid_migrate");
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << R"({
+          "version": 1,
+          "name": "old",
+          "components": [
+            {"type": "SignalGenerator",
+             "params": {"tones": [{"freq_Hz": 100e6, "power_dBm": -20.0, "phase_deg": 0.0}]},
+             "guid": 42},
+            {"type": "Amplifier", "params": {"gain_db": 12.0}}
+          ],
+          "links": [],
+          "probe_pins": [],
+          "groups": [],
+          "graph_state": {}
+        })";
+    }
+    RfSimulatorApp app;
+    REQUIRE(app.loadProject(path.string()));
+    CHECK(app.testProjectSerializer().guidsMigrated());
+    // Every live node carries a usable identity after the load.
+    for (const GraphNode &node : app.testGraphEngine().nodes())
+        CHECK_FALSE(node.guid.empty());
+
+    // The migration persists: the next save writes stable GUIDs.
+    const auto save_path = tempPath("_guid_migrate_save");
+    REQUIRE(app.saveProject(save_path.string()));
+    json file = json::parse(readBytes(save_path));
+    std::set<std::string> guids;
+    for (const json &component : file.at("components")) {
+        REQUIRE(component.contains("guid"));
+        REQUIRE(component.at("guid").is_string());
+        CHECK(simulator::component_guid::isStable(component.at("guid").get<std::string>()));
+        CHECK(guids.insert(component.at("guid").get<std::string>()).second);
+    }
+    std::filesystem::remove(path);
+    std::filesystem::remove(save_path);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "a v1-shaped file whose version is above 2 is refused", "[project_json][guid]") {
+    RfSimulatorApp app;
+    app.newProject();
+    json root;
+    root["version"] = 3;
+    root["components"] = json::array();
+    root["links"] = json::array();
+    root["probe_pins"] = json::array();
+    root["groups"] = json::array();
+    root["graph_state"] = json::object();
+    CHECK_FALSE(app.testProjectSerializer().fromJson(root, {std::nullopt, false}, "t"));
+    CHECK_FALSE(app.testProjectSerializer().lastLoadReset());
+    CHECK(app.componentCount() == 0);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "a migrated file stays stable across further load and save cycles",
+                 "[project_json][guid]") {
+    const auto path = tempPath("_guid_migrate");
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << R"({
+          "version": 1,
+          "name": "old",
+          "components": [
+            {"type": "SignalGenerator",
+             "params": {"tones": [{"freq_Hz": 100e6, "power_dBm": -20.0, "phase_deg": 0.0}]}},
+            {"type": "Amplifier", "params": {"gain_db": 12.0}}
+          ],
+          "links": [],
+          "probe_pins": [],
+          "groups": [],
+          "graph_state": {}
+        })";
+    }
+    RfSimulatorApp first;
+    REQUIRE(first.loadProject(path.string()));
+    CHECK(first.testProjectSerializer().guidsMigrated());
+    const auto migrated_path = tempPath("_guid_migrated");
+    REQUIRE(first.saveProject(migrated_path.string()));
+
+    // The migrated file loads clean: every record carries a stable GUID and
+    // the load is no longer a migration.
+    RfSimulatorApp second;
+    REQUIRE(second.loadProject(migrated_path.string()));
+    CHECK_FALSE(second.testProjectSerializer().guidsMigrated());
+    json migrated = json::parse(readBytes(migrated_path));
+    std::set<std::string> expected;
+    for (const json &component : migrated.at("components"))
+        expected.insert(component.at("guid").get<std::string>());
+    CHECK(expected.size() == 2);
+
+    // A further save preserves the same identities.
+    const auto again_path = tempPath("_guid_again");
+    REQUIRE(second.saveProject(again_path.string()));
+    json again = json::parse(readBytes(again_path));
+    std::set<std::string> preserved;
+    for (const json &component : again.at("components"))
+        preserved.insert(component.at("guid").get<std::string>());
+    CHECK(preserved == expected);
+    std::filesystem::remove(path);
+    std::filesystem::remove(migrated_path);
+    std::filesystem::remove(again_path);
 }

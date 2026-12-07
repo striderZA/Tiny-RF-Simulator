@@ -81,6 +81,15 @@ bool GraphEditorActions::setNodePartNumber(int node_id, std::string part_number)
     return true;
 }
 
+bool GraphEditorActions::setNodeGuid(int node_id, std::string guid) {
+    const auto &nodes = m_runtime.m_graph.nodes();
+    if (std::none_of(nodes.begin(), nodes.end(),
+                     [node_id](const GraphNode &node) { return node.node_id == node_id; }))
+        return false;
+    m_runtime.m_graph.setNodeGuid(node_id, guid);
+    return true;
+}
+
 void GraphEditorActions::resetForProjectReplacement() {
     m_runtime.m_graph.clearProbes();
     while (!m_runtime.m_graph.groups().empty())

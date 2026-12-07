@@ -28,6 +28,8 @@ struct ComponentState {
     std::vector<int> output_pins;
     nlohmann::json state; // IComponentEngine::serialize()
     std::string part_number;
+    // Stable per-component identity (TRS-69); read from the owning graph node.
+    std::string guid;
     bool operator==(const ComponentState &) const = default;
 };
 

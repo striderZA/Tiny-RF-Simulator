@@ -1,5 +1,6 @@
 #include "project_serializer.h"
 #include "circuit_runtime.h"
+#include "component_guid.h"
 #include "component_params.h"
 #include "component_registry.h"
 #include "component_type_registry.h"
@@ -27,6 +28,7 @@
 #include <limits>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -1122,10 +1124,17 @@ nlohmann::json ProjectSerializer::graphToJson(const ProjectJsonOptions &options)
 
         // Save library part number if set
         for (const auto &gn : graph().nodes()) {
-            if (gn.node_id == nid && !gn.part_number.empty()) {
+            if (gn.node_id != nid)
+                continue;
+            if (!gn.part_number.empty())
                 cj["part_number"] = gn.part_number;
-                break;
-            }
+            // The stable component identity (TRS-69). The file carries only
+            // real generated GUIDs: a node whose GUID was never assigned
+            // (only possible on a path outside creation and load) writes no
+            // key, and the load-side migration assigns one.
+            if (simulator::component_guid::isStable(gn.guid))
+                cj["guid"] = gn.guid;
+            break;
         }
 
         comps_arr.push_back(cj);
@@ -1305,6 +1314,7 @@ bool ProjectSerializer::validateGraphPayload(const nlohmann::json &payload,
 bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &options,
                                  const std::string &source_label) {
     m_last_load_reset = false;
+    m_guids_migrated = false;
     const std::string &path = source_label;
 
     if (!root.is_object()) {
@@ -1502,7 +1512,8 @@ bool ProjectSerializer::restoreGraphJson(const nlohmann::json &payload,
         comp_order.push_back(it);
 
     // Create components in saved order
-    std::vector<int> new_node_ids; // maps saved index \u2192 new graph node ID
+    std::vector<int> new_node_ids;    // maps saved index → new graph node ID
+    std::set<std::string> seen_guids; // stable GUIDs applied so far this load
     size_t comp_index = 0;
     for (const auto &it : comp_order) {
         auto &cj = *it;
@@ -1568,6 +1579,27 @@ bool ProjectSerializer::restoreGraphJson(const nlohmann::json &payload,
             if (cj.contains("part_number") && cj["part_number"].is_string())
                 m_editor_actions.setNodePartNumber(comp->graphNodeId(),
                                                    cj["part_number"].get<std::string>());
+
+            // Restore the stable component identity (TRS-69). A file GUID
+            // applies verbatim; an absent, non-string, or malformed one mints
+            // a fresh GUID and marks the load migrated, so the next save
+            // persists the new identities. A duplicated stable GUID is left
+            // as the file states it (the file is the truth) and warned once
+            // per load; the matcher tolerates the leftover by falling back.
+            std::string loaded_guid;
+            if (cj.contains("guid") && cj["guid"].is_string())
+                loaded_guid = cj["guid"].get<std::string>();
+            if (simulator::component_guid::isStable(loaded_guid)) {
+                if (!seen_guids.insert(loaded_guid).second)
+                    LOG_WARN("Project file %s reuses component GUID %s; the diff falls "
+                             "back to the heuristic for the second copy",
+                             path.c_str(), loaded_guid.c_str());
+                m_editor_actions.setNodeGuid(comp->graphNodeId(), loaded_guid);
+            } else {
+                m_editor_actions.setNodeGuid(comp->graphNodeId(),
+                                             simulator::component_guid::generate());
+                m_guids_migrated = true;
+            }
 
             // Record the saved-index → node mapping only after every step
             // that can throw, so the saved index stays in step with the
