@@ -3,6 +3,7 @@
 
 #include "adc_engine.h"
 #include "amplifier_engine.h"
+#include "antenna_engine.h"
 #include "attenuator_engine.h"
 #include "coax_cable_engine.h"
 #include "combiner_engine.h"
@@ -636,6 +637,34 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
         return static_cast<IComponentEngine *>(&registry.add<CoaxCableEngine>(id, graph));
     };
     m_descriptors.push_back(coax);
+
+    ComponentTypeDescriptor antenna;
+    antenna.type = "antenna";
+    antenna.project_type = "Antenna";
+    antenna.display_name = "Antenna";
+    antenna.menu_label = "Add Antenna";
+    antenna.label_prefix = "Antenna";
+    antenna.abbrev = "ANT";
+    antenna.kind = NodeKind::Antenna;
+    antenna.authorable = true;
+    antenna.supports_sparam_file = false;
+    antenna.fields = {
+        {"gain_dBi", "Gain", "dBi", FieldKind::Number, true, -60.0, 80.0, {}, 0.0, ""},
+        {"feed_loss_dB", "Feed Loss", "dB", FieldKind::Number, true, 0.0, 30.0, {}, 0.0, ""},
+        {"polarization", "Polarization", "", FieldKind::String, false, 0, 0, {}, {}, ""},
+    };
+    antenna.state_fields = {
+        stateField("gain_dBi", "Gain", "dBi", FieldKind::Number,
+                   "Sets the boresight realised gain."),
+        stateField("feed_loss_dB", "Feed Loss", "dB", FieldKind::Number,
+                   "Sets the feed loss subtracted from the gain."),
+        stateField("polarization", "Polarization", "", FieldKind::String,
+                   "Labels the antenna polarisation (no physics in this version)."),
+    };
+    antenna.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
+        return static_cast<IComponentEngine *>(&registry.add<AntennaEngine>(id, graph));
+    };
+    m_descriptors.push_back(antenna);
 
     ComponentTypeDescriptor pfb;
     pfb.type = "pfb";
