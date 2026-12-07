@@ -429,6 +429,52 @@ std::string paramWriteMessage(const ParamWriteResult &result) {
     return "the parameter write failed";
 }
 
+namespace fs = std::filesystem;
+
+bool pathWithinRoot(const std::filesystem::path &root, const std::filesystem::path &candidate) {
+    std::error_code ec;
+    const std::filesystem::path canonical_root = fs::weakly_canonical(root, ec);
+    if (ec)
+        return false;
+
+    ec.clear();
+    const std::filesystem::path canonical_candidate = fs::weakly_canonical(candidate, ec);
+    if (ec)
+        return false;
+
+    auto root_it = canonical_root.begin();
+    auto candidate_it = canonical_candidate.begin();
+    for (; root_it != canonical_root.end(); ++root_it, ++candidate_it) {
+        if (candidate_it == canonical_candidate.end() || *root_it != *candidate_it)
+            return false;
+    }
+    return true;
+}
+
+void relativizeSparamParams(nlohmann::json &params, const std::filesystem::path &project_dir) {
+    if (!params.is_object())
+        return;
+    for (const char *key : kPathParameterKeys) {
+        if (!params.contains(key) || !params[key].is_string())
+            continue;
+        std::filesystem::path path(params[key].get<std::string>());
+        if (path.empty())
+            continue;
+        std::error_code ec;
+        if (!path.is_absolute()) {
+            path = fs::absolute(path, ec);
+            if (ec)
+                continue;
+            params[key] = path.string();
+        }
+        if (!pathWithinRoot(project_dir, path))
+            continue;
+        const std::filesystem::path relative = fs::relative(path, project_dir, ec);
+        if (!ec)
+            params[key] = relative.generic_string();
+    }
+}
+
 ParamWriteResult applyComponentParams(IComponentEngine &engine,
                                       const std::vector<ParameterField> &state_fields,
                                       const OrderedJson &params) {

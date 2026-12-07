@@ -3,9 +3,12 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 // Read-only Git history for the open .rfsim project: a capped commit list and a
 // structural change summary between any two revisions of the project file. There
@@ -151,16 +154,83 @@ class GitHistoryModel {
     const HistoryDiff &diff() const { return m_diff; }
     const DiffErrorInfo &lastError() const { return m_last_error; }
 
+    // The two project texts the last successful runDiff() resolved (the commit
+    // blob or the worktree file on each side), for the graphical overlay, which
+    // needs the old revision without a second git fetch. Empty on failure and
+    // on a model that has not run a diff.
+    const std::string &lastOldText() const { return m_last_old_text; }
+    const std::string &lastNewText() const { return m_last_new_text; }
+
   private:
     std::filesystem::path m_project_path;
     std::vector<HistoryCommit> m_commits;
     bool m_repository_available = false;
     HistoryDiff m_diff;
     DiffErrorInfo m_last_error;
+    std::string m_last_old_text;
+    std::string m_last_new_text;
 };
 
 // Structural diff between two parsed project roots. Exposed for tests: the
 // panel calls it through runDiff(), never directly with raw text.
 std::vector<GraphDiff> diffProjectJson(const std::string &old_json, const std::string &new_json);
+
+// ---- Parsed-revision seam (TRS-68 graphical overlay) ----
+
+// One parsed component of a revision's graph payload: the serialized type, its
+// params object, and the optional editor position ("pos") exactly as the file
+// carries it. A missing or non-numeric coordinate reads as no position.
+struct ParsedComponentData {
+    std::string type;
+    nlohmann::json params = nlohmann::json::object();
+    bool has_pos = false;
+    float pos_x = 0.0f;
+    float pos_y = 0.0f;
+};
+
+// One canonicalized parsed link: the smaller component index holds `from`, so
+// a link written the other way compares equal; `reversed` records the stored
+// orientation.
+struct ParsedLinkData {
+    int from = -1;
+    int from_port = -1;
+    int to = -1;
+    int to_port = -1;
+    bool reversed = false;
+};
+
+// One parsed graph payload (a v2 record's `state`, or a v1 root). Components
+// and links keep file order and file indices.
+struct ParsedGraphData {
+    std::string name;
+    std::vector<ParsedComponentData> components;
+    std::vector<ParsedLinkData> links;
+};
+
+// Parses a project file text into graph payloads. Handles both file shapes:
+// v2 (a `graphs` array of `{name, state}` records) and v1 (the payload at the
+// root, one implicit "Main"). Malformed or non-project JSON yields an empty
+// result; a valid root with no components array yields one empty "Main".
+std::vector<ParsedGraphData> parseGraphsJson(const std::string &project_json);
+
+// The matching result over two parsed component lists: `pairs` maps old index
+// to new index for every matched pair. Same heuristic as the structural diff
+// (exact serialized parameters first, then positional nearest-neighbour inside
+// a same-type bucket); one matcher, never a second.
+struct MatchResultData {
+    std::map<int, int> pairs;
+    std::vector<bool> old_matched;
+    std::vector<bool> new_matched;
+};
+
+MatchResultData matchParsedComponents(const std::vector<ParsedComponentData> &old_components,
+                                      const std::vector<ParsedComponentData> &new_components);
+
+// The parameter keys that differ between the two serialized params objects,
+// ordered by key, with values from either side that the other lacks counting as
+// changed. Shared with the overlay's changed badges: one key-diff
+// implementation.
+std::vector<std::string> changedParamKeys(const nlohmann::json &old_params,
+                                          const nlohmann::json &new_params);
 
 } // namespace simulator::git_history

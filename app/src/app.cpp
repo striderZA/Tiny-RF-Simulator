@@ -196,6 +196,7 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     m_graph_widget =
         std::make_unique<NodeGraphWidget>(m_circuit_runtime.graph(), std::move(editor_actions));
     m_graph_widget->drawAboveEditor = [this]() { drawGraphBar(); };
+    m_graph_widget->drawOverlay = [this](ImDrawList *draw_list) { drawGitOverlay(draw_list); };
     // Layout commands read and write node positions through the widget, which owns them.
     m_editor_commands.readNodePosition = [this](int node_id) {
         const ImVec2 position = m_graph_widget->editorPositionForSave(node_id);
@@ -955,6 +956,137 @@ bool RfSimulatorApp::deleteGraph(const int target) {
         afterGraphActivation();
     markDirty();
     return true;
+}
+
+// ---- Graphical overlay diff (TRS-68) ----
+
+// Gathers the live circuit's components for the overlay's matcher, in registry
+// order, with editor positions from the widget. Links use the same index
+// space: component i of the registry order is old-revision component i.
+std::vector<simulator::git_overlay::OverlayLiveComponent> RfSimulatorApp::overlayLiveComponents() {
+    std::vector<simulator::git_overlay::OverlayLiveComponent> live;
+    const std::filesystem::path project_dir =
+        m_current_project_path.empty()
+            ? std::filesystem::path()
+            : std::filesystem::path(m_current_project_path).parent_path();
+    live.reserve(m_circuit_runtime.components().size());
+    for (IComponentEngine *component : m_circuit_runtime.components().all()) {
+        simulator::git_overlay::OverlayLiveComponent entry;
+        entry.node_id = component->graphNodeId();
+        const auto *desc = ComponentTypeRegistry::instance().find(component->type_name());
+        entry.type = desc ? desc->project_type : std::string(component->type_name());
+        entry.params = component->serialize();
+        relativizeSparamParams(entry.params, project_dir);
+        const ImVec2 position = m_graph_widget->editorPositionForSave(component->graphNodeId());
+        entry.has_pos = true;
+        entry.x = position.x;
+        entry.y = position.y;
+        live.push_back(std::move(entry));
+    }
+    return live;
+}
+
+// Classifies the widget's stored diff request against the live circuit. The
+// old revision text comes from the model's last successful diff (already
+// fetched); no new git call happens here. A refusal replaces the overlay with
+// a status-only graph so the editor shows the reason.
+void RfSimulatorApp::rebuildGitOverlay() {
+    m_git_overlay = simulator::git_overlay::OverlayGraph{};
+    if (!m_git_history_widget->lastDiffReady()) {
+        m_git_overlay.status = "Summarize a diff in the Git History tab first.";
+        return;
+    }
+    const GraphCollection &collection = m_serializer->graphCollection();
+    const std::string graph_name =
+        collection.graphs.empty()
+            ? std::string(kDefaultGraphName)
+            : collection.graphs[static_cast<std::size_t>(collection.active)].name;
+    // The overlay compares the old revision against the live circuit, not the
+    // diff's newer commit, so the summary says so on the right side.
+    const std::string summary = m_git_history_model.diff().old_label + " -> live";
+    m_git_overlay_model.build(m_git_history_model.lastOldText(), overlayLiveComponents(),
+                              graph_name, overlayLiveLinks());
+    m_git_overlay = m_git_overlay_model.graph();
+    m_git_overlay.summary = summary;
+}
+
+// Gathers the live wiring in the registry's component-index space, matching
+// graphToJson()'s pin-map walk: links whose pin is unknown are skipped.
+std::vector<simulator::git_overlay::OverlayLiveLink> RfSimulatorApp::overlayLiveLinks() {
+    std::vector<simulator::git_overlay::OverlayLiveLink> links;
+    const std::span<IComponentEngine *const> components = m_circuit_runtime.components().all();
+    struct PinInfo {
+        std::size_t comp;
+        int port;
+        bool is_output;
+    };
+    std::unordered_map<int, PinInfo> pin_map;
+    for (std::size_t i = 0; i < components.size(); ++i) {
+        const int nid = components[i]->graphNodeId();
+        for (const GraphNode &node : m_circuit_runtime.graph().nodes()) {
+            if (node.node_id == nid) {
+                for (std::size_t p = 0; p < node.input_pin_ids.size(); ++p)
+                    pin_map[node.input_pin_ids[p]] = {i, static_cast<int>(p), false};
+                for (std::size_t p = 0; p < node.output_pin_ids.size(); ++p)
+                    pin_map[node.output_pin_ids[p]] = {i, static_cast<int>(p), true};
+                break;
+            }
+        }
+    }
+    for (const GraphLink &link : m_circuit_runtime.graph().links()) {
+        const auto from_it = pin_map.find(link.start_pin_id);
+        const auto to_it = pin_map.find(link.end_pin_id);
+        if (from_it == pin_map.end() || to_it == pin_map.end())
+            continue;
+        simulator::git_overlay::OverlayLiveLink entry;
+        entry.from = static_cast<int>(from_it->second.comp);
+        entry.from_port = from_it->second.port;
+        entry.to = static_cast<int>(to_it->second.comp);
+        entry.to_port = to_it->second.port;
+        links.push_back(entry);
+    }
+    return links;
+}
+
+// Paints the classified overlay over the editor canvas. The old revision's
+// serialized positions are editor-space (grid + pan at its own save time), so
+// a ghost draws at the stored position offset by gridToScreenOffset() minus
+// the live pan: editor-space -> grid-space -> screen.
+void RfSimulatorApp::drawGitOverlay(ImDrawList *draw_list) {
+    if (!m_show_git_overlay || draw_list == nullptr || !m_git_overlay.status.empty())
+        return;
+    if (m_git_overlay_side_by_side) {
+        // The old revision in its own corner pane, docked inside the editor
+        // window; the live canvas keeps its own drawing.
+        const ImVec2 window_pos = ImGui::GetWindowPos();
+        const ImVec2 pane_pos(window_pos.x + 8.0f, window_pos.y + 28.0f);
+        ImGui::SetNextWindowPos(pane_pos, ImGuiCond_Appearing);
+        const ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse |
+                                       ImGuiWindowFlags_AlwaysAutoResize |
+                                       ImGuiWindowFlags_NoSavedSettings;
+        const std::string title =
+            "Old revision##git_overlay_pane" + std::string(m_git_overlay.summary);
+        if (ImGui::Begin(title.c_str(), nullptr, flags)) {
+            ImDrawList *pane_list = ImGui::GetWindowDrawList();
+            const ImVec2 pane_origin = ImGui::GetCursorScreenPos();
+            drawOldGraphPane(pane_list, m_git_overlay, pane_origin);
+            float max_x = pane_origin.x;
+            float max_y = pane_origin.y;
+            for (const auto &node : m_git_overlay.nodes)
+                if (node.has_pos) {
+                    max_x = std::max(max_x, pane_origin.x + node.old_x + 96.0f);
+                    max_y = std::max(max_y, pane_origin.y + node.old_y + 64.0f);
+                }
+            ImGui::Dummy(ImVec2(max_x - pane_origin.x, max_y - pane_origin.y));
+        }
+        ImGui::End();
+        return;
+    }
+    ImNodes::EditorContextSet(m_graph_widget->context());
+    const ImVec2 pan = ImNodes::EditorContextGetPanning();
+    const ImVec2 origin(m_graph_widget->gridToScreenOffset().x - pan.x,
+                        m_graph_widget->gridToScreenOffset().y - pan.y);
+    drawOverlayDiff(draw_list, m_git_overlay, origin);
 }
 
 void RfSimulatorApp::drawGraphBar() {
@@ -3342,7 +3474,23 @@ void RfSimulatorApp::draw_ui() {
             m_current_project_path.empty()
                 ? std::string()
                 : std::filesystem::path(m_current_project_path).stem().string());
-        m_git_history_widget->draw("Git History", &m_show_git_history);
+        m_git_history_widget->draw("Git History", &m_show_git_history, &m_show_git_overlay,
+                                   &m_git_overlay_side_by_side);
+        // Rebuild when a new diff arrived, the circuit changed, or the toggle
+        // just turned on while no overlay exists yet. The project revision
+        // advances on ordinary component/link edits, which do not bump the
+        // runtime epoch.
+        const int serial = m_git_history_widget->diffSerial();
+        const std::uint64_t epoch = m_circuit_runtime.epoch();
+        const std::uint64_t revision = projectRevision();
+        if (m_show_git_overlay &&
+            (m_git_overlay_diff_serial != serial || m_git_overlay_epoch != epoch ||
+             m_git_overlay_revision != revision)) {
+            m_git_overlay_diff_serial = serial;
+            m_git_overlay_epoch = epoch;
+            m_git_overlay_revision = revision;
+            rebuildGitOverlay();
+        }
     }
 
     if (utility_views_visible && m_show_frequency_planner) {

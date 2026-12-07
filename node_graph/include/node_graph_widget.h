@@ -195,6 +195,11 @@ class NodeGraphWidget {
     // Empty by default; the app assigns it each frame it draws the editor.
     std::function<void()> drawAboveEditor;
 
+    // Draw extra app-owned canvas content (the git overlay diff) after
+    // EndNodeEditor, on the canvas draw list so it paints above nodes and
+    // links. Receives the canvas draw list; empty by default.
+    std::function<void(ImDrawList *)> drawOverlay;
+
     // Number of links drawn last frame whose two endpoints sat in different
     // collapsed groups (issue #116).
     int crossGroupLinksDrawn() const { return m_cross_group_links_drawn; }

@@ -110,6 +110,8 @@ add_library(app STATIC
     src/open_url.cpp
     src/git_status.cpp
     src/git_history_model.cpp
+    src/git_overlay_model.cpp
+    src/git_overlay_view.cpp
     src/git_history_widget.cpp
     src/app_agent_host.cpp
     src/agent_panel_widget.cpp

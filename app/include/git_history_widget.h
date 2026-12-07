@@ -28,11 +28,24 @@ class GitHistoryWidget {
     // change site, visible or not.
     void setProjectPath(const std::filesystem::path &path);
 
-    void draw(const char *title, bool *p_open);
+    void draw(const char *title, bool *p_open, bool *overlay_toggle = nullptr,
+              bool *overlay_side_by_side = nullptr);
 
     // Test seam: runs one diff and rebuilds the summary, as the Summarize
     // button does. Public so a test can drive the rebuild without clicking.
     void runDiffIfReady();
+
+    // True while the last Summarize click left a successful diff whose request
+    // the graphical overlay can reuse (the model holds the two fetched texts).
+    // A project change or a failed diff clears it.
+    bool lastDiffReady() const { return m_last_diff_ready; }
+    // Increments on every successful Summarize; the app compares it to know
+    // when the stored request changed.
+    int diffSerial() const { return m_diff_serial; }
+    // The request behind lastDiffReady(); valid only while lastDiffReady().
+    const simulator::git_history::DiffRequest &lastDiffRequest() const {
+        return m_last_diff_request;
+    }
 
     // Test seams: what the last draw() showed. The table rows are flat label
     // pairs the UI test can assert on without driving ImGui.
@@ -58,4 +71,7 @@ class GitHistoryWidget {
     std::vector<TableRow> m_table_rows;
     std::string m_status_line;
     bool m_status_is_error = false;
+    bool m_last_diff_ready = false;
+    int m_diff_serial = 0;
+    simulator::git_history::DiffRequest m_last_diff_request;
 };

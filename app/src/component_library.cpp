@@ -49,26 +49,6 @@ bool containsParentTraversal(const fs::path &path) {
     return false;
 }
 
-bool pathWithinRoot(const fs::path &root, const fs::path &candidate) {
-    std::error_code ec;
-    const fs::path canonical_root = fs::weakly_canonical(root, ec);
-    if (ec)
-        return false;
-
-    ec.clear();
-    const fs::path canonical_candidate = fs::weakly_canonical(candidate, ec);
-    if (ec)
-        return false;
-
-    auto root_it = canonical_root.begin();
-    auto candidate_it = canonical_candidate.begin();
-    for (; root_it != canonical_root.end(); ++root_it, ++candidate_it) {
-        if (candidate_it == canonical_candidate.end() || *root_it != *candidate_it)
-            return false;
-    }
-    return true;
-}
-
 // Resolve a data-file path from a library definition against the library JSON
 // file's directory. Returns the canonical path on success, or nullopt when the
 // entry must be skipped.

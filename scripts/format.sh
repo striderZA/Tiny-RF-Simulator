@@ -26,11 +26,16 @@ MODE="reformat"
 EXPLICIT_FILES=()
 for arg in "$@"; do
   case "$arg" in
-    --check) MODE="check" ;;
-    --all) MODE="${MODE}-all" ;;
+    --check) CHECK=1 ;;
+    --all) ALL=1 ;;
     *) EXPLICIT_FILES+=("$arg") ;;
   esac
 done
+# Compose the mode: --all scans every tracked file regardless of the diff,
+# --check is the dry run. `--check --all` is the release workflow's invocation.
+MODE="reformat"
+[ "${CHECK:-0}" = 1 ] && MODE="${MODE}-check"
+[ "${ALL:-0}" = 1 ] && MODE="${MODE}-all"
 
 if [ "${#EXPLICIT_FILES[@]}" -gt 0 ]; then
   FILES=("${EXPLICIT_FILES[@]}")
@@ -53,7 +58,7 @@ if [ "${#FILES[@]}" -eq 0 ]; then
   exit 0
 fi
 
-if [[ "$MODE" == check* ]]; then
+if [[ "$MODE" == *check* ]]; then
   BAD=()
   for f in "${FILES[@]}"; do
     [ -f "$f" ] || continue
