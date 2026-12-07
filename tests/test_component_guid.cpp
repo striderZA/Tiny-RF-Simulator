@@ -129,3 +129,29 @@ TEST_CASE("undo of a component deletion restores its GUID", "[component_guid][un
     REQUIRE(restored != nullptr);
     CHECK(restored->guid == created_guid);
 }
+
+TEST_CASE("every component creation path mints a GUID exactly once", "[component_guid][editor]") {
+    CircuitRuntime runtime;
+    GraphEditorActions actions(runtime);
+    // Raw runtime creation covers the library-instantiate path and the seed
+    // circuit, which bypass EditorCommands::createComponent.
+    auto *raw = runtime.createComponent(descriptor("generator").create);
+    REQUIRE(raw != nullptr);
+    const GraphNode *raw_node = findNode(runtime, raw->graphNodeId());
+    REQUIRE(raw_node != nullptr);
+    CHECK(simulator::component_guid::isStable(raw_node->guid));
+
+    // A component created through EditorCommands does not get a second GUID
+    // minted over the runtime's.
+    EditorCommands commands(runtime, actions);
+    auto *via_commands = commands.createComponent(descriptor("amplifier").create);
+    REQUIRE(via_commands != nullptr);
+    const GraphNode *commands_node = findNode(runtime, via_commands->graphNodeId());
+    REQUIRE(commands_node != nullptr);
+    CHECK(simulator::component_guid::isStable(commands_node->guid));
+
+    // The explicit setter still overrides (the serializer's migration path).
+    CHECK(actions.setNodeGuid(via_commands->graphNodeId(), "aaaa0000-0000-4000-8000-000000000009"));
+    CHECK(findNode(runtime, via_commands->graphNodeId())->guid ==
+          "aaaa0000-0000-4000-8000-000000000009");
+}

@@ -977,3 +977,53 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
     CHECK_FALSE(app.testProjectSerializer().lastLoadReset());
     CHECK(app.componentCount() == 0);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "a migrated file stays stable across further load and save cycles",
+                 "[project_json][guid]") {
+    const auto path = tempPath("_guid_migrate");
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << R"({
+          "version": 1,
+          "name": "old",
+          "components": [
+            {"type": "SignalGenerator",
+             "params": {"tones": [{"freq_Hz": 100e6, "power_dBm": -20.0, "phase_deg": 0.0}]}},
+            {"type": "Amplifier", "params": {"gain_db": 12.0}}
+          ],
+          "links": [],
+          "probe_pins": [],
+          "groups": [],
+          "graph_state": {}
+        })";
+    }
+    RfSimulatorApp first;
+    REQUIRE(first.loadProject(path.string()));
+    CHECK(first.testProjectSerializer().guidsMigrated());
+    const auto migrated_path = tempPath("_guid_migrated");
+    REQUIRE(first.saveProject(migrated_path.string()));
+
+    // The migrated file loads clean: every record carries a stable GUID and
+    // the load is no longer a migration.
+    RfSimulatorApp second;
+    REQUIRE(second.loadProject(migrated_path.string()));
+    CHECK_FALSE(second.testProjectSerializer().guidsMigrated());
+    json migrated = json::parse(readBytes(migrated_path));
+    std::set<std::string> expected;
+    for (const json &component : migrated.at("components"))
+        expected.insert(component.at("guid").get<std::string>());
+    CHECK(expected.size() == 2);
+
+    // A further save preserves the same identities.
+    const auto again_path = tempPath("_guid_again");
+    REQUIRE(second.saveProject(again_path.string()));
+    json again = json::parse(readBytes(again_path));
+    std::set<std::string> preserved;
+    for (const json &component : again.at("components"))
+        preserved.insert(component.at("guid").get<std::string>());
+    CHECK(preserved == expected);
+    std::filesystem::remove(path);
+    std::filesystem::remove(migrated_path);
+    std::filesystem::remove(again_path);
+}
