@@ -203,7 +203,7 @@ add_standalone_test(test_editor_services
     LIBS simulator::editor_services simulator::test_flow simulator::circuit_runtime
          simulator::signal_generator_engine simulator::amplifier_engine
          simulator::adc_engine simulator::pfb_channelizer_engine
-         simulator::attenuator_engine
+         simulator::attenuator_engine simulator::antenna_engine
 )
 set_target_properties(test_editor_services PROPERTIES FOLDER "Library")
 
