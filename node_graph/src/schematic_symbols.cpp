@@ -60,6 +60,23 @@ static void drawAmplifierSymbol(ImDrawList *dl, ImVec2 c, ImU32 color) {
     dl->AddLine(ImVec2(c.x - 10.0f, c.y + 5.0f), ImVec2(c.x - 4.0f, c.y + 5.0f), color, kStroke);
 }
 
+static void drawAntennaSymbol(ImDrawList *dl, ImVec2 c, ImU32 color) {
+    // Dipole: a vertical mast with two angled arms forming a V on top, in lead
+    // on the left, out lead on the right. Terminals sit at ±21.5 (the splitter
+    // convention) so the 2.5 px dots stay inside the 48x32 box.
+    const ImVec2 apex(c.x, c.y - 12.0f);
+    const ImVec2 mast_base(c.x, c.y + 10.0f);
+    dl->AddLine(apex, mast_base, color, kStroke);
+    dl->AddLine(ImVec2(c.x - 9.0f, c.y + 2.0f), apex, color, kStroke);
+    dl->AddLine(apex, ImVec2(c.x + 9.0f, c.y + 2.0f), color, kStroke);
+    dl->AddCircleFilled(ImVec2(c.x - 21.5f, c.y), kDotRadius, color);
+    dl->AddCircleFilled(ImVec2(c.x + 21.5f, c.y), kDotRadius, color);
+    dl->AddLine(ImVec2(c.x - 21.5f, c.y), ImVec2(c.x - 14.0f, c.y), color, kStroke);
+    dl->AddLine(ImVec2(c.x + 14.0f, c.y), ImVec2(c.x + 21.5f, c.y), color, kStroke);
+    // Label "ANT" in the shared label slot below the box.
+    drawLabel(dl, c, "ANT", color);
+}
+
 static void drawMixerSymbol(ImDrawList *dl, ImVec2 c, ImU32 color) {
     dl->AddCircle(c, 14.0f, color, 24, kStroke);
     dl->AddLine(ImVec2(c.x - kEdgeX, c.y), ImVec2(c.x - 14.0f, c.y), color, kStroke);
@@ -291,6 +308,9 @@ void NodeGraphWidget::drawSchematicSymbol(ImDrawList *dl, ImVec2 center, NodeKin
         break;
     case NodeKind::DigitalStepAttenuator:
         drawDigitalStepAttenuatorSymbol(dl, center, color);
+        break;
+    case NodeKind::Antenna:
+        drawAntennaSymbol(dl, center, color);
         break;
     case NodeKind::Combiner:
         drawCombinerSymbol(dl, center, color);

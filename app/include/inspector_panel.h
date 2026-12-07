@@ -19,6 +19,7 @@ class SignalGeneratorEngine;
 class SplitterEngine;
 class IdealFilterEngine;
 class AttenuatorEngine;
+class AntennaEngine;
 class DigitalStepAttenuatorEngine;
 class CombinerEngine;
 class PFBChannelizerEngine;
@@ -105,6 +106,7 @@ class InspectorPanel {
     void drawEqualizerProperties(EqualizerEngine &engine, int index);
     void drawMixerProperties(MixerEngine &engine, int index);
     void drawSplitterProperties(SplitterEngine &engine, int index);
+    void drawAntennaProperties(AntennaEngine &engine, int index);
     void drawAdcProperties(AdcEngine &engine, int index);
     void drawGeneratorProperties(SignalGeneratorEngine &engine, int index);
     void drawPFBProperties(PFBChannelizerEngine &engine);

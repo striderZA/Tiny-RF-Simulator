@@ -70,13 +70,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
         app.newProject();
         for (const auto &addable : app.testGraphWidget().addableComponents())
             addable.on_add(ImVec2(0, 0));
-        REQUIRE(app.componentCount() == 14);
+        REQUIRE(app.componentCount() == 15);
         app.saveProject(path);
     }
     {
         RfSimulatorApp app;
         app.loadProject(path);
-        REQUIRE(app.componentCount() == 14);
+        REQUIRE(app.componentCount() == 15);
     }
     std::filesystem::remove(path);
 }
@@ -151,6 +151,7 @@ TEST_CASE("Registry rows, inspector drawers, and NodeKinds stay consistent", "[d
         {"rf_switch_spdt", NodeKind::RFSwitchSPDT},
         {"rf_switch_spdt_2to1", NodeKind::RFSwitchSPDT2to1},
         {"digital_step_attenuator", NodeKind::DigitalStepAttenuator},
+        {"antenna", NodeKind::Antenna},
     };
     // supports_sparam_file must be true exactly for the engines that
     // implement the Touchstone S-param API (verified against
@@ -171,6 +172,7 @@ TEST_CASE("Registry rows, inspector drawers, and NodeKinds stay consistent", "[d
         {"rf_switch_spdt", false},
         {"rf_switch_spdt_2to1", false},
         {"digital_step_attenuator", false},
+        {"antenna", false},
     };
 
     for (const auto *d : ComponentTypeRegistry::instance().all()) {

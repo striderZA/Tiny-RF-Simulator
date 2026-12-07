@@ -247,6 +247,7 @@ Link to the owning document instead of restating its rules or commands on anothe
 
 ## Child DOX Index
 
+- [antenna/AGENTS.md](antenna/AGENTS.md) — AntennaEngine: one-port transducer applying effective gain to the conducted Spectrum (no added noise; TX/RX link semantics)
 - [common/AGENTS.md](common/AGENTS.md) — Header-only data model shared by all modules (`SignalNode`, `Spectrum`, `IComponentEngine`, `Group`, `GroupBoundaryPin`, etc.)
 - [node_graph/AGENTS.md](node_graph/AGENTS.md) — Topology-only graph engine + ImNodes editor widget, schematic symbols, and the shared `rewireComponentInputs()` DSP pass
 - [pfb_channelizer/AGENTS.md](pfb_channelizer/AGENTS.md) — PFB channelizer engine: ADC-only upstream, sampling ratio, channel noise readout, and the UI-free channel view model

@@ -56,6 +56,7 @@ inline constexpr uint32_t kAccentAttenuator = 0x64B48C;            // muted gree
 inline constexpr uint32_t kAccentCombiner = 0xF87171;              // red
 inline constexpr uint32_t kAccentSwitch = 0xE879F9;                // fuchsia (both SPDT families)
 inline constexpr uint32_t kAccentDigitalStepAttenuator = 0x94C973; // light green
+inline constexpr uint32_t kAccentAntenna = 0xF472B6;               // pink
 inline constexpr uint32_t kAccentGroupCollapsed = 0x818CF8;        // indigo
 inline constexpr uint32_t kAccentUnknown = 0x9CA3AF;               // gray
 

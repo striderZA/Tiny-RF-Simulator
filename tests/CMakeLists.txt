@@ -36,6 +36,7 @@ set(TEST_ENGINE_LIBS
     common
     simulator::signal_generator_engine
     simulator::amplifier_engine
+    simulator::antenna_engine
     simulator::ideal_filter_engine
     simulator::splitter_engine
     simulator::mixer_engine
@@ -111,10 +112,12 @@ add_standalone_test(test_passive_components
             test_digital_step_attenuator.cpp
             test_combiner.cpp
             test_splitter.cpp
+            test_antenna.cpp
             test_rf_switch.cpp
             test_rf_switch_2to1.cpp
     LIBS simulator::attenuator_engine simulator::digital_step_attenuator_engine
          simulator::combiner_engine simulator::splitter_engine
+         simulator::antenna_engine
          simulator::rf_switch_engine simulator::rf_switch_2to1_engine
          simulator::node_graph_engine
     ARGS --skip-benchmarks
@@ -125,6 +128,7 @@ add_standalone_test(test_node_graph
     SOURCES test_node_graph_rewire.cpp
             test_node_layout.cpp
             test_graph_link_policy.cpp
+            test_graph_link_policy_antenna.cpp
     LIBS simulator::combiner_engine simulator::node_graph_engine common
 )
 

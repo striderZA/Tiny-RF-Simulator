@@ -1,6 +1,7 @@
 #include "inspector_panel.h"
 #include "adc_engine.h"
 #include "amplifier_engine.h"
+#include "antenna_engine.h"
 #include "attenuator_engine.h"
 #include "coax_cable_engine.h"
 #include "combiner_engine.h"
@@ -21,6 +22,7 @@
 #include "ui_theme.h"
 #include "utils.h"
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <sstream>
@@ -80,6 +82,10 @@ const std::map<std::string_view, DrawerFn> &drawerMap() {
         {"attenuator",
          [](InspectorPanel &p, IComponentEngine &e) {
              p.drawAttenuatorProperties(static_cast<AttenuatorEngine &>(e), e.id());
+         }},
+        {"antenna",
+         [](InspectorPanel &p, IComponentEngine &e) {
+             p.drawAntennaProperties(static_cast<AntennaEngine &>(e), e.id());
          }},
         {"digital_step_attenuator",
          [](InspectorPanel &p, IComponentEngine &e) {
@@ -596,6 +602,32 @@ void InspectorPanel::drawSplitterProperties(SplitterEngine &engine, int index) {
                                "Failed to load file (a 3-port .s3p is required)");
         }
     }
+}
+
+void InspectorPanel::drawAntennaProperties(AntennaEngine &engine, int index) {
+    (void)index;
+    double gain = engine.gain_dBi();
+    if (utils::inputDouble("Gain (dBi)", gain, 1, 10, "%.1f", -60.0, 80.0)) {
+        engine.setGain_dBi(gain);
+        m_param_edited = true;
+    }
+
+    double feed_loss = engine.feedLoss_dB();
+    if (utils::inputDouble("Feed Loss (dB)", feed_loss, 1, 10, "%.1f", 0.0, 30.0)) {
+        engine.setFeedLoss_dB(feed_loss);
+        m_param_edited = true;
+    }
+
+    // Free-text label only in this version (no physics).
+    char pol_buf[64];
+    std::snprintf(pol_buf, sizeof(pol_buf), "%s", engine.polarization().c_str());
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputText("Polarization", pol_buf, sizeof(pol_buf))) {
+        engine.setPolarization(pol_buf);
+        m_param_edited = true;
+    }
+
+    ImGui::TextDisabled("Effective gain: %.1f dB (no added noise)", engine.effectiveGain_dB());
 }
 
 void InspectorPanel::drawAdcProperties(AdcEngine &engine, int index) {
