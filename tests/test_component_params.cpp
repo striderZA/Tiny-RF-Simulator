@@ -111,6 +111,10 @@ const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
           {"kaiser_beta", {FieldKind::Number, ""}},
           {"sampling_ratio", {FieldKind::Number, ""}},
           {"active_channel", {FieldKind::Number, ""}}}},
+        {"antenna",
+         {{"gain_dBi", {FieldKind::Number, "dBi"}},
+          {"feed_loss_dB", {FieldKind::Number, "dB"}},
+          {"polarization", {FieldKind::String, ""}}}},
     };
     return fields;
 }
