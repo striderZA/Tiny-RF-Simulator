@@ -1,4 +1,5 @@
 #include "amplifier_engine.h"
+#include "antenna_engine.h"
 #include "common.h"
 #include "mixer_engine.h"
 #include "node_graph_engine.h"
@@ -95,6 +96,27 @@ TEST_CASE("Benchmark: SplitterEngine update", "[bench][splitter]") {
         split.node().inputs[0] = &gen.node().outputs[0];
         split.update(0.0); // prime
         BENCHMARK("Splitter update clean (dirty skip)") { split.update(0.0); };
+    }
+}
+
+TEST_CASE("Benchmark: AntennaEngine update", "[bench][antenna]") {
+    SECTION("first call (dirty)") {
+        NodeGraphEngine g;
+        SignalGeneratorEngine gen(3, g);
+        gen.update(0.0);
+        AntennaEngine antenna(0, g);
+        antenna.node().inputs[0] = &gen.node().outputs[0];
+        BENCHMARK("Antenna update dirty") { antenna.update(0.0); };
+    }
+
+    SECTION("subsequent call (dirty skip)") {
+        NodeGraphEngine g;
+        SignalGeneratorEngine gen(3, g);
+        gen.update(0.0);
+        AntennaEngine antenna(0, g);
+        antenna.node().inputs[0] = &gen.node().outputs[0];
+        antenna.update(0.0); // prime
+        BENCHMARK("Antenna update clean (dirty skip)") { antenna.update(0.0); };
     }
 }
 

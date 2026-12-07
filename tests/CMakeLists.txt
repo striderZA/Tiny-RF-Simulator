@@ -36,6 +36,7 @@ set(TEST_ENGINE_LIBS
     common
     simulator::signal_generator_engine
     simulator::amplifier_engine
+    simulator::antenna_engine
     simulator::ideal_filter_engine
     simulator::splitter_engine
     simulator::mixer_engine
