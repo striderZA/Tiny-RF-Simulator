@@ -89,6 +89,12 @@ endfunction()
 # UI-free engine and model groups
 # ---------------------------------------------------------------------------
 
+# TRS-69: stable per-component GUIDs (generation, sanitation gate, fallback).
+add_standalone_test(test_component_guid
+    SOURCES test_component_guid.cpp
+    LIBS common
+)
+
 add_standalone_test(test_amplifier
     SOURCES test_amp_file.cpp
             test_ampf_file.cpp

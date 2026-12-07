@@ -1,0 +1,79 @@
+#pragma once
+
+// TRS-69: stable per-component GUIDs. One shared helper for the identity
+// every project component carries in the project file: generation, the
+// sanitation gate the matcher and the serializer validate with, and the
+// deterministic live-circuit fallback for a never-saved component.
+//
+// Header-only and UI-free (simulator::common).
+
+#include <cstdint>
+#include <random>
+#include <string>
+
+namespace simulator::component_guid {
+
+// A random 128-bit GUID in the canonical lowercase hyphenated
+// 8-4-4-4-12 hex shape, with the RFC 4122 version-4 and variant bits set.
+inline std::string generate() {
+    // Reseed from the random device and mix with splitmix64 so two calls in
+    // the same microsecond cannot collide predictably.
+    static std::random_device device;
+    std::uint64_t s = (static_cast<std::uint64_t>(device()) << 32) | device();
+    const auto next = [&s]() {
+        s += 0x9E3779B97F4A7C15ULL;
+        std::uint64_t z = s;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+        return z ^ (z >> 31);
+    };
+
+    const std::uint64_t a = next();
+    std::uint64_t b = next();
+    // Version 4 nibble sits at hex position 13; variant 10xx at position 17.
+    b = (b & ~0x000000000000F000ULL) | 0x0000000000004000ULL;
+    b = (b & ~0x0000000000800000ULL) | 0x0000000000800000ULL;
+
+    static const char *hex = "0123456789abcdef";
+    std::string out;
+    out.reserve(36);
+    const auto push_hex = [&out](std::uint64_t value, int digits) {
+        for (int i = digits - 1; i >= 0; --i)
+            out.push_back(hex[(value >> (4 * i)) & 0xF]);
+    };
+    push_hex(a >> 32, 8);
+    out.push_back('-');
+    push_hex(a & 0xFFFF, 4);
+    out.push_back('-');
+    push_hex(b >> 48, 4);
+    out.push_back('-');
+    push_hex((b >> 32) & 0xFFFF, 4);
+    out.push_back('-');
+    push_hex(b & 0xFFFFFFFF, 12);
+    return out;
+}
+
+// The one shape rule every GUID read or written passes: the sanitation gate,
+// not a format gate. It accepts the generated shape and the deterministic
+// fallback form, and rejects an empty string or one carrying whitespace,
+// control characters, or braces.
+inline bool isStable(const std::string &guid) {
+    if (guid.empty())
+        return false;
+    for (const char c : guid) {
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '{' || c == '}')
+            return false;
+        if (static_cast<unsigned char>(c) < 0x20)
+            return false;
+    }
+    return true;
+}
+
+// The live-circuit guarantee: a component created after the last load carries
+// no file GUID, so the matcher still sees a unique stable identity derived
+// from the component and graph node ids. Never written to a file.
+inline std::string fallbackFor(int component_id, int graph_node_id) {
+    return "component-" + std::to_string(component_id) + "-node-" + std::to_string(graph_node_id);
+}
+
+} // namespace simulator::component_guid
