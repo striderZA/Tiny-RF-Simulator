@@ -586,6 +586,7 @@ void floorRfBudgetReadouts(std::vector<RfBudgetStageResult> &stages, RfBudgetRea
             blank(out.oip3_out_dBm);
             blank(out.p1db_out_dBm);
             blank(out.image_noise_dB);
+            blank(out.eirp_dBm);
         }
     }
 }
