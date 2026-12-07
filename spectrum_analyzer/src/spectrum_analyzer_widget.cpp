@@ -1185,6 +1185,17 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
         for (size_t i = 0; i < m_probe_labels.size(); ++i)
             probes += "  [" + std::to_string(i) + "] " + m_probe_labels[i];
         ImGui::TextUnformatted(probes.c_str());
+        // An antenna output's tones are EIRPs (isotropic-equiv.), not conducted watts.
+        // Its readout line names P_in, EIRP, and the boresight density at R; the string is
+        // built by the app from the engine, so the density stays out of the Spectrum bins.
+        m_antenna_readout_lines.clear();
+        for (size_t i = 0; i < m_antenna_readouts.size() && i < m_probe_labels.size(); ++i) {
+            if (m_antenna_readouts[i].empty())
+                continue;
+            ImGui::TextDisabled("  [%zu] %s", i, m_antenna_readouts[i].c_str());
+            m_antenna_readout_lines.push_back("  [" + std::to_string(i) + "] " +
+                                              m_antenna_readouts[i]);
+        }
     }
 
     const bool has_probes = !m_probe_labels.empty();

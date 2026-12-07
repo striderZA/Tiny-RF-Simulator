@@ -35,6 +35,13 @@ class SpectrumAnalyzerWidget {
     // probe ring always share a colour.
     void setProbeColorSlots(const std::vector<int> &slots) { m_probe_color_slots = slots; }
     void setProbeTargets(const std::vector<std::pair<SignalNode *, int>> &targets);
+    // Per-probe antenna radiated readout (TRS-71 item 4), parallel to setProbeTargets():
+    // non-empty when the probed output comes from an AntennaEngine, naming P_in, EIRP, and
+    // the boresight density at the antenna's reference distance. The widget renders it as
+    // the probe-list suffix; the math lives in the engine, not here.
+    void setAntennaReadouts(const std::vector<std::string> &readouts) {
+        m_antenna_readouts = readouts;
+    }
     void setPFBs(const std::vector<PFBChannelizerEngine *> &pfbs);
 
     // The plot fills the window's remaining vertical space and never shrinks
@@ -134,12 +141,19 @@ class SpectrumAnalyzerWidget {
     };
     const std::vector<TraceLegendEntry> &legendEntries() const { return m_legend_entries; }
 
+    // Test seam: the per-probe antenna radiated readout lines the last draw() rendered below
+    // the probe list (one per non-empty antenna-readout slot, in probe order). A draw()
+    // without antenna readouts leaves it empty.
+    const std::vector<std::string> &antennaReadoutLines() const { return m_antenna_readout_lines; }
+
   private:
     SpectrumAnalyzerEngine &m_engine;
     const ViewManager &m_view_manager;
     std::vector<std::string> m_probe_labels;
     std::vector<int> m_probe_color_slots; // parallel to m_probe_targets; from the node graph
-    std::vector<std::pair<SignalNode *, int>> m_probe_targets;  // probe-pin order
+    std::vector<std::pair<SignalNode *, int>> m_probe_targets; // probe-pin order
+    std::vector<std::string>
+        m_antenna_readouts; // parallel to m_probe_targets; "" when not an antenna
     std::unordered_map<SignalNode *, int> m_probe_output_index; // node -> probed output port
     MarkerModel m_markers;
     PeakTableModel m_peaks;
@@ -162,6 +176,7 @@ class SpectrumAnalyzerWidget {
     std::unordered_map<SignalNode *, bool> m_trace_visible;
     std::map<std::pair<SignalNode *, int>, int> m_trace_color_slots;
     std::vector<TraceLegendEntry> m_legend_entries;
+    std::vector<std::string> m_antenna_readout_lines; // rendered per-probe radiated lines
     std::vector<double> m_readout_dBm;  // readout trace of the last draw() (issue #292)
     std::vector<double> m_readout_axis; // combined axis of the last draw()
     PlotArea m_last_plot_area;

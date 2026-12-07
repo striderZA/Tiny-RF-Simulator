@@ -47,6 +47,48 @@ void drawAnalyzerFrame(SpectrumAnalyzerWidget &widget) {
     ImGui::Render();
 }
 
+// A probed antenna output's legend label carries the "radiated (isotropic-equiv.)" suffix
+// (the app appends it; here it is passed in like any label) and the probe list gains one
+// readout line per probed antenna output, naming the radiated quantities. A probe that is
+// not an antenna contributes no line (empty readout slot), and a slot without a line stays
+// off even when a later probe has one.
+TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
+                 "antenna probe shows the radiated readout line, a non-antenna probe does not",
+                 "[spectrum_analyzer][legend][antenna]") {
+    ViewManager view;
+    SignalNode antenna_node;
+    SignalNode plain_node;
+    giveGrid(antenna_node);
+    giveGrid(plain_node);
+    view.registerNode(&antenna_node);
+    view.registerNode(&plain_node);
+
+    SpectrumAnalyzerEngine engine;
+    SpectrumAnalyzerWidget widget(engine, view);
+
+    widget.setProbeTargets({{&antenna_node, 0}, {&plain_node, 0}});
+    widget.setProbeLabels({"Antenna 1 OUT - radiated (isotropic-equiv.)", "Amp 2 OUT"});
+    widget.setAntennaReadouts({"radiated (isotropic-equiv.): P_in -10.00 dBm, EIRP 0.00 dBm, "
+                               "S_boresight(100 m) 7.96e-09 W/m²",
+                               ""});
+    widget.setProbeColorSlots({0, 1});
+    drawAnalyzerFrame(widget);
+
+    // Test seam: the drawn readout lines after the probe list. The widget renders only the
+    // non-empty slots, in probe order; the wording travels inside the app-built string.
+    const auto &lines = widget.antennaReadoutLines();
+    REQUIRE(lines.size() == 1);
+    CHECK(lines[0].find("[0] radiated (isotropic-equiv.)") != std::string::npos);
+    CHECK(lines[0].find("P_in -10.00 dBm") != std::string::npos);
+    CHECK(lines[0].find("EIRP 0.00 dBm") != std::string::npos);
+    CHECK(lines[0].find("S_boresight(100 m)") != std::string::npos);
+    // The legend label keeps the suffix passed by the app.
+    const auto &entries = widget.legendEntries();
+    REQUIRE(entries.size() == 2);
+    CHECK(entries[0].label == "Antenna 1 OUT - radiated (isotropic-equiv.)");
+    CHECK(entries[1].label == "Amp 2 OUT");
+}
+
 } // namespace
 
 TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
