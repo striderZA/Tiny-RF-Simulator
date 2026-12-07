@@ -646,3 +646,103 @@ TEST_CASE("checkRfBudgetParams reports the JSON pointer", "[rf_budget][stage]") 
     CHECK(override_issue->result.status == ParamWriteStatus::TypeMismatch);
     CHECK(override_issue->result.path == "preset_index");
 }
+
+TEST_CASE("idealized ADC gives flat gain and its internal noise figure", "[rf_budget][adc]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto frequencies = grid(1.0e9, 1.1e9, 3);
+
+    // Default ADC: NSD -155 dBm/Hz is the only internal noise. F = 1 + nsd_lin/kT.
+    const RfBudgetStage adc = idealStage("ADC", "adc", {});
+    const RfBudgetStageResponse response = evaluator.evaluate(adc, nullptr, frequencies, 0);
+    REQUIRE(response.stage_reason == 0);
+    REQUIRE(response.gain_dB.size() == 1);
+    REQUIRE(response.nf_dB.size() == 1);
+    const double nsd_lin = 0.001 * std::pow(10.0, -155.0 / 10.0);
+    const double expected_nf = 10.0 * std::log10(1.0 + nsd_lin / (k * T));
+    for (std::size_t i = 0; i < frequencies.size(); ++i) {
+        CHECK(response.gain_dB[0].values[i] == Approx(0.0).margin(kMargin));
+        CHECK(response.gain_dB[0].reasons[i] == 0);
+        CHECK(response.nf_dB[0].values[i] == Approx(expected_nf).margin(1e-6));
+        CHECK(response.nf_dB[0].reasons[i] == 0);
+    }
+    // Linear: OIP3 and OIP2 are +inf with a stated reason.
+    CHECK(std::isinf(response.oip3_dBm.values[0]));
+    CHECK(response.oip3_dBm.values[0] > 0.0);
+    CHECK(std::isinf(response.oip2_dBm.values[0]));
+    CHECK(response.oip2_dBm.values[0] > 0.0);
+}
+
+TEST_CASE("ADC quantization noise follows the full-scale and ENOB convention", "[rf_budget][adc]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto frequencies = grid(1.0e9, 1.1e9, 2);
+
+    // +10 dBm full scale, 14-bit ENOB, no NSD noise. Total quantization noise over Fs/2 is
+    // P_FS * 10^(-(6.02*ENOB+1.76)/10); the one-sided density is that over Fs/2.
+    const RfBudgetStage adc = idealStage(
+        "ADC", "adc", {{"nsd_dBm_per_Hz", -200.0}, {"full_scale_dBm", 10.0}, {"enob", 14.0}});
+    const RfBudgetStageResponse response = evaluator.evaluate(adc, nullptr, frequencies, 0);
+    REQUIRE(response.stage_reason == 0);
+    const double fs_power_W = 0.01; // +10 dBm
+    const double nsd_lin = 0.001 * std::pow(10.0, -200.0 / 10.0);
+    const double quant_total_W = fs_power_W * std::pow(10.0, -(6.02 * 14.0 + 1.76) / 10.0);
+    const double quant_nsd = quant_total_W / (1.0e9 / 2.0);
+    const double expected_nf = 10.0 * std::log10(1.0 + (nsd_lin + quant_nsd) / (k * T));
+    for (std::size_t i = 0; i < frequencies.size(); ++i)
+        CHECK(response.nf_dB[0].values[i] == Approx(expected_nf).margin(1e-6));
+}
+
+TEST_CASE("ADC aperture jitter noise rises with frequency, referred to full scale",
+          "[rf_budget][adc]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto frequencies = grid(0.0, 1.0e9, 3);
+
+    // 100 fs jitter at +10 dBm full scale: the stage density at f is P_FS*(2*pi*f*tj)^2/(Fs/2).
+    const RfBudgetStage adc = idealStage(
+        "ADC", "adc",
+        {{"nsd_dBm_per_Hz", -200.0}, {"full_scale_dBm", 10.0}, {"aperture_jitter_fs", 100.0}});
+    const RfBudgetStageResponse response = evaluator.evaluate(adc, nullptr, frequencies, 0);
+    REQUIRE(response.stage_reason == 0);
+    const double jitter_s = 100e-15;
+    const double nsd_lin = 0.001 * std::pow(10.0, -200.0 / 10.0);
+    for (std::size_t i = 0; i < frequencies.size(); ++i) {
+        const double f_Hz = frequencies[i];
+        const double jitter_nsd =
+            f_Hz > 0.0
+                ? 0.01 * std::pow(2.0 * std::numbers::pi * f_Hz * jitter_s, 2.0) / (1.0e9 / 2.0)
+                : 0.0;
+        const double expected_nf = 10.0 * std::log10(1.0 + (nsd_lin + jitter_nsd) / (k * T));
+        CHECK(response.nf_dB[0].values[i] == Approx(expected_nf).margin(1e-6));
+    }
+    // The 0 Hz point carries no jitter noise, only the NSD floor; the 1 GHz point dominates.
+    CHECK(response.nf_dB[0].values[0] ==
+          Approx(10.0 * std::log10(1.0 + nsd_lin / (k * T))).margin(1e-6));
+    CHECK(response.nf_dB[0].values.back() > 30.0);
+}
+
+TEST_CASE("a mode override sets the ADC parameters", "[rf_budget][adc]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto frequencies = grid(1.0e9, 1.1e9, 2);
+
+    const RfBudgetStage adc = idealStage("ADC", "adc", {{"nsd_dBm_per_Hz", -155.0}});
+    const std::map<std::string, double> overrides{{"nsd_dBm_per_Hz", -174.0}};
+    const RfBudgetStageResponse response = evaluator.evaluate(adc, &overrides, frequencies, 0);
+    REQUIRE(response.stage_reason == 0);
+    const double nsd_lin = 0.001 * std::pow(10.0, -174.0 / 10.0);
+    const double expected_nf = 10.0 * std::log10(1.0 + nsd_lin / (k * T));
+    for (std::size_t i = 0; i < frequencies.size(); ++i)
+        CHECK(response.nf_dB[0].values[i] == Approx(expected_nf).margin(1e-6));
+
+    // A refused override names the key.
+    const std::map<std::string, double> bad{{"enob", 40.0}};
+    const RfBudgetStageResponse refused = evaluator.evaluate(adc, &bad, frequencies, 0);
+    REQUIRE(refused.stage_reason != 0);
+    CHECK(reasons.at(refused.stage_reason).find("'enob'") != std::string::npos);
+}

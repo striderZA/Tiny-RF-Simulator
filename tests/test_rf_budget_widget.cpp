@@ -944,3 +944,22 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     REQUIRE(widget.lastItemRects().band_summary_bottom_y >
             widget.lastItemRects().band_summary_top_y);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget draws an ADC stage block with its params editor",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    std::string error;
+    REQUIRE(addRfBudgetStage(budget, "adc", error));
+    REQUIRE(addRfBudgetOutput(budget, 0, 0, error));
+    budget.modes.push_back(RfBudgetModeRecord{1, {}});
+
+    RfBudgetWidget widget;
+    const ImVec2 size(900.0f, 760.0f);
+    drawBudgetFrame(widget, budget, size);
+    REQUIRE(widget.lastItemRects().stages.size() == 1);
+    REQUIRE_FALSE(rectIsEmpty(widget.lastItemRects().stages[0].params_button));
+    // A second draw (the cascade pass) also draws without the stage reason.
+    drawBudgetFrame(widget, budget, size);
+    REQUIRE(widget.lastItemRects().stages.size() == 1);
+}

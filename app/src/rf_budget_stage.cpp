@@ -289,7 +289,8 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
         // A round-tripped budget can carry null params; that means "no parameters".
         const bool empty_params = params.is_null() || (params.is_object() && params.empty());
         const ParamWriteResult result =
-            applyComponentParams(*engine, descriptor->state_fields, params);
+            applyComponentParams(*engine, descriptor->state_fields,
+                                 empty_params ? nlohmann::ordered_json::object() : params);
         if (!result.ok()) {
             entry->stage_reason = m_reasons.add("Stage '" + stage.name +
                                                 "' params refused: " + paramWriteMessage(result));
@@ -565,7 +566,8 @@ std::optional<RfBudgetParamIssue> checkRfBudgetParams(const RfBudget &budget) {
             const nlohmann::ordered_json params =
                 stage.type == "mixer" ? engineParamsOnly(stage.params) : stage.params;
             const ParamWriteResult result =
-                applyComponentParams(*check.engine, check.descriptor->state_fields, params);
+                applyComponentParams(*check.engine, check.descriptor->state_fields,
+                                     params.is_null() ? nlohmann::ordered_json::object() : params);
             if (!result.ok()) {
                 return RfBudgetParamIssue{"/budget/stages/" + std::to_string(index) + "/params",
                                           result};
