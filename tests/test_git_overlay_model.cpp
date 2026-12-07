@@ -332,3 +332,69 @@ TEST_CASE("GitOverlayModel labels old components by index like the diff does",
             CHECK(node.old_label == "Mixer 2");
     }
 }
+
+TEST_CASE("GitOverlayModel pairs by GUID even when params and position differ",
+          "[git_overlay][model][guid]") {
+    const std::string old_text = R"({
+  "components": [
+    {"type": "Amplifier", "params": {"gain_db": 12.0}, "pos": {"x": 10.0, "y": 0.0},
+     "guid": "aaaa0000-0000-4000-8000-000000000001"}
+  ]
+})";
+    std::vector<OverlayLiveComponent> live;
+    OverlayLiveComponent amp;
+    amp.node_id = 6;
+    amp.type = "Amplifier";
+    amp.params = {{"gain_db", 30.0}};
+    amp.guid = "aaaa0000-0000-4000-8000-000000000001";
+    amp.has_pos = true;
+    amp.x = 500.0f;
+    amp.y = 0.0f;
+    live.push_back(amp);
+
+    GitOverlayModel model;
+    REQUIRE(model.build(old_text, live, "Main"));
+    REQUIRE(model.graph().nodes.size() == 1);
+    CHECK(model.graph().nodes[0].kind == OverlayKind::ChangedLive);
+    CHECK(model.graph().nodes[0].live_node_id == 6);
+}
+
+TEST_CASE("a live component whose GUID differs from the only old one reads as added",
+          "[git_overlay][model][guid]") {
+    const std::string old_text = R"({
+  "components": [
+    {"type": "Amplifier", "params": {"gain_db": 12.0}, "pos": {"x": 10.0, "y": 0.0},
+     "guid": "aaaa0000-0000-4000-8000-000000000001"}
+  ]
+})";
+    std::vector<OverlayLiveComponent> live;
+    OverlayLiveComponent amp;
+    amp.node_id = 6;
+    amp.type = "Amplifier";
+    amp.params = {{"gain_db", 12.0}}; // identical params: identity decides
+    amp.guid = "aaaa0000-0000-4000-8000-000000000002";
+    amp.has_pos = true;
+    amp.x = 10.0f;
+    amp.y = 0.0f;
+    live.push_back(amp);
+
+    GitOverlayModel model;
+    REQUIRE(model.build(old_text, live, "Main"));
+    // The old twin reads removed (its identity conflict excludes the params
+    // tiers), and the live twin reads added: both nodes draw.
+    REQUIRE(model.graph().nodes.size() == 2);
+    bool saw_removed = false;
+    bool saw_added = false;
+    for (const OverlayNodeState &node : model.graph().nodes) {
+        if (node.kind == OverlayKind::RemovedOld) {
+            saw_removed = true;
+            CHECK(node.old_x == 10.0f);
+        }
+        if (node.kind == OverlayKind::AddedLive) {
+            saw_added = true;
+            CHECK(node.live_node_id == 6);
+        }
+    }
+    CHECK(saw_removed);
+    CHECK(saw_added);
+}

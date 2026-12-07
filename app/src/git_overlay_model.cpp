@@ -35,6 +35,7 @@ bool GitOverlayModel::build(const std::string &old_project_json,
         simulator::git_history::ParsedComponentData parsed;
         parsed.type = component.type;
         parsed.params = component.params;
+        parsed.guid = component.guid;
         parsed.has_pos = component.has_pos;
         parsed.pos_x = component.x;
         parsed.pos_y = component.y;
