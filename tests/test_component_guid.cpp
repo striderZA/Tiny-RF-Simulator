@@ -3,9 +3,65 @@
 // and the deterministic live-circuit fallback.
 #include "component_guid.h"
 
+#include "circuit_runtime.h"
+#include "component_type_registry.h"
+#include "editor_commands.h"
+#include "graph_editor_actions.h"
+#include "node_graph_engine.h"
+
 #include <catch2/catch_test_macros.hpp>
 #include <set>
 #include <string>
+
+namespace {
+
+const ComponentTypeDescriptor &descriptor(std::string_view type) {
+    const auto *desc = ComponentTypeRegistry::instance().find(type);
+    REQUIRE(desc != nullptr);
+    return *desc;
+}
+
+const GraphNode *findNode(const CircuitRuntime &runtime, int node_id) {
+    for (const GraphNode &node : runtime.graph().nodes()) {
+        if (node.node_id == node_id)
+            return &node;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+TEST_CASE("setNodeGuid stores and updates a node's stable GUID", "[component_guid][node_graph]") {
+    CircuitRuntime runtime;
+    GraphEditorActions actions(runtime);
+    auto *component = runtime.createComponent(descriptor("generator").create);
+    REQUIRE(component != nullptr);
+    REQUIRE(actions.setNodeGuid(component->graphNodeId(), "guid-one"));
+    const GraphNode *node = findNode(runtime, component->graphNodeId());
+    REQUIRE(node != nullptr);
+    CHECK(node->guid == "guid-one");
+    CHECK(actions.setNodeGuid(component->graphNodeId(), "guid-two"));
+    CHECK(findNode(runtime, component->graphNodeId())->guid == "guid-two");
+    CHECK_FALSE(actions.setNodeGuid(-1, "missing"));
+}
+
+TEST_CASE("every component created through EditorCommands gets its own GUID",
+          "[component_guid][editor]") {
+    CircuitRuntime runtime;
+    GraphEditorActions actions(runtime);
+    EditorCommands commands(runtime, actions);
+    auto *first = commands.createComponent(descriptor("generator").create);
+    auto *second = commands.createComponent(descriptor("amplifier").create);
+    REQUIRE(first != nullptr);
+    REQUIRE(second != nullptr);
+    const GraphNode *a = findNode(runtime, first->graphNodeId());
+    const GraphNode *b = findNode(runtime, second->graphNodeId());
+    REQUIRE(a != nullptr);
+    REQUIRE(b != nullptr);
+    CHECK(simulator::component_guid::isStable(a->guid));
+    CHECK(simulator::component_guid::isStable(b->guid));
+    CHECK(a->guid != b->guid);
+}
 
 TEST_CASE("generate() emits distinct canonical 8-4-4-4-12 lowercase hex GUIDs",
           "[component_guid]") {

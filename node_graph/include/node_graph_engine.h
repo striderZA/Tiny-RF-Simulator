@@ -15,6 +15,9 @@ struct GraphNode {
     SignalNode *signal_node;
     std::string label;
     std::string part_number; // library part number (e.g. "ZX60-33LN+"), empty for manual nodes
+    // Stable per-component identity, persisted in the project file (TRS-69).
+    // Empty only on a node whose assignment path has not run yet.
+    std::string guid;
 
     // Per-pin labels for rendering (empty → default "IN"/"OUT")
     std::vector<std::string> input_labels;
@@ -99,6 +102,11 @@ class NodeGraphEngine {
 
     // Set the library part number for a node (for display in the node graph)
     void setNodePartNumber(int node_id, const std::string &part_number);
+
+    // Set the stable component GUID of a node (TRS-69). False when the node
+    // does not exist; the stored value is never validated here (the callers
+    // gate it through simulator::component_guid::isStable()).
+    bool setNodeGuid(int node_id, const std::string &guid);
 
     // Group counter accessors for project save/load
     int nextGroupId() const { return m_next_group_id; }

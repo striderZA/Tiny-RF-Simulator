@@ -1,4 +1,5 @@
 #include "editor_commands.h"
+#include "component_guid.h"
 #include "component_library.h"
 #include "graph_editor_actions.h"
 #include "graph_link_policy.h"
@@ -32,6 +33,15 @@ std::string nodeLabel(const NodeGraphEngine &graph, int node_id) {
     return node ? node->label : std::string("component");
 }
 
+// Every component a user or agent adds gets its own stable GUID at creation
+// (TRS-69). duplicateComponent reaches this through EditorCommands too, so a
+// copy never inherits its source's GUID. |actions| carries the mutable graph
+// access; |runtime| reads back the node id.
+void assignComponentGuid(const CircuitRuntime &runtime, GraphEditorActions &actions,
+                         IComponentEngine &component) {
+    actions.setNodeGuid(component.graphNodeId(), simulator::component_guid::generate());
+}
+
 } // namespace
 
 EditorCommands::EditorCommands(CircuitRuntime &runtime, GraphEditorActions &editor_actions)
@@ -44,6 +54,7 @@ IComponentEngine *EditorCommands::createComponent(const ComponentFactory &factor
     IComponentEngine *component = m_runtime.createComponent(factory);
     if (!component)
         return nullptr;
+    assignComponentGuid(m_runtime, m_editor_actions, *component);
     componentsChanged();
     markModified();
     commitEdit("Add " + nodeLabel(m_runtime.graph(), component->graphNodeId()));
@@ -74,6 +85,8 @@ ComponentAddResult EditorCommands::createComponentWithParams(const ComponentFact
                                                              const nlohmann::ordered_json &params) {
     refreshPositionBaseline();
     IComponentEngine *component = m_runtime.createComponent(factory);
+    if (component)
+        assignComponentGuid(m_runtime, m_editor_actions, *component);
     return finishComponentAdd(
         component, params,
         "Add " + nodeLabel(m_runtime.graph(), component ? component->graphNodeId() : -1));

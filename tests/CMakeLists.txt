@@ -92,7 +92,7 @@ endfunction()
 # TRS-69: stable per-component GUIDs (generation, sanitation gate, fallback).
 add_standalone_test(test_component_guid
     SOURCES test_component_guid.cpp
-    LIBS common
+    LIBS simulator::app common
 )
 
 add_standalone_test(test_amplifier
