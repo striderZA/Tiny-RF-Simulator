@@ -1,6 +1,7 @@
 #include "app.h"
 #include "agent_api.h"
 #include "agent_endpoint.h"
+#include "antenna_engine.h"
 #include "attenuator_engine.h"
 #include "coax_cable_engine.h"
 #include "combiner_engine.h"
@@ -19,6 +20,7 @@
 #include "ui_theme.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -26,6 +28,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <sstream>
 
 #include <string_view>
 #include <unordered_map>
@@ -2599,15 +2602,20 @@ void RfSimulatorApp::update_dsp() {
     const auto probed_sources = graph.probedSignalNodes();
     std::vector<std::string> probe_labels;
     std::vector<std::pair<SignalNode *, int>> probe_targets;
+    std::vector<std::string> antenna_readouts;
     probe_targets.reserve(probed_sources.size());
     for (const auto &ps : probed_sources) {
         std::string label;
         if (ps.node) {
+            const AntennaEngine *antenna = nullptr;
             for (const auto &node : graph.nodes()) {
                 if (node.signal_node == ps.node) {
                     label = node.label + " OUT";
                     if (ps.output_index > 0)
                         label += std::to_string(ps.output_index + 1);
+                    if (const auto *engine = dynamic_cast<const AntennaEngine *>(
+                            m_circuit_runtime.components().find(node.node_id)))
+                        antenna = engine;
                     if (ps.output_index == 1 &&
                         dynamic_cast<const PFBChannelizerEngine *>(
                             m_circuit_runtime.components().find(node.node_id)))
@@ -2615,11 +2623,36 @@ void RfSimulatorApp::update_dsp() {
                     break;
                 }
             }
+            // An antenna output's tone powers are EIRPs (isotropic-equivalent): the legend
+            // says so, and the readout line below reports P_in, EIRP, and boresight density
+            // at the antenna's reference distance. The density lives in this readout only,
+            // never in Spectrum bins.
+            if (antenna) {
+                label += " - " + std::string(AntennaEngine::kOutputPinLabel);
+                const double p_in = antenna->portPower_dBm();
+                if (!std::isnan(p_in)) {
+                    const double s_wm2 = antenna->boresightDensityAtReference();
+                    std::ostringstream readout;
+                    readout << std::string(AntennaEngine::kOutputPinLabel) << ": P_in " << p_in
+                            << " dBm, EIRP " << antenna->eirp_dBm() << " dBm";
+                    if (std::isfinite(s_wm2))
+                        readout << ", S_boresight(" << antenna->referenceDistance_m() << " m) "
+                                << s_wm2 << " W/m²";
+                    antenna_readouts.push_back(readout.str());
+                } else {
+                    // No tone at the port yet: the probe readout line stays off (the widget
+                    // renders only non-empty entries).
+                    antenna_readouts.emplace_back();
+                }
+            } else {
+                antenna_readouts.emplace_back();
+            }
             probe_targets.emplace_back(ps.node, ps.output_index);
         }
         probe_labels.push_back(label);
     }
     m_spectrum_widget->setProbeLabels(probe_labels);
+    m_spectrum_widget->setAntennaReadouts(antenna_readouts);
     m_spectrum_widget->setProbeTargets(probe_targets);
     // The node canvas colours a probe ring by the engine's stable colour slot; hand the same
     // slots to the analyzer so its legend trace matches the pin even when probe order differs

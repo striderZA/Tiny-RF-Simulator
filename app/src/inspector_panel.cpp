@@ -17,6 +17,7 @@
 #include "pfb_channelizer_engine.h"
 #include "rf_switch_2to1_engine.h"
 #include "rf_switch_engine.h"
+#include "rf_view_ui.h"
 #include "signal_generator_engine.h"
 #include "splitter_engine.h"
 #include "ui_theme.h"
@@ -627,7 +628,27 @@ void InspectorPanel::drawAntennaProperties(AntennaEngine &engine, int index) {
         m_param_edited = true;
     }
 
+    // Display-only reference distance for the boresight power-density readout (TRS-71 §3):
+    // it never touches the Spectrum, so the field is not dirty, not undo, not project-dirty.
+    double ref_m = engine.referenceDistance_m();
+    if (utils::inputDouble("S_boresight at R (m)", ref_m, 1, 10, "%.1f", 0.1, 1e9)) {
+        engine.setReferenceDistance_m(ref_m);
+        m_param_edited = true;
+    }
+
     ImGui::TextDisabled("Effective gain: %.1f dB (no added noise)", engine.effectiveGain_dB());
+    const double p_in = engine.portPower_dBm();
+    if (!std::isnan(p_in)) {
+        // Readout-only radiated quantities; density lives here, never in Spectrum bins.
+        const double s_wm2 = engine.boresightDensityAtReference();
+        ImGui::TextDisabled("P_in: %.2f dBm | EIRP: %.2f dBm", p_in, engine.eirp_dBm());
+        if (std::isfinite(s_wm2)) {
+            const double s_dBW = 10.0 * std::log10(s_wm2);
+            ImGui::TextDisabled("S_boresight(%s m): %.3g W/m² (%.2f dBW/m²)",
+                                rf_view_ui::formatDb(engine.referenceDistance_m()).c_str(), s_wm2,
+                                s_dBW);
+        }
+    }
 }
 
 void InspectorPanel::drawAdcProperties(AdcEngine &engine, int index) {

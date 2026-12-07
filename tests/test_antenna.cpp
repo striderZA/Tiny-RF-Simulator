@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
+#include <numbers>
 
 using Catch::Matchers::WithinAbs;
 
@@ -166,4 +167,73 @@ TEST_CASE("Antenna: hover summary names the effective gain", "[antenna]") {
     antenna.setGain_dBi(12.0);
     antenna.setFeedLoss_dB(2.0);
     REQUIRE(antenna.hoverSummary().find("10") != std::string::npos);
+}
+
+TEST_CASE("Antenna: readout reports P_in, EIRP, and boresight density", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    antenna.setGain_dBi(12.0);
+    antenna.setFeedLoss_dB(2.0); // G_eff = 10 dB
+    REQUIRE(std::isnan(antenna.portPower_dBm()));
+    REQUIRE(std::isnan(antenna.eirp_dBm()));
+    REQUIRE(std::isnan(antenna.boresightDensityAtReference()));
+
+    Spectrum in = buildTestSpectrum(); // strongest tone -10 dBm at 1 GHz
+    antenna.node().inputs[0] = &in;
+    antenna.update(0.016);
+
+    REQUIRE_THAT(antenna.portPower_dBm(), WithinAbs(-10.0, 1e-9));
+    REQUIRE_THAT(antenna.eirp_dBm(), WithinAbs(0.0, 1e-9)); // -10 + 10
+    // EIRP 0 dBm = 1 mW over the isotropic sphere at R: S = 1e-3/(4π·R²) W/m²;
+    // R defaults to 100 m.
+    REQUIRE_THAT(antenna.boresightDensityAtReference(),
+                 WithinAbs(1e-3 / (4.0 * std::numbers::pi * 100.0 * 100.0), 1e-15));
+    // Hover summary carries the readout but no density ever enters the Spectrum bins.
+    REQUIRE(antenna.hoverSummary().find("EIRP") != std::string::npos);
+    REQUIRE(antenna.hoverSummary().find("S_boresight") != std::string::npos);
+    REQUIRE(antenna.hoverSummary().find("W/m2") != std::string::npos);
+    const auto &out = antenna.node().outputs[0];
+    for (double added : out.noise_added_W)
+        REQUIRE(added == 0.0);
+}
+
+TEST_CASE("Antenna: reference distance edits and round-trips", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE(antenna.referenceDistance_m() == Catch::Approx(100.0));
+    antenna.setReferenceDistance_m(250.0);
+    REQUIRE(antenna.referenceDistance_m() == Catch::Approx(250.0));
+
+    AntennaEngine restored(2, graph);
+    restored.deserialize(antenna.serialize());
+    REQUIRE(restored.referenceDistance_m() == Catch::Approx(250.0));
+
+    // A project saved before the field existed keeps the default.
+    AntennaEngine legacy(3, graph);
+    legacy.deserialize(nlohmann::json::object());
+    REQUIRE(legacy.referenceDistance_m() == Catch::Approx(100.0));
+}
+
+TEST_CASE("Antenna: density halves when the reference distance doubles", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    antenna.setReferenceDistance_m(100.0);
+    Spectrum in = buildTestSpectrum();
+    antenna.node().inputs[0] = &in;
+    antenna.update(0.016);
+    const double s_100 = antenna.boresightDensityAtReference();
+    antenna.setReferenceDistance_m(200.0);
+    REQUIRE_THAT(antenna.boresightDensityAtReference(), WithinAbs(s_100 / 4.0, 1e-18));
+}
+
+TEST_CASE("Antenna: output pin label says radiated (isotropic-equiv.)", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE(antenna.kOutputPinLabel == "radiated (isotropic-equiv.)");
+    for (const auto &node : graph.nodes()) {
+        if (node.node_id != antenna.graphNodeId())
+            continue;
+        REQUIRE(node.output_labels.size() == 1);
+        REQUIRE(node.output_labels[0] == "radiated (isotropic-equiv.)");
+    }
 }
