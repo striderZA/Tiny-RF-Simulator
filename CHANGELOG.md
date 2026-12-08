@@ -19,7 +19,7 @@
 
 ### Documentation
 
-- **Docs sweep after the CLANG64 migration** — README.md's build instructions, CONTRIBUTING.md's patch-tag tier row and release-configure step, docs/install.md's Windows archive contents, and the bug-report compiler example now match the MSYS2 CLANG64 toolchain, the two-DLL shipped runtime set (`libc++.dll` + `libwinpthread-1.dll`), and `release.sh`'s `CC`/`CXX` compiler selection.
+- **Docs sweep after the CLANG64 migration** — README.md's build instructions, CONTRIBUTING.md's patch-tag tier row and release-configure step, scripts/AGENTS.md's release-prepare configure stage, docs/install.md's Windows archive contents, and the bug-report compiler example now match the MSYS2 CLANG64 toolchain, the two-DLL shipped runtime set (`libc++.dll` + `libwinpthread-1.dll`), and `release.sh`'s `CC`/`CXX` compiler selection.
 
 ## [0.34.4] - 2026-12-07
 
