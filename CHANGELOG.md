@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- **Antenna hover fallback** — with no input tone the antenna node's hover summary now still names `S_boresight: --` (the radiated part reads unavailable) instead of dropping the radiated tail entirely, matching the documented hover contract.
+
 ### Added
 
 - **RF budget antenna stage with EIRP** — the RF budget calculator gains an `antenna` stage type with the antenna's own parameters (`gain_dBi`, `feed_loss_dB`; mode overrides reach them like any engine state field). The stage applies the effective gain (`gain_dBi - feed_loss_dB`) and adds no noise of its own (its noise figure reads 0 dB and its NF share nothing), matching the engine's link semantics. The cascade reports the antenna stage's output level as **EIRP (dBm)** — the antenna's output tones are isotropic-equivalent radiated power — in the worst-case and per-frequency tables, the agent's `budget_get`/`budget_cascade` (`is_antenna`, `eirp_dbm`), and the design report's figures table and CSV. Without an input level the EIRP is unavailable, and EIRP is never attributed downstream of the antenna, where gain no longer radiates.

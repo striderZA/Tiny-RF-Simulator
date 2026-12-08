@@ -373,7 +373,7 @@ add_dependencies(test_project test_git_status_hanging_git)
 set_tests_properties(test_project PROPERTIES RUN_SERIAL TRUE)
 
 # Node editor: collapsed subcircuit rendering, schematic symbols, RF node chrome, connector hit
-# tests, the node-hover SNR row, and multi-output pin routing.
+# tests, the node-hover SNR row, the probed-antenna readout line, and multi-output pin routing.
 add_standalone_test(test_node_editor
     SOURCES test_issue116_collapsed_groups.cpp
             test_schematic_symbols.cpp
@@ -382,6 +382,7 @@ add_standalone_test(test_node_editor
             test_node_hover_snr.cpp
             test_issue42_multi_output.cpp
     LIBS simulator::app simulator::node_graph_widget
+         simulator::signal_generator_engine simulator::antenna_engine
 )
 set_tests_properties(test_node_editor PROPERTIES RUN_SERIAL TRUE)
 

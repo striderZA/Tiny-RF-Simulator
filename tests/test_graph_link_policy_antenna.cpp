@@ -38,7 +38,17 @@ class FakeEngine final : public IComponentEngine {
     SignalNode m_node;
 };
 
-} // namespace
+TEST_CASE("graph link policy lets TX and RX links coexist on one antenna node",
+          "[node_graph][link_policy][antenna]") {
+    // Bistatic/full-duplex setup: a generator feeds the antenna's input (TX) while the
+    // antenna's output feeds a receiver chain (RX). The engine is a pure scalar-gain
+    // pass-through, so the policy forbids neither direction.
+    FakeEngine antenna("antenna", 3, 4);
+    FakeEngine generator("generator", 0, 1);
+    FakeEngine amplifier("amplifier", 5, 6);
+    CHECK(graphLinkAllowed(&generator, &antenna, 1, 3)); // TX into the input
+    CHECK(graphLinkAllowed(&antenna, &amplifier, 4, 5)); // RX out of the output
+}
 
 TEST_CASE("graph link policy allows an antenna output into a receiver chain input",
           "[node_graph][link_policy][antenna]") {
@@ -81,3 +91,5 @@ TEST_CASE("graph link policy: other sources into an antenna input behave as norm
     CHECK(graphLinkAllowed(&amplifier, &antenna, 6, 3));
     CHECK(graphLinkAllowed(&generator, &antenna, 1, 3));
 }
+
+} // namespace

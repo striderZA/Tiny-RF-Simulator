@@ -5,6 +5,7 @@
 // components use the analyzer SNR for their first output; PFB nodes use the
 // strongest tone in their active channel relative to integrated channel noise.
 // Nodes without a measurable tone/noise pair report unavailable.
+#include "antenna_engine.h"
 #include "app.h"
 #include "imgui.h"
 #include "imnodes.h"
@@ -25,6 +26,12 @@ struct ImGuiFixture_test_node_hover_snr {
         ImGui::CreateContext();
         ImPlot::CreateContext();
         ImNodes::CreateContext();
+        // Headless frames need a display size and a built font atlas (no renderer backend).
+        ImGui::GetIO().DisplaySize = ImVec2(1920, 1080);
+        ImGui::GetIO().IniFilename = nullptr;
+        unsigned char *atlas_pixels = nullptr;
+        int atlas_w = 0, atlas_h = 0;
+        ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&atlas_pixels, &atlas_w, &atlas_h);
     }
     ~ImGuiFixture_test_node_hover_snr() {
         ImNodes::DestroyContext();
@@ -274,4 +281,51 @@ TEST_CASE_METHOD(ImGuiFixture_test_node_hover_snr,
     REQUIRE(other_port.basis == SnrBasis::Rbw);
     REQUIRE(other_port.rbw_Hz == Catch::Approx(analyzer.rbw()));
     REQUIRE_FALSE(computeOutputSnr(pfb, 7, analyzer).snr_dB.has_value());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_node_hover_snr,
+                 "A probed antenna output carries the radiated legend suffix and readout line",
+                 "[app][snr][antenna]") {
+    RfSimulatorApp app;
+    auto &generator =
+        static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 11001));
+    auto &antenna = static_cast<AntennaEngine &>(*app.testCreateComponent("antenna", 11002));
+    generator.addTone(100e6, -10.0);
+    antenna.setGain_dBi(12.0);
+    antenna.setFeedLoss_dB(2.0); // G_eff = 10 dB
+    REQUIRE(app.testConnectLink(generator.outputPinId(), antenna.inputPinId()).has_value());
+    REQUIRE(app.testAddProbePin(antenna.outputPinId()));
+
+    app.update_dsp();
+
+    // One headless frame: the legend and the antenna readout lines are the widget's
+    // last-draw state, fed by update_dsp()'s labels/readouts.
+    ImGui::GetIO().DisplaySize = ImVec2(1280, 800);
+    ImGui::NewFrame();
+    app.testSpectrumWidget().draw("Spectrum Analyzer");
+    ImGui::Render();
+
+    // The legend label appends the engine's output-pin wording; the readout line reports
+    // P_in, EIRP, and the boresight density at the reference distance (100 m default).
+    // The app builds the readout with default ostream formatting, so -10 and 0 print bare.
+    const auto &entries = app.testSpectrumWidget().legendEntries();
+    REQUIRE(entries.size() == 1);
+    CHECK(entries[0].label.find(" - radiated (isotropic-equiv.)") != std::string::npos);
+
+    const auto &lines = app.testSpectrumWidget().antennaReadoutLines();
+    REQUIRE(lines.size() == 1);
+    CHECK(lines[0].find("radiated (isotropic-equiv.)") != std::string::npos);
+    CHECK(lines[0].find("P_in -10 dBm") != std::string::npos);
+    CHECK(lines[0].find("EIRP 0 dBm") != std::string::npos);
+    CHECK(lines[0].find("S_boresight(100 m)") != std::string::npos);
+    CHECK(lines[0].find("W/m²") != std::string::npos);
+
+    // With no tone on the port the readout line stays off (the app emits an empty slot).
+    generator.removeTone(0);
+    antenna.update(0.0);
+    app.update_dsp();
+    ImGui::NewFrame();
+    app.testSpectrumWidget().draw("Spectrum Analyzer");
+    ImGui::Render();
+    CHECK(app.testSpectrumWidget().antennaReadoutLines().empty());
 }
