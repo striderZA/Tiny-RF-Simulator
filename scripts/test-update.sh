@@ -66,7 +66,7 @@ build_windows_archive() {
     mkdir -p "$FIXTURE/rf-simulator-windows/component_data/library"
     printf 'new app\n' >"$FIXTURE/rf-simulator-windows/tiny-rf-simulator.exe"
     printf 'new mcp\n' >"$FIXTURE/rf-simulator-windows/rf-sim-mcp.exe"
-    for dll in libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll; do
+    for dll in libc++.dll libwinpthread-1.dll; do
         printf 'new dll\n' >"$FIXTURE/rf-simulator-windows/$dll"
     done
     printf '{"part": "fixture"}\n' >"$FIXTURE/rf-simulator-windows/component_data/library/part.json"
@@ -85,7 +85,7 @@ seed_install() {
     else
         printf 'old app\n' >"$install/tiny-rf-simulator.exe"
         printf 'old mcp\n' >"$install/rf-sim-mcp.exe"
-        for dll in libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll; do
+        for dll in libc++.dll libwinpthread-1.dll; do
             printf 'old dll\n' >"$install/$dll"
         done
     fi
