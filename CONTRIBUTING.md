@@ -8,15 +8,16 @@ Thanks for your interest in contributing! This guide covers everything you need 
 
 | Dependency | Minimum | Notes |
 |------------|---------|-------|
-| **Compiler** | C++20 | GCC 14, Clang 18 (CI); MinGW-w64 (Windows) |
+| **Compiler** | C++20 | GCC 14, Clang 18 (CI Linux); Clang (Windows, MSYS2 CLANG64) |
 | **CMake** | ≥ 3.20 | [cmake.org/download](https://cmake.org/download) |
 | **Ninja** | ≥ 1.10 | [github.com/ninja-build/ninja](https://github.com/ninja-build/ninja) |
 | **OpenGL** | 2.1+ | System-provided on all platforms |
 | **Git** | — | Required for CMake FetchContent |
 
-> **Windows:** MSVC (cl.exe) is not supported. Use MinGW-w64 g++.
+The Windows CI environment is MSYS2 CLANG64 (clang/lld/libc++).
+> **Windows:** MSVC (cl.exe) is not supported. Use MinGW-w64 GCC or the MSYS2 CLANG64 clang.
 > If switching compilers on Windows, delete `build/` first to clear cached compiler detection.
-> Configure also needs `MSYSTEM_PREFIX` set to the MinGW-w64 prefix, because the install step copies the three MinGW runtime DLLs from its `bin`. An MSYS2 MINGW64 shell sets it to `/mingw64`; a standalone toolchain sets a Windows path such as `C:/mingw64`.
+> Configure also needs `MSYSTEM_PREFIX` set to the toolchain prefix, because the install step copies the C++ runtime DLLs from its `bin` (libc++/libwinpthread under Clang, libgcc/libstdc++/libwinpthread under GCC). An MSYS2 shell sets it to an MSYS path (`/clang64` in CLANG64, `/mingw64` in MINGW64); a standalone toolchain sets a Windows path such as `C:/mingw64`.
 
 ### Clone & Build
 
@@ -156,7 +157,7 @@ Pull requests run **no automated pipeline**. Two tag- or push-triggered workflow
 |---|---|---|---|
 | Master push | every push to `master` (`master-push.yml`) | Linux Debug build + tests under **AddressSanitizer** (UI tests excluded) | Memory safety. Every change is sanitized once before a tag is ever cut. |
 | Patch tag (base tier) | every `v*` tag, `vX.Y.Z` with `Z > 0` | **Format check** (clang-format 18) + version/changelog validation + the two **Release package legs** (Linux GCC 14, Windows MinGW-w64) | Format and the exact binaries that ship: the Linux package build is the single Linux validation on a patch tag, and the package job is the only place Release configurations are built. |
-| Minor/major tag | `vX.Y.0`, including `vX.0.0` | everything above, plus **Linux Clang 18 Debug** and **Windows MinGW-w64 Debug** legs (strict Debug assertions, MinGW TEST_CASE floor) | Extra compiler and assertion coverage beside the shipping legs; the Debug legs upload no artifacts and run no packaging steps. |
+| Minor/major tag | `vX.Y.0`, including `vX.0.0` | everything above, plus **Linux Clang 18 Debug** and **Windows CLANG64 Debug** legs (strict Debug assertions, Windows TEST_CASE floor) | Extra compiler and assertion coverage beside the shipping legs; the Debug legs upload no artifacts and run no packaging steps. |
 
 No tier repeats another tier's work except the format check: the pre-commit hook and the release-prepare gates enforce format locally, and the release workflow's format job re-checks it at tag time as a cheap backstop (see [Code Style](#code-style) for the shared `scripts/format-dirs.sh` file set). `workflow_dispatch` on `release.yml` takes a `patch`/`minor` `matrix` choice and reuses the same tiers without publishing, so workflow changes are validated on a branch.
 
@@ -164,13 +165,13 @@ The fast path is a **patch tag**: only the two package legs build, and their bui
 
 Details of what every release tag runs:
 
-- **Packaging builds** — optimized Release Linux GCC 14 and Windows MinGW-w64 binaries, the artifacts attached to the GitHub release. The `package` job tests the build it ships. Build, test, and the MinGW floor check are shared through `.github/actions/build-and-test`.
+- **Packaging builds** — optimized Release Linux GCC 14 and Windows CLANG64 binaries, the artifacts attached to the GitHub release. The `package` job tests the build it ships. Build, test, and the MinGW floor check are shared through `.github/actions/build-and-test`.
 - **Cached toolchain and compiles** — the shared build-and-test action pins the Windows MSYS2 environment (`update: false`; the pinned installer release plus the versioned install list make the toolchain reproducible) and wraps every leg's C++ compiles in ccache via the same `-DCCACHE_PRESET=ON` launcher documented above, with a cache per runner, compiler, and build type. A cold cache pays one full compile and saves; a warm one hits. Cache-hit compiles emit the same objects as fresh compiles of the same source — the shipped Release binaries are unaffected. (A translation unit embedding `__DATE__`/`__TIME__` differs between any two builds regardless of ccache; the imgui test-engine dependency has one, and it never ships.)
 
 The `package` job's Linux build-and-test is the single Linux validation on every tag. Its matrix adds only Debug-only legs on top, chosen by tag class:
 
-- **Patch release tags** (`vX.Y.Z` where `Z > 0`) build and test the two Release package legs only (Linux GCC 14 and Windows MinGW-w64): their Linux validation is the Linux package build.
-- **Minor and major release tags** (`vX.Y.0`, including `vX.0.0`) add **Linux Clang 18 Debug** and **Windows MinGW-w64 Debug** legs beside the Release legs (the base tier above); the Windows leg's `MINGW_TEST_CASE_FLOOR` values are set in `release.yml` and documented in scripts/AGENTS.md.
+- **Patch release tags** (`vX.Y.Z` where `Z > 0`) build and test the two Release package legs only (Linux GCC 14 and Windows CLANG64): their Linux validation is the Linux package build.
+- **Minor and major release tags** (`vX.Y.0`, including `vX.0.0`) add **Linux Clang 18 Debug** and **Windows CLANG64 Debug** legs beside the Release legs (the base tier above); the Windows leg's `MINGW_TEST_CASE_FLOOR` values are set in `release.yml` and documented in scripts/AGENTS.md.
 
 UI tests never run in CI — every leg excludes them (see [Testing](#testing)).
 
@@ -255,14 +256,14 @@ Whoever prepared the release runs step 2 too, agents included. Its tag push and 
      --jq '{tag: .tagName, draft: .isDraft, assets: [.assets[].name]}'
    ```
 
-   The assets must include `rf-simulator-linux-x86_64.tar.gz` and `rf-simulator-windows-x86_64.zip`. To confirm the Windows zip carries the three MinGW runtime DLLs, download it into a scratch folder outside the repository and list its members:
+   The assets must include `rf-simulator-linux-x86_64.tar.gz` and `rf-simulator-windows-x86_64.zip`. To confirm the Windows zip carries the runtime DLLs, download it into a scratch folder outside the repository and list its members:
 
    ```bash
    gh release download vX.Y.Z --pattern rf-simulator-windows-x86_64.zip --dir <scratch-dir>
-   python -m zipfile -l <scratch-dir>/rf-simulator-windows-x86_64.zip | grep -E 'libgcc_s_seh-1.dll|libstdc\+\+-6.dll|libwinpthread-1.dll'
+   python -m zipfile -l <scratch-dir>/rf-simulator-windows-x86_64.zip | grep -E 'libc\+\+\.dll|libwinpthread-1\.dll'
    ```
 
-   The grep must print three lines. Read the draft notes with `gh release view vX.Y.Z` before publishing.
+   The grep must print two lines (the libc++ toolchain's shipped set; a GCC-built zip carries libgcc/libstdc++ instead). Read the draft notes with `gh release view vX.Y.Z` before publishing.
 
 5. Publish the draft:
 

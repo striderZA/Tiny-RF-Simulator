@@ -166,7 +166,7 @@ try {
     $names = @($zip.Entries | ForEach-Object { $_.FullName -replace '\\', '/' })
     $appRoot = "rf-simulator-windows/"
     $required = @("tiny-rf-simulator.exe", "rf-sim-mcp.exe",
-        "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll")
+        "libc++.dll", "libwinpthread-1.dll")
     foreach ($name in $required) {
         if ($names -notcontains ($appRoot + $name)) {
             Die "The archive is missing $appRoot$name."

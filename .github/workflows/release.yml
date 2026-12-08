@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       matrix:
-        description: "patch: Release package builds only (the Linux build+test is the single Linux validation). minor: adds Linux Clang 18 Debug and MinGW-w64 Debug legs."
+        description: "patch: Release package builds only (the Linux build+test is the single Linux validation). minor: adds Linux Clang 18 Debug and Windows CLANG64 Debug legs."
         required: true
         type: choice
         options:
@@ -20,14 +20,14 @@ on:
         default: patch
 
 env:
-  # The MinGW-w64 toolchain has silently dropped TEST_CASEs registered past a
+  # The MinGW-w64 GCC toolchain silently dropped TEST_CASEs registered past a
   # ceiling. The build-and-test action fails its Windows legs when tests.exe
   # registers below MINGW_TEST_CASE_FLOOR, or when the total over every Catch2
   # test binary falls below MINGW_TEST_CASE_TOTAL_FLOOR. Bump the floors when
   # coverage is added (see .github/actions/build-and-test/action.yml). CI does
   # not run the UI tests (test_ui, test_ui_font — excluded from every leg), so
   # test_ui_font's 52 Catch2 cases are subtracted from the floor: all register
-  # on MinGW (_WIN32 is defined there, so the 5 Windows-gated controller cases
+  # on Windows (_WIN32 is defined there, so the 5 Windows-gated controller cases
   # and the Windows startup case count too) (test_ui itself is not a Catch2
   # binary).
   MINGW_TEST_CASE_FLOOR: "301"
@@ -42,10 +42,10 @@ jobs:
     outputs:
       # JSON array of the package job's build legs, chosen by tag class. Every
       # tag gets the Release legs that ship (Linux GCC 14 and Windows
-      # MinGW-w64); the Linux Release leg's build-and-test is the single
+      # CLANG64); the Linux Release leg's build-and-test is the single
       # Linux validation. Minor/major tags add Debug-only legs beside them:
-      # Linux Clang 18 Debug and MinGW-w64 Debug (strict Debug assertions and
-      # the MinGW TEST_CASE floor).
+      # Linux Clang 18 Debug and Windows CLANG64 Debug (strict Debug assertions
+      # and the Windows TEST_CASE floor).
       matrix: ${{ steps.classify.outputs.matrix }}
       version: ${{ steps.classify.outputs.version }}
     steps:
@@ -75,14 +75,14 @@ jobs:
           if [ "$PATCH" = "0" ]; then
             MATRIX=$(jq -c -n --argjson linux "$LINUX" '[
               $linux + {label:"Linux package build", build_type:"Release", artifact_name:"build-linux"},
-              {os:"windows-latest", label:"Windows package build", shell:"msys2 - {0}", cxx_compiler:"g++", c_compiler:"gcc", cmake_flags:"", build_type:"Release", artifact_name:"build-windows"},
+              {os:"windows-latest", label:"Windows package build", shell:"msys2 - {0}", cxx_compiler:"clang++", c_compiler:"clang", cmake_flags:"", build_type:"Release", artifact_name:"build-windows"},
               $linux + {label:"Linux Clang 18", build_type:"Debug", cxx_compiler:"clang++-18", c_compiler:"clang-18", artifact_name:""},
-              {os:"windows-latest", label:"Windows MinGW-w64", shell:"msys2 - {0}", cxx_compiler:"g++", c_compiler:"gcc", cmake_flags:"", build_type:"Debug", artifact_name:""}
+              {os:"windows-latest", label:"Windows CLANG64 Debug", shell:"msys2 - {0}", cxx_compiler:"clang++", c_compiler:"clang", cmake_flags:"", build_type:"Debug", artifact_name:""}
             ]')
           else
             MATRIX=$(jq -c -n --argjson linux "$LINUX" '[
               $linux + {label:"Linux package build", build_type:"Release", artifact_name:"build-linux"},
-              {os:"windows-latest", label:"Windows package build", shell:"msys2 - {0}", cxx_compiler:"g++", c_compiler:"gcc", cmake_flags:"", build_type:"Release", artifact_name:"build-windows"}
+              {os:"windows-latest", label:"Windows package build", shell:"msys2 - {0}", cxx_compiler:"clang++", c_compiler:"clang", cmake_flags:"", build_type:"Release", artifact_name:"build-windows"}
             ]')
           fi
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
@@ -116,7 +116,7 @@ jobs:
   # every run; package's matrix is chosen by classify-release — the Release
   # legs
   # that ship on every tag (the Linux Release build-and-test is the single
-  # Linux validation), plus Linux Clang 18 Debug and MinGW-w64 Debug legs on
+  # Linux validation), plus Linux Clang 18 Debug and Windows CLANG64 Debug legs on
   # minor/major tags. Debug legs validate only: they upload no artifacts and
   # run no packaging steps. Release configurations are built only by the
   # package job.
@@ -145,7 +145,7 @@ jobs:
         # The legs are chosen by classify-release: the Release legs that ship
         # on every tag (these artifacts are attached to the GitHub release, so
         # they must be optimized — no Debug asserts / -O0), plus Linux Clang 18
-        # Debug and MinGW-w64 Debug legs on minor/major tags. Debug legs
+        # Debug and Windows CLANG64 Debug legs on minor/major tags. Debug legs
         # validate only: artifact_name is empty for them, and every packaging
         # step below is gated on it.
         include: ${{ fromJSON(needs.classify-release.outputs.matrix) }}
@@ -173,19 +173,21 @@ jobs:
           mingw-test-case-floor: ${{ env.MINGW_TEST_CASE_FLOOR }}
           mingw-test-case-total-floor: ${{ env.MINGW_TEST_CASE_TOTAL_FLOOR }}
 
-      - name: Collect MinGW runtime DLLs
-        # The Debug MinGW leg has an empty artifact_name: nothing ships from it.
+      - name: Collect runtime DLLs
+        # The Debug Windows leg has an empty artifact_name: nothing ships from it.
         if: runner.os == 'Windows' && matrix.artifact_name != ''
         run: |
           set -euo pipefail
           mkdir -p mingw-dlls
-          # A missing runtime DLL fails this step instead of shipping a broken zip.
-          for dll in libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll; do
-            if [ ! -f "/mingw64/bin/$dll" ]; then
-              echo "ERROR: required MinGW runtime DLL is missing: /mingw64/bin/$dll"
+          # The DLL list must equal the CMakeLists.txt install selection for the
+          # Clang/libc++ toolchain. A missing runtime DLL fails this step instead
+          # of shipping a broken zip.
+          for dll in libc++.dll libwinpthread-1.dll; do
+            if [ ! -f "/clang64/bin/$dll" ]; then
+              echo "ERROR: required CLANG64 runtime DLL is missing: /clang64/bin/$dll"
               exit 1
             fi
-            cp "/mingw64/bin/$dll" mingw-dlls/
+            cp "/clang64/bin/$dll" mingw-dlls/
           done
 
       - name: Upload build artifacts
