@@ -156,10 +156,10 @@ Pull requests run **no automated pipeline**. Release validation runs when a rele
 - **AddressSanitizer** — Linux Debug build and tests with ASan (UI tests excluded)
 - **Packaging builds** — optimized Release Linux GCC 14 and Windows MinGW-w64 binaries, the artifacts attached to the GitHub release. The `package` job is the only place these Release configurations are built, and it tests the build it ships. Build, test, and the MinGW floor check are shared through `.github/actions/build-and-test`.
 
-On top of that, the `strict-build` validation matrix is chosen by tag class:
+The `package` job's Linux build-and-test is the single Linux validation on every tag. Its matrix adds only Debug-only legs on top, chosen by tag class:
 
-- **Patch release tags** (`vX.Y.Z` where `Z > 0`) build and test **Linux GCC 14 Debug** only.
-- **Minor and major release tags** (`vX.Y.0`, including `vX.0.0`) add **Linux Clang 18 Debug** and **Windows MinGW-w64 Debug** builds to the Linux GCC 14 Debug leg.
+- **Patch release tags** (`vX.Y.Z` where `Z > 0`) build and test the two Release package legs only (Linux GCC 14 and Windows MinGW-w64): their Linux validation is the Linux package build.
+- **Minor and major release tags** (`vX.Y.0`, including `vX.0.0`) add **Linux Clang 18 Debug** and **Windows MinGW-w64 Debug** legs (strict Debug assertions) beside the Release legs. Debug legs upload no artifacts and run no packaging steps.
 
 UI tests never run in CI — every leg excludes them (see [Testing](#testing)).
 
