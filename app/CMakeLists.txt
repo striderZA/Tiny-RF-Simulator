@@ -117,6 +117,7 @@ add_library(app STATIC
     src/app_agent_host.cpp
     src/agent_panel_widget.cpp
     src/inspector_panel.cpp
+    src/antenna_widget.cpp
     src/library_browser_widget.cpp
     src/component_form_model.cpp
     src/component_form_widget.cpp
