@@ -238,7 +238,7 @@ Whoever prepared the release runs step 2 too, agents included. Its tag push and 
    gh run watch <run-id> --exit-status             # waits; exits non-zero if the run fails
    ```
 
-   The workflow checks the tag against `CMakeLists.txt` and the changelog section, runs the format check, the AddressSanitizer build, and the tag-class build and test matrix, packages the Linux and Windows archives, and creates a **draft** GitHub release whose notes are the `CHANGELOG.md` section. If the run fails, see [Failed release tag](#failed-release-tag).
+   The workflow checks the tag against `CMakeLists.txt` and the changelog section, runs the tag-class build and test matrix, packages the Linux and Windows archives, and creates a **draft** GitHub release whose notes are the `CHANGELOG.md` section. Patch tags take the fast path: the format check and AddressSanitizer are skipped (see [CI Pipeline](#ci-pipeline)). If the run fails, see [Failed release tag](#failed-release-tag).
 
 4. Verify the draft and its assets:
 
