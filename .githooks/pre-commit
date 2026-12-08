@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Blocks commits that would fail the release workflow's `format` job (see .github/workflows/release.yml)
+# Blocks commits that would fail the release workflow's `format` job, which runs on minor and
+# major release tags (patch tags take the fast path and skip it; see .github/workflows/release.yml)
 # and commits whose staged diff exceeds the size cap (CONTRIBUTING.md, Git Workflow > Commits).
 # Enable once per clone with:  git config core.hooksPath .githooks
 set -u
