@@ -629,6 +629,7 @@ void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
 
     if (freqs.empty()) {
         ImGui::TextDisabled("No table: pass-through (0 dB)");
+        ImGui::TextDisabled("Add a point to shape the S21 gain.");
     } else {
         ImGui::TextDisabled("Band: %.4g-%.4g GHz (outside held at edge)", freqs.front() / 1e9,
                             freqs.back() / 1e9);
@@ -696,22 +697,26 @@ void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
             m_s21_pending_f.assign(stored_f.begin(), stored_f.end());
             m_s21_pending_g.assign(stored_g.begin(), stored_g.end());
         }
+    }
 
-        if (ImGui::Button("Add point")) {
-            // New point sits 1 GHz above the current highest (or 1 GHz for the
-            // first), carrying the last gain as a starting guess. Clamped into
-            // the field's editable range so the new row never renders flagged.
-            double f = freqs.empty() ? 1e9 : freqs.back() + 1e9;
-            f = std::clamp(f, 1.0, 1e12);
-            if (!freqs.empty() && f == freqs.back())
-                f = std::max(1e12 - 1e9, 1.0);
-            double g = freqs.empty() ? 0.0 : gains.back();
-            std::vector<double> nf(freqs.begin(), freqs.end()), ng(gains.begin(), gains.end());
-            nf.push_back(f);
-            ng.push_back(g);
-            engine.setPoints(nf, ng);
-            m_param_edited = true;
-        }
+    // Rendered for both the empty and non-empty table: a freshly placed
+    // component must be able to get its first point from the Inspector.
+    if (ImGui::Button("Add point")) {
+        // New point sits 1 GHz above the current highest (or 1 GHz for the
+        // first), carrying the last gain as a starting guess. Clamped into
+        // the field's editable range so the new row never renders flagged;
+        // at the 1 GHz ceiling the clamped value dedups to nothing, so the
+        // ceiling point grows downward instead.
+        double f = freqs.empty() ? 1e9 : freqs.back() + 1e9;
+        f = std::clamp(f, 1.0, 1e12);
+        if (!freqs.empty() && f == freqs.back())
+            f = freqs.back() - 1e9;
+        double g = freqs.empty() ? 0.0 : gains.back();
+        std::vector<double> nf(freqs.begin(), freqs.end()), ng(gains.begin(), gains.end());
+        nf.push_back(f);
+        ng.push_back(g);
+        engine.setPoints(nf, ng);
+        m_param_edited = true;
     }
 }
 

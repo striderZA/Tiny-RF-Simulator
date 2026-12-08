@@ -90,3 +90,46 @@ TEST_CASE_METHOD(ImGuiFixture_test_s21_profile,
     CHECK_FALSE(profile.hasTable());
     CHECK_FALSE(panel.m_param_edited);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_s21_profile,
+                 "the S21 Profile drawer's Add point creates the first table point",
+                 "[s21_profile][ui]") {
+    CircuitRuntime runtime;
+    GraphEditorActions actions{runtime};
+    EditorCommands commands{runtime, actions};
+    InspectorPanel panel(runtime.graph(), runtime.components(), commands);
+    auto &profile = static_cast<S21ProfileEngine &>(
+        *runtime.createComponent([](ComponentRegistry &, NodeGraphEngine &g, int id) {
+            return static_cast<IComponentEngine *>(new S21ProfileEngine(id, g));
+        }));
+
+    // The button renders for an empty table and creates the first point.
+    // The drawer draws: title, separator, Measure checkbox, the two disabled
+    // captions, then Add point — so the button is the last item of the frame.
+    ImVec2 button_min(0, 0), button_max(0, 0);
+    frame([&] {
+        panel.drawS21ProfileProperties(profile);
+        button_min = ImGui::GetItemRectMin();
+        button_max = ImGui::GetItemRectMax();
+    });
+    CHECK_FALSE(profile.hasTable());
+    REQUIRE(button_max.x > button_min.x);
+
+    // Click it: real mouse events, parked off-window first (clickStep
+    // pattern), press inside the button, release on the next frame.
+    const float cx = (button_min.x + button_max.x) * 0.5f;
+    const float cy = (button_min.y + button_max.y) * 0.5f;
+    auto &io = ImGui::GetIO();
+    io.AddMousePosEvent(2.0f, 2.0f);
+    frame([&] { panel.drawS21ProfileProperties(profile); });
+    io.AddMousePosEvent(cx, cy);
+    io.AddMouseButtonEvent(0, true);
+    frame([&] { panel.drawS21ProfileProperties(profile); });
+    io.AddMouseButtonEvent(0, false);
+    frame([&] { panel.drawS21ProfileProperties(profile); });
+
+    REQUIRE(profile.pointsFreqs_Hz().size() == 1);
+    CHECK(profile.pointsFreqs_Hz()[0] == Catch::Approx(1e9));
+    CHECK(profile.pointsGain_dB()[0] == Catch::Approx(0.0));
+    CHECK(profile.hasTable());
+}
