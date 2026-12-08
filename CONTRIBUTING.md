@@ -159,7 +159,7 @@ Pull requests run **no automated pipeline**. Release validation runs when a rele
 The `package` job's Linux build-and-test is the single Linux validation on every tag. The `strict-build` matrix adds only Debug-only checks on top, chosen by tag class:
 
 - **Patch release tags** (`vX.Y.Z` where `Z > 0`) get no extra `strict-build` legs: their Linux validation is the Linux package build.
-- **Minor and major release tags** (`vX.Y.0`, including `vX.0.0`) add **Linux Clang 18 Debug** and **Windows MinGW-w64 Debug** builds (strict Debug assertions and the MinGW floor) beside the Linux package build.
+- **Minor and major release tags** (`vX.Y.0`, including `vX.0.0`) add **Linux Clang 18 Debug** and **Windows MinGW-w64 Debug** builds (strict Debug assertions) beside the Linux package build.
 
 UI tests never run in CI — every leg excludes them (see [Testing](#testing)).
 
