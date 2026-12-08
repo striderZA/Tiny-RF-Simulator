@@ -19,10 +19,12 @@
 #include "rf_switch_2to1_engine.h"
 #include "rf_switch_engine.h"
 #include "rf_view_ui.h"
+#include "s21_profile_engine.h"
 #include "signal_generator_engine.h"
 #include "splitter_engine.h"
 #include "ui_theme.h"
 #include "utils.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -90,6 +92,10 @@ const std::map<std::string_view, DrawerFn> &drawerMap() {
         {"antenna",
          [](InspectorPanel &p, IComponentEngine &e) {
              p.drawAntennaProperties(static_cast<AntennaEngine &>(e), e.id());
+         }},
+        {"s21_profile",
+         [](InspectorPanel &p, IComponentEngine &e) {
+             p.drawS21ProfileProperties(static_cast<S21ProfileEngine &>(e));
          }},
         {"digital_step_attenuator",
          [](InspectorPanel &p, IComponentEngine &e) {
@@ -605,6 +611,112 @@ void InspectorPanel::drawSplitterProperties(SplitterEngine &engine, int index) {
             ImGui::TextColored(ImVec4(1, 0, 0, 1),
                                "Failed to load file (a 3-port .s3p is required)");
         }
+    }
+}
+
+void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
+    ImGui::Text("S21 Profile");
+    ImGui::Separator();
+
+    bool view = engine.node().view_enabled;
+    if (ImGui::Checkbox("Measure", &view)) {
+        engine.node().view_enabled = view;
+        m_param_edited = true;
+    }
+
+    const auto &freqs = engine.pointsFreqs_Hz();
+    const auto &gains = engine.pointsGain_dB();
+
+    if (freqs.empty()) {
+        ImGui::TextDisabled("No table: pass-through (0 dB)");
+        ImGui::TextDisabled("Add a point to shape the S21 gain.");
+    } else {
+        ImGui::TextDisabled("Band: %.4g-%.4g GHz (outside held at edge)", freqs.front() / 1e9,
+                            freqs.back() / 1e9);
+        // Readout: the applied S21 gain at each input tone's frequency.
+        const Spectrum *in_ref = engine.node().inputs.empty() ? nullptr : engine.node().inputs[0];
+        if (in_ref && !in_ref->tones.empty()) {
+            for (const auto &t : in_ref->tones)
+                ImGui::TextDisabled("Gain @ %.4g GHz: %+.2f dB", std::abs(t.freq_Hz) / 1e9,
+                                    engine.gainAt_Hz(t.freq_Hz));
+        }
+        // Per-point table: one frequency and one gain field per row, plus a
+        // remove button. setPoints() sorts and dedups, so a per-keystroke
+        // write-back would reorder rows under the still-active field. The
+        // drawer therefore edits its own pending copy and calls setPoints()
+        // only on a commit: the field is deactivated (enter or focus loss)
+        // or a `-` button removes a row. The pending copy is a member keyed
+        // by the engine's id, reset when the table changes shape.
+        if (m_s21_pending_id != engine.id() || m_s21_pending_f.size() != freqs.size()) {
+            m_s21_pending_id = engine.id();
+            m_s21_pending_f.assign(freqs.begin(), freqs.end());
+            m_s21_pending_g.assign(gains.begin(), gains.end());
+        }
+
+        bool changed = false;
+        int remove_index = -1;
+        ImGui::Columns(3, "##s21_points");
+        ImGui::SetColumnWidth(0, 130.0f);
+        ImGui::SetColumnWidth(1, 100.0f);
+        ImGui::SetColumnWidth(2, 24.0f);
+        ImGui::Separator();
+        for (size_t i = 0; i < freqs.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            if (utils::inputFrequency("Freq (MHz)", m_s21_pending_f[i], 1.0, 100.0, "%.3f", 1.0,
+                                      1e12) &&
+                ImGui::IsItemDeactivatedAfterEdit())
+                changed = true;
+            ImGui::NextColumn();
+            if (utils::inputDouble("Gain (dB)", m_s21_pending_g[i], 0.1, 1.0, "%.3f", -100.0,
+                                   100.0) &&
+                ImGui::IsItemDeactivatedAfterEdit())
+                changed = true;
+            ImGui::NextColumn();
+            if (ImGui::Button("-")) {
+                remove_index = static_cast<int>(i);
+                changed = true;
+            }
+            ImGui::NextColumn();
+            ImGui::PopID();
+        }
+        ImGui::Columns(1);
+        if (changed)
+            m_param_edited = true;
+        if (remove_index >= 0) {
+            m_s21_pending_f.erase(m_s21_pending_f.begin() + remove_index);
+            m_s21_pending_g.erase(m_s21_pending_g.begin() + remove_index);
+        }
+        if (changed)
+            engine.setPoints(m_s21_pending_f, m_s21_pending_g);
+        if (changed || remove_index >= 0) {
+            // setPoints() sorted the stored table; re-sync the pending copy so
+            // the fields show the table the engine actually holds next frame.
+            const auto &stored_f = engine.pointsFreqs_Hz();
+            const auto &stored_g = engine.pointsGain_dB();
+            m_s21_pending_id = engine.id();
+            m_s21_pending_f.assign(stored_f.begin(), stored_f.end());
+            m_s21_pending_g.assign(stored_g.begin(), stored_g.end());
+        }
+    }
+
+    // Rendered for both the empty and non-empty table: a freshly placed
+    // component must be able to get its first point from the Inspector.
+    if (ImGui::Button("Add point")) {
+        // New point sits 1 GHz above the current highest (or 1 GHz for the
+        // first), carrying the last gain as a starting guess. Clamped into
+        // the field's editable range so the new row never renders flagged;
+        // at the 1 GHz ceiling the clamped value dedups to nothing, so the
+        // ceiling point grows downward instead.
+        double f = freqs.empty() ? 1e9 : freqs.back() + 1e9;
+        f = std::clamp(f, 1.0, 1e12);
+        if (!freqs.empty() && f == freqs.back())
+            f = freqs.back() - 1e9;
+        double g = freqs.empty() ? 0.0 : gains.back();
+        std::vector<double> nf(freqs.begin(), freqs.end()), ng(gains.begin(), gains.end());
+        nf.push_back(f);
+        ng.push_back(g);
+        engine.setPoints(nf, ng);
+        m_param_edited = true;
     }
 }
 

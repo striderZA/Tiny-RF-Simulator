@@ -60,7 +60,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
-                 "All 14 registry types round-trip through project save/load", "[dispatch]") {
+                 "All 15 registry types round-trip through project save/load", "[dispatch]") {
     const auto path = (std::filesystem::temp_directory_path() /
                        ("test_dispatch_all_types_" + test_temp_paths::processTag() + ".rfsim"))
                           .string();
@@ -70,13 +70,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
         app.newProject();
         for (const auto &addable : app.testGraphWidget().addableComponents())
             addable.on_add(ImVec2(0, 0));
-        REQUIRE(app.componentCount() == 15);
+        REQUIRE(app.componentCount() == 16);
         app.saveProject(path);
     }
     {
         RfSimulatorApp app;
         app.loadProject(path);
-        REQUIRE(app.componentCount() == 15);
+        REQUIRE(app.componentCount() == 16);
     }
     std::filesystem::remove(path);
 }
@@ -152,6 +152,7 @@ TEST_CASE("Registry rows, inspector drawers, and NodeKinds stay consistent", "[d
         {"rf_switch_spdt_2to1", NodeKind::RFSwitchSPDT2to1},
         {"digital_step_attenuator", NodeKind::DigitalStepAttenuator},
         {"antenna", NodeKind::Antenna},
+        {"s21_profile", NodeKind::S21Profile},
     };
     // supports_sparam_file must be true exactly for the engines that
     // implement the Touchstone S-param API (verified against
@@ -173,6 +174,7 @@ TEST_CASE("Registry rows, inspector drawers, and NodeKinds stay consistent", "[d
         {"rf_switch_spdt_2to1", false},
         {"digital_step_attenuator", false},
         {"antenna", false},
+        {"s21_profile", false},
     };
 
     for (const auto *d : ComponentTypeRegistry::instance().all()) {
@@ -236,6 +238,11 @@ TEST_CASE("SPDT 2:1 switch has its own theme colour", "[dispatch]") {
 TEST_CASE("Digital step attenuator has its own theme colour", "[dispatch]") {
     REQUIRE(themeColor(NodeKind::DigitalStepAttenuator) != themeColor(NodeKind::Unknown));
     REQUIRE(themeColor(NodeKind::DigitalStepAttenuator) != themeColor(NodeKind::Attenuator));
+}
+
+TEST_CASE("S21 Profile has its own theme colour", "[dispatch]") {
+    REQUIRE(themeColor(NodeKind::S21Profile) != themeColor(NodeKind::Unknown));
+    REQUIRE(themeColor(NodeKind::S21Profile) != themeColor(NodeKind::Equalizer));
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,

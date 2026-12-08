@@ -15,6 +15,7 @@
 #include "pfb_channelizer_engine.h"
 #include "rf_switch_2to1_engine.h"
 #include "rf_switch_engine.h"
+#include "s21_profile_engine.h"
 #include "signal_generator_engine.h"
 #include "splitter_engine.h"
 #include <algorithm>
@@ -393,6 +394,26 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
         return static_cast<IComponentEngine *>(&registry.add<EqualizerEngine>(id, graph));
     };
     m_descriptors.push_back(eq);
+
+    ComponentTypeDescriptor s21;
+    s21.type = "s21_profile";
+    s21.project_type = "S21Profile";
+    s21.display_name = "S21 Profile";
+    s21.menu_label = "Add S21 Profile";
+    s21.label_prefix = "S21 Profile";
+    s21.abbrev = "S21P";
+    s21.kind = NodeKind::S21Profile;
+    s21.authorable = true;
+    s21.state_fields = {
+        stateField("points[].freq_Hz", "Point Frequency", "Hz", FieldKind::Number,
+                   "Sets a gain-table point frequency."),
+        stateField("points[].gain_dB", "Point Gain", "dB", FieldKind::Number,
+                   "Sets the S21 gain in dB at a table point."),
+    };
+    s21.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
+        return static_cast<IComponentEngine *>(&registry.add<S21ProfileEngine>(id, graph));
+    };
+    m_descriptors.push_back(s21);
 
     ComponentTypeDescriptor comb;
     comb.type = "combiner";

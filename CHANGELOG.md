@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **S21 Profile component** — a user-defined S21 gain table (frequency points + dB gains) applied through the S-parameter pipeline: linear-magnitude interpolation between points, nearest-edge hold and out-of-band marking outside the table band, no S11/S12/S22 contribution, and the passive noise rule on loss. The Inspector edits the point table and reads the applied gain at each input tone. See [S21 Profile](docs/s21-profile.md).
+
 ### Fixed
 
 - **Antenna hover fallback** — with no input tone the antenna node's hover summary now still names `S_boresight: --` (the radiated part reads unavailable) instead of dropping the radiated tail entirely, matching the documented hover contract.
