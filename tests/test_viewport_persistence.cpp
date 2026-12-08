@@ -1,0 +1,104 @@
+// TRS-102: the node-graph viewport (canvas pan) persists per project and per
+// graph in SessionState [Viewport], never in the project file and never in the
+// revision. The seed app's scope exit mirrors src/main.cpp: the global ImNodes
+// context is destroyed before ~RfSimulatorApp(), so persisting must read the
+// widget's pan cache and must never call ImNodes.
+//
+// Windows only: SessionState persists there alone, so on POSIX the feature is
+// a no-op and there is nothing to assert (like test_recent_files_close_project).
+#ifdef _WIN32
+
+#include "app.h"
+#include "imgui.h"
+#include "imnodes.h"
+#include "implot.h"
+#include "test_temp_paths.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <string>
+#include <system_error>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+struct ImGuiFixture {
+    ImGuiFixture() {
+        ImGui::CreateContext();
+        ImPlot::CreateContext();
+        ImNodes::CreateContext();
+        ImGui::GetIO().DisplaySize = ImVec2(1200.0f, 800.0f);
+        ImGui::GetIO().IniFilename = nullptr;
+        unsigned char *pixels = nullptr;
+        int width = 0;
+        int height = 0;
+        ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+    }
+    ~ImGuiFixture() {
+        ImNodes::DestroyContext();
+        ImPlot::DestroyContext();
+        ImGui::DestroyContext();
+    }
+};
+
+struct TempTree {
+    fs::path dir;
+    explicit TempTree(const char *stem) {
+        static std::mt19937_64 rng{std::random_device{}()};
+        const auto suffix = std::to_string(rng());
+        dir = fs::temp_directory_path() / ("rf_viewport_" + std::string(stem) + "_" + suffix);
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+    }
+    ~TempTree() {
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+    }
+    fs::path file(const std::string &name) const { return dir / name; }
+};
+
+std::string readText(const fs::path &path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+} // namespace
+
+// Acceptance: pan, restart, pan restored; no project bytes and no revision
+// change. The explicit DestroyContext before the seed leaves scope reproduces
+// src/main.cpp's teardown order, so a destructor that touched ImNodes would
+// crash this test.
+TEST_CASE_METHOD(ImGuiFixture, "node graph pan persists across app restarts",
+                 "[viewport][project]") {
+    TempTree tree("viewport");
+    const auto p = tree.file("p.rfsim");
+    {
+        RfSimulatorApp seed;
+        REQUIRE(seed.saveProject(p.string()));
+        const auto revision = seed.projectRevision();
+        seed.testGraphWidget().setPanning(ImVec2(120.0f, -40.0f));
+        CHECK(seed.projectRevision() == revision); // pan is not an edit
+        CHECK_FALSE(seed.isDirty());
+        ImNodes::DestroyContext(); // src/main.cpp destroys before ~RfSimulatorApp
+    } // the destructor must persist from the cache alone
+    ImNodes::CreateContext();
+
+    const std::string bytes = readText(p);
+    {
+        RfSimulatorApp app;
+        REQUIRE(app.loadProject(p.string()));
+        // restoreViewportPan() set the widget's editor context, so this reads
+        // the restored value, not a foreign context's.
+        const ImVec2 pan = ImNodes::EditorContextGetPanning();
+        CHECK(pan.x == 120.0f);
+        CHECK(pan.y == -40.0f);
+        CHECK(readText(p) == bytes); // project bytes untouched
+        CHECK_FALSE(app.isDirty());  // viewport hooks never mark dirty
+    }
+}
+
+#endif // _WIN32
