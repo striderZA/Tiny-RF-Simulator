@@ -85,12 +85,13 @@ runs:
         key: >-
           deps-${{ runner.os }}-${{ inputs.cxx-compiler }}-${{ inputs.build-type }}-${{ inputs.cmake-flags }}-${{ hashFiles('CMakeLists.txt') }}
 
-    # Ccache for the C++ compiles, keyed on compiler and build type. A restore
-    # miss starts cold and the save step always runs, so the next run finds a
-    # warmed cache. The launcher only applies to C++ compiles, so C/GLFW
-    # objects stay out-of-cache (the documented ccache preset behaves the
-    # same). Cache contents never enter the build tree, so a warmed cache does
-    # not change the produced binaries: objects compile to identical machine
+    # Ccache for the C++ compiles, keyed on compiler and build type. cmake-flags
+    # are deliberately not in the key: every entry's hash already covers the
+    # exact command line, so a restore across configurations is only ever a
+    # warm start, never a wrong object. The launcher only applies to C++
+    # compiles, so C/GLFW objects stay out-of-cache (the documented ccache
+    # preset behaves the same). Cache contents never enter the build tree, so
+    # a warmed cache does not change the produced binaries: objects compile to identical machine
     # code whether they were produced by a miss (full compile) or a hit
     # (copied from cache). CCACHE_DIR points into the workspace, which the
     # cache steps below save; ccache does not expand `~` (a literal `~`
