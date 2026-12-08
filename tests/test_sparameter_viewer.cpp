@@ -335,8 +335,7 @@ TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
                 break;
             }
     CHECK(marker_coloured_vertex);
-    // The hairline default keeps the trace under the marker visible; the
-    // selected marker draws at twice this.
+    // The hairline default keeps the trace under the marker visible, selected or not.
     CHECK(SParameterViewerWidget::kMarkerLineWidthPx == 1.0f);
 }
 

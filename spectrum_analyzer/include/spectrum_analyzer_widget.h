@@ -27,8 +27,8 @@ struct DragZoomState {
 class SpectrumAnalyzerWidget {
   public:
     // Marker line thickness: a 1 px hairline so the spectrum tone under the
-    // marker stays visible on either side of and under the line; the selected
-    // marker doubles so it still reads as the active one.
+    // marker stays visible on either side of and under the line, selected or not;
+    // a marker stays identifiable through its colour, point symbol, and label.
     static constexpr float kMarkerLineWidthPx = 1.0f;
 
     SpectrumAnalyzerWidget(SpectrumAnalyzerEngine &engine, const ViewManager &vm);

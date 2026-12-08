@@ -259,7 +259,6 @@ TEST_CASE_METHOD(ImGuiFixture_test_spectrum_analyzer_levels,
                 break;
             }
     CHECK(marker_coloured_vertex);
-    // The hairline default keeps the tone under the marker visible; the
-    // selected marker draws at twice this.
+    // The hairline default keeps the tone under the marker visible, selected or not.
     CHECK(SpectrumAnalyzerWidget::kMarkerLineWidthPx == 1.0f);
 }
