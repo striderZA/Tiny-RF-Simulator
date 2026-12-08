@@ -81,9 +81,13 @@ void AntennaWidget::draw(AntennaEngine &engine, const LinkState &links, bool &pa
                            " dBm | EIRP: " + rf_view_ui::formatDb(engine.eirp_dBm(), 2) + " dBm";
         if (std::isfinite(s_wm2)) {
             const double s_dBW = 10.0 * std::log10(s_wm2);
+            // The density is a small physical quantity (0 dBm EIRP at 100 m is
+            // 7.96e-09 W/m²): a fixed-decimal format would print it as 0.000,
+            // so it keeps the three-significant-digit %g form it has always had.
+            char density[32];
+            std::snprintf(density, sizeof(density), "%.3g", s_wm2);
             line += " | S_boresight(" + rf_view_ui::formatDb(engine.referenceDistance_m(), 1) +
-                    " m): " + rf_view_ui::formatDb(s_wm2, 3) + " W/m² (" +
-                    rf_view_ui::formatDb(s_dBW, 2) + " dBW/m²)";
+                    " m): " + density + " W/m² (" + rf_view_ui::formatDb(s_dBW, 2) + " dBW/m²)";
         }
         m_drawn.readout_lines.push_back(line);
         ImGui::TextDisabled("%s", line.c_str());

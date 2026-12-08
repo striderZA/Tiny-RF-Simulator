@@ -146,12 +146,15 @@ TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
         CHECK(state.rx_badge);
         REQUIRE(state.readout_lines.size() == 1);
         // EIRP = -10 dBm + 10 dB effective gain; the density lives in the readout
-        // only, never in Spectrum bins.
+        // only, never in Spectrum bins. The 0 dBm EIRP at the 100 m reference
+        // distance is 7.9577e-09 W/m² = -80.99 dBW/m²: the %g density digits are
+        // pinned so a fixed-decimal format regression (which would print 0.000)
+        // fails here instead of passing with an unreadable number.
         CHECK_THAT(state.readout_lines[0], ContainsSubstring("P_in: -10.00 dBm"));
         CHECK_THAT(state.readout_lines[0], ContainsSubstring("EIRP: 0.00 dBm"));
         CHECK_THAT(state.readout_lines[0], ContainsSubstring("S_boresight(100.0 m)"));
-        CHECK_THAT(state.readout_lines[0], ContainsSubstring("W/m"));
-        CHECK_THAT(state.readout_lines[0], ContainsSubstring("dBW/m"));
+        CHECK_THAT(state.readout_lines[0], ContainsSubstring("7.96e-09 W/m"));
+        CHECK_THAT(state.readout_lines[0], ContainsSubstring("-80.99 dBW/m"));
         CHECK_FALSE(edited);
     }
 
