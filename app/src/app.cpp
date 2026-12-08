@@ -1883,6 +1883,11 @@ void RfSimulatorApp::saveViewportPan() {
     // From the widget's cache only: on the window-close path src/main.cpp has
     // already destroyed the ImNodes context by the time the destructor runs.
     const ImVec2 pan = m_graph_widget->cachedPanning();
+    // The default viewport is never stored: a project the user never panned
+    // adds no entry (absent ≡ default), while a live pan back to (0,0) still
+    // rewrites an existing entry so no stale non-default value survives.
+    if (pan.x == 0.0f && pan.y == 0.0f && !m_state.loadPan(key.c_str()))
+        return;
     m_state.savePan(key.c_str(), pan.x, pan.y);
 }
 
