@@ -3,6 +3,7 @@
 #endif
 
 #include "agent_api.h"
+#include "agent_catalog.h"
 #include "agent_host.h"
 #include "common.h"
 #include "nonlinear_model.h"
@@ -708,4 +709,45 @@ TEST_CASE("budget_get reports EIRP for a budget ending in an antenna", "[agent_b
     CHECK(ant.at("is_antenna").get<bool>() == true);
     CHECK(asNumber(ant.at("eirp_dbm").at("values").at(0)) == Approx(-8.0).margin(1e-3));
     CHECK(cascade.structured.at("stages").at(0).at("is_antenna").get<bool>() == false);
+}
+
+TEST_CASE("the agent schema's budget stage types match the calculator", "[agent_budget][schema]") {
+    const AgentToolDefinition *edit = nullptr;
+    for (const auto &tool : agentToolCatalog()) {
+        if (tool.name == "budget_edit") {
+            edit = &tool;
+            break;
+        }
+    }
+    REQUIRE(edit != nullptr);
+
+    const std::string description = edit->input_schema.at("properties")
+                                        .at("budget")
+                                        .at("properties")
+                                        .at("stages")
+                                        .at("items")
+                                        .at("properties")
+                                        .at("type")
+                                        .at("description")
+                                        .get<std::string>();
+    const std::string prefix = "Supported budget stage type: ";
+    REQUIRE(description.rfind(prefix, 0) == 0);
+    std::string types = description.substr(prefix.size());
+    if (!types.empty() && types.back() == '.')
+        types.pop_back();
+
+    std::vector<std::string> listed;
+    std::size_t begin = 0;
+    while (true) {
+        const std::size_t comma = types.find(", ", begin);
+        listed.push_back(types.substr(begin, comma == std::string::npos ? comma : comma - begin));
+        if (comma == std::string::npos)
+            break;
+        begin = comma + 2;
+    }
+
+    std::vector<std::string> supported;
+    for (const auto &type : rfBudgetStageTypes())
+        supported.push_back(std::string(type.type));
+    REQUIRE(listed == supported);
 }
