@@ -221,3 +221,44 @@ TEST_CASE_METHOD(ImGuiFixture_test_spectrum_analyzer_levels,
     drawBodyFrame("Inspector", [&] { panel.drawGeneratorProperties(generator, 0); });
     CHECK(warningsAbout("amp:") == before_inspector + 1);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_spectrum_analyzer_levels,
+                 "marker lines draw as a hairline so the tone under them stays visible",
+                 "[spectrum_analyzer][markers]") {
+    NodeGraphEngine graph;
+    SignalNode node;
+    node.view_enabled = true;
+    Spectrum &out = node.outputs.emplace_back();
+    out.frequencies = {0.0, 1e9, 2e9};
+    out.noise_W.assign(3, 1e-12);
+    out.computeTotalNoise();
+    graph.addNode("Gen", &node, 0, 1);
+
+    ViewManager view;
+    view.registerNode(&node);
+    SpectrumAnalyzerEngine engine;
+    SpectrumAnalyzerWidget widget(engine, view);
+    widget.setProbeTargets({{&node, 0}});
+    widget.setProbeLabels({"Gen 1 OUT"});
+    widget.setProbeColorSlots({0});
+    widget.markers().setEnabled(0, true);
+    widget.markers().place(0, 1e9);
+
+    drawAnalyzerFrame(widget);
+    REQUIRE_FALSE(widget.readoutAxis().empty());
+    // The frame emitted marker-coloured vertices in the plot: the M1 drag line,
+    // point symbol, and label all draw in the M1 yellow.
+    const ImU32 m1 = ImGui::ColorConvertFloat4ToU32(ImVec4(1.00f, 0.85f, 0.20f, 1.0f));
+    const ImDrawData *draw_data = ImGui::GetDrawData();
+    REQUIRE(draw_data != nullptr);
+    bool marker_coloured_vertex = false;
+    for (int l = 0; l < draw_data->CmdListsCount && !marker_coloured_vertex; ++l)
+        for (int v = 0; v < draw_data->CmdLists[l]->VtxBuffer.Size; ++v)
+            if (draw_data->CmdLists[l]->VtxBuffer[v].col == m1) {
+                marker_coloured_vertex = true;
+                break;
+            }
+    CHECK(marker_coloured_vertex);
+    // The hairline default keeps the tone under the marker visible, selected or not.
+    CHECK(SpectrumAnalyzerWidget::kMarkerLineWidthPx == 1.0f);
+}
