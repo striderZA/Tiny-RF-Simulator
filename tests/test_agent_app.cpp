@@ -443,7 +443,7 @@ TEST_CASE("New components land right of existing nodes, which never move", "[age
 
     runFrame([&]() { f.widget.draw("test"); });
 
-    const ImVec2 origin = f.widget.nodeGridPosition(node1);
+    const ImVec2 origin = f.widget.nodeEditorPosition(node1);
     CHECK(origin.x == 0.0f);
     CHECK(origin.y == 0.0f);
 
@@ -455,7 +455,7 @@ TEST_CASE("New components land right of existing nodes, which never move", "[age
 
     runFrame([&]() { f.widget.draw("test"); });
 
-    const ImVec2 existing_before = f.widget.nodeGridPosition(existing_node);
+    const ImVec2 existing_before = f.widget.nodeEditorPosition(existing_node);
     CHECK(existing_before.x == 1000.0f);
     CHECK(existing_before.y == 0.0f);
     const ImVec2 existing_dimensions = ImNodes::GetNodeDimensions(existing_node);
@@ -468,12 +468,12 @@ TEST_CASE("New components land right of existing nodes, which never move", "[age
 
     runFrame([&]() { f.widget.draw("test"); });
 
-    const ImVec2 new_position = f.widget.nodeGridPosition(new_node);
+    const ImVec2 new_position = f.widget.nodeEditorPosition(new_node);
     CHECK(new_position.x >= existing_before.x + existing_dimensions.x);
-    const ImVec2 existing_after = f.widget.nodeGridPosition(existing_node);
+    const ImVec2 existing_after = f.widget.nodeEditorPosition(existing_node);
     CHECK(existing_after.x == existing_before.x);
     CHECK(existing_after.y == existing_before.y);
-    const ImVec2 origin_after = f.widget.nodeGridPosition(node1);
+    const ImVec2 origin_after = f.widget.nodeEditorPosition(node1);
     CHECK(origin_after.x == origin.x);
     CHECK(origin_after.y == origin.y);
 }
@@ -494,8 +494,8 @@ TEST_CASE("Automatic placement respects collapsed-group bounds and preserves mem
 
     runFrame([&]() { f.widget.draw("test"); });
 
-    const ImVec2 member_a_before = f.widget.nodeGridPosition(member_a);
-    const ImVec2 member_b_before = f.widget.nodeGridPosition(member_b);
+    const ImVec2 member_a_before = f.widget.nodeEditorPosition(member_a);
+    const ImVec2 member_b_before = f.widget.nodeEditorPosition(member_b);
     REQUIRE(member_a_before.x == 0.0f);
     REQUIRE(member_a_before.y == 0.0f);
     REQUIRE(member_b_before.x == 220.0f);
@@ -536,9 +536,9 @@ TEST_CASE("Automatic placement respects collapsed-group bounds and preserves mem
     const ImVec2 block_dimensions_after_placement = ImNodes::GetNodeDimensions(group_id);
     const float block_right_after_placement =
         block_position_after_placement.x + block_dimensions_after_placement.x;
-    const ImVec2 new_node_position = f.widget.nodeGridPosition(new_node);
-    const ImVec2 member_a_after = f.widget.nodeGridPosition(member_a);
-    const ImVec2 member_b_after = f.widget.nodeGridPosition(member_b);
+    const ImVec2 new_node_position = f.widget.nodeEditorPosition(new_node);
+    const ImVec2 member_a_after = f.widget.nodeEditorPosition(member_a);
+    const ImVec2 member_b_after = f.widget.nodeEditorPosition(member_b);
     CHECK(member_a_after.x == member_a_before.x);
     CHECK(member_a_after.y == member_a_before.y);
     CHECK(member_b_after.x == member_b_before.x);
@@ -569,7 +569,7 @@ TEST_CASE("Explicit positions win over the layout", "[agent_app]") {
 
     runFrame([&]() { f.widget.draw("test"); });
 
-    const ImVec2 p2 = f.widget.nodeGridPosition(node2);
+    const ImVec2 p2 = f.widget.nodeEditorPosition(node2);
     CHECK(p2.x == 999.0f);
     CHECK(p2.y == 555.0f);
 
@@ -578,7 +578,7 @@ TEST_CASE("Explicit positions win over the layout", "[agent_app]") {
     // node1.  (Node1 might also be at 0,0 if it was placed first, but
     // we only assert it is somewhere — the exact position depends on
     // the auto-layout implementation, which is tested above.)
-    const ImVec2 p1 = f.widget.nodeGridPosition(node1);
+    const ImVec2 p1 = f.widget.nodeEditorPosition(node1);
     CHECK(p1.x >= 0.0f);
     CHECK(p1.y >= 0.0f);
 }
@@ -1456,13 +1456,13 @@ TEST_CASE("The Agent panel renders every server state", "[agent_app]") {
 // ======================================================================
 //
 // Collapsed-group members leave the imnodes pool, so checkpoint capture must
-// derive their editor-space position from the pan-independent grid cache plus
-// the current pan. The first checkpoint is taken with the group collapsed after
-// a pan change; the second follows an expansion that has not been redrawn yet.
-// Neither may abort, and both must report grid plus the current pan.
+// derive their position from the pan-independent grid cache. The first
+// checkpoint is taken with the group collapsed after a pan change; the second
+// follows an expansion that has not been redrawn yet. Neither may abort, and
+// every stored position is grid space, so the pan change re-bases none of them.
 // ======================================================================
 TEST_CASE_METHOD(AppFixture_test_agent_app,
-                 "Checkpoints save collapsed-group members at grid plus current pan",
+                 "Checkpoints save positions in grid space, unchanged by a pan",
                  "[agent_app][collapsed]") {
     app.newProject();
     const auto addOne = [&](const char *ref, const char *type) {
@@ -1496,18 +1496,18 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
     runFrame([&]() { app.testGraphWidget().draw("Node Editor Test", &open); });
     const ImVec2 member0_before = editorPos(node_ids[0]);
     const ImVec2 member1_before = editorPos(node_ids[1]);
+    const ImVec2 visible_before = editorPos(node_ids[2]);
 
     REQUIRE(app.testSetGroupCollapsed(group_id, true));
     runFrame([&]() { app.testGraphWidget().draw("Node Editor Test", &open); });
     REQUIRE(app.testGraphWidget().collapsedGroupBlockRendered(group_id));
 
-    // Move the pan so the hidden members' expected positions must be re-based.
+    // Move the pan: stored positions are grid space, so none of them re-base.
     ImNodes::EditorContextSet(app.testGraphWidget().context());
     ImNodes::EditorContextResetPanning(ImVec2(-300.0f, 75.0f));
-    const ImVec2 pan_now = ImNodes::EditorContextGetPanning();
-    const ImVec2 shift{pan_now.x - pan_before.x, pan_now.y - pan_before.y};
-    const ImVec2 expected0{member0_before.x + shift.x, member0_before.y + shift.y};
-    const ImVec2 expected1{member1_before.x + shift.x, member1_before.y + shift.y};
+    const ImVec2 grid0{member0_before.x - pan_before.x, member0_before.y - pan_before.y};
+    const ImVec2 grid1{member1_before.x - pan_before.x, member1_before.y - pan_before.y};
+    const ImVec2 grid2{visible_before.x - pan_before.x, visible_before.y - pan_before.y};
 
     const auto expectPos = [](const json &snapshot, std::size_t index, ImVec2 expected) {
         const auto &pos = snapshot.at("components").at(index).at("pos");
@@ -1516,21 +1516,21 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
     };
 
     // Checkpoint taken while the group is collapsed: hidden members come from the
-    // cache, and the visible node still reports its live editor position.
+    // cache, and the visible node reports its live grid position.
     REQUIRE_FALSE(addOne("late", "amplifier").is_error);
     const json collapsed_snapshot = app.testAgentHost().checkpoints().back().snapshot;
     REQUIRE(collapsed_snapshot.at("components").size() == 3);
-    expectPos(collapsed_snapshot, 0, expected0);
-    expectPos(collapsed_snapshot, 1, expected1);
-    expectPos(collapsed_snapshot, 2, editorPos(node_ids[2]));
+    expectPos(collapsed_snapshot, 0, grid0);
+    expectPos(collapsed_snapshot, 1, grid1);
+    expectPos(collapsed_snapshot, 2, grid2);
 
     // Expansion without a redraw: the members are still outside the pool.
     REQUIRE(app.testSetGroupCollapsed(group_id, false));
     REQUIRE_FALSE(addOne("later", "amplifier").is_error);
     const json expanded_snapshot = app.testAgentHost().checkpoints().back().snapshot;
     REQUIRE(expanded_snapshot.at("components").size() == 4);
-    expectPos(expanded_snapshot, 0, expected0);
-    expectPos(expanded_snapshot, 1, expected1);
+    expectPos(expanded_snapshot, 0, grid0);
+    expectPos(expanded_snapshot, 1, grid1);
 }
 // ======================================================================
 // Test: an agent circuit edit is one undo record
@@ -1785,6 +1785,10 @@ TEST_CASE("design report snapshot uses widget save positions and registry labels
                                              app.testGraphEngine().inputPinId(amp)));
     runFrame([&]() { app.testGraphWidget().draw("test"); });
     app.testGraphWidget().setNodeEditorSpacePosition(amp, ImVec2{500.0f, 240.0f});
+    // The report embeds grid-space positions: a pan after placement must not
+    // move the schematic figure.
+    ImNodes::EditorContextSet(app.testGraphWidget().context());
+    ImNodes::EditorContextResetPanning(ImVec2{120.0f, -40.0f});
 
     std::string error;
     const std::filesystem::path report = f.makePath("schematic_e2e.html");
@@ -1820,4 +1824,24 @@ TEST_CASE("design report snapshot uses widget save positions and registry labels
     // Kind accents come from the shared tokens: generator green, amp orange.
     CHECK(html.find("#4ADE80") != std::string::npos);
     CHECK(html.find("#FB923C") != std::string::npos);
+}
+
+// The overlay's live side reads the same grid frame as the committed file pos,
+// so a pan since the last save cannot distort the pairing.
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "Overlay live components report grid positions under a pan",
+                 "[agent_app][git_overlay]") {
+    app.newProject();
+    ImNodes::EditorContextSet(app.testGraphWidget().context());
+    ImNodes::EditorContextResetPanning(ImVec2{0.0f, 0.0f});
+    IComponentEngine *component =
+        app.testAddComponentAtPosition("generator", ImVec2{500.0f, 240.0f});
+    REQUIRE(component != nullptr);
+
+    ImNodes::EditorContextResetPanning(ImVec2{120.0f, -40.0f});
+    const auto live = app.overlayLiveComponents();
+    REQUIRE(live.size() == 1);
+    CHECK(live[0].has_pos);
+    CHECK(live[0].x == 500.0f);
+    CHECK(live[0].y == 240.0f);
 }

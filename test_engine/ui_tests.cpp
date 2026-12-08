@@ -1850,14 +1850,14 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
 
         IM_CHECK(!widget.gridSnapping());
         dragBy(ImVec2(37.0f, 19.0f));
-        const ImVec2 free_pos = widget.nodeGridPosition(node);
+        const ImVec2 free_pos = widget.nodeEditorPosition(node);
         IM_CHECK_EQ(free_pos.x, 138.0f);
         IM_CHECK_EQ(free_pos.y, 62.0f);
 
         toggleSnapMenu();
         IM_CHECK(widget.gridSnapping());
         dragBy(ImVec2(37.0f, 19.0f));
-        const ImVec2 snapped_pos = widget.nodeGridPosition(node);
+        const ImVec2 snapped_pos = widget.nodeEditorPosition(node);
         IM_CHECK_EQ(fmodf(snapped_pos.x, 24.0f), 0.0f);
         IM_CHECK_EQ(fmodf(snapped_pos.y, 24.0f), 0.0f);
 
@@ -4410,7 +4410,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         // Reset pan to ensure consistent state after previous test
         ImNodes::EditorContextResetPanning(ImVec2(0, 0));
         ctx->Yield(2);
-        ImVec2 initial_pos = s_app->testGraphWidget().nodeGridPosition(2);
+        ImVec2 initial_pos = s_app->testGraphWidget().nodeEditorPosition(2);
         IM_CHECK(initial_pos.x >= 0); // amplifier should have valid position
         // Programmatically set new position
         ImVec2 new_pos = ImVec2(initial_pos.x + 100, initial_pos.y + 50);
@@ -4420,7 +4420,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->MouseMoveToPos(info.RectFull.GetCenter());
         ctx->MouseClick(ImGuiMouseButton_Left); // down + up
         ctx->Yield(2);                          // let draw cycle update widget cache
-        ImVec2 final_pos = s_app->testGraphWidget().nodeGridPosition(2);
+        ImVec2 final_pos = s_app->testGraphWidget().nodeEditorPosition(2);
         IM_CHECK_EQ(final_pos.x, new_pos.x);
         IM_CHECK_EQ(final_pos.y, new_pos.y);
     };

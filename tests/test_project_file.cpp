@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <numbers>
 #include <string>
@@ -511,6 +512,86 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
         ImVec2 amp_pos = ImNodes::GetNodeEditorSpacePos(amps[0]->graphNodeId());
         CHECK(amp_pos.x == Catch::Approx(350.0f));
         CHECK(amp_pos.y == Catch::Approx(100.0f));
+    }
+    std::remove(path.c_str());
+}
+
+// ---------------------------------------------------------------------------
+// 11b — Saving under two different pans produces identical bytes
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_file,
+                 "Round-trip: saving under two different pans produces identical bytes",
+                 "[project_file]") {
+    auto path = tempPath();
+    std::remove(path.c_str());
+    const auto readBytes = [&path]() {
+        std::ifstream in(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    };
+
+    RfSimulatorApp app;
+    app.newProject();
+    auto &gen = static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 10011));
+    auto &amp = static_cast<AmplifierEngine &>(*app.testCreateComponent("amplifier", 10012));
+    REQUIRE(app.componentCount() == 2);
+    app.testGraphWidget().syncNodesFromEngine();
+    ImNodes::EditorContextSet(app.testGraphWidget().context());
+    ImNodes::EditorContextResetPanning(ImVec2(0.0f, 0.0f));
+    ImNodes::SetNodeEditorSpacePos(gen.graphNodeId(), ImVec2(150.0f, 250.0f));
+    ImNodes::SetNodeEditorSpacePos(amp.graphNodeId(), ImVec2(350.0f, 100.0f));
+
+    // The pan is view state: the same project saved under two pans must be
+    // byte-identical, so every serialized value is pan-independent.
+    ImNodes::EditorContextResetPanning(ImVec2(40.0f, -25.0f));
+    REQUIRE(app.saveProject(path));
+    const std::string first = readBytes();
+
+    ImNodes::EditorContextResetPanning(ImVec2(-300.0f, 175.0f));
+    REQUIRE(app.saveProject(path));
+    const std::string second = readBytes();
+
+    CHECK_FALSE(first.empty());
+    CHECK(first == second);
+    std::remove(path.c_str());
+}
+
+// ---------------------------------------------------------------------------
+// 11c — Loading under a pan restores grid positions from the file
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_file,
+                 "Round-trip: loading under a pan restores grid positions from the file",
+                 "[project_file]") {
+    auto path = tempPath();
+    std::remove(path.c_str());
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        auto &gen =
+            static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 10021));
+        auto &amp = static_cast<AmplifierEngine &>(*app.testCreateComponent("amplifier", 10022));
+        app.testGraphWidget().syncNodesFromEngine();
+        ImNodes::EditorContextSet(app.testGraphWidget().context());
+        ImNodes::EditorContextResetPanning(ImVec2(0.0f, 0.0f));
+        ImNodes::SetNodeEditorSpacePos(gen.graphNodeId(), ImVec2(150.0f, 250.0f));
+        ImNodes::SetNodeEditorSpacePos(amp.graphNodeId(), ImVec2(350.0f, 100.0f));
+        REQUIRE(app.saveProject(path));
+    }
+    {
+        RfSimulatorApp app;
+        ImNodes::EditorContextSet(app.testGraphWidget().context());
+        ImNodes::EditorContextResetPanning(ImVec2(120.0f, -40.0f));
+        REQUIRE(app.loadProject(path));
+
+        auto gens = app.testComponents().byType<SignalGeneratorEngine>();
+        REQUIRE(gens.size() == 1);
+        ImNodes::EditorContextSet(app.testGraphWidget().context());
+        const ImVec2 grid = ImNodes::GetNodeGridSpacePos(gens[0]->graphNodeId());
+        const ImVec2 editor = ImNodes::GetNodeEditorSpacePos(gens[0]->graphNodeId());
+        // The file carries grid space: the live pan shifts only the editor view.
+        CHECK(grid.x == Catch::Approx(150.0f));
+        CHECK(grid.y == Catch::Approx(250.0f));
+        CHECK(editor.x == Catch::Approx(270.0f));
+        CHECK(editor.y == Catch::Approx(210.0f));
     }
     std::remove(path.c_str());
 }

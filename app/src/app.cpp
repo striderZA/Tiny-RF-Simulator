@@ -964,7 +964,7 @@ bool RfSimulatorApp::deleteGraph(const int target) {
 // ---- Graphical overlay diff (TRS-68) ----
 
 // Gathers the live circuit's components for the overlay's matcher, in registry
-// order, with editor positions from the widget. Links use the same index
+// order, with grid positions from the widget. Links use the same index
 // space: component i of the registry order is old-revision component i.
 std::vector<simulator::git_overlay::OverlayLiveComponent> RfSimulatorApp::overlayLiveComponents() {
     std::vector<simulator::git_overlay::OverlayLiveComponent> live;
@@ -987,7 +987,7 @@ std::vector<simulator::git_overlay::OverlayLiveComponent> RfSimulatorApp::overla
                 break;
             }
         }
-        const ImVec2 position = m_graph_widget->editorPositionForSave(component->graphNodeId());
+        const ImVec2 position = m_graph_widget->gridPositionForSave(component->graphNodeId());
         entry.has_pos = true;
         entry.x = position.x;
         entry.y = position.y;
@@ -1058,10 +1058,9 @@ std::vector<simulator::git_overlay::OverlayLiveLink> RfSimulatorApp::overlayLive
     return links;
 }
 
-// Paints the classified overlay over the editor canvas. The old revision's
-// serialized positions are editor-space (grid + pan at its own save time), so
-// a ghost draws at the stored position offset by gridToScreenOffset() minus
-// the live pan: editor-space -> grid-space -> screen.
+// Paints the classified overlay over the editor canvas. Both diff sides are
+// grid-space (the committed file pos and the live read), so a ghost draws at
+// the stored position offset by gridToScreenOffset(): grid-space -> screen.
 void RfSimulatorApp::drawGitOverlay(ImDrawList *draw_list) {
     if (!m_show_git_overlay || draw_list == nullptr || !m_git_overlay.status.empty())
         return;
@@ -1092,11 +1091,7 @@ void RfSimulatorApp::drawGitOverlay(ImDrawList *draw_list) {
         ImGui::End();
         return;
     }
-    ImNodes::EditorContextSet(m_graph_widget->context());
-    const ImVec2 pan = ImNodes::EditorContextGetPanning();
-    const ImVec2 origin(m_graph_widget->gridToScreenOffset().x - pan.x,
-                        m_graph_widget->gridToScreenOffset().y - pan.y);
-    drawOverlayDiff(draw_list, m_git_overlay, origin);
+    drawOverlayDiff(draw_list, m_git_overlay, m_graph_widget->gridToScreenOffset());
 }
 
 void RfSimulatorApp::drawGraphBar() {
@@ -2049,7 +2044,7 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
     inputs.flow = flow ? &*flow : nullptr;
 
     // Schematic snapshot: copy the live graph's topology and take positions
-    // from the widget's save-path source (the same editorPositionForSave()
+    // from the widget's grid-position source (the same gridPositionForSave()
     // data the project file carries), then resolve labels from the registry.
     // syncNodesFromEngine() first, as the save path does, so nodes added
     // without a render frame are registered before their positions are read.
@@ -2058,7 +2053,7 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
     snapshot->graph = m_circuit_runtime.graph();
     for (const auto &node : snapshot->graph.nodes())
         snapshot->positions[node.node_id] = [this, id = node.node_id] {
-            const ImVec2 p = m_graph_widget->editorPositionForSave(id);
+            const ImVec2 p = m_graph_widget->gridPositionForSave(id);
             return schematic_export::Point{p.x, p.y};
         }();
     snapshot->style = schematicLabelStyle();

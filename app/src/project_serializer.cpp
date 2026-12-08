@@ -1099,8 +1099,8 @@ nlohmann::json ProjectSerializer::toJson(const ProjectJsonOptions &options) {
 
 nlohmann::json ProjectSerializer::graphToJson(const ProjectJsonOptions &options) {
     // Synchronize engine nodes before saving, including nodes added without a render frame.
-    // editorPositionForSave() gates live reads to registered visible nodes; unregistered nodes
-    // and collapsed members use the grid cache or the origin plus current pan.
+    // gridPositionForSave() gates live reads to registered visible nodes; unregistered nodes
+    // and collapsed members use the pan-independent grid cache or the origin.
     m_graph_widget.syncNodesFromEngine();
 
     nlohmann::json root;
@@ -1116,9 +1116,9 @@ nlohmann::json ProjectSerializer::graphToJson(const ProjectJsonOptions &options)
         if (options.sparam_root)
             relativizeSparamParams(cj["params"], *options.sparam_root);
 
-        // Save node position in editor space; collapsed-group members are outside the imnodes pool.
+        // Save node position in grid space; collapsed-group members are outside the imnodes pool.
         int nid = comp->graphNodeId();
-        ImVec2 pos_n = m_graph_widget.editorPositionForSave(nid);
+        ImVec2 pos_n = m_graph_widget.gridPositionForSave(nid);
         cj["pos"]["x"] = pos_n.x;
         cj["pos"]["y"] = pos_n.y;
 
@@ -1563,7 +1563,8 @@ bool ProjectSerializer::restoreGraphJson(const nlohmann::json &payload,
             // when their shapes actually match. The position is always
             // applied (defaulting to the origin) so every loaded node is
             // registered in the imnodes pool — captureGridPositions() and
-            // saveProject() read it back without asserting.
+            // saveProject() read it back without asserting. The file carries
+            // grid space, so the live pan cannot shift the restored graph.
             ImVec2 restored_pos(0.0f, 0.0f);
             if (cj.contains("pos") && cj["pos"].is_object()) {
                 const auto &pos = cj["pos"];
@@ -1573,7 +1574,7 @@ bool ProjectSerializer::restoreGraphJson(const nlohmann::json &payload,
                     restored_pos.y = pos["y"].get<float>();
             }
             ImNodes::EditorContextSet(m_graph_widget.context());
-            ImNodes::SetNodeEditorSpacePos(comp->graphNodeId(), restored_pos);
+            ImNodes::SetNodeGridSpacePos(comp->graphNodeId(), restored_pos);
 
             // Restore library part number (only when it is a string)
             if (cj.contains("part_number") && cj["part_number"].is_string())
