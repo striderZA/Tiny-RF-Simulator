@@ -34,6 +34,7 @@ This documentation is for people who run the simulator. It covers the Windows an
 
 - [Component Library](component-library.md) — browse parts, author reusable parts, refresh, and swap a placed part in place.
 - [Amplifier](amplifier.md) — gain, noise figure, and distortion from OIP2/OIP3 intercept points or amp-f files.
+- [S21 Profile](s21-profile.md) — a user-defined S21 gain table with linear-magnitude interpolation, for custom loss profiles such as a PCB path.
 - [Test Flows](test-flows.md) — author parameter sweeps, capture measurements, and export results as JSON.
 - [Agent (MCP)](agent-mcp.md) — connect an MCP client and let it read, edit, measure, and automate the open project.
 

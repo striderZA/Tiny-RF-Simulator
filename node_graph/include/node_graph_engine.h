@@ -180,6 +180,7 @@ enum class NodeKind {
     RFSwitchSPDT2to1,
     DigitalStepAttenuator,
     Antenna,
+    S21Profile,
     GroupCollapsed
 };
 
@@ -224,6 +225,8 @@ inline uint32_t themeColor(NodeKind k) {
         return rgbToImU32(kAccentDigitalStepAttenuator);
     case NodeKind::Antenna:
         return rgbToImU32(kAccentAntenna);
+    case NodeKind::S21Profile:
+        return rgbToImU32(kAccentS21Profile);
     case NodeKind::GroupCollapsed:
         return rgbToImU32(kAccentGroupCollapsed);
     case NodeKind::Unknown: // fallthrough

@@ -55,6 +55,7 @@ target_link_libraries(editor_services
         simulator::adc_engine
         simulator::coax_cable_engine
         simulator::equalizer_engine
+        simulator::s21_profile_engine
         simulator::ideal_filter_engine
         simulator::attenuator_engine
         simulator::antenna_engine
