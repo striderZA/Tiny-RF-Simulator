@@ -311,6 +311,34 @@ TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
               .valid);
 }
 
+TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
+                 "marker lines draw as a hairline so the trace under them stays visible",
+                 "[sparameter_viewer][markers]") {
+    SParameterViewerModel model;
+    REQUIRE(model.addComponent("am", "AM1143 (library)", am1143Path()) ==
+            SParameterViewerModel::AddResult::Added);
+    SParameterViewerWidget widget(model);
+    widget.markers().setEnabled(0, true);
+    widget.markers().place(0, 3e9);
+
+    drawViewerFrame(widget);
+    // The frame emitted marker-coloured vertices in the plot: the M1 drag line,
+    // point symbol, and label all draw in the M1 yellow.
+    const ImU32 m1 = ImGui::ColorConvertFloat4ToU32(ImVec4(1.00f, 0.85f, 0.20f, 1.0f));
+    const ImDrawData *draw_data = ImGui::GetDrawData();
+    REQUIRE(draw_data != nullptr);
+    bool marker_coloured_vertex = false;
+    for (int l = 0; l < draw_data->CmdListsCount && !marker_coloured_vertex; ++l)
+        for (int v = 0; v < draw_data->CmdLists[l]->VtxBuffer.Size; ++v)
+            if (draw_data->CmdLists[l]->VtxBuffer[v].col == m1) {
+                marker_coloured_vertex = true;
+                break;
+            }
+    CHECK(marker_coloured_vertex);
+    // The hairline default keeps the trace under the marker visible, selected or not.
+    CHECK(SParameterViewerWidget::kMarkerLineWidthPx == 1.0f);
+}
+
 TEST_CASE("marker model resolves to the nearest axis point and reads the trace values",
           "[sparameter_viewer][markers]") {
     SParameterMarkerModel markers;
