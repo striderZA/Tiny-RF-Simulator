@@ -26,7 +26,7 @@ Own the `AntennaEngine`: a one-port transducer at the end of an RF chain that ap
 
 ## Verification
 
-- `cmake --build build && ctest --test-dir build` must pass with zero failures; the engine's cases live in `tests/test_antenna.cpp` (`[antenna]` tag).
+- `cmake --build build && ctest --test-dir build` must pass with zero failures; the engine's cases live in `tests/test_antenna.cpp` (`[antenna]`), and the app-level probed-antenna readout line is verified in `tests/test_node_hover_snr.cpp` (`[app][antenna]`, `test_node_editor` group).
 
 ## Child DOX Index
 
