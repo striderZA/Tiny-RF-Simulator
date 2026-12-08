@@ -1859,6 +1859,49 @@ TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
     REQUIRE(widget.gridPositionForSave(b).y == 80.0f);
 }
 
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "A pan followed by a left click leaves the revision and dirty state unchanged",
+                 "[editor_commands][app][pan]") {
+    RfSimulatorApp app;
+    NodeGraphWidget &widget = app.testGraphWidget();
+    const int a = app.testCreateComponent("generator", 9821)->graphNodeId();
+    const int b = app.testCreateComponent("amplifier", 9822)->graphNodeId();
+    ImNodes::EditorContextSet(widget.context());
+    ImNodes::EditorContextResetPanning(ImVec2(0.0f, 0.0f));
+    widget.setNodeEditorSpacePosition(a, ImVec2(120.0f, 40.0f));
+    widget.setNodeEditorSpacePosition(b, ImVec2(320.0f, 80.0f));
+    drawFrame(widget); // registers the nodes' screen positions for move detection
+    app.testEditorCommands().clearHistory(); // baseline for the control's undo below
+    app.testEditorCommands().markClean();
+    const std::uint64_t revision = app.projectRevision();
+
+    // A middle-drag pan moves every editor-space position. The next left click
+    // anywhere runs detectNodeMoves() and must find no grid-space change.
+    ImNodes::EditorContextResetPanning(ImVec2(120.0f, -40.0f));
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    drawFrame(widget);
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    drawFrame(widget);
+    REQUIRE(app.projectRevision() == revision);
+    REQUIRE_FALSE(app.isDirty());
+
+    // Control: a real drag moves grid space (imnodes writes its pool directly,
+    // bypassing setNodeEditorSpacePosition's baseline refresh), so the same
+    // left click must still record the move as one undoable edit.
+    ImNodes::EditorContextSet(widget.context());
+    ImNodes::SetNodeGridSpacePos(a, ImVec2(150.0f, 40.0f));
+    const std::size_t records = app.testEditorCommands().undoCount();
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    drawFrame(widget);
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    drawFrame(widget);
+    REQUIRE(app.projectRevision() > revision);
+    REQUIRE(app.testEditorCommands().undoCount() == records + 1);
+    REQUIRE(app.testEditorCommands().undo());
+    CHECK(widget.gridPositionForSave(a).x == 120.0f);
+    CHECK(widget.gridPositionForSave(a).y == 40.0f);
+}
+
 TEST_CASE_METHOD(ImGuiFixture_test_editor_commands, "A multi-item canvas delete is one undo record",
                  "[editor_commands][app][undo]") {
     RfSimulatorApp app;

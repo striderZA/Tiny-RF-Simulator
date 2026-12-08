@@ -20,8 +20,8 @@ interaction, schematic symbols), and `rewireComponentInputs()`.
 - `include/schematic_export.h` / `src/schematic_export.cpp` — UI-free SVG schematic
   renderer for the design report (`schematic_export::renderSvg`): walks a
   `NodeGraphEngine` plus a position snapshot and emits an inline SVG using the
-  shared canvas tokens. Positions come from the serialized project data or the
-  widget (`editorPositionForSave()`), never from the engine (position-free by
+  shared canvas tokens). Positions come from the serialized project data or the
+  widget (`gridPositionForSave()`), never from the engine (position-free by
   contract); `layoutMissingTopologically()` layers unplaced nodes by graph
   depth. Label→kind/abbrev rules are injected (`LabelStyle`) so the module
   never depends on the app-layer `ComponentTypeRegistry`; the app builds them
@@ -73,10 +73,22 @@ interaction, schematic symbols), and `rewireComponentInputs()`.
 - App placements use `NodeGraphWidget::nodeBoundsExcluding()` and `setNodeEditorSpacePosition()` so graph enumeration, position caches, and ImNodes dimensions stay inside the widget. Bounds exclude supplied current-batch IDs. Visible component nodes cache measured dimensions after `EndNode`; hidden/unregistered components use cached positions/dimensions or a 260×160 estimate, and missing positions default to the origin. No invalid ImNodes dimension lookup is made.
 - `setNodeEditorSpacePosition()` compares requested editor coordinates after subtracting the current pan, using a tolerance scaled by the pan and requested coordinates. It returns whether the stored grid origin changed; an unchanged origin is still registered and cached when a visible node has not reached `BeginNode`.
 - `drawGroupCollapsedBlocks()` caches each rendered synthetic block's actual editor-space bounds after `EndNode`; `nodeBoundsExcluding()` unions those bounds only for groups still collapsed and recorded as rendered. It rebuilds the group cache each draw and `clearPositionCache()` clears it, while current-group checks prevent expanded or removed IDs from contributing.
-- `editorPositionForSave()` supplies project-save, checkpoint, and agent positions. It reads
-  directly from ImNodes only for nodes with initialized pool positions that are not hidden;
-  unregistered nodes and collapsed-group members use the cached grid position, or the origin,
-  plus current pan. Editor-space coordinates are grid space plus pan.
+- `gridPositionForSave()` supplies every stored position: project save, checkpoints, the git
+  overlay's live side, the design report, and undo records. It reads the imnodes pool's grid
+  directly for registered visible nodes; unregistered nodes and collapsed-group members use the
+  cached grid position, or the origin — never the pan, so saves under two different pans are
+  byte-identical. `editorPositionForSave()` remains the editor-space read (grid plus pan) for
+  agent and layout consumers, with the same gate plus the current pan. Editor-space coordinates
+  are grid space plus pan.
+- `detectNodeMoves()` runs after `EndNodeEditor` and, on a global left-button release, compares
+  `GetNodeGridSpacePos` against the `m_prev_node_grid_positions` baseline and then refreshes it;
+  every baseline writer (`setNodeEditorSpacePosition`, `syncNodesFromEngine`,
+  `captureGridPositions`, the hidden-member restore in `drawNodes`) stores grid space. A pan
+  shifts only editor coordinates, so view state never fires `onNodeMoved` and never dirties the
+  project; a real drag, align, distribute, and snap still do. `nodeEditorPosition()` is the
+  headless-safe editor-space cache accessor (`m_last_node_editor_positions`, refreshed for drawn
+  nodes each frame); it feeds `nodeBoundsExcluding()`, whose bounds stay editor-space alongside
+  the collapsed-block bounds.
 - `NodeGraphWidgetActions` is the widget's command boundary for link/component/probe/group/selection/layout edits. It carries `beginEditGroup`/`endEditGroup`, so a multi-item canvas delete (nodes and links together) opens one undo record and closes it with a label naming the count or the removed node. `onNodeMoved` and `onNodeHover` remain app callbacks for notification/tooltip data; no widget path mutates the graph or editor records directly.
 - **Align and distribute:** `node_layout` computes new editor-space positions from sizes the widget measured and never touches ImNodes. The widget sends every selected node in one `NodeGraphWidgetActions::moveNodes` call, so `EditorCommands::moveNodes()` sees the whole selection. A collapsed block, or a member of a collapsed group, in the selection is refused before anything moves; the refusal text shows in a modal. Align uses the selection's bounding box; distribute keeps the outer two nodes fixed and spaces the rest with equal edge gaps. The right-clicked node must be in the selection for the Align and Distribute entries to be enabled.
 - **Stale selection entries:** ImNodes keeps a selection entry after its node leaves the pool (a node hidden by a collapse, or removed), reading back as an invalid id, and reuses the freed slot later. `NodeGraphWidget::liveSelection()` drops every entry that is not a live component node or a collapsed block, so layout and the Align/Distribute count never see them. The widget records the collapsed subcircuits that had a selected member at the start of each draw (`rememberCollapsedSelection()`), so a refusal can still name the subcircuit after ImNodes has pruned its members. A stale entry alone does not refuse: an expanded block's entry is ignored.

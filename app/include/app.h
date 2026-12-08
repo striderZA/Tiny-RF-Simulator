@@ -218,7 +218,7 @@ class RfSimulatorApp {
     void rebuildGitOverlay();
     void drawGitOverlay(ImDrawList *draw_list);
     // Gathers the live circuit's components for the overlay's matcher, in
-    // registry order, with editor positions from the widget.
+    // registry order, with grid positions from the widget.
     std::vector<simulator::git_overlay::OverlayLiveComponent> overlayLiveComponents();
     // The live wiring in the same registry index space, for old-link matching.
     std::vector<simulator::git_overlay::OverlayLiveLink> overlayLiveLinks();
