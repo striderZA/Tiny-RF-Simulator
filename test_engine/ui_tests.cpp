@@ -3711,6 +3711,26 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(found);
     };
 
+    // S21 Profile: a freshly placed component gets its first table point from
+    // the Inspector — Add point renders for an empty table and creates one.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "inspector_s21_profile_add_first_point");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        IComponentEngine *placed =
+            s_app->testAddComponentAtPosition("s21_profile", ImVec2(420, 260));
+        IM_CHECK(placed != nullptr);
+        const int node = placed->graphNodeId();
+        auto *profile = dynamic_cast<S21ProfileEngine *>(s_app->testComponents().find(node));
+        IM_CHECK(profile != nullptr);
+        IM_CHECK(profile->pointsFreqs_Hz().empty());
+        NodeHelper::selectNode(ctx, *s_app, node);
+        InspectorHelper::waitForPopulated(ctx, node);
+
+        InspectorHelper::clickButton(ctx, "Add point");
+        IM_CHECK_EQ(profile->pointsFreqs_Hz().size(), 1);
+        IM_CHECK_EQ(profile->pointsFreqs_Hz()[0], 1e9);
+        IM_CHECK_EQ(profile->pointsGain_dB()[0], 0.0);
+    };
+
     // Digital step attenuator: place a fresh one, drive the code and bit-depth
     // steppers through the Properties panel, and verify the engine state.
 
