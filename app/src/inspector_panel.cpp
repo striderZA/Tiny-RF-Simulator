@@ -24,6 +24,7 @@
 #include "splitter_engine.h"
 #include "ui_theme.h"
 #include "utils.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -639,8 +640,18 @@ void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
                                     engine.gainAt_Hz(t.freq_Hz));
         }
         // Per-point table: one frequency and one gain field per row, plus a
-        // remove button. Points are the engine's sorted copies; a field edit
-        // writes the whole table back through setPoints().
+        // remove button. setPoints() sorts and dedups, so a per-keystroke
+        // write-back would reorder rows under the still-active field. The
+        // drawer therefore edits its own pending copy and calls setPoints()
+        // only on a commit: the field is deactivated (enter or focus loss)
+        // or a `-` button removes a row. The pending copy is a member keyed
+        // by the engine's id, reset when the table changes shape.
+        if (m_s21_pending_id != engine.id() || m_s21_pending_f.size() != freqs.size()) {
+            m_s21_pending_id = engine.id();
+            m_s21_pending_f.assign(freqs.begin(), freqs.end());
+            m_s21_pending_g.assign(gains.begin(), gains.end());
+        }
+
         bool changed = false;
         int remove_index = -1;
         ImGui::Columns(3, "##s21_points");
@@ -648,14 +659,16 @@ void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
         ImGui::SetColumnWidth(1, 100.0f);
         ImGui::SetColumnWidth(2, 24.0f);
         ImGui::Separator();
-        std::vector<double> edit_f(freqs.begin(), freqs.end());
-        std::vector<double> edit_g(gains.begin(), gains.end());
         for (size_t i = 0; i < freqs.size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
-            if (utils::inputFrequency("Freq (MHz)", edit_f[i], 1.0, 100.0, "%.3f", 1.0, 1e12))
+            if (utils::inputFrequency("Freq (MHz)", m_s21_pending_f[i], 1.0, 100.0, "%.3f", 1.0,
+                                      1e12) &&
+                ImGui::IsItemDeactivatedAfterEdit())
                 changed = true;
             ImGui::NextColumn();
-            if (utils::inputDouble("Gain (dB)", edit_g[i], 0.1, 1.0, "%.3f", -100.0, 100.0))
+            if (utils::inputDouble("Gain (dB)", m_s21_pending_g[i], 0.1, 1.0, "%.3f", -100.0,
+                                   100.0) &&
+                ImGui::IsItemDeactivatedAfterEdit())
                 changed = true;
             ImGui::NextColumn();
             if (ImGui::Button("-")) {
@@ -666,19 +679,32 @@ void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
             ImGui::PopID();
         }
         ImGui::Columns(1);
-        if (remove_index >= 0) {
-            edit_f.erase(edit_f.begin() + remove_index);
-            edit_g.erase(edit_g.begin() + remove_index);
-        }
-        if (changed)
-            engine.setPoints(edit_f, edit_g);
         if (changed)
             m_param_edited = true;
+        if (remove_index >= 0) {
+            m_s21_pending_f.erase(m_s21_pending_f.begin() + remove_index);
+            m_s21_pending_g.erase(m_s21_pending_g.begin() + remove_index);
+        }
+        if (changed)
+            engine.setPoints(m_s21_pending_f, m_s21_pending_g);
+        if (changed || remove_index >= 0) {
+            // setPoints() sorted the stored table; re-sync the pending copy so
+            // the fields show the table the engine actually holds next frame.
+            const auto &stored_f = engine.pointsFreqs_Hz();
+            const auto &stored_g = engine.pointsGain_dB();
+            m_s21_pending_id = engine.id();
+            m_s21_pending_f.assign(stored_f.begin(), stored_f.end());
+            m_s21_pending_g.assign(stored_g.begin(), stored_g.end());
+        }
 
         if (ImGui::Button("Add point")) {
             // New point sits 1 GHz above the current highest (or 1 GHz for the
-            // first), carrying the last gain as a starting guess.
+            // first), carrying the last gain as a starting guess. Clamped into
+            // the field's editable range so the new row never renders flagged.
             double f = freqs.empty() ? 1e9 : freqs.back() + 1e9;
+            f = std::clamp(f, 1.0, 1e12);
+            if (!freqs.empty() && f == freqs.back())
+                f = std::max(1e12 - 1e9, 1.0);
             double g = freqs.empty() ? 0.0 : gains.back();
             std::vector<double> nf(freqs.begin(), freqs.end()), ng(gains.begin(), gains.end());
             nf.push_back(f);

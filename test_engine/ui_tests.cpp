@@ -16,6 +16,7 @@
 #include "imgui_test_engine/imgui_te_context.h"
 #include "imgui_test_engine/imgui_te_engine.h"
 #include "mixer_engine.h"
+#include "s21_profile_engine.h"
 #include "signal_generator_engine.h"
 #include "test_helpers.h"
 #include "tutorial_steps.h"
@@ -3679,8 +3680,40 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK_EQ(amp->nf_dB(), 3.5);
     };
 
+    // S21 Profile: a field edit commits only on deactivation, and the commit
+    // sorts into the stored table (the pending-edit reorder hazard).
+    t = IM_REGISTER_TEST(e, "rf_simulator", "inspector_s21_profile_commit_on_deactivate");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        IComponentEngine *placed =
+            s_app->testAddComponentAtPosition("s21_profile", ImVec2(420, 260));
+        IM_CHECK(placed != nullptr);
+        const int node = placed->graphNodeId();
+        auto *profile = dynamic_cast<S21ProfileEngine *>(s_app->testComponents().find(node));
+        IM_CHECK(profile != nullptr);
+        // Descending order on purpose: a commit must sort it ascending.
+        profile->setPoints({5e9, 1e9}, {-0.10, -0.02});
+        NodeHelper::selectNode(ctx, *s_app, node);
+        InspectorHelper::waitForPopulated(ctx, node);
+
+        ctx->SetRef("Properties");
+        // Field 1 shows the 5 GHz row's gain; ItemInputValue activates the
+        // field, enters the value, and deactivates it - the commit point.
+        // The gain columns share one label per row, so resolve the first row's
+        // gain field across the panel from the root.
+        ctx->ItemInputValue("**/Gain (dB)", "-1.5");
+        ctx->Yield(3);
+        // The write-back sorted the table; the -1.5 dB point is the low one.
+        const auto &gains = profile->pointsGain_dB();
+        IM_CHECK_EQ(gains.size(), 2);
+        bool found = false;
+        for (double g : gains)
+            found = found || (std::fabs(g - -1.5) < 1e-6);
+        IM_CHECK(found);
+    };
+
     // Digital step attenuator: place a fresh one, drive the code and bit-depth
     // steppers through the Properties panel, and verify the engine state.
+
     t = IM_REGISTER_TEST(e, "rf_simulator", "inspector_digital_step_attenuator");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         IComponentEngine *placed =

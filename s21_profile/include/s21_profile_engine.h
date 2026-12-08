@@ -34,9 +34,8 @@ class S21ProfileEngine : public ComponentEngineBase {
     static constexpr size_t kMaxPoints = 1024;
 
     // The S21 gain in dB at one frequency, as the pipeline applies it
-    // (edge-held outside the band). -std::numeric_limits<double>::infinity()
-    // means "no table" for display: readouts show it as pass-through 0 dB
-    // through hasTable().
+    // (edge-held outside the band). 0.0 means "no table": readouts show a
+    // table-less component as pass-through 0 dB, which the value already is.
     bool hasTable() const { return m_sparam_data.loaded(); }
     double gainAt_Hz(double freq_Hz) const;
 
