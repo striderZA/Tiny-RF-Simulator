@@ -200,7 +200,8 @@ jobs:
           mingw-test-case-total-floor: ${{ env.MINGW_TEST_CASE_TOTAL_FLOOR }}
 
       - name: Collect MinGW runtime DLLs
-        if: matrix.artifact_name != ''
+        # The Debug MinGW leg has an empty artifact_name: nothing ships from it.
+        if: runner.os == 'Windows' && matrix.artifact_name != ''
         run: |
           set -euo pipefail
           mkdir -p mingw-dlls
