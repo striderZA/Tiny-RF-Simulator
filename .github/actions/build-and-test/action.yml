@@ -41,7 +41,7 @@ runs:
         CXX_COMPILER: ${{ inputs.cxx-compiler }}
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y -qq ninja-build cmake pkg-config \
+        sudo apt-get install -y -qq ninja-build cmake pkg-config ccache \
           libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl1-mesa-dev
         case "$CXX_COMPILER" in
           g++-14) sudo apt-get install -y -qq g++-14 ;;
@@ -49,12 +49,17 @@ runs:
           *) echo "::error::unsupported Linux C++ compiler: $CXX_COMPILER"; exit 1 ;;
         esac
 
+    # update: true costs two full `pacman -Syuu` passes (~2-4 min) per leg.
+    # release: true (the default) pins the base environment instead: the action
+    # downloads a fixed msys2-installer release whose version and SHA256 are
+    # pinned in the action source, and the install list below is versioned with
+    # this file, so the toolchain is reproducible without the upgrade passes.
     - name: Install Windows dependencies (MSYS2 + MinGW-w64)
       if: runner.os == 'Windows'
       uses: msys2/setup-msys2@v2
       with:
         msystem: MINGW64
-        update: true
+        update: false
         install: >-
           git
           mingw-w64-x86_64-gcc
@@ -62,6 +67,7 @@ runs:
           mingw-w64-x86_64-ninja
           mingw-w64-x86_64-pkg-config
           mingw-w64-x86_64-python
+          mingw-w64-x86_64-ccache
 
     # FetchContent clones the pinned dependencies into build/_deps on every
     # configure (~2 min). The pins in CMakeLists.txt are immutable commits, so
@@ -79,6 +85,27 @@ runs:
         key: >-
           deps-${{ runner.os }}-${{ inputs.cxx-compiler }}-${{ inputs.build-type }}-${{ inputs.cmake-flags }}-${{ hashFiles('CMakeLists.txt') }}
 
+    # Ccache for the C++ compiles, keyed on compiler and build type. cmake-flags
+    # are deliberately not in the key: every entry's hash already covers the
+    # exact command line, so a restore across configurations is only ever a
+    # warm start, never a wrong object. The launcher only applies to C++
+    # compiles, so C/GLFW objects stay out-of-cache (the documented ccache
+    # preset behaves the same). Cache contents never enter the build tree, so
+    # a warmed cache does not change the produced binaries: objects compile to identical machine
+    # code whether they were produced by a miss (full compile) or a hit
+    # (copied from cache). CCACHE_DIR points into the workspace, which the
+    # cache steps below save; ccache does not expand `~` (a literal `~`
+    # directory on Windows), so the runner expands the context instead.
+    - name: Ccache cache
+      if: runner.os == 'Linux' || runner.os == 'Windows'
+      uses: actions/cache@v4
+      with:
+        path: ${{ github.workspace }}/.ccache
+        key: >-
+          ccache-${{ runner.os }}-${{ inputs.cxx-compiler }}-${{ inputs.build-type }}
+        restore-keys: >-
+          ccache-${{ runner.os }}-${{ inputs.cxx-compiler }}-
+
     - name: Configure
       shell: ${{ inputs.shell }}
       env:
@@ -86,16 +113,42 @@ runs:
         C_COMPILER: ${{ inputs.c-compiler }}
         BUILD_TYPE: ${{ inputs.build-type }}
         EXTRA_FLAGS: ${{ inputs.cmake-flags }}
+        CCACHE_DIR: ${{ github.workspace }}/.ccache
       run: |
+        if command -v ccache >/dev/null 2>&1; then
+          CXX_FLAGS=(-DCCACHE_PRESET=ON)
+          echo "ccache launcher: $(command -v ccache)"
+        else
+          CXX_FLAGS=()
+          echo "ccache not installed; building without the launcher"
+        fi
         cmake -B build -G Ninja \
           -DCMAKE_CXX_COMPILER="$CXX_COMPILER" \
           -DCMAKE_C_COMPILER="$C_COMPILER" \
           -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+          "${CXX_FLAGS[@]}" \
           $EXTRA_FLAGS
 
     - name: Build
       shell: ${{ inputs.shell }}
+      env:
+        CCACHE_DIR: ${{ github.workspace }}/.ccache
       run: cmake --build build
+
+    - name: Show ccache statistics
+      if: ${{ !cancelled() && (runner.os == 'Linux' || runner.os == 'Windows') }}
+      shell: ${{ inputs.shell }}
+      env:
+        CCACHE_DIR: ${{ github.workspace }}/.ccache
+      run: ccache -s 2>/dev/null || true
+
+    - name: Save ccache
+      if: ${{ !cancelled() && (runner.os == 'Linux' || runner.os == 'Windows') }}
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ github.workspace }}/.ccache
+        key: >-
+          ccache-${{ runner.os }}-${{ inputs.cxx-compiler }}-${{ inputs.build-type }}-${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Test
       shell: ${{ inputs.shell }}
