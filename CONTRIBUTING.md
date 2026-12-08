@@ -28,6 +28,8 @@ cmake -B build -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
 cmake --build build
 ```
 
+> The commands on this page pass the GCC pair (`g++`/`gcc`). On Windows, run them from an MSYS2 **CLANG64** shell with `-DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang` instead — that is the environment CI and the release builds use; a MinGW-w64 GCC build also works (see above).
+
 The first build takes 60-90s while FetchContent clones dependencies. Subsequent builds are fast.
 
 **Speeding up rebuilds with ccache:** configure with `-DCCACHE_PRESET=ON` to wrap every C++ compile in
@@ -156,7 +158,7 @@ Pull requests run **no automated pipeline**. Two tag- or push-triggered workflow
 | Tier | When | What runs | What it re-checks |
 |---|---|---|---|
 | Master push | every push to `master` (`master-push.yml`) | Linux Debug build + tests under **AddressSanitizer** (UI tests excluded) | Memory safety. Every change is sanitized once before a tag is ever cut. |
-| Patch tag (base tier) | every `v*` tag, `vX.Y.Z` with `Z > 0` | **Format check** (clang-format 18) + version/changelog validation + the two **Release package legs** (Linux GCC 14, Windows MinGW-w64) | Format and the exact binaries that ship: the Linux package build is the single Linux validation on a patch tag, and the package job is the only place Release configurations are built. |
+| Patch tag (base tier) | every `v*` tag, `vX.Y.Z` with `Z > 0` | **Format check** (clang-format 18) + version/changelog validation + the two **Release package legs** (Linux GCC 14, Windows CLANG64) | Format and the exact binaries that ship: the Linux package build is the single Linux validation on a patch tag, and the package job is the only place Release configurations are built. |
 | Minor/major tag | `vX.Y.0`, including `vX.0.0` | everything above, plus **Linux Clang 18 Debug** and **Windows CLANG64 Debug** legs (strict Debug assertions, Windows TEST_CASE floor) | Extra compiler and assertion coverage beside the shipping legs; the Debug legs upload no artifacts and run no packaging steps. |
 
 No tier repeats another tier's work except the format check: the pre-commit hook and the release-prepare gates enforce format locally, and the release workflow's format job re-checks it at tag time as a cheap backstop (see [Code Style](#code-style) for the shared `scripts/format-dirs.sh` file set). `workflow_dispatch` on `release.yml` takes a `patch`/`minor` `matrix` choice and reuses the same tiers without publishing, so workflow changes are validated on a branch.
@@ -203,7 +205,7 @@ sh scripts/release.sh X.Y.Z      # Windows
 1. Write the `## [X.Y.Z] - YYYY-MM-DD` section (with at least one bullet) at the top of `CHANGELOG.md`.
 2. Prepare the release. The script runs these stages in order and changes nothing until the checks pass:
    - **Checks:** the version is newer than `CMakeLists.txt`; neither the tag nor `release/vX.Y.Z` exists; the working tree holds nothing but `CHANGELOG.md` (untracked files count, and are listed); the changelog section exists.
-   - **Configure:** if `build/CMakeCache.txt` is missing, runs `cmake -B build -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc` (about 90 s the first time). `--skip-gates` skips this stage. A failure stops here.
+   - **Configure:** if `build/CMakeCache.txt` is missing, runs `cmake -B build -G Ninja -DCMAKE_CXX_COMPILER=${CXX:-g++} -DCMAKE_C_COMPILER=${CC:-gcc}` (about 90 s the first time) — the GCC pair by default, with `CC`/`CXX` choosing the compiler (`clang`/`clang++` in an MSYS2 CLANG64 shell). `--skip-gates` skips this stage. A failure stops here.
    - **Bump:** only the version token on the `project` line of `CMakeLists.txt` changes. The script checks that exactly one line changed and that its line ending is unchanged.
    - **Gates** on the bumped tree: `scripts/format.sh --check --all`, `cmake --build build`, and `ctest --test-dir build`.
    - **Commit:** creates `release/vX.Y.Z` (skipped with `--on-master`) and commits `CHANGELOG.md` and `CMakeLists.txt` as `chore: prepare release vX.Y.Z`. This commit is the release commit that step 2 tags.

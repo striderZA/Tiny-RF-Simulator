@@ -35,7 +35,7 @@ sha256sum -c SHA256SUMS --ignore-missing
 | System | Archive | Contents |
 | --- | --- | --- |
 | Linux (x86_64) | `rf-simulator-linux-x86_64.tar.gz` | Two executables at the top level, `rf-simulator-linux` and the agent bridge `rf-sim-mcp`, plus the `component_data/` folder with the built-in component library and the `.agents/skills/` folder with the agent skills |
-| Windows (x86_64) | `rf-simulator-windows-x86_64.zip` | A folder, `rf-simulator-windows`, with `tiny-rf-simulator.exe`, the agent bridge `rf-sim-mcp.exe`, three runtime DLLs, the `component_data/` folder with the built-in component library, and the `.agents/skills/` folder with the agent skills |
+| Windows (x86_64) | `rf-simulator-windows-x86_64.zip` | A folder, `rf-simulator-windows`, with `tiny-rf-simulator.exe`, the agent bridge `rf-sim-mcp.exe`, the two runtime DLLs (`libc++.dll` and `libwinpthread-1.dll`), the `component_data/` folder with the built-in component library, and the `.agents/skills/` folder with the agent skills |
 
 ## Install with a script
 
