@@ -1,0 +1,40 @@
+name: Master push
+
+# Runs the checks that must cover every change before it is tagged. Pull
+# requests run no CI, so a push to master is the first automated pass; the
+# release workflow reuses none of this and stays tag-only.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sanitizer:
+    runs-on: ubuntu-24.04
+    name: AddressSanitizer
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build cmake pkg-config g++-14 \
+            libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl1-mesa-dev
+      - name: Configure (ASan)
+        run: >-
+          cmake -B build -G Ninja
+          -DCMAKE_CXX_COMPILER=g++-14
+          -DCMAKE_C_COMPILER=gcc-14
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
+          -DGLFW_BUILD_WAYLAND=OFF
+      - name: Build
+        run: cmake --build build
+      - name: Test (ASan)
+        run: |
+          cd build
+          # UI tests are local-only; every CI leg excludes them.
+          ASAN_OPTIONS=halt_on_error=1:detect_leaks=0 ctest --output-on-failure -E "Benchmark|test_ui"

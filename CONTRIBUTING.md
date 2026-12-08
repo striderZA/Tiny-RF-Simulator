@@ -124,7 +124,7 @@ CI checks formatting with clang-format 18, and that is the version to use for a 
 ctest --test-dir build --output-on-failure
 ```
 
-Test sources live in `tests/` (Catch2 unit + benchmark suites) and `test_engine/` (ImGui UI tests). The main `tests` binary compiles `TEST_SOURCES` from `tests/CMakeLists.txt` (plus `test_session_state.cpp` on Windows); coverage that must run on every platform — or would push past the MinGW-w64 registration ceiling — goes in standalone executables registered there via `add_standalone_test` (`tests/CMakeLists.txt` is the authoritative inventory). The release workflow runs these with AddressSanitizer for memory safety.
+Test sources live in `tests/` (Catch2 unit + benchmark suites) and `test_engine/` (ImGui UI tests). The main `tests` binary compiles `TEST_SOURCES` from `tests/CMakeLists.txt` (plus `test_session_state.cpp` on Windows); coverage that must run on every platform — or would push past the MinGW-w64 registration ceiling — goes in standalone executables registered there via `add_standalone_test` (`tests/CMakeLists.txt` is the authoritative inventory). The master-push workflow runs these with AddressSanitizer for memory safety on every push to `master`.
 
 **UI tests are local-only.** CI never runs `test_ui` or `test_ui_font`: `test_ui` drives an interactive ImGui window and needs a display, and Windows runners can never run either, so every release leg excludes `Benchmark|test_ui` and CI would only ever half-verify them. Run them locally with `ctest --test-dir build -R '^test_ui$|^test_ui_font$' --output-on-failure`. Because CI does not verify them, `test_ui_font`'s 52 Catch2 cases are not part of the `MINGW_TEST_CASE_TOTAL_FLOOR` total (all of them register on MinGW: `_WIN32` is defined there, so its Windows-gated controller and startup cases count too; see `release.yml`).
 
@@ -150,10 +150,13 @@ User documentation is a flat folder of plain Markdown pages under `docs/`, brows
 
 ## CI Pipeline
 
-Pull requests run **no automated pipeline**. Release validation runs when a release tag is pushed (`.github/workflows/release.yml`). Every release tag, patch included, runs:
+Pull requests run **no automated pipeline**. Two tag- or push-triggered workflows cover validation (`.github/workflows/master-push.yml`, `.github/workflows/release.yml`). Every push to `master` runs:
+
+- **AddressSanitizer** — Linux Debug build and tests with ASan (UI tests excluded), in `master-push.yml`. Every change is sanitized once before a tag is ever cut.
+
+Every release tag (`release.yml`), patch included, runs:
 
 - **Format check** — clang-format 18 enforces code style across all source modules
-- **AddressSanitizer** — Linux Debug build and tests with ASan (UI tests excluded)
 - **Packaging builds** — optimized Release Linux GCC 14 and Windows MinGW-w64 binaries, the artifacts attached to the GitHub release. The `package` job is the only place these Release configurations are built, and it tests the build it ships. Build, test, and the MinGW floor check are shared through `.github/actions/build-and-test`.
 
 The `package` job's Linux build-and-test is the single Linux validation on every tag. Its matrix adds only Debug-only legs on top, chosen by tag class:
@@ -235,7 +238,7 @@ Whoever prepared the release runs step 2 too, agents included. Its tag push and 
    gh run watch <run-id> --exit-status             # waits; exits non-zero if the run fails
    ```
 
-   The workflow checks the tag against `CMakeLists.txt` and the changelog section, runs the format check, the AddressSanitizer build, and the tag-class build and test matrix, packages the Linux and Windows archives, and creates a **draft** GitHub release whose notes are the `CHANGELOG.md` section. If the run fails, see [Failed release tag](#failed-release-tag).
+   The workflow checks the tag against `CMakeLists.txt` and the changelog section, runs the format check, the tag-class build and test matrix, packages the Linux and Windows archives, and creates a **draft** GitHub release whose notes are the `CHANGELOG.md` section. If the run fails, see [Failed release tag](#failed-release-tag).
 
 4. Verify the draft and its assets:
 
