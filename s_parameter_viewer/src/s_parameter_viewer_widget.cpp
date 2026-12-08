@@ -348,10 +348,7 @@ bool SParameterViewerWidget::drawMarkersOnPlot() {
         bool clicked = false;
         bool hovered = false;
         bool held = false;
-        ImPlot::DragLineX(i + 1, &x, kMarkerColors[i],
-                          i == m_markers.selected()
-                              ? SParameterViewerWidget::kMarkerLineWidthPx * 2.0f
-                              : SParameterViewerWidget::kMarkerLineWidthPx,
+        ImPlot::DragLineX(i + 1, &x, kMarkerColors[i], SParameterViewerWidget::kMarkerLineWidthPx,
                           ImPlotDragToolFlags_NoFit, &clicked, &hovered, &held);
         if (clicked || held)
             m_markers.select(i);
