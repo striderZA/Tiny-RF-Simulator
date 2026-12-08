@@ -256,14 +256,14 @@ Whoever prepared the release runs step 2 too, agents included. Its tag push and 
      --jq '{tag: .tagName, draft: .isDraft, assets: [.assets[].name]}'
    ```
 
-   The assets must include `rf-simulator-linux-x86_64.tar.gz` and `rf-simulator-windows-x86_64.zip`. To confirm the Windows zip carries the three MinGW runtime DLLs, download it into a scratch folder outside the repository and list its members:
+   The assets must include `rf-simulator-linux-x86_64.tar.gz` and `rf-simulator-windows-x86_64.zip`. To confirm the Windows zip carries the runtime DLLs, download it into a scratch folder outside the repository and list its members:
 
    ```bash
    gh release download vX.Y.Z --pattern rf-simulator-windows-x86_64.zip --dir <scratch-dir>
-   python -m zipfile -l <scratch-dir>/rf-simulator-windows-x86_64.zip | grep -E 'libgcc_s_seh-1.dll|libstdc\+\+-6.dll|libwinpthread-1.dll'
+   python -m zipfile -l <scratch-dir>/rf-simulator-windows-x86_64.zip | grep -E 'libc\+\+\.dll|libwinpthread-1\.dll'
    ```
 
-   The grep must print three lines. Read the draft notes with `gh release view vX.Y.Z` before publishing.
+   The grep must print two lines (the libc++ toolchain's shipped set; a GCC-built zip carries libgcc/libstdc++ instead). Read the draft notes with `gh release view vX.Y.Z` before publishing.
 
 5. Publish the draft:
 
