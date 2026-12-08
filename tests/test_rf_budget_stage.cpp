@@ -746,3 +746,49 @@ TEST_CASE("a mode override sets the ADC parameters", "[rf_budget][adc]") {
     REQUIRE(refused.stage_reason != 0);
     CHECK(reasons.at(refused.stage_reason).find("'enob'") != std::string::npos);
 }
+
+TEST_CASE("antenna stage applies gain and feed loss with no added noise", "[rf_budget][antenna]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto frequencies = grid(1.0e9, 2.0e9, 5);
+
+    const RfBudgetStage ant =
+        idealStage("ANT", "antenna", {{"gain_dBi", 13.0}, {"feed_loss_dB", 1.5}});
+    const RfBudgetStageResponse response = evaluator.evaluate(ant, nullptr, frequencies, 0);
+    REQUIRE(response.stage_reason == 0);
+    REQUIRE(response.gain_dB.size() == 1);
+    REQUIRE(response.nf_dB.size() == 1);
+    for (std::size_t i = 0; i < frequencies.size(); ++i) {
+        CHECK(response.gain_dB[0].values[i] == Approx(11.5).margin(kMargin));
+        // A passive-lossless transducer adds no noise of its own.
+        CHECK(response.nf_dB[0].values[i] == Approx(0.0).margin(kMargin));
+        CHECK(response.oip3_dBm.values[i] == kInf);
+        CHECK(reasons.at(response.oip3_dBm.reasons[i]) == "Stage 'ANT' is linear.");
+    }
+
+    // A mode override reaches the engine's own state fields.
+    const std::map<std::string, double> overrides{{"gain_dBi", 5.0}, {"feed_loss_dB", 0.5}};
+    const RfBudgetStageResponse overridden = evaluator.evaluate(ant, &overrides, frequencies, 0);
+    REQUIRE(overridden.stage_reason == 0);
+    CHECK(overridden.gain_dB[0].values.front() == Approx(4.5).margin(kMargin));
+
+    // A library part matching the antenna type builds and applies its definition.
+    // (Covered indirectly by the shared library path; an idealized antenna is the default.)
+}
+
+TEST_CASE("antenna feed loss alone is lossy with 0 dB NF still", "[rf_budget][antenna]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto frequencies = grid(1.0e9, 1.1e9, 2);
+
+    const RfBudgetStage ant =
+        idealStage("ANT", "antenna", {{"gain_dBi", 6.0}, {"feed_loss_dB", 6.0}});
+    const RfBudgetStageResponse response = evaluator.evaluate(ant, nullptr, frequencies, 0);
+    REQUIRE(response.stage_reason == 0);
+    // Effective gain 0 dB: the feed loss cancels the antenna gain exactly.
+    CHECK(response.gain_dB[0].values.front() == Approx(0.0).margin(kMargin));
+    // Feed loss is not the antenna's own noise: the figure stays 0 dB.
+    CHECK(response.nf_dB[0].values.front() == Approx(0.0).margin(kMargin));
+}

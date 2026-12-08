@@ -216,6 +216,7 @@ Json figuresJson(const RfBudgetOutputFigures &figures) {
             {"dr3_db", figureRangeJson(figures.dr3_dB)},
             {"oip3_out_dbm", figureRangeJson(figures.oip3_out_dBm)},
             {"p1db_out_dbm", figureRangeJson(figures.p1db_out_dBm)},
+            {"eirp_dbm", figureRangeJson(figures.eirp_dBm)},
             {"gain_ripple_db",
              figures.gain_ripple_dB ? budgetNumber(*figures.gain_ripple_dB) : Json(nullptr)}};
 }
@@ -249,6 +250,8 @@ Json stagesJson(const std::vector<RfBudgetStageResult> &stages, std::size_t star
             {"image_noise_db", seriesJson(stage.image_noise_dB, start, count)},
             {"oip3_dbm", seriesJson(stage.oip3_dBm, start, count)},
             {"oip2_dbm", seriesJson(stage.oip2_dBm, start, count)},
+            {"is_antenna", stage.is_antenna},
+            {"eirp_dbm", seriesJson(stage.eirp_dBm, start, count)},
             {"cumulative_gain_db", seriesJson(stage.cumulative_gain_dB, start, count)},
             {"cumulative_nf_db", seriesJson(stage.cumulative_nf_dB, start, count)},
             {"cumulative_iip3_dbm", seriesJson(stage.cumulative_iip3_dBm, start, count)},

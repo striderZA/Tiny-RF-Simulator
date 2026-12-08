@@ -237,6 +237,16 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
             level = *input_level_dBm + cumulative_gain;
         }
 
+        // EIRP: an antenna stage's output level IS its EIRP (the engine's output tones are
+        // isotropic-equivalent radiated power). Downstream gain does not radiate, so EIRP is
+        // reported only at the antenna stage itself, following the level.
+        double eirp = kNaN;
+        std::uint16_t eirp_reason = 0;
+        if (out.is_antenna) {
+            eirp = level;
+            eirp_reason = level_reason;
+        }
+
         // This stage's share of the path noise is filled after the whole path is known: its
         // denominator is the finished total, not the running cumulative NF.
         const double share = kNaN;
@@ -342,6 +352,8 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
         out.cumulative_iip2_dBm.reasons[point] = cumulative_iip2_reason;
         out.level_dBm.values[point] = level;
         out.level_dBm.reasons[point] = level_reason;
+        out.eirp_dBm.values[point] = eirp;
+        out.eirp_dBm.reasons[point] = eirp_reason;
         out.nf_share_percent.values[point] = share;
         out.nf_share_percent.reasons[point] = share_reason;
         out.p1db_headroom_dB.values[point] = headroom;
@@ -495,6 +507,7 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
         result.image_noise_dB = makeSeries(point_count);
         result.oip3_dBm = makeSeries(point_count);
         result.oip2_dBm = makeSeries(point_count);
+        result.eirp_dBm = makeSeries(point_count);
         result.cumulative_gain_dB = makeSeries(point_count);
         result.cumulative_nf_dB = makeSeries(point_count);
         result.cumulative_iip3_dBm = makeSeries(point_count);
@@ -522,6 +535,7 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
                 result.nf_dB = normalized(hop.response->nf_dB[port], point_count);
             result.oip3_dBm = normalized(hop.response->oip3_dBm, point_count);
             result.oip2_dBm = normalized(hop.response->oip2_dBm, point_count);
+            result.is_antenna = hop.response->is_antenna;
         }
         const std::size_t frequency_count = std::min(point_count, hop.input_frequencies_Hz.size());
         for (std::size_t i = 0; i < frequency_count; ++i) {
@@ -572,6 +586,7 @@ void floorRfBudgetReadouts(std::vector<RfBudgetStageResult> &stages, RfBudgetRea
             blank(out.oip3_out_dBm);
             blank(out.p1db_out_dBm);
             blank(out.image_noise_dB);
+            blank(out.eirp_dBm);
         }
     }
 }
@@ -603,6 +618,7 @@ RfBudgetOutputFigures summarizeRfBudgetFigures(const RfBudgetCascade &cascade,
     scan(last.dr3_dB, figures.dr3_dB);
     scan(last.oip3_out_dBm, figures.oip3_out_dBm);
     scan(last.p1db_out_dBm, figures.p1db_out_dBm);
+    scan(last.eirp_dBm, figures.eirp_dBm);
     const double ripple =
         rf_dsp::bandRippleDb(last.cumulative_gain_dB.values, cascade.frequencies_Hz,
                              config.band_start_Hz, config.band_stop_Hz);

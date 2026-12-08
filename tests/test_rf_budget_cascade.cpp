@@ -366,12 +366,22 @@ TEST_CASE("the -100 dB floor blanks a readout, not the running path", "[rf_budge
     // A 110 dB pad takes the chain below the floor; a 20 dB amplifier after it brings it back.
     const RfBudgetStageResponse pad =
         responseOf("PAD", flat(points, -110.0), flat(points, 110.0), flat(points, kInf));
+    // An antenna while the chain is still below the floor: its EIRP follows its level down.
+    RfBudgetStageResponse antenna_low =
+        responseOf("ANT LOW", flat(points, 5.0), flat(points, 0.0), flat(points, kInf));
+    antenna_low.is_antenna = true;
     const RfBudgetStageResponse amp =
         responseOf("AMP", flat(points, 20.0), flat(points, 2.0), flat(points, 30.0));
+    // An antenna after the amplifier: its EIRP is its level, finite again above the floor.
+    RfBudgetStageResponse antenna =
+        responseOf("ANT", flat(points, 25.0), flat(points, 0.0), flat(points, kInf));
+    antenna.is_antenna = true;
 
-    auto stages = cascadeRfBudgetPath({{&pad, 0, 0}, {&amp, 0, 0}}, -30.0, "Band 1", reasons);
+    auto stages =
+        cascadeRfBudgetPath({{&pad, 0, 0}, {&antenna_low, 0, 0}, {&amp, 0, 0}, {&antenna, 0, 0}},
+                            -30.0, "Band 1", reasons);
     floorRfBudgetReadouts(stages, reasons);
-    REQUIRE(stages.size() == 2);
+    REQUIRE(stages.size() == 4);
 
     for (std::size_t i = 0; i < points; ++i) {
         CHECK(std::isnan(stages[0].cumulative_gain_dB.values[i]));
@@ -381,10 +391,26 @@ TEST_CASE("the -100 dB floor blanks a readout, not the running path", "[rf_budge
         CHECK(std::isnan(stages[0].level_dBm.values[i]));
         CHECK(std::isnan(stages[0].p1db_headroom_dB.values[i]));
         CHECK(stages[0].level_dBm.reasons[i] == stages[0].cumulative_gain_dB.reasons[i]);
+        // A non-antenna stage has no EIRP value to blank: NaN with reason 0.
+        CHECK(std::isnan(stages[0].eirp_dBm.values[i]));
+        CHECK(stages[0].eirp_dBm.reasons[i] == 0);
 
-        CHECK(stages[1].cumulative_gain_dB.values[i] == Approx(-90.0).margin(kMargin));
-        CHECK(stages[1].cumulative_gain_dB.reasons[i] == 0);
-        CHECK(stages[1].level_dBm.values[i] == Approx(-120.0).margin(kMargin));
+        // The antenna below the floor: its EIRP is blanked with its level's reason.
+        CHECK(stages[1].is_antenna);
+        CHECK(std::isnan(stages[1].level_dBm.values[i]));
+        CHECK(std::isnan(stages[1].eirp_dBm.values[i]));
+        CHECK(stages[1].eirp_dBm.reasons[i] == stages[1].level_dBm.reasons[i]);
+        CHECK(reasons.at(stages[1].eirp_dBm.reasons[i]).find("below -100 dB") != std::string::npos);
+
+        CHECK(stages[2].cumulative_gain_dB.values[i] == Approx(-85.0).margin(kMargin));
+        CHECK(stages[2].cumulative_gain_dB.reasons[i] == 0);
+        CHECK(stages[2].level_dBm.values[i] == Approx(-115.0).margin(kMargin));
+
+        // The antenna above the floor: its EIRP is its level, finite and unblanked.
+        CHECK(stages[3].is_antenna);
+        CHECK(stages[3].level_dBm.values[i] == Approx(-90.0).margin(kMargin));
+        CHECK(stages[3].eirp_dBm.values[i] == Approx(-90.0).margin(kMargin));
+        CHECK(stages[3].eirp_dBm.reasons[i] == stages[3].level_dBm.reasons[i]);
     }
 }
 
@@ -1747,4 +1773,86 @@ TEST_CASE("an ADC stage contributes its internal noise and caps the cascade SNR"
     REQUIRE(cascade.verdict.snr.observed_min.has_value());
     CHECK(*cascade.verdict.snr.observed_min == Approx(snr).margin(0.01));
     CHECK(*cascade.verdict.snr.observed_max == Approx(snr).margin(0.01));
+}
+
+TEST_CASE("antenna stage reports its level as EIRP; earlier stages read none",
+          "[rf_budget][cascade][antenna]") {
+    // Input -30 dBm, amplifier 10 dB, antenna 13 dBi: the antenna's output level IS its EIRP,
+    // since the antenna's output tones are already isotropic-equivalent radiated power.
+    RfBudgetReasonTable reasons;
+    const std::uint16_t linear = reasons.add("Stage 'AMP' is linear.");
+    const std::size_t points = 3;
+    const RfBudgetStageResponse amplifier =
+        responseOf("AMP", flat(points, 10.0), flat(points, 3.0), flat(points, kInf, linear));
+    RfBudgetStageResponse antenna =
+        responseOf("ANT", flat(points, 13.0), flat(points, 0.0), flat(points, kInf, linear));
+    antenna.is_antenna = true;
+
+    const auto stages =
+        cascadeRfBudgetPath({{&amplifier, 0, 0}, {&antenna, 0, 0}}, -30.0, "Band 1", reasons);
+    REQUIRE(stages.size() == 2);
+    for (std::size_t i = 0; i < points; ++i) {
+        CHECK(stages[0].level_dBm.values[i] == Approx(-20.0).margin(kMargin));
+        CHECK(std::isnan(stages[0].eirp_dBm.values[i]));
+        CHECK(stages[0].eirp_dBm.reasons[i] == 0);
+        CHECK(stages[0].is_antenna == false);
+
+        CHECK(stages[1].level_dBm.values[i] == Approx(-7.0).margin(kMargin));
+        CHECK(stages[1].is_antenna == true);
+        CHECK(stages[1].eirp_dBm.values[i] == Approx(-7.0).margin(kMargin));
+        CHECK(stages[1].eirp_dBm.reasons[i] == 0);
+        // No added noise: the antenna's NF share and cumulative NF follow Friis with F = 1.
+        CHECK(stages[1].cumulative_nf_dB.values[i] == Approx(3.0).margin(kMargin));
+    }
+}
+
+TEST_CASE("without an input level an antenna's EIRP is unavailable",
+          "[rf_budget][cascade][antenna]") {
+    RfBudgetReasonTable reasons;
+    const std::uint16_t linear = reasons.add("Stage 'ANT' is linear.");
+    const std::size_t points = 2;
+    RfBudgetStageResponse antenna =
+        responseOf("ANT", flat(points, 13.0), flat(points, 0.0), flat(points, kInf, linear));
+    antenna.is_antenna = true;
+
+    const auto stages = cascadeRfBudgetPath({{&antenna, 0, 0}}, std::nullopt, "Band 1", reasons);
+    REQUIRE(stages.size() == 1);
+    for (std::size_t i = 0; i < points; ++i) {
+        CHECK(std::isnan(stages[0].eirp_dBm.values[i]));
+        CHECK(stages[0].eirp_dBm.reasons[i] != 0); // the no-input-level reason
+    }
+}
+
+TEST_CASE("a real budget with an antenna stage carries EIRP through the output figures",
+          "[rf_budget][antenna]") {
+    ComponentLibrary library;
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(idealStage(
+        "AMP", "amplifier",
+        {{"gain_dB", 10.0}, {"nf_dB", 3.0}, {"enable_nonlinear", true}, {"oip3_dBm", 30.0}},
+        {fromInput()}));
+    budget.stages.push_back(idealStage(
+        "ANT", "antenna", {{"gain_dBi", 13.0}, {"feed_loss_dB", 0.0}}, {fromStage("AMP")}));
+    budget.outputs.push_back({"TX", "ANT", 0});
+    budget.modes.push_back(RfBudgetModeRecord{1, {}});
+
+    ReceiverRequirementsConfig config = bandConfig();
+    config.measurement_conditions.input_level_dBm = -30.0;
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "Band 1", config));
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    REQUIRE(evaluation.modes.size() == 1);
+    REQUIRE(evaluation.modes[0].cascades.size() == 1);
+    const RfBudgetCascade &cascade = evaluation.modes[0].cascades[0];
+    REQUIRE(cascade.stages.size() == 2);
+    CHECK(cascade.stages[1].is_antenna);
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i)
+        CHECK(cascade.stages[1].eirp_dBm.values[i] == Approx(-7.0).margin(kMargin));
+
+    const RfBudgetOutputFigures figures = summarizeRfBudgetFigures(cascade, config);
+    REQUIRE(figures.eirp_dBm.minimum);
+    REQUIRE(figures.eirp_dBm.maximum);
+    CHECK(*figures.eirp_dBm.minimum == Approx(-7.0).margin(kMargin));
+    CHECK(*figures.eirp_dBm.maximum == Approx(-7.0).margin(kMargin));
 }

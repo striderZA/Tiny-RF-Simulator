@@ -84,6 +84,8 @@ Fixture budgetFixture() {
     stage.dr3_dB = series({60.0, 60.0, 60.0});
     stage.oip3_out_dBm = series({30.0, 30.0, 30.0});
     stage.p1db_out_dBm = series({10.0, 10.0, 10.0});
+    stage.is_antenna = true;
+    stage.eirp_dBm = series({-8.0, -8.0, -8.0});
     cascade.stages.push_back(std::move(stage));
 
     cascade.verdict.gain.status = ReceiverRequirementStatus::Pass;
@@ -210,6 +212,9 @@ TEST_CASE("design report renders requirements, budget stages, failures and plots
     CHECK(html.find("<svg") != std::string::npos);
     CHECK(html.find("Cumulative gain") != std::string::npos);
     CHECK(html.find("Noise floor") != std::string::npos);
+    // The antenna stage's EIRP figure appears in the figures table.
+    CHECK(html.find("<tr><td>EIRP</td><td>-8.00 dBm</td><td>-8.00 dBm</td></tr>") !=
+          std::string::npos);
 }
 
 TEST_CASE("design report escapes project and stage text", "[design_report]") {
@@ -335,6 +340,7 @@ TEST_CASE("design report CSV carries every table and escapes text", "[design_rep
     CHECK(csv.find("# Budget stages") != std::string::npos);
     CHECK(csv.find("# Failures") != std::string::npos);
     CHECK(csv.find("# Figures of merit") != std::string::npos);
+    CHECK(csv.find("EIRP,-8.00,-8.00,dBm") != std::string::npos);
     CHECK(csv.find("# Flow") != std::string::npos);
     CHECK(csv.find("\"HF, receive\"") != std::string::npos);
     CHECK(csv.find("LNA") != std::string::npos);

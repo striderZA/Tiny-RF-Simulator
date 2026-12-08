@@ -3,6 +3,7 @@
 #endif
 
 #include "agent_api.h"
+#include "agent_catalog.h"
 #include "agent_host.h"
 #include "common.h"
 #include "nonlinear_model.h"
@@ -681,4 +682,72 @@ TEST_CASE("budget_edit accepts an ADC stage", "[agent_budget]") {
     REQUIRE_FALSE(accepted.is_error);
     REQUIRE(fixture.host.rf_budget.has_value());
     CHECK(*fixture.host.rf_budget == budget);
+}
+
+TEST_CASE("budget_get reports EIRP for a budget ending in an antenna", "[agent_budget][antenna]") {
+    ApiFixture fixture;
+    fixture.host.requirements = twoModeSet();
+    RfBudget budget = stageBudget();
+    // The 14 dB amplifier becomes the TX chain into a 13 dBi antenna.
+    budget.stages.push_back(idealStage(
+        "ANT", "antenna", {{"gain_dBi", 13.0}, {"feed_loss_dB", 1.0}}, {fromStage("LNA")}));
+    budget.outputs[0] = RfBudgetOutput{"TX", "ANT", 0};
+    budget.stages[0].params["gain_dB"] = 10.0;
+    fixture.host.rf_budget = budget;
+
+    const auto result = fixture.call("budget_get");
+    REQUIRE_FALSE(result.is_error);
+    const auto &figures = result.structured.at("modes").at(0).at("outputs").at(0).at("figures");
+    // Input -30 dBm + 10 dB amp + (13 dBi - 1 dB feed) = -8 dBm EIRP.
+    CHECK(asNumber(figures.at("eirp_dbm").at("min")) == Approx(-8.0).margin(1e-3));
+    CHECK(asNumber(figures.at("eirp_dbm").at("max")) == Approx(-8.0).margin(1e-3));
+
+    const auto cascade =
+        fixture.call("budget_cascade", {{"mode_id", 1}, {"output", "TX"}, {"count", 1}});
+    REQUIRE_FALSE(cascade.is_error);
+    const auto &ant = cascade.structured.at("stages").at(1);
+    CHECK(ant.at("is_antenna").get<bool>() == true);
+    CHECK(asNumber(ant.at("eirp_dbm").at("values").at(0)) == Approx(-8.0).margin(1e-3));
+    CHECK(cascade.structured.at("stages").at(0).at("is_antenna").get<bool>() == false);
+}
+
+TEST_CASE("the agent schema's budget stage types match the calculator", "[agent_budget][schema]") {
+    const AgentToolDefinition *edit = nullptr;
+    for (const auto &tool : agentToolCatalog()) {
+        if (tool.name == "budget_edit") {
+            edit = &tool;
+            break;
+        }
+    }
+    REQUIRE(edit != nullptr);
+
+    const std::string description = edit->input_schema.at("properties")
+                                        .at("budget")
+                                        .at("properties")
+                                        .at("stages")
+                                        .at("items")
+                                        .at("properties")
+                                        .at("type")
+                                        .at("description")
+                                        .get<std::string>();
+    const std::string prefix = "Supported budget stage type: ";
+    REQUIRE(description.rfind(prefix, 0) == 0);
+    std::string types = description.substr(prefix.size());
+    if (!types.empty() && types.back() == '.')
+        types.pop_back();
+
+    std::vector<std::string> listed;
+    std::size_t begin = 0;
+    while (true) {
+        const std::size_t comma = types.find(", ", begin);
+        listed.push_back(types.substr(begin, comma == std::string::npos ? comma : comma - begin));
+        if (comma == std::string::npos)
+            break;
+        begin = comma + 2;
+    }
+
+    std::vector<std::string> supported;
+    for (const auto &type : rfBudgetStageTypes())
+        supported.push_back(std::string(type.type));
+    REQUIRE(listed == supported);
 }
