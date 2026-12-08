@@ -213,8 +213,9 @@ TEST_CASE_METHOD(AppFixture_test_agent_position_read,
                  "A collapsed member moved by the agent keeps its position when saved",
                  "[agent_app][position][collapsed]") {
     app.newProject();
+    const ImVec2 pan{-13.256257f, 0.5f};
     ImNodes::EditorContextSet(app.testGraphWidget().context());
-    ImNodes::EditorContextResetPanning(ImVec2(-13.256257f, 0.5f));
+    ImNodes::EditorContextResetPanning(pan);
 
     IComponentEngine *moved_component =
         app.testAddComponentAtPosition("generator", ImVec2(80.0f, 40.0f));
@@ -282,8 +283,10 @@ TEST_CASE_METHOD(AppFixture_test_agent_position_read,
     const json saved_project = json::parse(saved_file);
     REQUIRE(saved_project.at("components").size() == 2);
     const auto &saved_position = saved_project.at("components").at(0).at("pos");
-    CHECK(saved_position.at("x").get<double>() == Catch::Approx(expected_position.x));
-    CHECK(saved_position.at("y").get<double>() == Catch::Approx(expected_position.y));
+    // The file stores grid space: the editor position the agent reported,
+    // minus the canvas pan. circuit_get above stays editor-space.
+    CHECK(saved_position.at("x").get<double>() == Catch::Approx(expected_position.x - pan.x));
+    CHECK(saved_position.at("y").get<double>() == Catch::Approx(expected_position.y - pan.y));
 }
 
 TEST_CASE_METHOD(AppFixture_test_agent_position_read,

@@ -1456,13 +1456,13 @@ TEST_CASE("The Agent panel renders every server state", "[agent_app]") {
 // ======================================================================
 //
 // Collapsed-group members leave the imnodes pool, so checkpoint capture must
-// derive their editor-space position from the pan-independent grid cache plus
-// the current pan. The first checkpoint is taken with the group collapsed after
-// a pan change; the second follows an expansion that has not been redrawn yet.
-// Neither may abort, and both must report grid plus the current pan.
+// derive their position from the pan-independent grid cache. The first
+// checkpoint is taken with the group collapsed after a pan change; the second
+// follows an expansion that has not been redrawn yet. Neither may abort, and
+// every stored position is grid space, so the pan change re-bases none of them.
 // ======================================================================
 TEST_CASE_METHOD(AppFixture_test_agent_app,
-                 "Checkpoints save collapsed-group members at grid plus current pan",
+                 "Checkpoints save positions in grid space, unchanged by a pan",
                  "[agent_app][collapsed]") {
     app.newProject();
     const auto addOne = [&](const char *ref, const char *type) {
@@ -1496,18 +1496,18 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
     runFrame([&]() { app.testGraphWidget().draw("Node Editor Test", &open); });
     const ImVec2 member0_before = editorPos(node_ids[0]);
     const ImVec2 member1_before = editorPos(node_ids[1]);
+    const ImVec2 visible_before = editorPos(node_ids[2]);
 
     REQUIRE(app.testSetGroupCollapsed(group_id, true));
     runFrame([&]() { app.testGraphWidget().draw("Node Editor Test", &open); });
     REQUIRE(app.testGraphWidget().collapsedGroupBlockRendered(group_id));
 
-    // Move the pan so the hidden members' expected positions must be re-based.
+    // Move the pan: stored positions are grid space, so none of them re-base.
     ImNodes::EditorContextSet(app.testGraphWidget().context());
     ImNodes::EditorContextResetPanning(ImVec2(-300.0f, 75.0f));
-    const ImVec2 pan_now = ImNodes::EditorContextGetPanning();
-    const ImVec2 shift{pan_now.x - pan_before.x, pan_now.y - pan_before.y};
-    const ImVec2 expected0{member0_before.x + shift.x, member0_before.y + shift.y};
-    const ImVec2 expected1{member1_before.x + shift.x, member1_before.y + shift.y};
+    const ImVec2 grid0{member0_before.x - pan_before.x, member0_before.y - pan_before.y};
+    const ImVec2 grid1{member1_before.x - pan_before.x, member1_before.y - pan_before.y};
+    const ImVec2 grid2{visible_before.x - pan_before.x, visible_before.y - pan_before.y};
 
     const auto expectPos = [](const json &snapshot, std::size_t index, ImVec2 expected) {
         const auto &pos = snapshot.at("components").at(index).at("pos");
@@ -1516,21 +1516,21 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
     };
 
     // Checkpoint taken while the group is collapsed: hidden members come from the
-    // cache, and the visible node still reports its live editor position.
+    // cache, and the visible node reports its live grid position.
     REQUIRE_FALSE(addOne("late", "amplifier").is_error);
     const json collapsed_snapshot = app.testAgentHost().checkpoints().back().snapshot;
     REQUIRE(collapsed_snapshot.at("components").size() == 3);
-    expectPos(collapsed_snapshot, 0, expected0);
-    expectPos(collapsed_snapshot, 1, expected1);
-    expectPos(collapsed_snapshot, 2, editorPos(node_ids[2]));
+    expectPos(collapsed_snapshot, 0, grid0);
+    expectPos(collapsed_snapshot, 1, grid1);
+    expectPos(collapsed_snapshot, 2, grid2);
 
     // Expansion without a redraw: the members are still outside the pool.
     REQUIRE(app.testSetGroupCollapsed(group_id, false));
     REQUIRE_FALSE(addOne("later", "amplifier").is_error);
     const json expanded_snapshot = app.testAgentHost().checkpoints().back().snapshot;
     REQUIRE(expanded_snapshot.at("components").size() == 4);
-    expectPos(expanded_snapshot, 0, expected0);
-    expectPos(expanded_snapshot, 1, expected1);
+    expectPos(expanded_snapshot, 0, grid0);
+    expectPos(expanded_snapshot, 1, grid1);
 }
 // ======================================================================
 // Test: an agent circuit edit is one undo record
