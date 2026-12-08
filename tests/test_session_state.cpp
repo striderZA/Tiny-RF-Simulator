@@ -55,3 +55,25 @@ TEST_CASE("SessionState handles empty string values", "[session]") {
     std::string val = state.load("SessionTest_Empty", "EmptyKey", "not_empty");
     REQUIRE(val.empty());
 }
+
+// [Viewport] pan entries: one "x,y" value per opaque caller key. %.9g guarantees
+// a binary32 round-trip; a missing or malformed entry reads as nullopt so the
+// caller leaves the live pan untouched (the non-Windows no-op falls out of the
+// same path: load() returns the empty default).
+TEST_CASE("SessionState pan round-trips through the Viewport section", "[session]") {
+    SessionState state;
+    state.savePan("Pan_roundtrip", 123.45678f, -9.876543f);
+    const auto pan = state.loadPan("Pan_roundtrip");
+    REQUIRE(pan.has_value());
+    CHECK(pan->first == 123.45678f);
+    CHECK(pan->second == -9.876543f);
+}
+
+TEST_CASE("SessionState pan reads missing and malformed entries as nullopt", "[session]") {
+    SessionState state;
+    CHECK_FALSE(state.loadPan("Pan_missing").has_value());
+    state.save("Viewport", "Pan_malformed", "not-a-pan");
+    CHECK_FALSE(state.loadPan("Pan_malformed").has_value());
+    state.save("Viewport", "Pan_half", "12.5,x");
+    CHECK_FALSE(state.loadPan("Pan_half").has_value());
+}
