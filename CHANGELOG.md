@@ -4,6 +4,8 @@
 
 - **Antenna hover fallback** — with no input tone the antenna node's hover summary now still names `S_boresight: --` (the radiated part reads unavailable) instead of dropping the radiated tail entirely, matching the documented hover contract.
 
+- **CI** — the AddressSanitizer build and test moved from the release workflow to a new `master-push.yml` workflow that runs on every push to `master`: every change is sanitized once before a tag is cut instead of during the release wait, and patch release tags no longer pay for an ASan run at tag time. The release workflow keeps the format check, the version/changelog validation, and the tag-class build and test matrix.
+
 ### Added
 
 - **Dedicated Antenna widget** — the Properties panel's Antenna drawer is now its own editing surface (`AntennaWidget`): the gain, feed loss, polarization, and reference-distance fields keep their bounds and dirty/undo behaviour, a `TX`/`RX` badge pair shows the link-level direction per frame (a link into the input marks TX, a link out of the output marks RX; both may show on a bistatic node, and neither badge appears while the node is unconnected), and the `P_in`/`EIRP`/`S_boresight(R)` readout row stays. Badge colours use the shared status tokens.
