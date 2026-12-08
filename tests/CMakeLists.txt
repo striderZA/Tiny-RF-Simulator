@@ -21,6 +21,7 @@ set(TEST_SOURCES
     test_amplifier_sparam.cpp
     test_ideal_filter_sparam.cpp
     test_equalizer.cpp
+    test_s21_profile.cpp
     test_nonlinear_p1db.cpp
     test_amplifier_p1db.cpp
     test_layout_manager.cpp
@@ -46,6 +47,7 @@ set(TEST_ENGINE_LIBS
     simulator::node_graph_engine
     simulator::coax_cable_engine
     simulator::equalizer_engine
+    simulator::s21_profile_engine
     simulator::attenuator_engine
     simulator::combiner_engine
     simulator::pfb_channelizer_engine
