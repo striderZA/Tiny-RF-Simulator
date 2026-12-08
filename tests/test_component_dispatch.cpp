@@ -238,6 +238,11 @@ TEST_CASE("Digital step attenuator has its own theme colour", "[dispatch]") {
     REQUIRE(themeColor(NodeKind::DigitalStepAttenuator) != themeColor(NodeKind::Attenuator));
 }
 
+TEST_CASE("S21 Profile has its own theme colour", "[dispatch]") {
+    REQUIRE(themeColor(NodeKind::S21Profile) != themeColor(NodeKind::Unknown));
+    REQUIRE(themeColor(NodeKind::S21Profile) != themeColor(NodeKind::Equalizer));
+}
+
 TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
                  "abbreviatedLabel uses the longest matching prefix's abbreviation", "[dispatch]") {
     NodeGraphEngine engine;
