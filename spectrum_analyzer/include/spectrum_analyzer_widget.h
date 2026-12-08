@@ -26,6 +26,11 @@ struct DragZoomState {
 
 class SpectrumAnalyzerWidget {
   public:
+    // Marker line thickness: a 1 px hairline so the spectrum tone under the
+    // marker stays visible on either side of and under the line, selected or not;
+    // a marker stays identifiable through its colour, point symbol, and label.
+    static constexpr float kMarkerLineWidthPx = 1.0f;
+
     SpectrumAnalyzerWidget(SpectrumAnalyzerEngine &engine, const ViewManager &vm);
 
     void draw(const char *title, bool *p_open = nullptr);
@@ -68,6 +73,7 @@ class SpectrumAnalyzerWidget {
 
     // Marker view state: four markers, M1 is the reference. Not project data.
     const MarkerModel &markers() const { return m_markers; }
+    MarkerModel &markers() { return m_markers; }
     std::string markerSessionState() const { return m_markers.serialize(); }
     bool setMarkerSessionState(const std::string &token) { return m_markers.restore(token); }
 

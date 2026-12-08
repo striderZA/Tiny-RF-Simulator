@@ -36,6 +36,11 @@ struct SParameterDragZoomState {
 // their visibility. The widget only reads the model.
 class SParameterViewerWidget {
   public:
+    // Marker line thickness: a 1 px hairline like the spectrum analyzer's, so
+    // the trace under the marker stays visible; identification stays with the
+    // marker's colour, point symbol, and label.
+    static constexpr float kMarkerLineWidthPx = 1.0f;
+
     struct Source {
         std::string key;
         std::string label;
