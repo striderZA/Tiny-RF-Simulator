@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       matrix:
-        description: "patch: no extra Debug legs (the package job's Linux build+test is the single Linux validation). minor: adds Linux Clang 18 and MinGW-w64 Debug."
+        description: "patch: Release package builds only (the Linux build+test is the single Linux validation). minor: adds Linux Clang 18 Debug and MinGW-w64 Debug legs."
         required: true
         type: choice
         options:
@@ -40,11 +40,12 @@ jobs:
   classify-release:
     runs-on: ubuntu-24.04
     outputs:
-      # JSON array of extra strict-build Debug legs for the matrix. The package
-      # job's Linux GCC 14 Release build-and-test is the single Linux
-      # validation on every tag, so strict-build only adds what it does not
-      # duplicate: Linux Clang 18 Debug and MinGW-w64 Debug on minor/major
-      # tags, and nothing on patch tags.
+      # JSON array of the package job's build legs, chosen by tag class. Every
+      # tag gets the Release legs that ship (Linux GCC 14 and Windows
+      # MinGW-w64); the Linux Release leg's build-and-test is the single
+      # Linux validation. Minor/major tags add Debug-only legs beside them:
+      # Linux Clang 18 Debug and MinGW-w64 Debug (strict Debug assertions and
+      # the MinGW TEST_CASE floor).
       matrix: ${{ steps.classify.outputs.matrix }}
       version: ${{ steps.classify.outputs.version }}
     steps:
@@ -73,14 +74,16 @@ jobs:
           LINUX='{"os":"ubuntu-24.04","shell":"bash","cxx_compiler":"g++-14","c_compiler":"gcc-14","cmake_flags":"-DGLFW_BUILD_WAYLAND=OFF"}'
           if [ "$PATCH" = "0" ]; then
             MATRIX=$(jq -c -n --argjson linux "$LINUX" '[
-              $linux + {label:"Linux Clang 18", build_type:"Debug", cxx_compiler:"clang++-18", c_compiler:"clang-18"},
-              {os:"windows-latest", label:"Windows MinGW-w64", shell:"msys2 - {0}", cxx_compiler:"g++", c_compiler:"gcc", cmake_flags:"", build_type:"Debug"}
+              $linux + {label:"Linux package build", build_type:"Release", artifact_name:"build-linux"},
+              {os:"windows-latest", label:"Windows package build", shell:"msys2 - {0}", cxx_compiler:"g++", c_compiler:"gcc", cmake_flags:"", build_type:"Release", artifact_name:"build-windows"},
+              $linux + {label:"Linux Clang 18", build_type:"Debug", cxx_compiler:"clang++-18", c_compiler:"clang-18", artifact_name:""},
+              {os:"windows-latest", label:"Windows MinGW-w64", shell:"msys2 - {0}", cxx_compiler:"g++", c_compiler:"gcc", cmake_flags:"", build_type:"Debug", artifact_name:""}
             ]')
           else
-            # Patch tags get no extra strict-build legs: the package job's
-            # Linux GCC 14 Release build-and-test already runs a full Linux
-            # build+test on every tag.
-            MATRIX=$(jq -c -n '[]')
+            MATRIX=$(jq -c -n --argjson linux "$LINUX" '[
+              $linux + {label:"Linux package build", build_type:"Release", artifact_name:"build-linux"},
+              {os:"windows-latest", label:"Windows package build", shell:"msys2 - {0}", cxx_compiler:"g++", c_compiler:"gcc", cmake_flags:"", build_type:"Release", artifact_name:"build-windows"}
+            ]')
           fi
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "version=$TAG" >> "$GITHUB_OUTPUT"
@@ -109,11 +112,12 @@ jobs:
 
   # No pull-request pipeline exists. Release validation runs on release tags and
   # on workflow_dispatch, which never publishes: format and sanitizer on every
-  # run; strict-build adds Debug-only checks that the package job's Linux GCC
-  # Release leg does not cover — Linux Clang 18 Debug and MinGW-w64 Debug on
-  # minor/major tags, and nothing on patch tags. The package job's Linux build
-  # and test is the single Linux validation on every tag. Release
-  # configurations are built only by the package job.
+  # run; package's matrix is chosen by classify-release — the Release legs
+  # that ship on every tag (the Linux Release build-and-test is the single
+  # Linux validation), plus Linux Clang 18 Debug and MinGW-w64 Debug legs on
+  # minor/major tags. Debug legs validate only: they upload no artifacts and
+  # run no packaging steps. Release configurations are built only by the
+  # package job.
   # docs.yml is separate and is not tag-gated.
   format:
     needs: classify-release
@@ -129,31 +133,6 @@ jobs:
         # scripts/format.sh is the single source of truth for the checked file
         # set (scripts/format-dirs.sh), shared with .githooks/pre-commit.
         run: bash scripts/format.sh --check --all
-
-  # Skipped (not failed) when classify-release emits an empty matrix: a patch
-  # tag's Linux validation is the package job's Linux build-and-test.
-  strict-build:
-    needs: [classify-release, validate-version]
-    name: ${{ matrix.label }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.classify-release.outputs.matrix) }}
-
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Build and test
-        uses: ./.github/actions/build-and-test
-        with:
-          shell: ${{ matrix.shell }}
-          cxx-compiler: ${{ matrix.cxx_compiler }}
-          c-compiler: ${{ matrix.c_compiler }}
-          build-type: ${{ matrix.build_type }}
-          cmake-flags: ${{ matrix.cmake_flags }}
-          mingw-test-case-floor: ${{ env.MINGW_TEST_CASE_FLOOR }}
-          mingw-test-case-total-floor: ${{ env.MINGW_TEST_CASE_TOTAL_FLOOR }}
 
   sanitizer:
     needs: [classify-release, validate-version]
@@ -189,25 +168,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            label: Linux package build
-            shell: bash
-            cxx_compiler: g++-14
-            c_compiler: gcc-14
-            cmake_flags: -DGLFW_BUILD_WAYLAND=OFF
-            # Release: these artifacts are attached to the GitHub release, so
-            # they must be optimized (no Debug asserts / -O0).
-            build_type: Release
-            artifact_name: build-linux
-          - os: windows-latest
-            label: Windows package build
-            shell: msys2 - {0}
-            cxx_compiler: g++
-            c_compiler: gcc
-            cmake_flags: ""
-            build_type: Release
-            artifact_name: build-windows
+        # The legs are chosen by classify-release: the Release legs that ship
+        # on every tag (these artifacts are attached to the GitHub release, so
+        # they must be optimized — no Debug asserts / -O0), plus Linux Clang 18
+        # Debug and MinGW-w64 Debug legs on minor/major tags. Debug legs
+        # validate only: artifact_name is empty for them, and every packaging
+        # step below is gated on it.
+        include: ${{ fromJSON(needs.classify-release.outputs.matrix) }}
 
     runs-on: ${{ matrix.os }}
     defaults:
@@ -217,10 +184,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # Release-facing: the exact Release build that ships is configured, built,
-      # and tested here on every tag. The Linux leg is also the tag's single
-      # full Linux build+test validation (strict-build adds only Debug-only
-      # legs on minor/major tags). strict-build never builds a Release leg.
+      # Every tag configures, builds, and tests the exact Release build that
+      # ships. On minor/major tags the Debug legs beside it run the same
+      # build-and-test for extra compiler/assertion coverage; the Linux
+      # Release leg is the tag's single full Linux validation.
       - name: Build and test
         uses: ./.github/actions/build-and-test
         with:
@@ -233,7 +200,7 @@ jobs:
           mingw-test-case-total-floor: ${{ env.MINGW_TEST_CASE_TOTAL_FLOOR }}
 
       - name: Collect MinGW runtime DLLs
-        if: runner.os == 'Windows'
+        if: matrix.artifact_name != ''
         run: |
           set -euo pipefail
           mkdir -p mingw-dlls
@@ -247,6 +214,7 @@ jobs:
           done
 
       - name: Upload build artifacts
+        if: matrix.artifact_name != ''
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
@@ -261,6 +229,7 @@ jobs:
       # tag. Its archive is a CI artifact only; release assets are still packaged
       # by hand in the release job.
       - name: Run CPack and verify archive
+        if: matrix.artifact_name != ''
         run: |
           set -euo pipefail
           cd build
@@ -289,6 +258,7 @@ jobs:
           echo "CPack archive ${archives[0]} verified"
 
       - name: Upload CPack output
+        if: matrix.artifact_name != ''
         uses: actions/upload-artifact@v4
         with:
           name: cpack-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
@@ -298,16 +268,13 @@ jobs:
           if-no-files-found: error
 
   release:
-    # strict-build is skipped on patch tags (empty matrix); skipped needs pass
-    # the always() gate below.
-    needs: [classify-release, validate-version, format, strict-build, sanitizer, package]
+    needs: [classify-release, validate-version, format, sanitizer, package]
     if: >-
       always() &&
       needs.validate-version.result == 'success' &&
       needs.format.result == 'success' &&
       needs.sanitizer.result == 'success' &&
-      needs.package.result == 'success' &&
-      (needs.strict-build.result == 'success' || needs.strict-build.result == 'skipped')
+      needs.package.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write

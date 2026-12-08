@@ -1,8 +1,8 @@
 name: Build and test (CI configuration)
 description: >-
   Install the toolchain for one CI configuration, then configure, build, and
-  test it. On Windows, also check the MinGW TEST_CASE registration floor. The
-  release workflow's strict-build and package jobs both call this action, so
+  test it. On Windows, also check the MinGW TEST_CASE registration floor.
+  The release workflow's package job calls this action for every matrix leg, so
   each configuration is defined in one place.
 
 inputs:
