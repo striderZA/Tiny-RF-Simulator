@@ -382,6 +382,7 @@ add_standalone_test(test_node_editor
             test_node_hover_snr.cpp
             test_issue42_multi_output.cpp
     LIBS simulator::app simulator::node_graph_widget
+         simulator::signal_generator_engine simulator::antenna_engine
 )
 set_tests_properties(test_node_editor PROPERTIES RUN_SERIAL TRUE)
 

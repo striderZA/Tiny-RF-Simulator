@@ -69,8 +69,11 @@ std::string AntennaEngine::hoverSummary() const {
                   static_cast<int>(std::round(effectiveGain_dB())), m_polarization.c_str());
     std::string summary = buf;
     const double p_in = portPower_dBm();
-    if (std::isnan(p_in))
-        return summary;
+    if (std::isnan(p_in)) {
+        // No input tone yet: the radiated quantities are unavailable (the documented
+        // hover contract reads "--"), but the summary still names the fallback field.
+        return summary + " | S_boresight: --";
+    }
     // Readout-only radiated quantities (TRS-71 §3): density lives here, never in
     // Spectrum bins. EIRP in dBm; the density in W/m² and dBW/m² at the reference
     // distance R.

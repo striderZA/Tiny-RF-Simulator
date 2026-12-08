@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 using Catch::Matchers::WithinAbs;
@@ -48,6 +49,35 @@ TEST_CASE("Antenna: applies effective gain to every tone (EIRP per tone)", "[ant
     REQUIRE_THAT(out.tones[2].power_dBm, WithinAbs(-30.0 + 10.0, 1e-9));
     // Phase passes through unchanged.
     REQUIRE_THAT(out.tones[1].phase_deg, WithinAbs(45.0, 1e-9));
+}
+
+TEST_CASE("Antenna: output tone powers are EIRP per tone, no noise added", "[antenna]") {
+    // The central claim (TRS-71 item 6): the output Spectrum is a normal
+    // conducted-format Spectrum whose tone power is that tone's EIRP
+    // (input power + G_eff), and the engine adds no noise of its own.
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    antenna.setGain_dBi(13.0);
+    antenna.setFeedLoss_dB(1.0); // G_eff = 12 dB
+
+    Spectrum in = buildTestSpectrum();
+    in.noise_total_W.assign(3, kT);
+    antenna.node().inputs[0] = &in;
+    antenna.update(0.016);
+
+    const auto &out = antenna.node().outputs[0];
+    const double g_linear = std::pow(10.0, 12.0 / 10.0);
+    for (size_t i = 0; i < out.tones.size(); ++i) {
+        // EIRP per tone: input + G_eff, tone by tone.
+        REQUIRE_THAT(out.tones[i].power_dBm, WithinAbs(in.tones[i].power_dBm + 12.0, 1e-9));
+        // No added noise on any bin: the antenna contributes nothing of its own.
+        REQUIRE(out.noise_added_W[i] == Catch::Approx(0.0).margin(1e-30));
+        // The output noise is exactly the input noise scaled by the gain.
+        REQUIRE(out.noise_W[i] == Catch::Approx(g_linear * kT).margin(1e-30));
+        REQUIRE(out.noise_total_W[i] == Catch::Approx(g_linear * kT).margin(1e-30));
+    }
+    // The engine's own EIRP readout agrees with the strongest output tone.
+    REQUIRE_THAT(antenna.eirp_dBm(), WithinAbs(out.tones[0].power_dBm, 1e-9));
 }
 
 TEST_CASE("Antenna: zero default gain passes tones through unchanged", "[antenna]") {
@@ -177,6 +207,8 @@ TEST_CASE("Antenna: readout reports P_in, EIRP, and boresight density", "[antenn
     REQUIRE(std::isnan(antenna.portPower_dBm()));
     REQUIRE(std::isnan(antenna.eirp_dBm()));
     REQUIRE(std::isnan(antenna.boresightDensityAtReference()));
+    // Without an input tone the hover falls back: the radiated part reads "--".
+    REQUIRE(antenna.hoverSummary().find("S_boresight: --") != std::string::npos);
 
     Spectrum in = buildTestSpectrum(); // strongest tone -10 dBm at 1 GHz
     antenna.node().inputs[0] = &in;
@@ -192,6 +224,8 @@ TEST_CASE("Antenna: readout reports P_in, EIRP, and boresight density", "[antenn
     REQUIRE(antenna.hoverSummary().find("EIRP") != std::string::npos);
     REQUIRE(antenna.hoverSummary().find("S_boresight") != std::string::npos);
     REQUIRE(antenna.hoverSummary().find("W/m2") != std::string::npos);
+    // EIRP 0 dBm = 1 mW -> S = 1e-3/(4π·100²) ≈ 7.96e-9 W/m² = -80.99 dBW/m².
+    REQUIRE(antenna.hoverSummary().find("-80.99") != std::string::npos);
     const auto &out = antenna.node().outputs[0];
     for (double added : out.noise_added_W)
         REQUIRE(added == 0.0);
@@ -224,6 +258,26 @@ TEST_CASE("Antenna: density halves when the reference distance doubles", "[anten
     const double s_100 = antenna.boresightDensityAtReference();
     antenna.setReferenceDistance_m(200.0);
     REQUIRE_THAT(antenna.boresightDensityAtReference(), WithinAbs(s_100 / 4.0, 1e-18));
+}
+
+TEST_CASE("Antenna: a non-finite reference distance leaves the density unavailable", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    antenna.setGain_dBi(12.0);
+    antenna.setFeedLoss_dB(2.0); // G_eff = 10 dB
+    antenna.setReferenceDistance_m(std::numeric_limits<double>::infinity());
+    Spectrum in = buildTestSpectrum();
+    antenna.node().inputs[0] = &in;
+    antenna.update(0.016);
+
+    // P_in and EIRP stay finite; the density does not: the hover falls back to "--"
+    // and never prints a W/m2 figure for an unphysical reference distance.
+    REQUIRE_THAT(antenna.portPower_dBm(), WithinAbs(-10.0, 1e-9));
+    REQUIRE_THAT(antenna.eirp_dBm(), WithinAbs(0.0, 1e-9));
+    REQUIRE(std::isnan(antenna.boresightDensityAtReference()));
+    const std::string summary = antenna.hoverSummary();
+    REQUIRE(summary.find("S_boresight: --") != std::string::npos);
+    REQUIRE(summary.find("W/m2") == std::string::npos);
 }
 
 TEST_CASE("Antenna: output pin label says radiated (isotropic-equiv.)", "[antenna]") {
