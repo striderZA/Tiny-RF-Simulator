@@ -56,7 +56,7 @@
 ## Work Guidance
 
 ## Verification
-- On a tag or `workflow_dispatch`, `release.yml` runs strict-build, package, and version/changelog validation. Linux tests run under Xvfb with `ctest -E "Benchmark"`, including `test_ui`; Windows legs (strict-build and package) and ASan exclude `Benchmark|test_ui`.
+- On a tag or `workflow_dispatch`, `release.yml` runs strict-build, package, and version/changelog validation. Tests run with `ctest -E "Benchmark|test_ui"` on every leg; `test_ui` is excluded from CI on all platforms (it hung for hours on Linux CI runs and Windows never ran it, so it gave false confidence — TRS-84).
 - The release tier gates the side checks. `classify-release` emits a `tier` output (`minor` on a zero patch component or a `minor` dispatch, `patch` otherwise). On the `minor` tier, `format` and `sanitizer` also run; on the `patch` tier they are skipped, and the `release` job's `if:` accepts their result as `skipped` (requiring `success` there would leave the draft release silently unfired). Tiered jobs use `needs: [classify-release, validate-version]`.
 - On a tag, the `minor` tier makes `classify-release` select three strict-build legs: Linux GCC 14 Debug, Linux Clang 18 Debug, and Windows MinGW-w64 Debug. The `patch` tier selects only Linux GCC 14 Debug, so strict-build never skips. Release configurations build only in `package`.
 - The package job builds with `CMAKE_BUILD_TYPE=Release` and runs CTest against that configuration. Debug builds are validation-only and are never shipped.

@@ -101,10 +101,11 @@ runs:
       shell: ${{ inputs.shell }}
       run: |
         if [ "${{ runner.os }}" = "Linux" ]; then
-          xvfb-run --auto-servernum -s "-screen 0 1600x1200x24" ctest --test-dir build --output-on-failure -E "Benchmark"
+          # test_ui is excluded on every platform: it hung for hours on CI runs
+          # 47840342377 and 47999714310 (Xvfb leg), and Windows never ran it, so
+          # it gave false confidence. Removed from CI in TRS-84.
+          xvfb-run --auto-servernum -s "-screen 0 1600x1200x24" ctest --test-dir build --output-on-failure -E "Benchmark|test_ui"
         else
-          # test_ui drives an interactive ImGui window and needs a display, so
-          # it cannot run headless on Windows.
           ctest --test-dir build --output-on-failure -E "Benchmark|test_ui"
         fi
 
