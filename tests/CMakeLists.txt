@@ -470,6 +470,11 @@ add_standalone_test(test_antenna_widget
     LIBS simulator::app simulator::core
 )
 
+add_standalone_test(test_s21_profile_widget
+    SOURCES test_s21_profile_widget.cpp
+    LIBS simulator::app simulator::core
+)
+
 add_standalone_test(test_receiver_requirements
     SOURCES test_receiver_requirements.cpp
             test_receiver_requirements_project.cpp
