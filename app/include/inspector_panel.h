@@ -27,6 +27,7 @@ class RFSwitch2to1Engine;
 class RFSwitchEngine;
 class ComponentRegistry;
 struct ComponentDefinition;
+class AntennaWidget;
 
 struct ViewToggles {
     bool *log = nullptr;
@@ -45,6 +46,8 @@ class InspectorPanel {
                    EditorCommands &editor_commands);
 
     void draw(const char *title, bool *p_open = nullptr);
+    // Out of line: the owned AntennaWidget is forward-declared here.
+    ~InspectorPanel();
     void setPFBs(const std::vector<PFBChannelizerEngine *> &pfbs) {
         const bool selection_survives =
             m_selected_pfb_index >= 0 && m_selected_pfb_index < static_cast<int>(pfbs.size()) &&
@@ -131,6 +134,8 @@ class InspectorPanel {
     int m_pfb_combo_graph_id = -1;
     ViewToggles m_viewToggles;
     std::vector<bool> *m_pfb_grid_visible = nullptr;
+    // The Antenna's dedicated editing surface; the antenna drawer delegates.
+    std::unique_ptr<AntennaWidget> m_antenna_widget;
 
     struct Hit {
         const ComponentTypeDescriptor *desc = nullptr;

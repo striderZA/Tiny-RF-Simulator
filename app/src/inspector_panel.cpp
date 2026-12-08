@@ -2,6 +2,7 @@
 #include "adc_engine.h"
 #include "amplifier_engine.h"
 #include "antenna_engine.h"
+#include "antenna_widget.h"
 #include "attenuator_engine.h"
 #include "coax_cable_engine.h"
 #include "combiner_engine.h"
@@ -33,7 +34,9 @@
 
 InspectorPanel::InspectorPanel(const NodeGraphEngine &graph, const ComponentRegistry &components,
                                EditorCommands &editor_commands)
-    : m_graph(graph), m_components(&components), m_editor_commands(editor_commands) {}
+    : m_graph(graph), m_components(&components), m_editor_commands(editor_commands),
+      m_antenna_widget(std::make_unique<AntennaWidget>()) {}
+InspectorPanel::~InspectorPanel() = default;
 
 namespace {
 
@@ -607,49 +610,9 @@ void InspectorPanel::drawSplitterProperties(SplitterEngine &engine, int index) {
 
 void InspectorPanel::drawAntennaProperties(AntennaEngine &engine, int index) {
     (void)index;
-    double gain = engine.gain_dBi();
-    if (utils::inputDouble("Gain (dBi)", gain, 1, 10, "%.1f", -60.0, 80.0)) {
-        engine.setGain_dBi(gain);
-        m_param_edited = true;
-    }
-
-    double feed_loss = engine.feedLoss_dB();
-    if (utils::inputDouble("Feed Loss (dB)", feed_loss, 1, 10, "%.1f", 0.0, 30.0)) {
-        engine.setFeedLoss_dB(feed_loss);
-        m_param_edited = true;
-    }
-
-    // Free-text label only in this version (no physics).
-    char pol_buf[64];
-    std::snprintf(pol_buf, sizeof(pol_buf), "%s", engine.polarization().c_str());
-    ImGui::SetNextItemWidth(-1.0f);
-    if (ImGui::InputText("Polarization", pol_buf, sizeof(pol_buf))) {
-        engine.setPolarization(pol_buf);
-        m_param_edited = true;
-    }
-
-    // Reference distance for the boresight power-density readout (TRS-71 §3). It is
-    // serialized project data: the edit dirties and records like any other param; it
-    // never touches the Spectrum.
-    double ref_m = engine.referenceDistance_m();
-    if (utils::inputDouble("S_boresight at R (m)", ref_m, 1, 10, "%.1f", 0.1, 1e9)) {
-        engine.setReferenceDistance_m(ref_m);
-        m_param_edited = true;
-    }
-
-    ImGui::TextDisabled("Effective gain: %.1f dB (no added noise)", engine.effectiveGain_dB());
-    const double p_in = engine.portPower_dBm();
-    if (!std::isnan(p_in)) {
-        // Readout-only radiated quantities; density lives here, never in Spectrum bins.
-        const double s_wm2 = engine.boresightDensityAtReference();
-        ImGui::TextDisabled("P_in: %.2f dBm | EIRP: %.2f dBm", p_in, engine.eirp_dBm());
-        if (std::isfinite(s_wm2)) {
-            const double s_dBW = 10.0 * std::log10(s_wm2);
-            ImGui::TextDisabled("S_boresight(%s m): %.3g W/m² (%.2f dBW/m²)",
-                                rf_view_ui::formatDb(engine.referenceDistance_m()).c_str(), s_wm2,
-                                s_dBW);
-        }
-    }
+    // The dedicated AntennaWidget owns the surface (TRS-78); the panel keeps
+    // the dispatch registration and the dirty/undo path.
+    m_antenna_widget->draw(engine, AntennaWidget::linkState(m_graph, engine), m_param_edited);
 }
 
 void InspectorPanel::drawAdcProperties(AdcEngine &engine, int index) {
