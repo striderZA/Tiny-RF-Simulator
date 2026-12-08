@@ -54,3 +54,29 @@ TEST_CASE("installGainProfile refuses malformed input", "[s21_profile]") {
     REQUIRE(data.numPorts() == 2);
     REQUIRE(std::abs(data.interpolate(1e9, 2)) == Approx(1.0));
 }
+
+namespace {
+
+Spectrum buildTestSpectrum() {
+    Spectrum s;
+    s.frequencies = {1e9, 2e9, 3e9};
+    s.tones = {{1e9, -10.0, 0.0}, {2e9, -20.0, 0.0}, {3e9, -30.0, 0.0}};
+    s.noise_W.assign(3, 1e-21);
+    s.noise_added_W.assign(3, 0.0);
+    s.noise_total_W.assign(3, 1e-21);
+    s.phase_deg.assign(3, 0.0);
+    s.fs_Hz = 1e9;
+    return s;
+}
+
+} // namespace
+
+// --- S21ProfileEngine ---
+
+namespace {
+// A 3-point PCB-path-like table: insertion loss vs frequency, dB.
+void setPcbProfile(S21ProfileEngine &engine) {
+    // 0.05 dB flat-ish loss curve rising with frequency.
+    engine.setPoints({1e9, 5e9, 10e9}, {-0.02, -0.10, -0.25});
+}
+} // namespace
