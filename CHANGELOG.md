@@ -6,6 +6,8 @@
 
 ### Added
 
+- **Dedicated Antenna widget** — the Properties panel's Antenna drawer is now its own editing surface (`AntennaWidget`): the gain, feed loss, polarization, and reference-distance fields keep their bounds and dirty/undo behaviour, a `TX`/`RX` badge pair shows the link-level direction per frame (a link into the input marks TX, a link out of the output marks RX; both may show on a bistatic node, and neither badge appears while the node is unconnected), and the `P_in`/`EIRP`/`S_boresight(R)` readout row stays. Badge colours use the shared status tokens.
+
 - **RF budget antenna stage with EIRP** — the RF budget calculator gains an `antenna` stage type with the antenna's own parameters (`gain_dBi`, `feed_loss_dB`; mode overrides reach them like any engine state field). The stage applies the effective gain (`gain_dBi - feed_loss_dB`) and adds no noise of its own (its noise figure reads 0 dB and its NF share nothing), matching the engine's link semantics. The cascade reports the antenna stage's output level as **EIRP (dBm)** — the antenna's output tones are isotropic-equivalent radiated power — in the worst-case and per-frequency tables, the agent's `budget_get`/`budget_cascade` (`is_antenna`, `eirp_dbm`), and the design report's figures table and CSV. Without an input level the EIRP is unavailable, and EIRP is never attributed downstream of the antenna, where gain no longer radiates.
 
 ## [0.34.4] - 2026-12-07

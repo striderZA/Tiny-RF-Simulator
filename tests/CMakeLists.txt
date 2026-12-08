@@ -461,6 +461,13 @@ add_standalone_test(test_editor_app
 )
 set_tests_properties(test_editor_app PROPERTIES RUN_SERIAL TRUE)
 
+# TRS-78: the dedicated AntennaWidget surface (inspector-delegated), drawn in
+# headless ImGui frames.
+add_standalone_test(test_antenna_widget
+    SOURCES test_antenna_widget.cpp
+    LIBS simulator::app simulator::core
+)
+
 add_standalone_test(test_receiver_requirements
     SOURCES test_receiver_requirements.cpp
             test_receiver_requirements_project.cpp

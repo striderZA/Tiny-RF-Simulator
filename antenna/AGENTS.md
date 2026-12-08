@@ -27,6 +27,7 @@ Own the `AntennaEngine`: a one-port transducer at the end of an RF chain that ap
 ## Verification
 
 - `cmake --build build && ctest --test-dir build` must pass with zero failures; the engine's cases live in `tests/test_antenna.cpp` (`[antenna]`), and the app-level probed-antenna readout line is verified in `tests/test_node_hover_snr.cpp` (`[app][antenna]`, `test_node_editor` group).
+- The dedicated AntennaWidget surface (TRS-78) is verified in `tests/test_antenna_widget.cpp` (`[antenna][ui]`): link-derived TX/RX badges, the radiated readout row, and the out-of-range-value field contract, drawn in headless ImGui frames.
 
 ## Child DOX Index
 
