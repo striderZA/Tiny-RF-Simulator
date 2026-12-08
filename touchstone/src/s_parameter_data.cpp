@@ -103,6 +103,23 @@ bool SParameterData::load(const std::string &filepath) {
     return true;
 }
 
+bool SParameterData::installGainProfile(const std::vector<double> &freqs_Hz,
+                                        const std::vector<double> &gains_linear) {
+    if (freqs_Hz.size() != gains_linear.size() || freqs_Hz.empty())
+        return false;
+    for (size_t i = 0; i < freqs_Hz.size(); ++i) {
+        if (!std::isfinite(freqs_Hz[i]) || !std::isfinite(gains_linear[i]))
+            return false;
+    }
+    // Keep the previous table on refusal.
+    m_num_ports = 2;
+    m_freqs = freqs_Hz;
+    m_params.assign(freqs_Hz.size(), std::vector<std::complex<double>>(4, {0.0, 0.0}));
+    for (size_t i = 0; i < freqs_Hz.size(); ++i)
+        m_params[i][2] = {gains_linear[i], 0.0};
+    return true;
+}
+
 std::complex<double> SParameterData::interpolate(double freq_Hz, int param_idx) const {
     if (m_freqs.empty() || m_params.empty())
         return {1.0, 0.0};
