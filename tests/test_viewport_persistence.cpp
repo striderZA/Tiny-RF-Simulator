@@ -159,4 +159,36 @@ TEST_CASE_METHOD(ImGuiFixture, "Save As re-keys the viewport", "[viewport][proje
     }
 }
 
+// Save As moves the whole collection to the new path: every graph's stored
+// pan follows, not just the active one's — switchGraph clears the save path
+// and forces Save As, so this is the normal multi-graph flow.
+TEST_CASE_METHOD(ImGuiFixture, "Save As carries every graph's pan to the new path",
+                 "[viewport][project]") {
+    TempTree tree("migrate");
+    const auto p = tree.file("p.rfsim");
+    const auto q = tree.file("q.rfsim");
+    {
+        RfSimulatorApp seed;
+        REQUIRE(seed.saveProject(p.string()));
+        REQUIRE(seed.loadProject(p.string()));
+        seed.testGraphWidget().setPanning(ImVec2(10.0f, 20.0f)); // Main
+        REQUIRE(seed.addGraph("Second"));
+        REQUIRE(seed.switchGraph(1)); // (p,Main) = 10,20 written here
+        seed.testGraphWidget().setPanning(ImVec2(300.0f, -50.0f));
+        REQUIRE(seed.saveProject(q.string())); // Save As: both entries move to q
+    }
+    ImNodes::CreateContext();
+    {
+        RfSimulatorApp app;
+        REQUIRE(app.loadProject(q.string())); // active = Second
+        ImVec2 pan = ImNodes::EditorContextGetPanning();
+        CHECK(pan.x == 300.0f);
+        CHECK(pan.y == -50.0f);
+        REQUIRE(app.switchGraph(0)); // Main's entry must have migrated to q
+        pan = ImNodes::EditorContextGetPanning();
+        CHECK(pan.x == 10.0f);
+        CHECK(pan.y == 20.0f);
+    }
+}
+
 #endif // _WIN32

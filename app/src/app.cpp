@@ -1912,9 +1912,18 @@ bool RfSimulatorApp::saveProject(const std::string &path) {
     m_last_saved_data_files = std::move(copied_data_files);
     // Save As re-keys the viewport: the previous path keeps its entry under the
     // old key, the adopted path takes the live pan (a same-path Ctrl+S writes
-    // the same key once).
-    if (m_viewport_project_path != path)
+    // the same key once). The whole collection moves with the file, so every
+    // graph's stored entry migrates — not just the active one's, because
+    // switchGraph clears the save path and forces this Save As.
+    if (m_viewport_project_path != path) {
+        for (const auto &record : m_serializer->graphCollection().graphs) {
+            const auto pan =
+                m_state.loadPan(viewportPanKey(m_viewport_project_path, record.name).c_str());
+            if (pan)
+                m_state.savePan(viewportPanKey(path, record.name).c_str(), pan->first, pan->second);
+        }
         saveViewportPan();
+    }
     m_current_project_path = path;
     m_viewport_project_path = path;
     saveViewportPan();
