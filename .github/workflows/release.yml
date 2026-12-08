@@ -38,6 +38,9 @@ jobs:
       # JSON array of build legs for strict-build's matrix. Patch tags get a
       # single Linux GCC Debug leg; minor/major tags add Linux Clang and MinGW Debug.
       matrix: ${{ steps.classify.outputs.matrix }}
+      # Whether this run gates the tiered jobs. Patch tags take the fast path
+      # (no format/ASan); minor and major tags run them.
+      tier: ${{ steps.classify.outputs.tier }}
       version: ${{ steps.classify.outputs.version }}
     steps:
       - name: Classify tag and build the validation matrix
@@ -76,7 +79,9 @@ jobs:
           fi
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "version=$TAG" >> "$GITHUB_OUTPUT"
+          if [ "$PATCH" = "0" ]; then echo "tier=minor" >> "$GITHUB_OUTPUT"; else echo "tier=patch" >> "$GITHUB_OUTPUT"; fi
           echo "validation matrix: $MATRIX"
+          echo "tier: $([ "$PATCH" = "0" ] && echo minor || echo patch)"
 
   validate-version:
     needs: classify-release
@@ -100,13 +105,19 @@ jobs:
           echo "Version and changelog checks passed for $TAG_VERSION"
 
   # No pull-request pipeline exists. Release validation runs on release tags and
-  # on workflow_dispatch, which never publishes: format and sanitizer on every
-  # run; strict-build's leg list is chosen by classify-release (one Linux GCC
-  # Debug leg for patch validation, plus Linux Clang and MinGW Debug legs for
-  # minor/major). Release configurations are built only by the package job.
-  # docs.yml is separate and is not tag-gated.
+  # on workflow_dispatch, which never publishes. The release tier gates the
+  # expensive side checks: minor and major tags run format and AddressSanitizer;
+  # patch tags take the fast path and skip them (the release commit was
+  # hook-checked and gate-checked by scripts/release.sh locally, and the Release
+  # package builds still test on every tag). The release job's `if:` therefore
+  # accepts 'skipped' for format and sanitizer.
+  # strict-build's leg list is chosen by classify-release (one Linux GCC Debug
+  # leg for patch validation, plus Linux Clang and MinGW Debug legs for
+  # minor/major), so it never skips. Release configurations are built only by
+  # the package job. docs.yml is separate and is not tag-gated.
   format:
-    needs: classify-release
+    needs: [classify-release, validate-version]
+    if: needs.classify-release.outputs.tier == 'minor'
     runs-on: ubuntu-24.04
     name: Format check
     steps:
@@ -145,6 +156,7 @@ jobs:
 
   sanitizer:
     needs: [classify-release, validate-version]
+    if: needs.classify-release.outputs.tier == 'minor'
     runs-on: ubuntu-24.04
     name: AddressSanitizer
     steps:
@@ -284,13 +296,19 @@ jobs:
 
   release:
     needs: [classify-release, validate-version, format, strict-build, sanitizer, package]
+    # format and sanitizer are skipped on patch tags (the fast path), so their
+    # result must be accepted as 'skipped' — requiring 'success' here would
+    # leave the draft release silently unfired. They are still required to
+    # succeed on minor and major tags, and skipped never masks a failure:
+    # with always(), a 'failure' or 'cancelled' result fails this condition.
     if: >-
       always() &&
+      needs.classify-release.result == 'success' &&
       needs.validate-version.result == 'success' &&
-      needs.format.result == 'success' &&
-      needs.sanitizer.result == 'success' &&
+      (needs.format.result == 'success' || needs.format.result == 'skipped') &&
       needs.package.result == 'success' &&
-      needs.strict-build.result == 'success'
+      needs.strict-build.result == 'success' &&
+      (needs.sanitizer.result == 'success' || needs.sanitizer.result == 'skipped')
     runs-on: ubuntu-24.04
     permissions:
       contents: write

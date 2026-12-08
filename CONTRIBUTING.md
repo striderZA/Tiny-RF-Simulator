@@ -148,16 +148,23 @@ User documentation is a flat folder of plain Markdown pages under `docs/`, brows
 
 ## CI Pipeline
 
-Pull requests run **no automated pipeline**. Release validation runs when a release tag is pushed (`.github/workflows/release.yml`). Every release tag, patch included, runs:
+Pull requests run **no automated pipeline**. Release validation runs when a release tag is pushed (`.github/workflows/release.yml`), and its scope depends on the release class:
+
+**Patch release tags** (fast path) run:
+
+- **Version validation** — tag vs `CMakeLists.txt` and changelog section
+- **Packaging builds** — optimized Release Linux GCC 14 and Windows MinGW-w64 binaries, the artifacts attached to the GitHub release. The `package` job is the only place these Release configurations are built, and it tests the build it ships (UI tests excluded on Windows). Build, test, and the MinGW floor check are shared through `.github/actions/build-and-test`.
+
+The **format check**, **AddressSanitizer**, and the extra **strict-build** legs run only on minor and major tags (`vX.Y.0`, including `vX.0.0`):
 
 - **Format check** — clang-format 18 enforces code style across all source modules
 - **AddressSanitizer** — Linux Debug build and tests with ASan (UI tests excluded)
-- **Packaging builds** — optimized Release Linux GCC 14 and Windows MinGW-w64 binaries, the artifacts attached to the GitHub release. The `package` job is the only place these Release configurations are built, and it tests the build it ships (UI tests excluded on Windows). Build, test, and the MinGW floor check are shared through `.github/actions/build-and-test`.
 
 On top of that, the `strict-build` validation matrix is chosen by tag class:
 
-- **Patch release tags** (`vX.Y.Z` where `Z > 0`) build and test **Linux GCC 14 Debug** only (Xvfb for UI tests).
-- **Minor and major release tags** (`vX.Y.0`, including `vX.0.0`) add **Linux Clang 18 Debug** and **Windows MinGW-w64 Debug** builds to the Linux GCC 14 Debug leg. The Windows leg runs unit tests only; UI tests need a display and run on Linux.
+- **Minor and major release tags** (`vX.Y.0`, including `vX.0.0`) add **Linux Clang 18 Debug** and **Windows MinGW-w64 Debug** builds to the patch tags' Linux GCC 14 Debug leg. The Windows leg runs unit tests only; UI tests need a display and run on Linux.
+
+The patched tree was already formatted, built, and tested locally by `scripts/release.sh` before the tag was pushed (pre-commit hook + prepare gates), so the fast path leans on that and on the Release package builds; minor tags re-check style and memory safety in CI.
 
 Pushes to master that change the docs pages or the link gate run the broken-link check in `.github/workflows/docs.yml`. That run is a lint only; nothing is published (see [User documentation](#user-documentation)).
 
