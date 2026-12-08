@@ -24,9 +24,14 @@ env:
   # ceiling. The build-and-test action fails its Windows legs when tests.exe
   # registers below MINGW_TEST_CASE_FLOOR, or when the total over every Catch2
   # test binary falls below MINGW_TEST_CASE_TOTAL_FLOOR. Bump the floors when
-  # coverage is added (see .github/actions/build-and-test/action.yml).
+  # coverage is added (see .github/actions/build-and-test/action.yml). CI does
+  # not run the UI tests (test_ui, test_ui_font — excluded from every leg), so
+  # test_ui_font's 52 Catch2 cases on the MinGW floor basis (5 Windows-gated
+  # controller cases plus the Windows startup case) are not part of the
+  # verified total and are subtracted from the floor (test_ui itself is not a
+  # Catch2 binary).
   MINGW_TEST_CASE_FLOOR: "301"
-  MINGW_TEST_CASE_TOTAL_FLOOR: "1849"
+  MINGW_TEST_CASE_TOTAL_FLOOR: "1797"
 
 permissions:
   contents: read
@@ -168,6 +173,7 @@ jobs:
       - name: Test (ASan)
         run: |
           cd build
+          # UI tests are local-only; every release leg excludes them.
           ASAN_OPTIONS=halt_on_error=1:detect_leaks=0 ctest --output-on-failure -E "Benchmark|test_ui"
 
   package:

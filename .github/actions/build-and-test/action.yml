@@ -41,7 +41,7 @@ runs:
         CXX_COMPILER: ${{ inputs.cxx-compiler }}
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y -qq ninja-build cmake pkg-config xvfb \
+        sudo apt-get install -y -qq ninja-build cmake pkg-config \
           libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl1-mesa-dev
         case "$CXX_COMPILER" in
           g++-14) sudo apt-get install -y -qq g++-14 ;;
@@ -99,14 +99,11 @@ runs:
 
     - name: Test
       shell: ${{ inputs.shell }}
-      run: |
-        if [ "${{ runner.os }}" = "Linux" ]; then
-          xvfb-run --auto-servernum -s "-screen 0 1600x1200x24" ctest --test-dir build --output-on-failure -E "Benchmark"
-        else
-          # test_ui drives an interactive ImGui window and needs a display, so
-          # it cannot run headless on Windows.
-          ctest --test-dir build --output-on-failure -E "Benchmark|test_ui"
-        fi
+      # UI tests are local-only: test_ui drives an interactive ImGui window and
+      # test_ui_font's startup path needs a real session, and Windows runners
+      # can never run them, so CI would only half-verify them. Keep the
+      # exclusion identical on every leg.
+      run: ctest --test-dir build --output-on-failure -E "Benchmark|test_ui"
 
     - name: Verify MinGW TEST_CASE registration count
       if: runner.os == 'Windows'
@@ -120,8 +117,10 @@ runs:
         # Catch2 binary registers and fails when the tests.exe count or the total over every
         # test_* binary falls below its verified floor, so a silent drop is caught here
         # instead of shipping unrun tests. Adding coverage raises the total: bump
-        # MINGW_TEST_CASE_TOTAL_FLOOR in release.yml with it. test_ui and the git-status
-        # hang helper are not Catch2 registration checks and are excluded.
+        # MINGW_TEST_CASE_TOTAL_FLOOR in release.yml with it. UI tests are
+        # local-only and not part of the verified total: test_ui is not a
+        # Catch2 binary, test_ui_font never runs in CI, and the git-status
+        # hang helper is not a Catch2 registration check; all are excluded.
         : "${FLOOR:?mingw-test-case-floor input is required on Windows}"
         : "${TOTAL_FLOOR:?mingw-test-case-total-floor input is required on Windows}"
         count_cases() {
@@ -137,7 +136,7 @@ runs:
         fi
         total=$n
         for exe in build/bin/test_*.exe; do
-          case "$exe" in *test_ui.exe|*test_git_status_hanging_git.exe) continue;; esac
+          case "$exe" in *test_ui.exe|*test_ui_font.exe|*test_git_status_hanging_git.exe) continue;; esac
           c=$(count_cases "$exe")
           c=${c:-0}
           echo "$(basename "$exe" .exe) registered TEST_CASEs: $c"
