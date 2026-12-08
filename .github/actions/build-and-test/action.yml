@@ -1,7 +1,7 @@
 name: Build and test (CI configuration)
 description: >-
   Install the toolchain for one CI configuration, then configure, build, and
-  test it. On Windows, also check the MinGW TEST_CASE registration floor.
+  test it. On Windows, also check the Windows TEST_CASE registration floor.
   The release workflow's package job calls this action for every matrix leg, so
   each configuration is defined in one place.
 
@@ -10,7 +10,7 @@ inputs:
     description: Shell for the run steps (bash on Linux, msys2 on Windows).
     required: true
   cxx-compiler:
-    description: C++ compiler (g++-14, clang++-18, or g++ for MinGW-w64).
+    description: C++ compiler (g++-14, clang++-18, or clang++ for CLANG64).
     required: true
   c-compiler:
     description: C compiler matching cxx-compiler.
@@ -54,20 +54,20 @@ runs:
     # downloads a fixed msys2-installer release whose version and SHA256 are
     # pinned in the action source, and the install list below is versioned with
     # this file, so the toolchain is reproducible without the upgrade passes.
-    - name: Install Windows dependencies (MSYS2 + MinGW-w64)
+    - name: Install Windows dependencies (MSYS2 + CLANG64)
       if: runner.os == 'Windows'
       uses: msys2/setup-msys2@v2
       with:
-        msystem: MINGW64
+        msystem: CLANG64
         update: false
         install: >-
           git
-          mingw-w64-x86_64-gcc
-          mingw-w64-x86_64-cmake
-          mingw-w64-x86_64-ninja
-          mingw-w64-x86_64-pkg-config
-          mingw-w64-x86_64-python
-          mingw-w64-x86_64-ccache
+          mingw-w64-clang-x86_64-clang
+          mingw-w64-clang-x86_64-cmake
+          mingw-w64-clang-x86_64-ninja
+          mingw-w64-clang-x86_64-pkg-config
+          mingw-w64-clang-x86_64-python
+          mingw-w64-clang-x86_64-ccache
 
     # FetchContent clones the pinned dependencies into build/_deps on every
     # configure (~2 min). The pins in CMakeLists.txt are immutable commits, so
@@ -158,14 +158,14 @@ runs:
       # exclusion identical on every leg.
       run: ctest --test-dir build --output-on-failure -E "Benchmark|test_ui"
 
-    - name: Verify MinGW TEST_CASE registration count
+    - name: Verify Windows TEST_CASE registration count
       if: runner.os == 'Windows'
       shell: ${{ inputs.shell }}
       env:
         FLOOR: ${{ inputs.mingw-test-case-floor }}
         TOTAL_FLOOR: ${{ inputs.mingw-test-case-total-floor }}
       run: |
-        # The MinGW-w64 toolchain has silently dropped TEST_CASEs registered beyond a
+        # The MinGW-w64 GCC toolchain silently dropped TEST_CASEs registered beyond a
         # ceiling, so this step guards the registration count. It counts the cases each
         # Catch2 binary registers and fails when the tests.exe count or the total over every
         # test_* binary falls below its verified floor, so a silent drop is caught here

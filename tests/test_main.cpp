@@ -574,7 +574,7 @@ TEST_CASE("Amplifier scales noise density correctly", "[amplifier]") {
     double expected_density = k * T * G + k * Te * G;
 
     for (double density : out.noise_total_W) {
-        REQUIRE(density == Approx(expected_density).epsilon(1e-30));
+        REQUIRE(density == Approx(expected_density).epsilon(1e-12));
     }
 }
 

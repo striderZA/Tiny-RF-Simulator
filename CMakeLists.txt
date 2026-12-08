@@ -283,20 +283,20 @@ add_subdirectory("test_engine")
 # =============================================================================
 install(TARGETS tiny-rf-simulator rf-sim-mcp RUNTIME DESTINATION bin)
 
-# MinGW runtime DLLs that the Windows release zip ships. The release workflow
-# copies the same three from /mingw64/bin, the MINGW64 prefix of its MSYS2 shell.
-# Resolve that same bin directory here from MSYSTEM_PREFIX. A MINGW64 shell
-# exports an MSYS path (/mingw64) that only cygpath turns into the Windows path
-# find_file needs; a native MinGW-w64 toolchain exports a Windows path
+# Windows runtime DLLs that the release zip ships. The release workflow copies
+# the same set from /clang64/bin, the CLANG64 prefix of its MSYS2 shell.
+# Resolve that same bin directory here from MSYSTEM_PREFIX. An MSYS2 shell
+# exports an MSYS path (/clang64, /mingw64) that only cygpath turns into the
+# Windows path find_file needs; a standalone toolchain exports a Windows path
 # (C:/mingw64) that needs no conversion. A missing DLL fails configure.
 if(WIN32)
     if(NOT DEFINED ENV{MSYSTEM_PREFIX} OR "$ENV{MSYSTEM_PREFIX}" STREQUAL "")
-        message(FATAL_ERROR "MSYSTEM_PREFIX is not set: configure Windows builds from an MSYS2 MINGW64 shell, or point MSYSTEM_PREFIX at the MinGW-w64 prefix")
+        message(FATAL_ERROR "MSYSTEM_PREFIX is not set: configure Windows builds from an MSYS2 CLANG64 shell, or point MSYSTEM_PREFIX at the toolchain prefix")
     endif()
     if("$ENV{MSYSTEM_PREFIX}" MATCHES "^/")
         find_program(RFSIM_CYGPATH cygpath)
         if(NOT RFSIM_CYGPATH)
-            message(FATAL_ERROR "MSYSTEM_PREFIX is $ENV{MSYSTEM_PREFIX}, an MSYS path, but cygpath was not found: configure from an MSYS2 MINGW64 shell, or set MSYSTEM_PREFIX to the Windows path of the MinGW-w64 prefix")
+            message(FATAL_ERROR "MSYSTEM_PREFIX is $ENV{MSYSTEM_PREFIX}, an MSYS path, but cygpath was not found: configure from an MSYS2 shell, or set MSYSTEM_PREFIX to the Windows path of the toolchain prefix")
         endif()
         execute_process(COMMAND "${RFSIM_CYGPATH}" -m "$ENV{MSYSTEM_PREFIX}/bin"
             OUTPUT_VARIABLE RFSIM_MINGW_BIN_DIR
@@ -308,7 +308,14 @@ if(WIN32)
     else()
         set(RFSIM_MINGW_BIN_DIR "$ENV{MSYSTEM_PREFIX}/bin")
     endif()
-    set(RFSIM_MINGW_RUNTIME_DLLS libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll)
+    # Clang (libc++) links its C++ runtime and unwind support statically into
+    # the C++ runtime DLL; GCC (libstdc++) links its runtimes dynamically. The
+    # DLL set follows the compiler.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_SIMULATE_ID STREQUAL "")
+        set(RFSIM_MINGW_RUNTIME_DLLS libc++.dll libwinpthread-1.dll)
+    else()
+        set(RFSIM_MINGW_RUNTIME_DLLS libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll)
+    endif()
     set(RFSIM_MINGW_RUNTIME_DLL_PATHS "")
     foreach(dll IN LISTS RFSIM_MINGW_RUNTIME_DLLS)
         string(MAKE_C_IDENTIFIER "${dll}" dll_id)

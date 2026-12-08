@@ -301,8 +301,10 @@ CHANGELOG_DATE="${HEADING##*] - }"
 [ "$CHANGELOG_DATE" = "$TODAY" ] || note "warning: changelog date is $CHANGELOG_DATE but today is $TODAY"
 
 # Configure build/ before anything is modified, so a fresh worktree fails here
-# rather than after the bump.
-CONFIGURE_CMD=(cmake -B build -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc)
+# rather than after the bump. CC/CXX choose the compiler (e.g. clang/clang++
+# in an MSYS2 CLANG64 shell); the defaults are the MinGW-w64 GCC pair.
+CONFIGURE_CMD=(cmake -B build -G Ninja -DCMAKE_CXX_COMPILER="${CXX:-g++}"
+  -DCMAKE_C_COMPILER="${CC:-gcc}")
 if [ "$SKIP_GATES" -eq 0 ] && [ ! -f build/CMakeCache.txt ]; then
   note "build/ is not configured in this worktree; configuring it (about 90 s the first time)"
   if [ "$DRY_RUN" -eq 1 ]; then

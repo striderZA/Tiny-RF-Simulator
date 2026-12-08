@@ -5,13 +5,29 @@
 #include <cstdio>
 
 namespace {
+// Modified Bessel function of the first kind, order 0. std::cyl_bessel_i is a
+// libstdc++ extension libc++ (CLANG64) does not provide; the power series
+// sum_{k} (x/2)^(2k) / (k!)^2 converges quickly for the Kaiser betas in use.
+double modifiedBesselI0(double x) {
+    double term = 1.0; // k = 0
+    double sum = 1.0;
+    const double halfX2 = 0.25 * x * x;
+    for (int k = 1; k < 64; ++k) {
+        term *= halfX2 / (double(k) * double(k));
+        sum += term;
+        if (term < sum * 1e-16)
+            break;
+    }
+    return sum;
+}
+
 double kaiserWindowAt(double index, int N, double beta) {
     // Symmetric Kaiser window over taps 0..N-1. index in [0, N-1].
     const double x = 2.0 * index / (N - 1) - 1.0; // -1..1
     if (std::abs(x) > 1.0)
         return 0.0;
     const double arg = beta * std::sqrt(std::max(0.0, 1.0 - x * x));
-    return std::cyl_bessel_i(0, arg) / std::cyl_bessel_i(0, beta);
+    return modifiedBesselI0(arg) / modifiedBesselI0(beta);
 }
 double sincP(double v) { return std::abs(v) < 1e-12 ? 1.0 : std::sin(M_PI * v) / (M_PI * v); }
 double toDb(double v) { return 20.0 * std::log10(std::max(v, 1e-300)); }
