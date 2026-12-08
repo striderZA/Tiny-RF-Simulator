@@ -26,12 +26,12 @@ env:
   # test binary falls below MINGW_TEST_CASE_TOTAL_FLOOR. Bump the floors when
   # coverage is added (see .github/actions/build-and-test/action.yml). CI does
   # not run the UI tests (test_ui, test_ui_font — excluded from every leg), so
-  # test_ui_font's 52 Catch2 cases on the MinGW floor basis (5 Windows-gated
-  # controller cases plus the Windows startup case) are not part of the
-  # verified total and are subtracted from the floor (test_ui itself is not a
-  # Catch2 binary).
+  # the 46 test_ui_font cases that register on MinGW (40 model, 5 Windows-gated
+  # controller, 1 Windows startup; its 6 non-Windows controller cases were
+  # never part of this Windows-observed total) are subtracted from the floor
+  # (test_ui itself is not a Catch2 binary).
   MINGW_TEST_CASE_FLOOR: "301"
-  MINGW_TEST_CASE_TOTAL_FLOOR: "1797"
+  MINGW_TEST_CASE_TOTAL_FLOOR: "1803"
 
 permissions:
   contents: read
