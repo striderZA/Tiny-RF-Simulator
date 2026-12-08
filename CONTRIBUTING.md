@@ -126,7 +126,7 @@ ctest --test-dir build --output-on-failure
 
 Test sources live in `tests/` (Catch2 unit + benchmark suites) and `test_engine/` (ImGui UI tests). The main `tests` binary compiles `TEST_SOURCES` from `tests/CMakeLists.txt` (plus `test_session_state.cpp` on Windows); coverage that must run on every platform — or would push past the MinGW-w64 registration ceiling — goes in standalone executables registered there via `add_standalone_test` (`tests/CMakeLists.txt` is the authoritative inventory). The master-push workflow runs these with AddressSanitizer for memory safety on every push to `master`.
 
-**UI tests are local-only.** CI never runs `test_ui` or `test_ui_font`: `test_ui` drives an interactive ImGui window and needs a display, and Windows runners can never run either, so every release leg excludes `Benchmark|test_ui` and CI would only ever half-verify them. Run them locally with `ctest --test-dir build -R '^test_ui$|^test_ui_font$' --output-on-failure`. Because CI does not verify them, `test_ui_font`'s 52 Catch2 cases are not part of the `MINGW_TEST_CASE_TOTAL_FLOOR` total (all of them register on MinGW: `_WIN32` is defined there, so its Windows-gated controller and startup cases count too; see `release.yml`).
+**UI tests are local-only.** CI never runs `test_ui` or `test_ui_font`: `test_ui` drives an interactive ImGui window and needs a display, and Windows runners can never run either, so every release leg excludes `Benchmark|test_ui` and CI would only ever half-verify them. Run them locally with `ctest --test-dir build -R '^test_ui$|^test_ui_font$' --output-on-failure`. Because CI does not verify them, `test_ui_font`'s 52 Catch2 cases are not part of the `MINGW_TEST_CASE_TOTAL_FLOOR` total (all of them register on MinGW: `_WIN32` is defined there, so its Windows-gated controller and startup cases count too; the values live in `release.yml` and scripts/AGENTS.md).
 
 For per-engine dirty/clean benchmarks:
 
@@ -150,20 +150,27 @@ User documentation is a flat folder of plain Markdown pages under `docs/`, brows
 
 ## CI Pipeline
 
-Pull requests run **no automated pipeline**. Two tag- or push-triggered workflows cover validation (`.github/workflows/master-push.yml`, `.github/workflows/release.yml`). Every push to `master` runs:
+Pull requests run **no automated pipeline**. Two tag- or push-triggered workflows cover validation (`.github/workflows/master-push.yml`, `.github/workflows/release.yml`). Checks are **tiered by release class**: the base tier runs on every push and every tag, and each tag class adds only what that class ships or needs extra coverage for.
 
-- **AddressSanitizer** — Linux Debug build and tests with ASan (UI tests excluded), in `master-push.yml`. Every change is sanitized once before a tag is ever cut.
+| Tier | When | What runs | What it re-checks |
+|---|---|---|---|
+| Master push | every push to `master` (`master-push.yml`) | Linux Debug build + tests under **AddressSanitizer** (UI tests excluded) | Memory safety. Every change is sanitized once before a tag is ever cut. |
+| Patch tag (base tier) | every `v*` tag, `vX.Y.Z` with `Z > 0` | **Format check** (clang-format 18) + version/changelog validation + the two **Release package legs** (Linux GCC 14, Windows MinGW-w64) | Format and the exact binaries that ship: the Linux package build is the single Linux validation on a patch tag, and the package job is the only place Release configurations are built. |
+| Minor/major tag | `vX.Y.0`, including `vX.0.0` | everything above, plus **Linux Clang 18 Debug** and **Windows MinGW-w64 Debug** legs (strict Debug assertions, MinGW TEST_CASE floor) | Extra compiler and assertion coverage beside the shipping legs; the Debug legs upload no artifacts and run no packaging steps. |
 
-Every release tag (`release.yml`), patch included, runs:
+No tier repeats another tier's work except the format check: the pre-commit hook and the release-prepare gates enforce format locally, and the release workflow's format job re-checks it at tag time as a cheap backstop (see [Code Style](#code-style) for the shared `scripts/format-dirs.sh` file set). `workflow_dispatch` on `release.yml` takes a `patch`/`minor` `matrix` choice and reuses the same tiers without publishing, so workflow changes are validated on a branch.
 
-- **Format check** — clang-format 18 enforces code style across all source modules
-- **Packaging builds** — optimized Release Linux GCC 14 and Windows MinGW-w64 binaries, the artifacts attached to the GitHub release. The `package` job is the only place these Release configurations are built, and it tests the build it ships. Build, test, and the MinGW floor check are shared through `.github/actions/build-and-test`.
+The fast path is a **patch tag**: only the two package legs build, and their builds are cached (below), so a patch release wait is minutes, not the full matrix.
+
+Details of what every release tag runs:
+
+- **Packaging builds** — optimized Release Linux GCC 14 and Windows MinGW-w64 binaries, the artifacts attached to the GitHub release. The `package` job tests the build it ships. Build, test, and the MinGW floor check are shared through `.github/actions/build-and-test`.
 - **Cached toolchain and compiles** — the shared build-and-test action pins the Windows MSYS2 environment (`update: false`; the pinned installer release plus the versioned install list make the toolchain reproducible) and wraps every leg's C++ compiles in ccache via the same `-DCCACHE_PRESET=ON` launcher documented above, with a cache per runner, compiler, and build type. A cold cache pays one full compile and saves; a warm one hits. Cache-hit compiles emit the same objects as fresh compiles of the same source — the shipped Release binaries are unaffected. (A translation unit embedding `__DATE__`/`__TIME__` differs between any two builds regardless of ccache; the imgui test-engine dependency has one, and it never ships.)
 
 The `package` job's Linux build-and-test is the single Linux validation on every tag. Its matrix adds only Debug-only legs on top, chosen by tag class:
 
 - **Patch release tags** (`vX.Y.Z` where `Z > 0`) build and test the two Release package legs only (Linux GCC 14 and Windows MinGW-w64): their Linux validation is the Linux package build.
-- **Minor and major release tags** (`vX.Y.0`, including `vX.0.0`) add **Linux Clang 18 Debug** and **Windows MinGW-w64 Debug** legs (strict Debug assertions) beside the Release legs. Debug legs upload no artifacts and run no packaging steps.
+- **Minor and major release tags** (`vX.Y.0`, including `vX.0.0`) add **Linux Clang 18 Debug** and **Windows MinGW-w64 Debug** legs beside the Release legs (the base tier above); the Windows leg's `MINGW_TEST_CASE_FLOOR` values are set in `release.yml` and documented in scripts/AGENTS.md.
 
 UI tests never run in CI — every leg excludes them (see [Testing](#testing)).
 

@@ -6,6 +6,7 @@
 
 ### Changed
 
+- **CI** — the CI pipeline's tiered policy is documented in CONTRIBUTING.md: the master-push tier runs the AddressSanitizer build on every push, every release tag re-checks formatting and builds the two Release package legs (the patch fast path), and minor/major tags add the Linux Clang 18 and Windows MinGW-w64 Debug legs. scripts/AGENTS.md now names the `test_ui_font` exclusion behind `MINGW_TEST_CASE_TOTAL_FLOOR` (1797, matching `release.yml`).
 - **CI** — the release workflow's package legs cache the MSYS2 toolchain and compile with ccache: the Windows legs pin the MSYS2 base environment (no `pacman` system-upgrade passes; the pinned installer release and the explicit install list in `.github/actions/build-and-test/action.yml` version the toolchain), and every leg now wraps C++ compiles in ccache (the same `-DCCACHE_PRESET=ON` launcher documented for local builds) with a per-compiler-and-build-type cache keyed like the existing FetchContent cache. A cold cache still produces the same binaries — cache contents never enter the build tree — so the artifacts attached to the release are unchanged.
 - **CI** — the AddressSanitizer build and test moved from the release workflow to a new `master-push.yml` workflow that runs on every push to `master`: every change is sanitized once before a tag is cut instead of during the release wait, and patch release tags no longer pay for an ASan run at tag time. The release workflow keeps the format check, the version/changelog validation, and the tag-class build and test matrix.
 
