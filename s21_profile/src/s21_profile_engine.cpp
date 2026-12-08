@@ -43,7 +43,9 @@ void S21ProfileEngine::setPoints(const std::vector<double> &freqs_Hz,
     if (!m_freqs.empty()) {
         std::vector<double> linear(m_gains_dB.size());
         for (size_t i = 0; i < m_gains_dB.size(); ++i)
-            linear[i] = dbToLinear(m_gains_dB[i]);
+            // dB magnitudes are wave ratios: 20·log10, not the power-ratio
+            // 10·log10. Same rule TouchstoneParser applies to DB-format data.
+            linear[i] = std::pow(10.0, m_gains_dB[i] / 20.0);
         m_sparam_data.installGainProfile(m_freqs, linear);
     }
     m_dirty = true;
