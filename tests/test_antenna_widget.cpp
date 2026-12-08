@@ -144,7 +144,9 @@ TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
         const AntennaWidget::Drawn state = widget.lastDrawn();
         CHECK(state.tx_badge);
         CHECK(state.rx_badge);
-        REQUIRE(state.readout_lines.size() == 1);
+        // Two readout lines, as the pre-change inspector drew them: the
+        // P_in | EIRP line, then the density line.
+        REQUIRE(state.readout_lines.size() == 2);
         // EIRP = -10 dBm + 10 dB effective gain; the density lives in the readout
         // only, never in Spectrum bins. The 0 dBm EIRP at the 100 m reference
         // distance is 7.9577e-09 W/m² = -80.99 dBW/m²: the %g density digits are
@@ -152,16 +154,16 @@ TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
         // fails here instead of passing with an unreadable number.
         CHECK_THAT(state.readout_lines[0], ContainsSubstring("P_in: -10.00 dBm"));
         CHECK_THAT(state.readout_lines[0], ContainsSubstring("EIRP: 0.00 dBm"));
-        CHECK_THAT(state.readout_lines[0], ContainsSubstring("S_boresight(100.0 m)"));
-        CHECK_THAT(state.readout_lines[0], ContainsSubstring("7.96e-09 W/m"));
-        CHECK_THAT(state.readout_lines[0], ContainsSubstring("-80.99 dBW/m"));
+        CHECK_THAT(state.readout_lines[1], ContainsSubstring("S_boresight(100.0 m)"));
+        CHECK_THAT(state.readout_lines[1], ContainsSubstring("7.96e-09 W/m"));
+        CHECK_THAT(state.readout_lines[1], ContainsSubstring("-80.99 dBW/m"));
         CHECK_FALSE(edited);
     }
 
     SECTION("a new frame replaces the previous draw state") {
         feedTone(antenna, -10.0);
         frame(draw_once);
-        REQUIRE(widget.lastDrawn().readout_lines.size() == 1);
+        REQUIRE(widget.lastDrawn().readout_lines.size() == 2);
         antenna.node().inputs[0] = nullptr;
         antenna.update(0.0);
         frame(draw_once);
