@@ -4,6 +4,8 @@
 
 - **Antenna hover fallback** — with no input tone the antenna node's hover summary now still names `S_boresight: --` (the radiated part reads unavailable) instead of dropping the radiated tail entirely, matching the documented hover contract.
 
+### Changed
+
 - **CI** — the AddressSanitizer build and test moved from the release workflow to a new `master-push.yml` workflow that runs on every push to `master`: every change is sanitized once before a tag is cut instead of during the release wait, and patch release tags no longer pay for an ASan run at tag time. The release workflow keeps the format check, the version/changelog validation, and the tag-class build and test matrix.
 
 ### Added
