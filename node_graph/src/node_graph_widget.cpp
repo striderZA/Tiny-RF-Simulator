@@ -60,10 +60,10 @@ bool NodeGraphWidget::setNodeEditorSpacePosition(int node_id, ImVec2 position) {
     // Also register a new node whose desired position is already the origin.
     ImNodes::SetNodeEditorSpacePos(node_id, position);
     m_registered_in_pool.insert(node_id);
-    const ImVec2 actual_editor_position = ImNodes::GetNodeEditorSpacePos(node_id);
-    m_last_node_grid_positions[node_id] = actual_editor_position;
-    m_prev_node_grid_positions[node_id] = actual_editor_position;
-    m_cached_grid_positions[node_id] = ImNodes::GetNodeGridSpacePos(node_id);
+    m_last_node_editor_positions[node_id] = ImNodes::GetNodeEditorSpacePos(node_id);
+    const ImVec2 grid_position = ImNodes::GetNodeGridSpacePos(node_id);
+    m_prev_node_grid_positions[node_id] = grid_position;
+    m_cached_grid_positions[node_id] = grid_position;
     return !unchanged;
 }
 
@@ -97,8 +97,8 @@ NodeGraphWidget::nodeBoundsExcluding(const std::unordered_set<int> &excluded_nod
         if (excluded_node_ids.count(node.node_id))
             continue;
 
-        const auto position_it = m_last_node_grid_positions.find(node.node_id);
-        const ImVec2 position = position_it != m_last_node_grid_positions.end()
+        const auto position_it = m_last_node_editor_positions.find(node.node_id);
+        const ImVec2 position = position_it != m_last_node_editor_positions.end()
                                     ? position_it->second
                                     : ImVec2(0.0f, 0.0f);
         const ImVec2 dimensions = cachedNodeDimensions(node.node_id);
@@ -125,10 +125,11 @@ void NodeGraphWidget::syncNodesFromEngine() {
         // time we see a given node ID.
         if (m_registered_in_pool.insert(node.node_id).second) {
             ImNodes::SetNodeGridSpacePos(node.node_id, ImVec2(0, 0));
-            const ImVec2 editor_position = ImNodes::GetNodeEditorSpacePos(node.node_id);
-            m_cached_grid_positions[node.node_id] = ImNodes::GetNodeGridSpacePos(node.node_id);
-            m_last_node_grid_positions[node.node_id] = editor_position;
-            m_prev_node_grid_positions[node.node_id] = editor_position;
+            const ImVec2 grid_position = ImNodes::GetNodeGridSpacePos(node.node_id);
+            m_cached_grid_positions[node.node_id] = grid_position;
+            m_last_node_editor_positions[node.node_id] =
+                ImNodes::GetNodeEditorSpacePos(node.node_id);
+            m_prev_node_grid_positions[node.node_id] = grid_position;
         }
     }
 }
@@ -137,10 +138,10 @@ void NodeGraphWidget::captureGridPositions() {
     ImNodes::EditorContextSet(m_context);
     m_cached_grid_positions.clear();
     for (const auto &node : m_engine.nodes()) {
-        m_cached_grid_positions[node.node_id] = ImNodes::GetNodeGridSpacePos(node.node_id);
-        const ImVec2 editor_position = ImNodes::GetNodeEditorSpacePos(node.node_id);
-        m_last_node_grid_positions[node.node_id] = editor_position;
-        m_prev_node_grid_positions[node.node_id] = editor_position;
+        const ImVec2 grid_position = ImNodes::GetNodeGridSpacePos(node.node_id);
+        m_cached_grid_positions[node.node_id] = grid_position;
+        m_last_node_editor_positions[node.node_id] = ImNodes::GetNodeEditorSpacePos(node.node_id);
+        m_prev_node_grid_positions[node.node_id] = grid_position;
     }
 }
 
@@ -178,10 +179,15 @@ ImVec2 NodeGraphWidget::editorPositionForSave(int node_id) {
 }
 
 ImVec2 NodeGraphWidget::gridPositionForSave(int node_id) {
-    const ImVec2 editor = editorPositionForSave(node_id);
     ImNodes::EditorContextSet(m_context);
-    const ImVec2 pan = ImNodes::EditorContextGetPanning();
-    return ImVec2(editor.x - pan.x, editor.y - pan.y);
+    if (!m_registered_in_pool.count(node_id) || m_hidden_last_frame.count(node_id)) {
+        // Same gate as editorPositionForSave(): unregistered nodes and
+        // collapsed-group members read the pan-independent grid cache, so the
+        // stored value never round-trips through the pan.
+        const auto grid_it = m_cached_grid_positions.find(node_id);
+        return grid_it != m_cached_grid_positions.end() ? grid_it->second : ImVec2(0, 0);
+    }
+    return ImNodes::GetNodeGridSpacePos(node_id);
 }
 
 void NodeGraphWidget::setNodeGridPosition(int node_id, ImVec2 grid_position) {
@@ -540,9 +546,9 @@ void NodeGraphWidget::drawNodes() {
         m_registered_in_pool.insert(node.node_id);
         // A cache restore is not a user drag; reset both movement baselines.
         if (was_hidden) {
-            const ImVec2 editor_position = ImNodes::GetNodeEditorSpacePos(node.node_id);
-            m_last_node_grid_positions[node.node_id] = editor_position;
-            m_prev_node_grid_positions[node.node_id] = editor_position;
+            m_last_node_editor_positions[node.node_id] =
+                ImNodes::GetNodeEditorSpacePos(node.node_id);
+            m_prev_node_grid_positions[node.node_id] = ImNodes::GetNodeGridSpacePos(node.node_id);
         }
 
         // Cache screen-space positions after BeginNode registers the node in the imnodes
@@ -938,7 +944,7 @@ void NodeGraphWidget::deleteSelection() {
             // Remove from position caches so they don't accumulate stale entries
             m_node_screen_positions.erase(node_id);
             m_cached_grid_positions.erase(node_id);
-            m_last_node_grid_positions.erase(node_id);
+            m_last_node_editor_positions.erase(node_id);
             m_prev_node_grid_positions.erase(node_id);
         }
         ImNodes::ClearNodeSelection();

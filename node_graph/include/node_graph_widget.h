@@ -170,7 +170,7 @@ class NodeGraphWidget {
     ImNodesEditorContext *context() { return m_context; }
     void syncNodesFromEngine();
     void clearPositionCache() {
-        m_last_node_grid_positions.clear();
+        m_last_node_editor_positions.clear();
         m_cached_node_dimensions.clear();
         m_cached_collapsed_group_bounds.clear();
         m_prev_node_grid_positions.clear();
@@ -207,16 +207,20 @@ class NodeGraphWidget {
     // Call only after each engine node already has an ImNodes pool entry, as in project restore.
     void markNodesRegistered();
     ImVec2 gridToScreenOffset() const { return m_grid_to_screen_offset; }
-    // Historical name: returns the cached editor-space position.
-    ImVec2 nodeGridPosition(int node_id) const {
-        auto it = m_last_node_grid_positions.find(node_id);
-        return it != m_last_node_grid_positions.end() ? it->second : ImVec2(-1, -1);
+    // Cached editor-space position (grid plus pan) of a node's last drawn or
+    // placed state; valid in headless frames. (-1, -1) marks a never-placed node.
+    ImVec2 nodeEditorPosition(int node_id) const {
+        auto it = m_last_node_editor_positions.find(node_id);
+        return it != m_last_node_editor_positions.end() ? it->second : ImVec2(-1, -1);
     }
-    // Project-save, checkpoint, and agent reads use editor-space coordinates. Nodes with an
+    // Editor-space read (grid plus pan) for agent and layout consumers. Nodes with an
     // initialized pool position are read directly; unregistered nodes and collapsed-group
     // members use the cached grid position (or the origin) plus the current pan.
     ImVec2 editorPositionForSave(int node_id);
-    // Pan-independent grid position, for undo records: editorPositionForSave() minus the pan.
+    // Pan-independent grid position for everything stored: project save, checkpoints,
+    // the git overlay, the design report, and undo records. Reads the pool's grid
+    // directly (or the grid cache for unregistered/collapsed nodes) and never the pan,
+    // so two saves under different pans are byte-identical.
     ImVec2 gridPositionForSave(int node_id);
     // Places a node at a grid position, applying the current pan so undo is pan-independent.
     void setNodeGridPosition(int node_id, ImVec2 grid_position);
@@ -345,8 +349,9 @@ class NodeGraphWidget {
 
     // Externally readable cache of each node's editor-space position, updated
     // unconditionally every frame for every drawn node.
-    std::unordered_map<int, ImVec2> m_last_node_grid_positions;
-    // Previous-frame snapshot for detecting node moves (requires mouse release).
+    std::unordered_map<int, ImVec2> m_last_node_editor_positions;
+    // Baseline for detecting node moves (requires mouse release), in grid
+    // space so a pan can never read as a move.
     std::unordered_map<int, ImVec2> m_prev_node_grid_positions;
     // Positions initialized by setters, project restore, or BeginNode prevent
     // syncNodesFromEngine() from resetting known positions; hidden nodes may leave the pool.

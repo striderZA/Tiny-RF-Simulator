@@ -12,11 +12,11 @@
 // self-contained inline SVG using the shared canvas tokens (ui_tokens.h), so
 // the drawing matches the app's node editor. The engine is position-free by
 // contract: positions come from the serialized project data ("pos" fields) or
-// the widget's editorPositionForSave(), never from GraphNode.
+// the widget's gridPositionForSave(), never from GraphNode.
 namespace schematic_export {
 
-// One node's top-left position in editor (grid + pan) space, as persisted per
-// component in the project file.
+// One node's top-left position in grid space, as persisted per component in
+// the project file.
 struct Point {
     float x = 0.0f;
     float y = 0.0f;
