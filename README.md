@@ -72,12 +72,13 @@ The scripts download the release archive, verify it against the release's `SHA25
 ### Build from source (developers)
 
 ```bash
-# Clone and build
-cmake -B build -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
+# Clone and build — run the configure line for your platform
+cmake -B build -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc          # Linux
+cmake -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang    # Windows: MSYS2 CLANG64 (the toolchain CI and releases use)
 cmake --build build
 
 # Run
-build/bin/tiny-rf-simulator.exe
+build/bin/tiny-rf-simulator.exe    # Windows; on Linux the binary has no .exe suffix
 ```
 
 > 💡 **First build** takes 60-90s (FetchContent downloads all dependencies).
