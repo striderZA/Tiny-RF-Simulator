@@ -4370,6 +4370,18 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK_EQ(final_pan.y, new_pan.y);
     };
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "navigation_pan_cached_for_persistence");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ctx->WindowFocus("Node Editor");
+        ctx->Yield(2);
+        ImNodes::EditorContextResetPanning(ImVec2(123.0f, -45.0f));
+        ctx->Yield(2); // draw cycles must copy the live pan into the widget cache
+        IM_CHECK_EQ(s_app->testGraphWidget().cachedPanning().x, 123.0f);
+        IM_CHECK_EQ(s_app->testGraphWidget().cachedPanning().y, -45.0f);
+        ImNodes::EditorContextResetPanning(ImVec2(0.0f, 0.0f)); // leave later tests at origin
+        ctx->Yield(2);
+    };
+
     t = IM_REGISTER_TEST(e, "rf_simulator", "navigation_drag_node");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         ctx->WindowFocus("Node Editor");
