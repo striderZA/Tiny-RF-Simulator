@@ -158,6 +158,7 @@ Every release tag (`release.yml`), patch included, runs:
 
 - **Format check** — clang-format 18 enforces code style across all source modules
 - **Packaging builds** — optimized Release Linux GCC 14 and Windows MinGW-w64 binaries, the artifacts attached to the GitHub release. The `package` job is the only place these Release configurations are built, and it tests the build it ships. Build, test, and the MinGW floor check are shared through `.github/actions/build-and-test`.
+- **Cached toolchain and compiles** — the shared build-and-test action pins the Windows MSYS2 environment (`update: false`; the pinned installer release plus the versioned install list make the toolchain reproducible) and wraps every leg's C++ compiles in ccache via the same `-DCCACHE_PRESET=ON` launcher documented above, with a cache per runner, compiler, and build type. A cold cache pays one full compile and saves; a warm one hits. Cached compiles emit the same objects as fresh ones, so the shipped binaries are unaffected.
 
 The `package` job's Linux build-and-test is the single Linux validation on every tag. Its matrix adds only Debug-only legs on top, chosen by tag class:
 
