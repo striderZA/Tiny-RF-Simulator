@@ -245,6 +245,10 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
             engine->deserialize(
                 {{"tones", {{{"freq_Hz", 1e8}, {"power_dBm", -20.0}, {"phase_deg", 0.0}}}}});
         }
+        if (descriptor->type == "s21_profile") {
+            // An empty table serializes no scalar leaves; seed one point.
+            engine->deserialize({{"points", {{{"freq_Hz", 1e9}, {"gain_dB", -1.0}}}}});
+        }
 
         const nlohmann::json snapshot = engine->serialize();
         if (descriptor->type == "generator")

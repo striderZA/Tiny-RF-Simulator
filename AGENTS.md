@@ -167,6 +167,7 @@ Link to the owning document instead of restating its rules or commands on anothe
 - Two-port Touchstone v2.0 files require `[Two-Port Data Order]`; the parser honors `12_21` and `21_12`. Files with three or more ports use row-major parameter order.
 - Reference impedance: the option line `R n` sets it; v2.0 `[Reference]` overrides it and may span lines. A `[Reference]` with differing per-port values is refused and logged, since per-port renormalisation is not implemented. `R` is accepted by the parser; `SParameterData::load()` refuses a non-positive R.
 - `SParameterData::load()` renormalises a uniform reference R to 50 Ω: Z = R(I−S)⁻¹(I+S), S' = (Z−50)(Z+50)⁻¹. `TouchstoneParser::parse()` returns file values and the file reference unchanged.
+- `SParameterData::installGainProfile()` installs an in-memory 2-port response without a file (S21 = the given linear gains, S11/S12/S22 = 0). The S21 Profile component builds its table this way; interpolation, edge hold, and out-of-band marking are the file path's.
 - The agent `data_file_read` tool reports raw file samples with `reference_impedance_ohm`; it does not renormalise. Read the reference field to interpret them.
 
 ## S-parameter Contract
@@ -263,6 +264,7 @@ Link to the owning document instead of restating its rules or commands on anothe
 - [filter_synthesis/AGENTS.md](filter_synthesis/AGENTS.md) — UI-free Butterworth, Chebyshev, and Bessel lowpass ladder synthesis, response metrics, order-for-rejection, S2P text, and the Filter Designer panel
 - [phase_noise/AGENTS.md](phase_noise/AGENTS.md) — UI-free L(f) mask, integrated phase/jitter, phase-noise-limited SNR, reciprocal mixing, and the shared jitter-to-SNR helper
 - [s_parameter_viewer/AGENTS.md](s_parameter_viewer/AGENTS.md) — S-Parameter Viewer model and panel: linked-component sources, per-trace visibility, stable colour identity
+- [s21_profile/AGENTS.md](s21_profile/AGENTS.md) — S21ProfileEngine: user-defined S21 gain table applied through the S-parameter pipeline (linear-magnitude interpolation, edge-held band)
 - [agent/AGENTS.md](agent/AGENTS.md) — Agent protocol framing, shared errors, and agent-domain boundaries
 - [docs/AGENTS.md](docs/AGENTS.md) — User documentation base: plain-Markdown page contract, vanilla-syntax rule, README index, broken-link gate
 - [scripts/AGENTS.md](scripts/AGENTS.md) — Release, changelog, format, docs-link, and release-archive verification scripts and the rules that bind them
