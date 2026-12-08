@@ -110,9 +110,11 @@ jobs:
           fi
           echo "Version and changelog checks passed for $TAG_VERSION"
 
-  # No pull-request pipeline exists. Release validation runs on release tags and
-  # on workflow_dispatch, which never publishes: format and sanitizer on every
-  # run; package's matrix is chosen by classify-release — the Release legs
+  # No pull-request pipeline exists, and every push to master is sanitized by
+  # master-push.yml before a tag is ever cut. Release validation runs on
+  # release tags and on workflow_dispatch, which never publishes: format on
+  # every run; package's matrix is chosen by classify-release — the Release
+  # legs
   # that ship on every tag (the Linux Release build-and-test is the single
   # Linux validation), plus Linux Clang 18 Debug and MinGW-w64 Debug legs on
   # minor/major tags. Debug legs validate only: they upload no artifacts and
@@ -133,34 +135,6 @@ jobs:
         # scripts/format.sh is the single source of truth for the checked file
         # set (scripts/format-dirs.sh), shared with .githooks/pre-commit.
         run: bash scripts/format.sh --check --all
-
-  sanitizer:
-    needs: [classify-release, validate-version]
-    runs-on: ubuntu-24.04
-    name: AddressSanitizer
-    steps:
-      - uses: actions/checkout@v6
-      - name: Install dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ninja-build cmake pkg-config g++-14 \
-            libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl1-mesa-dev
-      - name: Configure (ASan)
-        run: >-
-          cmake -B build -G Ninja
-          -DCMAKE_CXX_COMPILER=g++-14
-          -DCMAKE_C_COMPILER=gcc-14
-          -DCMAKE_BUILD_TYPE=Debug
-          -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer"
-          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
-          -DGLFW_BUILD_WAYLAND=OFF
-      - name: Build
-        run: cmake --build build
-      - name: Test (ASan)
-        run: |
-          cd build
-          # UI tests are local-only; every release leg excludes them.
-          ASAN_OPTIONS=halt_on_error=1:detect_leaks=0 ctest --output-on-failure -E "Benchmark|test_ui"
 
   package:
     needs: [classify-release, validate-version]
@@ -269,12 +243,11 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [classify-release, validate-version, format, sanitizer, package]
+    needs: [classify-release, validate-version, format, package]
     if: >-
       always() &&
       needs.validate-version.result == 'success' &&
       needs.format.result == 'success' &&
-      needs.sanitizer.result == 'success' &&
       needs.package.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
