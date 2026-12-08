@@ -97,7 +97,7 @@ class RfBudgetWidget {
     void drawCascade(const RfBudget &budget, const ReceiverRequirementsSet &requirements,
                      const RfBudgetEvaluation &evaluation);
     void drawBandSummary(const RfBudgetCascade &cascade, const RfBudgetEvaluation &evaluation,
-                         double band_start_Hz, double band_stop_Hz);
+                         double band_start_Hz, double band_stop_Hz, float height);
     void drawPointDetail(const RfBudgetCascade &cascade, const RfBudgetEvaluation &evaluation);
     void drawModals(RfBudget &budget);
     void drawSeriesPlot(const char *label, const char *y_label,

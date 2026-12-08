@@ -11,7 +11,8 @@
 // covers the arrangement (block order, narrow-dock scroll, culled blocks)
 // and the button-driven edits (add/remove/rename, unfed warnings, the
 // 32-stage cap, the cascade selector one-line/wrap layouts, the verdict strip's content edge at
-// 443, 540 and 744 px). It does NOT
+// 443, 540 and 744 px, the sweep's reserved height inside the default panel with a many-stage
+// budget). It does NOT
 // click combo options: driving a popup's option rows headlessly means
 // computing ImGui-internal popup geometry, which is deliberately out of
 // scope here. Combo wiring is covered where it already lives: the model
@@ -22,6 +23,7 @@
 // CTest target.
 #include "component_library.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "implot.h"
 #include "receiver_requirements.h"
 #include "rf_budget.h"
@@ -32,6 +34,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <functional>
 
 namespace {
@@ -584,8 +587,10 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     evaluation.modes.push_back(mode);
 
     // The default Utility Space panel is 760 x 800 px; with the default 8 px window padding its
-    // content is 744 px wide, below the 760 px side-by-side threshold, so the plots stack. The
-    // display must be at least as tall as the panel, or ImGui culls what lies below the viewport.
+    // content is 744 px wide, below the 760 px side-by-side width threshold — but the panel is
+    // too short to stack two plots above a readable worst-case table, so the sweep reserves its
+    // height first and sits side by side. The display must be at least as tall as the panel, or
+    // ImGui culls what lies below the viewport.
     ImGui::GetIO().DisplaySize = ImVec2(1280.0f, 1000.0f);
     const ImVec2 panel(760.0f, 800.0f);
     RfBudgetWidget widget;
@@ -943,6 +948,113 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     REQUIRE(widget.lastItemRects().band_summary_top_y > 0.0f);
     REQUIRE(widget.lastItemRects().band_summary_bottom_y >
             widget.lastItemRects().band_summary_top_y);
+}
+
+namespace {
+
+// A budget with `stage_count` chained amplifier stages and a matching cascade evaluation, so the
+// worst-case table carries `stage_count` rows.
+void fillLongState(int stage_count, RfBudget &budget, ReceiverRequirementsSet &requirements,
+                   RfBudgetEvaluation &evaluation) {
+    std::string error;
+    for (int index = 0; index < stage_count; ++index)
+        REQUIRE(addRfBudgetStage(budget, "amplifier", error));
+    for (int index = 1; index < stage_count; ++index)
+        budget.stages[index].inputs[0] =
+            RfBudgetFeed{std::string("Stage ") + std::to_string(index), 0};
+    REQUIRE(addRfBudgetOutput(budget, stage_count - 1, 0, error));
+
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 30.0e6;
+    config.band_stop_Hz = 70.0e6;
+    requirements.modes.push_back({"HF receive", config, 1});
+    requirements.next_mode_id = 2;
+
+    RfBudgetCascade cascade;
+    cascade.output = "OUT1";
+    cascade.frequencies_Hz = {30.0e6, 50.0e6, 70.0e6};
+    for (int index = 0; index < stage_count; ++index) {
+        RfBudgetStageResult stage;
+        stage.stage = "Stage " + std::to_string(index + 1);
+        stage.gain_dB = finiteSeries({10.0, 10.0, 10.0});
+        stage.nf_dB = finiteSeries({3.0, 3.0, 3.0});
+        stage.cumulative_gain_dB =
+            finiteSeries({10.0 * (index + 1), 10.0 * (index + 1), 10.0 * (index + 1)});
+        stage.cumulative_nf_dB = finiteSeries({3.0, 3.1, 3.2});
+        stage.level_dBm = finiteSeries({-30.0, -30.0, -30.0});
+        stage.p1db_headroom_dB = finiteSeries({20.0, 20.0, 20.0});
+        cascade.stages.push_back(stage);
+    }
+    RfBudgetModeResult mode;
+    mode.mode_id = 1;
+    mode.mode_name = "HF receive";
+    mode.status = RfBudgetModeStatus::Budgeted;
+    mode.cascades.push_back(cascade);
+    evaluation.modes.push_back(mode);
+}
+
+} // namespace
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget keeps the sweep graphs inside the panel with a many-stage budget",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillLongState(24, budget, requirements, evaluation);
+    ImGui::GetIO().DisplaySize = ImVec2(1600.0f, 1600.0f);
+
+    // Draws the steady state of the 24-stage budget in `panel` and checks that the sweep
+    // section stays inside the panel's content edge at the default scroll position with at
+    // least `min_sweep_height` of visible height. `expect_capped` also checks the worst-case
+    // table's scroll: a table the reservation capped keeps its rows reachable through its own
+    // vertical scroll instead of being clipped.
+    const auto check = [&](const ImVec2 &panel, float min_sweep_height, bool expect_capped) {
+        RfBudgetWidget widget;
+        for (int frame = 0; frame < 8; ++frame)
+            drawBudgetFrame(widget, budget, requirements, evaluation, panel);
+
+        ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+        REQUIRE(window != nullptr);
+        const RfBudgetWidget::ItemRects &rects = widget.lastItemRects();
+        const ImGuiStyle &style = ImGui::GetStyle();
+        const float content_bottom = 20.0f + panel.y - style.WindowPadding.y;
+
+        // The sweep section stays above the panel's content edge, so the plots are on screen
+        // without hunting for them ...
+        REQUIRE(rects.sweep_top_y > rects.band_summary_bottom_y);
+        REQUIRE(rects.sweep_bottom_y <= content_bottom);
+        // ... and keeps a usable height (the separator line plus the plots).
+        REQUIRE(rects.sweep_bottom_y - rects.sweep_top_y >= min_sweep_height);
+
+        if (expect_capped) {
+            // The stage table is capped by the reservation rather than clipped: its rows stay
+            // reachable through the table's own vertical scroll instead of being cut off.
+            const float row_height = ImGui::GetTextLineHeight() + 2.0f * style.CellPadding.y;
+            const float band_height = rects.band_summary_bottom_y - rects.band_summary_top_y;
+            REQUIRE(band_height < row_height * 25.0f); // 24 rows plus its header would be taller
+            ImGuiWindow *band_table = nullptr;
+            for (ImGuiWindow *candidate : ImGui::GetCurrentContext()->Windows) {
+                if (candidate->ParentWindow == window && candidate->Name != nullptr &&
+                    std::strstr(candidate->Name, "budget_band_summary") != nullptr)
+                    band_table = candidate;
+            }
+            REQUIRE(band_table != nullptr);
+            REQUIRE(band_table->ScrollMax.y > 0.0f);
+
+            // Content below the sweep (the per-frequency section) stays reachable through the
+            // panel's own scrollbar.
+            REQUIRE(window->ScrollMax.y > 0.0f);
+        }
+    };
+
+    // The default Utility Space panel (760 x 800): with 24 stage rows the worst-case table
+    // used to push the sweep plots below the window's clip rect, where only a sliver of the
+    // plot area showed. Too short to stack above a readable table, the sweep sits side by
+    // side here: separator line plus one 120 px plot row.
+    SECTION("default 760 x 800 panel") { check(ImVec2(760.0f, 800.0f), 140.0f, true); }
+    // A panel tall enough to stack above the full table: two full-width plots, still inside.
+    SECTION("tall 700 x 1400 panel") { check(ImVec2(700.0f, 1400.0f), 260.0f, false); }
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
