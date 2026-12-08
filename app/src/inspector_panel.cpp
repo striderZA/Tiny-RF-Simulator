@@ -19,6 +19,7 @@
 #include "rf_switch_2to1_engine.h"
 #include "rf_switch_engine.h"
 #include "rf_view_ui.h"
+#include "s21_profile_engine.h"
 #include "signal_generator_engine.h"
 #include "splitter_engine.h"
 #include "ui_theme.h"
@@ -90,6 +91,10 @@ const std::map<std::string_view, DrawerFn> &drawerMap() {
         {"antenna",
          [](InspectorPanel &p, IComponentEngine &e) {
              p.drawAntennaProperties(static_cast<AntennaEngine &>(e), e.id());
+         }},
+        {"s21_profile",
+         [](InspectorPanel &p, IComponentEngine &e) {
+             p.drawS21ProfileProperties(static_cast<S21ProfileEngine &>(e));
          }},
         {"digital_step_attenuator",
          [](InspectorPanel &p, IComponentEngine &e) {
@@ -604,6 +609,82 @@ void InspectorPanel::drawSplitterProperties(SplitterEngine &engine, int index) {
         } else if (!engine.sparamFilepath().empty()) {
             ImGui::TextColored(ImVec4(1, 0, 0, 1),
                                "Failed to load file (a 3-port .s3p is required)");
+        }
+    }
+}
+
+void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
+    ImGui::Text("S21 Profile");
+    ImGui::Separator();
+
+    bool view = engine.node().view_enabled;
+    if (ImGui::Checkbox("Measure", &view)) {
+        engine.node().view_enabled = view;
+        m_param_edited = true;
+    }
+
+    const auto &freqs = engine.pointsFreqs_Hz();
+    const auto &gains = engine.pointsGain_dB();
+
+    if (freqs.empty()) {
+        ImGui::TextDisabled("No table: pass-through (0 dB)");
+    } else {
+        ImGui::TextDisabled("Band: %.4g-%.4g GHz (outside held at edge)", freqs.front() / 1e9,
+                            freqs.back() / 1e9);
+        // Readout: the applied S21 gain at each input tone's frequency.
+        const Spectrum *in_ref = engine.node().inputs.empty() ? nullptr : engine.node().inputs[0];
+        if (in_ref && !in_ref->tones.empty()) {
+            for (const auto &t : in_ref->tones)
+                ImGui::TextDisabled("Gain @ %.4g GHz: %+.2f dB", std::abs(t.freq_Hz) / 1e9,
+                                    engine.gainAt_Hz(t.freq_Hz));
+        }
+        // Per-point table: one frequency and one gain field per row, plus a
+        // remove button. Points are the engine's sorted copies; a field edit
+        // writes the whole table back through setPoints().
+        bool changed = false;
+        int remove_index = -1;
+        ImGui::Columns(3, "##s21_points");
+        ImGui::SetColumnWidth(0, 130.0f);
+        ImGui::SetColumnWidth(1, 100.0f);
+        ImGui::SetColumnWidth(2, 24.0f);
+        ImGui::Separator();
+        std::vector<double> edit_f(freqs.begin(), freqs.end());
+        std::vector<double> edit_g(gains.begin(), gains.end());
+        for (size_t i = 0; i < freqs.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            if (utils::inputFrequency("Freq (MHz)", edit_f[i], 1.0, 100.0, "%.3f", 1.0, 1e12))
+                changed = true;
+            ImGui::NextColumn();
+            if (utils::inputDouble("Gain (dB)", edit_g[i], 0.1, 1.0, "%.3f", -100.0, 100.0))
+                changed = true;
+            ImGui::NextColumn();
+            if (ImGui::Button("-")) {
+                remove_index = static_cast<int>(i);
+                changed = true;
+            }
+            ImGui::NextColumn();
+            ImGui::PopID();
+        }
+        ImGui::Columns(1);
+        if (remove_index >= 0) {
+            edit_f.erase(edit_f.begin() + remove_index);
+            edit_g.erase(edit_g.begin() + remove_index);
+        }
+        if (changed)
+            engine.setPoints(edit_f, edit_g);
+        if (changed)
+            m_param_edited = true;
+
+        if (ImGui::Button("Add point")) {
+            // New point sits 1 GHz above the current highest (or 1 GHz for the
+            // first), carrying the last gain as a starting guess.
+            double f = freqs.empty() ? 1e9 : freqs.back() + 1e9;
+            double g = freqs.empty() ? 0.0 : gains.back();
+            std::vector<double> nf(freqs.begin(), freqs.end()), ng(gains.begin(), gains.end());
+            nf.push_back(f);
+            ng.push_back(g);
+            engine.setPoints(nf, ng);
+            m_param_edited = true;
         }
     }
 }

@@ -4,6 +4,7 @@
 #include "imgui.h"
 #include "imnodes.h"
 #include "implot.h"
+#include "s21_profile_engine.h"
 #include "test_temp_paths.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -397,6 +398,39 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: Attenuator, Combin
         CHECK(eqs[0]->refGain_dB() == Approx(-3.0));
         CHECK(eqs[0]->refFreq_Hz() == Approx(500e6));
         CHECK(eqs[0]->slope_dBPerDecade() == Approx(6.0));
+    }
+    std::remove(path.c_str());
+}
+
+// ---------------------------------------------------------------------------
+// 9b — Round-trip the S21 gain profile component's point table
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: S21 profile points",
+                 "[project_file]") {
+    auto path = tempPath();
+    std::remove(path.c_str());
+    {
+        RfSimulatorApp app;
+        app.newProject();
+
+        auto &profile =
+            static_cast<S21ProfileEngine &>(*app.testCreateComponent("s21_profile", 10001));
+        profile.setPoints({1e9, 5e9, 10e9}, {-0.02, -0.10, -0.25});
+
+        REQUIRE(app.componentCount() == 1);
+        app.saveProject(path);
+    }
+    {
+        RfSimulatorApp app;
+        app.loadProject(path);
+        REQUIRE(app.componentCount() == 1);
+
+        auto profiles = app.testComponents().byType<S21ProfileEngine>();
+        REQUIRE(profiles.size() == 1);
+        REQUIRE(profiles[0]->pointsFreqs_Hz().size() == 3);
+        CHECK(profiles[0]->pointsFreqs_Hz()[0] == Approx(1e9));
+        CHECK(profiles[0]->pointsGain_dB()[2] == Approx(-0.25));
+        CHECK(profiles[0]->hasTable());
     }
     std::remove(path.c_str());
 }

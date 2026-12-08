@@ -20,6 +20,7 @@ class SplitterEngine;
 class IdealFilterEngine;
 class AttenuatorEngine;
 class AntennaEngine;
+class S21ProfileEngine;
 class DigitalStepAttenuatorEngine;
 class CombinerEngine;
 class PFBChannelizerEngine;
@@ -110,6 +111,7 @@ class InspectorPanel {
     void drawMixerProperties(MixerEngine &engine, int index);
     void drawSplitterProperties(SplitterEngine &engine, int index);
     void drawAntennaProperties(AntennaEngine &engine, int index);
+    void drawS21ProfileProperties(S21ProfileEngine &engine);
     void drawAdcProperties(AdcEngine &engine, int index);
     void drawGeneratorProperties(SignalGeneratorEngine &engine, int index);
     void drawPFBProperties(PFBChannelizerEngine &engine);
