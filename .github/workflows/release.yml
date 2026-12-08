@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       matrix:
-        description: "patch: Linux GCC 14 Debug only. minor: also Linux Clang 18 and MinGW-w64 Debug."
+        description: "patch: no extra Debug legs (the package job's Linux build+test is the single Linux validation). minor: adds Linux Clang 18 and MinGW-w64 Debug."
         required: true
         type: choice
         options:
@@ -40,8 +40,11 @@ jobs:
   classify-release:
     runs-on: ubuntu-24.04
     outputs:
-      # JSON array of build legs for strict-build's matrix. Patch tags get a
-      # single Linux GCC Debug leg; minor/major tags add Linux Clang and MinGW Debug.
+      # JSON array of extra strict-build Debug legs for the matrix. The package
+      # job's Linux GCC 14 Release build-and-test is the single Linux
+      # validation on every tag, so strict-build only adds what it does not
+      # duplicate: Linux Clang 18 Debug and MinGW-w64 Debug on minor/major
+      # tags, and nothing on patch tags.
       matrix: ${{ steps.classify.outputs.matrix }}
       version: ${{ steps.classify.outputs.version }}
     steps:
@@ -70,14 +73,14 @@ jobs:
           LINUX='{"os":"ubuntu-24.04","shell":"bash","cxx_compiler":"g++-14","c_compiler":"gcc-14","cmake_flags":"-DGLFW_BUILD_WAYLAND=OFF"}'
           if [ "$PATCH" = "0" ]; then
             MATRIX=$(jq -c -n --argjson linux "$LINUX" '[
-              $linux + {label:"Linux GCC 14 (Debug)", build_type:"Debug"},
               $linux + {label:"Linux Clang 18", build_type:"Debug", cxx_compiler:"clang++-18", c_compiler:"clang-18"},
               {os:"windows-latest", label:"Windows MinGW-w64", shell:"msys2 - {0}", cxx_compiler:"g++", c_compiler:"gcc", cmake_flags:"", build_type:"Debug"}
             ]')
           else
-            MATRIX=$(jq -c -n --argjson linux "$LINUX" '[
-              $linux + {label:"Linux GCC 14 Debug (patch validation)", build_type:"Debug"}
-            ]')
+            # Patch tags get no extra strict-build legs: the package job's
+            # Linux GCC 14 Release build-and-test already runs a full Linux
+            # build+test on every tag.
+            MATRIX=$(jq -c -n '[]')
           fi
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
           echo "version=$TAG" >> "$GITHUB_OUTPUT"
@@ -106,9 +109,11 @@ jobs:
 
   # No pull-request pipeline exists. Release validation runs on release tags and
   # on workflow_dispatch, which never publishes: format and sanitizer on every
-  # run; strict-build's leg list is chosen by classify-release (one Linux GCC
-  # Debug leg for patch validation, plus Linux Clang and MinGW Debug legs for
-  # minor/major). Release configurations are built only by the package job.
+  # run; strict-build adds Debug-only checks that the package job's Linux GCC
+  # Release leg does not cover — Linux Clang 18 Debug and MinGW-w64 Debug on
+  # minor/major tags, and nothing on patch tags. The package job's Linux build
+  # and test is the single Linux validation on every tag. Release
+  # configurations are built only by the package job.
   # docs.yml is separate and is not tag-gated.
   format:
     needs: classify-release
@@ -125,6 +130,8 @@ jobs:
         # set (scripts/format-dirs.sh), shared with .githooks/pre-commit.
         run: bash scripts/format.sh --check --all
 
+  # Skipped (not failed) when classify-release emits an empty matrix: a patch
+  # tag's Linux validation is the package job's Linux build-and-test.
   strict-build:
     needs: [classify-release, validate-version]
     name: ${{ matrix.label }}
@@ -211,7 +218,9 @@ jobs:
       - uses: actions/checkout@v6
 
       # Release-facing: the exact Release build that ships is configured, built,
-      # and tested here on every tag. strict-build never builds a Release leg.
+      # and tested here on every tag. The Linux leg is also the tag's single
+      # full Linux build+test validation (strict-build adds only Debug-only
+      # legs on minor/major tags). strict-build never builds a Release leg.
       - name: Build and test
         uses: ./.github/actions/build-and-test
         with:
@@ -289,6 +298,8 @@ jobs:
           if-no-files-found: error
 
   release:
+    # strict-build is skipped on patch tags (empty matrix); skipped needs pass
+    # the always() gate below.
     needs: [classify-release, validate-version, format, strict-build, sanitizer, package]
     if: >-
       always() &&
@@ -296,7 +307,7 @@ jobs:
       needs.format.result == 'success' &&
       needs.sanitizer.result == 'success' &&
       needs.package.result == 'success' &&
-      needs.strict-build.result == 'success'
+      (needs.strict-build.result == 'success' || needs.strict-build.result == 'skipped')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
