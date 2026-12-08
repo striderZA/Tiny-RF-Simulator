@@ -124,7 +124,9 @@ CI checks formatting with clang-format 18, and that is the version to use for a 
 ctest --test-dir build --output-on-failure
 ```
 
-Test sources live in `tests/` (Catch2 unit + benchmark suites) and `test_engine/` (ImGui UI tests). The main `tests` binary compiles `TEST_SOURCES` from `tests/CMakeLists.txt` (plus `test_session_state.cpp` on Windows); coverage that must run on every platform — or would push past the MinGW-w64 registration ceiling — goes in standalone executables registered there via `add_standalone_test` (`tests/CMakeLists.txt` is the authoritative inventory). The release workflow runs these under Xvfb for UI tests and with AddressSanitizer for memory safety.
+Test sources live in `tests/` (Catch2 unit + benchmark suites) and `test_engine/` (ImGui UI tests). The main `tests` binary compiles `TEST_SOURCES` from `tests/CMakeLists.txt` (plus `test_session_state.cpp` on Windows); coverage that must run on every platform — or would push past the MinGW-w64 registration ceiling — goes in standalone executables registered there via `add_standalone_test` (`tests/CMakeLists.txt` is the authoritative inventory). The release workflow runs these with AddressSanitizer for memory safety.
+
+**UI tests are local-only.** CI never runs `test_ui` or `test_ui_font`: `test_ui` drives an interactive ImGui window and needs a display, and Windows runners can never run either, so every release leg excludes `Benchmark|test_ui` and CI would only ever half-verify them. Run them locally with `ctest --test-dir build -R '^test_ui$|^test_ui_font$' --output-on-failure`. Because CI does not verify them, `test_ui_font`'s 52 Catch2 cases are not part of the `MINGW_TEST_CASE_TOTAL_FLOOR` total (all of them register on MinGW: `_WIN32` is defined there, so its Windows-gated controller and startup cases count too; see `release.yml`).
 
 For per-engine dirty/clean benchmarks:
 
@@ -152,12 +154,14 @@ Pull requests run **no automated pipeline**. Release validation runs when a rele
 
 - **Format check** — clang-format 18 enforces code style across all source modules
 - **AddressSanitizer** — Linux Debug build and tests with ASan (UI tests excluded)
-- **Packaging builds** — optimized Release Linux GCC 14 and Windows MinGW-w64 binaries, the artifacts attached to the GitHub release. The `package` job is the only place these Release configurations are built, and it tests the build it ships (UI tests excluded on Windows). Build, test, and the MinGW floor check are shared through `.github/actions/build-and-test`.
+- **Packaging builds** — optimized Release Linux GCC 14 and Windows MinGW-w64 binaries, the artifacts attached to the GitHub release. The `package` job is the only place these Release configurations are built, and it tests the build it ships. Build, test, and the MinGW floor check are shared through `.github/actions/build-and-test`.
 
 On top of that, the `strict-build` validation matrix is chosen by tag class:
 
-- **Patch release tags** (`vX.Y.Z` where `Z > 0`) build and test **Linux GCC 14 Debug** only (Xvfb for UI tests).
-- **Minor and major release tags** (`vX.Y.0`, including `vX.0.0`) add **Linux Clang 18 Debug** and **Windows MinGW-w64 Debug** builds to the Linux GCC 14 Debug leg. The Windows leg runs unit tests only; UI tests need a display and run on Linux.
+- **Patch release tags** (`vX.Y.Z` where `Z > 0`) build and test **Linux GCC 14 Debug** only.
+- **Minor and major release tags** (`vX.Y.0`, including `vX.0.0`) add **Linux Clang 18 Debug** and **Windows MinGW-w64 Debug** builds to the Linux GCC 14 Debug leg.
+
+UI tests never run in CI — every leg excludes them (see [Testing](#testing)).
 
 Pushes to master that change the docs pages or the link gate run the broken-link check in `.github/workflows/docs.yml`. That run is a lint only; nothing is published (see [User documentation](#user-documentation)).
 
