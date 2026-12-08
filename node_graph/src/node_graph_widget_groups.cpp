@@ -208,13 +208,13 @@ void NodeGraphWidget::drawGroupTitleBar(const Group &g, const ImVec2 &top_left_s
 }
 void NodeGraphWidget::detectNodeMoves() {
     // Always cache current positions for every drawn node, so
-    // nodeGridPosition() returns valid values even in headless frames.
+    // nodeEditorPosition() returns valid values even in headless frames.
     for (const auto &node : m_engine.nodes()) {
         // Skip nodes not drawn this frame (newly added nodes haven't been
         // through BeginNode yet, so GetNodeEditorSpacePos would assert).
         if (m_node_screen_positions.find(node.node_id) == m_node_screen_positions.end())
             continue;
-        m_last_node_grid_positions[node.node_id] = ImNodes::GetNodeEditorSpacePos(node.node_id);
+        m_last_node_editor_positions[node.node_id] = ImNodes::GetNodeEditorSpacePos(node.node_id);
     }
 
     // Move detection requires a mouse release to avoid false positives
@@ -226,7 +226,9 @@ void NodeGraphWidget::detectNodeMoves() {
     for (const auto &node : m_engine.nodes()) {
         if (m_node_screen_positions.find(node.node_id) == m_node_screen_positions.end())
             continue;
-        ImVec2 current = ImNodes::GetNodeEditorSpacePos(node.node_id);
+        // Compare grid space: a pan shifts every editor-space position, so a
+        // view change alone must never read as a node move.
+        ImVec2 current = ImNodes::GetNodeGridSpacePos(node.node_id);
         auto it = m_prev_node_grid_positions.find(node.node_id);
         if (it != m_prev_node_grid_positions.end()) {
             float dx = current.x - it->second.x;

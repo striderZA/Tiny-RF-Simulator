@@ -443,7 +443,7 @@ TEST_CASE("New components land right of existing nodes, which never move", "[age
 
     runFrame([&]() { f.widget.draw("test"); });
 
-    const ImVec2 origin = f.widget.nodeGridPosition(node1);
+    const ImVec2 origin = f.widget.nodeEditorPosition(node1);
     CHECK(origin.x == 0.0f);
     CHECK(origin.y == 0.0f);
 
@@ -455,7 +455,7 @@ TEST_CASE("New components land right of existing nodes, which never move", "[age
 
     runFrame([&]() { f.widget.draw("test"); });
 
-    const ImVec2 existing_before = f.widget.nodeGridPosition(existing_node);
+    const ImVec2 existing_before = f.widget.nodeEditorPosition(existing_node);
     CHECK(existing_before.x == 1000.0f);
     CHECK(existing_before.y == 0.0f);
     const ImVec2 existing_dimensions = ImNodes::GetNodeDimensions(existing_node);
@@ -468,12 +468,12 @@ TEST_CASE("New components land right of existing nodes, which never move", "[age
 
     runFrame([&]() { f.widget.draw("test"); });
 
-    const ImVec2 new_position = f.widget.nodeGridPosition(new_node);
+    const ImVec2 new_position = f.widget.nodeEditorPosition(new_node);
     CHECK(new_position.x >= existing_before.x + existing_dimensions.x);
-    const ImVec2 existing_after = f.widget.nodeGridPosition(existing_node);
+    const ImVec2 existing_after = f.widget.nodeEditorPosition(existing_node);
     CHECK(existing_after.x == existing_before.x);
     CHECK(existing_after.y == existing_before.y);
-    const ImVec2 origin_after = f.widget.nodeGridPosition(node1);
+    const ImVec2 origin_after = f.widget.nodeEditorPosition(node1);
     CHECK(origin_after.x == origin.x);
     CHECK(origin_after.y == origin.y);
 }
@@ -494,8 +494,8 @@ TEST_CASE("Automatic placement respects collapsed-group bounds and preserves mem
 
     runFrame([&]() { f.widget.draw("test"); });
 
-    const ImVec2 member_a_before = f.widget.nodeGridPosition(member_a);
-    const ImVec2 member_b_before = f.widget.nodeGridPosition(member_b);
+    const ImVec2 member_a_before = f.widget.nodeEditorPosition(member_a);
+    const ImVec2 member_b_before = f.widget.nodeEditorPosition(member_b);
     REQUIRE(member_a_before.x == 0.0f);
     REQUIRE(member_a_before.y == 0.0f);
     REQUIRE(member_b_before.x == 220.0f);
@@ -536,9 +536,9 @@ TEST_CASE("Automatic placement respects collapsed-group bounds and preserves mem
     const ImVec2 block_dimensions_after_placement = ImNodes::GetNodeDimensions(group_id);
     const float block_right_after_placement =
         block_position_after_placement.x + block_dimensions_after_placement.x;
-    const ImVec2 new_node_position = f.widget.nodeGridPosition(new_node);
-    const ImVec2 member_a_after = f.widget.nodeGridPosition(member_a);
-    const ImVec2 member_b_after = f.widget.nodeGridPosition(member_b);
+    const ImVec2 new_node_position = f.widget.nodeEditorPosition(new_node);
+    const ImVec2 member_a_after = f.widget.nodeEditorPosition(member_a);
+    const ImVec2 member_b_after = f.widget.nodeEditorPosition(member_b);
     CHECK(member_a_after.x == member_a_before.x);
     CHECK(member_a_after.y == member_a_before.y);
     CHECK(member_b_after.x == member_b_before.x);
@@ -569,7 +569,7 @@ TEST_CASE("Explicit positions win over the layout", "[agent_app]") {
 
     runFrame([&]() { f.widget.draw("test"); });
 
-    const ImVec2 p2 = f.widget.nodeGridPosition(node2);
+    const ImVec2 p2 = f.widget.nodeEditorPosition(node2);
     CHECK(p2.x == 999.0f);
     CHECK(p2.y == 555.0f);
 
@@ -578,7 +578,7 @@ TEST_CASE("Explicit positions win over the layout", "[agent_app]") {
     // node1.  (Node1 might also be at 0,0 if it was placed first, but
     // we only assert it is somewhere — the exact position depends on
     // the auto-layout implementation, which is tested above.)
-    const ImVec2 p1 = f.widget.nodeGridPosition(node1);
+    const ImVec2 p1 = f.widget.nodeEditorPosition(node1);
     CHECK(p1.x >= 0.0f);
     CHECK(p1.y >= 0.0f);
 }

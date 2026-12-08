@@ -644,8 +644,8 @@ TEST_CASE_METHOD(AppFixture_test_agent_position_read,
     IComponentEngine *component = app.testAddLibraryPart("AM1143");
     REQUIRE(component != nullptr);
     REQUIRE(component->graphNodeId() > highest_previous_node);
-    CHECK(app.testGraphWidget().nodeGridPosition(component->graphNodeId()).x == -1.0f);
-    CHECK(app.testGraphWidget().nodeGridPosition(component->graphNodeId()).y == -1.0f);
+    CHECK(app.testGraphWidget().nodeEditorPosition(component->graphNodeId()).x == -1.0f);
+    CHECK(app.testGraphWidget().nodeEditorPosition(component->graphNodeId()).y == -1.0f);
 
     runFrame([&]() {
         ImGui::SetNextWindowCollapsed(true, ImGuiCond_Always);
