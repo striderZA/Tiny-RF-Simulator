@@ -56,7 +56,7 @@
 ## Work Guidance
 
 ## Verification
-- On every push to `master`, `master-push.yml` runs a Linux Debug AddressSanitizer build and test (excluding Benchmark and test_ui). On a tag or `workflow_dispatch`, `release.yml` runs formatting, package, and version/changelog validation; the format check stays there, not in `master-push.yml`. Every leg runs `ctest -E "Benchmark|test_ui"`: UI tests (`test_ui`, `test_ui_font`) are local-only and never run in CI (see tests/AGENTS.md).
+- On every push to `master` that changes code, `master-push.yml` runs a Linux Debug AddressSanitizer build and test (excluding Benchmark and test_ui); a docs-only push is skipped (`paths-ignore` mirrors the Docs workflow's `paths` list). On a tag or `workflow_dispatch`, `release.yml` runs formatting, package, and version/changelog validation; the format check stays there, not in `master-push.yml`. Every leg runs `ctest -E "Benchmark|test_ui"`: UI tests (`test_ui`, `test_ui_font`) are local-only and never run in CI (see tests/AGENTS.md).
 - On a tag, a zero patch component (`vX.Y.0`, `vX.0.0`) makes `classify-release` add two Debug legs to the package matrix: Linux Clang 18 Debug and Windows CLANG64 Debug. Every tag builds and tests the two Release package legs (Linux GCC 14 and Windows CLANG64); the Linux Release leg is the full Linux validation. Release configurations build only in `package`, and the Debug legs' empty `artifact_name` skips every packaging step.
 - The package job builds with `CMAKE_BUILD_TYPE=Release` and runs CTest against that configuration. Debug builds are validation-only and are never shipped.
 - The Windows package job fails when `libc++.dll` or `libwinpthread-1.dll` is missing from `/clang64/bin`.
