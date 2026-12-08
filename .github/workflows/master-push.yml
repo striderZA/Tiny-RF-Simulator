@@ -1,11 +1,15 @@
 name: Master push
 
-# Runs the checks that must cover every change before it is tagged. Pull
-# requests run no CI, so a push to master is the first automated pass; the
-# release workflow reuses none of this and stays tag-only.
+# Runs the checks that must cover every code change before it is tagged.
+# Pull requests run no CI, so a push to master is the first automated pass;
+# the release workflow reuses none of this and stays tag-only. Docs-only
+# pushes are skipped (the Docs workflow covers them); a push that touches
+# any other file still runs, because paths-ignore only skips a push whose
+# files are all in the list.
 on:
   push:
     branches: [master]
+    paths-ignore: [docs/**, "**/*.md", scripts/check-docs-links.py, scripts/test-check-docs-links.py, .github/workflows/docs.yml]
   workflow_dispatch:
 
 permissions:

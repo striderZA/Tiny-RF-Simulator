@@ -110,8 +110,9 @@ jobs:
           fi
           echo "Version and changelog checks passed for $TAG_VERSION"
 
-  # No pull-request pipeline exists, and every push to master is sanitized by
-  # master-push.yml before a tag is ever cut. Release validation runs on
+  # No pull-request pipeline exists, and every push to master that changes
+  # code is sanitized by master-push.yml before a tag is ever cut (docs-only
+  # pushes are skipped; the Docs workflow covers them). Release validation runs on
   # release tags and on workflow_dispatch, which never publishes: format on
   # every run; package's matrix is chosen by classify-release — the Release
   # legs
