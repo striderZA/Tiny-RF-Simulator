@@ -400,6 +400,21 @@ class RfSimulatorApp {
     schematic_export::LabelStyle schematicLabelStyle() const;
 
   private:
+    // Node-graph viewport persistence (TRS-102): SessionState [Viewport], one
+    // entry per project path + graph name. m_viewport_project_path is the path
+    // those keys are addressed under; unlike m_current_project_path it survives
+    // a graph switch, whose records still belong to that project's collection.
+    std::string m_viewport_project_path;
+    // Writes the live pan (from the widget's cache — never ImNodes; the exit
+    // paths may run after the context is destroyed) under the current key.
+    void saveViewportPan();
+    // Applies the stored pan for the current key through the widget. A missing
+    // or malformed entry leaves the live pan untouched, which is also the
+    // non-Windows behaviour (SessionState never persists there).
+    void restoreViewportPan();
+    // "" only when no key applies (no project path yet).
+    std::string currentViewportPanKey() const;
+
     // Node Editor graph-management bar state (TRS-2 step 3).
     std::array<char, 128> m_graph_name_buf{};
     std::array<char, 128> m_graph_rename_buf{};
