@@ -127,7 +127,7 @@ CI checks formatting with clang-format 18, and that is the version to use for a 
 ctest --test-dir build --output-on-failure
 ```
 
-Test sources live in `tests/` (Catch2 unit + benchmark suites) and `test_engine/` (ImGui UI tests). The main `tests` binary compiles `TEST_SOURCES` from `tests/CMakeLists.txt` (plus `test_session_state.cpp` on Windows); coverage that must run on every platform — or would push past the MinGW-w64 registration ceiling — goes in standalone executables registered there via `add_standalone_test` (`tests/CMakeLists.txt` is the authoritative inventory). The master-push workflow runs these with AddressSanitizer for memory safety on every push to `master`.
+Test sources live in `tests/` (Catch2 unit + benchmark suites) and `test_engine/` (ImGui UI tests). The main `tests` binary compiles `TEST_SOURCES` from `tests/CMakeLists.txt` (plus `test_session_state.cpp` on Windows); coverage that must run on every platform — or would push past the MinGW-w64 registration ceiling — goes in standalone executables registered there via `add_standalone_test` (`tests/CMakeLists.txt` is the authoritative inventory). The master-push workflow runs these with AddressSanitizer for memory safety on every push to `master` that changes code (docs-only pushes are skipped).
 
 **UI tests are local-only.** CI never runs `test_ui` or `test_ui_font`: `test_ui` drives an interactive ImGui window and needs a display, and Windows runners can never run either, so every release leg excludes `Benchmark|test_ui` and CI would only ever half-verify them. Run them locally with `ctest --test-dir build -R '^test_ui$|^test_ui_font$' --output-on-failure`. Because CI does not verify them, `test_ui_font`'s 52 Catch2 cases are not part of the `MINGW_TEST_CASE_TOTAL_FLOOR` total (all of them register on MinGW: `_WIN32` is defined there, so its Windows-gated controller and startup cases count too; the values live in `release.yml` and scripts/AGENTS.md).
 
@@ -153,11 +153,11 @@ User documentation is a flat folder of plain Markdown pages under `docs/`, brows
 
 ## CI Pipeline
 
-Pull requests run **no automated pipeline**. Two tag- or push-triggered workflows cover validation (`.github/workflows/master-push.yml`, `.github/workflows/release.yml`). Checks are **tiered by release class**: the base tier runs on every push and every tag, and each tag class adds only what that class ships or needs extra coverage for.
+Pull requests run **no automated pipeline**. Two tag- or push-triggered workflows cover validation (`.github/workflows/master-push.yml`, `.github/workflows/release.yml`). Checks are **tiered by release class**: the base tier runs on every push that changes code and every tag, and each tag class adds only what that class ships or needs extra coverage for.
 
 | Tier | When | What runs | What it re-checks |
 |---|---|---|---|
-| Master push | every push to `master` (`master-push.yml`) | Linux Debug build + tests under **AddressSanitizer** (UI tests excluded) | Memory safety. Every change is sanitized once before a tag is ever cut. |
+| Master push | every push to `master` that changes code (`master-push.yml`); docs-only pushes are skipped | Linux Debug build + tests under **AddressSanitizer** (UI tests excluded) | Memory safety. Every code change is sanitized once before a tag is ever cut; docs-only changes are covered by the Docs workflow instead. |
 | Patch tag (base tier) | every `v*` tag, `vX.Y.Z` with `Z > 0` | **Format check** (clang-format 18) + version/changelog validation + the two **Release package legs** (Linux GCC 14, Windows CLANG64) | Format and the exact binaries that ship: the Linux package build is the single Linux validation on a patch tag, and the package job is the only place Release configurations are built. |
 | Minor/major tag | `vX.Y.0`, including `vX.0.0` | everything above, plus **Linux Clang 18 Debug** and **Windows CLANG64 Debug** legs (strict Debug assertions, Windows TEST_CASE floor) | Extra compiler and assertion coverage beside the shipping legs; the Debug legs upload no artifacts and run no packaging steps. |
 
