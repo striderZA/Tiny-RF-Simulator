@@ -1785,6 +1785,10 @@ TEST_CASE("design report snapshot uses widget save positions and registry labels
                                              app.testGraphEngine().inputPinId(amp)));
     runFrame([&]() { app.testGraphWidget().draw("test"); });
     app.testGraphWidget().setNodeEditorSpacePosition(amp, ImVec2{500.0f, 240.0f});
+    // The report embeds grid-space positions: a pan after placement must not
+    // move the schematic figure.
+    ImNodes::EditorContextSet(app.testGraphWidget().context());
+    ImNodes::EditorContextResetPanning(ImVec2{120.0f, -40.0f});
 
     std::string error;
     const std::filesystem::path report = f.makePath("schematic_e2e.html");
@@ -1820,4 +1824,24 @@ TEST_CASE("design report snapshot uses widget save positions and registry labels
     // Kind accents come from the shared tokens: generator green, amp orange.
     CHECK(html.find("#4ADE80") != std::string::npos);
     CHECK(html.find("#FB923C") != std::string::npos);
+}
+
+// The overlay's live side reads the same grid frame as the committed file pos,
+// so a pan since the last save cannot distort the pairing.
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "Overlay live components report grid positions under a pan",
+                 "[agent_app][git_overlay]") {
+    app.newProject();
+    ImNodes::EditorContextSet(app.testGraphWidget().context());
+    ImNodes::EditorContextResetPanning(ImVec2{0.0f, 0.0f});
+    IComponentEngine *component =
+        app.testAddComponentAtPosition("generator", ImVec2{500.0f, 240.0f});
+    REQUIRE(component != nullptr);
+
+    ImNodes::EditorContextResetPanning(ImVec2{120.0f, -40.0f});
+    const auto live = app.overlayLiveComponents();
+    REQUIRE(live.size() == 1);
+    CHECK(live[0].has_pos);
+    CHECK(live[0].x == 500.0f);
+    CHECK(live[0].y == 240.0f);
 }
