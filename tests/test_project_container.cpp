@@ -9,6 +9,7 @@
 //
 // Built in the test_project group, not the main `tests` binary; these cases
 // must actually run on every CI platform.
+#include "amplifier_engine.h"
 #include "app.h"
 #include "imgui.h"
 #include "imnodes.h"
@@ -18,6 +19,7 @@
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 #include "sha256.h"
+#include "signal_generator_engine.h"
 #include "test_temp_paths.h"
 #include <catch2/catch_test_macros.hpp>
 #include <cctype>
@@ -83,6 +85,27 @@ nlohmann::json readJson(const fs::path &path) {
 }
 
 void writeJson(const fs::path &path, const nlohmann::json &j) { writeText(path, j.dump(2)); }
+
+// A structurally valid flow over the default circuit's generator and
+// amplifier — the selection the flow-reference tests persist. Component
+// values are engine ids (never graph node ids), as every flow file stores.
+std::string containerFlowJson(const RfSimulatorApp &app) {
+    const auto generators = app.testComponents().byType<SignalGeneratorEngine>();
+    const auto amplifiers = app.testComponents().byType<AmplifierEngine>();
+    REQUIRE_FALSE(generators.empty());
+    REQUIRE_FALSE(amplifiers.empty());
+    const nlohmann::json flow = {
+        {"version", 1},
+        {"name", "container flow"},
+        {"conditions", nlohmann::json::array(
+                           {nlohmann::json{{"component", generators.front()->id()},
+                                           {"path", "tones[0].power_dBm"},
+                                           {"values", nlohmann::json::array({-30.0, -20.0})}}})},
+        {"measure",
+         nlohmann::json::array({nlohmann::json{
+             {"component", amplifiers.front()->id()}, {"port", 0}, {"metric", "power_dBm"}}})}};
+    return flow.dump(2);
+}
 
 bool hasErrorLog(const std::string &needle) {
     for (const LogEntry &entry : LoggerCore::instance().entries())
@@ -1687,3 +1710,104 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
 }
 
 // ---------------------------------------------------------------------------
+// Test-flow references (TRS-99 follow-up 7): the manifest's flows[] entry
+// records the Test Flow panel's selection — a plain .json file that stays
+// where the user saved it (never a part, never copied into the sidecar or
+// rf_data). Inside the project folder the path stores relative with POSIX
+// separators; outside it stores absolute with non_portable. read() resolves
+// the entry back to an absolute path, and a malformed entry fails the load
+// closed with the entry named.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "container: an in-project flow selection stores a relative path and restores",
+                 "[container][project][flows]") {
+    TempTree_test_project_container tree("flows_in");
+    const auto target = tree.file("p.rfsim");
+    const auto flow_dir = tree.file("flows");
+    std::error_code ec;
+    fs::create_directories(flow_dir, ec);
+    REQUIRE_FALSE(ec);
+    const auto flow = flow_dir / "sweep.json";
+
+    RfSimulatorApp app;
+    writeText(flow, containerFlowJson(app));
+    const std::string flow_bytes = readText(flow);
+    const nlohmann::json root = app.testProjectSerializer().toJson({std::nullopt, false});
+    ContainerProjectStore store;
+    store.setFlowReference(flow.string());
+    REQUIRE(store.write(target.string(), root));
+
+    // The manifest references the flow by its project-relative path.
+    const auto manifest = readJson(target);
+    REQUIRE(manifest.contains("flows"));
+    REQUIRE(manifest["flows"].is_array());
+    REQUIRE(manifest["flows"].size() == 1);
+    CHECK(manifest["flows"][0]["file"].get<std::string>() == "flows/sweep.json");
+    CHECK_FALSE(manifest["flows"][0].contains("non_portable"));
+
+    // The flow file stays a plain .json where it was: byte-identical and
+    // never copied into the sidecar.
+    CHECK(readText(flow) == flow_bytes);
+    CHECK_FALSE(fs::exists(tree.file("p.rfsim.parts/sweep.json")));
+    CHECK_FALSE(fs::exists(tree.file("p.rfsim.parts/flows")));
+
+    // read() resolves the relative entry back to the absolute path.
+    REQUIRE(store.read(target.string()));
+    REQUIRE(store.flowReference().has_value());
+    CHECK(fs::equivalent(fs::path(store.flowReference()->path), flow));
+    CHECK_FALSE(store.flowReference()->non_portable);
+}
+
+TEST_CASE_METHOD(
+    ImGuiFixture_test_project_container,
+    "container: an outside-project flow stores absolute with non_portable and restores",
+    "[container][project][flows]") {
+    TempTree_test_project_container tree("flows_out");
+    TempTree_test_project_container flow_tree("flows_out_file");
+    const auto target = tree.file("p.rfsim");
+    const auto flow = flow_tree.file("sweep.json");
+
+    RfSimulatorApp app;
+    writeText(flow, containerFlowJson(app));
+    const std::string flow_bytes = readText(flow);
+    const nlohmann::json root = app.testProjectSerializer().toJson({std::nullopt, false});
+    ContainerProjectStore store;
+    store.setFlowReference(flow.string());
+    REQUIRE(store.write(target.string(), root));
+
+    const auto manifest = readJson(target);
+    REQUIRE(manifest.contains("flows"));
+    REQUIRE(manifest["flows"].is_array());
+    REQUIRE(manifest["flows"].size() == 1);
+    const std::string stored = manifest["flows"][0]["file"].get<std::string>();
+    CHECK(fs::path(stored).is_absolute());
+    CHECK(fs::equivalent(fs::path(stored), flow));
+    REQUIRE(manifest["flows"][0].contains("non_portable"));
+    CHECK(manifest["flows"][0]["non_portable"] == true);
+
+    // Outside the project folder the file is referenced, never packaged:
+    // not copied into the sidecar or rf_data, bytes unchanged.
+    CHECK(readText(flow) == flow_bytes);
+    CHECK_FALSE(fs::exists(tree.file("p.rfsim.parts/sweep.json")));
+    CHECK_FALSE(fs::exists(tree.file("rf_data")));
+
+    REQUIRE(store.read(target.string()));
+    REQUIRE(store.flowReference().has_value());
+    CHECK(fs::equivalent(fs::path(store.flowReference()->path), flow));
+    CHECK(store.flowReference()->non_portable);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "container: a save with no flow selection writes no flows entry",
+                 "[container][project][flows]") {
+    TempTree_test_project_container tree("flows_none");
+    const auto target = tree.file("p.rfsim");
+
+    RfSimulatorApp app;
+    REQUIRE(app.saveProject(target.string()));
+    CHECK_FALSE(readJson(target).contains("flows"));
+
+    ContainerProjectStore store;
+    REQUIRE(store.read(target.string()));
+    CHECK_FALSE(store.flowReference().has_value());
+}
