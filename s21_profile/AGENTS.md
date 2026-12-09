@@ -14,9 +14,9 @@ Own the `S21ProfileEngine`: a leaf 1-in/1-out component applying a user-defined 
 - The table is installed into an in-memory `SParameterData` 2-port response (S21 = gain, S11/S12/S22 = 0) via `installGainProfile()`, so interpolation, out-of-band marking, tone application, and per-bin phase are the shared S-parameter path, not a second implementation. Interpolation is linear in linear magnitude between points; outside the table band the nearest edge value is held and marked out-of-band — the Touchstone file convention.
 - dB gains are wave-ratio magnitudes: conversion uses `10^(dB/20)`, never the power-ratio `dbToLinear` (dB/10). Using /10 squares every gain; the tests pin it.
 - `setPoints()` sorts ascending by frequency and keeps the last gain written for a duplicate frequency (stable sort). More than `kMaxPoints` (1024) points, mismatched vector sizes, or non-finite values are refused and keep the previous table.
-- An empty table is a pure 0 dB pass-through for tones, phase, and marks. Noise is still evaluated: the default NF is 0 dB, so pass-through adds no noise; a configured NF may add noise.
-- Noise uses the 290 K passive-stage floor. Per bin, `noise_added = kT · max(0, 1−G, G·(F−1))` and `noise_total = G·noise_in + noise_added`, where `G = |S21|²` and `F = 10^(nf_dB/10)`. Passive loss enforces the minimum physical NF (`1/G`); higher configured NF applies at each frequency. Gain adds noise only when configured NF exceeds 0 dB.
-- Serialization stores `nf_dB` (default 0 for older projects). Finite out-of-range values are preserved on load; Inspector edits and registry writes are bounded to 0–30 dB.
+- An empty table is a pure 0 dB pass-through for tones, phase, marks, and noise.
+- Noise uses the 290 K passive-stage rule per bin: `noise_W = G·noise_in`, `noise_added_W = kT·max(0, 1−G)`, and `noise_total_W = noise_W + noise_added_W`, where `G = |S21|²`. Thus the noise factor is `1/G` (NF equals insertion loss) for passive attenuation and 1 (0 dB NF) for ideal gain; it follows the interpolated S21 at each frequency.
+- Serialization stores only the point table. Legacy `nf_dB` values are ignored; there is no manual NF control or state field.
 - `gainAt_Hz()` reports the applied S21 dB at one frequency; the Inspector uses it for the per-tone readout.
 
 ## Work Guidance

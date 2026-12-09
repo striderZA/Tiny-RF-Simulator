@@ -622,13 +622,6 @@ void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
         m_param_edited = true;
     }
 
-    double nf = engine.nf_dB();
-    if (utils::inputDouble("NF (dB)", nf, 0.1, 1.0, "%.1f", 0.0, 30.0)) {
-        engine.setNF_dB(nf);
-        m_param_edited = true;
-    }
-    ImGui::TextDisabled("Passive insertion loss sets the minimum NF.");
-
     const auto &freqs = engine.pointsFreqs_Hz();
     const auto &gains = engine.pointsGain_dB();
 
