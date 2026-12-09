@@ -2566,6 +2566,43 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         LOG_ERROR("Could not serialize project %s: %s", path.c_str(), e.what());
         return false;
     }
+
+    // Test-flow references (TRS-99 follow-up 7): the selection travels in
+    // the manifest as flows[] — a reference, never a part, so the flow file
+    // stays a plain .json where the user saved it. Inside the target's
+    // folder the path stores relative with POSIX separators; outside it
+    // stores absolute with non_portable, the file's own record that the
+    // project is not relocatable as a unit. The form is re-derived against
+    // |target| on every save, so Save As re-keys it.
+    std::optional<nlohmann::json> manifest_flows;
+    if (!m_flow_reference_path.empty()) {
+        std::error_code flow_error;
+        fs::path flow_path = fs::absolute(fs::path(m_flow_reference_path), flow_error);
+        if (flow_error) {
+            LOG_ERROR("Refusing to save %s: the selected flow path %s cannot be resolved: %s",
+                      path.c_str(), m_flow_reference_path.c_str(), flow_error.message().c_str());
+            return false;
+        }
+        flow_path = flow_path.lexically_normal();
+        nlohmann::json entry = nlohmann::json::object();
+        if (pathWithinRoot(target.parent_path(), flow_path)) {
+            std::error_code relative_error;
+            const fs::path relative = fs::relative(flow_path, target.parent_path(), relative_error);
+            if (relative_error) {
+                LOG_ERROR("Refusing to save %s: the flow file %s lies inside the project but its "
+                          "relative path cannot be formed: %s",
+                          path.c_str(), flow_path.string().c_str(),
+                          relative_error.message().c_str());
+                return false;
+            }
+            entry["file"] = relative.generic_string();
+        } else {
+            entry["file"] = flow_path.string();
+            entry["non_portable"] = true;
+        }
+        manifest_flows = nlohmann::json::array({entry});
+    }
+
     const std::string project_id =
         m_project_id ? *m_project_id : simulator::component_guid::generate();
 
@@ -2592,6 +2629,8 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             manifest["graphs"] = manifest_graphs;
             manifest["active_graph"] = active_graph_id;
         }
+        if (manifest_flows)
+            manifest["flows"] = *manifest_flows;
         nlohmann::json ownership;
         ownership["format"] = kPartsFormat;
         ownership["version"] = kContainerVersion;
@@ -2872,6 +2911,7 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
     m_staged_project_id.reset();
     m_staged_path.reset();
     m_staged_legacy = false;
+    m_flow_reference.reset();
 
     const fs::path target(path);
     const auto text = readProjectFileText(target, "project file");
@@ -2929,6 +2969,58 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
         return structural();
     }
     const std::string manifest_project_id = (*root)["project_id"].get<std::string>();
+
+    // Test-flow references (TRS-99 follow-up 7). Manifest-level, so it is
+    // validated with the other manifest fields: at most one entry, a
+    // non-empty string file, and the non_portable flag exactly matching the
+    // path form — an absolute path carries the flag, a relative one never
+    // does (a relative entry is by construction inside the project, so a
+    // parent traversal is refused too). The entry resolves to an absolute
+    // path; a flow file missing on disk is not this gate's concern, the
+    // panel reports that when it loads the selection.
+    std::optional<FlowReference> flow_reference;
+    if (root->contains("flows")) {
+        const nlohmann::json &flows = (*root)["flows"];
+        const auto flows_error = [&](const std::string &why) -> std::optional<nlohmann::json> {
+            LOG_ERROR("Container %s: 'flows' %s", path.c_str(), why.c_str());
+            return structural();
+        };
+        if (!flows.is_array())
+            return flows_error("must be an array");
+        if (flows.size() > 1)
+            return flows_error("declares more than one entry; at most one is supported");
+        if (!flows.empty()) {
+            const nlohmann::json &entry = flows[0];
+            const auto entry_error = [&](const std::string &why) -> std::optional<nlohmann::json> {
+                LOG_ERROR("Container %s: flows[0] %s", path.c_str(), why.c_str());
+                return structural();
+            };
+            if (!entry.is_object())
+                return entry_error("must be an object");
+            if (!entry.contains("file") || !entry["file"].is_string() ||
+                entry["file"].get<std::string>().empty())
+                return entry_error("needs a non-empty string 'file'");
+            if (entry.contains("non_portable") && !entry["non_portable"].is_boolean())
+                return entry_error("non_portable must be a boolean");
+            const std::string file = entry["file"].get<std::string>();
+            const fs::path file_path(file);
+            const bool absolute = file_path.is_absolute();
+            const bool non_portable = entry.value("non_portable", false);
+            if (absolute && !non_portable)
+                return entry_error("an absolute flow path must carry non_portable: true");
+            if (!absolute && non_portable)
+                return entry_error("a relative flow path must not carry non_portable");
+            if (!absolute && containsParentTraversal(file_path))
+                return entry_error(
+                    "a relative flow path with parent traversal points outside the project");
+            fs::path resolved = absolute ? file_path : target.parent_path() / file_path;
+            std::error_code flow_error;
+            resolved = fs::absolute(resolved, flow_error);
+            if (flow_error)
+                return entry_error("cannot be resolved to an absolute path");
+            flow_reference = FlowReference{resolved.lexically_normal().string(), non_portable};
+        }
+    }
 
     const fs::path parts_dir = containerPartsDir(target);
     if (!fs::is_directory(parts_dir)) {
@@ -3077,6 +3169,7 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
         LOG_INFO("Container %s has no graph index; loading its document as-is", path.c_str());
         m_staged_project_id = manifest_project_id;
         m_staged_path = path;
+        m_flow_reference = flow_reference;
         return part_root;
     }
 
@@ -3209,6 +3302,7 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
 
     m_staged_project_id = manifest_project_id;
     m_staged_path = path;
+    m_flow_reference = flow_reference;
     return reassembled;
 }
 
