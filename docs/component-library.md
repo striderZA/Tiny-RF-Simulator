@@ -4,9 +4,9 @@ The Component Library lists reusable parts you can place on the canvas. Open it 
 
 ## Browse parts
 
-The panel groups parts in a collapsible tree: **type**, then **manufacturer**, then the parts. A row shows the part number only. Each row carries a single-letter source marker — `[P]` for project, `[T]` for team, `[G]` for global; built-in parts carry no marker. A definition with data files still shows `[DATA]`, and a row with validation issues shows `[!]`. Hover a row for its description, manufacturer, type, notes, data files, the precedence order, and the JSON file it came from (`Source: <root> — <path>`).
+The panel groups parts in a collapsible tree: **type**, then **manufacturer**, then the parts. A row shows the part number only. Each row carries a single-letter source marker — `[P]` for project, `[T]` for team, `[G]` for global; built-in parts carry no marker, and no other badge appears in the row label: hover a row for its description, manufacturer, type, notes, data files, validation issues, the precedence order, the shadowed (`[DUP]`) note, and the JSON file it came from (`Source: <root> — <path>`).
 
-When two roots define the same type and part number, the higher-precedence copy wins and the other row carries a `[DUP]` badge with a tooltip note. The precedence order, highest first: **Project** (`rf-sim-libraries` beside the project file — or beside the working directory when no project is open) > **Team** > **Global** > **Built-in** > extension data packs. Clicking a `[DUP]` row inserts the winning copy.
+When two roots define the same type and part number, the higher-precedence copy wins and the other row is shadowed, with a tooltip note. The precedence order, highest first: **Project** (`rf-sim-libraries` beside the project file — or beside the working directory when no project is open) > **Team** > **Global** > **Built-in** > extension data packs. Clicking a shadowed row inserts the winning copy.
 
 The filter box narrows the tree by part number, manufacturer, or description — not by type or notes.
 

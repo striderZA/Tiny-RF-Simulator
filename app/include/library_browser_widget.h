@@ -25,7 +25,8 @@ class LibraryBrowserWidget {
     bool matchesFilter(const ComponentDefinition &def) const;
 };
 
-// The browser row's label: optional [!]/[DATA]/scope-marker/[DUP] prefixes,
-// then the part number, then the "###" Selectable-ID anchor. UI-free so the
-// unit tests can pin the label format.
+// The browser row's label: optional single-letter scope marker ([G]/[T]/[P];
+// built-in rows carry none), then the part number, then the "###" Selectable-ID
+// anchor. State ([!]/[DATA]/[DUP]) lives in the tooltip, never in the label.
+// UI-free so the unit tests can pin the label format.
 std::string libraryRowLabel(const ComponentDefinition &def);

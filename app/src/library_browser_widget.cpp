@@ -45,21 +45,14 @@ const char *sourceName(DefinitionSource source) {
 
 std::string libraryRowLabel(const ComponentDefinition &def) {
     std::string label;
-    if (!def.issues.empty())
-        label += "[!] ";
-    if (!def.data_files.empty())
-        label += "[DATA] ";
     const char *badge = sourceBadge(def.source);
     if (badge[0] != '\0') {
         label += badge;
         label += ' ';
     }
-    if (def.shadowed)
-        label += "[DUP] ";
     label += def.part_number;
     // "###" anchors the selectable's ID to the stable source path, so the
-    // label-prefix badges ([!], scope marker, [DUP]) never change which item
-    // the test engine addresses.
+    // label's scope marker never changes which item the test engine addresses.
     label += "###" + def.source_path;
     return label;
 }

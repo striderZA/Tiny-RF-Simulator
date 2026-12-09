@@ -854,11 +854,14 @@ TEST_CASE("libraryRowLabel uses single-letter scope markers and no description",
         def.source = DefinitionSource::Project;
         CHECK(libraryRowLabel(def).find("Low noise") == std::string::npos);
     }
-    SECTION("state markers") {
+    SECTION("state markers never enter the label") {
         def.source = DefinitionSource::Project;
         def.data_files.push_back({"s_parameters", "C:/lib/AM1143.s2p"});
         def.shadowed = true;
         def.issues.push_back({"gain_dB", "out of range"});
-        CHECK(libraryRowLabel(def) == "[!] [DATA] [P] [DUP] AM1143###C:/lib/AM1143.json");
+        CHECK(libraryRowLabel(def) == "[P] AM1143###C:/lib/AM1143.json");
+        CHECK(libraryRowLabel(def).find("[DUP]") == std::string::npos);
+        CHECK(libraryRowLabel(def).find("[DATA]") == std::string::npos);
+        CHECK(libraryRowLabel(def).find("[!]") == std::string::npos);
     }
 }
