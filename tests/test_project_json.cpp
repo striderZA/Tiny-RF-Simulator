@@ -1032,3 +1032,46 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
     std::filesystem::remove(migrated_path);
     std::filesystem::remove(again_path);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_json, "glyph rotation round-trips through the rot key",
+                 "[project_json][rotation]") {
+    RfSimulatorApp app;
+    app.newProject();
+    IComponentEngine *component = app.testCreateComponent("amplifier", 10001);
+    REQUIRE(component != nullptr);
+    app.testEditorCommands().beginEditGroup("rotate");
+    REQUIRE(app.testEditorCommands().rotateNodes({component->graphNodeId()}).empty());
+    REQUIRE(app.testEditorCommands().rotateNodes({component->graphNodeId()}).empty());
+    app.testEditorCommands().endEditGroup();
+
+    const json saved = app.testProjectSerializer().toJson({std::nullopt, false});
+    REQUIRE(saved.at("components").at(0).contains("rot"));
+    CHECK(saved.at("components").at(0).at("rot") == 2);
+
+    app.newProject();
+    REQUIRE(app.testProjectSerializer().fromJson(saved, {std::nullopt, false}, "test"));
+    for (const GraphNode &node : app.testGraphEngine().nodes())
+        CHECK(node.rotation_quarters == 2);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_json, "an absent or malformed rot key loads as zero",
+                 "[project_json][rotation]") {
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("amplifier", 10001) != nullptr);
+    json saved = app.testProjectSerializer().toJson({std::nullopt, false});
+    saved.at("components").at(0)["rot"] = "bad"; // malformed: not an integer
+
+    app.newProject();
+    REQUIRE(app.testProjectSerializer().fromJson(saved, {std::nullopt, false}, "test"));
+    for (const GraphNode &node : app.testGraphEngine().nodes())
+        CHECK(node.rotation_quarters == 0);
+
+    // Absent key: legacy files load unchanged.
+    json legacy = app.testProjectSerializer().toJson({std::nullopt, false});
+    legacy.at("components").at(0).erase("rot");
+    app.newProject();
+    REQUIRE(app.testProjectSerializer().fromJson(legacy, {std::nullopt, false}, "test"));
+    for (const GraphNode &node : app.testGraphEngine().nodes())
+        CHECK(node.rotation_quarters == 0);
+}
