@@ -25,6 +25,9 @@ class GraphEditorActions {
     bool setGroupCollapsed(int group_id, bool collapsed);
     void selectGroup(int group_id);
     bool setNodePartNumber(int node_id, std::string part_number);
+    // Sets a node's glyph rotation in quarter turns (TRS-90). False when the
+    // node does not exist.
+    bool setNodeRotation(int node_id, int quarters);
     // Sets a node's stable component GUID (TRS-69). False when the node does
     // not exist. The caller validates the value with
     // simulator::component_guid::isStable().

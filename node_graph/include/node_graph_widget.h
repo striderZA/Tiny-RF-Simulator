@@ -50,6 +50,9 @@ struct NodeGraphWidgetActions {
     // Align and distribute. moveNodes places the listed nodes and returns the refusal reason, or an
     // empty string when accepted.
     std::function<std::string(const std::vector<LayoutMove> &)> moveNodes;
+    // Glyph-only rotation (TRS-90): rotates each listed node one quarter turn clockwise as one
+    // undo record; returns the refusal reason, or an empty string when accepted.
+    std::function<std::string(const std::vector<int> &)> rotateNodes;
     // One undo record for a multi-item canvas delete, which is not a single command.
     std::function<void(std::string)> beginEditGroup;
     std::function<bool()> endEditGroup;
@@ -142,6 +145,7 @@ class NodeGraphWidget {
         DistributeHorizontal,
         DistributeVertical,
         SnapSelectionToGrid,
+        Rotate90,
     };
     // Whether the command has something to act on now. `context_node_id` (>= 0) is the canvas
     // context menu's clicked node: right-clicking does not select, so Duplicate and Remove are
@@ -236,6 +240,11 @@ class NodeGraphWidget {
     // Draws the schematic glyph for `kind` (and its label, if any) centred on `center`, inside the
     // shared 48x32 design box. Public so the geometry tests can measure the drawn vertices.
     static void drawSchematicSymbol(ImDrawList *dl, ImVec2 center, NodeKind kind, ImU32 color);
+    // Glyph-only rotation (TRS-90): rotates the vertex range [vert_start, vert_end) — as just
+    // drawn by drawSchematicSymbol — by `quarters` 90° turns about `center`. quarters is
+    // normalized to 0-3; quarters == 0 changes nothing.
+    static void applyGlyphRotation(ImDrawList *dl, int vert_start, int vert_end, ImVec2 center,
+                                   int quarters);
 
     // Hand-drawn RF node chrome (node_graph/AGENTS.md, Local Contracts). Plain nodes draw these
     // on the draw list in place of ImNodes' node box, title bar and outline.

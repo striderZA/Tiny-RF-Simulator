@@ -403,6 +403,26 @@ std::string EditorCommands::moveNodes(const std::vector<LayoutMove> &moves) {
     return {};
 }
 
+std::string EditorCommands::rotateNodes(const std::vector<int> &node_ids) {
+    for (int node_id : node_ids) {
+        if (node_id < 0 || findGraphNode(m_runtime.graph(), node_id) == nullptr)
+            return "The node is no longer in the circuit.";
+        for (int group_id : m_runtime.graph().groupsContainingNode(node_id)) {
+            if (m_runtime.graph().isGroupCollapsed(group_id))
+                return "Cannot rotate nodes inside collapsed subcircuit \"" +
+                       m_runtime.graph().groupById(group_id)->name + "\". Expand it first.";
+        }
+    }
+
+    for (int node_id : node_ids) {
+        const GraphNode *node = findGraphNode(m_runtime.graph(), node_id);
+        (void)m_editor_actions.setNodeRotation(node_id, node->rotation_quarters + 1);
+    }
+    markModified();
+    commitEdit("Rotate selection 90°");
+    return {};
+}
+
 void EditorCommands::markModified() { ++m_revision; }
 
 void EditorCommands::markClean() { m_clean_revision = m_revision; }
@@ -426,6 +446,7 @@ EditorSnapshot EditorCommands::capture() const {
             state.input_pins = node->input_pin_ids;
             state.output_pins = node->output_pin_ids;
             state.part_number = node->part_number;
+            state.rotation_quarters = node->rotation_quarters;
             state.guid = node->guid;
         }
         snapshot.components.emplace(node_id, std::move(state));
@@ -622,6 +643,7 @@ void EditorCommands::applyDeltas(const EditorDelta &forward, std::string &step) 
             LOG_WARN("Undo could not restore component %d state", node_id);
         }
         (void)m_editor_actions.setNodePartNumber(node_id, state.part_number);
+        (void)m_editor_actions.setNodeRotation(node_id, state.rotation_quarters);
         // The stable identity follows the part number: undo of a deletion
         // rebuilds the node, so its file GUID must be re-applied (TRS-69).
         (void)m_editor_actions.setNodeGuid(node_id, state.guid);
@@ -645,6 +667,7 @@ void EditorCommands::applyDeltas(const EditorDelta &forward, std::string &step) 
         } catch (...) {
             LOG_WARN("Undo skipped component %d state", node_id);
         }
+        (void)m_editor_actions.setNodeRotation(node_id, change.after->rotation_quarters);
     }
 
     step = "reconnecting links";

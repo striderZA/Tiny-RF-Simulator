@@ -290,3 +290,22 @@ TEST_CASE("themeColor returns a distinct color per NodeKind", "[node_graph][appe
     REQUIRE(themeColor(NodeKind::PFB) != themeColor(NodeKind::IdealFilter));
     REQUIRE(themeColor(NodeKind::CoaxCable) != themeColor(NodeKind::Unknown));
 }
+
+TEST_CASE("GraphNode rotation_quarters defaults to zero and setNodeRotation stores it",
+          "[node_graph][rotation]") {
+    NodeGraphEngine engine;
+    SignalNode signal;
+    const int id = engine.addNode("Amplifier 0", &signal, true, true);
+
+    REQUIRE(engine.nodes()[0].rotation_quarters == 0);
+    REQUIRE(normalizeRotationQuarters(-1) == 3);
+    REQUIRE(normalizeRotationQuarters(4) == 0);
+    REQUIRE(normalizeRotationQuarters(5) == 1);
+    REQUIRE(normalizeRotationQuarters(-4) == 0);
+    REQUIRE(normalizeRotationQuarters(0) == 0);
+
+    engine.setNodeRotation(id, 7);
+    REQUIRE(engine.nodes()[0].rotation_quarters == 3);
+    REQUIRE_FALSE(engine.setNodeRotation(999, 1)); // unknown node refused
+    REQUIRE(engine.nodes()[0].rotation_quarters == 3);
+}
