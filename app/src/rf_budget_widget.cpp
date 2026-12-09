@@ -238,6 +238,34 @@ float scrollTableHeight(int rows) {
     return row_height * static_cast<float>(rows + 1) + style.ScrollbarSize;
 }
 
+// The sweep plots' height bounds: 40% of the space the Sweep section has, clamped so a plot is
+// never a sliver and never eats the panel.
+constexpr float kSweepPlotMinHeight = 120.0f;
+constexpr float kSweepPlotMaxHeight = 240.0f;
+// Two plots sit side by side from this content width up; narrower docks stack them.
+constexpr float kSweepSideBySideWidth = 760.0f;
+// The worst-case table keeps at least a header and this many rows when the sweep's reservation
+// would take more of the panel than that.
+constexpr int kBandSummaryMinRows = 3;
+
+// The height the Sweep section needs between the worst-case table and the panel's content edge:
+// the item spacing after the table, the "Gain ripple over the band" line the table draws under
+// itself, the spacing to the "Sweep" separator line with its own spacing, and the plots at their
+// minimum height — two stacked, or one row (plus its cell padding) when they sit side by side.
+// Reserving this before the table is drawn keeps the plots inside the panel whatever the stage
+// count.
+float sweepReserveHeight(bool stacked) {
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float spacing = style.ItemSpacing.y;
+    const float separator =
+        std::max(ImGui::CalcTextSize("Sweep").y + 2.0f * style.SeparatorTextPadding.y,
+                 style.SeparatorTextBorderSize);
+    const float ripple_line = ImGui::GetTextLineHeight();
+    const float plots = stacked ? 2.0f * kSweepPlotMinHeight + spacing
+                                : kSweepPlotMinHeight + 2.0f * style.CellPadding.y;
+    return 3.0f * spacing + ripple_line + separator + plots;
+}
+
 float rectMidY(const float rect[4]) { return (rect[1] + rect[3]) * 0.5f; }
 
 // The flow arrow between two blocks, drawn at the height of the block the
@@ -1150,8 +1178,8 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
 
     // --- Worst case over the band ---------------------------------------------------------------
     // The stage table is the evidence a user reads after the verdict, so it sits above the sweep
-    // plots and inside the default panel height. The plots below take the height the panel has
-    // left.
+    // plots and inside the default panel height. The sweep's own height is reserved before the
+    // table is drawn (below), so the plots stay on screen whatever the table's row count.
     const auto &session_config = requirements.modes[m_cascade_mode].config;
     std::optional<double> gain_min;
     std::optional<double> gain_max;
@@ -1169,16 +1197,39 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
     // Collapsible: the verdict and this table are the answer; the sweep and the per-frequency
     // detail support it.
     ImGui::PushID(cascade.output.c_str());
-    if (ImGui::CollapsingHeader("Worst case over the band", ImGuiTreeNodeFlags_DefaultOpen)) {
-        drawBandSummary(cascade, evaluation, band_start_Hz, band_stop_Hz);
+    const bool band_open =
+        ImGui::CollapsingHeader("Worst case over the band", ImGuiTreeNodeFlags_DefaultOpen);
+
+    // --- Reserve the sweep before the worst-case rows -----------------------------------------
+    // The table grows one row per stage, so drawn at its content height it pushes the sweep
+    // plots below the panel edge, where the window's clip rect cuts them — and
+    // GetContentRegionAvail has collapsed there, so the plots also fall back to their height
+    // floor. The sweep's height is reserved here, before the rows: the table takes what is
+    // left, capped and given ScrollY so its extra rows scroll inside it instead of moving the
+    // plots off the panel. When stacking the plots would leave the table less than a header
+    // and a few rows, the sweep sits side by side instead — the default 760 x 800 panel is
+    // exactly that case.
+    const float table_avail = ImGui::GetContentRegionAvail().y;
+    const bool stacked_fits =
+        table_avail - sweepReserveHeight(true) >= scrollTableHeight(kBandSummaryMinRows);
+    const bool sweep_side_by_side =
+        ImGui::GetContentRegionAvail().x >= kSweepSideBySideWidth || !stacked_fits;
+    if (band_open) {
+        const float band_height =
+            std::min(scrollTableHeight(static_cast<int>(cascade.stages.size())),
+                     std::max(table_avail - sweepReserveHeight(!sweep_side_by_side),
+                              scrollTableHeight(kBandSummaryMinRows)));
+        drawBandSummary(cascade, evaluation, band_start_Hz, band_stop_Hz, band_height);
     }
 
     // --- Sweep ----------------------------------------------------------------------------------
     m_item_rects.sweep_top_y = ImGui::GetCursorScreenPos().y;
     ImGui::SeparatorText("Sweep");
-    const float plot_height = std::clamp(ImGui::GetContentRegionAvail().y * 0.4f, 120.0f, 240.0f);
-    if (ImGui::GetContentRegionAvail().x >= 760.0f) {
-        // Side by side when there is room: two stacked plots cost twice the vertical space.
+    const float plot_height = std::clamp(ImGui::GetContentRegionAvail().y * 0.4f,
+                                         kSweepPlotMinHeight, kSweepPlotMaxHeight);
+    if (sweep_side_by_side) {
+        // Side by side when the width leaves each plot a readable column, and whenever the
+        // panel is too short to stack them above a readable table (the reservation above).
         if (ImGui::BeginTable("budget_sweep_plots", 2,
                               ImGuiTableFlags_SizingStretchSame |
                                   ImGuiTableFlags_NoSavedSettings)) {
@@ -1212,13 +1263,16 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
 
 void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
                                      const RfBudgetEvaluation &evaluation, double band_start_Hz,
-                                     double band_stop_Hz) {
+                                     double band_stop_Hz, float height) {
     m_item_rects.band_summary_top_y = ImGui::GetCursorScreenPos().y;
-    if (ImGui::BeginTable(
-            "budget_band_summary", 14,
-            ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
-                ImGuiTableFlags_ScrollX | ImGuiTableFlags_NoSavedSettings,
-            ImVec2(0.0f, scrollTableHeight(static_cast<int>(cascade.stages.size()))))) {
+    // ScrollY pairs with the height drawCascade() passes: a stage count that would push the
+    // sweep off the panel scrolls the extra rows inside the table instead of clipping them
+    // (ScrollX alone forces the scroll child's content height flat, which would hide them).
+    if (ImGui::BeginTable("budget_band_summary", 14,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                              ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
+                              ImGuiTableFlags_ScrollY | ImGuiTableFlags_NoSavedSettings,
+                          ImVec2(0.0f, height))) {
         ImGui::TableSetupColumn("Stage");
         ImGui::TableSetupColumn("Plane");
         ImGui::TableSetupColumn("Gain (dB)");
