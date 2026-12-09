@@ -72,6 +72,25 @@ TEST_CASE_METHOD(ImGuiFixture_test_s21_profile,
     // Linear magnitude interpolation between the -0.02 and -0.10 dB points.
     CHECK(profile.gainAt_Hz(2e9) == Catch::Approx(-0.0399310).margin(1e-5));
 }
+TEST_CASE_METHOD(ImGuiFixture_test_s21_profile,
+                 "the S21 Profile Inspector keeps an out-of-range NF until edited",
+                 "[s21_profile][ui]") {
+    CircuitRuntime runtime;
+    GraphEditorActions actions{runtime};
+    EditorCommands commands{runtime, actions};
+    InspectorPanel panel(runtime.graph(), runtime.components(), commands);
+    auto &profile = static_cast<S21ProfileEngine &>(
+        *runtime.createComponent([](ComponentRegistry &, NodeGraphEngine &g, int id) {
+            return static_cast<IComponentEngine *>(new S21ProfileEngine(id, g));
+        }));
+    profile.deserialize({{"nf_dB", 35.0}});
+
+    for (int frame_index = 0; frame_index < 30; ++frame_index)
+        frame([&] { panel.drawS21ProfileProperties(profile); });
+
+    CHECK(profile.nf_dB() == 35.0);
+    CHECK_FALSE(panel.m_param_edited);
+}
 
 TEST_CASE_METHOD(ImGuiFixture_test_s21_profile,
                  "the S21 Profile drawer draws an empty table as pass-through",
