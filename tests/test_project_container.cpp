@@ -581,6 +581,17 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         writeJson(target, manifest);
         check_fail_closed({"must declare exactly one graph"});
     }
+    SECTION("a lost graph index over a split document fails closed") {
+        // The pre-split fallback may only accept a document that actually
+        // carries the payload. A split document whose manifest index was
+        // lost or stripped must fail closed — loading it as an empty
+        // project would silently discard every graph on the next save.
+        auto manifest = readJson(target);
+        manifest.erase("graphs");
+        manifest.erase("active_graph");
+        writeJson(target, manifest);
+        check_fail_closed({"carries no graph payload"});
+    }
 }
 
 // ---------------------------------------------------------------------------

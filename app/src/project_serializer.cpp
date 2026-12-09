@@ -2889,8 +2889,17 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
     // Graph index (TRS-99 follow-up 5). A manifest without `graphs` is a
     // pre-split container — or an empty collection's save — where the
     // document root is the whole payload and travels as-is; the next save
-    // upgrades it in place.
+    // upgrades it in place. Only a document that actually carries the
+    // payload proves that layout: a split document whose index was lost
+    // must fail closed instead of loading as an empty project.
     if (!root->contains("graphs")) {
+        if (!part_root->contains("graphs") && !part_root->contains("graph_id") &&
+            !part_root->contains("components")) {
+            LOG_ERROR("Container %s has no graph index, and its document carries no graph "
+                      "payload (not a pre-split container)",
+                      path.c_str());
+            return structural();
+        }
         LOG_INFO("Container %s has no graph index; loading its document as-is", path.c_str());
         m_staged_project_id = manifest_project_id;
         m_staged_path = path;
