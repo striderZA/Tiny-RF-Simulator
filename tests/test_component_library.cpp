@@ -7,6 +7,7 @@
 #include "equalizer_engine.h"
 #include "graph_editor_actions.h"
 #include "ideal_filter_engine.h"
+#include "library_browser_widget.h"
 #include "mixer_engine.h"
 #include "splitter_engine.h"
 #include "test_temp_paths.h"
@@ -827,4 +828,37 @@ TEST_CASE("earliest same-source copy wins a same-source duplicate tie", "[librar
     CHECK(lib.winner(*defs[0]) == defs[0]);
     CHECK(lib.winner(*defs[1]) == defs[0]);
     CHECK(lib.winner(*defs[0])->parameters.at("gain_dB") == 10.0);
+}
+
+TEST_CASE("libraryRowLabel uses single-letter scope markers and no description",
+          "[library][label]") {
+    using DefinitionSource = ::DefinitionSource;
+    ComponentDefinition def{};
+    def.part_number = "AM1143";
+    def.description = "Low noise amplifier";
+    def.source_path = "C:/lib/AM1143.json";
+
+    SECTION("built-in carries no marker") {
+        def.source = DefinitionSource::BuiltIn;
+        CHECK(libraryRowLabel(def) == "AM1143###C:/lib/AM1143.json");
+    }
+    SECTION("project, team, and global markers") {
+        def.source = DefinitionSource::Project;
+        CHECK(libraryRowLabel(def) == "[P] AM1143###C:/lib/AM1143.json");
+        def.source = DefinitionSource::Team;
+        CHECK(libraryRowLabel(def) == "[T] AM1143###C:/lib/AM1143.json");
+        def.source = DefinitionSource::Global;
+        CHECK(libraryRowLabel(def) == "[G] AM1143###C:/lib/AM1143.json");
+    }
+    SECTION("description is never in the label") {
+        def.source = DefinitionSource::Project;
+        CHECK(libraryRowLabel(def).find("Low noise") == std::string::npos);
+    }
+    SECTION("state markers") {
+        def.source = DefinitionSource::Project;
+        def.data_files.push_back({"s_parameters", "C:/lib/AM1143.s2p"});
+        def.shadowed = true;
+        def.issues.push_back({"gain_dB", "out of range"});
+        CHECK(libraryRowLabel(def) == "[!] [DATA] [P] [DUP] AM1143###C:/lib/AM1143.json");
+    }
 }

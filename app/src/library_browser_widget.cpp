@@ -41,13 +41,34 @@ const char *sourceName(DefinitionSource source) {
     return "Unknown";
 }
 
+} // namespace
+
+std::string libraryRowLabel(const ComponentDefinition &def) {
+    std::string label;
+    if (!def.issues.empty())
+        label += "[!] ";
+    if (!def.data_files.empty())
+        label += "[DATA] ";
+    const char *badge = sourceBadge(def.source);
+    if (badge[0] != '\0') {
+        label += badge;
+        label += ' ';
+    }
+    if (def.shadowed)
+        label += "[DUP] ";
+    label += def.part_number;
+    // "###" anchors the selectable's ID to the stable source path, so the
+    // label-prefix badges ([!], scope marker, [DUP]) never change which item
+    // the test engine addresses.
+    label += "###" + def.source_path;
+    return label;
+}
+
 // A part is user-owned when its root is writable: Edit and Delete exist only
 // for Project and Global parts; Team and Built-in are read-only.
 bool isUserOwned(const ComponentDefinition &def) {
     return def.source == DefinitionSource::Project || def.source == DefinitionSource::Global;
 }
-
-} // namespace
 
 LibraryBrowserWidget::LibraryBrowserWidget(ComponentLibrary &library) : m_library(&library) {}
 
@@ -108,27 +129,7 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                     mfg_label += " (" + std::to_string(defs.size()) + ")";
                     if (ImGui::TreeNode(mfg_label.c_str())) {
                         for (auto *def : defs) {
-                            std::string item_label;
-                            if (!def->issues.empty()) {
-                                item_label += "[!] ";
-                            }
-                            if (!def->data_files.empty()) {
-                                item_label += "[DATA] ";
-                            }
-                            const char *badge = sourceBadge(def->source);
-                            if (badge[0] != '\0') {
-                                item_label += badge;
-                                item_label += ' ';
-                            }
-                            if (def->shadowed) {
-                                item_label += "[DUP] ";
-                            }
-                            item_label += def->part_number;
-                            // "###" anchors the selectable's ID to the stable
-                            // source path, so the label-prefix badges ([!],
-                            // scope marker, [DUP]) never change which
-                            // item the test engine addresses.
-                            item_label += "###" + def->source_path;
+                            const std::string item_label = libraryRowLabel(*def);
                             if (ImGui::Selectable(item_label.c_str(), false,
                                                   ImGuiSelectableFlags_AllowOverlap)) {
                                 if (onInsert)
