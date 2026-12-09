@@ -213,7 +213,7 @@ class ProjectSerializer {
         // beforeFailureCleanup gets the temp path before a failed save removes it.
         std::function<void(const std::filesystem::path &)> afterStaleOpen;
         std::function<void(const std::filesystem::path &)> beforeFailureCleanup;
-        // Container (v3) per-file faults: called with the file's id before
+        // Container per-file faults: called with the file's id before
         // each container-internal write — "ownership", "journal", a manifest
         // part id ("document"), a section part id ("receiver_requirements",
         // "rf_budget"), or a graph part id ("graph:<id>") — and true fails

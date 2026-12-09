@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Added
+
+- **Test-flow selection saved with the project** — the Test Flow panel's selected flow is recorded in the project container and restored when the project reopens. The flow file stays a plain JSON file where it was saved: inside the project's folder the project references it by a relative path, outside by an absolute path with a non-portable flag, and the panel shows an amber note when the file sits outside the project (the project is then not relocatable as a unit). A flow file that has moved still restores the selection; the panel states why it could not be loaded.
+
 ## [0.34.5] - 2026-12-09
 
 ### Added
