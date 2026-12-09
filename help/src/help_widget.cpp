@@ -19,6 +19,8 @@ const HelpSection sections[] = {
          "Select a node: left-click on it",
          "Select multiple nodes: Ctrl+click or rubber-band selection",
          "Delete: removes selected nodes and links while the Node Editor has focus",
+         "Rotate a component 90°: select it and press R (or right-click > Rotate 90°) — the "
+         "symbol turns, but connector sides stay unchanged",
          "Undo: Ctrl+Z  Redo: Ctrl+Shift+Z or Ctrl+Y",
          "Align or distribute selected nodes: right-click one of them, then choose Align or "
          "Distribute",

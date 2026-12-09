@@ -335,6 +335,11 @@ void NodeGraphEngine::setNodePinLabels(int node_id, const std::vector<std::strin
     }
 }
 
+int normalizeRotationQuarters(const int quarters) {
+    const int q = quarters % 4;
+    return q < 0 ? q + 4 : q;
+}
+
 void NodeGraphEngine::setNodePartNumber(int node_id, const std::string &part_number) {
     for (auto &node : m_nodes) {
         if (node.node_id == node_id) {
@@ -342,6 +347,16 @@ void NodeGraphEngine::setNodePartNumber(int node_id, const std::string &part_num
             return;
         }
     }
+}
+
+bool NodeGraphEngine::setNodeRotation(int node_id, int quarters) {
+    for (auto &node : m_nodes) {
+        if (node.node_id == node_id) {
+            node.rotation_quarters = normalizeRotationQuarters(quarters);
+            return true;
+        }
+    }
+    return false;
 }
 
 bool NodeGraphEngine::setNodeGuid(int node_id, const std::string &guid) {

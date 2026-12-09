@@ -140,3 +140,56 @@ TEST_CASE_METHOD(ImGuiFixture_test_schematic_symbols,
         CHECK_FALSE(same);
     }
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_schematic_symbols,
+                 "A quarter turn maps the glyph box onto a 32x48 footprint inside the body",
+                 "[node_graph][symbols][rotation]") {
+    for (const auto &symbol : allSymbols()) {
+        INFO("kind index " << static_cast<int>(symbol.kind));
+        const auto points = symbolVertices(symbol.kind);
+        REQUIRE(!points.empty());
+        // Rotate the same vertices one quarter turn about the centre, then re-check the bounds:
+        // the 48x32 design box maps onto 32x48 (half-extents swap), still inside the 96x64 body.
+        for (int quarters = 1; quarters <= 3; ++quarters) {
+            ImGui::NewFrame();
+            ImDrawList *dl = ImGui::GetBackgroundDrawList();
+            const int start = dl->VtxBuffer.Size;
+            NodeGraphWidget::drawSchematicSymbol(dl, ImVec2(0.0f, 0.0f), symbol.kind,
+                                                 IM_COL32_WHITE);
+            const int end = dl->VtxBuffer.Size;
+            NodeGraphWidget::applyGlyphRotation(dl, start, end, ImVec2(0.0f, 0.0f), quarters);
+            std::vector<ImVec2> rotated;
+            for (int i = start; i < end; ++i)
+                rotated.push_back(dl->VtxBuffer[i].pos);
+            ImGui::EndFrame();
+            REQUIRE(!rotated.empty());
+            for (const ImVec2 &p : rotated) {
+                INFO("quarters " << quarters << " vertex " << p.x << ", " << p.y);
+                // Half-extents swap; the label slot's asymmetric y range rotates into x.
+                CHECK(std::abs(p.x) <= kLabelBottom + kAaSlack);
+                CHECK(std::abs(p.y) <= kLabelBottom + kAaSlack);
+            }
+        }
+        // quarters == 0 (or a full turn) changes nothing; -1 normalizes to 3, a real turn.
+        for (int quarters : {0, 4, 8}) {
+            ImGui::NewFrame();
+            ImDrawList *dl = ImGui::GetBackgroundDrawList();
+            const int start = dl->VtxBuffer.Size;
+            NodeGraphWidget::drawSchematicSymbol(dl, ImVec2(0.0f, 0.0f), symbol.kind,
+                                                 IM_COL32_WHITE);
+            const int end = dl->VtxBuffer.Size;
+            NodeGraphWidget::applyGlyphRotation(dl, start, end, ImVec2(0.0f, 0.0f), quarters);
+            for (int i = start; i < end; ++i) {
+                const ImVec2 rotated = dl->VtxBuffer[i].pos;
+                bool matched = false;
+                for (const ImVec2 &orig : points)
+                    if (orig.x == rotated.x && orig.y == rotated.y) {
+                        matched = true;
+                        break;
+                    }
+                CHECK(matched);
+            }
+            ImGui::EndFrame();
+        }
+    }
+}

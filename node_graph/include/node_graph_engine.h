@@ -8,6 +8,9 @@
 #include <unordered_map>
 #include <vector>
 
+// Normalizes a signed quarter-turn count into 0-3 (TRS-90 glyph-only rotation).
+int normalizeRotationQuarters(int quarters);
+
 struct GraphNode {
     int node_id;
     std::vector<int> input_pin_ids;
@@ -22,6 +25,10 @@ struct GraphNode {
     // Per-pin labels for rendering (empty → default "IN"/"OUT")
     std::vector<std::string> input_labels;
     std::vector<std::string> output_labels;
+
+    // Glyph-only rotation in quarter turns (0-3). Pins, wires, and the DSP stay
+    // side-agnostic; only the schematic symbol drawing rotates (TRS-90).
+    int rotation_quarters = 0;
 };
 
 struct GraphLink {
@@ -102,6 +109,10 @@ class NodeGraphEngine {
 
     // Set the library part number for a node (for display in the node graph)
     void setNodePartNumber(int node_id, const std::string &part_number);
+
+    // Set the glyph rotation of a node in quarter turns (normalized to 0-3).
+    // False when the node does not exist.
+    bool setNodeRotation(int node_id, int quarters);
 
     // Set the stable component GUID of a node (TRS-69). False when the node
     // does not exist; the stored value is never validated here (the callers
