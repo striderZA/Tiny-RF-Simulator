@@ -698,6 +698,38 @@ TEST_CASE("antenna RX budget applies receive transfer without reporting EIRP",
     }
 }
 
+TEST_CASE("antenna RX budget applies free-space loss per frequency", "[rf_budget][antenna]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const std::vector<double> frequencies{1.0e9, 2.0e9};
+    const double distance_m = 10.0;
+    const RfBudgetStage rx = idealStage("RX ANT", "antenna",
+                                        {{"role", "RX"},
+                                         {"gain_dBi", 12.0},
+                                         {"feed_loss_dB", 2.0},
+                                         {"path_loss_mode", "Free-space (distance)"},
+                                         {"distance_m", distance_m}});
+    const RfBudgetStageResponse response = evaluator.evaluate(rx, nullptr, frequencies, 0);
+
+    REQUIRE(response.stage_reason == 0);
+    REQUIRE_FALSE(response.is_antenna);
+    REQUIRE(response.gain_dB.size() == 1);
+    const auto cascade =
+        cascadeRfBudgetPath({{&response, 0, 0, frequencies, 0}}, -20.0, "RX mode", reasons);
+    REQUIRE(cascade.size() == 1);
+    REQUIRE_FALSE(cascade[0].is_antenna);
+    constexpr double c_m_per_s = 299792458.0;
+    for (std::size_t i = 0; i < frequencies.size(); ++i) {
+        const double loss_dB =
+            20.0 * std::log10(4.0 * std::numbers::pi * distance_m * frequencies[i] / c_m_per_s);
+        const double expected_gain_dB = 12.0 - 2.0 - loss_dB;
+        CHECK(response.gain_dB[0].values[i] == Approx(expected_gain_dB).margin(kMargin));
+        CHECK(cascade[0].level_dBm.values[i] == Approx(-20.0 + expected_gain_dB).margin(kMargin));
+        CHECK(std::isnan(cascade[0].eirp_dBm.values[i]));
+    }
+}
+
 TEST_CASE("idealized ADC gives flat gain and its internal noise figure", "[rf_budget][adc]") {
     ComponentLibrary library;
     RfBudgetReasonTable reasons;
