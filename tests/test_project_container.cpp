@@ -114,6 +114,13 @@ bool hasErrorLog(const std::string &needle) {
     return false;
 }
 
+bool hasWarnLog(const std::string &needle) {
+    for (const LogEntry &entry : LoggerCore::instance().entries())
+        if (entry.level == Level::Warn && entry.message.find(needle) != std::string::npos)
+            return true;
+    return false;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -727,6 +734,101 @@ void mergeSectionIntoDocument(const fs::path &target, const std::string &key) {
 }
 
 } // namespace
+
+// ---------------------------------------------------------------------------
+// A save detects a part edited behind the app's back: the sha256 the store
+// recorded at load (and updated by each of its own writes) no longer matches
+// the file, so the save warns — naming the part and the Reload Parts from
+// Disk affordance — and overwrites with the open project's version (the
+// default policy, TRS-99 follow-up 8). A plain re-save, a Save As to a fresh
+// folder, and a failed save's own part writes never warn.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "container: a save warns when a part was edited outside the app",
+                 "[container][project]") {
+    TempTree_test_project_container tree("external_edit");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    app.testReceiverRequirements() = containerTestRequirements();
+    app.testMakeDirty();
+    REQUIRE(app.saveProject(target.string()));
+    const auto manifest = readJson(target);
+    const std::string graph_id = manifest["graphs"][0]["id"].get<std::string>();
+    const fs::path graph_part = parts / "graphs" / (graph_id + ".json");
+    const std::string graph_bytes = readText(graph_part);
+    const std::string section_bytes = readText(parts / "receiver_requirements.json");
+    const int components = app.componentCount();
+
+    SECTION("edited graph and section parts are both warned and overwritten") {
+        writeText(graph_part, graph_bytes + "\n");
+        writeText(parts / "receiver_requirements.json", section_bytes + "\n");
+        LoggerCore::instance().clear();
+        REQUIRE(app.saveProject(target.string()));
+        // Overwrite is the default policy: both files hold the app's bytes.
+        CHECK(readText(graph_part) == graph_bytes);
+        CHECK(readText(parts / "receiver_requirements.json") == section_bytes);
+        CHECK(hasWarnLog("part 'graph:" + graph_id + "'"));
+        CHECK(hasWarnLog("part 'receiver_requirements'"));
+        CHECK(hasWarnLog("was edited outside the app"));
+        CHECK(hasWarnLog("Reload Parts from Disk"));
+        RfSimulatorApp loaded;
+        REQUIRE(loaded.loadProject(target.string()));
+        CHECK(loaded.componentCount() == components);
+    }
+
+    SECTION("a plain re-save does not warn") {
+        LoggerCore::instance().clear();
+        REQUIRE(app.saveProject(target.string()));
+        CHECK_FALSE(hasWarnLog("edited outside"));
+    }
+
+    SECTION("Save As to a fresh folder does not warn") {
+        const auto other = tree.file("q.rfsim");
+        LoggerCore::instance().clear();
+        REQUIRE(app.saveProject(other.string()));
+        CHECK_FALSE(hasWarnLog("edited outside"));
+    }
+
+    SECTION("a part deleted on disk is recreated with a warning") {
+        std::error_code ec;
+        fs::remove(parts / "document.json", ec);
+        REQUIRE_FALSE(fs::exists(parts / "document.json", ec));
+        LoggerCore::instance().clear();
+        REQUIRE(app.saveProject(target.string()));
+        REQUIRE(fs::is_regular_file(parts / "document.json", ec));
+        CHECK(hasWarnLog("part 'document'"));
+        CHECK(hasWarnLog("is missing on disk"));
+        RfSimulatorApp loaded;
+        REQUIRE(loaded.loadProject(target.string()));
+        CHECK(loaded.componentCount() == components);
+    }
+
+    SECTION("a failed save does not make the next save claim an external edit") {
+        // The requirements edit rewrites the section part before the graph
+        // write is attempted and fails: recorded shas updated only at
+        // overall success would leave the section's entry stale, so the
+        // retry would claim an external edit that never happened.
+        REQUIRE(app.testCreateComponent("amplifier", 10002) != nullptr);
+        std::string error;
+        REQUIRE(addReceiverRequirementsMode(app.testReceiverRequirements(), "XG", error));
+        app.testMakeDirty();
+        ProjectSerializer::testHooks().failContainerWrite = [](const std::string &id) {
+            return id.rfind("graph:", 0) == 0;
+        };
+        REQUIRE_FALSE(app.saveProject(target.string()));
+        ProjectSerializer::testHooks() = {};
+        LoggerCore::instance().clear();
+        REQUIRE(app.saveProject(target.string()));
+        CHECK_FALSE(hasWarnLog("edited outside"));
+        RfSimulatorApp loaded;
+        REQUIRE(loaded.loadProject(target.string()));
+        CHECK(loaded.componentCount() == components + 1);
+    }
+}
 
 TEST_CASE_METHOD(ImGuiFixture_test_project_container,
                  "section parts reassemble into the document and fail closed",

@@ -2445,6 +2445,7 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         std::string id;
         std::string name;
         std::string bytes;
+        std::string sha;
     };
     std::vector<GraphPart> graph_parts;
     nlohmann::json manifest_graphs = nlohmann::json::array();
@@ -2527,11 +2528,12 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             graph_part.id = records[i].first;
             graph_part.name = names[i];
             graph_part.bytes = part.dump(2);
+            graph_part.sha = simulator::sha256::hex(graph_part.bytes);
             manifest_graphs.push_back({{"id", graph_part.id},
                                        {"name", graph_part.name},
                                        {"file", target.filename().string() + kPartsSuffix + "/" +
                                                     kGraphsDirName + "/" + graph_part.id + ".json"},
-                                       {"sha256", simulator::sha256::hex(graph_part.bytes)}});
+                                       {"sha256", graph_part.sha}});
             graph_parts.push_back(std::move(graph_part));
         }
     }
@@ -2546,6 +2548,7 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     struct SectionPart {
         std::string key;
         std::string bytes;
+        std::string sha;
     };
     std::vector<SectionPart> section_parts;
     for (const auto &spec : kSectionParts) {
@@ -2556,7 +2559,11 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
                                    {"id", spec.key},
                                    {"payload", root[spec.key]}};
         root.erase(spec.key);
-        section_parts.push_back({spec.key, envelope.dump(2)});
+        SectionPart section_part;
+        section_part.key = spec.key;
+        section_part.bytes = envelope.dump(2);
+        section_part.sha = simulator::sha256::hex(section_part.bytes);
+        section_parts.push_back(std::move(section_part));
     }
 
     std::string document_bytes;
@@ -2566,6 +2573,7 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         LOG_ERROR("Could not serialize project %s: %s", path.c_str(), e.what());
         return false;
     }
+    const std::string document_sha = simulator::sha256::hex(document_bytes);
 
     // Test-flow references (TRS-99 follow-up 7): the selection travels in
     // the manifest as flows[] — a reference, never a part, so the flow file
@@ -2637,11 +2645,11 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         manifest["name"] = target.stem().string();
         manifest["document"] = {
             {"file", target.filename().string() + kPartsSuffix + "/" + kDocumentFileName},
-            {"sha256", simulator::sha256::hex(document_bytes)}};
+            {"sha256", document_sha}};
         for (const SectionPart &part : section_parts) {
             manifest[part.key] = {
                 {"file", target.filename().string() + kPartsSuffix + "/" + part.key + ".json"},
-                {"sha256", simulator::sha256::hex(part.bytes)}};
+                {"sha256", part.sha}};
             declared_sections.insert(part.key);
         }
         if (split_graphs) {
@@ -2670,6 +2678,57 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     } catch (const std::exception &e) {
         LOG_ERROR("Could not serialize project %s: %s", path.c_str(), e.what());
         return false;
+    }
+
+    // TRS-99 follow-up 8: a declared part whose bytes on disk no longer match
+    // the digest this store recorded at load or at its own last save was
+    // edited outside the app. Default policy: warn, then overwrite — the
+    // byte-skip below rewrites any part that differs from what this save
+    // writes, and File > Reload Parts from Disk adopts the edit instead. A
+    // part with no recorded digest (added since load, or a first container
+    // save) has no baseline to compare. Detection runs before anything is
+    // written, and only against a sidecar that already exists: a fresh
+    // target has none of our parts to have been edited.
+    if (parts_exist && !m_recorded_shas.empty()) {
+        struct DeclaredPartFile {
+            std::string id;
+            std::string label;
+            fs::path file;
+            const std::string *bytes;
+        };
+        std::vector<DeclaredPartFile> declared_files;
+        declared_files.push_back({kDocumentPartId, std::string("part '") + kDocumentPartId + "'",
+                                  parts_dir / kDocumentFileName, &document_bytes});
+        for (const SectionPart &part : section_parts)
+            declared_files.push_back({part.key, std::string("part '") + part.key + "'",
+                                      parts_dir / (part.key + ".json"), &part.bytes});
+        for (const GraphPart &part : graph_parts)
+            declared_files.push_back({std::string(kGraphPartIdPrefix) + part.id,
+                                      std::string("part '") + kGraphPartIdPrefix + part.id + "'",
+                                      parts_dir / kGraphsDirName / (part.id + ".json"),
+                                      &part.bytes});
+        for (const DeclaredPartFile &entry : declared_files) {
+            const auto recorded = m_recorded_shas.find(entry.id);
+            if (recorded == m_recorded_shas.end())
+                continue;
+            std::ifstream in(entry.file, std::ios::binary);
+            if (!in) {
+                LOG_WARN("%s of %s is missing on disk; this save recreates it", entry.label.c_str(),
+                         path.c_str());
+                continue;
+            }
+            const std::string existing((std::istreambuf_iterator<char>(in)),
+                                       std::istreambuf_iterator<char>());
+            if (existing == *entry.bytes)
+                continue; // already what this save writes
+            const std::string digest = simulator::sha256::hex(existing);
+            if (digest != recorded->second)
+                LOG_WARN("%s of %s was edited outside the app (recorded sha256 %s, file is %s); "
+                         "this save overwrites it with the open project's version — use File > "
+                         "Reload Parts from Disk to adopt the edit instead",
+                         entry.label.c_str(), path.c_str(), recorded->second.c_str(),
+                         digest.c_str());
+        }
     }
 
     // 1. Secure the manifest temp before the sidecar is touched: a blocked
@@ -2784,23 +2843,28 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         return fail_save();
     // Parts whose bytes already match on disk are skipped: a rename or a
     // switch then rewrites only the manifest, and an unchanged re-save
-    // writes no part at all.
+    // writes no part at all. Either outcome (written or byte-identical)
+    // leaves the recorded digest equal to what is now on disk, so a failed
+    // save later in this call cannot make the next save claim an external
+    // edit for a part this one already rewrote.
     if (partNeedsWrite(parts_dir / kDocumentFileName, document_bytes)) {
         if (!writeContainerFile(parts_dir, kDocumentFileName, kDocumentPartId, document_bytes,
                                 created_document))
             return fail_save();
     }
+    m_recorded_shas[kDocumentPartId] = document_sha;
     // Section parts take the same content skip: an unchanged section
     // rewrites nothing, so only the file the edit touched moves on disk.
     for (const SectionPart &part : section_parts) {
         const std::string file = part.key + ".json";
-        if (!partNeedsWrite(parts_dir / file, part.bytes))
-            continue;
-        bool created = false;
-        if (!writeContainerFile(parts_dir, file, part.key, part.bytes, created))
-            return fail_save();
-        if (created)
-            created_section_parts.push_back(part.key);
+        if (partNeedsWrite(parts_dir / file, part.bytes)) {
+            bool created = false;
+            if (!writeContainerFile(parts_dir, file, part.key, part.bytes, created))
+                return fail_save();
+            if (created)
+                created_section_parts.push_back(part.key);
+        }
+        m_recorded_shas[part.key] = part.sha;
     }
     if (!graph_parts.empty()) {
         const fs::path graphs_dir = parts_dir / kGraphsDirName;
@@ -2814,15 +2878,16 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             created_graphs_dir = true;
         }
         for (const GraphPart &part : graph_parts) {
-            if (!partNeedsWrite(graphs_dir / (part.id + ".json"), part.bytes))
-                continue;
-            bool created_part = false;
-            if (!writeContainerFile(graphs_dir, part.id + ".json",
-                                    std::string(kGraphPartIdPrefix) + part.id, part.bytes,
-                                    created_part))
-                return fail_save();
-            if (created_part)
-                created_graph_parts.push_back(part.id);
+            if (partNeedsWrite(graphs_dir / (part.id + ".json"), part.bytes)) {
+                bool created_part = false;
+                if (!writeContainerFile(graphs_dir, part.id + ".json",
+                                        std::string(kGraphPartIdPrefix) + part.id, part.bytes,
+                                        created_part))
+                    return fail_save();
+                if (created_part)
+                    created_graph_parts.push_back(part.id);
+            }
+            m_recorded_shas[std::string(kGraphPartIdPrefix) + part.id] = part.sha;
         }
     }
 
@@ -2930,6 +2995,7 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
     m_staged_project_id.reset();
     m_staged_path.reset();
     m_staged_legacy = false;
+    m_staged_recorded_shas.clear();
     m_flow_reference.reset();
 
     const fs::path target(path);
@@ -3115,6 +3181,7 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
                   path.c_str(), document["sha256"].get<std::string>().c_str(), digest.c_str());
         return structural();
     }
+    m_staged_recorded_shas[kDocumentPartId] = digest;
     auto part_root = parseProjectJsonText(*part_text, "part 'document'");
     if (!part_root)
         return structural(); // the parse failure above already names the part
@@ -3153,6 +3220,7 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
                                                entry["sha256"].get<std::string>());
         if (!envelope)
             return structural(); // the diagnostic above already names the part
+        m_staged_recorded_shas[spec.key] = entry["sha256"].get<std::string>();
         const auto header_error = [&](const std::string &why) -> std::optional<nlohmann::json> {
             LOG_ERROR("%s of %s %s", label.c_str(), path.c_str(), why.c_str());
             return structural();
@@ -3271,6 +3339,8 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
                                                  graphs[i]["sha256"].get<std::string>());
         if (!graph_root)
             return structural(); // the diagnostic above already names the part
+        m_staged_recorded_shas[std::string(kGraphPartIdPrefix) + id] =
+            graphs[i]["sha256"].get<std::string>();
         if (!graph_root->contains("format") || !(*graph_root)["format"].is_string() ||
             (*graph_root)["format"] != kGraphPartFormat) {
             LOG_ERROR("%s of %s does not declare the %s format", part_label.c_str(), path.c_str(),
@@ -3331,6 +3401,7 @@ void ContainerProjectStore::finishLoad(StoreLoadOutcome outcome) {
         m_project_id = m_staged_project_id;
         m_previous_path = m_staged_path;
         m_loaded_legacy = m_staged_legacy;
+        m_recorded_shas = std::move(m_staged_recorded_shas);
         break;
     case StoreLoadOutcome::Reset:
         forgetIdentity();
@@ -3341,13 +3412,19 @@ void ContainerProjectStore::finishLoad(StoreLoadOutcome outcome) {
     m_staged_project_id.reset();
     m_staged_path.reset();
     m_staged_legacy = false;
+    m_staged_recorded_shas.clear();
 }
 
 void ContainerProjectStore::forgetIdentity() {
     m_project_id.reset();
     m_previous_path.reset();
     m_loaded_legacy = false;
+    // New is a different project: its parts are not the ones the recorded
+    // digests describe, so a later save must not claim an external edit
+    // against another project's files.
+    m_recorded_shas.clear();
     m_staged_project_id.reset();
     m_staged_path.reset();
     m_staged_legacy = false;
+    m_staged_recorded_shas.clear();
 }

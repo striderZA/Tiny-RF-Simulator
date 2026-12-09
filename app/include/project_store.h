@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -146,4 +147,13 @@ class ContainerProjectStore : public ProjectStore {
     std::optional<std::string> m_staged_project_id;
     std::optional<std::string> m_staged_path;
     bool m_staged_legacy = false;
+    // Part digests keyed by part id (document, receiver_requirements,
+    // rf_budget, graph:<id>): what this store last read from the manifest or
+    // wrote for each declared part. read() stages the manifest's digests and
+    // finishLoad(Restored) commits them; write() keeps each entry accurate
+    // the moment its part is confirmed on disk (written or byte-identical),
+    // so the next save can tell a part edited outside the app from its own
+    // writes (TRS-99 follow-up 8).
+    std::map<std::string, std::string> m_recorded_shas;
+    std::map<std::string, std::string> m_staged_recorded_shas;
 };
