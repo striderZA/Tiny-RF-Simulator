@@ -364,7 +364,7 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     m_library_browser = std::make_unique<LibraryBrowserWidget>(m_library);
     m_library_browser->onInsert = [this](const ComponentDefinition &def) {
         // One record for the insert. A library part lands at the grid origin; the record carries
-        // that position so a redo puts it back there. A [DUP] row inserts its
+        // that position so a redo puts it back there. A shadowed row inserts its
         // winning copy: precedence decides, as everywhere else.
         const ComponentDefinition &resolved = *m_library.winner(def);
         m_editor_commands.beginEditGroup("Add " + resolved.part_number);

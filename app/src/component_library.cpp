@@ -323,8 +323,8 @@ void ComponentLibrary::insertShadowAware(ComponentDefinition &&def) {
     const std::string wanted_part = normalizedPartNumber(def.part_number);
     // The enum order BuiltIn < Global < Team < Project is the precedence
     // order. Every colliding entry from a strictly lower-precedence source
-    // loses its winner status to the arriving copy (it carries the [DUP]
-    // badge instead); any equal or higher-source match shadows the new
+    // loses its winner status to the arriving copy (it is shadowed instead);
+    // any equal or higher-source match shadows the new
     // entry, the earliest same-source copy staying the winner.
     bool lost = false;
     for (auto &existing : m_definitions) {

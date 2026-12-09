@@ -9,19 +9,52 @@
 
 namespace {
 
-// Short badge shown in the row label for a definition's source root.
+// Single-letter scope marker shown in the row label for a definition's
+// source root. Built-in parts carry no marker; they are the default.
 const char *sourceBadge(DefinitionSource source) {
     switch (source) {
     case DefinitionSource::BuiltIn:
-        return "[Built-in]";
-    case DefinitionSource::Project:
-        return "[Project]";
+        return "";
     case DefinitionSource::Global:
-        return "[Global]";
+        return "[G]";
     case DefinitionSource::Team:
-        return "[Team]";
+        return "[T]";
+    case DefinitionSource::Project:
+        return "[P]";
     }
     return "[?]";
+}
+
+// Full source word for the tooltip's Source line, where the single-letter
+// scope marker alone would be cryptic.
+const char *sourceName(DefinitionSource source) {
+    switch (source) {
+    case DefinitionSource::BuiltIn:
+        return "Built-in";
+    case DefinitionSource::Global:
+        return "Global";
+    case DefinitionSource::Team:
+        return "Team";
+    case DefinitionSource::Project:
+        return "Project";
+    }
+    return "Unknown";
+}
+
+} // namespace
+
+std::string libraryRowLabel(const ComponentDefinition &def) {
+    std::string label;
+    const char *badge = sourceBadge(def.source);
+    if (badge[0] != '\0') {
+        label += badge;
+        label += ' ';
+    }
+    label += def.part_number;
+    // "###" anchors the selectable's ID to the stable source path, so the
+    // label's scope marker never changes which item the test engine addresses.
+    label += "###" + def.source_path;
+    return label;
 }
 
 // A part is user-owned when its root is writable: Edit and Delete exist only
@@ -29,8 +62,6 @@ const char *sourceBadge(DefinitionSource source) {
 bool isUserOwned(const ComponentDefinition &def) {
     return def.source == DefinitionSource::Project || def.source == DefinitionSource::Global;
 }
-
-} // namespace
 
 LibraryBrowserWidget::LibraryBrowserWidget(ComponentLibrary &library) : m_library(&library) {}
 
@@ -91,26 +122,7 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                     mfg_label += " (" + std::to_string(defs.size()) + ")";
                     if (ImGui::TreeNode(mfg_label.c_str())) {
                         for (auto *def : defs) {
-                            std::string item_label;
-                            if (!def->issues.empty()) {
-                                item_label += "[!] ";
-                            }
-                            if (!def->data_files.empty()) {
-                                item_label += "[DATA] ";
-                            }
-                            item_label += sourceBadge(def->source);
-                            item_label += ' ';
-                            if (def->shadowed) {
-                                item_label += "[DUP] ";
-                            }
-                            item_label += def->part_number;
-                            if (!def->description.empty())
-                                item_label += "  " + def->description;
-                            // "###" anchors the selectable's ID to the stable
-                            // source path, so the label-prefix badges ([!],
-                            // [DATA], source badge, [DUP]) never change which
-                            // item the test engine addresses.
-                            item_label += "###" + def->source_path;
+                            const std::string item_label = libraryRowLabel(*def);
                             if (ImGui::Selectable(item_label.c_str(), false,
                                                   ImGuiSelectableFlags_AllowOverlap)) {
                                 if (onInsert)
@@ -121,6 +133,8 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                                 if (!def->manufacturer.empty())
                                     tooltip += "Manufacturer: " + def->manufacturer + "\n";
                                 tooltip += "Type: " + def->type + "\n";
+                                if (!def->description.empty())
+                                    tooltip += "Description: " + def->description + "\n";
                                 if (!def->notes.empty())
                                     tooltip += "Notes: " + def->notes + "\n";
                                 // List data files if present
@@ -144,7 +158,7 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                                     tooltip += "Shadowed by an identical part from a "
                                                "higher-precedence root.\n";
                                 tooltip += "Source: ";
-                                tooltip += sourceBadge(def->source);
+                                tooltip += sourceName(def->source);
                                 tooltip += " - " + def->source_path + "\n";
                                 ImGui::SetTooltip("%s", tooltip.c_str());
                             }

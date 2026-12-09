@@ -59,7 +59,7 @@ const std::vector<TutorialStep> steps = {
      "Refresh reloads definitions from disk so edited parts appear without a restart; a "
      "user-defined part's Edit button reopens it in the same form. A team library root — set in "
      "the Settings panel under View > Preferences > UI Font... — is scanned as shared, read-only "
-     "parts shown with a [Team] tag between the Global and Project roots.",
+     "parts shown with a [T] marker between the Global and Project roots.",
      TutorialTarget::ComponentLibrary},
     {"Swap a Placed Part",
      "Select a library component, open the Part dropdown in the Properties panel, and pick "
