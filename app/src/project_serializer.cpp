@@ -2107,6 +2107,22 @@ constexpr const char *kGraphPartFormat = "rf-simulator-graph";
 constexpr int kGraphPartVersion = 1;
 constexpr const char *kGraphPartIdPrefix = "graph:";
 
+// App-level section parts (TRS-99 follow-up 6): receiver requirements and
+// the RF budget each travel in their own envelope part beside the
+// document. |key| is the document root key, the manifest key, the
+// journal/TestHooks id, and the file stem. The payload nests under
+// "payload" because both sections carry their own top-level "format" key
+// (3 and 1) that a flat header would overwrite.
+struct SectionPartSpec {
+    const char *key;
+    const char *format;
+};
+constexpr SectionPartSpec kSectionParts[] = {
+    {"receiver_requirements", "rf-simulator-receiver-requirements"},
+    {"rf_budget", "rf-simulator-rf-budget"},
+};
+constexpr int kSectionPartVersion = 1;
+
 // The sidecar directory derived from the container path: "X.rfsim.parts".
 fs::path containerPartsDir(const fs::path &container) {
     fs::path parts = container;
@@ -2152,6 +2168,35 @@ std::optional<nlohmann::json> parseProjectJsonText(const std::string &source,
         LOG_ERROR("Invalid %s: %s", what.c_str(), e.what());
         return std::nullopt;
     }
+}
+
+// Reads, digests, and parses a declared part file: the open/cap failure, a
+// sha256 mismatch against |expected_sha|, a parse failure, and non-object
+// content all log with |label| named ("part 'graph:g-…'", ...) and return
+// nullopt so the caller fails closed. Header checks stay with the caller:
+// graph parts are flat, section parts are envelopes.
+std::optional<nlohmann::json> readDeclaredPartObject(const fs::path &part_path,
+                                                     const std::string &label,
+                                                     const std::string &container_path,
+                                                     const std::string &expected_sha) {
+    const auto text = readProjectFileText(part_path, label);
+    if (!text)
+        return std::nullopt; // the open/cap failure above already names the part
+    const std::string digest = simulator::sha256::hex(*text);
+    if (digest != expected_sha) {
+        LOG_ERROR("sha256 mismatch for %s of %s: manifest declares %s, file is %s "
+                  "(interrupted or externally edited)",
+                  label.c_str(), container_path.c_str(), expected_sha.c_str(), digest.c_str());
+        return std::nullopt;
+    }
+    auto parsed = parseProjectJsonText(*text, label);
+    if (!parsed)
+        return std::nullopt; // the parse failure above already names the part
+    if (!parsed->is_object()) {
+        LOG_ERROR("%s of %s is not a JSON object", label.c_str(), container_path.c_str());
+        return std::nullopt;
+    }
+    return parsed;
 }
 
 // The parts directory's ownership marker: only a well-formed
@@ -2886,6 +2931,54 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
         return structural();
     }
 
+    // App-level section parts (TRS-99 follow-up 6). A declared section
+    // travels in its own envelope part and wins over a copy left in the
+    // document (only a hand-edited manifest can produce both); an
+    // undeclared section stays in the document part, which is how a
+    // pre-follow-up-6 container reads. Every failure names the part.
+    for (const auto &spec : kSectionParts) {
+        if (!root->contains(spec.key))
+            continue;
+        const nlohmann::json &entry = (*root)[spec.key];
+        if (!entry.is_object() || !entry.contains("file") || !entry["file"].is_string() ||
+            !entry.contains("sha256") || !entry["sha256"].is_string()) {
+            LOG_ERROR("Container %s has a malformed '%s' entry (string file and sha256 required)",
+                      path.c_str(), spec.key);
+            return structural();
+        }
+        // Exact match against the fixed path the writer produces: this pins
+        // the file name and proves containment in one comparison (no user
+        // input can make the expected string deviate).
+        const std::string relative = entry["file"].get<std::string>();
+        const std::string expected_relative = parts_prefix + spec.key + ".json";
+        if (relative != expected_relative) {
+            LOG_ERROR("Part '%s' of %s declares file '%s', expected '%s'", spec.key, path.c_str(),
+                      relative.c_str(), expected_relative.c_str());
+            return structural();
+        }
+        const std::string label = std::string("part '") + spec.key + "'";
+        auto envelope = readDeclaredPartObject(target.parent_path() / relative, label, path,
+                                               entry["sha256"].get<std::string>());
+        if (!envelope)
+            return structural(); // the diagnostic above already names the part
+        const auto header_error = [&](const std::string &why) -> std::optional<nlohmann::json> {
+            LOG_ERROR("%s of %s %s", label.c_str(), path.c_str(), why.c_str());
+            return structural();
+        };
+        if (!envelope->contains("format") || !(*envelope)["format"].is_string() ||
+            (*envelope)["format"] != spec.format)
+            return header_error(std::string("does not declare the ") + spec.format + " format");
+        if (!envelope->contains("version") || !(*envelope)["version"].is_number_integer() ||
+            (*envelope)["version"].get<int>() != kSectionPartVersion)
+            return header_error("has an unsupported part version");
+        if (!envelope->contains("id") || !(*envelope)["id"].is_string() ||
+            (*envelope)["id"].get<std::string>() != spec.key)
+            return header_error("declares a different section id");
+        if (!envelope->contains("payload") || !(*envelope)["payload"].is_object())
+            return header_error("has no object 'payload'");
+        (*part_root)[spec.key] = (*envelope)["payload"];
+    }
+
     // Graph index (TRS-99 follow-up 5). A manifest without `graphs` is a
     // pre-split container — or an empty collection's save — where the
     // document root is the whole payload and travels as-is; the next save
@@ -2981,24 +3074,10 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
         const std::string id = loaded[i].id;
         const std::string part_label = std::string("part '") + kGraphPartIdPrefix + id + "'";
         const fs::path graph_path = target.parent_path() / graphs[i]["file"].get<std::string>();
-        const auto graph_text = readProjectFileText(graph_path, part_label);
-        if (!graph_text)
-            return structural(); // the open/cap failure above already names the part
-        const std::string digest = simulator::sha256::hex(*graph_text);
-        if (digest != graphs[i]["sha256"].get<std::string>()) {
-            LOG_ERROR("sha256 mismatch for %s of %s: manifest declares %s, file is %s "
-                      "(interrupted or externally edited)",
-                      part_label.c_str(), path.c_str(),
-                      graphs[i]["sha256"].get<std::string>().c_str(), digest.c_str());
-            return structural();
-        }
-        auto graph_root = parseProjectJsonText(*graph_text, part_label);
+        auto graph_root = readDeclaredPartObject(graph_path, part_label, path,
+                                                 graphs[i]["sha256"].get<std::string>());
         if (!graph_root)
-            return structural(); // the parse failure above already names the part
-        if (!graph_root->is_object()) {
-            LOG_ERROR("%s of %s is not a JSON object", part_label.c_str(), path.c_str());
-            return structural();
-        }
+            return structural(); // the diagnostic above already names the part
         if (!graph_root->contains("format") || !(*graph_root)["format"].is_string() ||
             (*graph_root)["format"] != kGraphPartFormat) {
             LOG_ERROR("%s of %s does not declare the %s format", part_label.c_str(), path.c_str(),
