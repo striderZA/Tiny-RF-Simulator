@@ -313,3 +313,125 @@ TEST_CASE("Antenna RX applies explicit path loss per tone and noise bin", "[ante
     antenna.setFeedLoss_dB(1.0);
     REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::ExplicitDb));
     REQUIRE(antenna.setPathLoss_dB(3.0));
+
+    Spectrum in = buildTestSpectrum();
+    in.noise_total_W.assign(3, 1e-12);
+    antenna.node().inputs[0] = &in;
+    antenna.update(0.016);
+
+    const auto &out = antenna.node().outputs[0];
+    REQUIRE_THAT(out.tones[0].power_dBm, WithinAbs(-4.0, 1e-9));
+    REQUIRE_THAT(out.tones[1].power_dBm, WithinAbs(-14.0, 1e-9));
+    REQUIRE_THAT(out.noise_total_W[0], WithinAbs(std::pow(10.0, 6.0 / 10.0) * 1e-12, 1e-24));
+    REQUIRE(out.noise_added_W[0] == 0.0);
+}
+
+TEST_CASE("Antenna RX derives free-space loss per positive tone frequency", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+    REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::FreeSpace));
+    REQUIRE(antenna.setDistance_m(10.0));
+    const double l1 = 20.0 * std::log10(4.0 * std::numbers::pi * 10.0 * 1e9 / 299792458.0);
+    const double l2 = 20.0 * std::log10(4.0 * std::numbers::pi * 10.0 * 2e9 / 299792458.0);
+    REQUIRE_THAT(antenna.pathLoss_dB(1e9), WithinAbs(l1, 1e-12));
+    REQUIRE_THAT(antenna.pathLoss_dB(2e9), WithinAbs(l2, 1e-12));
+
+    Spectrum in = buildTestSpectrum();
+    in.tones = {{1e9, 0.0, 0.0}, {2e9, 0.0, 0.0}};
+    antenna.node().inputs[0] = &in;
+    antenna.update(0.016);
+    REQUIRE_THAT(antenna.node().outputs[0].tones[0].power_dBm, WithinAbs(-l1, 1e-9));
+    REQUIRE_THAT(antenna.node().outputs[0].tones[1].power_dBm, WithinAbs(-l2, 1e-9));
+}
+
+TEST_CASE("Antenna rejects invalid path-loss inputs and silences invalid RX frequencies",
+          "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE_FALSE(antenna.setDistance_m(0.0));
+    REQUIRE_FALSE(antenna.setDistance_m(-1.0));
+    REQUIRE_FALSE(antenna.setDistance_m(std::numeric_limits<double>::quiet_NaN()));
+    REQUIRE_FALSE(antenna.setDistance_m(std::numeric_limits<double>::infinity()));
+    REQUIRE_FALSE(antenna.setPathLoss_dB(-1.0));
+    REQUIRE_FALSE(antenna.setPathLoss_dB(std::numeric_limits<double>::quiet_NaN()));
+    REQUIRE_FALSE(antenna.setPathLoss_dB(std::numeric_limits<double>::infinity()));
+    REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+    REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::FreeSpace));
+    REQUIRE(antenna.setDistance_m(1.0));
+    REQUIRE(std::isinf(antenna.pathLoss_dB(0.0)));
+    REQUIRE(std::isinf(antenna.pathLoss_dB(-1.0)));
+    REQUIRE(std::isinf(antenna.pathLoss_dB(std::numeric_limits<double>::quiet_NaN())));
+    REQUIRE(std::isinf(antenna.pathLoss_dB(std::numeric_limits<double>::infinity())));
+
+    Spectrum in = buildTestSpectrum();
+    in.frequencies[0] = 0.0;
+    in.noise_total_W.assign(3, 1e-12);
+    in.tones = {{0.0, 0.0, 0.0}};
+    antenna.node().inputs[0] = &in;
+    antenna.update(0.016);
+    REQUIRE(antenna.node().outputs[0].tones[0].power_dBm ==
+            -std::numeric_limits<double>::infinity());
+    REQUIRE(antenna.node().outputs[0].noise_total_W[0] == 0.0);
+}
+
+TEST_CASE("Antenna deserialization rejects invalid RX path-loss state", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    antenna.deserialize(
+        {{"role", 1}, {"path_loss_mode", 2}, {"path_loss_dB", -4.0}, {"distance_m", 0.0}});
+    REQUIRE(antenna.role() == AntennaEngine::Role::Rx);
+    REQUIRE(antenna.pathLossMode() == AntennaEngine::PathLossMode::FreeSpace);
+    REQUIRE(antenna.pathLoss_dB() == Catch::Approx(0.0));
+    REQUIRE(antenna.distance_m() == Catch::Approx(1.0));
+    REQUIRE(std::isfinite(antenna.pathLoss_dB(1e9)));
+}
+
+TEST_CASE("Antenna role and path-loss fields round-trip with legacy defaults", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE(antenna.role() == AntennaEngine::Role::Tx);
+    REQUIRE(antenna.pathLossMode() == AntennaEngine::PathLossMode::None);
+    REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+    REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::FreeSpace));
+    REQUIRE(antenna.setDistance_m(25.0));
+
+    AntennaEngine restored(2, graph);
+    restored.deserialize(antenna.serialize());
+    REQUIRE(restored.role() == AntennaEngine::Role::Rx);
+    REQUIRE(restored.pathLossMode() == AntennaEngine::PathLossMode::FreeSpace);
+    REQUIRE(restored.distance_m() == Catch::Approx(25.0));
+
+    AntennaEngine legacy(3, graph);
+    legacy.deserialize({{"gain_dBi", 3.0}});
+    REQUIRE(legacy.role() == AntennaEngine::Role::Tx);
+    REQUIRE(legacy.pathLossMode() == AntennaEngine::PathLossMode::None);
+    REQUIRE(legacy.distance_m() == Catch::Approx(1.0));
+}
+TEST_CASE("Antenna RX defaults to no path loss", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE(antenna.role() == AntennaEngine::Role::Tx);
+    REQUIRE(antenna.pathLossMode() == AntennaEngine::PathLossMode::None);
+    REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+    antenna.setGain_dBi(5.0);
+    Spectrum in = buildTestSpectrum();
+    in.tones = {{1e9, -10.0, 0.0}};
+    antenna.node().inputs[0] = &in;
+    antenna.update(0.016);
+    REQUIRE_THAT(antenna.node().outputs[0].tones[0].power_dBm, WithinAbs(-5.0, 1e-9));
+    REQUIRE(antenna.pathLossMode() == AntennaEngine::PathLossMode::None);
+}
+
+TEST_CASE("Antenna reference distance remains display-only in RX mode", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+    REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::FreeSpace));
+    REQUIRE(antenna.setDistance_m(25.0));
+    const double loss = antenna.pathLoss_dB(1e9);
+    const double gain = antenna.transferGain_dB(1e9);
+    antenna.setReferenceDistance_m(250.0);
+    REQUIRE(antenna.pathLoss_dB(1e9) == Catch::Approx(loss));
+    REQUIRE(antenna.transferGain_dB(1e9) == Catch::Approx(gain));
+}
