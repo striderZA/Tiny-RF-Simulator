@@ -2747,16 +2747,18 @@ void RfSimulatorApp::update_dsp() {
                 if (!std::isnan(p_in)) {
                     std::ostringstream readout;
                     if (rx) {
-                        double received = std::numeric_limits<double>::quiet_NaN();
-                        if (ps.output_index >= 0 &&
-                            static_cast<std::size_t>(ps.output_index) < ps.node->outputs.size()) {
-                            for (const auto &tone : ps.node->outputs[ps.output_index].tones)
-                                if (std::isfinite(tone.power_dBm) &&
-                                    (!std::isfinite(received) || tone.power_dBm > received))
-                                    received = tone.power_dBm;
-                        }
-                        readout << output_label << ": EIRP input " << p_in << " dBm, P_received "
-                                << received << " dBm";
+                        const double frequency_Hz = antenna->strongestToneFrequency_Hz();
+                        const double path_loss = antenna->pathLoss_dB(frequency_Hz);
+                        const double received = antenna->outputTonePower_dBm(frequency_Hz);
+                        readout << output_label << ": EIRP input " << p_in << " dBm, G_eff "
+                                << antenna->effectiveGain_dB() << " dB, L_path ";
+                        if (std::isfinite(path_loss))
+                            readout << path_loss << " dB";
+                        else
+                            readout << "unavailable";
+                        if (std::isfinite(frequency_Hz))
+                            readout << " at " << frequency_Hz << " Hz";
+                        readout << ", P_received at input peak " << received << " dBm";
                     } else {
                         const double s_wm2 = antenna->boresightDensityAtReference();
                         readout << output_label << ": P_in " << p_in << " dBm, EIRP "
