@@ -2098,6 +2098,14 @@ constexpr const char *kOwnershipFileName = "ownership.json";
 constexpr const char *kJournalFileName = "journal.json";
 constexpr const char *kDocumentPartId = "document";
 constexpr const char *kDocumentFileName = "document.json";
+// Per-graph parts (TRS-99 follow-up 5): one file per record under the
+// sidecar's graphs/ directory, named by its stable id. The part id
+// ("graph:<id>") is what the journal, the TestHooks seam, and every
+// diagnostic call the file.
+constexpr const char *kGraphsDirName = "graphs";
+constexpr const char *kGraphPartFormat = "rf-simulator-graph";
+constexpr int kGraphPartVersion = 1;
+constexpr const char *kGraphPartIdPrefix = "graph:";
 
 // The sidecar directory derived from the container path: "X.rfsim.parts".
 fs::path containerPartsDir(const fs::path &container) {
@@ -2348,7 +2356,108 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     }
 
     // Assemble every byte up front: the manifest carries the document's
-    // digest, so nothing may be written before all of it is known.
+    // digest, so nothing may be written before all of it is known. The graph
+    // records split out of the root first: each payload becomes its own part
+    // file and the manifest indexes them in record order by stable id
+    // (TRS-99 follow-up 5). A root without ids — an empty collection's v1
+    // shape — keeps the pre-split layout: the whole root travels in
+    // document.json and the read side loads it through the same path an
+    // older container uses.
+    struct GraphPart {
+        std::string id;
+        std::string name;
+        std::string bytes;
+    };
+    std::vector<GraphPart> graph_parts;
+    nlohmann::json manifest_graphs = nlohmann::json::array();
+    std::string active_graph_id;
+    const bool has_graphs_key = root.contains("graphs");
+    const bool split_graphs =
+        has_graphs_key || (root.contains("graph_id") && root["graph_id"].is_string());
+    if (split_graphs) {
+        std::vector<std::pair<std::string, nlohmann::json>> records; // id, payload
+        std::vector<std::string> names;
+        if (has_graphs_key) {
+            // v2 shape: entries carry id, name, state; active_graph indexes them.
+            if (!root["graphs"].is_array() || root["graphs"].empty()) {
+                LOG_ERROR("Refusing to save %s: 'graphs' must be a non-empty array", path.c_str());
+                return false;
+            }
+            if (!root.contains("active_graph") || !root["active_graph"].is_number_integer()) {
+                LOG_ERROR("Refusing to save %s: 'active_graph' must index the graphs array",
+                          path.c_str());
+                return false;
+            }
+            const int active = root["active_graph"].get<int>();
+            if (active < 0 || static_cast<size_t>(active) >= root["graphs"].size()) {
+                LOG_ERROR("Refusing to save %s: 'active_graph' must index the graphs array",
+                          path.c_str());
+                return false;
+            }
+            std::set<std::string> seen_ids;
+            for (const auto &entry : root["graphs"]) {
+                if (!entry.is_object() || !entry.contains("id") || !entry["id"].is_string() ||
+                    !entry.contains("name") || !entry["name"].is_string() ||
+                    !entry.contains("state") || !entry["state"].is_object()) {
+                    LOG_ERROR("Refusing to save %s: every graphs entry needs a string id, a "
+                              "string name, and an object state",
+                              path.c_str());
+                    return false;
+                }
+                const std::string id = entry["id"].get<std::string>();
+                if (!validGraphId(id)) {
+                    LOG_ERROR("Refusing to save %s: malformed graph id '%s'", path.c_str(),
+                              id.c_str());
+                    return false;
+                }
+                if (!seen_ids.insert(id).second) {
+                    LOG_ERROR("Refusing to save %s: duplicate graph id '%s'", path.c_str(),
+                              id.c_str());
+                    return false;
+                }
+                records.emplace_back(id, entry["state"]);
+                names.push_back(entry["name"].get<std::string>());
+            }
+            active_graph_id = records[static_cast<size_t>(active)].first;
+            root.erase("graphs");
+            root.erase("active_graph");
+        } else {
+            // v1 shape: the single implicit "Main" record — its payload sits
+            // at the top level and its id in graph_id.
+            const std::string id = root["graph_id"].get<std::string>();
+            if (!validGraphId(id)) {
+                LOG_ERROR("Refusing to save %s: malformed graph_id '%s'", path.c_str(), id.c_str());
+                return false;
+            }
+            nlohmann::json payload = nlohmann::json::object();
+            for (const char *key : kGraphStateKeys) {
+                if (root.contains(key))
+                    payload[key] = root[key];
+                root.erase(key);
+            }
+            root.erase("graph_id");
+            records.emplace_back(id, std::move(payload));
+            names.push_back(kDefaultGraphName);
+            active_graph_id = id;
+        }
+        for (size_t i = 0; i < records.size(); ++i) {
+            nlohmann::json part = records[i].second;
+            part["format"] = kGraphPartFormat;
+            part["version"] = kGraphPartVersion;
+            part["id"] = records[i].first;
+            GraphPart graph_part;
+            graph_part.id = records[i].first;
+            graph_part.name = names[i];
+            graph_part.bytes = part.dump(2);
+            manifest_graphs.push_back({{"id", graph_part.id},
+                                       {"name", graph_part.name},
+                                       {"file", target.filename().string() + kPartsSuffix + "/" +
+                                                    kGraphsDirName + "/" + graph_part.id + ".json"},
+                                       {"sha256", simulator::sha256::hex(graph_part.bytes)}});
+            graph_parts.push_back(std::move(graph_part));
+        }
+    }
+
     std::string document_bytes;
     try {
         document_bytes = root.dump(2);
@@ -2371,6 +2480,10 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         manifest["document"] = {
             {"file", target.filename().string() + kPartsSuffix + "/" + kDocumentFileName},
             {"sha256", simulator::sha256::hex(document_bytes)}};
+        if (split_graphs) {
+            manifest["graphs"] = manifest_graphs;
+            manifest["active_graph"] = active_graph_id;
+        }
         nlohmann::json ownership;
         ownership["format"] = kPartsFormat;
         ownership["version"] = kContainerVersion;
@@ -2379,7 +2492,10 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         journal["format"] = kJournalFormat;
         journal["version"] = kContainerVersion;
         journal["project_id"] = project_id;
-        journal["parts"] = nlohmann::json::array({kDocumentPartId});
+        nlohmann::json journal_parts = nlohmann::json::array({kDocumentPartId});
+        for (const GraphPart &part : graph_parts)
+            journal_parts.push_back(std::string(kGraphPartIdPrefix) + part.id);
+        journal["parts"] = std::move(journal_parts);
         manifest_bytes = manifest.dump(2);
         ownership_bytes = ownership.dump(2);
         journal_bytes = journal.dump(2);
@@ -2425,6 +2541,8 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     bool created_ownership = false;
     bool created_document = false;
     bool created_journal = false;
+    bool created_graphs_dir = false;
+    std::vector<std::string> created_graph_parts;
     // Failure cleanup: drop the manifest temp through the identity-bound
     // path (beforeFailureCleanup observer included), remove the torn-save
     // journal, and remove the parts this attempt created. A part this
@@ -2439,6 +2557,10 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         std::error_code cleanup_error;
         if (created_journal)
             fs::remove(parts_dir / kJournalFileName, cleanup_error);
+        for (const std::string &id : created_graph_parts)
+            fs::remove(parts_dir / kGraphsDirName / (id + ".json"), cleanup_error);
+        if (created_graphs_dir)
+            fs::remove(parts_dir / kGraphsDirName, cleanup_error); // succeeds only while empty
         if (created_document)
             fs::remove(parts_dir / kDocumentFileName, cleanup_error);
         if (created_ownership)
@@ -2492,6 +2614,27 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     if (!writeContainerFile(parts_dir, kDocumentFileName, kDocumentPartId, document_bytes,
                             created_document))
         return fail_save();
+    if (!graph_parts.empty()) {
+        const fs::path graphs_dir = parts_dir / kGraphsDirName;
+        if (!fs::is_directory(graphs_dir, ec)) {
+            fs::create_directories(graphs_dir, ec);
+            if (ec) {
+                LOG_ERROR("Could not create graph parts directory %s: %s",
+                          graphs_dir.string().c_str(), ec.message().c_str());
+                return fail_save();
+            }
+            created_graphs_dir = true;
+        }
+        for (const GraphPart &part : graph_parts) {
+            bool created_part = false;
+            if (!writeContainerFile(graphs_dir, part.id + ".json",
+                                    std::string(kGraphPartIdPrefix) + part.id, part.bytes,
+                                    created_part))
+                return fail_save();
+            if (created_part)
+                created_graph_parts.push_back(part.id);
+        }
+    }
 
     // 3. Publish: the manifest rename is the commit point (failRename seam).
     //    Never remove the target before rename: on failure the previous
