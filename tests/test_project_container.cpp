@@ -15,6 +15,8 @@
 #include "implot.h"
 #include "logging_core.h"
 #include "project_file_test_support.h"
+#include "receiver_requirements.h"
+#include "rf_budget.h"
 #include "sha256.h"
 #include "test_temp_paths.h"
 #include <catch2/catch_test_macros.hpp>
@@ -591,6 +593,159 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         manifest.erase("active_graph");
         writeJson(target, manifest);
         check_fail_closed({"carries no graph payload"});
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Section parts (TRS-99 follow-up 6): receiver requirements and the RF
+// budget travel in their own envelope parts under the manifest keys, and
+// read() merges them back into the exact document shape. The fixture
+// reshapes a saved container into that layout (the pre-follow-up-6 writer
+// kept both sections in document.json) and pins the fail-closed matrix with
+// every diagnostic naming the section part.
+// ---------------------------------------------------------------------------
+namespace {
+
+// Gives |target| the follow-up-6 layout for |key|: the section leaves
+// document.json for its own envelope part, the manifest declares
+// {file, sha256}, and the document digest is fixed. No-op once the writer
+// already splits the section out.
+void ensureSectionPart(const fs::path &target, const std::string &key, const char *format) {
+    const fs::path parts = fs::path(target.string() + ".parts");
+    auto manifest = readJson(target);
+    if (manifest.contains(key) && fs::is_regular_file(parts / (key + ".json")))
+        return;
+    auto document = readJson(parts / "document.json");
+    REQUIRE(document.contains(key));
+    nlohmann::json envelope = {
+        {"format", format}, {"version", 1}, {"id", key}, {"payload", document[key]}};
+    writeText(parts / (key + ".json"), envelope.dump(2));
+    document.erase(key);
+    writeText(parts / "document.json", document.dump(2));
+    manifest[key] = {{"file", target.filename().string() + ".parts/" + key + ".json"},
+                     {"sha256", simulator::sha256::hex(readText(parts / (key + ".json")))}};
+    manifest["document"]["sha256"] = simulator::sha256::hex(readText(parts / "document.json"));
+    writeJson(target, manifest);
+}
+
+// A non-empty budget that survives a save/load round trip (one idealized
+// amplifier stage with an output and one mode, like test_rf_budget_project).
+RfBudget containerTestBudget() {
+    RfBudget budget;
+    std::string error;
+    REQUIRE(addRfBudgetStage(budget, "amplifier", error));
+    budget.point_count = 41;
+    budget.outputs = {{"RX", budget.stages[0].name, 0}};
+    budget.modes = {{1, {}}};
+    return budget;
+}
+
+} // namespace
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "section parts reassemble into the document and fail closed",
+                 "[container][project][sections]") {
+    TempTree_test_project_container tree("sections_read");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    ReceiverRequirementsSet req;
+    std::string error;
+    REQUIRE(addReceiverRequirementsMode(req, "HG", error));
+    REQUIRE(addReceiverRequirementsMode(req, "LG", error));
+    req.selected = 1;
+    app.testReceiverRequirements() = req;
+    const RfBudget budget = containerTestBudget();
+    app.testRfBudget() = budget;
+    app.testMakeDirty();
+    REQUIRE(app.saveProject(target.string()));
+    ensureSectionPart(target, "receiver_requirements", "rf-simulator-receiver-requirements");
+    ensureSectionPart(target, "rf_budget", "rf-simulator-rf-budget");
+    const nlohmann::json expected = app.testProjectSerializer().toJson({std::nullopt, false});
+    REQUIRE(fs::is_regular_file(parts / "receiver_requirements.json"));
+    REQUIRE(fs::is_regular_file(parts / "rf_budget.json"));
+
+    const auto check_fail_closed = [&](const std::vector<std::string> &needles) {
+        LoggerCore::instance().clear();
+        REQUIRE_FALSE(app.loadProject(target.string()));
+        // Resetting fail-closed contract (issue #113): empty project, no
+        // save target, modified state — every diagnostic names the part.
+        CHECK(app.componentCount() == 0);
+        CHECK(app.m_current_project_path.empty());
+        CHECK(app.isDirty());
+        for (const std::string &needle : needles)
+            CHECK(hasErrorLog(needle));
+    };
+
+    // The store reassembles the exact document shape, payload verbatim.
+    ContainerProjectStore store;
+    auto root = store.read(target.string());
+    REQUIRE(root);
+    CHECK(root->at("receiver_requirements") == expected.at("receiver_requirements"));
+    CHECK(root->at("rf_budget") == expected.at("rf_budget"));
+    CHECK(root->at("receiver_requirements").at("format") == 3); // the payload's own format
+
+    // A real load restores both sections (the two-mode set intact).
+    RfSimulatorApp loaded;
+    REQUIRE(loaded.loadProject(target.string()));
+    CHECK(loaded.testReceiverRequirements() == req);
+    CHECK(loaded.testRfBudget() == budget);
+
+    SECTION("a missing section part fails closed with the part named") {
+        std::error_code ec;
+        fs::remove(parts / "receiver_requirements.json", ec);
+        check_fail_closed({"part 'receiver_requirements'"});
+    }
+    SECTION("sha256 mismatch on a section part fails closed") {
+        writeText(parts / "receiver_requirements.json",
+                  readText(parts / "receiver_requirements.json") + "\n");
+        check_fail_closed({"sha256 mismatch for part 'receiver_requirements'"});
+    }
+    SECTION("a malformed manifest entry fails closed") {
+        auto manifest = readJson(target);
+        manifest["rf_budget"] = "not an object";
+        writeJson(target, manifest);
+        check_fail_closed({"malformed 'rf_budget' entry"});
+    }
+    SECTION("a section file away from its fixed part path is refused") {
+        auto manifest = readJson(target);
+        manifest["receiver_requirements"]["file"] = "p.rfsim.parts/document.json";
+        writeJson(target, manifest);
+        check_fail_closed({"declares file"});
+    }
+    SECTION("a wrong envelope header fails closed") {
+        const auto original = readJson(target);
+        const auto retamper = [&](const nlohmann::json &part, const std::string &needle) {
+            writeText(parts / "receiver_requirements.json", part.dump(2));
+            auto manifest = original;
+            manifest["receiver_requirements"]["sha256"] =
+                simulator::sha256::hex(readText(parts / "receiver_requirements.json"));
+            writeJson(target, manifest);
+            check_fail_closed({needle});
+        };
+        auto part = readJson(parts / "receiver_requirements.json");
+        auto broken = part;
+        broken["format"] = "rf-simulator-thing";
+        retamper(broken, "does not declare the rf-simulator-receiver-requirements format");
+        broken = part;
+        broken["version"] = 2;
+        retamper(broken, "unsupported part version");
+        broken = part;
+        broken["id"] = "rf_budget";
+        retamper(broken, "declares a different section id");
+    }
+    SECTION("an envelope without an object payload fails closed") {
+        auto part = readJson(parts / "receiver_requirements.json");
+        part["payload"] = nlohmann::json::array();
+        writeText(parts / "receiver_requirements.json", part.dump(2));
+        auto manifest = readJson(target);
+        manifest["receiver_requirements"]["sha256"] =
+            simulator::sha256::hex(readText(parts / "receiver_requirements.json"));
+        writeJson(target, manifest);
+        check_fail_closed({"has no object 'payload'"});
     }
 }
 
