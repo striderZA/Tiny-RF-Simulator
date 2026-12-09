@@ -2100,13 +2100,15 @@ namespace {
 constexpr const char *kContainerFormat = "rf-simulator-project";
 // Container format version. Version 3 is the pre-follow-up-6 schema — the
 // published v0.34.5 writes and reads exactly it; version 4 adds the
-// receiver-requirements and RF-budget section entries. The ladder keeps
-// every published reader honest: a build whose format version is below a
-// file's refuses that file at the gate below before touching anything, so
-// v0.34.5 never loads a section-split container and can never drop its
-// section entries, while this build reads both versions (a version-3
-// container carries its sections inside document.json).
-constexpr int kContainerVersion = 4;
+// receiver-requirements and RF-budget section entries; version 5 adds the
+// test-flow reference list (`flows[]`). The ladder keeps every published
+// reader honest: a build whose format version is below a file's refuses
+// that file at the gate below before touching anything, so v0.34.5 never
+// loads a section-split container and can never drop its section entries,
+// a pre-flows build (version 4) never drops `flows`, while this build
+// reads all three versions (a version-3 container carries its sections
+// inside document.json, a version-4 one has no flows).
+constexpr int kContainerVersion = 5;
 constexpr int kContainerOldestReadableVersion = 3;
 constexpr const char *kPartsFormat = "rf-simulator-parts";
 constexpr const char *kJournalFormat = "rf-simulator-journal";
