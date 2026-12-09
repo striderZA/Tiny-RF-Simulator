@@ -2,12 +2,13 @@
 
 // Support for tests that read a SAVED .rfsim file as the project document.
 // A v3 container stores the manifest at the path and splits the document
-// behind it (app-level sections in "<path>.parts/document.json", one part
-// per graph record under "<path>.parts/graphs/"); a legacy v1/v2 single file
-// is its own document root. readSavedDocument() reassembles either through
-// ContainerProjectStore::read() — the same root the app's load path feeds to
-// fromJson() — so a test asserting document content stays about the
-// document, not the storage layout.
+// behind it (app-level sections in "<path>.parts/document.json", the
+// non-empty receiver-requirements and RF-budget sections in their own
+// envelope parts, one part per graph record under "<path>.parts/graphs/");
+// a legacy v1/v2 single file is its own document root. readSavedDocument()
+// reassembles either through ContainerProjectStore::read() — the same root
+// the app's load path feeds to fromJson() — so a test asserting document
+// content stays about the document, not the storage layout.
 
 #include "project_store.h"
 
