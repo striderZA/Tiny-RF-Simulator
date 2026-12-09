@@ -28,6 +28,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <sstream>
 
 #include <string_view>
@@ -2724,25 +2725,35 @@ void RfSimulatorApp::update_dsp() {
                     break;
                 }
             }
-            // An antenna output's tone powers are EIRPs (isotropic-equivalent): the legend
-            // says so, and the readout line below reports P_in, EIRP, and boresight density
-            // at the antenna's reference distance. The density lives in this readout only,
-            // never in Spectrum bins.
             if (antenna) {
-                label += " - " + std::string(AntennaEngine::kOutputPinLabel);
+                const bool rx = antenna->role() == AntennaEngine::Role::Rx;
+                const std::string_view output_label =
+                    rx ? AntennaEngine::kReceivedOutputPinLabel : AntennaEngine::kOutputPinLabel;
+                label += " - " + std::string(output_label);
                 const double p_in = antenna->portPower_dBm();
                 if (!std::isnan(p_in)) {
-                    const double s_wm2 = antenna->boresightDensityAtReference();
                     std::ostringstream readout;
-                    readout << std::string(AntennaEngine::kOutputPinLabel) << ": P_in " << p_in
-                            << " dBm, EIRP " << antenna->eirp_dBm() << " dBm";
-                    if (std::isfinite(s_wm2))
-                        readout << ", S_boresight(" << antenna->referenceDistance_m() << " m) "
-                                << s_wm2 << " W/m²";
+                    if (rx) {
+                        double received = std::numeric_limits<double>::quiet_NaN();
+                        if (ps.output_index >= 0 &&
+                            static_cast<std::size_t>(ps.output_index) < ps.node->outputs.size()) {
+                            for (const auto &tone : ps.node->outputs[ps.output_index].tones)
+                                if (std::isfinite(tone.power_dBm) &&
+                                    (!std::isfinite(received) || tone.power_dBm > received))
+                                    received = tone.power_dBm;
+                        }
+                        readout << output_label << ": EIRP input " << p_in << " dBm, P_received "
+                                << received << " dBm";
+                    } else {
+                        const double s_wm2 = antenna->boresightDensityAtReference();
+                        readout << output_label << ": P_in " << p_in << " dBm, EIRP "
+                                << antenna->eirp_dBm() << " dBm";
+                        if (std::isfinite(s_wm2))
+                            readout << ", S_boresight(" << antenna->referenceDistance_m() << " m) "
+                                    << s_wm2 << " W/m²";
+                    }
                     antenna_readouts.push_back(readout.str());
                 } else {
-                    // No tone at the port yet: the probe readout line stays off (the widget
-                    // renders only non-empty entries).
                     antenna_readouts.emplace_back();
                 }
             } else {

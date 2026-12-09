@@ -62,6 +62,10 @@ const std::vector<FieldSerializationCase> &fieldSerializationCases() {
         {"digital_step_attenuator", "ref_loss_dB", "ref_loss_dB", 0.8, 0.8},
         {"antenna", "gain_dBi", "gain_dBi", 12.5, 12.5},
         {"antenna", "feed_loss_dB", "feed_loss_dB", 0.75, 0.75},
+        {"antenna", "role", "role", "RX", 1},
+        {"antenna", "path_loss_mode", "path_loss_mode", "Free-space (distance)", 2},
+        {"antenna", "path_loss_dB", "path_loss_dB", 4.5, 4.5},
+        {"antenna", "distance_m", "distance_m", 25.0, 25.0},
         {"antenna", "polarization", "polarization", "RHCP", "RHCP"},
     };
     return cases;
@@ -101,7 +105,10 @@ Json validLibraryParameters(const std::string &type) {
     if (type == "digital_step_attenuator")
         return {{"bit_depth", 6}, {"step_dB", 0.5}, {"ref_loss_dB", 1.4}};
     if (type == "antenna")
-        return {{"gain_dBi", 6.0}, {"feed_loss_dB", 0.5}, {"polarization", "V"}};
+        return {{"gain_dBi", 6.0},     {"feed_loss_dB", 0.5},
+                {"role", "RX"},        {"path_loss_mode", "Explicit dB loss"},
+                {"path_loss_dB", 3.5}, {"distance_m", 12.0},
+                {"polarization", "V"}};
     return Json::object();
 }
 } // namespace

@@ -1,13 +1,6 @@
-// Antenna link policy (common/graph_link_policy.h).
-//
-// TX/RX semantics (TRS-73): the antenna is a one-port transducer. Its input
-// pin accepts the conducted feed from a chain (TX: a generator feeds the
-// antenna); its output pin carries the received/radiated Spectrum and is
-// linkable like any other output, so an RX antenna can feed a receiver chain
-// (amplifier, filter, coax, splitter, ...). graphLinkAllowed() therefore adds
-// no antenna-specific rule: the only standing refusal for an antenna source is
-// the pre-existing ADC-only PFB rule, which the antenna output does not
-// satisfy. The output pin also stays probe- and meter-readable.
+// Antenna role is serialized engine state. RX accepts only generator EIRP at
+// its source input; its received output may feed normal receiver components.
+// TX keeps the historic link behavior, and both outputs remain measurable.
 #include "graph_link_policy.h"
 #include <catch2/catch_test_macros.hpp>
 #include <string_view>
@@ -16,8 +9,9 @@ namespace {
 
 class FakeEngine final : public IComponentEngine {
   public:
-    FakeEngine(std::string_view type, int input_pin, int output_pin)
-        : m_type(type), m_input_pin(input_pin), m_output_pin(output_pin) {}
+    FakeEngine(std::string_view type, int input_pin, int output_pin, int antenna_role = -1)
+        : m_type(type), m_input_pin(input_pin), m_output_pin(output_pin),
+          m_antenna_role(antenna_role) {}
 
     int id() const override { return 0; }
     int graphNodeId() const override { return 0; }
@@ -30,19 +24,20 @@ class FakeEngine final : public IComponentEngine {
     const SignalNode &node() const override { return m_node; }
     void update(double) override {}
     std::string_view type_name() const override { return m_type; }
+    int antennaRole() const override { return m_antenna_role; }
 
   private:
     std::string_view m_type;
     int m_input_pin;
     int m_output_pin;
+    int m_antenna_role;
     SignalNode m_node;
 };
 
-TEST_CASE("graph link policy lets TX and RX links coexist on one antenna node",
+TEST_CASE("role-less antenna-like engines retain generic link policy",
           "[node_graph][link_policy][antenna]") {
-    // Bistatic/full-duplex setup: a generator feeds the antenna's input (TX) while the
-    // antenna's output feeds a receiver chain (RX). The engine is a pure scalar-gain
-    // pass-through, so the policy forbids neither direction.
+    // Only the concrete AntennaEngine exposes a persisted role; this generic fake keeps
+    // the default policy for other component implementations that use the same type key.
     FakeEngine antenna("antenna", 3, 4);
     FakeEngine generator("generator", 0, 1);
     FakeEngine amplifier("amplifier", 5, 6);
@@ -81,15 +76,17 @@ TEST_CASE("graph link policy refuses an antenna output into a PFB",
     CHECK(graphLinkAllowed(&adc, &pfb, 7, 13));
 }
 
-TEST_CASE("graph link policy: other sources into an antenna input behave as normal",
+TEST_CASE("graph policy restricts RX inputs but keeps TX input behavior",
           "[node_graph][link_policy][antenna]") {
-    // The antenna's own input pin is not policed: a generator or chain feeding
-    // it (TX semantics) is an ordinary link the canvas policy governs.
-    FakeEngine antenna("antenna", 3, 4);
-    FakeEngine amplifier("amplifier", 5, 6);
+    FakeEngine rx_antenna("antenna", 3, 4, 1);
+    FakeEngine tx_antenna("antenna", 3, 4, 0);
     FakeEngine generator("generator", 0, 1);
-    CHECK(graphLinkAllowed(&amplifier, &antenna, 6, 3));
-    CHECK(graphLinkAllowed(&generator, &antenna, 1, 3));
+    FakeEngine amplifier("amplifier", 5, 6);
+
+    CHECK(graphLinkAllowed(&generator, &rx_antenna, 1, 3));
+    CHECK_FALSE(graphLinkAllowed(&amplifier, &rx_antenna, 6, 3));
+    CHECK(graphLinkAllowed(&rx_antenna, &amplifier, 4, 5));
+    CHECK(graphLinkAllowed(&amplifier, &tx_antenna, 6, 3));
 }
 
 } // namespace

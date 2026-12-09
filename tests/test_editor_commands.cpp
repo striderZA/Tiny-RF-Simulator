@@ -1166,6 +1166,51 @@ TEST_CASE("Undo a parameter edit restores the serialized state", "[editor_comman
     REQUIRE(f.commands.undo());
     REQUIRE(gainOf(f.runtime, node_id) == 0.0);
 }
+TEST_CASE("RX role change refuses a linked non-generator source", "[editor_commands][antenna]") {
+    CommandFixture f;
+    auto *amplifier = f.commands.createComponent(descriptor("amplifier").create);
+    auto *antenna = f.commands.createComponent(descriptor("antenna").create);
+    REQUIRE(amplifier);
+    REQUIRE(antenna);
+    REQUIRE(f.commands.connect(amplifier->outputPinId(), antenna->inputPinId()).has_value());
+    f.runtime.update(0.0);
+    const std::uint64_t revision = f.commands.revision();
+    nlohmann::ordered_json params = nlohmann::ordered_json::object();
+    params["role"] = "RX";
+
+    const ParamWriteResult refused = f.commands.setComponentParams(antenna->graphNodeId(), params);
+    CHECK(refused.status == ParamWriteStatus::TypeMismatch);
+    CHECK(refused.path == "role");
+    CHECK(refused.expected.find("generator") != std::string::npos);
+    CHECK(antenna->antennaRole() == 0);
+    CHECK(f.commands.revision() == revision);
+    REQUIRE(f.runtime.graph().links().size() == 1);
+    CHECK(antenna->node().inputs[0] == &amplifier->node().outputs[0]);
+}
+
+TEST_CASE("RX role change keeps a generator connection undoable", "[editor_commands][antenna]") {
+    CommandFixture f;
+    auto *generator = f.commands.createComponent(descriptor("generator").create);
+    auto *antenna = f.commands.createComponent(descriptor("antenna").create);
+    REQUIRE(generator);
+    REQUIRE(antenna);
+    REQUIRE(f.commands.connect(generator->outputPinId(), antenna->inputPinId()).has_value());
+
+    nlohmann::ordered_json params = nlohmann::ordered_json::object();
+    params["role"] = 1;
+    REQUIRE(f.commands.setComponentParams(antenna->graphNodeId(), params).status ==
+            ParamWriteStatus::Applied);
+    REQUIRE(antenna->antennaRole() == 1);
+    f.runtime.update(0.0);
+    CHECK(antenna->node().inputs[0] == &generator->node().outputs[0]);
+
+    REQUIRE(f.commands.undo());
+    CHECK(antenna->antennaRole() == 0);
+    REQUIRE(f.commands.redo());
+    CHECK(antenna->antennaRole() == 1);
+    f.runtime.update(0.0);
+    CHECK(antenna->node().inputs[0] == &generator->node().outputs[0]);
+}
 
 TEST_CASE("Undo and redo probe add and remove keep slot order", "[editor_commands][undo]") {
     CommandFixture f;

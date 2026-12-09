@@ -1822,6 +1822,21 @@ TEST_CASE("without an input level an antenna's EIRP is unavailable",
         CHECK(stages[0].eirp_dBm.reasons[i] != 0); // the no-input-level reason
     }
 }
+TEST_CASE("RX antenna budget keeps received level out of the EIRP series",
+          "[rf_budget][cascade][antenna]") {
+    RfBudgetReasonTable reasons;
+    const std::uint16_t linear = reasons.add("Stage 'RX ANT' is linear.");
+    const RfBudgetStageResponse rx =
+        responseOf("RX ANT", flat(2, 5.0), flat(2, 0.0), flat(2, kInf, linear));
+    const auto stages = cascadeRfBudgetPath({{&rx, 0, 0}}, -30.0, "Band 1", reasons);
+    REQUIRE(stages.size() == 1);
+    for (std::size_t i = 0; i < 2; ++i) {
+        CHECK(stages[0].level_dBm.values[i] == Approx(-25.0).margin(kMargin));
+        CHECK_FALSE(stages[0].is_antenna);
+        CHECK(std::isnan(stages[0].eirp_dBm.values[i]));
+        CHECK(stages[0].eirp_dBm.reasons[i] == 0);
+    }
+}
 
 TEST_CASE("a real budget with an antenna stage carries EIRP through the output figures",
           "[rf_budget][antenna]") {
