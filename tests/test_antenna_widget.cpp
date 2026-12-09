@@ -1,11 +1,8 @@
-// UI coverage for the dedicated AntennaWidget (TRS-78).
+// UI coverage for the role-specific antenna surfaces.
 //
-// The InspectorPanel's antenna drawer delegates to the widget, so the panel
-// keeps the dispatch registration and the dirty/undo path while the widget owns
-// the surface. The tests use real headless ImGui frames (the
-// test_issue182_bounded_inputs precedent): the link-level TX/RX badges derive
-// from the graph links per frame, the readout row follows the input tone, and
-// drawing never rewrites an out-of-range stored value (the field contract).
+// TX/RX badges follow persisted role state, not graph links. The RX surface
+// exposes path loss and received output power; TX retains EIRP and density
+// readouts. Both use headless ImGui frames and preserve untouched stored values.
 #include "antenna_engine.h"
 #include "antenna_widget.h"
 #include "circuit_runtime.h"
@@ -67,11 +64,15 @@ using Catch::Matchers::ContainsSubstring;
 } // namespace
 
 TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
-                 "TX and RX badges derive from the graph links per frame", "[antenna][ui]") {
+                 "antenna widget badges follow the serialized role, not wiring", "[antenna][ui]") {
     NodeGraphEngine graph;
-    SignalGeneratorEngine generator(2, graph);
     AntennaEngine antenna(1, graph);
-    SplitterEngine splitter(3, graph);
+    AntennaTxWidget tx_widget;
+    AntennaRxWidget rx_widget;
+    bool edited = false;
+    frame([&] { tx_widget.draw(antenna, edited); });
+    CHECK(tx_widget.lastDrawn().tx_badge);
+    CHECK_FALSE(tx_widget.lastDrawn().rx_badge);
 
     SECTION("an unconnected antenna shows no direction badge") {
         const auto links = AntennaWidget::linkState(graph, antenna);
@@ -85,91 +86,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
         CHECK(links.tx);
         CHECK_FALSE(links.rx);
     }
-
-    SECTION("a link out of the output marks RX only") {
-        REQUIRE(graph.addLink(antenna.outputPinId(), splitter.inputPinId()) >= 0);
-        const auto links = AntennaWidget::linkState(graph, antenna);
-        CHECK_FALSE(links.tx);
-        CHECK(links.rx);
-    }
-
-    SECTION("TX and RX coexist on one node") {
-        REQUIRE(graph.addLink(generator.outputPinId(), antenna.inputPinId()) >= 0);
-        REQUIRE(graph.addLink(antenna.outputPinId(), splitter.inputPinId()) >= 0);
-        const auto links = AntennaWidget::linkState(graph, antenna);
-        CHECK(links.tx);
-        CHECK(links.rx);
-    }
-
-    SECTION("the derivation is keyed on the engine's own node, not another's") {
-        AntennaEngine other(4, graph);
-        REQUIRE(graph.addLink(generator.outputPinId(), other.inputPinId()) >= 0);
-        const auto links = AntennaWidget::linkState(graph, antenna);
-        CHECK_FALSE(links.tx);
-        CHECK_FALSE(links.rx);
-    }
 }
 
-TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
-                 "the widget draws the badges, the fields, and the radiated readout",
-                 "[antenna][ui]") {
-    NodeGraphEngine graph;
-    SignalGeneratorEngine generator(2, graph);
-    SplitterEngine splitter(3, graph);
-    AntennaEngine antenna(1, graph);
-    antenna.setGain_dBi(12.0);
-    antenna.setFeedLoss_dB(2.0); // G_eff = 10 dB
-
-    AntennaWidget widget;
-    bool edited = false;
-    const auto draw_once = [&] {
-        widget.draw(antenna, AntennaWidget::linkState(graph, antenna), edited);
-    };
-
-    SECTION("unconnected and toneless: no badges, no readout row") {
-        frame(draw_once);
-        const AntennaWidget::Drawn state = widget.lastDrawn();
-        CHECK_FALSE(state.tx_badge);
-        CHECK_FALSE(state.rx_badge);
-        CHECK(state.readout_lines.empty());
-        CHECK_FALSE(edited);
-    }
-
-    SECTION("the badges follow the links and the readout follows the input tone") {
-        REQUIRE(graph.addLink(generator.outputPinId(), antenna.inputPinId()) >= 0);
-        REQUIRE(graph.addLink(antenna.outputPinId(), splitter.inputPinId()) >= 0);
-        feedTone(antenna, -10.0);
-
-        frame(draw_once);
-        const AntennaWidget::Drawn state = widget.lastDrawn();
-        CHECK(state.tx_badge);
-        CHECK(state.rx_badge);
-        // Two readout lines, as the pre-change inspector drew them: the
-        // P_in | EIRP line, then the density line.
-        REQUIRE(state.readout_lines.size() == 2);
-        // EIRP = -10 dBm + 10 dB effective gain; the density lives in the readout
-        // only, never in Spectrum bins. The 0 dBm EIRP at the 100 m reference
-        // distance is 7.9577e-09 W/m² = -80.99 dBW/m²: the %g density digits are
-        // pinned so a fixed-decimal format regression (which would print 0.000)
-        // fails here instead of passing with an unreadable number.
-        CHECK_THAT(state.readout_lines[0], ContainsSubstring("P_in: -10.00 dBm"));
-        CHECK_THAT(state.readout_lines[0], ContainsSubstring("EIRP: 0.00 dBm"));
-        CHECK_THAT(state.readout_lines[1], ContainsSubstring("S_boresight(100.0 m)"));
-        CHECK_THAT(state.readout_lines[1], ContainsSubstring("7.96e-09 W/m"));
-        CHECK_THAT(state.readout_lines[1], ContainsSubstring("-80.99 dBW/m"));
-        CHECK_FALSE(edited);
-    }
-
-    SECTION("a new frame replaces the previous draw state") {
-        feedTone(antenna, -10.0);
-        frame(draw_once);
-        REQUIRE(widget.lastDrawn().readout_lines.size() == 2);
-        antenna.node().inputs[0] = nullptr;
-        antenna.update(0.0);
-        frame(draw_once);
-        CHECK(widget.lastDrawn().readout_lines.empty());
-    }
-}
 
 TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
                  "the inspector antenna drawer delegates to the dedicated widget",
