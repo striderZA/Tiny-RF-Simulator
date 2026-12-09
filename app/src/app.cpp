@@ -126,6 +126,26 @@ class EditGroupGuard {
     bool m_closed = false;
 };
 
+// FNV-1a 64 over the normalized project path and the graph name (the same
+// constants projectDataHash uses): an INI key must not carry raw project data
+// — '=' or path separators in a key would corrupt read-back. The "Pan_"
+// prefix leaves room for a later zoom entry in the same [Viewport] section.
+std::string viewportPanKey(const std::string &project_path, const std::string &graph_name) {
+    std::uint64_t hash = 14695981039346656037ULL;
+    const auto feed = [&hash](std::string_view text) {
+        for (const unsigned char byte : text) {
+            hash ^= byte;
+            hash *= 1099511628211ULL;
+        }
+    };
+    feed(std::filesystem::path(project_path).lexically_normal().string());
+    feed("\n");
+    feed(graph_name);
+    char key[32];
+    std::snprintf(key, sizeof(key), "Pan_%016llx", static_cast<unsigned long long>(hash));
+    return key;
+}
+
 } // namespace
 
 RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
@@ -820,6 +840,11 @@ std::string RfSimulatorApp::swapLibraryPart(int graph_node_id,
 void RfSimulatorApp::closeProject() { newProject(); }
 
 void RfSimulatorApp::newProject() {
+    // The outgoing project's viewport is saved under its own key before the
+    // collection resets; the fresh untitled project has no key until it gets a
+    // path through Save As or a load.
+    saveViewportPan();
+    m_viewport_project_path.clear();
     m_power_meter_widget->clearSource();
     m_serializer->reset();
     syncComponentViews();
@@ -851,8 +876,14 @@ bool RfSimulatorApp::switchGraph(const int target) {
         LOG_WARN("Graph switch refused while a test flow run is in progress");
         return false;
     }
+    // The outgoing graph's viewport goes under its own key before the active
+    // record changes; the path member survives the switch (the records still
+    // belong to that project's collection), so restore applies to the target
+    // graph under the same project.
+    saveViewportPan();
     if (!m_serializer->switchGraph(target))
         return false;
+    restoreViewportPan();
 
     // The switch replaced every engine and reused node ids, like New and a
     // project load: undo must not carry records across graphs (a kept history
@@ -892,6 +923,9 @@ bool RfSimulatorApp::switchGraph(const int target) {
 // removal abandons the live work instead of saving it into a record.
 void RfSimulatorApp::afterGraphActivation() {
     m_editor_commands.clearHistory();
+    // The active record changed, so its stored viewport applies (the removed
+    // record's key is gone with it — no outgoing write).
+    restoreViewportPan();
 
     // A stale editor selection can re-target the new graph's same-id node, so
     // the switch clears it (ImNodes quirk inherited from project loads).
@@ -1829,6 +1863,44 @@ void RfSimulatorApp::testResetRecentProjects() {
     m_recent_projects.clear();
 }
 
+std::string RfSimulatorApp::currentViewportPanKey() const {
+    if (m_viewport_project_path.empty())
+        return {};
+    const GraphCollection &collection = m_serializer->graphCollection();
+    // An empty collection is the fresh app's implicit "Main" live graph — the
+    // same name a v1 load gives it; rebuildGitOverlay() derives it the same way.
+    const std::string graph_name =
+        collection.graphs.empty()
+            ? std::string(kDefaultGraphName)
+            : collection.graphs[static_cast<std::size_t>(collection.active)].name;
+    return viewportPanKey(m_viewport_project_path, graph_name);
+}
+
+void RfSimulatorApp::saveViewportPan() {
+    const std::string key = currentViewportPanKey();
+    if (key.empty())
+        return;
+    // From the widget's cache only: on the window-close path src/main.cpp has
+    // already destroyed the ImNodes context by the time the destructor runs.
+    const ImVec2 pan = m_graph_widget->cachedPanning();
+    // The default viewport is never stored: a project the user never panned
+    // adds no entry (absent ≡ default), while a live pan back to (0,0) still
+    // rewrites an existing entry so no stale non-default value survives.
+    if (pan.x == 0.0f && pan.y == 0.0f && !m_state.loadPan(key.c_str()))
+        return;
+    m_state.savePan(key.c_str(), pan.x, pan.y);
+}
+
+void RfSimulatorApp::restoreViewportPan() {
+    const std::string key = currentViewportPanKey();
+    if (key.empty())
+        return;
+    const auto pan = m_state.loadPan(key.c_str());
+    if (!pan)
+        return;
+    m_graph_widget->setPanning(ImVec2(pan->first, pan->second));
+}
+
 bool RfSimulatorApp::saveProject(const std::string &path) {
     // Only a successful write may clear dirty state or adopt the path: a
     // failed save must leave the project dirty on its previous path (issue #77).
@@ -1838,7 +1910,23 @@ bool RfSimulatorApp::saveProject(const std::string &path) {
         return false;
     }
     m_last_saved_data_files = std::move(copied_data_files);
+    // Save As re-keys the viewport: the previous path keeps its entry under the
+    // old key, the adopted path takes the live pan (a same-path Ctrl+S writes
+    // the same key once). The whole collection moves with the file, so every
+    // graph's stored entry migrates — not just the active one's, because
+    // switchGraph clears the save path and forces this Save As.
+    if (m_viewport_project_path != path) {
+        for (const auto &record : m_serializer->graphCollection().graphs) {
+            const auto pan =
+                m_state.loadPan(viewportPanKey(m_viewport_project_path, record.name).c_str());
+            if (pan)
+                m_state.savePan(viewportPanKey(path, record.name).c_str(), pan->first, pan->second);
+        }
+        saveViewportPan();
+    }
     m_current_project_path = path;
+    m_viewport_project_path = path;
+    saveViewportPan();
     m_git_history_widget->setProjectPath(path);
     m_editor_commands.markClean();
     noteRecentProject(path);
@@ -1846,6 +1934,9 @@ bool RfSimulatorApp::saveProject(const std::string &path) {
 }
 
 bool RfSimulatorApp::loadProject(const std::string &path) {
+    // The outgoing project's viewport goes under its own key before the
+    // collection is replaced.
+    saveViewportPan();
     const bool loaded = m_serializer->load(path);
     // Every outcome re-syncs component-bound views: a successful or resetting
     // load replaced the components, and an intact failure leaves them as-is.
@@ -1858,6 +1949,9 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
             // after a failure the empty project is unsaved, not "old.rfsim"
             // (issue #113). A failure that left state intact keeps the path.
             m_current_project_path.clear();
+            // The destroyed project's viewport keying goes with it; the
+            // outgoing pan was already saved at the top of this call.
+            m_viewport_project_path.clear();
             m_git_history_widget->setProjectPath({});
             m_editor_commands.markModified();
             m_editor_commands.clearHistory();
@@ -1882,6 +1976,10 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
     }
     m_power_meter_widget->clearSource();
     m_current_project_path = path;
+    m_viewport_project_path = path;
+    // The loaded collection's active graph now owns the key; a project or
+    // graph with no stored entry keeps the live pan untouched.
+    restoreViewportPan();
     noteRecentProject(path);
     refreshExtensions();
     m_git_history_widget->setProjectPath(path);
@@ -3617,6 +3715,9 @@ void RfSimulatorApp::draw_ui() {
 RfSimulatorApp::~RfSimulatorApp() {
     if (m_agent_server)
         m_agent_server->stop();
+    // From the widget's pan cache, never ImNodes: src/main.cpp destroys the
+    // ImNodes context before this destructor runs.
+    saveViewportPan();
     m_state.saveBool("WindowState", "Log", m_show_log);
     m_state.saveBool("WindowState", "SpectrumAnalyzer", m_show_spectrum);
     m_state.saveBool("WindowState", "NetworkAnalyzer", m_show_na);
@@ -3649,6 +3750,9 @@ RfSimulatorApp::~RfSimulatorApp() {
 }
 
 [[noreturn]] void RfSimulatorApp::exitApplication() {
+    // std::exit skips this class's destructor, so the viewport is persisted
+    // here; the widget-cache read needs no ImNodes context either way.
+    saveViewportPan();
     if (m_agent_server)
         m_agent_server->stop();
     std::exit(0);

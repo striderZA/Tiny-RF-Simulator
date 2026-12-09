@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **S21 Profile component** — a user-defined S21 gain table (frequency points + dB gains) applied through the S-parameter pipeline: linear-magnitude interpolation between points, nearest-edge hold and out-of-band marking outside the table band, no S11/S12/S22 contribution, and the passive noise rule on loss. The Inspector edits the point table and reads the applied gain at each input tone. See [S21 Profile](docs/s21-profile.md).
+
 ### Fixed
 
 - **RF Budget sweep graphs stay on screen with a long stage list** — the sweep's plot height is now reserved before the worst-case table is drawn, so a budget with many stages no longer pushes the gain/NF plots past the panel bottom (where only a sliver of the plot area showed). The worst-case table takes what is left, keeps a header and a few rows visible, and scrolls its extra rows inside itself instead of moving the plots; the two plots sit side by side whenever stacking them would not leave room for a readable table — the default 760 x 800 panel included — so both graphs stay legible at any stage count.

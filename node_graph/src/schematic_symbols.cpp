@@ -178,6 +178,21 @@ static void drawEqualizerSymbol(ImDrawList *dl, ImVec2 c, ImU32 color) {
     dl->AddCircleFilled(ImVec2(c.x + 11.0f, c.y - 5.5f), 2.0f, color);
 }
 
+static void drawS21ProfileSymbol(ImDrawList *dl, ImVec2 c, ImU32 color) {
+    // A curve through three table points inside the box: the user-defined
+    // gain-profile shape. Ends stop short of the edge like the equalizer's.
+    dl->PathClear();
+    dl->PathLineTo(ImVec2(c.x - 22.0f, c.y + 6.0f));
+    dl->PathLineTo(ImVec2(c.x - 4.0f, c.y + 2.0f));
+    dl->PathLineTo(ImVec2(c.x + 10.0f, c.y - 6.0f));
+    dl->PathLineTo(ImVec2(c.x + 22.0f, c.y - 10.0f));
+    dl->PathStroke(color, 0, kStroke);
+    // The three table points it interpolates through.
+    dl->AddCircleFilled(ImVec2(c.x - 22.0f, c.y + 6.0f), 2.0f, color);
+    dl->AddCircleFilled(ImVec2(c.x - 4.0f, c.y + 2.0f), 2.0f, color);
+    dl->AddCircleFilled(ImVec2(c.x + 22.0f, c.y - 10.0f), 2.0f, color);
+}
+
 static void drawAttenuatorSymbol(ImDrawList *dl, ImVec2 c, ImU32 color) {
     // Zigzag resistor-style symbol between two leads, with "ATT" in the label slot.
     const float x0 = c.x - 20.0f;
@@ -311,6 +326,9 @@ void NodeGraphWidget::drawSchematicSymbol(ImDrawList *dl, ImVec2 center, NodeKin
         break;
     case NodeKind::Antenna:
         drawAntennaSymbol(dl, center, color);
+        break;
+    case NodeKind::S21Profile:
+        drawS21ProfileSymbol(dl, center, color);
         break;
     case NodeKind::Combiner:
         drawCombinerSymbol(dl, center, color);

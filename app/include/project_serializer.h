@@ -1,11 +1,13 @@
 #pragma once
 
 #include "graph_record.h"
+#include "project_store.h"
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -25,15 +27,19 @@ struct ProjectJsonOptions {
     bool window_state = true;
 };
 
-// Owns the .rfsim JSON save/load/new logic previously inlined in
-// RfSimulatorApp (issue #51: 1320-line god-object).
-class ProjectSerializer {
+// The logical project document: everything a project file records, held as
+// live app state, and its transformation to and from the JSON root
+// (toJson/fromJson). It performs no file I/O — persistence is a
+// ProjectStore's job (project_store.h), and ProjectSerializer::save()/load()
+// wire the two together. Agent checkpoints consume this same toJson/fromJson
+// pair without any file.
+class ProjectDocument {
   public:
-    ProjectSerializer(CircuitRuntime &runtime, GraphEditorActions &editor_actions,
-                      NodeGraphWidget &graph_widget, PFBViewManager &pfb_views,
-                      ReceiverRequirementsSet &receiver_requirements, RfBudget &rf_budget,
-                      bool &show_log, bool &show_spectrum, bool &show_properties,
-                      bool &show_node_editor, NetworkAnalyzerEngine &na_engine);
+    ProjectDocument(CircuitRuntime &runtime, GraphEditorActions &editor_actions,
+                    NodeGraphWidget &graph_widget, PFBViewManager &pfb_views,
+                    ReceiverRequirementsSet &receiver_requirements, RfBudget &rf_budget,
+                    bool &show_log, bool &show_spectrum, bool &show_properties,
+                    bool &show_node_editor, NetworkAnalyzerEngine &na_engine);
 
     // Build or restore project state without file I/O. Without sparam_root,
     // paths remain verbatim; window_state controls UI-flag writing/restoration.
@@ -41,29 +47,18 @@ class ProjectSerializer {
     bool fromJson(nlohmann::json root, const ProjectJsonOptions &options,
                   const std::string &source_label);
 
-    // False on serialization, data-preservation, or write failure (logged); on
-    // success, copied_data_files receives newly copied project-relative files.
-    bool save(const std::string &path, std::vector<std::string> *copied_data_files = nullptr);
-    bool load(const std::string &path); // false on file/parse/restoration failure (logged)
+    // A load attempt begins with no recorded reset: ProjectSerializer::load()
+    // calls this before it reads, so a store failure cannot report the
+    // previous attempt's outcome, and fromJson() calls it when it starts
+    // restoring.
+    void beginLoadAttempt() { m_last_load_reset = false; }
     // True when the latest restoration reset project state before returning.
     bool lastLoadReset() const { return m_last_load_reset; }
+
     // newProject: links, components, probes, counters. Clears PFB views because
     // it destroys every engine; the app re-syncs component-bound views after
     // reset() and every fromJson() restoration.
     void reset();
-
-    // Test-only fault injection for the save path. Production code never sets
-    // these; an empty function does nothing. Reset all with `testHooks() = {};`.
-    struct TestHooks {
-        std::function<bool()> failWrite;        // true: fail the temp-file write
-        std::function<bool()> failRename;       // true: fail temp-to-target rename
-        std::function<bool()> failStaleRemoval; // true: fail removing a stale <target>.tmp
-        // Observers. afterStaleOpen gets the stale temp path once it is open;
-        // beforeFailureCleanup gets the temp path before a failed save removes it.
-        std::function<void(const std::filesystem::path &)> afterStaleOpen;
-        std::function<void(const std::filesystem::path &)> beforeFailureCleanup;
-    };
-    static TestHooks &testHooks();
 
     // The graph collection the latest fromJson() restored: one implicit "Main"
     // record for a v1 file, or the file's records for a v2 one. Records carry
@@ -145,4 +140,72 @@ class ProjectSerializer {
     bool m_last_load_reset = false;
     bool m_guids_migrated = false;
     GraphCollection m_collection;
+};
+
+// App-facing project persistence: the logical ProjectDocument plus the
+// ProjectStore that keeps it. save() and load() are the assemble/split layer
+// between them; every other call forwards to the document, so app code and
+// tests keep one stable handle.
+//
+// Owns the .rfsim JSON save/load/new logic previously inlined in
+// RfSimulatorApp (issue #51: 1320-line god-object).
+class ProjectSerializer {
+  public:
+    ProjectSerializer(CircuitRuntime &runtime, GraphEditorActions &editor_actions,
+                      NodeGraphWidget &graph_widget, PFBViewManager &pfb_views,
+                      ReceiverRequirementsSet &receiver_requirements, RfBudget &rf_budget,
+                      bool &show_log, bool &show_spectrum, bool &show_properties,
+                      bool &show_node_editor, NetworkAnalyzerEngine &na_engine)
+        : m_document(runtime, editor_actions, graph_widget, pfb_views, receiver_requirements,
+                     rf_budget, show_log, show_spectrum, show_properties, show_node_editor,
+                     na_engine) {}
+
+    nlohmann::json toJson(const ProjectJsonOptions &options) { return m_document.toJson(options); }
+    bool fromJson(nlohmann::json root, const ProjectJsonOptions &options,
+                  const std::string &source_label) {
+        return m_document.fromJson(std::move(root), options, source_label);
+    }
+
+    // False on serialization, data-preservation, or write failure (logged); on
+    // success, copied_data_files receives newly copied project-relative files.
+    // Assembles the root (toJson, the project name, external RF data
+    // packaging) and hands it to the store to serialize and write.
+    bool save(const std::string &path, std::vector<std::string> *copied_data_files = nullptr);
+    // false on file/parse/restoration failure (logged): the store reads and
+    // parses the root, the document restores it.
+    bool load(const std::string &path);
+    // True when the latest restoration reset project state before returning.
+    bool lastLoadReset() const { return m_document.lastLoadReset(); }
+    void reset() { m_document.reset(); }
+
+    // Test-only fault injection for the save path. Production code never sets
+    // these; an empty function does nothing. Reset all with `testHooks() = {};`.
+    struct TestHooks {
+        std::function<bool()> failWrite;        // true: fail the temp-file write
+        std::function<bool()> failRename;       // true: fail temp-to-target rename
+        std::function<bool()> failStaleRemoval; // true: fail removing a stale <target>.tmp
+        // Observers. afterStaleOpen gets the stale temp path once it is open;
+        // beforeFailureCleanup gets the temp path before a failed save removes it.
+        std::function<void(const std::filesystem::path &)> afterStaleOpen;
+        std::function<void(const std::filesystem::path &)> beforeFailureCleanup;
+    };
+    static TestHooks &testHooks();
+
+    const GraphCollection &graphCollection() const { return m_document.graphCollection(); }
+    bool guidsMigrated() const { return m_document.guidsMigrated(); }
+    bool switchGraph(int target) { return m_document.switchGraph(target); }
+    bool addGraph(const std::string &name) { return m_document.addGraph(name); }
+    bool renameGraph(int target, const std::string &name) {
+        return m_document.renameGraph(target, name);
+    }
+    bool duplicateGraph(int target, const std::string &name) {
+        return m_document.duplicateGraph(target, name);
+    }
+    bool removeGraph(int target) { return m_document.removeGraph(target); }
+
+  private:
+    ProjectDocument m_document;
+    // The store save()/load() write through; SingleFileProjectStore is the
+    // only implementation (TRS-99 follow-up 4 adds the container store here).
+    std::unique_ptr<ProjectStore> m_store = std::make_unique<SingleFileProjectStore>();
 };

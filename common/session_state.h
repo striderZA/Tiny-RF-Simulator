@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <limits>
 #include <optional>
@@ -63,6 +65,31 @@ class SessionState {
 
     void saveBool(const char *section, const char *key, bool val) {
         save(section, key, val ? "1" : "0");
+    }
+
+    // [Viewport] section: one "x,y" canvas-pan entry per opaque caller key.
+    // %.9g round-trips a binary32 exactly; a missing or malformed entry reads
+    // as nullopt so the caller leaves the live pan untouched. Persistence is
+    // Windows-only like every other section: off Windows save() no-ops and
+    // load() returns the empty default, so loadPan() always reads nullopt.
+    void savePan(const char *key, float x, float y) {
+        char buffer[64];
+        std::snprintf(buffer, sizeof(buffer), "%.9g,%.9g", static_cast<double>(x),
+                      static_cast<double>(y));
+        save("Viewport", key, buffer);
+    }
+
+    std::optional<std::pair<float, float>> loadPan(const char *key) const {
+        const std::string value = load("Viewport", key, "");
+        if (value.empty())
+            return std::nullopt;
+        float x = 0.0f;
+        float y = 0.0f;
+        if (std::sscanf(value.c_str(), "%f,%f", &x, &y) != 2)
+            return std::nullopt;
+        if (!std::isfinite(x) || !std::isfinite(y))
+            return std::nullopt;
+        return std::pair<float, float>{x, y};
     }
 
     bool fileExists() const {

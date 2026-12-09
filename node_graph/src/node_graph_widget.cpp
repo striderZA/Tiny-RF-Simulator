@@ -20,6 +20,9 @@ NodeGraphWidget::NodeGraphWidget(const NodeGraphEngine &engine, NodeGraphWidgetA
     : m_engine(engine), m_actions(std::move(actions)), m_context(nullptr) {
     m_context = ImNodes::EditorContextCreate();
     ImNodes::EditorContextSet(m_context);
+    // Seed the cache from the fresh context so exit-time saves are correct even
+    // before the first draw.
+    m_cached_panning = ImNodes::EditorContextGetPanning();
 }
 
 NodeGraphWidget::~NodeGraphWidget() { ImNodes::EditorContextFree(m_context); }
@@ -196,6 +199,12 @@ void NodeGraphWidget::setNodeGridPosition(int node_id, ImVec2 grid_position) {
     setNodeEditorSpacePosition(node_id, ImVec2(grid_position.x + pan.x, grid_position.y + pan.y));
 }
 
+void NodeGraphWidget::setPanning(const ImVec2 &pan) {
+    ImNodes::EditorContextSet(m_context);
+    ImNodes::EditorContextResetPanning(pan);
+    m_cached_panning = pan;
+}
+
 void NodeGraphWidget::showNotice(std::string text, double now) {
     m_notice_text = std::move(text);
     m_notice_shown_at = now;
@@ -264,6 +273,11 @@ void NodeGraphWidget::draw(const char *title, bool *p_open) {
         bool editor_hovered = ImNodes::IsEditorHovered();
 
         ImNodes::EndNodeEditor();
+
+        // Mirror the live pan into the cache: the exit-time viewport save reads
+        // it after src/main.cpp may have destroyed the ImNodes context, and the
+        // pan can only change inside the editor scope that just closed.
+        m_cached_panning = ImNodes::EditorContextGetPanning();
 
         // Registrations outlive ImNodes' pool: a removed node stops being drawn, and ImNodes
         // prunes it at EndNodeEditor. Drop those ids so a later position write (undo restoring

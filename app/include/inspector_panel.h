@@ -20,6 +20,7 @@ class SplitterEngine;
 class IdealFilterEngine;
 class AttenuatorEngine;
 class AntennaEngine;
+class S21ProfileEngine;
 class DigitalStepAttenuatorEngine;
 class CombinerEngine;
 class PFBChannelizerEngine;
@@ -82,6 +83,13 @@ class InspectorPanel {
     void setViewToggles(const ViewToggles &t) { m_viewToggles = t; }
     bool m_param_edited = false;
 
+    // S21 Profile pending table: values while a row field is active, keyed by
+    // the engine's id and reset on a commit (setPoints re-sorts) or a row
+    // count change. See drawS21ProfileProperties().
+    int m_s21_pending_id = -1;
+    std::vector<double> m_s21_pending_f;
+    std::vector<double> m_s21_pending_g;
+
     // Called once at startup; wires ComponentTypeRegistry draw_inspector
     // callbacks to this panel's property drawers.
     void registerDrawers(ComponentTypeRegistry &registry);
@@ -110,6 +118,7 @@ class InspectorPanel {
     void drawMixerProperties(MixerEngine &engine, int index);
     void drawSplitterProperties(SplitterEngine &engine, int index);
     void drawAntennaProperties(AntennaEngine &engine, int index);
+    void drawS21ProfileProperties(S21ProfileEngine &engine);
     void drawAdcProperties(AdcEngine &engine, int index);
     void drawGeneratorProperties(SignalGeneratorEngine &engine, int index);
     void drawPFBProperties(PFBChannelizerEngine &engine);

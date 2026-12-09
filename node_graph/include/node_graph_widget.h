@@ -168,6 +168,14 @@ class NodeGraphWidget {
     std::optional<NodeGraphBounds>
     nodeBoundsExcluding(const std::unordered_set<int> &excluded_node_ids) const;
     ImNodesEditorContext *context() { return m_context; }
+    // Last pan this widget observed (refreshed by draw(), written by setPanning()).
+    // Plain data: safe to read after ImNodes::DestroyContext(), which is what the
+    // exit-time viewport save does.
+    ImVec2 cachedPanning() const { return m_cached_panning; }
+    // Restores the persisted viewport: applies the pan through ImNodes on this
+    // widget's own editor context and mirrors it into the cache, so a later
+    // cachedPanning() read never needs a live ImNodes context.
+    void setPanning(const ImVec2 &pan);
     void syncNodesFromEngine();
     void clearPositionCache() {
         m_last_node_editor_positions.clear();
@@ -281,6 +289,7 @@ class NodeGraphWidget {
     const NodeGraphEngine &m_engine;
     NodeGraphWidgetActions m_actions;
     ImNodesEditorContext *m_context;
+    ImVec2 m_cached_panning{0.0f, 0.0f};
 
     // Interaction state tracking
     int m_clicked_pin = -1;

@@ -439,7 +439,7 @@ TEST_CASE("component_types lists every registered type with its ports", "[agent_
     REQUIRE_FALSE(result.is_error);
     CHECK(result.structured.at("epoch") == fixture.api.epoch());
     const auto &types = result.structured.at("types");
-    REQUIRE(types.size() == 15);
+    REQUIRE(types.size() == 16);
     const std::vector<std::string> expected{"amplifier",
                                             "attenuator",
                                             "digital_step_attenuator",
@@ -447,6 +447,7 @@ TEST_CASE("component_types lists every registered type with its ports", "[agent_
                                             "filter",
                                             "mixer",
                                             "equalizer",
+                                            "s21_profile",
                                             "combiner",
                                             "rf_switch_spdt",
                                             "rf_switch_spdt_2to1",

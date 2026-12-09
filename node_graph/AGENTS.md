@@ -89,6 +89,13 @@ interaction, schematic symbols), and `rewireComponentInputs()`.
   headless-safe editor-space cache accessor (`m_last_node_editor_positions`, refreshed for drawn
   nodes each frame); it feeds `nodeBoundsExcluding()`, whose bounds stay editor-space alongside
   the collapsed-block bounds.
+- The widget caches its canvas pan for reads after ImNodes is gone: `draw()` refreshes
+  `m_cached_panning` from `EditorContextGetPanning()` immediately after `EndNodeEditor()` (the
+  only place the pan changes), `setPanning()` applies an incoming pan through
+  `EditorContextResetPanning()` on the widget's own context and mirrors it into the cache, and
+  `cachedPanning()` reads the plain member. The app's exit-time viewport save reads only that
+  cache: `src/main.cpp` destroys the ImNodes context before `~RfSimulatorApp()`, and
+  `exitApplication()` skips the destructor with `std::exit(0)`.
 - `NodeGraphWidgetActions` is the widget's command boundary for link/component/probe/group/selection/layout edits. It carries `beginEditGroup`/`endEditGroup`, so a multi-item canvas delete (nodes and links together) opens one undo record and closes it with a label naming the count or the removed node. `onNodeMoved` and `onNodeHover` remain app callbacks for notification/tooltip data; no widget path mutates the graph or editor records directly.
 - **Align and distribute:** `node_layout` computes new editor-space positions from sizes the widget measured and never touches ImNodes. The widget sends every selected node in one `NodeGraphWidgetActions::moveNodes` call, so `EditorCommands::moveNodes()` sees the whole selection. A collapsed block, or a member of a collapsed group, in the selection is refused before anything moves; the refusal text shows in a modal. Align uses the selection's bounding box; distribute keeps the outer two nodes fixed and spaces the rest with equal edge gaps. The right-clicked node must be in the selection for the Align and Distribute entries to be enabled.
 - **Stale selection entries:** ImNodes keeps a selection entry after its node leaves the pool (a node hidden by a collapse, or removed), reading back as an invalid id, and reuses the freed slot later. `NodeGraphWidget::liveSelection()` drops every entry that is not a live component node or a collapsed block, so layout and the Align/Distribute count never see them. The widget records the collapsed subcircuits that had a selected member at the start of each draw (`rememberCollapsedSelection()`), so a refusal can still name the subcircuit after ImNodes has pruned its members. A stale entry alone does not refuse: an expanded block's entry is ignored.

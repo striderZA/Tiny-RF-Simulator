@@ -21,6 +21,7 @@ set(TEST_SOURCES
     test_amplifier_sparam.cpp
     test_ideal_filter_sparam.cpp
     test_equalizer.cpp
+    test_s21_profile.cpp
     test_nonlinear_p1db.cpp
     test_amplifier_p1db.cpp
     test_layout_manager.cpp
@@ -46,6 +47,7 @@ set(TEST_ENGINE_LIBS
     simulator::node_graph_engine
     simulator::coax_cable_engine
     simulator::equalizer_engine
+    simulator::s21_profile_engine
     simulator::attenuator_engine
     simulator::combiner_engine
     simulator::pfb_channelizer_engine
@@ -355,6 +357,7 @@ add_executable(test_git_status_hanging_git test_git_status_hanging_git.cpp)
 add_standalone_test(test_project
     SOURCES test_issue113_project_load.cpp
             test_recent_files_close_project.cpp
+            test_viewport_persistence.cpp
             test_project_json.cpp
             test_issue48_json_loader.cpp
             test_issue77_save_failure.cpp
@@ -465,6 +468,11 @@ set_tests_properties(test_editor_app PROPERTIES RUN_SERIAL TRUE)
 # headless ImGui frames.
 add_standalone_test(test_antenna_widget
     SOURCES test_antenna_widget.cpp
+    LIBS simulator::app simulator::core
+)
+
+add_standalone_test(test_s21_profile_widget
+    SOURCES test_s21_profile_widget.cpp
     LIBS simulator::app simulator::core
 )
 

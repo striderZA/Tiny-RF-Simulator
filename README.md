@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/485a0066-385e-4c6b-bf4e-6d2ae6bc48cf
 
 ## ✨ Features
 
-- 🔧 **14 component types** — Amplifiers, attenuators, digital step attenuators, equalizers, mixers, filters, splitters, combiners, RF switches (1:2 and 2:1), coax cable, RF ADC, signal generator, and PFB channelizer
+- 🔧 **15 component types** — Amplifiers, attenuators, digital step attenuators, equalizers, S21 profiles, mixers, filters, splitters, combiners, RF switches (1:2 and 2:1), coax cable, RF ADC, signal generator, and PFB channelizer
 - 📊 **Real-time spectrum display** — probe any node in the signal chain with ImPlot
 - 📐 **S-parameter support** — Touchstone file import for accurate component modeling
 - 🧮 **DSP pipeline** — Polyphase filter bank channelizer, noise PSD analysis

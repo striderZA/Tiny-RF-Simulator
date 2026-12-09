@@ -8,6 +8,12 @@
 class SParameterData {
   public:
     bool load(const std::string &filepath);
+    // Installs an in-memory 2-port response without a file: S21 = the given
+    // linear gains at the given frequencies, S11/S12/S22 = 0. Frequencies must
+    // be finite and as many as the gains. Interpolation and out-of-band rules
+    // are the file path's (linear magnitude between points, edge-held outside).
+    bool installGainProfile(const std::vector<double> &freqs_Hz,
+                            const std::vector<double> &gains_linear);
     bool loaded() const { return !m_freqs.empty(); }
 
     int numPorts() const { return m_num_ports; }
