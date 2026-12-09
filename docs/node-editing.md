@@ -67,4 +67,4 @@ A project can hold several graphs — named records, each with its own circuit. 
 
 The bar sits inside the Node Editor window, above the canvas: it is visible whenever the Node Editor is visible, and panning the canvas does not move it.
 
-The canvas pan (viewport) is remembered per graph in the session state and restored with the project: reopening a project puts each graph's canvas where you left it. A pan at the default position is not stored, and **Save As** carries every graph's viewport along.
+On Windows, the canvas pan (viewport) is remembered per graph in session state and restored with the project: reopening a project puts each graph's canvas where you left it. On other platforms it is not persisted. A pan at the default position is not stored, and **Save As** carries every graph's viewport along.

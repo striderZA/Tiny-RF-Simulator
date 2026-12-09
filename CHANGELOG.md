@@ -4,7 +4,7 @@
 
 - **S21 Profile component** — a user-defined S21 gain table (frequency points + dB gains) applied through the S-parameter pipeline: linear-magnitude interpolation between points, nearest-edge hold and out-of-band marking outside the table band, no S11/S12/S22 contribution, and the passive noise rule on loss. The Inspector edits the point table and reads the applied gain at each input tone. See [S21 Profile](docs/s21-profile.md).
 - **90-degree component rotation** — select components and press **R**, or right-click and choose **Rotate 90°** (also on the **Edit** menu), to turn the schematic symbols a quarter turn. Only the symbol turns: the connector sides, the wiring, the topology, and the signal path stay unchanged. The rotation is one undo step, is carried by duplicate, and is saved with the project as an optional `rot` key. See [Node editing](docs/node-editing.md).
-- **Node-graph viewport persistence** — the Node Editor's canvas pan is saved per project and per graph in the session state and restored when the project or graph comes back, so reopening the design puts the canvas where you left it. A viewport at the default position is not stored, and **Save As** carries every graph's viewport.
+- **Node-graph viewport persistence** — on Windows, the Node Editor's canvas pan is saved per project and per graph in session state and restored when the project or graph comes back; on other platforms it is not persisted. A viewport at the default position is not stored, and **Save As** carries every graph's viewport.
 
 ### Fixed
 
