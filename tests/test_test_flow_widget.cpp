@@ -2353,3 +2353,26 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     // checkpoint built from the same toJson() — carries no flows key.
     CHECK_FALSE(app2.testProjectSerializer().toJson({std::nullopt, false}).contains("flows"));
 }
+
+// ---------------------------------------------------------------------------
+TEST_CASE("TestFlowWidget: flowPortabilityNote names an outside flow and stays silent inside",
+          "[test_flow][widget]") {
+    ScopedTempDir_test_test_flow_widget tree("portability");
+    ScopedTempDir_test_test_flow_widget outside("portability_out");
+    const std::string project = tree.file("p.rfsim").string();
+    const std::string inside_flow = (tree.file("flows") / "sweep.json").string();
+    const std::string outside_flow = outside.file("sweep.json").string();
+
+    // Nothing to judge without both paths.
+    CHECK(flowPortabilityNote("", outside_flow).empty());
+    CHECK(flowPortabilityNote(project, "").empty());
+
+    // Inside the project folder: no note.
+    CHECK(flowPortabilityNote(project, inside_flow).empty());
+
+    // Outside: the note names the file and the relocatability consequence.
+    const std::string note = flowPortabilityNote(project, outside_flow);
+    CHECK_FALSE(note.empty());
+    CHECK(note.find(outside_flow) != std::string::npos);
+    CHECK(note.find("not relocatable") != std::string::npos);
+}

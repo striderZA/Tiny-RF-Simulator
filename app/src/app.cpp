@@ -3690,7 +3690,8 @@ void RfSimulatorApp::draw_ui() {
     if (utility_views_visible && m_show_test_flow) {
         m_test_flow_widget->draw(
             "Test Flow", &m_show_test_flow, [this]() { openTestFlowDialog(); },
-            [this]() { exportTestFlowDialog(); }, [this]() { saveTestFlowDialog(); });
+            [this]() { exportTestFlowDialog(); }, [this]() { saveTestFlowDialog(); },
+            flowPortabilityNote(m_current_project_path, m_test_flow_widget->selectedPath()));
     }
 
     if (utility_views_visible && m_show_agent) {

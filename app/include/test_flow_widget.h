@@ -87,9 +87,12 @@ class TestFlowWidget {
     // lambdas pass a chosen path to loadFlow()/exportResult()/saveFlow()
     // themselves. `save_dialog` may be empty (the button then does nothing), which
     // keeps a caller that only wants to run flows from having to supply it.
+    // `portability_note` is drawn in amber under the selection line when
+    // non-empty; the app computes it per frame with flowPortabilityNote().
     void draw(const char *title, bool *open, const std::function<void()> &open_dialog,
               const std::function<void()> &export_dialog,
-              const std::function<void()> &save_dialog = {});
+              const std::function<void()> &save_dialog = {},
+              const std::string &portability_note = {});
 
     const std::string &selectedPath() const { return m_selected_path; }
     const FlowLoadResult &loadState() const { return m_load_state; }
@@ -459,3 +462,10 @@ class TestFlowWidget {
 
     ButtonRects m_button_rects;
 };
+
+// The amber portability note the panel draws under the selection (TRS-99
+// follow-up 7): empty while the selected flow file lies inside the
+// project's folder, or while either path is unavailable; otherwise one
+// sentence naming the flow file and saying the project is not relocatable
+// as a unit. project_path is the project file (the .rfsim), not its folder.
+std::string flowPortabilityNote(const std::string &project_path, const std::string &flow_path);
