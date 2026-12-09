@@ -830,6 +830,156 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     }
 }
 
+// ---------------------------------------------------------------------------
+// Reload (TRS-99 follow-up 8): readForReload re-reads the container's parts
+// and ADOPTS bytes that no longer match the manifest digest — that mismatch
+// is the external edit being reloaded — while a part that is missing, torn,
+// or holds a payload validateRecordForSwitch refuses leaves the live project
+// untouched with no reset (unlike project_load, which fails closed).
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "reload adopts parts edited outside the app and refuses bad ones",
+                 "[container][project]") {
+    TempTree_test_project_container tree("reload");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    REQUIRE(app.testCreateComponent("amplifier", 10002) != nullptr);
+    REQUIRE(app.testProjectSerializer().addGraph("Spare") == true);
+    REQUIRE(app.saveProject(target.string()));
+    ProjectSerializer &serializer = app.testProjectSerializer();
+    const auto manifest = readJson(target);
+    const std::string active_id = manifest["active_graph"].get<std::string>();
+    const std::string spare_id = manifest["graphs"][1]["id"].get<std::string>();
+    const auto part_file = [&](const std::string &id) { return parts / "graphs" / (id + ".json"); };
+    const int components = app.componentCount();
+
+    const auto amplifier_gain = [&]() {
+        const auto amplifiers = app.testComponents().byType<AmplifierEngine>();
+        REQUIRE_FALSE(amplifiers.empty());
+        return amplifiers.front()->serialize().at("gain_dB").get<double>();
+    };
+    const double original_gain = amplifier_gain();
+
+    SECTION("an edited graph part is adopted") {
+        auto part = readJson(part_file(active_id));
+        part["components"][1]["params"]["gain_dB"] = 42.5;
+        writeJson(part_file(active_id), part);
+        REQUIRE(serializer.reload(target.string()));
+        CHECK(amplifier_gain() == 42.5);
+        CHECK(app.componentCount() == components);
+    }
+
+    SECTION("a payload that fails validateRecordForSwitch refuses the reload and keeps the live "
+            "circuit") {
+        auto part = readJson(part_file(active_id));
+        part["graph_state"]["next_component_id"] = -1;
+        writeJson(part_file(active_id), part);
+        LoggerCore::instance().clear();
+        REQUIRE_FALSE(serializer.reload(target.string()));
+        CHECK_FALSE(serializer.lastLoadReset());
+        CHECK(app.componentCount() == components);
+        CHECK(amplifier_gain() == original_gain);
+        CHECK(hasErrorLog("part 'graph:" + active_id + "'"));
+        CHECK(hasErrorLog("next_component_id"));
+        // The corrupt file is still on disk: project_load must fail closed
+        // on it (acceptance 1), naming the same part.
+        RfSimulatorApp loaded;
+        REQUIRE_FALSE(loaded.loadProject(target.string()));
+        CHECK(loaded.componentCount() == 0);
+        CHECK(hasErrorLog("part 'graph:" + active_id + "'"));
+    }
+
+    SECTION("a bad inactive record refuses the reload too") {
+        auto part = readJson(part_file(spare_id));
+        part["graph_state"]["next_component_id"] = -1;
+        writeJson(part_file(spare_id), part);
+        LoggerCore::instance().clear();
+        REQUIRE_FALSE(serializer.reload(target.string()));
+        CHECK_FALSE(serializer.lastLoadReset());
+        CHECK(app.componentCount() == components);
+        CHECK(amplifier_gain() == original_gain);
+        CHECK(hasErrorLog("part 'graph:" + spare_id + "'"));
+    }
+
+    SECTION("a missing declared part refuses the reload without a reset") {
+        std::error_code ec;
+        fs::remove(parts / "document.json", ec);
+        REQUIRE_FALSE(fs::exists(parts / "document.json", ec));
+        REQUIRE_FALSE(serializer.reload(target.string()));
+        CHECK_FALSE(serializer.lastLoadReset());
+        CHECK(app.componentCount() == components);
+        CHECK(amplifier_gain() == original_gain);
+        CHECK(hasErrorLog("part 'document'"));
+    }
+
+    SECTION("a clean re-read is a no-op adoption") {
+        REQUIRE(serializer.reload(target.string()));
+        CHECK(app.componentCount() == components);
+        CHECK(amplifier_gain() == original_gain);
+    }
+
+    SECTION("reload resolves data-file paths like a load") {
+        const fs::path s2p = tree.file("model.s2p");
+        writeText(s2p, "# GHZ S MA R 50\n"
+                       "1.0 0.5 -10 0.1 5 0.05 2 0.05 -15\n"
+                       "2.0 0.4 -20 0.1 10 0.04 3 0.04 -25\n");
+        auto *amplifier = app.testComponents().byType<AmplifierEngine>().front();
+        amplifier->deserialize({{"sparam_mode", true}, {"sparam_filepath", s2p.string()}});
+        app.testMakeDirty();
+        REQUIRE(app.saveProject(target.string()));
+        const std::string before = app.testComponents()
+                                       .byType<AmplifierEngine>()
+                                       .front()
+                                       ->serialize()
+                                       .at("sparam_filepath")
+                                       .get<std::string>();
+        REQUIRE(before == fs::weakly_canonical(s2p).string());
+        // An adopted edit (the bytes differ from the manifest digest) must
+        // still resolve relative paths: reload applies with the project dir.
+        std::ofstream out(part_file(active_id), std::ios::app);
+        out << "\n";
+        out.close();
+        REQUIRE(serializer.reload(target.string()));
+        CHECK(app.testComponents()
+                  .byType<AmplifierEngine>()
+                  .front()
+                  ->serialize()
+                  .at("sparam_filepath")
+                  .get<std::string>() == before);
+    }
+
+    SECTION("a legacy single-file project reloads too") {
+        const fs::path legacy = tree.file("legacy.rfsim");
+        {
+            RfSimulatorApp seed;
+            seed.newProject();
+            REQUIRE(seed.testCreateComponent("generator", 10001) != nullptr);
+            REQUIRE(seed.testCreateComponent("amplifier", 10002) != nullptr);
+            // A second record makes toJson() write the v2 graphs shape, which
+            // the mutation below targets.
+            REQUIRE(seed.testProjectSerializer().addGraph("Extra"));
+            writeText(legacy, seed.testProjectSerializer().toJson({tree.dir, true}).dump(2));
+        }
+        RfSimulatorApp legacy_app;
+        REQUIRE(legacy_app.loadProject(legacy.string()));
+        auto root = readJson(legacy);
+        REQUIRE(root.contains("graphs"));
+        root["graphs"][0]["state"]["components"][1]["params"]["gain_dB"] = 77.5;
+        writeJson(legacy, root);
+        REQUIRE(legacy_app.testProjectSerializer().reload(legacy.string()));
+        CHECK(legacy_app.testComponents()
+                  .byType<AmplifierEngine>()
+                  .front()
+                  ->serialize()
+                  .at("gain_dB")
+                  .get<double>() == 77.5);
+    }
+}
+
 TEST_CASE_METHOD(ImGuiFixture_test_project_container,
                  "section parts reassemble into the document and fail closed",
                  "[container][project][sections]") {
