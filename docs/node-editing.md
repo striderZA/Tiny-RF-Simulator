@@ -21,6 +21,8 @@ Click an output pin, drag to an input pin, and release to create a link. Each in
 
 **Delete** removes the selected links first, then the selected nodes, as one undo step. It acts only while the Node Editor has focus, so it never fires while you are typing in a field.
 
+**Rotate 90°** turns the selected components' schematic symbols a quarter turn: press **R** with a selection, or right-click a selected node and choose **Rotate 90°**. The symbol turns about its body centre; the connector sides, the wiring, and the signal path stay unchanged. Each rotation is one undo step and is saved with the project.
+
 ## Probe
 
 **Ctrl+click** an output pin to show that node's signal in the [Spectrum Analyzer](spectrum-analyzer.md); **Ctrl+click** a node body probes its first output. **Shift+click** a probed pin removes the probe.
@@ -64,3 +66,5 @@ A project can hold several graphs — named records, each with its own circuit. 
 - **Add** appends an empty graph with the name typed in the field beside it; **Duplicate** copies the active graph under a unique name; **Rename** and **Delete** act on the active graph, and Delete always asks first, because deleting the active graph discards its live work.
 
 The bar sits inside the Node Editor window, above the canvas: it is visible whenever the Node Editor is visible, and panning the canvas does not move it.
+
+The canvas pan (viewport) is remembered per graph in the session state and restored with the project: reopening a project puts each graph's canvas where you left it. A pan at the default position is not stored, and **Save As** carries every graph's viewport along.

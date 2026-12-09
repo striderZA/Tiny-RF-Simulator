@@ -22,7 +22,7 @@ One undo step each:
 - parameter edits — an inspector edit records once, when you release the control;
 - adding and removing probes;
 - creating, removing, renaming, expanding, and collapsing groups;
-- node layout: moves, align, distribute, and snap;
+- node layout: moves, align, distribute, snap, and rotate;
 - swapping a placed [library part](component-library.md);
 - [receiver requirements](receiver-requirements.md) and [RF budget](rf-budget.md) edits;
 - [network analyzer](network-analyzer.md) point and sweep settings;
