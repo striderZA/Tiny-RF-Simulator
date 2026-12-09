@@ -15,6 +15,13 @@ constexpr const char *kDefaultGraphName = "Main";
 struct GraphRecord {
     std::string name;
     nlohmann::json state = nlohmann::json::object();
+    // Stable record identity (TRS-99 follow-up 5): "g-" + 8 lowercase hex,
+    // minted by the serializer when a record is created or loaded and never
+    // changed by a rename. The container manifest indexes records by id and
+    // active_graph names the active record's id; the id travels in the
+    // document as graph_id (v1 shape) or graphs[i].id (v2 shape). Kept last
+    // so the existing {name, state} aggregate initializers still compile.
+    std::string id;
     bool operator==(const GraphRecord &) const = default;
 };
 

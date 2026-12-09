@@ -19,6 +19,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 using nlohmann::json;
 
@@ -1031,4 +1032,84 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
     std::filesystem::remove(path);
     std::filesystem::remove(migrated_path);
     std::filesystem::remove(again_path);
+}
+
+// --- Graph ids (TRS-99 follow-up 5) ----------------------------------------
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "graph ids are stable across a v2 document round trip", "[project_json]") {
+    RfSimulatorApp app;
+    app.newProject(); // seeds the default "Main" record (a fresh app's collection is empty)
+    REQUIRE(app.testProjectSerializer().addGraph("Spare"));
+    const json first = app.testProjectSerializer().toJson({std::nullopt, false});
+    REQUIRE(first.contains("graphs"));
+    const auto id_ok = [](const std::string &id) {
+        return id.size() == 10 && id[0] == 'g' && id[1] == '-' &&
+               id.find_first_not_of("0123456789abcdef", 2) == std::string::npos;
+    };
+    std::vector<std::string> ids;
+    for (const auto &entry : first["graphs"]) {
+        REQUIRE(entry.contains("id"));
+        CHECK(id_ok(entry["id"].get<std::string>()));
+        ids.push_back(entry["id"].get<std::string>());
+    }
+    REQUIRE(ids.size() == 2);
+    CHECK(ids[0] != ids[1]);
+    REQUIRE(app.testProjectSerializer().fromJson(first, {std::nullopt, false}, "roundtrip"));
+    const auto &records = app.testProjectSerializer().graphCollection().graphs;
+    REQUIRE(records.size() == 2);
+    CHECK(records[0].id == ids[0]);
+    CHECK(records[1].id == ids[1]);
+    const json second = app.testProjectSerializer().toJson({std::nullopt, false});
+    CHECK(second["graphs"][0]["id"] == ids[0]);
+    CHECK(second["graphs"][1]["id"] == ids[1]);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_json, "a v1 document round trip keeps its graph_id",
+                 "[project_json]") {
+    RfSimulatorApp app;
+    app.newProject(); // seeds the default "Main" record → v1 shape
+    const json first = app.testProjectSerializer().toJson({std::nullopt, false});
+    CHECK_FALSE(first.contains("graphs"));
+    REQUIRE(first.contains("graph_id"));
+    const std::string id = first["graph_id"].get<std::string>();
+    CHECK((id.size() == 10 && id.rfind("g-", 0) == 0));
+    REQUIRE(app.testProjectSerializer().fromJson(first, {std::nullopt, false}, "roundtrip"));
+    CHECK(app.testProjectSerializer().graphCollection().graphs[0].id == id);
+    const json second = app.testProjectSerializer().toJson({std::nullopt, false});
+    CHECK(second["graph_id"] == json(id));
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_json, "roots without ids mint unique graph ids",
+                 "[project_json]") {
+    RfSimulatorApp app;
+    // Legacy/hand-built fixture: name + state only, no id.
+    const json legacy = {{"version", 2},
+                         {"graphs", json::array({{{"name", "Main"}, {"state", json::object()}},
+                                                 {{"name", "Spare"}, {"state", json::object()}}})},
+                         {"active_graph", 1}};
+    REQUIRE(app.testProjectSerializer().fromJson(legacy, {std::nullopt, false}, "legacy"));
+    const auto &records = app.testProjectSerializer().graphCollection().graphs;
+    REQUIRE(records.size() == 2);
+    CHECK_FALSE(records[0].id.empty());
+    CHECK_FALSE(records[1].id.empty());
+    CHECK(records[0].id != records[1].id);
+    // A v1 root without graph_id mints too.
+    RfSimulatorApp fresh;
+    REQUIRE(fresh.testProjectSerializer().fromJson(json{{"version", 1}}, {std::nullopt, false},
+                                                   "legacy_v1"));
+    CHECK_FALSE(fresh.testProjectSerializer().graphCollection().graphs[0].id.empty());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_json, "duplicating a graph mints a distinct id",
+                 "[project_json]") {
+    RfSimulatorApp app;
+    app.newProject(); // seeds the default "Main" record (a fresh app's collection is empty)
+    REQUIRE(app.testProjectSerializer().addGraph("Spare"));
+    REQUIRE(app.testProjectSerializer().duplicateGraph(1, "Copy"));
+    const auto &records = app.testProjectSerializer().graphCollection().graphs;
+    REQUIRE(records.size() == 3);
+    CHECK(records[2].id != records[1].id);
+    CHECK(records[2].id != records[0].id);
+    CHECK_FALSE(records[2].id.empty());
 }

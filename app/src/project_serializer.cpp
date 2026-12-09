@@ -346,6 +346,40 @@ constexpr const char *kGraphStateKeys[] = {"components",       "links",  "probe_
 // before); v2 detection uses the `graphs` key, not this value.
 constexpr int kProjectVersion = 2;
 
+namespace {
+
+// A well-formed graph-record id: "g-" + exactly 8 lowercase hex digits —
+// the shape mintGraphId() produces and the container store accepts in a
+// manifest (file-name safety: no separators can appear).
+bool validGraphId(const std::string &id) {
+    if (id.size() != 10 || id[0] != 'g' || id[1] != '-')
+        return false;
+    return id.find_first_not_of("0123456789abcdef", 2) == std::string::npos;
+}
+
+bool graphIdTaken(const GraphCollection &collection, const std::string &id) {
+    for (const GraphRecord &record : collection.graphs)
+        if (record.id == id)
+            return true;
+    return false;
+}
+
+// A fresh stable graph-record id: "g-" + the first 8 hex digits of a new
+// GUID, regenerated while any record in |collection| already holds it
+// (TRS-99 follow-up 5). Every construction site calls this, so ids stay
+// unique across renames, duplicates, deletes, and switches.
+std::string mintGraphId(const GraphCollection &collection) {
+    for (;;) {
+        std::string guid = simulator::component_guid::generate();
+        guid.erase(std::remove(guid.begin(), guid.end(), '-'), guid.end());
+        const std::string candidate = "g-" + guid.substr(0, 8);
+        if (!graphIdTaken(collection, candidate))
+            return candidate;
+    }
+}
+
+} // namespace
+
 // --- S-param path containment (S1) -----------------------------------------
 // Mirrors extension_manifest.cpp's resolveWithinRoot discipline: an S-param
 // path read from an untrusted project file is only honored if its canonical
@@ -999,8 +1033,11 @@ nlohmann::json ProjectDocument::toJson(const ProjectJsonOptions &options) {
     if (!v2) {
         // The live graph is the single graph of a v1 file. The graph-scoped keys
         // stay at the top level (v1 shape); later steps wrap this payload in
-        // per-graph records.
+        // per-graph records. The record's id travels as graph_id so a load or
+        // checkpoint revert keeps the identity a container manifest indexed by.
         root.update(graphToJson(options));
+        if (!m_collection.graphs.empty())
+            root["graph_id"] = m_collection.graphs[0].id;
     } else {
         // Capture the live circuit into its record first: a caller may have
         // edited since the last switch (the same rule duplicateGraph applies
@@ -1009,7 +1046,8 @@ nlohmann::json ProjectDocument::toJson(const ProjectJsonOptions &options) {
             graphToJson(ProjectJsonOptions{options.sparam_root, false});
         nlohmann::json graphs = nlohmann::json::array();
         for (const GraphRecord &record : m_collection.graphs)
-            graphs.push_back(nlohmann::json{{"name", record.name}, {"state", record.state}});
+            graphs.push_back(
+                nlohmann::json{{"id", record.id}, {"name", record.name}, {"state", record.state}});
         root["graphs"] = std::move(graphs);
         root["active_graph"] = m_collection.active;
     }
@@ -1342,6 +1380,17 @@ bool ProjectDocument::fromJson(nlohmann::json root, const ProjectJsonOptions &op
                 record.name = entry["name"].get<std::string>();
                 if (entry.contains("state") && !entry["state"].is_null())
                     record.state = entry["state"];
+                // A usable incoming id keeps the record's identity (a
+                // container or a checkpoint round-trips it); anything else
+                // mints a fresh one, like a component GUID without a stable
+                // value (TRS-69). Legacy v2 files carry no id at all.
+                if (entry.contains("id") && entry["id"].is_string()) {
+                    const std::string id = entry["id"].get<std::string>();
+                    if (validGraphId(id) && !graphIdTaken(m_collection, id))
+                        record.id = id;
+                }
+                if (record.id.empty())
+                    record.id = mintGraphId(m_collection);
                 m_collection.graphs.push_back(std::move(record));
             }
             if (root.contains("active_graph") && !root["active_graph"].is_null())
@@ -1354,7 +1403,15 @@ bool ProjectDocument::fromJson(nlohmann::json root, const ProjectJsonOptions &op
             for (const char *key : kGraphStateKeys)
                 if (root.contains(key))
                     payload[key] = root[key];
-            m_collection.graphs.push_back(GraphRecord{kDefaultGraphName, std::move(payload)});
+            GraphRecord record{kDefaultGraphName, std::move(payload)};
+            if (root.contains("graph_id") && root["graph_id"].is_string()) {
+                const std::string id = root["graph_id"].get<std::string>();
+                if (validGraphId(id) && !graphIdTaken(m_collection, id))
+                    record.id = id;
+            }
+            if (record.id.empty())
+                record.id = mintGraphId(m_collection);
+            m_collection.graphs.push_back(std::move(record));
         }
 
         if (root.contains("receiver_requirements")) {
@@ -1784,7 +1841,9 @@ void ProjectDocument::reset() {
     // A fresh project starts with one empty "Main" record (the v1 implicit
     // graph), so the graph UI always has a graph to show and switch to.
     m_collection = GraphCollection{};
-    m_collection.graphs.push_back(GraphRecord{kDefaultGraphName, nlohmann::json::object()});
+    GraphRecord seed{kDefaultGraphName, nlohmann::json::object()};
+    seed.id = mintGraphId(m_collection);
+    m_collection.graphs.push_back(std::move(seed));
     m_collection.active = 0;
 }
 
@@ -1920,7 +1979,9 @@ bool ProjectDocument::addGraph(const std::string &name) {
     }
     // New records hold a default payload: nothing has ever been captured into
     // them, so restoring one yields an empty live graph like a fresh project.
-    m_collection.graphs.push_back(GraphRecord{name, nlohmann::json::object()});
+    GraphRecord record{name, nlohmann::json::object()};
+    record.id = mintGraphId(m_collection);
+    m_collection.graphs.push_back(std::move(record));
     return true;
 }
 
@@ -1963,6 +2024,9 @@ bool ProjectDocument::duplicateGraph(const int target, const std::string &name) 
     }
     m_collection.graphs.push_back(m_collection.graphs[static_cast<size_t>(target)]);
     m_collection.graphs.back().name = name;
+    // The copy is a new record: it gets its own identity, never the source's
+    // (the copied id is still in the collection, so the helper regenerates).
+    m_collection.graphs.back().id = mintGraphId(m_collection);
     return true;
 }
 
