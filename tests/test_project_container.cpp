@@ -1,9 +1,11 @@
-// Coverage for the v3 project container format (TRS-99 Part VI follow-up 4):
-// the manifest + .rfsim.parts layout a save writes, the round trip through it,
-// byte-stable re-saves, and the atomicity pinning that a blocked manifest temp
-// fails before any part is touched. Format gates, part-fault fail-closed
-// reads, Save As ownership, and per-part fault injection are pinned by the
-// later [container] cases in this file.
+// Coverage for the v3 project container format (TRS-99 Part VI follow-ups 4
+// and 5): the manifest + .rfsim.parts layout a save writes, the per-graph
+// split (manifest graph index by stable id, one part per record), the round
+// trip through it, byte-stable re-saves, rewrite granularity, and the
+// atomicity pinning that a blocked manifest temp fails before any part is
+// touched. Format gates, part-fault fail-closed reads, Save As ownership,
+// and per-part fault injection are pinned by the later [container] cases in
+// this file.
 //
 // Built in the test_project group, not the main `tests` binary; these cases
 // must actually run on every CI platform.
@@ -19,6 +21,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <random>
 #include <string>
@@ -142,6 +145,14 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     CHECK(simulator::sha256::hex(readText(parts / "document.json")) ==
           document["sha256"].get<std::string>());
 
+    // A fresh app's collection is empty (the constructor seeds no record),
+    // so there is nothing to split: the save keeps the whole document root
+    // in document.json with no graphs index, and the load below reads that
+    // pre-split shape back through the same path an older container uses.
+    CHECK_FALSE(manifest.contains("graphs"));
+    CHECK_FALSE(manifest.contains("active_graph"));
+    CHECK(readJson(parts / "document.json").contains("components"));
+
     // Byte-idempotent: unchanged content re-saves to identical bytes.
     const std::string manifest_bytes = readText(target);
     const std::string document_bytes = readText(parts / "document.json");
@@ -155,6 +166,125 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     CHECK(loaded.componentCount() == components);
     CHECK_FALSE(loaded.isDirty());
     CHECK(loaded.m_current_project_path == target.string());
+}
+
+// ---------------------------------------------------------------------------
+// With at least one record the save splits: each graph payload goes to its
+// own part file under graphs/, the manifest indexes them in record order by
+// stable id, active_graph names the active record's id, and the document
+// part keeps only app-level sections. The container reassembles to exactly
+// the toJson() shape on read (TRS-99 follow-up 5).
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "a seeded single record splits into a graph part", "[container][project]") {
+    TempTree_test_project_container tree("split1");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject(); // seeds the default "Main" record
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    const nlohmann::json expected = app.testProjectSerializer().toJson({tree.dir, true});
+    REQUIRE(app.saveProject(target.string()));
+
+    const auto manifest = readJson(target);
+    REQUIRE(manifest.contains("graphs"));
+    REQUIRE(manifest["graphs"].is_array());
+    REQUIRE(manifest["graphs"].size() == 1);
+    const auto &entry = manifest["graphs"][0];
+    const std::string graph_id = entry["id"].get<std::string>();
+    CHECK((graph_id.size() == 10 && graph_id.rfind("g-", 0) == 0));
+    CHECK(entry["name"] == "Main");
+    CHECK(entry["file"] == "p.rfsim.parts/graphs/" + graph_id + ".json");
+    CHECK(entry["sha256"].get<std::string>().size() == 64);
+    REQUIRE(manifest.contains("active_graph"));
+    CHECK(manifest["active_graph"] == graph_id); // stored by id, not index
+
+    const auto graph_part = parts / "graphs" / (graph_id + ".json");
+    REQUIRE(fs::is_regular_file(graph_part));
+    CHECK(simulator::sha256::hex(readText(graph_part)) == entry["sha256"].get<std::string>());
+    const auto part_json = readJson(graph_part);
+    CHECK(part_json["format"] == "rf-simulator-graph");
+    CHECK(part_json["version"] == 1);
+    CHECK(part_json["id"] == graph_id);
+    CHECK(part_json.contains("components")); // the payload travelled
+    const auto document_json = readJson(parts / "document.json");
+    CHECK_FALSE(document_json.contains("components"));
+    CHECK_FALSE(document_json.contains("graphs"));
+    CHECK_FALSE(document_json.contains("graph_id"));
+
+    // Byte-idempotent: a second save of unchanged content rewrites nothing.
+    const std::string manifest_bytes = readText(target);
+    const std::string document_bytes = readText(parts / "document.json");
+    const std::string part_bytes = readText(graph_part);
+    REQUIRE(app.saveProject(target.string()));
+    CHECK(readText(target) == manifest_bytes);
+    CHECK(readText(parts / "document.json") == document_bytes);
+    CHECK(readText(graph_part) == part_bytes);
+
+    // The read side reassembles to exactly the toJson() bytes and keeps ids.
+    CHECK(project_file_test_support::readSavedDocument(target) == expected);
+    RfSimulatorApp loaded;
+    REQUIRE(loaded.loadProject(target.string()));
+    const auto &collection = loaded.testProjectSerializer().graphCollection();
+    REQUIRE(collection.graphs.size() == 1);
+    CHECK(collection.active == 0);
+    CHECK(collection.graphs[0].id == graph_id);
+    CHECK(collection.graphs[0].name == "Main");
+    CHECK(loaded.componentCount() == app.componentCount());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "multi-graph container splits records into per-graph parts",
+                 "[container][project]") {
+    TempTree_test_project_container tree("split2");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    REQUIRE(app.testProjectSerializer().addGraph("Spare"));
+    const nlohmann::json expected = app.testProjectSerializer().toJson({tree.dir, true});
+    REQUIRE(app.saveProject(target.string()));
+
+    const auto manifest = readJson(target);
+    REQUIRE(manifest["graphs"].size() == 2);
+    CHECK(manifest["graphs"][0]["name"] == "Main"); // manifest order == record order
+    CHECK(manifest["graphs"][1]["name"] == "Spare");
+    const std::string main_id = manifest["graphs"][0]["id"];
+    const std::string spare_id = manifest["graphs"][1]["id"];
+    CHECK(main_id != spare_id);
+    CHECK(manifest["active_graph"] == main_id);
+    REQUIRE(fs::is_regular_file(parts / "graphs" / (main_id + ".json")));
+    REQUIRE(fs::is_regular_file(parts / "graphs" / (spare_id + ".json")));
+    const auto document_json = readJson(parts / "document.json");
+    CHECK_FALSE(document_json.contains("graphs"));
+    CHECK_FALSE(document_json.contains("active_graph"));
+
+    // The active record was captured into its part; Spare was never
+    // captured, so its part carries only the header.
+    const auto main_part = readJson(parts / "graphs" / (main_id + ".json"));
+    CHECK(main_part.contains("components"));
+    CHECK(main_part["components"].size() == 1);
+    const auto spare_part = readJson(parts / "graphs" / (spare_id + ".json"));
+    CHECK(spare_part["id"] == spare_id);
+    CHECK_FALSE(spare_part.contains("components"));
+
+    CHECK(project_file_test_support::readSavedDocument(target) == expected);
+    RfSimulatorApp loaded;
+    REQUIRE(loaded.loadProject(target.string()));
+    const auto &collection = loaded.testProjectSerializer().graphCollection();
+    REQUIRE(collection.graphs.size() == 2);
+    CHECK(collection.active == 0);
+    CHECK(collection.graphs[0].id == main_id);
+    CHECK(collection.graphs[1].id == spare_id);
+    CHECK(collection.graphs[0].name == "Main");
+    CHECK(collection.graphs[1].name == "Spare");
+    CHECK(collection.graphs[0].state.contains("components"));
+    CHECK(collection.graphs[0].state["components"].size() == 1);
+    CHECK(collection.graphs[1].state.empty()); // header-only part → empty payload
+    CHECK(loaded.componentCount() == 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -267,6 +397,9 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     const auto parts = tree.file("p.rfsim.parts");
 
     RfSimulatorApp app;
+    app.newProject(); // seed records so the container carries a graph index
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    REQUIRE(app.testProjectSerializer().addGraph("Spare"));
     REQUIRE(app.saveProject(target.string()));
     const int components = app.componentCount();
     REQUIRE(components > 0);
@@ -305,11 +438,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     }
     SECTION("stale save journal names the in-flight part") {
         auto manifest = readJson(target);
-        writeJson(parts / "journal.json", {{"format", "rf-simulator-journal"},
-                                           {"version", 3},
-                                           {"project_id", manifest["project_id"]},
-                                           {"parts", nlohmann::json::array({"document"})}});
-        check_fail_closed({"Torn save detected", "in flight: document"});
+        const std::string graph_id = manifest["graphs"][0]["id"].get<std::string>();
+        writeJson(parts / "journal.json",
+                  {{"format", "rf-simulator-journal"},
+                   {"version", 3},
+                   {"project_id", manifest["project_id"]},
+                   {"parts", nlohmann::json::array({"document", "graph:" + graph_id})}});
+        check_fail_closed({"Torn save detected", "in flight: document, graph:"});
     }
     SECTION("a document file outside the parts directory is never read") {
         // Point the manifest at a valid project document beside the parts
@@ -322,6 +457,140 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
                                 {"sha256", simulator::sha256::hex(readText(outside))}};
         writeJson(target, manifest);
         check_fail_closed({"points outside the parts directory"});
+    }
+
+    // --- graph index and per-graph parts (TRS-99 follow-up 5) ---
+
+    SECTION("missing graph part") {
+        const auto manifest = readJson(target);
+        std::error_code ec;
+        fs::remove(parts / "graphs" / (manifest["graphs"][0]["id"].get<std::string>() + ".json"),
+                   ec);
+        check_fail_closed({"part 'graph:"});
+    }
+    SECTION("sha256 mismatch on a graph part") {
+        const auto manifest = readJson(target);
+        const fs::path graph_part =
+            parts / "graphs" / (manifest["graphs"][0]["id"].get<std::string>() + ".json");
+        writeText(graph_part, readText(graph_part) + "\n");
+        check_fail_closed({"sha256 mismatch for part 'graph:"});
+    }
+    SECTION("a non-array graphs index") {
+        auto manifest = readJson(target);
+        manifest["graphs"] = nlohmann::json::object();
+        writeJson(target, manifest);
+        check_fail_closed({"'graphs' must be a non-empty array"});
+    }
+    SECTION("an empty graphs index") {
+        auto manifest = readJson(target);
+        manifest["graphs"] = nlohmann::json::array();
+        writeJson(target, manifest);
+        check_fail_closed({"'graphs' must be a non-empty array"});
+    }
+    SECTION("a graphs entry missing a required field") {
+        const auto original = readJson(target);
+        for (const char *field : {"id", "name", "file", "sha256"}) {
+            auto manifest = original;
+            manifest["graphs"][0].erase(field);
+            writeJson(target, manifest);
+            check_fail_closed({"graphs[0] needs a string '" + std::string(field) + "'"});
+        }
+    }
+    SECTION("a duplicate graph id") {
+        auto manifest = readJson(target);
+        manifest["graphs"][1]["id"] = manifest["graphs"][0]["id"];
+        writeJson(target, manifest);
+        check_fail_closed({"graphs[1] duplicates graph id"});
+    }
+    SECTION("a malformed graph id is refused") {
+        // Ids become file names: a traversal value must never pass.
+        auto manifest = readJson(target);
+        manifest["graphs"][1]["id"] = "../evil";
+        writeJson(target, manifest);
+        check_fail_closed({"graphs[1] has a malformed graph id"});
+    }
+    SECTION("a graph part file outside the parts directory is never read") {
+        auto manifest = readJson(target);
+        manifest["graphs"][0]["file"] = "../evil.json";
+        writeJson(target, manifest);
+        check_fail_closed({"points outside the parts directory"});
+    }
+    SECTION("a graph part file outside graphs/ is never read") {
+        // Aliasing the document part must not pass the graphs/ prefix check.
+        auto manifest = readJson(target);
+        manifest["graphs"][0]["file"] = "p.rfsim.parts/document.json";
+        writeJson(target, manifest);
+        check_fail_closed({"points outside the parts directory"});
+    }
+    SECTION("a graph part with a wrong header") {
+        const auto original = readJson(target);
+        const std::string id = original["graphs"][0]["id"].get<std::string>();
+        const fs::path graph_part = parts / "graphs" / (id + ".json");
+        const auto original_part = readJson(graph_part);
+        const auto retamper = [&](const nlohmann::json &part, const std::string &needle) {
+            writeJson(graph_part, part);
+            auto manifest = original;
+            manifest["graphs"][0]["sha256"] = simulator::sha256::hex(readText(graph_part));
+            writeJson(target, manifest);
+            check_fail_closed({needle});
+        };
+        {
+            auto part = original_part;
+            part["format"] = "rf-simulator-thing";
+            retamper(part, "does not declare the rf-simulator-graph format");
+        }
+        {
+            auto part = original_part;
+            part["version"] = 2;
+            retamper(part, "unsupported part version");
+        }
+        {
+            auto part = original_part;
+            part["id"] = original["graphs"][1]["id"].get<std::string>();
+            retamper(part, "declares a different graph id");
+        }
+    }
+    SECTION("active_graph must name a graph id") {
+        const auto original = readJson(target);
+        {
+            auto manifest = original;
+            manifest.erase("active_graph");
+            writeJson(target, manifest);
+            check_fail_closed({"'active_graph' must name the active graph id"});
+        }
+        {
+            // The pre-follow-up-5 index form is refused, not guessed at.
+            auto manifest = original;
+            manifest["active_graph"] = 0;
+            writeJson(target, manifest);
+            check_fail_closed({"'active_graph' must name the active graph id"});
+        }
+        {
+            auto manifest = original;
+            manifest["active_graph"] = "g-deadbeef";
+            writeJson(target, manifest);
+            check_fail_closed({"'active_graph' names unknown graph id"});
+        }
+    }
+    SECTION("a version-1 document must declare exactly one graph") {
+        auto document = readJson(parts / "document.json");
+        document["version"] = 1;
+        writeText(parts / "document.json", document.dump(2));
+        auto manifest = readJson(target);
+        manifest["document"]["sha256"] = simulator::sha256::hex(readText(parts / "document.json"));
+        writeJson(target, manifest);
+        check_fail_closed({"must declare exactly one graph"});
+    }
+    SECTION("a lost graph index over a split document fails closed") {
+        // The pre-split fallback may only accept a document that actually
+        // carries the payload. A split document whose manifest index was
+        // lost or stripped must fail closed — loading it as an empty
+        // project would silently discard every graph on the next save.
+        auto manifest = readJson(target);
+        manifest.erase("graphs");
+        manifest.erase("active_graph");
+        writeJson(target, manifest);
+        check_fail_closed({"carries no graph payload"});
     }
 }
 
@@ -607,6 +876,10 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container, "per-part container faults
             return id == "document";
         };
         LoggerCore::instance().clear();
+        // A real content change: byte-skip would otherwise bypass the seam
+        // (an unchanged save writes nothing), and the seam's job is to prove
+        // a failed document write leaves the previous container intact.
+        REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
         app.testMakeDirty();
         REQUIRE_FALSE(app.saveProject(target.string()));
         CHECK(app.isDirty());
@@ -668,4 +941,294 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container, "per-part container faults
         CHECK(hasErrorLog("sha256 mismatch for part 'document'"));
         CHECK(reloaded.componentCount() == 0);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Rewrite granularity (TRS-99 follow-up 5 acceptance): rename, duplicate,
+// delete, and switch rewrite only their own container parts. The write
+// recorder observes every actual part write (byte comparison alone cannot
+// distinguish a rewrite of identical bytes); byte snapshots prove no other
+// file changed; the manifest carries the index change. The fixture seeds
+// three records and pre-captures them all, so no operation's own save has
+// reason to rewrite a record for content reasons.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "graph operations rewrite only their own container parts",
+                 "[container][project][granularity]") {
+    TempTree_test_project_container tree("granularity");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject(); // seeds the default "Main" record (fresh = empty collection)
+    REQUIRE(app.testProjectSerializer().addGraph("Spare"));
+    REQUIRE(app.testProjectSerializer().addGraph("Third"));
+    // Pre-capture every record: a switch captures the record it leaves, so
+    // without this round each operation's save would rewrite a record that
+    // had never been captured (its own work, but noise for these pins).
+    REQUIRE(app.testProjectSerializer().switchGraph(1));
+    REQUIRE(app.testProjectSerializer().switchGraph(2));
+    REQUIRE(app.testProjectSerializer().switchGraph(0));
+    REQUIRE(app.saveProject(target.string()));
+
+    const auto snapshot_parts = [&]() {
+        std::map<std::string, std::string> files;
+        for (const auto &entry : fs::recursive_directory_iterator(parts))
+            if (entry.is_regular_file())
+                files[entry.path().filename().string()] = readText(entry.path());
+        files["__manifest__"] = readText(target);
+        return files;
+    };
+    const auto before = snapshot_parts();
+    const auto document_before = readText(parts / "document.json");
+
+    std::vector<std::string> written;
+    ContainerSeamGuard seam;
+    ProjectSerializer::testHooks().failContainerWrite = [&](const std::string &id) {
+        written.push_back(id);
+        return false; // record the write ATTEMPTS; never fail
+    };
+    const auto payload_writes = [&] {
+        std::vector<std::string> ids;
+        for (const std::string &id : written)
+            if (id == "document" || id.rfind("graph:", 0) == 0)
+                ids.push_back(id);
+        return ids;
+    };
+    const auto no_payload_writes = [&] { return payload_writes().empty(); };
+
+    SECTION("rename rewrites only the manifest") {
+        REQUIRE(app.testProjectSerializer().renameGraph(1, "Renamed"));
+        REQUIRE(app.saveProject(target.string()));
+        CHECK(no_payload_writes());
+        CHECK(readText(parts / "document.json") == document_before);
+        const auto after = snapshot_parts();
+        for (const auto &[name, bytes] : before)
+            if (name != "__manifest__")
+                CHECK(after.at(name) == bytes); // every part byte-identical
+        CHECK(readText(target) != before.at("__manifest__"));
+        const auto manifest = readJson(target);
+        REQUIRE(manifest["graphs"].size() == 3);
+        CHECK(manifest["graphs"][0]["name"] == "Main"); // record order unchanged
+        CHECK(manifest["graphs"][1]["name"] == "Renamed");
+    }
+
+    SECTION("duplicate creates only the new graph part") {
+        REQUIRE(app.testProjectSerializer().duplicateGraph(1, "Copy"));
+        REQUIRE(app.saveProject(target.string()));
+        CHECK(readText(parts / "document.json") == document_before);
+        const auto manifest = readJson(target);
+        REQUIRE(manifest["graphs"].size() == 4);
+        const std::string new_id = manifest["graphs"][3]["id"].get<std::string>();
+        CHECK(manifest["graphs"][3]["name"] == "Copy");
+        const auto writes = payload_writes();
+        REQUIRE(writes.size() == 1); // exactly one payload write: the new part
+        CHECK(writes[0] == "graph:" + new_id);
+        const auto after = snapshot_parts();
+        for (const auto &[name, bytes] : before)
+            if (name != "__manifest__")
+                CHECK(after.at(name) == bytes);
+        CHECK(readText(target) != before.at("__manifest__"));
+        CHECK(fs::is_regular_file(parts / "graphs" / (new_id + ".json")));
+    }
+
+    SECTION("delete removes only the deleted graph part") {
+        const std::string gone_id = readJson(target)["graphs"][1]["id"].get<std::string>();
+        REQUIRE(app.testProjectSerializer().removeGraph(1));
+        REQUIRE(app.saveProject(target.string()));
+        CHECK(no_payload_writes());
+        CHECK_FALSE(fs::exists(parts / "graphs" / (gone_id + ".json"))); // orphan cleanup
+        const auto after = snapshot_parts();
+        for (const auto &[name, bytes] : before)
+            if (name != "__manifest__" && name != gone_id + ".json")
+                CHECK(after.at(name) == bytes);
+        const auto manifest = readJson(target);
+        REQUIRE(manifest["graphs"].size() == 2);
+        CHECK(manifest["graphs"][0]["name"] == "Main");
+        CHECK(manifest["graphs"][1]["name"] == "Third");
+    }
+
+    SECTION("switch rewrites nothing but the manifest's active id") {
+        REQUIRE(app.testProjectSerializer().switchGraph(1));
+        REQUIRE(app.saveProject(target.string()));
+        CHECK(no_payload_writes());
+        CHECK(readText(parts / "document.json") == document_before);
+        const auto after = snapshot_parts();
+        for (const auto &[name, bytes] : before)
+            if (name != "__manifest__")
+                CHECK(after.at(name) == bytes);
+        const auto manifest = readJson(target);
+        CHECK(manifest["active_graph"] == manifest["graphs"][1]["id"]); // stored by id
+        CHECK(readText(target) != before.at("__manifest__"));
+    }
+
+    SECTION("ids survive rename, delete, and reload") {
+        const std::string id0 = readJson(target)["graphs"][0]["id"].get<std::string>();
+        const std::string id1 = readJson(target)["graphs"][1]["id"].get<std::string>();
+        const std::string id2 = readJson(target)["graphs"][2]["id"].get<std::string>();
+        REQUIRE(app.testProjectSerializer().renameGraph(1, "Renamed"));
+        REQUIRE(app.saveProject(target.string()));
+        REQUIRE(app.testProjectSerializer().removeGraph(1));
+        REQUIRE(app.saveProject(target.string()));
+        RfSimulatorApp loaded;
+        REQUIRE(loaded.loadProject(target.string()));
+        const auto &records = loaded.testProjectSerializer().graphCollection().graphs;
+        REQUIRE(records.size() == 2);
+        CHECK(records[0].id == id0);
+        CHECK(records[0].name == "Main");
+        CHECK(records[1].id == id2); // untouched records keep their ids
+        CHECK(records[1].name == "Third");
+        // A re-added graph never reuses the removed record's id.
+        REQUIRE(app.testProjectSerializer().addGraph("Again"));
+        REQUIRE(app.saveProject(target.string()));
+        const auto manifest = readJson(target);
+        REQUIRE(manifest["graphs"].size() == 3);
+        CHECK(manifest["graphs"][2]["id"].get<std::string>() != id1);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Byte-skip decides on content, not on the manifest digest: a save repairs
+// a part edited behind the app's back instead of skipping it (a skip keyed
+// on the manifest sha would compare equal and leave the corruption).
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container, "a save repairs an externally edited part",
+                 "[container][project]") {
+    TempTree_test_project_container tree("repair");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    REQUIRE(app.saveProject(target.string()));
+    const int components = app.componentCount();
+
+    // Edit the document part behind the app's back: the bytes on disk no
+    // longer match what the app would write (the manifest digest still
+    // matches the pre-edit content, so only a byte compare notices).
+    std::ofstream out(parts / "document.json", std::ios::app);
+    out << "\n";
+    out.close();
+
+    REQUIRE(app.saveProject(target.string()));
+    RfSimulatorApp loaded;
+    REQUIRE(loaded.loadProject(target.string()));
+    CHECK(loaded.componentCount() == components);
+}
+
+// ---------------------------------------------------------------------------
+// Pre-split container (the TRS-104 shape): a manifest without a graph index
+// carries its whole document as the payload. It loads as-is — ids mint on
+// the way in — and the next save upgrades it to per-graph parts in place.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "a pre-split v3 container loads and upgrades on save",
+                 "[container][project][upgrade]") {
+    TempTree_test_project_container tree("presplit");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    // Hand-build the pre-split shape: a v2 document root without ids (that
+    // build's toJson never wrote them) behind a manifest with no graphs.
+    const std::string project_id = "00000000-0000-4000-8000-000000000010";
+    nlohmann::json root;
+    {
+        RfSimulatorApp seed;
+        seed.newProject();
+        REQUIRE(seed.testCreateComponent("generator", 10001) != nullptr);
+        REQUIRE(seed.testProjectSerializer().addGraph("Spare"));
+        root = seed.testProjectSerializer().toJson({tree.dir, true});
+        REQUIRE(root.contains("graphs"));
+        for (auto &entry : root["graphs"])
+            entry.erase("id");
+        root["active_graph"] = 1;
+    }
+    const std::string document_bytes = root.dump(2);
+    fs::create_directories(parts);
+    writeJson(parts / "ownership.json",
+              {{"format", "rf-simulator-parts"}, {"version", 3}, {"project_id", project_id}});
+    writeText(parts / "document.json", document_bytes);
+    writeJson(target, {{"format", "rf-simulator-project"},
+                       {"version", 3},
+                       {"project_id", project_id},
+                       {"name", "p"},
+                       {"document",
+                        {{"file", "p.rfsim.parts/document.json"},
+                         {"sha256", simulator::sha256::hex(document_bytes)}}}});
+
+    RfSimulatorApp app;
+    REQUIRE(app.loadProject(target.string()));
+    const auto &collection = app.testProjectSerializer().graphCollection();
+    REQUIRE(collection.graphs.size() == 2);
+    CHECK(collection.active == 1);
+    CHECK(collection.graphs[0].name == "Main");
+    CHECK(collection.graphs[1].name == "Spare");
+    CHECK_FALSE(collection.graphs[0].id.empty()); // minted on the way in
+    CHECK_FALSE(collection.graphs[1].id.empty());
+    CHECK(collection.graphs[0].id != collection.graphs[1].id);
+    const std::string minted0 = collection.graphs[0].id;
+    const std::string minted1 = collection.graphs[1].id;
+
+    // The next save upgrades in place: the manifest gains the graph index.
+    REQUIRE(app.saveProject(target.string()));
+    const auto manifest = readJson(target);
+    REQUIRE(manifest.contains("graphs"));
+    REQUIRE(manifest["graphs"].size() == 2);
+    CHECK(manifest["graphs"][0]["id"] == minted0);
+    CHECK(manifest["graphs"][1]["id"] == minted1);
+    CHECK(manifest["active_graph"] == minted1);
+
+    RfSimulatorApp reloaded;
+    REQUIRE(reloaded.loadProject(target.string()));
+    const auto &again = reloaded.testProjectSerializer().graphCollection();
+    REQUIRE(again.graphs.size() == 2);
+    CHECK(again.active == 1);
+    CHECK(again.graphs[0].id == minted0); // ids stable across the upgrade
+    CHECK(again.graphs[1].id == minted1);
+}
+
+// ---------------------------------------------------------------------------
+// The per-part seam on a graph part: a fault before any part changes leaves
+// the previous container byte-identical and loadable (the component edit
+// changes only the active record's part; the document part is byte-skipped).
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "a failed graph part write keeps the previous container loadable",
+                 "[container][project][seam]") {
+    TempTree_test_project_container tree("graph_seam");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    REQUIRE(app.testProjectSerializer().addGraph("Spare"));
+    REQUIRE(app.saveProject(target.string()));
+    const int saved_components = app.componentCount();
+    const std::string active_id = readJson(target)["graphs"][0]["id"].get<std::string>();
+    const std::string manifest_bytes = readText(target);
+    const std::string document_bytes = readText(parts / "document.json");
+    std::map<std::string, std::string> part_bytes;
+    for (const auto &entry : fs::recursive_directory_iterator(parts / "graphs"))
+        part_bytes[entry.path().filename().string()] = readText(entry.path());
+
+    ContainerSeamGuard seam;
+    ProjectSerializer::testHooks().failContainerWrite = [&](const std::string &id) {
+        return id == "graph:" + active_id;
+    };
+    LoggerCore::instance().clear();
+    REQUIRE(app.testCreateComponent("generator", 10002) != nullptr); // changes the active part
+    app.testMakeDirty();
+    REQUIRE_FALSE(app.saveProject(target.string()));
+    CHECK(app.isDirty());
+    CHECK(readText(target) == manifest_bytes);
+    CHECK(readText(parts / "document.json") == document_bytes);
+    for (const auto &[name, bytes] : part_bytes)
+        CHECK(readText(parts / "graphs" / name) == bytes);
+    CHECK_FALSE(fs::exists(parts / "journal.json"));
+
+    RfSimulatorApp reloaded;
+    REQUIRE(reloaded.loadProject(target.string()));
+    CHECK(reloaded.componentCount() == saved_components);
 }
