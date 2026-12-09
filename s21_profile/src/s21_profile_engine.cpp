@@ -51,12 +51,6 @@ void S21ProfileEngine::setPoints(const std::vector<double> &freqs_Hz,
     m_dirty = true;
 }
 
-void S21ProfileEngine::setNF_dB(double nf_dB) {
-    if (!std::isfinite(nf_dB) || nf_dB == m_nf_dB)
-        return;
-    m_nf_dB = nf_dB;
-    m_dirty = true;
-}
 
 double S21ProfileEngine::gainAt_Hz(double freq_Hz) const {
     if (!m_sparam_data.loaded())
@@ -77,7 +71,7 @@ nlohmann::json S21ProfileEngine::serialize() const {
     nlohmann::json points = nlohmann::json::array();
     for (size_t i = 0; i < m_freqs.size(); ++i)
         points.push_back({{"freq_Hz", m_freqs[i]}, {"gain_dB", m_gains_dB[i]}});
-    return {{"points", points}, {"nf_dB", m_nf_dB}};
+    return {{"points", points}};
 }
 
 void S21ProfileEngine::deserialize(const nlohmann::json &j) {
@@ -95,7 +89,6 @@ void S21ProfileEngine::deserialize(const nlohmann::json &j) {
         }
     }
     setPoints(f, g);
-    setNF_dB(j.value("nf_dB", 0.0));
 }
 
 void S21ProfileEngine::applyToOutput(const Spectrum *in_ptr, Spectrum &out) {
@@ -122,13 +115,10 @@ void S21ProfileEngine::applyToOutput(const Spectrum *in_ptr, Spectrum &out) {
                                                                : std::vector<double>(N, 0.0);
     }
 
-    // A configured NF sets the stage's equivalent added-noise factor while
-    // passive loss remains its physical minimum. For power gain G and noise
-    // factor F, added noise is kT * max(1-G, G*(F-1), 0).
+    // The signed thermal term makes F=1/G. Sum directly for G<=1; use fma for gain.
     out.noise_W.assign(N, 0.0);
     out.noise_added_W.assign(N, 0.0);
     out.noise_total_W.resize(N);
-    const double noise_factor = std::pow(10.0, m_nf_dB / 10.0);
     for (size_t i = 0; i < N; ++i) {
         const double gain = m_sparam_data.loaded()
                                 ? std::norm(m_sparam_data.interpolate(out.frequencies[i], 2))
@@ -136,10 +126,11 @@ void S21ProfileEngine::applyToOutput(const Spectrum *in_ptr, Spectrum &out) {
         const double nin =
             (in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0);
         out.noise_W[i] = gain * nin;
-        const double added_noise_factor =
-            std::max(0.0, std::max(1.0 - gain, gain * (noise_factor - 1.0)));
-        out.noise_added_W[i] = k * T * added_noise_factor;
-        out.noise_total_W[i] = out.noise_W[i] + out.noise_added_W[i];
+        const double added_noise = std::max(k * T * (1.0 - gain), -out.noise_W[i]);
+        out.noise_added_W[i] = added_noise == 0.0 ? 0.0 : added_noise;
+        out.noise_total_W[i] = gain <= 1.0
+                                   ? out.noise_W[i] + out.noise_added_W[i]
+                                   : std::max(0.0, std::fma(gain, nin - k * T, k * T));
     }
     out.bumpGeneration();
 }

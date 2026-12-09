@@ -792,3 +792,22 @@ TEST_CASE("antenna feed loss alone is lossy with 0 dB NF still", "[rf_budget][an
     // Feed loss is not the antenna's own noise: the figure stays 0 dB.
     CHECK(response.nf_dB[0].values.front() == Approx(0.0).margin(kMargin));
 }
+
+TEST_CASE("RX antenna budget applies received path loss without EIRP output",
+          "[rf_budget][antenna]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto frequencies = grid(1.0e9, 2.0e9, 2);
+    const RfBudgetStage ant = idealStage("RX ANT", "antenna",
+                                         {{"role", 1},
+                                          {"gain_dBi", 13.0},
+                                          {"feed_loss_dB", 1.5},
+                                          {"path_loss_mode", 1},
+                                          {"path_loss_dB", 5.0}});
+    const RfBudgetStageResponse response = evaluator.evaluate(ant, nullptr, frequencies, 0);
+    REQUIRE(response.stage_reason == 0);
+    CHECK_FALSE(response.is_antenna);
+    for (double gain : response.gain_dB[0].values)
+        CHECK(gain == Approx(6.5).margin(kMargin));
+}

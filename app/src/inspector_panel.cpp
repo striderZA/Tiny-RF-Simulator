@@ -37,7 +37,8 @@
 InspectorPanel::InspectorPanel(const NodeGraphEngine &graph, const ComponentRegistry &components,
                                EditorCommands &editor_commands)
     : m_graph(graph), m_components(&components), m_editor_commands(editor_commands),
-      m_antenna_widget(std::make_unique<AntennaWidget>()) {}
+      m_tx_antenna_widget(std::make_unique<AntennaTxWidget>()),
+      m_rx_antenna_widget(std::make_unique<AntennaRxWidget>()) {}
 InspectorPanel::~InspectorPanel() = default;
 
 namespace {
@@ -449,10 +450,12 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
         }
     }
 
-    double nf = engine.nf_dB();
-    if (utils::inputDouble("NF (dB)", nf, 0.1, 10, "%.1f", 0.0, 30.0)) {
-        engine.setNF_dB(nf);
-        m_param_edited = true;
+    if (!engine.sparamMode()) {
+        double nf = engine.nf_dB();
+        if (utils::inputDouble("NF (dB)", nf, 0.1, 10, "%.1f", 0.0, 30.0)) {
+            engine.setNF_dB(nf);
+            m_param_edited = true;
+        }
     }
 
     bool nonlin = engine.enableNonlinear();
@@ -622,13 +625,6 @@ void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
         m_param_edited = true;
     }
 
-    double nf = engine.nf_dB();
-    if (utils::inputDouble("NF (dB)", nf, 0.1, 1.0, "%.1f", 0.0, 30.0)) {
-        engine.setNF_dB(nf);
-        m_param_edited = true;
-    }
-    ImGui::TextDisabled("Passive insertion loss sets the minimum NF.");
-
     const auto &freqs = engine.pointsFreqs_Hz();
     const auto &gains = engine.pointsGain_dB();
 
@@ -727,9 +723,21 @@ void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
 
 void InspectorPanel::drawAntennaProperties(AntennaEngine &engine, int index) {
     (void)index;
-    // The dedicated AntennaWidget owns the surface (TRS-78); the panel keeps
-    // the dispatch registration and the dirty/undo path.
-    m_antenna_widget->draw(engine, AntennaWidget::linkState(m_graph, engine), m_param_edited);
+    int role = static_cast<int>(engine.role());
+    static const char *role_choices[] = {"TX", "RX"};
+    if (ImGui::Combo("Role", &role, role_choices, IM_ARRAYSIZE(role_choices))) {
+        nlohmann::ordered_json params = nlohmann::ordered_json::object();
+        params["role"] = role;
+        const ParamWriteResult result =
+            m_editor_commands.setComponentParams(engine.graphNodeId(), params);
+        if (!result.ok())
+            ImGui::TextDisabled("%s", paramWriteMessage(result).c_str());
+    }
+
+    if (engine.role() == AntennaEngine::Role::Rx)
+        m_rx_antenna_widget->draw(engine, m_param_edited);
+    else
+        m_tx_antenna_widget->draw(engine, m_param_edited);
 }
 
 void InspectorPanel::drawAdcProperties(AdcEngine &engine, int index) {

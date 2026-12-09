@@ -329,3 +329,33 @@ TEST_CASE_METHOD(ImGuiFixture_test_node_hover_snr,
     ImGui::Render();
     CHECK(app.testSpectrumWidget().antennaReadoutLines().empty());
 }
+TEST_CASE_METHOD(ImGuiFixture_test_node_hover_snr,
+                 "A probed RX antenna reports received level, not radiated EIRP",
+                 "[app][snr][antenna]") {
+    RfSimulatorApp app;
+    auto &generator =
+        static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 11011));
+    auto &antenna = static_cast<AntennaEngine &>(*app.testCreateComponent("antenna", 11012));
+    generator.addTone(100e6, -10.0);
+    REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+    REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::ExplicitDb));
+    REQUIRE(antenna.setPathLoss_dB(5.0));
+    antenna.setGain_dBi(10.0);
+    REQUIRE(app.testConnectLink(generator.outputPinId(), antenna.inputPinId()).has_value());
+    REQUIRE(app.testAddProbePin(antenna.outputPinId()));
+    app.update_dsp();
+
+    ImGui::GetIO().DisplaySize = ImVec2(1280, 800);
+    ImGui::NewFrame();
+    app.testSpectrumWidget().draw("Spectrum Analyzer");
+    ImGui::Render();
+    const auto &entries = app.testSpectrumWidget().legendEntries();
+    REQUIRE(entries.size() == 1);
+    CHECK(entries[0].label.find(" - received (circuit-side)") != std::string::npos);
+    const auto &lines = app.testSpectrumWidget().antennaReadoutLines();
+    REQUIRE(lines.size() == 1);
+    CHECK(lines[0].find("EIRP input -10 dBm") != std::string::npos);
+    CHECK(lines[0].find("P_received -5 dBm") != std::string::npos);
+    CHECK(lines[0].find("S_boresight") == std::string::npos);
+    CHECK(lines[0].find("EIRP -") == std::string::npos);
+}

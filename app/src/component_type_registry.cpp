@@ -409,9 +409,6 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
                    "Sets a gain-table point frequency."),
         stateField("points[].gain_dB", "Point Gain", "dB", FieldKind::Number,
                    "Sets the S21 gain in dB at a table point."),
-        bounded(stateField("nf_dB", "Noise Figure", "dB", FieldKind::Number,
-                           "Sets the minimum noise figure; passive loss remains the floor."),
-                0.0, 30.0),
     };
     s21.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
         return static_cast<IComponentEngine *>(&registry.add<S21ProfileEngine>(id, graph));
@@ -675,6 +672,19 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     antenna.fields = {
         {"gain_dBi", "Gain", "dBi", FieldKind::Number, true, -60.0, 80.0, {}, 0.0, ""},
         {"feed_loss_dB", "Feed Loss", "dB", FieldKind::Number, true, 0.0, 30.0, {}, 0.0, ""},
+        {"role", "Role", "", FieldKind::Enum, true, 0, 0, {"TX", "RX"}, "TX", ""},
+        {"path_loss_mode",
+         "Path Loss",
+         "",
+         FieldKind::Enum,
+         true,
+         0,
+         0,
+         {"None", "Explicit dB loss", "Free-space (distance)"},
+         "None",
+         ""},
+        {"path_loss_dB", "Path Loss", "dB", FieldKind::Number, true, 0.0, 600.0, {}, 0.0, ""},
+        {"distance_m", "Path Distance", "m", FieldKind::Number, true, 1e-9, 1e12, {}, 1.0, ""},
         {"polarization", "Polarization", "", FieldKind::String, false, 0, 0, {}, {}, ""},
     };
     antenna.state_fields = {
@@ -682,11 +692,22 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
                    "Sets the boresight realised gain."),
         stateField("feed_loss_dB", "Feed Loss", "dB", FieldKind::Number,
                    "Sets the feed loss subtracted from the gain."),
+        stateField("role", "Role", "", FieldKind::Enum, "Selects TX radiation or RX reception.",
+                   {"TX", "RX"}),
+        stateField("path_loss_mode", "Path Loss", "", FieldKind::Enum,
+                   "Selects no path loss, explicit loss, or free-space loss.",
+                   {"None", "Explicit dB loss", "Free-space (distance)"}),
+        bounded(stateField("path_loss_dB", "Path Loss", "dB", FieldKind::Number,
+                           "Sets the explicit receive path loss."),
+                0.0, 600.0),
+        bounded(stateField("distance_m", "Path Distance", "m", FieldKind::Number,
+                           "Sets the distance used for free-space path loss."),
+                1e-9, 1e12),
         stateField("polarization", "Polarization", "", FieldKind::String,
                    "Labels the antenna polarisation (no physics in this version)."),
         bounded(stateField("reference_distance_m", "Reference Distance", "m", FieldKind::Number,
-                           "Sets the reference distance R of the boresight power-density "
-                           "readout (display only)."),
+                           "Sets the reference distance R of the TX power-density readout "
+                           "(display only)."),
                 0.1, 1e9),
     };
     antenna.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {

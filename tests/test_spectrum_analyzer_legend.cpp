@@ -47,13 +47,10 @@ void drawAnalyzerFrame(SpectrumAnalyzerWidget &widget) {
     ImGui::Render();
 }
 
-// A probed antenna output's legend label carries the "radiated (isotropic-equiv.)" suffix
-// (the app appends it; here it is passed in like any label) and the probe list gains one
-// readout line per probed antenna output, naming the radiated quantities. A probe that is
-// not an antenna contributes no line (empty readout slot), and a slot without a line stays
-// off even when a later probe has one.
+// This synthetic fixture supplies a TX antenna's radiated suffix and readout directly;
+// role-specific RX legend/readout formatting is covered by the app integration test.
 TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
-                 "antenna probe shows the radiated readout line, a non-antenna probe does not",
+                 "TX antenna probe shows the radiated readout line, a non-antenna probe does not",
                  "[spectrum_analyzer][legend][antenna]") {
     ViewManager view;
     SignalNode antenna_node;

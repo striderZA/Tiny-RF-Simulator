@@ -7,32 +7,39 @@
 #include <string>
 #include <string_view>
 
-// AntennaEngine — a one-port transducer at the end of an RF chain.
-//
-// Semantics (TRS-73): the antenna is a gain element. Its input pin takes the
-// conducted feed from the chain; its output carries the same Spectrum with the
-// effective gain `gain_dBi - feed_loss_dB` applied to every tone and noise
-// bin. For a TX antenna that output power is the boresight EIRP per tone
-// (isotropic-equivalent); for an RX antenna the same pin feeds a receiver
-// chain — both are ordinary Spectrum links, and probes/meters read the output
-// freely.
-//
-// The antenna adds no noise of its own: `noise_added_W` stays zero. This is a
-// deliberate, documented simplification — kT(1-G) is unphysical for a gain
-// element that does not receive a field, and sky/ground noise enters later
-// with the RF-environment feature (TRS-71 §6).
+// AntennaEngine models a one-way RF path through an antenna.
+// TX converts conducted input power to isotropic-equivalent radiated power;
+// RX treats its input tones as EIRP and applies receive gain and path loss.
+// Neither role adds antenna noise.
 class AntennaEngine : public ComponentEngineBase {
   public:
-    // Display default for the reference-distance readout field (TRS-71 §3).
+    enum class Role { Tx = 0, Rx = 1 };
+    enum class PathLossMode { None = 0, ExplicitDb = 1, FreeSpace = 2 };
+
     static constexpr double kDefaultReferenceDistance_m = 100.0;
+    static constexpr std::string_view kOutputPinLabel = "radiated (isotropic-equiv.)";
+    static constexpr std::string_view kReceivedOutputPinLabel = "received (circuit-side)";
 
     AntennaEngine(int id, NodeGraphEngine &graph);
 
     std::string_view type_name() const override { return "antenna"; }
+    int antennaRole() const override { return static_cast<int>(m_role); }
     std::string hoverSummary() const override;
     void update(double dt) override;
     nlohmann::json serialize() const override;
     void deserialize(const nlohmann::json &) override;
+
+    bool setRole(Role role);
+    Role role() const { return m_role; }
+    bool setPathLossMode(PathLossMode mode);
+    PathLossMode pathLossMode() const { return m_path_loss_mode; }
+    bool setPathLoss_dB(double loss_dB);
+    double pathLoss_dB() const { return m_path_loss_dB; }
+    bool setDistance_m(double distance_m);
+    double distance_m() const { return m_distance_m; }
+    // Returns positive infinity when free-space loss cannot be evaluated.
+    double pathLoss_dB(double frequency_Hz) const;
+    double transferGain_dB(double frequency_Hz) const;
 
     void setGain_dBi(double gain_dBi);
     double gain_dBi() const { return m_gain_dBi; }
@@ -40,34 +47,26 @@ class AntennaEngine : public ComponentEngineBase {
     double feedLoss_dB() const { return m_feed_loss_dB; }
     void setPolarization(const std::string &polarization);
     const std::string &polarization() const { return m_polarization; }
-
-    // The gain the engine actually applies: boresight gain minus feed loss.
     double effectiveGain_dB() const { return m_gain_dBi - m_feed_loss_dB; }
 
-    // The output pin label: the Spectrum's tone powers are EIRPs (isotropic-equivalent),
-    // not conducted watts — the wording travels with the pin so a reader never mistakes it.
-    static constexpr std::string_view kOutputPinLabel = "radiated (isotropic-equiv.)";
-
-    // Reference distance for the boresight power-density readout. Serialized with the
-    // component so it round-trips (an edit dirties and records like any other param);
-    // it never touches the Spectrum. Default 100 m.
+    // Reference distance affects the TX density readout only; it never changes Spectrum.
     void setReferenceDistance_m(double r_m);
     double referenceDistance_m() const { return m_reference_distance_m; }
 
-    // The engine's strongest conducted input tone (P_in, dBm) and its boresight EIRP
-    // (dBm) — EIRP is P_in plus the effective gain. NaN when the engine has no input
-    // tone. `boresightDensityAtReference()`: EIRP → W/m² on boresight at
-    // referenceDistance_m, via S = EIRP_W / (4π·R²). Readout-only; see TRS-71 §3.
     double portPower_dBm() const;
     double eirp_dBm() const;
-    double boresightDensityAtReference() const; // W/m²
+    double boresightDensityAtReference() const;
 
   private:
+    Role m_role = Role::Tx;
+    PathLossMode m_path_loss_mode = PathLossMode::None;
+    double m_path_loss_dB = 0.0;
+    double m_distance_m = 1.0;
     double m_gain_dBi = 0.0;
     double m_feed_loss_dB = 0.0;
     double m_reference_distance_m = kDefaultReferenceDistance_m;
     std::string m_polarization;
 
-    // Strongest conducted tone at the port, or NaN with no input.
+    void updatePinLabels();
     double strongestTonePower_dBm() const;
 };

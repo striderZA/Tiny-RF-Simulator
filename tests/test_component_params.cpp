@@ -115,12 +115,15 @@ const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
         {"antenna",
          {{"gain_dBi", {FieldKind::Number, "dBi"}},
           {"feed_loss_dB", {FieldKind::Number, "dB"}},
+          {"role", {FieldKind::Enum, ""}},
+          {"path_loss_mode", {FieldKind::Enum, ""}},
+          {"path_loss_dB", {FieldKind::Number, "dB"}},
+          {"distance_m", {FieldKind::Number, "m"}},
           {"polarization", {FieldKind::String, ""}},
           {"reference_distance_m", {FieldKind::Number, "m"}}}},
         {"s21_profile",
          {{"points[].freq_Hz", {FieldKind::Number, "Hz"}},
-          {"points[].gain_dB", {FieldKind::Number, "dB"}},
-          {"nf_dB", {FieldKind::Number, "dB"}}}},
+          {"points[].gain_dB", {FieldKind::Number, "dB"}}}},
     };
     return fields;
 }
@@ -315,9 +318,12 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
             } else if (descriptor->type == "adc" && field.key == "spur_order") {
                 CHECK(field.min == 2.0);
                 CHECK(field.max == 5.0);
-            } else if (descriptor->type == "s21_profile" && field.key == "nf_dB") {
+            } else if (descriptor->type == "antenna" && field.key == "path_loss_dB") {
                 CHECK(field.min == 0.0);
-                CHECK(field.max == 30.0);
+                CHECK(field.max == 600.0);
+            } else if (descriptor->type == "antenna" && field.key == "distance_m") {
+                CHECK(field.min == 1e-9);
+                CHECK(field.max == 1e12);
             } else if (descriptor->type == "antenna" && field.key == "reference_distance_m") {
                 CHECK(field.min == 0.1);
                 CHECK(field.max == 1e9);
@@ -886,13 +892,18 @@ TEST_CASE("s21_profile point table writes apply and serialize", "[component_para
 
     nlohmann::ordered_json points = nlohmann::ordered_json::array(
         {{{"freq_Hz", 1e9}, {"gain_dB", -0.5}}, {{"freq_Hz", 5e9}, {"gain_dB", -2.0}}});
-    const auto result = applyComponentParams(*engine, descriptor->state_fields,
-                                             {{"points", points}, {"nf_dB", 4.0}});
+    const auto result =
+        applyComponentParams(*engine, descriptor->state_fields, {{"points", points}});
     REQUIRE(result.status == ParamWriteStatus::Applied);
     CHECK(engine->serialize()["points"].size() == 2);
-    CHECK(engine->serialize().at("nf_dB") == 4.0);
+    CHECK_FALSE(engine->serialize().contains("nf_dB"));
     CHECK(engine->serialize()["points"][0]["freq_Hz"] == 1e9);
     CHECK(engine->serialize()["points"][1]["gain_dB"] == -2.0);
+
+    const auto legacy_nf =
+        applyComponentParams(*engine, descriptor->state_fields, {{"nf_dB", 4.0}});
+    CHECK(legacy_nf.status == ParamWriteStatus::UnknownKey);
+    CHECK(legacy_nf.path == "nf_dB");
 
     // A malformed element is refused as a type mismatch and changes nothing.
     const auto bad =

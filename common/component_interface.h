@@ -28,6 +28,9 @@ class IComponentEngine {
     virtual int numInputPins() const { return 1; }
     virtual int numOutputPins() const { return 1; }
 
+    // Optional antenna role discriminator consumed by graphLinkAllowed(); other
+    // component engines report -1. Antenna role values are stable: TX=0, RX=1.
+    virtual int antennaRole() const { return -1; }
     // Canonical type key (e.g. "amplifier"). Single source of truth for the
     // component-type dispatch tables (save/load, duplicate, inspector, menu).
     virtual std::string_view type_name() const = 0;

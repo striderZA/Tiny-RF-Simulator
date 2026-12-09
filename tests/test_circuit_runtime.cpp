@@ -255,11 +255,9 @@ TEST_CASE("CircuitRuntime same-batch replacement with a same-value upstream edit
     CHECK(attenuator->node().outputs[0].tones[0].freq_Hz == Catch::Approx(200e6));
 }
 
-// TRS-74: the antenna's TX and RX links coexist on one node. A link into the
-// antenna's input marks it TX (a generator feeds the conducted chain); a link
-// out of its output marks it RX (the antenna feeds a receiver chain). The
-// graphLinkAllowed() policy polices neither direction: both are ordinary links.
-TEST_CASE("CircuitRuntime lets TX and RX antenna links coexist on one node",
+// TX is the legacy-default explicit antenna role. It preserves generator-to-antenna
+// radiated behavior and permits downstream graph links to keep existing projects valid.
+TEST_CASE("CircuitRuntime keeps TX antenna source and downstream link behavior",
           "[circuit_runtime][antenna]") {
     CircuitRuntime runtime;
     auto *generator = static_cast<SignalGeneratorEngine *>(
@@ -278,7 +276,7 @@ TEST_CASE("CircuitRuntime lets TX and RX antenna links coexist on one node",
 
     // TX: generator output into the antenna's input.
     REQUIRE(runtime.connect(generator->outputPinId(), antenna->inputPinId()).has_value());
-    // RX: the antenna's output into the receiver chain.
+    // The existing TX output remains graph-linkable downstream.
     REQUIRE(runtime.connect(antenna->outputPinId(), amplifier->inputPinId()).has_value());
 
     // The chain inside the loop: generator -> antenna -> amplifier.
@@ -288,4 +286,30 @@ TEST_CASE("CircuitRuntime lets TX and RX antenna links coexist on one node",
     CHECK(amplifier->node().outputs[0].tones[0].power_dBm ==
           Catch::Approx(-10.0 + antenna->effectiveGain_dB() + amplifier->gain_dB()));
     CHECK(amplifier->node().outputs[0].tones[0].freq_Hz == Catch::Approx(100e6));
+}
+TEST_CASE("CircuitRuntime enforces RX antenna source and received-output roles",
+          "[circuit_runtime][antenna]") {
+    CircuitRuntime runtime;
+    auto *generator = static_cast<SignalGeneratorEngine *>(
+        runtime.createComponent(createEngine<SignalGeneratorEngine>));
+    auto *antenna =
+        static_cast<AntennaEngine *>(runtime.createComponent(createEngine<AntennaEngine>));
+    auto *amplifier =
+        static_cast<AmplifierEngine *>(runtime.createComponent(createEngine<AmplifierEngine>));
+    REQUIRE(generator);
+    REQUIRE(antenna);
+    REQUIRE(amplifier);
+    REQUIRE(antenna->setRole(AntennaEngine::Role::Rx));
+    REQUIRE(antenna->setPathLossMode(AntennaEngine::PathLossMode::ExplicitDb));
+    REQUIRE(antenna->setPathLoss_dB(3.0));
+    antenna->setGain_dBi(10.0);
+    generator->addTone(100e6, -10.0);
+
+    CHECK_FALSE(runtime.connect(amplifier->outputPinId(), antenna->inputPinId()).has_value());
+    REQUIRE(runtime.connect(generator->outputPinId(), antenna->inputPinId()).has_value());
+    REQUIRE(runtime.connect(antenna->outputPinId(), amplifier->inputPinId()).has_value());
+    runtime.update(0.0);
+    REQUIRE(amplifier->node().inputs[0] == &antenna->node().outputs[0]);
+    REQUIRE(antenna->node().outputs[0].tones.size() == 1);
+    CHECK(antenna->node().outputs[0].tones[0].power_dBm == Catch::Approx(-3.0));
 }

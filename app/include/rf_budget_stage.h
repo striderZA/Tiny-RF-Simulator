@@ -37,9 +37,7 @@ struct RfBudgetStageResponse {
     std::vector<RfBudgetSeries> gain_dB, nf_dB; // per output port
     RfBudgetSeries oip3_dBm;
     RfBudgetSeries oip2_dBm;
-    // The cascade reports an antenna stage's level (mode input level + cumulative gain) as
-    // EIRP, like the engine's isotropic-equivalent output tones; without an input level it is
-    // unavailable.
+    // True only for TX antenna stages; RX levels are circuit-side received power and never EIRP.
     bool is_antenna = false;
     int active_throw = -1;
     // A mixer reports flat conversion gain and NF; the cascade maps its input plane to the IF

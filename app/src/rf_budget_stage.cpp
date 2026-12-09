@@ -460,7 +460,7 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
     // OIP2 and OIP3 come from the amplifier's own intercept chains; passives are linear by
     // contract. Both intercepts share the same linearity reason.
     if (entry->antenna_engine)
-        response.is_antenna = true;
+        response.is_antenna = entry->antenna_engine->role() == AntennaEngine::Role::Tx;
     if (entry->amplifier && entry->nonlinear) {
         response.oip3_dBm.values.resize(point_count);
         response.oip3_dBm.reasons.resize(point_count);
