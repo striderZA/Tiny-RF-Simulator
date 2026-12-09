@@ -236,7 +236,6 @@ ComponentSwapResult EditorCommands::swapLibraryPart(ComponentLibrary &library,
 
 ParamWriteResult EditorCommands::setComponentParams(int graph_node_id,
                                                     const nlohmann::ordered_json &params) {
-    refreshPositionBaseline();
     IComponentEngine *engine = m_runtime.components().find(graph_node_id);
     if (!engine) {
         ParamWriteResult result;
@@ -244,10 +243,50 @@ ParamWriteResult EditorCommands::setComponentParams(int graph_node_id,
         return result;
     }
 
+    bool requests_rx = false;
+    nlohmann::json before;
+    if (engine->type_name() == "antenna" && params.is_object()) {
+        const auto requested_role = params.find("role");
+        if (requested_role != params.end()) {
+            if (requested_role->is_string())
+                requests_rx = requested_role->get<std::string>() == "RX";
+            else if (requested_role->is_number())
+                requests_rx = requested_role->get<double>() == 1.0;
+        }
+        if (requests_rx)
+            before = engine->serialize();
+    }
+
+    refreshPositionBaseline();
     static const std::vector<ParameterField> no_state_fields;
     const auto *descriptor = ComponentTypeRegistry::instance().find(engine->type_name());
     const auto &state_fields = descriptor ? descriptor->state_fields : no_state_fields;
     ParamWriteResult result = applyComponentParams(*engine, state_fields, params);
+    if (requests_rx && (result.status == ParamWriteStatus::Applied ||
+                        result.status == ParamWriteStatus::Unchanged)) {
+        const int input_pin = engine->inputPinId(0);
+        bool invalid_source = false;
+        for (const GraphLink &link : m_runtime.graph().links()) {
+            if (link.end_pin_id != input_pin)
+                continue;
+            const int source_node = m_runtime.graph().nodeIdForPin(link.start_pin_id);
+            const IComponentEngine *source = m_runtime.components().find(source_node);
+            if (!source || source->type_name() != "generator" ||
+                source->outputPinId(0) != link.start_pin_id) {
+                invalid_source = true;
+                break;
+            }
+        }
+        if (invalid_source) {
+            if (result.status == ParamWriteStatus::Applied)
+                engine->deserialize(before);
+            result.status = ParamWriteStatus::TypeMismatch;
+            result.path = "role";
+            result.expected = "an unconnected input or generator source for RX; disconnect the "
+                              "non-generator source first";
+            return result;
+        }
+    }
     if (result.status == ParamWriteStatus::Applied) {
         markModified();
         commitEdit("Edit " + nodeLabel(m_runtime.graph(), graph_node_id));

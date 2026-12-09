@@ -11,7 +11,7 @@ Own `AntennaEngine`, the role-aware one-input/one-output antenna path: TX conver
 
 ## Local Contracts
 
-- **Role and direction:** role is explicit serialized engine state, never inferred from links. TX retains the historic input-to-radiated-output behavior. RX accepts a generator output at its `EIRP source` input and emits received circuit-side output; `graphLinkAllowed()` rejects non-generator sources into RX, while its output can feed ordinary receiver stages. The inspector dispatches to separate TX/RX widget surfaces. Legacy components without `role` load as TX.
+- **Role and direction:** role is explicit serialized engine state, never inferred from links. TX retains the historic input-to-radiated-output behavior. RX accepts a generator output at its `EIRP source` input and emits received circuit-side output; `graphLinkAllowed()` rejects non-generator sources into RX. `EditorCommands::setComponentParams()` refuses switching a linked TX antenna to RX while any non-generator source remains connected; disconnect that source first. The inspector dispatches to separate TX/RX widget surfaces. Legacy components without `role` load as TX.
 - **EIRP reference plane:** a generator directly feeding an RX antenna provides EIRP at the generator output; RX output is `EIRP + gain_dBi - feed_loss_dB - path_loss_dB`. TX output remains input plus effective gain and is isotropic-equivalent radiated power.
 - **RX path loss:** `path_loss_mode` is none, explicit dB loss, or free-space distance. Free-space loss is `20·log10(4π·distance_m·frequency_Hz/c)` with `c = 299792458 m/s`, evaluated per tone and output noise bin. Distance must be finite and positive; explicit loss must be finite and non-negative. In free-space mode, non-finite or non-positive frequency is unavailable: the tone is output at −∞ dBm and the bin's noise power is zero. Invalid persisted values fall back to distance 1 m and loss 0 dB. `reference_distance_m` remains TX density-display-only and never attenuates either role.
 - **Noise and Spectrum:** no antenna noise is added (`noise_added_W` is zero). RX scales input noise by the same frequency-specific transfer as tones. Both roles preserve frequency grid, phases, sample rate, domain flag, and out-of-band marks.
@@ -25,7 +25,7 @@ Own `AntennaEngine`, the role-aware one-input/one-output antenna path: TX conver
 ## Verification
 
 - `ctest --test-dir build -R '^test_passive_components$' --output-on-failure` covers TX EIRP and legacy defaults, RX explicit/free-space loss per tone and bin, invalid inputs/frequencies, serialization, readouts, and Spectrum pass-through.
-- `ctest --test-dir build -R '^test_node_graph$' --output-on-failure` covers the graph policy: RX accepts generator EIRP only on its source input, TX retains its prior input behavior, and RX output feeds receiver stages. `ctest --test-dir build -R '^test_node_editor$' --output-on-failure` covers role-specific probe label/readout formatting.
+- `ctest --test-dir build -R '^test_node_graph$' --output-on-failure` covers RX generator-source policy and ordinary receiver outputs. `ctest --test-dir build -R '^test_editor_app$' --output-on-failure` covers refused role changes with a linked non-generator source and undoable changes with a generator source; `test_node_editor` covers role-specific probe labels/readouts.
 - `ctest --test-dir build -R '^test_antenna_widget$' --output-on-failure` covers explicit role badges, distinct TX/RX inspector surfaces, their readouts, and the out-of-range field contract.
 
 ## Child DOX Index

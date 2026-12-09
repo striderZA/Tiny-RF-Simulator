@@ -730,9 +730,14 @@ void InspectorPanel::drawAntennaProperties(AntennaEngine &engine, int index) {
     (void)index;
     int role = static_cast<int>(engine.role());
     static const char *role_choices[] = {"TX", "RX"};
-    if (ImGui::Combo("Role", &role, role_choices, IM_ARRAYSIZE(role_choices)) &&
-        engine.setRole(static_cast<AntennaEngine::Role>(role)))
-        m_param_edited = true;
+    if (ImGui::Combo("Role", &role, role_choices, IM_ARRAYSIZE(role_choices))) {
+        nlohmann::ordered_json params = nlohmann::ordered_json::object();
+        params["role"] = role;
+        const ParamWriteResult result =
+            m_editor_commands.setComponentParams(engine.graphNodeId(), params);
+        if (!result.ok())
+            ImGui::TextDisabled("%s", paramWriteMessage(result).c_str());
+    }
 
     if (engine.role() == AntennaEngine::Role::Rx)
         m_rx_antenna_widget->draw(engine, m_param_edited);
