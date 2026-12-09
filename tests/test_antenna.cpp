@@ -291,3 +291,25 @@ TEST_CASE("Antenna: output pin label says radiated (isotropic-equiv.)", "[antenn
         REQUIRE(node.output_labels[0] == "radiated (isotropic-equiv.)");
     }
 }
+TEST_CASE("Antenna RX output pin label describes received circuit-side power", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+    REQUIRE(std::isnan(antenna.eirp_dBm()));
+    for (const auto &node : graph.nodes()) {
+        if (node.node_id != antenna.graphNodeId())
+            continue;
+        REQUIRE(node.input_labels.size() == 1);
+        REQUIRE(node.input_labels[0] == "EIRP source");
+        REQUIRE(node.output_labels.size() == 1);
+        REQUIRE(node.output_labels[0] == "received (circuit-side)");
+    }
+}
+TEST_CASE("Antenna RX applies explicit path loss per tone and noise bin", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+    antenna.setGain_dBi(10.0);
+    antenna.setFeedLoss_dB(1.0);
+    REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::ExplicitDb));
+    REQUIRE(antenna.setPathLoss_dB(3.0));

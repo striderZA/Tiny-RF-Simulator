@@ -115,6 +115,10 @@ const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
         {"antenna",
          {{"gain_dBi", {FieldKind::Number, "dBi"}},
           {"feed_loss_dB", {FieldKind::Number, "dB"}},
+          {"role", {FieldKind::Enum, ""}},
+          {"path_loss_mode", {FieldKind::Enum, ""}},
+          {"path_loss_dB", {FieldKind::Number, "dB"}},
+          {"distance_m", {FieldKind::Number, "m"}},
           {"polarization", {FieldKind::String, ""}},
           {"reference_distance_m", {FieldKind::Number, "m"}}}},
         {"s21_profile",
@@ -318,6 +322,12 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
             } else if (descriptor->type == "s21_profile" && field.key == "nf_dB") {
                 CHECK(field.min == 0.0);
                 CHECK(field.max == 30.0);
+            } else if (descriptor->type == "antenna" && field.key == "path_loss_dB") {
+                CHECK(field.min == 0.0);
+                CHECK(field.max == 600.0);
+            } else if (descriptor->type == "antenna" && field.key == "distance_m") {
+                CHECK(field.min == 1e-9);
+                CHECK(field.max == 1e12);
             } else if (descriptor->type == "antenna" && field.key == "reference_distance_m") {
                 CHECK(field.min == 0.1);
                 CHECK(field.max == 1e9);
