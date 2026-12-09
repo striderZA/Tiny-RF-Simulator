@@ -13,7 +13,8 @@
 // shared S-parameter path, so interpolation is linear between points in
 // linear magnitude and the nearest edge value is held outside the band
 // (marked out-of-band), exactly like a loaded Touchstone file. An empty
-// table is a pure 0 dB pass-through with no out-of-band marks.
+// table is a pure 0 dB pass-through for signal. Configured NF sets the noise
+// above the 290 K passive-loss floor.
 class S21ProfileEngine : public ComponentEngineBase {
   public:
     S21ProfileEngine(int id, NodeGraphEngine &graph);
@@ -32,6 +33,10 @@ class S21ProfileEngine : public ComponentEngineBase {
     const std::vector<double> &pointsFreqs_Hz() const { return m_freqs; }
     const std::vector<double> &pointsGain_dB() const { return m_gains_dB; }
     static constexpr size_t kMaxPoints = 1024;
+    // Sets the configured minimum noise figure in dB. Finite stored values
+    // are preserved; the Inspector and component metadata bound user edits.
+    void setNF_dB(double nf_dB);
+    double nf_dB() const { return m_nf_dB; }
 
     // The S21 gain in dB at one frequency, as the pipeline applies it
     // (edge-held outside the band). 0.0 means "no table": readouts show a
@@ -45,4 +50,5 @@ class S21ProfileEngine : public ComponentEngineBase {
     std::vector<double> m_freqs;
     std::vector<double> m_gains_dB;
     SParameterData m_sparam_data;
+    double m_nf_dB = 0.0;
 };
