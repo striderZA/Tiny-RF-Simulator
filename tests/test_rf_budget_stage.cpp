@@ -688,6 +688,14 @@ TEST_CASE("antenna RX budget applies receive transfer without reporting EIRP",
     REQUIRE(tx_response.gain_dB.size() == 1);
     for (double gain : tx_response.gain_dB[0].values)
         CHECK(gain == Approx(10.0).margin(kMargin));
+    const auto tx_cascade =
+        cascadeRfBudgetPath({{&tx_response, 0, 0, frequencies, 0}}, -20.0, "TX mode", reasons);
+    REQUIRE(tx_cascade.size() == 1);
+    REQUIRE(tx_cascade[0].is_antenna);
+    for (std::size_t i = 0; i < frequencies.size(); ++i) {
+        CHECK(tx_cascade[0].level_dBm.values[i] == Approx(-10.0).margin(kMargin));
+        CHECK(tx_cascade[0].eirp_dBm.values[i] == Approx(-10.0).margin(kMargin));
+    }
 }
 
 TEST_CASE("idealized ADC gives flat gain and its internal noise figure", "[rf_budget][adc]") {
