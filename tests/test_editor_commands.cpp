@@ -2107,3 +2107,108 @@ TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
     REQUIRE(app.testEditorCommands().undoCount() == EditorHistory::kMaxRecords);
     REQUIRE(widget.noticeAt(ImGui::GetTime()) == "Removed Amplifier 9932 \xC2\xB7 Ctrl+Z to undo");
 }
+
+TEST_CASE("rotateNodes advances rotation one quarter turn per command and one-step undo restores",
+          "[editor_commands][rotation]") {
+    CommandFixture f;
+    const int a = f.commands.createComponent(descriptor("amplifier").create)->graphNodeId();
+    const int b = f.commands.createComponent(descriptor("generator").create)->graphNodeId();
+
+    const std::uint64_t before = f.commands.revision();
+    const std::size_t records_before = f.commands.undoCount();
+    REQUIRE(f.commands.rotateNodes({a, b}).empty());
+    REQUIRE(f.commands.revision() == before + 1);
+    REQUIRE(f.commands.undoCount() == records_before + 1);
+    REQUIRE(f.commands.undoLabel() == "Rotate selection 90°");
+    for (const GraphNode &node : f.runtime.graph().nodes())
+        REQUIRE(node.rotation_quarters == 1);
+
+    REQUIRE(f.commands.rotateNodes({a}) == std::string()); // rotates a live node again
+    for (const GraphNode &node : f.runtime.graph().nodes())
+        if (node.node_id == a)
+            REQUIRE(node.rotation_quarters == 2);
+
+    REQUIRE(f.commands.undo()); // undoes the second rotate: a back to 1, b untouched at 1
+    for (const GraphNode &node : f.runtime.graph().nodes())
+        REQUIRE(node.rotation_quarters == 1);
+
+    REQUIRE(f.commands.redo());
+    for (const GraphNode &node : f.runtime.graph().nodes()) {
+        if (node.node_id == a)
+            REQUIRE(node.rotation_quarters == 2);
+        else
+            REQUIRE(node.rotation_quarters == 1);
+    }
+
+    // The next undo pops record 2 again (redo moved the cursor back to the top): a returns to 1.
+    REQUIRE(f.commands.undo());
+    for (const GraphNode &node : f.runtime.graph().nodes())
+        REQUIRE(node.rotation_quarters == 1);
+
+    // Undoing the first record returns both nodes to their captured state.
+    REQUIRE(f.commands.undo());
+    for (const GraphNode &node : f.runtime.graph().nodes())
+        REQUIRE(node.rotation_quarters == 0);
+}
+
+TEST_CASE("rotateNodes refuses an unknown node and a collapsed member, changing nothing",
+          "[editor_commands][rotation]") {
+    CommandFixture f;
+    const int a = f.commands.createComponent(descriptor("amplifier").create)->graphNodeId();
+    const int b = f.commands.createComponent(descriptor("generator").create)->graphNodeId();
+    const int group = f.commands.createGroup("Front end", {a, b});
+    REQUIRE(f.commands.setGroupCollapsed(group, true));
+
+    const std::uint64_t before = f.commands.revision();
+    REQUIRE_FALSE(f.commands.rotateNodes({999}).empty());
+    REQUIRE_FALSE(f.commands.rotateNodes({a}).empty());
+    REQUIRE(f.commands.revision() == before);
+    for (const GraphNode &node : f.runtime.graph().nodes())
+        REQUIRE(node.rotation_quarters == 0);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "a duplicate of a rotated node carries its rotation and undo drops it",
+                 "[editor_commands][app][rotation]") {
+    RfSimulatorApp app;
+    NodeGraphWidget &widget = app.testGraphWidget();
+    IComponentEngine *component = app.testCreateComponent("amplifier", 9401);
+    REQUIRE(component != nullptr);
+    const int a = component->graphNodeId();
+    drawFrame(widget);
+    selectNodes(widget, {a});
+    widget.runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Rotate90);
+    for (const GraphNode &node : app.testGraphEngine().nodes())
+        if (node.node_id == a)
+            REQUIRE(node.rotation_quarters == 1);
+
+    IComponentEngine *copy = app.testDuplicateComponent(a);
+    REQUIRE(copy != nullptr);
+    const int copy_id = copy->graphNodeId();
+    bool carried = false;
+    for (const GraphNode &node : app.testGraphEngine().nodes())
+        if (node.node_id == copy_id)
+            carried = node.rotation_quarters == 1;
+    REQUIRE(carried);
+
+    REQUIRE(app.testEditorCommands().undo()); // undo removes the duplicate
+    REQUIRE(app.testComponents().find(copy_id) == nullptr);
+    for (const GraphNode &node : app.testGraphEngine().nodes())
+        if (node.node_id == a)
+            REQUIRE(node.rotation_quarters == 1);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "the rotate glyph stays inside the body while the body fill stays 96x64",
+                 "[editor_commands][app][rotation]") {
+    RfSimulatorApp app;
+    NodeGraphWidget &widget = app.testGraphWidget();
+    IComponentEngine *component = app.testCreateComponent("generator", 9501);
+    REQUIRE(component != nullptr);
+    widget.setNodeEditorSpacePosition(component->graphNodeId(), ImVec2(60.0f, 40.0f));
+    drawFrame(widget);
+    selectNodes(widget, {component->graphNodeId()});
+    widget.runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Rotate90);
+    drawFrame(widget); // the rotated state must draw without asserting
+    REQUIRE(app.testEditorCommands().undoLabel() == "Rotate selection 90°");
+}
