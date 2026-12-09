@@ -395,6 +395,9 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     const auto parts = tree.file("p.rfsim.parts");
 
     RfSimulatorApp app;
+    app.newProject(); // seed records so the container carries a graph index
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    REQUIRE(app.testProjectSerializer().addGraph("Spare"));
     REQUIRE(app.saveProject(target.string()));
     const int components = app.componentCount();
     REQUIRE(components > 0);
@@ -433,11 +436,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     }
     SECTION("stale save journal names the in-flight part") {
         auto manifest = readJson(target);
-        writeJson(parts / "journal.json", {{"format", "rf-simulator-journal"},
-                                           {"version", 3},
-                                           {"project_id", manifest["project_id"]},
-                                           {"parts", nlohmann::json::array({"document"})}});
-        check_fail_closed({"Torn save detected", "in flight: document"});
+        const std::string graph_id = manifest["graphs"][0]["id"].get<std::string>();
+        writeJson(parts / "journal.json",
+                  {{"format", "rf-simulator-journal"},
+                   {"version", 3},
+                   {"project_id", manifest["project_id"]},
+                   {"parts", nlohmann::json::array({"document", "graph:" + graph_id})}});
+        check_fail_closed({"Torn save detected", "in flight: document, graph:"});
     }
     SECTION("a document file outside the parts directory is never read") {
         // Point the manifest at a valid project document beside the parts
@@ -450,6 +455,129 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
                                 {"sha256", simulator::sha256::hex(readText(outside))}};
         writeJson(target, manifest);
         check_fail_closed({"points outside the parts directory"});
+    }
+
+    // --- graph index and per-graph parts (TRS-99 follow-up 5) ---
+
+    SECTION("missing graph part") {
+        const auto manifest = readJson(target);
+        std::error_code ec;
+        fs::remove(parts / "graphs" / (manifest["graphs"][0]["id"].get<std::string>() + ".json"),
+                   ec);
+        check_fail_closed({"part 'graph:"});
+    }
+    SECTION("sha256 mismatch on a graph part") {
+        const auto manifest = readJson(target);
+        const fs::path graph_part =
+            parts / "graphs" / (manifest["graphs"][0]["id"].get<std::string>() + ".json");
+        writeText(graph_part, readText(graph_part) + "\n");
+        check_fail_closed({"sha256 mismatch for part 'graph:"});
+    }
+    SECTION("a non-array graphs index") {
+        auto manifest = readJson(target);
+        manifest["graphs"] = nlohmann::json::object();
+        writeJson(target, manifest);
+        check_fail_closed({"'graphs' must be a non-empty array"});
+    }
+    SECTION("an empty graphs index") {
+        auto manifest = readJson(target);
+        manifest["graphs"] = nlohmann::json::array();
+        writeJson(target, manifest);
+        check_fail_closed({"'graphs' must be a non-empty array"});
+    }
+    SECTION("a graphs entry missing a required field") {
+        const auto original = readJson(target);
+        for (const char *field : {"id", "name", "file", "sha256"}) {
+            auto manifest = original;
+            manifest["graphs"][0].erase(field);
+            writeJson(target, manifest);
+            check_fail_closed({"graphs[0] needs a string '" + std::string(field) + "'"});
+        }
+    }
+    SECTION("a duplicate graph id") {
+        auto manifest = readJson(target);
+        manifest["graphs"][1]["id"] = manifest["graphs"][0]["id"];
+        writeJson(target, manifest);
+        check_fail_closed({"graphs[1] duplicates graph id"});
+    }
+    SECTION("a malformed graph id is refused") {
+        // Ids become file names: a traversal value must never pass.
+        auto manifest = readJson(target);
+        manifest["graphs"][1]["id"] = "../evil";
+        writeJson(target, manifest);
+        check_fail_closed({"graphs[1] has a malformed graph id"});
+    }
+    SECTION("a graph part file outside the parts directory is never read") {
+        auto manifest = readJson(target);
+        manifest["graphs"][0]["file"] = "../evil.json";
+        writeJson(target, manifest);
+        check_fail_closed({"points outside the parts directory"});
+    }
+    SECTION("a graph part file outside graphs/ is never read") {
+        // Aliasing the document part must not pass the graphs/ prefix check.
+        auto manifest = readJson(target);
+        manifest["graphs"][0]["file"] = "p.rfsim.parts/document.json";
+        writeJson(target, manifest);
+        check_fail_closed({"points outside the parts directory"});
+    }
+    SECTION("a graph part with a wrong header") {
+        const auto original = readJson(target);
+        const std::string id = original["graphs"][0]["id"].get<std::string>();
+        const fs::path graph_part = parts / "graphs" / (id + ".json");
+        const auto original_part = readJson(graph_part);
+        const auto retamper = [&](const nlohmann::json &part, const std::string &needle) {
+            writeJson(graph_part, part);
+            auto manifest = original;
+            manifest["graphs"][0]["sha256"] = simulator::sha256::hex(readText(graph_part));
+            writeJson(target, manifest);
+            check_fail_closed({needle});
+        };
+        {
+            auto part = original_part;
+            part["format"] = "rf-simulator-thing";
+            retamper(part, "does not declare the rf-simulator-graph format");
+        }
+        {
+            auto part = original_part;
+            part["version"] = 2;
+            retamper(part, "unsupported part version");
+        }
+        {
+            auto part = original_part;
+            part["id"] = original["graphs"][1]["id"].get<std::string>();
+            retamper(part, "declares a different graph id");
+        }
+    }
+    SECTION("active_graph must name a graph id") {
+        const auto original = readJson(target);
+        {
+            auto manifest = original;
+            manifest.erase("active_graph");
+            writeJson(target, manifest);
+            check_fail_closed({"'active_graph' must name the active graph id"});
+        }
+        {
+            // The pre-follow-up-5 index form is refused, not guessed at.
+            auto manifest = original;
+            manifest["active_graph"] = 0;
+            writeJson(target, manifest);
+            check_fail_closed({"'active_graph' must name the active graph id"});
+        }
+        {
+            auto manifest = original;
+            manifest["active_graph"] = "g-deadbeef";
+            writeJson(target, manifest);
+            check_fail_closed({"'active_graph' names unknown graph id"});
+        }
+    }
+    SECTION("a version-1 document must declare exactly one graph") {
+        auto document = readJson(parts / "document.json");
+        document["version"] = 1;
+        writeText(parts / "document.json", document.dump(2));
+        auto manifest = readJson(target);
+        manifest["document"]["sha256"] = simulator::sha256::hex(readText(parts / "document.json"));
+        writeJson(target, manifest);
+        check_fail_closed({"must declare exactly one graph"});
     }
 }
 
