@@ -5,6 +5,7 @@
 #include "imgui.h"
 #include "imnodes.h"
 #include "implot.h"
+#include "project_file_test_support.h"
 #include "project_serializer.h"
 #include "receiver_requirements.h"
 #include "rf_budget.h"
@@ -72,7 +73,7 @@ class ScopedWindowState {
 };
 } // namespace
 
-TEST_CASE_METHOD(ImGuiFixture_test_project_json, "save writes toJson plus the project name",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json, "save writes the document part as toJson",
                  "[project_json]") {
     const auto path = tempPath("_save");
     RfSimulatorApp app;
@@ -80,12 +81,16 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json, "save writes toJson plus the pr
         static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 10001));
     generator.addTone(123.0e6, -17.0);
 
-    json expected = app.testProjectSerializer().toJson({path.parent_path(), true});
-    expected["name"] = path.stem().string();
+    const json expected = app.testProjectSerializer().toJson({path.parent_path(), true});
     app.saveProject(path.string());
 
-    CHECK(readBytes(path) == expected.dump(2));
+    // The document part is byte-identical to toJson(): the file stem travels
+    // in the container manifest, not in the document.
+    CHECK(readBytes(project_file_test_support::documentPartPath(path)) == expected.dump(2));
+    const json manifest = project_file_test_support::readJsonFile(path);
+    CHECK(manifest.at("name") == path.stem().string());
     std::filesystem::remove(path);
+    std::filesystem::remove_all(project_file_test_support::partsDirectory(path));
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_project_json,
@@ -533,7 +538,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
 
     REQUIRE(app.saveProject(path.string()));
 
-    json file = json::parse(readBytes(path));
+    json file = project_file_test_support::readSavedDocument(path);
     REQUIRE(file.at("version") == 2);
     REQUIRE(file.contains("graphs"));
     REQUIRE(file["graphs"].is_array());
@@ -611,7 +616,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
     app.newProject();
     app.testCreateComponent("generator", 10001);
     REQUIRE(app.saveProject(path.string()));
-    json file = json::parse(readBytes(path));
+    json file = project_file_test_support::readSavedDocument(path);
     // A single default-Main collection is the v1 shape: byte-identical to
     // previous saves, so existing consumers keep reading it.
     REQUIRE(file.at("version") == 1);
@@ -628,7 +633,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json, "a renamed single graph record 
     app.testCreateComponent("generator", 10001);
     REQUIRE(app.testProjectSerializer().renameGraph(0, "RF"));
     REQUIRE(app.saveProject(path.string()));
-    json file = json::parse(readBytes(path));
+    json file = project_file_test_support::readSavedDocument(path);
     REQUIRE(file.at("version") == 2);
     REQUIRE(file["graphs"].size() == 1);
     CHECK(file["graphs"][0].at("name") == "RF");
@@ -714,7 +719,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
     REQUIRE(app.testProjectSerializer().addGraph("Spare"));
     REQUIRE(app.saveProject(path.string()));
 
-    json file = json::parse(readBytes(path));
+    json file = project_file_test_support::readSavedDocument(path);
     const std::string relative =
         file["graphs"][0]["state"]["components"][0]["params"].value("sparam_filepath", "");
     REQUIRE_FALSE(relative.empty());
@@ -891,7 +896,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json, "component GUIDs round-trip thr
     REQUIRE(first != nullptr);
     REQUIRE(second != nullptr);
     REQUIRE(app.saveProject(path.string()));
-    json file = json::parse(readBytes(path));
+    json file = project_file_test_support::readSavedDocument(path);
     REQUIRE(file.at("components").size() == 2);
     // Every saved record carries a stable GUID.
     std::set<std::string> saved_guids;
@@ -950,7 +955,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
     // The migration persists: the next save writes stable GUIDs.
     const auto save_path = tempPath("_guid_migrate_save");
     REQUIRE(app.saveProject(save_path.string()));
-    json file = json::parse(readBytes(save_path));
+    json file = project_file_test_support::readSavedDocument(save_path);
     std::set<std::string> guids;
     for (const json &component : file.at("components")) {
         REQUIRE(component.contains("guid"));
@@ -1009,7 +1014,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
     RfSimulatorApp second;
     REQUIRE(second.loadProject(migrated_path.string()));
     CHECK_FALSE(second.testProjectSerializer().guidsMigrated());
-    json migrated = json::parse(readBytes(migrated_path));
+    json migrated = project_file_test_support::readSavedDocument(migrated_path);
     std::set<std::string> expected;
     for (const json &component : migrated.at("components"))
         expected.insert(component.at("guid").get<std::string>());
@@ -1018,7 +1023,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
     // A further save preserves the same identities.
     const auto again_path = tempPath("_guid_again");
     REQUIRE(second.saveProject(again_path.string()));
-    json again = json::parse(readBytes(again_path));
+    json again = project_file_test_support::readSavedDocument(again_path);
     std::set<std::string> preserved;
     for (const json &component : again.at("components"))
         preserved.insert(component.at("guid").get<std::string>());

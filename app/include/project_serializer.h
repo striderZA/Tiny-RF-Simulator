@@ -54,6 +54,14 @@ class ProjectDocument {
     void beginLoadAttempt() { m_last_load_reset = false; }
     // True when the latest restoration reset project state before returning.
     bool lastLoadReset() const { return m_last_load_reset; }
+    // The resetting fail-closed contract for a load that could not restore a
+    // coherent project: record the reset and destroy the live state, exactly
+    // as fromJson() does for a wrong-shaped section (issue #113). The facade
+    // runs it when the store reports a structural container failure.
+    void resetForFailedLoad() {
+        m_last_load_reset = true;
+        reset();
+    }
 
     // newProject: links, components, probes, counters. Clears PFB views because
     // it destroys every engine; the app re-syncs component-bound views after
@@ -172,11 +180,18 @@ class ProjectSerializer {
     // packaging) and hands it to the store to serialize and write.
     bool save(const std::string &path, std::vector<std::string> *copied_data_files = nullptr);
     // false on file/parse/restoration failure (logged): the store reads and
-    // parses the root, the document restores it.
+    // parses the root, the document restores it. A structural container
+    // failure (missing/mismatched parts) resets the project and forgets the
+    // store identity; a rejected restore keeps both.
     bool load(const std::string &path);
     // True when the latest restoration reset project state before returning.
     bool lastLoadReset() const { return m_document.lastLoadReset(); }
-    void reset() { m_document.reset(); }
+    void reset() {
+        m_document.reset();
+        // New is a different project: the next save mints a fresh identity,
+        // so a later Save As can never release the previous project's parts.
+        m_store->forgetIdentity();
+    }
 
     // Test-only fault injection for the save path. Production code never sets
     // these; an empty function does nothing. Reset all with `testHooks() = {};`.
@@ -188,6 +203,12 @@ class ProjectSerializer {
         // beforeFailureCleanup gets the temp path before a failed save removes it.
         std::function<void(const std::filesystem::path &)> afterStaleOpen;
         std::function<void(const std::filesystem::path &)> beforeFailureCleanup;
+        // Container (v3) per-file faults: called with the file's id before
+        // each container-internal write — "ownership", "journal", or a
+        // manifest part id ("document") — and true fails that write. The
+        // manifest itself stays on failWrite/failRename above, so the
+        // single-file temp discipline keeps one seam for the target file.
+        std::function<bool(const std::string &file_id)> failContainerWrite;
     };
     static TestHooks &testHooks();
 
@@ -205,7 +226,7 @@ class ProjectSerializer {
 
   private:
     ProjectDocument m_document;
-    // The store save()/load() write through; SingleFileProjectStore is the
-    // only implementation (TRS-99 follow-up 4 adds the container store here).
-    std::unique_ptr<ProjectStore> m_store = std::make_unique<SingleFileProjectStore>();
+    // The store save()/load() write through; ContainerProjectStore is the
+    // only implementation (TRS-99 follow-up 4: the v3 container format).
+    std::unique_ptr<ProjectStore> m_store = std::make_unique<ContainerProjectStore>();
 };

@@ -357,6 +357,7 @@ add_executable(test_git_status_hanging_git test_git_status_hanging_git.cpp)
 add_standalone_test(test_project
     SOURCES test_issue113_project_load.cpp
             test_recent_files_close_project.cpp
+            test_project_container.cpp
             test_viewport_persistence.cpp
             test_project_json.cpp
             test_issue48_json_loader.cpp

@@ -10,6 +10,7 @@
 #include "imgui.h"
 #include "imnodes.h"
 #include "implot.h"
+#include "project_file_test_support.h"
 #include "signal_generator_engine.h"
 #include "test_temp_paths.h"
 #include <algorithm>
@@ -67,13 +68,6 @@ void writeJson(const fs::path &path, const nlohmann::json &j) { writeText(path, 
 std::string readText(const fs::path &path) {
     std::ifstream in(path, std::ios::binary);
     return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-}
-
-nlohmann::json readJson(const fs::path &path) {
-    nlohmann::json j;
-    std::ifstream in(path);
-    in >> j;
-    return j;
 }
 
 // Mirrors the Ctrl+S dispatch in `RfSimulatorApp::draw_ui()`: with a current
@@ -149,7 +143,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue113_project_load,
     }
     // Non-default singleton values so the assertions can tell "untouched" from
     // "reset/defaulted".
-    auto base_json = readJson(base);
+    auto base_json = project_file_test_support::readSavedDocument(base);
     base_json["window_state"]["log"] = false;
     base_json["graph_state"]["next_component_id"] = 777;
     writeJson(base, base_json);
@@ -174,7 +168,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue113_project_load,
         // the ones set by the valid load.
         const auto probe = tree.file(name + ".probe.rfsim");
         app.saveProject(probe.string());
-        const auto j = readJson(probe);
+        const auto j = project_file_test_support::readSavedDocument(probe);
         REQUIRE(j["window_state"]["log"].get<bool>() == false);
         REQUIRE(j["graph_state"]["next_component_id"].get<int>() == 777);
     };
@@ -290,7 +284,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue113_project_load,
         seed.saveProject(source.string());
     }
 
-    auto low_counter_project = readJson(source);
+    auto low_counter_project = project_file_test_support::readSavedDocument(source);
     low_counter_project["graph_state"]["next_component_id"] = 100;
     const auto low_counter = tree.file("low_counter.rfsim");
     writeJson(low_counter, low_counter_project);
@@ -310,8 +304,9 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue113_project_load,
 
     const auto counter_snapshot = tree.file("after_load.rfsim");
     app.saveProject(counter_snapshot.string());
-    const int next_component_id =
-        readJson(counter_snapshot)["graph_state"]["next_component_id"].get<int>();
+    const int next_component_id = project_file_test_support::readSavedDocument(
+                                      counter_snapshot)["graph_state"]["next_component_id"]
+                                      .get<int>();
     CHECK(next_component_id > max_restored_id);
 
     IComponentEngine *created = app.testCreateComponent("generator", next_component_id);
