@@ -28,6 +28,8 @@ struct ComponentState {
     std::vector<int> output_pins;
     nlohmann::json state; // IComponentEngine::serialize()
     std::string part_number;
+    // Glyph rotation in quarter turns (TRS-90); read from the owning graph node.
+    int rotation_quarters = 0;
     // Stable per-component identity (TRS-69); read from the owning graph node.
     std::string guid;
     bool operator==(const ComponentState &) const = default;

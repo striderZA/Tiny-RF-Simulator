@@ -138,6 +138,12 @@ class EditorCommands {
     // unknown or belongs to a collapsed subcircuit.
     std::string moveNodes(const std::vector<LayoutMove> &moves);
 
+    // Rotates each listed node's glyph one quarter turn clockwise as one command (TRS-90
+    // glyph-only rotation). Returns the refusal reason, or an empty string when accepted. A list
+    // that changes nothing is accepted without advancing the revision. Refused, with nothing
+    // changed, when a listed node is unknown or belongs to a collapsed subcircuit.
+    std::string rotateNodes(const std::vector<int> &node_ids);
+
     void markModified();
     void markClean();
     bool isDirty() const { return m_revision != m_clean_revision; }

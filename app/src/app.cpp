@@ -207,6 +207,9 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     editor_actions.moveNodes = [this](const std::vector<LayoutMove> &moves) {
         return m_editor_commands.moveNodes(moves);
     };
+    editor_actions.rotateNodes = [this](const std::vector<int> &node_ids) {
+        return m_editor_commands.rotateNodes(node_ids);
+    };
     editor_actions.beginEditGroup = [this](std::string label) {
         m_editor_commands.beginEditGroup(std::move(label));
     };
@@ -753,10 +756,12 @@ bool RfSimulatorApp::duplicateComponent(int graph_node_id) {
     // Capture the source label and part number for the duplicate and its undo label.
     std::string src_part_number;
     std::string src_label = "component";
+    int src_rotation = 0;
     for (const auto &gn : m_circuit_runtime.graph().nodes()) {
         if (gn.node_id == graph_node_id) {
             src_part_number = gn.part_number;
             src_label = gn.label;
+            src_rotation = gn.rotation_quarters;
             break;
         }
     }
@@ -791,6 +796,9 @@ bool RfSimulatorApp::duplicateComponent(int graph_node_id) {
     // Copy library part number
     if (!src_part_number.empty())
         m_graph_editor_actions.setNodePartNumber(new_nid, src_part_number);
+    // Copy the glyph rotation (TRS-90)
+    if (src_rotation != 0)
+        m_graph_editor_actions.setNodeRotation(new_nid, src_rotation);
     group.close("Duplicate " + src_label);
     return true;
 }
@@ -2797,6 +2805,7 @@ constexpr Shortcut kShortcutRedo{"Ctrl+Shift+Z", ImGuiKey_Z, true, true};
 constexpr Shortcut kShortcutRedoAlt{"Ctrl+Y", ImGuiKey_Y, true, false};
 constexpr Shortcut kShortcutHelp{"F1", ImGuiKey_F1, false, false};
 constexpr Shortcut kShortcutDuplicate{"Ctrl+D", ImGuiKey_D, true, false};
+constexpr Shortcut kShortcutRotate{"R", ImGuiKey_R, false, false};
 constexpr Shortcut kShortcutSelectAll{"Ctrl+A", ImGuiKey_A, true, false};
 
 // True when `shortcut` fires this frame, given the caller's extra gate (a
@@ -3059,6 +3068,8 @@ void RfSimulatorApp::draw_ui() {
             };
             edit_item("Duplicate", kShortcutDuplicate.display,
                       NodeGraphWidget::CanvasEditCommand::Duplicate);
+            edit_item("Rotate 90°", kShortcutRotate.display,
+                      NodeGraphWidget::CanvasEditCommand::Rotate90);
             edit_item("Delete", "Del", NodeGraphWidget::CanvasEditCommand::Remove);
             ImGui::Separator();
             edit_item("Select All", kShortcutSelectAll.display,
@@ -3334,6 +3345,9 @@ void RfSimulatorApp::draw_ui() {
         if (shortcutPressed(kShortcutDuplicate, !ImGui::IsAnyItemActive() && m_show_node_editor &&
                                                     m_graph_widget->canvasFocused()))
             m_graph_widget->runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Duplicate);
+        if (shortcutPressed(kShortcutRotate, !ImGui::IsAnyItemActive() && m_show_node_editor &&
+                                                 m_graph_widget->canvasFocused()))
+            m_graph_widget->runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Rotate90);
         if (shortcutPressed(kShortcutSelectAll, !ImGui::IsAnyItemActive() && m_show_node_editor &&
                                                     m_graph_widget->canvasFocused()))
             m_graph_widget->runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::SelectAll);
