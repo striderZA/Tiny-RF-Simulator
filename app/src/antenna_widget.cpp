@@ -64,17 +64,11 @@ void AntennaWidget::draw(AntennaEngine &engine, bool rx_surface, bool &param_edi
     ImGui::TextDisabled("Effective gain: %.1f dB (no added noise)", engine.effectiveGain_dB());
     const double p_in = engine.portPower_dBm();
     if (!std::isnan(p_in)) {
-        // Readout-only radiated quantities; density lives here, never in Spectrum bins.
-        const double s_wm2 = engine.boresightDensityAtReference();
-        std::string line = "P_in: " + rf_view_ui::formatDb(p_in, 2) +
-                           " dBm | EIRP: " + rf_view_ui::formatDb(engine.eirp_dBm(), 2) + " dBm";
-        if (std::isfinite(s_wm2)) {
-            const double s_dBW = 10.0 * std::log10(s_wm2);
-            // The density is a small physical quantity (0 dBm EIRP at 100 m is
-            // 7.96e-09 W/m²): a fixed-decimal format would print it as 0.000,
-            // so it keeps the three-significant-digit %g form it has always had.
-            char density[32];
-            std::snprintf(density, sizeof(density), "%.3g", s_wm2);
+        if (!rx) {
+            const double s_wm2 = engine.boresightDensityAtReference();
+            const std::string line = "P_in: " + rf_view_ui::formatDb(p_in, 2) +
+                                     " dBm | EIRP: " + rf_view_ui::formatDb(engine.eirp_dBm(), 2) +
+                                     " dBm";
             m_drawn.readout_lines.push_back(line);
             if (std::isfinite(s_wm2)) {
                 char density[32];

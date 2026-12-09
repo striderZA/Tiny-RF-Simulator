@@ -74,20 +74,40 @@ TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
     CHECK(tx_widget.lastDrawn().tx_badge);
     CHECK_FALSE(tx_widget.lastDrawn().rx_badge);
 
-    SECTION("an unconnected antenna shows no direction badge") {
-        const auto links = AntennaWidget::linkState(graph, antenna);
-        CHECK_FALSE(links.tx);
-        CHECK_FALSE(links.rx);
+    REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+    frame([&] { rx_widget.draw(antenna, edited); });
+    CHECK_FALSE(rx_widget.lastDrawn().tx_badge);
+    CHECK(rx_widget.lastDrawn().rx_badge);
+}
+TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
+                 "the widget draws TX and RX readouts on role-specific surfaces", "[antenna][ui]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    antenna.setGain_dBi(12.0);
+    antenna.setFeedLoss_dB(2.0);
+    AntennaTxWidget tx_widget;
+    AntennaRxWidget rx_widget;
+    bool edited = false;
+    SECTION("TX keeps radiated readout") {
+        feedTone(antenna, -10.0);
+        frame([&] { tx_widget.draw(antenna, edited); });
+        REQUIRE(tx_widget.lastDrawn().readout_lines.size() == 2);
+        CHECK_THAT(tx_widget.lastDrawn().readout_lines[0], ContainsSubstring("EIRP: 0.00 dBm"));
+        CHECK_THAT(tx_widget.lastDrawn().readout_lines[1], ContainsSubstring("S_boresight"));
     }
-
-    SECTION("a link into the input marks TX only") {
-        REQUIRE(graph.addLink(generator.outputPinId(), antenna.inputPinId()) >= 0);
-        const auto links = AntennaWidget::linkState(graph, antenna);
-        CHECK(links.tx);
-        CHECK_FALSE(links.rx);
+    SECTION("RX outputs received circuit-side power without radiated readouts") {
+        REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+        REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::ExplicitDb));
+        REQUIRE(antenna.setPathLoss_dB(3.0));
+        feedTone(antenna, 0.0);
+        frame([&] { rx_widget.draw(antenna, edited); });
+        REQUIRE(rx_widget.lastDrawn().readout_lines.size() == 1);
+        CHECK_THAT(rx_widget.lastDrawn().readout_lines[0],
+                   ContainsSubstring("EIRP input: 0.00 dBm"));
+        CHECK_THAT(rx_widget.lastDrawn().readout_lines[0], ContainsSubstring("Received: 7.00 dBm"));
+        CHECK_THAT(rx_widget.lastDrawn().readout_lines[0], !ContainsSubstring("S_boresight"));
     }
 }
-
 
 TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
                  "the inspector antenna drawer delegates to the dedicated widget",
