@@ -33,8 +33,8 @@ class S21ProfileEngine : public ComponentEngineBase {
     const std::vector<double> &pointsFreqs_Hz() const { return m_freqs; }
     const std::vector<double> &pointsGain_dB() const { return m_gains_dB; }
     static constexpr size_t kMaxPoints = 1024;
-    // Sets the configured minimum noise figure in dB. Passive insertion loss
-    // remains the physical minimum.
+    // Sets the configured minimum noise figure in dB. Finite stored values
+    // are preserved; the Inspector and component metadata bound user edits.
     void setNF_dB(double nf_dB);
     double nf_dB() const { return m_nf_dB; }
 

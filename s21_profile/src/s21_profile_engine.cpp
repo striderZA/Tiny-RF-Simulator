@@ -52,13 +52,10 @@ void S21ProfileEngine::setPoints(const std::vector<double> &freqs_Hz,
 }
 
 void S21ProfileEngine::setNF_dB(double nf_dB) {
-    if (!std::isfinite(nf_dB))
+    if (!std::isfinite(nf_dB) || nf_dB == m_nf_dB)
         return;
-    const double clamped = std::clamp(nf_dB, 0.0, 30.0);
-    if (clamped != m_nf_dB) {
-        m_nf_dB = clamped;
-        m_dirty = true;
-    }
+    m_nf_dB = nf_dB;
+    m_dirty = true;
 }
 
 double S21ProfileEngine::gainAt_Hz(double freq_Hz) const {
@@ -125,7 +122,6 @@ void S21ProfileEngine::applyToOutput(const Spectrum *in_ptr, Spectrum &out) {
                                                                : std::vector<double>(N, 0.0);
     }
 
-
     // A configured NF sets the stage's equivalent added-noise factor while
     // passive loss remains its physical minimum. For power gain G and noise
     // factor F, added noise is kT * max(1-G, G*(F-1), 0).
@@ -134,10 +130,9 @@ void S21ProfileEngine::applyToOutput(const Spectrum *in_ptr, Spectrum &out) {
     out.noise_total_W.resize(N);
     const double noise_factor = std::pow(10.0, m_nf_dB / 10.0);
     for (size_t i = 0; i < N; ++i) {
-        const double gain =
-            m_sparam_data.loaded()
-                ? std::norm(m_sparam_data.interpolate(out.frequencies[i], 2))
-                : 1.0;
+        const double gain = m_sparam_data.loaded()
+                                ? std::norm(m_sparam_data.interpolate(out.frequencies[i], 2))
+                                : 1.0;
         const double nin =
             (in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0);
         out.noise_W[i] = gain * nin;

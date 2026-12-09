@@ -255,6 +255,21 @@ TEST_CASE("S21Profile serializes configured noise figure", "[s21_profile][engine
     CHECK(b.node().outputs[0].noise_added_W[0] ==
           Approx(std::max(passive_floor, configured_nf)).margin(1e-26));
 }
+TEST_CASE("S21Profile preserves out-of-range NF from stored state", "[s21_profile][engine]") {
+    NodeGraphEngine graph;
+    S21ProfileEngine engine(1, graph);
+
+    SECTION("above the Inspector range") {
+        engine.deserialize({{"nf_dB", 35.0}});
+        CHECK(engine.nf_dB() == 35.0);
+        CHECK(engine.serialize().at("nf_dB") == 35.0);
+    }
+    SECTION("below the Inspector range") {
+        engine.deserialize({{"nf_dB", -2.0}});
+        CHECK(engine.nf_dB() == -2.0);
+        CHECK(engine.serialize().at("nf_dB") == -2.0);
+    }
+}
 
 TEST_CASE("S21Profile setPoints sorts, dedups and caps", "[s21_profile][engine]") {
     NodeGraphEngine graph;

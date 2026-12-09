@@ -16,6 +16,6 @@ Between two points the engine interpolates linearly in linear magnitude — the 
 
 S11, S12, and S22 contribute nothing: the component is a pass-through for reflection and leakage. For each frequency bin, the default 0 dB NF gives a passive thermal-noise floor of `kT·max(0, 1−G)`, where `G = |S21|²`. A configured NF adds enough noise to meet that figure, but never reduces the physical noise from passive loss.
 
-The Inspector exposes **NF (dB)** from 0 to 30 dB (default 0); the value is saved in project component state. Older projects without `nf_dB` load with 0 dB.
+The Inspector bounds **NF (dB)** edits to 0–30 dB (default 0). A finite stored value outside that range stays visible, flagged, and saved until you edit the field. Older projects without `nf_dB` load with 0 dB.
 
 The Inspector shows the table band and lists the applied gain in dB at each input tone's frequency.
