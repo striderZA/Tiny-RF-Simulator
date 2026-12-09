@@ -13,6 +13,7 @@
 #include "node_graph_engine.h"
 #include "node_graph_widget.h"
 #include "pfb_view_manager.h"
+#include "sha256.h"
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -948,11 +949,9 @@ bool ProjectSerializer::save(const std::string &path, std::vector<std::string> *
         copied_data_files->clear();
     const fs::path save_project_dir = fs::absolute(fs::path(path)).parent_path();
     nlohmann::json root = m_document.toJson({save_project_dir, true});
-
-    auto pos = path.find_last_of("\\/");
-    std::string fname = (pos != std::string::npos) ? path.substr(pos + 1) : path;
-    auto dot = fname.find_last_of('.');
-    root["name"] = (dot != std::string::npos) ? fname.substr(0, dot) : fname;
+    // The file stem travels in the container manifest, not the document: the
+    // document root is exactly what toJson() produces, so checkpoints and the
+    // saved part share one byte shape (the old write-only "name" key is gone).
 
     std::vector<std::string> saved_data_files;
     std::vector<fs::path> created_data_files;
@@ -1178,9 +1177,23 @@ bool ProjectSerializer::load(const std::string &path) {
     // paths referenced from this project.
     const fs::path project_dir = fs::absolute(fs::path(path)).parent_path();
     std::optional<nlohmann::json> root = m_store->read(path);
-    if (!root)
+    if (!root) {
+        // A container whose parts are missing, mismatched, or corrupt runs
+        // the resetting fail-closed contract (issue #113): the file cannot
+        // restore a coherent project, so the live one must not keep it as a
+        // save target, and the destroyed project's identity goes with it. An
+        // unreadable file or a refused format/version keeps both.
+        const bool structural = m_store->lastReadRequiresReset();
+        if (structural)
+            m_document.resetForFailedLoad();
+        m_store->finishLoad(structural ? StoreLoadOutcome::Reset : StoreLoadOutcome::Rejected);
         return false;
-    return m_document.fromJson(std::move(*root), {project_dir, true}, path);
+    }
+    const bool restored = m_document.fromJson(std::move(*root), {project_dir, true}, path);
+    m_store->finishLoad(restored                     ? StoreLoadOutcome::Restored
+                        : m_document.lastLoadReset() ? StoreLoadOutcome::Reset
+                                                     : StoreLoadOutcome::Rejected);
+    return restored;
 }
 
 bool ProjectDocument::validateGraphPayload(const nlohmann::json &payload, const std::string &path) {
@@ -1996,30 +2009,119 @@ bool ProjectDocument::removeGraph(const int target) {
     return true;
 }
 
-// --- SingleFileProjectStore ------------------------------------------------
-// The file half of the persistence seam (project_store.h): everything
-// ProjectSerializer::save()/load() used to do between an assembled or parsed
-// JSON root and the disk, moved verbatim. It lives in this TU beside the
-// temp-file helpers it uses and the packaging helpers the save glue above
-// still owns.
+// --- ContainerProjectStore -------------------------------------------------
+// The v3 container half of the persistence seam (project_store.h). The
+// manifest at the target path is the commit point: it is prepared first
+// through the same exclusive-create sibling "<path>.tmp" discipline the
+// single-file save used (issue #113) — so a blocked target fails while the
+// previous container is still complete — and renamed over the target only
+// after the sidecar is written. It lives in this TU beside the temp-file
+// helpers it uses and the packaging helpers the save glue above owns.
 
-bool SingleFileProjectStore::write(const std::string &path, nlohmann::json root) {
-    std::string serialized;
+namespace {
+
+// Container format constants (TRS-99 follow-up 4). The manifest keeps an
+// integer version 3 at the root, so an older build refuses the file through
+// its existing `version > kProjectVersion` gate before restoring anything;
+// this build discriminates on `format` first and never feeds a manifest to
+// fromJson() (whose own version gate stays at the document versions 1|2).
+constexpr const char *kContainerFormat = "rf-simulator-project";
+constexpr int kContainerVersion = 3;
+constexpr const char *kPartsFormat = "rf-simulator-parts";
+constexpr const char *kJournalFormat = "rf-simulator-journal";
+constexpr const char *kPartsSuffix = ".parts";
+constexpr const char *kOwnershipFileName = "ownership.json";
+constexpr const char *kJournalFileName = "journal.json";
+constexpr const char *kDocumentPartId = "document";
+constexpr const char *kDocumentFileName = "document.json";
+
+// The sidecar directory derived from the container path: "X.rfsim.parts".
+fs::path containerPartsDir(const fs::path &container) {
+    fs::path parts = container;
+    parts += kPartsSuffix;
+    return parts;
+}
+
+// Reads a project file's text under the 64 MiB cap. |what| names the file
+// in every diagnostic ("project file", "part 'document'", ...).
+std::optional<std::string> readProjectFileText(const fs::path &path, const std::string &what) {
+    std::ifstream in(path);
+    if (!in) {
+        LOG_ERROR("Failed to open %s: %s", what.c_str(), path.string().c_str());
+        return std::nullopt;
+    }
+    // Reject oversized files before parsing (e.g. a truncated or corrupted
+    // file could otherwise balloon memory during parse).
+    in.seekg(0, std::ios::end);
+    const std::streamoff file_size = in.tellg();
+    if (file_size > 64 * 1024 * 1024) {
+        LOG_ERROR("%s too large to load (%lld bytes): %s", what.c_str(),
+                  static_cast<long long>(file_size), path.string().c_str());
+        return std::nullopt;
+    }
+    in.seekg(0, std::ios::beg);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+// Parses project JSON text, retrying with the receiver-requirements
+// overflow-number recovery the single-file read used. |what| names the file.
+std::optional<nlohmann::json> parseProjectJsonText(const std::string &source,
+                                                   const std::string &what) {
     try {
-        serialized = root.dump(2);
-    } catch (const std::exception &e) {
-        LOG_ERROR("Could not serialize project %s: %s", path.c_str(), e.what());
+        try {
+            return nlohmann::json::parse(source);
+        } catch (const nlohmann::json::exception &) {
+            const std::string normalized = normalizeReceiverRequirementsOverflowNumbers(source);
+            if (normalized == source)
+                throw;
+            return nlohmann::json::parse(normalized);
+        }
+    } catch (const nlohmann::json::exception &e) {
+        LOG_ERROR("Invalid %s: %s", what.c_str(), e.what());
+        return std::nullopt;
+    }
+}
+
+// The parts directory's ownership marker: only a well-formed
+// {"format": "rf-simulator-parts", "project_id": <non-empty>} counts, so a
+// missing or foreign marker can never prove the directory is ours.
+std::optional<nlohmann::json> readPartsOwnership(const fs::path &parts_dir) {
+    const fs::path marker = parts_dir / kOwnershipFileName;
+    const auto text = readProjectFileText(marker, "parts ownership marker");
+    if (!text)
+        return std::nullopt;
+    auto ownership = parseProjectJsonText(*text, "parts ownership marker");
+    if (!ownership || !ownership->is_object())
+        return std::nullopt;
+    if (!ownership->contains("format") || !(*ownership)["format"].is_string() ||
+        (*ownership)["format"] != kPartsFormat)
+        return std::nullopt;
+    if (!ownership->contains("project_id") || !(*ownership)["project_id"].is_string() ||
+        (*ownership)["project_id"].get<std::string>().empty())
+        return std::nullopt;
+    return ownership;
+}
+
+// Writes |bytes| to <dir>/<name> through the sibling temp + rename
+// discipline, consulting failContainerWrite(|id|) instead of the manifest's
+// failWrite/failRename (the TestHooks contract in project_serializer.h):
+// those two stay reserved for the target file so the issue #224 seams keep
+// one meaning. Sets |created| when the target did not exist yet, so a failed
+// save can remove only what it created.
+bool writeContainerFile(const fs::path &dir, const std::string &name, const std::string &id,
+                        const std::string &bytes, bool &created) {
+    const fs::path target = dir / name;
+    std::error_code exists_error;
+    created = !fs::exists(target, exists_error);
+    if (ProjectSerializer::testHooks().failContainerWrite &&
+        ProjectSerializer::testHooks().failContainerWrite(id)) {
+        LOG_ERROR("Failed to write project %s file: %s", id.c_str(), target.string().c_str());
         return false;
     }
 
-    // Atomic save (issue #113): exclusively create the sibling "<path>.tmp"
-    // and write through that handle, then rename it over the target only after
-    // the complete file is flushed and closed.
-    const fs::path target(path);
     fs::path temp = target;
     temp += ".tmp";
     const std::string temp_str = temp.string();
-
     std::error_code temp_error;
     bool name_taken = false;
     CreatedTempIdentity temp_identity;
@@ -2047,11 +2149,205 @@ bool SingleFileProjectStore::write(const std::string &path, nlohmann::json root)
         return false;
     }
 
+    bool write_ok = std::fwrite(bytes.data(), 1, bytes.size(), out) == bytes.size();
+    if (write_ok && (std::fflush(out) != 0 || std::ferror(out) != 0))
+        write_ok = false;
+    if (std::fclose(out) != 0)
+        write_ok = false;
+    if (!write_ok) {
+        LOG_ERROR("Failed to write project %s file: %s", id.c_str(), temp_str.c_str());
+        discardCreatedTemp(temp, temp_identity);
+        return false;
+    }
+    // Never remove the target before rename: on failure the previous part is
+    // intact (or, if this attempt had already replaced it, the new bytes are
+    // caught by the manifest's sha256 on the next load).
+    std::error_code ec;
+    fs::rename(temp, target, ec);
+    if (ec) {
+        LOG_ERROR("Failed to replace project %s file %s: %s", id.c_str(), target.string().c_str(),
+                  ec.message().c_str());
+        discardCreatedTemp(temp, temp_identity);
+        return false;
+    }
+    return true;
+}
+
+// Releases a Save As source's parts directory when — and only when — it is
+// provably this project's: matching ownership, no journal (an interrupted
+// save keeps its evidence), and a manifest that either does not exist (an
+// orphan sidecar) or is a container declaring the same project_id. A legacy,
+// unreadable, or foreign manifest cannot prove the pairing, so the directory
+// stays. Best-effort: a failure logs and keeps it.
+void releasePreviousParts(const fs::path &previous, const std::string &project_id) {
+    std::error_code ec;
+    const fs::path parts = containerPartsDir(previous);
+    if (!fs::is_directory(parts, ec))
+        return;
+    const auto ownership = readPartsOwnership(parts);
+    if (!ownership || (*ownership)["project_id"].get<std::string>() != project_id)
+        return;
+    if (fs::exists(parts / kJournalFileName, ec))
+        return;
+    if (fs::exists(previous, ec)) {
+        const auto text = readProjectFileText(previous, "project file");
+        const auto manifest =
+            text ? parseProjectJsonText(*text, "project file") : std::optional<nlohmann::json>();
+        if (!manifest || !manifest->is_object() || !manifest->contains("format") ||
+            !(*manifest)["format"].is_string() || (*manifest)["format"] != kContainerFormat)
+            return;
+        if (!manifest->contains("project_id") || !(*manifest)["project_id"].is_string() ||
+            (*manifest)["project_id"].get<std::string>() != project_id)
+            return;
+    }
+    fs::remove_all(parts, ec);
+    if (ec)
+        LOG_WARN("Could not remove previous parts directory %s: %s", parts.string().c_str(),
+                 ec.message().c_str());
+}
+
+} // namespace
+
+bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) {
+    const fs::path target(path);
+    const fs::path parts_dir = containerPartsDir(target);
+    std::error_code ec;
+    const bool parts_exist = fs::is_directory(parts_dir, ec);
+
+    // Ownership gate: an identified project never writes into a parts
+    // directory another project_id owns — Save As refuses a foreign .parts
+    // instead of adopting or scattering into it. A store with no identity
+    // (fresh or New) overwrites a target wholesale, like the plain
+    // dialog-confirmed file overwrite this has always been.
+    if (parts_exist) {
+        const auto ownership = readPartsOwnership(parts_dir);
+        if (m_project_id) {
+            if (!ownership) {
+                LOG_ERROR("Refusing to save %s: the parts directory %s has no readable ownership "
+                          "marker",
+                          path.c_str(), parts_dir.string().c_str());
+                return false;
+            }
+            const std::string owner = (*ownership)["project_id"].get<std::string>();
+            if (owner != *m_project_id) {
+                LOG_ERROR("Refusing to save %s: the parts directory %s belongs to project %s, not "
+                          "this project (%s)",
+                          path.c_str(), parts_dir.string().c_str(), owner.c_str(),
+                          m_project_id->c_str());
+                return false;
+            }
+        }
+    }
+
+    // Assemble every byte up front: the manifest carries the document's
+    // digest, so nothing may be written before all of it is known.
+    std::string document_bytes;
+    try {
+        document_bytes = root.dump(2);
+    } catch (const std::exception &e) {
+        LOG_ERROR("Could not serialize project %s: %s", path.c_str(), e.what());
+        return false;
+    }
+    const std::string project_id =
+        m_project_id ? *m_project_id : simulator::component_guid::generate();
+
+    std::string manifest_bytes;
+    std::string ownership_bytes;
+    std::string journal_bytes;
+    try {
+        nlohmann::json manifest;
+        manifest["format"] = kContainerFormat;
+        manifest["version"] = kContainerVersion;
+        manifest["project_id"] = project_id;
+        manifest["name"] = target.stem().string();
+        manifest["document"] = {
+            {"file", target.filename().string() + kPartsSuffix + "/" + kDocumentFileName},
+            {"sha256", simulator::sha256::hex(document_bytes)}};
+        nlohmann::json ownership;
+        ownership["format"] = kPartsFormat;
+        ownership["version"] = kContainerVersion;
+        ownership["project_id"] = project_id;
+        nlohmann::json journal;
+        journal["format"] = kJournalFormat;
+        journal["version"] = kContainerVersion;
+        journal["project_id"] = project_id;
+        journal["parts"] = nlohmann::json::array({kDocumentPartId});
+        manifest_bytes = manifest.dump(2);
+        ownership_bytes = ownership.dump(2);
+        journal_bytes = journal.dump(2);
+    } catch (const std::exception &e) {
+        LOG_ERROR("Could not serialize project %s: %s", path.c_str(), e.what());
+        return false;
+    }
+
+    // 1. Secure the manifest temp before the sidecar is touched: a blocked
+    //    target then fails while the previous container is still complete.
+    fs::path temp = target;
+    temp += ".tmp";
+    const std::string temp_str = temp.string();
+    std::error_code temp_error;
+    bool name_taken = false;
+    CreatedTempIdentity temp_identity;
+    FILE *out = openExclusiveProjectTemp(temp, name_taken, temp_error, temp_identity);
+    if (!out && name_taken) {
+        switch (removeStaleProjectTemp(temp, temp_error)) {
+        case StaleTempOutcome::Removed:
+        case StaleTempOutcome::Absent:
+            out = openExclusiveProjectTemp(temp, name_taken, temp_error, temp_identity);
+            break;
+        case StaleTempOutcome::Refused:
+            LOG_ERROR("Project temp path %s is not a regular file (a link, a folder, or replaced "
+                      "during the check); refusing to write through it",
+                      temp_str.c_str());
+            return false;
+        case StaleTempOutcome::Failed:
+            LOG_ERROR("Could not remove stale project temp file %s: %s", temp_str.c_str(),
+                      temp_error.message().c_str());
+            return false;
+        }
+    }
+    if (!out) {
+        LOG_ERROR("Could not create project temp file %s: %s", temp_str.c_str(),
+                  temp_error.message().c_str());
+        return false;
+    }
+
+    bool manifest_temp_open = true;
+    bool created_parts_dir = false;
+    bool created_ownership = false;
+    bool created_document = false;
+    bool created_journal = false;
+    // Failure cleanup: drop the manifest temp through the identity-bound
+    // path (beforeFailureCleanup observer included), remove the torn-save
+    // journal, and remove the parts this attempt created. A part this
+    // attempt overwrote keeps its new bytes — the previous manifest's
+    // sha256 then fails that state closed on the next load.
+    const auto fail_save = [&]() {
+        if (manifest_temp_open) {
+            runBeforeFailureCleanupHook(temp);
+            discardCreatedTemp(temp, temp_identity);
+            manifest_temp_open = false;
+        }
+        std::error_code cleanup_error;
+        if (created_journal)
+            fs::remove(parts_dir / kJournalFileName, cleanup_error);
+        if (created_document)
+            fs::remove(parts_dir / kDocumentFileName, cleanup_error);
+        if (created_ownership)
+            fs::remove(parts_dir / kOwnershipFileName, cleanup_error);
+        if (created_parts_dir)
+            fs::remove(parts_dir, cleanup_error); // succeeds only while empty
+        return false;
+    };
+
+    // Write the manifest temp with the single-file save's rules and log
+    // strings (failWrite seam), then close it: the rename comes after the
+    // sidecar.
     bool write_ok = true;
     const bool injected_write_failure =
         ProjectSerializer::testHooks().failWrite && ProjectSerializer::testHooks().failWrite();
-    if (injected_write_failure ||
-        std::fwrite(serialized.data(), 1, serialized.size(), out) != serialized.size()) {
+    if (injected_write_failure || std::fwrite(manifest_bytes.data(), 1, manifest_bytes.size(),
+                                              out) != manifest_bytes.size()) {
         LOG_ERROR("Failed to write project file: %s", temp_str.c_str());
         write_ok = false;
     }
@@ -2065,58 +2361,252 @@ bool SingleFileProjectStore::write(const std::string &path, nlohmann::json root)
         LOG_ERROR("Failed to close project file: %s", temp_str.c_str());
         write_ok = false;
     }
-    if (!write_ok) {
-        runBeforeFailureCleanupHook(temp);
-        discardCreatedTemp(temp, temp_identity);
-        return false;
+    if (!write_ok)
+        return fail_save();
+
+    // 2. Sidecar: create the directory, then ownership, then the journal
+    //    (the torn-save marker must land before any part changes), then the
+    //    parts themselves.
+    if (!parts_exist) {
+        fs::create_directories(parts_dir, ec);
+        if (ec) {
+            LOG_ERROR("Could not create parts directory %s: %s", parts_dir.string().c_str(),
+                      ec.message().c_str());
+            return fail_save();
+        }
+        created_parts_dir = true;
     }
-    // Never remove the target before rename: on failure the previous .rfsim is intact.
-    std::error_code ec;
+    if (!writeContainerFile(parts_dir, kOwnershipFileName, "ownership", ownership_bytes,
+                            created_ownership))
+        return fail_save();
+    if (!writeContainerFile(parts_dir, kJournalFileName, "journal", journal_bytes, created_journal))
+        return fail_save();
+    if (!writeContainerFile(parts_dir, kDocumentFileName, kDocumentPartId, document_bytes,
+                            created_document))
+        return fail_save();
+
+    // 3. Publish: the manifest rename is the commit point (failRename seam).
+    //    Never remove the target before rename: on failure the previous
+    //    manifest is intact.
+    std::error_code rename_error;
     if (ProjectSerializer::testHooks().failRename && ProjectSerializer::testHooks().failRename())
-        ec = std::make_error_code(std::errc::io_error);
+        rename_error = std::make_error_code(std::errc::io_error);
     else
-        fs::rename(temp, target, ec);
-    if (ec) {
-        LOG_ERROR("Failed to replace project file %s: %s", path.c_str(), ec.message().c_str());
-        runBeforeFailureCleanupHook(temp);
-        discardCreatedTemp(temp, temp_identity);
-        return false;
+        fs::rename(temp, target, rename_error);
+    if (rename_error) {
+        LOG_ERROR("Failed to replace project file %s: %s", path.c_str(),
+                  rename_error.message().c_str());
+        return fail_save();
     }
+    manifest_temp_open = false;
+
+    // 4. Committed: drop the torn-save journal. A leftover (this removal
+    //    failing, or a crash in this window) fails the next load closed and
+    //    the next save replaces it, so the error is logged and the save
+    //    stands — the manifest and parts it published are consistent.
+    ec.clear();
+    const fs::path journal_path = parts_dir / kJournalFileName;
+    if (fs::exists(journal_path, ec)) {
+        fs::remove(journal_path, ec);
+        if (ec)
+            LOG_ERROR("Could not remove save journal %s: %s", journal_path.string().c_str(),
+                      ec.message().c_str());
+    }
+
+    // 5. Save As: release the load source's parts under the strict
+    //    ownership rules in releasePreviousParts(). Only a restored (loaded)
+    //    path is tracked: a save-chain keeps every earlier target loadable
+    //    (the recent-files contract), and releasing consumes the source —
+    //    the project has moved, there is nothing further to release.
+    if (m_previous_path) {
+        if (fs::path(*m_previous_path) != target) {
+            releasePreviousParts(fs::path(*m_previous_path), project_id);
+            m_previous_path.reset();
+        }
+    }
+
+    // 6. Commit identity. A legacy file that just became a container is
+    //    reported once, like the TRS-69 GUID migration notice.
+    if (m_loaded_legacy)
+        LOG_INFO("Upgraded project %s to container format v3", path.c_str());
+    m_project_id = project_id;
+    m_loaded_legacy = false;
     return true;
 }
 
-std::optional<nlohmann::json> SingleFileProjectStore::read(const std::string &path) {
-    std::ifstream in(path);
-    if (!in) {
-        LOG_ERROR("Failed to open project file: %s", path.c_str());
-        return std::nullopt;
-    }
-    // Reject oversized files before parsing (e.g. a truncated or corrupted
-    // file could otherwise balloon memory during parse).
-    in.seekg(0, std::ios::end);
-    const std::streamoff file_size = in.tellg();
-    if (file_size > 64 * 1024 * 1024) {
-        LOG_ERROR("Project file too large to load (%lld bytes): %s",
-                  static_cast<long long>(file_size), path.c_str());
-        return std::nullopt;
-    }
-    in.seekg(0, std::ios::beg);
+std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &path) {
+    m_last_read_requires_reset = false;
+    m_staged_project_id.reset();
+    m_staged_path.reset();
+    m_staged_legacy = false;
 
-    nlohmann::json root;
-    try {
-        const std::string source((std::istreambuf_iterator<char>(in)),
-                                 std::istreambuf_iterator<char>());
-        try {
-            root = nlohmann::json::parse(source);
-        } catch (const nlohmann::json::exception &) {
-            const std::string normalized = normalizeReceiverRequirementsOverflowNumbers(source);
-            if (normalized == source)
-                throw;
-            root = nlohmann::json::parse(normalized);
-        }
-    } catch (const nlohmann::json::exception &e) {
-        LOG_ERROR("Invalid project file: %s", e.what());
+    const fs::path target(path);
+    const auto text = readProjectFileText(target, "project file");
+    if (!text)
+        return std::nullopt;
+    auto root = parseProjectJsonText(*text, "project file");
+    if (!root)
+        return std::nullopt;
+
+    if (!root->contains("format")) {
+        // Legacy v1/v2 single file: the document root itself. The identity
+        // stages without a project_id — the first save mints one
+        // (upgrade-on-save) — and the migration is recorded so that save can
+        // report it.
+        m_staged_path = path;
+        m_staged_legacy = true;
+        return root;
+    }
+
+    // A malformed container fails closed with a reset: no coherent project
+    // can be restored from it (the issue #113 section-shape rule), and every
+    // diagnostic names the offending part. Format and version refusals keep
+    // the live project instead, mirroring fromJson()'s version gate.
+    const auto structural = [&]() -> std::optional<nlohmann::json> {
+        m_last_read_requires_reset = true;
+        return std::nullopt;
+    };
+
+    const nlohmann::json &format = (*root)["format"];
+    if (!format.is_string() || format != kContainerFormat) {
+        LOG_ERROR("Unknown project file format in %s: %s", path.c_str(),
+                  format.is_string() ? format.get<std::string>().c_str() : "not a string");
         return std::nullopt;
     }
-    return root;
+    if (!root->contains("version") || !(*root)["version"].is_number_integer()) {
+        LOG_ERROR("Invalid container version in %s: expected an integer", path.c_str());
+        return std::nullopt;
+    }
+    const int version = (*root)["version"].get<int>();
+    if (version != kContainerVersion) {
+        if (version > kContainerVersion)
+            LOG_ERROR("Project file %s has version %d, which is newer than this "
+                      "build's format version %d",
+                      path.c_str(), version, kContainerVersion);
+        else
+            LOG_ERROR("Project file %s has unsupported container version %d (this build "
+                      "reads version %d)",
+                      path.c_str(), version, kContainerVersion);
+        return std::nullopt;
+    }
+
+    if (!root->contains("project_id") || !(*root)["project_id"].is_string() ||
+        (*root)["project_id"].get<std::string>().empty()) {
+        LOG_ERROR("Container %s declares no project_id", path.c_str());
+        return structural();
+    }
+    const std::string manifest_project_id = (*root)["project_id"].get<std::string>();
+
+    const fs::path parts_dir = containerPartsDir(target);
+    if (!fs::is_directory(parts_dir)) {
+        LOG_ERROR("Project %s declares parts in %s, but that directory is missing", path.c_str(),
+                  parts_dir.string().c_str());
+        return structural();
+    }
+    const auto ownership = readPartsOwnership(parts_dir);
+    if (!ownership) {
+        LOG_ERROR("Parts directory %s has no readable ownership marker; refusing to load %s",
+                  parts_dir.string().c_str(), path.c_str());
+        return structural();
+    }
+    const std::string owner = (*ownership)["project_id"].get<std::string>();
+    if (owner != manifest_project_id) {
+        LOG_ERROR("Parts directory %s belongs to project %s, but the container %s declares "
+                  "project %s",
+                  parts_dir.string().c_str(), owner.c_str(), path.c_str(),
+                  manifest_project_id.c_str());
+        return structural();
+    }
+    if (fs::exists(parts_dir / kJournalFileName)) {
+        // Name the parts the interrupted save was writing, from the journal.
+        std::string in_flight = "unknown";
+        if (const auto journal_text =
+                readProjectFileText(parts_dir / kJournalFileName, "save journal")) {
+            if (const auto journal = parseProjectJsonText(*journal_text, "save journal");
+                journal && journal->is_object() && journal->contains("parts") &&
+                (*journal)["parts"].is_array()) {
+                in_flight.clear();
+                for (const auto &entry : (*journal)["parts"]) {
+                    if (entry.is_string())
+                        in_flight += (in_flight.empty() ? "" : ", ") + entry.get<std::string>();
+                }
+                if (in_flight.empty())
+                    in_flight = "unknown";
+            }
+        }
+        LOG_ERROR("Torn save detected in %s: the save journal %s is present (a save was "
+                  "interrupted); parts in flight: %s",
+                  path.c_str(), (parts_dir / kJournalFileName).string().c_str(), in_flight.c_str());
+        return structural();
+    }
+    if (!root->contains("document") || !(*root)["document"].is_object()) {
+        LOG_ERROR("Container %s declares no 'document' part", path.c_str());
+        return structural();
+    }
+    const nlohmann::json &document = (*root)["document"];
+    if (!document.contains("file") || !document["file"].is_string() ||
+        !document.contains("sha256") || !document["sha256"].is_string()) {
+        LOG_ERROR("Container %s has a malformed 'document' entry (string file and sha256 "
+                  "required)",
+                  path.c_str());
+        return structural();
+    }
+    const std::string relative = document["file"].get<std::string>();
+    const fs::path relative_path(relative);
+    const std::string parts_prefix = target.filename().string() + kPartsSuffix + "/";
+    if (relative_path.is_absolute() || containsParentTraversal(relative_path) ||
+        relative.compare(0, parts_prefix.size(), parts_prefix) != 0) {
+        LOG_ERROR("Part 'document' of %s points outside the parts directory: %s", path.c_str(),
+                  relative.c_str());
+        return structural();
+    }
+    const fs::path part_path = target.parent_path() / relative_path;
+    const auto part_text = readProjectFileText(part_path, "part 'document'");
+    if (!part_text)
+        return structural(); // the open/cap failure above already names the part
+    const std::string digest = simulator::sha256::hex(*part_text);
+    if (digest != document["sha256"].get<std::string>()) {
+        LOG_ERROR("sha256 mismatch for part 'document' of %s: manifest declares %s, file is %s "
+                  "(interrupted or externally edited)",
+                  path.c_str(), document["sha256"].get<std::string>().c_str(), digest.c_str());
+        return structural();
+    }
+    auto part_root = parseProjectJsonText(*part_text, "part 'document'");
+    if (!part_root)
+        return structural(); // the parse failure above already names the part
+    if (!part_root->is_object()) {
+        LOG_ERROR("Part 'document' of %s is not a JSON object", path.c_str());
+        return structural();
+    }
+
+    m_staged_project_id = manifest_project_id;
+    m_staged_path = path;
+    return part_root;
+}
+
+void ContainerProjectStore::finishLoad(StoreLoadOutcome outcome) {
+    switch (outcome) {
+    case StoreLoadOutcome::Restored:
+        m_project_id = m_staged_project_id;
+        m_previous_path = m_staged_path;
+        m_loaded_legacy = m_staged_legacy;
+        break;
+    case StoreLoadOutcome::Reset:
+        forgetIdentity();
+        break;
+    case StoreLoadOutcome::Rejected:
+        break; // the live project stands: keep its identity, drop the staged one
+    }
+    m_staged_project_id.reset();
+    m_staged_path.reset();
+    m_staged_legacy = false;
+}
+
+void ContainerProjectStore::forgetIdentity() {
+    m_project_id.reset();
+    m_previous_path.reset();
+    m_loaded_legacy = false;
+    m_staged_project_id.reset();
+    m_staged_path.reset();
+    m_staged_legacy = false;
 }
