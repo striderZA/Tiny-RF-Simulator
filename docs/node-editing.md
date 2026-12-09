@@ -27,6 +27,10 @@ Click an output pin, drag to an input pin, and release to create a link. Each in
 
 **Ctrl+click** an output pin to show that node's signal in the [Spectrum Analyzer](spectrum-analyzer.md); **Ctrl+click** a node body probes its first output. **Shift+click** a probed pin removes the probe.
 
+## Antennas
+
+Select an antenna to choose **TX** or **RX** in **Properties**. TX keeps the radiated EIRP and boresight-density readouts. RX treats a generator's output as EIRP and reports received circuit-side power. Choose no path loss, an explicit dB loss, or free-space loss from **Path loss**; free-space loss uses **Path Distance** and varies with tone frequency. RX readouts show effective gain and path loss at the strongest input tone's frequency. **Reference Distance** affects only the TX density display. RX accepts generator sources only; disconnect any other source before changing its role.
+
 ## Subcircuits
 
 Shift+left-drag a box around **two or more ungrouped nodes** and release: the **CreateSubcircuit** dialog opens, listing the members and asking for a **Name**. **Create** collapses the members into one block.

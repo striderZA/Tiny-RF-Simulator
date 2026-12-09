@@ -355,6 +355,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_node_hover_snr,
     const auto &lines = app.testSpectrumWidget().antennaReadoutLines();
     REQUIRE(lines.size() == 1);
     CHECK(lines[0].find("EIRP input -10 dBm") != std::string::npos);
+    CHECK(lines[0].find("G_eff 10 dB") != std::string::npos);
+    CHECK(lines[0].find("L_path 5 dB at 1e+08 Hz") != std::string::npos);
     CHECK(lines[0].find("P_received -5 dBm") != std::string::npos);
     CHECK(lines[0].find("S_boresight") == std::string::npos);
     CHECK(lines[0].find("EIRP -") == std::string::npos);

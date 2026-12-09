@@ -79,6 +79,21 @@ void AntennaWidget::draw(AntennaEngine &engine, bool rx_surface, bool &param_edi
                     rf_view_ui::formatDb(10.0 * std::log10(s_wm2), 2) + " dBW/m²)");
             }
         } else {
+            m_drawn.readout_lines.push_back(
+                "Effective gain: " + rf_view_ui::formatDb(engine.effectiveGain_dB(), 1) + " dB");
+            const double frequency_Hz = engine.strongestToneFrequency_Hz();
+            const double path_loss = engine.pathLoss_dB(frequency_Hz);
+            std::string path_loss_line = "Path loss: ";
+            if (std::isfinite(path_loss))
+                path_loss_line += rf_view_ui::formatDb(path_loss, 2) + " dB";
+            else
+                path_loss_line += "unavailable";
+            if (std::isfinite(frequency_Hz)) {
+                char frequency[32];
+                std::snprintf(frequency, sizeof(frequency), " at %.3g MHz", frequency_Hz / 1e6);
+                path_loss_line += frequency;
+            }
+            m_drawn.readout_lines.push_back(path_loss_line);
             double received = std::numeric_limits<double>::quiet_NaN();
             for (const auto &tone : engine.node().outputs[0].tones)
                 if (std::isfinite(tone.power_dBm) &&

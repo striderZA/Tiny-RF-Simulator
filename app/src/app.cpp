@@ -2742,8 +2742,17 @@ void RfSimulatorApp::update_dsp() {
                                     (!std::isfinite(received) || tone.power_dBm > received))
                                     received = tone.power_dBm;
                         }
-                        readout << output_label << ": EIRP input " << p_in << " dBm, P_received "
-                                << received << " dBm";
+                        const double frequency_Hz = antenna->strongestToneFrequency_Hz();
+                        const double path_loss = antenna->pathLoss_dB(frequency_Hz);
+                        readout << output_label << ": EIRP input " << p_in << " dBm, G_eff "
+                                << antenna->effectiveGain_dB() << " dB, L_path ";
+                        if (std::isfinite(path_loss))
+                            readout << path_loss << " dB";
+                        else
+                            readout << "unavailable";
+                        if (std::isfinite(frequency_Hz))
+                            readout << " at " << frequency_Hz << " Hz";
+                        readout << ", P_received " << received << " dBm";
                     } else {
                         const double s_wm2 = antenna->boresightDensityAtReference();
                         readout << output_label << ": P_in " << p_in << " dBm, EIRP "

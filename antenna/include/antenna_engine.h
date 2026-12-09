@@ -54,6 +54,7 @@ class AntennaEngine : public ComponentEngineBase {
     double referenceDistance_m() const { return m_reference_distance_m; }
 
     double portPower_dBm() const;
+    double strongestToneFrequency_Hz() const;
     double eirp_dBm() const;
     double boresightDensityAtReference() const;
 

@@ -191,6 +191,27 @@ TEST_CASE("Antenna: missing state keys deserialize to the defaults", "[antenna]"
     REQUIRE(antenna.polarization().empty());
 }
 
+TEST_CASE("Antenna RX hover summary reports effective gain and path loss at input tone",
+          "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+    antenna.setGain_dBi(12.0);
+    antenna.setFeedLoss_dB(2.0);
+    REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::ExplicitDb));
+    REQUIRE(antenna.setPathLoss_dB(3.0));
+    Spectrum in = buildTestSpectrum();
+    antenna.node().inputs[0] = &in;
+    antenna.update(0.016);
+
+    const std::string summary = antenna.hoverSummary();
+    REQUIRE(summary.find("Effective gain 10.00 dB") != std::string::npos);
+    REQUIRE(summary.find("Path loss 3.00 dB at 1e+09 Hz") != std::string::npos);
+    REQUIRE(summary.find("Received -3.00 dBm") != std::string::npos);
+    REQUIRE(summary.find("EIRP:") == std::string::npos);
+    REQUIRE(summary.find("S_boresight") == std::string::npos);
+}
+
 TEST_CASE("Antenna: hover summary names the effective gain", "[antenna]") {
     NodeGraphEngine graph;
     AntennaEngine antenna(1, graph);
