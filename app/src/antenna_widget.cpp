@@ -79,8 +79,6 @@ void AntennaWidget::draw(AntennaEngine &engine, bool rx_surface, bool &param_edi
                     rf_view_ui::formatDb(10.0 * std::log10(s_wm2), 2) + " dBW/m²)");
             }
         } else {
-            m_drawn.readout_lines.push_back(
-                "Effective gain: " + rf_view_ui::formatDb(engine.effectiveGain_dB(), 1) + " dB");
             const double frequency_Hz = engine.strongestToneFrequency_Hz();
             const double path_loss = engine.pathLoss_dB(frequency_Hz);
             std::string path_loss_line = "Path loss: ";

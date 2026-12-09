@@ -101,15 +101,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
         REQUIRE(antenna.setPathLoss_dB(3.0));
         feedTone(antenna, 0.0);
         frame([&] { rx_widget.draw(antenna, edited); });
-        REQUIRE(rx_widget.lastDrawn().readout_lines.size() == 3);
+        REQUIRE(rx_widget.lastDrawn().readout_lines.size() == 2);
         CHECK_THAT(rx_widget.lastDrawn().readout_lines[0],
-                   ContainsSubstring("Effective gain: 10.0 dB"));
-        CHECK_THAT(rx_widget.lastDrawn().readout_lines[1],
                    ContainsSubstring("Path loss: 3.00 dB at 1 MHz"));
-        CHECK_THAT(rx_widget.lastDrawn().readout_lines[2],
+        CHECK_THAT(rx_widget.lastDrawn().readout_lines[1],
                    ContainsSubstring("EIRP input: 0.00 dBm"));
-        CHECK_THAT(rx_widget.lastDrawn().readout_lines[2], ContainsSubstring("Received: 7.00 dBm"));
-        CHECK_THAT(rx_widget.lastDrawn().readout_lines[2], !ContainsSubstring("S_boresight"));
+        CHECK_THAT(rx_widget.lastDrawn().readout_lines[1], ContainsSubstring("Received: 7.00 dBm"));
+        CHECK_THAT(rx_widget.lastDrawn().readout_lines[1], !ContainsSubstring("S_boresight"));
     }
 }
 TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
