@@ -373,8 +373,8 @@ void AmplifierEngine::update(double dt) {
             return;
         }
 
-        // A loaded S-parameter network is passive: its noise factor is 1/|S21|^2 for loss,
-        // implemented by adding kT(1-G) per bin. Ideal amplifier NF remains a separate mode.
+        // S-parameter mode uses the signed kT(1-G) term so F=1/G at every frequency,
+        // including gain bins. Ideal amplifier NF remains a separate mode.
         out.noise_W.assign(N, 0.0);
         out.noise_added_W.assign(N, 0.0);
         for (size_t i = 0; i < N; ++i) {
@@ -383,7 +383,8 @@ void AmplifierEngine::update(double dt) {
             double nin =
                 (in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0);
             out.noise_W[i] = gain_linear * nin;
-            out.noise_added_W[i] = k * T * std::max(0.0, 1.0 - gain_linear);
+            const double added_noise = std::max(k * T * (1.0 - gain_linear), -out.noise_W[i]);
+            out.noise_added_W[i] = added_noise == 0.0 ? 0.0 : added_noise;
         }
 
         out.noise_total_W.resize(N);

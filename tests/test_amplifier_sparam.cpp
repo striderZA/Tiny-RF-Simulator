@@ -263,7 +263,7 @@ TEST_CASE("Amplifier S-param uses per-bin passive noise over a wide sweep", "[am
 
     Spectrum in;
     in.frequencies = {1e9, 5e9, 10e9, 19.99e9};
-    in.noise_total_W.assign(in.frequencies.size(), 0.0);
+    in.noise_total_W.assign(in.frequencies.size(), k * T);
     amp.node().inputs[0] = &in;
     amp.update(0.0);
 
@@ -271,7 +271,22 @@ TEST_CASE("Amplifier S-param uses per-bin passive noise over a wide sweep", "[am
     REQUIRE(out.noise_added_W.size() == in.frequencies.size());
     for (size_t i = 0; i < in.frequencies.size(); ++i) {
         const double gain = std::norm(amp.sparamData().interpolate(in.frequencies[i], 2));
-        const double expected_W_per_Hz = k * T * std::max(0.0, 1.0 - gain);
+        const double expected_W_per_Hz = k * T * (1.0 - gain);
+        const double noise_factor = out.noise_total_W[i] / (gain * k * T);
+        CHECK(10.0 * std::log10(noise_factor) == Approx(-10.0 * std::log10(gain)).margin(1e-10));
         CHECK(out.noise_added_W[i] == Approx(expected_W_per_Hz).margin(1e-30));
+    }
+    Spectrum zero_input;
+    zero_input.frequencies = in.frequencies;
+    zero_input.noise_total_W.assign(zero_input.frequencies.size(), 0.0);
+    amp.node().inputs[0] = &zero_input;
+    amp.update(0.0);
+    for (size_t i = 0; i < zero_input.frequencies.size(); ++i) {
+        CHECK(out.noise_total_W[i] >= 0.0);
+        if (i < 2) {
+            CHECK(out.noise_W[i] == 0.0);
+            CHECK(out.noise_added_W[i] == 0.0);
+            CHECK(out.noise_total_W[i] == 0.0);
+        }
     }
 }

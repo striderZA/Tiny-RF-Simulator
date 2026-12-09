@@ -151,27 +151,38 @@ TEST_CASE("S21Profile empty table is pass-through with no marks", "[s21_profile]
     CHECK_FALSE(engine.hasTable());
 }
 
-TEST_CASE("S21Profile noise follows the passive-stage rule", "[s21_profile][engine]") {
+TEST_CASE("S21Profile noise factor follows gain and insertion loss per frequency",
+          "[s21_profile][engine]") {
     NodeGraphEngine graph;
     S21ProfileEngine engine(1, graph);
-    engine.setPoints({1e9, 2e9}, {0.0, 6.0}); // G=1 and G=3.98x
+    engine.setPoints({1e9, 2e9}, {0.0, 6.0});
 
     Spectrum input = buildTestSpectrum();
+    const double kT = 1.3806e-23 * 290.0;
+    input.noise_total_W.assign(input.frequencies.size(), kT);
     engine.node().inputs[0] = &input;
     engine.update(0.0);
 
     const auto &out = engine.node().outputs[0];
-    const double kT = 1.3806e-23 * 290.0;
-    // 1 GHz: gain 0 dB -> noise unchanged, no added term.
-    CHECK(out.noise_total_W[0] == Approx(1e-21).margin(1e-25));
-    // 2 GHz: gain 6 dB -> input noise scaled up, no added thermal term.
     const double g6 = std::pow(10.0, 6.0 / 10.0);
-    CHECK(out.noise_total_W[1] == Approx(1e-21 * g6).margin(1e-24));
-    // 3 GHz: held edge (0 dB at 2 GHz is the last point? no: last is 6 dB) ->
-    // 6 dB held, gain term again.
-    const double held = std::pow(10.0, 6.0 / 10.0);
-    CHECK(out.noise_total_W[2] == Approx(1e-21 * held).margin(1e-24));
-    (void)kT;
+    const double gains[] = {1.0, g6, g6};
+    for (size_t i = 0; i < input.frequencies.size(); ++i) {
+        const double noise_factor = out.noise_total_W[i] / (gains[i] * kT);
+        CHECK(10.0 * std::log10(noise_factor) ==
+              Approx(-10.0 * std::log10(gains[i])).margin(1e-10));
+        CHECK(out.noise_total_W[i] == Approx(kT).margin(1e-28));
+        CHECK(out.noise_added_W[i] == Approx(kT * (1.0 - gains[i])).margin(1e-28));
+    }
+    Spectrum zero_input;
+    zero_input.frequencies = input.frequencies;
+    zero_input.noise_total_W.assign(zero_input.frequencies.size(), 0.0);
+    engine.node().inputs[0] = &zero_input;
+    engine.update(0.0);
+    for (size_t i = 0; i < zero_input.frequencies.size(); ++i) {
+        CHECK(out.noise_W[i] == 0.0);
+        CHECK(out.noise_added_W[i] == 0.0);
+        CHECK(out.noise_total_W[i] == 0.0);
+    }
 }
 
 TEST_CASE("S21Profile loss stage adds kT(1-G) noise", "[s21_profile][engine]") {
@@ -210,13 +221,13 @@ TEST_CASE("S21Profile propagates passive noise on a one-bin grid", "[s21_profile
     CHECK(out.noise_total_W[0] == Approx(input_noise_out + passive_noise).margin(1e-30));
 }
 
-TEST_CASE("S21Profile noise figure tracks insertion loss across frequency",
+TEST_CASE("S21Profile noise figure tracks gain and insertion loss across frequency",
           "[s21_profile][engine]") {
     NodeGraphEngine graph;
     S21ProfileEngine engine(1, graph);
     engine.deserialize({
-        {"points", {{{"freq_Hz", 1e9}, {"gain_dB", 0.0}}, {{"freq_Hz", 2e9}, {"gain_dB", -6.0}}}},
-        {"nf_dB", 10.0}, // Legacy configured NF must not override passive loss.
+        {"points", {{{"freq_Hz", 1e9}, {"gain_dB", 20.0}}, {{"freq_Hz", 2e9}, {"gain_dB", -6.0}}}},
+        {"nf_dB", 10.0}, // Legacy configured NF must not override the S21-derived factor.
     });
     CHECK_FALSE(engine.serialize().contains("nf_dB"));
 
@@ -230,7 +241,7 @@ TEST_CASE("S21Profile noise figure tracks insertion loss across frequency",
     const auto &out = engine.node().outputs[0];
     REQUIRE(out.noise_added_W.size() == input.frequencies.size());
     for (size_t i = 0; i < input.frequencies.size(); ++i) {
-        const double magnitude = 1.0 + 0.5 * (std::pow(10.0, -6.0 / 20.0) - 1.0) * i;
+        const double magnitude = 10.0 + 0.5 * (std::pow(10.0, -6.0 / 20.0) - 10.0) * i;
         const double gain = magnitude * magnitude;
         const double expected_nf_dB = -10.0 * std::log10(gain);
         const double noise_factor = out.noise_total_W[i] / (gain * kT);

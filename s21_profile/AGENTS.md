@@ -15,7 +15,7 @@ Own the `S21ProfileEngine`: a leaf 1-in/1-out component applying a user-defined 
 - dB gains are wave-ratio magnitudes: conversion uses `10^(dB/20)`, never the power-ratio `dbToLinear` (dB/10). Using /10 squares every gain; the tests pin it.
 - `setPoints()` sorts ascending by frequency and keeps the last gain written for a duplicate frequency (stable sort). More than `kMaxPoints` (1024) points, mismatched vector sizes, or non-finite values are refused and keep the previous table.
 - An empty table is a pure 0 dB pass-through for tones, phase, marks, and noise.
-- Noise uses the 290 K passive-stage rule per bin: `noise_W = G·noise_in`, `noise_added_W = kT·max(0, 1−G)`, and `noise_total_W = noise_W + noise_added_W`, where `G = |S21|²`. Thus the noise factor is `1/G` (NF equals insertion loss) for passive attenuation and 1 (0 dB NF) for ideal gain; it follows the interpolated S21 at each frequency.
+- Noise uses the per-bin S21 insertion-loss factor: `noise_W = G·noise_in`, `noise_added_W = max(kT·(1−G), −noise_W)` (signed, bounded so total noise is nonnegative), and `noise_total_W = noise_W + noise_added_W`, where `G = |S21|²`. With a kT input, the resulting noise factor is exactly `1/G` (NF equals insertion loss) at every frequency. See `tests/test_s21_profile.cpp`.
 - Serialization stores only the point table. Legacy `nf_dB` values are ignored; there is no manual NF control or state field.
 - `gainAt_Hz()` reports the applied S21 dB at one frequency; the Inspector uses it for the per-tone readout.
 

@@ -1,6 +1,6 @@
 # Amplifier
 
-The Amplifier component adds gain, noise figure, and distortion to a signal. In **Ideal** mode, set gain and NF directly. In **S-Parameter** mode, the component is passive: for S21 power gain `G`, it adds `kT·max(0, 1−G)` per frequency bin, so the noise factor is `1/G` for loss and the noise figure equals insertion loss. The NF control is not shown in this mode. Distortion stays off until you tick **Enable Nonlinearity** in the Inspector. Then the component makes harmonic and intermodulation products from its OIP2 and OIP3 intercept points. While OIP3 is still at its default of 100 dBm, setting P1dB sets OIP3 9.6 dB above it.
+The Amplifier component adds gain, noise figure, and distortion to a signal. In **Ideal** mode, set gain and NF directly. In **S-Parameter** mode, for S21 power gain `G`, it uses the signed thermal term `max(kT·(1−G), −noise_W)` per frequency bin, keeping total noise nonnegative while producing `F = 1/G` and NF equal to insertion loss for a kT input in gain and loss bins. The NF control is not shown in this mode. Distortion stays off until you tick **Enable Nonlinearity** in the Inspector. Then the component makes harmonic and intermodulation products from its OIP2 and OIP3 intercept points. While OIP3 is still at its default of 100 dBm, setting P1dB sets OIP3 9.6 dB above it.
 
 Each intercept can be one value for the whole component. For intercepts that change with frequency, load an amp-f file instead.
 

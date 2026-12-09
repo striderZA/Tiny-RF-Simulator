@@ -115,8 +115,7 @@ void S21ProfileEngine::applyToOutput(const Spectrum *in_ptr, Spectrum &out) {
                                                                : std::vector<double>(N, 0.0);
     }
 
-    // Passive S21 loss has noise factor 1/G and adds kT*(1-G) at each
-    // frequency. Ideal gain adds no noise, so its noise factor is 1.
+    // The signed kT*(1-G) term makes the noise factor exactly 1/G for loss and gain.
     out.noise_W.assign(N, 0.0);
     out.noise_added_W.assign(N, 0.0);
     out.noise_total_W.resize(N);
@@ -127,8 +126,8 @@ void S21ProfileEngine::applyToOutput(const Spectrum *in_ptr, Spectrum &out) {
         const double nin =
             (in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0);
         out.noise_W[i] = gain * nin;
-        const double added_noise_factor = std::max(0.0, 1.0 - gain);
-        out.noise_added_W[i] = k * T * added_noise_factor;
+        const double added_noise = std::max(k * T * (1.0 - gain), -out.noise_W[i]);
+        out.noise_added_W[i] = added_noise == 0.0 ? 0.0 : added_noise;
         out.noise_total_W[i] = out.noise_W[i] + out.noise_added_W[i];
     }
     out.bumpGeneration();
