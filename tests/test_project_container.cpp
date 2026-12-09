@@ -12,6 +12,7 @@
 #include "imnodes.h"
 #include "implot.h"
 #include "logging_core.h"
+#include "project_file_test_support.h"
 #include "sha256.h"
 #include "test_temp_paths.h"
 #include <catch2/catch_test_macros.hpp>
@@ -20,6 +21,7 @@
 #include <nlohmann/json.hpp>
 #include <random>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -225,8 +227,12 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     REQUIRE(app.saveProject(target.string()));
     const std::string manifest_bytes = readText(target);
     const std::string document_bytes = readText(tree.file("p.rfsim.parts/document.json"));
+    const int saved_components = app.componentCount();
 
     fs::create_directory(temp);
+    // Real content change: a store that rewrote parts before securing the
+    // manifest temp would tear this container (the load below would fail).
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
     app.testMakeDirty();
     REQUIRE_FALSE(app.saveProject(target.string()));
     CHECK(app.isDirty());
@@ -235,11 +241,360 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
 
     RfSimulatorApp loaded;
     REQUIRE(loaded.loadProject(target.string()));
-    CHECK(loaded.componentCount() == app.componentCount());
+    CHECK(loaded.componentCount() == saved_components);
 
     std::error_code ec;
     fs::remove(temp, ec);
     REQUIRE(app.saveProject(target.string()));
     CHECK_FALSE(app.isDirty());
     CHECK_FALSE(fs::exists(temp));
+}
+
+// ---------------------------------------------------------------------------
+// Structural part faults fail closed: the load resets the project (the
+// issue #113 section-shape contract), clears the save target, marks the
+// project modified, and names the offending part in the error log. This is
+// the torn-save recovery contract — a missing or mismatched .parts
+// directory, a tampered or missing part, and a stale journal all refuse to
+// load rather than restore half a project.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "container part faults fail closed and name the part",
+                 "[container][project][structural]") {
+    TempTree_test_project_container tree("structural");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    REQUIRE(app.saveProject(target.string()));
+    const int components = app.componentCount();
+    REQUIRE(components > 0);
+
+    const auto check_fail_closed = [&](const std::vector<std::string> &needles) {
+        LoggerCore::instance().clear();
+        REQUIRE_FALSE(app.loadProject(target.string()));
+        // Resetting fail-closed contract: empty project, no save target,
+        // modified state (issue #113 section-shape semantics).
+        CHECK(app.componentCount() == 0);
+        CHECK(app.m_current_project_path.empty());
+        CHECK(app.isDirty());
+        for (const std::string &needle : needles)
+            CHECK(hasErrorLog(needle));
+    };
+
+    SECTION("missing parts directory") {
+        std::error_code ec;
+        fs::remove_all(parts, ec);
+        check_fail_closed({"directory is missing", "p.rfsim.parts"});
+    }
+    SECTION("mismatched parts ownership") {
+        auto ownership = readJson(parts / "ownership.json");
+        ownership["project_id"] = "00000000-0000-4000-8000-000000000000";
+        writeJson(parts / "ownership.json", ownership);
+        check_fail_closed({"belongs to project"});
+    }
+    SECTION("missing document part") {
+        std::error_code ec;
+        fs::remove(parts / "document.json", ec);
+        check_fail_closed({"part 'document'"});
+    }
+    SECTION("sha256 mismatch (torn or externally edited part)") {
+        writeText(parts / "document.json", readText(parts / "document.json") + "\n");
+        check_fail_closed({"sha256 mismatch for part 'document'"});
+    }
+    SECTION("stale save journal names the in-flight part") {
+        auto manifest = readJson(target);
+        writeJson(parts / "journal.json", {{"format", "rf-simulator-journal"},
+                                           {"version", 3},
+                                           {"project_id", manifest["project_id"]},
+                                           {"parts", nlohmann::json::array({"document"})}});
+        check_fail_closed({"Torn save detected", "in flight: document"});
+    }
+    SECTION("a document file outside the parts directory is never read") {
+        // Point the manifest at a valid project document beside the parts
+        // directory: if containment did not refuse it, the load would
+        // succeed with those bytes — so success here is the regression.
+        const auto outside = tree.file("evil.json");
+        writeText(outside, readText(parts / "document.json"));
+        auto manifest = readJson(target);
+        manifest["document"] = {{"file", "evil.json"},
+                                {"sha256", simulator::sha256::hex(readText(outside))}};
+        writeJson(target, manifest);
+        check_fail_closed({"points outside the parts directory"});
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Upgrade-on-save: a legacy v1/v2 single file loads unchanged through the
+// legacy branch, and the next save writes a v3 container at the same path,
+// reported once in the log (the TRS-69 migration-notice pattern).
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "legacy v1 and v2 files load unchanged and upgrade on save",
+                 "[container][project][upgrade]") {
+    TempTree_test_project_container tree("upgrade");
+
+    // A fresh app seeds the demo circuit, so the fixture records its own
+    // expected count instead of assuming a bare project.
+    int expected_components = 0;
+    const auto write_legacy = [&](const fs::path &path, bool v2) {
+        RfSimulatorApp seed;
+        REQUIRE(seed.testCreateComponent("generator", 10001) != nullptr);
+        if (v2) {
+            // A fresh app's collection is empty, so two records make the v2
+            // shape (the load round trip below asserts both come back).
+            REQUIRE(seed.testProjectSerializer().addGraph("First"));
+            REQUIRE(seed.testProjectSerializer().addGraph("Second"));
+        }
+        expected_components = seed.componentCount();
+        writeJson(path, seed.testProjectSerializer().toJson({path.parent_path(), true}));
+    };
+
+    const auto check_upgrade = [&](const fs::path &legacy, bool v2) {
+        // v1/v2 load unchanged: the file is read through the legacy branch.
+        RfSimulatorApp app;
+        REQUIRE(app.loadProject(legacy.string()));
+        const int components = app.componentCount();
+        REQUIRE(components == expected_components);
+        if (v2)
+            REQUIRE(app.testProjectSerializer().graphCollection().graphs.size() == 2);
+        CHECK_FALSE(project_file_test_support::isContainerManifest(legacy));
+
+        // Upgrade-on-save: the next save writes the container in place.
+        LoggerCore::instance().clear();
+        REQUIRE(app.saveProject(legacy.string()));
+        bool upgraded = false;
+        for (const LogEntry &entry : LoggerCore::instance().entries())
+            if (entry.level == Level::Info &&
+                entry.message.find("container format v3") != std::string::npos)
+                upgraded = true;
+        CHECK(upgraded);
+        REQUIRE(project_file_test_support::isContainerManifest(legacy));
+
+        RfSimulatorApp reloaded;
+        REQUIRE(reloaded.loadProject(legacy.string()));
+        CHECK(reloaded.componentCount() == components);
+        if (v2)
+            CHECK(reloaded.testProjectSerializer().graphCollection().graphs.size() == 2);
+    };
+
+    SECTION("v1 single-graph file") {
+        const auto legacy = tree.file("legacy_v1.rfsim");
+        write_legacy(legacy, false);
+        check_upgrade(legacy, false);
+    }
+    SECTION("v2 multi-graph file") {
+        const auto legacy = tree.file("legacy_v2.rfsim");
+        write_legacy(legacy, true);
+        check_upgrade(legacy, true);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Save As ownership: a save to a new path releases the LOADED source's
+// parts only when every check proves they are this project's; a foreign
+// target is refused without touching it; a store with no identity (fresh,
+// New, or after a reset-load) overwrites wholesale and never releases a
+// previous project's parts.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "Save As parts ownership and identity lifecycle",
+                 "[container][project][identity]") {
+    TempTree_test_project_container tree("identity");
+    const auto a = tree.file("a.rfsim");
+    const auto a_parts = tree.file("a.rfsim.parts");
+
+    const auto foreign_parts = [](const fs::path &container, const std::string &id) {
+        const fs::path parts = project_file_test_support::partsDirectory(container);
+        std::error_code ec;
+        fs::create_directories(parts, ec);
+        writeJson(parts / "ownership.json",
+                  {{"format", "rf-simulator-parts"}, {"version", 3}, {"project_id", id}});
+        return parts;
+    };
+
+    SECTION("Save As releases the loaded source's parts") {
+        RfSimulatorApp app;
+        REQUIRE(app.saveProject(a.string()));
+        REQUIRE(app.loadProject(a.string()));
+        const int components = app.componentCount();
+        REQUIRE(fs::is_directory(a_parts));
+        const auto b = tree.file("b.rfsim");
+        REQUIRE(app.saveProject(b.string()));
+        CHECK_FALSE(fs::exists(a_parts));           // released...
+        CHECK(fs::exists(a));                       // ...the manifest stays (a husk)
+        REQUIRE_FALSE(app.loadProject(a.string())); // ...and fails closed
+        CHECK(app.componentCount() == 0);
+        CHECK(fs::is_directory(project_file_test_support::partsDirectory(b)));
+        RfSimulatorApp reloaded;
+        REQUIRE(reloaded.loadProject(b.string()));
+        CHECK(reloaded.componentCount() == components);
+    }
+
+    SECTION("Save As keeps a source whose ownership no longer matches") {
+        RfSimulatorApp app;
+        REQUIRE(app.saveProject(a.string()));
+        REQUIRE(app.loadProject(a.string()));
+        writeJson(a_parts / "ownership.json",
+                  {{"format", "rf-simulator-parts"},
+                   {"version", 3},
+                   {"project_id", "00000000-0000-4000-8000-000000000000"}});
+        const auto c = tree.file("c.rfsim");
+        REQUIRE(app.saveProject(c.string()));
+        CHECK(fs::is_directory(a_parts)); // foreign source kept as evidence
+    }
+
+    SECTION("an identified store refuses a foreign target parts directory") {
+        RfSimulatorApp app;
+        REQUIRE(app.saveProject(a.string())); // mints the identity
+        const auto b = tree.file("b.rfsim");
+        const auto b_parts = foreign_parts(b, "00000000-0000-4000-8000-000000000001");
+        const std::string ownership_before = readText(b_parts / "ownership.json");
+        app.testMakeDirty();
+        REQUIRE_FALSE(app.saveProject(b.string())); // issue #77 semantics
+        CHECK(app.isDirty());
+        CHECK(app.m_current_project_path == a.string());
+        CHECK_FALSE(fs::exists(b));
+        CHECK(readText(b_parts / "ownership.json") == ownership_before);
+    }
+
+    SECTION("a fresh store overwrites a foreign target wholesale") {
+        foreign_parts(tree.file("b.rfsim"), "00000000-0000-4000-8000-000000000001");
+        RfSimulatorApp fresh;
+        const auto b = tree.file("b.rfsim");
+        REQUIRE(fresh.saveProject(b.string()));
+        RfSimulatorApp reloaded;
+        REQUIRE(reloaded.loadProject(b.string()));
+        CHECK(reloaded.componentCount() == fresh.componentCount());
+    }
+
+    SECTION("a reset load forgets the identity and releases nothing later") {
+        RfSimulatorApp app;
+        REQUIRE(app.saveProject(a.string()));
+        REQUIRE(app.loadProject(a.string()));
+        // A structurally broken container resets the project (and identity).
+        const auto broken = tree.file("broken.rfsim");
+        writeJson(broken, {{"format", "rf-simulator-project"},
+                           {"version", 3},
+                           {"project_id", "00000000-0000-4000-8000-000000000002"}});
+        REQUIRE_FALSE(app.loadProject(broken.string()));
+        REQUIRE(app.m_current_project_path.empty());
+        const auto d = tree.file("d.rfsim");
+        REQUIRE(app.saveProject(d.string()));
+        CHECK(fs::is_directory(a_parts)); // the destroyed project's source was not released
+    }
+
+    SECTION("New forgets the identity and releases nothing later") {
+        RfSimulatorApp app;
+        REQUIRE(app.saveProject(a.string()));
+        REQUIRE(app.loadProject(a.string()));
+        app.newProject();
+        const auto d = tree.file("d.rfsim");
+        REQUIRE(app.saveProject(d.string()));
+        CHECK(fs::is_directory(a_parts));
+        // The fresh identity does not match the old project's parts either:
+        // saving over a is refused, not adopted.
+        REQUIRE_FALSE(app.saveProject(a.string()));
+        CHECK(fs::is_directory(a_parts));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// TestHooks per-part faults: failContainerWrite names the container file to
+// fail ("ownership", "journal", "document"), while failWrite/failRename
+// keep their single-file meaning on the manifest temp. A failure before the
+// manifest commit leaves the previous container loadable; a commit-rename
+// failure after a part rewrite is the torn save the sha256 gate catches.
+// ---------------------------------------------------------------------------
+namespace {
+
+// Restores the process-global save seam when the test leaves scope, even on
+// a failed REQUIRE (same pattern as test_issue224).
+struct ContainerSeamGuard {
+    ContainerSeamGuard() { ProjectSerializer::testHooks() = {}; }
+    ~ContainerSeamGuard() { ProjectSerializer::testHooks() = {}; }
+};
+
+} // namespace
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_container, "per-part container faults through TestHooks",
+                 "[container][project][seam]") {
+    TempTree_test_project_container tree("seam");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    REQUIRE(app.saveProject(target.string()));
+    const std::string manifest_bytes = readText(target);
+    const std::string document_bytes = readText(parts / "document.json");
+    const int components = app.componentCount();
+
+    ContainerSeamGuard seam;
+
+    SECTION("a failed document part write keeps the previous container loadable") {
+        ProjectSerializer::testHooks().failContainerWrite = [](const std::string &id) {
+            return id == "document";
+        };
+        LoggerCore::instance().clear();
+        app.testMakeDirty();
+        REQUIRE_FALSE(app.saveProject(target.string()));
+        CHECK(app.isDirty());
+        CHECK(hasErrorLog("Failed to write project document file"));
+        // The manifest temp is secured first and the journal is cleaned up,
+        // so the previous container still loads with its original bytes.
+        CHECK(readText(target) == manifest_bytes);
+        CHECK(readText(parts / "document.json") == document_bytes);
+        CHECK_FALSE(fs::exists(parts / "journal.json"));
+        RfSimulatorApp reloaded;
+        REQUIRE(reloaded.loadProject(target.string()));
+        CHECK(reloaded.componentCount() == components);
+    }
+
+    SECTION("a failed journal write touches nothing but the manifest temp") {
+        ProjectSerializer::testHooks().failContainerWrite = [](const std::string &id) {
+            return id == "journal";
+        };
+        LoggerCore::instance().clear();
+        app.testMakeDirty();
+        REQUIRE_FALSE(app.saveProject(target.string()));
+        CHECK(hasErrorLog("Failed to write project journal file"));
+        CHECK(readText(target) == manifest_bytes);
+        CHECK(readText(parts / "document.json") == document_bytes);
+        CHECK_FALSE(fs::exists(parts / "journal.json"));
+        RfSimulatorApp reloaded;
+        REQUIRE(reloaded.loadProject(target.string()));
+        CHECK(reloaded.componentCount() == components);
+    }
+
+    SECTION("a failed ownership write on a first save leaves no sidecar behind") {
+        const auto first = tree.file("first.rfsim");
+        ProjectSerializer::testHooks().failContainerWrite = [](const std::string &id) {
+            return id == "ownership";
+        };
+        LoggerCore::instance().clear();
+        REQUIRE_FALSE(app.saveProject(first.string()));
+        CHECK(hasErrorLog("Failed to write project ownership file"));
+        CHECK_FALSE(fs::exists(first));
+        CHECK_FALSE(fs::exists(project_file_test_support::partsDirectory(first)));
+    }
+
+    SECTION("a failed manifest rename after a part rewrite fails closed as torn") {
+        ProjectSerializer::testHooks().failRename = [] { return true; };
+        LoggerCore::instance().clear();
+        // Real content change: the rewritten part must differ from the bytes
+        // the still-published manifest declares.
+        REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+        app.testMakeDirty();
+        REQUIRE_FALSE(app.saveProject(target.string()));
+        CHECK(app.isDirty());
+        CHECK(readText(target) == manifest_bytes); // manifest untouched
+        // document.json was rewritten before the commit rename failed, so
+        // the old manifest's digest no longer matches: fail closed naming
+        // the part (the torn-save contract).
+        REQUIRE(readText(parts / "document.json") != document_bytes);
+        RfSimulatorApp reloaded;
+        REQUIRE_FALSE(reloaded.loadProject(target.string()));
+        CHECK(hasErrorLog("sha256 mismatch for part 'document'"));
+        CHECK(reloaded.componentCount() == 0);
+    }
 }
