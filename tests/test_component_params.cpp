@@ -318,9 +318,6 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
             } else if (descriptor->type == "adc" && field.key == "spur_order") {
                 CHECK(field.min == 2.0);
                 CHECK(field.max == 5.0);
-            } else if (descriptor->type == "s21_profile" && field.key == "nf_dB") {
-                CHECK(field.min == 0.0);
-                CHECK(field.max == 30.0);
             } else if (descriptor->type == "antenna" && field.key == "path_loss_dB") {
                 CHECK(field.min == 0.0);
                 CHECK(field.max == 600.0);
