@@ -920,23 +920,23 @@ std::string normalizeReceiverRequirementsOverflowNumbers(const std::string &text
 
 } // namespace
 
-ProjectSerializer::ProjectSerializer(CircuitRuntime &runtime, GraphEditorActions &editor_actions,
-                                     NodeGraphWidget &graph_widget, PFBViewManager &pfb_views,
-                                     ReceiverRequirementsSet &receiver_requirements,
-                                     RfBudget &rf_budget, bool &show_log, bool &show_spectrum,
-                                     bool &show_properties, bool &show_node_editor,
-                                     NetworkAnalyzerEngine &na_engine)
+ProjectDocument::ProjectDocument(CircuitRuntime &runtime, GraphEditorActions &editor_actions,
+                                 NodeGraphWidget &graph_widget, PFBViewManager &pfb_views,
+                                 ReceiverRequirementsSet &receiver_requirements,
+                                 RfBudget &rf_budget, bool &show_log, bool &show_spectrum,
+                                 bool &show_properties, bool &show_node_editor,
+                                 NetworkAnalyzerEngine &na_engine)
     : m_runtime(runtime), m_editor_actions(editor_actions), m_graph_widget(graph_widget),
       m_pfb_views(pfb_views), m_receiver_requirements(receiver_requirements),
       m_rf_budget(rf_budget), m_show_log(show_log), m_show_spectrum(show_spectrum),
       m_show_properties(show_properties), m_show_node_editor(show_node_editor),
       m_na_engine(na_engine) {}
 
-const ComponentRegistry &ProjectSerializer::components() const { return m_runtime.components(); }
+const ComponentRegistry &ProjectDocument::components() const { return m_runtime.components(); }
 
-const NodeGraphEngine &ProjectSerializer::graph() const { return m_runtime.graph(); }
+const NodeGraphEngine &ProjectDocument::graph() const { return m_runtime.graph(); }
 
-std::array<ProjectSerializer::WindowFlag, 4> ProjectSerializer::windowFlags() {
+std::array<ProjectDocument::WindowFlag, 4> ProjectDocument::windowFlags() {
     return {{{"log", &m_show_log},
              {"spectrum_analyzer", &m_show_spectrum},
              {"properties", &m_show_properties},
@@ -947,7 +947,7 @@ bool ProjectSerializer::save(const std::string &path, std::vector<std::string> *
     if (copied_data_files)
         copied_data_files->clear();
     const fs::path save_project_dir = fs::absolute(fs::path(path)).parent_path();
-    nlohmann::json root = toJson({save_project_dir, true});
+    nlohmann::json root = m_document.toJson({save_project_dir, true});
 
     auto pos = path.find_last_of("\\/");
     std::string fname = (pos != std::string::npos) ? path.substr(pos + 1) : path;
@@ -964,84 +964,11 @@ bool ProjectSerializer::save(const std::string &path, std::vector<std::string> *
     if (!packageExternalProjectData(root, save_project_dir, saved_data_files, created_data_files,
                                     created_data_directories))
         return failSave();
-    std::string serialized;
-    try {
-        serialized = root.dump(2);
-    } catch (const std::exception &e) {
-        LOG_ERROR("Could not serialize project %s: %s", path.c_str(), e.what());
+    // The store serializes the root (dump(2)) and publishes it through the
+    // atomic temp+rename path (issue #113). A failure here still rolls back
+    // the RF data packaged above, so only the previous file remains (issue #77).
+    if (!m_store->write(path, std::move(root)))
         return failSave();
-    }
-
-    // Atomic save (issue #113): exclusively create the sibling "<path>.tmp"
-    // and write through that handle, then rename it over the target only after
-    // the complete file is flushed and closed.
-    const fs::path target(path);
-    fs::path temp = target;
-    temp += ".tmp";
-    const std::string temp_str = temp.string();
-
-    std::error_code temp_error;
-    bool name_taken = false;
-    CreatedTempIdentity temp_identity;
-    FILE *out = openExclusiveProjectTemp(temp, name_taken, temp_error, temp_identity);
-    if (!out && name_taken) {
-        switch (removeStaleProjectTemp(temp, temp_error)) {
-        case StaleTempOutcome::Removed:
-        case StaleTempOutcome::Absent:
-            out = openExclusiveProjectTemp(temp, name_taken, temp_error, temp_identity);
-            break;
-        case StaleTempOutcome::Refused:
-            LOG_ERROR("Project temp path %s is not a regular file (a link, a folder, or replaced "
-                      "during the check); refusing to write through it",
-                      temp_str.c_str());
-            return failSave();
-        case StaleTempOutcome::Failed:
-            LOG_ERROR("Could not remove stale project temp file %s: %s", temp_str.c_str(),
-                      temp_error.message().c_str());
-            return failSave();
-        }
-    }
-    if (!out) {
-        LOG_ERROR("Could not create project temp file %s: %s", temp_str.c_str(),
-                  temp_error.message().c_str());
-        return failSave();
-    }
-
-    bool write_ok = true;
-    const bool injected_write_failure =
-        ProjectSerializer::testHooks().failWrite && ProjectSerializer::testHooks().failWrite();
-    if (injected_write_failure ||
-        std::fwrite(serialized.data(), 1, serialized.size(), out) != serialized.size()) {
-        LOG_ERROR("Failed to write project file: %s", temp_str.c_str());
-        write_ok = false;
-    }
-    const int flush_result = std::fflush(out);
-    const int stream_error = std::ferror(out);
-    if ((flush_result != 0 || stream_error != 0) && write_ok) {
-        LOG_ERROR("Failed to write project file: %s", temp_str.c_str());
-        write_ok = false;
-    }
-    if (std::fclose(out) != 0) {
-        LOG_ERROR("Failed to close project file: %s", temp_str.c_str());
-        write_ok = false;
-    }
-    if (!write_ok) {
-        runBeforeFailureCleanupHook(temp);
-        discardCreatedTemp(temp, temp_identity);
-        return failSave();
-    }
-    // Never remove the target before rename: on failure the previous .rfsim is intact.
-    std::error_code ec;
-    if (ProjectSerializer::testHooks().failRename && ProjectSerializer::testHooks().failRename())
-        ec = std::make_error_code(std::errc::io_error);
-    else
-        fs::rename(temp, target, ec);
-    if (ec) {
-        LOG_ERROR("Failed to replace project file %s: %s", path.c_str(), ec.message().c_str());
-        runBeforeFailureCleanupHook(temp);
-        discardCreatedTemp(temp, temp_identity);
-        return failSave();
-    }
 
     if (copied_data_files)
         *copied_data_files = std::move(saved_data_files);
@@ -1051,7 +978,7 @@ bool ProjectSerializer::save(const std::string &path, std::vector<std::string> *
     return true;
 }
 
-nlohmann::json ProjectSerializer::toJson(const ProjectJsonOptions &options) {
+nlohmann::json ProjectDocument::toJson(const ProjectJsonOptions &options) {
     nlohmann::json root;
     // Single-graph projects keep the v1 top-level shape so every existing
     // consumer of the saved file (agent surfaces, checkpoints, external-data
@@ -1097,7 +1024,7 @@ nlohmann::json ProjectSerializer::toJson(const ProjectJsonOptions &options) {
     return root;
 }
 
-nlohmann::json ProjectSerializer::graphToJson(const ProjectJsonOptions &options) {
+nlohmann::json ProjectDocument::graphToJson(const ProjectJsonOptions &options) {
     // Synchronize engine nodes before saving, including nodes added without a render frame.
     // gridPositionForSave() gates live reads to registered visible nodes; unregistered nodes
     // and collapsed members use the pan-independent grid cache or the origin.
@@ -1246,48 +1173,17 @@ nlohmann::json ProjectSerializer::graphToJson(const ProjectJsonOptions &options)
 }
 
 bool ProjectSerializer::load(const std::string &path) {
-    m_last_load_reset = false;
-    std::ifstream in(path);
-    if (!in) {
-        LOG_ERROR("Failed to open project file: %s", path.c_str());
-        return false;
-    }
-    // Reject oversized files before parsing (e.g. a truncated or corrupted
-    // file could otherwise balloon memory during parse).
-    in.seekg(0, std::ios::end);
-    const std::streamoff file_size = in.tellg();
-    if (file_size > 64 * 1024 * 1024) {
-        LOG_ERROR("Project file too large to load (%lld bytes): %s",
-                  static_cast<long long>(file_size), path.c_str());
-        return false;
-    }
-    in.seekg(0, std::ios::beg);
-
+    m_document.beginLoadAttempt();
     // S1: the project file's directory is the containment root for S-param
     // paths referenced from this project.
     const fs::path project_dir = fs::absolute(fs::path(path)).parent_path();
-
-    nlohmann::json root;
-    try {
-        const std::string source((std::istreambuf_iterator<char>(in)),
-                                 std::istreambuf_iterator<char>());
-        try {
-            root = nlohmann::json::parse(source);
-        } catch (const nlohmann::json::exception &) {
-            const std::string normalized = normalizeReceiverRequirementsOverflowNumbers(source);
-            if (normalized == source)
-                throw;
-            root = nlohmann::json::parse(normalized);
-        }
-    } catch (const nlohmann::json::exception &e) {
-        LOG_ERROR("Invalid project file: %s", e.what());
+    std::optional<nlohmann::json> root = m_store->read(path);
+    if (!root)
         return false;
-    }
-    return fromJson(std::move(root), {project_dir, true}, path);
+    return m_document.fromJson(std::move(*root), {project_dir, true}, path);
 }
 
-bool ProjectSerializer::validateGraphPayload(const nlohmann::json &payload,
-                                             const std::string &path) {
+bool ProjectDocument::validateGraphPayload(const nlohmann::json &payload, const std::string &path) {
     // Validate optional graph-section shapes before resetting any state: a
     // wrong-shaped section (e.g. "components": 5) must fail the load cleanly
     // instead of throwing mid-restore. Missing fields and explicit nulls keep
@@ -1311,8 +1207,8 @@ bool ProjectSerializer::validateGraphPayload(const nlohmann::json &payload,
            require_object("graph_state");
 }
 
-bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &options,
-                                 const std::string &source_label) {
+bool ProjectDocument::fromJson(nlohmann::json root, const ProjectJsonOptions &options,
+                               const std::string &source_label) {
     m_last_load_reset = false;
     m_guids_migrated = false;
     const std::string &path = source_label;
@@ -1493,9 +1389,8 @@ bool ProjectSerializer::fromJson(nlohmann::json root, const ProjectJsonOptions &
     }
 }
 
-bool ProjectSerializer::restoreGraphJson(const nlohmann::json &payload,
-                                         const ProjectJsonOptions &options,
-                                         const std::string &path) {
+bool ProjectDocument::restoreGraphJson(const nlohmann::json &payload,
+                                       const ProjectJsonOptions &options, const std::string &path) {
     // Absent sections stay absent: const operator[] on a missing key is
     // undefined behavior (asserts), so every access goes through section().
     // A null returns falls through as an empty restore, matching the v1
@@ -1869,7 +1764,7 @@ bool ProjectSerializer::restoreGraphJson(const nlohmann::json &payload,
     return true;
 }
 
-void ProjectSerializer::reset() {
+void ProjectDocument::reset() {
     resetLiveGraph();
     m_receiver_requirements = {};
     m_rf_budget = {};
@@ -1880,7 +1775,7 @@ void ProjectSerializer::reset() {
     m_collection.active = 0;
 }
 
-void ProjectSerializer::resetLiveGraph() {
+void ProjectDocument::resetLiveGraph() {
     // Views hold engine references: drop them before the engines are destroyed.
     m_pfb_views.clear();
     m_runtime.clearComponentsAndResetIds();
@@ -1894,8 +1789,8 @@ void ProjectSerializer::resetLiveGraph() {
     m_graph_widget.clearPositionCache();
 }
 
-bool ProjectSerializer::validateRecordForSwitch(const nlohmann::json &payload,
-                                                const std::string &label) {
+bool ProjectDocument::validateRecordForSwitch(const nlohmann::json &payload,
+                                              const std::string &label) {
     if (!validateGraphPayload(payload, label))
         return false;
     // The field-level guards fromJson runs before its reset (issue #113): a
@@ -1944,7 +1839,7 @@ bool ProjectSerializer::validateRecordForSwitch(const nlohmann::json &payload,
     return true;
 }
 
-bool ProjectSerializer::switchGraph(const int target) {
+bool ProjectDocument::switchGraph(const int target) {
     if (target < 0 || static_cast<size_t>(target) >= m_collection.graphs.size()) {
         LOG_ERROR("switchGraph: target %d is outside the %zu graph records", target,
                   m_collection.graphs.size());
@@ -2001,7 +1896,7 @@ bool graphNameTaken(const GraphCollection &collection, const std::string &name) 
 }
 } // namespace
 
-bool ProjectSerializer::addGraph(const std::string &name) {
+bool ProjectDocument::addGraph(const std::string &name) {
     if (name.empty()) {
         LOG_ERROR("addGraph: a graph name must not be empty");
         return false;
@@ -2016,7 +1911,7 @@ bool ProjectSerializer::addGraph(const std::string &name) {
     return true;
 }
 
-bool ProjectSerializer::renameGraph(const int target, const std::string &name) {
+bool ProjectDocument::renameGraph(const int target, const std::string &name) {
     if (target < 0 || static_cast<size_t>(target) >= m_collection.graphs.size()) {
         LOG_ERROR("renameGraph: target %d is outside the %zu graph records", target,
                   m_collection.graphs.size());
@@ -2034,7 +1929,7 @@ bool ProjectSerializer::renameGraph(const int target, const std::string &name) {
     return true;
 }
 
-bool ProjectSerializer::duplicateGraph(const int target, const std::string &name) {
+bool ProjectDocument::duplicateGraph(const int target, const std::string &name) {
     if (target < 0 || static_cast<size_t>(target) >= m_collection.graphs.size()) {
         LOG_ERROR("duplicateGraph: target %d is outside the %zu graph records", target,
                   m_collection.graphs.size());
@@ -2058,7 +1953,7 @@ bool ProjectSerializer::duplicateGraph(const int target, const std::string &name
     return true;
 }
 
-bool ProjectSerializer::removeGraph(const int target) {
+bool ProjectDocument::removeGraph(const int target) {
     if (target < 0 || static_cast<size_t>(target) >= m_collection.graphs.size()) {
         LOG_ERROR("removeGraph: target %d is outside the %zu graph records", target,
                   m_collection.graphs.size());
@@ -2099,4 +1994,129 @@ bool ProjectSerializer::removeGraph(const int target) {
         }
     }
     return true;
+}
+
+// --- SingleFileProjectStore ------------------------------------------------
+// The file half of the persistence seam (project_store.h): everything
+// ProjectSerializer::save()/load() used to do between an assembled or parsed
+// JSON root and the disk, moved verbatim. It lives in this TU beside the
+// temp-file helpers it uses and the packaging helpers the save glue above
+// still owns.
+
+bool SingleFileProjectStore::write(const std::string &path, nlohmann::json root) {
+    std::string serialized;
+    try {
+        serialized = root.dump(2);
+    } catch (const std::exception &e) {
+        LOG_ERROR("Could not serialize project %s: %s", path.c_str(), e.what());
+        return false;
+    }
+
+    // Atomic save (issue #113): exclusively create the sibling "<path>.tmp"
+    // and write through that handle, then rename it over the target only after
+    // the complete file is flushed and closed.
+    const fs::path target(path);
+    fs::path temp = target;
+    temp += ".tmp";
+    const std::string temp_str = temp.string();
+
+    std::error_code temp_error;
+    bool name_taken = false;
+    CreatedTempIdentity temp_identity;
+    FILE *out = openExclusiveProjectTemp(temp, name_taken, temp_error, temp_identity);
+    if (!out && name_taken) {
+        switch (removeStaleProjectTemp(temp, temp_error)) {
+        case StaleTempOutcome::Removed:
+        case StaleTempOutcome::Absent:
+            out = openExclusiveProjectTemp(temp, name_taken, temp_error, temp_identity);
+            break;
+        case StaleTempOutcome::Refused:
+            LOG_ERROR("Project temp path %s is not a regular file (a link, a folder, or replaced "
+                      "during the check); refusing to write through it",
+                      temp_str.c_str());
+            return false;
+        case StaleTempOutcome::Failed:
+            LOG_ERROR("Could not remove stale project temp file %s: %s", temp_str.c_str(),
+                      temp_error.message().c_str());
+            return false;
+        }
+    }
+    if (!out) {
+        LOG_ERROR("Could not create project temp file %s: %s", temp_str.c_str(),
+                  temp_error.message().c_str());
+        return false;
+    }
+
+    bool write_ok = true;
+    const bool injected_write_failure =
+        ProjectSerializer::testHooks().failWrite && ProjectSerializer::testHooks().failWrite();
+    if (injected_write_failure ||
+        std::fwrite(serialized.data(), 1, serialized.size(), out) != serialized.size()) {
+        LOG_ERROR("Failed to write project file: %s", temp_str.c_str());
+        write_ok = false;
+    }
+    const int flush_result = std::fflush(out);
+    const int stream_error = std::ferror(out);
+    if ((flush_result != 0 || stream_error != 0) && write_ok) {
+        LOG_ERROR("Failed to write project file: %s", temp_str.c_str());
+        write_ok = false;
+    }
+    if (std::fclose(out) != 0) {
+        LOG_ERROR("Failed to close project file: %s", temp_str.c_str());
+        write_ok = false;
+    }
+    if (!write_ok) {
+        runBeforeFailureCleanupHook(temp);
+        discardCreatedTemp(temp, temp_identity);
+        return false;
+    }
+    // Never remove the target before rename: on failure the previous .rfsim is intact.
+    std::error_code ec;
+    if (ProjectSerializer::testHooks().failRename && ProjectSerializer::testHooks().failRename())
+        ec = std::make_error_code(std::errc::io_error);
+    else
+        fs::rename(temp, target, ec);
+    if (ec) {
+        LOG_ERROR("Failed to replace project file %s: %s", path.c_str(), ec.message().c_str());
+        runBeforeFailureCleanupHook(temp);
+        discardCreatedTemp(temp, temp_identity);
+        return false;
+    }
+    return true;
+}
+
+std::optional<nlohmann::json> SingleFileProjectStore::read(const std::string &path) {
+    std::ifstream in(path);
+    if (!in) {
+        LOG_ERROR("Failed to open project file: %s", path.c_str());
+        return std::nullopt;
+    }
+    // Reject oversized files before parsing (e.g. a truncated or corrupted
+    // file could otherwise balloon memory during parse).
+    in.seekg(0, std::ios::end);
+    const std::streamoff file_size = in.tellg();
+    if (file_size > 64 * 1024 * 1024) {
+        LOG_ERROR("Project file too large to load (%lld bytes): %s",
+                  static_cast<long long>(file_size), path.c_str());
+        return std::nullopt;
+    }
+    in.seekg(0, std::ios::beg);
+
+    nlohmann::json root;
+    try {
+        const std::string source((std::istreambuf_iterator<char>(in)),
+                                 std::istreambuf_iterator<char>());
+        try {
+            root = nlohmann::json::parse(source);
+        } catch (const nlohmann::json::exception &) {
+            const std::string normalized = normalizeReceiverRequirementsOverflowNumbers(source);
+            if (normalized == source)
+                throw;
+            root = nlohmann::json::parse(normalized);
+        }
+    } catch (const nlohmann::json::exception &e) {
+        LOG_ERROR("Invalid project file: %s", e.what());
+        return std::nullopt;
+    }
+    return root;
 }
