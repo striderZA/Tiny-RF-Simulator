@@ -2,6 +2,7 @@
 #include "imgui.h"
 #include "imnodes.h"
 #include "implot.h"
+#include "project_file_test_support.h"
 #include "receiver_requirements.h"
 #include "test_temp_paths.h"
 
@@ -44,15 +45,20 @@ const json validRequirements = {{"band_start_hz", 1.0e9},
                                 {"gain_max_db", 20.0},
                                 {"nf_max_db", 5.0}};
 json loadJson(const std::string &path) {
-    std::ifstream input(path);
-    json value;
-    input >> value;
-    return value;
+    // Saved projects are v3 containers; the helper yields the document root
+    // either way (legacy single files read as-is).
+    return project_file_test_support::readSavedDocument(path);
 }
 
 void saveJson(const std::string &path, const json &value) {
     std::ofstream output(path);
     output << value.dump(2);
+    // This fixture replaces the file with flat JSON; a sidecar left by an
+    // earlier saveProject() of the path belongs to the container it just
+    // destroyed, and the container gate (correctly) refuses to adopt it —
+    // drop it so later load/save rounds exercise a real save again.
+    std::error_code ec;
+    std::filesystem::remove_all(project_file_test_support::partsDirectory(path), ec);
 }
 
 json savedProjectWithRequirements(const std::string &path, const json &requirements) {
@@ -290,7 +296,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_project,
         RfSimulatorApp app;
         app.loadProject(path);
         CHECK(app.componentCount() == 2);
-        app.saveProject(path);
+        REQUIRE(app.saveProject(path)); // a real round trip, not a silent no-op
     }
     const json saved = loadJson(path);
     CHECK_FALSE(saved.contains("receiver_requirements"));

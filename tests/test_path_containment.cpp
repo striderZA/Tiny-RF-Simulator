@@ -25,6 +25,7 @@
 #include "imnodes.h"
 #include "implot.h"
 #include "node_graph_engine.h"
+#include "project_file_test_support.h"
 #include "test_temp_paths.h"
 #include "touchstone_parser.h"
 #include <catch2/catch_approx.hpp>
@@ -187,11 +188,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
         app.saveProject(project_path.string());
     }
 
-    nlohmann::json saved;
-    {
-        std::ifstream ifs(project_path);
-        ifs >> saved;
-    }
+    const nlohmann::json saved = project_file_test_support::readSavedDocument(project_path);
     REQUIRE(saved["components"][0]["params"]["sparam_filepath"] == "data/good.s2p");
 
     // The relative path round-trips: reload from the same file still loads.
@@ -812,11 +809,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
         app.saveProject(project_path.string());
     }
 
-    nlohmann::json saved;
-    {
-        std::ifstream ifs(project_path);
-        ifs >> saved;
-    }
+    const nlohmann::json saved = project_file_test_support::readSavedDocument(project_path);
     REQUIRE(saved["components"][0]["params"]["amp_filepath"] == "data/good.amp");
     REQUIRE(saved["components"][1]["params"]["ampf_filepath"] == "data/good.ampf");
     REQUIRE(saved["components"][1]["params"]["ampf_block"]["VG"] == 3.0);
@@ -855,7 +848,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
         REQUIRE(amp->sparamLoaded());
         REQUIRE(app.saveProject(project_path.string()));
         CHECK(app.lastSavedDataFiles().size() == 1);
-        const auto first_save = nlohmann::json::parse(readFile(project_path));
+        const auto first_save = project_file_test_support::readSavedDocument(project_path);
         const auto first_relative =
             first_save["components"][0]["params"].value("sparam_filepath", "");
         REQUIRE_FALSE(first_relative.empty());
@@ -873,7 +866,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
         REQUIRE(app.loadProject(project_path.string()));
         CHECK(app.testComponents().byType<AmplifierEngine>().front()->sparamLoaded());
     }
-    const auto saved = nlohmann::json::parse(readFile(project_path));
+    const auto saved = project_file_test_support::readSavedDocument(project_path);
     const auto relative = saved["components"][0]["params"].value("sparam_filepath", "");
     REQUIRE_FALSE(relative.empty());
     const auto copied = base / relative;
@@ -912,7 +905,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
         CHECK(app.testComponents().byType<AmplifierEngine>().front()->ampLoaded());
         CHECK(app.testComponents().byType<AmplifierEngine>().back()->ampfLoaded());
     }
-    const auto saved = nlohmann::json::parse(readFile(project_path));
+    const auto saved = project_file_test_support::readSavedDocument(project_path);
     const auto relative = saved["components"][0]["params"].value("amp_filepath", "");
     REQUIRE_FALSE(relative.empty());
     const auto copied = base / relative;
@@ -999,7 +992,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
     REQUIRE(app.loadProject(project_path.string()));
     CHECK(app.testComponents().byType<AmplifierEngine>().front()->sparamLoaded());
 
-    const auto saved = nlohmann::json::parse(readFile(project_path));
+    const auto saved = project_file_test_support::readSavedDocument(project_path);
     const auto relative = saved["components"][0]["params"].value("sparam_filepath", "");
     REQUIRE_FALSE(relative.empty());
     const auto copied = base / relative;
@@ -1054,7 +1047,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
     REQUIRE(amp->sparamLoaded());
     REQUIRE(app.saveProject(project_path.string()));
 
-    const auto saved = nlohmann::json::parse(readFile(project_path));
+    const auto saved = project_file_test_support::readSavedDocument(project_path);
     const auto relative = saved["components"][0]["params"].value("sparam_filepath", "");
     REQUIRE_FALSE(relative.empty());
     const auto copied = base / relative;
@@ -1116,7 +1109,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
         amp->setSParamFilepath(external.string());
         REQUIRE(amp->sparamLoaded());
         REQUIRE(app.saveProject(project_path.string()));
-        const auto saved = nlohmann::json::parse(readFile(project_path));
+        const auto saved = project_file_test_support::readSavedDocument(project_path);
         copied = base / saved["components"][0]["params"]["sparam_filepath"].get<std::string>();
     }
     std::filesystem::remove(copied, ec);

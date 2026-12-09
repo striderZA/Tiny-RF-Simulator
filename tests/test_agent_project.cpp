@@ -8,6 +8,7 @@
 #include "imgui.h"
 #include "imnodes.h"
 #include "implot.h"
+#include "project_file_test_support.h"
 #include "receiver_requirements.h"
 #include "test_temp_paths.h"
 
@@ -102,8 +103,9 @@ TEST_CASE_METHOD(ProjectFixture, "project_save writes the open circuit to a .rfs
     CHECK(app.m_current_project_path == target.lexically_normal().string());
     CHECK_FALSE(fs::exists(target.string() + ".tmp"));
 
-    const auto saved = nlohmann::json::parse(readText(target));
-    CHECK(saved.at("name") == "first");
+    const auto manifest = project_file_test_support::readJsonFile(target);
+    CHECK(manifest.at("name") == "first");
+    const auto saved = project_file_test_support::readSavedDocument(target);
     CHECK(saved.at("components").size() == 1);
     CHECK(result.structured.at("copied_data_files").empty());
 }

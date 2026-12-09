@@ -9,6 +9,7 @@
 #include "implot.h"
 #include "logging_core.h"
 #include "pfb_view_manager.h"
+#include "project_file_test_support.h"
 #include "session_state.h"
 #include "test_temp_paths.h"
 #include <catch2/catch_test_macros.hpp>
@@ -365,8 +366,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
     CHECK(app.saveProject(path));
     CHECK(std::filesystem::exists(path, ec));
     {
-        std::ifstream in(path, std::ios::binary);
-        nlohmann::json file = nlohmann::json::parse(in);
+        nlohmann::json file = project_file_test_support::readSavedDocument(path);
         CHECK(file.at("version") == 2);
         CHECK(file["graphs"].size() == 3);
         CHECK(file.at("active_graph") == 1);
@@ -379,8 +379,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
     CHECK(app.saveProject(path));
     CHECK_FALSE(app.isDirty());
     {
-        std::ifstream in(path, std::ios::binary);
-        nlohmann::json file = nlohmann::json::parse(in);
+        nlohmann::json file = project_file_test_support::readSavedDocument(path);
         CHECK(file.at("version") == 1); // single default-Main record stays v1
         CHECK_FALSE(file.contains("graphs"));
     }

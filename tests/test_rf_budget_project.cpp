@@ -2,6 +2,7 @@
 #include "imgui.h"
 #include "imnodes.h"
 #include "implot.h"
+#include "project_file_test_support.h"
 #include "rf_budget.h"
 #include "test_temp_paths.h"
 
@@ -36,15 +37,20 @@ std::string tempPath(const std::string &suffix) {
 }
 
 json loadJson(const std::string &path) {
-    std::ifstream input(path);
-    json value;
-    input >> value;
-    return value;
+    // Saved projects are v3 containers; the helper yields the document root
+    // either way (legacy single files read as-is).
+    return project_file_test_support::readSavedDocument(path);
 }
 
 void saveJson(const std::string &path, const json &value) {
     std::ofstream output(path);
     output << value.dump(2);
+    // This fixture replaces the file with flat JSON; a sidecar left by an
+    // earlier saveProject() of the path belongs to the container it just
+    // destroyed, and the container gate (correctly) refuses to adopt it —
+    // drop it so later load/save rounds exercise a real save again.
+    std::error_code ec;
+    std::filesystem::remove_all(project_file_test_support::partsDirectory(path), ec);
 }
 
 json validBudget() {
@@ -227,7 +233,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_project,
     REQUIRE(requirements.config.has_value());
     CHECK(requirements.invalid_reason.empty());
 
-    app.saveProject(path);
+    REQUIRE(app.saveProject(path)); // a real round trip, not a silent no-op
     const json saved = loadJson(path);
     REQUIRE(saved.contains("rf_budget"));
     REQUIRE(saved["rf_budget"].is_object());
@@ -263,7 +269,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_project,
     CHECK(app.m_current_project_path == path);
     CHECK(app.componentCount() == 2);
     CHECK(app.testRfBudget().invalid_reason == "Point count must be an integer.");
-    app.saveProject(path);
+    REQUIRE(app.saveProject(path)); // a real round trip, not a silent no-op
     const json saved = loadJson(path);
     REQUIRE(saved.contains("rf_budget"));
     CHECK(saved["rf_budget"]["invalid_configuration"] == true);
