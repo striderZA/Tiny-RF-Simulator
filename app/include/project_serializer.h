@@ -47,6 +47,14 @@ class ProjectDocument {
     bool fromJson(nlohmann::json root, const ProjectJsonOptions &options,
                   const std::string &source_label);
 
+    // The reload pre-validation gate (TRS-99 follow-up 8): everything
+    // fromJson() could reset on — the window_state shape gate — plus
+    // validateRecordForSwitch() over every graph record (or the v1 root), so
+    // a bad external edit refuses before any live state is touched. Runs
+    // entirely before fromJson(); |label| names the reload source (the
+    // project path) in every diagnostic, with the offending part named.
+    bool validateReloadRoot(const nlohmann::json &root, const std::string &label);
+
     // A load attempt begins with no recorded reset: ProjectSerializer::load()
     // calls this before it reads, so a store failure cannot report the
     // previous attempt's outcome, and fromJson() calls it when it starts
@@ -123,6 +131,10 @@ class ProjectDocument {
     // window_state is app-level file state and is validated at the root in
     // fromJson, not here.
     bool validateGraphPayload(const nlohmann::json &payload, const std::string &path);
+    // The window_state shape gate (issue #113): absent/null passes; every
+    // declared flag must be a boolean, with |label| named in the diagnostic.
+    // Shared by fromJson()'s root check and validateReloadRoot().
+    bool windowStateShapeOk(const nlohmann::json &root, const std::string &label);
     // The pre-restore gates a stored record must pass before a switch resets
     // the live graph: the shared payload shape gate plus the field-level
     // guards (graph-state counter, ideal-filter band) fromJson runs before
@@ -184,6 +196,17 @@ class ProjectSerializer {
     // failure (missing/mismatched parts) resets the project and forgets the
     // store identity; a rejected restore keeps both.
     bool load(const std::string &path);
+    // Re-reads the container's parts from disk and adopts externally edited
+    // content (TRS-99 follow-up 8): readForReload() takes a part-digest
+    // mismatch as the edit being reloaded instead of a refusal, and
+    // validateReloadRoot() gates the whole root through
+    // validateRecordForSwitch() before fromJson() touches live state. False
+    // leaves the live document untouched — a reload never runs the
+    // resetting fail-closed contract (the one exception is an escape after
+    // fromJson()'s own reset, reported through lastLoadReset() like load()).
+    // A successful reload commits the adopted digests, so the next save does
+    // not warn about content that was reloaded.
+    bool reload(const std::string &path);
     // True when the latest restoration reset project state before returning.
     bool lastLoadReset() const { return m_document.lastLoadReset(); }
     void reset() {

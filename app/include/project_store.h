@@ -57,6 +57,16 @@ class ProjectStore {
     // The result feeds fromJson() unchanged.
     virtual std::optional<nlohmann::json> read(const std::string &path) = 0;
 
+    // The document root stored at |path| re-read for a reload: the same
+    // structure, containment, ownership, and torn-save validation as read(),
+    // but a declared part whose bytes no longer match the manifest digest is
+    // ADOPTED instead of refused — that mismatch is the external edit being
+    // reloaded — and its actual digest becomes the staged recorded one. A
+    // missing, torn, or corrupt part still fails. This path never reports
+    // lastReadRequiresReset(): a reload never resets the live project, so
+    // the facade keeps it on every failure (TRS-99 follow-up 8).
+    virtual std::optional<nlohmann::json> readForReload(const std::string &path) = 0;
+
     // True when the last read() failed because a declared container part was
     // missing, mismatched, or corrupt: the facade then runs the resetting
     // fail-closed contract (the issue #113 section-shape semantics) instead
@@ -126,11 +136,17 @@ class ContainerProjectStore : public ProjectStore {
   public:
     bool write(const std::string &path, nlohmann::json root) override;
     std::optional<nlohmann::json> read(const std::string &path) override;
+    std::optional<nlohmann::json> readForReload(const std::string &path) override;
     bool lastReadRequiresReset() const override { return m_last_read_requires_reset; }
     void finishLoad(StoreLoadOutcome outcome) override;
     void forgetIdentity() override;
 
   private:
+    // read() and readForReload() share this body; |adopt_externally_edited|
+    // turns a part-digest mismatch from a fail-closed refusal into an
+    // adoption of the file's bytes (TRS-99 follow-up 8). Staging and the
+    // reset flag are cleared on entry either way.
+    std::optional<nlohmann::json> readImpl(const std::string &path, bool adopt_externally_edited);
     // The live identity: set by a restored container load, minted by the
     // first save of a legacy or never-saved project, cleared on New and on
     // any load that resets the project.
