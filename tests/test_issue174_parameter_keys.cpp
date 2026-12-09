@@ -105,7 +105,10 @@ Json validLibraryParameters(const std::string &type) {
     if (type == "digital_step_attenuator")
         return {{"bit_depth", 6}, {"step_dB", 0.5}, {"ref_loss_dB", 1.4}};
     if (type == "antenna")
-        return {{"gain_dBi", 6.0}, {"feed_loss_dB", 0.5}, {"polarization", "V"}};
+        return {{"gain_dBi", 6.0},     {"feed_loss_dB", 0.5},
+                {"role", "RX"},        {"path_loss_mode", "Explicit dB loss"},
+                {"path_loss_dB", 3.5}, {"distance_m", 12.0},
+                {"polarization", "V"}};
     return Json::object();
 }
 } // namespace
