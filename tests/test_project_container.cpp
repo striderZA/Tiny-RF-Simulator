@@ -1,9 +1,11 @@
-// Coverage for the v3 project container format (TRS-99 Part VI follow-up 4):
-// the manifest + .rfsim.parts layout a save writes, the round trip through it,
-// byte-stable re-saves, and the atomicity pinning that a blocked manifest temp
-// fails before any part is touched. Format gates, part-fault fail-closed
-// reads, Save As ownership, and per-part fault injection are pinned by the
-// later [container] cases in this file.
+// Coverage for the v3 project container format (TRS-99 Part VI follow-ups 4
+// and 5): the manifest + .rfsim.parts layout a save writes, the per-graph
+// split (manifest graph index by stable id, one part per record), the round
+// trip through it, byte-stable re-saves, rewrite granularity, and the
+// atomicity pinning that a blocked manifest temp fails before any part is
+// touched. Format gates, part-fault fail-closed reads, Save As ownership,
+// and per-part fault injection are pinned by the later [container] cases in
+// this file.
 //
 // Built in the test_project group, not the main `tests` binary; these cases
 // must actually run on every CI platform.
