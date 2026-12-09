@@ -650,6 +650,23 @@ ReceiverRequirementsSet containerTestRequirements() {
     return req;
 }
 
+// The inverse of ensureSectionPart: |key|'s section returns to
+// document.json and the manifest entry disappears — the layout the
+// follow-up-5 writer produced, which read() must still load.
+void mergeSectionIntoDocument(const fs::path &target, const std::string &key) {
+    const fs::path parts = fs::path(target.string() + ".parts");
+    auto manifest = readJson(target);
+    REQUIRE(manifest.contains(key));
+    auto document = readJson(parts / "document.json");
+    document[key] = readJson(parts / (key + ".json"))["payload"];
+    writeText(parts / "document.json", document.dump(2));
+    manifest.erase(key);
+    manifest["document"]["sha256"] = simulator::sha256::hex(readText(parts / "document.json"));
+    writeJson(target, manifest);
+    std::error_code ec;
+    fs::remove(parts / (key + ".json"), ec);
+}
+
 } // namespace
 
 TEST_CASE_METHOD(ImGuiFixture_test_project_container,
@@ -1292,6 +1309,176 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         REQUIRE(manifest["graphs"].size() == 3);
         CHECK(manifest["graphs"][2]["id"].get<std::string>() != id1);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Section rewrite granularity (TRS-99 follow-up 6 acceptance): editing the
+// requirements rewrites only its own part file — proven by a byte diff of
+// the whole sidecar plus the write recorder — while the manifest carries
+// the new digest. The budget part, document, and graph parts stay
+// byte-identical.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "editing requirements rewrites only its section part",
+                 "[container][project][granularity][sections]") {
+    TempTree_test_project_container tree("sections_granularity");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    app.testReceiverRequirements() = containerTestRequirements();
+    app.testRfBudget() = containerTestBudget();
+    app.testMakeDirty();
+    REQUIRE(app.saveProject(target.string()));
+    REQUIRE(fs::is_regular_file(parts / "receiver_requirements.json"));
+    REQUIRE(fs::is_regular_file(parts / "rf_budget.json"));
+
+    const auto snapshot = [&]() {
+        std::map<std::string, std::string> files;
+        for (const auto &entry : fs::recursive_directory_iterator(parts))
+            if (entry.is_regular_file())
+                files[entry.path().filename().string()] = readText(entry.path());
+        files["__manifest__"] = readText(target);
+        return files;
+    };
+    const auto before = snapshot();
+
+    ContainerSeamGuard seam;
+    std::vector<std::string> written;
+    ProjectSerializer::testHooks().failContainerWrite = [&](const std::string &id) {
+        written.push_back(id);
+        return false; // record write attempts; never fail
+    };
+
+    // One field of the requirements section changes. (selected is already 1
+    // after two addReceiverRequirementsMode calls, so it would be a no-op.)
+    app.testReceiverRequirements().next_mode_id = 9;
+    app.testMakeDirty();
+    REQUIRE(app.saveProject(target.string()));
+
+    // The recorder saw exactly one payload write: the requirements part.
+    const auto payload_writes = [&] {
+        std::vector<std::string> ids;
+        for (const std::string &id : written)
+            if (id == "document" || id.rfind("graph:", 0) == 0 || id == "receiver_requirements" ||
+                id == "rf_budget")
+                ids.push_back(id);
+        return ids;
+    };
+    const auto writes = payload_writes();
+    REQUIRE(writes.size() == 1);
+    CHECK(writes[0] == "receiver_requirements");
+
+    // Byte diff: the requirements part is the only sidecar file that moved.
+    const auto after = snapshot();
+    CHECK(after.at("receiver_requirements.json") != before.at("receiver_requirements.json"));
+    for (const auto &[name, bytes] : before)
+        if (name != "__manifest__" && name != "receiver_requirements.json")
+            CHECK(after.at(name) == bytes); // document, graphs, budget, ownership identical
+    CHECK(after.at("__manifest__") != before.at("__manifest__")); // the digest must follow
+    CHECK(readJson(target)["receiver_requirements"]["sha256"] ==
+          simulator::sha256::hex(readText(parts / "receiver_requirements.json")));
+
+    // …and the edit round-trips through the exact document shape (the same
+    // options save() used, window_state included).
+    CHECK(project_file_test_support::readSavedDocument(target) ==
+          app.testProjectSerializer().toJson({tree.dir, true}));
+    RfSimulatorApp loaded;
+    REQUIRE(loaded.loadProject(target.string()));
+    CHECK(loaded.testReceiverRequirements().next_mode_id == 9);
+}
+
+// ---------------------------------------------------------------------------
+// Empty sections are omitted from the container (no manifest entry, no
+// part file), and clearing a section later drops its entry and removes the
+// part file the previous save left behind.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "empty sections are omitted and cleared sections leave no part",
+                 "[container][project][sections]") {
+    TempTree_test_project_container tree("sections_omit");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    app.testMakeDirty();
+    REQUIRE(app.saveProject(target.string()));
+    // Empty: no keys, no files (toJson omits both sections).
+    CHECK_FALSE(readJson(target).contains("receiver_requirements"));
+    CHECK_FALSE(readJson(target).contains("rf_budget"));
+    CHECK_FALSE(fs::exists(parts / "receiver_requirements.json"));
+    CHECK_FALSE(fs::exists(parts / "rf_budget.json"));
+
+    // Seed both: keys and payload parts appear.
+    app.testReceiverRequirements() = containerTestRequirements();
+    app.testRfBudget() = containerTestBudget();
+    app.testMakeDirty();
+    REQUIRE(app.saveProject(target.string()));
+    REQUIRE(fs::is_regular_file(parts / "receiver_requirements.json"));
+    REQUIRE(fs::is_regular_file(parts / "rf_budget.json"));
+    CHECK(readJson(target).contains("receiver_requirements"));
+    CHECK(readJson(target).contains("rf_budget"));
+
+    // Clear both: the next save drops the entries AND the part files.
+    app.testReceiverRequirements() = ReceiverRequirementsSet{};
+    app.testRfBudget() = RfBudget{};
+    app.testMakeDirty();
+    REQUIRE(app.saveProject(target.string()));
+    CHECK_FALSE(readJson(target).contains("receiver_requirements"));
+    CHECK_FALSE(readJson(target).contains("rf_budget"));
+    CHECK_FALSE(fs::exists(parts / "receiver_requirements.json")); // orphan cleanup
+    CHECK_FALSE(fs::exists(parts / "rf_budget.json"));
+    CHECK_FALSE(readJson(parts / "document.json").contains("receiver_requirements"));
+
+    RfSimulatorApp loaded;
+    REQUIRE(loaded.loadProject(target.string()));
+    CHECK(loaded.testReceiverRequirements().modes.empty());
+    CHECK(loaded.testRfBudget().empty());
+}
+
+// ---------------------------------------------------------------------------
+// A container written before follow-up 6 keeps both sections inside
+// document.json with no manifest entries: it loads unchanged, and the next
+// save splits the sections into their parts (upgrade-on-save).
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "a container with sections in the document loads and upgrades on save",
+                 "[container][project][sections][upgrade]") {
+    TempTree_test_project_container tree("sections_upgrade");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    const ReceiverRequirementsSet req = containerTestRequirements();
+    const RfBudget budget = containerTestBudget();
+    app.testReceiverRequirements() = req;
+    app.testRfBudget() = budget;
+    app.testMakeDirty();
+    REQUIRE(app.saveProject(target.string()));
+    mergeSectionIntoDocument(target, "receiver_requirements");
+    mergeSectionIntoDocument(target, "rf_budget");
+
+    // Loads through the undeclared-section path, both sections intact.
+    RfSimulatorApp loaded;
+    REQUIRE(loaded.loadProject(target.string()));
+    CHECK(loaded.testReceiverRequirements() == req);
+    CHECK(loaded.testRfBudget() == budget);
+
+    // The next save splits them out (upgrade-on-save).
+    REQUIRE(loaded.saveProject(target.string()));
+    REQUIRE(fs::is_regular_file(parts / "receiver_requirements.json"));
+    REQUIRE(fs::is_regular_file(parts / "rf_budget.json"));
+    CHECK(readJson(target).contains("receiver_requirements"));
+    CHECK(readJson(target).contains("rf_budget"));
+    CHECK_FALSE(readJson(parts / "document.json").contains("receiver_requirements"));
+    RfSimulatorApp reloaded;
+    REQUIRE(reloaded.loadProject(target.string()));
+    CHECK(reloaded.testReceiverRequirements() == req);
 }
 
 // ---------------------------------------------------------------------------
