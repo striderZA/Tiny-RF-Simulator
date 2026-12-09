@@ -640,6 +640,16 @@ RfBudget containerTestBudget() {
     return budget;
 }
 
+// A two-mode requirements set that persists (two modes beat every empty
+// check behind toJson()'s optional section).
+ReceiverRequirementsSet containerTestRequirements() {
+    ReceiverRequirementsSet req;
+    std::string error;
+    REQUIRE(addReceiverRequirementsMode(req, "HG", error));
+    REQUIRE(addReceiverRequirementsMode(req, "LG", error));
+    return req;
+}
+
 } // namespace
 
 TEST_CASE_METHOD(ImGuiFixture_test_project_container,
@@ -1099,6 +1109,48 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container, "per-part container faults
 }
 
 // ---------------------------------------------------------------------------
+// The section part id reaches the same TestHooks seam: a failed
+// receiver_requirements write leaves the previous container byte-identical
+// and loadable with its old requirements (the manifest temp is secured
+// first, so nothing is published).
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "a failed section part write keeps the previous container loadable",
+                 "[container][project][seam][sections]") {
+    TempTree_test_project_container tree("section_seam");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    app.testReceiverRequirements() = containerTestRequirements();
+    app.testMakeDirty();
+    REQUIRE(app.saveProject(target.string()));
+    REQUIRE(fs::is_regular_file(parts / "receiver_requirements.json"));
+    const std::string manifest_bytes = readText(target);
+    const std::string section_bytes = readText(parts / "receiver_requirements.json");
+    const std::string document_bytes = readText(parts / "document.json");
+
+    ContainerSeamGuard seam;
+    ProjectSerializer::testHooks().failContainerWrite = [](const std::string &id) {
+        return id == "receiver_requirements";
+    };
+    LoggerCore::instance().clear();
+    app.testReceiverRequirements().next_mode_id = 9; // real content change
+    app.testMakeDirty();
+    REQUIRE_FALSE(app.saveProject(target.string()));
+    CHECK(app.isDirty());
+    CHECK(hasErrorLog("Failed to write project receiver_requirements file"));
+    CHECK(readText(target) == manifest_bytes); // manifest untouched
+    CHECK(readText(parts / "receiver_requirements.json") == section_bytes);
+    CHECK(readText(parts / "document.json") == document_bytes);
+    CHECK_FALSE(fs::exists(parts / "journal.json"));
+    RfSimulatorApp reloaded;
+    REQUIRE(reloaded.loadProject(target.string())); // previous container intact
+    CHECK(reloaded.testReceiverRequirements().next_mode_id != 9);
+}
+
+// ---------------------------------------------------------------------------
 // Rewrite granularity (TRS-99 follow-up 5 acceptance): rename, duplicate,
 // delete, and switch rewrite only their own container parts. The write
 // recorder observes every actual part write (byte comparison alone cannot
@@ -1256,20 +1308,41 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container, "a save repairs an externa
     RfSimulatorApp app;
     app.newProject();
     REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    app.testReceiverRequirements() = containerTestRequirements();
+    app.testMakeDirty();
     REQUIRE(app.saveProject(target.string()));
     const int components = app.componentCount();
 
-    // Edit the document part behind the app's back: the bytes on disk no
-    // longer match what the app would write (the manifest digest still
-    // matches the pre-edit content, so only a byte compare notices).
-    std::ofstream out(parts / "document.json", std::ios::app);
-    out << "\n";
-    out.close();
+    SECTION("document part") {
+        // Edit the document part behind the app's back: the bytes on disk no
+        // longer match what the app would write (the manifest digest still
+        // matches the pre-edit content, so only a byte compare notices).
+        std::ofstream out(parts / "document.json", std::ios::app);
+        out << "\n";
+        out.close();
 
-    REQUIRE(app.saveProject(target.string()));
-    RfSimulatorApp loaded;
-    REQUIRE(loaded.loadProject(target.string()));
-    CHECK(loaded.componentCount() == components);
+        REQUIRE(app.saveProject(target.string()));
+        RfSimulatorApp loaded;
+        REQUIRE(loaded.loadProject(target.string()));
+        CHECK(loaded.componentCount() == components);
+    }
+
+    SECTION("section part") {
+        // The same repair for a follow-up-6 part: the byte compare against
+        // disk (never the manifest digest) rewrites the tampered file.
+        REQUIRE(fs::is_regular_file(parts / "receiver_requirements.json"));
+        const std::string section_bytes = readText(parts / "receiver_requirements.json");
+        std::ofstream out(parts / "receiver_requirements.json", std::ios::app);
+        out << "\n";
+        out.close();
+
+        REQUIRE(app.saveProject(target.string()));
+        CHECK(readText(parts / "receiver_requirements.json") == section_bytes); // repaired
+        RfSimulatorApp loaded;
+        REQUIRE(loaded.loadProject(target.string()));
+        CHECK(loaded.testReceiverRequirements() == app.testReceiverRequirements());
+        CHECK(loaded.componentCount() == components);
+    }
 }
 
 // ---------------------------------------------------------------------------
