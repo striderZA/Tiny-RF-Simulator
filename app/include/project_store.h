@@ -26,6 +26,19 @@ enum class StoreLoadOutcome {
     Rejected, // the live project stands: discard the staged identity
 };
 
+// One test-flow selection as the container stores it (TRS-99 follow-up 7):
+// the manifest's `flows[]` entry, a reference to a plain .json flow file
+// that stays where the user saved it — never a part, never copied into the
+// sidecar. path is always absolute: read() resolves a stored relative path
+// against the container's directory. non_portable marks a file stored
+// absolute because it lies outside the project folder; write() derives it
+// from the path, and read() refuses a manifest where the flag and the path
+// form disagree.
+struct FlowReference {
+    std::string path;
+    bool non_portable = false;
+};
+
 class ProjectStore {
   public:
     virtual ~ProjectStore() = default;
@@ -57,21 +70,43 @@ class ProjectStore {
     // New project: forget the identity and the previous save path, so a later
     // Save As can never remove another project's parts directory.
     virtual void forgetIdentity() {}
+
+    // The test-flow selection the next write() records: an absolute path, or
+    // empty for none (the panel's own convention). write() derives the stored
+    // form against the target's folder; the input carries no flag.
+    virtual void setFlowReference(std::string flow_path) {
+        m_flow_reference_path = std::move(flow_path);
+    }
+    // The selection the last read() restored: resolved to an absolute path
+    // against the container's directory, or nullopt when the container
+    // declared none, the file was legacy, or the read failed.
+    virtual const std::optional<FlowReference> &flowReference() const { return m_flow_reference; }
+
+  protected:
+    // write() input (set through setFlowReference); read() output (staged
+    // into m_flow_reference, nullopt unless a container declared it).
+    std::string m_flow_reference_path;
+    std::optional<FlowReference> m_flow_reference;
 };
 
-// The container store (format version 4; reads versions 3 and 4). Layout:
-// the manifest at |path| carries format,
-// integer version 4 — a build that does not know a file's version refuses
+// The container store (format version 5; reads versions 3 through 5).
+// Layout: the manifest at |path| carries format,
+// integer version 5 — a build that does not know a file's version refuses
 // it at the format gate before restoring anything, so the published v0.34.5
-// (reads 3) refuses a version-4 file and can never drop the section
-// entries, while this build reads version 3 (pre-follow-up-6: sections
-// inside document.json) — project_id, the file stem, the document part's
+// (reads 3) refuses a version-4-or-5 file and can never drop the section
+// entries, a pre-flows build (reads 4) refuses a version-5 file and can
+// never drop `flows`, while this build reads version 3 (pre-follow-up-6:
+// sections inside document.json) and version 4 (no flows) — project_id,
+// the file stem, the document part's
 // file + sha256,
 // receiver_requirements/rf_budget part entries while those sections are
 // non-empty (empty sections are omitted), and — when the collection has
 // records — graphs: [{id, name, file, sha256}] in record order plus
-// active_graph by id; "<path>.parts/" holds ownership.json (the project_id
-// echo), document.json (the remaining app-level sections),
+// active_graph by id; flows: [{file, non_portable?}] holds the selected
+// test-flow file's reference (at most one entry, relative and flagless
+// inside the project folder, absolute with non_portable outside — no part,
+// no digest, the flow file stays a plain .json where it was); "<path>.parts/" holds ownership.json
+// (the project_id echo), document.json (the remaining app-level sections),
 // receiver_requirements.json and rf_budget.json (envelope parts: header
 // format/version/id with the section verbatim under "payload" — never
 // flattened, both sections carry their own "format" key), graphs/ (one part
