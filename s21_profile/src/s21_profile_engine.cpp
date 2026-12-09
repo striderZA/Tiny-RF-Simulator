@@ -115,7 +115,7 @@ void S21ProfileEngine::applyToOutput(const Spectrum *in_ptr, Spectrum &out) {
                                                                : std::vector<double>(N, 0.0);
     }
 
-    // The signed kT*(1-G) term makes the noise factor exactly 1/G for loss and gain.
+    // The signed thermal term makes F=1/G. Sum directly for G<=1; use fma for gain.
     out.noise_W.assign(N, 0.0);
     out.noise_added_W.assign(N, 0.0);
     out.noise_total_W.resize(N);
@@ -128,7 +128,9 @@ void S21ProfileEngine::applyToOutput(const Spectrum *in_ptr, Spectrum &out) {
         out.noise_W[i] = gain * nin;
         const double added_noise = std::max(k * T * (1.0 - gain), -out.noise_W[i]);
         out.noise_added_W[i] = added_noise == 0.0 ? 0.0 : added_noise;
-        out.noise_total_W[i] = out.noise_W[i] + out.noise_added_W[i];
+        out.noise_total_W[i] = gain <= 1.0
+                                   ? out.noise_W[i] + out.noise_added_W[i]
+                                   : std::max(0.0, std::fma(gain, nin - k * T, k * T));
     }
     out.bumpGeneration();
 }

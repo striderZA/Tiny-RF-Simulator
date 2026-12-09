@@ -289,4 +289,19 @@ TEST_CASE("Amplifier S-param uses per-bin passive noise over a wide sweep", "[am
             CHECK(out.noise_total_W[i] == 0.0);
         }
     }
+    {
+        std::ofstream f(path);
+        f << "# Hz S RI R 50\n1e9 0 0 1e10 0 0 0 0 0\n";
+    }
+    amp.setSParamFilepath(path.string());
+    std::filesystem::remove(path);
+    Spectrum high_gain_input;
+    high_gain_input.frequencies = {1e9, 2e9};
+    high_gain_input.noise_total_W = {k * T, k * T};
+    amp.node().inputs[0] = &high_gain_input;
+    amp.update(0.0);
+    const double high_gain = std::norm(amp.sparamData().interpolate(1e9, 2));
+    const double high_gain_noise_factor = out.noise_total_W[0] / (high_gain * k * T);
+    CHECK(10.0 * std::log10(high_gain_noise_factor) == Approx(-200.0).margin(1e-8));
+    CHECK(out.noise_total_W[0] == Approx(k * T).margin(1e-30));
 }

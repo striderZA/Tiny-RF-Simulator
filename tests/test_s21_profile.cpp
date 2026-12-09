@@ -138,11 +138,13 @@ TEST_CASE("S21Profile empty table is pass-through with no marks", "[s21_profile]
     S21ProfileEngine engine(1, graph);
 
     Spectrum input = buildTestSpectrum();
+    input.noise_total_W.assign(input.frequencies.size(), 1e-40);
     engine.node().inputs[0] = &input;
     engine.update(0.0);
 
     const auto &out = engine.node().outputs[0];
     REQUIRE(out.tones.size() == 3);
+    CHECK(out.noise_total_W == input.noise_total_W);
     CHECK(out.tones[1].power_dBm == -20.0);
     // Pass-through carries the input's own marks through unchanged; the input
     // was never flagged, so the vector stays empty per the Spectrum contract.
@@ -183,6 +185,16 @@ TEST_CASE("S21Profile noise factor follows gain and insertion loss per frequency
         CHECK(out.noise_added_W[i] == 0.0);
         CHECK(out.noise_total_W[i] == 0.0);
     }
+    engine.setPoints({1e9}, {200.0});
+    Spectrum high_gain_input;
+    high_gain_input.frequencies = {1e9};
+    high_gain_input.noise_total_W = {kT};
+    engine.node().inputs[0] = &high_gain_input;
+    engine.update(0.0);
+    const double high_gain = std::pow(10.0, 200.0 / 10.0);
+    const double high_gain_noise_factor = out.noise_total_W[0] / (high_gain * kT);
+    CHECK(10.0 * std::log10(high_gain_noise_factor) == Approx(-200.0).margin(1e-8));
+    CHECK(out.noise_total_W[0] == Approx(kT).margin(1e-30));
 }
 
 TEST_CASE("S21Profile loss stage adds kT(1-G) noise", "[s21_profile][engine]") {

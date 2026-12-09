@@ -373,23 +373,22 @@ void AmplifierEngine::update(double dt) {
             return;
         }
 
-        // S-parameter mode uses the signed kT(1-G) term so F=1/G at every frequency,
-        // including gain bins. Ideal amplifier NF remains a separate mode.
+        // The signed thermal term makes F=1/G in gain and loss bins. Use a direct sum for
+        // G<=1; for gain, fma preserves the kT residual when the terms nearly cancel.
         out.noise_W.assign(N, 0.0);
         out.noise_added_W.assign(N, 0.0);
+        out.noise_total_W.resize(N);
         for (size_t i = 0; i < N; ++i) {
             auto S = m_sparam_data.interpolate(out.frequencies[i], m_sparam_fwd_idx);
-            double gain_linear = std::norm(S);
-            double nin =
+            const double gain = std::norm(S);
+            const double nin =
                 (in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0);
-            out.noise_W[i] = gain_linear * nin;
-            const double added_noise = std::max(k * T * (1.0 - gain_linear), -out.noise_W[i]);
+            out.noise_W[i] = gain * nin;
+            const double added_noise = std::max(k * T * (1.0 - gain), -out.noise_W[i]);
             out.noise_added_W[i] = added_noise == 0.0 ? 0.0 : added_noise;
+            out.noise_total_W[i] = gain <= 1.0 ? out.noise_W[i] + out.noise_added_W[i]
+                                               : std::max(0.0, std::fma(gain, nin - k * T, k * T));
         }
-
-        out.noise_total_W.resize(N);
-        for (size_t i = 0; i < N; ++i)
-            out.noise_total_W[i] = out.noise_W[i] + out.noise_added_W[i];
 
         out.fs_Hz = in_ptr ? in_ptr->fs_Hz : 0.0;
         out.bumpGeneration();
