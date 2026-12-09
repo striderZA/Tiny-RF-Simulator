@@ -16,6 +16,7 @@
 #include "sha256.h"
 #include "test_temp_paths.h"
 #include <catch2/catch_test_macros.hpp>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -458,14 +459,82 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         CHECK(readText(b_parts / "ownership.json") == ownership_before);
     }
 
-    SECTION("a fresh store overwrites a foreign target wholesale") {
-        foreign_parts(tree.file("b.rfsim"), "00000000-0000-4000-8000-000000000001");
-        RfSimulatorApp fresh;
+    SECTION("an unidentified store refuses an orphaned foreign sidecar") {
+        // No container at the target vouches for the directory: adopting it
+        // would silently destroy a copied or orphaned project's document.
         const auto b = tree.file("b.rfsim");
-        REQUIRE(fresh.saveProject(b.string()));
+        const auto b_parts = foreign_parts(b, "00000000-0000-4000-8000-000000000001");
+        writeText(b_parts / "document.json", "{\"marker\": \"foreign\"}");
+        const std::string ownership_before = readText(b_parts / "ownership.json");
+        const std::string document_before = readText(b_parts / "document.json");
+        RfSimulatorApp fresh;
+        fresh.testMakeDirty();
+        REQUIRE_FALSE(fresh.saveProject(b.string()));
+        CHECK(fresh.isDirty());
+        CHECK(fresh.m_current_project_path.empty());
+        CHECK_FALSE(fs::exists(b));
+        CHECK(readText(b_parts / "ownership.json") == ownership_before);
+        CHECK(readText(b_parts / "document.json") == document_before);
+    }
+
+    SECTION("a just-loaded legacy store refuses an orphaned sidecar") {
+        const auto legacy = tree.file("legacy.rfsim");
+        {
+            RfSimulatorApp seed;
+            REQUIRE(seed.testCreateComponent("generator", 10001) != nullptr);
+            writeJson(legacy, seed.testProjectSerializer().toJson({legacy.parent_path(), true}));
+        }
+        const auto legacy_parts = foreign_parts(legacy, "00000000-0000-4000-8000-000000000002");
+        const std::string ownership_before = readText(legacy_parts / "ownership.json");
+        RfSimulatorApp app;
+        REQUIRE(app.loadProject(legacy.string())); // the legacy branch ignores the sidecar
+        app.testMakeDirty();
+        REQUIRE_FALSE(app.saveProject(legacy.string()));
+        CHECK(app.isDirty());
+        CHECK(readText(legacy_parts / "ownership.json") == ownership_before);
+        CHECK_FALSE(project_file_test_support::isContainerManifest(legacy));
+    }
+
+    SECTION("a fresh store may overwrite a consistent foreign container") {
+        // A target whose container and sidecar agree is a plain
+        // dialog-confirmed file overwrite (the issue #224 / agent pattern).
+        const auto c = tree.file("c.rfsim");
+        int owner_components = 0;
+        {
+            RfSimulatorApp owner;
+            REQUIRE(owner.saveProject(c.string()));
+            owner_components = owner.componentCount();
+        }
+        RfSimulatorApp fresh;
+        REQUIRE(fresh.testCreateComponent("generator", 10001) != nullptr);
+        REQUIRE(fresh.saveProject(c.string()));
         RfSimulatorApp reloaded;
-        REQUIRE(reloaded.loadProject(b.string()));
+        REQUIRE(reloaded.loadProject(c.string()));
         CHECK(reloaded.componentCount() == fresh.componentCount());
+        CHECK(reloaded.componentCount() != owner_components);
+    }
+
+    SECTION("a case-variant spelling of the same file is not a Save As") {
+        // On a case-insensitive filesystem both spellings name one file and
+        // one sidecar: releasing the "other" path would delete the project
+        // this save just wrote, behind a save that reports success.
+        RfSimulatorApp app;
+        REQUIRE(app.saveProject(a.string()));
+        REQUIRE(app.loadProject(a.string()));
+        const int components = app.componentCount();
+        fs::path variant = a;
+        std::string name = variant.filename().string();
+        name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+        variant.replace_filename(name);
+        REQUIRE(variant != a);
+        REQUIRE(app.saveProject(variant.string()));
+        std::error_code equivalent_error;
+        if (fs::equivalent(a, variant, equivalent_error)) {
+            CHECK(fs::is_directory(a_parts)); // the just-written sidecar survived
+        }
+        RfSimulatorApp reloaded;
+        REQUIRE(reloaded.loadProject(variant.string())); // and the save reopens
+        CHECK(reloaded.componentCount() == components);
     }
 
     SECTION("a reset load forgets the identity and releases nothing later") {
@@ -492,8 +561,10 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         const auto d = tree.file("d.rfsim");
         REQUIRE(app.saveProject(d.string()));
         CHECK(fs::is_directory(a_parts));
-        // The fresh identity does not match the old project's parts either:
-        // saving over a is refused, not adopted.
+        // The fresh project's save to d minted its own identity, so saving
+        // over a (still a consistent container of the old project) is
+        // refused like any identified project over a foreign container.
+        CHECK(fs::is_directory(a_parts));
         REQUIRE_FALSE(app.saveProject(a.string()));
         CHECK(fs::is_directory(a_parts));
     }

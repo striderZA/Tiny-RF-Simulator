@@ -2102,6 +2102,25 @@ std::optional<nlohmann::json> readPartsOwnership(const fs::path &parts_dir) {
     return ownership;
 }
 
+// The project_id of the v3 container at |path|, or nullopt when the file is
+// absent, a legacy single file, or not a readable container.
+std::optional<std::string> readContainerProjectId(const fs::path &path) {
+    std::error_code ec;
+    if (!fs::is_regular_file(path, ec))
+        return std::nullopt;
+    const auto text = readProjectFileText(path, "project file");
+    if (!text)
+        return std::nullopt;
+    const auto manifest = parseProjectJsonText(*text, "project file");
+    if (!manifest || !manifest->is_object() || !manifest->contains("format") ||
+        !(*manifest)["format"].is_string() || (*manifest)["format"] != kContainerFormat)
+        return std::nullopt;
+    if (!manifest->contains("project_id") || !(*manifest)["project_id"].is_string() ||
+        (*manifest)["project_id"].get<std::string>().empty())
+        return std::nullopt;
+    return (*manifest)["project_id"].get<std::string>();
+}
+
 // Writes |bytes| to <dir>/<name> through the sibling temp + rename
 // discipline, consulting failContainerWrite(|id|) instead of the manifest's
 // failWrite/failRename (the TestHooks contract in project_serializer.h):
@@ -2179,10 +2198,19 @@ bool writeContainerFile(const fs::path &dir, const std::string &name, const std:
 // orphan sidecar) or is a container declaring the same project_id. A legacy,
 // unreadable, or foreign manifest cannot prove the pairing, so the directory
 // stays. Best-effort: a failure logs and keeps it.
-void releasePreviousParts(const fs::path &previous, const std::string &project_id) {
+void releasePreviousParts(const fs::path &previous, const std::string &project_id,
+                          const fs::path &target_parts) {
     std::error_code ec;
     const fs::path parts = containerPartsDir(previous);
     if (!fs::is_directory(parts, ec))
+        return;
+    // Never release the target's own sidecar: on a case-insensitive
+    // filesystem a case-variant spelling of the previous path resolves to
+    // the directory this save just wrote, and releasing it would delete the
+    // project behind a save that reports success. On uncertainty (an
+    // equivalence error) keep the directory.
+    std::error_code equivalent_error;
+    if (fs::equivalent(parts, target_parts, equivalent_error) || equivalent_error)
         return;
     const auto ownership = readPartsOwnership(parts);
     if (!ownership || (*ownership)["project_id"].get<std::string>() != project_id)
@@ -2214,28 +2242,44 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     std::error_code ec;
     const bool parts_exist = fs::is_directory(parts_dir, ec);
 
-    // Ownership gate: an identified project never writes into a parts
-    // directory another project_id owns — Save As refuses a foreign .parts
-    // instead of adopting or scattering into it. A store with no identity
-    // (fresh or New) overwrites a target wholesale, like the plain
-    // dialog-confirmed file overwrite this has always been.
+    // Ownership gate (report §2.6: never adopt a foreign parts dir). The
+    // sidecar at the target must be provably the one the container at that
+    // path owns: a container that disagrees with its own sidecar is a copied
+    // or edited directory, an identified project never overwrites a
+    // different project's container, and a sidecar with no container at the
+    // target (orphaned or copied) has no overwrite confirmation anywhere —
+    // only its own owner, the store holding the matching identity, may
+    // rewrite it. Refusals keep every byte at the target untouched.
     if (parts_exist) {
         const auto ownership = readPartsOwnership(parts_dir);
-        if (m_project_id) {
-            if (!ownership) {
-                LOG_ERROR("Refusing to save %s: the parts directory %s has no readable ownership "
-                          "marker",
-                          path.c_str(), parts_dir.string().c_str());
+        if (!ownership) {
+            LOG_ERROR("Refusing to save %s: the parts directory %s has no readable ownership "
+                      "marker",
+                      path.c_str(), parts_dir.string().c_str());
+            return false;
+        }
+        const std::string echo = (*ownership)["project_id"].get<std::string>();
+        const auto manifest_id = readContainerProjectId(target);
+        if (manifest_id) {
+            if (*manifest_id != echo) {
+                LOG_ERROR("Refusing to save %s: the parts directory %s belongs to project %s, but "
+                          "the container at the target declares project %s",
+                          path.c_str(), parts_dir.string().c_str(), echo.c_str(),
+                          manifest_id->c_str());
                 return false;
             }
-            const std::string owner = (*ownership)["project_id"].get<std::string>();
-            if (owner != *m_project_id) {
+            if (m_project_id && *m_project_id != *manifest_id) {
                 LOG_ERROR("Refusing to save %s: the parts directory %s belongs to project %s, not "
                           "this project (%s)",
-                          path.c_str(), parts_dir.string().c_str(), owner.c_str(),
+                          path.c_str(), parts_dir.string().c_str(), echo.c_str(),
                           m_project_id->c_str());
                 return false;
             }
+        } else if (!(m_project_id && *m_project_id == echo)) {
+            LOG_ERROR("Refusing to save %s: the parts directory %s belongs to project %s, but no "
+                      "container at the target declares it",
+                      path.c_str(), parts_dir.string().c_str(), echo.c_str());
+            return false;
         }
     }
 
@@ -2419,8 +2463,15 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     //    (the recent-files contract), and releasing consumes the source —
     //    the project has moved, there is nothing further to release.
     if (m_previous_path) {
-        if (fs::path(*m_previous_path) != target) {
-            releasePreviousParts(fs::path(*m_previous_path), project_id);
+        const fs::path previous(*m_previous_path);
+        // A case-variant spelling of the previous path is the same file on a
+        // case-insensitive filesystem, not a Save As: lexical != alone would
+        // release the sidecar this save just wrote (data loss behind a
+        // successful save).
+        std::error_code equivalent_error;
+        const bool same_file = fs::equivalent(previous, target, equivalent_error);
+        if (!same_file && previous != target) {
+            releasePreviousParts(previous, project_id, parts_dir);
             m_previous_path.reset();
         }
     }
