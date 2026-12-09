@@ -31,6 +31,17 @@ static std::string tempPath(const std::string &suffix = "") {
            std::to_string(s_temp_counter++) + suffix + ".rfsim";
 }
 
+// A save writes a container: removing the manifest alone leaves the sidecar
+// behind, and Windows recycles pids — a later test process that reuses this
+// tag would then hit the ownership gate against the orphaned sidecar and its
+// save would be refused. Remove both; without a sidecar this is the old
+// behaviour.
+static void removeProjectFiles(const std::string &path) {
+    std::remove(path.c_str());
+    std::error_code ec;
+    std::filesystem::remove_all(path + ".parts", ec);
+}
+
 struct ImGuiFixture_test_project_file {
     ImGuiFixture_test_project_file() {
         ImGui::CreateContext();
@@ -49,7 +60,7 @@ struct ImGuiFixture_test_project_file {
 // ---------------------------------------------------------------------------
 TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: empty project", "[project_file]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         RfSimulatorApp app;
         app.saveProject(path);
@@ -61,7 +72,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: empty project", "[
         REQUIRE(app.isDirty() == false);
         REQUIRE(app.componentCount() == 2); // default gen + amp
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -71,7 +82,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: empty project", "[
 TEST_CASE_METHOD(ImGuiFixture_test_project_file,
                  "Round-trip: single generator and amplifier with link", "[project_file]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         RfSimulatorApp app;
 
@@ -94,7 +105,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
         REQUIRE(app.componentCount() == 2);
         REQUIRE(app.testGraphEngine().links().size() == 1);
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -103,7 +114,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
 TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: zero components after newProject",
                  "[project_file]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         RfSimulatorApp app;
         app.newProject();
@@ -115,7 +126,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: zero components af
         app.loadProject(path);
         REQUIRE(app.componentCount() == 0);
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -143,7 +154,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Discard clears dirty state", "
 // ---------------------------------------------------------------------------
 TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Discard then save round-trip", "[project_file]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         RfSimulatorApp app;
         app.testMakeDirty();
@@ -160,7 +171,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Discard then save round-trip",
         REQUIRE(app.isDirty() == false);
         REQUIRE(app.componentCount() == 2);
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -169,7 +180,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Discard then save round-trip",
 TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Load invalid JSON does not crash",
                  "[project_file]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         std::ofstream out(path);
         out << "not valid json {{{";
@@ -179,7 +190,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Load invalid JSON does not cra
         app.loadProject(path);
         REQUIRE(app.componentCount() == 2);
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -189,7 +200,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Load invalid JSON does not cra
 TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Load empty object JSON is a valid empty project",
                  "[project_file]") {
     auto path = tempPath("_empty");
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         std::ofstream out(path);
         out << "{}";
@@ -199,14 +210,14 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Load empty object JSON is a va
         app.loadProject(path); // must not crash (regression: shape access was unguarded)
         REQUIRE(app.componentCount() == 0); // {} is a valid (empty) project
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Load wrong-shape JSON fails gracefully, no crash",
                  "[project_file]") {
     SECTION("components is not an array") {
         auto path = tempPath("_comp5");
-        std::remove(path.c_str());
+        removeProjectFiles(path);
         {
             std::ofstream out(path);
             out << R"({"components": 5})";
@@ -216,11 +227,11 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Load wrong-shape JSON fails gr
             app.loadProject(path); // must not crash; load fails, project cleared
             REQUIRE(app.componentCount() == 0);
         }
-        std::remove(path.c_str());
+        removeProjectFiles(path);
     }
     SECTION("component entry wrong-typed (type is a number)") {
         auto path = tempPath("_typed");
-        std::remove(path.c_str());
+        removeProjectFiles(path);
         {
             std::ofstream out(path);
             out << R"({"components": [{"type": 42}]})";
@@ -230,11 +241,11 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Load wrong-shape JSON fails gr
             app.loadProject(path);              // must not crash; bad component is skipped
             REQUIRE(app.componentCount() == 0); // skipped, nothing else to load
         }
-        std::remove(path.c_str());
+        removeProjectFiles(path);
     }
     SECTION("window_state wrong-typed") {
         auto path = tempPath("_ws");
-        std::remove(path.c_str());
+        removeProjectFiles(path);
         {
             std::ofstream out(path);
             out << R"({"window_state": 5})";
@@ -244,7 +255,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Load wrong-shape JSON fails gr
             app.loadProject(path); // must not crash; load fails, project cleared
             REQUIRE(app.componentCount() == 0);
         }
-        std::remove(path.c_str());
+        removeProjectFiles(path);
     }
 }
 
@@ -255,7 +266,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Load wrong-shape JSON fails gr
 TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: parameter values survive save/load",
                  "[project_file]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         RfSimulatorApp app;
         app.newProject();
@@ -311,7 +322,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: parameter values s
         REQUIRE(coaxs.size() == 1);
         CHECK(coaxs[0]->lengthM() == Approx(2.5));
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -321,7 +332,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: parameter values s
 TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: groups survive save/load",
                  "[project_file]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         RfSimulatorApp app;
         app.newProject();
@@ -352,7 +363,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: groups survive sav
         CHECK(groups[0].name == "RF Frontend");
         CHECK(groups[0].member_node_ids.size() == 2);
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -361,7 +372,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: groups survive sav
 TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: Attenuator, Combiner, Equalizer",
                  "[project_file]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         RfSimulatorApp app;
         app.newProject();
@@ -400,7 +411,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: Attenuator, Combin
         CHECK(eqs[0]->refFreq_Hz() == Approx(500e6));
         CHECK(eqs[0]->slope_dBPerDecade() == Approx(6.0));
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -409,7 +420,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: Attenuator, Combin
 TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: S21 profile points",
                  "[project_file]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         RfSimulatorApp app;
         app.newProject();
@@ -433,7 +444,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: S21 profile points
         CHECK(profiles[0]->pointsGain_dB()[2] == Approx(-0.25));
         CHECK(profiles[0]->hasTable());
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -442,7 +453,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: S21 profile points
 TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Project save/load preserves amplifier P1dB",
                  "[project][p1db]") {
     auto path = tempPath();
-    std::filesystem::remove(path);
+    removeProjectFiles(path);
     {
         RfSimulatorApp app;
         app.newProject();
@@ -465,7 +476,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Project save/load preserves am
         REQUIRE(amps[0]->gain_dB() == Catch::Approx(20.0));
         REQUIRE(amps[0]->nf_dB() == Catch::Approx(2.5));
     }
-    std::filesystem::remove(path);
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -474,7 +485,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Project save/load preserves am
 TEST_CASE_METHOD(ImGuiFixture_test_project_file,
                  "Round-trip: component positions survive save/load", "[project_file]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         RfSimulatorApp app;
         app.newProject();
@@ -513,7 +524,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
         CHECK(amp_pos.x == Catch::Approx(350.0f));
         CHECK(amp_pos.y == Catch::Approx(100.0f));
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -523,7 +534,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
                  "Round-trip: saving under two different pans produces identical bytes",
                  "[project_file]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     const auto readBytes = [&path]() {
         std::ifstream in(path, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
@@ -552,7 +563,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
 
     CHECK_FALSE(first.empty());
     CHECK(first == second);
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -562,7 +573,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
                  "Round-trip: loading under a pan restores grid positions from the file",
                  "[project_file]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         RfSimulatorApp app;
         app.newProject();
@@ -593,7 +604,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
         CHECK(editor.x == Catch::Approx(270.0f));
         CHECK(editor.y == Catch::Approx(210.0f));
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -602,7 +613,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
 TEST_CASE_METHOD(ImGuiFixture_test_project_file,
                  "Round-trip: default component positions are (0,0)", "[project_file]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         RfSimulatorApp app;
         app.newProject();
@@ -636,7 +647,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
         CHECK(amp_pos.x == Catch::Approx(0.0f));
         CHECK(amp_pos.y == Catch::Approx(0.0f));
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -658,7 +669,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
                  "Round-trip: S-param mode survives save/load (issue #56)",
                  "[project_file][sparam]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     const std::string s2p = sparamFixturePath();
     // S1 containment (2026-08-09): S-param paths in project files resolve
     // against the project file's directory and must stay inside it, so the
@@ -753,7 +764,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
         REQUIRE(combs.size() == 1);
         CHECK(combs[0]->sparamMode() == true);
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     std::filesystem::remove(local_s2p);
     std::filesystem::remove(local_s3p);
 }
@@ -766,7 +777,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
                  "Round-trip: Network Analyzer sweep params and probe points",
                  "[project_file][network_analyzer]") {
     auto path = tempPath();
-    std::remove(path.c_str());
+    removeProjectFiles(path);
     {
         RfSimulatorApp app;
         auto &na = app.testNetworkAnalyzerEngine();
@@ -803,7 +814,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
         REQUIRE(na.pointAPin() == gens[0]->outputPinId());
         REQUIRE(na.pointBPin() == amps[0]->outputPinId());
     }
-    std::remove(path.c_str());
+    removeProjectFiles(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -818,8 +829,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
                  "[project_file][network_analyzer]") {
     auto path_with_points = tempPath();
     auto path_without_points = tempPath();
-    std::remove(path_with_points.c_str());
-    std::remove(path_without_points.c_str());
+    removeProjectFiles(path_with_points);
+    removeProjectFiles(path_without_points);
 
     {
         RfSimulatorApp app;
@@ -851,6 +862,6 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
             NetworkAnalyzerEngine::NoiseFigureMode::kT);
     REQUIRE(app.testNetworkAnalyzerEngine().sourceEnrDb() == Approx(15.0));
 
-    std::remove(path_with_points.c_str());
-    std::remove(path_without_points.c_str());
+    removeProjectFiles(path_with_points);
+    removeProjectFiles(path_without_points);
 }
