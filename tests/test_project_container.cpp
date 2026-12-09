@@ -1945,3 +1945,63 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         check_fail_closed({"traversal"});
     }
 }
+
+// ---------------------------------------------------------------------------
+// The container owns every *.parts sidecar: Save As releases the source
+// sidecar with remove_all, so a flow file inside one would be destroyed
+// behind the manifest's back. write() refuses such a selection before
+// touching anything — flows are references, never parts.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "container: a flow file inside a sidecar directory is refused at save",
+                 "[container][project][flows]") {
+    TempTree_test_project_container tree("flows_sidecar");
+    const auto a = tree.file("a.rfsim");
+    const auto a_parts = tree.file("a.rfsim.parts");
+
+    RfSimulatorApp app;
+    REQUIRE(app.saveProject(a.string())); // creates the sidecar
+    REQUIRE(fs::is_directory(a_parts));
+    const std::string manifest_bytes = readText(a);
+
+    // A flow file the user (or a stray copy) put inside the sidecar.
+    const auto stray_flow = a_parts / "sweep.json";
+    writeText(stray_flow, containerFlowJson(app));
+    const std::string flow_bytes = readText(stray_flow);
+    REQUIRE(app.testTestFlowWidget().loadFlow(stray_flow.string()));
+
+    // Saving over the same project is refused before anything is written:
+    // issue #77 semantics (dirty state and path kept), the previous
+    // manifest byte-identical, the flow file untouched, the refusal logged.
+    LoggerCore::instance().clear();
+    app.testMakeDirty();
+    REQUIRE_FALSE(app.saveProject(a.string()));
+    CHECK(app.isDirty());
+    CHECK(app.m_current_project_path == a.string());
+    CHECK(readText(a) == manifest_bytes);
+    CHECK(readText(stray_flow) == flow_bytes);
+    CHECK(hasErrorLog("sidecar"));
+
+    // Save As is refused too: this is the releasePreviousParts() vector
+    // that would otherwise destroy the flow behind the new manifest's back.
+    const auto b = tree.file("b.rfsim");
+    REQUIRE_FALSE(app.saveProject(b.string()));
+    CHECK_FALSE(fs::exists(b));
+    CHECK(readText(stray_flow) == flow_bytes);
+
+    // The rule covers every sidecar, not just the target's own: another
+    // project's sidecar is released the same way on its own Save As.
+    TempTree_test_project_container other("flows_sidecar_other");
+    const auto d = other.file("d.rfsim");
+    {
+        RfSimulatorApp other_app;
+        REQUIRE(other_app.saveProject(d.string()));
+    }
+    const auto foreign_flow = other.file("d.rfsim.parts") / "sweep.json";
+    writeText(foreign_flow, containerFlowJson(app));
+    REQUIRE(app.testTestFlowWidget().loadFlow(foreign_flow.string()));
+    const auto e = tree.file("e.rfsim");
+    REQUIRE_FALSE(app.saveProject(e.string()));
+    CHECK_FALSE(fs::exists(e));
+    CHECK(fs::exists(foreign_flow));
+}

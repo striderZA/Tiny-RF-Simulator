@@ -33,7 +33,9 @@ enum class StoreLoadOutcome {
 // against the container's directory. non_portable marks a file stored
 // absolute because it lies outside the project folder; write() derives it
 // from the path, and read() refuses a manifest where the flag and the path
-// form disagree.
+// form disagree. write() also refuses a flow path inside any *.parts sidecar
+// directory: Save As releases sidecars with remove_all and would destroy
+// the referenced file behind the manifest's back.
 struct FlowReference {
     std::string path;
     bool non_portable = false;

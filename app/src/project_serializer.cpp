@@ -2584,6 +2584,25 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             return false;
         }
         flow_path = flow_path.lexically_normal();
+        // The container owns every *.parts sidecar directory: Save As
+        // releases the source sidecar with remove_all and a stale sweep
+        // trims it, so a flow file inside one would be destroyed behind the
+        // manifest's back (flows are references, never parts). Refuse before
+        // anything is written — for any sidecar, not just the target's own.
+        const std::string suffix = kPartsSuffix;
+        for (fs::path ancestor = flow_path.parent_path();; ancestor = ancestor.parent_path()) {
+            const std::string name = ancestor.filename().string();
+            if (name.size() >= suffix.size() &&
+                name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
+                LOG_ERROR("Refusing to save %s: the selected flow file %s lies inside the "
+                          "sidecar directory %s, which the container owns and can remove; move "
+                          "the flow file outside every .parts directory",
+                          path.c_str(), flow_path.string().c_str(), ancestor.string().c_str());
+                return false;
+            }
+            if (ancestor.empty() || ancestor == ancestor.root_path())
+                break;
+        }
         nlohmann::json entry = nlohmann::json::object();
         if (pathWithinRoot(target.parent_path(), flow_path)) {
             std::error_code relative_error;
