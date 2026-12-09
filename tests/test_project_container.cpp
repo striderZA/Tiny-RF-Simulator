@@ -19,6 +19,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <random>
 #include <string>
@@ -734,6 +735,10 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container, "per-part container faults
             return id == "document";
         };
         LoggerCore::instance().clear();
+        // A real content change: byte-skip would otherwise bypass the seam
+        // (an unchanged save writes nothing), and the seam's job is to prove
+        // a failed document write leaves the previous container intact.
+        REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
         app.testMakeDirty();
         REQUIRE_FALSE(app.saveProject(target.string()));
         CHECK(app.isDirty());
@@ -795,4 +800,178 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container, "per-part container faults
         CHECK(hasErrorLog("sha256 mismatch for part 'document'"));
         CHECK(reloaded.componentCount() == 0);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Rewrite granularity (TRS-99 follow-up 5 acceptance): rename, duplicate,
+// delete, and switch rewrite only their own container parts. The write
+// recorder observes every actual part write (byte comparison alone cannot
+// distinguish a rewrite of identical bytes); byte snapshots prove no other
+// file changed; the manifest carries the index change. The fixture seeds
+// three records and pre-captures them all, so no operation's own save has
+// reason to rewrite a record for content reasons.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "graph operations rewrite only their own container parts",
+                 "[container][project][granularity]") {
+    TempTree_test_project_container tree("granularity");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject(); // seeds the default "Main" record (fresh = empty collection)
+    REQUIRE(app.testProjectSerializer().addGraph("Spare"));
+    REQUIRE(app.testProjectSerializer().addGraph("Third"));
+    // Pre-capture every record: a switch captures the record it leaves, so
+    // without this round each operation's save would rewrite a record that
+    // had never been captured (its own work, but noise for these pins).
+    REQUIRE(app.testProjectSerializer().switchGraph(1));
+    REQUIRE(app.testProjectSerializer().switchGraph(2));
+    REQUIRE(app.testProjectSerializer().switchGraph(0));
+    REQUIRE(app.saveProject(target.string()));
+
+    const auto snapshot_parts = [&]() {
+        std::map<std::string, std::string> files;
+        for (const auto &entry : fs::recursive_directory_iterator(parts))
+            if (entry.is_regular_file())
+                files[entry.path().filename().string()] = readText(entry.path());
+        files["__manifest__"] = readText(target);
+        return files;
+    };
+    const auto before = snapshot_parts();
+    const auto document_before = readText(parts / "document.json");
+
+    std::vector<std::string> written;
+    ContainerSeamGuard seam;
+    ProjectSerializer::testHooks().failContainerWrite = [&](const std::string &id) {
+        written.push_back(id);
+        return false; // record the write ATTEMPTS; never fail
+    };
+    const auto payload_writes = [&] {
+        std::vector<std::string> ids;
+        for (const std::string &id : written)
+            if (id == "document" || id.rfind("graph:", 0) == 0)
+                ids.push_back(id);
+        return ids;
+    };
+    const auto no_payload_writes = [&] { return payload_writes().empty(); };
+
+    SECTION("rename rewrites only the manifest") {
+        REQUIRE(app.testProjectSerializer().renameGraph(1, "Renamed"));
+        REQUIRE(app.saveProject(target.string()));
+        CHECK(no_payload_writes());
+        CHECK(readText(parts / "document.json") == document_before);
+        const auto after = snapshot_parts();
+        for (const auto &[name, bytes] : before)
+            if (name != "__manifest__")
+                CHECK(after.at(name) == bytes); // every part byte-identical
+        CHECK(readText(target) != before.at("__manifest__"));
+        const auto manifest = readJson(target);
+        REQUIRE(manifest["graphs"].size() == 3);
+        CHECK(manifest["graphs"][0]["name"] == "Main"); // record order unchanged
+        CHECK(manifest["graphs"][1]["name"] == "Renamed");
+    }
+
+    SECTION("duplicate creates only the new graph part") {
+        REQUIRE(app.testProjectSerializer().duplicateGraph(1, "Copy"));
+        REQUIRE(app.saveProject(target.string()));
+        CHECK(readText(parts / "document.json") == document_before);
+        const auto manifest = readJson(target);
+        REQUIRE(manifest["graphs"].size() == 4);
+        const std::string new_id = manifest["graphs"][3]["id"].get<std::string>();
+        CHECK(manifest["graphs"][3]["name"] == "Copy");
+        const auto writes = payload_writes();
+        REQUIRE(writes.size() == 1); // exactly one payload write: the new part
+        CHECK(writes[0] == "graph:" + new_id);
+        const auto after = snapshot_parts();
+        for (const auto &[name, bytes] : before)
+            if (name != "__manifest__")
+                CHECK(after.at(name) == bytes);
+        CHECK(readText(target) != before.at("__manifest__"));
+        CHECK(fs::is_regular_file(parts / "graphs" / (new_id + ".json")));
+    }
+
+    SECTION("delete removes only the deleted graph part") {
+        const std::string gone_id = readJson(target)["graphs"][1]["id"].get<std::string>();
+        REQUIRE(app.testProjectSerializer().removeGraph(1));
+        REQUIRE(app.saveProject(target.string()));
+        CHECK(no_payload_writes());
+        CHECK_FALSE(fs::exists(parts / "graphs" / (gone_id + ".json"))); // orphan cleanup
+        const auto after = snapshot_parts();
+        for (const auto &[name, bytes] : before)
+            if (name != "__manifest__" && name != gone_id + ".json")
+                CHECK(after.at(name) == bytes);
+        const auto manifest = readJson(target);
+        REQUIRE(manifest["graphs"].size() == 2);
+        CHECK(manifest["graphs"][0]["name"] == "Main");
+        CHECK(manifest["graphs"][1]["name"] == "Third");
+    }
+
+    SECTION("switch rewrites nothing but the manifest's active id") {
+        REQUIRE(app.testProjectSerializer().switchGraph(1));
+        REQUIRE(app.saveProject(target.string()));
+        CHECK(no_payload_writes());
+        CHECK(readText(parts / "document.json") == document_before);
+        const auto after = snapshot_parts();
+        for (const auto &[name, bytes] : before)
+            if (name != "__manifest__")
+                CHECK(after.at(name) == bytes);
+        const auto manifest = readJson(target);
+        CHECK(manifest["active_graph"] == manifest["graphs"][1]["id"]); // stored by id
+        CHECK(readText(target) != before.at("__manifest__"));
+    }
+
+    SECTION("ids survive rename, delete, and reload") {
+        const std::string id0 = readJson(target)["graphs"][0]["id"].get<std::string>();
+        const std::string id1 = readJson(target)["graphs"][1]["id"].get<std::string>();
+        const std::string id2 = readJson(target)["graphs"][2]["id"].get<std::string>();
+        REQUIRE(app.testProjectSerializer().renameGraph(1, "Renamed"));
+        REQUIRE(app.saveProject(target.string()));
+        REQUIRE(app.testProjectSerializer().removeGraph(1));
+        REQUIRE(app.saveProject(target.string()));
+        RfSimulatorApp loaded;
+        REQUIRE(loaded.loadProject(target.string()));
+        const auto &records = loaded.testProjectSerializer().graphCollection().graphs;
+        REQUIRE(records.size() == 2);
+        CHECK(records[0].id == id0);
+        CHECK(records[0].name == "Main");
+        CHECK(records[1].id == id2); // untouched records keep their ids
+        CHECK(records[1].name == "Third");
+        // A re-added graph never reuses the removed record's id.
+        REQUIRE(app.testProjectSerializer().addGraph("Again"));
+        REQUIRE(app.saveProject(target.string()));
+        const auto manifest = readJson(target);
+        REQUIRE(manifest["graphs"].size() == 3);
+        CHECK(manifest["graphs"][2]["id"].get<std::string>() != id1);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Byte-skip decides on content, not on the manifest digest: a save repairs
+// a part edited behind the app's back instead of skipping it (a skip keyed
+// on the manifest sha would compare equal and leave the corruption).
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container, "a save repairs an externally edited part",
+                 "[container][project]") {
+    TempTree_test_project_container tree("repair");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    REQUIRE(app.saveProject(target.string()));
+    const int components = app.componentCount();
+
+    // Edit the document part behind the app's back: the bytes on disk no
+    // longer match what the app would write (the manifest digest still
+    // matches the pre-edit content, so only a byte compare notices).
+    std::ofstream out(parts / "document.json", std::ios::app);
+    out << "\n";
+    out.close();
+
+    REQUIRE(app.saveProject(target.string()));
+    RfSimulatorApp loaded;
+    REQUIRE(loaded.loadProject(target.string()));
+    CHECK(loaded.componentCount() == components);
 }
