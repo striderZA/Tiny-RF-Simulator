@@ -55,6 +55,7 @@ class AntennaEngine : public ComponentEngineBase {
 
     double portPower_dBm() const;
     double strongestToneFrequency_Hz() const;
+    double outputTonePower_dBm(double frequency_Hz) const;
     double eirp_dBm() const;
     double boresightDensityAtReference() const;
 

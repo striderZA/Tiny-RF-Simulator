@@ -134,6 +134,15 @@ double AntennaEngine::strongestToneFrequency_Hz() const {
     return frequency_Hz;
 }
 
+double AntennaEngine::outputTonePower_dBm(double frequency_Hz) const {
+    double strongest = std::numeric_limits<double>::quiet_NaN();
+    for (const auto &tone : m_node.outputs[0].tones)
+        if (tone.freq_Hz == frequency_Hz && std::isfinite(tone.power_dBm) &&
+            (!std::isfinite(strongest) || tone.power_dBm > strongest))
+            strongest = tone.power_dBm;
+    return strongest;
+}
+
 double AntennaEngine::eirp_dBm() const {
     if (m_role != Role::Tx)
         return std::numeric_limits<double>::quiet_NaN();
@@ -168,16 +177,14 @@ std::string AntennaEngine::hoverSummary() const {
         const double p_in = portPower_dBm();
         if (std::isnan(p_in))
             return summary + " | EIRP input: -- | Received: --";
-        double received = std::numeric_limits<double>::quiet_NaN();
-        for (const auto &tone : m_node.outputs[0].tones)
-            if (std::isfinite(tone.power_dBm) &&
-                (!std::isfinite(received) || tone.power_dBm > received))
-                received = tone.power_dBm;
+        const double received = outputTonePower_dBm(frequency_Hz);
         if (std::isfinite(received))
-            std::snprintf(buf, sizeof(buf), " | EIRP input %.2f dBm | Received %.2f dBm", p_in,
+            std::snprintf(buf, sizeof(buf),
+                          " | EIRP input %.2f dBm | Received at input peak %.2f dBm", p_in,
                           received);
         else
-            std::snprintf(buf, sizeof(buf), " | EIRP input %.2f dBm | Received: --", p_in);
+            std::snprintf(buf, sizeof(buf),
+                          " | EIRP input %.2f dBm | Received at input peak: --", p_in);
         return summary + buf;
     }
     std::snprintf(buf, sizeof(buf), "Antenna TX: gain %d dB | polarisation %s",

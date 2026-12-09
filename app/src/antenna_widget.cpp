@@ -92,14 +92,12 @@ void AntennaWidget::draw(AntennaEngine &engine, bool rx_surface, bool &param_edi
                 path_loss_line += frequency;
             }
             m_drawn.readout_lines.push_back(path_loss_line);
-            double received = std::numeric_limits<double>::quiet_NaN();
-            for (const auto &tone : engine.node().outputs[0].tones)
-                if (std::isfinite(tone.power_dBm) &&
-                    (!std::isfinite(received) || tone.power_dBm > received))
-                    received = tone.power_dBm;
-            m_drawn.readout_lines.push_back(
-                "EIRP input: " + rf_view_ui::formatDb(p_in, 2) +
-                " dBm | Received: " + rf_view_ui::formatDb(received, 2) + " dBm");
+            const double received = engine.outputTonePower_dBm(frequency_Hz);
+            const std::string received_text =
+                std::isfinite(received) ? rf_view_ui::formatDb(received, 2) : "--";
+            m_drawn.readout_lines.push_back("EIRP input: " + rf_view_ui::formatDb(p_in, 2) +
+                                            " dBm | Received at input peak: " + received_text +
+                                            " dBm");
         }
         for (const std::string &readout : m_drawn.readout_lines)
             ImGui::TextDisabled("%s", readout.c_str());

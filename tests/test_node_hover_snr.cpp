@@ -337,9 +337,10 @@ TEST_CASE_METHOD(ImGuiFixture_test_node_hover_snr,
         static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 11011));
     auto &antenna = static_cast<AntennaEngine &>(*app.testCreateComponent("antenna", 11012));
     generator.addTone(100e6, -10.0);
+    generator.addTone(1e9, -5.0);
     REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
-    REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::ExplicitDb));
-    REQUIRE(antenna.setPathLoss_dB(5.0));
+    REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::FreeSpace));
+    REQUIRE(antenna.setDistance_m(1.0));
     antenna.setGain_dBi(10.0);
     REQUIRE(app.testConnectLink(generator.outputPinId(), antenna.inputPinId()).has_value());
     REQUIRE(app.testAddProbePin(antenna.outputPinId()));
@@ -354,10 +355,10 @@ TEST_CASE_METHOD(ImGuiFixture_test_node_hover_snr,
     CHECK(entries[0].label.find(" - received (circuit-side)") != std::string::npos);
     const auto &lines = app.testSpectrumWidget().antennaReadoutLines();
     REQUIRE(lines.size() == 1);
-    CHECK(lines[0].find("EIRP input -10 dBm") != std::string::npos);
+    CHECK(lines[0].find("EIRP input -5 dBm") != std::string::npos);
     CHECK(lines[0].find("G_eff 10 dB") != std::string::npos);
-    CHECK(lines[0].find("L_path 5 dB at 1e+08 Hz") != std::string::npos);
-    CHECK(lines[0].find("P_received -5 dBm") != std::string::npos);
+    CHECK(lines[0].find("L_path 32.4478 dB at 1e+09 Hz") != std::string::npos);
+    CHECK(lines[0].find("P_received at input peak -27.4478 dBm") != std::string::npos);
     CHECK(lines[0].find("S_boresight") == std::string::npos);
     CHECK(lines[0].find("EIRP -") == std::string::npos);
 }
