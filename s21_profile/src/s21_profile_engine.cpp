@@ -51,6 +51,16 @@ void S21ProfileEngine::setPoints(const std::vector<double> &freqs_Hz,
     m_dirty = true;
 }
 
+void S21ProfileEngine::setNF_dB(double nf_dB) {
+    if (!std::isfinite(nf_dB))
+        return;
+    const double clamped = std::clamp(nf_dB, 0.0, 30.0);
+    if (clamped != m_nf_dB) {
+        m_nf_dB = clamped;
+        m_dirty = true;
+    }
+}
+
 double S21ProfileEngine::gainAt_Hz(double freq_Hz) const {
     if (!m_sparam_data.loaded())
         return 0.0;
@@ -70,7 +80,7 @@ nlohmann::json S21ProfileEngine::serialize() const {
     nlohmann::json points = nlohmann::json::array();
     for (size_t i = 0; i < m_freqs.size(); ++i)
         points.push_back({{"freq_Hz", m_freqs[i]}, {"gain_dB", m_gains_dB[i]}});
-    return {{"points", points}};
+    return {{"points", points}, {"nf_dB", m_nf_dB}};
 }
 
 void S21ProfileEngine::deserialize(const nlohmann::json &j) {
@@ -88,6 +98,7 @@ void S21ProfileEngine::deserialize(const nlohmann::json &j) {
         }
     }
     setPoints(f, g);
+    setNF_dB(j.value("nf_dB", 0.0));
 }
 
 void S21ProfileEngine::applyToOutput(const Spectrum *in_ptr, Spectrum &out) {
@@ -114,20 +125,14 @@ void S21ProfileEngine::applyToOutput(const Spectrum *in_ptr, Spectrum &out) {
                                                                : std::vector<double>(N, 0.0);
     }
 
-    if (N < 2) {
-        out.noise_W.assign(N, 0.0);
-        out.noise_added_W.assign(N, 0.0);
-        out.noise_total_W.assign(N, 0.0);
-        out.bumpGeneration();
-        return;
-    }
 
-    // Passive-stage rule (equalizer precedent): per bin,
-    // noise_total = |S21|^2 * noise_in + kT * max(0, 1 - |S21|^2).
-    // Gain adds no thermal term.
+    // A configured NF sets the stage's equivalent added-noise factor while
+    // passive loss remains its physical minimum. For power gain G and noise
+    // factor F, added noise is kT * max(1-G, G*(F-1), 0).
     out.noise_W.assign(N, 0.0);
     out.noise_added_W.assign(N, 0.0);
     out.noise_total_W.resize(N);
+    const double noise_factor = std::pow(10.0, m_nf_dB / 10.0);
     for (size_t i = 0; i < N; ++i) {
         const double gain =
             m_sparam_data.loaded()
@@ -136,7 +141,9 @@ void S21ProfileEngine::applyToOutput(const Spectrum *in_ptr, Spectrum &out) {
         const double nin =
             (in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0);
         out.noise_W[i] = gain * nin;
-        out.noise_added_W[i] = k * T * std::max(0.0, 1.0 - gain);
+        const double added_noise_factor =
+            std::max(0.0, std::max(1.0 - gain, gain * (noise_factor - 1.0)));
+        out.noise_added_W[i] = k * T * added_noise_factor;
         out.noise_total_W[i] = out.noise_W[i] + out.noise_added_W[i];
     }
     out.bumpGeneration();

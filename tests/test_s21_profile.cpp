@@ -3,6 +3,8 @@
 #include "s21_profile_engine.h"
 #include "s_parameter_data.h"
 #include "spectrum.h"
+#include "spectrum_analyzer_engine.h"
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -185,6 +187,73 @@ TEST_CASE("S21Profile loss stage adds kT(1-G) noise", "[s21_profile][engine]") {
     const double g = 0.5;
     const double expected = 1e-21 * g + 1.3806e-23 * 290.0 * (1.0 - g);
     CHECK(out.noise_total_W[0] == Approx(expected).margin(1e-26));
+}
+TEST_CASE("S21Profile adds configured noise figure and lowers downstream SNR",
+          "[s21_profile][engine]") {
+    NodeGraphEngine graph;
+    S21ProfileEngine engine(1, graph);
+    engine.setPoints({1e6, 3e6}, {0.0, 0.0});
+    engine.setNF_dB(3.0);
+
+    Spectrum input;
+    input.frequencies = {1e6, 2e6, 3e6};
+    input.tones = {{1e6, -20.0, 0.0}};
+    const double kT = 1.3806e-23 * 290.0;
+    input.noise_total_W.assign(input.frequencies.size(), kT);
+    engine.node().inputs[0] = &input;
+    engine.update(0.0);
+
+    const auto &out = engine.node().outputs[0];
+    const double added_noise = kT * (std::pow(10.0, 3.0 / 10.0) - 1.0);
+    CHECK(out.noise_added_W[1] == Approx(added_noise).margin(1e-28));
+    CHECK(out.noise_total_W[1] == Approx(kT + added_noise).margin(1e-28));
+
+    SpectrumAnalyzerEngine analyzer;
+    analyzer.setResBw(1e6);
+    const auto input_snr = analyzer.computeStrongestToneSNRdB(input);
+    const auto output_snr = analyzer.computeStrongestToneSNRdB(out);
+    REQUIRE(input_snr.has_value());
+    REQUIRE(output_snr.has_value());
+    CHECK(*output_snr == Approx(*input_snr - 3.0).margin(0.05));
+}
+
+TEST_CASE("S21Profile applies configured NF on a one-bin grid", "[s21_profile][engine]") {
+    NodeGraphEngine graph;
+    S21ProfileEngine engine(1, graph);
+    engine.setPoints({1e9}, {0.0});
+    engine.setNF_dB(3.0);
+
+    Spectrum input;
+    input.frequencies = {1e9};
+    input.tones = {{1e9, -20.0, 0.0}};
+    input.noise_total_W = {1.0e-20};
+    engine.node().inputs[0] = &input;
+    engine.update(0.0);
+
+    const auto &out = engine.node().outputs[0];
+    REQUIRE(out.noise_added_W.size() == 1);
+    CHECK(out.noise_added_W[0] == Approx(1.3806e-23 * 290.0 * (std::pow(10.0, 3.0 / 10.0) - 1.0)));
+    CHECK(out.noise_total_W[0] > input.noise_total_W[0]);
+}
+
+TEST_CASE("S21Profile serializes configured noise figure", "[s21_profile][engine]") {
+    NodeGraphEngine graph;
+    S21ProfileEngine a(1, graph);
+    a.setPoints({1e9}, {-3.0});
+    a.setNF_dB(5.0);
+
+    S21ProfileEngine b(2, graph);
+    b.deserialize(a.serialize());
+
+    CHECK(b.nf_dB() == Approx(5.0));
+    Spectrum input = buildTestSpectrum();
+    b.node().inputs[0] = &input;
+    b.update(0.0);
+    const double gain = std::pow(10.0, -3.0 / 10.0);
+    const double passive_floor = 1.3806e-23 * 290.0 * (1.0 - gain);
+    const double configured_nf = 1.3806e-23 * 290.0 * gain * (std::pow(10.0, 5.0 / 10.0) - 1.0);
+    CHECK(b.node().outputs[0].noise_added_W[0] ==
+          Approx(std::max(passive_floor, configured_nf)).margin(1e-26));
 }
 
 TEST_CASE("S21Profile setPoints sorts, dedups and caps", "[s21_profile][engine]") {
