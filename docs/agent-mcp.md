@@ -165,9 +165,11 @@ The move does not change `revision` or create a checkpoint.
 A path must be absolute and end in `.rfsim`. Replacing a different existing file needs `overwrite` set to `true`.
 An untitled project needs a path. Saving copies referenced RF data files outside the project folder into `rf_data/` beside the project, so GUI and agent saves include the models needed on reload. The result lists each copied project-relative path in `copied_data_files`; no copies are listed when every reference is already inside the project.
 The save fails if a referenced file cannot be copied, if its destination would overwrite a different file or symlink, or, when a referenced file lies outside the project folder, if `rf_data/` is a symbolic link or Windows junction. Failed saves keep the existing `.rfsim` file intact.
+A save overwrites a project part file that was changed outside the app after the log warns and names the part — overwrite is the default policy. In the GUI, **File > Reload Parts from Disk** adopts such an edit instead of overwriting it.
 
 `project_load` replaces the open circuit with a `.rfsim` file. Send the `epoch` from the latest circuit read.
 The load is refused while the project has unsaved changes. Save first, or ask the user to save or discard the changes in the GUI.
+A project whose part file is missing, no longer matches its recorded checksum, or is corrupt fails the load and clears the open circuit instead of restoring half of it; the log names the part, and `circuit_get` shows the empty project.
 A successful load clears the Agent panel's checkpoints, so a revert cannot restore the circuit from before the load.
 
 ## Limits
