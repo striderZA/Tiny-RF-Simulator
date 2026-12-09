@@ -114,6 +114,25 @@ struct ScopedRemove_test_test_flow_widget {
     }
 };
 
+// Owns a unique temp directory: the project container, its sidecar, and the
+// flow files a persistence test keeps beside it. uniqueTempPath() owns one
+// file; a project tree uses this.
+struct ScopedTempDir_test_test_flow_widget {
+    fs::path dir;
+    explicit ScopedTempDir_test_test_flow_widget(const std::string &tag) {
+        dir = fs::temp_directory_path() /
+              ("rfsim_test_flow_dir_" + tag + "_" + test_temp_paths::processTag());
+        std::error_code error;
+        fs::remove_all(dir, error);
+        fs::create_directories(dir, error);
+    }
+    ~ScopedTempDir_test_test_flow_widget() {
+        std::error_code error;
+        fs::remove_all(dir, error);
+    }
+    fs::path file(const std::string &name) const { return dir / name; }
+};
+
 // A `tones[0].power_dBm` sweep on the generator measured at the amplifier's
 // output — the canonical flow shape, with `component` values that are engine
 // ids (never graph node ids).
@@ -2188,4 +2207,149 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     REQUIRE(widget.setAuthoringPath("tones[0].power_dBm"));
     CHECK_FALSE(widget.setAuthoringDistribution(DistributionKind::Gaussian, "", "1.0", "", ""));
     CHECK(widget.authoringDistributionKind() == DistributionKind::Gaussian);
+}
+
+// ---------------------------------------------------------------------------
+// The container's flow selection (TRS-99 follow-up 7): a project saved with
+// a selected flow restores that selection on reopen — in a fresh app, so the
+// selection can only have come from the container — resolved against the
+// project's current folder. A project that saved no flows leaves the panel's
+// selection alone (the retention contract resetAfterCircuitReload documents).
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: reopening a project restores its selected flow",
+                 "[test_flow][widget][persistence]") {
+    ScopedTempDir_test_test_flow_widget tree("restore");
+    const auto flow_dir = tree.file("flows");
+    std::error_code ec;
+    fs::create_directories(flow_dir, ec);
+    REQUIRE_FALSE(ec);
+    const auto flow = flow_dir / "sweep.json";
+    const auto project = tree.file("p.rfsim");
+
+    RfSimulatorApp app1;
+    const auto generators = app1.testComponents().byType<SignalGeneratorEngine>();
+    const auto amplifiers = app1.testComponents().byType<AmplifierEngine>();
+    REQUIRE_FALSE(generators.empty());
+    REQUIRE_FALSE(amplifiers.empty());
+    writeText(flow, sweepFlowJson(generators.front()->id(), amplifiers.front()->id()));
+    REQUIRE(app1.testTestFlowWidget().loadFlow(flow.string()));
+    REQUIRE(app1.saveProject(project.string()));
+
+    // The saved manifest carries the panel's selection as a project-relative
+    // path — the app-level push from the widget.
+    const auto manifest = nlohmann::json::parse(readText(project));
+    REQUIRE(manifest.contains("flows"));
+    REQUIRE(manifest["flows"].is_array());
+    REQUIRE(manifest["flows"].size() == 1);
+    CHECK(manifest["flows"][0]["file"].get<std::string>() == "flows/sweep.json");
+    CHECK_FALSE(manifest["flows"][0].contains("non_portable"));
+
+    // A fresh app starts with no selection: what the load leaves selected
+    // can only have come from the container.
+    RfSimulatorApp app2;
+    REQUIRE(app2.testTestFlowWidget().selectedPath().empty());
+    REQUIRE(app2.loadProject(project.string()));
+    TestFlowWidget &restored = app2.testTestFlowWidget();
+    CHECK(fs::equivalent(fs::path(restored.selectedPath()), flow));
+    CHECK(restored.loadState().ok);
+
+    SECTION("a selection made in the panel is replaced by the stored one") {
+        const auto other = tree.file("other.json");
+        writeText(other, sweepFlowJson(generators.front()->id(), amplifiers.front()->id()));
+        REQUIRE(restored.loadFlow(other.string()));
+        REQUIRE(fs::equivalent(fs::path(restored.selectedPath()), other));
+        REQUIRE(app2.loadProject(project.string()));
+        CHECK(fs::equivalent(fs::path(restored.selectedPath()), flow));
+    }
+
+    SECTION("a relocated project resolves its stored flow in the new folder") {
+        // The stored path is relative: copying manifest, sidecar, and flow
+        // to a new folder must resolve the selection there — an unresolved
+        // or old-absolute stored path would still find the old file.
+        ScopedTempDir_test_test_flow_widget moved("restore_moved");
+        const auto moved_project = moved.file("p.rfsim");
+        fs::copy(project, moved_project);
+        fs::copy(tree.file("p.rfsim.parts"), moved.file("p.rfsim.parts"),
+                 fs::copy_options::recursive);
+        fs::copy(flow_dir, moved.file("flows"), fs::copy_options::recursive);
+        const fs::path moved_flow = moved.file("flows") / "sweep.json";
+        REQUIRE(fs::exists(moved_flow));
+
+        RfSimulatorApp app3;
+        REQUIRE(app3.loadProject(moved_project.string()));
+        TestFlowWidget &relocated = app3.testTestFlowWidget();
+        CHECK(fs::equivalent(fs::path(relocated.selectedPath()), moved_flow));
+        CHECK_FALSE(fs::equivalent(fs::path(relocated.selectedPath()), flow));
+        CHECK(relocated.loadState().ok);
+    }
+
+    SECTION("a project that saved no flows keeps the panel's selection") {
+        ScopedTempDir_test_test_flow_widget plain("restore_plain");
+        const auto plain_project = plain.file("q.rfsim");
+        RfSimulatorApp app3;
+        REQUIRE(app3.saveProject(plain_project.string()));
+        CHECK_FALSE(nlohmann::json::parse(readText(plain_project)).contains("flows"));
+        REQUIRE(app3.testTestFlowWidget().loadFlow(flow.string()));
+        REQUIRE(app3.loadProject(plain_project.string()));
+        CHECK(fs::equivalent(fs::path(app3.testTestFlowWidget().selectedPath()), flow));
+    }
+}
+
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: a restored selection survives a missing flow file and states "
+                 "the error",
+                 "[test_flow][widget][persistence]") {
+    ScopedTempDir_test_test_flow_widget tree("restore_missing");
+    const auto flow = tree.file("sweep.json");
+    const auto project = tree.file("p.rfsim");
+
+    RfSimulatorApp app1;
+    const auto generators = app1.testComponents().byType<SignalGeneratorEngine>();
+    const auto amplifiers = app1.testComponents().byType<AmplifierEngine>();
+    REQUIRE_FALSE(generators.empty());
+    REQUIRE_FALSE(amplifiers.empty());
+    writeText(flow, sweepFlowJson(generators.front()->id(), amplifiers.front()->id()));
+    REQUIRE(app1.testTestFlowWidget().loadFlow(flow.string()));
+    REQUIRE(app1.saveProject(project.string()));
+    REQUIRE(fs::exists(flow));
+    std::error_code ec;
+    fs::remove(flow, ec);
+    REQUIRE_FALSE(ec);
+
+    // The selection is restored even when the file has moved away: the
+    // panel states the load failure instead of silently dropping it.
+    RfSimulatorApp app2;
+    REQUIRE(app2.loadProject(project.string()));
+    TestFlowWidget &widget = app2.testTestFlowWidget();
+    CHECK(widget.selectedPath() == flow.string());
+    CHECK_FALSE(widget.loadState().ok);
+    CHECK_FALSE(widget.statusMessage().empty());
+}
+
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: restoring a flow selection does not dirty the project or enter "
+                 "checkpoints",
+                 "[test_flow][widget][persistence]") {
+    ScopedTempDir_test_test_flow_widget tree("restore_clean");
+    const auto flow = tree.file("sweep.json");
+    const auto project = tree.file("p.rfsim");
+
+    RfSimulatorApp app1;
+    const auto generators = app1.testComponents().byType<SignalGeneratorEngine>();
+    const auto amplifiers = app1.testComponents().byType<AmplifierEngine>();
+    REQUIRE_FALSE(generators.empty());
+    REQUIRE_FALSE(amplifiers.empty());
+    writeText(flow, sweepFlowJson(generators.front()->id(), amplifiers.front()->id()));
+    REQUIRE(app1.testTestFlowWidget().loadFlow(flow.string()));
+    REQUIRE(app1.saveProject(project.string()));
+
+    RfSimulatorApp app2;
+    REQUIRE(app2.loadProject(project.string()));
+    CHECK_FALSE(app2.isDirty());
+    // The selection is storage state: the logical document — and every agent
+    // checkpoint built from the same toJson() — carries no flows key.
+    CHECK_FALSE(app2.testProjectSerializer().toJson({std::nullopt, false}).contains("flows"));
 }

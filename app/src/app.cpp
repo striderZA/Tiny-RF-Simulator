@@ -1910,6 +1910,11 @@ void RfSimulatorApp::restoreViewportPan() {
 }
 
 bool RfSimulatorApp::saveProject(const std::string &path) {
+    // The panel's current selection is this save's flow reference: an empty
+    // selection clears a previous entry, and the store re-derives the stored
+    // form against |path|'s folder (relative inside, absolute with
+    // non_portable outside), so Save As re-keys it.
+    m_serializer->setFlowReference(m_test_flow_widget->selectedPath());
     // Only a successful write may clear dirty state or adopt the path: a
     // failed save must leave the project dirty on its previous path (issue #77).
     std::vector<std::string> copied_data_files;
@@ -1999,6 +2004,14 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
     // circuit intact must not discard them. The retained flow selection is
     // validated against the new circuit by the panel itself.
     m_test_flow_widget->resetAfterCircuitReload();
+
+    // The container's flow selection replaces the panel's after the reload
+    // cleared the latch: the stored flow (resolved against this project's
+    // folder) loads as the selection — a missing or invalid file leaves the
+    // selection in place and states the failure in the panel; a project that
+    // saved no flows leaves the panel's selection alone.
+    if (const auto &flow_ref = m_serializer->flowReference())
+        m_test_flow_widget->loadFlow(flow_ref->path);
 
     m_agent_host->clearCheckpoints();
     m_agent_api->noteProjectReplaced(AgentReplacementCause::OpenedProject);

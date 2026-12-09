@@ -193,6 +193,16 @@ class ProjectSerializer {
         m_store->forgetIdentity();
     }
 
+    // The test-flow selection the next save() records (an absolute path,
+    // empty for none) and the one the last load() restored; the store
+    // derives the stored form against the save's folder. RfSimulatorApp
+    // pushes the panel's selection before saveProject() and applies the
+    // restored one to the panel after a successful loadProject().
+    void setFlowReference(std::string flow_path) {
+        m_store->setFlowReference(std::move(flow_path));
+    }
+    const std::optional<FlowReference> &flowReference() const { return m_store->flowReference(); }
+
     // Test-only fault injection for the save path. Production code never sets
     // these; an empty function does nothing. Reset all with `testHooks() = {};`.
     struct TestHooks {
