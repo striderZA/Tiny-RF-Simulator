@@ -188,6 +188,28 @@ TEST_CASE("S21Profile loss stage adds kT(1-G) noise", "[s21_profile][engine]") {
     const double expected = 1e-21 * g + 1.3806e-23 * 290.0 * (1.0 - g);
     CHECK(out.noise_total_W[0] == Approx(expected).margin(1e-26));
 }
+TEST_CASE("S21Profile propagates passive noise on a one-bin grid", "[s21_profile][engine]") {
+    NodeGraphEngine graph;
+    S21ProfileEngine engine(1, graph);
+    engine.setPoints({1e9}, {-3.0102999566398}); // G = 0.5
+
+    Spectrum input;
+    input.frequencies = {1e9};
+    input.noise_total_W = {1e-20};
+    engine.node().inputs[0] = &input;
+    engine.update(0.0);
+
+    const auto &out = engine.node().outputs[0];
+    REQUIRE(out.noise_W.size() == 1);
+    REQUIRE(out.noise_added_W.size() == 1);
+    REQUIRE(out.noise_total_W.size() == 1);
+    const double input_noise_out = 0.5e-20;
+    const double passive_noise = 1.3806e-23 * 290.0 * 0.5;
+    CHECK(out.noise_W[0] == Approx(input_noise_out).margin(1e-32));
+    CHECK(out.noise_added_W[0] == Approx(passive_noise).margin(1e-30));
+    CHECK(out.noise_total_W[0] == Approx(input_noise_out + passive_noise).margin(1e-30));
+}
+
 TEST_CASE("S21Profile noise figure tracks insertion loss across frequency",
           "[s21_profile][engine]") {
     NodeGraphEngine graph;
