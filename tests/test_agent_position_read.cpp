@@ -4,6 +4,7 @@
 #include "imgui_internal.h"
 #include "imnodes.h"
 #include "implot.h"
+#include "project_file_test_support.h"
 #include "test_temp_paths.h"
 
 #include <algorithm>
@@ -82,9 +83,7 @@ TEST_CASE_METHOD(AppFixture_test_agent_position_read,
 
     const fs::path saved_path = temp_dir / "canvas_added_position.rfsim";
     app.saveProject(saved_path.string());
-    std::ifstream saved_file(saved_path);
-    REQUIRE(saved_file.good());
-    const json saved_project = json::parse(saved_file);
+    const json saved_project = project_file_test_support::readSavedDocument(saved_path);
     const auto &saved_position = saved_project.at("components").at(0).at("pos");
     CHECK(saved_position.at("x").get<double>() == Catch::Approx(expected_position.x));
     CHECK(saved_position.at("y").get<double>() == Catch::Approx(expected_position.y));
@@ -123,9 +122,7 @@ TEST_CASE_METHOD(AppFixture_test_agent_position_read,
 
     const fs::path saved_path = temp_dir / "duplicated_position.rfsim";
     app.saveProject(saved_path.string());
-    std::ifstream saved_file(saved_path);
-    REQUIRE(saved_file.good());
-    const json saved_project = json::parse(saved_file);
+    const json saved_project = project_file_test_support::readSavedDocument(saved_path);
     const auto &saved_components = saved_project.at("components");
     REQUIRE(saved_components.size() == 2);
     const auto &saved_duplicate_position = saved_components.at(1).at("pos");
@@ -278,9 +275,7 @@ TEST_CASE_METHOD(AppFixture_test_agent_position_read,
 
     const fs::path saved_path = temp_dir / "collapsed_member_position.rfsim";
     app.saveProject(saved_path.string());
-    std::ifstream saved_file(saved_path);
-    REQUIRE(saved_file.good());
-    const json saved_project = json::parse(saved_file);
+    const json saved_project = project_file_test_support::readSavedDocument(saved_path);
     REQUIRE(saved_project.at("components").size() == 2);
     const auto &saved_position = saved_project.at("components").at(0).at("pos");
     // The file stores grid space: the editor position the agent reported,
@@ -666,9 +661,7 @@ TEST_CASE_METHOD(AppFixture_test_agent_position_read,
 
     const fs::path saved_path = makePath("unregistered_library_component.rfsim");
     app.saveProject(saved_path.string());
-    std::ifstream saved_file(saved_path);
-    REQUIRE(saved_file.good());
-    const json saved_project = json::parse(saved_file);
+    const json saved_project = project_file_test_support::readSavedDocument(saved_path);
     REQUIRE(saved_project.at("components").size() == 1);
     const auto &saved_position = saved_project.at("components").at(0).at("pos");
     CHECK(saved_position.at("x").get<double>() == Catch::Approx(0.0));

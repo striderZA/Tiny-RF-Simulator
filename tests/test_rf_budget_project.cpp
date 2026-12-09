@@ -2,6 +2,7 @@
 #include "imgui.h"
 #include "imnodes.h"
 #include "implot.h"
+#include "project_file_test_support.h"
 #include "rf_budget.h"
 #include "test_temp_paths.h"
 
@@ -36,10 +37,9 @@ std::string tempPath(const std::string &suffix) {
 }
 
 json loadJson(const std::string &path) {
-    std::ifstream input(path);
-    json value;
-    input >> value;
-    return value;
+    // Saved projects are v3 containers; the helper yields the document root
+    // either way (legacy single files read as-is).
+    return project_file_test_support::readSavedDocument(path);
 }
 
 void saveJson(const std::string &path, const json &value) {
