@@ -685,8 +685,8 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
         stateField("polarization", "Polarization", "", FieldKind::String,
                    "Labels the antenna polarisation (no physics in this version)."),
         bounded(stateField("reference_distance_m", "Reference Distance", "m", FieldKind::Number,
-                           "Sets the reference distance R of the boresight power-density "
-                           "readout (display only)."),
+                           "Sets the reference distance R of the TX power-density readout "
+                           "(display only)."),
                 0.1, 1e9),
     };
     antenna.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {

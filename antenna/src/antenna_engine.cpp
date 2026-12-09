@@ -6,11 +6,81 @@
 #include <numbers>
 #include <nlohmann/json.hpp>
 
+namespace {
+constexpr double kSpeedOfLight_m_per_s = 299792458.0;
+
+} // namespace
+
 AntennaEngine::AntennaEngine(int id, NodeGraphEngine &graph)
     : ComponentEngineBase(id, graph, "Antenna", 1, 1) {
-    // The output Spectrum's tone powers are EIRPs (isotropic-equivalent), not conducted
-    // watts — the pin says so wherever it is drawn (node canvas, agent read, export).
-    m_graph->setNodePinLabels(m_graph_node_id, {}, {std::string(kOutputPinLabel)});
+    updatePinLabels();
+}
+
+void AntennaEngine::updatePinLabels() {
+    m_graph->setNodePinLabels(m_graph_node_id,
+                              m_role == Role::Rx ? std::vector<std::string>{"EIRP source"}
+                                                 : std::vector<std::string>{},
+                              {std::string(m_role == Role::Rx ? kReceivedOutputPinLabel
+                                                              : kOutputPinLabel)});
+}
+
+bool AntennaEngine::setRole(Role role) {
+    if (role != Role::Tx && role != Role::Rx)
+        return false;
+    if (m_role == role)
+        return true;
+    m_role = role;
+    updatePinLabels();
+    m_dirty = true;
+    return true;
+}
+
+bool AntennaEngine::setPathLossMode(PathLossMode mode) {
+    if (mode != PathLossMode::None && mode != PathLossMode::ExplicitDb &&
+        mode != PathLossMode::FreeSpace)
+        return false;
+    if (m_path_loss_mode != mode) {
+        m_path_loss_mode = mode;
+        m_dirty = true;
+    }
+    return true;
+}
+
+bool AntennaEngine::setPathLoss_dB(double loss_dB) {
+    if (!std::isfinite(loss_dB) || loss_dB < 0.0)
+        return false;
+    if (m_path_loss_dB != loss_dB) {
+        m_path_loss_dB = loss_dB;
+        m_dirty = true;
+    }
+    return true;
+}
+
+bool AntennaEngine::setDistance_m(double distance_m) {
+    if (!std::isfinite(distance_m) || distance_m <= 0.0)
+        return false;
+    if (m_distance_m != distance_m) {
+        m_distance_m = distance_m;
+        m_dirty = true;
+    }
+    return true;
+}
+
+double AntennaEngine::pathLoss_dB(double frequency_Hz) const {
+    if (m_path_loss_mode == PathLossMode::None)
+        return 0.0;
+    if (m_path_loss_mode == PathLossMode::ExplicitDb)
+        return m_path_loss_dB;
+    if (!std::isfinite(frequency_Hz) || frequency_Hz <= 0.0 || !std::isfinite(m_distance_m) ||
+        m_distance_m <= 0.0)
+        return std::numeric_limits<double>::infinity();
+    return 20.0 * (std::log10(4.0 * std::numbers::pi) + std::log10(m_distance_m) +
+                   std::log10(frequency_Hz) - std::log10(kSpeedOfLight_m_per_s));
+}
+
+double AntennaEngine::transferGain_dB(double frequency_Hz) const {
+    const double loss = m_role == Role::Rx ? pathLoss_dB(frequency_Hz) : 0.0;
+    return effectiveGain_dB() - loss;
 }
 
 void AntennaEngine::setGain_dBi(double gain_dBi) {
@@ -50,6 +120,8 @@ double AntennaEngine::strongestTonePower_dBm() const {
 double AntennaEngine::portPower_dBm() const { return strongestTonePower_dBm(); }
 
 double AntennaEngine::eirp_dBm() const {
+    if (m_role != Role::Tx)
+        return std::numeric_limits<double>::quiet_NaN();
     const double p_in = portPower_dBm();
     return std::isnan(p_in) ? p_in : p_in + effectiveGain_dB();
 }
@@ -65,18 +137,28 @@ double AntennaEngine::boresightDensityAtReference() const {
 
 std::string AntennaEngine::hoverSummary() const {
     char buf[256];
-    std::snprintf(buf, sizeof(buf), "Antenna: gain %d dB | polarisation %s",
-                  static_cast<int>(std::round(effectiveGain_dB())), m_polarization.c_str());
+    std::snprintf(buf, sizeof(buf), "Antenna %s: gain %d dB | polarisation %s",
+                  m_role == Role::Rx ? "RX" : "TX", static_cast<int>(std::round(effectiveGain_dB())),
+                  m_polarization.c_str());
     std::string summary = buf;
     const double p_in = portPower_dBm();
-    if (std::isnan(p_in)) {
-        // No input tone yet: the radiated quantities are unavailable (the documented
-        // hover contract reads "--"), but the summary still names the fallback field.
-        return summary + " | S_boresight: --";
+    if (m_role == Role::Rx) {
+        if (std::isnan(p_in))
+            return summary + " | EIRP input: -- | Received: --";
+        double received = std::numeric_limits<double>::quiet_NaN();
+        for (const auto &tone : m_node.outputs[0].tones)
+            if (std::isfinite(tone.power_dBm) &&
+                (!std::isfinite(received) || tone.power_dBm > received))
+                received = tone.power_dBm;
+        if (std::isfinite(received))
+            std::snprintf(buf, sizeof(buf), " | EIRP input %.2f dBm | Received %.2f dBm", p_in,
+                          received);
+        else
+            std::snprintf(buf, sizeof(buf), " | EIRP input %.2f dBm | Received: --", p_in);
+        return summary + buf;
     }
-    // Readout-only radiated quantities (TRS-71 §3): density lives here, never in
-    // Spectrum bins. EIRP in dBm; the density in W/m² and dBW/m² at the reference
-    // distance R.
+    if (std::isnan(p_in))
+        return summary + " | P_in: -- | EIRP: -- | S_boresight: --";
     std::snprintf(buf, sizeof(buf), " | P_in %.2f dBm | EIRP %.2f dBm", p_in, eirp_dBm());
     summary += buf;
     const double s_wm2 = boresightDensityAtReference();
@@ -97,40 +179,34 @@ void AntennaEngine::update(double dt) {
         return;
 
     auto &out = m_node.outputs[0];
-    const double gain_linear = dbToLinear(effectiveGain_dB());
-
-    if (in_ptr && !in_ptr->frequencies.empty()) {
+    if (in_ptr && !in_ptr->frequencies.empty())
         out.frequencies = in_ptr->frequencies;
-    } else if (out.frequencies.size() < 2) {
+    else if (out.frequencies.size() < 2)
         buildDefaultFrequencyGrid(out.frequencies);
-    }
     const size_t N = out.frequencies.size();
 
     out.tones = in_ptr ? in_ptr->tones : std::vector<Spectrum::Tone>{};
     out.is_complex_baseband = in_ptr ? in_ptr->is_complex_baseband : false;
     out.fs_Hz = in_ptr ? in_ptr->fs_Hz : 0.0;
-    // The attenuator precedent: a pass-through stage carries its input's
-    // out-of-band marks through (they are upstream facts).
     out.out_of_band = in_ptr ? in_ptr->out_of_band : std::vector<bool>{};
-    for (auto &t : out.tones)
-        t.power_dBm += effectiveGain_dB();
+    for (auto &tone : out.tones)
+        tone.power_dBm += transferGain_dB(tone.freq_Hz);
 
     if (in_ptr && !in_ptr->phase_deg.empty())
         out.phase_deg = in_ptr->phase_deg;
     else
         out.phase_deg.assign(N, 0.0);
 
-    // Pure gain: input noise scaled, nothing added by the antenna itself.
     out.noise_W.assign(N, 0.0);
     out.noise_added_W.assign(N, 0.0);
     out.noise_total_W.resize(N);
     for (size_t i = 0; i < N; ++i) {
         const double noise_in =
-            (in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0);
-        out.noise_W[i] = gain_linear * noise_in;
+            in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0;
+        const double gain = dbToLinear(transferGain_dB(out.frequencies[i]));
+        out.noise_W[i] = gain * noise_in;
         out.noise_total_W[i] = out.noise_W[i];
     }
-
     out.bumpGeneration();
 }
 
@@ -138,15 +214,52 @@ nlohmann::json AntennaEngine::serialize() const {
     return {{"gain_dBi", m_gain_dBi},
             {"feed_loss_dB", m_feed_loss_dB},
             {"polarization", m_polarization},
-            {"reference_distance_m", m_reference_distance_m}};
+            {"reference_distance_m", m_reference_distance_m},
+            {"role", static_cast<int>(m_role)},
+            {"path_loss_mode", static_cast<int>(m_path_loss_mode)},
+            {"path_loss_dB", m_path_loss_dB},
+            {"distance_m", m_distance_m}};
 }
 
 void AntennaEngine::deserialize(const nlohmann::json &j) {
     m_gain_dBi = j.value("gain_dBi", 0.0);
     m_feed_loss_dB = j.value("feed_loss_dB", 0.0);
     m_polarization = j.value("polarization", std::string());
-    // A project saved before the field existed keeps the display default.
-    m_reference_distance_m =
-        j.value("reference_distance_m", kDefaultReferenceDistance_m);
+    m_reference_distance_m = j.value("reference_distance_m", kDefaultReferenceDistance_m);
+
+    m_role = Role::Tx;
+    if (j.contains("role")) {
+        if (j["role"].is_string()) {
+            if (j["role"].get<std::string>() == "RX")
+                m_role = Role::Rx;
+        } else {
+            const int role = j.value("role", 0);
+            if (role == static_cast<int>(Role::Rx))
+                m_role = Role::Rx;
+        }
+    }
+    m_path_loss_mode = PathLossMode::None;
+    if (j.contains("path_loss_mode")) {
+        if (j["path_loss_mode"].is_string()) {
+            const std::string mode = j["path_loss_mode"].get<std::string>();
+            m_path_loss_mode = mode == "Explicit dB loss" ? PathLossMode::ExplicitDb
+                               : mode == "Free-space (distance)" ? PathLossMode::FreeSpace
+                                                                  : PathLossMode::None;
+        } else {
+            const int mode = j.value("path_loss_mode", 0);
+            m_path_loss_mode = mode == static_cast<int>(PathLossMode::ExplicitDb)
+                                   ? PathLossMode::ExplicitDb
+                               : mode == static_cast<int>(PathLossMode::FreeSpace)
+                                   ? PathLossMode::FreeSpace
+                                   : PathLossMode::None;
+        }
+    }
+    m_path_loss_dB = 0.0;
+    if (j.contains("path_loss_dB") && j["path_loss_dB"].is_number())
+        setPathLoss_dB(j["path_loss_dB"].get<double>());
+    m_distance_m = 1.0;
+    if (j.contains("distance_m") && j["distance_m"].is_number())
+        setDistance_m(j["distance_m"].get<double>());
+    updatePinLabels();
     m_dirty = true;
 }
