@@ -2517,6 +2517,29 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         }
     }
 
+    // App-level section parts (TRS-99 follow-up 6): each declared section
+    // leaves the document root for its own envelope part — payload nested,
+    // never flattened, because both sections carry their own "format" key —
+    // and the manifest entry below is what read() looks for. A null value
+    // stays in the document (it has always round-tripped there and fromJson
+    // owns its diagnosis); an absent key means the section is empty and is
+    // omitted entirely, like the pre-split optional root keys.
+    struct SectionPart {
+        std::string key;
+        std::string bytes;
+    };
+    std::vector<SectionPart> section_parts;
+    for (const auto &spec : kSectionParts) {
+        if (!root.contains(spec.key) || root[spec.key].is_null())
+            continue;
+        nlohmann::json envelope = {{"format", spec.format},
+                                   {"version", kSectionPartVersion},
+                                   {"id", spec.key},
+                                   {"payload", root[spec.key]}};
+        root.erase(spec.key);
+        section_parts.push_back({spec.key, envelope.dump(2)});
+    }
+
     std::string document_bytes;
     try {
         document_bytes = root.dump(2);
@@ -2530,6 +2553,7 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     std::string manifest_bytes;
     std::string ownership_bytes;
     std::string journal_bytes;
+    std::set<std::string> declared_sections;
     try {
         nlohmann::json manifest;
         manifest["format"] = kContainerFormat;
@@ -2539,6 +2563,12 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         manifest["document"] = {
             {"file", target.filename().string() + kPartsSuffix + "/" + kDocumentFileName},
             {"sha256", simulator::sha256::hex(document_bytes)}};
+        for (const SectionPart &part : section_parts) {
+            manifest[part.key] = {
+                {"file", target.filename().string() + kPartsSuffix + "/" + part.key + ".json"},
+                {"sha256", simulator::sha256::hex(part.bytes)}};
+            declared_sections.insert(part.key);
+        }
         if (split_graphs) {
             manifest["graphs"] = manifest_graphs;
             manifest["active_graph"] = active_graph_id;
@@ -2552,6 +2582,8 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         journal["version"] = kContainerVersion;
         journal["project_id"] = project_id;
         nlohmann::json journal_parts = nlohmann::json::array({kDocumentPartId});
+        for (const SectionPart &part : section_parts)
+            journal_parts.push_back(part.key);
         for (const GraphPart &part : graph_parts)
             journal_parts.push_back(std::string(kGraphPartIdPrefix) + part.id);
         journal["parts"] = std::move(journal_parts);
@@ -2602,6 +2634,7 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     bool created_journal = false;
     bool created_graphs_dir = false;
     std::vector<std::string> created_graph_parts;
+    std::vector<std::string> created_section_parts;
     // Failure cleanup: drop the manifest temp through the identity-bound
     // path (beforeFailureCleanup observer included), remove the torn-save
     // journal, and remove the parts this attempt created. A part this
@@ -2622,6 +2655,8 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             fs::remove(parts_dir / kGraphsDirName, cleanup_error); // succeeds only while empty
         if (created_document)
             fs::remove(parts_dir / kDocumentFileName, cleanup_error);
+        for (const std::string &key : created_section_parts)
+            fs::remove(parts_dir / (key + ".json"), cleanup_error);
         if (created_ownership)
             fs::remove(parts_dir / kOwnershipFileName, cleanup_error);
         if (created_parts_dir)
@@ -2677,6 +2712,18 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         if (!writeContainerFile(parts_dir, kDocumentFileName, kDocumentPartId, document_bytes,
                                 created_document))
             return fail_save();
+    }
+    // Section parts take the same content skip: an unchanged section
+    // rewrites nothing, so only the file the edit touched moves on disk.
+    for (const SectionPart &part : section_parts) {
+        const std::string file = part.key + ".json";
+        if (!partNeedsWrite(parts_dir / file, part.bytes))
+            continue;
+        bool created = false;
+        if (!writeContainerFile(parts_dir, file, part.key, part.bytes, created))
+            return fail_save();
+        if (created)
+            created_section_parts.push_back(part.key);
     }
     if (!graph_parts.empty()) {
         const fs::path graphs_dir = parts_dir / kGraphsDirName;
@@ -2756,6 +2803,21 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
                              entry.path().string().c_str(), remove_error.message().c_str());
             }
         }
+    }
+
+    // 5b. Committed: drop section parts the manifest no longer declares —
+    //     the section was cleared since the previous save. Same rules as
+    //     the graph sweep: after the commit, best-effort, a leftover is
+    //     unreferenced noise the next save removes again.
+    for (const auto &spec : kSectionParts) {
+        if (declared_sections.count(spec.key) != 0)
+            continue;
+        const fs::path stale = parts_dir / (std::string(spec.key) + ".json");
+        std::error_code remove_error;
+        fs::remove(stale, remove_error);
+        if (remove_error)
+            LOG_WARN("Could not remove stale section part %s: %s", stale.string().c_str(),
+                     remove_error.message().c_str());
     }
 
     // 6. Save As: release the load source's parts under the strict

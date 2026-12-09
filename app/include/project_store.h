@@ -61,17 +61,24 @@ class ProjectStore {
 
 // The v3 container store. Layout: the manifest at |path| carries format,
 // integer version 3 (older builds refuse it through their existing version
-// gate), project_id, the file stem, the document part's file + sha256, and —
-// when the collection has records — graphs: [{id, name, file, sha256}] in
-// record order plus active_graph by id; "<path>.parts/" holds ownership.json
-// (the project_id echo), document.json (the app-level sections), graphs/
-// (one part per record, named by its stable id), and journal.json only while
-// a save is in flight. write() splits the root into those parts and skips
-// any whose bytes on disk already match; read() validates the graph index
-// and reassembles the exact toJson() shape (a manifest without graphs is a
-// pre-split container and loads its document as-is). The manifest rename is
-// the commit point; every read failure is logged with the offending part or
-// entry named.
+// gate), project_id, the file stem, the document part's file + sha256,
+// receiver_requirements/rf_budget part entries while those sections are
+// non-empty (empty sections are omitted), and — when the collection has
+// records — graphs: [{id, name, file, sha256}] in record order plus
+// active_graph by id; "<path>.parts/" holds ownership.json (the project_id
+// echo), document.json (the remaining app-level sections),
+// receiver_requirements.json and rf_budget.json (envelope parts: header
+// format/version/id with the section verbatim under "payload" — never
+// flattened, both sections carry their own "format" key), graphs/ (one part
+// per record, named by its stable id), and journal.json only while a save is
+// in flight. write() splits the root into those parts and skips any whose
+// bytes on disk already match; read() validates the graph index, merges the
+// declared section envelopes back in, and reassembles the exact toJson()
+// shape (a manifest without graphs is a pre-split container and loads its
+// document as-is; a manifest without a section entry keeps that section in
+// document.json — the pre-follow-up-6 layout — and the next save splits it
+// out). The manifest rename is the commit point; every read failure is
+// logged with the offending part or entry named.
 class ContainerProjectStore : public ProjectStore {
   public:
     bool write(const std::string &path, nlohmann::json root) override;

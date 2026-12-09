@@ -205,8 +205,9 @@ class ProjectSerializer {
         std::function<void(const std::filesystem::path &)> beforeFailureCleanup;
         // Container (v3) per-file faults: called with the file's id before
         // each container-internal write — "ownership", "journal", a manifest
-        // part id ("document"), or a graph part id ("graph:<id>") — and true
-        // fails that write. The manifest itself stays on failWrite/failRename
+        // part id ("document"), a section part id ("receiver_requirements",
+        // "rf_budget"), or a graph part id ("graph:<id>") — and true fails
+        // that write. The manifest itself stays on failWrite/failRename
         // above, so the single-file temp discipline keeps one seam for the
         // target file.
         std::function<bool(const std::string &file_id)> failContainerWrite;
