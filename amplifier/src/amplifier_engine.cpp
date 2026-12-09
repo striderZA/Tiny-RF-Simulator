@@ -373,8 +373,8 @@ void AmplifierEngine::update(double dt) {
             return;
         }
 
-        // Amplify input noise by |S21|^2 and add the device noise per bin, each bin scaled
-        // by its own gain. A grid-wide mean would let clamped and negative bins dominate.
+        // A loaded S-parameter network is passive: its noise factor is 1/|S21|^2 for loss,
+        // implemented by adding kT(1-G) per bin. Ideal amplifier NF remains a separate mode.
         out.noise_W.assign(N, 0.0);
         out.noise_added_W.assign(N, 0.0);
         for (size_t i = 0; i < N; ++i) {
@@ -383,8 +383,7 @@ void AmplifierEngine::update(double dt) {
             double nin =
                 (in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0);
             out.noise_W[i] = gain_linear * nin;
-            double added_density = addedNoiseDensity_W_per_Hz(m_nf_dB, gain_linear);
-            out.noise_added_W[i] = added_density <= 0.0 ? 0.0 : added_density;
+            out.noise_added_W[i] = k * T * std::max(0.0, 1.0 - gain_linear);
         }
 
         out.noise_total_W.resize(N);
@@ -515,7 +514,7 @@ void AmplifierEngine::deserialize(const nlohmann::json &j) {
 
 std::string AmplifierEngine::hoverSummary() const {
     if (m_sparam_mode && m_sparam_data.loaded()) {
-        return "S-Param Amp | NF: " + std::to_string(m_nf_dB) + " dB" +
+        return std::string("S-Param Amp | NF follows insertion loss") +
                (m_nonlinear.enabled() ? " | NL On" : "");
     }
     return "Gain: " + std::to_string(m_gain_dB) + " dB | NF: " + std::to_string(m_nf_dB) + " dB";

@@ -128,37 +128,39 @@ TEST_CASE("Amplifier S-param flags out-of-band tones and sweep points", "[amp][s
     CHECK(out.out_of_band[2]);
 }
 
-TEST_CASE("Amplifier S-param adds noise figure correctly", "[amp][sparam][nf]") {
+TEST_CASE("Amplifier S-param noise figure follows insertion loss per frequency",
+          "[amp][sparam][nf]") {
+    const auto path = test_temp_paths::kProcessTempRoot.root() / "passive-sparam-nf.s2p";
+    {
+        std::ofstream file(path);
+        REQUIRE(file.good());
+        file << "# Hz S RI R 50\n"
+                "1e9 0 0 1 0 0 0 0 0\n"
+                "2e9 0 0 0.5 0 0 0 0 0\n"
+                "3e9 0 0 0.25 0 0 0 0 0\n";
+    }
+
     NodeGraphEngine graph;
     AmplifierEngine amp(0, graph);
-    amp.setSParamFilepath(s2p_path());
+    amp.setSParamFilepath(path.string());
+    amp.setNF_dB(10.0); // Ideal-mode NF must not override passive S-parameter noise.
     REQUIRE(amp.sparamLoaded());
 
-    SignalGeneratorEngine gen(1, graph);
-    gen.update(0.0);
-    amp.node().inputs[0] = &gen.node().outputs[0];
+    Spectrum input;
+    input.frequencies = {1e9, 2e9, 3e9};
+    input.noise_total_W.assign(3, 1.3806e-23 * 290.0);
+    amp.node().inputs[0] = &input;
     amp.update(0.0);
 
-    // NF = 0: noise_added_W should be zero
-    amp.setNF_dB(0.0);
-    amp.update(0.0);
-    const auto &out0 = amp.node().outputs[0];
-    REQUIRE(!out0.noise_added_W.empty());
-    for (double n : out0.noise_added_W)
-        REQUIRE(n == Approx(0.0).margin(1e-30));
-
-    // NF = 3 dB: noise_added_W should be positive
-    amp.setNF_dB(3.0);
-    amp.update(0.0);
-    const auto &out3 = amp.node().outputs[0];
-    bool any_positive = false;
-    for (double n : out3.noise_added_W) {
-        if (n > 0.0) {
-            any_positive = true;
-            break;
-        }
+    const auto &out = amp.node().outputs[0];
+    REQUIRE(out.noise_total_W.size() == input.frequencies.size());
+    for (size_t i = 0; i < input.frequencies.size(); ++i) {
+        const double gain = std::norm(amp.sparamData().interpolate(input.frequencies[i], 2));
+        const double expected_nf_dB = -10.0 * std::log10(gain);
+        const double noise_factor = out.noise_total_W[i] / (gain * input.noise_total_W[i]);
+        CHECK(10.0 * std::log10(noise_factor) == Approx(expected_nf_dB).margin(1e-10));
+        CHECK(out.noise_added_W[i] == Approx(input.noise_total_W[i] * (1.0 - gain)).margin(1e-28));
     }
-    REQUIRE(any_positive);
 }
 
 TEST_CASE("Amplifier S-param nonlinear creates harmonics", "[amp][sparam][nonlinear]") {
@@ -241,10 +243,9 @@ TEST_CASE("Amplifier clamps OIP2 and OIP3 to >= -30 dBm", "[amp][nonlinear]") {
     REQUIRE(amp.oip3_dBm() == Approx(30.0));
 }
 
-TEST_CASE("Amplifier S-param NF added term follows per-bin |S21|^2 on a steep device",
-          "[amp][sparam][nf]") {
-    // Two-point steep device: S21 = +20 dB at 1 GHz, -20 dB at 10 GHz. The clamp holds
-    // -20 dB above 10 GHz, so a grid-wide mean would be dominated by the 1 GHz bin.
+TEST_CASE("Amplifier S-param uses per-bin passive noise over a wide sweep", "[amp][sparam][nf]") {
+    // Two-point steep device: S21 = +20 dB at 1 GHz, -20 dB at 10 GHz. The edge value is
+    // held above 10 GHz, so each bin must use its own S21 power gain, not a grid-wide mean.
     const auto path = test_temp_paths::kProcessTempRoot.root() / "steep_amp_nf.s2p";
     {
         std::ofstream f(path);
@@ -268,12 +269,9 @@ TEST_CASE("Amplifier S-param NF added term follows per-bin |S21|^2 on a steep de
 
     const auto &out = amp.node().outputs[0];
     REQUIRE(out.noise_added_W.size() == in.frequencies.size());
-    const double kTe = k * calculateNoiseTemp(3.0);
     for (size_t i = 0; i < in.frequencies.size(); ++i) {
         const double gain = std::norm(amp.sparamData().interpolate(in.frequencies[i], 2));
-        const double expected_W_per_Hz = kTe * gain;
-        const double error_dB = 10.0 * std::log10(out.noise_added_W[i] / expected_W_per_Hz);
-        INFO("bin " << i << " at " << in.frequencies[i] << " Hz");
-        REQUIRE(std::abs(error_dB) <= 1.0);
+        const double expected_W_per_Hz = k * T * std::max(0.0, 1.0 - gain);
+        CHECK(out.noise_added_W[i] == Approx(expected_W_per_Hz).margin(1e-30));
     }
 }
