@@ -79,14 +79,25 @@ void AntennaWidget::draw(AntennaEngine &engine, bool rx_surface, bool &param_edi
                     rf_view_ui::formatDb(10.0 * std::log10(s_wm2), 2) + " dBW/m²)");
             }
         } else {
-            double received = std::numeric_limits<double>::quiet_NaN();
-            for (const auto &tone : engine.node().outputs[0].tones)
-                if (std::isfinite(tone.power_dBm) &&
-                    (!std::isfinite(received) || tone.power_dBm > received))
-                    received = tone.power_dBm;
-            m_drawn.readout_lines.push_back(
-                "EIRP input: " + rf_view_ui::formatDb(p_in, 2) +
-                " dBm | Received: " + rf_view_ui::formatDb(received, 2) + " dBm");
+            const double frequency_Hz = engine.strongestToneFrequency_Hz();
+            const double path_loss = engine.pathLoss_dB(frequency_Hz);
+            std::string path_loss_line = "Path loss: ";
+            if (std::isfinite(path_loss))
+                path_loss_line += rf_view_ui::formatDb(path_loss, 2) + " dB";
+            else
+                path_loss_line += "unavailable";
+            if (std::isfinite(frequency_Hz)) {
+                char frequency[32];
+                std::snprintf(frequency, sizeof(frequency), " at %.3g MHz", frequency_Hz / 1e6);
+                path_loss_line += frequency;
+            }
+            m_drawn.readout_lines.push_back(path_loss_line);
+            const double received = engine.outputTonePower_dBm(frequency_Hz);
+            const std::string received_text =
+                std::isfinite(received) ? rf_view_ui::formatDb(received, 2) : "--";
+            m_drawn.readout_lines.push_back("EIRP input: " + rf_view_ui::formatDb(p_in, 2) +
+                                            " dBm | Received at input peak: " + received_text +
+                                            " dBm");
         }
         for (const std::string &readout : m_drawn.readout_lines)
             ImGui::TextDisabled("%s", readout.c_str());

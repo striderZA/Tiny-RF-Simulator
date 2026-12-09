@@ -59,6 +59,16 @@ void feedTone(AntennaEngine &antenna, double tone_power_dBm) {
     antenna.update(0.0);
 }
 
+void feedReorderedTones(AntennaEngine &antenna) {
+    static Spectrum input;
+    input = Spectrum{};
+    input.frequencies = {100e6, 1e9};
+    input.noise_total_W.assign(2, 1e-18);
+    input.tones = {{100e6, -10.0, 0.0}, {1e9, -5.0, 0.0}};
+    antenna.node().inputs[0] = &input;
+    antenna.update(0.0);
+}
+
 using Catch::Matchers::ContainsSubstring;
 
 } // namespace
@@ -97,18 +107,20 @@ TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
     }
     SECTION("RX outputs received circuit-side power without radiated readouts") {
         REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
-        REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::ExplicitDb));
-        REQUIRE(antenna.setPathLoss_dB(3.0));
-        feedTone(antenna, 0.0);
+        REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::FreeSpace));
+        REQUIRE(antenna.setDistance_m(1.0));
+        feedReorderedTones(antenna);
         frame([&] { rx_widget.draw(antenna, edited); });
-        REQUIRE(rx_widget.lastDrawn().readout_lines.size() == 1);
+        REQUIRE(rx_widget.lastDrawn().readout_lines.size() == 2);
         CHECK_THAT(rx_widget.lastDrawn().readout_lines[0],
-                   ContainsSubstring("EIRP input: 0.00 dBm"));
-        CHECK_THAT(rx_widget.lastDrawn().readout_lines[0], ContainsSubstring("Received: 7.00 dBm"));
-        CHECK_THAT(rx_widget.lastDrawn().readout_lines[0], !ContainsSubstring("S_boresight"));
+                   ContainsSubstring("Path loss: 32.45 dB at 1e+03 MHz"));
+        CHECK_THAT(rx_widget.lastDrawn().readout_lines[1],
+                   ContainsSubstring("EIRP input: -5.00 dBm"));
+        CHECK_THAT(rx_widget.lastDrawn().readout_lines[1],
+                   ContainsSubstring("Received at input peak: -27.45 dBm"));
+        CHECK_THAT(rx_widget.lastDrawn().readout_lines[1], !ContainsSubstring("S_boresight"));
     }
 }
-
 TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
                  "the inspector antenna drawer delegates to the dedicated widget",
                  "[antenna][ui]") {
