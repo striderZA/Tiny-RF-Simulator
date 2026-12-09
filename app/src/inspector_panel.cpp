@@ -238,8 +238,6 @@ void InspectorPanel::drawPartPicker(const IComponentEngine &engine) {
             const bool is_current =
                 definition->part_number == current && definition->type == engine.type_name();
             std::string label = definition->part_number;
-            if (!definition->description.empty())
-                label += "  " + definition->description;
             if (ImGui::Selectable(label.c_str(), is_current) && !is_current) {
                 m_pending_part = definition;
                 m_pending_part_node = node_id;
