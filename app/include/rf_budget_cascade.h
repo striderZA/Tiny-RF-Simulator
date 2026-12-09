@@ -38,9 +38,8 @@ struct RfBudgetStageResult {
     RfBudgetSeries nf_dB;
     RfBudgetSeries oip3_dBm;
     RfBudgetSeries oip2_dBm;
-    // An antenna stage's output level IS its EIRP (isotropic-equivalent radiated power, like
-    // the engine's output tones). Non-antenna stages read NaN with reason 0. EIRP is defined
-    // only where the wave is radiated: downstream gain does not change it.
+    // TX antenna output level is EIRP. RX antenna output level is circuit-side received power,
+    // so only TX sets this flag or populates eirp_dBm.
     bool is_antenna = false;
     RfBudgetSeries eirp_dBm;
     RfBudgetSeries cumulative_gain_dB;

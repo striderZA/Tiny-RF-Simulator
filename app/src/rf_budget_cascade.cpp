@@ -237,16 +237,14 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
             level = *input_level_dBm + cumulative_gain;
         }
 
-        // EIRP: an antenna stage's output level IS its EIRP (the engine's output tones are
-        // isotropic-equivalent radiated power). Downstream gain does not radiate, so EIRP is
-        // reported only at the antenna stage itself, following the level.
+        // Only a TX antenna radiates the stage output. RX antenna levels remain ordinary
+        // circuit-side received power and are never reported as EIRP.
         double eirp = kNaN;
         std::uint16_t eirp_reason = 0;
         if (out.is_antenna) {
             eirp = level;
             eirp_reason = level_reason;
         }
-
         // This stage's share of the path noise is filled after the whole path is known: its
         // denominator is the finished total, not the running cumulative NF.
         const double share = kNaN;
