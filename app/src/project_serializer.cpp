@@ -2264,6 +2264,20 @@ bool writeContainerFile(const fs::path &dir, const std::string &name, const std:
     return true;
 }
 
+// True when |target| must be written: it is absent, unreadable, or holds
+// different bytes than |bytes|. The compare is against the file on disk —
+// never the manifest digest — so a save skips only genuinely unchanged
+// parts and repairs a part edited behind the app's back (TRS-99 follow-up
+// 5: a one-field edit rewrites one small file, nothing else).
+bool partNeedsWrite(const fs::path &target, const std::string &bytes) {
+    std::ifstream in(target, std::ios::binary);
+    if (!in)
+        return true;
+    const std::string existing((std::istreambuf_iterator<char>(in)),
+                               std::istreambuf_iterator<char>());
+    return existing != bytes;
+}
+
 // Releases a Save As source's parts directory when — and only when — it is
 // provably this project's: matching ownership, no journal (an interrupted
 // save keeps its evidence), and a manifest that either does not exist (an
@@ -2611,9 +2625,14 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         return fail_save();
     if (!writeContainerFile(parts_dir, kJournalFileName, "journal", journal_bytes, created_journal))
         return fail_save();
-    if (!writeContainerFile(parts_dir, kDocumentFileName, kDocumentPartId, document_bytes,
-                            created_document))
-        return fail_save();
+    // Parts whose bytes already match on disk are skipped: a rename or a
+    // switch then rewrites only the manifest, and an unchanged re-save
+    // writes no part at all.
+    if (partNeedsWrite(parts_dir / kDocumentFileName, document_bytes)) {
+        if (!writeContainerFile(parts_dir, kDocumentFileName, kDocumentPartId, document_bytes,
+                                created_document))
+            return fail_save();
+    }
     if (!graph_parts.empty()) {
         const fs::path graphs_dir = parts_dir / kGraphsDirName;
         if (!fs::is_directory(graphs_dir, ec)) {
@@ -2626,6 +2645,8 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             created_graphs_dir = true;
         }
         for (const GraphPart &part : graph_parts) {
+            if (!partNeedsWrite(graphs_dir / (part.id + ".json"), part.bytes))
+                continue;
             bool created_part = false;
             if (!writeContainerFile(graphs_dir, part.id + ".json",
                                     std::string(kGraphPartIdPrefix) + part.id, part.bytes,
@@ -2664,7 +2685,35 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
                       ec.message().c_str());
     }
 
-    // 5. Save As: release the load source's parts under the strict
+    // 5. Committed: drop graph parts the manifest no longer declares — a
+    //    deleted record's file, or everything when this save wrote no graph
+    //    index at all. Only after the commit, so the previous manifest can
+    //    never reference a file this removal took. Best-effort: a leftover
+    //    is unreferenced noise the next save removes again.
+    {
+        std::error_code dir_error;
+        const fs::path graphs_dir = parts_dir / kGraphsDirName;
+        if (fs::is_directory(graphs_dir, dir_error)) {
+            std::set<std::string> declared;
+            for (const GraphPart &part : graph_parts)
+                declared.insert(part.id + ".json");
+            for (const auto &entry : fs::directory_iterator(graphs_dir, dir_error)) {
+                std::error_code entry_error;
+                if (!entry.is_regular_file(entry_error) || entry_error)
+                    continue;
+                const std::string name = entry.path().filename().string();
+                if (declared.count(name) != 0)
+                    continue;
+                std::error_code remove_error;
+                fs::remove(entry.path(), remove_error);
+                if (remove_error)
+                    LOG_WARN("Could not remove stale graph part %s: %s",
+                             entry.path().string().c_str(), remove_error.message().c_str());
+            }
+        }
+    }
+
+    // 6. Save As: release the load source's parts under the strict
     //    ownership rules in releasePreviousParts(). Only a restored (loaded)
     //    path is tracked: a save-chain keeps every earlier target loadable
     //    (the recent-files contract), and releasing consumes the source —
