@@ -9,19 +9,36 @@
 
 namespace {
 
-// Short badge shown in the row label for a definition's source root.
+// Single-letter scope marker shown in the row label for a definition's
+// source root. Built-in parts carry no marker; they are the default.
 const char *sourceBadge(DefinitionSource source) {
     switch (source) {
     case DefinitionSource::BuiltIn:
-        return "[Built-in]";
-    case DefinitionSource::Project:
-        return "[Project]";
+        return "";
     case DefinitionSource::Global:
-        return "[Global]";
+        return "[G]";
     case DefinitionSource::Team:
-        return "[Team]";
+        return "[T]";
+    case DefinitionSource::Project:
+        return "[P]";
     }
     return "[?]";
+}
+
+// Full source word for the tooltip's Source line, where the single-letter
+// scope marker alone would be cryptic.
+const char *sourceName(DefinitionSource source) {
+    switch (source) {
+    case DefinitionSource::BuiltIn:
+        return "Built-in";
+    case DefinitionSource::Global:
+        return "Global";
+    case DefinitionSource::Team:
+        return "Team";
+    case DefinitionSource::Project:
+        return "Project";
+    }
+    return "Unknown";
 }
 
 // A part is user-owned when its root is writable: Edit and Delete exist only
@@ -98,17 +115,18 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                             if (!def->data_files.empty()) {
                                 item_label += "[DATA] ";
                             }
-                            item_label += sourceBadge(def->source);
-                            item_label += ' ';
+                            const char *badge = sourceBadge(def->source);
+                            if (badge[0] != '\0') {
+                                item_label += badge;
+                                item_label += ' ';
+                            }
                             if (def->shadowed) {
                                 item_label += "[DUP] ";
                             }
                             item_label += def->part_number;
-                            if (!def->description.empty())
-                                item_label += "  " + def->description;
                             // "###" anchors the selectable's ID to the stable
                             // source path, so the label-prefix badges ([!],
-                            // [DATA], source badge, [DUP]) never change which
+                            // scope marker, [DUP]) never change which
                             // item the test engine addresses.
                             item_label += "###" + def->source_path;
                             if (ImGui::Selectable(item_label.c_str(), false,
@@ -121,6 +139,8 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                                 if (!def->manufacturer.empty())
                                     tooltip += "Manufacturer: " + def->manufacturer + "\n";
                                 tooltip += "Type: " + def->type + "\n";
+                                if (!def->description.empty())
+                                    tooltip += "Description: " + def->description + "\n";
                                 if (!def->notes.empty())
                                     tooltip += "Notes: " + def->notes + "\n";
                                 // List data files if present
@@ -144,7 +164,7 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                                     tooltip += "Shadowed by an identical part from a "
                                                "higher-precedence root.\n";
                                 tooltip += "Source: ";
-                                tooltip += sourceBadge(def->source);
+                                tooltip += sourceName(def->source);
                                 tooltip += " - " + def->source_path + "\n";
                                 ImGui::SetTooltip("%s", tooltip.c_str());
                             }

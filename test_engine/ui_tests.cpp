@@ -3837,7 +3837,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->SetRef("Properties");
         IM_CHECK(ctx->ItemExists("Part"));
         const ImVec2 old_position = s_app->testGraphWidget().editorPositionForSave(old_node);
-        InspectorHelper::selectComboItem(ctx, "Part", "UI-SWAP-B  Swap target");
+        InspectorHelper::selectComboItem(ctx, "Part", "UI-SWAP-B");
         ctx->Yield(4);
 
         // The successor keeps the component id, carries the new part and its own parameters, and
