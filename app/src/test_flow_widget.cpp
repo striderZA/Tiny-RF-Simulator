@@ -1,6 +1,7 @@
 #include "test_flow_widget.h"
 
 #include "component_interface.h"
+#include "component_params.h"
 #include "component_registry.h"
 #include "flow_author.h"
 #include "flow_boundary.h"
@@ -13,6 +14,7 @@
 #include "node_graph_engine.h"
 #include "signal_node.h"
 #include "ui_theme.h"
+#include "ui_tokens.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -21,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <nlohmann/json.hpp>
@@ -1149,7 +1152,8 @@ TestFlowWidget::FlowPreview TestFlowWidget::preview() const {
 
 void TestFlowWidget::draw(const char *title, bool *open, const std::function<void()> &open_dialog,
                           const std::function<void()> &export_dialog,
-                          const std::function<void()> &save_dialog) {
+                          const std::function<void()> &save_dialog,
+                          const std::string &portability_note) {
     if (open && !*open)
         return;
     if (!ImGui::Begin(title, open)) {
@@ -1163,6 +1167,9 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                                              : "No flow selected.");
     else
         ImGui::TextWrapped("Flow: %s", m_selected_path.c_str());
+    if (!portability_note.empty())
+        ImGui::TextColored(ImColor(ui_tokens::imU32FromRgb(ui_tokens::kStatusWarn)), "%s",
+                           portability_note.c_str());
     if (!m_status.empty())
         ImGui::TextWrapped("%s", m_status.c_str());
 
@@ -1918,4 +1925,14 @@ void TestFlowWidget::resetAfterCircuitReload() {
     // purpose: preview() revalidates them against the new circuit every frame, so
     // an id or port the replacement circuit no longer has keeps Run disabled
     // without discarding the user's work.
+}
+
+std::string flowPortabilityNote(const std::string &project_path, const std::string &flow_path) {
+    if (project_path.empty() || flow_path.empty())
+        return {};
+    if (pathWithinRoot(std::filesystem::path(project_path).parent_path(),
+                       std::filesystem::path(flow_path)))
+        return {};
+    return "The flow file is outside the project folder: " + flow_path +
+           " — the project is not relocatable as a unit.";
 }

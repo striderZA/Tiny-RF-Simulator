@@ -95,6 +95,7 @@ A Monte Carlo result also shows **Yield** (rows whose checks all passed) and a s
 - **Save Flow...** writes the flow as JSON (`JSON flow (*.json)`), then loads the saved file straight back so the panel and the file agree. A flow needs at least one measurement before it can be saved.
 - **Open Flow...** loads a saved flow. Loading a file discards in-tool edits; the status line says so.
 - **Reload** re-reads the selected file, so a hand edit outside the app is picked up without reopening the dialog.
+- The selected flow is saved with the project and restored when the project reopens. The project stores a reference to the flow file, not a copy: a file inside the project's folder is kept by its relative path, a file outside by an absolute path, and the panel then shows an amber note that the project is not relocatable as a unit. If the file has moved or cannot be parsed when the project reopens, the selection still comes back and the status line says why the flow could not be loaded.
 
 A flow file is plain JSON:
 

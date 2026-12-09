@@ -9,6 +9,7 @@
 //
 // Built in the test_project group, not the main `tests` binary; these cases
 // must actually run on every CI platform.
+#include "amplifier_engine.h"
 #include "app.h"
 #include "imgui.h"
 #include "imnodes.h"
@@ -18,6 +19,7 @@
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 #include "sha256.h"
+#include "signal_generator_engine.h"
 #include "test_temp_paths.h"
 #include <catch2/catch_test_macros.hpp>
 #include <cctype>
@@ -84,6 +86,27 @@ nlohmann::json readJson(const fs::path &path) {
 
 void writeJson(const fs::path &path, const nlohmann::json &j) { writeText(path, j.dump(2)); }
 
+// A structurally valid flow over the default circuit's generator and
+// amplifier — the selection the flow-reference tests persist. Component
+// values are engine ids (never graph node ids), as every flow file stores.
+std::string containerFlowJson(const RfSimulatorApp &app) {
+    const auto generators = app.testComponents().byType<SignalGeneratorEngine>();
+    const auto amplifiers = app.testComponents().byType<AmplifierEngine>();
+    REQUIRE_FALSE(generators.empty());
+    REQUIRE_FALSE(amplifiers.empty());
+    const nlohmann::json flow = {
+        {"version", 1},
+        {"name", "container flow"},
+        {"conditions", nlohmann::json::array(
+                           {nlohmann::json{{"component", generators.front()->id()},
+                                           {"path", "tones[0].power_dBm"},
+                                           {"values", nlohmann::json::array({-30.0, -20.0})}}})},
+        {"measure",
+         nlohmann::json::array({nlohmann::json{
+             {"component", amplifiers.front()->id()}, {"port", 0}, {"metric", "power_dBm"}}})}};
+    return flow.dump(2);
+}
+
 bool hasErrorLog(const std::string &needle) {
     for (const LogEntry &entry : LoggerCore::instance().entries())
         if (entry.level == Level::Error && entry.message.find(needle) != std::string::npos)
@@ -124,7 +147,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     CHECK(manifest["format"] == "rf-simulator-project");
     REQUIRE(manifest.contains("version"));
     CHECK(manifest["version"].is_number_integer());
-    CHECK(manifest["version"].get<int>() == 4);
+    CHECK(manifest["version"].get<int>() == 5);
     REQUIRE(manifest.contains("project_id"));
     CHECK(manifest["project_id"].is_string());
     CHECK_FALSE(manifest["project_id"].get<std::string>().empty());
@@ -293,13 +316,14 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
 // Format and version gates: an unknown format or a container version this
 // build does not read refuses the file and leaves the live project, its
 // path, and its dirty state untouched (the fromJson version-gate rule). A
-// manifest is never readable as a document either: the integer version 4
+// manifest is never readable as a document either: the integer version 5
 // over kProjectVersion is exactly the gate pre-container builds refuse it
-// with. The ladder runs both ways: this build reads the version-3
-// containers earlier releases wrote, and every build whose format version
-// is below this file's refuses this file's version 4 at its own gate —
-// the published v0.34.5 (format version 3) therefore never loads a
-// post-follow-up-6 container and can never drop its section entries.
+// with. The ladder runs both ways: this build reads the version-3 and
+// version-4 containers earlier releases wrote, and every build whose format
+// version is below this file's refuses this file's version 5 at its own
+// gate — the published v0.34.5 (format version 3) therefore never loads a
+// post-follow-up-6 container and can never drop its section entries, and a
+// pre-flows build (format version 4) never loads one without its flows.
 // ---------------------------------------------------------------------------
 TEST_CASE_METHOD(ImGuiFixture_test_project_container,
                  "container format and version refusals keep the live project",
@@ -326,13 +350,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         check_refused("unknown.rfsim", R"({"format":"rf-simulator-thing","version":4})");
     }
     SECTION("newer container version") {
-        check_refused("newer.rfsim", R"({"format":"rf-simulator-project","version":5})");
+        check_refused("newer.rfsim", R"({"format":"rf-simulator-project","version":6})");
     }
     SECTION("absent container version") {
         check_refused("no_version.rfsim", R"({"format":"rf-simulator-project"})");
     }
     SECTION("non-integer container version") {
-        check_refused("string_version.rfsim", R"({"format":"rf-simulator-project","version":"4"})");
+        check_refused("string_version.rfsim", R"({"format":"rf-simulator-project","version":"5"})");
     }
     SECTION("a version-3 container from an older build loads") {
         // The published v0.34.5 writes format version 3 (sections inside
@@ -346,15 +370,30 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         CHECK(app.m_current_project_path == good.string());
         CHECK_FALSE(app.isDirty());
     }
+    SECTION("a version-4 container from a pre-flows build loads with no flow reference") {
+        // Follow-up 4's format (sections split, no flows): this build reads
+        // it through the same ladder, and its absent flows leave no
+        // selection behind.
+        auto manifest = readJson(good);
+        manifest["version"] = 4;
+        writeJson(good, manifest);
+        REQUIRE(app.loadProject(good.string()));
+        CHECK(app.componentCount() == components);
+        CHECK(app.m_current_project_path == good.string());
+        CHECK_FALSE(app.isDirty());
+        ContainerProjectStore store;
+        REQUIRE(store.read(good.string()));
+        CHECK_FALSE(store.flowReference().has_value());
+    }
     SECTION("the manifest is refused by the document version gate") {
-        // Older builds refuse a v4 file through fromJson()'s version gate
+        // Older builds refuse a v5 file through fromJson()'s version gate
         // (kProjectVersion is the document version, 2) before restoring
         // anything; this build must never read a manifest as a document
         // either — a manifest without the gate would load as an empty
         // project instead of refusing.
         const auto manifest = readJson(good);
         REQUIRE(manifest["version"].is_number_integer());
-        REQUIRE(manifest["version"].get<int>() == 4);
+        REQUIRE(manifest["version"].get<int>() == 5);
         CHECK_FALSE(app.testProjectSerializer().fromJson(manifest, {std::nullopt, false}, "gate"));
         CHECK(app.componentCount() == components);
         CHECK_FALSE(app.testProjectSerializer().lastLoadReset());
@@ -460,7 +499,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         const std::string graph_id = manifest["graphs"][0]["id"].get<std::string>();
         writeJson(parts / "journal.json",
                   {{"format", "rf-simulator-journal"},
-                   {"version", 4},
+                   {"version", 5},
                    {"project_id", manifest["project_id"]},
                    {"parts", nlohmann::json::array({"document", "graph:" + graph_id})}});
         check_fail_closed({"Torn save detected", "in flight: document, graph:"});
@@ -671,7 +710,7 @@ ReceiverRequirementsSet containerTestRequirements() {
 // document.json and the manifest entry disappears, and the manifest drops
 // to format version 3 — a container shaped exactly as the published
 // v0.34.5 writes it, which read() must still load (and the next save must
-// upgrade back to version 4 with the sections split out).
+// upgrade back to the current version with the sections split out).
 void mergeSectionIntoDocument(const fs::path &target, const std::string &key) {
     const fs::path parts = fs::path(target.string() + ".parts");
     auto manifest = readJson(target);
@@ -881,7 +920,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         std::error_code ec;
         fs::create_directories(parts, ec);
         writeJson(parts / "ownership.json",
-                  {{"format", "rf-simulator-parts"}, {"version", 4}, {"project_id", id}});
+                  {{"format", "rf-simulator-parts"}, {"version", 5}, {"project_id", id}});
         return parts;
     };
 
@@ -909,7 +948,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         REQUIRE(app.loadProject(a.string()));
         writeJson(a_parts / "ownership.json",
                   {{"format", "rf-simulator-parts"},
-                   {"version", 4},
+                   {"version", 5},
                    {"project_id", "00000000-0000-4000-8000-000000000000"}});
         const auto c = tree.file("c.rfsim");
         REQUIRE(app.saveProject(c.string()));
@@ -1015,7 +1054,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         // A structurally broken container resets the project (and identity).
         const auto broken = tree.file("broken.rfsim");
         writeJson(broken, {{"format", "rf-simulator-project"},
-                           {"version", 4},
+                           {"version", 5},
                            {"project_id", "00000000-0000-4000-8000-000000000002"}});
         REQUIRE_FALSE(app.loadProject(broken.string()));
         REQUIRE(app.m_current_project_path.empty());
@@ -1609,7 +1648,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     // and the format version steps up to this build's.
     REQUIRE(app.saveProject(target.string()));
     const auto manifest = readJson(target);
-    CHECK(manifest["version"].get<int>() == 4);
+    CHECK(manifest["version"].get<int>() == 5);
     REQUIRE(manifest.contains("graphs"));
     REQUIRE(manifest["graphs"].size() == 2);
     CHECK(manifest["graphs"][0]["id"] == minted0);
@@ -1668,4 +1707,301 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     RfSimulatorApp reloaded;
     REQUIRE(reloaded.loadProject(target.string()));
     CHECK(reloaded.componentCount() == saved_components);
+}
+
+// ---------------------------------------------------------------------------
+// Test-flow references (TRS-99 follow-up 7): the manifest's flows[] entry
+// records the Test Flow panel's selection — a plain .json file that stays
+// where the user saved it (never a part, never copied into the sidecar or
+// rf_data). Inside the project folder the path stores relative with POSIX
+// separators; outside it stores absolute with non_portable. read() resolves
+// the entry back to an absolute path, and a malformed entry fails the load
+// closed with the entry named.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "container: an in-project flow selection stores a relative path and restores",
+                 "[container][project][flows]") {
+    TempTree_test_project_container tree("flows_in");
+    const auto target = tree.file("p.rfsim");
+    const auto flow_dir = tree.file("flows");
+    std::error_code ec;
+    fs::create_directories(flow_dir, ec);
+    REQUIRE_FALSE(ec);
+    const auto flow = flow_dir / "sweep.json";
+
+    RfSimulatorApp app;
+    writeText(flow, containerFlowJson(app));
+    const std::string flow_bytes = readText(flow);
+    const nlohmann::json root = app.testProjectSerializer().toJson({std::nullopt, false});
+    ContainerProjectStore store;
+    store.setFlowReference(flow.string());
+    REQUIRE(store.write(target.string(), root));
+
+    // The manifest references the flow by its project-relative path.
+    const auto manifest = readJson(target);
+    REQUIRE(manifest.contains("flows"));
+    REQUIRE(manifest["flows"].is_array());
+    REQUIRE(manifest["flows"].size() == 1);
+    CHECK(manifest["flows"][0]["file"].get<std::string>() == "flows/sweep.json");
+    CHECK_FALSE(manifest["flows"][0].contains("non_portable"));
+
+    // The flow file stays a plain .json where it was: byte-identical and
+    // never copied into the sidecar.
+    CHECK(readText(flow) == flow_bytes);
+    CHECK_FALSE(fs::exists(tree.file("p.rfsim.parts/sweep.json")));
+    CHECK_FALSE(fs::exists(tree.file("p.rfsim.parts/flows")));
+
+    // read() resolves the relative entry back to the absolute path.
+    REQUIRE(store.read(target.string()));
+    REQUIRE(store.flowReference().has_value());
+    CHECK(fs::equivalent(fs::path(store.flowReference()->path), flow));
+    CHECK_FALSE(store.flowReference()->non_portable);
+}
+
+TEST_CASE_METHOD(
+    ImGuiFixture_test_project_container,
+    "container: an outside-project flow stores absolute with non_portable and restores",
+    "[container][project][flows]") {
+    TempTree_test_project_container tree("flows_out");
+    TempTree_test_project_container flow_tree("flows_out_file");
+    const auto target = tree.file("p.rfsim");
+    const auto flow = flow_tree.file("sweep.json");
+
+    RfSimulatorApp app;
+    writeText(flow, containerFlowJson(app));
+    const std::string flow_bytes = readText(flow);
+    const nlohmann::json root = app.testProjectSerializer().toJson({std::nullopt, false});
+    ContainerProjectStore store;
+    store.setFlowReference(flow.string());
+    REQUIRE(store.write(target.string(), root));
+
+    const auto manifest = readJson(target);
+    REQUIRE(manifest.contains("flows"));
+    REQUIRE(manifest["flows"].is_array());
+    REQUIRE(manifest["flows"].size() == 1);
+    const std::string stored = manifest["flows"][0]["file"].get<std::string>();
+    CHECK(fs::path(stored).is_absolute());
+    CHECK(fs::equivalent(fs::path(stored), flow));
+    REQUIRE(manifest["flows"][0].contains("non_portable"));
+    CHECK(manifest["flows"][0]["non_portable"] == true);
+
+    // Outside the project folder the file is referenced, never packaged:
+    // not copied into the sidecar or rf_data, bytes unchanged.
+    CHECK(readText(flow) == flow_bytes);
+    CHECK_FALSE(fs::exists(tree.file("p.rfsim.parts/sweep.json")));
+    CHECK_FALSE(fs::exists(tree.file("rf_data")));
+
+    REQUIRE(store.read(target.string()));
+    REQUIRE(store.flowReference().has_value());
+    CHECK(fs::equivalent(fs::path(store.flowReference()->path), flow));
+    CHECK(store.flowReference()->non_portable);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "container: a save with no flow selection writes no flows entry",
+                 "[container][project][flows]") {
+    TempTree_test_project_container tree("flows_none");
+    const auto target = tree.file("p.rfsim");
+
+    RfSimulatorApp app;
+    REQUIRE(app.saveProject(target.string()));
+    CHECK_FALSE(readJson(target).contains("flows"));
+
+    ContainerProjectStore store;
+    REQUIRE(store.read(target.string()));
+    CHECK_FALSE(store.flowReference().has_value());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "container: Save As re-derives the stored flow form against the new folder",
+                 "[container][project][flows]") {
+    TempTree_test_project_container tree("flows_rekey");
+    const auto dir1 = tree.file("one");
+    const auto dir2 = tree.file("two");
+    std::error_code ec;
+    fs::create_directories(dir1, ec);
+    REQUIRE_FALSE(ec);
+    fs::create_directories(dir2, ec);
+    REQUIRE_FALSE(ec);
+    const auto flow1 = dir1 / "sweep.json"; // inside folder one
+    const auto flow2 = dir2 / "sweep.json"; // inside folder two
+
+    RfSimulatorApp app;
+    writeText(flow1, containerFlowJson(app));
+    writeText(flow2, containerFlowJson(app));
+    const nlohmann::json root = app.testProjectSerializer().toJson({std::nullopt, false});
+    ContainerProjectStore store;
+
+    // Saved beside its flow: relative, no flag.
+    store.setFlowReference(flow1.string());
+    REQUIRE(store.write((dir1 / "p.rfsim").string(), root));
+    {
+        const auto manifest = readJson(dir1 / "p.rfsim");
+        REQUIRE(manifest.contains("flows"));
+        CHECK(manifest["flows"][0]["file"].get<std::string>() == "sweep.json");
+        CHECK_FALSE(manifest["flows"][0].contains("non_portable"));
+    }
+
+    // Save As to folder two: the same flow now lies outside the project
+    // folder, so the entry flips to absolute + non_portable.
+    store.setFlowReference(flow1.string());
+    REQUIRE(store.write((dir2 / "p.rfsim").string(), root));
+    {
+        const auto manifest = readJson(dir2 / "p.rfsim");
+        REQUIRE(manifest.contains("flows"));
+        const std::string stored = manifest["flows"][0]["file"].get<std::string>();
+        CHECK(fs::path(stored).is_absolute());
+        CHECK(fs::equivalent(fs::path(stored), flow1));
+        REQUIRE(manifest["flows"][0].contains("non_portable"));
+        CHECK(manifest["flows"][0]["non_portable"] == true);
+    }
+
+    // A flow inside the new folder stores relative again.
+    store.setFlowReference(flow2.string());
+    REQUIRE(store.write((dir2 / "p.rfsim").string(), root));
+    {
+        const auto manifest = readJson(dir2 / "p.rfsim");
+        REQUIRE(manifest.contains("flows"));
+        CHECK(manifest["flows"][0]["file"].get<std::string>() == "sweep.json");
+        CHECK_FALSE(manifest["flows"][0].contains("non_portable"));
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "container: a malformed flows entry fails the load closed",
+                 "[container][project][flows][structural]") {
+    TempTree_test_project_container tree("flows_bad");
+    const auto target = tree.file("p.rfsim");
+    const auto flow_dir = tree.file("flows");
+    std::error_code ec;
+    fs::create_directories(flow_dir, ec);
+    REQUIRE_FALSE(ec);
+    const auto flow = flow_dir / "sweep.json";
+
+    RfSimulatorApp app;
+    writeText(flow, containerFlowJson(app));
+    const nlohmann::json root = app.testProjectSerializer().toJson({std::nullopt, false});
+    ContainerProjectStore writer;
+    writer.setFlowReference(flow.string());
+    REQUIRE(writer.write(target.string(), root));
+    REQUIRE(readJson(target).contains("flows"));
+
+    // Resetting fail-closed contract (issue #113): a structurally broken
+    // manifest resets the project and every diagnostic names the entry.
+    const auto check_fail_closed = [&](const std::vector<std::string> &needles) {
+        LoggerCore::instance().clear();
+        REQUIRE_FALSE(app.loadProject(target.string()));
+        CHECK(app.componentCount() == 0);
+        CHECK(app.m_current_project_path.empty());
+        CHECK(app.isDirty());
+        for (const std::string &needle : needles)
+            CHECK(hasErrorLog(needle));
+    };
+
+    const auto tamper = [&](const nlohmann::json &flows) {
+        auto manifest = readJson(target);
+        manifest["flows"] = flows;
+        writeJson(target, manifest);
+    };
+
+    SECTION("flows is not an array") {
+        tamper("not an array");
+        check_fail_closed({"'flows' must be an array"});
+    }
+    SECTION("a second entry is refused") {
+        auto manifest = readJson(target);
+        manifest["flows"].push_back(manifest["flows"][0]);
+        writeJson(target, manifest);
+        check_fail_closed({"'flows'", "at most one"});
+    }
+    SECTION("an entry that is not an object is refused") {
+        tamper(nlohmann::json::array({"flows/sweep.json"}));
+        check_fail_closed({"flows[0]"});
+    }
+    SECTION("an entry without a file is refused") {
+        tamper(nlohmann::json::array({nlohmann::json::object()}));
+        check_fail_closed({"flows[0]", "file"});
+    }
+    SECTION("a non-string file is refused") {
+        tamper(nlohmann::json::array({nlohmann::json{{"file", 42}}}));
+        check_fail_closed({"flows[0]"});
+    }
+    SECTION("an absolute path without the non_portable flag is refused") {
+        tamper(nlohmann::json::array({nlohmann::json{{"file", flow.string()}}}));
+        check_fail_closed({"absolute flow path must carry non_portable"});
+    }
+    SECTION("a relative path with the non_portable flag is refused") {
+        tamper(nlohmann::json::array(
+            {nlohmann::json{{"file", "flows/sweep.json"}, {"non_portable", true}}}));
+        check_fail_closed({"relative flow path must not carry non_portable"});
+    }
+    SECTION("a non-boolean non_portable flag is refused") {
+        tamper(nlohmann::json::array(
+            {nlohmann::json{{"file", "flows/sweep.json"}, {"non_portable", "yes"}}}));
+        check_fail_closed({"non_portable must be a boolean"});
+    }
+    SECTION("a relative path with parent traversal is refused") {
+        tamper(nlohmann::json::array({nlohmann::json{{"file", "../sweep.json"}}}));
+        check_fail_closed({"traversal"});
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The container owns every *.parts sidecar: Save As releases the source
+// sidecar with remove_all, so a flow file inside one would be destroyed
+// behind the manifest's back. write() refuses such a selection before
+// touching anything — flows are references, never parts.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "container: a flow file inside a sidecar directory is refused at save",
+                 "[container][project][flows]") {
+    TempTree_test_project_container tree("flows_sidecar");
+    const auto a = tree.file("a.rfsim");
+    const auto a_parts = tree.file("a.rfsim.parts");
+
+    RfSimulatorApp app;
+    REQUIRE(app.saveProject(a.string())); // creates the sidecar
+    REQUIRE(fs::is_directory(a_parts));
+    const std::string manifest_bytes = readText(a);
+
+    // A flow file the user (or a stray copy) put inside the sidecar.
+    const auto stray_flow = a_parts / "sweep.json";
+    writeText(stray_flow, containerFlowJson(app));
+    const std::string flow_bytes = readText(stray_flow);
+    REQUIRE(app.testTestFlowWidget().loadFlow(stray_flow.string()));
+
+    // Saving over the same project is refused before anything is written:
+    // issue #77 semantics (dirty state and path kept), the previous
+    // manifest byte-identical, the flow file untouched, the refusal logged.
+    LoggerCore::instance().clear();
+    app.testMakeDirty();
+    REQUIRE_FALSE(app.saveProject(a.string()));
+    CHECK(app.isDirty());
+    CHECK(app.m_current_project_path == a.string());
+    CHECK(readText(a) == manifest_bytes);
+    CHECK(readText(stray_flow) == flow_bytes);
+    CHECK(hasErrorLog("sidecar"));
+
+    // Save As is refused too: this is the releasePreviousParts() vector
+    // that would otherwise destroy the flow behind the new manifest's back.
+    const auto b = tree.file("b.rfsim");
+    REQUIRE_FALSE(app.saveProject(b.string()));
+    CHECK_FALSE(fs::exists(b));
+    CHECK(readText(stray_flow) == flow_bytes);
+
+    // The rule covers every sidecar, not just the target's own: another
+    // project's sidecar is released the same way on its own Save As.
+    TempTree_test_project_container other("flows_sidecar_other");
+    const auto d = other.file("d.rfsim");
+    {
+        RfSimulatorApp other_app;
+        REQUIRE(other_app.saveProject(d.string()));
+    }
+    const auto foreign_flow = other.file("d.rfsim.parts") / "sweep.json";
+    writeText(foreign_flow, containerFlowJson(app));
+    REQUIRE(app.testTestFlowWidget().loadFlow(foreign_flow.string()));
+    const auto e = tree.file("e.rfsim");
+    REQUIRE_FALSE(app.saveProject(e.string()));
+    CHECK_FALSE(fs::exists(e));
+    CHECK(fs::exists(foreign_flow));
 }
