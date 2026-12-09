@@ -48,7 +48,9 @@ struct Spectrum {
     // RF input and passed through to the output; noise_added_W holds density
     // the component generated itself. A source with no RF input (e.g. the
     // signal generator) must keep noise_W zero and report its thermal floor in
-    // noise_added_W. Consumers read noise_total_W (= noise_W + noise_added_W).
+    // noise_added_W. Consumers read noise_total_W. When signed noise terms
+    // nearly cancel, an engine may compute that equivalent total directly to
+    // retain precision instead of re-summing the two fields.
     std::vector<double> noise_W;       // input noise density (W/Hz)
     std::vector<double> noise_added_W; // added noise density (W/Hz)
     std::vector<double> noise_total_W; // total output noise density (W/Hz)

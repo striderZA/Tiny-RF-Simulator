@@ -3678,6 +3678,18 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         auto *amp = dynamic_cast<AmplifierEngine *>(s_app->testComponents().find(node));
         IM_CHECK(amp != nullptr);
         IM_CHECK_EQ(amp->nf_dB(), 3.5);
+
+        const std::string path =
+            "component_data/amplifiers/adm-3844psm/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p";
+        amp->setSParamFilepath(path);
+        IM_CHECK(amp->sparamLoaded());
+        ctx->Yield(2);
+        IM_CHECK(!ctx->ItemExists("NF (dB)"));
+
+        amp->setSParamMode(false);
+        ctx->Yield(2);
+        IM_CHECK(ctx->ItemExists("NF (dB)"));
+        IM_CHECK_EQ(amp->nf_dB(), 3.5);
     };
 
     // S21 Profile: a field edit commits only on deactivation, and the commit

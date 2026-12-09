@@ -409,9 +409,6 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
                    "Sets a gain-table point frequency."),
         stateField("points[].gain_dB", "Point Gain", "dB", FieldKind::Number,
                    "Sets the S21 gain in dB at a table point."),
-        bounded(stateField("nf_dB", "Noise Figure", "dB", FieldKind::Number,
-                           "Sets the minimum noise figure; passive loss remains the floor."),
-                0.0, 30.0),
     };
     s21.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
         return static_cast<IComponentEngine *>(&registry.add<S21ProfileEngine>(id, graph));
