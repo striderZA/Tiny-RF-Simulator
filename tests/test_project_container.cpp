@@ -1811,3 +1811,137 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     REQUIRE(store.read(target.string()));
     CHECK_FALSE(store.flowReference().has_value());
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "container: Save As re-derives the stored flow form against the new folder",
+                 "[container][project][flows]") {
+    TempTree_test_project_container tree("flows_rekey");
+    const auto dir1 = tree.file("one");
+    const auto dir2 = tree.file("two");
+    std::error_code ec;
+    fs::create_directories(dir1, ec);
+    REQUIRE_FALSE(ec);
+    fs::create_directories(dir2, ec);
+    REQUIRE_FALSE(ec);
+    const auto flow1 = dir1 / "sweep.json"; // inside folder one
+    const auto flow2 = dir2 / "sweep.json"; // inside folder two
+
+    RfSimulatorApp app;
+    writeText(flow1, containerFlowJson(app));
+    writeText(flow2, containerFlowJson(app));
+    const nlohmann::json root = app.testProjectSerializer().toJson({std::nullopt, false});
+    ContainerProjectStore store;
+
+    // Saved beside its flow: relative, no flag.
+    store.setFlowReference(flow1.string());
+    REQUIRE(store.write((dir1 / "p.rfsim").string(), root));
+    {
+        const auto manifest = readJson(dir1 / "p.rfsim");
+        REQUIRE(manifest.contains("flows"));
+        CHECK(manifest["flows"][0]["file"].get<std::string>() == "sweep.json");
+        CHECK_FALSE(manifest["flows"][0].contains("non_portable"));
+    }
+
+    // Save As to folder two: the same flow now lies outside the project
+    // folder, so the entry flips to absolute + non_portable.
+    store.setFlowReference(flow1.string());
+    REQUIRE(store.write((dir2 / "p.rfsim").string(), root));
+    {
+        const auto manifest = readJson(dir2 / "p.rfsim");
+        REQUIRE(manifest.contains("flows"));
+        const std::string stored = manifest["flows"][0]["file"].get<std::string>();
+        CHECK(fs::path(stored).is_absolute());
+        CHECK(fs::equivalent(fs::path(stored), flow1));
+        REQUIRE(manifest["flows"][0].contains("non_portable"));
+        CHECK(manifest["flows"][0]["non_portable"] == true);
+    }
+
+    // A flow inside the new folder stores relative again.
+    store.setFlowReference(flow2.string());
+    REQUIRE(store.write((dir2 / "p.rfsim").string(), root));
+    {
+        const auto manifest = readJson(dir2 / "p.rfsim");
+        REQUIRE(manifest.contains("flows"));
+        CHECK(manifest["flows"][0]["file"].get<std::string>() == "sweep.json");
+        CHECK_FALSE(manifest["flows"][0].contains("non_portable"));
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "container: a malformed flows entry fails the load closed",
+                 "[container][project][flows][structural]") {
+    TempTree_test_project_container tree("flows_bad");
+    const auto target = tree.file("p.rfsim");
+    const auto flow_dir = tree.file("flows");
+    std::error_code ec;
+    fs::create_directories(flow_dir, ec);
+    REQUIRE_FALSE(ec);
+    const auto flow = flow_dir / "sweep.json";
+
+    RfSimulatorApp app;
+    writeText(flow, containerFlowJson(app));
+    const nlohmann::json root = app.testProjectSerializer().toJson({std::nullopt, false});
+    ContainerProjectStore writer;
+    writer.setFlowReference(flow.string());
+    REQUIRE(writer.write(target.string(), root));
+    REQUIRE(readJson(target).contains("flows"));
+
+    // Resetting fail-closed contract (issue #113): a structurally broken
+    // manifest resets the project and every diagnostic names the entry.
+    const auto check_fail_closed = [&](const std::vector<std::string> &needles) {
+        LoggerCore::instance().clear();
+        REQUIRE_FALSE(app.loadProject(target.string()));
+        CHECK(app.componentCount() == 0);
+        CHECK(app.m_current_project_path.empty());
+        CHECK(app.isDirty());
+        for (const std::string &needle : needles)
+            CHECK(hasErrorLog(needle));
+    };
+
+    const auto tamper = [&](const nlohmann::json &flows) {
+        auto manifest = readJson(target);
+        manifest["flows"] = flows;
+        writeJson(target, manifest);
+    };
+
+    SECTION("flows is not an array") {
+        tamper("not an array");
+        check_fail_closed({"'flows' must be an array"});
+    }
+    SECTION("a second entry is refused") {
+        auto manifest = readJson(target);
+        manifest["flows"].push_back(manifest["flows"][0]);
+        writeJson(target, manifest);
+        check_fail_closed({"'flows'", "at most one"});
+    }
+    SECTION("an entry that is not an object is refused") {
+        tamper(nlohmann::json::array({"flows/sweep.json"}));
+        check_fail_closed({"flows[0]"});
+    }
+    SECTION("an entry without a file is refused") {
+        tamper(nlohmann::json::array({nlohmann::json::object()}));
+        check_fail_closed({"flows[0]", "file"});
+    }
+    SECTION("a non-string file is refused") {
+        tamper(nlohmann::json::array({nlohmann::json{{"file", 42}}}));
+        check_fail_closed({"flows[0]"});
+    }
+    SECTION("an absolute path without the non_portable flag is refused") {
+        tamper(nlohmann::json::array({nlohmann::json{{"file", flow.string()}}}));
+        check_fail_closed({"absolute flow path must carry non_portable"});
+    }
+    SECTION("a relative path with the non_portable flag is refused") {
+        tamper(nlohmann::json::array(
+            {nlohmann::json{{"file", "flows/sweep.json"}, {"non_portable", true}}}));
+        check_fail_closed({"relative flow path must not carry non_portable"});
+    }
+    SECTION("a non-boolean non_portable flag is refused") {
+        tamper(nlohmann::json::array(
+            {nlohmann::json{{"file", "flows/sweep.json"}, {"non_portable", "yes"}}}));
+        check_fail_closed({"non_portable must be a boolean"});
+    }
+    SECTION("a relative path with parent traversal is refused") {
+        tamper(nlohmann::json::array({nlohmann::json{{"file", "../sweep.json"}}}));
+        check_fail_closed({"traversal"});
+    }
+}
