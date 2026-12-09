@@ -980,6 +980,85 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     }
 }
 
+// ---------------------------------------------------------------------------
+// The File > Reload Parts from Disk affordance (TRS-99 follow-up 8): the
+// app wrapper adopts an external edit on the open project, keeps the save
+// target and the clean state, clears agent checkpoints like any circuit
+// replacement, and refuses an untitled project with a warning.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "reloadFromDisk adopts the edit, keeps the target, and resets nothing",
+                 "[container][project]") {
+    TempTree_test_project_container tree("reload_app");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    REQUIRE(app.testCreateComponent("amplifier", 10002) != nullptr);
+    REQUIRE(app.saveProject(target.string()));
+    const auto manifest = readJson(target);
+    const std::string active_id = manifest["active_graph"].get<std::string>();
+    const fs::path graph_part = parts / "graphs" / (active_id + ".json");
+    const int components = app.componentCount();
+
+    const auto amplifier_gain = [&]() {
+        const auto amplifiers = app.testComponents().byType<AmplifierEngine>();
+        REQUIRE_FALSE(amplifiers.empty());
+        return amplifiers.front()->serialize().at("gain_dB").get<double>();
+    };
+    const double original_gain = amplifier_gain();
+
+    const auto seedCheckpoint = [&]() {
+        AgentCall call;
+        call.tool = "circuit_edit";
+        call.client = "test";
+        app.testAgentHost().beginCheckpoint(call);
+        app.testAgentHost().commitCheckpoint("seeded");
+        REQUIRE_FALSE(app.testAgentHost().checkpoints().empty());
+    };
+
+    SECTION("an external edit is adopted and the project stays clean on its path") {
+        auto part = readJson(graph_part);
+        part["components"][1]["params"]["gain_dB"] = 42.5;
+        writeJson(graph_part, part);
+        REQUIRE(app.reloadFromDisk());
+        CHECK(amplifier_gain() == 42.5);
+        CHECK(app.componentCount() == components);
+        CHECK(app.m_current_project_path == target.string());
+        CHECK_FALSE(app.isDirty());
+    }
+
+    SECTION("agent checkpoints are cleared like a load") {
+        seedCheckpoint();
+        REQUIRE(app.reloadFromDisk());
+        CHECK(app.testAgentHost().checkpoints().empty());
+        CHECK(app.m_current_project_path == target.string());
+        CHECK_FALSE(app.isDirty());
+    }
+
+    SECTION("a bad external edit keeps the save path, dirty state, and checkpoints") {
+        seedCheckpoint();
+        auto part = readJson(graph_part);
+        part["graph_state"]["next_component_id"] = -1;
+        writeJson(graph_part, part);
+        REQUIRE_FALSE(app.reloadFromDisk());
+        CHECK(app.m_current_project_path == target.string());
+        CHECK_FALSE(app.isDirty());
+        CHECK(app.componentCount() == components);
+        CHECK(amplifier_gain() == original_gain);
+        CHECK_FALSE(app.testAgentHost().checkpoints().empty());
+    }
+
+    SECTION("an untitled project refuses to reload") {
+        app.newProject();
+        LoggerCore::instance().clear();
+        REQUIRE_FALSE(app.reloadFromDisk());
+        CHECK(hasWarnLog("Reload Parts from Disk needs an open project file"));
+    }
+}
+
 TEST_CASE_METHOD(ImGuiFixture_test_project_container,
                  "section parts reassemble into the document and fail closed",
                  "[container][project][sections]") {
