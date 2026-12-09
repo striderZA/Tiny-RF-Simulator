@@ -2837,9 +2837,161 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
         return structural();
     }
 
+    // Graph index (TRS-99 follow-up 5). A manifest without `graphs` is a
+    // pre-split container — or an empty collection's save — where the
+    // document root is the whole payload and travels as-is; the next save
+    // upgrades it in place.
+    if (!root->contains("graphs")) {
+        LOG_INFO("Container %s has no graph index; loading its document as-is", path.c_str());
+        m_staged_project_id = manifest_project_id;
+        m_staged_path = path;
+        return part_root;
+    }
+
+    // A declared graph index must be well formed: every entry names one
+    // part file under graphs/ (containment-checked, digest-checked below),
+    // ids are unique and file-name safe, and active_graph names one of them.
+    const nlohmann::json &graphs = (*root)["graphs"];
+    if (!graphs.is_array() || graphs.empty()) {
+        LOG_ERROR("Container %s: 'graphs' must be a non-empty array", path.c_str());
+        return structural();
+    }
+    struct LoadedGraph {
+        std::string id;
+        std::string name;
+        nlohmann::json state;
+    };
+    std::vector<LoadedGraph> loaded;
+    std::set<std::string> seen_ids;
+    const std::string graphs_prefix = parts_prefix + kGraphsDirName + "/";
+    for (size_t i = 0; i < graphs.size(); ++i) {
+        const std::string entry_label = "graphs[" + std::to_string(i) + "]";
+        const auto entry_error = [&](const std::string &why) -> std::optional<nlohmann::json> {
+            LOG_ERROR("Container %s: %s %s", path.c_str(), entry_label.c_str(), why.c_str());
+            return structural();
+        };
+        const nlohmann::json &entry = graphs[i];
+        if (!entry.is_object())
+            return entry_error("must be an object");
+        if (!entry.contains("id") || !entry["id"].is_string())
+            return entry_error("needs a string 'id'");
+        if (!entry.contains("name") || !entry["name"].is_string())
+            return entry_error("needs a string 'name'");
+        if (!entry.contains("file") || !entry["file"].is_string())
+            return entry_error("needs a string 'file'");
+        if (!entry.contains("sha256") || !entry["sha256"].is_string())
+            return entry_error("needs a string 'sha256'");
+        const std::string id = entry["id"].get<std::string>();
+        if (!validGraphId(id))
+            return entry_error("has a malformed graph id '" + id + "'");
+        if (!seen_ids.insert(id).second)
+            return entry_error("duplicates graph id '" + id + "'");
+        const std::string graph_relative = entry["file"].get<std::string>();
+        const fs::path graph_relative_path(graph_relative);
+        if (graph_relative_path.is_absolute() || containsParentTraversal(graph_relative_path) ||
+            graph_relative.compare(0, graphs_prefix.size(), graphs_prefix) != 0) {
+            LOG_ERROR("Part '%s%s' of %s points outside the parts directory: %s",
+                      kGraphPartIdPrefix, id.c_str(), path.c_str(), graph_relative.c_str());
+            return structural();
+        }
+        loaded.push_back({id, entry["name"].get<std::string>(), nlohmann::json::object()});
+    }
+
+    // active_graph names the active record's id, never an index.
+    if (!root->contains("active_graph") || !(*root)["active_graph"].is_string()) {
+        LOG_ERROR("Container %s: 'active_graph' must name the active graph id", path.c_str());
+        return structural();
+    }
+    const std::string active_id = (*root)["active_graph"].get<std::string>();
+    size_t active_index = 0;
+    bool active_found = false;
+    for (size_t i = 0; i < loaded.size(); ++i) {
+        if (loaded[i].id == active_id) {
+            active_index = i;
+            active_found = true;
+            break;
+        }
+    }
+    if (!active_found) {
+        LOG_ERROR("Container %s: 'active_graph' names unknown graph id '%s'", path.c_str(),
+                  active_id.c_str());
+        return structural();
+    }
+
+    // Read every declared part: cap, digest, parse, header, payload.
+    for (size_t i = 0; i < graphs.size(); ++i) {
+        const std::string id = loaded[i].id;
+        const std::string part_label = std::string("part '") + kGraphPartIdPrefix + id + "'";
+        const fs::path graph_path = target.parent_path() / graphs[i]["file"].get<std::string>();
+        const auto graph_text = readProjectFileText(graph_path, part_label);
+        if (!graph_text)
+            return structural(); // the open/cap failure above already names the part
+        const std::string digest = simulator::sha256::hex(*graph_text);
+        if (digest != graphs[i]["sha256"].get<std::string>()) {
+            LOG_ERROR("sha256 mismatch for %s of %s: manifest declares %s, file is %s "
+                      "(interrupted or externally edited)",
+                      part_label.c_str(), path.c_str(),
+                      graphs[i]["sha256"].get<std::string>().c_str(), digest.c_str());
+            return structural();
+        }
+        auto graph_root = parseProjectJsonText(*graph_text, part_label);
+        if (!graph_root)
+            return structural(); // the parse failure above already names the part
+        if (!graph_root->is_object()) {
+            LOG_ERROR("%s of %s is not a JSON object", part_label.c_str(), path.c_str());
+            return structural();
+        }
+        if (!graph_root->contains("format") || !(*graph_root)["format"].is_string() ||
+            (*graph_root)["format"] != kGraphPartFormat) {
+            LOG_ERROR("%s of %s does not declare the %s format", part_label.c_str(), path.c_str(),
+                      kGraphPartFormat);
+            return structural();
+        }
+        if (!graph_root->contains("version") || !(*graph_root)["version"].is_number_integer() ||
+            (*graph_root)["version"].get<int>() != kGraphPartVersion) {
+            LOG_ERROR("%s of %s has an unsupported part version", part_label.c_str(), path.c_str());
+            return structural();
+        }
+        if (!graph_root->contains("id") || !(*graph_root)["id"].is_string() ||
+            (*graph_root)["id"].get<std::string>() != id) {
+            LOG_ERROR("%s of %s declares a different graph id", part_label.c_str(), path.c_str());
+            return structural();
+        }
+        graph_root->erase("format");
+        graph_root->erase("version");
+        graph_root->erase("id");
+        loaded[i].state = std::move(*graph_root);
+    }
+
+    // Reassemble the exact document shape the save split from: a version-1
+    // document was a single implicit "Main" record with its payload at the
+    // top level; anything else was the v2 graphs array with an index-based
+    // active_graph. fromJson() then sees the same root a legacy file has.
+    nlohmann::json reassembled = *part_root;
+    const bool v1_document = reassembled.contains("version") &&
+                             reassembled["version"].is_number_integer() &&
+                             reassembled["version"].get<int>() == 1;
+    if (v1_document) {
+        if (loaded.size() != 1) {
+            LOG_ERROR("Container %s: a version-1 document must declare exactly one graph, but "
+                      "declares %zu",
+                      path.c_str(), loaded.size());
+            return structural();
+        }
+        for (const auto &[key, value] : loaded[0].state.items())
+            reassembled[key] = value;
+        reassembled["graph_id"] = loaded[0].id;
+    } else {
+        nlohmann::json graphs_out = nlohmann::json::array();
+        for (const LoadedGraph &graph : loaded)
+            graphs_out.push_back({{"id", graph.id}, {"name", graph.name}, {"state", graph.state}});
+        reassembled["graphs"] = std::move(graphs_out);
+        reassembled["active_graph"] = active_index;
+    }
+
     m_staged_project_id = manifest_project_id;
     m_staged_path = path;
-    return part_root;
+    return reassembled;
 }
 
 void ContainerProjectStore::finishLoad(StoreLoadOutcome outcome) {
