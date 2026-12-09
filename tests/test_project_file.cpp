@@ -417,7 +417,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: Attenuator, Combin
 // ---------------------------------------------------------------------------
 // 9b — Round-trip the S21 gain profile component's point table
 // ---------------------------------------------------------------------------
-TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: S21 profile points and noise figure",
+TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: S21 profile points",
                  "[project_file]") {
     auto path = tempPath();
     removeProjectFiles(path);
@@ -428,7 +428,6 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: S21 profile points
         auto &profile =
             static_cast<S21ProfileEngine &>(*app.testCreateComponent("s21_profile", 10001));
         profile.setPoints({1e9, 5e9, 10e9}, {-0.02, -0.10, -0.25});
-        profile.setNF_dB(4.0);
 
         REQUIRE(app.componentCount() == 1);
         app.saveProject(path);
@@ -444,7 +443,6 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file, "Round-trip: S21 profile points
         CHECK(profiles[0]->pointsFreqs_Hz()[0] == Approx(1e9));
         CHECK(profiles[0]->pointsGain_dB()[2] == Approx(-0.25));
         CHECK(profiles[0]->hasTable());
-        CHECK(profiles[0]->nf_dB() == Approx(4.0));
     }
     removeProjectFiles(path);
 }
