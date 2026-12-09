@@ -1,6 +1,7 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "node_graph_widget.h"
 #include "imgui.h"
+#include "imgui_internal.h" // ShadeVertsTransformPos (TRS-90 glyph rotation)
 #include "imnodes.h"
 #include "logging_core.h"
 #include "ui_tokens.h"
@@ -608,7 +609,13 @@ void NodeGraphWidget::drawNodes() {
         const ImVec2 body_max = body_origin + ImVec2(BODY_W, BODY_H);
         drawRfNodeBody(dl, body_origin, body_max, color,
                        ImGui::IsMouseHoveringRect(body_origin, body_max));
+        // Glyph-only rotation (TRS-90): rotate the just-drawn symbol's vertices about the body
+        // centre; the body, pins, and chrome stay unrotated.
+        const int quarters = normalizeRotationQuarters(node.rotation_quarters);
+        const int vert_start = dl->VtxBuffer.Size;
         drawSchematicSymbol(dl, body_center, kind, color);
+        if (quarters != 0)
+            applyGlyphRotation(dl, vert_start, dl->VtxBuffer.Size, body_center, quarters);
 
         // Body row: input connectors | body | output connectors. Each side is a column of
         // zero-width attributes spanning the body height, so a single connector sits on the axis.
@@ -819,6 +826,7 @@ void NodeGraphWidget::handleContextMenu(bool editor_hovered) {
                 runCanvasEditCommand(command, context_node);
         };
         edit_item("Duplicate", CanvasEditCommand::Duplicate, m_context_menu_node);
+        edit_item("Rotate 90°", CanvasEditCommand::Rotate90, m_context_menu_node);
         edit_item("Remove", CanvasEditCommand::Remove, m_context_menu_node);
         ImGui::Separator();
         drawAlignSubmenu(true, m_context_menu_node);
@@ -1106,6 +1114,9 @@ bool NodeGraphWidget::canvasEditCommandAvailable(CanvasEditCommand command,
         return layoutSelectionCount() >= 2;
     case CanvasEditCommand::SnapSelectionToGrid:
         return layoutSelectionCount() >= 1;
+    case CanvasEditCommand::Rotate90:
+        // Same enable rule as Duplicate: a context node alone, else the live selection.
+        return context_node_id >= 0 || layoutSelectionCount() >= 1;
     }
     return false;
 }
@@ -1179,6 +1190,22 @@ void NodeGraphWidget::runCanvasEditCommand(CanvasEditCommand command, int contex
     case CanvasEditCommand::SnapSelectionToGrid:
         snapSelectionToGrid();
         break;
+    case CanvasEditCommand::Rotate90: {
+        // Glyph-only rotation (TRS-90): one undo record for the whole selection.
+        std::vector<int> targets;
+        if (context_node_id >= 0)
+            targets.push_back(context_node_id);
+        else
+            targets = liveSelection(nullptr);
+        if (targets.empty())
+            break;
+        if (m_actions.rotateNodes) {
+            const std::string error = m_actions.rotateNodes(targets);
+            if (!error.empty())
+                showNotice(error, ImGui::GetTime());
+        }
+        break;
+    }
     }
 }
 

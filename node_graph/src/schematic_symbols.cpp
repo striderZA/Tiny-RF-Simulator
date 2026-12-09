@@ -1,4 +1,5 @@
 #include "imgui.h"
+#include "imgui_internal.h" // ShadeVertsTransformPos (TRS-90 glyph rotation)
 #include "node_graph_widget.h"
 #include <algorithm>
 #include <cmath>
@@ -287,6 +288,17 @@ static void drawUnknownSymbol(ImDrawList *dl, ImVec2 c, ImU32 color) {
 }
 
 } // namespace
+
+void NodeGraphWidget::applyGlyphRotation(ImDrawList *dl, int vert_start, int vert_end,
+                                         ImVec2 center, int quarters) {
+    quarters = normalizeRotationQuarters(quarters);
+    if (quarters == 0)
+        return;
+    // 90°-step rotation: sin(0)=0, sin(90)=1, sin(180)=0, sin(270)=-1.
+    const float c = (quarters == 1 || quarters == 3) ? 0.0f : quarters == 2 ? -1.0f : 1.0f;
+    const float s = quarters == 1 ? 1.0f : quarters == 3 ? -1.0f : 0.0f;
+    ImGui::ShadeVertsTransformPos(dl, vert_start, vert_end, center, c, s, center);
+}
 
 void NodeGraphWidget::drawSchematicSymbol(ImDrawList *dl, ImVec2 center, NodeKind kind,
                                           ImU32 color) {
