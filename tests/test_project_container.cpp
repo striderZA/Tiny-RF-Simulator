@@ -916,6 +916,22 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         CHECK(hasErrorLog("part 'document'"));
     }
 
+    SECTION("a wrong-shaped window_state refuses the reload without a reset") {
+        // window_state rides document.json. fromJson's issue #113 shape gate
+        // resets the live project when it is present, non-null, and not an
+        // object — validateReloadRoot must refuse it before fromJson runs.
+        auto document = readJson(parts / "document.json");
+        REQUIRE(document.contains("window_state"));
+        document["window_state"] = 5;
+        writeJson(parts / "document.json", document);
+        LoggerCore::instance().clear();
+        REQUIRE_FALSE(serializer.reload(target.string()));
+        CHECK_FALSE(serializer.lastLoadReset());
+        CHECK(app.componentCount() == components);
+        CHECK(amplifier_gain() == original_gain);
+        CHECK(hasErrorLog("window_state"));
+    }
+
     SECTION("a clean re-read is a no-op adoption") {
         REQUIRE(serializer.reload(target.string()));
         CHECK(app.componentCount() == components);

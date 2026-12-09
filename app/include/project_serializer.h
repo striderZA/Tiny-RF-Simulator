@@ -48,11 +48,12 @@ class ProjectDocument {
                   const std::string &source_label);
 
     // The reload pre-validation gate (TRS-99 follow-up 8): everything
-    // fromJson() could reset on — the window_state shape gate — plus
-    // validateRecordForSwitch() over every graph record (or the v1 root), so
-    // a bad external edit refuses before any live state is touched. Runs
-    // entirely before fromJson(); |label| names the reload source (the
-    // project path) in every diagnostic, with the offending part named.
+    // fromJson() could reset on — both window_state gates (object shape,
+    // then field-level booleans) — plus validateRecordForSwitch() over
+    // every graph record (or the v1 root), so a bad external edit refuses
+    // before any live state is touched. Runs entirely before fromJson();
+    // |label| names the reload source (the project path) in every
+    // diagnostic, with the offending part named.
     bool validateReloadRoot(const nlohmann::json &root, const std::string &label);
 
     // A load attempt begins with no recorded reset: ProjectSerializer::load()

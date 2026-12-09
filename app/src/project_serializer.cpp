@@ -1307,16 +1307,25 @@ bool ProjectDocument::windowStateShapeOk(const nlohmann::json &root, const std::
 
 bool ProjectDocument::validateReloadRoot(const nlohmann::json &root, const std::string &label) {
     // The reload gate runs entirely before fromJson() and covers every path
-    // fromJson() could reset on: the root-object and window_state shape
-    // gates, then validateRecordForSwitch() over every graph record (the v1
-    // root itself for a single-file document) — so a bad external edit
-    // refuses with the live project intact (TRS-99 follow-up 8). A root
-    // shape fromJson() rejects with a pre-reset throw (a non-array graphs
-    // key, a bad active_graph index) is deliberately left to that throw:
-    // it keeps the live project too, and duplicating it here would drift
-    // from the loader.
+    // fromJson() could reset on: the root-object gate, both window_state
+    // gates (object shape, then the field-level booleans), then
+    // validateRecordForSwitch() over every graph record (the v1 root itself
+    // for a single-file document) — so a bad external edit refuses with the
+    // live project intact (TRS-99 follow-up 8). A root shape fromJson()
+    // rejects with a pre-reset throw (a non-array graphs key, a bad
+    // active_graph index) is deliberately left to that throw: it keeps the
+    // live project too, and duplicating it here would drift from the loader.
     if (!root.is_object()) {
         LOG_ERROR("Reload of %s: root is not a JSON object", label.c_str());
+        return false;
+    }
+    // fromJson's issue #113 shape gate resets the live project when
+    // window_state is present, non-null, and not an object — refuse it here
+    // so a reload can never reach that reset (reload always validates as a
+    // file load, window_state = true).
+    if (root.contains("window_state") && !root["window_state"].is_null() &&
+        !root["window_state"].is_object()) {
+        LOG_ERROR("Invalid project file %s: 'window_state' must be an object", label.c_str());
         return false;
     }
     if (!windowStateShapeOk(root, label))
