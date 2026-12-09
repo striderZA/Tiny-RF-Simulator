@@ -1,14 +1,20 @@
 #pragma once
 
 // Support for tests that read a SAVED .rfsim file as the project document.
-// A v3 container stores the manifest at the path and the document root in
-// "<path>.parts/document.json"; a legacy v1/v2 single file is its own
-// document root. These helpers unwrap that difference so a test asserting
-// document content stays about the document, not the storage layout.
+// A v3 container stores the manifest at the path and splits the document
+// behind it (app-level sections in "<path>.parts/document.json", one part
+// per graph record under "<path>.parts/graphs/"); a legacy v1/v2 single file
+// is its own document root. readSavedDocument() reassembles either through
+// ContainerProjectStore::read() — the same root the app's load path feeds to
+// fromJson() — so a test asserting document content stays about the
+// document, not the storage layout.
+
+#include "project_store.h"
 
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <stdexcept>
 #include <string>
 
 namespace project_file_test_support {
@@ -51,11 +57,18 @@ inline bool isContainerManifest(const std::filesystem::path &path) {
            root["format"] == "rf-simulator-project";
 }
 
-// The document root a save produced: the document part of a v3 container,
-// or the legacy single-file root as-is. The file must exist and parse.
+// The document root a save produced: for a v3 container the root the store
+// reassembles (document part + per-graph parts, in the exact toJson() shape),
+// for a legacy single file the root as-is. The file must exist, parse, and
+// (for a container) pass the store's validation; a container that does not
+// read throws, like a legacy file that does not parse.
 inline nlohmann::json readSavedDocument(const std::filesystem::path &path) {
-    if (isContainerManifest(path))
-        return readJsonFile(documentPartPath(path));
+    if (isContainerManifest(path)) {
+        ContainerProjectStore store;
+        if (auto root = store.read(path.string()))
+            return *root;
+        throw std::runtime_error("readSavedDocument: container did not read: " + path.string());
+    }
     return readJsonFile(path);
 }
 

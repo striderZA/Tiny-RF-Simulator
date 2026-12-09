@@ -78,6 +78,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json, "save writes the document part 
                  "[project_json]") {
     const auto path = tempPath("_save");
     RfSimulatorApp app;
+    app.newProject(); // seed the "Main" record so the save splits the graph payload
     auto &generator =
         static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 10001));
     generator.addTone(123.0e6, -17.0);
@@ -85,9 +86,14 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json, "save writes the document part 
     const json expected = app.testProjectSerializer().toJson({path.parent_path(), true});
     app.saveProject(path.string());
 
-    // The document part is byte-identical to toJson(): the file stem travels
-    // in the container manifest, not in the document.
-    CHECK(readBytes(project_file_test_support::documentPartPath(path)) == expected.dump(2));
+    // The container reassembles to exactly the toJson() bytes: the graph
+    // payload travels in a per-graph part and the file stem in the manifest,
+    // but the document a consumer reads is unchanged.
+    CHECK(project_file_test_support::readSavedDocument(path).dump(2) == expected.dump(2));
+    const json document_part =
+        project_file_test_support::readJsonFile(project_file_test_support::documentPartPath(path));
+    CHECK_FALSE(document_part.contains("components")); // payload lives in the graph part
+    CHECK_FALSE(document_part.contains("graph_id"));
     const json manifest = project_file_test_support::readJsonFile(path);
     CHECK(manifest.at("name") == path.stem().string());
     std::filesystem::remove(path);
