@@ -11,7 +11,7 @@
 // root fromJson() accepts and write() consumes the root toJson() produces, so
 // a different store cannot change the document format.
 //
-// ContainerProjectStore is the only implementation: a v3 container writes the
+// ContainerProjectStore is the only implementation: a container writes the
 // manifest at the given path and the document behind it in "<path>.parts/",
 // and it also reads a legacy v1/v2 single file (no `format` key) — that read
 // branch is what makes upgrade-on-save work. The store additionally tracks
@@ -59,9 +59,14 @@ class ProjectStore {
     virtual void forgetIdentity() {}
 };
 
-// The v3 container store. Layout: the manifest at |path| carries format,
-// integer version 3 (older builds refuse it through their existing version
-// gate), project_id, the file stem, the document part's file + sha256,
+// The container store (format version 4; reads versions 3 and 4). Layout:
+// the manifest at |path| carries format,
+// integer version 4 — a build that does not know a file's version refuses
+// it at the format gate before restoring anything, so the published v0.34.5
+// (reads 3) refuses a version-4 file and can never drop the section
+// entries, while this build reads version 3 (pre-follow-up-6: sections
+// inside document.json) — project_id, the file stem, the document part's
+// file + sha256,
 // receiver_requirements/rf_budget part entries while those sections are
 // non-empty (empty sections are omitted), and — when the collection has
 // records — graphs: [{id, name, file, sha256}] in record order plus

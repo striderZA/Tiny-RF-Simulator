@@ -229,6 +229,6 @@ class ProjectSerializer {
   private:
     ProjectDocument m_document;
     // The store save()/load() write through; ContainerProjectStore is the
-    // only implementation (TRS-99 follow-up 4: the v3 container format).
+    // only implementation (TRS-99 follow-up 4: the container format).
     std::unique_ptr<ProjectStore> m_store = std::make_unique<ContainerProjectStore>();
 };

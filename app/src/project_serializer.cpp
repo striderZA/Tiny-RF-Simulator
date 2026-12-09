@@ -2081,7 +2081,7 @@ bool ProjectDocument::removeGraph(const int target) {
 }
 
 // --- ContainerProjectStore -------------------------------------------------
-// The v3 container half of the persistence seam (project_store.h). The
+// The container half of the persistence seam (project_store.h). The
 // manifest at the target path is the commit point: it is prepared first
 // through the same exclusive-create sibling "<path>.tmp" discipline the
 // single-file save used (issue #113) — so a blocked target fails while the
@@ -2092,12 +2092,22 @@ bool ProjectDocument::removeGraph(const int target) {
 namespace {
 
 // Container format constants (TRS-99 follow-up 4). The manifest keeps an
-// integer version 3 at the root, so an older build refuses the file through
-// its existing `version > kProjectVersion` gate before restoring anything;
-// this build discriminates on `format` first and never feeds a manifest to
-// fromJson() (whose own version gate stays at the document versions 1|2).
+// integer kContainerVersion at the root, and every build refuses a version
+// it does not know before restoring anything (the ladder at
+// kContainerVersion); this build discriminates on `format` first and never
+// feeds a manifest to fromJson() (whose own version gate stays at the
+// document versions 1|2).
 constexpr const char *kContainerFormat = "rf-simulator-project";
-constexpr int kContainerVersion = 3;
+// Container format version. Version 3 is the pre-follow-up-6 schema — the
+// published v0.34.5 writes and reads exactly it; version 4 adds the
+// receiver-requirements and RF-budget section entries. The ladder keeps
+// every published reader honest: a build whose format version is below a
+// file's refuses that file at the gate below before touching anything, so
+// v0.34.5 never loads a section-split container and can never drop its
+// section entries, while this build reads both versions (a version-3
+// container carries its sections inside document.json).
+constexpr int kContainerVersion = 4;
+constexpr int kContainerOldestReadableVersion = 3;
 constexpr const char *kPartsFormat = "rf-simulator-parts";
 constexpr const char *kJournalFormat = "rf-simulator-journal";
 constexpr const char *kPartsSuffix = ".parts";
@@ -2226,7 +2236,7 @@ std::optional<nlohmann::json> readPartsOwnership(const fs::path &parts_dir) {
     return ownership;
 }
 
-// The project_id of the v3 container at |path|, or nullopt when the file is
+// The project_id of the container at |path|, or nullopt when the file is
 // absent, a legacy single file, or not a readable container.
 std::optional<std::string> readContainerProjectId(const fs::path &path) {
     std::error_code ec;
@@ -2849,7 +2859,7 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     // 6. Commit identity. A legacy file that just became a container is
     //    reported once, like the TRS-69 GUID migration notice.
     if (m_loaded_legacy)
-        LOG_INFO("Upgraded project %s to container format v3", path.c_str());
+        LOG_INFO("Upgraded project %s to the container format", path.c_str());
     m_project_id = project_id;
     m_loaded_legacy = false;
     return true;
@@ -2899,15 +2909,15 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
         return std::nullopt;
     }
     const int version = (*root)["version"].get<int>();
-    if (version != kContainerVersion) {
+    if (version < kContainerOldestReadableVersion || version > kContainerVersion) {
         if (version > kContainerVersion)
             LOG_ERROR("Project file %s has version %d, which is newer than this "
                       "build's format version %d",
                       path.c_str(), version, kContainerVersion);
         else
             LOG_ERROR("Project file %s has unsupported container version %d (this build "
-                      "reads version %d)",
-                      path.c_str(), version, kContainerVersion);
+                      "reads versions %d through %d)",
+                      path.c_str(), version, kContainerOldestReadableVersion, kContainerVersion);
         return std::nullopt;
     }
 

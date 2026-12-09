@@ -109,7 +109,7 @@ TEST_CASE("sha256 matches the NIST abc vector", "[container][sha256]") {
 // unchanged content is byte-identical (no gen/timestamps).
 // ---------------------------------------------------------------------------
 TEST_CASE_METHOD(ImGuiFixture_test_project_container,
-                 "v3 container: save writes manifest and parts, load round-trips, bytes are stable",
+                 "container: save writes manifest and parts, load round-trips, bytes are stable",
                  "[container][project]") {
     TempTree_test_project_container tree("roundtrip");
     const auto target = tree.file("p.rfsim");
@@ -124,7 +124,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     CHECK(manifest["format"] == "rf-simulator-project");
     REQUIRE(manifest.contains("version"));
     CHECK(manifest["version"].is_number_integer());
-    CHECK(manifest["version"].get<int>() == 3);
+    CHECK(manifest["version"].get<int>() == 4);
     REQUIRE(manifest.contains("project_id"));
     CHECK(manifest["project_id"].is_string());
     CHECK_FALSE(manifest["project_id"].get<std::string>().empty());
@@ -293,8 +293,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
 // Format and version gates: an unknown format or a container version this
 // build does not read refuses the file and leaves the live project, its
 // path, and its dirty state untouched (the fromJson version-gate rule). A
-// manifest is never readable as a document either: the integer version 3
-// over kProjectVersion is exactly the gate older builds refuse it with.
+// manifest is never readable as a document either: the integer version 4
+// over kProjectVersion is exactly the gate pre-container builds refuse it
+// with. The ladder runs both ways: this build reads the version-3
+// containers earlier releases wrote, and every build whose format version
+// is below this file's refuses this file's version 4 at its own gate —
+// the published v0.34.5 (format version 3) therefore never loads a
+// post-follow-up-6 container and can never drop its section entries.
 // ---------------------------------------------------------------------------
 TEST_CASE_METHOD(ImGuiFixture_test_project_container,
                  "container format and version refusals keep the live project",
@@ -318,26 +323,38 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     };
 
     SECTION("unknown format") {
-        check_refused("unknown.rfsim", R"({"format":"rf-simulator-thing","version":3})");
+        check_refused("unknown.rfsim", R"({"format":"rf-simulator-thing","version":4})");
     }
     SECTION("newer container version") {
-        check_refused("newer.rfsim", R"({"format":"rf-simulator-project","version":4})");
+        check_refused("newer.rfsim", R"({"format":"rf-simulator-project","version":5})");
     }
     SECTION("absent container version") {
         check_refused("no_version.rfsim", R"({"format":"rf-simulator-project"})");
     }
     SECTION("non-integer container version") {
-        check_refused("string_version.rfsim", R"({"format":"rf-simulator-project","version":"3"})");
+        check_refused("string_version.rfsim", R"({"format":"rf-simulator-project","version":"4"})");
+    }
+    SECTION("a version-3 container from an older build loads") {
+        // The published v0.34.5 writes format version 3 (sections inside
+        // document.json): this build must keep reading it — refusing would
+        // strand every project saved before follow-up 6.
+        auto manifest = readJson(good);
+        manifest["version"] = 3;
+        writeJson(good, manifest);
+        REQUIRE(app.loadProject(good.string()));
+        CHECK(app.componentCount() == components);
+        CHECK(app.m_current_project_path == good.string());
+        CHECK_FALSE(app.isDirty());
     }
     SECTION("the manifest is refused by the document version gate") {
-        // Older builds refuse a v3 file through fromJson()'s version gate
+        // Older builds refuse a v4 file through fromJson()'s version gate
         // (kProjectVersion is the document version, 2) before restoring
         // anything; this build must never read a manifest as a document
         // either — a manifest without the gate would load as an empty
         // project instead of refusing.
         const auto manifest = readJson(good);
         REQUIRE(manifest["version"].is_number_integer());
-        REQUIRE(manifest["version"].get<int>() == 3);
+        REQUIRE(manifest["version"].get<int>() == 4);
         CHECK_FALSE(app.testProjectSerializer().fromJson(manifest, {std::nullopt, false}, "gate"));
         CHECK(app.componentCount() == components);
         CHECK_FALSE(app.testProjectSerializer().lastLoadReset());
@@ -443,7 +460,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         const std::string graph_id = manifest["graphs"][0]["id"].get<std::string>();
         writeJson(parts / "journal.json",
                   {{"format", "rf-simulator-journal"},
-                   {"version", 3},
+                   {"version", 4},
                    {"project_id", manifest["project_id"]},
                    {"parts", nlohmann::json::array({"document", "graph:" + graph_id})}});
         check_fail_closed({"Torn save detected", "in flight: document, graph:"});
@@ -651,8 +668,10 @@ ReceiverRequirementsSet containerTestRequirements() {
 }
 
 // The inverse of ensureSectionPart: |key|'s section returns to
-// document.json and the manifest entry disappears — the layout the
-// follow-up-5 writer produced, which read() must still load.
+// document.json and the manifest entry disappears, and the manifest drops
+// to format version 3 — a container shaped exactly as the published
+// v0.34.5 writes it, which read() must still load (and the next save must
+// upgrade back to version 4 with the sections split out).
 void mergeSectionIntoDocument(const fs::path &target, const std::string &key) {
     const fs::path parts = fs::path(target.string() + ".parts");
     auto manifest = readJson(target);
@@ -661,6 +680,7 @@ void mergeSectionIntoDocument(const fs::path &target, const std::string &key) {
     document[key] = readJson(parts / (key + ".json"))["payload"];
     writeText(parts / "document.json", document.dump(2));
     manifest.erase(key);
+    manifest["version"] = 3;
     manifest["document"]["sha256"] = simulator::sha256::hex(readText(parts / "document.json"));
     writeJson(target, manifest);
     std::error_code ec;
@@ -778,7 +798,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
 
 // ---------------------------------------------------------------------------
 // Upgrade-on-save: a legacy v1/v2 single file loads unchanged through the
-// legacy branch, and the next save writes a v3 container at the same path,
+// legacy branch, and the next save writes a container at the same path,
 // reported once in the log (the TRS-69 migration-notice pattern).
 // ---------------------------------------------------------------------------
 TEST_CASE_METHOD(ImGuiFixture_test_project_container,
@@ -818,7 +838,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         bool upgraded = false;
         for (const LogEntry &entry : LoggerCore::instance().entries())
             if (entry.level == Level::Info &&
-                entry.message.find("container format v3") != std::string::npos)
+                entry.message.find("to the container format") != std::string::npos)
                 upgraded = true;
         CHECK(upgraded);
         REQUIRE(project_file_test_support::isContainerManifest(legacy));
@@ -861,7 +881,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         std::error_code ec;
         fs::create_directories(parts, ec);
         writeJson(parts / "ownership.json",
-                  {{"format", "rf-simulator-parts"}, {"version", 3}, {"project_id", id}});
+                  {{"format", "rf-simulator-parts"}, {"version", 4}, {"project_id", id}});
         return parts;
     };
 
@@ -889,7 +909,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         REQUIRE(app.loadProject(a.string()));
         writeJson(a_parts / "ownership.json",
                   {{"format", "rf-simulator-parts"},
-                   {"version", 3},
+                   {"version", 4},
                    {"project_id", "00000000-0000-4000-8000-000000000000"}});
         const auto c = tree.file("c.rfsim");
         REQUIRE(app.saveProject(c.string()));
@@ -995,7 +1015,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         // A structurally broken container resets the project (and identity).
         const auto broken = tree.file("broken.rfsim");
         writeJson(broken, {{"format", "rf-simulator-project"},
-                           {"version", 3},
+                           {"version", 4},
                            {"project_id", "00000000-0000-4000-8000-000000000002"}});
         REQUIRE_FALSE(app.loadProject(broken.string()));
         REQUIRE(app.m_current_project_path.empty());
@@ -1585,9 +1605,11 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     const std::string minted0 = collection.graphs[0].id;
     const std::string minted1 = collection.graphs[1].id;
 
-    // The next save upgrades in place: the manifest gains the graph index.
+    // The next save upgrades in place: the manifest gains the graph index
+    // and the format version steps up to this build's.
     REQUIRE(app.saveProject(target.string()));
     const auto manifest = readJson(target);
+    CHECK(manifest["version"].get<int>() == 4);
     REQUIRE(manifest.contains("graphs"));
     REQUIRE(manifest["graphs"].size() == 2);
     CHECK(manifest["graphs"][0]["id"] == minted0);

@@ -37,7 +37,7 @@ std::string tempPath(const std::string &suffix) {
 }
 
 json loadJson(const std::string &path) {
-    // Saved projects are v3 containers; the helper yields the document root
+    // Saved projects are containers; the helper yields the document root
     // either way (legacy single files read as-is).
     return project_file_test_support::readSavedDocument(path);
 }

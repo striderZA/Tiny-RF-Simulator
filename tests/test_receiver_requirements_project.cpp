@@ -45,7 +45,7 @@ const json validRequirements = {{"band_start_hz", 1.0e9},
                                 {"gain_max_db", 20.0},
                                 {"nf_max_db", 5.0}};
 json loadJson(const std::string &path) {
-    // Saved projects are v3 containers; the helper yields the document root
+    // Saved projects are containers; the helper yields the document root
     // either way (legacy single files read as-is).
     return project_file_test_support::readSavedDocument(path);
 }
