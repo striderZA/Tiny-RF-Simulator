@@ -60,9 +60,11 @@ A selection that touches a collapsed subcircuit is refused — nothing moves, an
 
 Every node's title bar and outline use its component type's colour, so the kinds are distinguishable at a glance.
 
-Node titles show the component type's abbreviation in place of the type name — **AMP 103** for an Amplifier with id 103, **ATT** for Attenuator, **SW 2:1** for an SPDT Switch (2:1), **SW 1:3** and **SW 3:1** for SP3T Switches, and so on. The number is the component id used everywhere else. Hovering the node body shows the full label (for example **Amplifier 103**) on the first line of its tooltip.
+Node titles show the component type's abbreviation in place of the type name — **AMP 103** for an Amplifier with id 103, **ATT** for Attenuator, **SW 2:1** for an SPDT Switch (2:1), **SW 1:3** and **SW 3:1** for SP3T Switches, **SW 1:4** and **SW 4:1** for SP4T Switches, and so on. The number is the component id used everywhere else. Hovering the node body shows the full label (for example **Amplifier 103**) on the first line of its tooltip.
 
-The SP3T switch inspectors select **T1**, **T2**, or **T3**. In the 1:3 direction the selected output uses insertion loss and the other outputs use isolation; in the 3:1 direction the selected input uses insertion loss and the other inputs leak at the isolation level.
+SP3T and SP4T switch inspectors select **T1**, **T2**, **T3**, and (for SP4T) **T4**. In the 1:N direction the selected output uses insertion loss and the other outputs use isolation; in the N:1 direction the selected input uses insertion loss and the other inputs leak at the isolation level.
+
+The SP4T 4:1 output is refused when nonempty inputs use different frequency grids or mix RF and complex-baseband domains. An empty inactive throw, such as an ADC with a disconnected input, does not suppress the selected signal.
 
 ## Graphs
 

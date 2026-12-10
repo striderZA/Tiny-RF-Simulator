@@ -62,6 +62,8 @@ const std::vector<SymbolCase> &allSymbols() {
         {NodeKind::Combiner, false},
         {NodeKind::RFSwitchSPDT, false},
         {NodeKind::RFSwitchSPDT2to1, false},
+        {NodeKind::RFSwitchSP4T1to4, false},
+        {NodeKind::RFSwitchSP4T4to1, false},
         {NodeKind::DigitalStepAttenuator, true},
         {NodeKind::Antenna, true},
         {NodeKind::S21Profile, false},

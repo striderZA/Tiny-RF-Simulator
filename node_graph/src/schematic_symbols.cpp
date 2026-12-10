@@ -357,6 +357,12 @@ void NodeGraphWidget::drawSchematicSymbol(ImDrawList *dl, ImVec2 center, NodeKin
     case NodeKind::RFSwitchSP3T3to1:
         drawRFSwitch2to1Symbol(dl, center, color);
         break;
+    case NodeKind::RFSwitchSP4T1to4:
+        drawRFSwitchSymbol(dl, center, color);
+        break;
+    case NodeKind::RFSwitchSP4T4to1:
+        drawRFSwitch2to1Symbol(dl, center, color);
+        break;
     case NodeKind::GroupCollapsed:
         drawGroupCollapsedSymbol(dl, center, color);
         break;

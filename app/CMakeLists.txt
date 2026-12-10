@@ -65,6 +65,8 @@ target_link_libraries(editor_services
         simulator::rf_switch_2to1_engine
         simulator::rf_switch_1to3_engine
         simulator::rf_switch_3to1_engine
+        simulator::rf_switch_1to4_engine
+        simulator::rf_switch_4to1_engine
         simulator::network_analyzer_engine
         simulator::logging_core
         common

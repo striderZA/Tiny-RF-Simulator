@@ -119,11 +119,14 @@ add_standalone_test(test_passive_components
             test_rf_switch_2to1.cpp
             test_rf_switch_1to3.cpp
             test_rf_switch_3to1.cpp
+            test_rf_switch_1to4.cpp
+            test_rf_switch_4to1.cpp
     LIBS simulator::attenuator_engine simulator::digital_step_attenuator_engine
          simulator::combiner_engine simulator::splitter_engine
          simulator::antenna_engine
          simulator::rf_switch_engine simulator::rf_switch_2to1_engine
          simulator::rf_switch_1to3_engine simulator::rf_switch_3to1_engine
+         simulator::rf_switch_1to4_engine simulator::rf_switch_4to1_engine
          simulator::node_graph_engine
     ARGS --skip-benchmarks
 )
@@ -422,6 +425,7 @@ add_standalone_test(test_network_analyzer
          simulator::splitter_engine simulator::combiner_engine
          simulator::rf_switch_engine simulator::rf_switch_2to1_engine
          simulator::rf_switch_3to1_engine
+         simulator::rf_switch_4to1_engine
          simulator::ideal_filter_engine
          simulator::node_graph_engine
          simulator::app
