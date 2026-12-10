@@ -484,6 +484,21 @@ rfsim_imnodes_replace_function(RFSIM_IMNODES_CPP
 
         const ImLinkData& link = links.Pool[idx];
 
+        // A visible wire may cross the transparent title or padding of its own endpoint.
+        // Keep opaque RF bodies and unrelated nodes ahead of wires in the depth stack.
+        if (GImNodes->HoveredNodeIdx.HasValue())
+        {
+            const int node_idx = GImNodes->HoveredNodeIdx.Value();
+            const ImPinData& start = pins.Pool[link.StartPinIdx];
+            const ImPinData& end = pins.Pool[link.EndPinIdx];
+            const auto visible_at_endpoint = [&](const ImPinData& pin) {
+                return pin.ParentNodeIdx == node_idx && pin.HasAnchor &&
+                       !pin.AnchorBody.Contains(GImNodes->MousePos);
+            };
+            if (!visible_at_endpoint(start) && !visible_at_endpoint(end))
+                continue;
+        }
+
         // If there is a hovered pin links can only be considered hovered if they use that pin
         if (GImNodes->HoveredPinIdx.HasValue())
         {
@@ -520,6 +535,16 @@ rfsim_imnodes_replace_function(RFSIM_IMNODES_CPP
     return link_idx_with_smallest_distance;
 }
 ]=])
+
+# Resolve visible endpoint wires even when the pointer lies in their node's transparent chrome.
+rfsim_imnodes_replace(RFSIM_IMNODES_CPP
+    [=[        if (!GImNodes->HoveredNodeIdx.HasValue())
+        {
+            GImNodes->HoveredLinkIdx = ResolveHoveredLink(editor.Links, editor.Pins);
+        }]=]
+    [=[        GImNodes->HoveredLinkIdx = ResolveHoveredLink(editor.Links, editor.Pins);
+        if (GImNodes->HoveredLinkIdx.HasValue() && GImNodes->HoveredNodeIdx.HasValue())
+            GImNodes->HoveredNodeIdx.Reset();]=])
 
 rfsim_imnodes_replace_function(RFSIM_IMNODES_CPP
     [=[void DrawLink(ImNodesEditorContext& editor, const int link_idx)]=]

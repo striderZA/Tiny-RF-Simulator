@@ -625,3 +625,57 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
     CHECK(samePoint(route.seg[0].p1, ImVec2(p0.x + 0.25f * len, p0.y)));
     CHECK(samePoint(route.seg[0].p2, ImVec2(p3.x - 0.25f * len, p3.y)));
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
+                 "A visible detour over its endpoint title can be hovered and selected",
+                 "[node_graph][rf_node][connectors][rotation][route]") {
+    NodeGraphEngine engine;
+    const int left = engine.addNode("Amplifier", nullptr, 1, 1);
+    const int sw = engine.addNode("SP4T Switch", nullptr, 1, 4);
+    const int right = engine.addNode("Amplifier", nullptr, 1, 1);
+    const int com = nodeById(engine, sw).input_pin_ids.front();
+    const int t2 = nodeById(engine, sw).output_pin_ids[1];
+    const int com_link = engine.addLink(nodeById(engine, left).output_pin_ids.front(), com);
+    const int t2_link = engine.addLink(t2, nodeById(engine, right).input_pin_ids.front());
+    REQUIRE(engine.setNodeFootprintRotation(sw, 2));
+
+    NodeGraphWidget widget(engine, NodeGraphWidgetActions{});
+    ImNodes::EditorContextSet(widget.context());
+    ImNodes::SetNodeEditorSpacePos(left, ImVec2(80.0f, 150.0f));
+    ImNodes::SetNodeEditorSpacePos(sw, ImVec2(320.0f, 150.0f));
+    ImNodes::SetNodeEditorSpacePos(right, ImVec2(570.0f, 150.0f));
+    hoveredPinAt(widget, ImVec2(-1000.0f, -1000.0f));
+    const auto anchors = widget.observedConnectors();
+    const Body body = bodyOf(anchors, nodeById(engine, sw), 2);
+    const ImVec2 node_min = ImNodes::GetNodeScreenSpacePos(sw);
+    const ImVec2 node_size = ImNodes::GetNodeDimensions(sw);
+    const Body node_rect{node_min, ImVec2(node_min.x + node_size.x, node_min.y + node_size.y)};
+    const auto other_wire = sampleRoute(routeOf(t2_link));
+    ImVec2 target;
+    float best_clearance = -1.0f;
+    for (const ImVec2 p : sampleRoute(routeOf(com_link))) {
+        if (!strictlyInside(p, node_rect, 1.0f) || strictlyInside(p, body, 0.0f))
+            continue;
+        float clearance = FLT_MAX;
+        for (const ImVec2 other : other_wire)
+            clearance = std::min(clearance, std::hypot(p.x - other.x, p.y - other.y));
+        for (const auto &anchor : anchors)
+            clearance = std::min(clearance, std::hypot(p.x - anchor.point.x, p.y - anchor.point.y));
+        if (clearance > best_clearance) {
+            best_clearance = clearance;
+            target = p;
+        }
+    }
+    REQUIRE(best_clearance > ImNodes::GetStyle().PinHoverRadius);
+    CHECK(probeFrame(widget, target, false).link == com_link);
+    probeFrame(widget, target, true);
+    probeFrame(widget, target, false);
+    CHECK(ImNodes::IsLinkSelected(com_link));
+    CHECK_FALSE(ImNodes::IsNodeSelected(sw));
+
+    const ImVec2 body_center((body.min.x + body.max.x) * 0.5f, (body.min.y + body.max.y) * 0.5f);
+    CHECK(probeFrame(widget, body_center, false).link == -1);
+    probeFrame(widget, body_center, true);
+    probeFrame(widget, body_center, false);
+    CHECK(ImNodes::IsNodeSelected(sw));
+}
