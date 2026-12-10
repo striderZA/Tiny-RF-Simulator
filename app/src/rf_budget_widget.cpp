@@ -1384,24 +1384,36 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
         x.reserve(cascade.stages.size());
         y.reserve(cascade.stages.size());
         labels.reserve(cascade.stages.size());
+        float widest_label = 0.0f;
         const auto &metric = kRfBudgetPlotMetrics[m_stage_metric];
         for (const auto &stage : cascade.stages) {
             x.push_back(static_cast<double>(x.size()));
+            widest_label = std::max(widest_label, ImGui::CalcTextSize(stage.stage.c_str()).x);
             labels.push_back(stage.stage.c_str());
             y.push_back(rfBudgetPlotValue(metric, stage, point, config));
         }
-        if (ImPlot::BeginPlot("##stage_plot", ImVec2(-1.0f, 240.0f))) {
-            ImPlot::SetupAxes("Stage (signal path order)", metric.label, ImPlotAxisFlags_None,
-                              ImPlotAxisFlags_AutoFit);
-            ImPlot::SetupAxisLimits(ImAxis_X1, -0.5, static_cast<double>(x.size()) - 0.5,
-                                    ImGuiCond_Always);
-            ImPlot::SetupAxisTicks(ImAxis_X1, x.data(), static_cast<int>(x.size()), labels.data());
-            ImPlotSpec spec;
-            spec.Marker = ImPlotMarker_Circle;
-            ImPlot::PlotLine("Selected metric", x.data(), y.data(), static_cast<int>(x.size()),
-                             spec);
-            ImPlot::EndPlot();
+        // Give every category room for the widest name; scroll instead of overlapping labels.
+        const float plot_width =
+            std::max(ImGui::GetContentRegionAvail().x, (widest_label + 16.0f) * x.size() + 128.0f);
+        const float child_height =
+            240.0f + ImGui::GetStyle().ScrollbarSize + 2.0f * ImGui::GetStyle().WindowPadding.y;
+        if (ImGui::BeginChild("stage_plot_scroll", ImVec2(0.0f, child_height), ImGuiChildFlags_None,
+                              ImGuiWindowFlags_HorizontalScrollbar)) {
+            if (ImPlot::BeginPlot("##stage_plot", ImVec2(plot_width, 240.0f))) {
+                ImPlot::SetupAxes("Stage (signal path order)", nullptr, ImPlotAxisFlags_None,
+                                  ImPlotAxisFlags_AutoFit);
+                ImPlot::SetupAxisLimits(ImAxis_X1, -0.5, static_cast<double>(x.size()) - 0.5,
+                                        ImGuiCond_Always);
+                ImPlot::SetupAxisTicks(ImAxis_X1, x.data(), static_cast<int>(x.size()),
+                                       labels.data());
+                ImPlotSpec spec;
+                spec.Marker = ImPlotMarker_Circle;
+                ImPlot::PlotLine("Selected metric", x.data(), y.data(), static_cast<int>(x.size()),
+                                 spec);
+                ImPlot::EndPlot();
+            }
         }
+        ImGui::EndChild();
     }
 
     if (ImGui::BeginTable("budget_cascade", 17,

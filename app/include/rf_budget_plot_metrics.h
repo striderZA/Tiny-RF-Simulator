@@ -21,7 +21,7 @@ inline constexpr RfBudgetPlotMetric kRfBudgetPlotMetrics[] = {
     {"Signal power - stage output (dBm)", &RfBudgetStageResult::level_dBm},
     {"SNR - cumulative output (dB)", nullptr},
     {"Noise figure share - path contribution (%)", &RfBudgetStageResult::nf_share_percent},
-    {"P1dB headroom - cumulative (dB)", &RfBudgetStageResult::p1db_headroom_dB},
+    {"P1dB headroom - individual stage (dB)", &RfBudgetStageResult::p1db_headroom_dB},
     {"MDS - cumulative input-referred (dBm)", &RfBudgetStageResult::mds_dBm},
     {"SFDR - cumulative (dB)", &RfBudgetStageResult::sfdr_dB},
     {"DR2 - cumulative (dB)", &RfBudgetStageResult::dr2_dB},

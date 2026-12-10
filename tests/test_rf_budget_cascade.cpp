@@ -244,6 +244,11 @@ TEST_CASE("stage plot metrics use the selected cascade point", "[rf_budget][plot
     CHECK(rfBudgetPlotValue(kRfBudgetPlotMetrics[8], cascade.stages[1], 2, config) ==
           Approx(-30 - cascade.stages[1].mds_dBm.values[2]));
     CHECK(std::isnan(rfBudgetPlotValue(kRfBudgetPlotMetrics[8], cascade.stages[1], 2, nullptr)));
+    const auto &headroom = kRfBudgetPlotMetrics[10];
+    CHECK(std::string(headroom.label).find("individual stage") != std::string::npos);
+    CHECK(rfBudgetPlotValue(headroom, cascade.stages[0], 2, config) ==
+          Approx(cascade.stages[0].p1db_headroom_dB.values[2]));
+    CHECK(std::isnan(rfBudgetPlotValue(headroom, cascade.stages[1], 2, config)));
     CHECK(std::isnan(rfBudgetPlotValue(kRfBudgetPlotMetrics[0], cascade.stages[1], 99, config)));
 }
 
