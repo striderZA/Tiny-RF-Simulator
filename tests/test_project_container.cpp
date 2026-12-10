@@ -828,6 +828,23 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         REQUIRE(loaded.loadProject(target.string()));
         CHECK(loaded.componentCount() == components + 1);
     }
+
+    SECTION("a retry after a failed save that created a part does not warn it vanished") {
+        // failRename fails the save after the new graph part was written;
+        // fail_save() then deletes that created file, so the retry must not
+        // claim an external actor removed it.
+        REQUIRE(app.testProjectSerializer().addGraph("Spare"));
+        ProjectSerializer::testHooks().failRename = [] { return true; };
+        REQUIRE_FALSE(app.saveProject(target.string()));
+        ProjectSerializer::testHooks() = {};
+        LoggerCore::instance().clear();
+        REQUIRE(app.saveProject(target.string()));
+        CHECK_FALSE(hasWarnLog("is missing on disk"));
+        CHECK_FALSE(hasWarnLog("edited outside"));
+        RfSimulatorApp loaded;
+        REQUIRE(loaded.loadProject(target.string()));
+        CHECK(loaded.testProjectSerializer().graphCollection().graphs.size() == 2);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1044,6 +1061,37 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         CHECK(app.componentCount() == components);
         CHECK(app.m_current_project_path == target.string());
         CHECK_FALSE(app.isDirty());
+    }
+
+    SECTION("an adopted edit leaves the file openable in a fresh app") {
+        // The adoption must reach the manifest too: a clean project whose
+        // manifest still declares the pre-edit digests fails closed on its
+        // own next open and clears the circuit.
+        auto part = readJson(graph_part);
+        part["components"][1]["params"]["gain_dB"] = 42.5;
+        writeJson(graph_part, part);
+        REQUIRE(app.reloadFromDisk());
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(target.string()));
+        CHECK(reopened.componentCount() == components);
+        const auto amplifiers = reopened.testComponents().byType<AmplifierEngine>();
+        REQUIRE_FALSE(amplifiers.empty());
+        CHECK(amplifiers.front()->serialize().at("gain_dB").get<double>() == 42.5);
+    }
+
+    SECTION("a failed persist leaves the project dirty so the adoption can be saved") {
+        auto part = readJson(graph_part);
+        part["components"][1]["params"]["gain_dB"] = 42.5;
+        writeJson(graph_part, part);
+        ProjectSerializer::testHooks().failRename = [] { return true; };
+        REQUIRE(app.reloadFromDisk()); // the adoption itself succeeded
+        CHECK(app.isDirty());          // ...but the manifest did not catch up
+        CHECK(app.m_current_project_path == target.string());
+        ProjectSerializer::testHooks() = {};
+        REQUIRE(app.saveProject(target.string()));
+        CHECK_FALSE(app.isDirty());
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(target.string()));
     }
 
     SECTION("agent checkpoints are cleared like a load") {

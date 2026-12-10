@@ -2885,6 +2885,16 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             fs::remove(parts_dir / kOwnershipFileName, cleanup_error);
         if (created_parts_dir)
             fs::remove(parts_dir, cleanup_error); // succeeds only while empty
+        // A part this attempt created is gone with the cleanup above: drop
+        // its recorded digest too, so the retry never claims an external
+        // actor removed it. Overwritten parts keep their new bytes and
+        // their updated digests.
+        for (const std::string &id : created_graph_parts)
+            m_recorded_shas.erase(std::string(kGraphPartIdPrefix) + id);
+        if (created_document)
+            m_recorded_shas.erase(kDocumentPartId);
+        for (const std::string &key : created_section_parts)
+            m_recorded_shas.erase(key);
         return false;
     };
 
@@ -3088,6 +3098,21 @@ std::optional<nlohmann::json> ContainerProjectStore::readForReload(const std::st
     // failure, so the structural-failure flag readImpl() may have set for a
     // corrupt adopted part is cleared to keep this path's contract.
     m_last_read_requires_reset = false;
+    if (!root) {
+        m_adopted_edits = false; // nothing was adopted into a live document
+        return root;
+    }
+    // An adoption is a staged digest that differs from what the last
+    // committed read or write recorded for that part — the manifest's
+    // claim. The caller must persist it (see reloadAdoptedParts()).
+    m_adopted_edits = false;
+    for (const auto &[id, sha] : m_staged_recorded_shas) {
+        const auto recorded = m_recorded_shas.find(id);
+        if (recorded != m_recorded_shas.end() && recorded->second != sha) {
+            m_adopted_edits = true;
+            break;
+        }
+    }
     return root;
 }
 
@@ -3098,6 +3123,7 @@ std::optional<nlohmann::json> ContainerProjectStore::readImpl(const std::string 
     m_staged_path.reset();
     m_staged_legacy = false;
     m_staged_recorded_shas.clear();
+    m_adopted_edits = false;
     m_flow_reference.reset();
 
     const fs::path target(path);
@@ -3518,6 +3544,8 @@ void ContainerProjectStore::finishLoad(StoreLoadOutcome outcome) {
     case StoreLoadOutcome::Rejected:
         break; // the live project stands: keep its identity, drop the staged one
     }
+    if (outcome != StoreLoadOutcome::Restored)
+        m_adopted_edits = false; // only a committed adoption matters
     m_staged_project_id.reset();
     m_staged_path.reset();
     m_staged_legacy = false;

@@ -2028,7 +2028,10 @@ void RfSimulatorApp::afterFailedLoadReset() {
 // a payload that fails validation leaves everything untouched — unlike a
 // load, a reload never runs the resetting fail-closed contract — and a
 // success mirrors loadProject()'s follow-ups for the same path, because the
-// adopted document replaced the live circuit exactly as a load would.
+// adopted document replaced the live circuit exactly as a load would. An
+// adoption is then persisted through saveProject(): the manifest still
+// declares the pre-edit digests, and a clean project whose manifest never
+// catches up fails closed on its own next open.
 bool RfSimulatorApp::reloadFromDisk() {
     if (m_current_project_path.empty()) {
         LOG_WARN("Reload Parts from Disk needs an open project file");
@@ -2052,20 +2055,34 @@ bool RfSimulatorApp::reloadFromDisk() {
     noteRecentProject(m_current_project_path);
     refreshExtensions();
     m_git_history_widget->setProjectPath(m_current_project_path);
-    // The adopted document matches the file byte for byte: the project is
-    // clean on its target, and undo history must not carry records across
-    // the replaced engines (same rule as a load or a graph switch).
-    m_editor_commands.markClean();
+    // Undo history must not carry records across the replaced engines (same
+    // rule as a load or a graph switch); clearHistory() recaptures the
+    // baseline only, so the dirty state below is decided by the persist.
     m_editor_commands.clearHistory();
     m_test_flow_widget->resetAfterCircuitReload();
 
     // The container's flow selection replaces the panel's after the reload
-    // cleared the latch, exactly as loadProject() restores it.
+    // cleared the latch, exactly as loadProject() restores it. It runs
+    // before the persist so a saveProject() here pushes this selection.
     if (const auto &flow_ref = m_serializer->flowReference())
         m_test_flow_widget->loadFlow(flow_ref->path);
 
     m_agent_host->clearCheckpoints();
     m_agent_api->noteProjectReplaced(AgentReplacementCause::OpenedProject);
+
+    if (m_serializer->reloadAdoptedParts()) {
+        // Persist the adoption: the manifest still declares the pre-edit
+        // digests, so an unpersisted adoption would fail closed on the
+        // project's own next open and clear this save path behind it.
+        // saveProject() marks clean on success; on failure (issue #77) the
+        // explicit markModified() keeps the project dirty so the user is
+        // prompted and Ctrl+S retries the persist.
+        if (!saveProject(m_current_project_path))
+            m_editor_commands.markModified();
+    } else {
+        // Nothing adopted: the document matches the file byte for byte.
+        m_editor_commands.markClean();
+    }
     return true;
 }
 

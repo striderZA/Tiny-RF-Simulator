@@ -205,8 +205,12 @@ class ProjectSerializer {
     // leaves the live document untouched — a reload never runs the
     // resetting fail-closed contract (the one exception is an escape after
     // fromJson()'s own reset, reported through lastLoadReset() like load()).
-    // A successful reload commits the adopted digests, so the next save does
-    // not warn about content that was reloaded.
+    // A successful reload commits the adopted digests so the next save does
+    // not warn about content it reloaded, but the manifest on disk still
+    // declares the pre-edit digests: a caller that adopted parts
+    // (reloadAdoptedParts()) must persist them with save() or the container
+    // fails closed on its own next open — RfSimulatorApp::reloadFromDisk()
+    // does this through saveProject().
     bool reload(const std::string &path);
     // True when the latest restoration reset project state before returning.
     bool lastLoadReset() const { return m_document.lastLoadReset(); }
@@ -226,6 +230,12 @@ class ProjectSerializer {
         m_store->setFlowReference(std::move(flow_path));
     }
     const std::optional<FlowReference> &flowReference() const { return m_store->flowReference(); }
+
+    // True when the last reload() adopted at least one externally edited
+    // part: the manifest on disk still declares the pre-edit digests, so
+    // the caller must persist with save() before the project is clean (see
+    // reload()).
+    bool reloadAdoptedParts() const { return m_store->reloadAdoptedParts(); }
 
     // Test-only fault injection for the save path. Production code never sets
     // these; an empty function does nothing. Reset all with `testHooks() = {};`.

@@ -74,6 +74,14 @@ class ProjectStore {
     // format/version gates keep the live project (the version-gate rule).
     virtual bool lastReadRequiresReset() const { return false; }
 
+    // True when the last readForReload() adopted at least one part whose
+    // bytes no longer matched the manifest digest. The caller must persist
+    // that adoption (a save) before treating the project as clean: the
+    // manifest still declares the pre-edit digests, and a container whose
+    // manifest disagrees with its parts fails closed on its next open.
+    // Cleared by every read that does not commit an adoption.
+    virtual bool reloadAdoptedParts() const { return false; }
+
     // The load attempt's outcome. Restored commits the identity read()
     // staged (container: the manifest project_id; legacy: none, so the next
     // save mints one); Reset forgets the current identity; Rejected keeps
@@ -138,6 +146,7 @@ class ContainerProjectStore : public ProjectStore {
     std::optional<nlohmann::json> read(const std::string &path) override;
     std::optional<nlohmann::json> readForReload(const std::string &path) override;
     bool lastReadRequiresReset() const override { return m_last_read_requires_reset; }
+    bool reloadAdoptedParts() const override { return m_adopted_edits; }
     void finishLoad(StoreLoadOutcome outcome) override;
     void forgetIdentity() override;
 
@@ -172,4 +181,9 @@ class ContainerProjectStore : public ProjectStore {
     // writes (TRS-99 follow-up 8).
     std::map<std::string, std::string> m_recorded_shas;
     std::map<std::string, std::string> m_staged_recorded_shas;
+    // Set when readImpl(adopt) took a digest mismatch for at least one part
+    // and cleared on every read entry and every finishLoad() outcome but
+    // Restored: only a committed adoption matters to the caller (see
+    // reloadAdoptedParts() on the base).
+    bool m_adopted_edits = false;
 };
