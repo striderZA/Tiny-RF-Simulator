@@ -2022,6 +2022,27 @@ TEST_CASE("test_flow_run sweeps a condition and leaves the project unchanged",
     CHECK_FALSE(fixture.commands.isDirty());
 }
 
+TEST_CASE("test_flow_run reports configured SNR bandwidth and basis",
+          "[agent_api][test_flow_run]") {
+    ApiFixture fixture;
+    auto *generator = fixture.add<SignalGeneratorEngine>("generator");
+    REQUIRE(generator != nullptr);
+    REQUIRE_FALSE(
+        setGeneratorTones(fixture, *generator,
+                          nlohmann::ordered_json::array(
+                              {{{"freq_Hz", 1.0e9}, {"power_dBm", -30.0}, {"phase_deg", 0.0}}}))
+            .is_error);
+    auto measurement = measureMetric(generator->id(), 0, "snr_dB");
+    measurement["snr_bandwidth_Hz"] = 40.0e6;
+    const auto result =
+        fixture.call("test_flow_run", {{"epoch", fixture.api.epoch()},
+                                       {"measure", nlohmann::ordered_json::array({measurement})}});
+    REQUIRE_FALSE(result.is_error);
+    const auto &metric = result.structured["rows"][0]["metrics"][0];
+    CHECK(metric["snr_bandwidth_Hz"] == 40.0e6);
+    CHECK(metric["snr_basis"] == "peak_tone_centered_band");
+}
+
 TEST_CASE("test_flow_run rejects a duplicate condition target", "[agent_api][test_flow_run]") {
     ApiFixture fixture;
     auto *generator = fixture.add<SignalGeneratorEngine>("generator");

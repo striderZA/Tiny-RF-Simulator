@@ -1149,6 +1149,7 @@ TEST_CASE("Test-flow schemas declare measurement bands, checks, and verdicts", "
     const auto &measure = input.at("measure").at("items").at("properties");
     CHECK(measure.contains("band_start_Hz"));
     CHECK(measure.contains("band_stop_Hz"));
+    CHECK(measure.contains("snr_bandwidth_Hz"));
     REQUIRE(input.contains("checks"));
     const auto &check_input = input.at("checks").at("items");
     CHECK(check_input.value("additionalProperties", true) == false);
