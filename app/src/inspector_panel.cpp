@@ -20,6 +20,7 @@
 #include "rf_switch_1to4_engine.h"
 #include "rf_switch_2to1_engine.h"
 #include "rf_switch_3to1_engine.h"
+#include "rf_switch_4to1_engine.h"
 #include "rf_switch_engine.h"
 #include "rf_view_ui.h"
 #include "s21_profile_engine.h"

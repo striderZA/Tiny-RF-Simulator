@@ -1,5 +1,6 @@
 #include "rf_switch_4to1_engine.h"
 #include "common.h"
+#include "logging_core.h"
 #include <algorithm>
 #include <cstdio>
 #include <nlohmann/json.hpp>
