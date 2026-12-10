@@ -136,6 +136,7 @@ add_standalone_test(test_node_graph
 
 add_standalone_test(test_pfb_channelizer
     SOURCES test_pfb_filter_design.cpp
+            test_pfb_coefficient_export.cpp
             test_pfb_sampling_ratio.cpp
             test_pfb_channel_view.cpp
             test_pfb_channel_view_tones.cpp

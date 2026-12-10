@@ -260,6 +260,10 @@ Each PFB has one **PFB Channels** window, titled `PFB Channels - PFB <id>` with 
 - **Reset.** The view is rebuilt when the engine id, M, K, β, Fs, sampling ratio, active channel, the input, or the engine's output generation changes. Changing the active channel or the ratio resets the view once; an unchanged frame rebuilds nothing.
 - **Full-band output.** The PFB window draws only the channel's own data. The full-band output (output 2) is drawn in the Spectrum Analyzer, where an orange **Active Ch** trace marks the active channel's `±Fs/(2M)` band on both PFB outputs.
 
+### Prototype coefficient export
+
+The Filter Calculator exports the prototype's `PfbFilterDesign::taps()` in ascending original index as text rows `index<TAB>value`; the header declares the format and its conversion rules. Float64 uses `max_digits10`. Integer conversion maps the inclusive `[-1, 1]` interval with a fixed scale (32767 for int16, 2147483647 for uint32), rounds nearest with ties away from zero, and refuses non-finite or out-of-range coefficients rather than clipping or wrapping. UInt32 is sign-magnitude: bit 31 is set for negative coefficients, and bits 0..30 hold magnitude. The export only formats a read-only copy of the design data; it never changes the engine's floating-point coefficients. The user guide is [PFB Coefficient Export](../pfb-coefficient-export.md).
+
 ### Limitations
 
 - **Spectral model, not temporal.** `Sampling Ratio` sets the declared channel output rate only. There is no time-domain commutator at `2·Fs/M` and no `M/2`-stride polyphase overlap-add.

@@ -7,6 +7,7 @@ add_library(pfb_channelizer_engine STATIC
     src/pfb_channel_view_selected.cpp
     src/pfb_channelizer_engine.cpp
     src/pfb_filter_design.cpp
+    src/pfb_coefficient_export.cpp
 )
 add_library(simulator::pfb_channelizer_engine ALIAS pfb_channelizer_engine)
 
