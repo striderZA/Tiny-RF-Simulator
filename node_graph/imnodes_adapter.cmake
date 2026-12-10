@@ -168,3 +168,173 @@ inline bool RfCubicCrossesBody(const CubicBezier& cb, const ImRect& r)
         const ImVec2 cur = EvalCubicBezier(
             static_cast<float>(k) / kRfLinkSamples, cb.P0, cb.P1, cb.P2, cb.P3);
         if (RfSegmentCrossesBody(prev, cur, r))
+            return true;
+        prev = cur;
+    }
+    return false;
+}
+
+// Straight leg a->b as a cubic, so detoured wires use the same draw and hit-test code as curves.
+inline void RfAddLeg(RfLinkRoute& route, const ImVec2 a, const ImVec2 b, const float lsp)
+{
+    CubicBezier& cb = route.Seg[route.Count++];
+    const ImVec2 d = b - a;
+    cb.P0 = a;
+    cb.P1 = a + d * (1.0f / 3.0f);
+    cb.P2 = a + d * (2.0f / 3.0f);
+    cb.P3 = b;
+    cb.NumSegments = ImMax(static_cast<int>(ImSqrt(ImLengthSqr(d)) * lsp), 1);
+}
+
+// Route between two pins. start_dir/end_dir are the pins' outward normals; `unit` scales the stub and
+// clearance into the space of the points (MiniMapScaling on the minimap, 1 on the canvas).
+inline void BuildRfLinkRoute(
+    RfLinkRoute&               route,
+    ImVec2                     start,
+    ImVec2                     end,
+    const ImNodesAttributeType start_type,
+    const float                lsp,
+    ImVec2                     start_dir,
+    ImVec2                     end_dir,
+    ImRect                     start_body,
+    ImRect                     end_body,
+    const float                unit)
+{
+    if (start_type == ImNodesAttributeType_Input)
+    {
+        ImSwap(start, end);
+        ImSwap(start_dir, end_dir);
+        ImSwap(start_body, end_body);
+    }
+
+    route.Count = 0;
+    const CubicBezier direct =
+        GetCubicBezier(start, end, ImNodesAttributeType_Output, lsp, start_dir, end_dir);
+    if (!RfCubicCrossesBody(direct, start_body) && !RfCubicCrossesBody(direct, end_body))
+    {
+        route.Seg[route.Count++] = direct;
+        return;
+    }
+
+    // Detour: nodes are the two stub ends and the four clearance corners of each endpoint body.
+    const float stub = kRfLinkStub * unit;
+    const float clearance = kRfLinkClearance * unit;
+    auto legClear = [&](const ImVec2 a, const ImVec2 b) {
+        return !RfSegmentCrossesBody(a, b, start_body) && !RfSegmentCrossesBody(a, b, end_body);
+    };
+    // Close nodes may leave room for a port but not a full stub. Shorten it until it fits.
+    auto stubEnd = [&](const ImVec2 pin, const ImVec2 direction) {
+        float length = stub;
+        for (int attempt = 0; attempt < 16; ++attempt) {
+            const ImVec2 tip = pin + direction * length;
+            if (legClear(pin, tip))
+                return tip;
+            length *= 0.5f;
+        }
+        return pin;
+    };
+    const ImVec2 s = stubEnd(start, start_dir);
+    const ImVec2 e = stubEnd(end, end_dir);
+    const ImRect bodies[2] = {start_body, end_body};
+    ImVec2       nodes[10];
+    int          n = 0;
+    nodes[n++] = s;
+    nodes[n++] = e;
+    for (const ImRect& body : bodies)
+    {
+        if (RfIsEmpty(body))
+            continue;
+        const ImVec2 inset(clearance, clearance);
+        const ImVec2 lo = body.Min - inset;
+        const ImVec2 hi = body.Max + inset;
+        nodes[n++] = lo;
+        nodes[n++] = ImVec2(hi.x, lo.y);
+        nodes[n++] = hi;
+        nodes[n++] = ImVec2(lo.x, hi.y);
+    }
+
+
+    // Shortest visible path from s to e over the nodes (dense Dijkstra; at most ten nodes).
+    float dist[10];
+    int   prev[10];
+    bool  done[10];
+    for (int i = 0; i < n; ++i)
+    {
+        dist[i] = FLT_MAX;
+        prev[i] = -1;
+        done[i] = false;
+    }
+    dist[0] = 0.0f;
+    for (;;)
+    {
+        int u = -1;
+        for (int i = 0; i < n; ++i)
+        {
+            if (!done[i] && dist[i] < FLT_MAX && (u == -1 || dist[i] < dist[u]))
+                u = i;
+        }
+        if (u == -1 || u == 1)
+            break;
+        done[u] = true;
+        for (int v = 0; v < n; ++v)
+        {
+            if (done[v] || !legClear(nodes[u], nodes[v]))
+                continue;
+            const float cand = dist[u] + ImSqrt(ImLengthSqr(nodes[v] - nodes[u]));
+            if (cand < dist[v])
+            {
+                dist[v] = cand;
+                prev[v] = u;
+            }
+        }
+    }
+    if (dist[1] == FLT_MAX)
+    {
+        route.Seg[route.Count++] = direct;
+        return;
+    }
+
+    ImVec2 pts[12];
+    int    np = 0;
+    int    path[10];
+    int    len = 0;
+    for (int v = 1; v != -1; v = prev[v])
+        path[len++] = v;
+    pts[np++] = start;
+    for (int k = len - 1; k >= 0; --k)
+        pts[np++] = nodes[path[k]];
+    pts[np++] = end;
+    for (int k = 0; k + 1 < np; ++k)
+        RfAddLeg(route, pts[k], pts[k + 1], lsp);
+}
+
+// A pin's body for routing: the RF body it was anchored to, or its ImNodes node rect when unanchored.
+inline ImRect RfPinBody(const ImNodesEditorContext& editor, const ImPinData& pin)
+{
+    return pin.HasAnchor ? pin.AnchorBody : editor.Nodes.Pool[pin.ParentNodeIdx].Rect;
+}
+
+// The canvas route of a link, from its pins' current screen positions, anchors, and bodies.
+inline void RfCanvasLinkRoute(RfLinkRoute& route, const ImLinkData& link)
+{
+    const ImNodesEditorContext& editor = EditorContextGet();
+    const ImPinData&            start_pin = editor.Pins.Pool[link.StartPinIdx];
+    const ImPinData&            end_pin = editor.Pins.Pool[link.EndPinIdx];
+    BuildRfLinkRoute(
+        route,
+        start_pin.Pos,
+        end_pin.Pos,
+        start_pin.Type,
+        GImNodes->Style.LinkLineSegmentsPerLength,
+        PinDirection(start_pin),
+        PinDirection(end_pin),
+        RfPinBody(editor, start_pin),
+        RfPinBody(editor, end_pin),
+        1.0f);
+}
+
+inline void RfAddRouteCurves(ImDrawList* dl, const RfLinkRoute& route, const ImU32 color, const float thickness)
+{
+    for (int s = 0; s < route.Count; ++s)
+    {
+        const CubicBezier& cb = route.Seg[s];
