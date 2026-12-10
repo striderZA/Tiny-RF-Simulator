@@ -94,3 +94,112 @@ TEST_CASE("Splitter4: manual mode gives every output a quarter of input power", 
         }
     }
 }
+
+TEST_CASE("Splitter4: manual mode preserves input phase per bin on every output",
+          "[splitter4][phase]") {
+    NodeGraphEngine graph;
+    Splitter4Engine splitter(1, graph);
+
+    Spectrum in = buildTestSpectrum(1e9, -10.0, 0.0);
+    in.phase_deg = {10.0, -20.0, 45.0};
+    splitter.node().inputs[0] = &in;
+    splitter.update(0.016);
+
+    for (size_t o = 0; o < 4; ++o) {
+        const auto &out = splitter.node().outputs[o];
+        REQUIRE(out.phase_deg.size() == 3);
+        REQUIRE_THAT(out.phase_deg[0], WithinAbs(10.0, 1e-9));
+        REQUIRE_THAT(out.phase_deg[1], WithinAbs(-20.0, 1e-9));
+        REQUIRE_THAT(out.phase_deg[2], WithinAbs(45.0, 1e-9));
+    }
+}
+
+TEST_CASE("Splitter4: S-param mode routes each output through its own 5-port coupling",
+          "[splitter4][sparam]") {
+    // Outputs 0..3: |S| = 0.5 at 0, 90, -45, 135 degrees. Each branch sees the same
+    // magnitude for the constant-gain file, but its own phase.
+    const std::vector<std::pair<double, double>> couplings = {
+        {0.5, 0.0}, {0.5, 90.0}, {0.5, -45.0}, {0.5, 135.0}};
+    const auto path = writeSplitterS5p("per_output", couplings);
+
+    NodeGraphEngine graph;
+    Splitter4Engine splitter(1, graph);
+    splitter.setSParamFilepath(path.string());
+    REQUIRE(splitter.sparamMode());
+    REQUIRE(splitter.sparamLoaded());
+    REQUIRE(splitter.sparamData().numPorts() == 5);
+
+    Spectrum in = buildTestSpectrum(1e9, -10.0, 30.0);
+    in.noise_total_W.assign(3, kT);
+    in.phase_deg.assign(3, 30.0);
+    splitter.node().inputs[0] = &in;
+    splitter.update(0.016);
+
+    const double expected_phase[] = {30.0, 120.0, -15.0, 165.0};
+    for (size_t o = 0; o < 4; ++o) {
+        const auto &out = splitter.node().outputs[o];
+        REQUIRE(out.tones.size() == 1);
+        REQUIRE_THAT(out.tones[0].power_dBm, WithinAbs(-10.0 - 6.0206, 1e-3));
+        REQUIRE_THAT(out.tones[0].phase_deg, WithinAbs(expected_phase[o], 1e-6));
+        REQUIRE_THAT(out.phase_deg[0], WithinAbs(expected_phase[o], 1e-6));
+        for (size_t i = 0; i < 3; ++i) {
+            REQUIRE(out.noise_W[i] == Catch::Approx(0.25 * kT).margin(1e-30));
+            REQUIRE(out.noise_added_W[i] == Catch::Approx(0.75 * kT).margin(1e-30));
+        }
+    }
+}
+
+TEST_CASE("Splitter4: S-param mode reads distinct magnitudes for distinct outputs",
+          "[splitter4][sparam]") {
+    const std::vector<std::pair<double, double>> couplings = {
+        {1.0, 0.0}, {0.5, 0.0}, {0.25, 0.0}, {0.125, 0.0}};
+    const auto path = writeSplitterS5p("per_mag", couplings);
+
+    NodeGraphEngine graph;
+    Splitter4Engine splitter(1, graph);
+    splitter.setSParamFilepath(path.string());
+
+    Spectrum in = buildTestSpectrum(1e9, -10.0, 0.0);
+    splitter.node().inputs[0] = &in;
+    splitter.update(0.016);
+
+    REQUIRE_THAT(splitter.node().outputs[0].tones[0].power_dBm, WithinAbs(-10.0, 1e-3));
+    REQUIRE_THAT(splitter.node().outputs[1].tones[0].power_dBm, WithinAbs(-16.0206, 1e-3));
+    REQUIRE_THAT(splitter.node().outputs[2].tones[0].power_dBm, WithinAbs(-22.0412, 1e-3));
+    REQUIRE_THAT(splitter.node().outputs[3].tones[0].power_dBm, WithinAbs(-28.0618, 1e-3));
+}
+
+TEST_CASE("Splitter4: a 3-port file is refused and manual mode is used", "[splitter4][sparam]") {
+    const auto path = writeSplitterS3p("reject");
+
+    NodeGraphEngine graph;
+    Splitter4Engine splitter(1, graph);
+    splitter.setSParamFilepath(path.string());
+    REQUIRE_FALSE(splitter.sparamMode());
+
+    Spectrum in = buildTestSpectrum(1e9, -10.0, 0.0);
+    splitter.node().inputs[0] = &in;
+    splitter.update(0.016);
+
+    for (size_t o = 0; o < 4; ++o)
+        REQUIRE_THAT(splitter.node().outputs[o].tones[0].power_dBm,
+                     WithinAbs(-10.0 - kQuarterDb, 1e-6));
+}
+
+TEST_CASE("Splitter4: S-param mode and file path survive serialization", "[splitter4][persist]") {
+    const std::vector<std::pair<double, double>> couplings = {
+        {0.5, 0.0}, {0.5, 0.0}, {0.5, 0.0}, {0.5, 0.0}};
+    const auto path = writeSplitterS5p("persist", couplings);
+
+    NodeGraphEngine graph;
+    Splitter4Engine original(1, graph);
+    original.setSParamFilepath(path.string());
+    const auto saved = original.serialize();
+
+    Splitter4Engine restored(2, graph);
+    restored.deserialize(saved);
+    REQUIRE(restored.sparamMode());
+    REQUIRE(restored.sparamLoaded());
+    REQUIRE(restored.sparamFilepath() == path.string());
+    REQUIRE(restored.serialize() == saved);
+}
