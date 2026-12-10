@@ -2044,6 +2044,11 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     REQUIRE(widget.spec().measure[0].band_start_Hz == 1.0e9);
     REQUIRE(widget.spec().measure[0].band_stop_Hz == 2.0e9);
 
+    REQUIRE(widget.addMeasurement(amplifier.id(), 0, "snr_dB", std::nullopt, std::nullopt, 40.0e6));
+    REQUIRE(widget.spec().measure.size() == 2);
+    REQUIRE(widget.spec().measure[1].has_snr_bandwidth);
+    REQUIRE(widget.spec().measure[1].snr_bandwidth_Hz == 40.0e6);
+
     // A metric that ignores a band is refused, and the refusal creates no draft.
     TestFlowWidget other(app.testComponents(), app.testGraphEngine());
     REQUIRE_FALSE(other.addMeasurement(amplifier.id(), 0, "power_dBm", 1.0e9, 2.0e9));
@@ -2063,6 +2068,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     const fs::path path = uniqueTempPath("band_check_round_trip");
     ScopedRemove_test_test_flow_widget cleanup{path};
     REQUIRE(widget.saveFlow(path.string()));
+    REQUIRE(widget.spec().measure[1].has_snr_bandwidth);
+    REQUIRE(widget.spec().measure[1].snr_bandwidth_Hz == 40.0e6);
     REQUIRE(widget.spec().measure[0].has_band);
     REQUIRE(widget.spec().checks.size() == 1);
 

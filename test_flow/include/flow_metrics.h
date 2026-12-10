@@ -2,6 +2,7 @@
 
 #include "spectrum.h"
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -13,6 +14,8 @@ struct MetricSample {
     double value = 0.0; // meaningless unless `valid`
     std::string unit;
     bool valid = false;
+    std::optional<double> snr_bandwidth_Hz;
+    std::string snr_basis;
 };
 
 struct MetricDefinition {
@@ -23,6 +26,8 @@ struct MetricDefinition {
     // Band-limited variant over [start_Hz, stop_Hz], inclusive. Null for a metric
     // that ignores a band; `acceptsBand()` reports which.
     std::function<double(const Spectrum &, double start_Hz, double stop_Hz)> compute_band;
+    // SNR using a band of this width centered on the strongest tone.
+    std::function<double(const Spectrum &, double bandwidth_Hz)> compute_snr_bandwidth;
 
     bool acceptsBand() const { return static_cast<bool>(compute_band); }
 };

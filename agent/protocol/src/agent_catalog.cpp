@@ -482,6 +482,8 @@ Json testFlowRunSuccessSchema() {
                     {"name", stringSchema("Metric name.")},
                     {"value", nullableSchema(numberSchema("Metric value; null when not finite."))},
                     {"unit", stringSchema("Unit of the value.")},
+                    {"snr_bandwidth_Hz", numberSchema("Configured SNR noise bandwidth in Hz.")},
+                    {"snr_basis", stringSchema("SNR basis, e.g. peak_tone_centered_band.")},
                     {"valid", booleanSchema("False when the metric has no reading.")}}),
         {"component", "port", "name", "value", "unit", "valid"});
     Json check = objectSchema(
@@ -1237,13 +1239,18 @@ const std::vector<AgentToolDefinition> &agentToolCatalog() {
                      {"measure",
                       arraySchema(
                           objectSchema(
-                              properties({{"component", integerSchema("Measured component id.", 0)},
-                                          {"port", integerSchema("Output port index.", 0)},
-                                          {"metric", stringSchema("Metric name, e.g. power_dBm.")},
-                                          {"band_start_Hz",
-                                           numberSchema("Band start in Hz for a banded metric.")},
-                                          {"band_stop_Hz",
-                                           numberSchema("Band stop in Hz, above band_start_Hz.")}}),
+                              properties(
+                                  {{"component", integerSchema("Measured component id.", 0)},
+                                   {"port", integerSchema("Output port index.", 0)},
+                                   {"metric", stringSchema("Metric name, e.g. power_dBm.")},
+                                   {"band_start_Hz",
+                                    numberSchema("Band start in Hz for a banded metric.")},
+                                   {"band_stop_Hz",
+                                    numberSchema("Band stop in Hz, above band_start_Hz.")},
+                                   {"snr_bandwidth_Hz",
+                                    numberSchema(
+                                        "Positive SNR noise bandwidth in Hz; follows the strongest "
+                                        "measured output tone at every sweep point.")}}),
                               {"component", "port", "metric"}),
                           1, 8)},
                      {"checks",

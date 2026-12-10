@@ -749,12 +749,19 @@ bool TestFlowWidget::setMonteCarlo(bool enabled, std::size_t samples, std::uint6
 }
 
 bool TestFlowWidget::addMeasurement(int component, int port, const std::string &metric) {
-    return addMeasurement(component, port, metric, std::nullopt, std::nullopt);
+    return addMeasurement(component, port, metric, std::nullopt, std::nullopt, std::nullopt);
 }
 
 bool TestFlowWidget::addMeasurement(int component, int port, const std::string &metric,
                                     std::optional<double> band_start_Hz,
                                     std::optional<double> band_stop_Hz) {
+    return addMeasurement(component, port, metric, band_start_Hz, band_stop_Hz, std::nullopt);
+}
+
+bool TestFlowWidget::addMeasurement(int component, int port, const std::string &metric,
+                                    std::optional<double> band_start_Hz,
+                                    std::optional<double> band_stop_Hz,
+                                    std::optional<double> snr_bandwidth_Hz) {
     if (band_start_Hz.has_value() != band_stop_Hz.has_value()) {
         setStatus("A band needs both a start and a stop, or neither.");
         return false;
@@ -765,6 +772,10 @@ bool TestFlowWidget::addMeasurement(int component, int port, const std::string &
         measurement.has_band = true;
         measurement.band_start_Hz = *band_start_Hz;
         measurement.band_stop_Hz = *band_stop_Hz;
+    }
+    if (snr_bandwidth_Hz) {
+        measurement.has_snr_bandwidth = true;
+        measurement.snr_bandwidth_Hz = *snr_bandwidth_Hz;
     }
 
     FlowSpec candidate;
@@ -973,6 +984,20 @@ bool TestFlowWidget::setAuthoringMeasurementBand(const std::string &start_text,
     }
     return true;
 }
+bool TestFlowWidget::setAuthoringMeasurementSnrBandwidth(const std::string &bandwidth_text) {
+    m_form_meas_snr_bandwidth = bandwidth_text;
+    std::optional<double> bandwidth;
+    std::string error;
+    if (!parseOptionalNumber(bandwidth_text, bandwidth, error, "SNR bandwidth")) {
+        setStatus(error);
+        return false;
+    }
+    if (bandwidth && !(*bandwidth > 0.0)) {
+        setStatus("The SNR bandwidth must be positive.");
+        return false;
+    }
+    return true;
+}
 
 bool TestFlowWidget::setAuthoringCheckLimits(const std::string &min_text,
                                              const std::string &max_text) {
@@ -1004,9 +1029,11 @@ bool TestFlowWidget::commitAuthoringMeasurement() {
     }
     std::optional<double> start;
     std::optional<double> stop;
+    std::optional<double> bandwidth;
     std::string error;
     if (!parseOptionalNumber(m_form_meas_band_start, start, error, "Band start") ||
-        !parseOptionalNumber(m_form_meas_band_stop, stop, error, "Band stop")) {
+        !parseOptionalNumber(m_form_meas_band_stop, stop, error, "Band stop") ||
+        !parseOptionalNumber(m_form_meas_snr_bandwidth, bandwidth, error, "SNR bandwidth")) {
         setStatus(error);
         return false;
     }
@@ -1014,7 +1041,12 @@ bool TestFlowWidget::commitAuthoringMeasurement() {
         setStatus("A band needs both a start and a stop, or neither.");
         return false;
     }
-    return addMeasurement(m_form_meas_component, m_form_meas_port, m_form_meas_metric, start, stop);
+    if (bandwidth && !(*bandwidth > 0.0)) {
+        setStatus("The SNR bandwidth must be positive.");
+        return false;
+    }
+    return addMeasurement(m_form_meas_component, m_form_meas_port, m_form_meas_metric, start, stop,
+                          bandwidth);
 }
 
 bool TestFlowWidget::commitAuthoringCheck() {
@@ -1120,6 +1152,8 @@ TestFlowWidget::FlowPreview TestFlowWidget::preview() const {
         entry.has_band = measurement.has_band;
         entry.band_start_Hz = measurement.band_start_Hz;
         entry.band_stop_Hz = measurement.band_stop_Hz;
+        entry.has_snr_bandwidth = measurement.has_snr_bandwidth;
+        entry.snr_bandwidth_Hz = measurement.snr_bandwidth_Hz;
         if (IComponentEngine *component = findById(components, measurement.component)) {
             entry.component_resolved = true;
             entry.component_label = std::string(component->type_name());
@@ -1334,8 +1368,11 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                 if (entry.has_band)
                     ImGui::Text("%s .. %s Hz", formatValue(entry.band_start_Hz).c_str(),
                                 formatValue(entry.band_stop_Hz).c_str());
+                else if (entry.has_snr_bandwidth)
+                    ImGui::Text("%s Hz about peak tone",
+                                formatValue(entry.snr_bandwidth_Hz).c_str());
                 else
-                    ImGui::TextUnformatted("-");
+                    ImGui::TextUnformatted("full grid");
 
                 ImGui::TableNextColumn();
                 const Check *check = nullptr;
@@ -1515,6 +1552,11 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                             const MetricSample &sample = row.metrics[c];
                             ImGui::Text("%d:%d:%s = %s", sample.component, sample.port,
                                         sample.name.c_str(), formatMetricValue(sample).c_str());
+                            if (sample.snr_bandwidth_Hz) {
+                                ImGui::SameLine();
+                                ImGui::TextDisabled("(%s Hz, peak-tone-centered)",
+                                                    formatValue(*sample.snr_bandwidth_Hz).c_str());
+                            }
                         } else {
                             ImGui::TextUnformatted("-");
                         }
@@ -1877,7 +1919,7 @@ void TestFlowWidget::drawAuthoringForms() {
         ImGui::EndCombo();
     }
 
-    // Optional band for the metric being added; blank means the whole grid.
+    // Optional fixed band for band-aware metrics and a tone-centered band for snr_dB.
     char band_start[64] = {};
     char band_stop[64] = {};
     std::snprintf(band_start, sizeof(band_start), "%s", m_form_meas_band_start.c_str());
@@ -1889,7 +1931,13 @@ void TestFlowWidget::drawAuthoringForms() {
     ImGui::SetNextItemWidth(140);
     if (ImGui::InputTextWithHint("Band stop (Hz)", "whole grid", band_stop, sizeof(band_stop)))
         setAuthoringMeasurementBand(m_form_meas_band_start, band_stop);
-
+    ImGui::SameLine();
+    char snr_bandwidth[64] = {};
+    std::snprintf(snr_bandwidth, sizeof(snr_bandwidth), "%s", m_form_meas_snr_bandwidth.c_str());
+    ImGui::SetNextItemWidth(170);
+    if (ImGui::InputTextWithHint("SNR bandwidth (Hz)", "full grid", snr_bandwidth,
+                                 sizeof(snr_bandwidth)))
+        setAuthoringMeasurementSnrBandwidth(snr_bandwidth);
     ImGui::BeginDisabled(m_form_meas_component < 0);
     if (ImGui::Button("Add measurement"))
         commitAuthoringMeasurement();

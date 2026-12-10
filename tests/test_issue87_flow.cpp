@@ -9,6 +9,7 @@
 #include "node_graph_engine.h"
 #include "pfb_channelizer_engine.h"
 #include "signal_generator_engine.h"
+#include "spectrum_analyzer_engine.h"
 #include "test_temp_paths.h"
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
@@ -1314,6 +1315,85 @@ TEST_CASE("issue87 runner: a repeated run reproduces identical results", "[issue
     REQUIRE(first.ok);
     REQUIRE(second.ok);
     REQUIRE(first.toJson().dump() == second.toJson().dump());
+}
+TEST_CASE("issue561 runner: SNR bandwidth follows a moving ADC output tone", "[issue561][runner]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(kGenId, graph);
+    AdcEngine adc(kAdcId, graph);
+    gen.addTone(4.0e9, -70.0, 0.0);
+    adc.setFs_Hz(10.0e9);
+    adc.setDecimation(2);
+    adc.setNcoFsFraction(0.25);
+    graph.addLink(gen.outputPinId(), adc.inputPinId());
+    std::vector<IComponentEngine *> comps{&gen, &adc};
+
+    const auto loaded = LoadFlowFile(writeTempFlow("issue561_moving_tone.flow.json", R"({
+        "version": 1,
+        "conditions": [{"component": 100, "path": "tones[0].freq_Hz",
+                        "values": [4000000000, 4300000000]}],
+        "measure": [{"component": 200, "port": 0, "metric": "snr_dB",
+                     "snr_bandwidth_Hz": 40000000}]
+    })"));
+    REQUIRE(loaded.ok);
+    REQUIRE(loaded.spec.measure[0].has_snr_bandwidth);
+    REQUIRE(loaded.spec.measure[0].snr_bandwidth_Hz == 40.0e6);
+    CHECK(buildFlowDocument(loaded.spec)["measure"][0]["snr_bandwidth_Hz"] == 40.0e6);
+    const FlowResult result = RunFlow(loaded.spec, comps, graph);
+    REQUIRE(result.ok);
+    REQUIRE(result.rows.size() == 2);
+    REQUIRE(result.rows[0].metrics[0].snr_bandwidth_Hz == Approx(40.0e6));
+    REQUIRE(result.rows[1].metrics[0].snr_basis == "peak_tone_centered_band");
+
+    const double full_band_last =
+        MetricRegistry::instance().find("snr_dB")->compute(adc.node().outputs[0]);
+    CHECK(metricValue(result, 1, kAdcId, 0, "snr_dB") > full_band_last + 10.0);
+    CHECK(metricValue(result, 0, kAdcId, 0, "snr_dB") ==
+          Approx(metricValue(result, 1, kAdcId, 0, "snr_dB")).margin(0.5));
+    CHECK(result.rows[0].metrics[0].snr_bandwidth_Hz == Approx(40.0e6));
+    CHECK(result.rows[0].metrics[0].snr_basis == "peak_tone_centered_band");
+    SpectrumAnalyzerEngine analyzer;
+    analyzer.setResBw(40.0e6);
+    const auto analyzer_snr = analyzer.computeStrongestToneSNRdB(adc.node().outputs[0]);
+    REQUIRE(analyzer_snr.has_value());
+    CHECK(metricValue(result, 1, kAdcId, 0, "snr_dB") == Approx(*analyzer_snr).margin(0.5));
+    const auto encoded = result.toJson();
+    CHECK(encoded["rows"][0]["metrics"]["200:0:snr_dB"]["snr_bandwidth_Hz"] == 40.0e6);
+    CHECK(encoded["rows"][0]["metrics"]["200:0:snr_dB"]["snr_basis"] == "peak_tone_centered_band");
+}
+
+TEST_CASE("issue561 SNR bandwidth integrates fractional coarse-grid bins", "[issue561][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {-50.0e6, 50.0e6};
+    spec.tones = {{0.0, -10.0, 0.0}};
+    spec.noise_total_W = {1.0e-12, 1.0e-12};
+
+    const MetricDefinition *definition = MetricRegistry::instance().find("snr_dB");
+    REQUIRE(definition != nullptr);
+    REQUIRE(definition->compute_snr_bandwidth);
+    const double snr_dB = definition->compute_snr_bandwidth(spec, 40.0e6);
+    CHECK(snr_dB == Approx(3.9794).margin(1e-4));
+    spec.tones[0].freq_Hz = 40.0e6;
+    CHECK(definition->compute_snr_bandwidth(spec, 40.0e6) == Approx(snr_dB).margin(1e-4));
+}
+
+TEST_CASE("issue561 runner: SNR without bandwidth remains full-grid", "[issue561][runner]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(kGenId, graph);
+    AmplifierEngine amp(kAmpId, graph);
+    gen.addTone(1e9, -30.0, 0.0);
+    graph.addLink(gen.outputPinId(), amp.inputPinId());
+    std::vector<IComponentEngine *> comps{&gen, &amp};
+    const auto loaded = LoadFlowFile(
+        writeTempFlow("issue561_full_band.flow.json",
+                      R"({"version":1,"measure":[{"component":101,"port":0,"metric":"snr_dB"}]})"));
+    REQUIRE(loaded.ok);
+    const FlowResult result = RunFlow(loaded.spec, comps, graph);
+    REQUIRE(result.ok);
+    REQUIRE(result.rows.size() == 1);
+    CHECK(metricValue(result, 0, kAmpId, 0, "snr_dB") ==
+          MetricRegistry::instance().find("snr_dB")->compute(amp.node().outputs[0]));
+    const auto encoded = result.toJson();
+    CHECK_FALSE(encoded["rows"][0]["metrics"]["101:0:snr_dB"].contains("snr_bandwidth_Hz"));
 }
 
 TEST_CASE("issue87 runner: reversing condition order yields identical values per configuration",

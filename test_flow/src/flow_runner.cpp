@@ -334,6 +334,21 @@ FlowLoadResult LoadFlowFile(const std::string &path) {
             measurement.band_stop_Hz = stop;
         }
 
+        if (mj.contains("snr_bandwidth_Hz") && !mj["snr_bandwidth_Hz"].is_null()) {
+            if (!mj["snr_bandwidth_Hz"].is_number())
+                return fail(FlowErrorCode::BadFieldType,
+                            where + ".snr_bandwidth_Hz must be a number");
+            const double bandwidth = mj["snr_bandwidth_Hz"].get<double>();
+            if (!std::isfinite(bandwidth) || !(bandwidth > 0.0))
+                return fail(FlowErrorCode::InvalidBand,
+                            where + ".snr_bandwidth_Hz must be finite and positive");
+            if (measurement.metric != "snr_dB" || measurement.has_band)
+                return fail(FlowErrorCode::InvalidBand,
+                            where + ": 'snr_bandwidth_Hz' is only valid for unbanded 'snr_dB'");
+            measurement.has_snr_bandwidth = true;
+            measurement.snr_bandwidth_Hz = bandwidth;
+        }
+
         // Two readings of the same metric at the same point would collide in the
         // row and in the JSON key, silently dropping one.
         for (const auto &existing : out.spec.measure) {
@@ -509,6 +524,14 @@ std::vector<FlowError> ValidateFlow(const FlowSpec &spec,
                 issues.push_back({FlowErrorCode::InvalidBand,
                                   "metric '" + measurement.metric + "' does not take a band"});
             }
+        }
+        if (measurement.has_snr_bandwidth &&
+            (!std::isfinite(measurement.snr_bandwidth_Hz) ||
+             !(measurement.snr_bandwidth_Hz > 0.0) || measurement.metric != "snr_dB" ||
+             measurement.has_band)) {
+            issues.push_back({FlowErrorCode::InvalidBand,
+                              "snr_bandwidth_Hz requires a finite positive bandwidth on an "
+                              "unbanded 'snr_dB' measurement"});
         }
     }
 
@@ -764,15 +787,22 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
             const MetricDefinition *definition =
                 MetricRegistry::instance().find(measurement.metric);
             const double measured =
-                measurement.has_band ? definition->compute_band(output, measurement.band_start_Hz,
-                                                                measurement.band_stop_Hz)
-                                     : definition->compute(output);
+                measurement.has_snr_bandwidth
+                    ? definition->compute_snr_bandwidth(output, measurement.snr_bandwidth_Hz)
+                    : (measurement.has_band
+                           ? definition->compute_band(output, measurement.band_start_Hz,
+                                                      measurement.band_stop_Hz)
+                           : definition->compute(output));
 
             MetricSample sample;
             sample.name = measurement.metric;
             sample.component = measurement.component;
             sample.port = measurement.port;
             sample.unit = definition->unit;
+            if (measurement.has_snr_bandwidth) {
+                sample.snr_bandwidth_Hz = measurement.snr_bandwidth_Hz;
+                sample.snr_basis = "peak_tone_centered_band";
+            }
             sample.value = measured;
             sample.valid = !std::isnan(measured);
             row.metrics.push_back(std::move(sample));

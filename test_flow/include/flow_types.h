@@ -134,10 +134,9 @@ struct Condition {
     bool sampled() const { return distribution.active(); }
 };
 
-// One output reading, from `component`'s output port `port`. Metrics that take a
-// band (integrated_power_dBm, in_band_noise_dBm, peak_to_noise_dB) use
-// [band_start_Hz, band_stop_Hz], inclusive at both ends; both are absent for a
-// whole-grid reading.
+// One output reading. Static-band metrics use [band_start_Hz, band_stop_Hz], inclusive. An
+// optional snr_bandwidth_Hz centers the noise integration band on the strongest output tone for
+// each row.
 struct Measurement {
     int component = -1;
     int port = 0;
@@ -145,6 +144,8 @@ struct Measurement {
     bool has_band = false;
     double band_start_Hz = 0.0;
     double band_stop_Hz = 0.0;
+    bool has_snr_bandwidth = false;
+    double snr_bandwidth_Hz = 0.0;
 };
 
 // "component:port:metric" — the key a measurement's metric is stored under in a

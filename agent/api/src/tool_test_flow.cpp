@@ -186,7 +186,8 @@ Condition parseCondition(const OrderedJson &item, std::size_t index) {
 
 Measurement parseMeasurement(const OrderedJson &item, std::size_t index) {
     const std::string base = "/measure/" + std::to_string(index);
-    checkKeys(item, base, {"component", "port", "metric", "band_start_Hz", "band_stop_Hz"});
+    checkKeys(item, base,
+              {"component", "port", "metric", "band_start_Hz", "band_stop_Hz", "snr_bandwidth_Hz"});
     Measurement measurement;
     measurement.component = requiredIndex(item, base, "component");
     measurement.port = requiredIndex(item, base, "port");
@@ -208,6 +209,16 @@ Measurement parseMeasurement(const OrderedJson &item, std::size_t index) {
         measurement.has_band = true;
         measurement.band_start_Hz = start;
         measurement.band_stop_Hz = stop;
+    }
+    if (item.contains("snr_bandwidth_Hz") && !item.at("snr_bandwidth_Hz").is_null()) {
+        const double bandwidth =
+            finiteNumber(item.at("snr_bandwidth_Hz"), base + "/snr_bandwidth_Hz");
+        if (!(bandwidth > 0.0))
+            invalid(base + "/snr_bandwidth_Hz", "expected a positive bandwidth");
+        if (measurement.metric != "snr_dB" || measurement.has_band)
+            invalid(base + "/snr_bandwidth_Hz", "only valid for an unbanded 'snr_dB' measurement");
+        measurement.has_snr_bandwidth = true;
+        measurement.snr_bandwidth_Hz = bandwidth;
     }
     return measurement;
 }
@@ -270,13 +281,18 @@ Json encodeRow(const FlowRow &row, bool include_sample) {
         conditions.push_back(
             {{"component", swept.component}, {"path", swept.path}, {"value", swept.value}});
     Json metrics = Json::array();
-    for (const MetricSample &sample : row.metrics)
+    for (const MetricSample &sample : row.metrics) {
         metrics.push_back({{"component", sample.component},
                            {"port", sample.port},
                            {"name", sample.name},
                            {"value", agentNumber(sample.value)},
                            {"unit", sample.unit},
                            {"valid", sample.valid}});
+        if (sample.snr_bandwidth_Hz) {
+            metrics.back()["snr_bandwidth_Hz"] = *sample.snr_bandwidth_Hz;
+            metrics.back()["snr_basis"] = sample.snr_basis;
+        }
+    }
     Json checks = Json::array();
     for (const CheckResult &check : row.checks) {
         Json entry{{"metric_ref", check.metric_ref},

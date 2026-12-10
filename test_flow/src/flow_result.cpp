@@ -85,6 +85,10 @@ nlohmann::json FlowResult::toJson() const {
             entry["value"] = encodeValue(sample.value);
             entry["unit"] = sample.unit;
             entry["valid"] = sample.valid;
+            if (sample.snr_bandwidth_Hz) {
+                entry["snr_bandwidth_Hz"] = *sample.snr_bandwidth_Hz;
+                entry["snr_basis"] = sample.snr_basis;
+            }
             metrics_json[std::to_string(sample.component) + ":" + std::to_string(sample.port) +
                          ":" + sample.name] = entry;
         }

@@ -71,6 +71,48 @@ double snr_dB(const Spectrum &spec) {
     return tone->power_dBm - toDbm(power.noise_W);
 }
 
+double snrBandwidth_dB(const Spectrum &spec, double bandwidth_Hz) {
+    const Spectrum::Tone *tone = strongestTone(spec);
+    if (!tone || !std::isfinite(bandwidth_Hz) || !(bandwidth_Hz > 0.0))
+        return nan();
+    const double half_bandwidth_Hz = bandwidth_Hz / 2.0;
+    const double band_start_Hz = tone->freq_Hz - half_bandwidth_Hz;
+    const double band_stop_Hz = tone->freq_Hz + half_bandwidth_Hz;
+    const rf_power::BandPower power =
+        rf_power::bandPower(spec, rf_power::Band{true, band_start_Hz, band_stop_Hz});
+    if (!power.valid || !power.has_tone || !std::isfinite(band_start_Hz) ||
+        !std::isfinite(band_stop_Hz))
+        return nan();
+
+    // Noise samples are densities for their frequency cells, not point powers. A centered
+    // bandwidth narrower than one cell (or between two cell centers) still overlaps those
+    // cells, so integrate each density by its fractional overlap with the requested band.
+    double noise_W = 0.0;
+    if (!spec.noise_total_W.empty()) {
+        const double bin_width = spec.frequencies[1] - spec.frequencies[0];
+        const double half_bin_width = bin_width / 2.0;
+        double covered_bandwidth_Hz = 0.0;
+        for (size_t i = 0; i < spec.frequencies.size(); ++i) {
+            const double bin_start_Hz = spec.frequencies[i] - half_bin_width;
+            const double bin_stop_Hz = spec.frequencies[i] + half_bin_width;
+            const double overlap_Hz = std::max(0.0, std::min(band_stop_Hz, bin_stop_Hz) -
+                                                        std::max(band_start_Hz, bin_start_Hz));
+            if (overlap_Hz == 0.0)
+                continue;
+            noise_W += spec.noise_total_W[i] * overlap_Hz;
+            covered_bandwidth_Hz += overlap_Hz;
+        }
+        if (!(covered_bandwidth_Hz > 0.0) || !std::isfinite(noise_W))
+            return nan();
+        // Match the analyzer's effective RBW at sweep edges: normalize the available samples
+        // to the requested bandwidth when part of the window lies outside the output grid.
+        noise_W *= bandwidth_Hz / covered_bandwidth_Hz;
+        if (!std::isfinite(noise_W))
+            return nan();
+    }
+    return tone->power_dBm - toDbm(noise_W);
+}
+
 double integratedPower_whole_dBm(const Spectrum &spec) {
     return integratedPower_dBm(spec, rf_power::Band{});
 }
@@ -137,7 +179,10 @@ MetricRegistry::MetricRegistry() {
                    MetricDefinition{"dBm", integratedPower_whole_dBm, integratedPower_band_dBm});
     m_defs.emplace("in_band_noise_dBm",
                    MetricDefinition{"dBm", inBandNoise_whole_dBm, inBandNoise_band_dBm});
-    m_defs.emplace("snr_dB", MetricDefinition{"dB", snr_dB});
+    m_defs.emplace(
+        "snr_dB", MetricDefinition{"dB", snr_dB, {}, [](const Spectrum &spec, double bandwidth_Hz) {
+                                       return snrBandwidth_dB(spec, bandwidth_Hz);
+                                   }});
     m_defs.emplace("peak_to_noise_dB",
                    MetricDefinition{"dB", peakToNoise_whole_dB, peakToNoise_band_dB});
 }
