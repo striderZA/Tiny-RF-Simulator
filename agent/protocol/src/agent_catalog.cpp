@@ -834,7 +834,7 @@ Json budgetStageSchema() {
         properties(
             {{"name", stringSchema("Unique stage name.")},
              {"type", stringSchema("Supported budget stage type: amplifier, attenuator, filter, "
-                                   "coax, equalizer, splitter, rf_switch_spdt, "
+                                   "coax, equalizer, splitter, splitter_1to4, rf_switch_spdt, "
                                    "rf_switch_spdt_2to1, rf_switch_sp3t_1to3, "
                                    "rf_switch_sp3t_3to1, rf_switch_sp4t_1to4, "
                                    "rf_switch_sp4t_4to1, digital_step_attenuator, mixer, adc, "
