@@ -11,7 +11,7 @@ Tools act on the open project. Use `tools/list` for arguments; [reference.md](re
 
 - Enable Agent Server (**View > Agent > Agent Server**) or calls return `SIMULATOR_UNAVAILABLE`.
 - The catalog has 19 tools; report any missing from `tools/list`.
-- MCP cannot open dialogs, revert projects, or touch arbitrary files: agents write only the `.rfsim` project file (via `project_save`/`project_load`), the `rf_data/` copies a save makes, and `library_create` JSON.
+- MCP cannot open dialogs, revert projects, or touch arbitrary files: agents write only the `.rfsim` project container (via `project_save`/`project_load`), the `rf_data/` copies a save makes, and `library_create` JSON.
 
 ## Workflow
 

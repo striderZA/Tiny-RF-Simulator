@@ -297,6 +297,16 @@ Never move the tag of a published release. Ship the fix as the next patch releas
 - **Circuit runtime and wiring:** `CircuitRuntime` owns live graph/component topology, validates link commands, rewires `Spectrum` inputs, and updates components in topological order. `RfSimulatorApp` composes it with the UI, `GraphEditorActions` owns probe/group editor state, and `EditorCommands` is the single entry point for user-level edits — it applies each edit's side effects and owns the revision-derived dirty state.
 - For full architecture details, see the [Architecture Overview](openwiki/architecture/overview.md).
 
+## Project File Format
+
+A saved project is a container, not a single file:
+
+- **Manifest** — the file at the `.rfsim` path: `format: "rf-simulator-project"`, an integer `version` (currently 5), the stable `project_id`, the name, and a `{file, sha256}` entry per part, with every path relative to the container's folder. Optional entries: `graphs[]` (`{id, name, file, sha256}` in record order) plus `active_graph` by id, the `receiver_requirements`/`rf_budget` section entries while those sections are non-empty, and `flows[]` (at most one test-flow reference).
+- **Sidecar** — `<name>.rfsim.parts/` beside it: `document.json` (the rest of the document), `graphs/<id>.json` (one file per graph record), `receiver_requirements.json` / `rf_budget.json` (envelope parts while non-empty), `ownership.json` (the `project_id` echo that protects a foreign sidecar), and `journal.json` (only while a save is in flight).
+- The document inside is the v1/v2 root `ProjectDocument::toJson()` produces; the store splits it on write and reassembles it on read. Legacy v1/v2 single files load unchanged and upgrade to the container on the next save, with the migration logged once.
+- A version outside the readable ladder (3 to 5 today) is refused **before anything is restored**; a declared part that is missing, digest-mismatched, or corrupt fails closed with the part named. Node positions in every part are grid space, so the canvas pan never changes saved bytes.
+- Do not read or write project bytes around `ProjectSerializer` / `ProjectStore`. A format change moves `kContainerVersion` and the read ladder (`app/include/project_format.h`), the DOX contracts ([AGENTS.md](AGENTS.md), [app/AGENTS.md](app/AGENTS.md)), this section, the CHANGELOG, and the container tests together.
+
 ## Code Style
 
 - **Format:** LLVM-based via [`.clang-format`](.clang-format) (4-space indent, 100 cols, `PointerAlignment: Right`); CI checks with clang-format 18, so use 18 for a clean check (see Clone & Build).
