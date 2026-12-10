@@ -793,11 +793,13 @@ bool RfSimulatorApp::duplicateComponent(int graph_node_id) {
     std::string src_part_number;
     std::string src_label = "component";
     int src_rotation = 0;
+    int src_footprint_rotation = 0;
     for (const auto &gn : m_circuit_runtime.graph().nodes()) {
         if (gn.node_id == graph_node_id) {
             src_part_number = gn.part_number;
             src_label = gn.label;
             src_rotation = gn.rotation_quarters;
+            src_footprint_rotation = gn.footprint_rotation_quarters;
             break;
         }
     }
@@ -832,9 +834,11 @@ bool RfSimulatorApp::duplicateComponent(int graph_node_id) {
     // Copy library part number
     if (!src_part_number.empty())
         m_graph_editor_actions.setNodePartNumber(new_nid, src_part_number);
-    // Copy the glyph rotation (TRS-90)
+    // Copy the glyph rotation (TRS-90) and the footprint rotation (TRS-112)
     if (src_rotation != 0)
         m_graph_editor_actions.setNodeRotation(new_nid, src_rotation);
+    if (src_footprint_rotation != 0)
+        m_graph_editor_actions.setNodeFootprintRotation(new_nid, src_footprint_rotation);
     group.close("Duplicate " + src_label);
     return true;
 }

@@ -1096,6 +1096,9 @@ nlohmann::json ProjectDocument::graphToJson(const ProjectJsonOptions &options) {
             // Glyph-only rotation (TRS-90): written only when non-zero.
             if (gn.rotation_quarters != 0)
                 cj["rot"] = gn.rotation_quarters;
+            // Footprint rotation (TRS-112): written only when non-zero, absent reads 0.
+            if (gn.footprint_rotation_quarters != 0)
+                cj["footprint_rot"] = gn.footprint_rotation_quarters;
             // The stable component identity (TRS-69). The file carries only
             // real generated GUIDs: a node whose GUID was never assigned
             // (only possible on a path outside creation and load) writes no
@@ -1630,6 +1633,11 @@ bool ProjectDocument::restoreGraphJson(const nlohmann::json &payload,
             // Restore the glyph rotation (TRS-90): absent or malformed reads 0.
             if (cj.contains("rot") && cj["rot"].is_number_integer())
                 m_editor_actions.setNodeRotation(comp->graphNodeId(), cj["rot"].get<int>());
+
+            // Restore the footprint rotation (TRS-112): absent or malformed reads 0.
+            if (cj.contains("footprint_rot") && cj["footprint_rot"].is_number_integer())
+                m_editor_actions.setNodeFootprintRotation(comp->graphNodeId(),
+                                                          cj["footprint_rot"].get<int>());
 
             // Restore the stable component identity (TRS-69). A file GUID
             // applies verbatim; an absent, non-string, or malformed one mints

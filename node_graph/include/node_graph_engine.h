@@ -43,6 +43,8 @@ struct GraphNode {
     // Glyph-only rotation in quarter turns (0-3). Pins, wires, and the DSP stay
     // side-agnostic; only the schematic symbol drawing rotates (TRS-90).
     int rotation_quarters = 0;
+    // Footprint rotation is independent of legacy glyph-only rotation.
+    int footprint_rotation_quarters = 0;
 };
 
 struct GraphLink {
@@ -127,6 +129,9 @@ class NodeGraphEngine {
     // Set the glyph rotation of a node in quarter turns (normalized to 0-3).
     // False when the node does not exist.
     bool setNodeRotation(int node_id, int quarters);
+
+    // Set the footprint rotation in quarter turns, normalized to 0-3.
+    bool setNodeFootprintRotation(int node_id, int quarters);
 
     // Set the stable component GUID of a node (TRS-69). False when the node
     // does not exist; the stored value is never validated here (the callers

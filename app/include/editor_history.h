@@ -30,6 +30,8 @@ struct ComponentState {
     std::string part_number;
     // Glyph rotation in quarter turns (TRS-90); read from the owning graph node.
     int rotation_quarters = 0;
+    // Footprint rotation in quarter turns (TRS-112); read from the owning graph node.
+    int footprint_rotation_quarters = 0;
     // Stable per-component identity (TRS-69); read from the owning graph node.
     std::string guid;
     bool operator==(const ComponentState &) const = default;
