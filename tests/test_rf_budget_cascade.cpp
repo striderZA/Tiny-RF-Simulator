@@ -723,6 +723,23 @@ TEST_CASE("a first-stage mixer with no image rejection adds the source image ter
     CHECK(mix->image_noise_dB.values[0] == Approx(0.0).margin(1e-9));
 }
 
+TEST_CASE("four-way splitter budget reaches all outputs", "[rf_budget][cascade]") {
+    RfBudget budget;
+    budget.point_count = 3;
+    budget.stages.push_back(idealStage("SPLIT", "splitter_1to4", {}, {fromInput()}));
+    for (int port = 0; port < 4; ++port)
+        budget.outputs.push_back({"OUT" + std::to_string(port), "SPLIT", port});
+    budget.modes.push_back(emptyRecord(1));
+    ComponentLibrary library;
+    auto evaluation = evaluateRfBudget(budget, requirementSet(), library);
+    REQUIRE(evaluation.modes.size() == 1);
+    REQUIRE(evaluation.modes[0].cascades.size() == 4);
+    CHECK(evaluation.modes[0].unreached.empty());
+    for (const auto &cascade : evaluation.modes[0].cascades)
+        CHECK(cascade.stages.back().cumulative_gain_dB.values[0] ==
+              Approx(-6.020599913).margin(1e-6));
+}
+
 TEST_CASE("SP4T budget routes active T4 in both graph directions", "[rf_budget][cascade]") {
     ComponentLibrary library;
 
