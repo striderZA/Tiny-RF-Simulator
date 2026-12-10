@@ -8,6 +8,13 @@
 //
 // Built in the test_project group, not the main `tests` binary; these cases must
 // actually run on every CI platform.
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include "app.h"
 #include "imgui.h"
 #include "imnodes.h"
@@ -93,7 +100,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue77_save_failure,
     LoggerCore::instance().clear();
     REQUIRE_FALSE(app.saveProject(bad.string()));
     const std::string notice(app.testProjectOperationNoticeAt(ImGui::GetTime()));
-    CHECK(notice.find("Save failed; project remains unsaved: ") == 0);
+    CHECK(notice.find("Save failed: ") == 0);
     const auto &entries = LoggerCore::instance().entries();
     const auto diagnostic =
         std::find_if(entries.rbegin(), entries.rend(),
@@ -141,6 +148,75 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue77_save_failure,
         REQUIRE(reload.componentCount() == 2); // default gen + amp
     }
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_issue77_save_failure,
+                 "Clean Save As failure leaves the existing project clean", "[issue77][project]") {
+    const auto good = uniqueTempFile("issue77_clean_good");
+    const auto bad = unwritablePath("issue77_clean_saveas");
+    RfSimulatorApp app;
+    REQUIRE(app.saveProject(good.str()));
+    REQUIRE_FALSE(app.isDirty());
+
+    LoggerCore::instance().clear();
+    REQUIRE_FALSE(app.saveProject(bad.string()));
+    CHECK_FALSE(app.isDirty());
+    CHECK(app.m_current_project_path == good.str());
+    CHECK(app.testProjectOperationNoticeAt(ImGui::GetTime()).find("Save failed: ") == 0);
+}
+
+#ifdef _WIN32
+TEST_CASE_METHOD(ImGuiFixture_test_issue77_save_failure,
+                 "Save notice keeps the primary error when temp cleanup also fails",
+                 "[issue77][project]") {
+    struct DeleteBlocker {
+        HANDLE handle = INVALID_HANDLE_VALUE;
+        void close() {
+            if (handle != INVALID_HANDLE_VALUE) {
+                CloseHandle(handle);
+                handle = INVALID_HANDLE_VALUE;
+            }
+        }
+        ~DeleteBlocker() { close(); }
+    } blocker;
+    struct ResetHooks {
+        ~ResetHooks() { ProjectSerializer::testHooks() = {}; }
+    } reset_hooks;
+
+    const auto target = uniqueTempFile("issue77_primary_error");
+    RfSimulatorApp app;
+    REQUIRE(app.saveProject(target.str()));
+    app.testMakeDirty();
+    LoggerCore::instance().clear();
+    ProjectSerializer::testHooks().failRename = [] { return true; };
+    ProjectSerializer::testHooks().beforeFailureCleanup = [&](const fs::path &temp) {
+        blocker.handle = CreateFileW(temp.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                     nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    };
+
+    REQUIRE_FALSE(app.saveProject(target.str()));
+    REQUIRE(blocker.handle != INVALID_HANDLE_VALUE);
+    const std::string notice(app.testProjectOperationNoticeAt(ImGui::GetTime()));
+    CHECK(notice.find("Save failed: ") == 0);
+    CHECK(notice.find("Input/output error") != std::string::npos);
+
+    const auto &entries = LoggerCore::instance().entries();
+    const auto hasError = [&](const std::string &text) {
+        return std::any_of(entries.begin(), entries.end(), [&](const LogEntry &entry) {
+            return entry.level == Level::Error && entry.message.find(text) != std::string::npos;
+        });
+    };
+    CHECK(hasError("Failed to replace project file"));
+    CHECK(hasError("Could not reopen project temp file"));
+    CHECK(app.isDirty());
+    CHECK(app.m_current_project_path == target.str());
+
+    blocker.close();
+    std::error_code ec;
+    fs::path temp = target.path;
+    temp += ".tmp";
+    fs::remove(temp, ec);
+}
+#endif
 
 TEST_CASE_METHOD(ImGuiFixture_test_issue77_save_failure,
                  "Project save outcome renders when Node Editor is hidden", "[project][ui]") {

@@ -35,8 +35,8 @@ class LoggerCore {
     std::string getTimestamp() const;
 };
 
-// Captures warning/error messages emitted on the current thread without removing
-// them from the shared log. Nested captures receive the same diagnostics.
+// Captures warning/error messages on the current thread without removing them from the log.
+// The first error is primary; when no error occurs, lastDiagnostic() returns the latest warning.
 class ScopedLogCapture {
   public:
     ScopedLogCapture();
@@ -44,13 +44,17 @@ class ScopedLogCapture {
     ScopedLogCapture(const ScopedLogCapture &) = delete;
     ScopedLogCapture &operator=(const ScopedLogCapture &) = delete;
 
-    const std::string &lastDiagnostic() const { return m_last_diagnostic; }
+    const std::string &lastDiagnostic() const {
+        return m_has_primary_error ? m_primary_error : m_last_warning;
+    }
 
   private:
     friend class LoggerCore;
     static thread_local ScopedLogCapture *s_current;
     ScopedLogCapture *m_previous = nullptr;
-    std::string m_last_diagnostic;
+    bool m_has_primary_error = false;
+    std::string m_primary_error;
+    std::string m_last_warning;
 };
 
 // Convenience macros

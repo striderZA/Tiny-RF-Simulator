@@ -1979,9 +1979,7 @@ void RfSimulatorApp::showProjectOperationOutcome(ProjectOperation operation,
     std::string message;
     switch (operation) {
     case ProjectOperation::Save:
-        message = outcome == ProjectOperationOutcome::Success
-                      ? "Project saved."
-                      : "Save failed; project remains unsaved";
+        message = outcome == ProjectOperationOutcome::Success ? "Project saved." : "Save failed";
         break;
     case ProjectOperation::Open:
         switch (outcome) {
