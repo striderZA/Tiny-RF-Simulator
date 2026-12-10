@@ -30,6 +30,7 @@ class CircuitRuntime {
                                        int graph_node_id, const std::vector<int> &input_pins,
                                        const std::vector<int> &output_pins);
     bool removeComponent(int graph_node_id);
+    LinkCreationResult connectWithReason(int start_pin_id, int end_pin_id);
     std::optional<int> connect(int start_pin_id, int end_pin_id);
     bool disconnect(int link_id);
     void update(double dt);

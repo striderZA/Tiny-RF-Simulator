@@ -37,6 +37,7 @@ struct NodeGraphBounds {
 
 struct NodeGraphWidgetActions {
     std::function<std::optional<int>(int, int)> connectLink;
+    std::function<LinkCreationResult(int, int)> connectLinkWithReason;
     std::function<bool(int)> disconnectLink;
     std::function<bool(int)> removeComponent;
     std::function<bool(int)> duplicateComponent;

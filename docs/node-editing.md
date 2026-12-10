@@ -15,7 +15,7 @@ Right-click empty canvas and pick a component from the **Add** list, or click a 
 
 ## Connect pins
 
-Click an output pin, drag to an input pin, and release to create a link. Each input takes one link, and links cannot close a cycle; both refusals are silent. To disconnect, right-click the link and choose **Remove**, or select the link and press **Delete**.
+Click an output pin, drag to an input pin, and release to create a link. Each input takes one link, and links cannot close a cycle. A refused drag leaves the graph unchanged and shows a short canvas notice; the notice identifies an occupied input or a would-be cycle. To disconnect, right-click the link and choose **Remove**, or select the link and press **Delete**.
 
 ## Delete
 
