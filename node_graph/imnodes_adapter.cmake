@@ -338,3 +338,173 @@ inline void RfAddRouteCurves(ImDrawList* dl, const RfLinkRoute& route, const ImU
     for (int s = 0; s < route.Count; ++s)
     {
         const CubicBezier& cb = route.Seg[s];
+#if IMGUI_VERSION_NUM < 18000
+        dl->AddBezierCurve(cb.P0, cb.P1, cb.P2, cb.P3, color, thickness, cb.NumSegments);
+#else
+        dl->AddBezierCubic(cb.P0, cb.P1, cb.P2, cb.P3, color, thickness, cb.NumSegments);
+#endif
+    }
+}
+
+inline bool RectangleOverlapsBezier(const ImRect& rectangle, const CubicBezier& cubic_bezier)]=])
+
+rfsim_imnodes_replace_function(RFSIM_IMNODES_CPP
+    [=[inline bool RectangleOverlapsLink(]=]
+    [=[inline bool RectangleOverlapsLink(
+    const ImRect&              rectangle,
+    const ImVec2&              start,
+    const ImVec2&              end,
+    const ImNodesAttributeType start_type,
+    const ImVec2               start_dir,
+    const ImVec2               end_dir,
+    const ImRect&              start_body,
+    const ImRect&              end_body)
+{
+    RfLinkRoute route;
+    BuildRfLinkRoute(
+        route,
+        start,
+        end,
+        start_type,
+        GImNodes->Style.LinkLineSegmentsPerLength,
+        start_dir,
+        end_dir,
+        start_body,
+        end_body,
+        1.0f);
+
+    // First level: reject when the route's control points stay outside the rectangle.
+    ImRect bounds(route.Seg[0].P0, route.Seg[0].P0);
+    for (int s = 0; s < route.Count; ++s)
+    {
+        bounds.Add(route.Seg[s].P0);
+        bounds.Add(route.Seg[s].P1);
+        bounds.Add(route.Seg[s].P2);
+        bounds.Add(route.Seg[s].P3);
+    }
+    if (!rectangle.Overlaps(bounds))
+        return false;
+
+    // Either endpoint trivially inside the rectangle.
+    if (rectangle.Contains(route.Seg[0].P0) || rectangle.Contains(route.Seg[route.Count - 1].P3))
+        return true;
+
+    // Second level: test each segment of the route.
+    for (int s = 0; s < route.Count; ++s)
+    {
+        if (RectangleOverlapsBezier(rectangle, route.Seg[s]))
+            return true;
+    }
+    return false;
+}
+]=])
+
+# Box select: the link's pins (anchored or not) and bodies, the same route as the canvas.
+rfsim_imnodes_replace(RFSIM_IMNODES_CPP
+    [=[            const ImVec2 start = GetScreenSpacePinCoordinates(
+                node_start_rect, pin_start.AttributeRect, pin_start.Type);
+            const ImVec2 end =
+                GetScreenSpacePinCoordinates(node_end_rect, pin_end.AttributeRect, pin_end.Type);]=]
+    [=[            const ImVec2 start = GetScreenSpacePinCoordinates(editor, pin_start);
+            const ImVec2 end = GetScreenSpacePinCoordinates(editor, pin_end);]=])
+rfsim_imnodes_replace(RFSIM_IMNODES_CPP
+    [=[RectangleOverlapsLink(box_rect, start, end, pin_start.Type)]=]
+    [=[RectangleOverlapsLink(
+                box_rect,
+                start,
+                end,
+                pin_start.Type,
+                PinDirection(pin_start),
+                PinDirection(pin_end),
+                RfPinBody(editor, pin_start),
+                RfPinBody(editor, pin_end))]=])
+
+# Pending wire while dragging: a free end has no body and leaves against the start pin's normal.
+rfsim_imnodes_replace(RFSIM_IMNODES_CPP
+    [=[        const CubicBezier cubic_bezier = GetCubicBezier(
+            start_pos, end_pos, start_pin.Type, GImNodes->Style.LinkLineSegmentsPerLength);]=]
+    [=[        const ImPinData* snap_pin =
+            should_snap ? &editor.Pins.Pool[GImNodes->HoveredPinIdx.Value()] : nullptr;
+        RfLinkRoute route;
+        BuildRfLinkRoute(
+            route,
+            start_pos,
+            end_pos,
+            start_pin.Type,
+            GImNodes->Style.LinkLineSegmentsPerLength,
+            PinDirection(start_pin),
+            snap_pin ? PinDirection(*snap_pin)
+                     : ImVec2(-PinDirection(start_pin).x, -PinDirection(start_pin).y),
+            RfPinBody(editor, start_pin),
+            snap_pin ? RfPinBody(editor, *snap_pin) : ImRect(),
+            1.0f);]=])
+rfsim_imnodes_replace(RFSIM_IMNODES_CPP
+    [=[#if IMGUI_VERSION_NUM < 18000
+        GImNodes->CanvasDrawList->AddBezierCurve(
+#else
+        GImNodes->CanvasDrawList->AddBezierCubic(
+#endif
+            cubic_bezier.P0,
+            cubic_bezier.P1,
+            cubic_bezier.P2,
+            cubic_bezier.P3,
+            GImNodes->Style.Colors[ImNodesCol_Link],
+            GImNodes->Style.LinkThickness,
+            cubic_bezier.NumSegments);]=]
+    [=[        RfAddRouteCurves(
+            GImNodes->CanvasDrawList,
+            route,
+            GImNodes->Style.Colors[ImNodesCol_Link],
+            GImNodes->Style.LinkThickness);]=])
+
+# Hover: the wire is hit where its route passes within LinkHoverDistance.
+rfsim_imnodes_replace_function(RFSIM_IMNODES_CPP
+    [=[ImOptionalIndex ResolveHoveredLink(]=]
+    [=[ImOptionalIndex ResolveHoveredLink(
+    const ImObjectPool<ImLinkData>& links,
+    const ImObjectPool<ImPinData>&  pins)
+{
+    float           smallest_distance = FLT_MAX;
+    ImOptionalIndex link_idx_with_smallest_distance;
+
+    // There are two ways a link can be detected as "hovered".
+    // 1. The link is within hover distance to the mouse. The closest such link is selected as being
+    // hovered over.
+    // 2. If the link is connected to the currently hovered pin.
+    //
+    // The latter is a requirement for link detaching with drag click to work, as both a link and
+    // pin are required to be hovered over for the feature to work.
+
+    for (int idx = 0; idx < links.Pool.Size; ++idx)
+    {
+        if (!links.InUse[idx])
+        {
+            continue;
+        }
+
+        const ImLinkData& link = links.Pool[idx];
+
+        // If there is a hovered pin links can only be considered hovered if they use that pin
+        if (GImNodes->HoveredPinIdx.HasValue())
+        {
+            if (GImNodes->HoveredPinIdx == link.StartPinIdx ||
+                GImNodes->HoveredPinIdx == link.EndPinIdx)
+            {
+                return idx;
+            }
+            continue;
+        }
+
+        RfLinkRoute route;
+        RfCanvasLinkRoute(route, link);
+        for (int s = 0; s < route.Count; ++s)
+        {
+            const CubicBezier& cubic_bezier = route.Seg[s];
+            // First, a bounding box test against the segment to see whether the distance is worth
+            // calculating.
+            const ImRect link_rect = GetContainingRectForCubicBezier(cubic_bezier);
+            if (!link_rect.Contains(GImNodes->MousePos))
+            {
+                continue;
+            }
+            const float distance = GetDistanceToCubicBezier(
