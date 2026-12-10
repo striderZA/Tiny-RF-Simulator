@@ -101,8 +101,11 @@ Json validLibraryParameters(const std::string &type) {
     if (type == "combiner")
         return {{"manual_mode", false}};
     if (type == "rf_switch_spdt" || type == "rf_switch_spdt_2to1" ||
-        type == "rf_switch_sp3t_1to3" || type == "rf_switch_sp3t_3to1")
-        return {{"active_throw", type.find("sp3t") != std::string::npos ? "T3" : "T1"},
+        type == "rf_switch_sp3t_1to3" || type == "rf_switch_sp3t_3to1" ||
+        type == "rf_switch_sp4t_1to4" || type == "rf_switch_sp4t_4to1")
+        return {{"active_throw", type.find("sp4t") != std::string::npos
+                                     ? "T4"
+                                     : (type.find("sp3t") != std::string::npos ? "T3" : "T1")},
                 {"insertion_loss_dB", 0.5},
                 {"isolation_dB", 40.0}};
     if (type == "adc")

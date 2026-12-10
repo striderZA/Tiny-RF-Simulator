@@ -158,7 +158,8 @@ TEST_CASE("ComponentLibrary validate flags unknown enum value", "[library][valid
     REQUIRE(found);
 }
 
-TEST_CASE("ComponentTypeRegistry authors SPDT and SP3T throws by name", "[library][validate]") {
+TEST_CASE("ComponentTypeRegistry authors SPDT, SP3T and SP4T throws by name",
+          "[library][validate]") {
     // Only the active_throw field is under test here; the required
     // insertion_loss_dB is deliberately omitted from the first two params.
     const auto flags_active_throw = [](const std::vector<ValidationIssue> &issues) {
@@ -177,7 +178,9 @@ TEST_CASE("ComponentTypeRegistry authors SPDT and SP3T throws by name", "[librar
                          [](const ParameterField &f) { return f.key == "active_throw"; });
         REQUIRE(field != d->fields.end());
         REQUIRE(field->kind == FieldKind::Enum);
-        const auto expected_throws = type.find("sp3t") != std::string::npos
+        const auto expected_throws = type.find("sp4t") != std::string::npos
+                                         ? std::vector<std::string>{"T1", "T2", "T3", "T4"}
+                                     : type.find("sp3t") != std::string::npos
                                          ? std::vector<std::string>{"T1", "T2", "T3"}
                                          : std::vector<std::string>{"T1", "T2"};
         REQUIRE(field->enum_values == expected_throws);
