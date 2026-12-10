@@ -5,6 +5,7 @@
 #include "antenna_widget.h"
 #include "attenuator_engine.h"
 #include "coax_cable_engine.h"
+#include "combiner4_engine.h"
 #include "combiner_engine.h"
 #include "common.h"
 #include "component_library.h"
@@ -25,6 +26,7 @@
 #include "rf_view_ui.h"
 #include "s21_profile_engine.h"
 #include "signal_generator_engine.h"
+#include "splitter4_engine.h"
 #include "splitter_engine.h"
 #include "ui_theme.h"
 #include "utils.h"
@@ -65,6 +67,10 @@ const std::map<std::string_view, DrawerFn> &drawerMap() {
         {"splitter",
          [](InspectorPanel &p, IComponentEngine &e) {
              p.drawSplitterProperties(static_cast<SplitterEngine &>(e), e.id());
+         }},
+        {"splitter_1to4",
+         [](InspectorPanel &p, IComponentEngine &e) {
+             p.drawSplitter4Properties(static_cast<Splitter4Engine &>(e), e.id());
          }},
         {"mixer",
          [](InspectorPanel &p, IComponentEngine &e) {
@@ -110,6 +116,10 @@ const std::map<std::string_view, DrawerFn> &drawerMap() {
         {"combiner",
          [](InspectorPanel &p, IComponentEngine &e) {
              p.drawCombinerProperties(static_cast<CombinerEngine &>(e), e.id());
+         }},
+        {"combiner_4to1",
+         [](InspectorPanel &p, IComponentEngine &e) {
+             p.drawCombiner4Properties(static_cast<Combiner4Engine &>(e), e.id());
          }},
         {"rf_switch_spdt",
          [](InspectorPanel &p, IComponentEngine &e) {
@@ -632,6 +642,30 @@ void InspectorPanel::drawSplitterProperties(SplitterEngine &engine, int index) {
             ImGui::TextColored(ImVec4(1, 0, 0, 1),
                                "Failed to load file (a 3-port .s3p is required)");
         }
+    }
+}
+
+void InspectorPanel::drawSplitter4Properties(Splitter4Engine &engine, int index) {
+    (void)index;
+    ImGui::TextDisabled("Splitter: 1 input, 4 outputs, -6.02 dB split loss");
+    bool mode = engine.sparamMode();
+    if (ImGui::Checkbox("S-parameter mode", &mode)) {
+        engine.setSParamMode(mode);
+        m_param_edited = true;
+    }
+    if (mode || (!engine.sparamFilepath().empty() &&
+                 (!engine.sparamLoaded() || engine.sparamData().numPorts() != 5))) {
+        ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
+        if (ImGui::Button("Browse##split4_sparam"))
+            browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
+                       [](IComponentEngine &current, const std::string &path) {
+                           static_cast<Splitter4Engine &>(current).setSParamFilepath(path);
+                       });
+        if (engine.sparamLoaded() && engine.sparamData().numPorts() == 5)
+            ImGui::TextDisabled("Points: %zu | Ports: 5", engine.sparamData().freqs().size());
+        else if (!engine.sparamFilepath().empty())
+            ImGui::TextColored(ImVec4(1, 0, 0, 1),
+                               "Failed to load file (a 5-port .s5p is required)");
     }
 }
 
@@ -1245,6 +1279,30 @@ void InspectorPanel::drawCombinerProperties(CombinerEngine &engine, int index) {
     }
 
     ImGui::Text("Loss: -3 dB per input");
+}
+
+void InspectorPanel::drawCombiner4Properties(Combiner4Engine &engine, int index) {
+    (void)index;
+    ImGui::TextDisabled("Combiner: 4 inputs, 1 output, -6.02 dB per input");
+    bool mode = engine.sparamMode();
+    if (ImGui::Checkbox("S-parameter mode", &mode)) {
+        engine.setSParamMode(mode);
+        m_param_edited = true;
+    }
+    if (mode || (!engine.sparamFilepath().empty() &&
+                 (!engine.sparamLoaded() || engine.sparamData().numPorts() != 5))) {
+        ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
+        if (ImGui::Button("Browse##comb4_sparam"))
+            browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
+                       [](IComponentEngine &current, const std::string &path) {
+                           static_cast<Combiner4Engine &>(current).setSParamFilepath(path);
+                       });
+        if (engine.sparamLoaded() && engine.sparamData().numPorts() == 5)
+            ImGui::TextDisabled("Points: %zu | Ports: 5", engine.sparamData().freqs().size());
+        else if (!engine.sparamFilepath().empty())
+            ImGui::TextColored(ImVec4(1, 0, 0, 1),
+                               "Failed to load file (a 5-port .s5p is required)");
+    }
 }
 
 void InspectorPanel::drawRFSwitchProperties(RFSwitchEngine &engine, int index) {

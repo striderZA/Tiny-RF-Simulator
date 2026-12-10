@@ -310,6 +310,7 @@ void NodeGraphWidget::drawSchematicSymbol(ImDrawList *dl, ImVec2 center, NodeKin
         drawAmplifierSymbol(dl, center, color);
         break;
     case NodeKind::Splitter:
+    case NodeKind::Splitter1to4:
         drawSplitterSymbol(dl, center, color);
         break;
     case NodeKind::Mixer:
@@ -343,6 +344,7 @@ void NodeGraphWidget::drawSchematicSymbol(ImDrawList *dl, ImVec2 center, NodeKin
         drawS21ProfileSymbol(dl, center, color);
         break;
     case NodeKind::Combiner:
+    case NodeKind::Combiner4to1:
         drawCombinerSymbol(dl, center, color);
         break;
     case NodeKind::RFSwitchSPDT:

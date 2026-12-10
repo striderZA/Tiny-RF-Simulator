@@ -4,6 +4,7 @@ project(combiner LANGUAGES CXX)
 # ---- Engine (DSP) ----
 add_library(combiner_engine STATIC
     src/combiner_engine.cpp
+    src/combiner4_engine.cpp
 )
 
 target_include_directories(combiner_engine

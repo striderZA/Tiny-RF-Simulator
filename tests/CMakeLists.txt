@@ -114,6 +114,8 @@ add_standalone_test(test_passive_components
             test_digital_step_attenuator.cpp
             test_combiner.cpp
             test_splitter.cpp
+            test_splitter4.cpp
+            test_combiner4.cpp
             test_antenna.cpp
             test_rf_switch.cpp
             test_rf_switch_2to1.cpp

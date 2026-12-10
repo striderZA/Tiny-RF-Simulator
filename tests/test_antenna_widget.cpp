@@ -6,21 +6,50 @@
 #include "antenna_engine.h"
 #include "antenna_widget.h"
 #include "circuit_runtime.h"
+#include "combiner4_engine.h"
+#include "component_registry.h"
 #include "editor_commands.h"
+#include "file_dialog_service.h"
 #include "graph_editor_actions.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "inspector_panel.h"
 #include "node_graph_engine.h"
 #include "signal_generator_engine.h"
+#include "splitter4_engine.h"
 #include "splitter_engine.h"
+#include "test_temp_paths.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
+
+class RetryDialogBackend : public FileDialogBackend {
+  public:
+    explicit RetryDialogBackend(std::string path) : path_(std::move(path)) {}
+    std::vector<std::string> openFile(const std::string &,
+                                      const std::vector<std::string> &) override {
+        return {path_};
+    }
+    std::vector<std::string> saveFile(const std::string &, const std::vector<std::string> &,
+                                      const std::string &) override {
+        return {};
+    }
+    std::vector<std::string> selectFolder(const std::string &, const std::string &) override {
+        return {};
+    }
+
+  private:
+    std::string path_;
+};
 
 struct ImGuiFixture_test_antenna_widget {
     ImGuiFixture_test_antenna_widget() {
@@ -140,4 +169,89 @@ TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
         frame([&] { panel.drawAntennaProperties(antenna, 0); });
     CHECK(antenna.gain_dBi() == 100.0);
     CHECK_FALSE(panel.m_param_edited);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
+                 "four-way inspectors retain Browse and error after a wrong-port file",
+                 "[inspector][sparam]") {
+    const auto path = std::filesystem::temp_directory_path() / "wrong_port.s3p";
+    {
+        std::ofstream file(path);
+        file << "# Hz S RI R 50\n";
+        for (const char *freq : {"1e6", "2e6"}) {
+            file << freq;
+            for (int i = 0; i < 9; ++i)
+                file << " 0 0";
+            file << '\n';
+        }
+    }
+    const auto valid_path = std::filesystem::temp_directory_path() / "valid_port.s5p";
+    {
+        std::ofstream file(valid_path);
+        file << "# Hz S RI R 50\n";
+        for (const char *freq : {"1e6", "2e6"}) {
+            file << freq;
+            for (int i = 0; i < 25; ++i)
+                file << " 0 0";
+            file << '\n';
+        }
+    }
+    CircuitRuntime runtime;
+    GraphEditorActions actions{runtime};
+    EditorCommands commands{runtime, actions};
+    InspectorPanel panel(runtime.graph(), runtime.components(), commands);
+    FileDialogService dialogs(std::make_unique<RetryDialogBackend>(valid_path.string()));
+    panel.setFileDialogService(&dialogs);
+    auto verify = [&](auto &engine, auto draw) {
+        engine.setSParamMode(true);
+        engine.setSParamFilepath(path.string());
+        REQUIRE(engine.sparamLoaded());
+        REQUIRE_FALSE(engine.sparamMode());
+        engine.setSParamMode(true);
+        REQUIRE_FALSE(engine.sparamMode());
+        std::string rendered;
+        ImVec2 browse;
+        frame([&] {
+            ImGui::LogToBuffer();
+            draw();
+            rendered = GImGui->LogBuffer.c_str();
+            browse = ImVec2(ImGui::GetWindowPos().x + ImGui::GetStyle().WindowPadding.x + 20.0f,
+                            GImGui->LastItemData.Rect.Min.y - ImGui::GetStyle().ItemSpacing.y -
+                                ImGui::GetFrameHeight() * 0.5f);
+            ImGui::LogFinish();
+        });
+        CHECK_THAT(rendered, ContainsSubstring("Browse"));
+        CHECK_THAT(rendered, ContainsSubstring("5-port"));
+        auto &io = ImGui::GetIO();
+        io.AddMousePosEvent(browse.x, browse.y);
+        frame(draw);
+        io.AddMouseButtonEvent(0, true);
+        frame(draw);
+        io.AddMouseButtonEvent(0, false);
+        frame(draw);
+        REQUIRE(dialogs.busy());
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (dialogs.busy() && std::chrono::steady_clock::now() < deadline) {
+            dialogs.pump();
+            std::this_thread::yield();
+        }
+        REQUIRE_FALSE(dialogs.busy());
+        CHECK(engine.sparamFilepath() == valid_path.string());
+        CHECK(engine.sparamMode());
+        CHECK(engine.sparamData().numPorts() == 5);
+    };
+    SECTION("splitter") {
+        auto &engine = static_cast<Splitter4Engine &>(*runtime.createComponent(
+            [](ComponentRegistry &r, NodeGraphEngine &g, int id) -> IComponentEngine * {
+                return &r.add<Splitter4Engine>(id, g);
+            }));
+        verify(engine, [&] { panel.drawSplitter4Properties(engine, 1); });
+    }
+    SECTION("combiner") {
+        auto &engine = static_cast<Combiner4Engine &>(*runtime.createComponent(
+            [](ComponentRegistry &r, NodeGraphEngine &g, int id) -> IComponentEngine * {
+                return &r.add<Combiner4Engine>(id, g);
+            }));
+        verify(engine, [&] { panel.drawCombiner4Properties(engine, 1); });
+    }
 }

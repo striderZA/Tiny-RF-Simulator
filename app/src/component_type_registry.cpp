@@ -6,6 +6,7 @@
 #include "antenna_engine.h"
 #include "attenuator_engine.h"
 #include "coax_cable_engine.h"
+#include "combiner4_engine.h"
 #include "combiner_engine.h"
 #include "component_registry.h"
 #include "digital_step_attenuator_engine.h"
@@ -21,6 +22,7 @@
 #include "rf_switch_engine.h"
 #include "s21_profile_engine.h"
 #include "signal_generator_engine.h"
+#include "splitter4_engine.h"
 #include "splitter_engine.h"
 #include <algorithm>
 #include <utility>
@@ -263,6 +265,20 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     };
     m_descriptors.push_back(spl);
 
+    auto spl4 = spl;
+    spl4.type = "splitter_1to4";
+    spl4.project_type = "Splitter1to4";
+    spl4.display_name = "Splitter 1:4";
+    spl4.menu_label = "Add Splitter 1:4";
+    spl4.label_prefix = "Splitter 1:4";
+    spl4.abbrev = "SPL 1:4";
+    spl4.kind = NodeKind::Splitter1to4;
+    spl4.load_sparam_file = &loadSparamFile<Splitter4Engine>;
+    spl4.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
+        return static_cast<IComponentEngine *>(&registry.add<Splitter4Engine>(id, graph));
+    };
+    m_descriptors.push_back(spl4);
+
     ComponentTypeDescriptor flt;
     flt.type = "filter";
     flt.project_type = "IdealFilter";
@@ -445,6 +461,20 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
         return static_cast<IComponentEngine *>(&registry.add<CombinerEngine>(id, graph));
     };
     m_descriptors.push_back(comb);
+
+    auto comb4 = comb;
+    comb4.type = "combiner_4to1";
+    comb4.project_type = "Combiner4to1";
+    comb4.display_name = "Combiner 4:1";
+    comb4.menu_label = "Add Combiner 4:1";
+    comb4.label_prefix = "Combiner 4:1";
+    comb4.abbrev = "COMB 4:1";
+    comb4.kind = NodeKind::Combiner4to1;
+    comb4.load_sparam_file = &loadSparamFile<Combiner4Engine>;
+    comb4.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
+        return static_cast<IComponentEngine *>(&registry.add<Combiner4Engine>(id, graph));
+    };
+    m_descriptors.push_back(comb4);
 
     ComponentTypeDescriptor rfsw;
     rfsw.type = "rf_switch_spdt";

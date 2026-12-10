@@ -934,7 +934,7 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
             else if (input_port == response.active_throw)
                 selected.push_back(0);
         }
-    } else if (stage.type == "splitter") {
+    } else if (stage.type == "splitter" || stage.type == "splitter_1to4") {
         for (int port = 0; port < response_outputs; ++port)
             selected.push_back(port);
     } else if (response_outputs > 0) {

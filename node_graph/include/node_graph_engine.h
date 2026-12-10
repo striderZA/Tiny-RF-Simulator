@@ -193,6 +193,7 @@ enum class NodeKind {
     Generator,
     Amplifier,
     Splitter,
+    Splitter1to4,
     Mixer,
     Adc,
     PFB,
@@ -201,6 +202,7 @@ enum class NodeKind {
     Equalizer,
     Attenuator,
     Combiner,
+    Combiner4to1,
     RFSwitchSPDT,
     RFSwitchSPDT2to1,
     RFSwitchSP3T1to3,
@@ -231,6 +233,7 @@ inline uint32_t themeColor(NodeKind k) {
     case NodeKind::Mixer:
         return rgbToImU32(kAccentMixer);
     case NodeKind::Splitter:
+    case NodeKind::Splitter1to4:
         return rgbToImU32(kAccentSplitter);
     case NodeKind::Adc:
         return rgbToImU32(kAccentAdc);
@@ -245,6 +248,7 @@ inline uint32_t themeColor(NodeKind k) {
     case NodeKind::Attenuator:
         return rgbToImU32(kAccentAttenuator);
     case NodeKind::Combiner:
+    case NodeKind::Combiner4to1:
         return rgbToImU32(kAccentCombiner);
     case NodeKind::RFSwitchSPDT:
     case NodeKind::RFSwitchSPDT2to1:
