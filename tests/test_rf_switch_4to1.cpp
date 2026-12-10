@@ -1,3 +1,4 @@
+#include "common.h"
 #include "node_graph_engine.h"
 #include "rf_switch_4to1_engine.h"
 #include "spectrum.h"
@@ -91,6 +92,10 @@ TEST_CASE("SP4T 4:1 ignores an empty inactive ADC throw", "[rf_switch_4to1]") {
     REQUIRE(out.tones.size() == 1);
     CHECK(out.tones[0].freq_Hz == Catch::Approx(1e9));
     CHECK(out.tones[0].power_dBm == Catch::Approx(-20.5));
+    REQUIRE(out.noise_W.size() == selected.noise_total_W.size());
+    for (std::size_t bin = 0; bin < selected.noise_total_W.size(); ++bin)
+        CHECK(out.noise_W[bin] ==
+              Catch::Approx(dbToLinear(-0.5) * selected.noise_total_W[bin]).epsilon(1e-12));
     CHECK(out.frequencies == selected.frequencies);
     CHECK(out.fs_Hz == Catch::Approx(selected.fs_Hz));
     CHECK_FALSE(out.is_complex_baseband);
