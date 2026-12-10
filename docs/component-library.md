@@ -14,10 +14,6 @@ Click a part to insert it into the circuit at the canvas origin. The new node ta
 
 When the catalog is empty, use **New Component...** to create and save a part to **Project** or **Global**. To add a definition file outside the app, put it in one of those writable roots and click **Refresh**. A shared, read-only **Team** root can be configured under **View > Preferences > UI Font...**; built-in parts ship with the app, and extension parts are managed under **Tools > Extensions...**.
 
-
-When the catalog is empty, use **New Component...** to create and save a part to **Project** or **Global**. To add a definition file outside the app, put it in one of those writable roots and click **Refresh**. A shared, read-only **Team** root can be configured under **View > Preferences > UI Font...**; built-in parts ship with the app, and extension parts are managed under **Tools > Extensions...**.
-
-
 ## Built-in parts
 
 The download ships 62 built-in definitions under `component_data/library` beside the executable (`rf-simulator-windows/component_data/library` in the Windows zip): 18 filters, 11 amplifiers, 6 fixed attenuators, 2 digital step attenuators, 5 splitters, 4 combiners, 6 mixers, 4 equalizers, and 6 ADCs. A fresh download lists them in the browser; no source checkout is needed. `AM1143` is the only built-in part with a Touchstone file; it inserts in S-parameter mode, and its bundled file is a synthetic placeholder. Every other built-in part inserts on its ideal model.

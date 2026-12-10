@@ -525,6 +525,56 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             IM_CHECK((*updated)->parameters.at("attenuation_dB").get<double>() == 8.0);
     };
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "component_library_empty_and_filtered_states");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ComponentLibrary &library = const_cast<ComponentLibrary &>(s_app->testComponentLibrary());
+        struct RestoreLibrary {
+            ComponentLibrary &library;
+            ComponentLibrary original;
+            ~RestoreLibrary() { library = std::move(original); }
+        } restore{library, library};
+        library = ComponentLibrary{};
+
+        ctx->SetRef("");
+        ImGuiWindow *window = ImGui::FindWindowByName("Component Library");
+        const bool was_visible = window && window->Active;
+        bool opened_by_test = false;
+        if (!was_visible) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+            ctx->SetRef("");
+            opened_by_test = true;
+        }
+        ctx->WindowFocus("Component Library");
+        ctx->Yield(2);
+        ctx->SetRef("Component Library");
+        IM_CHECK(ctx->ItemExists("New Component..."));
+        IM_CHECK(ctx->ItemExists("Refresh"));
+        ctx->SetRef("");
+
+        ComponentDefinition definition{};
+        definition.schema_version = 1;
+        definition.type = "attenuator";
+        definition.part_number = "TRS105-FILTER";
+        definition.manufacturer = "Test";
+        definition.parameters = {{"attenuation_dB", 3.0}};
+        library.upsert(definition);
+        ctx->SetRef("Component Library");
+        ctx->ItemInputValue("##filter", "TRS105-no-match");
+        ctx->Yield(2);
+        ctx->SetRef("Component Library");
+        IM_CHECK(!ctx->ItemExists("attenuator"));
+        ctx->ItemInputValue("##filter", "");
+        ctx->SetRef("");
+        ctx->Yield(2);
+
+        if (opened_by_test) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+            ctx->SetRef("");
+            ctx->Yield(2);
+        }
+    };
     t = IM_REGISTER_TEST(e, "rf_simulator", "component_library_delete_confirms");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         namespace fs = std::filesystem;
