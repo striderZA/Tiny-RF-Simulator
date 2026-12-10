@@ -18,6 +18,7 @@ The canvas also offers **Splitter 1:4** and **Combiner 4:1**. Each ideal path ha
 6.02 dB loss; the four splitter outputs each carry one quarter of the input power.
 The combiner retains tone phase, so coincident tones combine coherently in power
 measurements. Both components accept a five-port `.s5p` file in S-parameter mode.
+If the file cannot be loaded or is not five-port, the component stays on its ideal model; the error and **Browse** remain visible so you can select another file.
 
 ## Built-in parts
 

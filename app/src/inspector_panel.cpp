@@ -653,7 +653,8 @@ void InspectorPanel::drawSplitter4Properties(Splitter4Engine &engine, int index)
         engine.setSParamMode(mode);
         m_param_edited = true;
     }
-    if (mode) {
+    if (mode || (!engine.sparamFilepath().empty() &&
+                 (!engine.sparamLoaded() || engine.sparamData().numPorts() != 5))) {
         ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
         if (ImGui::Button("Browse##split4_sparam"))
             browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
@@ -1288,7 +1289,8 @@ void InspectorPanel::drawCombiner4Properties(Combiner4Engine &engine, int index)
         engine.setSParamMode(mode);
         m_param_edited = true;
     }
-    if (mode) {
+    if (mode || (!engine.sparamFilepath().empty() &&
+                 (!engine.sparamLoaded() || engine.sparamData().numPorts() != 5))) {
         ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
         if (ImGui::Button("Browse##comb4_sparam"))
             browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
