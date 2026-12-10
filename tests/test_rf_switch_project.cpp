@@ -15,7 +15,9 @@
 #include "imnodes.h"
 #include "implot.h"
 #include "rf_switch_1to3_engine.h"
+#include "rf_switch_1to4_engine.h"
 #include "rf_switch_3to1_engine.h"
+#include "rf_switch_4to1_engine.h"
 #include "rf_switch_engine.h"
 #include "signal_generator_engine.h"
 #include "test_temp_paths.h"
@@ -145,6 +147,62 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_switch_project,
         CHECK(attenuators[0]->node().inputs[0] == &out_switches[0]->node().outputs[2]);
         REQUIRE(out_switches[0]->node().outputs[2].tones.size() == 1);
         CHECK(out_switches[0]->node().outputs[2].tones[0].power_dBm == Approx(-20.5));
+    }
+    std::remove(path.c_str());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_switch_project,
+                 "Round-trip: SP4T switches preserve active T4 and pin topology",
+                 "[project_file][rf_switch]") {
+    const std::string path =
+        (std::filesystem::temp_directory_path() /
+         ("test_sp4t_switch_project_" + test_temp_paths::processTag() + ".rfsim"))
+            .string();
+    std::remove(path.c_str());
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        auto &source14 =
+            static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 201));
+        auto &source41 =
+            static_cast<SignalGeneratorEngine &>(*app.testCreateComponent("generator", 202));
+        auto &switch14 =
+            static_cast<RFSwitch1to4Engine &>(*app.testCreateComponent("rf_switch_sp4t_1to4", 203));
+        auto &switch41 =
+            static_cast<RFSwitch4to1Engine &>(*app.testCreateComponent("rf_switch_sp4t_4to1", 204));
+        auto &load14 = static_cast<AttenuatorEngine &>(*app.testCreateComponent("attenuator", 205));
+        auto &load41 = static_cast<AttenuatorEngine &>(*app.testCreateComponent("attenuator", 206));
+        source14.addTone(100e6, -20.0);
+        source41.addTone(200e6, -30.0);
+        switch14.setActiveThrow(3);
+        switch41.setActiveThrow(3);
+        REQUIRE(app.testConnectLink(source14.outputPinId(), switch14.inputPinId()).has_value());
+        REQUIRE(app.testConnectLink(switch14.outputPinId(3), load14.inputPinId()).has_value());
+        REQUIRE(app.testConnectLink(source41.outputPinId(), switch41.inputPinId(3)).has_value());
+        REQUIRE(app.testConnectLink(switch41.outputPinId(), load41.inputPinId()).has_value());
+        REQUIRE(app.saveProject(path));
+    }
+    {
+        RfSimulatorApp app;
+        REQUIRE(app.loadProject(path));
+        auto out_switches = app.testComponents().byType<RFSwitch1to4Engine>();
+        auto in_switches = app.testComponents().byType<RFSwitch4to1Engine>();
+        REQUIRE(out_switches.size() == 1);
+        REQUIRE(in_switches.size() == 1);
+        CHECK(out_switches[0]->activeThrow() == 3);
+        CHECK(in_switches[0]->activeThrow() == 3);
+        CHECK(out_switches[0]->numOutputPins() == 4);
+        CHECK(in_switches[0]->numInputPins() == 4);
+        app.update_dsp();
+        auto attenuators = app.testComponents().byType<AttenuatorEngine>();
+        REQUIRE(attenuators.size() == 2);
+        REQUIRE(attenuators[0]->node().inputs[0] != nullptr);
+        CHECK(attenuators[0]->node().inputs[0] == &out_switches[0]->node().outputs[3]);
+        REQUIRE(attenuators[0]->node().inputs[0]->tones.size() == 1);
+        CHECK(attenuators[0]->node().inputs[0]->tones[0].power_dBm == Approx(-20.5));
+        REQUIRE(in_switches[0]->node().inputs[3] != nullptr);
+        REQUIRE(in_switches[0]->node().outputs[0].tones.size() == 1);
+        CHECK(in_switches[0]->node().outputs[0].tones[0].power_dBm == Approx(-30.5));
     }
     std::remove(path.c_str());
 }
