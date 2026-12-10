@@ -11,12 +11,14 @@
 // NodeGraphEngine (topology only) plus a position snapshot and emits a
 // self-contained inline SVG using the shared canvas tokens (ui_tokens.h), so
 // the drawing matches the app's node editor. The engine is position-free by
-// contract: positions come from the serialized project data ("pos" fields) or
-// the widget's gridPositionForSave(), never from GraphNode.
+// contract: positions are grid space — pan-independent — taken from the
+// serialized project data ("pos" fields, which every save stores grid-space)
+// or the widget's gridPositionForSave(), never from GraphNode or the
+// editor-space frame.
 namespace schematic_export {
 
 // One node's top-left position in grid space, as persisted per component in
-// the project file.
+// the project file: the canvas pan never changes it.
 struct Point {
     float x = 0.0f;
     float y = 0.0f;

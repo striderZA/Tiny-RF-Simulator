@@ -20,7 +20,8 @@ interaction, schematic symbols), and `rewireComponentInputs()`.
 - `include/schematic_export.h` / `src/schematic_export.cpp` — UI-free SVG schematic
   renderer for the design report (`schematic_export::renderSvg`): walks a
   `NodeGraphEngine` plus a position snapshot and emits an inline SVG using the
-  shared canvas tokens). Positions come from the serialized project data or the
+  shared canvas tokens). Positions are grid space (pan-independent) and come
+  from the serialized project data or the
   widget (`gridPositionForSave()`), never from the engine (position-free by
   contract); `layoutMissingTopologically()` layers unplaced nodes by graph
   depth. Label→kind/abbrev rules are injected (`LabelStyle`) so the module

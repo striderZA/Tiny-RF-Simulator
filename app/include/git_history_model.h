@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -29,10 +30,12 @@ struct ParamChange {
     std::string new_value;
 };
 
-// One matched component pair whose parameters are identical and whose editor
+// One matched component pair whose parameters are identical and whose grid
 // position changed: the pair reads as "moved", with old -> new shown in the
-// table. A pair with any parameter change is a ComponentChange instead, even
-// when its position also moved.
+// table. Both sides carry grid-space positions — the file stores grid, and a
+// container's graph part carries the same grid values — so a canvas pan never
+// creates a moved pair. A pair with any parameter change is a ComponentChange
+// instead, even when its position also moved.
 struct ComponentMove {
     std::string type; // project type string, e.g. "Amplifier"
     int old_index = -1;
@@ -148,16 +151,18 @@ class GitHistoryModel {
     bool repositoryAvailable() const { return m_repository_available; }
 
     // Runs one diff. One git process per selected pair (two `git show` blob
-    // reads plus one `git log` listing at most), never one per commit. Returns
+    // reads plus one `git log` listing at most), plus one `git show` per
+    // declared graph part on a container side; never one per commit. Returns
     // false with `lastError()` filled on failure; the previous result is kept.
     bool runDiff(const DiffRequest &request);
     const HistoryDiff &diff() const { return m_diff; }
     const DiffErrorInfo &lastError() const { return m_last_error; }
 
-    // The two project texts the last successful runDiff() resolved (the commit
-    // blob or the worktree file on each side), for the graphical overlay, which
-    // needs the old revision without a second git fetch. Empty on failure and
-    // on a model that has not run a diff.
+    // The two expanded document texts the last successful runDiff() resolved
+    // (the commit blob or the worktree file on each side, reassembled from
+    // their parts when either is a container), for the graphical overlay,
+    // which needs the old revision without a second git fetch. Empty on
+    // failure and on a model that has not run a diff.
     const std::string &lastOldText() const { return m_last_old_text; }
     const std::string &lastNewText() const { return m_last_new_text; }
 
@@ -171,6 +176,34 @@ class GitHistoryModel {
     std::string m_last_new_text;
 };
 
+// ---- Container expansion (TRS-109) ----
+
+// Reads the bytes of a manifest-declared part: a "/"-separated path relative
+// to the project folder, or nullopt when it cannot be read. The commit side
+// binds it to `git show`, the worktree side to a file read.
+using PartFetcher = std::function<std::optional<std::string>(const std::string &relative_path)>;
+
+// The outcome of expanding one fetched project text into the document-root
+// shape every parser here understands. On refusal |detail| is a side-free
+// sentence naming what was wrong; runDiff() appends the side label.
+struct ExpansionResult {
+    bool ok = false;
+    std::string document; // the document-root text (v1/v2 shape) when ok
+    DiffError code = DiffError::None;
+    std::string detail;
+};
+
+// Expands |project_text| — a commit blob or the worktree file — into the
+// document-root text. A legacy v1/v2 single file (no `format` key) passes
+// through byte-identical and never calls |fetch|. A container manifest is
+// reassembled from its declared graph parts (or, without a graph index,
+// from its document part), fetched through |fetch| after a containment
+// check; the format/version ladder is the store's (project_format.h), so
+// this refuses exactly the files ContainerProjectStore refuses. Digests are
+// never verified: git hashes committed bytes, and the load path owns the
+// torn-save gate.
+ExpansionResult expandProjectText(const std::string &project_text, const PartFetcher &fetch);
+
 // Structural diff between two parsed project roots. Exposed for tests: the
 // panel calls it through runDiff(), never directly with raw text.
 std::vector<GraphDiff> diffProjectJson(const std::string &old_json, const std::string &new_json);
@@ -178,8 +211,9 @@ std::vector<GraphDiff> diffProjectJson(const std::string &old_json, const std::s
 // ---- Parsed-revision seam (TRS-68 graphical overlay) ----
 
 // One parsed component of a revision's graph payload: the serialized type, its
-// params object, and the optional editor position ("pos") exactly as the file
-// carries it. A missing or non-numeric coordinate reads as no position.
+// params object, and the optional grid position ("pos") exactly as the file
+// carries it — grid space in every current save, including a container's
+// graph part. A missing or non-numeric coordinate reads as no position.
 struct ParsedComponentData {
     std::string type;
     nlohmann::json params = nlohmann::json::object();
@@ -210,10 +244,13 @@ struct ParsedGraphData {
     std::vector<ParsedLinkData> links;
 };
 
-// Parses a project file text into graph payloads. Handles both file shapes:
-// v2 (a `graphs` array of `{name, state}` records) and v1 (the payload at the
-// root, one implicit "Main"). Malformed or non-project JSON yields an empty
-// result; a valid root with no components array yields one empty "Main".
+// Parses a project document text into graph payloads. Handles both file
+// shapes: v2 (a `graphs` array of `{name, state}` records) and v1 (the
+// payload at the root, one implicit "Main"). A container manifest is not a
+// document: expandProjectText() reassembles it first — runDiff() does that
+// for both sides, and lastOldText() carries the expanded old side for the
+// overlay. Malformed or non-project JSON yields an empty result; a valid
+// root with no components array yields one empty "Main".
 std::vector<ParsedGraphData> parseGraphsJson(const std::string &project_json);
 
 // The matching result over two parsed component lists: `pairs` maps old index

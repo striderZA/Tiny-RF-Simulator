@@ -1,5 +1,6 @@
 #include "git_history_model.h"
 
+#include "sha256.h"
 #include "test_temp_paths.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -7,8 +8,11 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -646,4 +650,498 @@ TEST_CASE("runDiff remembers the fetched texts for the overlay", "[git_history][
 
     GitHistoryModel fresh;
     CHECK(fresh.lastOldText().empty());
+}
+
+// ---- Container expansion (TRS-109): manifests read through their parts ----
+
+namespace {
+
+// The manifest of a split container declaring one graph part. The refusal
+// cases vary the version, format, or declared file verbatim; digests are
+// arbitrary strings because the viewer never verifies them (git hashes
+// committed bytes, and the load path owns the torn-save gate).
+std::string
+splitManifest(const std::string &version = "5",
+              const std::string &format = "\"rf-simulator-project\"",
+              const std::string &graph_file = "\"project.rfsim.parts/graphs/g-1111aaaa.json\"") {
+    return std::string(R"({
+  "format": )" + format +
+                       R"(,
+  "version": )" + version +
+                       R"(,
+  "project_id": "6f9d2c1e-8a44-4b7f-9c21-2f5a0d1e77aa",
+  "name": "project",
+  "document": {"file": "project.rfsim.parts/document.json", "sha256": "aaaa"},
+  "graphs": [
+    {"id": "g-1111aaaa", "name": "Main", "file": )" +
+                       graph_file + R"(, "sha256": "bbbb"}
+  ],
+  "active_graph": "g-1111aaaa"
+})");
+}
+
+// The manifest of a pre-split container: no graph index, the whole document
+// behind the declared document part.
+std::string
+preSplitManifest(const std::string &document_file = "\"project.rfsim.parts/document.json\"") {
+    return std::string(R"({
+  "format": "rf-simulator-project",
+  "version": 5,
+  "project_id": "6f9d2c1e-8a44-4b7f-9c21-2f5a0d1e77aa",
+  "name": "project",
+  "document": {"file": )" +
+                       document_file + R"(, "sha256": "aaaa"}
+})");
+}
+
+// The Main graph state every container/v2 fixture shares: a generator and an
+// amplifier at grid positions, one link. The container part carries it minus
+// its header; a legacy v2 record carries it verbatim.
+std::string mainState(double gain, const std::string &amp_pos) {
+    return R"({"components": [
+    {"type": "SignalGenerator", "params": {"amplitude": -10.0, "frequency": 1000000000.0},
+     "pos": {"x": 100.0, "y": 80.0}},
+    {"type": "Amplifier", "params": {"gain_db": )" +
+           std::to_string(gain) + R"(}, "pos": )" + amp_pos + R"(}
+  ],
+  "links": [{"from": 0, "from_port": 0, "to": 1, "to_port": 0}],
+  "graph_state": {"next_component_id": 2}})";
+}
+
+// The Main graph payload a container part carries (the unit fixtures' fixed
+// revision: gain 12, amplifier at {500, 240}).
+std::string mainPayload() { return mainState(12.0, R"({"x": 500.0, "y": 240.0})"); }
+
+// One graph part's bytes: the payload plus the header the store writes.
+std::string graphPartBytes(const std::string &id, const std::string &payload) {
+    nlohmann::json part = nlohmann::json::parse(payload);
+    part["format"] = "rf-simulator-graph";
+    part["version"] = 1;
+    part["id"] = id;
+    return part.dump(2);
+}
+
+// The v2-shaped document a pre-split container's document part carries.
+std::string preSplitDocument() {
+    return R"({"version": 2,
+  "graphs": [{"name": "Main", "state": )" +
+           mainPayload() + R"(}],
+  "active_graph": 0})";
+}
+
+// A fetcher over an in-memory part map that records every requested path.
+struct MemoryFetcher {
+    std::map<std::string, std::string> parts;
+    std::vector<std::string> requested;
+
+    PartFetcher fn() {
+        return [this](const std::string &path) -> std::optional<std::string> {
+            requested.push_back(path);
+            const auto found = parts.find(path);
+            if (found == parts.end())
+                return std::nullopt;
+            return found->second;
+        };
+    }
+};
+
+constexpr const char *kGraphPartPath = "project.rfsim.parts/graphs/g-1111aaaa.json";
+
+} // namespace
+
+TEST_CASE("expandProjectText reassembles a container into the document shape",
+          "[git_history][container]") {
+    SECTION("a split container yields a v2-shaped document with grid positions") {
+        MemoryFetcher fetcher;
+        fetcher.parts[kGraphPartPath] = graphPartBytes("g-1111aaaa", mainPayload());
+        const ExpansionResult result = expandProjectText(splitManifest(), fetcher.fn());
+        REQUIRE(result.ok);
+        // The declared part is the only path ever requested.
+        REQUIRE(fetcher.requested.size() == 1);
+        CHECK(fetcher.requested[0] == kGraphPartPath);
+        const std::vector<ParsedGraphData> graphs = parseGraphsJson(result.document);
+        REQUIRE(graphs.size() == 1);
+        CHECK(graphs[0].name == "Main");
+        REQUIRE(graphs[0].components.size() == 2);
+        REQUIRE(graphs[0].links.size() == 1);
+        // Grid positions pass through verbatim: the frame the file carries
+        // is the frame the diff and the overlay compare in.
+        CHECK(graphs[0].components[1].has_pos);
+        CHECK(graphs[0].components[1].pos_x == 500.0f);
+        CHECK(graphs[0].components[1].pos_y == 240.0f);
+    }
+
+    SECTION("a pre-split manifest reads its document as-is") {
+        MemoryFetcher fetcher;
+        const std::string document = preSplitDocument();
+        fetcher.parts["project.rfsim.parts/document.json"] = document;
+        const ExpansionResult result = expandProjectText(preSplitManifest(), fetcher.fn());
+        REQUIRE(result.ok);
+        CHECK(result.document == document);
+        const std::vector<ParsedGraphData> graphs = parseGraphsJson(result.document);
+        REQUIRE(graphs.size() == 1);
+        CHECK(graphs[0].components.size() == 2);
+    }
+
+    SECTION("a legacy single file passes through unchanged") {
+        MemoryFetcher fetcher;
+        const std::string legacy = v1Project(-10, 0, 1);
+        const ExpansionResult result = expandProjectText(legacy, fetcher.fn());
+        REQUIRE(result.ok);
+        CHECK(result.document == legacy);
+        CHECK(fetcher.requested.empty());
+    }
+
+    SECTION("a malformed manifest is refused") {
+        MemoryFetcher fetcher;
+        const ExpansionResult not_json = expandProjectText("not json", fetcher.fn());
+        CHECK_FALSE(not_json.ok);
+        CHECK(not_json.code == DiffError::InvalidProjectJson);
+
+        const ExpansionResult no_payload =
+            expandProjectText(R"({"format": "rf-simulator-project", "version": 5})", fetcher.fn());
+        CHECK_FALSE(no_payload.ok);
+        CHECK(no_payload.code == DiffError::InvalidProjectJson);
+        CHECK(fetcher.requested.empty());
+    }
+}
+
+TEST_CASE("expandProjectText refuses versions and formats outside the ladder",
+          "[git_history][container]") {
+    MemoryFetcher fetcher;
+
+    const ExpansionResult newer = expandProjectText(splitManifest("6"), fetcher.fn());
+    CHECK_FALSE(newer.ok);
+    CHECK(newer.code == DiffError::InvalidProjectJson);
+    CHECK(newer.detail.find("6") != std::string::npos);
+
+    const ExpansionResult older = expandProjectText(splitManifest("2"), fetcher.fn());
+    CHECK_FALSE(older.ok);
+    CHECK(older.code == DiffError::InvalidProjectJson);
+
+    const ExpansionResult unknown_format =
+        expandProjectText(splitManifest("5", "\"something-else\""), fetcher.fn());
+    CHECK_FALSE(unknown_format.ok);
+    CHECK(unknown_format.code == DiffError::InvalidProjectJson);
+
+    // A part header this build's ladder does not read is refused the same
+    // way the store refuses it, with the part named.
+    MemoryFetcher part_version;
+    nlohmann::json part = nlohmann::json::parse(mainPayload());
+    part["format"] = "rf-simulator-graph";
+    part["version"] = 2;
+    part["id"] = "g-1111aaaa";
+    part_version.parts[kGraphPartPath] = part.dump(2);
+    const ExpansionResult bad_part_version = expandProjectText(splitManifest(), part_version.fn());
+    CHECK_FALSE(bad_part_version.ok);
+    CHECK(bad_part_version.code == DiffError::InvalidProjectJson);
+    CHECK(bad_part_version.detail.find(kGraphPartPath) != std::string::npos);
+
+    MemoryFetcher part_id;
+    part_id.parts[kGraphPartPath] = graphPartBytes("g-9999eeee", mainPayload());
+    const ExpansionResult bad_part_id = expandProjectText(splitManifest(), part_id.fn());
+    CHECK_FALSE(bad_part_id.ok);
+    CHECK(bad_part_id.code == DiffError::InvalidProjectJson);
+    CHECK(bad_part_id.detail.find(kGraphPartPath) != std::string::npos);
+}
+
+TEST_CASE("expandProjectText refuses part paths outside the project folder",
+          "[git_history][container]") {
+    MemoryFetcher fetcher;
+
+    const ExpansionResult traversal = expandProjectText(
+        splitManifest("5", "\"rf-simulator-project\"", "\"../outside.json\""), fetcher.fn());
+    CHECK_FALSE(traversal.ok);
+    CHECK(traversal.code == DiffError::InvalidProjectJson);
+
+    const ExpansionResult absolute = expandProjectText(
+        splitManifest("5", "\"rf-simulator-project\"", "\"/etc/passwd\""), fetcher.fn());
+    CHECK_FALSE(absolute.ok);
+    CHECK(absolute.code == DiffError::InvalidProjectJson);
+
+    const ExpansionResult document_traversal =
+        expandProjectText(preSplitManifest("\"../outside.json\""), fetcher.fn());
+    CHECK_FALSE(document_traversal.ok);
+    CHECK(document_traversal.code == DiffError::InvalidProjectJson);
+
+    // No containment refusal may reach the fetcher with an escaping path.
+    CHECK(fetcher.requested.empty());
+}
+
+TEST_CASE("expandProjectText names an unreadable part", "[git_history][container]") {
+    SECTION("a part the fetcher cannot read is a missing blob") {
+        MemoryFetcher fetcher; // empty map: every path misses
+        const ExpansionResult result = expandProjectText(splitManifest(), fetcher.fn());
+        CHECK_FALSE(result.ok);
+        CHECK(result.code == DiffError::BlobMissing);
+        CHECK(result.detail.find(kGraphPartPath) != std::string::npos);
+    }
+
+    SECTION("a part that is not JSON names the part") {
+        MemoryFetcher fetcher;
+        fetcher.parts[kGraphPartPath] = "not json";
+        const ExpansionResult result = expandProjectText(splitManifest(), fetcher.fn());
+        CHECK_FALSE(result.ok);
+        CHECK(result.code == DiffError::InvalidProjectJson);
+        CHECK(result.detail.find(kGraphPartPath) != std::string::npos);
+    }
+}
+
+// ---- Container revisions in a real repository (TRS-109) ----
+
+namespace {
+
+// One revision of the container project as the app would save it: the Main
+// graph (generator + amplifier at grid positions) behind its part, the
+// document part, and a manifest whose graph digest is computed from the part
+// bytes — so a content change rewrites the manifest and the commit list's
+// `./project.rfsim` pathspec sees the revision.
+struct ContainerRevision {
+    std::string manifest;
+    std::map<std::string, std::string> parts;
+};
+
+ContainerRevision containerRevision(double gain, const std::string &amp_pos) {
+    const std::string graph_rel = "project.rfsim.parts/graphs/g-1111aaaa.json";
+    const std::string document_rel = "project.rfsim.parts/document.json";
+    const std::string part_bytes = graphPartBytes("g-1111aaaa", mainState(gain, amp_pos));
+    const std::string document_bytes = R"({"version": 2})";
+    nlohmann::json manifest = {
+        {"format", "rf-simulator-project"},
+        {"version", 5},
+        {"project_id", "6f9d2c1e-8a44-4b7f-9c21-2f5a0d1e77aa"},
+        {"name", "project"},
+        {"document", {{"file", document_rel}, {"sha256", simulator::sha256::hex(document_bytes)}}},
+        {"graphs", nlohmann::json::array({{{"id", "g-1111aaaa"},
+                                           {"name", "Main"},
+                                           {"file", graph_rel},
+                                           {"sha256", simulator::sha256::hex(part_bytes)}}})},
+        {"active_graph", "g-1111aaaa"}};
+    return {manifest.dump(2), {{graph_rel, part_bytes}, {document_rel, document_bytes}}};
+}
+
+// Writes a container revision: the manifest at project.rfsim, every part at
+// its relative path (directories created).
+void writeContainer(const fs::path &repository, const ContainerRevision &revision) {
+    writeFile(repository / "project.rfsim", revision.manifest);
+    for (const auto &[relative, bytes] : revision.parts) {
+        const fs::path path = repository / relative;
+        fs::create_directories(path.parent_path());
+        writeFile(path, bytes);
+    }
+}
+
+// Commits the manifest and every part.
+void commitContainer(const fs::path &repository, std::string_view message) {
+    runGitCommand(repository, "add project.rfsim project.rfsim.parts");
+    runGitCommand(repository, "commit --quiet -m " + std::string(message));
+}
+
+// The same Main graph as a legacy v2 single file: identical parameters and
+// grid positions to containerRevision(gain, amp_pos), for the
+// upgrade-on-save pair.
+std::string legacyV2Project(double gain, const std::string &amp_pos) {
+    return R"({"version": 2, "graphs": [{"name": "Main", "state": )" + mainState(gain, amp_pos) +
+           R"(}], "active_graph": 0})";
+}
+
+constexpr const char *kGridPos = R"({"x": 500.0, "y": 240.0})";
+
+} // namespace
+
+TEST_CASE("Git history diffs container commits and the worktree", "[git_history][query]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    // Two saves of the same project: only the amplifier's gain changes.
+    // The positions stay the grid values both saves carry — a pan between
+    // them changes no bytes (grid-space saves, pinned in test_project_file.cpp).
+    writeContainer(repository, containerRevision(12.0, kGridPos));
+    commitContainer(repository, "first");
+    writeContainer(repository, containerRevision(20.0, kGridPos));
+    commitContainer(repository, "second");
+
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+    REQUIRE(model.commits().size() == 2);
+
+    DiffRequest request;
+    request.old_side = DiffSide::OldRevision;
+    request.old_commit_index = 1; // "first"
+    request.new_side = DiffSide::NewRevision;
+    request.new_commit_index = 0; // "second"
+    REQUIRE(model.runDiff(request));
+    REQUIRE(model.diff().graphs.size() == 1);
+    const GraphDiff &graph = model.diff().graphs[0];
+    CHECK(graph.name == "Main");
+    REQUIRE(graph.changed_components.size() == 1);
+    CHECK(graph.changed_components[0].type == "Amplifier");
+    REQUIRE(graph.changed_components[0].changed_params.size() == 1);
+    CHECK(graph.changed_components[0].changed_params[0].key == "gain_db");
+    CHECK(graph.changed_components[0].changed_params[0].old_value == "12.0");
+    CHECK(graph.changed_components[0].changed_params[0].new_value == "20.0");
+    // No false moved pairs: both revisions carry the same grid positions.
+    CHECK(graph.moved_components.empty());
+    CHECK(graph.added_components.empty());
+    CHECK(graph.removed_components.empty());
+
+    // The overlay feed carries the expanded document with the parts' grid
+    // positions, not the manifest.
+    const std::vector<ParsedGraphData> old_side = parseGraphsJson(model.lastOldText());
+    REQUIRE(old_side.size() == 1);
+    REQUIRE(old_side[0].components.size() == 2);
+    CHECK(old_side[0].components[1].has_pos);
+    CHECK(old_side[0].components[1].pos_x == 500.0f);
+    CHECK(old_side[0].components[1].pos_y == 240.0f);
+
+    // Worktree: the same positions with a further gain edit — a pan plus a
+    // save never rewrites a position, so this reports the edit and no move.
+    writeContainer(repository, containerRevision(30.0, kGridPos));
+    DiffRequest worktree_request = request;
+    worktree_request.new_side = DiffSide::Worktree;
+    REQUIRE(model.runDiff(worktree_request));
+    CHECK(model.diff().new_label == "worktree");
+    REQUIRE(model.diff().graphs.size() == 1);
+    REQUIRE(model.diff().graphs[0].changed_components.size() == 1);
+    CHECK(model.diff().graphs[0].changed_components[0].changed_params[0].new_value == "30.0");
+    CHECK(model.diff().graphs[0].moved_components.empty());
+}
+
+TEST_CASE("A real move between container revisions reports one moved row", "[git_history][query]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    writeContainer(repository, containerRevision(12.0, kGridPos));
+    commitContainer(repository, "first");
+    writeContainer(repository, containerRevision(12.0, R"({"x": 560.0, "y": 240.0})"));
+    commitContainer(repository, "moved");
+
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+    REQUIRE(model.commits().size() == 2);
+
+    DiffRequest request;
+    request.old_side = DiffSide::OldRevision;
+    request.old_commit_index = 1;
+    request.new_side = DiffSide::NewRevision;
+    request.new_commit_index = 0;
+    REQUIRE(model.runDiff(request));
+    REQUIRE(model.diff().graphs.size() == 1);
+    const GraphDiff &graph = model.diff().graphs[0];
+    // The part's pos flows into move detection: one moved row, and nothing
+    // else changed.
+    REQUIRE(graph.moved_components.size() == 1);
+    CHECK(graph.moved_components[0].type == "Amplifier");
+    CHECK(graph.moved_components[0].old_pos == "500.0, 240.0");
+    CHECK(graph.moved_components[0].new_pos == "560.0, 240.0");
+    CHECK(graph.changed_components.empty());
+    CHECK(graph.added_components.empty());
+    CHECK(graph.removed_components.empty());
+}
+
+TEST_CASE("Git history diffs a v2 revision against a container revision", "[git_history][query]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    // The upgrade-on-save pair: the legacy single file first, then the
+    // container with the same components and the same position numbers.
+    writeFile(repository / "project.rfsim", legacyV2Project(12.0, kGridPos));
+    runGitCommand(repository, "add project.rfsim");
+    runGitCommand(repository, "commit --quiet -m legacy");
+    writeContainer(repository, containerRevision(20.0, kGridPos));
+    commitContainer(repository, "upgraded");
+
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+    REQUIRE(model.commits().size() == 2);
+
+    DiffRequest request;
+    request.old_side = DiffSide::OldRevision;
+    request.old_commit_index = 1; // legacy
+    request.new_side = DiffSide::NewRevision;
+    request.new_commit_index = 0; // container
+    REQUIRE(model.runDiff(request));
+    REQUIRE(model.diff().graphs.size() == 1);
+    const GraphDiff &graph = model.diff().graphs[0];
+    CHECK(graph.name == "Main");
+    // Components pair across the format boundary: the gain edit is the only
+    // change, and identical position numbers are not a move.
+    REQUIRE(graph.changed_components.size() == 1);
+    CHECK(graph.changed_components[0].type == "Amplifier");
+    CHECK(graph.changed_components[0].changed_params[0].key == "gain_db");
+    CHECK(graph.changed_components[0].changed_params[0].old_value == "12.0");
+    CHECK(graph.changed_components[0].changed_params[0].new_value == "20.0");
+    CHECK(graph.moved_components.empty());
+    CHECK(graph.added_components.empty());
+    CHECK(graph.removed_components.empty());
+}
+
+TEST_CASE("Git history refuses a container revision with a missing graph part",
+          "[git_history][errors]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    // First revision: the manifest alone — the part file was never added
+    // (a hand-crafted or partially committed container).
+    writeContainer(repository, containerRevision(12.0, kGridPos));
+    runGitCommand(repository, "add project.rfsim");
+    runGitCommand(repository, "commit --quiet -m manifest-only");
+    // Second revision: the complete container.
+    writeContainer(repository, containerRevision(20.0, kGridPos));
+    commitContainer(repository, "complete");
+
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+    REQUIRE(model.commits().size() == 2);
+
+    DiffRequest request;
+    request.old_side = DiffSide::OldRevision;
+    request.old_commit_index = 1; // manifest-only
+    request.new_side = DiffSide::NewRevision;
+    request.new_commit_index = 0;
+    CHECK_FALSE(model.runDiff(request));
+    CHECK(model.lastError().code == DiffError::BlobMissing);
+    // The refusal names the missing part and the side it was missing from.
+    CHECK(model.lastError().detail.find("graphs/g-1111aaaa.json") != std::string::npos);
+    CHECK(model.lastError().detail.find(model.commits()[1].short_sha) != std::string::npos);
+}
+
+TEST_CASE("Git history refuses a container from a newer format version", "[git_history][errors]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    writeContainer(repository, containerRevision(12.0, kGridPos));
+    commitContainer(repository, "first");
+    // A manifest from a future build: the version ladder refuses it before
+    // any part is fetched, exactly as ContainerProjectStore does.
+    writeFile(repository / "project.rfsim", R"({
+  "format": "rf-simulator-project",
+  "version": 6,
+  "project_id": "6f9d2c1e-8a44-4b7f-9c21-2f5a0d1e77aa",
+  "name": "project",
+  "graphs": [{"id": "g-1111aaaa", "name": "Main",
+              "file": "project.rfsim.parts/graphs/g-1111aaaa.json", "sha256": "bbbb"}],
+  "active_graph": "g-1111aaaa"
+})");
+    runGitCommand(repository, "add project.rfsim");
+    runGitCommand(repository, "commit --quiet -m future");
+
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+    REQUIRE(model.commits().size() == 2);
+
+    DiffRequest request;
+    request.old_side = DiffSide::OldRevision;
+    request.old_commit_index = 1;
+    request.new_side = DiffSide::NewRevision;
+    request.new_commit_index = 0;
+    CHECK_FALSE(model.runDiff(request));
+    CHECK(model.lastError().code == DiffError::InvalidProjectJson);
+    CHECK(model.lastError().detail.find("6") != std::string::npos);
+    CHECK(model.lastError().detail.find(model.commits()[0].short_sha) != std::string::npos);
 }
