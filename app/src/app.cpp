@@ -66,10 +66,10 @@ std::string issueEnvironmentSummary() {
 #elif defined(_MSC_VER)
     summary << "Compiler: MSVC " << _MSC_VER << '\n';
 #endif
-#ifdef NDEBUG
-    summary << "Build config: Release\n";
-#else
-    summary << "Build config: Debug\n";
+#if defined(APP_BUILD_CONFIG)
+    constexpr std::string_view build_config = APP_BUILD_CONFIG;
+    if (!build_config.empty())
+        summary << "Build config: " << build_config << '\n';
 #endif
     return summary.str();
 }

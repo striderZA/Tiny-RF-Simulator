@@ -223,9 +223,14 @@ TEST_CASE("Issue report environment summary contains only version and build meta
 #else
     CHECK(summary.find("OS: Linux") != std::string::npos);
 #endif
-    CHECK(summary.find("Build config: ") != std::string::npos);
+    const std::string build_config = APP_BUILD_CONFIG;
+    if (build_config.empty()) {
+        CHECK(summary.find("Build config: ") == std::string::npos);
+    } else {
+        CHECK(summary.find("Build config: " + build_config) != std::string::npos);
+    }
     CHECK(summary.find("Compiler: ") != std::string::npos);
-    CHECK(std::count(summary.begin(), summary.end(), '\n') == 4);
+    CHECK(std::count(summary.begin(), summary.end(), '\n') == (build_config.empty() ? 3 : 4));
 }
 
 TEST_CASE("AppAgentHost::appModalOpen() reports a native file dialog", "[agent_app]") {

@@ -194,6 +194,7 @@ target_compile_definitions(app PRIVATE
     PROJECT_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     APP_VERSION="${RFSIM_APP_VERSION}"
     APP_GIT_HASH="${GIT_COMMIT_HASH}"
+    APP_BUILD_CONFIG="$<CONFIG>"
 )
 
 # IDE organization
