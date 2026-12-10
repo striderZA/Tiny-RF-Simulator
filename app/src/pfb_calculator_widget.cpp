@@ -166,8 +166,10 @@ void PfbCalculatorWidget::draw(const char *title, bool *p_open) {
                      IM_ARRAYSIZE(kCoefficientFormats)))
         m_export_format = static_cast<PfbCoefficientFormat>(coefficient_format);
     ImGui::TextDisabled("Text rows: tap index, then value");
-    if (ImGui::Button("Export coefficients") && onExport)
+    if (ImGui::Button("Export coefficients") && onExport) {
+        refreshDesignCache();
         onExport(m_cached_design, m_export_format);
+    }
     ImGui::SliderFloat("Target rejection (dB)", &m_target_db, 20.0f, 140.0f, "%.0f");
 
     if (target) {

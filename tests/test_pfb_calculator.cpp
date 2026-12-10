@@ -4,11 +4,14 @@
 
 #include "component_registry.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imnodes.h"
 #include "implot.h"
 #include "pfb_channelizer_engine.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <string_view>
+#include <vector>
 
 using Catch::Approx;
 
@@ -158,4 +161,55 @@ TEST_CASE_METHOD(PfbCalculatorImGuiFixture, "PFB calculator retains its selected
     calculator.draw("Filter Calculator");
     ImGui::Render();
     REQUIRE(calculator.m_export_format == PfbCoefficientFormat::UInt32);
+}
+
+TEST_CASE_METHOD(PfbCalculatorImGuiFixture,
+                 "PFB coefficient export uses current design while a control is active",
+                 "[pfb_calculator]") {
+    NodeGraphEngine graph;
+    ViewManager views;
+    ComponentRegistry components(graph, views);
+    PfbCalculatorWidget calculator(components);
+    bool exported = false;
+    int exported_M = 0;
+    int exported_K = 0;
+    PfbCoefficientFormat exported_format = PfbCoefficientFormat::Float64;
+    std::vector<double> exported_taps;
+    calculator.onExport = [&](const PfbFilterDesign &design, PfbCoefficientFormat format) {
+        exported = true;
+        exported_M = design.channelCount();
+        exported_K = design.tapsPerBranch();
+        exported_format = format;
+        exported_taps = design.taps();
+    };
+
+    ImGui::NewFrame();
+    calculator.draw("Filter Calculator");
+    ImGui::Render();
+    ImGuiContext *context = ImGui::GetCurrentContext();
+    ImGuiWindow *controls = nullptr;
+    for (ImGuiWindow *window : context->Windows) {
+        if (std::string_view(window->Name).find("##calc_controls") != std::string_view::npos) {
+            controls = window;
+            break;
+        }
+    }
+    REQUIRE(controls != nullptr);
+
+    calculator.m_M = 64;
+    calculator.m_K = 4;
+    calculator.m_export_format = PfbCoefficientFormat::UInt32;
+    ImGui::NewFrame();
+    ImGui::SetActiveID(controls->GetID("Channels M"), controls);
+    context->NavActivateId = controls->GetID("Export coefficients");
+    context->NavActivateDownId = context->NavActivateId;
+    calculator.draw("Filter Calculator");
+    ImGui::Render();
+
+    const PfbFilterDesign expected(64, 4, 8.0);
+    REQUIRE(exported);
+    REQUIRE(exported_format == PfbCoefficientFormat::UInt32);
+    REQUIRE(exported_M == 64);
+    REQUIRE(exported_K == 4);
+    REQUIRE(exported_taps == expected.taps());
 }
