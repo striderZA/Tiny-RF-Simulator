@@ -12,19 +12,12 @@
 // and the button-driven edits (add/remove/rename, unfed warnings, the
 // 32-stage cap, the cascade selector one-line/wrap layouts, the verdict strip's content edge at
 // 443, 540 and 744 px, the sweep's reserved height inside the default panel with a many-stage
-// budget). It does NOT
-// click combo options: driving a popup's option rows headlessly means
-// computing ImGui-internal popup geometry, which is deliberately out of
-// scope here. Combo wiring is covered where it already lives: the model
-// helpers (feed/type/override mutations) in tests/test_rf_budget.cpp, the
-// agent-facing budget contract in tests/test_agent_budget.cpp, and real
-// label-driven clicks (Add Stage, Add Output, Budget this mode,
-// Add override) in test_engine/ui_tests.cpp, which runs as the test_ui
-// CTest target.
+// budget), and the cascade output and plot metric selectors.
 #include "component_library.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "implot.h"
+#include "implot_internal.h"
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 #include "rf_budget_cascade.h"
@@ -34,6 +27,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 
@@ -160,7 +154,169 @@ void fillCascadeSelectorState(ReceiverRequirementsSet &requirements,
     evaluation.modes.push_back(mode);
 }
 
+ImGuiWindow *stagePlotWindow(ImGuiWindow *parent, const char *output) {
+    const ImGuiID output_id = ImHashStr(output, 0, parent->ID);
+    const ImGuiID child_id = ImHashStr("stage_plot_scroll", 0, output_id);
+    char name[128];
+    std::snprintf(name, sizeof(name), "%s/stage_plot_scroll_%08X", parent->Name, child_id);
+    return ImGui::FindWindowByName(name);
+}
+
+ImPlotPlot *stagePlot(ImGuiWindow *parent, const char *output) {
+    ImGuiWindow *child = stagePlotWindow(parent, output);
+    if (!child)
+        return nullptr;
+    return ImPlot::GetCurrentContext()->Plots.GetByKey(ImHashStr("##stage_plot", 0, child->ID));
+}
+
 } // namespace
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget stage plot follows metric and output selection",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillCascadeSelectorState(requirements, evaluation);
+    auto &first = evaluation.modes[0].cascades[0];
+    first.stages[0].stage = "Splitter";
+    first.stages[0].gain_dB.values = {10.0, 10.0, 10.0};
+    first.stages[0].cumulative_gain_dB.values = {10.0, 10.0, 10.0};
+    RfBudgetStageResult left;
+    left.stage = "Left";
+    left.gain_dB.values = {20.0, 20.0, 20.0};
+    left.cumulative_gain_dB.values = {30.0, 30.0, 30.0};
+    first.stages.push_back(left);
+    RfBudgetCascade second = first;
+    second.output = "OUT2";
+    second.stages[1].stage = "Right";
+    second.stages[1].gain_dB.values = {50.0, 50.0, 50.0};
+    second.stages[1].cumulative_gain_dB.values = {60.0, 60.0, 60.0};
+    evaluation.modes[0].cascades.push_back(second);
+
+    ImGui::GetIO().DisplaySize = ImVec2(1600, 2400);
+    RfBudgetWidget widget;
+    const ImVec2 size(1200.0f, 2200.0f);
+    const auto frame = [&] { drawBudgetFrame(widget, budget, requirements, evaluation, size); };
+    const auto click = [&](ImVec2 pos) {
+        ImGui::GetIO().AddMousePosEvent(pos.x, pos.y);
+        frame();
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        frame();
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        frame();
+    };
+    frame();
+    ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+    REQUIRE(window != nullptr);
+    const auto openDetail = [&](const char *output) {
+        const ImGuiID output_id = ImHashStr(output, 0, window->ID);
+        window->StateStorage.SetInt(ImHashStr("At one frequency", 0, output_id), 1);
+    };
+    openDetail("OUT1");
+    openDetail("OUT2");
+    for (int i = 0; i < 8; ++i)
+        frame();
+    const auto plotFor = [&](const char *output) { return stagePlot(window, output); };
+    const auto checkPlot = [&](const char *output, const char *branch, double first_value,
+                               double second_value) {
+        ImPlotPlot *plot = plotFor(output);
+        REQUIRE(plot != nullptr);
+        const auto &ticks = plot->Axes[ImAxis_X1].Ticker;
+        REQUIRE(ticks.Ticks.Size == 2);
+        CHECK(std::string(ticks.TextBuffer.Buf.Data + ticks.Ticks[0].TextOffset) == "Splitter");
+        CHECK(std::string(ticks.TextBuffer.Buf.Data + ticks.Ticks[1].TextOffset) == branch);
+        const auto &x = plot->Axes[ImAxis_X1];
+        const auto &y = plot->Axes[ImAxis_Y1];
+        const auto hasVertex = [&](double px, double py) {
+            for (const ImDrawVert &v : stagePlotWindow(window, output)->DrawList->VtxBuffer) {
+                if (std::abs(v.pos.x - x.PlotToPixels(px)) < 5.0f &&
+                    std::abs(v.pos.y - y.PlotToPixels(py)) < 5.0f)
+                    return true;
+            }
+            return false;
+        };
+        CHECK(hasVertex(0.0, first_value));
+        CHECK(hasVertex(1.0, second_value));
+    };
+    checkPlot("OUT1", "Left", 10.0, 20.0);
+
+    ImPlotPlot *plot = plotFor("OUT1");
+    const float combo_y =
+        plot->FrameRect.Min.y - ImGui::GetStyle().ItemSpacing.y - ImGui::GetFrameHeight() * 0.5f;
+    click(ImVec2(plot->FrameRect.Min.x + 30.0f, combo_y));
+    REQUIRE(!ImGui::GetCurrentContext()->OpenPopupStack.empty());
+    ImGuiWindow *popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+    REQUIRE(popup != nullptr);
+    click(ImVec2(popup->Pos.x + 30.0f, popup->Pos.y + ImGui::GetStyle().WindowPadding.y +
+                                           1.5f * ImGui::GetTextLineHeightWithSpacing()));
+    frame();
+    checkPlot("OUT1", "Left", 10.0, 30.0);
+
+    click(rectCenter(widget.lastItemRects().cascade_output_combo));
+    REQUIRE(!ImGui::GetCurrentContext()->OpenPopupStack.empty());
+    popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+    REQUIRE(popup != nullptr);
+    click(ImVec2(popup->Pos.x + 30.0f, popup->Pos.y + ImGui::GetStyle().WindowPadding.y +
+                                           1.5f * ImGui::GetTextLineHeightWithSpacing()));
+    frame();
+    checkPlot("OUT2", "Right", 10.0, 60.0);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget stage names fit a scrollable default-width plot",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillCascadeSelectorState(requirements, evaluation);
+    auto &stages = evaluation.modes[0].cascades[0].stages;
+    stages.clear();
+    for (int i = 0; i < 8; ++i) {
+        RfBudgetStageResult stage;
+        stage.stage = "Descriptive receiver stage " + std::to_string(i + 1);
+        stage.gain_dB.values = {double(i), double(i), double(i)};
+        stages.push_back(stage);
+    }
+    ImGui::GetIO().DisplaySize = ImVec2(1280, 2400);
+    RfBudgetWidget widget;
+    const ImVec2 size(760.0f, 2200.0f);
+    const auto frame = [&] { drawBudgetFrame(widget, budget, requirements, evaluation, size); };
+    frame();
+    ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+    REQUIRE(window != nullptr);
+    const ImGuiID output_id = ImHashStr("OUT1", 0, window->ID);
+    window->StateStorage.SetInt(ImHashStr("At one frequency", 0, output_id), 1);
+    for (int i = 0; i < 8; ++i)
+        frame();
+    ImGuiWindow *child = stagePlotWindow(window, "OUT1");
+    REQUIRE(child != nullptr);
+    REQUIRE(child->ScrollMax.x > 0.0f);
+    ImPlotPlot *plot = stagePlot(window, "OUT1");
+    REQUIRE(plot != nullptr);
+    const auto &axis = plot->Axes[ImAxis_X1];
+    REQUIRE(axis.Ticker.Ticks.Size == 8);
+    for (int i = 0; i < 8; ++i) {
+        const auto &tick = axis.Ticker.Ticks[i];
+        CHECK(std::string(axis.Ticker.TextBuffer.Buf.Data + tick.TextOffset) == stages[i].stage);
+        const float left = axis.PlotToPixels(i) - tick.LabelSize.x * 0.5f;
+        const float right = axis.PlotToPixels(i) + tick.LabelSize.x * 0.5f;
+        CHECK(left >= plot->FrameRect.Min.x);
+        CHECK(right <= plot->FrameRect.Max.x);
+        if (i > 0) {
+            const auto &previous = axis.Ticker.Ticks[i - 1];
+            CHECK(left > axis.PlotToPixels(i - 1) + previous.LabelSize.x * 0.5f);
+        }
+    }
+    CHECK(plot->Axes[ImAxis_Y1].LabelOffset == -1);
+    child->Scroll.x = child->ScrollMax.x;
+    frame();
+    const auto &last_tick = plot->Axes[ImAxis_X1].Ticker.Ticks[7];
+    const float last_right = plot->Axes[ImAxis_X1].PlotToPixels(7) + last_tick.LabelSize.x * 0.5f;
+    CHECK(last_right <= child->InnerClipRect.Max.x);
+    CHECK(plot->Axes[ImAxis_X1].PlotToPixels(7) - last_tick.LabelSize.x * 0.5f >=
+          child->InnerClipRect.Min.x);
+}
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                  "RF Budget cascade selectors share a line only when they fit",

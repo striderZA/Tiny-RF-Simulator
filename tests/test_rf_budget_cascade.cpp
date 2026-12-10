@@ -6,6 +6,7 @@
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 #include "rf_budget_cascade.h"
+#include "rf_budget_plot_metrics.h"
 #include "rf_budget_stage.h"
 #include "sweep_response.h"
 #include "test_temp_paths.h"
@@ -225,6 +226,31 @@ ReceiverRequirementsConfig bandConfigAt(double start_Hz, double stop_Hz) {
 }
 
 } // namespace
+
+TEST_CASE("stage plot metrics use the selected cascade point", "[rf_budget][plot]") {
+    RfBudget budget = chainBudget();
+    budget.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet requirements = requirementSet();
+    requirements.modes[0].config->snr = ReceiverSNRLimit{10.0, 1.0e6};
+    ComponentLibrary library;
+    const auto evaluation = evaluateRfBudget(budget, requirements, library);
+    const auto &cascade = evaluation.modes[0].cascades[0];
+    const auto *config = &*requirements.modes[0].config;
+    REQUIRE(stageNames(cascade) == std::vector<std::string>{"LNA", "ATT"});
+    CHECK(rfBudgetPlotValue(kRfBudgetPlotMetrics[0], cascade.stages[0], 2, config) == Approx(20));
+    CHECK(rfBudgetPlotValue(kRfBudgetPlotMetrics[0], cascade.stages[1], 2, config) == Approx(-6));
+    CHECK(rfBudgetPlotValue(kRfBudgetPlotMetrics[1], cascade.stages[1], 2, config) == Approx(14));
+    CHECK(rfBudgetPlotValue(kRfBudgetPlotMetrics[7], cascade.stages[1], 2, config) == Approx(-16));
+    CHECK(rfBudgetPlotValue(kRfBudgetPlotMetrics[8], cascade.stages[1], 2, config) ==
+          Approx(-30 - cascade.stages[1].mds_dBm.values[2]));
+    CHECK(std::isnan(rfBudgetPlotValue(kRfBudgetPlotMetrics[8], cascade.stages[1], 2, nullptr)));
+    const auto &headroom = kRfBudgetPlotMetrics[10];
+    CHECK(std::string(headroom.label).find("individual stage") != std::string::npos);
+    CHECK(rfBudgetPlotValue(headroom, cascade.stages[0], 2, config) ==
+          Approx(cascade.stages[0].p1db_headroom_dB.values[2]));
+    CHECK(std::isnan(rfBudgetPlotValue(headroom, cascade.stages[1], 2, config)));
+    CHECK(std::isnan(rfBudgetPlotValue(kRfBudgetPlotMetrics[0], cascade.stages[1], 99, config)));
+}
 
 TEST_CASE("Friis, IIP3, level, and headroom for an amplifier then an attenuator",
           "[rf_budget][cascade]") {
@@ -582,6 +608,10 @@ TEST_CASE("splitter feeds every output", "[rf_budget][cascade]") {
     CHECK(stageNames(mode.cascades[0]) == std::vector<std::string>{"SPLIT", "A1"});
     CHECK(mode.cascades[1].output == "RX2");
     CHECK(stageNames(mode.cascades[1]) == std::vector<std::string>{"SPLIT", "A2"});
+    CHECK(rfBudgetPlotValue(kRfBudgetPlotMetrics[0], mode.cascades[0].stages.back(), 0,
+                            &*requirements.modes[0].config) == Approx(10.0));
+    CHECK(rfBudgetPlotValue(kRfBudgetPlotMetrics[0], mode.cascades[1].stages.back(), 0,
+                            &*requirements.modes[0].config) == Approx(20.0));
 }
 
 TEST_CASE("a superheterodyne chain matches Friis at the IF", "[rf_budget][cascade][mixer]") {
