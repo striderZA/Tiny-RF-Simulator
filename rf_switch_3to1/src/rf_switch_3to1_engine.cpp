@@ -79,15 +79,21 @@ void RFSwitch3to1Engine::update(double dt) {
     gains[m_active_throw] = dbToLinear(-m_insertion_loss_dB);
     out.tones.clear();
     out.is_complex_baseband = false;
-    for (int port = 0; port < 3; ++port) {
-        const Spectrum *input = inputs[port];
-        if (!input)
-            continue;
-        out.is_complex_baseband = out.is_complex_baseband || input->is_complex_baseband;
-        for (const auto &tone : input->tones) {
-            auto routed = tone;
-            routed.power_dBm -= port == m_active_throw ? m_insertion_loss_dB : m_isolation_dB;
-            out.tones.push_back(routed);
+    // Keep the active throw first, matching SPDT 2:1. The Network Analyzer
+    // resolves coincident tones by first index, so selected signal must beat leakage.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int port = 0; port < 3; ++port) {
+            if ((port == m_active_throw) != (pass == 0))
+                continue;
+            const Spectrum *input = inputs[port];
+            if (!input)
+                continue;
+            out.is_complex_baseband = out.is_complex_baseband || input->is_complex_baseband;
+            for (const auto &tone : input->tones) {
+                auto routed = tone;
+                routed.power_dBm -= port == m_active_throw ? m_insertion_loss_dB : m_isolation_dB;
+                out.tones.push_back(routed);
+            }
         }
     }
     out.fs_Hz = selected ? selected->fs_Hz

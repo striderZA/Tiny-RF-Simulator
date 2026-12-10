@@ -22,9 +22,13 @@ TEST_CASE("SP3T 3:1 routes the selected input with other throws isolated", "[rf_
         sw.update(0.0);
         const auto &tones = sw.node().outputs[0].tones;
         REQUIRE(tones.size() == 3);
-        for (int port = 0; port < 3; ++port) {
-            CHECK(tones[port].freq_Hz == Catch::Approx((port + 1) * 1e9));
-            CHECK(tones[port].power_dBm == Catch::Approx(-10.0 - (port == selected ? 0.5 : 40.0)));
+        const int ports_in_output_order[] = {selected, selected == 0 ? 1 : 0,
+                                             selected == 2 ? 1 : 2};
+        for (int output = 0; output < 3; ++output) {
+            const int port = ports_in_output_order[output];
+            CHECK(tones[output].freq_Hz == Catch::Approx((port + 1) * 1e9));
+            CHECK(tones[output].power_dBm ==
+                  Catch::Approx(-10.0 - (port == selected ? 0.5 : 40.0)));
         }
     }
     CHECK(graph.nodes()[0].input_labels == std::vector<std::string>{"T1", "T2", "T3"});

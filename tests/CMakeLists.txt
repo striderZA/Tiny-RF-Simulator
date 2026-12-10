@@ -421,6 +421,7 @@ add_standalone_test(test_network_analyzer
          simulator::amplifier_engine simulator::mixer_engine
          simulator::splitter_engine simulator::combiner_engine
          simulator::rf_switch_engine simulator::rf_switch_2to1_engine
+         simulator::rf_switch_3to1_engine
          simulator::ideal_filter_engine
          simulator::node_graph_engine
          simulator::app

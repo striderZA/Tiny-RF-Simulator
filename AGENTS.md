@@ -207,6 +207,7 @@ Link to the owning document instead of restating its rules or commands on anothe
 - `rf_switch_sp3t_1to3` has one COM input and T1–T3 outputs; only the selected output receives the insertion-loss path, while the other outputs receive the isolation path. `rf_switch_sp3t_3to1` has T1–T3 inputs and one COM output; each input contributes at its selected insertion loss or unselected isolation level.
 - Both engines clamp and serialize `active_throw` as 0–2 (T1–T3), with the same insertion-loss and isolation defaults and bounds as SPDT. Registry project keys are `RFSwitchSP3T1to3` and `RFSwitchSP3T3to1`; both node kinds use the switch accent and directional SPDT symbols.
 - RF Budget stages support both types; 1:3 follows only its selected output, and 3:1 reaches COM only from the active input. The Network Analyzer accepts a 3:1 switch as a multi-input path component and continues to reject ordinary multi-input components.
+- The 3:1 switch emits active-input tones before unselected leakage tones, preserving the selected signal when the Network Analyzer resolves coincident-frequency tones by first index.
 
 ## Ideal Equalizer Gain Contract
 
