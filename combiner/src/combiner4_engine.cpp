@@ -123,3 +123,129 @@ void Combiner4Engine::setSParamFilepath(const std::string &path) {
 
 std::string Combiner4Engine::hoverSummary() const {
     if (!m_refusal_reason.empty())
+        return "Combiner 4:1: REFUSED, " + m_refusal_reason;
+    return "Combiner 4:1: 4→1, -6 dB";
+}
+
+nlohmann::json Combiner4Engine::serialize() const {
+    return {{"manual_mode", m_manual_mode},
+            {"sparam_mode", m_sparam_mode},
+            {"sparam_filepath", m_sparam_filepath}};
+}
+
+void Combiner4Engine::deserialize(const nlohmann::json &j) {
+    m_manual_mode = j.value("manual_mode", true);
+    m_sparam_filepath = j.value("sparam_filepath", j.value("sparam_path", ""));
+    if (!m_sparam_filepath.empty())
+        m_sparam_data.load(m_sparam_filepath);
+    m_sparam_mode = j.value("sparam_mode", false) && m_sparam_data.loaded() &&
+                    m_sparam_data.numPorts() == NUM_PORTS;
+    m_dirty = true;
+}
+
+void Combiner4Engine::update(double dt) {
+    (void)dt;
+    const Spectrum *inputs[4] = {m_node.inputs.size() > 0 ? m_node.inputs[0] : nullptr,
+                                 m_node.inputs.size() > 1 ? m_node.inputs[1] : nullptr,
+                                 m_node.inputs.size() > 2 ? m_node.inputs[2] : nullptr,
+                                 m_node.inputs.size() > 3 ? m_node.inputs[3] : nullptr};
+
+    bool changed = m_dirty;
+    for (int i = 0; i < NUM_INPUTS; ++i)
+        changed = changed || inputs[i] != m_cached_inputs[i] ||
+                  (inputs[i] && inputs[i]->generation != m_cached_generations[i]);
+    if (!changed)
+        return;
+    m_dirty = false;
+    for (int i = 0; i < NUM_INPUTS; ++i) {
+        m_cached_inputs[i] = inputs[i];
+        m_cached_generations[i] = inputs[i] ? inputs[i]->generation : 0;
+    }
+
+    // S-parameter mode needs a loaded 5-port file; the output is port 4 and input i is port i.
+    const bool sparam =
+        m_sparam_mode && m_sparam_data.loaded() && m_sparam_data.numPorts() == NUM_PORTS;
+    const int idx_out_row = (NUM_PORTS - 1) * NUM_PORTS;
+
+    auto &out = m_node.outputs[0];
+
+    // Grid and metadata come from the first connected input that carries content.
+    const Spectrum *metadata = nullptr;
+    for (const Spectrum *input : inputs)
+        if (input && hasSpectrumContent(*input)) {
+            metadata = input;
+            break;
+        }
+    if (metadata && !metadata->frequencies.empty()) {
+        out.frequencies = metadata->frequencies;
+    } else {
+        for (const Spectrum *input : inputs)
+            if (input && !input->frequencies.empty()) {
+                out.frequencies = input->frequencies;
+                break;
+            }
+        if (out.frequencies.size() < 2)
+            buildDefaultFrequencyGrid(out.frequencies);
+    }
+    const size_t N = out.frequencies.size();
+
+    m_refusal_reason = combineRefusal(inputs);
+    if (!m_refusal_reason.empty())
+        LOG_WARN("Combiner 4:1: %s; output refused.", m_refusal_reason.c_str());
+    if (N < 2) {
+        out.tones.clear();
+        out.noise_W.assign(N, 0.0);
+        out.noise_added_W.assign(N, 0.0);
+        out.noise_total_W.assign(N, 0.0);
+        out.phase_deg.assign(N, 0.0);
+        out.bumpGeneration();
+        return;
+    }
+    if (!m_refusal_reason.empty()) {
+        refuseCombine(out, N, metadata);
+        return;
+    }
+
+    out.tones.clear();
+    for (int i = 0; i < NUM_INPUTS; ++i) {
+        if (!inputs[i])
+            continue;
+        for (const auto &t : inputs[i]->tones) {
+            Spectrum::Tone t_out = t;
+            if (sparam)
+                m_sparam_data.applyToTone(t_out, idx_out_row + i);
+            else
+                t_out.power_dBm -= COMBINER_LOSS_DB;
+            out.tones.push_back(t_out);
+        }
+    }
+    out.is_complex_baseband = metadata && metadata->is_complex_baseband;
+
+    // Noise: S-parameter mode takes each branch's power gain |S(out, in_i)|^2 per bin; manual
+    // mode uses the 1/4 split. The shared passive rule adds the thermal term in both.
+    out.noise_W.assign(N, 0.0);
+    out.noise_added_W.assign(N, 0.0);
+    out.noise_total_W.resize(N);
+    const double manual_gain = dbToLinear(-COMBINER_LOSS_DB);
+    for (size_t bin = 0; bin < N; ++bin) {
+        double gains[NUM_INPUTS];
+        for (int i = 0; i < NUM_INPUTS; ++i)
+            gains[i] =
+                sparam ? std::norm(m_sparam_data.interpolate(out.frequencies[bin], idx_out_row + i))
+                       : manual_gain;
+        const BinNoise noise = combinerBinNoise(inputs, bin, gains);
+        out.noise_W[bin] = noise.through_W;
+        out.noise_added_W[bin] = noise.added_W;
+        out.noise_total_W[bin] = noise.through_W + noise.added_W;
+    }
+
+    // The output's bin phase follows input 0's path, as in the 2-input combiner.
+    if (sparam)
+        m_sparam_data.applyToBinPhase(inputs[0], out, idx_out_row);
+    else if (inputs[0] && !inputs[0]->phase_deg.empty())
+        out.phase_deg = inputs[0]->phase_deg;
+    else
+        out.phase_deg.assign(N, 0.0);
+    out.fs_Hz = metadata ? metadata->fs_Hz : 0.0;
+    out.bumpGeneration();
+}
