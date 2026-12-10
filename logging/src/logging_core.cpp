@@ -2,6 +2,12 @@
 #include <cstdarg>
 #include <cstdio>
 
+thread_local ScopedLogCapture *ScopedLogCapture::s_current = nullptr;
+
+ScopedLogCapture::ScopedLogCapture() : m_previous(s_current) { s_current = this; }
+
+ScopedLogCapture::~ScopedLogCapture() { s_current = m_previous; }
+
 LoggerCore &LoggerCore::instance() {
     static LoggerCore inst;
     return inst;
@@ -17,8 +23,11 @@ std::string LoggerCore::getTimestamp() const {
 
 void LoggerCore::add(Level level, const std::string &msg) {
     std::lock_guard<std::mutex> lock(m_mutex);
-
     m_entries.push_back({getTimestamp(), level, msg});
+    if (level != Level::Info)
+        for (ScopedLogCapture *capture = ScopedLogCapture::s_current; capture;
+             capture = capture->m_previous)
+            capture->m_last_diagnostic = msg;
 }
 
 void LoggerCore::addFormatted(Level level, const char *fmt, ...) {
