@@ -36,7 +36,7 @@ The **Author a measurement** form adds what the flow records at every row:
 
 The fixed **Band start (Hz)** and **Band stop (Hz)** fields apply to `integrated_power_dBm`, `in_band_noise_dBm`, and `peak_to_noise_dB`. Give both or neither; the band is inclusive at both ends and selects noise bins whose centres lie inside it. A fixed band on a metric that does not take one is refused. With no fixed band, those metrics use the whole grid.
 
-For `snr_dB`, use the separate **SNR bandwidth (Hz)** field to optionally limit the integrated noise to a band of that width centered on the strongest tone. Leave it empty for whole-grid noise; the field's hint is **full grid**. In the Measurements table's **Band** column, the configured value is shown as `<bandwidth> Hz about peak tone`; without a band or SNR bandwidth, it reads `full grid`. The fixed band fields cannot be combined with `snr_dB`.
+For `snr_dB`, use the separate **SNR bandwidth (Hz)** field to optionally limit the integrated noise to a band of that width centered on the strongest tone. Noise is integrated by each frequency cell's overlap with that band; if part of the band extends past the output grid, the available noise is normalized to the requested bandwidth. Leave it empty for whole-grid noise; the field's hint is **full grid**. In the Measurements table's **Band** column, the configured value is shown as `<bandwidth> Hz about peak tone`; without a band or SNR bandwidth, it reads `full grid`. The fixed band fields cannot be combined with `snr_dB`.
 3. Click **Add measurement**.
 
 A metric reads `N/A` when the port's signal cannot be measured that way, for example a peak metric on a node with no tones.
