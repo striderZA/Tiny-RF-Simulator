@@ -5,6 +5,7 @@
 #include "group_delay.h"
 #include "imgui.h"
 #include "implot.h"
+#include "rf_budget_plot_metrics.h"
 #include "rf_view_ui.h"
 #include "ui_theme.h"
 #include "utils.h"
@@ -1256,7 +1257,7 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
     m_item_rects.sweep_bottom_y = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y;
     // Collapsible per-frequency detail, below the sweep.
     if (ImGui::CollapsingHeader("At one frequency")) {
-        drawPointDetail(cascade, evaluation);
+        drawPointDetail(cascade, evaluation, session_config ? &*session_config : nullptr);
     }
     ImGui::PopID();
 }
@@ -1359,7 +1360,8 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
 }
 
 void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
-                                     const RfBudgetEvaluation &evaluation) {
+                                     const RfBudgetEvaluation &evaluation,
+                                     const ReceiverRequirementsConfig *config) {
     const std::size_t count = cascade.frequencies_Hz.size();
     m_cascade_point = std::clamp(m_cascade_point, 0, static_cast<int>(count) - 1);
     ImGui::SetNextItemWidth(260.0f);
@@ -1368,6 +1370,40 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
     ImGui::Text("%.6g Hz", cascade.frequencies_Hz[static_cast<std::size_t>(m_cascade_point)]);
 
     const std::size_t point = static_cast<std::size_t>(m_cascade_point);
+    if (ImGui::CollapsingHeader("Plot by stage", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::BeginCombo("##stage_metric", kRfBudgetPlotMetrics[m_stage_metric].label)) {
+            for (int i = 0; i < static_cast<int>(std::size(kRfBudgetPlotMetrics)); ++i) {
+                if (ImGui::Selectable(kRfBudgetPlotMetrics[i].label, i == m_stage_metric))
+                    m_stage_metric = i;
+            }
+            ImGui::EndCombo();
+        }
+        std::vector<double> x, y;
+        std::vector<const char *> labels;
+        x.reserve(cascade.stages.size());
+        y.reserve(cascade.stages.size());
+        labels.reserve(cascade.stages.size());
+        const auto &metric = kRfBudgetPlotMetrics[m_stage_metric];
+        for (const auto &stage : cascade.stages) {
+            x.push_back(static_cast<double>(x.size()));
+            labels.push_back(stage.stage.c_str());
+            y.push_back(rfBudgetPlotValue(metric, stage, point, config));
+        }
+        if (ImPlot::BeginPlot("##stage_plot", ImVec2(-1.0f, 240.0f))) {
+            ImPlot::SetupAxes("Stage (signal path order)", metric.label, ImPlotAxisFlags_None,
+                              ImPlotAxisFlags_AutoFit);
+            ImPlot::SetupAxisLimits(ImAxis_X1, -0.5, static_cast<double>(x.size()) - 0.5,
+                                    ImGuiCond_Always);
+            ImPlot::SetupAxisTicks(ImAxis_X1, x.data(), static_cast<int>(x.size()), labels.data());
+            ImPlotSpec spec;
+            spec.Marker = ImPlotMarker_Circle;
+            ImPlot::PlotLine("Selected metric", x.data(), y.data(), static_cast<int>(x.size()),
+                             spec);
+            ImPlot::EndPlot();
+        }
+    }
+
     if (ImGui::BeginTable("budget_cascade", 17,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |

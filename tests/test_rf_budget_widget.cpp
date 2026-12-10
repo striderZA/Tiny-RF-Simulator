@@ -25,6 +25,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "implot.h"
+#include "implot_internal.h"
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 #include "rf_budget_cascade.h"
@@ -161,6 +162,25 @@ void fillCascadeSelectorState(ReceiverRequirementsSet &requirements,
 }
 
 } // namespace
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget, "RF Budget draws the stage plot",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillCascadeSelectorState(requirements, evaluation);
+    evaluation.modes[0].cascades[0].stages[0].gain_dB.values = {1.0, 2.0, 3.0};
+    ImGui::GetIO().DisplaySize = ImVec2(1600, 2400);
+    RfBudgetWidget widget;
+    const ImVec2 size(1200.0f, 2200.0f);
+    drawBudgetFrame(widget, budget, requirements, evaluation, size);
+    ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+    REQUIRE(window != nullptr);
+    const ImGuiID output_id = ImHashStr("OUT1", 0, window->ID);
+    window->StateStorage.SetInt(ImHashStr("At one frequency", 0, output_id), 1);
+    drawBudgetFrame(widget, budget, requirements, evaluation, size);
+    REQUIRE(ImPlot::GetCurrentContext()->Plots.GetAliveCount() >= 1);
+}
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                  "RF Budget cascade selectors share a line only when they fit",

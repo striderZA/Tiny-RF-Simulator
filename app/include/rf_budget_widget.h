@@ -98,7 +98,8 @@ class RfBudgetWidget {
                      const RfBudgetEvaluation &evaluation);
     void drawBandSummary(const RfBudgetCascade &cascade, const RfBudgetEvaluation &evaluation,
                          double band_start_Hz, double band_stop_Hz, float height);
-    void drawPointDetail(const RfBudgetCascade &cascade, const RfBudgetEvaluation &evaluation);
+    void drawPointDetail(const RfBudgetCascade &cascade, const RfBudgetEvaluation &evaluation,
+                         const ReceiverRequirementsConfig *config);
     void drawModals(RfBudget &budget);
     void drawSeriesPlot(const char *label, const char *y_label,
                         const std::vector<double> &frequencies, const RfBudgetSeries &series,
@@ -130,5 +131,6 @@ class RfBudgetWidget {
     std::size_t m_cascade_mode = 0;
     std::size_t m_cascade_output = 0;
     int m_cascade_point = 0;
+    int m_stage_metric = 0;
     std::string m_cascade_conditions;
 };
