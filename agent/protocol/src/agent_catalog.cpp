@@ -836,7 +836,8 @@ Json budgetStageSchema() {
              {"type", stringSchema("Supported budget stage type: amplifier, attenuator, filter, "
                                    "coax, equalizer, splitter, rf_switch_spdt, "
                                    "rf_switch_spdt_2to1, rf_switch_sp3t_1to3, "
-                                   "rf_switch_sp3t_3to1, digital_step_attenuator, mixer, adc, "
+                                   "rf_switch_sp3t_3to1, rf_switch_sp4t_1to4, "
+                                   "rf_switch_sp4t_4to1, digital_step_attenuator, mixer, adc, "
                                    "antenna.")},
              {"source", enumSchema({"idealized", "library"})},
              {"part_number", stringSchema("Library part number; library stages only.")},
@@ -847,7 +848,7 @@ Json budgetStageSchema() {
                    "Idealized engine parameters, plus the budget-only mixer settings iip3_dBm, "
                    "image_rejection_dB, and sideband (0 low side, 1 high side). A library mixer "
                    "may carry only the mixer settings; its LO, gain, and NF come from the part."}}},
-             {"inputs", arraySchema(budgetFeedSchema(), 1, 3)}}),
+             {"inputs", arraySchema(budgetFeedSchema(), 1, 4)}}),
         {"name", "type", "inputs"});
 }
 

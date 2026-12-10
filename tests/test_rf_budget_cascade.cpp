@@ -723,6 +723,42 @@ TEST_CASE("a first-stage mixer with no image rejection adds the source image ter
     CHECK(mix->image_noise_dB.values[0] == Approx(0.0).margin(1e-9));
 }
 
+TEST_CASE("SP4T budget routes active T4 in both graph directions", "[rf_budget][cascade]") {
+    ComponentLibrary library;
+
+    RfBudget one_to_four;
+    one_to_four.point_count = 3;
+    one_to_four.stages.push_back(idealStage("SW", "rf_switch_sp4t_1to4", {}, {fromInput()}));
+    one_to_four.outputs.push_back({"T1", "SW", 0});
+    one_to_four.outputs.push_back({"T4", "SW", 3});
+    one_to_four.modes.push_back({1, {{"SW", {{"active_throw", 3}}}}});
+    auto one_to_four_eval = evaluateRfBudget(one_to_four, requirementSet(), library);
+    REQUIRE(one_to_four_eval.modes.size() == 1);
+    REQUIRE(one_to_four_eval.modes[0].cascades.size() == 1);
+    CHECK(one_to_four_eval.modes[0].cascades[0].output == "T4");
+    CHECK(one_to_four_eval.modes[0].unreached.size() == 1);
+    CHECK(one_to_four_eval.modes[0].unreached[0].output == "T1");
+
+    RfBudget four_to_one;
+    four_to_one.point_count = 3;
+    four_to_one.stages.push_back(idealStage("SPLIT", "splitter", {}, {fromInput()}));
+    four_to_one.stages.push_back(
+        idealStage("B1", "amplifier", {{"gain_dB", 3.0}}, {fromStage("SPLIT", 0)}));
+    four_to_one.stages.push_back(
+        idealStage("B4", "amplifier", {{"gain_dB", 7.0}}, {fromStage("SPLIT", 1)}));
+    four_to_one.stages.push_back(
+        idealStage("SW", "rf_switch_sp4t_4to1", {},
+                   {fromStage("B1"), std::nullopt, std::nullopt, fromStage("B4")}));
+    four_to_one.outputs.push_back({"COM", "SW", 0});
+    four_to_one.modes.push_back({1, {{"SW", {{"active_throw", 3}}}}});
+    auto four_to_one_eval = evaluateRfBudget(four_to_one, requirementSet(), library);
+    REQUIRE(four_to_one_eval.modes.size() == 1);
+    REQUIRE(four_to_one_eval.modes[0].cascades.size() == 1);
+    CHECK(stageNames(four_to_one_eval.modes[0].cascades[0]) ==
+          std::vector<std::string>{"SPLIT", "B4", "SW"});
+    CHECK(four_to_one_eval.modes[0].unreached.empty());
+}
+
 TEST_CASE("switched bank follows the selected 2:1 input", "[rf_budget][cascade]") {
     RfBudget budget;
     budget.point_count = 3;

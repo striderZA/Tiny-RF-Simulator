@@ -20,6 +20,7 @@
 #include "nonlinear_model.h"
 #include "rf_switch_2to1_engine.h"
 #include "rf_switch_3to1_engine.h"
+#include "rf_switch_4to1_engine.h"
 #include "rf_switch_engine.h"
 #include "signal_generator_engine.h"
 #include "spectrum.h"
@@ -73,6 +74,8 @@ class TestNaScratch final : public IMeasurementChainScratch {
             return make<RFSwitch2to1Engine>(id);
         if (type == "rf_switch_sp3t_3to1")
             return make<RFSwitch3to1Engine>(id);
+        if (type == "rf_switch_sp4t_4to1")
+            return make<RFSwitch4to1Engine>(id);
         if (type == "rf_switch_spdt")
             return make<RFSwitchEngine>(id);
         return nullptr;
@@ -365,6 +368,28 @@ TEST_CASE("MeasurementChainRunner: switched filter bank runs both branches",
     REQUIRE(result->tones.size() == 2);
     REQUIRE_THAT(result->tones[0].power_dBm, WithinAbs(-20.0 - 0.5 - 3.0 - 0.5, 1e-9));
     REQUIRE_THAT(result->tones[1].power_dBm, WithinAbs(-20.0 - 40.0 - 10.0 - 40.0, 1e-9));
+}
+
+TEST_CASE("MeasurementChainRunner: SP4T 4:1 uses the active T4 input",
+          "[network_analyzer][runner]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    RFSwitch4to1Engine sw(2, graph);
+    AttenuatorEngine atten(3, graph);
+    sw.setActiveThrow(3);
+    graph.addLink(gen.outputPinId(), sw.inputPinId(3));
+    graph.addLink(sw.outputPinId(), atten.inputPinId());
+    TestNaHost host({&gen, &sw, &atten});
+    auto path = findMeasurementChainPath(graph, host, gen.outputPinId(), atten.outputPinId());
+    REQUIRE(path.has_value());
+    IsolatedChainRunner runner(host);
+    REQUIRE(runner.prepare(*path));
+    Spectrum stimulus;
+    stimulus.tones.push_back({1e9, -20.0, 0.0});
+    const Spectrum *result = runner.run(stimulus);
+    REQUIRE(result != nullptr);
+    REQUIRE(result->tones.size() == 1);
+    CHECK_THAT(result->tones[0].power_dBm, WithinAbs(-20.5, 1e-9));
 }
 
 TEST_CASE("MeasurementChainRunner: Point A feeds the measured circuit through one output",
