@@ -1,3 +1,19 @@
+## [0.35.1] - 2026-12-11
+
+### Added
+
+- **SP3T and SP4T switches** — new 1:3, 3:1, 1:4, and 4:1 switches route the selected throw with insertion loss and model isolation on the other paths. The selected throw is saved with the project; RF Budget and analyzer measurements follow the active path.
+- **Four-way splitter and combiner** — new 1:4 and 4:1 components model passive loss and noise, with optional five-port S-parameter files. The RF Budget follows the selected splitter output.
+- **RF Budget metrics by stage** — plot local and cumulative metrics along the selected output path at a chosen frequency, with explicit IP3 references. Long stage lists scroll horizontally to keep labels readable.
+- **Test Flow SNR bandwidth** — optionally measure SNR in a bandwidth centred on the peak tone, including fractional noise-bin contributions. The panel and agent tool report the bandwidth and basis; existing flows retain full-grid SNR by default.
+- **PFB coefficient export formats** — export the current design as indexed float64, int16, or sign-magnitude uint32 coefficients without changing simulator taps.
+- **Help with filing issues** — open the GitHub bug-report template and copy a version and environment summary; the URL remains available if browser launch cannot be confirmed.
+
+### Changed
+
+- **Clearer project and canvas feedback** — non-modal notices report open, save, and reload outcomes, and the canvas explains refused connections such as occupied inputs and cycles.
+- **Component library empty state** — an empty catalog now explains how to create or add parts, configure a Team root, and refresh, with Project and Global root locations.
+
 ## [0.35.0] - 2026-12-10
 
 ### Added
