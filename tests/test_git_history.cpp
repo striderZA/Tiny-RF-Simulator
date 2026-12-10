@@ -7,8 +7,11 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -646,4 +649,171 @@ TEST_CASE("runDiff remembers the fetched texts for the overlay", "[git_history][
 
     GitHistoryModel fresh;
     CHECK(fresh.lastOldText().empty());
+}
+
+// ---- Container expansion (TRS-109): manifests read through their parts ----
+
+namespace {
+
+// The manifest of a split container declaring one graph part. The refusal
+// cases vary the version, format, or declared file verbatim; digests are
+// arbitrary strings because the viewer never verifies them (git hashes
+// committed bytes, and the load path owns the torn-save gate).
+std::string
+splitManifest(const std::string &version = "5",
+              const std::string &format = "\"rf-simulator-project\"",
+              const std::string &graph_file = "\"project.rfsim.parts/graphs/g-1111aaaa.json\"") {
+    return std::string(R"({
+  "format": )" + format +
+                       R"(,
+  "version": )" + version +
+                       R"(,
+  "project_id": "6f9d2c1e-8a44-4b7f-9c21-2f5a0d1e77aa",
+  "name": "project",
+  "document": {"file": "project.rfsim.parts/document.json", "sha256": "aaaa"},
+  "graphs": [
+    {"id": "g-1111aaaa", "name": "Main", "file": )" +
+                       graph_file + R"(, "sha256": "bbbb"}
+  ],
+  "active_graph": "g-1111aaaa"
+})");
+}
+
+// The manifest of a pre-split container: no graph index, the whole document
+// behind the declared document part.
+std::string
+preSplitManifest(const std::string &document_file = "\"project.rfsim.parts/document.json\"") {
+    return std::string(R"({
+  "format": "rf-simulator-project",
+  "version": 5,
+  "project_id": "6f9d2c1e-8a44-4b7f-9c21-2f5a0d1e77aa",
+  "name": "project",
+  "document": {"file": )" +
+                       document_file + R"(, "sha256": "aaaa"}
+})");
+}
+
+// The Main graph payload a container part carries: a generator and an
+// amplifier at grid positions, one link.
+std::string mainPayload() {
+    return R"({"components": [
+    {"type": "SignalGenerator", "params": {"amplitude": -10.0, "frequency": 1000000000.0},
+     "pos": {"x": 100.0, "y": 80.0}},
+    {"type": "Amplifier", "params": {"gain_db": 12.0}, "pos": {"x": 500.0, "y": 240.0}}
+  ],
+  "links": [{"from": 0, "from_port": 0, "to": 1, "to_port": 0}],
+  "graph_state": {"next_component_id": 2}})";
+}
+
+// One graph part's bytes: the payload plus the header the store writes.
+std::string graphPartBytes(const std::string &id, const std::string &payload) {
+    nlohmann::json part = nlohmann::json::parse(payload);
+    part["format"] = "rf-simulator-graph";
+    part["version"] = 1;
+    part["id"] = id;
+    return part.dump(2);
+}
+
+// The v2-shaped document a pre-split container's document part carries.
+std::string preSplitDocument() {
+    return R"({"version": 2,
+  "graphs": [{"name": "Main", "state": )" +
+           mainPayload() + R"(}],
+  "active_graph": 0})";
+}
+
+// A fetcher over an in-memory part map that records every requested path.
+struct MemoryFetcher {
+    std::map<std::string, std::string> parts;
+    std::vector<std::string> requested;
+
+    PartFetcher fn() {
+        return [this](const std::string &path) -> std::optional<std::string> {
+            requested.push_back(path);
+            const auto found = parts.find(path);
+            if (found == parts.end())
+                return std::nullopt;
+            return found->second;
+        };
+    }
+};
+
+constexpr const char *kGraphPartPath = "project.rfsim.parts/graphs/g-1111aaaa.json";
+
+} // namespace
+
+TEST_CASE("expandProjectText reassembles a container into the document shape",
+          "[git_history][container]") {
+    SECTION("a split container yields a v2-shaped document with grid positions") {
+        MemoryFetcher fetcher;
+        fetcher.parts[kGraphPartPath] = graphPartBytes("g-1111aaaa", mainPayload());
+        const ExpansionResult result = expandProjectText(splitManifest(), fetcher.fn());
+        REQUIRE(result.ok);
+        // The declared part is the only path ever requested.
+        REQUIRE(fetcher.requested.size() == 1);
+        CHECK(fetcher.requested[0] == kGraphPartPath);
+        const std::vector<ParsedGraphData> graphs = parseGraphsJson(result.document);
+        REQUIRE(graphs.size() == 1);
+        CHECK(graphs[0].name == "Main");
+        REQUIRE(graphs[0].components.size() == 2);
+        REQUIRE(graphs[0].links.size() == 1);
+        // Grid positions pass through verbatim: the frame the file carries
+        // is the frame the diff and the overlay compare in.
+        CHECK(graphs[0].components[1].has_pos);
+        CHECK(graphs[0].components[1].pos_x == 500.0f);
+        CHECK(graphs[0].components[1].pos_y == 240.0f);
+    }
+
+    SECTION("a pre-split manifest reads its document as-is") {
+        MemoryFetcher fetcher;
+        const std::string document = preSplitDocument();
+        fetcher.parts["project.rfsim.parts/document.json"] = document;
+        const ExpansionResult result = expandProjectText(preSplitManifest(), fetcher.fn());
+        REQUIRE(result.ok);
+        CHECK(result.document == document);
+        const std::vector<ParsedGraphData> graphs = parseGraphsJson(result.document);
+        REQUIRE(graphs.size() == 1);
+        CHECK(graphs[0].components.size() == 2);
+    }
+
+    SECTION("a legacy single file passes through unchanged") {
+        MemoryFetcher fetcher;
+        const std::string legacy = v1Project(-10, 0, 1);
+        const ExpansionResult result = expandProjectText(legacy, fetcher.fn());
+        REQUIRE(result.ok);
+        CHECK(result.document == legacy);
+        CHECK(fetcher.requested.empty());
+    }
+
+    SECTION("a malformed manifest is refused") {
+        MemoryFetcher fetcher;
+        const ExpansionResult not_json = expandProjectText("not json", fetcher.fn());
+        CHECK_FALSE(not_json.ok);
+        CHECK(not_json.code == DiffError::InvalidProjectJson);
+
+        const ExpansionResult no_payload =
+            expandProjectText(R"({"format": "rf-simulator-project", "version": 5})", fetcher.fn());
+        CHECK_FALSE(no_payload.ok);
+        CHECK(no_payload.code == DiffError::InvalidProjectJson);
+        CHECK(fetcher.requested.empty());
+    }
+}
+
+TEST_CASE("expandProjectText names an unreadable part", "[git_history][container]") {
+    SECTION("a part the fetcher cannot read is a missing blob") {
+        MemoryFetcher fetcher; // empty map: every path misses
+        const ExpansionResult result = expandProjectText(splitManifest(), fetcher.fn());
+        CHECK_FALSE(result.ok);
+        CHECK(result.code == DiffError::BlobMissing);
+        CHECK(result.detail.find(kGraphPartPath) != std::string::npos);
+    }
+
+    SECTION("a part that is not JSON names the part") {
+        MemoryFetcher fetcher;
+        fetcher.parts[kGraphPartPath] = "not json";
+        const ExpansionResult result = expandProjectText(splitManifest(), fetcher.fn());
+        CHECK_FALSE(result.ok);
+        CHECK(result.code == DiffError::InvalidProjectJson);
+        CHECK(result.detail.find(kGraphPartPath) != std::string::npos);
+    }
 }
