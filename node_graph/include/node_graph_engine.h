@@ -4,9 +4,23 @@
 #include "signal_node.h"
 #include "ui_tokens.h"
 #include <map>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+enum class LinkRefusalReason {
+    None,
+    InvalidPins,
+    IncompatiblePorts,
+    InputOccupied,
+    Cycle,
+};
+
+struct LinkCreationResult {
+    std::optional<int> link_id;
+    LinkRefusalReason refusal_reason = LinkRefusalReason::None;
+};
 
 // Normalizes a signed quarter-turn count into 0-3 (TRS-90 glyph-only rotation).
 int normalizeRotationQuarters(int quarters);

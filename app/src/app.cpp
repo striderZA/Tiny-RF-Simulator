@@ -204,7 +204,7 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
     // editor and the test commands below cannot diverge.
     NodeGraphWidgetActions editor_actions;
     editor_actions.connectLink = [this](int start_pin, int end_pin) {
-        return m_editor_commands.connect(start_pin, end_pin);
+        return m_editor_commands.connectWithReason(start_pin, end_pin);
     };
     editor_actions.disconnectLink = [this](int link_id) {
         return m_editor_commands.disconnect(link_id);

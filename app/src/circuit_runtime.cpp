@@ -146,19 +146,26 @@ bool CircuitRuntime::removeComponent(int graph_node_id) {
     return true;
 }
 
-std::optional<int> CircuitRuntime::connect(int start_pin_id, int end_pin_id) {
+LinkCreationResult CircuitRuntime::connectWithReason(int start_pin_id, int end_pin_id) {
     const ResolvedPin source = resolvePin(m_graph, m_components, start_pin_id, true);
     const ResolvedPin target = resolvePin(m_graph, m_components, end_pin_id, false);
     if (!source.graph_node || !target.graph_node)
-        return std::nullopt;
+        return {.refusal_reason = LinkRefusalReason::InvalidPins};
 
-    if (!graphLinkAllowed(source.component, target.component, start_pin_id, end_pin_id) ||
-        !m_graph.canAddLink(start_pin_id, end_pin_id))
-        return std::nullopt;
+    if (!graphLinkAllowed(source.component, target.component, start_pin_id, end_pin_id))
+        return {.refusal_reason = LinkRefusalReason::IncompatiblePorts};
+    if (m_graph.inputHasLink(end_pin_id))
+        return {.refusal_reason = LinkRefusalReason::InputOccupied};
+    if (m_graph.wouldCreateCycle(start_pin_id, end_pin_id))
+        return {.refusal_reason = LinkRefusalReason::Cycle};
 
     const int link_id = m_graph.addLink(start_pin_id, end_pin_id);
     rewireComponentInputs(m_components.all(), m_graph);
-    return link_id;
+    return {.link_id = link_id};
+}
+
+std::optional<int> CircuitRuntime::connect(int start_pin_id, int end_pin_id) {
+    return connectWithReason(start_pin_id, end_pin_id).link_id;
 }
 
 bool CircuitRuntime::disconnect(int link_id) {
