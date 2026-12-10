@@ -273,7 +273,7 @@ void NodeGraphWidget::showNodeHoverTooltips() {
     if (num_outputs > 1)
         ImGui::TextDisabled("Ctrl+click an output pin to probe that port");
     ImGui::TextDisabled("Right-click: duplicate / remove");
-    ImGui::TextDisabled("R: rotate 90° (glyph only; connector sides unchanged)");
+    ImGui::TextDisabled("R: rotate component and ports 90°");
     ImGui::EndTooltip();
 }
 

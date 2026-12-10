@@ -452,24 +452,80 @@ constexpr float kConnectorLabelInset = 2.0f;
 // that fits is drawn in full; only a label wider than the strip is trimmed with "...".
 constexpr float kConnectorLabelMaxW = kSymbolBoxHalfW - kConnectorLabelInset;
 
-// One connector placed by drawNodes: its pin, side, index on that side, and the screen-space
-// height of its slot centre (the attribute rect centre that ImNodes anchors the pin at).
-struct ConnectorSpot {
+// Canonical (unrotated) RF body in px. A footprint rotated by an odd number of quarters is
+// kCanonicalBodyH wide and kCanonicalBodyW tall (node_graph/AGENTS.md, Footprint rotation).
+constexpr float kCanonicalBodyW = 96.0f;
+constexpr float kCanonicalBodyH = 64.0f;
+// Footprint sides, clockwise on screen from the top. A footprint rotated by q quarters moves
+// each canonical side q places clockwise.
+constexpr int kSideTop = 0;
+constexpr int kSideRight = 1;
+constexpr int kSideLeft = 3;
+
+// Rotates a body-centred screen offset by `quarters` clockwise 90-degree steps (y down).
+ImVec2 rotateQuarters(ImVec2 v, int quarters) {
+    switch (quarters & 3) {
+    case 1:
+        return ImVec2(-v.y, v.x);
+    case 2:
+        return ImVec2(-v.x, -v.y);
+    case 3:
+        return ImVec2(v.y, -v.x);
+    default:
+        return v;
+    }
+}
+
+// Where one connector sits on the footprint: the pin anchor (where ImNodes hit-tests, links
+// attach, and the glyph is drawn), the point where its lead meets the body, and the side it lands
+// on.
+struct ConnectorPlacement {
+    ImVec2 point;
+    ImVec2 body_edge;
+    int side;
+};
+
+// One connector: its pin, direction, index on its side, the slot length along that side, and
+// placement.
+struct PinSpot {
     int pin_id;
     bool input;
     size_t index;
-    float centre_y;
+    float slot;
+    ConnectorPlacement place;
 };
 
-// One side's connectors: a zero-width attribute per pin, stacked in a column as tall as the body.
-// Each pin takes an equal slot, so a single pin's centre is the body axis. Pins are transparent;
-// the glyph is drawn after EndNode.
-void layoutConnectorSide(const std::vector<int> &pins, bool input, float body_top, float body_h,
-                         std::vector<ConnectorSpot> &spots) {
+// Appends the placements of one side's pins. Inputs are on the canonical left side and outputs
+// on the right. Each pin takes an equal slot along its side; the anchor stands `pad` (the ImNodes
+// node padding) outside the body edge. Rotation moves the whole side, so pins follow the footprint.
+void placeConnectorSide(const std::vector<int> &pins, bool input, ImVec2 centre, float pad,
+                        int quarters, std::vector<PinSpot> &out) {
     if (pins.empty())
         return;
-    const float slot = body_h / static_cast<float>(pins.size());
-    // Zero vertical spacing keeps the slots exactly body_h tall in total.
+    const float n = static_cast<float>(pins.size());
+    const float edge_x = input ? -kCanonicalBodyW * 0.5f : kCanonicalBodyW * 0.5f;
+    const float anchor_x = edge_x + (input ? -pad : pad);
+    const int canonical_side = input ? kSideLeft : kSideRight;
+    for (size_t k = 0; k < pins.size(); ++k) {
+        const float dy =
+            (static_cast<float>(k) + 0.5f) * kCanonicalBodyH / n - kCanonicalBodyH * 0.5f;
+        out.push_back({pins[k],
+                       input,
+                       k,
+                       kCanonicalBodyH / n,
+                       {centre + rotateQuarters(ImVec2(anchor_x, dy), quarters),
+                        centre + rotateQuarters(ImVec2(edge_x, dy), quarters),
+                        (canonical_side + quarters) & 3}});
+    }
+}
+
+// One side's connector attributes: zero-width, one per pin, stacked as tall as the canonical body.
+// Pins are transparent; their anchors are set after EndNode and the glyph is drawn there.
+void layoutConnectorSide(const std::vector<int> &pins, bool input) {
+    if (pins.empty())
+        return;
+    const float slot = kCanonicalBodyH / static_cast<float>(pins.size());
+    // Zero vertical spacing keeps the slots exactly body height in total.
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
     ImGui::BeginGroup();
     for (size_t k = 0; k < pins.size(); ++k) {
@@ -486,7 +542,6 @@ void layoutConnectorSide(const std::vector<int> &pins, bool input, float body_to
             ImNodes::EndOutputAttribute();
         ImNodes::PopColorStyle();
         ImNodes::PopColorStyle();
-        spots.push_back({pins[k], input, k, body_top + (static_cast<float>(k) + 0.5f) * slot});
     }
     ImGui::EndGroup();
     ImGui::PopStyleVar();
@@ -593,7 +648,12 @@ void NodeGraphWidget::drawNodes() {
         // Display the type's abbreviation where the label's registered prefix sat ("Amplifier
         // 103" → "AMP 103"); the full label falls back when no prefix matches or the type has
         // no abbreviation. The stored label never changes — display only.
-        const std::string title = fitTitleToWidth(abbreviatedLabel(node.label), BODY_W);
+        // Footprint (TRS-90 whole-component rotation): odd quarters swap the canonical body's
+        // width and height. The title is clamped to the footprint width.
+        const int footprint_q = normalizeRotationQuarters(node.footprint_rotation_quarters);
+        const float foot_w = (footprint_q & 1) ? BODY_H : BODY_W;
+        const float foot_h = (footprint_q & 1) ? BODY_W : BODY_H;
+        const std::string title = fitTitleToWidth(abbreviatedLabel(node.label), foot_w);
         if (selected)
             ImGui::PushStyleColor(ImGuiCol_Text, NodeGraphWidget::kRfSelectionCue);
         ImGui::TextUnformatted(title.c_str());
@@ -601,32 +661,35 @@ void NodeGraphWidget::drawNodes() {
             ImGui::PopStyleColor();
         ImNodes::EndNodeTitleBar();
 
-        // Body origin: the cursor is the body's top-left once the title bar is placed. The
+        // Keep top-edge connectors clear of the horizontal title.
+        if (footprint_q & 1)
+            ImGui::Dummy(ImVec2(0.0f, ImNodes::GetStyle().NodePadding.x + kConnectorRadius));
+
+        // Body origin: the cursor is the footprint's top-left once the title bar is placed. The
         // connector columns are zero-width, so the body starts at the same point.
         const ImVec2 body_origin = ImGui::GetCursorScreenPos();
-        const ImVec2 body_center(body_origin.x + BODY_W * 0.5f, body_origin.y + BODY_H * 0.5f);
+        const ImVec2 body_center(body_origin.x + foot_w * 0.5f, body_origin.y + foot_h * 0.5f);
         ImDrawList *dl = ImGui::GetWindowDrawList();
-        const ImVec2 body_max = body_origin + ImVec2(BODY_W, BODY_H);
+        const ImVec2 body_max = body_origin + ImVec2(foot_w, foot_h);
         drawRfNodeBody(dl, body_origin, body_max, color,
                        ImGui::IsMouseHoveringRect(body_origin, body_max));
         // Glyph-only rotation (TRS-90): rotate the just-drawn symbol's vertices about the body
-        // centre; the body, pins, and chrome stay unrotated.
+        // centre; the footprint, pins, and chrome do not follow this field.
         const int quarters = normalizeRotationQuarters(node.rotation_quarters);
         const int vert_start = dl->VtxBuffer.Size;
         drawSchematicSymbol(dl, body_center, kind, color);
         if (quarters != 0)
             applyGlyphRotation(dl, vert_start, dl->VtxBuffer.Size, body_center, quarters);
 
-        // Body row: input connectors | body | output connectors. Each side is a column of
-        // zero-width attributes spanning the body height, so a single connector sits on the axis.
-        std::vector<ConnectorSpot> spots;
-        layoutConnectorSide(node.input_pin_ids, true, body_origin.y, BODY_H, spots);
+        // Body row: input connectors | footprint | output connectors. The columns are zero-width
+        // attributes; ImNodes' flow position is not the pin anchor, which is set after EndNode.
+        layoutConnectorSide(node.input_pin_ids, true);
         if (!node.input_pin_ids.empty())
             ImGui::SameLine(0.0f, 0.0f);
-        ImGui::Dummy(ImVec2(BODY_W, BODY_H));
+        ImGui::Dummy(ImVec2(foot_w, foot_h));
         if (!node.output_pin_ids.empty())
             ImGui::SameLine(0.0f, 0.0f);
-        layoutConnectorSide(node.output_pin_ids, false, body_origin.y, BODY_H, spots);
+        layoutConnectorSide(node.output_pin_ids, false);
 
         ImNodes::EndNode();
         for (size_t i = 0; i < std::size(NodeGraphWidget::kRfNodeChromeCols); ++i)
@@ -643,16 +706,19 @@ void NodeGraphWidget::drawNodes() {
         // inside BeginNode, so a library part's node height no longer grows by one text line;
         // the clamp keeps it from widening the node.
         if (!node.part_number.empty()) {
-            const std::string part = fitTitleToWidth(node.part_number, BODY_W);
+            const std::string part = fitTitleToWidth(node.part_number, foot_w);
             const float part_w = textWidth(part);
-            dl->AddText(ImVec2(body_origin.x + (BODY_W - part_w) * 0.5f,
-                               body_max.y + ImGui::GetStyle().ItemSpacing.y * 0.5f),
-                        ImGui::GetColorU32(ImGuiCol_TextDisabled), part.c_str());
+            dl->AddText(
+                ImVec2(body_origin.x + (foot_w - part_w) * 0.5f,
+                       body_max.y + ((footprint_q & 1) ? ImNodes::GetStyle().NodePadding.x +
+                                                             kConnectorRadius + 2.0f
+                                                       : ImGui::GetStyle().ItemSpacing.y * 0.5f)),
+                ImGui::GetColorU32(ImGuiCol_TextDisabled), part.c_str());
         }
 
-        // Connector glyphs and labels, after EndNode when the node rect is measured. ImNodes
-        // anchors an input pin at the node's left edge and an output pin at its right edge, both
-        // at the slot centre, so each glyph is centred on that point.
+        // Pin anchors and connector glyphs, after EndNode when the node rect is measured. Each
+        // anchor is set on its pin before EndNodeEditor, so ImNodes' hover, link creation, and link
+        // drawing use the same point the glyph is drawn at.
         // Probe-slot colours are view-side legend colours, not canvas tokens; they stay here.
         static const ImU32 probe_colors[4] = {
             IM_COL32(22, 199, 154, 255), // Teal
@@ -660,24 +726,51 @@ void NodeGraphWidget::drawNodes() {
             IM_COL32(120, 50, 170, 255), // Purple
             IM_COL32(60, 140, 220, 255), // Blue
         };
+        const float pad = ImNodes::GetStyle().NodePadding.x;
+        std::vector<PinSpot> pin_spots;
+        placeConnectorSide(node.input_pin_ids, true, body_center, pad, footprint_q, pin_spots);
+        placeConnectorSide(node.output_pin_ids, false, body_center, pad, footprint_q, pin_spots);
+        for (const PinSpot &spot : pin_spots) {
+            const ImVec2 direction =
+                rotateQuarters(ImVec2(spot.input ? -1.0f : 1.0f, 0.0f), footprint_q);
+            ImNodes::SetPinAnchor(spot.pin_id, spot.place.point, direction);
+        }
+
         const ImU32 label_color = ImGui::GetColorU32(ImGuiCol_Text);
-        for (const ConnectorSpot &spot : spots) {
-            const ImVec2 point(spot.input ? node_min.x : node_max.x, spot.centre_y);
-            const ImVec2 body_edge(spot.input ? body_origin.x : body_max.x, spot.centre_y);
+        const float line_h = ImGui::GetTextLineHeight();
+        for (const PinSpot &spot : pin_spots) {
+            const ConnectorPlacement &place = spot.place;
             const int color_slot = m_engine.probeColorSlotForPin(spot.pin_id);
             const ImU32 glyph = color_slot >= 0 ? probe_colors[color_slot] : color;
-            dl->AddLine(point, body_edge, glyph, 1.5f);
-            dl->AddCircleFilled(point, kConnectorRadius, kConnectorFill, 16);
-            dl->AddCircle(point, kConnectorRadius, glyph, 16, 1.5f);
+            dl->AddLine(place.point, place.body_edge, glyph, 1.5f);
+            dl->AddCircleFilled(place.point, kConnectorRadius, kConnectorFill, 16);
+            dl->AddCircle(place.point, kConnectorRadius, glyph, 16, 1.5f);
             const std::string_view raw = spot.input
                                              ? pinLabel(node.input_labels, spot.index, "IN")
                                              : pinLabel(node.output_labels, spot.index, "OUT");
-            const std::string text = fitTitleToWidth(std::string(raw), kConnectorLabelMaxW);
-            const float text_x = spot.input ? body_origin.x + kConnectorLabelInset
-                                            : body_max.x - kConnectorLabelInset - textWidth(text);
-            dl->AddText(ImVec2(text_x, spot.centre_y - ImGui::GetTextLineHeight() * 0.5f),
-                        label_color, text.c_str());
-            m_observed_connectors.push_back({spot.pin_id, spot.input, point, body_center, text});
+            // Labels sit inside the footprint along the side the pin lands on. Vertical sides
+            // are narrow, so they take the connector strip; horizontal sides take their slot.
+            const bool vertical_side = place.side == kSideLeft || place.side == kSideRight;
+            const float max_w =
+                vertical_side ? kConnectorLabelMaxW : spot.slot - 2.0f * kConnectorLabelInset;
+            const std::string text = fitTitleToWidth(std::string(raw), max_w);
+            const float text_w = textWidth(text);
+            ImVec2 text_pos;
+            if (place.side == kSideLeft)
+                text_pos =
+                    ImVec2(body_origin.x + kConnectorLabelInset, place.point.y - line_h * 0.5f);
+            else if (place.side == kSideRight)
+                text_pos = ImVec2(body_max.x - kConnectorLabelInset - text_w,
+                                  place.point.y - line_h * 0.5f);
+            else if (place.side == kSideTop)
+                text_pos =
+                    ImVec2(place.point.x - text_w * 0.5f, body_origin.y + kConnectorLabelInset);
+            else
+                text_pos = ImVec2(place.point.x - text_w * 0.5f,
+                                  body_max.y - kConnectorLabelInset - line_h);
+            dl->AddText(text_pos, label_color, text.c_str());
+            m_observed_connectors.push_back(
+                {spot.pin_id, spot.input, place.point, body_center, text});
         }
         m_cached_node_dimensions[node.node_id] = ImNodes::GetNodeDimensions(node.node_id);
     }
