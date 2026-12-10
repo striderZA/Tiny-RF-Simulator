@@ -5,6 +5,7 @@ project(splitter LANGUAGES CXX)
 # ---- Engine (DSP) ----
 add_library(splitter_engine STATIC
     src/splitter_engine.cpp
+    src/splitter4_engine.cpp
 )
 
 target_include_directories(splitter_engine
