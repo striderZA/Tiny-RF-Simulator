@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 // Headless connector probe (node_graph/AGENTS.md, Local Contracts). Each connector is a zero-width
@@ -35,10 +36,12 @@ struct ImGuiFixture_test_rf_node_connectors {
     }
 };
 
-// One widget frame with the mouse at `mouse`. Returns the pin ImNodes reports hovered after the
-// editor closes (the frame resolves hover at EndNodeEditor), or -1 when no pin is hovered.
-int hoveredPinAt(NodeGraphWidget &widget, ImVec2 mouse) {
+// One widget frame with the mouse at `mouse` and the left button held when `down`. Returns the pin
+// ImNodes reports hovered after the editor closes (the frame resolves hover at EndNodeEditor), or
+// -1 when no pin is hovered.
+int framePointer(NodeGraphWidget &widget, ImVec2 mouse, bool down) {
     ImGui::GetIO().MousePos = mouse;
+    ImGui::GetIO().MouseDown[0] = down;
     ImGui::NewFrame();
     // Fixed window so the canvas is large enough to hold both nodes and every connector.
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
@@ -52,6 +55,10 @@ int hoveredPinAt(NodeGraphWidget &widget, ImVec2 mouse) {
     return hovered;
 }
 
+int hoveredPinAt(NodeGraphWidget &widget, ImVec2 mouse) {
+    return framePointer(widget, mouse, false);
+}
+
 bool near(float a, float b, float tolerance = kPointTolerance) {
     return std::abs(a - b) <= tolerance;
 }
@@ -62,6 +69,20 @@ anchorFor(const std::vector<NodeGraphWidget::ConnectorAnchor> &anchors, int pin_
                                  [pin_id](const auto &a) { return a.pin_id == pin_id; });
     REQUIRE(it != anchors.end());
     return *it;
+}
+
+// Clockwise quarter turns in screen space (y down), written independently of the widget's helper.
+std::pair<float, float> quarterTurn(float x, float y, int quarters) {
+    switch (quarters) {
+    case 1:
+        return {-y, x};
+    case 2:
+        return {-x, -y};
+    case 3:
+        return {y, -x};
+    default:
+        return {x, y};
+    }
 }
 
 } // namespace
@@ -212,5 +233,139 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
         CHECK(text.size() >= 3);
         CHECK(text.substr(text.size() - 3) == "...");
         CHECK(ImGui::CalcTextSize(text.c_str()).x <= kConnectorStripWidth);
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
+                 "Rotated footprints move each pin to its side and hit-test there",
+                 "[node_graph][rf_node][connectors][rotation]") {
+    for (int q = 0; q < 4; ++q) {
+        CAPTURE(q);
+        NodeGraphEngine engine;
+        const int amp = engine.addNode("Amplifier", nullptr, 1, 1);
+        REQUIRE(engine.setNodeFootprintRotation(amp, q));
+        const int in_pin = engine.nodes().front().input_pin_ids.front();
+        const int out_pin = engine.nodes().front().output_pin_ids.front();
+
+        NodeGraphWidget widget(engine, NodeGraphWidgetActions{});
+        ImNodes::EditorContextSet(widget.context());
+        ImNodes::SetNodeEditorSpacePos(amp, ImVec2(250.0f, 110.0f));
+        hoveredPinAt(widget, ImVec2(-1000.0f, -1000.0f));
+
+        const auto anchors = widget.observedConnectors();
+        REQUIRE(anchors.size() == 2);
+        for (const int pin : {in_pin, out_pin}) {
+            const auto a = anchorFor(anchors, pin);
+            CAPTURE(pin, a.input);
+            // Canonical: input on the left edge, output on the right, 8 px outside the 96 px body.
+            const auto [dx, dy] = quarterTurn(a.input ? -56.0f : 56.0f, 0.0f, q);
+            CHECK(near(a.point.x, a.body_center.x + dx));
+            CHECK(near(a.point.y, a.body_center.y + dy));
+            // The pin hit-tests at its point, and not 30 px outward from it.
+            const float len = std::hypot(dx, dy);
+            CHECK(hoveredPinAt(widget, a.point) == pin);
+            CHECK(hoveredPinAt(widget, ImVec2(a.point.x + dx / len * kFarOffset,
+                                              a.point.y + dy / len * kFarOffset)) == -1);
+        }
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
+                 "Existing links and new drags follow rotated ports",
+                 "[node_graph][rf_node][connectors][rotation]") {
+    for (int q = 0; q < 4; ++q) {
+        CAPTURE(q);
+        NodeGraphEngine engine;
+        const int src = engine.addNode("Amplifier", nullptr, 1, 1);
+        const int dst = engine.addNode("Amplifier", nullptr, 1, 1);
+        const int out_pin = engine.nodes()[0].output_pin_ids.front();
+        const int in_pin = engine.nodes()[1].input_pin_ids.front();
+        const int link = engine.addLink(out_pin, in_pin);
+        REQUIRE(engine.setNodeFootprintRotation(src, q));
+        REQUIRE(engine.setNodeFootprintRotation(dst, q));
+
+        std::vector<std::pair<int, int>> created;
+        NodeGraphWidgetActions actions;
+        actions.connectLink = [&created](int a, int b) {
+            created.emplace_back(a, b);
+            return LinkCreationResult{};
+        };
+        NodeGraphWidget widget(engine, actions);
+        ImNodes::EditorContextSet(widget.context());
+        ImNodes::SetNodeEditorSpacePos(src, ImVec2(100.0f, 150.0f));
+        ImNodes::SetNodeEditorSpacePos(dst, ImVec2(400.0f, 150.0f));
+        hoveredPinAt(widget, ImVec2(-1000.0f, -1000.0f));
+        REQUIRE(engine.links().size() == 1);
+        CHECK(engine.links().front().start_pin_id == out_pin);
+        CHECK(engine.links().front().end_pin_id == in_pin);
+
+        const auto anchors = widget.observedConnectors();
+        const ImVec2 from = anchorFor(anchors, out_pin).point;
+        const ImVec2 to = anchorFor(anchors, in_pin).point;
+        engine.removeLink(link);
+        CHECK(framePointer(widget, from, true) == out_pin);
+        CHECK(framePointer(widget, to, true) == in_pin);
+        framePointer(widget, to, false);
+        REQUIRE(created.size() == 1);
+        const auto [first, second] = created.front();
+        CHECK(((first == out_pin && second == in_pin) || (first == in_pin && second == out_pin)));
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
+                 "Multiport connectors retain their identities in all orientations",
+                 "[node_graph][rf_node][connectors][rotation]") {
+    NodeGraphEngine engine;
+    const int node = engine.addNode("Switch", nullptr, 2, 4);
+    const auto inputs = engine.nodes().front().input_pin_ids;
+    const auto outputs = engine.nodes().front().output_pin_ids;
+    NodeGraphWidget widget(engine, NodeGraphWidgetActions{});
+    ImNodes::EditorContextSet(widget.context());
+    ImNodes::SetNodeEditorSpacePos(node, ImVec2(250.0f, 110.0f));
+    for (int q = 0; q < 4; ++q) {
+        CAPTURE(q);
+        REQUIRE(engine.setNodeFootprintRotation(node, q));
+        hoveredPinAt(widget, ImVec2(-1000.0f, -1000.0f));
+        const auto anchors = widget.observedConnectors();
+        for (const auto &pins : {inputs, outputs}) {
+            const bool input = pins == inputs;
+            for (size_t i = 0; i < pins.size(); ++i) {
+                const auto a = anchorFor(anchors, pins[i]);
+                const float y =
+                    (static_cast<float>(i) + 0.5f) * 64.0f / static_cast<float>(pins.size()) -
+                    32.0f;
+                const auto [x_rot, y_rot] = quarterTurn(input ? -56.0f : 56.0f, y, q);
+                CHECK(a.input == input);
+                CHECK(near(a.point.x, a.body_center.x + x_rot));
+                CHECK(near(a.point.y, a.body_center.y + y_rot));
+                CHECK(hoveredPinAt(widget, a.point) == pins[i]);
+            }
+        }
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
+                 "Ctrl-click probes the selected rotated output at every orientation",
+                 "[node_graph][rf_node][connectors][rotation]") {
+    NodeGraphEngine engine;
+    const int node = engine.addNode("Splitter", nullptr, 1, 2);
+    const int output = engine.nodes().front().output_pin_ids[1];
+    NodeGraphWidgetActions actions;
+    actions.addProbePin = [&engine](int pin) { return engine.addProbePin(pin); };
+    NodeGraphWidget widget(engine, actions);
+    ImNodes::EditorContextSet(widget.context());
+    ImNodes::SetNodeEditorSpacePos(node, ImVec2(250.0f, 110.0f));
+    for (int q = 0; q < 4; ++q) {
+        CAPTURE(q);
+        REQUIRE(engine.setNodeFootprintRotation(node, q));
+        hoveredPinAt(widget, ImVec2(-1000.0f, -1000.0f));
+        const auto anchor = anchorFor(widget.observedConnectors(), output);
+        ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+        framePointer(widget, anchor.point, true);
+        framePointer(widget, anchor.point, false);
+        CHECK(engine.probePins() == std::vector<int>{output});
+        engine.clearProbes();
+        ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+        hoveredPinAt(widget, ImVec2(-1000.0f, -1000.0f));
     }
 }
