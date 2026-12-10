@@ -233,12 +233,14 @@ target_link_libraries(imgui_test_engine PUBLIC imgui PRIVATE glfw OpenGL::GL)
 # to satisfy the hook symbol references.
 target_link_libraries(imgui PRIVATE imgui_test_engine)
 
+include(node_graph/imnodes_adapter.cmake)
+
 # Define imnodes library
 add_library(imnodes STATIC
-    ${imnodes_SOURCE_DIR}/imnodes.cpp
+    ${RFSIM_IMNODES_ADAPT_DIR}/imnodes.cpp
 )
 
-target_include_directories(imnodes PUBLIC ${imnodes_SOURCE_DIR})
+target_include_directories(imnodes PUBLIC ${RFSIM_IMNODES_ADAPT_DIR})
 target_link_libraries(imnodes PUBLIC imgui)
 
 # Include sub-projects.

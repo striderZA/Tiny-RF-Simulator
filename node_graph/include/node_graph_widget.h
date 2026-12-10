@@ -50,7 +50,7 @@ struct NodeGraphWidgetActions {
     // Align and distribute. moveNodes places the listed nodes and returns the refusal reason, or an
     // empty string when accepted.
     std::function<std::string(const std::vector<LayoutMove> &)> moveNodes;
-    // Glyph-only rotation (TRS-90): rotates each listed node one quarter turn clockwise as one
+    // Rotates each listed component and its ports one quarter turn clockwise as one
     // undo record; returns the refusal reason, or an empty string when accepted.
     std::function<std::string(const std::vector<int> &)> rotateNodes;
     // One undo record for a multi-item canvas delete, which is not a single command.
@@ -274,15 +274,19 @@ class NodeGraphWidget {
     // saw them inside drawNodes after the transparent base push. Empty until a plain node is drawn.
     const std::vector<ImU32> &observedNodeChromeColours() const { return m_observed_node_chrome; }
     // Where drawNodes placed each connector this frame, in screen space (reset at each draw).
-    // `point` is the pin anchor ImNodes hit-tests (node edge x, slot centre y); `body_center` is
-    // the body's centre, on the axis a single connector sits on. `label` is the text drawn beside
-    // the connector after fitting to the strip, so a test can check what the user sees.
+    // `point` is the pin anchor ImNodes hit-tests; `body_center` is the footprint centre.
+    // `label` is the text drawn beside the connector after fitting to its available space;
+    // `label_min`/`label_max` bound the drawn text and `font_size` is the px size it is drawn at
+    // (smaller than the base font when shrunk to fit).
     struct ConnectorAnchor {
         int pin_id;
         bool input;
         ImVec2 point;
         ImVec2 body_center;
         std::string label;
+        ImVec2 label_min;
+        ImVec2 label_max;
+        float font_size;
     };
     const std::vector<ConnectorAnchor> &observedConnectors() const { return m_observed_connectors; }
     // Screen-space rect of every node drawn this frame, with its id (reset at each draw). Test

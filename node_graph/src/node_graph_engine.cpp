@@ -359,6 +359,16 @@ bool NodeGraphEngine::setNodeRotation(int node_id, int quarters) {
     return false;
 }
 
+bool NodeGraphEngine::setNodeFootprintRotation(int node_id, int quarters) {
+    for (auto &node : m_nodes) {
+        if (node.node_id == node_id) {
+            node.footprint_rotation_quarters = normalizeRotationQuarters(quarters);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool NodeGraphEngine::setNodeGuid(int node_id, const std::string &guid) {
     for (auto &node : m_nodes) {
         if (node.node_id == node_id) {

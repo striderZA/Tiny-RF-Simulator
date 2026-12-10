@@ -28,6 +28,9 @@ class GraphEditorActions {
     // Sets a node's glyph rotation in quarter turns (TRS-90). False when the
     // node does not exist.
     bool setNodeRotation(int node_id, int quarters);
+    // Sets a node's footprint rotation in quarter turns (TRS-112). False when the node does not
+    // exist.
+    bool setNodeFootprintRotation(int node_id, int quarters);
     // Sets a node's stable component GUID (TRS-69). False when the node does
     // not exist. The caller validates the value with
     // simulator::component_guid::isStable().

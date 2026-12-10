@@ -1083,6 +1083,63 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json, "an absent or malformed rot key
         CHECK(node.rotation_quarters == 0);
 }
 
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "footprint rotation round-trips through the footprint_rot key",
+                 "[project_json][rotation]") {
+    RfSimulatorApp app;
+    for (int q = 0; q < 4; ++q) {
+        CAPTURE(q);
+        app.newProject();
+        IComponentEngine *component = app.testCreateComponent("splitter", 10002);
+        REQUIRE(component != nullptr);
+        const int node_id = component->graphNodeId();
+        for (int i = 0; i < q; ++i)
+            REQUIRE(app.testEditorCommands().rotateNodes({node_id}).empty());
+
+        const json saved = app.testProjectSerializer().toJson({std::nullopt, false});
+        const auto &entry = saved.at("components").at(0);
+        CHECK(entry.value("rot", 0) == q);
+        CHECK(entry.value("footprint_rot", 0) == q);
+        app.newProject();
+        REQUIRE(app.testProjectSerializer().fromJson(saved, {std::nullopt, false}, "test"));
+        REQUIRE(app.testGraphEngine().nodes().size() == 1);
+        const GraphNode &node = app.testGraphEngine().nodes().front();
+        CHECK(node.rotation_quarters == q);
+        CHECK(node.footprint_rotation_quarters == q);
+        CHECK(node.output_pin_ids.size() == 2);
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "a glyph-only legacy file loads with zero footprint rotation",
+                 "[project_json][rotation]") {
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("amplifier", 10003) != nullptr);
+    json legacy = app.testProjectSerializer().toJson({std::nullopt, false});
+    legacy.at("components").at(0).erase("footprint_rot");
+    legacy.at("components").at(0)["rot"] = 1;
+    // Footprint is written only when non-zero, so a zero footprint has no key at all.
+    CHECK_FALSE(legacy.at("components").at(0).contains("footprint_rot"));
+
+    app.newProject();
+    REQUIRE(app.testProjectSerializer().fromJson(legacy, {std::nullopt, false}, "test"));
+    for (const GraphNode &node : app.testGraphEngine().nodes()) {
+        CHECK(node.rotation_quarters == 1);
+        CHECK(node.footprint_rotation_quarters == 0);
+    }
+
+    // A malformed footprint_rot reads zero and leaves the glyph angle alone.
+    json malformed = legacy;
+    malformed.at("components").at(0)["footprint_rot"] = "bad";
+    app.newProject();
+    REQUIRE(app.testProjectSerializer().fromJson(malformed, {std::nullopt, false}, "test"));
+    for (const GraphNode &node : app.testGraphEngine().nodes()) {
+        CHECK(node.rotation_quarters == 1);
+        CHECK(node.footprint_rotation_quarters == 0);
+    }
+}
+
 // --- Graph ids (TRS-99 follow-up 5) ----------------------------------------
 
 TEST_CASE_METHOD(ImGuiFixture_test_project_json,

@@ -394,6 +394,7 @@ add_standalone_test(test_node_editor
             test_schematic_symbols.cpp
             test_rf_node_body.cpp
             test_rf_node_connectors.cpp
+            test_rotated_pin_labels.cpp
             test_node_hover_snr.cpp
             test_issue42_multi_output.cpp
     LIBS simulator::app simulator::node_graph_widget

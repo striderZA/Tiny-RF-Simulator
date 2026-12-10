@@ -459,7 +459,10 @@ std::string EditorCommands::rotateNodes(const std::vector<int> &node_ids) {
 
     for (int node_id : node_ids) {
         const GraphNode *node = findGraphNode(m_runtime.graph(), node_id);
+        // The glyph keeps its angle across legacy files, so both presentations step together.
         (void)m_editor_actions.setNodeRotation(node_id, node->rotation_quarters + 1);
+        (void)m_editor_actions.setNodeFootprintRotation(node_id,
+                                                        node->footprint_rotation_quarters + 1);
     }
     markModified();
     commitEdit("Rotate selection 90°");
@@ -490,6 +493,7 @@ EditorSnapshot EditorCommands::capture() const {
             state.output_pins = node->output_pin_ids;
             state.part_number = node->part_number;
             state.rotation_quarters = node->rotation_quarters;
+            state.footprint_rotation_quarters = node->footprint_rotation_quarters;
             state.guid = node->guid;
         }
         snapshot.components.emplace(node_id, std::move(state));
@@ -687,6 +691,7 @@ void EditorCommands::applyDeltas(const EditorDelta &forward, std::string &step) 
         }
         (void)m_editor_actions.setNodePartNumber(node_id, state.part_number);
         (void)m_editor_actions.setNodeRotation(node_id, state.rotation_quarters);
+        (void)m_editor_actions.setNodeFootprintRotation(node_id, state.footprint_rotation_quarters);
         // The stable identity follows the part number: undo of a deletion
         // rebuilds the node, so its file GUID must be re-applied (TRS-69).
         (void)m_editor_actions.setNodeGuid(node_id, state.guid);
@@ -711,6 +716,8 @@ void EditorCommands::applyDeltas(const EditorDelta &forward, std::string &step) 
             LOG_WARN("Undo skipped component %d state", node_id);
         }
         (void)m_editor_actions.setNodeRotation(node_id, change.after->rotation_quarters);
+        (void)m_editor_actions.setNodeFootprintRotation(node_id,
+                                                        change.after->footprint_rotation_quarters);
     }
 
     step = "reconnecting links";

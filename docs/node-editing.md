@@ -21,7 +21,7 @@ Click an output pin, drag to an input pin, and release to create a link. Each in
 
 **Delete** removes the selected links first, then the selected nodes, as one undo step. It acts only while the Node Editor has focus, so it never fires while you are typing in a field.
 
-**Rotate 90°** turns the selected components' schematic symbols a quarter turn: press **R** with a selection, or right-click a selected node and choose **Rotate 90°**. The symbol turns about its body centre; the connector sides, the wiring, and the signal path stay unchanged. Each rotation is one undo step and is saved with the project.
+**Rotate 90°** turns the selected components and their ports a quarter turn: press **R** with a selection, or right-click a selected node and choose **Rotate 90°**. Existing wires follow their ports; the connections and signal path stay unchanged. Each rotation is one undo step and is saved with the project. Older projects retain their original connector positions until rotated.
 
 ## Probe
 
