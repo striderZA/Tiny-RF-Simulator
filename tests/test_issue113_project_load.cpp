@@ -10,6 +10,7 @@
 #include "imgui.h"
 #include "imnodes.h"
 #include "implot.h"
+#include "logging_core.h"
 #include "project_file_test_support.h"
 #include "signal_generator_engine.h"
 #include "test_temp_paths.h"
@@ -70,6 +71,13 @@ std::string readText(const fs::path &path) {
     return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
+bool hasErrorLogContaining(const std::string &text) {
+    for (const LogEntry &entry : LoggerCore::instance().entries())
+        if (entry.level == Level::Error && entry.message.find(text) != std::string::npos)
+            return true;
+    return false;
+}
+
 // Mirrors the Ctrl+S dispatch in `RfSimulatorApp::draw_ui()`: with a current
 // path it saves there, otherwise it would fall through to Save As. Tests use
 // this to prove a stale path can no longer reach the previous file.
@@ -96,15 +104,23 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue113_project_load,
     const std::string old_bytes = readText(old_path);
     REQUIRE_FALSE(old_bytes.empty());
 
-    const auto check_reset = [&](const std::string &name, const std::string &body) {
-        // Reload the good project so each case starts from a valid, clean state.
-        app.loadProject(old_path.string());
+    const auto check_reset = [&](const std::string &name, const std::string &body,
+                                 const std::string &expected_diagnostic) {
+        REQUIRE(app.loadProject(old_path.string()));
+        CHECK(app.testProjectOperationNoticeAt(ImGui::GetTime()) == "Project opened.");
         REQUIRE(app.m_current_project_path == old_path.string());
         REQUIRE_FALSE(app.isDirty());
 
+        LoggerCore::instance().clear();
         const auto corrupt = tree.file(name);
         writeText(corrupt, body);
-        app.loadProject(corrupt.string());
+        REQUIRE_FALSE(app.loadProject(corrupt.string()));
+        const std::string notice(app.testProjectOperationNoticeAt(ImGui::GetTime()));
+        CHECK(notice.find("Open failed; project reset") == 0);
+        if (!expected_diagnostic.empty()) {
+            CHECK(notice.find(expected_diagnostic) != std::string::npos);
+            CHECK(hasErrorLogContaining(expected_diagnostic));
+        }
 
         REQUIRE(app.componentCount() == 0);
         REQUIRE(app.m_current_project_path.empty());
@@ -114,13 +130,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue113_project_load,
     };
 
     SECTION("components is not an array") {
-        check_reset("components.rfsim", R"({"components": 5})");
+        check_reset("components.rfsim", R"({"components": 5})", "must be an array");
     }
     SECTION("window_state section is not an object") {
-        check_reset("window.rfsim", R"({"window_state": 5})");
+        check_reset("window.rfsim", R"({"window_state": 5})", {});
     }
     SECTION("graph_state section is not an object") {
-        check_reset("graph.rfsim", R"({"graph_state": []})");
+        check_reset("graph.rfsim", R"({"graph_state": []})", "must be an object");
     }
 }
 
@@ -154,10 +170,16 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue113_project_load,
     REQUIRE(app.m_current_project_path == base.string());
     REQUIRE_FALSE(app.isDirty());
 
-    const auto check_rejected = [&](const std::string &name, const std::string &body) {
+    const auto check_rejected = [&](const std::string &name, const std::string &body,
+                                    const std::string &expected_diagnostic) {
+        LoggerCore::instance().clear();
         const auto malformed = tree.file(name);
         writeText(malformed, body);
-        app.loadProject(malformed.string());
+        REQUIRE_FALSE(app.loadProject(malformed.string()));
+        const std::string notice(app.testProjectOperationNoticeAt(ImGui::GetTime()));
+        CHECK(notice.find("Open failed; current project kept: ") == 0);
+        CHECK(notice.find(expected_diagnostic) != std::string::npos);
+        CHECK(hasErrorLogContaining(expected_diagnostic));
 
         // Rejected: path/project/dirty unchanged (no reset, no partial restore).
         REQUIRE(app.m_current_project_path == base.string());
@@ -172,15 +194,16 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue113_project_load,
         REQUIRE(j["window_state"]["log"].get<bool>() == false);
         REQUIRE(j["graph_state"]["next_component_id"].get<int>() == 777);
     };
-
     SECTION("non-boolean window flag") {
-        check_rejected("bad_window.rfsim", R"({"window_state": {"log": 1}})");
+        check_rejected("bad_window.rfsim", R"({"window_state": {"log": 1}})", "must be a boolean");
     }
     SECTION("oversized next_component_id") {
-        check_rejected("bad_graph.rfsim", R"({"graph_state": {"next_component_id": 4294967296}})");
+        check_rejected("bad_graph.rfsim", R"({"graph_state": {"next_component_id": 4294967296}})",
+                       "non-negative integer");
     }
     SECTION("fractional next_component_id") {
-        check_rejected("frac_graph.rfsim", R"({"graph_state": {"next_component_id": 1.5}})");
+        check_rejected("frac_graph.rfsim", R"({"graph_state": {"next_component_id": 1.5}})",
+                       "non-negative integer");
     }
 }
 

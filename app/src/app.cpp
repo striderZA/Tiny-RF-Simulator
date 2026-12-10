@@ -1977,6 +1977,110 @@ void RfSimulatorApp::restoreViewportPan() {
     m_graph_widget->setPanning(ImVec2(pan->first, pan->second));
 }
 
+void RfSimulatorApp::showProjectOperationOutcome(ProjectOperation operation,
+                                                 ProjectOperationOutcome outcome,
+                                                 std::string_view diagnostic) {
+    std::string message;
+    switch (operation) {
+    case ProjectOperation::Save:
+        message = outcome == ProjectOperationOutcome::Success ? "Project saved." : "Save failed";
+        break;
+    case ProjectOperation::Open:
+        switch (outcome) {
+        case ProjectOperationOutcome::Success:
+            message = "Project opened.";
+            break;
+        case ProjectOperationOutcome::ProjectReset:
+            message = "Open failed; project reset";
+            break;
+        default:
+            message = "Open failed; current project kept";
+            break;
+        }
+        break;
+    case ProjectOperation::Reload:
+        switch (outcome) {
+        case ProjectOperationOutcome::Success:
+            message = "Project reloaded.";
+            break;
+        case ProjectOperationOutcome::ProjectReset:
+            message = "Reload failed; project reset";
+            break;
+        case ProjectOperationOutcome::NoProject:
+            message = "Reload failed; no project is open";
+            break;
+        case ProjectOperationOutcome::PersistFailed:
+            message = "Project reloaded; save failed, changes remain unsaved";
+            break;
+        default:
+            message = "Reload failed; current project kept";
+            break;
+        }
+        break;
+    }
+    m_last_project_operation_diagnostic.assign(diagnostic);
+    if (!diagnostic.empty()) {
+        constexpr std::size_t kMaxNoticeDiagnosticBytes = 48;
+        if (diagnostic.size() > kMaxNoticeDiagnosticBytes) {
+            diagnostic.remove_prefix(diagnostic.size() - kMaxNoticeDiagnosticBytes);
+            while (!diagnostic.empty() &&
+                   (static_cast<unsigned char>(diagnostic.front()) & 0xC0) == 0x80)
+                diagnostic.remove_prefix(1);
+            message += ": ...";
+        } else {
+            message += ": ";
+        }
+        message.append(diagnostic);
+    }
+    m_project_operation_notice = std::move(message);
+    m_project_operation_notice_shown_at = ImGui::GetTime();
+}
+
+std::string_view RfSimulatorApp::projectOperationNoticeAt(double now) const {
+    constexpr double kNoticeLifetime = 4.0;
+    if (m_project_operation_notice.empty() ||
+        now - m_project_operation_notice_shown_at >= kNoticeLifetime)
+        return {};
+    return m_project_operation_notice;
+}
+
+void RfSimulatorApp::drawProjectOperationNotice() {
+    const std::string_view notice = projectOperationNoticeAt(ImGui::GetTime());
+    if (notice.empty())
+        return;
+
+    ImGuiViewport *const viewport = ImGui::GetMainViewport();
+    const ImGuiStyle &style = ImGui::GetStyle();
+    constexpr float kMarginPx = 10.0f;
+    constexpr float kMaxWidthPx = 640.0f;
+    const float available_width =
+        viewport->WorkSize.x - 2.0f * kMarginPx - 2.0f * style.FramePadding.x;
+    if (available_width <= 0.0f || viewport->WorkSize.y <= 0.0f)
+        return;
+    const float wrap_width = std::min(kMaxWidthPx, available_width);
+    const ImVec2 text_size =
+        ImGui::CalcTextSize(notice.data(), notice.data() + notice.size(), false, wrap_width);
+    const ImVec2 box_size(text_size.x + 2.0f * style.FramePadding.x,
+                          text_size.y + 2.0f * style.FramePadding.y);
+    const float box_x = viewport->WorkPos.x + viewport->WorkSize.x - kMarginPx - box_size.x;
+    const float box_y = viewport->WorkPos.y +
+                        std::min(kMarginPx, std::max(0.0f, viewport->WorkSize.y - box_size.y));
+    const ImVec2 box_min(box_x, box_y);
+    const ImVec2 box_max(box_x + box_size.x, box_y + box_size.y);
+    ImDrawList *const draw_list = ImGui::GetForegroundDrawList(viewport);
+    draw_list->PushClipRect(viewport->WorkPos,
+                            ImVec2(viewport->WorkPos.x + viewport->WorkSize.x,
+                                   viewport->WorkPos.y + viewport->WorkSize.y),
+                            true);
+    draw_list->AddRectFilled(box_min, box_max, ImGui::GetColorU32(ImGuiCol_PopupBg),
+                             style.PopupRounding);
+    draw_list->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
+                       ImVec2(box_min.x + style.FramePadding.x, box_min.y + style.FramePadding.y),
+                       ImGui::GetColorU32(ImGuiCol_Text), notice.data(),
+                       notice.data() + notice.size(), wrap_width);
+    draw_list->PopClipRect();
+}
+
 bool RfSimulatorApp::saveProject(const std::string &path) {
     // The panel's current selection is this save's flow reference: an empty
     // selection clears a previous entry, and the store re-derives the stored
@@ -1986,8 +2090,17 @@ bool RfSimulatorApp::saveProject(const std::string &path) {
     // Only a successful write may clear dirty state or adopt the path: a
     // failed save must leave the project dirty on its previous path (issue #77).
     std::vector<std::string> copied_data_files;
-    if (!m_serializer->save(path, &copied_data_files)) {
+    std::string save_diagnostic;
+    bool saved = false;
+    {
+        ScopedLogCapture capture;
+        saved = m_serializer->save(path, &copied_data_files);
+        save_diagnostic = capture.lastDiagnostic();
+    }
+    if (!saved) {
         m_last_saved_data_files.clear();
+        showProjectOperationOutcome(ProjectOperation::Save, ProjectOperationOutcome::Failed,
+                                    save_diagnostic);
         return false;
     }
     m_last_saved_data_files = std::move(copied_data_files);
@@ -2011,6 +2124,8 @@ bool RfSimulatorApp::saveProject(const std::string &path) {
     m_git_history_widget->setProjectPath(path);
     m_editor_commands.markClean();
     noteRecentProject(path);
+    showProjectOperationOutcome(ProjectOperation::Save, ProjectOperationOutcome::Success,
+                                save_diagnostic);
     return true;
 }
 
@@ -2018,13 +2133,24 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
     // The outgoing project's viewport goes under its own key before the
     // collection is replaced.
     saveViewportPan();
-    const bool loaded = m_serializer->load(path);
+    bool loaded = false;
+    std::string load_diagnostic;
+    {
+        ScopedLogCapture capture;
+        loaded = m_serializer->load(path);
+        load_diagnostic = capture.lastDiagnostic();
+    }
     // Every outcome re-syncs component-bound views: a successful or resetting
     // load replaced the components, and an intact failure leaves them as-is.
     syncComponentViews();
     if (!loaded) {
-        if (m_serializer->lastLoadReset())
+        const bool reset = m_serializer->lastLoadReset();
+        if (reset)
             afterFailedLoadReset();
+        showProjectOperationOutcome(ProjectOperation::Open,
+                                    reset ? ProjectOperationOutcome::ProjectReset
+                                          : ProjectOperationOutcome::ProjectKept,
+                                    load_diagnostic);
         return false;
     }
     m_power_meter_widget->clearSource();
@@ -2055,6 +2181,8 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
 
     m_agent_host->clearCheckpoints();
     m_agent_api->noteProjectReplaced(AgentReplacementCause::OpenedProject);
+    showProjectOperationOutcome(ProjectOperation::Open, ProjectOperationOutcome::Success,
+                                load_diagnostic);
     return true;
 }
 
@@ -2101,18 +2229,32 @@ void RfSimulatorApp::afterFailedLoadReset() {
 // catches up fails closed on its own next open.
 bool RfSimulatorApp::reloadFromDisk() {
     if (m_current_project_path.empty()) {
+        ScopedLogCapture capture;
         LOG_WARN("Reload Parts from Disk needs an open project file");
+        showProjectOperationOutcome(ProjectOperation::Reload, ProjectOperationOutcome::NoProject,
+                                    capture.lastDiagnostic());
         return false;
     }
     // The outgoing project's viewport goes under its own key before the
     // collection is replaced, exactly as loadProject() does.
     saveViewportPan();
     m_viewport_project_path = m_current_project_path;
-    const bool reloaded = m_serializer->reload(m_current_project_path);
+    bool reloaded = false;
+    std::string reload_diagnostic;
+    {
+        ScopedLogCapture capture;
+        reloaded = m_serializer->reload(m_current_project_path);
+        reload_diagnostic = capture.lastDiagnostic();
+    }
     syncComponentViews();
     if (!reloaded) {
-        if (m_serializer->lastLoadReset())
+        const bool reset = m_serializer->lastLoadReset();
+        if (reset)
             afterFailedLoadReset();
+        showProjectOperationOutcome(ProjectOperation::Reload,
+                                    reset ? ProjectOperationOutcome::ProjectReset
+                                          : ProjectOperationOutcome::ProjectKept,
+                                    reload_diagnostic);
         return false;
     }
     m_power_meter_widget->clearSource();
@@ -2137,6 +2279,8 @@ bool RfSimulatorApp::reloadFromDisk() {
     m_agent_host->clearCheckpoints();
     m_agent_api->noteProjectReplaced(AgentReplacementCause::OpenedProject);
 
+    bool persisted = true;
+    std::string persist_diagnostic;
     if (m_serializer->reloadAdoptedParts()) {
         // Persist the adoption: the manifest still declares the pre-edit
         // digests, so an unpersisted adoption would fail closed on the
@@ -2144,12 +2288,20 @@ bool RfSimulatorApp::reloadFromDisk() {
         // saveProject() marks clean on success; on failure (issue #77) the
         // explicit markModified() keeps the project dirty so the user is
         // prompted and Ctrl+S retries the persist.
-        if (!saveProject(m_current_project_path))
+        persisted = saveProject(m_current_project_path);
+        persist_diagnostic = m_last_project_operation_diagnostic;
+        if (!persisted)
             m_editor_commands.markModified();
     } else {
         // Nothing adopted: the document matches the file byte for byte.
         m_editor_commands.markClean();
     }
+    const std::string &operation_diagnostic =
+        persisted && persist_diagnostic.empty() ? reload_diagnostic : persist_diagnostic;
+    showProjectOperationOutcome(ProjectOperation::Reload,
+                                persisted ? ProjectOperationOutcome::Success
+                                          : ProjectOperationOutcome::PersistFailed,
+                                operation_diagnostic);
     return true;
 }
 
@@ -3944,6 +4096,7 @@ void RfSimulatorApp::draw_ui() {
     // Last so a Trust request raised from the Extensions panel or a refused
     // run opens within the same frame.
     drawExtensionTrustPrompt();
+    drawProjectOperationNotice();
 }
 
 RfSimulatorApp::~RfSimulatorApp() {

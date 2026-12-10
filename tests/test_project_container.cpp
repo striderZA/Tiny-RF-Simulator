@@ -1057,6 +1057,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         part["components"][1]["params"]["gain_dB"] = 42.5;
         writeJson(graph_part, part);
         REQUIRE(app.reloadFromDisk());
+        CHECK(app.testProjectOperationNoticeAt(ImGui::GetTime()) == "Project reloaded.");
         CHECK(amplifier_gain() == 42.5);
         CHECK(app.componentCount() == components);
         CHECK(app.m_current_project_path == target.string());
@@ -1085,7 +1086,11 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         writeJson(graph_part, part);
         ProjectSerializer::testHooks().failRename = [] { return true; };
         REQUIRE(app.reloadFromDisk()); // the adoption itself succeeded
-        CHECK(app.isDirty());          // ...but the manifest did not catch up
+        const std::string notice(app.testProjectOperationNoticeAt(ImGui::GetTime()));
+        CHECK(notice.find("Project reloaded; save failed, changes remain unsaved: ") == 0);
+        CHECK(notice.find("Input/output error") != std::string::npos);
+        CHECK(hasErrorLog("Failed to replace project file"));
+        CHECK(app.isDirty()); // ...but the manifest did not catch up
         CHECK(app.m_current_project_path == target.string());
         ProjectSerializer::testHooks() = {};
         REQUIRE(app.saveProject(target.string()));
@@ -1108,6 +1113,9 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         part["graph_state"]["next_component_id"] = -1;
         writeJson(graph_part, part);
         REQUIRE_FALSE(app.reloadFromDisk());
+        const std::string notice(app.testProjectOperationNoticeAt(ImGui::GetTime()));
+        CHECK(notice.find("Reload failed; current project kept: ") == 0);
+        CHECK(notice.find("non-negative integer") != std::string::npos);
         CHECK(app.m_current_project_path == target.string());
         CHECK_FALSE(app.isDirty());
         CHECK(app.componentCount() == components);
@@ -1119,6 +1127,9 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         app.newProject();
         LoggerCore::instance().clear();
         REQUIRE_FALSE(app.reloadFromDisk());
+        const std::string notice(app.testProjectOperationNoticeAt(ImGui::GetTime()));
+        CHECK(notice.find("Reload failed; no project is open: ") == 0);
+        CHECK(notice.find("needs an open project file") != std::string::npos);
         CHECK(hasWarnLog("Reload Parts from Disk needs an open project file"));
     }
 }

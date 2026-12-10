@@ -324,6 +324,9 @@ class RfSimulatorApp {
     const SpectrumAnalyzerWidget &testSpectrumWidget() const { return *m_spectrum_widget; }
     SpectrumAnalyzerWidget &testSpectrumWidget() { return *m_spectrum_widget; }
     NodeGraphWidget &testGraphWidget() { return *m_graph_widget; }
+    std::string_view testProjectOperationNoticeAt(double now) const {
+        return projectOperationNoticeAt(now);
+    }
     PowerMeterWidget &testPowerMeterWidget() { return *m_power_meter_widget; }
     LayoutManager &testLayoutManager() { return m_layout_manager; }
     TutorialState &testTutorialState() { return m_tutorial_state; }
@@ -430,6 +433,21 @@ class RfSimulatorApp {
     // "" only when no key applies (no project path yet).
     std::string currentViewportPanKey() const;
 
+    // Project operations share one short canvas outcome notice; their detailed failure
+    // diagnostics remain in the Log.
+    enum class ProjectOperation { Save, Open, Reload };
+    enum class ProjectOperationOutcome {
+        Success,
+        Failed,
+        ProjectKept,
+        ProjectReset,
+        NoProject,
+        PersistFailed
+    };
+    void showProjectOperationOutcome(ProjectOperation operation, ProjectOperationOutcome outcome,
+                                     std::string_view diagnostic = {});
+    void drawProjectOperationNotice();
+    std::string_view projectOperationNoticeAt(double now) const;
     // The side effects of a load (or reload) attempt whose restoration
     // already destroyed the live project: cleared save target, modified
     // state, cleared history, re-rooted extensions, panel reload, and the
@@ -586,6 +604,9 @@ class RfSimulatorApp {
     std::uint64_t m_library_revision = 0;
     std::unique_ptr<ProjectSerializer> m_serializer;
     std::vector<std::string> m_last_saved_data_files;
+    std::string m_last_project_operation_diagnostic;
+    std::string m_project_operation_notice;
+    double m_project_operation_notice_shown_at = 0.0;
     // Graphical overlay diff (TRS-68): view state, rebuilt only on demand.
     bool m_show_git_overlay = false;
     // Side-by-side toggle: the old revision draws in its own pane instead of
