@@ -799,6 +799,68 @@ TEST_CASE("expandProjectText reassembles a container into the document shape",
     }
 }
 
+TEST_CASE("expandProjectText refuses versions and formats outside the ladder",
+          "[git_history][container]") {
+    MemoryFetcher fetcher;
+
+    const ExpansionResult newer = expandProjectText(splitManifest("6"), fetcher.fn());
+    CHECK_FALSE(newer.ok);
+    CHECK(newer.code == DiffError::InvalidProjectJson);
+    CHECK(newer.detail.find("6") != std::string::npos);
+
+    const ExpansionResult older = expandProjectText(splitManifest("2"), fetcher.fn());
+    CHECK_FALSE(older.ok);
+    CHECK(older.code == DiffError::InvalidProjectJson);
+
+    const ExpansionResult unknown_format =
+        expandProjectText(splitManifest("5", "\"something-else\""), fetcher.fn());
+    CHECK_FALSE(unknown_format.ok);
+    CHECK(unknown_format.code == DiffError::InvalidProjectJson);
+
+    // A part header this build's ladder does not read is refused the same
+    // way the store refuses it, with the part named.
+    MemoryFetcher part_version;
+    nlohmann::json part = nlohmann::json::parse(mainPayload());
+    part["format"] = "rf-simulator-graph";
+    part["version"] = 2;
+    part["id"] = "g-1111aaaa";
+    part_version.parts[kGraphPartPath] = part.dump(2);
+    const ExpansionResult bad_part_version = expandProjectText(splitManifest(), part_version.fn());
+    CHECK_FALSE(bad_part_version.ok);
+    CHECK(bad_part_version.code == DiffError::InvalidProjectJson);
+    CHECK(bad_part_version.detail.find(kGraphPartPath) != std::string::npos);
+
+    MemoryFetcher part_id;
+    part_id.parts[kGraphPartPath] = graphPartBytes("g-9999eeee", mainPayload());
+    const ExpansionResult bad_part_id = expandProjectText(splitManifest(), part_id.fn());
+    CHECK_FALSE(bad_part_id.ok);
+    CHECK(bad_part_id.code == DiffError::InvalidProjectJson);
+    CHECK(bad_part_id.detail.find(kGraphPartPath) != std::string::npos);
+}
+
+TEST_CASE("expandProjectText refuses part paths outside the project folder",
+          "[git_history][container]") {
+    MemoryFetcher fetcher;
+
+    const ExpansionResult traversal = expandProjectText(
+        splitManifest("5", "\"rf-simulator-project\"", "\"../outside.json\""), fetcher.fn());
+    CHECK_FALSE(traversal.ok);
+    CHECK(traversal.code == DiffError::InvalidProjectJson);
+
+    const ExpansionResult absolute = expandProjectText(
+        splitManifest("5", "\"rf-simulator-project\"", "\"/etc/passwd\""), fetcher.fn());
+    CHECK_FALSE(absolute.ok);
+    CHECK(absolute.code == DiffError::InvalidProjectJson);
+
+    const ExpansionResult document_traversal =
+        expandProjectText(preSplitManifest("\"../outside.json\""), fetcher.fn());
+    CHECK_FALSE(document_traversal.ok);
+    CHECK(document_traversal.code == DiffError::InvalidProjectJson);
+
+    // No containment refusal may reach the fetcher with an escaping path.
+    CHECK(fetcher.requested.empty());
+}
+
 TEST_CASE("expandProjectText names an unreadable part", "[git_history][container]") {
     SECTION("a part the fetcher cannot read is a missing blob") {
         MemoryFetcher fetcher; // empty map: every path misses
