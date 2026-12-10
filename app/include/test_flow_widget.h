@@ -179,9 +179,12 @@ class TestFlowWidget {
     bool removeCondition(size_t index);
 
     bool addMeasurement(int component, int port, const std::string &metric);
-    // With an optional band for a band-aware metric; both ends or neither.
+    // With an optional fixed band or a tone-centered SNR bandwidth.
     bool addMeasurement(int component, int port, const std::string &metric,
                         std::optional<double> band_start_Hz, std::optional<double> band_stop_Hz);
+    bool addMeasurement(int component, int port, const std::string &metric,
+                        std::optional<double> band_start_Hz, std::optional<double> band_stop_Hz,
+                        std::optional<double> snr_bandwidth_Hz);
     bool removeMeasurement(size_t index);
 
     // Adds or replaces the one check on a measurement. At least one limit is
@@ -273,6 +276,10 @@ class TestFlowWidget {
     const std::string &authoringMeasurementMetric() const { return m_form_meas_metric; }
     const std::string &authoringMeasurementBandStartText() const { return m_form_meas_band_start; }
     const std::string &authoringMeasurementBandStopText() const { return m_form_meas_band_stop; }
+    const std::string &authoringMeasurementSnrBandwidthText() const {
+        return m_form_meas_snr_bandwidth;
+    }
+    bool setAuthoringMeasurementSnrBandwidth(const std::string &bandwidth_text);
     const std::string &authoringCheckMinText() const { return m_form_check_min; }
     const std::string &authoringCheckMaxText() const { return m_form_check_max; }
     void setAuthoringMeasurement(int component, int port, const std::string &metric);
@@ -323,6 +330,8 @@ class TestFlowWidget {
         bool has_band = false;
         double band_start_Hz = 0.0;
         double band_stop_Hz = 0.0;
+        bool has_snr_bandwidth = false;
+        double snr_bandwidth_Hz = 0.0;
         bool component_resolved = false;
         bool port_resolved = false;
         size_t output_ports = 0;
@@ -453,6 +462,7 @@ class TestFlowWidget {
     std::string m_form_meas_metric;
     std::string m_form_meas_band_start;
     std::string m_form_meas_band_stop;
+    std::string m_form_meas_snr_bandwidth;
     std::string m_form_check_min;
     std::string m_form_check_max;
 
