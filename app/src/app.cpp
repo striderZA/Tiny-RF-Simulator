@@ -475,6 +475,10 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
         markDirty();
         noteWidgetEdit("Edit filter design");
     };
+    m_calculator_widget->onExport = [this](const PfbFilterDesign &design,
+                                           PfbCoefficientFormat format) {
+        exportPfbCoefficientsDialog(design, format);
+    };
     m_test_flow_widget =
         std::make_unique<TestFlowWidget>(m_circuit_runtime.components(), m_circuit_runtime.graph());
 
@@ -2361,6 +2365,35 @@ void RfSimulatorApp::exportFrequencyPlanDialog() {
                                                if (!result.empty())
                                                    m_frequency_plan_widget->exportCsv(result[0]);
                                            });
+}
+
+void RfSimulatorApp::exportPfbCoefficientsDialog(const PfbFilterDesign &design,
+                                                 PfbCoefficientFormat format) {
+    const PfbFilterDesign design_snapshot = design;
+    m_file_dialog_service->requestSaveFile(
+        "Export PFB Coefficients", {"Text coefficients (*.txt)", "*.txt"}, "pfb-coefficients.txt",
+        [design_snapshot, format](const std::vector<std::string> &result) {
+            if (result.empty())
+                return;
+            std::string error;
+            const std::string text = formatPfbCoefficients(design_snapshot.taps(), format, error);
+            if (!error.empty()) {
+                LOG_ERROR("PFB coefficient export failed: %s", error.c_str());
+                return;
+            }
+            std::ofstream output(result[0], std::ios::binary);
+            if (!output) {
+                LOG_ERROR("PFB coefficient export failed: could not open %s", result[0].c_str());
+                return;
+            }
+            output.write(text.data(), static_cast<std::streamsize>(text.size()));
+            output.close();
+            if (!output) {
+                LOG_ERROR("PFB coefficient export failed while writing %s", result[0].c_str());
+                return;
+            }
+            LOG_INFO("PFB coefficients exported to %s", result[0].c_str());
+        });
 }
 
 bool RfSimulatorApp::exportFilterDesignerToLibrary(const filter_synthesis::Design &design,

@@ -3,6 +3,7 @@
 #include <functional>
 #include <vector>
 
+#include "pfb_coefficient_export.h"
 #include "pfb_filter_design.h"
 
 class ComponentRegistry;
@@ -19,6 +20,7 @@ class PfbCalculatorWidget {
     PfbCalculatorWidget(const ComponentRegistry &components);
     void draw(const char *title, bool *p_open = nullptr);
     std::function<void()> onParamChange; // fired after Apply writes engine params
+    std::function<void(const PfbFilterDesign &, PfbCoefficientFormat)> onExport;
     // Rejection verdict from the last draw(): the target against the far-band floor.
     RejectionStatus verdict() const { return m_verdict; }
     // Sampling ratio of the PFB bound by the last draw(): the filter basis,
@@ -37,6 +39,7 @@ class PfbCalculatorWidget {
     int m_K = 8;
     float m_beta = 8.0f; // float for ImGui::SliderFloat
     float m_target_db = 80.0f;
+    PfbCoefficientFormat m_export_format = PfbCoefficientFormat::Float64;
     int m_target_node_id = -1; // selected graph node ID; -1 = auto
     int m_bound_pfb_id = -1;   // graph node ID the controls were pulled from
     int m_basis_ratio = 1;     // sampling ratio of the PFB bound by the last draw()

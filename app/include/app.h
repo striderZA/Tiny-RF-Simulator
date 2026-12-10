@@ -402,6 +402,7 @@ class RfSimulatorApp {
     void saveTestFlowDialog();
     // Native CSV save dialog for the Frequency Planner.
     void exportFrequencyPlanDialog();
+    void exportPfbCoefficientsDialog(const PfbFilterDesign &design, PfbCoefficientFormat format);
     // Filter Designer's project-library export: resolves rf-sim-libraries beside the open
     // project (or the working directory), writes the S2P and its filter JSON, then rescans.
     bool exportFilterDesignerToLibrary(const filter_synthesis::Design &design,
