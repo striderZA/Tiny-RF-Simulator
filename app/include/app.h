@@ -85,7 +85,7 @@ std::unique_ptr<FileDialogService> makeAppFileDialogService();
 // The running build's version, from CMakeLists.txt's project version.
 std::string appVersion();
 
-enum class PendingAction { None, New, Open, OpenRecent, Close, Exit, Tutorial };
+enum class PendingAction { None, New, Open, OpenRecent, Close, Exit, Tutorial, ReloadParts };
 
 class RfSimulatorApp {
   public:
@@ -189,6 +189,13 @@ class RfSimulatorApp {
     bool saveProject(const std::string &path);
     const std::vector<std::string> &lastSavedDataFiles() const { return m_last_saved_data_files; }
     bool loadProject(const std::string &path);
+    // Re-reads the open container's parts from disk and adopts edits made
+    // outside the app (File > Reload Parts from Disk, TRS-99 follow-up 8).
+    // Refuses with a warning when no project file is open. False leaves the
+    // save path, dirty state, and checkpoints untouched (a post-reset
+    // restore failure is the one exception and mirrors a resetting load);
+    // true mirrors loadProject()'s success follow-ups for the same path.
+    bool reloadFromDisk();
     void newProject();
     // Switches to graph record |target| (see ProjectSerializer::switchGraph).
     // False, with the live circuit untouched, when the serializer refused the
@@ -414,6 +421,13 @@ class RfSimulatorApp {
     void restoreViewportPan();
     // "" only when no key applies (no project path yet).
     std::string currentViewportPanKey() const;
+
+    // The side effects of a load (or reload) attempt whose restoration
+    // already destroyed the live project: cleared save target, modified
+    // state, cleared history, re-rooted extensions, panel reload, and the
+    // agent's checkpoint/epoch notice. Shared by loadProject() and
+    // reloadFromDisk(); the caller has already run syncComponentViews().
+    void afterFailedLoadReset();
 
     // Node Editor graph-management bar state (TRS-2 step 3).
     std::array<char, 128> m_graph_name_buf{};

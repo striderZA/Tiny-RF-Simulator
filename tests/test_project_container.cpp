@@ -114,6 +114,13 @@ bool hasErrorLog(const std::string &needle) {
     return false;
 }
 
+bool hasWarnLog(const std::string &needle) {
+    for (const LogEntry &entry : LoggerCore::instance().entries())
+        if (entry.level == Level::Warn && entry.message.find(needle) != std::string::npos)
+            return true;
+    return false;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -727,6 +734,394 @@ void mergeSectionIntoDocument(const fs::path &target, const std::string &key) {
 }
 
 } // namespace
+
+// ---------------------------------------------------------------------------
+// A save detects a part edited behind the app's back: the sha256 the store
+// recorded at load (and updated by each of its own writes) no longer matches
+// the file, so the save warns — naming the part and the Reload Parts from
+// Disk affordance — and overwrites with the open project's version (the
+// default policy, TRS-99 follow-up 8). A plain re-save, a Save As to a fresh
+// folder, and a failed save's own part writes never warn.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "container: a save warns when a part was edited outside the app",
+                 "[container][project]") {
+    TempTree_test_project_container tree("external_edit");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    app.testReceiverRequirements() = containerTestRequirements();
+    app.testMakeDirty();
+    REQUIRE(app.saveProject(target.string()));
+    const auto manifest = readJson(target);
+    const std::string graph_id = manifest["graphs"][0]["id"].get<std::string>();
+    const fs::path graph_part = parts / "graphs" / (graph_id + ".json");
+    const std::string graph_bytes = readText(graph_part);
+    const std::string section_bytes = readText(parts / "receiver_requirements.json");
+    const int components = app.componentCount();
+
+    SECTION("edited graph and section parts are both warned and overwritten") {
+        writeText(graph_part, graph_bytes + "\n");
+        writeText(parts / "receiver_requirements.json", section_bytes + "\n");
+        LoggerCore::instance().clear();
+        REQUIRE(app.saveProject(target.string()));
+        // Overwrite is the default policy: both files hold the app's bytes.
+        CHECK(readText(graph_part) == graph_bytes);
+        CHECK(readText(parts / "receiver_requirements.json") == section_bytes);
+        CHECK(hasWarnLog("part 'graph:" + graph_id + "'"));
+        CHECK(hasWarnLog("part 'receiver_requirements'"));
+        CHECK(hasWarnLog("was edited outside the app"));
+        CHECK(hasWarnLog("Reload Parts from Disk"));
+        RfSimulatorApp loaded;
+        REQUIRE(loaded.loadProject(target.string()));
+        CHECK(loaded.componentCount() == components);
+    }
+
+    SECTION("a plain re-save does not warn") {
+        LoggerCore::instance().clear();
+        REQUIRE(app.saveProject(target.string()));
+        CHECK_FALSE(hasWarnLog("edited outside"));
+    }
+
+    SECTION("Save As to a fresh folder does not warn") {
+        const auto other = tree.file("q.rfsim");
+        LoggerCore::instance().clear();
+        REQUIRE(app.saveProject(other.string()));
+        CHECK_FALSE(hasWarnLog("edited outside"));
+    }
+
+    SECTION("a part deleted on disk is recreated with a warning") {
+        std::error_code ec;
+        fs::remove(parts / "document.json", ec);
+        REQUIRE_FALSE(fs::exists(parts / "document.json", ec));
+        LoggerCore::instance().clear();
+        REQUIRE(app.saveProject(target.string()));
+        REQUIRE(fs::is_regular_file(parts / "document.json", ec));
+        CHECK(hasWarnLog("part 'document'"));
+        CHECK(hasWarnLog("is missing on disk"));
+        RfSimulatorApp loaded;
+        REQUIRE(loaded.loadProject(target.string()));
+        CHECK(loaded.componentCount() == components);
+    }
+
+    SECTION("a failed save does not make the next save claim an external edit") {
+        // The requirements edit rewrites the section part before the graph
+        // write is attempted and fails: recorded shas updated only at
+        // overall success would leave the section's entry stale, so the
+        // retry would claim an external edit that never happened.
+        REQUIRE(app.testCreateComponent("amplifier", 10002) != nullptr);
+        std::string error;
+        REQUIRE(addReceiverRequirementsMode(app.testReceiverRequirements(), "XG", error));
+        app.testMakeDirty();
+        ProjectSerializer::testHooks().failContainerWrite = [](const std::string &id) {
+            return id.rfind("graph:", 0) == 0;
+        };
+        REQUIRE_FALSE(app.saveProject(target.string()));
+        ProjectSerializer::testHooks() = {};
+        LoggerCore::instance().clear();
+        REQUIRE(app.saveProject(target.string()));
+        CHECK_FALSE(hasWarnLog("edited outside"));
+        RfSimulatorApp loaded;
+        REQUIRE(loaded.loadProject(target.string()));
+        CHECK(loaded.componentCount() == components + 1);
+    }
+
+    SECTION("a retry after a failed save that created a part does not warn it vanished") {
+        // failRename fails the save after the new graph part was written;
+        // fail_save() then deletes that created file, so the retry must not
+        // claim an external actor removed it.
+        REQUIRE(app.testProjectSerializer().addGraph("Spare"));
+        ProjectSerializer::testHooks().failRename = [] { return true; };
+        REQUIRE_FALSE(app.saveProject(target.string()));
+        ProjectSerializer::testHooks() = {};
+        LoggerCore::instance().clear();
+        REQUIRE(app.saveProject(target.string()));
+        CHECK_FALSE(hasWarnLog("is missing on disk"));
+        CHECK_FALSE(hasWarnLog("edited outside"));
+        RfSimulatorApp loaded;
+        REQUIRE(loaded.loadProject(target.string()));
+        CHECK(loaded.testProjectSerializer().graphCollection().graphs.size() == 2);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Reload (TRS-99 follow-up 8): readForReload re-reads the container's parts
+// and ADOPTS bytes that no longer match the manifest digest — that mismatch
+// is the external edit being reloaded — while a part that is missing, torn,
+// or holds a payload validateRecordForSwitch refuses leaves the live project
+// untouched with no reset (unlike project_load, which fails closed).
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "reload adopts parts edited outside the app and refuses bad ones",
+                 "[container][project]") {
+    TempTree_test_project_container tree("reload");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    REQUIRE(app.testCreateComponent("amplifier", 10002) != nullptr);
+    REQUIRE(app.testProjectSerializer().addGraph("Spare") == true);
+    REQUIRE(app.saveProject(target.string()));
+    ProjectSerializer &serializer = app.testProjectSerializer();
+    const auto manifest = readJson(target);
+    const std::string active_id = manifest["active_graph"].get<std::string>();
+    const std::string spare_id = manifest["graphs"][1]["id"].get<std::string>();
+    const auto part_file = [&](const std::string &id) { return parts / "graphs" / (id + ".json"); };
+    const int components = app.componentCount();
+
+    const auto amplifier_gain = [&]() {
+        const auto amplifiers = app.testComponents().byType<AmplifierEngine>();
+        REQUIRE_FALSE(amplifiers.empty());
+        return amplifiers.front()->serialize().at("gain_dB").get<double>();
+    };
+    const double original_gain = amplifier_gain();
+
+    SECTION("an edited graph part is adopted") {
+        auto part = readJson(part_file(active_id));
+        part["components"][1]["params"]["gain_dB"] = 42.5;
+        writeJson(part_file(active_id), part);
+        REQUIRE(serializer.reload(target.string()));
+        CHECK(amplifier_gain() == 42.5);
+        CHECK(app.componentCount() == components);
+    }
+
+    SECTION("a payload that fails validateRecordForSwitch refuses the reload and keeps the live "
+            "circuit") {
+        auto part = readJson(part_file(active_id));
+        part["graph_state"]["next_component_id"] = -1;
+        writeJson(part_file(active_id), part);
+        LoggerCore::instance().clear();
+        REQUIRE_FALSE(serializer.reload(target.string()));
+        CHECK_FALSE(serializer.lastLoadReset());
+        CHECK(app.componentCount() == components);
+        CHECK(amplifier_gain() == original_gain);
+        CHECK(hasErrorLog("part 'graph:" + active_id + "'"));
+        CHECK(hasErrorLog("next_component_id"));
+        // The corrupt file is still on disk: project_load must fail closed
+        // on it (acceptance 1), naming the same part.
+        RfSimulatorApp loaded;
+        REQUIRE_FALSE(loaded.loadProject(target.string()));
+        CHECK(loaded.componentCount() == 0);
+        CHECK(hasErrorLog("part 'graph:" + active_id + "'"));
+    }
+
+    SECTION("a bad inactive record refuses the reload too") {
+        auto part = readJson(part_file(spare_id));
+        part["graph_state"]["next_component_id"] = -1;
+        writeJson(part_file(spare_id), part);
+        LoggerCore::instance().clear();
+        REQUIRE_FALSE(serializer.reload(target.string()));
+        CHECK_FALSE(serializer.lastLoadReset());
+        CHECK(app.componentCount() == components);
+        CHECK(amplifier_gain() == original_gain);
+        CHECK(hasErrorLog("part 'graph:" + spare_id + "'"));
+    }
+
+    SECTION("a missing declared part refuses the reload without a reset") {
+        std::error_code ec;
+        fs::remove(parts / "document.json", ec);
+        REQUIRE_FALSE(fs::exists(parts / "document.json", ec));
+        REQUIRE_FALSE(serializer.reload(target.string()));
+        CHECK_FALSE(serializer.lastLoadReset());
+        CHECK(app.componentCount() == components);
+        CHECK(amplifier_gain() == original_gain);
+        CHECK(hasErrorLog("part 'document'"));
+    }
+
+    SECTION("a wrong-shaped window_state refuses the reload without a reset") {
+        // window_state rides document.json. fromJson's issue #113 shape gate
+        // resets the live project when it is present, non-null, and not an
+        // object — validateReloadRoot must refuse it before fromJson runs.
+        auto document = readJson(parts / "document.json");
+        REQUIRE(document.contains("window_state"));
+        document["window_state"] = 5;
+        writeJson(parts / "document.json", document);
+        LoggerCore::instance().clear();
+        REQUIRE_FALSE(serializer.reload(target.string()));
+        CHECK_FALSE(serializer.lastLoadReset());
+        CHECK(app.componentCount() == components);
+        CHECK(amplifier_gain() == original_gain);
+        CHECK(hasErrorLog("window_state"));
+    }
+
+    SECTION("a clean re-read is a no-op adoption") {
+        REQUIRE(serializer.reload(target.string()));
+        CHECK(app.componentCount() == components);
+        CHECK(amplifier_gain() == original_gain);
+    }
+
+    SECTION("reload resolves data-file paths like a load") {
+        const fs::path s2p = tree.file("model.s2p");
+        writeText(s2p, "# GHZ S MA R 50\n"
+                       "1.0 0.5 -10 0.1 5 0.05 2 0.05 -15\n"
+                       "2.0 0.4 -20 0.1 10 0.04 3 0.04 -25\n");
+        auto *amplifier = app.testComponents().byType<AmplifierEngine>().front();
+        amplifier->deserialize({{"sparam_mode", true}, {"sparam_filepath", s2p.string()}});
+        app.testMakeDirty();
+        REQUIRE(app.saveProject(target.string()));
+        const std::string before = app.testComponents()
+                                       .byType<AmplifierEngine>()
+                                       .front()
+                                       ->serialize()
+                                       .at("sparam_filepath")
+                                       .get<std::string>();
+        REQUIRE(before == fs::weakly_canonical(s2p).string());
+        // An adopted edit (the bytes differ from the manifest digest) must
+        // still resolve relative paths: reload applies with the project dir.
+        std::ofstream out(part_file(active_id), std::ios::app);
+        out << "\n";
+        out.close();
+        REQUIRE(serializer.reload(target.string()));
+        CHECK(app.testComponents()
+                  .byType<AmplifierEngine>()
+                  .front()
+                  ->serialize()
+                  .at("sparam_filepath")
+                  .get<std::string>() == before);
+    }
+
+    SECTION("a legacy single-file project reloads too") {
+        const fs::path legacy = tree.file("legacy.rfsim");
+        {
+            RfSimulatorApp seed;
+            seed.newProject();
+            REQUIRE(seed.testCreateComponent("generator", 10001) != nullptr);
+            REQUIRE(seed.testCreateComponent("amplifier", 10002) != nullptr);
+            // A second record makes toJson() write the v2 graphs shape, which
+            // the mutation below targets.
+            REQUIRE(seed.testProjectSerializer().addGraph("Extra"));
+            writeText(legacy, seed.testProjectSerializer().toJson({tree.dir, true}).dump(2));
+        }
+        RfSimulatorApp legacy_app;
+        REQUIRE(legacy_app.loadProject(legacy.string()));
+        auto root = readJson(legacy);
+        REQUIRE(root.contains("graphs"));
+        root["graphs"][0]["state"]["components"][1]["params"]["gain_dB"] = 77.5;
+        writeJson(legacy, root);
+        REQUIRE(legacy_app.testProjectSerializer().reload(legacy.string()));
+        CHECK(legacy_app.testComponents()
+                  .byType<AmplifierEngine>()
+                  .front()
+                  ->serialize()
+                  .at("gain_dB")
+                  .get<double>() == 77.5);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The File > Reload Parts from Disk affordance (TRS-99 follow-up 8): the
+// app wrapper adopts an external edit on the open project, keeps the save
+// target and the clean state, clears agent checkpoints like any circuit
+// replacement, and refuses an untitled project with a warning.
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_project_container,
+                 "reloadFromDisk adopts the edit, keeps the target, and resets nothing",
+                 "[container][project]") {
+    TempTree_test_project_container tree("reload_app");
+    const auto target = tree.file("p.rfsim");
+    const auto parts = tree.file("p.rfsim.parts");
+
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.testCreateComponent("generator", 10001) != nullptr);
+    REQUIRE(app.testCreateComponent("amplifier", 10002) != nullptr);
+    REQUIRE(app.saveProject(target.string()));
+    const auto manifest = readJson(target);
+    const std::string active_id = manifest["active_graph"].get<std::string>();
+    const fs::path graph_part = parts / "graphs" / (active_id + ".json");
+    const int components = app.componentCount();
+
+    const auto amplifier_gain = [&]() {
+        const auto amplifiers = app.testComponents().byType<AmplifierEngine>();
+        REQUIRE_FALSE(amplifiers.empty());
+        return amplifiers.front()->serialize().at("gain_dB").get<double>();
+    };
+    const double original_gain = amplifier_gain();
+
+    const auto seedCheckpoint = [&]() {
+        AgentCall call;
+        call.tool = "circuit_edit";
+        call.client = "test";
+        app.testAgentHost().beginCheckpoint(call);
+        app.testAgentHost().commitCheckpoint("seeded");
+        REQUIRE_FALSE(app.testAgentHost().checkpoints().empty());
+    };
+
+    SECTION("an external edit is adopted and the project stays clean on its path") {
+        auto part = readJson(graph_part);
+        part["components"][1]["params"]["gain_dB"] = 42.5;
+        writeJson(graph_part, part);
+        REQUIRE(app.reloadFromDisk());
+        CHECK(amplifier_gain() == 42.5);
+        CHECK(app.componentCount() == components);
+        CHECK(app.m_current_project_path == target.string());
+        CHECK_FALSE(app.isDirty());
+    }
+
+    SECTION("an adopted edit leaves the file openable in a fresh app") {
+        // The adoption must reach the manifest too: a clean project whose
+        // manifest still declares the pre-edit digests fails closed on its
+        // own next open and clears the circuit.
+        auto part = readJson(graph_part);
+        part["components"][1]["params"]["gain_dB"] = 42.5;
+        writeJson(graph_part, part);
+        REQUIRE(app.reloadFromDisk());
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(target.string()));
+        CHECK(reopened.componentCount() == components);
+        const auto amplifiers = reopened.testComponents().byType<AmplifierEngine>();
+        REQUIRE_FALSE(amplifiers.empty());
+        CHECK(amplifiers.front()->serialize().at("gain_dB").get<double>() == 42.5);
+    }
+
+    SECTION("a failed persist leaves the project dirty so the adoption can be saved") {
+        auto part = readJson(graph_part);
+        part["components"][1]["params"]["gain_dB"] = 42.5;
+        writeJson(graph_part, part);
+        ProjectSerializer::testHooks().failRename = [] { return true; };
+        REQUIRE(app.reloadFromDisk()); // the adoption itself succeeded
+        CHECK(app.isDirty());          // ...but the manifest did not catch up
+        CHECK(app.m_current_project_path == target.string());
+        ProjectSerializer::testHooks() = {};
+        REQUIRE(app.saveProject(target.string()));
+        CHECK_FALSE(app.isDirty());
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(target.string()));
+    }
+
+    SECTION("agent checkpoints are cleared like a load") {
+        seedCheckpoint();
+        REQUIRE(app.reloadFromDisk());
+        CHECK(app.testAgentHost().checkpoints().empty());
+        CHECK(app.m_current_project_path == target.string());
+        CHECK_FALSE(app.isDirty());
+    }
+
+    SECTION("a bad external edit keeps the save path, dirty state, and checkpoints") {
+        seedCheckpoint();
+        auto part = readJson(graph_part);
+        part["graph_state"]["next_component_id"] = -1;
+        writeJson(graph_part, part);
+        REQUIRE_FALSE(app.reloadFromDisk());
+        CHECK(app.m_current_project_path == target.string());
+        CHECK_FALSE(app.isDirty());
+        CHECK(app.componentCount() == components);
+        CHECK(amplifier_gain() == original_gain);
+        CHECK_FALSE(app.testAgentHost().checkpoints().empty());
+    }
+
+    SECTION("an untitled project refuses to reload") {
+        app.newProject();
+        LoggerCore::instance().clear();
+        REQUIRE_FALSE(app.reloadFromDisk());
+        CHECK(hasWarnLog("Reload Parts from Disk needs an open project file"));
+    }
+}
 
 TEST_CASE_METHOD(ImGuiFixture_test_project_container,
                  "section parts reassemble into the document and fail closed",

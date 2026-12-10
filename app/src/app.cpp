@@ -1956,36 +1956,8 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
     // load replaced the components, and an intact failure leaves them as-is.
     syncComponentViews();
     if (!loaded) {
-        if (m_serializer->lastLoadReset()) {
-            m_power_meter_widget->clearSource();
-            // The failed load already destroyed the live project, so the
-            // previous file must never remain the next Ctrl+S save target —
-            // after a failure the empty project is unsaved, not "old.rfsim"
-            // (issue #113). A failure that left state intact keeps the path.
-            m_current_project_path.clear();
-            // The destroyed project's viewport keying goes with it; the
-            // outgoing pan was already saved at the top of this call.
-            m_viewport_project_path.clear();
-            m_git_history_widget->setProjectPath({});
-            m_editor_commands.markModified();
-            m_editor_commands.clearHistory();
-            // Extension discovery is rooted at the project directory, so it
-            // must be re-derived once the path is gone: otherwise the
-            // destroyed project's project-local tools and data packs stay
-            // active under the now-untitled project. Clear-then-refresh is the
-            // same order as newProject(), so the rescan re-roots at the CWD.
-            refreshExtensions();
-            // The failed load already destroyed the live circuit, so this is a
-            // reload like any other: the panel's latch, its notice, and its
-            // stale result all describe a circuit that no longer exists. A
-            // failure that leaves the circuit intact (handled below) is not a
-            // reload and must not touch them. The retained flow selection is
-            // revalidated against the emptied circuit by the panel itself.
-            m_test_flow_widget->resetAfterCircuitReload();
-
-            m_agent_host->clearCheckpoints();
-            m_agent_api->noteProjectReplaced(AgentReplacementCause::OpenedProject);
-        }
+        if (m_serializer->lastLoadReset())
+            afterFailedLoadReset();
         return false;
     }
     m_power_meter_widget->clearSource();
@@ -2016,6 +1988,101 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
 
     m_agent_host->clearCheckpoints();
     m_agent_api->noteProjectReplaced(AgentReplacementCause::OpenedProject);
+    return true;
+}
+
+// The resetting-failure side effects, shared by loadProject() and
+// reloadFromDisk(): the failed attempt's restoration already destroyed the
+// live project (issue #113), so the previous file must never remain the
+// next Ctrl+S save target, the history and checkpoints that described the
+// destroyed circuit go with it, and extension discovery re-roots at the CWD.
+// The caller has already run syncComponentViews().
+void RfSimulatorApp::afterFailedLoadReset() {
+    m_power_meter_widget->clearSource();
+    m_current_project_path.clear();
+    // The destroyed project's viewport keying goes with it; the outgoing pan
+    // was already saved at the top of the load/reload attempt.
+    m_viewport_project_path.clear();
+    m_git_history_widget->setProjectPath({});
+    m_editor_commands.markModified();
+    m_editor_commands.clearHistory();
+    // Extension discovery is rooted at the project directory, so it must be
+    // re-derived once the path is gone: otherwise the destroyed project's
+    // project-local tools and data packs stay active under the now-untitled
+    // project. Clear-then-refresh is the same order as newProject(), so the
+    // rescan re-roots at the CWD.
+    refreshExtensions();
+    // The failed attempt already destroyed the live circuit, so this is a
+    // reload like any other: the panel's latch, its notice, and its stale
+    // result all describe a circuit that no longer exists. A failure that
+    // leaves the circuit intact must not touch them. The retained flow
+    // selection is revalidated against the emptied circuit by the panel itself.
+    m_test_flow_widget->resetAfterCircuitReload();
+
+    m_agent_host->clearCheckpoints();
+    m_agent_api->noteProjectReplaced(AgentReplacementCause::OpenedProject);
+}
+
+// File > Reload Parts from Disk (TRS-99 follow-up 8): re-read the open
+// container's parts and adopt edits made outside the app. A refused read or
+// a payload that fails validation leaves everything untouched — unlike a
+// load, a reload never runs the resetting fail-closed contract — and a
+// success mirrors loadProject()'s follow-ups for the same path, because the
+// adopted document replaced the live circuit exactly as a load would. An
+// adoption is then persisted through saveProject(): the manifest still
+// declares the pre-edit digests, and a clean project whose manifest never
+// catches up fails closed on its own next open.
+bool RfSimulatorApp::reloadFromDisk() {
+    if (m_current_project_path.empty()) {
+        LOG_WARN("Reload Parts from Disk needs an open project file");
+        return false;
+    }
+    // The outgoing project's viewport goes under its own key before the
+    // collection is replaced, exactly as loadProject() does.
+    saveViewportPan();
+    m_viewport_project_path = m_current_project_path;
+    const bool reloaded = m_serializer->reload(m_current_project_path);
+    syncComponentViews();
+    if (!reloaded) {
+        if (m_serializer->lastLoadReset())
+            afterFailedLoadReset();
+        return false;
+    }
+    m_power_meter_widget->clearSource();
+    // The loaded collection's active graph now owns the key; a project or
+    // graph with no stored entry keeps the live pan untouched.
+    restoreViewportPan();
+    noteRecentProject(m_current_project_path);
+    refreshExtensions();
+    m_git_history_widget->setProjectPath(m_current_project_path);
+    // Undo history must not carry records across the replaced engines (same
+    // rule as a load or a graph switch); clearHistory() recaptures the
+    // baseline only, so the dirty state below is decided by the persist.
+    m_editor_commands.clearHistory();
+    m_test_flow_widget->resetAfterCircuitReload();
+
+    // The container's flow selection replaces the panel's after the reload
+    // cleared the latch, exactly as loadProject() restores it. It runs
+    // before the persist so a saveProject() here pushes this selection.
+    if (const auto &flow_ref = m_serializer->flowReference())
+        m_test_flow_widget->loadFlow(flow_ref->path);
+
+    m_agent_host->clearCheckpoints();
+    m_agent_api->noteProjectReplaced(AgentReplacementCause::OpenedProject);
+
+    if (m_serializer->reloadAdoptedParts()) {
+        // Persist the adoption: the manifest still declares the pre-edit
+        // digests, so an unpersisted adoption would fail closed on the
+        // project's own next open and clear this save path behind it.
+        // saveProject() marks clean on success; on failure (issue #77) the
+        // explicit markModified() keeps the project dirty so the user is
+        // prompted and Ctrl+S retries the persist.
+        if (!saveProject(m_current_project_path))
+            m_editor_commands.markModified();
+    } else {
+        // Nothing adopted: the document matches the file byte for byte.
+        m_editor_commands.markClean();
+    }
     return true;
 }
 
@@ -2247,6 +2314,9 @@ void RfSimulatorApp::finishPendingActionAfterSave() {
         break;
     case PendingAction::Tutorial:
         startTutorial();
+        break;
+    case PendingAction::ReloadParts:
+        reloadFromDisk();
         break;
     default:
         break;
@@ -3045,6 +3115,19 @@ void RfSimulatorApp::draw_ui() {
             }
             if (ImGui::MenuItem("Save As...", kShortcutSaveAs.display))
                 saveFileDialog();
+            // Reload Parts from Disk (TRS-99 follow-up 8): adopt edits made
+            // to the open project's part files outside the app. The same
+            // unsaved-changes guard as New/Open: Discard adopts the file
+            // over the open edits, Save writes them first (the overwrite
+            // default), Cancel keeps working.
+            if (ImGui::MenuItem("Reload Parts from Disk", nullptr, false,
+                                !m_current_project_path.empty())) {
+                if (isDirty()) {
+                    m_pending_action = PendingAction::ReloadParts;
+                    m_show_unsaved_dialog = true;
+                } else
+                    reloadFromDisk();
+            }
             ImGui::Separator();
             if (ImGui::MenuItem("Export Design Report..."))
                 exportDesignReportDialog();
@@ -3504,6 +3587,9 @@ void RfSimulatorApp::draw_ui() {
                 break;
             case PendingAction::Tutorial:
                 startTutorial();
+                break;
+            case PendingAction::ReloadParts:
+                reloadFromDisk();
                 break;
             default:
                 break;

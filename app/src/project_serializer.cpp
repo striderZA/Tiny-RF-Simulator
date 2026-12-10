@@ -1237,6 +1237,35 @@ bool ProjectSerializer::load(const std::string &path) {
     return restored;
 }
 
+bool ProjectSerializer::reload(const std::string &path) {
+    m_document.beginLoadAttempt();
+    // S1, as in load(): the project file's directory is the containment
+    // root, so an adopted part's relative data-file paths resolve there.
+    const fs::path project_dir = fs::absolute(fs::path(path)).parent_path();
+    std::optional<nlohmann::json> root = m_store->readForReload(path);
+    if (!root) {
+        // A reload never resets (TRS-99 follow-up 8): a missing, torn, or
+        // corrupt part, a refused format/version gate, or an unreadable
+        // file leaves the live project and its save target untouched. The
+        // read logged the offending part.
+        m_store->finishLoad(StoreLoadOutcome::Rejected);
+        return false;
+    }
+    if (!m_document.validateReloadRoot(*root, path)) {
+        // The pre-validation gate refused a payload (the read's log named
+        // the part): nothing was restored, nothing is reset.
+        m_store->finishLoad(StoreLoadOutcome::Rejected);
+        return false;
+    }
+    const bool restored = m_document.fromJson(std::move(*root), {project_dir, true}, path);
+    // The adopted digests commit on Restored, so the next save does not
+    // warn about content this reload deliberately took from disk.
+    m_store->finishLoad(restored                     ? StoreLoadOutcome::Restored
+                        : m_document.lastLoadReset() ? StoreLoadOutcome::Reset
+                                                     : StoreLoadOutcome::Rejected);
+    return restored;
+}
+
 bool ProjectDocument::validateGraphPayload(const nlohmann::json &payload, const std::string &path) {
     // Validate optional graph-section shapes before resetting any state: a
     // wrong-shaped section (e.g. "components": 5) must fail the load cleanly
@@ -1259,6 +1288,65 @@ bool ProjectDocument::validateGraphPayload(const nlohmann::json &payload, const 
     return require_array("components") && require_array("links") && require_array("probe_pins") &&
            require_array("groups") && require_object("network_analyzer") &&
            require_object("graph_state");
+}
+
+bool ProjectDocument::windowStateShapeOk(const nlohmann::json &root, const std::string &label) {
+    if (!root.contains("window_state") || root["window_state"].is_null())
+        return true;
+    const auto &ws = root["window_state"];
+    for (const auto &flag : windowFlags()) {
+        const char *key = flag.first;
+        if (ws.contains(key) && !ws[key].is_boolean()) {
+            LOG_ERROR("Invalid project file %s: 'window_state.%s' must be a boolean", label.c_str(),
+                      key);
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ProjectDocument::validateReloadRoot(const nlohmann::json &root, const std::string &label) {
+    // The reload gate runs entirely before fromJson() and covers every path
+    // fromJson() could reset on: the root-object gate, both window_state
+    // gates (object shape, then the field-level booleans), then
+    // validateRecordForSwitch() over every graph record (the v1 root itself
+    // for a single-file document) — so a bad external edit refuses with the
+    // live project intact (TRS-99 follow-up 8). A root shape fromJson()
+    // rejects with a pre-reset throw (a non-array graphs key, a bad
+    // active_graph index) is deliberately left to that throw: it keeps the
+    // live project too, and duplicating it here would drift from the loader.
+    if (!root.is_object()) {
+        LOG_ERROR("Reload of %s: root is not a JSON object", label.c_str());
+        return false;
+    }
+    // fromJson's issue #113 shape gate resets the live project when
+    // window_state is present, non-null, and not an object — refuse it here
+    // so a reload can never reach that reset (reload always validates as a
+    // file load, window_state = true).
+    if (root.contains("window_state") && !root["window_state"].is_null() &&
+        !root["window_state"].is_object()) {
+        LOG_ERROR("Invalid project file %s: 'window_state' must be an object", label.c_str());
+        return false;
+    }
+    if (!windowStateShapeOk(root, label))
+        return false;
+    if (root.contains("graphs")) {
+        if (!root["graphs"].is_array())
+            return true; // fromJson's pre-reset throw owns it
+        for (size_t i = 0; i < root["graphs"].size(); ++i) {
+            const auto &entry = root["graphs"][i];
+            if (!entry.is_object() || !entry.contains("state") || !entry["state"].is_object())
+                continue; // null/absent state restores as empty; bad shapes throw pre-reset
+            std::string id = "?";
+            if (entry.contains("id") && entry["id"].is_string())
+                id = entry["id"].get<std::string>();
+            if (!validateRecordForSwitch(entry["state"], label + " (part 'graph:" + id + "')"))
+                return false;
+        }
+        return true;
+    }
+    // v1: the root itself is the graph payload.
+    return validateRecordForSwitch(root, label);
 }
 
 bool ProjectDocument::fromJson(nlohmann::json root, const ProjectJsonOptions &options,
@@ -1350,18 +1438,7 @@ bool ProjectDocument::fromJson(nlohmann::json root, const ProjectJsonOptions &op
         const auto window_state_ok = [&]() -> bool {
             if (!options.window_state)
                 return true;
-            if (!root.contains("window_state") || root["window_state"].is_null())
-                return true;
-            const auto &ws = root["window_state"];
-            for (const auto &flag : windowFlags()) {
-                const char *key = flag.first;
-                if (ws.contains(key) && !ws[key].is_boolean()) {
-                    LOG_ERROR("Invalid project file %s: 'window_state.%s' must be a boolean",
-                              path.c_str(), key);
-                    return false;
-                }
-            }
-            return true;
+            return windowStateShapeOk(root, path);
         };
         if (!window_state_ok() || !validateRecordForSwitch(graph_payload, path)) {
             // Leave m_last_load_reset false: the live project and its current
@@ -2193,21 +2270,32 @@ std::optional<nlohmann::json> parseProjectJsonText(const std::string &source,
 // sha256 mismatch against |expected_sha|, a parse failure, and non-object
 // content all log with |label| named ("part 'graph:g-…'", ...) and return
 // nullopt so the caller fails closed. Header checks stay with the caller:
-// graph parts are flat, section parts are envelopes.
-std::optional<nlohmann::json> readDeclaredPartObject(const fs::path &part_path,
-                                                     const std::string &label,
-                                                     const std::string &container_path,
-                                                     const std::string &expected_sha) {
+// graph parts are flat, section parts are envelopes. With
+// |adopt_externally_edited| a digest mismatch is the external edit being
+// reloaded (TRS-99 follow-up 8): it logs an adoption INFO instead of a
+// refusal, and the file's actual digest is written to |actual_sha| so the
+// caller stages it as the recorded one. |actual_sha| is set (to the
+// verified digest) on every path that returns an object.
+std::optional<nlohmann::json>
+readDeclaredPartObject(const fs::path &part_path, const std::string &label,
+                       const std::string &container_path, const std::string &expected_sha,
+                       bool adopt_externally_edited, std::string *actual_sha = nullptr) {
     const auto text = readProjectFileText(part_path, label);
     if (!text)
         return std::nullopt; // the open/cap failure above already names the part
     const std::string digest = simulator::sha256::hex(*text);
     if (digest != expected_sha) {
-        LOG_ERROR("sha256 mismatch for %s of %s: manifest declares %s, file is %s "
-                  "(interrupted or externally edited)",
-                  label.c_str(), container_path.c_str(), expected_sha.c_str(), digest.c_str());
-        return std::nullopt;
+        if (!adopt_externally_edited) {
+            LOG_ERROR("sha256 mismatch for %s of %s: manifest declares %s, file is %s "
+                      "(interrupted or externally edited)",
+                      label.c_str(), container_path.c_str(), expected_sha.c_str(), digest.c_str());
+            return std::nullopt;
+        }
+        LOG_INFO("Adopting externally edited %s of %s: manifest sha256 %s, file is %s",
+                 label.c_str(), container_path.c_str(), expected_sha.c_str(), digest.c_str());
     }
+    if (actual_sha)
+        *actual_sha = digest;
     auto parsed = parseProjectJsonText(*text, label);
     if (!parsed)
         return std::nullopt; // the parse failure above already names the part
@@ -2445,6 +2533,7 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         std::string id;
         std::string name;
         std::string bytes;
+        std::string sha;
     };
     std::vector<GraphPart> graph_parts;
     nlohmann::json manifest_graphs = nlohmann::json::array();
@@ -2527,11 +2616,12 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             graph_part.id = records[i].first;
             graph_part.name = names[i];
             graph_part.bytes = part.dump(2);
+            graph_part.sha = simulator::sha256::hex(graph_part.bytes);
             manifest_graphs.push_back({{"id", graph_part.id},
                                        {"name", graph_part.name},
                                        {"file", target.filename().string() + kPartsSuffix + "/" +
                                                     kGraphsDirName + "/" + graph_part.id + ".json"},
-                                       {"sha256", simulator::sha256::hex(graph_part.bytes)}});
+                                       {"sha256", graph_part.sha}});
             graph_parts.push_back(std::move(graph_part));
         }
     }
@@ -2546,6 +2636,7 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     struct SectionPart {
         std::string key;
         std::string bytes;
+        std::string sha;
     };
     std::vector<SectionPart> section_parts;
     for (const auto &spec : kSectionParts) {
@@ -2556,7 +2647,11 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
                                    {"id", spec.key},
                                    {"payload", root[spec.key]}};
         root.erase(spec.key);
-        section_parts.push_back({spec.key, envelope.dump(2)});
+        SectionPart section_part;
+        section_part.key = spec.key;
+        section_part.bytes = envelope.dump(2);
+        section_part.sha = simulator::sha256::hex(section_part.bytes);
+        section_parts.push_back(std::move(section_part));
     }
 
     std::string document_bytes;
@@ -2566,6 +2661,7 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         LOG_ERROR("Could not serialize project %s: %s", path.c_str(), e.what());
         return false;
     }
+    const std::string document_sha = simulator::sha256::hex(document_bytes);
 
     // Test-flow references (TRS-99 follow-up 7): the selection travels in
     // the manifest as flows[] — a reference, never a part, so the flow file
@@ -2637,11 +2733,11 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         manifest["name"] = target.stem().string();
         manifest["document"] = {
             {"file", target.filename().string() + kPartsSuffix + "/" + kDocumentFileName},
-            {"sha256", simulator::sha256::hex(document_bytes)}};
+            {"sha256", document_sha}};
         for (const SectionPart &part : section_parts) {
             manifest[part.key] = {
                 {"file", target.filename().string() + kPartsSuffix + "/" + part.key + ".json"},
-                {"sha256", simulator::sha256::hex(part.bytes)}};
+                {"sha256", part.sha}};
             declared_sections.insert(part.key);
         }
         if (split_graphs) {
@@ -2670,6 +2766,57 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     } catch (const std::exception &e) {
         LOG_ERROR("Could not serialize project %s: %s", path.c_str(), e.what());
         return false;
+    }
+
+    // TRS-99 follow-up 8: a declared part whose bytes on disk no longer match
+    // the digest this store recorded at load or at its own last save was
+    // edited outside the app. Default policy: warn, then overwrite — the
+    // byte-skip below rewrites any part that differs from what this save
+    // writes, and File > Reload Parts from Disk adopts the edit instead. A
+    // part with no recorded digest (added since load, or a first container
+    // save) has no baseline to compare. Detection runs before anything is
+    // written, and only against a sidecar that already exists: a fresh
+    // target has none of our parts to have been edited.
+    if (parts_exist && !m_recorded_shas.empty()) {
+        struct DeclaredPartFile {
+            std::string id;
+            std::string label;
+            fs::path file;
+            const std::string *bytes;
+        };
+        std::vector<DeclaredPartFile> declared_files;
+        declared_files.push_back({kDocumentPartId, std::string("part '") + kDocumentPartId + "'",
+                                  parts_dir / kDocumentFileName, &document_bytes});
+        for (const SectionPart &part : section_parts)
+            declared_files.push_back({part.key, std::string("part '") + part.key + "'",
+                                      parts_dir / (part.key + ".json"), &part.bytes});
+        for (const GraphPart &part : graph_parts)
+            declared_files.push_back({std::string(kGraphPartIdPrefix) + part.id,
+                                      std::string("part '") + kGraphPartIdPrefix + part.id + "'",
+                                      parts_dir / kGraphsDirName / (part.id + ".json"),
+                                      &part.bytes});
+        for (const DeclaredPartFile &entry : declared_files) {
+            const auto recorded = m_recorded_shas.find(entry.id);
+            if (recorded == m_recorded_shas.end())
+                continue;
+            std::ifstream in(entry.file, std::ios::binary);
+            if (!in) {
+                LOG_WARN("%s of %s is missing on disk; this save recreates it", entry.label.c_str(),
+                         path.c_str());
+                continue;
+            }
+            const std::string existing((std::istreambuf_iterator<char>(in)),
+                                       std::istreambuf_iterator<char>());
+            if (existing == *entry.bytes)
+                continue; // already what this save writes
+            const std::string digest = simulator::sha256::hex(existing);
+            if (digest != recorded->second)
+                LOG_WARN("%s of %s was edited outside the app (recorded sha256 %s, file is %s); "
+                         "this save overwrites it with the open project's version — use File > "
+                         "Reload Parts from Disk to adopt the edit instead",
+                         entry.label.c_str(), path.c_str(), recorded->second.c_str(),
+                         digest.c_str());
+        }
     }
 
     // 1. Secure the manifest temp before the sidecar is touched: a blocked
@@ -2738,6 +2885,16 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             fs::remove(parts_dir / kOwnershipFileName, cleanup_error);
         if (created_parts_dir)
             fs::remove(parts_dir, cleanup_error); // succeeds only while empty
+        // A part this attempt created is gone with the cleanup above: drop
+        // its recorded digest too, so the retry never claims an external
+        // actor removed it. Overwritten parts keep their new bytes and
+        // their updated digests.
+        for (const std::string &id : created_graph_parts)
+            m_recorded_shas.erase(std::string(kGraphPartIdPrefix) + id);
+        if (created_document)
+            m_recorded_shas.erase(kDocumentPartId);
+        for (const std::string &key : created_section_parts)
+            m_recorded_shas.erase(key);
         return false;
     };
 
@@ -2784,23 +2941,28 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         return fail_save();
     // Parts whose bytes already match on disk are skipped: a rename or a
     // switch then rewrites only the manifest, and an unchanged re-save
-    // writes no part at all.
+    // writes no part at all. Either outcome (written or byte-identical)
+    // leaves the recorded digest equal to what is now on disk, so a failed
+    // save later in this call cannot make the next save claim an external
+    // edit for a part this one already rewrote.
     if (partNeedsWrite(parts_dir / kDocumentFileName, document_bytes)) {
         if (!writeContainerFile(parts_dir, kDocumentFileName, kDocumentPartId, document_bytes,
                                 created_document))
             return fail_save();
     }
+    m_recorded_shas[kDocumentPartId] = document_sha;
     // Section parts take the same content skip: an unchanged section
     // rewrites nothing, so only the file the edit touched moves on disk.
     for (const SectionPart &part : section_parts) {
         const std::string file = part.key + ".json";
-        if (!partNeedsWrite(parts_dir / file, part.bytes))
-            continue;
-        bool created = false;
-        if (!writeContainerFile(parts_dir, file, part.key, part.bytes, created))
-            return fail_save();
-        if (created)
-            created_section_parts.push_back(part.key);
+        if (partNeedsWrite(parts_dir / file, part.bytes)) {
+            bool created = false;
+            if (!writeContainerFile(parts_dir, file, part.key, part.bytes, created))
+                return fail_save();
+            if (created)
+                created_section_parts.push_back(part.key);
+        }
+        m_recorded_shas[part.key] = part.sha;
     }
     if (!graph_parts.empty()) {
         const fs::path graphs_dir = parts_dir / kGraphsDirName;
@@ -2814,15 +2976,16 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             created_graphs_dir = true;
         }
         for (const GraphPart &part : graph_parts) {
-            if (!partNeedsWrite(graphs_dir / (part.id + ".json"), part.bytes))
-                continue;
-            bool created_part = false;
-            if (!writeContainerFile(graphs_dir, part.id + ".json",
-                                    std::string(kGraphPartIdPrefix) + part.id, part.bytes,
-                                    created_part))
-                return fail_save();
-            if (created_part)
-                created_graph_parts.push_back(part.id);
+            if (partNeedsWrite(graphs_dir / (part.id + ".json"), part.bytes)) {
+                bool created_part = false;
+                if (!writeContainerFile(graphs_dir, part.id + ".json",
+                                        std::string(kGraphPartIdPrefix) + part.id, part.bytes,
+                                        created_part))
+                    return fail_save();
+                if (created_part)
+                    created_graph_parts.push_back(part.id);
+            }
+            m_recorded_shas[std::string(kGraphPartIdPrefix) + part.id] = part.sha;
         }
     }
 
@@ -2926,10 +3089,41 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
 }
 
 std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &path) {
+    return readImpl(path, false);
+}
+
+std::optional<nlohmann::json> ContainerProjectStore::readForReload(const std::string &path) {
+    auto root = readImpl(path, true);
+    // A reload never requires a reset: the live project stands on every
+    // failure, so the structural-failure flag readImpl() may have set for a
+    // corrupt adopted part is cleared to keep this path's contract.
+    m_last_read_requires_reset = false;
+    if (!root) {
+        m_adopted_edits = false; // nothing was adopted into a live document
+        return root;
+    }
+    // An adoption is a staged digest that differs from what the last
+    // committed read or write recorded for that part — the manifest's
+    // claim. The caller must persist it (see reloadAdoptedParts()).
+    m_adopted_edits = false;
+    for (const auto &[id, sha] : m_staged_recorded_shas) {
+        const auto recorded = m_recorded_shas.find(id);
+        if (recorded != m_recorded_shas.end() && recorded->second != sha) {
+            m_adopted_edits = true;
+            break;
+        }
+    }
+    return root;
+}
+
+std::optional<nlohmann::json> ContainerProjectStore::readImpl(const std::string &path,
+                                                              bool adopt_externally_edited) {
     m_last_read_requires_reset = false;
     m_staged_project_id.reset();
     m_staged_path.reset();
     m_staged_legacy = false;
+    m_staged_recorded_shas.clear();
+    m_adopted_edits = false;
     m_flow_reference.reset();
 
     const fs::path target(path);
@@ -3110,11 +3304,16 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
         return structural(); // the open/cap failure above already names the part
     const std::string digest = simulator::sha256::hex(*part_text);
     if (digest != document["sha256"].get<std::string>()) {
-        LOG_ERROR("sha256 mismatch for part 'document' of %s: manifest declares %s, file is %s "
-                  "(interrupted or externally edited)",
-                  path.c_str(), document["sha256"].get<std::string>().c_str(), digest.c_str());
-        return structural();
+        if (!adopt_externally_edited) {
+            LOG_ERROR("sha256 mismatch for part 'document' of %s: manifest declares %s, file is %s "
+                      "(interrupted or externally edited)",
+                      path.c_str(), document["sha256"].get<std::string>().c_str(), digest.c_str());
+            return structural();
+        }
+        LOG_INFO("Adopting externally edited part 'document' of %s: manifest sha256 %s, file is %s",
+                 path.c_str(), document["sha256"].get<std::string>().c_str(), digest.c_str());
     }
+    m_staged_recorded_shas[kDocumentPartId] = digest;
     auto part_root = parseProjectJsonText(*part_text, "part 'document'");
     if (!part_root)
         return structural(); // the parse failure above already names the part
@@ -3149,10 +3348,13 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
             return structural();
         }
         const std::string label = std::string("part '") + spec.key + "'";
+        std::string actual_sha;
         auto envelope = readDeclaredPartObject(target.parent_path() / relative, label, path,
-                                               entry["sha256"].get<std::string>());
+                                               entry["sha256"].get<std::string>(),
+                                               adopt_externally_edited, &actual_sha);
         if (!envelope)
             return structural(); // the diagnostic above already names the part
+        m_staged_recorded_shas[spec.key] = actual_sha;
         const auto header_error = [&](const std::string &why) -> std::optional<nlohmann::json> {
             LOG_ERROR("%s of %s %s", label.c_str(), path.c_str(), why.c_str());
             return structural();
@@ -3267,10 +3469,13 @@ std::optional<nlohmann::json> ContainerProjectStore::read(const std::string &pat
         const std::string id = loaded[i].id;
         const std::string part_label = std::string("part '") + kGraphPartIdPrefix + id + "'";
         const fs::path graph_path = target.parent_path() / graphs[i]["file"].get<std::string>();
+        std::string actual_sha;
         auto graph_root = readDeclaredPartObject(graph_path, part_label, path,
-                                                 graphs[i]["sha256"].get<std::string>());
+                                                 graphs[i]["sha256"].get<std::string>(),
+                                                 adopt_externally_edited, &actual_sha);
         if (!graph_root)
             return structural(); // the diagnostic above already names the part
+        m_staged_recorded_shas[std::string(kGraphPartIdPrefix) + id] = actual_sha;
         if (!graph_root->contains("format") || !(*graph_root)["format"].is_string() ||
             (*graph_root)["format"] != kGraphPartFormat) {
             LOG_ERROR("%s of %s does not declare the %s format", part_label.c_str(), path.c_str(),
@@ -3331,6 +3536,7 @@ void ContainerProjectStore::finishLoad(StoreLoadOutcome outcome) {
         m_project_id = m_staged_project_id;
         m_previous_path = m_staged_path;
         m_loaded_legacy = m_staged_legacy;
+        m_recorded_shas = std::move(m_staged_recorded_shas);
         break;
     case StoreLoadOutcome::Reset:
         forgetIdentity();
@@ -3338,16 +3544,24 @@ void ContainerProjectStore::finishLoad(StoreLoadOutcome outcome) {
     case StoreLoadOutcome::Rejected:
         break; // the live project stands: keep its identity, drop the staged one
     }
+    if (outcome != StoreLoadOutcome::Restored)
+        m_adopted_edits = false; // only a committed adoption matters
     m_staged_project_id.reset();
     m_staged_path.reset();
     m_staged_legacy = false;
+    m_staged_recorded_shas.clear();
 }
 
 void ContainerProjectStore::forgetIdentity() {
     m_project_id.reset();
     m_previous_path.reset();
     m_loaded_legacy = false;
+    // New is a different project: its parts are not the ones the recorded
+    // digests describe, so a later save must not claim an external edit
+    // against another project's files.
+    m_recorded_shas.clear();
     m_staged_project_id.reset();
     m_staged_path.reset();
     m_staged_legacy = false;
+    m_staged_recorded_shas.clear();
 }

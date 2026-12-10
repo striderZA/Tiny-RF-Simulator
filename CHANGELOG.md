@@ -2,6 +2,7 @@
 
 ### Added
 
+- **Reload Parts from Disk** — a save now warns, naming the part, when a project part file was changed outside the app and overwrites it with the open project's version (the default policy). **File > Reload Parts from Disk** adopts the external edits instead: the part files are re-read and validated before anything is applied, so a missing, corrupt, or invalid part leaves the open project untouched, an adopted edit is saved back so the project stays openable on its next start, while a project load on the same damage still fails closed and resets. The agent's `project_save` and `project_load` keep their documented overwrite and fail-closed semantics.
 - **Test-flow selection saved with the project** — the Test Flow panel's selected flow is recorded in the project container and restored when the project reopens. The flow file stays a plain JSON file where it was saved: inside the project's folder the project references it by a relative path, outside by an absolute path with a non-portable flag, and the panel shows an amber note when the file sits outside the project (the project is then not relocatable as a unit). A flow file that has moved still restores the selection; the panel states why it could not be loaded.
 
 ## [0.34.5] - 2026-12-09
