@@ -32,10 +32,11 @@ The **Author a measurement** form adds what the flow records at every row:
 | `integrated_power_dBm` | Tone and noise power inside a band (the whole grid when no band is given) | dBm |
 | `in_band_noise_dBm` | Integrated noise inside a band, without tones | dBm |
 | `peak_to_noise_dB` | Strongest in-band tone over the in-band noise | dB |
-| `snr_dB` | Strongest tone over the integrated noise of the whole grid | dB |
+| `snr_dB` | Strongest tone over integrated noise across the whole grid, or within an optional band centered on the strongest tone | dB |
 
-`integrated_power_dBm`, `in_band_noise_dBm` and `peak_to_noise_dB` accept an optional **band**, the two fields **Band start (Hz)** and **Band stop (Hz)**. Give both or neither; a band is inclusive at both ends and selects the noise bins whose centre lies inside it. A band on a metric that does not take one is refused. With no band the metric reads the whole grid. `snr_dB` never takes a band.
+The fixed **Band start (Hz)** and **Band stop (Hz)** fields apply to `integrated_power_dBm`, `in_band_noise_dBm`, and `peak_to_noise_dB`. Give both or neither; the band is inclusive at both ends and selects noise bins whose centres lie inside it. A fixed band on a metric that does not take one is refused. With no fixed band, those metrics use the whole grid.
 
+For `snr_dB`, use the separate **SNR bandwidth (Hz)** field to optionally limit the integrated noise to a band of that width centered on the strongest tone. Noise is integrated by each frequency cell's overlap with that band; if part of the band extends past the output grid, the available noise is normalized to the requested bandwidth. Leave it empty for whole-grid noise; the field's hint is **full grid**. In the Measurements table's **Band** column, the configured value is shown as `<bandwidth> Hz about peak tone`; without a band or SNR bandwidth, it reads `full grid`. The fixed band fields cannot be combined with `snr_dB`.
 3. Click **Add measurement**.
 
 A metric reads `N/A` when the port's signal cannot be measured that way, for example a peak metric on a node with no tones.
@@ -109,7 +110,8 @@ A flow file is plain JSON:
   "measure": [
     { "component": 101, "port": 0, "metric": "power_dBm" },
     { "component": 101, "port": 0, "metric": "in_band_noise_dBm",
-      "band_start_Hz": 1000000000, "band_stop_Hz": 2000000000 }
+      "band_start_Hz": 1000000000, "band_stop_Hz": 2000000000 },
+    { "component": 101, "port": 0, "metric": "snr_dB", "snr_bandwidth_Hz": 1000000 }
   ],
   "checks": [
     { "metric_ref": "101:0:power_dBm", "min": -20, "max": 10 },
