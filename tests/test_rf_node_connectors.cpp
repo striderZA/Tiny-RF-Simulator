@@ -4,6 +4,7 @@
 #include "node_graph_widget.h"
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <cfloat>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -36,10 +37,15 @@ struct ImGuiFixture_test_rf_node_connectors {
     }
 };
 
-// One widget frame with the mouse at `mouse` and the left button held when `down`. Returns the pin
-// ImNodes reports hovered after the editor closes (the frame resolves hover at EndNodeEditor), or
-// -1 when no pin is hovered.
-int framePointer(NodeGraphWidget &widget, ImVec2 mouse, bool down) {
+// One widget frame with the mouse at `mouse` and the left button held when `down`. Reports the pin
+// and the link ImNodes hovers once the editor closes (hover resolves at EndNodeEditor), -1 when
+// none.
+struct FrameProbe {
+    int pin;
+    int link;
+};
+
+FrameProbe probeFrame(NodeGraphWidget &widget, ImVec2 mouse, bool down) {
     ImGui::GetIO().MousePos = mouse;
     ImGui::GetIO().MouseDown[0] = down;
     ImGui::NewFrame();
@@ -48,11 +54,17 @@ int framePointer(NodeGraphWidget &widget, ImVec2 mouse, bool down) {
     ImGui::SetNextWindowSize(ImVec2(900.0f, 600.0f));
     bool open = true;
     widget.draw("Connector probe", &open);
-    int hovered = -1;
-    if (!ImNodes::IsPinHovered(&hovered))
-        hovered = -1;
+    FrameProbe probe{-1, -1};
+    if (!ImNodes::IsPinHovered(&probe.pin))
+        probe.pin = -1;
+    if (!ImNodes::IsLinkHovered(&probe.link))
+        probe.link = -1;
     ImGui::EndFrame();
-    return hovered;
+    return probe;
+}
+
+int framePointer(NodeGraphWidget &widget, ImVec2 mouse, bool down) {
+    return probeFrame(widget, mouse, down).pin;
 }
 
 int hoveredPinAt(NodeGraphWidget &widget, ImVec2 mouse) {
@@ -229,10 +241,11 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
     // A label wider than the strip is trimmed with "..." and still fits it.
     for (const int pin : {long_in, long_out}) {
         CAPTURE(pin);
-        const std::string &text = anchorFor(anchors, pin).label;
+        const auto anchor = anchorFor(anchors, pin);
+        const std::string &text = anchor.label;
         CHECK(text.size() >= 3);
         CHECK(text.substr(text.size() - 3) == "...");
-        CHECK(ImGui::CalcTextSize(text.c_str()).x <= kConnectorStripWidth);
+        CHECK(anchor.label_max.x - anchor.label_min.x <= kConnectorStripWidth);
     }
 }
 
@@ -369,3 +382,123 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
         hoveredPinAt(widget, ImVec2(-1000.0f, -1000.0f));
     }
 }
+
+// Routed links (node_graph/AGENTS.md, Connector anchors). A wire wired backwards to a rotated
+// switch must leave its body clear, and hover, click, and the drawn geometry must agree on that
+// route.
+namespace {
+
+const GraphNode &nodeById(const NodeGraphEngine &engine, int node_id) {
+    const auto &nodes = engine.nodes();
+    const auto it = std::find_if(nodes.begin(), nodes.end(),
+                                 [node_id](const GraphNode &n) { return n.node_id == node_id; });
+    REQUIRE(it != nodes.end());
+    return *it;
+}
+
+const GraphLink &linkById(const NodeGraphEngine &engine, int link_id) {
+    const auto &links = engine.links();
+    const auto it = std::find_if(links.begin(), links.end(),
+                                 [link_id](const GraphLink &l) { return l.link_id == link_id; });
+    REQUIRE(it != links.end());
+    return *it;
+}
+
+constexpr int kRouteSamples = 64;
+constexpr float kBodyMargin = 0.5f; // px a sample may sit on a body edge without counting as inside
+
+struct Route {
+    int count = 0;
+    ImNodes::LinkRouteSegment seg[16];
+};
+
+Route routeOf(int link_id) {
+    Route route;
+    route.count = ImNodes::GetLinkRouteSegments(link_id, route.seg, 16);
+    REQUIRE(route.count >= 1);
+    REQUIRE(route.count <= 16);
+    return route;
+}
+
+ImVec2 evalSegment(const ImNodes::LinkRouteSegment &s, float t) {
+    const float u = 1.0f - t;
+    const float b0 = u * u * u;
+    const float b1 = 3.0f * u * u * t;
+    const float b2 = 3.0f * u * t * t;
+    const float b3 = t * t * t;
+    return ImVec2(b0 * s.p0.x + b1 * s.p1.x + b2 * s.p2.x + b3 * s.p3.x,
+                  b0 * s.p0.y + b1 * s.p1.y + b2 * s.p2.y + b3 * s.p3.y);
+}
+
+// Points along the drawn route, kRouteSamples per segment, in drawing order.
+std::vector<ImVec2> sampleRoute(const Route &route) {
+    std::vector<ImVec2> points;
+    for (int s = 0; s < route.count; ++s) {
+        for (int k = 0; k <= kRouteSamples; ++k)
+            points.push_back(evalSegment(route.seg[s], static_cast<float>(k) / kRouteSamples));
+    }
+    return points;
+}
+
+struct Body {
+    ImVec2 min;
+    ImVec2 max;
+};
+
+// The RF body of a node, from its connectors' body centre and footprint: 96x64, swapped at odd
+// turns. Not the ImNodes node rect, which also covers the title bar.
+Body bodyOf(const std::vector<NodeGraphWidget::ConnectorAnchor> &anchors, const GraphNode &node,
+            int quarters) {
+    const int pin =
+        node.input_pin_ids.empty() ? node.output_pin_ids.front() : node.input_pin_ids.front();
+    const ImVec2 centre = anchorFor(anchors, pin).body_center;
+    const ImVec2 half = (quarters & 1) ? ImVec2(32.0f, 48.0f) : ImVec2(48.0f, 32.0f);
+    return {ImVec2(centre.x - half.x, centre.y - half.y),
+            ImVec2(centre.x + half.x, centre.y + half.y)};
+}
+
+bool strictlyInside(ImVec2 p, const Body &b, float margin) {
+    return p.x > b.min.x + margin && p.x < b.max.x - margin && p.y > b.min.y + margin &&
+           p.y < b.max.y - margin;
+}
+
+float distanceToBody(ImVec2 p, const Body &b) {
+    const float dx = std::max({b.min.x - p.x, 0.0f, p.x - b.max.x});
+    const float dy = std::max({b.min.y - p.y, 0.0f, p.y - b.max.y});
+    return std::hypot(dx, dy);
+}
+
+bool samePoint(ImVec2 a, ImVec2 b) { return near(a.x, b.x) && near(a.y, b.y); }
+
+// An amplifier wired backwards to an SP4T (1:4) switch: amplifier out -> COM, T2 -> amplifier in.
+// Only the switch's footprint rotation varies between cases.
+struct SwitchChain {
+    NodeGraphEngine engine;
+    int amp = -1;
+    int sw = -1;
+    int to_com = -1;
+    int from_t2 = -1;
+
+    explicit SwitchChain(int switch_quarters) {
+        amp = engine.addNode("Amplifier", nullptr, 1, 1);
+        sw = engine.addNode("SP4T Switch (1:4)", nullptr, 1, 4);
+        engine.setNodePinLabels(sw, {"COM"}, {"T1", "T2", "T3", "T4"});
+        const int amp_out = nodeById(engine, amp).output_pin_ids.front();
+        const int amp_in = nodeById(engine, amp).input_pin_ids.front();
+        const int com = nodeById(engine, sw).input_pin_ids.front();
+        const int t2 = nodeById(engine, sw).output_pin_ids[1];
+        to_com = engine.addLink(amp_out, com);
+        from_t2 = engine.addLink(t2, amp_in);
+        REQUIRE(engine.setNodeFootprintRotation(sw, switch_quarters));
+    }
+};
+
+// Places the amplifier and the switch on one row, then runs a frame so every pin is anchored.
+void layoutRow(NodeGraphWidget &widget, const SwitchChain &chain, float amp_x, float switch_x) {
+    ImNodes::EditorContextSet(widget.context());
+    ImNodes::SetNodeEditorSpacePos(chain.amp, ImVec2(amp_x, 150.0f));
+    ImNodes::SetNodeEditorSpacePos(chain.sw, ImVec2(switch_x, 150.0f));
+    hoveredPinAt(widget, ImVec2(-1000.0f, -1000.0f));
+}
+
+} // namespace
