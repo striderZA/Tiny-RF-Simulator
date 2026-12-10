@@ -1040,3 +1040,108 @@ TEST_CASE("A real move between container revisions reports one moved row", "[git
     CHECK(graph.added_components.empty());
     CHECK(graph.removed_components.empty());
 }
+
+TEST_CASE("Git history diffs a v2 revision against a container revision", "[git_history][query]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    // The upgrade-on-save pair: the legacy single file first, then the
+    // container with the same components and the same position numbers.
+    writeFile(repository / "project.rfsim", legacyV2Project(12.0, kGridPos));
+    runGitCommand(repository, "add project.rfsim");
+    runGitCommand(repository, "commit --quiet -m legacy");
+    writeContainer(repository, containerRevision(20.0, kGridPos));
+    commitContainer(repository, "upgraded");
+
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+    REQUIRE(model.commits().size() == 2);
+
+    DiffRequest request;
+    request.old_side = DiffSide::OldRevision;
+    request.old_commit_index = 1; // legacy
+    request.new_side = DiffSide::NewRevision;
+    request.new_commit_index = 0; // container
+    REQUIRE(model.runDiff(request));
+    REQUIRE(model.diff().graphs.size() == 1);
+    const GraphDiff &graph = model.diff().graphs[0];
+    CHECK(graph.name == "Main");
+    // Components pair across the format boundary: the gain edit is the only
+    // change, and identical position numbers are not a move.
+    REQUIRE(graph.changed_components.size() == 1);
+    CHECK(graph.changed_components[0].type == "Amplifier");
+    CHECK(graph.changed_components[0].changed_params[0].key == "gain_db");
+    CHECK(graph.changed_components[0].changed_params[0].old_value == "12.0");
+    CHECK(graph.changed_components[0].changed_params[0].new_value == "20.0");
+    CHECK(graph.moved_components.empty());
+    CHECK(graph.added_components.empty());
+    CHECK(graph.removed_components.empty());
+}
+
+TEST_CASE("Git history refuses a container revision with a missing graph part",
+          "[git_history][errors]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    // First revision: the manifest alone — the part file was never added
+    // (a hand-crafted or partially committed container).
+    writeContainer(repository, containerRevision(12.0, kGridPos));
+    runGitCommand(repository, "add project.rfsim");
+    runGitCommand(repository, "commit --quiet -m manifest-only");
+    // Second revision: the complete container.
+    writeContainer(repository, containerRevision(20.0, kGridPos));
+    commitContainer(repository, "complete");
+
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+    REQUIRE(model.commits().size() == 2);
+
+    DiffRequest request;
+    request.old_side = DiffSide::OldRevision;
+    request.old_commit_index = 1; // manifest-only
+    request.new_side = DiffSide::NewRevision;
+    request.new_commit_index = 0;
+    CHECK_FALSE(model.runDiff(request));
+    CHECK(model.lastError().code == DiffError::BlobMissing);
+    // The refusal names the missing part and the side it was missing from.
+    CHECK(model.lastError().detail.find("graphs/g-1111aaaa.json") != std::string::npos);
+    CHECK(model.lastError().detail.find(model.commits()[1].short_sha) != std::string::npos);
+}
+
+TEST_CASE("Git history refuses a container from a newer format version", "[git_history][errors]") {
+    TempTree_test_git_history tree;
+    const fs::path repository = tree.root / "repo";
+    initializeRepository(repository);
+    writeContainer(repository, containerRevision(12.0, kGridPos));
+    commitContainer(repository, "first");
+    // A manifest from a future build: the version ladder refuses it before
+    // any part is fetched, exactly as ContainerProjectStore does.
+    writeFile(repository / "project.rfsim", R"({
+  "format": "rf-simulator-project",
+  "version": 6,
+  "project_id": "6f9d2c1e-8a44-4b7f-9c21-2f5a0d1e77aa",
+  "name": "project",
+  "graphs": [{"id": "g-1111aaaa", "name": "Main",
+              "file": "project.rfsim.parts/graphs/g-1111aaaa.json", "sha256": "bbbb"}],
+  "active_graph": "g-1111aaaa"
+})");
+    runGitCommand(repository, "add project.rfsim");
+    runGitCommand(repository, "commit --quiet -m future");
+
+    GitHistoryModel model;
+    model.setProjectPath(repository / "project.rfsim");
+    REQUIRE(model.refreshCommits());
+    REQUIRE(model.commits().size() == 2);
+
+    DiffRequest request;
+    request.old_side = DiffSide::OldRevision;
+    request.old_commit_index = 1;
+    request.new_side = DiffSide::NewRevision;
+    request.new_commit_index = 0;
+    CHECK_FALSE(model.runDiff(request));
+    CHECK(model.lastError().code == DiffError::InvalidProjectJson);
+    CHECK(model.lastError().detail.find("6") != std::string::npos);
+    CHECK(model.lastError().detail.find(model.commits()[0].short_sha) != std::string::npos);
+}
