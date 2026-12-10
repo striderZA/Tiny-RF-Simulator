@@ -45,6 +45,37 @@
 #endif
 // The running build's version, used by the update check and its dialog.
 std::string appVersion() { return APP_VERSION; }
+namespace {
+constexpr char kIssueReportUrl[] =
+    "https://github.com/striderZA/Tiny-RF-Simulator/issues/new?template=bug_report.md";
+
+std::string issueEnvironmentSummary() {
+    std::ostringstream summary;
+    summary << "TRS version: " << appVersion() << '\n';
+#ifdef _WIN32
+    summary << "OS: Windows\n";
+#elif defined(__APPLE__)
+    summary << "OS: macOS\n";
+#elif defined(__linux__)
+    summary << "OS: Linux\n";
+#endif
+#if defined(__clang__)
+    summary << "Compiler: Clang " << __clang_major__ << '.' << __clang_minor__ << '\n';
+#elif defined(__GNUC__)
+    summary << "Compiler: GCC " << __GNUC__ << '.' << __GNUC_MINOR__ << '\n';
+#elif defined(_MSC_VER)
+    summary << "Compiler: MSVC " << _MSC_VER << '\n';
+#endif
+#ifdef NDEBUG
+    summary << "Build config: Release\n";
+#else
+    summary << "Build config: Debug\n";
+#endif
+    return summary.str();
+}
+} // namespace
+
+std::string RfSimulatorApp::testIssueEnvironmentSummary() { return issueEnvironmentSummary(); }
 
 // Directory of the running executable, for exe-relative data/layout lookup.
 // Falls back to the current working directory if exe-path detection fails.
@@ -1664,6 +1695,38 @@ void RfSimulatorApp::drawAbout() {
         ImGui::SameLine();
         if (ImGui::Button("Close"))
             m_show_about = false;
+    }
+    ImGui::End();
+}
+
+void RfSimulatorApp::drawIssueReportDetails() {
+    if (!m_show_issue_report_details)
+        return;
+
+    ImGui::SetNextWindowSize(ImVec2(560.0f, 0.0f), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Issue Report Details", &m_show_issue_report_details,
+                     ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped(m_issue_report_open_failed
+                               ? "Could not open the browser. Copy this URL into your browser:"
+                               : "If the browser did not open, you can copy this URL:");
+        ImGui::TextWrapped("%s", kIssueReportUrl);
+        if (ImGui::Button("Copy report URL"))
+            ImGui::SetClipboardText(kIssueReportUrl);
+        ImGui::Separator();
+
+        ImGui::TextWrapped("Environment summary preview — paste into the GitHub report if useful:");
+        const std::string summary = issueEnvironmentSummary();
+        std::vector<char> summary_buffer(summary.begin(), summary.end());
+        summary_buffer.push_back('\0');
+        ImGui::InputTextMultiline("Environment summary", summary_buffer.data(),
+                                  summary_buffer.size(),
+                                  ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 4.0f),
+                                  ImGuiInputTextFlags_ReadOnly);
+        if (ImGui::Button("Copy environment summary"))
+            ImGui::SetClipboardText(summary.c_str());
+        ImGui::SameLine();
+        if (ImGui::Button("Close"))
+            m_show_issue_report_details = false;
     }
     ImGui::End();
 }
@@ -3307,6 +3370,16 @@ void RfSimulatorApp::draw_ui() {
                 m_show_update_check = true;
                 m_update_checker.start();
             }
+            if (ImGui::MenuItem("Report an Issue...")) {
+                m_issue_report_open_failed = !m_open_issue_report(kIssueReportUrl);
+                // The POSIX opener can report only that xdg-open was spawned. Keep the URL visible
+                // even then, since the eventual browser launch happens asynchronously.
+                m_show_issue_report_details = true;
+            }
+            if (ImGui::MenuItem("Preview Environment Summary...")) {
+                m_issue_report_open_failed = false;
+                m_show_issue_report_details = true;
+            }
             if (ImGui::MenuItem("About TRS..."))
                 m_show_about = true;
             ImGui::EndMenu();
@@ -3820,6 +3893,7 @@ void RfSimulatorApp::draw_ui() {
 
     drawUpdateCheck();
     drawAbout();
+    drawIssueReportDetails();
 
     if (m_show_log)
         m_log_widget.draw("Log", &m_show_log);

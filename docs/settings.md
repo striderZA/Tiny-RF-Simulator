@@ -58,6 +58,12 @@ The script uses only the tools the release process already assumes: `curl` or `w
 
 Use `--dry-run` to download and verify without changing anything, and `--no-running-check` to skip the Windows running-app check. The previous files stay in the backup folder until you delete it; to roll back, move them back over the new files.
 
+## Report a bug
+
+Choose **Help > Report an Issue...** to open the GitHub bug-report template in your default browser. The **Issue Report Details** window keeps the template URL available with **Copy report URL** in case the browser does not open. GitHub handles sign-in; review and submit the report there. The simulator does not create issues or send project files, paths, logs, or crash data.
+
+Choose **Help > Preview Environment Summary...** to review the version, operating system, compiler, and build configuration that will help describe the environment. **Copy environment summary** copies those lines for pasting into the template.
+
 ## About
 
 **Help > About TRS...** opens the About window: the app name, the version with the git build hash, and the license (Apache License 2.0). **Copy version** copies the version label, so it can be pasted into an issue report.

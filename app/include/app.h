@@ -179,6 +179,11 @@ class RfSimulatorApp {
     std::function<bool(const std::string &)> m_open_release_page = openUrlInBrowser;
     // Help > About TRS... opens this window (version, git build hash, license).
     bool m_show_about = false;
+    // The issue-report details view is shown for environment preview, and after a failed browser
+    // launch it also exposes the template URL with a copy control.
+    bool m_show_issue_report_details = false;
+    bool m_issue_report_open_failed = false;
+    std::function<bool(const std::string &)> m_open_issue_report = openUrlInBrowser;
     // Installs a queued UI font choice. Call between frames, before ImGui::NewFrame. Returns true
     // when the UI font changed.
     bool applyPendingUiFont() { return m_ui_font.applyPending(); }
@@ -276,6 +281,8 @@ class RfSimulatorApp {
     simulator::update_check::UpdateChecker &testUpdateChecker() { return m_update_checker; }
     // The "X.Y.Z (hash)" label drawAbout() shows, for test assertions; defined in app.cpp.
     std::string testAppVersionLabel() const;
+    // Test seam for the minimal, path-free issue-report summary.
+    static std::string testIssueEnvironmentSummary();
     // The Git label the title bar draws, for test assertions; defined in app.cpp.
     std::string testGitStatusLabel() const { return m_last_git_title; }
     // Test-only commands keep fixture mutations explicit; read accessors below are const.
@@ -479,6 +486,7 @@ class RfSimulatorApp {
     // The title bar's update notice: a link that opens the release page. Draws nothing else.
     void drawUpdateNotice(const std::string &text, const std::string &url);
     void drawAbout();
+    void drawIssueReportDetails();
     // The utility docking group's own top-level window ("Utility Space") with
     // its own dockspace. Views in the utility family open docked there by
     // default; View > Utility Space toggles the host.

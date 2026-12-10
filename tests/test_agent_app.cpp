@@ -212,6 +212,22 @@ class ImmediateFileDialogBackend : public FileDialogBackend {
 };
 
 } // namespace
+TEST_CASE("Issue report environment summary contains only version and build metadata",
+          "[issue_report]") {
+    const std::string summary = RfSimulatorApp::testIssueEnvironmentSummary();
+    CHECK(summary.find("TRS version: " + appVersion()) != std::string::npos);
+#ifdef _WIN32
+    CHECK(summary.find("OS: Windows") != std::string::npos);
+#elif defined(__APPLE__)
+    CHECK(summary.find("OS: macOS") != std::string::npos);
+#else
+    CHECK(summary.find("OS: Linux") != std::string::npos);
+#endif
+    CHECK(summary.find("Build config: ") != std::string::npos);
+    CHECK(summary.find("Compiler: ") != std::string::npos);
+    CHECK(std::count(summary.begin(), summary.end(), '\n') == 4);
+}
+
 TEST_CASE("AppAgentHost::appModalOpen() reports a native file dialog", "[agent_app]") {
     AgentFixture fixture;
     ImmediateFileDialogBackend backend;

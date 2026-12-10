@@ -4714,6 +4714,49 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(!s_app->m_show_about);
     };
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "help_issue_report_uses_template_and_fallback");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        std::string requested_url;
+        s_app->m_open_issue_report = [&requested_url](const std::string &url) {
+            requested_url = url;
+            return false;
+        };
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("Help/Report an Issue...");
+        ctx->SetRef("");
+        ctx->Yield(2);
+        IM_CHECK_EQ(
+            requested_url,
+            "https://github.com/striderZA/Tiny-RF-Simulator/issues/new?template=bug_report.md");
+        IM_CHECK(s_app->m_show_issue_report_details);
+        IM_CHECK(s_app->m_issue_report_open_failed);
+        IM_CHECK(ImGui::FindWindowByName("Issue Report Details") != nullptr);
+        ctx->SetRef("Issue Report Details");
+        IM_CHECK(ctx->ItemExists("Copy report URL"));
+        IM_CHECK(ctx->ItemExists("Copy environment summary"));
+        IM_CHECK(ctx->ItemExists("Environment summary"));
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("Help/Preview Environment Summary...");
+        ctx->SetRef("");
+        ctx->Yield(2);
+        IM_CHECK(!s_app->m_issue_report_open_failed);
+        IM_CHECK(ImGui::FindWindowByName("Issue Report Details") != nullptr);
+        s_app->m_open_issue_report = [&requested_url](const std::string &url) {
+            requested_url = url;
+            return true;
+        };
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("Help/Report an Issue...");
+        ctx->SetRef("");
+        ctx->Yield(2);
+        IM_CHECK(s_app->m_show_issue_report_details);
+        ctx->SetRef("Issue Report Details");
+        IM_CHECK(ctx->ItemExists("Copy report URL"));
+        s_app->m_open_issue_report = openUrlInBrowser;
+        s_app->m_show_issue_report_details = false;
+        s_app->m_issue_report_open_failed = false;
+    };
+
     // The startup check: main() calls startStartupUpdateCheckIfEnabled() once after construction,
     // and the test calls the same method with the stubbed release source. The fetch counter shows a
     // repeat per frame as a count above one.
