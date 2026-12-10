@@ -46,7 +46,9 @@ component output ports.
   density), `integrated_power_dBm` (tone plus noise power in an optional band), `in_band_noise_dBm`
   (noise only in an optional band), `peak_to_noise_dB` (strongest in-band tone over in-band noise),
   and `snr_dB` (strongest tone over whole-grid integrated noise unless `snr_bandwidth_Hz` is set;
-  then it uses noise in a band of that width centered on the strongest output tone at each row).
+  then it integrates each output noise cell by its fractional overlap with a band centered on the
+  strongest output tone per row, normalizing available cells to the requested bandwidth at grid
+  edges).
   Configured SNR results include `snr_bandwidth_Hz` and `snr_basis: "peak_tone_centered_band"`;
   unconfigured flows retain their previous result shape and whole-grid calculation. A metric returns
   `NaN` when the input is not measurable. A static band is `[band_start_Hz, band_stop_Hz]`, inclusive

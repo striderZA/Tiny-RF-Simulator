@@ -1361,6 +1361,21 @@ TEST_CASE("issue561 runner: SNR bandwidth follows a moving ADC output tone", "[i
     CHECK(encoded["rows"][0]["metrics"]["200:0:snr_dB"]["snr_basis"] == "peak_tone_centered_band");
 }
 
+TEST_CASE("issue561 SNR bandwidth integrates fractional coarse-grid bins", "[issue561][metrics]") {
+    Spectrum spec;
+    spec.frequencies = {-50.0e6, 50.0e6};
+    spec.tones = {{0.0, -10.0, 0.0}};
+    spec.noise_total_W = {1.0e-12, 1.0e-12};
+
+    const MetricDefinition *definition = MetricRegistry::instance().find("snr_dB");
+    REQUIRE(definition != nullptr);
+    REQUIRE(definition->compute_snr_bandwidth);
+    const double snr_dB = definition->compute_snr_bandwidth(spec, 40.0e6);
+    CHECK(snr_dB == Approx(3.9794).margin(1e-4));
+    spec.tones[0].freq_Hz = 40.0e6;
+    CHECK(definition->compute_snr_bandwidth(spec, 40.0e6) == Approx(snr_dB).margin(1e-4));
+}
+
 TEST_CASE("issue561 runner: SNR without bandwidth remains full-grid", "[issue561][runner]") {
     NodeGraphEngine graph;
     SignalGeneratorEngine gen(kGenId, graph);
