@@ -324,15 +324,19 @@ std::string EditorCommands::addedComponentLabel() const {
     return "component";
 }
 
-std::optional<int> EditorCommands::connect(int start_pin_id, int end_pin_id) {
+LinkCreationResult EditorCommands::connectWithReason(int start_pin_id, int end_pin_id) {
     refreshPositionBaseline();
-    const auto link_id = m_runtime.connect(start_pin_id, end_pin_id);
-    if (!link_id)
-        return std::nullopt;
+    LinkCreationResult result = m_runtime.connectWithReason(start_pin_id, end_pin_id);
+    if (!result.link_id)
+        return result;
     m_editor_actions.topologyChanged();
     markModified();
     commitEdit("Connect");
-    return link_id;
+    return result;
+}
+
+std::optional<int> EditorCommands::connect(int start_pin_id, int end_pin_id) {
+    return connectWithReason(start_pin_id, end_pin_id).link_id;
 }
 
 bool EditorCommands::disconnect(int link_id) {

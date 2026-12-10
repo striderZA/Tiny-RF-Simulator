@@ -1870,6 +1870,87 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(1);
     };
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "canvas_link_refusals_show_notices");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        NodeGraphWidget &widget = s_app->testGraphWidget();
+        IComponentEngine *source = s_app->testCreateComponent("generator", 9901);
+        IComponentEngine *other_source = s_app->testCreateComponent("generator", 9902);
+        IComponentEngine *first = s_app->testCreateComponent("amplifier", 9903);
+        IComponentEngine *second = s_app->testCreateComponent("amplifier", 9904);
+        IComponentEngine *third = s_app->testCreateComponent("amplifier", 9905);
+        IM_CHECK(source != nullptr);
+        IM_CHECK(other_source != nullptr);
+        IM_CHECK(first != nullptr);
+        IM_CHECK(second != nullptr);
+        IM_CHECK(third != nullptr);
+        if (!source || !other_source || !first || !second || !third)
+            return;
+
+        const int source_node = source->graphNodeId();
+        const int other_source_node = other_source->graphNodeId();
+        const int first_node = first->graphNodeId();
+        struct Cleanup {
+            RfSimulatorApp &app;
+            std::vector<int> nodes;
+            ~Cleanup() {
+                for (int node : nodes)
+                    app.testRemoveComponent(node);
+            }
+        } cleanup{*s_app,
+                  {source->graphNodeId(), other_source->graphNodeId(), first->graphNodeId(),
+                   second->graphNodeId(), third->graphNodeId()}};
+
+        const int second_node = second->graphNodeId();
+        const int third_node = third->graphNodeId();
+        ImNodes::EditorContextSet(widget.context());
+        ImNodes::EditorContextResetPanning(ImVec2(0.0f, 0.0f));
+        widget.setNodeEditorSpacePosition(source_node, ImVec2(80.0f, 80.0f));
+        widget.setNodeEditorSpacePosition(other_source_node, ImVec2(80.0f, 280.0f));
+        widget.setNodeEditorSpacePosition(first_node, ImVec2(340.0f, 80.0f));
+        widget.setNodeEditorSpacePosition(second_node, ImVec2(340.0f, 280.0f));
+        widget.setNodeEditorSpacePosition(third_node, ImVec2(600.0f, 280.0f));
+        ctx->WindowFocus("Node Editor");
+        ctx->WindowResize("Node Editor", ImVec2(1000, 700));
+        ctx->Yield(4);
+
+        const auto connector = [&](int node_id, bool input) {
+            const auto &connectors = widget.observedConnectors();
+            const int pin = input ? s_app->testGraphEngine().inputPinId(node_id)
+                                  : s_app->testGraphEngine().outputPinId(node_id);
+            const auto found = std::find_if(connectors.begin(), connectors.end(),
+                                            [pin](const auto &item) { return item.pin_id == pin; });
+            return found == connectors.end() ? ImVec2(-1.0f, -1.0f) : found->point;
+        };
+        const auto drag = [&](int from, bool from_input, int to, bool to_input) {
+            ctx->SetRef("");
+            ctx->MouseMoveToPos(connector(from, from_input));
+            ctx->MouseDown(ImGuiMouseButton_Left);
+            ctx->Yield(1);
+            ctx->MouseMoveToPos(connector(to, to_input));
+            ctx->Yield(1);
+            ctx->MouseUp(ImGuiMouseButton_Left);
+            ctx->Yield(3);
+        };
+
+        const std::size_t baseline = s_app->testGraphEngine().links().size();
+        const std::string notice_before_valid(widget.noticeAt(ImGui::GetTime()));
+        drag(source_node, false, first_node, true);
+        IM_CHECK_EQ(s_app->testGraphEngine().links().size(), baseline + 1);
+        IM_CHECK_EQ(widget.noticeAt(ImGui::GetTime()), notice_before_valid);
+
+        drag(other_source_node, false, first_node, true);
+        IM_CHECK_EQ(s_app->testGraphEngine().links().size(), baseline + 1);
+        IM_CHECK_EQ(widget.noticeAt(ImGui::GetTime()), "Input already connected");
+        IM_CHECK(widget.noticeDrawList() != nullptr);
+
+        drag(second_node, false, third_node, true);
+        IM_CHECK_EQ(s_app->testGraphEngine().links().size(), baseline + 2);
+        drag(third_node, false, second_node, true);
+        IM_CHECK_EQ(s_app->testGraphEngine().links().size(), baseline + 2);
+        IM_CHECK_EQ(widget.noticeAt(ImGui::GetTime()), "Connection would create a cycle");
+        IM_CHECK(widget.noticeDrawList() != nullptr);
+    };
+
     t = IM_REGISTER_TEST(e, "rf_simulator", "properties_window_exists");
     t->TestFunc = [](ImGuiTestContext *ctx) { ctx->WindowFocus("Properties"); };
 

@@ -143,11 +143,11 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue116_collapsed_groups,
 
     const NodeGraphEngine &graph_view = graph;
     NodeGraphWidgetActions actions;
-    actions.connectLink = [&](int start_pin_id, int end_pin_id) -> std::optional<int> {
-        auto link_id = runtime.connect(start_pin_id, end_pin_id);
-        if (link_id)
+    actions.connectLink = [&](int start_pin_id, int end_pin_id) {
+        LinkCreationResult result = runtime.connectWithReason(start_pin_id, end_pin_id);
+        if (result.link_id)
             editor_actions.topologyChanged();
-        return link_id;
+        return result;
     };
     actions.disconnectLink = [&](int link_id) {
         const bool disconnected = runtime.disconnect(link_id);
@@ -233,11 +233,11 @@ TEST_CASE_METHOD(
     const int group_a = editor_actions.createGroup("A group", {node_a, node_b});
     const int group_b = editor_actions.createGroup("B group", {node_c, node_d});
     NodeGraphWidgetActions actions;
-    actions.connectLink = [&](int start_pin_id, int end_pin_id) -> std::optional<int> {
-        auto link_id = runtime.connect(start_pin_id, end_pin_id);
-        if (link_id)
+    actions.connectLink = [&](int start_pin_id, int end_pin_id) {
+        LinkCreationResult result = runtime.connectWithReason(start_pin_id, end_pin_id);
+        if (result.link_id)
             editor_actions.topologyChanged();
-        return link_id;
+        return result;
     };
     actions.disconnectLink = [&](int link_id) {
         const bool disconnected = runtime.disconnect(link_id);
@@ -249,16 +249,20 @@ TEST_CASE_METHOD(
     NodeGraphWidget widget(graph_view, actions);
     (void)widget;
 
-    const int accepted_link =
-        *actions.connectLink(graph.nodes()[0].output_pin_ids[0], graph.nodes()[2].input_pin_ids[0]);
+    const LinkCreationResult accepted =
+        actions.connectLink(graph.nodes()[0].output_pin_ids[0], graph.nodes()[2].input_pin_ids[0]);
+    REQUIRE(accepted.link_id.has_value());
+    const int accepted_link = *accepted.link_id;
     REQUIRE(graph.links().size() == 1);
     REQUIRE(graph.groupById(group_a)->boundary_pins.size() == 1);
     REQUIRE(graph.groupById(group_a)->boundary_pins[0].is_output);
     REQUIRE(graph.groupById(group_b)->boundary_pins.size() == 1);
     REQUIRE_FALSE(graph.groupById(group_b)->boundary_pins[0].is_output);
 
-    REQUIRE_FALSE(
-        actions.connectLink(graph.nodes()[1].output_pin_ids[0], graph.nodes()[2].input_pin_ids[0]));
+    const LinkCreationResult rejected =
+        actions.connectLink(graph.nodes()[1].output_pin_ids[0], graph.nodes()[2].input_pin_ids[0]);
+    REQUIRE_FALSE(rejected.link_id.has_value());
+    REQUIRE(rejected.refusal_reason == LinkRefusalReason::InputOccupied);
     REQUIRE(graph.links().size() == 1);
 
     REQUIRE(actions.disconnectLink(accepted_link));

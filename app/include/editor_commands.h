@@ -118,6 +118,7 @@ class EditorCommands {
     // ComponentLibrary::instantiate()): syncs views and records the edit.
     void componentsAdded();
 
+    LinkCreationResult connectWithReason(int start_pin_id, int end_pin_id);
     std::optional<int> connect(int start_pin_id, int end_pin_id);
     bool disconnect(int link_id);
 
