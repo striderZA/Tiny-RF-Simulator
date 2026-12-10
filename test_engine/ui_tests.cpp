@@ -202,19 +202,24 @@ static std::atomic<int> s_update_fetches{0};
 
 namespace {
 
-// Shift-drags a rubber band over two ungrouped nodes, which opens the canvas-hosted
-// CreateSubcircuit modal when both fall inside the rectangle.
-void rubberBandOverNodes(ImGuiTestContext *ctx, int first, int second) {
+// Shift-drags a rubber band over ungrouped nodes using their current screen-space bounds.
+void rubberBandOverNodes(ImGuiTestContext *ctx, const std::vector<int> &nodes) {
     NodeGraphWidget &widget = s_app->testGraphWidget();
     ImNodes::EditorContextSet(widget.context());
-    const ImVec2 first_pos = ImNodes::GetNodeScreenSpacePos(first);
-    const ImVec2 first_size = ImNodes::GetNodeDimensions(first);
-    const ImVec2 second_pos = ImNodes::GetNodeScreenSpacePos(second);
-    const ImVec2 second_size = ImNodes::GetNodeDimensions(second);
-    const ImVec2 min(std::min(first_pos.x, second_pos.x), std::min(first_pos.y, second_pos.y));
-    const ImVec2 max(std::max(first_pos.x + first_size.x, second_pos.x + second_size.x),
-                     std::max(first_pos.y + first_size.y, second_pos.y + second_size.y));
+    ImVec2 first_pos = ImNodes::GetNodeScreenSpacePos(nodes.front());
+    ImVec2 first_size = ImNodes::GetNodeDimensions(nodes.front());
+    ImVec2 min = first_pos;
+    ImVec2 max = first_pos + first_size;
+    for (std::size_t i = 1; i < nodes.size(); ++i) {
+        const ImVec2 pos = ImNodes::GetNodeScreenSpacePos(nodes[i]);
+        const ImVec2 size = ImNodes::GetNodeDimensions(nodes[i]);
+        min.x = std::min(min.x, pos.x);
+        min.y = std::min(min.y, pos.y);
+        max.x = std::max(max.x, pos.x + size.x);
+        max.y = std::max(max.y, pos.y + size.y);
+    }
 
+    ctx->SetRef("Node Editor");
     ctx->KeyDown(ImGuiKey_LeftShift);
     ctx->MouseMoveToPos(ImVec2(min.x - 24.0f, min.y - 24.0f));
     ctx->Yield(1);
@@ -225,7 +230,12 @@ void rubberBandOverNodes(ImGuiTestContext *ctx, int first, int second) {
     ctx->MouseUp(ImGuiMouseButton_Left);
     ctx->Yield(1);
     ctx->KeyUp(ImGuiKey_LeftShift);
+    ctx->SetRef("");
     ctx->Yield(2);
+}
+
+void rubberBandOverNodes(ImGuiTestContext *ctx, int first, int second) {
+    rubberBandOverNodes(ctx, std::vector<int>{first, second});
 }
 
 // Locates an item in the menu that is currently open by its visible label prefix. The Edit
@@ -3641,19 +3651,14 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     // Subcircuit Group UI Tests
     // =========================================================================
     //
-    // These tests simulate UI interactions for the subcircuit groups feature.
-    // The approach uses position-based interactions since imnodes nodes are not
-    // standard ImGui items and cannot always be found by label.
-    //
     // Test strategy:
-    //   1. Use the canvas context menu (right-click) to add nodes
-    //   2. Nodes are stacked at canvas origin; use a generous rubber-band rectangle
-    //      covering most of the Node Editor window to enclose all nodes
-    //   3. Verify the "CreateSubcircuit" popup appears
-    //   4. Click "Create" to confirm
+    //   1. Add a Splitter, then place the seeded Generator and Amplifier plus the Splitter at
+    //      known editor coordinates.
+    //   2. Derive a Shift-drag rectangle from the live node bounds, not from the outer window.
+    //   3. Verify the "CreateSubcircuit" popup appears and create the group.
     //
-    // Note: The existing tests include "single_generator_present" and
-    // "single_amplifier_present" which already verify those nodes exist.
+    // The test follows the prior hover case, which can move the Node Editor window. The canvas
+    // origin therefore must not be inferred from a fixed offset into the outer window.
     // =========================================================================
 
     t = IM_REGISTER_TEST(e, "rf_simulator", "subcircuit_rubber_band_creates_group");
@@ -3662,35 +3667,28 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->WindowResize("Node Editor", ImVec2(900, 700));
         ctx->Yield(2);
 
-        // -- Add nodes via canvas context menu --
-        // The app starts with Generator 0 and Amplifier 0. Add a Splitter
-        // to have at least 3 nodes on the canvas.
-        ctx->WindowFocus("Node Editor");
-        ctx->Yield(1);
         auto info = ctx->WindowInfo("Node Editor");
-        ImVec2 center = info.RectFull.GetCenter();
-
-        const int splitter_node = NodeHelper::addComponent(ctx, *s_app, "Add Splitter", center);
+        const int splitter_node =
+            NodeHelper::addComponent(ctx, *s_app, "Add Splitter", info.RectFull.GetCenter());
         IM_CHECK(splitter_node >= 0);
 
-        // -- Rubber band: Shift+drag a generous rectangle covering most of the
-        //    Node Editor canvas area to enclose all nodes --
-        // All nodes are stacked at the canvas origin (top-left of canvas),
-        // so a large rectangle covering the entire canvas will catch them.
-        ImVec2 rb_start = info.RectFull.Min + ImVec2(10, 30); // below title bar
-        ImVec2 rb_end = info.RectFull.Max - ImVec2(10, 10);   // above bottom edge
+        const int generator_node = NodeHelper::findComponentNodeId<SignalGeneratorEngine>(*s_app);
+        const int amplifier_node = NodeHelper::findComponentNodeId<AmplifierEngine>(*s_app);
+        IM_CHECK(generator_node >= 0);
+        IM_CHECK(amplifier_node >= 0);
+        if (generator_node < 0 || amplifier_node < 0 || splitter_node < 0)
+            return;
 
-        ctx->KeyDown(ImGuiKey_LeftShift);
-        ctx->MouseMoveToPos(rb_start);
-        ctx->Yield(1);
-        ctx->MouseDown(ImGuiMouseButton_Left);
-        ctx->Yield(1);
-        ctx->MouseMoveToPos(rb_end);
-        ctx->Yield(1);
-        ctx->MouseUp(ImGuiMouseButton_Left);
-        ctx->Yield(1);
-        ctx->KeyUp(ImGuiKey_LeftShift);
-        ctx->Yield(2);
+        NodeGraphWidget &widget = s_app->testGraphWidget();
+        ImNodes::EditorContextSet(widget.context());
+        ImNodes::EditorContextResetPanning(ImVec2(0.0f, 0.0f));
+        ImNodes::ClearNodeSelection();
+        widget.setNodeEditorSpacePosition(generator_node, ImVec2(260.0f, 300.0f));
+        widget.setNodeEditorSpacePosition(amplifier_node, ImVec2(520.0f, 300.0f));
+        widget.setNodeEditorSpacePosition(splitter_node, ImVec2(390.0f, 480.0f));
+        ctx->Yield(4);
+
+        rubberBandOverNodes(ctx, std::vector<int>{generator_node, amplifier_node, splitter_node});
 
         // -- Verify: the "CreateSubcircuit" popup should have appeared --
         bool popup_open = ImGui::IsPopupOpen((ImGuiID)0, ImGuiPopupFlags_AnyPopup);
