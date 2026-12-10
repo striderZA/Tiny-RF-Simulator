@@ -275,13 +275,18 @@ class NodeGraphWidget {
     const std::vector<ImU32> &observedNodeChromeColours() const { return m_observed_node_chrome; }
     // Where drawNodes placed each connector this frame, in screen space (reset at each draw).
     // `point` is the pin anchor ImNodes hit-tests; `body_center` is the footprint centre.
-    // `label` is the text drawn beside the connector after fitting to its available space.
+    // `label` is the text drawn beside the connector after fitting to its available space;
+    // `label_min`/`label_max` bound the drawn text and `font_size` is the px size it is drawn at
+    // (smaller than the base font when shrunk to fit).
     struct ConnectorAnchor {
         int pin_id;
         bool input;
         ImVec2 point;
         ImVec2 body_center;
         std::string label;
+        ImVec2 label_min;
+        ImVec2 label_max;
+        float font_size;
     };
     const std::vector<ConnectorAnchor> &observedConnectors() const { return m_observed_connectors; }
     // Screen-space rect of every node drawn this frame, with its id (reset at each draw). Test

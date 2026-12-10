@@ -6,6 +6,8 @@
 #include "logging_core.h"
 #include "ui_tokens.h"
 #include <algorithm>
+#include <array>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -402,14 +404,18 @@ std::string NodeGraphWidget::abbreviatedLabel(const std::string &label) const {
 
 namespace {
 
-float textWidth(std::string_view text) {
-    return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
+// Measure using the current atlas size; smaller connector labels scale those same glyphs.
+float textWidth(std::string_view text, float size) {
+    const float base_size = ImGui::GetFontSize();
+    const char *end = text.data() + text.size();
+    return ImGui::GetFont()->CalcTextSizeA(base_size, FLT_MAX, 0.0f, text.data(), end).x *
+           (size / base_size);
 }
 
-// Trims `text` with a trailing "..." so it fits `max_width`; unchanged when it already fits.
-// Cuts only at UTF-8 character starts, so a multi-byte character is never split.
-std::string fitTitleToWidth(const std::string &text, float max_width) {
-    if (textWidth(text) <= max_width)
+// Trims `text` with a trailing "..." so it fits `max_width` at `size` px; unchanged when it already
+// fits. Cuts only at UTF-8 character starts, so a multi-byte character is never split.
+std::string fitTextToWidth(const std::string &text, float max_width, float size) {
+    if (textWidth(text, size) <= max_width)
         return text;
     constexpr std::string_view ellipsis = "...";
     std::string candidate;
@@ -418,7 +424,7 @@ std::string fitTitleToWidth(const std::string &text, float max_width) {
             continue; // continuation byte, not a cut point
         candidate.assign(text, 0, keep);
         candidate += ellipsis;
-        if (textWidth(candidate) <= max_width)
+        if (textWidth(candidate, size) <= max_width)
             return candidate;
     }
     return std::string(ellipsis);
@@ -451,6 +457,15 @@ constexpr float kConnectorLabelInset = 2.0f;
 // Widest a connector label may be before it is elided: the full strip, less the inset. Any label
 // that fits is drawn in full; only a label wider than the strip is trimmed with "...".
 constexpr float kConnectorLabelMaxW = kSymbolBoxHalfW - kConnectorLabelInset;
+
+// Canonical symbol box extents (48x32 design box centred on the body). Horizontal-side labels sit
+// in the strip between the body edge and this box.
+constexpr float kSymbolBoxW = 2.0f * kSymbolBoxHalfW;
+constexpr float kSymbolBoxH = 32.0f;
+// Gap kept between neighbouring labels on one side, and the smallest scale a label shrinks to
+// before it is trimmed with "...".
+constexpr float kLabelGap = 2.0f;
+constexpr float kMinLabelScale = 0.75f;
 
 // Canonical (unrotated) RF body in px. A footprint rotated by an odd number of quarters is
 // kCanonicalBodyH wide and kCanonicalBodyW tall (node_graph/AGENTS.md, Footprint rotation).
@@ -653,7 +668,8 @@ void NodeGraphWidget::drawNodes() {
         const int footprint_q = normalizeRotationQuarters(node.footprint_rotation_quarters);
         const float foot_w = (footprint_q & 1) ? BODY_H : BODY_W;
         const float foot_h = (footprint_q & 1) ? BODY_W : BODY_H;
-        const std::string title = fitTitleToWidth(abbreviatedLabel(node.label), foot_w);
+        const std::string title =
+            fitTextToWidth(abbreviatedLabel(node.label), foot_w, ImGui::GetFontSize());
         if (selected)
             ImGui::PushStyleColor(ImGuiCol_Text, NodeGraphWidget::kRfSelectionCue);
         ImGui::TextUnformatted(title.c_str());
@@ -706,8 +722,8 @@ void NodeGraphWidget::drawNodes() {
         // inside BeginNode, so a library part's node height no longer grows by one text line;
         // the clamp keeps it from widening the node.
         if (!node.part_number.empty()) {
-            const std::string part = fitTitleToWidth(node.part_number, foot_w);
-            const float part_w = textWidth(part);
+            const std::string part = fitTextToWidth(node.part_number, foot_w, ImGui::GetFontSize());
+            const float part_w = textWidth(part, ImGui::GetFontSize());
             dl->AddText(
                 ImVec2(body_origin.x + (foot_w - part_w) * 0.5f,
                        body_max.y + ((footprint_q & 1) ? ImNodes::GetStyle().NodePadding.x +
@@ -733,11 +749,48 @@ void NodeGraphWidget::drawNodes() {
         for (const PinSpot &spot : pin_spots) {
             const ImVec2 direction =
                 rotateQuarters(ImVec2(spot.input ? -1.0f : 1.0f, 0.0f), footprint_q);
-            ImNodes::SetPinAnchor(spot.pin_id, spot.place.point, direction);
+            ImNodes::SetPinAnchor(spot.pin_id, spot.place.point, direction, body_origin, body_max);
         }
 
         const ImU32 label_color = ImGui::GetColorU32(ImGuiCol_Text);
-        const float line_h = ImGui::GetTextLineHeight();
+        ImFont *font = ImGui::GetFont();
+        const float base_size = ImGui::GetFontSize();
+        const bool rotated_quarter = (footprint_q & 1) != 0;
+        // Labels on a horizontal side sit in the strip between the body edge and the symbol box.
+        const float strip = rotated_quarter ? (kCanonicalBodyW - kSymbolBoxW) * 0.5f
+                                            : (kCanonicalBodyH - kSymbolBoxH) * 0.5f;
+        auto rawLabel = [&](const PinSpot &spot) {
+            return spot.input ? pinLabel(node.input_labels, spot.index, "IN")
+                              : pinLabel(node.output_labels, spot.index, "OUT");
+        };
+        auto labelMaxW = [&](const PinSpot &spot) {
+            const bool vertical_side =
+                spot.place.side == kSideLeft || spot.place.side == kSideRight;
+            return vertical_side ? kConnectorLabelMaxW : spot.slot - kLabelGap;
+        };
+        // Labels on one side share one size, the largest every label there fits: a vertical side's
+        // labels must stack within the slot pitch, a horizontal side's within the strip, and
+        // widths shrink toward kMinLabelScale before trimming. Pin anchors never depend on this.
+        std::array<float, 4> side_size;
+        side_size.fill(base_size);
+        for (const PinSpot &spot : pin_spots) {
+            const bool vertical_side =
+                spot.place.side == kSideLeft || spot.place.side == kSideRight;
+            const float height_fit =
+                vertical_side ? spot.slot - kLabelGap : strip - kConnectorLabelInset;
+            const float max_w = labelMaxW(spot);
+            const float full_w = textWidth(rawLabel(spot), base_size);
+            float fit = height_fit;
+            if (full_w > max_w) {
+                // Shrink toward the floor, but never so far that even the "..." trim overflows.
+                const float ellipsis_w = textWidth("...", base_size);
+                const float shrink =
+                    std::max(base_size * max_w / full_w, base_size * kMinLabelScale);
+                fit = std::min(fit, std::min(shrink, base_size * max_w / ellipsis_w));
+            }
+            float &side = side_size[spot.place.side];
+            side = std::min(side, fit);
+        }
         for (const PinSpot &spot : pin_spots) {
             const ConnectorPlacement &place = spot.place;
             const int color_slot = m_engine.probeColorSlotForPin(spot.pin_id);
@@ -745,32 +798,33 @@ void NodeGraphWidget::drawNodes() {
             dl->AddLine(place.point, place.body_edge, glyph, 1.5f);
             dl->AddCircleFilled(place.point, kConnectorRadius, kConnectorFill, 16);
             dl->AddCircle(place.point, kConnectorRadius, glyph, 16, 1.5f);
-            const std::string_view raw = spot.input
-                                             ? pinLabel(node.input_labels, spot.index, "IN")
-                                             : pinLabel(node.output_labels, spot.index, "OUT");
-            // Labels sit inside the footprint along the side the pin lands on. Vertical sides
-            // are narrow, so they take the connector strip; horizontal sides take their slot.
-            const bool vertical_side = place.side == kSideLeft || place.side == kSideRight;
-            const float max_w =
-                vertical_side ? kConnectorLabelMaxW : spot.slot - 2.0f * kConnectorLabelInset;
-            const std::string text = fitTitleToWidth(std::string(raw), max_w);
-            const float text_w = textWidth(text);
+            const float size = side_size[place.side];
+            const std::string text =
+                fitTextToWidth(std::string(rawLabel(spot)), labelMaxW(spot), size);
+            const float text_w = textWidth(text, size);
             ImVec2 text_pos;
             if (place.side == kSideLeft)
                 text_pos =
-                    ImVec2(body_origin.x + kConnectorLabelInset, place.point.y - line_h * 0.5f);
+                    ImVec2(body_origin.x + kConnectorLabelInset, place.point.y - size * 0.5f);
             else if (place.side == kSideRight)
-                text_pos = ImVec2(body_max.x - kConnectorLabelInset - text_w,
-                                  place.point.y - line_h * 0.5f);
+                text_pos =
+                    ImVec2(body_max.x - kConnectorLabelInset - text_w, place.point.y - size * 0.5f);
             else if (place.side == kSideTop)
                 text_pos =
                     ImVec2(place.point.x - text_w * 0.5f, body_origin.y + kConnectorLabelInset);
             else
-                text_pos = ImVec2(place.point.x - text_w * 0.5f,
-                                  body_max.y - kConnectorLabelInset - line_h);
-            dl->AddText(text_pos, label_color, text.c_str());
-            m_observed_connectors.push_back(
-                {spot.pin_id, spot.input, place.point, body_center, text});
+                text_pos =
+                    ImVec2(place.point.x - text_w * 0.5f, body_max.y - kConnectorLabelInset - size);
+            const int text_start = dl->VtxBuffer.Size;
+            dl->AddText(font, base_size, text_pos, label_color, text.c_str());
+            if (size != base_size) {
+                const float scale = size / base_size;
+                for (int i = text_start; i < dl->VtxBuffer.Size; ++i)
+                    dl->VtxBuffer[i].pos = text_pos + (dl->VtxBuffer[i].pos - text_pos) * scale;
+            }
+            const ImVec2 label_max(text_pos.x + text_w, text_pos.y + size);
+            m_observed_connectors.push_back({spot.pin_id, spot.input, place.point, body_center,
+                                             text, text_pos, label_max, size});
         }
         m_cached_node_dimensions[node.node_id] = ImNodes::GetNodeDimensions(node.node_id);
     }
