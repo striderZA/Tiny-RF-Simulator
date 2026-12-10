@@ -12,6 +12,7 @@
 #include "project_file_test_support.h"
 #include "session_state.h"
 #include "test_temp_paths.h"
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -2196,6 +2197,51 @@ TEST_CASE("rotateNodes advances rotation one quarter turn per command and one-st
         REQUIRE(node.rotation_quarters == 0);
 }
 
+TEST_CASE("rotateNodes steps the footprint with the glyph and undo/redo restore both",
+          "[editor_commands][rotation]") {
+    CommandFixture f;
+    const int a = f.commands.createComponent(descriptor("amplifier").create)->graphNodeId();
+    REQUIRE(f.actions.setNodeRotation(a, 2)); // legacy file: glyph angle, no footprint angle
+    f.commands.clearHistory(); // project load captures the restored glyph as the undo baseline
+
+    REQUIRE(f.commands.rotateNodes({a}).empty());
+    auto node_of = [&f](int id) {
+        return std::find_if(f.runtime.graph().nodes().begin(), f.runtime.graph().nodes().end(),
+                            [id](const GraphNode &n) { return n.node_id == id; });
+    };
+    // The legacy glyph keeps its angle and advances one step; the footprint starts from zero.
+    REQUIRE(node_of(a)->rotation_quarters == 3);
+    REQUIRE(node_of(a)->footprint_rotation_quarters == 1);
+
+    REQUIRE(f.commands.undo());
+    REQUIRE(node_of(a)->rotation_quarters == 2);
+    REQUIRE(node_of(a)->footprint_rotation_quarters == 0);
+
+    REQUIRE(f.commands.redo());
+    REQUIRE(node_of(a)->rotation_quarters == 3);
+    REQUIRE(node_of(a)->footprint_rotation_quarters == 1);
+}
+
+TEST_CASE("rotateNodes wraps the footprint at four quarter turns without touching pins",
+          "[editor_commands][rotation]") {
+    CommandFixture f;
+    const int a = f.commands.createComponent(descriptor("amplifier").create)->graphNodeId();
+    const GraphNode before =
+        *std::find_if(f.runtime.graph().nodes().begin(), f.runtime.graph().nodes().end(),
+                      [a](const GraphNode &n) { return n.node_id == a; });
+    for (int turn = 0; turn < 4; ++turn)
+        REQUIRE(f.commands.rotateNodes({a}).empty());
+
+    const auto after =
+        std::find_if(f.runtime.graph().nodes().begin(), f.runtime.graph().nodes().end(),
+                     [a](const GraphNode &n) { return n.node_id == a; });
+    REQUIRE(after != f.runtime.graph().nodes().end());
+    REQUIRE(after->footprint_rotation_quarters == 0);
+    REQUIRE(after->rotation_quarters == 0);
+    REQUIRE(after->input_pin_ids == before.input_pin_ids);
+    REQUIRE(after->output_pin_ids == before.output_pin_ids);
+}
+
 TEST_CASE("rotateNodes refuses an unknown node and a collapsed member, changing nothing",
           "[editor_commands][rotation]") {
     CommandFixture f;
@@ -2241,6 +2287,27 @@ TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
     for (const GraphNode &node : app.testGraphEngine().nodes())
         if (node.node_id == a)
             REQUIRE(node.rotation_quarters == 1);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "a duplicate of a rotated node carries its footprint rotation",
+                 "[editor_commands][app][rotation]") {
+    RfSimulatorApp app;
+    IComponentEngine *component = app.testCreateComponent("amplifier", 9402);
+    REQUIRE(component != nullptr);
+    const int a = component->graphNodeId();
+    drawFrame(app.testGraphWidget()); // register the source node before duplication
+    REQUIRE(app.testEditorCommands().rotateNodes({a}).empty());
+    REQUIRE(app.testEditorCommands().rotateNodes({a}).empty());
+
+    IComponentEngine *copy = app.testDuplicateComponent(a);
+    REQUIRE(copy != nullptr);
+    const int copy_id = copy->graphNodeId();
+    int footprint = -1;
+    for (const GraphNode &node : app.testGraphEngine().nodes())
+        if (node.node_id == copy_id)
+            footprint = node.footprint_rotation_quarters;
+    REQUIRE(footprint == 2);
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
