@@ -112,8 +112,14 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
 
     if (grouped.empty()) {
         ImGui::TextDisabled("No components found.");
-        if (all_defs.empty())
-            ImGui::TextDisabled("Add .json files to ~/.rf-sim/libraries/");
+        if (all_defs.empty()) {
+            ImGui::TextWrapped(
+                "Create a part with New Component... and save it to Project or Global. To add "
+                "JSON files instead, use a writable Project or Global library root. Configure "
+                "Team library root in View > Preferences > UI Font... for shared parts. Click "
+                "Refresh after adding files outside the app. Built-in parts ship with the app; "
+                "manage extension parts in Tools > Extensions...");
+        }
     } else {
         for (auto &[type, manufacturers] : grouped) {
             if (ImGui::TreeNode(type.c_str())) {
