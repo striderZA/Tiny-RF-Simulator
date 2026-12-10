@@ -40,6 +40,7 @@ const std::vector<FieldSerializationCase> &fieldSerializationCases() {
         {"equalizer", "ref_freq_Hz", "ref_freq_Hz", 2.3e9, 2.3e9},
         {"equalizer", "slope_dB_per_decade", "slope_dB_per_decade", -6.25, -6.25},
         {"combiner", "manual_mode", "manual_mode", false, false},
+        {"combiner_4to1", "manual_mode", "manual_mode", false, false},
         {"rf_switch_spdt", "active_throw", "active_throw", "T2", 1},
         {"rf_switch_spdt", "insertion_loss_dB", "insertion_loss_dB", 1.25, 1.25},
         {"rf_switch_spdt", "isolation_dB", "isolation_dB", 57.0, 57.0},
@@ -98,7 +99,7 @@ Json validLibraryParameters(const std::string &type) {
         return {{"lo_freq_Hz", 1.0e9}, {"conversion_gain_dB", -6.0}, {"nf_dB", 5.0}};
     if (type == "equalizer")
         return {{"ref_gain_dB", 1.0}, {"ref_freq_Hz", 1.0e9}, {"slope_dB_per_decade", 3.0}};
-    if (type == "combiner")
+    if (type == "combiner" || type == "combiner_4to1")
         return {{"manual_mode", false}};
     if (type == "rf_switch_spdt" || type == "rf_switch_spdt_2to1" ||
         type == "rf_switch_sp3t_1to3" || type == "rf_switch_sp3t_3to1" ||

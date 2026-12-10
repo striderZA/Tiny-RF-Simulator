@@ -11,6 +11,7 @@
 // and CI guards that binary's registration floor (see tests/CMakeLists.txt).
 #include "app.h"
 #include "attenuator_engine.h"
+#include "combiner4_engine.h"
 #include "imgui.h"
 #include "imnodes.h"
 #include "implot.h"
@@ -20,6 +21,7 @@
 #include "rf_switch_4to1_engine.h"
 #include "rf_switch_engine.h"
 #include "signal_generator_engine.h"
+#include "splitter4_engine.h"
 #include "test_temp_paths.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -205,4 +207,37 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_switch_project,
         CHECK(in_switches[0]->node().outputs[0].tones[0].power_dBm == Approx(-30.5));
     }
     std::remove(path.c_str());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_switch_project,
+                 "Round-trip: four-way splitter and combiner retain every branch",
+                 "[project_file][splitter4]") {
+    const auto path = (std::filesystem::temp_directory_path() /
+                       ("test_splitter4_" + test_temp_paths::processTag() + ".rfsim"))
+                          .string();
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        auto &source = *app.testCreateComponent("generator", 301);
+        auto &split = *app.testCreateComponent("splitter_1to4", 302);
+        auto &combine = *app.testCreateComponent("combiner_4to1", 303);
+        REQUIRE(app.testConnectLink(source.outputPinId(), split.inputPinId()));
+        for (int i = 0; i < 4; ++i)
+            REQUIRE(app.testConnectLink(split.outputPinId(i), combine.inputPinId(i)));
+        REQUIRE(app.saveProject(path));
+    }
+    {
+        RfSimulatorApp app;
+        REQUIRE(app.loadProject(path));
+        auto split = app.testComponents().byType<Splitter4Engine>();
+        auto combine = app.testComponents().byType<Combiner4Engine>();
+        REQUIRE(split.size() == 1);
+        REQUIRE(combine.size() == 1);
+        app.update_dsp();
+        for (int i = 0; i < 4; ++i)
+            CHECK(combine[0]->node().inputs[i] == &split[0]->node().outputs[i]);
+    }
+    std::remove(path.c_str());
+    std::error_code ec;
+    std::filesystem::remove_all(path + ".parts", ec);
 }

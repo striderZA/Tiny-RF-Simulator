@@ -32,7 +32,7 @@
 
 // --- Task 1: ComponentTypeRegistry ---
 
-TEST_CASE("ComponentTypeRegistry covers all 20 existing types", "[type_registry]") {
+TEST_CASE("ComponentTypeRegistry covers all registered types", "[type_registry]") {
     auto all = ComponentTypeRegistry::instance().all();
     std::vector<std::string> types;
     for (auto *d : all)
@@ -44,6 +44,7 @@ TEST_CASE("ComponentTypeRegistry covers all 20 existing types", "[type_registry]
                                          "attenuator",
                                          "coax",
                                          "combiner",
+                                         "combiner_4to1",
                                          "digital_step_attenuator",
                                          "equalizer",
                                          "filter",
@@ -57,7 +58,8 @@ TEST_CASE("ComponentTypeRegistry covers all 20 existing types", "[type_registry]
                                          "rf_switch_spdt",
                                          "rf_switch_spdt_2to1",
                                          "s21_profile",
-                                         "splitter"};
+                                         "splitter",
+                                         "splitter_1to4"};
     REQUIRE(types == expected);
 }
 

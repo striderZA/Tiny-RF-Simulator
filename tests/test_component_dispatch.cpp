@@ -60,7 +60,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
-                 "All 20 registry types round-trip through project save/load", "[dispatch]") {
+                 "All registry types round-trip through project save/load", "[dispatch]") {
     const auto path = (std::filesystem::temp_directory_path() /
                        ("test_dispatch_all_types_" + test_temp_paths::processTag() + ".rfsim"))
                           .string();
@@ -70,13 +70,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
         app.newProject();
         for (const auto &addable : app.testGraphWidget().addableComponents())
             addable.on_add(ImVec2(0, 0));
-        REQUIRE(app.componentCount() == 20);
+        REQUIRE(app.componentCount() == 22);
         app.saveProject(path);
     }
     {
         RfSimulatorApp app;
         app.loadProject(path);
-        REQUIRE(app.componentCount() == 20);
+        REQUIRE(app.componentCount() == 22);
     }
     std::filesystem::remove(path);
 }
@@ -140,6 +140,7 @@ TEST_CASE("Registry rows, inspector drawers, and NodeKinds stay consistent", "[d
         {"generator", NodeKind::Generator},
         {"amplifier", NodeKind::Amplifier},
         {"splitter", NodeKind::Splitter},
+        {"splitter_1to4", NodeKind::Splitter1to4},
         {"mixer", NodeKind::Mixer},
         {"adc", NodeKind::Adc},
         {"pfb", NodeKind::PFB},
@@ -148,6 +149,7 @@ TEST_CASE("Registry rows, inspector drawers, and NodeKinds stay consistent", "[d
         {"equalizer", NodeKind::Equalizer},
         {"attenuator", NodeKind::Attenuator},
         {"combiner", NodeKind::Combiner},
+        {"combiner_4to1", NodeKind::Combiner4to1},
         {"rf_switch_spdt", NodeKind::RFSwitchSPDT},
         {"rf_switch_spdt_2to1", NodeKind::RFSwitchSPDT2to1},
         {"rf_switch_sp3t_1to3", NodeKind::RFSwitchSP3T1to3},
@@ -166,6 +168,7 @@ TEST_CASE("Registry rows, inspector drawers, and NodeKinds stay consistent", "[d
         {"amplifier", true},
         {"attenuator", true},
         {"combiner", true},
+        {"combiner_4to1", true},
         {"equalizer", true},
         {"filter", true},
         {"adc", false},
@@ -174,6 +177,7 @@ TEST_CASE("Registry rows, inspector drawers, and NodeKinds stay consistent", "[d
         {"mixer", false},
         {"pfb", false},
         {"splitter", true},
+        {"splitter_1to4", true},
         {"rf_switch_spdt", false},
         {"rf_switch_spdt_2to1", false},
         {"rf_switch_sp3t_1to3", false},
