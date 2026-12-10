@@ -5,6 +5,17 @@
 #include <cstdio>
 #include <nlohmann/json.hpp>
 
+namespace {
+
+bool hasSpectrumContent(const Spectrum &spectrum) {
+    return !spectrum.frequencies.empty() || !spectrum.tones.empty() ||
+           !spectrum.out_of_band.empty() || !spectrum.noise_W.empty() ||
+           !spectrum.noise_added_W.empty() || !spectrum.noise_total_W.empty() ||
+           !spectrum.phase_deg.empty();
+}
+
+} // namespace
+
 RFSwitch4to1Engine::RFSwitch4to1Engine(int id, NodeGraphEngine &graph)
     : ComponentEngineBase(id, graph, "SP4T Switch (4:1)", 4, 1) {
     if (m_graph)
@@ -76,34 +87,10 @@ void RFSwitch4to1Engine::update(double dt) {
     const size_t n = out.frequencies.size();
     const double isolation_gain = dbToLinear(-m_isolation_dB);
     const double insertion_gain = dbToLinear(-m_insertion_loss_dB);
-    out.tones.clear();
-    out.is_complex_baseband = false;
-    // The Network Analyzer resolves coincident tones by first index; selected tones must win.
-    for (int pass = 0; pass < 2; ++pass) {
-        for (int port = 0; port < 4; ++port) {
-            if ((port == m_active_throw) != (pass == 0))
-                continue;
-            const Spectrum *input = inputs[port];
-            if (!input)
-                continue;
-            out.is_complex_baseband = out.is_complex_baseband || input->is_complex_baseband;
-            for (const auto &tone : input->tones) {
-                auto routed = tone;
-                routed.power_dBm -= port == m_active_throw ? m_insertion_loss_dB : m_isolation_dB;
-                out.tones.push_back(routed);
-            }
-        }
-    }
-    out.fs_Hz = selected ? selected->fs_Hz
-                         : (inputs[0]   ? inputs[0]->fs_Hz
-                            : inputs[1] ? inputs[1]->fs_Hz
-                            : inputs[2] ? inputs[2]->fs_Hz
-                            : inputs[3] ? inputs[3]->fs_Hz
-                                        : 0.0);
     const Spectrum *reference_input = nullptr;
     const char *refusal = nullptr;
     for (const Spectrum *input : inputs) {
-        if (!input)
+        if (!input || !hasSpectrumContent(*input))
             continue;
         if (!reference_input) {
             reference_input = input;
@@ -118,9 +105,13 @@ void RFSwitch4to1Engine::update(double dt) {
             break;
         }
     }
+    const Spectrum *metadata_input =
+        selected && hasSpectrumContent(*selected) ? selected : reference_input;
+    out.is_complex_baseband = metadata_input && metadata_input->is_complex_baseband;
+    out.fs_Hz = metadata_input ? metadata_input->fs_Hz : 0.0;
+    out.tones.clear();
     if (refusal) {
         LOG_WARN("SP4T 4:1: %s; output refused.", refusal);
-        out.tones.clear();
         out.phase_deg.assign(n, 0.0);
         out.noise_W.assign(n, 0.0);
         out.noise_added_W.assign(n, 0.0);
@@ -128,8 +119,24 @@ void RFSwitch4to1Engine::update(double dt) {
         out.bumpGeneration();
         return;
     }
-    out.phase_deg = selected && !selected->phase_deg.empty() ? selected->phase_deg
-                                                             : std::vector<double>(n, 0.0);
+    // The Network Analyzer resolves coincident tones by first index; selected tones must win.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int port = 0; port < 4; ++port) {
+            if ((port == m_active_throw) != (pass == 0))
+                continue;
+            const Spectrum *input = inputs[port];
+            if (!input || !hasSpectrumContent(*input))
+                continue;
+            for (const auto &tone : input->tones) {
+                auto routed = tone;
+                routed.power_dBm -= port == m_active_throw ? m_insertion_loss_dB : m_isolation_dB;
+                out.tones.push_back(routed);
+            }
+        }
+    }
+    out.phase_deg = metadata_input && !metadata_input->phase_deg.empty()
+                        ? metadata_input->phase_deg
+                        : std::vector<double>(n, 0.0);
     out.noise_W.assign(n, 0.0);
     out.noise_added_W.assign(n, 0.0);
     out.noise_total_W.resize(n);

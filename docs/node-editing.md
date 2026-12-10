@@ -64,7 +64,7 @@ Node titles show the component type's abbreviation in place of the type name —
 
 SP3T and SP4T switch inspectors select **T1**, **T2**, **T3**, and (for SP4T) **T4**. In the 1:N direction the selected output uses insertion loss and the other outputs use isolation; in the N:1 direction the selected input uses insertion loss and the other inputs leak at the isolation level.
 
-The SP4T 4:1 output is refused when connected inputs use different frequency grids or mix RF and complex-baseband domains.
+The SP4T 4:1 output is refused when nonempty inputs use different frequency grids or mix RF and complex-baseband domains. An empty inactive throw, such as an ADC with a disconnected input, does not suppress the selected signal.
 
 ## Graphs
 

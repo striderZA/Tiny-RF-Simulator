@@ -70,3 +70,28 @@ TEST_CASE("SP4T 4:1 refuses leakage noise on a different frequency grid", "[rf_s
     CHECK(out.noise_added_W == std::vector<double>{0.0, 0.0});
     CHECK(out.noise_total_W == std::vector<double>{0.0, 0.0});
 }
+
+TEST_CASE("SP4T 4:1 ignores an empty inactive ADC throw", "[rf_switch_4to1]") {
+    NodeGraphEngine graph;
+    RFSwitch4to1Engine sw(1, graph);
+    Spectrum selected;
+    selected.frequencies = {1e9, 2e9};
+    selected.tones = {{1e9, -20.0, 0.0}};
+    selected.noise_total_W = {1e-21, 1e-21};
+    selected.fs_Hz = 2e9;
+    Spectrum inactive_adc;
+    inactive_adc.is_complex_baseband = true;
+    inactive_adc.fs_Hz = 500e6;
+    sw.node().inputs[0] = &selected;
+    sw.node().inputs[3] = &inactive_adc;
+
+    sw.update(0.0);
+
+    const Spectrum &out = sw.node().outputs[0];
+    REQUIRE(out.tones.size() == 1);
+    CHECK(out.tones[0].freq_Hz == Catch::Approx(1e9));
+    CHECK(out.tones[0].power_dBm == Catch::Approx(-20.5));
+    CHECK(out.frequencies == selected.frequencies);
+    CHECK(out.fs_Hz == Catch::Approx(selected.fs_Hz));
+    CHECK_FALSE(out.is_complex_baseband);
+}

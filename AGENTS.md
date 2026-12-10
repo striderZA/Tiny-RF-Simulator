@@ -215,7 +215,7 @@ Link to the owning document instead of restating its rules or commands on anothe
 - Both engines clamp and serialize `active_throw` as 0–3 (T1–T4), with the same insertion-loss and isolation defaults and bounds as SPDT. Registry project keys are `RFSwitchSP4T1to4` and `RFSwitchSP4T4to1`; both node kinds use the switch accent and directional SPDT symbols.
 - RF Budget stages support both types; 1:4 follows only its selected output, and 4:1 reaches COM only from the active input. The Network Analyzer accepts a 4:1 switch as a multi-input path component.
 - The 4:1 switch emits active-input tones before unselected leakage tones, preserving the selected signal when the Network Analyzer resolves coincident-frequency tones by first index.
-- The SP4T 4:1 output is refused and logged when connected inputs use different frequency grids or mix RF and complex-baseband domains; it never combines noise by bin index across incompatible inputs.
+- The SP4T 4:1 output is refused and logged when nonempty inputs use different frequency grids or mix RF and complex-baseband domains; empty spectra on inactive throws are ignored and do not silence the selected path.
 
 ## Ideal Equalizer Gain Contract
 
