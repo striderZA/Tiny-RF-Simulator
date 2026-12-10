@@ -11,7 +11,7 @@
 
 ### Changed
 
-- **Container format version 4: requirements and budget in their own part files** — the receiver requirements and the RF budget now leave `document.json` for their own files in `<path>.parts/` while non-empty, so editing one section rewrites only that file (one small git diff, and edits to different sections merge cleanly) and an empty section stays omitted. The manifest's version ladder now reads 3 to 5, and a build that does not know a file's version refuses it at the format-version gate before restoring anything: the published v0.34.5 reads format version 3 only, so it refuses a newer container instead of dropping its section or flow entries.
+- **Container format version 4: requirements and budget in their own part files** — the receiver requirements and the RF budget now leave `document.json` for their own files in `<path>.parts/` while non-empty, so editing one section rewrites only that section's part file and the manifest (graph and document parts stay untouched, so edits to different sections merge cleanly) and an empty section stays omitted. The manifest's version ladder now reads 3 to 5, and a build that does not know a file's version refuses it at the format-version gate before restoring anything: the published v0.34.5 reads format version 3 only, so it refuses a newer container instead of dropping its section or flow entries.
 
 ### Documentation
 
