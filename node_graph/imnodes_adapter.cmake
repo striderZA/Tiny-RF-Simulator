@@ -508,3 +508,168 @@ rfsim_imnodes_replace_function(RFSIM_IMNODES_CPP
                 continue;
             }
             const float distance = GetDistanceToCubicBezier(
+                GImNodes->MousePos, cubic_bezier, cubic_bezier.NumSegments);
+            if (distance < GImNodes->Style.LinkHoverDistance && distance < smallest_distance)
+            {
+                smallest_distance = distance;
+                link_idx_with_smallest_distance = idx;
+            }
+        }
+    }
+
+    return link_idx_with_smallest_distance;
+}
+]=])
+
+rfsim_imnodes_replace_function(RFSIM_IMNODES_CPP
+    [=[void DrawLink(ImNodesEditorContext& editor, const int link_idx)]=]
+    [=[void DrawLink(ImNodesEditorContext& editor, const int link_idx)
+{
+    const ImLinkData& link = editor.Links.Pool[link_idx];
+
+    RfLinkRoute route;
+    RfCanvasLinkRoute(route, link);
+
+    const bool link_hovered =
+        GImNodes->HoveredLinkIdx == link_idx &&
+        editor.ClickInteraction.Type != ImNodesClickInteractionType_BoxSelection;
+
+    if (link_hovered)
+    {
+        GImNodes->HoveredLinkIdx = link_idx;
+    }
+
+    // It's possible for a link to be deleted in begin_link_interaction. A user
+    // may detach a link, resulting in the link wire snapping to the mouse
+    // position.
+    //
+    // In other words, skip rendering the link if it was deleted.
+    if (GImNodes->DeletedLinkIdx == link_idx)
+    {
+        return;
+    }
+
+    ImU32 link_color = link.ColorStyle.Base;
+    if (editor.SelectedLinkIndices.contains(link_idx))
+    {
+        link_color = link.ColorStyle.Selected;
+    }
+    else if (link_hovered)
+    {
+        link_color = link.ColorStyle.Hovered;
+    }
+
+    RfAddRouteCurves(GImNodes->CanvasDrawList, route, link_color, GImNodes->Style.LinkThickness);
+}
+]=])
+
+rfsim_imnodes_replace(RFSIM_IMNODES_CPP
+    [=[const ImRect& parent_node_rect = editor.Nodes.Pool[pin.ParentNodeIdx].Rect;
+    return GetScreenSpacePinCoordinates(parent_node_rect, pin.AttributeRect, pin.Type);]=]
+    [=[if (pin.HasAnchor) return pin.Pos;
+    const ImRect& parent_node_rect = editor.Nodes.Pool[pin.ParentNodeIdx].Rect;
+    return GetScreenSpacePinCoordinates(parent_node_rect, pin.AttributeRect, pin.Type);]=])
+
+rfsim_imnodes_replace_function(RFSIM_IMNODES_CPP
+    [=[static void MiniMapDrawLink(ImNodesEditorContext& editor, const int link_idx)]=]
+    [=[static void MiniMapDrawLink(ImNodesEditorContext& editor, const int link_idx)
+{
+    const ImLinkData& link = editor.Links.Pool[link_idx];
+    const ImPinData&  start_pin = editor.Pins.Pool[link.StartPinIdx];
+    const ImPinData&  end_pin = editor.Pins.Pool[link.EndPinIdx];
+
+    // The canvas route, in minimap space: points and bodies scale, and so do the stub and clearance.
+    RfLinkRoute route;
+    BuildRfLinkRoute(
+        route,
+        ScreenSpaceToMiniMapSpace(editor, start_pin.Pos),
+        ScreenSpaceToMiniMapSpace(editor, end_pin.Pos),
+        start_pin.Type,
+        GImNodes->Style.LinkLineSegmentsPerLength / editor.MiniMapScaling,
+        PinDirection(start_pin),
+        PinDirection(end_pin),
+        ScreenSpaceToMiniMapSpace(editor, RfPinBody(editor, start_pin)),
+        ScreenSpaceToMiniMapSpace(editor, RfPinBody(editor, end_pin)),
+        editor.MiniMapScaling);
+
+    // It's possible for a link to be deleted in begin_link_interaction. A user
+    // may detach a link, resulting in the link wire snapping to the mouse
+    // position.
+    //
+    // In other words, skip rendering the link if it was deleted.
+    if (GImNodes->DeletedLinkIdx == link_idx)
+    {
+        return;
+    }
+
+    const ImU32 link_color =
+        GImNodes->Style.Colors
+            [editor.SelectedLinkIndices.contains(link_idx) ? ImNodesCol_MiniMapLinkSelected
+                                                           : ImNodesCol_MiniMapLink];
+
+    RfAddRouteCurves(
+        GImNodes->CanvasDrawList,
+        route,
+        link_color,
+        GImNodes->Style.LinkThickness * editor.MiniMapScaling);
+}
+]=])
+
+# Public declarations: the pin anchor, and the drawn route of a link as cubic segments (the seam
+# the connector test reads back). Both the header and the source carry the same definitions.
+set(RFSIM_IMNODES_DECL [=[
+// rfsim adapter (node_graph/AGENTS.md, Connector anchors): place pin `id` at a screen-space point.
+namespace IMNODES_NAMESPACE {
+void SetPinAnchor(int id, ImVec2 screen_pos, ImVec2 direction, ImVec2 body_min, ImVec2 body_max);
+} // namespace IMNODES_NAMESPACE
+
+// rfsim adapter (node_graph/AGENTS.md, Local Contracts): one cubic segment of a link's drawn route.
+namespace IMNODES_NAMESPACE {
+struct LinkRouteSegment {
+    ImVec2 p0, p1, p2, p3;
+    int    num_segments;
+};
+// The route link `link_id` is drawn, hovered, and box-selected along, as cubic segments. Returns the
+// segment count; fills at most `max_segments` entries.
+int GetLinkRouteSegments(int link_id, LinkRouteSegment* out, int max_segments);
+} // namespace IMNODES_NAMESPACE
+]=])
+string(APPEND RFSIM_IMNODES_H "${RFSIM_IMNODES_DECL}")
+string(APPEND RFSIM_IMNODES_CPP [=[
+
+// rfsim adapter (node_graph/AGENTS.md, Connector anchors): an anchored pin keeps this Pos in DrawPin.
+namespace IMNODES_NAMESPACE {
+void SetPinAnchor(const int id, const ImVec2 screen_pos, const ImVec2 direction, const ImVec2 body_min, const ImVec2 body_max)
+{
+    ImNodesEditorContext& editor = EditorContextGet();
+    const int pin_idx = ObjectPoolFind(editor.Pins, id);
+    IM_ASSERT(pin_idx != -1);
+    ImPinData& pin = editor.Pins.Pool[pin_idx];
+    pin.Pos = screen_pos;
+    pin.AnchorDirection = direction;
+    pin.AnchorBody = ImRect(body_min, body_max);
+    pin.HasAnchor = true;
+}
+
+int GetLinkRouteSegments(const int link_id, LinkRouteSegment* const out, const int max_segments)
+{
+    ImNodesEditorContext& editor = EditorContextGet();
+    const int             link_idx = ObjectPoolFind(editor.Links, link_id);
+    if (link_idx == -1)
+        return 0;
+    RfLinkRoute route;
+    RfCanvasLinkRoute(route, editor.Links.Pool[link_idx]);
+    for (int s = 0; s < route.Count && s < max_segments; ++s)
+    {
+        const CubicBezier& cb = route.Seg[s];
+        out[s] = LinkRouteSegment{cb.P0, cb.P1, cb.P2, cb.P3, cb.NumSegments};
+    }
+    return route.Count;
+}
+} // namespace IMNODES_NAMESPACE
+]=])
+
+file(MAKE_DIRECTORY "${RFSIM_IMNODES_ADAPT_DIR}")
+rfsim_imnodes_write("${RFSIM_IMNODES_ADAPT_DIR}/imnodes.h" "${RFSIM_IMNODES_H}")
+rfsim_imnodes_write("${RFSIM_IMNODES_ADAPT_DIR}/imnodes_internal.h" "${RFSIM_IMNODES_INTERNAL_H}")
+rfsim_imnodes_write("${RFSIM_IMNODES_ADAPT_DIR}/imnodes.cpp" "${RFSIM_IMNODES_CPP}")
