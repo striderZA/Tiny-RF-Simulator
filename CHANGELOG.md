@@ -9,6 +9,14 @@
 
 - **Git History and the overlay diff read container projects** — the **View > Git History** summary and the graphical overlay now read a container project through its manifest and per-graph part files instead of the manifest alone, so summarizing or overlaying a v3+ project shows its real components rather than an empty graph; a revision whose declared part is missing, or whose container version this build does not read, is refused with the part or version named. Positions compare in grid space on both sides, so panning the canvas never reports a false move, and v1/v2 single-file projects keep working — including a legacy revision diffed against the container revision that upgraded it.
 
+### Changed
+
+- **Container format version 4: requirements and budget in their own part files** — the receiver requirements and the RF budget now leave `document.json` for their own files in `<path>.parts/` while non-empty, so editing one section rewrites only that file (one small git diff, and edits to different sections merge cleanly) and an empty section stays omitted. The manifest's version ladder now reads 3 to 5, and a build that does not know a file's version refuses it at the format-version gate before restoring anything: the published v0.34.5 reads format version 3 only, so it refuses a newer container instead of dropping its section or flow entries.
+
+### Documentation
+
+- **Docs and skills pass for the container project format** — the root, app, and agent AGENTS contracts, CONTRIBUTING's new **Project File Format** section, and the `using-rf-sim-mcp` skill now match the implemented format: the manifest ladder and part split, `project_save`'s container write surface, and the position frames (the project file stores grid space; the agent's `circuit_get`/`circuit_edit` surface stays editor-space and includes the canvas pan).
+
 ## [0.34.5] - 2026-12-09
 
 ### Added

@@ -10,6 +10,7 @@ Results are JSON in `structuredContent`; the same JSON is the text of `content`.
 - `{op:"remove", component}`
 - `{op:"move", component, position:{x,y}}` moves an existing node to an absolute editor-space position. `circuit_get.components[].position` reports the current `{x,y}` in the same coordinates.
 - Editor-space positions include the current canvas pan. A pan does not change `epoch`; call `circuit_get` again after a pan before a move.
+- The project file stores positions in grid space (pan-independent), so a save keeps them identical under any pan; only this agent surface is pan-aware.
 - A move can target only components that existed before the current `circuit_edit` call. Set a new component's position in its `add` operation.
 - `{op:"set_params", component | ref, params}`
 - `{op:"connect", from, to}`: `from` is an output port and `to` is an input port. Each endpoint is `{component, port}` or `{ref, port}`.
