@@ -60,7 +60,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
-                 "All 15 registry types round-trip through project save/load", "[dispatch]") {
+                 "All 18 registry types round-trip through project save/load", "[dispatch]") {
     const auto path = (std::filesystem::temp_directory_path() /
                        ("test_dispatch_all_types_" + test_temp_paths::processTag() + ".rfsim"))
                           .string();
@@ -70,13 +70,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
         app.newProject();
         for (const auto &addable : app.testGraphWidget().addableComponents())
             addable.on_add(ImVec2(0, 0));
-        REQUIRE(app.componentCount() == 16);
+        REQUIRE(app.componentCount() == 18);
         app.saveProject(path);
     }
     {
         RfSimulatorApp app;
         app.loadProject(path);
-        REQUIRE(app.componentCount() == 16);
+        REQUIRE(app.componentCount() == 18);
     }
     std::filesystem::remove(path);
 }
@@ -150,6 +150,8 @@ TEST_CASE("Registry rows, inspector drawers, and NodeKinds stay consistent", "[d
         {"combiner", NodeKind::Combiner},
         {"rf_switch_spdt", NodeKind::RFSwitchSPDT},
         {"rf_switch_spdt_2to1", NodeKind::RFSwitchSPDT2to1},
+        {"rf_switch_sp3t_1to3", NodeKind::RFSwitchSP3T1to3},
+        {"rf_switch_sp3t_3to1", NodeKind::RFSwitchSP3T3to1},
         {"digital_step_attenuator", NodeKind::DigitalStepAttenuator},
         {"antenna", NodeKind::Antenna},
         {"s21_profile", NodeKind::S21Profile},
@@ -172,6 +174,8 @@ TEST_CASE("Registry rows, inspector drawers, and NodeKinds stay consistent", "[d
         {"splitter", true},
         {"rf_switch_spdt", false},
         {"rf_switch_spdt_2to1", false},
+        {"rf_switch_sp3t_1to3", false},
+        {"rf_switch_sp3t_3to1", false},
         {"digital_step_attenuator", false},
         {"antenna", false},
         {"s21_profile", false},
@@ -233,6 +237,10 @@ TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
 
 TEST_CASE("SPDT 2:1 switch has its own theme colour", "[dispatch]") {
     REQUIRE(themeColor(NodeKind::RFSwitchSPDT2to1) != themeColor(NodeKind::Unknown));
+}
+TEST_CASE("SP3T switch kinds share the switch theme colour", "[dispatch]") {
+    CHECK(themeColor(NodeKind::RFSwitchSP3T1to3) == themeColor(NodeKind::RFSwitchSPDT));
+    CHECK(themeColor(NodeKind::RFSwitchSP3T3to1) == themeColor(NodeKind::RFSwitchSPDT));
 }
 
 TEST_CASE("Digital step attenuator has its own theme colour", "[dispatch]") {

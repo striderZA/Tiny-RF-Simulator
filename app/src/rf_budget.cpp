@@ -132,6 +132,8 @@ const std::vector<RfBudgetStageType> &rfBudgetStageTypes() {
         {"splitter", 1, 2},
         {"rf_switch_spdt", 1, 2},
         {"rf_switch_spdt_2to1", 2, 1},
+        {"rf_switch_sp3t_1to3", 1, 3},
+        {"rf_switch_sp3t_3to1", 3, 1},
         {"digital_step_attenuator", 1, 1},
         {"mixer", 1, 1},
         {"adc", 1, 1},

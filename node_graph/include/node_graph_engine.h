@@ -203,6 +203,8 @@ enum class NodeKind {
     Combiner,
     RFSwitchSPDT,
     RFSwitchSPDT2to1,
+    RFSwitchSP3T1to3,
+    RFSwitchSP3T3to1,
     DigitalStepAttenuator,
     Antenna,
     S21Profile,
@@ -243,8 +245,9 @@ inline uint32_t themeColor(NodeKind k) {
     case NodeKind::Combiner:
         return rgbToImU32(kAccentCombiner);
     case NodeKind::RFSwitchSPDT:
-        return rgbToImU32(kAccentSwitch);
     case NodeKind::RFSwitchSPDT2to1:
+    case NodeKind::RFSwitchSP3T1to3:
+    case NodeKind::RFSwitchSP3T3to1:
         return rgbToImU32(kAccentSwitch);
     case NodeKind::DigitalStepAttenuator:
         return rgbToImU32(kAccentDigitalStepAttenuator);

@@ -19,10 +19,12 @@
 #include "node_graph_engine.h"
 #include "nonlinear_model.h"
 #include "rf_switch_2to1_engine.h"
+#include "rf_switch_3to1_engine.h"
 #include "rf_switch_engine.h"
 #include "signal_generator_engine.h"
 #include "spectrum.h"
 #include "splitter_engine.h"
+#include "sweep_response.h"
 #include "test_temp_paths.h"
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -69,6 +71,8 @@ class TestNaScratch final : public IMeasurementChainScratch {
             return make<IdealFilterEngine>(id);
         if (type == "rf_switch_spdt_2to1")
             return make<RFSwitch2to1Engine>(id);
+        if (type == "rf_switch_sp3t_3to1")
+            return make<RFSwitch3to1Engine>(id);
         if (type == "rf_switch_spdt")
             return make<RFSwitchEngine>(id);
         return nullptr;
@@ -233,6 +237,34 @@ TEST_CASE("MeasurementChainRunner: singly fed RF switch path is supported",
     REQUIRE_THAT(result->tones[0].power_dBm, WithinAbs(-20.5, 0.05));
 }
 
+TEST_CASE("MeasurementChainRunner: selected 3:1 throw wins coincident tone leakage",
+          "[network_analyzer][runner]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    RFSwitch3to1Engine sw(2, graph);
+    for (int port = 0; port < 3; ++port)
+        graph.addLink(gen.outputPinId(), sw.inputPinId(port));
+    TestNaHost host({&gen, &sw});
+
+    const auto path = findMeasurementChainPath(graph, host, gen.outputPinId(), sw.outputPinId());
+    REQUIRE(path.has_value());
+    REQUIRE(path->edges.size() == 3);
+
+    Spectrum stimulus;
+    stimulus.tones.push_back({1e9, -20.0, 0.0});
+    for (int selected = 0; selected < 3; ++selected) {
+        sw.setActiveThrow(selected);
+        IsolatedChainRunner runner(host);
+        REQUIRE(runner.prepare(*path));
+        const Spectrum *result = runner.run(stimulus);
+        REQUIRE(result != nullptr);
+        REQUIRE(result->tones.size() == 3);
+        const auto points = readSweepResponse({1e9}, *result);
+        REQUIRE(points.size() == 1);
+        REQUIRE(points[0].tone_dBm.has_value());
+        CHECK_THAT(*points[0].tone_dBm, WithinAbs(-20.5, 0.05));
+    }
+}
 TEST_CASE("MeasurementChainRunner: unsupported circuits are rejected",
           "[network_analyzer][runner]") {
     SECTION("combiner") {

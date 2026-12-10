@@ -13,7 +13,9 @@
 #include "ideal_filter_engine.h"
 #include "mixer_engine.h"
 #include "pfb_channelizer_engine.h"
+#include "rf_switch_1to3_engine.h"
 #include "rf_switch_2to1_engine.h"
+#include "rf_switch_3to1_engine.h"
 #include "rf_switch_engine.h"
 #include "s21_profile_engine.h"
 #include "signal_generator_engine.h"
@@ -515,6 +517,62 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
         return static_cast<IComponentEngine *>(&registry.add<RFSwitch2to1Engine>(id, graph));
     };
     m_descriptors.push_back(rfsw2);
+    auto addSp3tDescriptor = [this](const std::string &type, const std::string &project_type,
+                                    const std::string &name, const std::string &abbrev,
+                                    NodeKind kind, bool one_to_three) {
+        ComponentTypeDescriptor descriptor;
+        descriptor.type = type;
+        descriptor.project_type = project_type;
+        descriptor.display_name = name;
+        descriptor.menu_label = "Add " + name;
+        descriptor.label_prefix = name;
+        descriptor.abbrev = abbrev;
+        descriptor.kind = kind;
+        descriptor.authorable = true;
+        descriptor.supports_sparam_file = false;
+        descriptor.fields = {
+            {"active_throw",
+             "Active Throw",
+             "",
+             FieldKind::Enum,
+             false,
+             0,
+             0,
+             {"T1", "T2", "T3"},
+             "T1",
+             ""},
+            {"insertion_loss_dB",
+             "Insertion Loss",
+             "dB",
+             FieldKind::Number,
+             true,
+             0.0,
+             60.0,
+             {},
+             0.5,
+             ""},
+            {"isolation_dB", "Isolation", "dB", FieldKind::Number, false, 0.0, 120.0, {}, 40.0, ""},
+        };
+        descriptor.state_fields = {
+            stateField("active_throw", "Active Throw", "", FieldKind::Enum,
+                       "Selects the active switch throw.", {"T1", "T2", "T3"}),
+            stateField("insertion_loss_dB", "Insertion Loss", "dB", FieldKind::Number,
+                       "Sets the selected throw's insertion loss."),
+            stateField("isolation_dB", "Isolation", "dB", FieldKind::Number,
+                       "Sets the isolation between switch throws."),
+        };
+        descriptor.create = [one_to_three](ComponentRegistry &registry, NodeGraphEngine &graph,
+                                           int id) -> IComponentEngine * {
+            if (one_to_three)
+                return &registry.add<RFSwitch1to3Engine>(id, graph);
+            return &registry.add<RFSwitch3to1Engine>(id, graph);
+        };
+        m_descriptors.push_back(std::move(descriptor));
+    };
+    addSp3tDescriptor("rf_switch_sp3t_1to3", "RFSwitchSP3T1to3", "SP3T Switch (1:3)", "SW 1:3",
+                      NodeKind::RFSwitchSP3T1to3, true);
+    addSp3tDescriptor("rf_switch_sp3t_3to1", "RFSwitchSP3T3to1", "SP3T Switch (3:1)", "SW 3:1",
+                      NodeKind::RFSwitchSP3T3to1, false);
 
     ComponentTypeDescriptor adc;
     adc.type = "adc";

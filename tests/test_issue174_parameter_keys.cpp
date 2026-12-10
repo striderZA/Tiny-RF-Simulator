@@ -46,6 +46,12 @@ const std::vector<FieldSerializationCase> &fieldSerializationCases() {
         {"rf_switch_spdt_2to1", "active_throw", "active_throw", "T2", 1},
         {"rf_switch_spdt_2to1", "insertion_loss_dB", "insertion_loss_dB", 1.75, 1.75},
         {"rf_switch_spdt_2to1", "isolation_dB", "isolation_dB", 63.0, 63.0},
+        {"rf_switch_sp3t_1to3", "active_throw", "active_throw", "T3", 2},
+        {"rf_switch_sp3t_1to3", "insertion_loss_dB", "insertion_loss_dB", 1.25, 1.25},
+        {"rf_switch_sp3t_1to3", "isolation_dB", "isolation_dB", 57.0, 57.0},
+        {"rf_switch_sp3t_3to1", "active_throw", "active_throw", "T3", 2},
+        {"rf_switch_sp3t_3to1", "insertion_loss_dB", "insertion_loss_dB", 1.75, 1.75},
+        {"rf_switch_sp3t_3to1", "isolation_dB", "isolation_dB", 63.0, 63.0},
         {"adc", "fs_Hz", "sample_rate_Hz", 2.5e9, 2.5e9},
         {"adc", "nsd_dBm_per_Hz", "nsd_dBm_per_Hz", -132.5, -132.5},
         {"adc", "decimation", "decimation", 4, 4},
@@ -88,8 +94,11 @@ Json validLibraryParameters(const std::string &type) {
         return {{"ref_gain_dB", 1.0}, {"ref_freq_Hz", 1.0e9}, {"slope_dB_per_decade", 3.0}};
     if (type == "combiner")
         return {{"manual_mode", false}};
-    if (type == "rf_switch_spdt" || type == "rf_switch_spdt_2to1")
-        return {{"active_throw", "T1"}, {"insertion_loss_dB", 0.5}, {"isolation_dB", 40.0}};
+    if (type == "rf_switch_spdt" || type == "rf_switch_spdt_2to1" ||
+        type == "rf_switch_sp3t_1to3" || type == "rf_switch_sp3t_3to1")
+        return {{"active_throw", type.find("sp3t") != std::string::npos ? "T3" : "T1"},
+                {"insertion_loss_dB", 0.5},
+                {"isolation_dB", 40.0}};
     if (type == "adc")
         return {{"fs_Hz", 1.0e9},
                 {"nsd_dBm_per_Hz", -150.0},

@@ -25,6 +25,8 @@ class DigitalStepAttenuatorEngine;
 class CombinerEngine;
 class PFBChannelizerEngine;
 class RFSwitch2to1Engine;
+class RFSwitch1to3Engine;
+class RFSwitch3to1Engine;
 class RFSwitchEngine;
 class ComponentRegistry;
 struct ComponentDefinition;
@@ -129,6 +131,8 @@ class InspectorPanel {
     void drawCombinerProperties(CombinerEngine &engine, int index);
     void drawRFSwitchProperties(RFSwitchEngine &engine, int index);
     void drawRFSwitch2to1Properties(RFSwitch2to1Engine &engine, int index);
+    void drawRFSwitch1to3Properties(RFSwitch1to3Engine &engine, int index);
+    void drawRFSwitch3to1Properties(RFSwitch3to1Engine &engine, int index);
     void drawGroupPanel(int group_id);
 
   private:
