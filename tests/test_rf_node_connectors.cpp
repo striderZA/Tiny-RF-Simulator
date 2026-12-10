@@ -502,3 +502,126 @@ void layoutRow(NodeGraphWidget &widget, const SwitchChain &chain, float amp_x, f
 }
 
 } // namespace
+
+TEST_CASE_METHOD(
+    ImGuiFixture_test_rf_node_connectors,
+    "Rotating only the RF switch keeps both wires out of every body and on their ports",
+    "[node_graph][rf_node][connectors][rotation][route]") {
+    struct Row {
+        float amp_x;
+        float switch_x;
+    };
+    const Row rows[] = {{100.0f, 400.0f}, {400.0f, 100.0f}, {100.0f, 216.0f}, {216.0f, 100.0f}};
+    for (const Row &row : rows) {
+        for (int q = 0; q < 4; ++q) {
+            CAPTURE(row.amp_x, row.switch_x, q);
+            SwitchChain chain(q);
+            NodeGraphWidget widget(chain.engine, NodeGraphWidgetActions{});
+            layoutRow(widget, chain, row.amp_x, row.switch_x);
+            const auto anchors = widget.observedConnectors();
+            const Body bodies[2] = {bodyOf(anchors, nodeById(chain.engine, chain.amp), 0),
+                                    bodyOf(anchors, nodeById(chain.engine, chain.sw), q)};
+            for (const int link_id : {chain.to_com, chain.from_t2}) {
+                CAPTURE(link_id);
+                const GraphLink link = linkById(chain.engine, link_id);
+                const Route route = routeOf(link_id);
+                CHECK(samePoint(route.seg[0].p0, anchorFor(anchors, link.start_pin_id).point));
+                CHECK(samePoint(route.seg[route.count - 1].p3,
+                                anchorFor(anchors, link.end_pin_id).point));
+                int inside = 0;
+                for (const ImVec2 p : sampleRoute(route)) {
+                    for (const Body &b : bodies)
+                        inside += strictlyInside(p, b, kBodyMargin) ? 1 : 0;
+                }
+                CHECK(inside == 0);
+            }
+        }
+    }
+}
+
+TEST_CASE_METHOD(
+    ImGuiFixture_test_rf_node_connectors,
+    "Hover and click on a rotated switch's wires land on the drawn route, not the body",
+    "[node_graph][rf_node][connectors][rotation][route]") {
+    struct Row {
+        float amp_x;
+        float switch_x;
+    };
+    const Row rows[] = {{100.0f, 400.0f}, {400.0f, 100.0f}};
+    for (const Row &row : rows) {
+        for (int q = 0; q < 4; ++q) {
+            CAPTURE(row.amp_x, row.switch_x, q);
+            SwitchChain chain(q);
+            NodeGraphWidget widget(chain.engine, NodeGraphWidgetActions{});
+            layoutRow(widget, chain, row.amp_x, row.switch_x);
+            const auto anchors = widget.observedConnectors();
+            const Body bodies[2] = {bodyOf(anchors, nodeById(chain.engine, chain.amp), 0),
+                                    bodyOf(anchors, nodeById(chain.engine, chain.sw), q)};
+            const int links[2] = {chain.to_com, chain.from_t2};
+
+            // Each wire's probe point: the point of its route farthest from both bodies and the
+            // other wire, so the probe can only hit this wire.
+            ImVec2 probe[2];
+            for (int i = 0; i < 2; ++i) {
+                CAPTURE(links[i]);
+                const auto other_points = sampleRoute(routeOf(links[1 - i]));
+                float best = -1.0f;
+                for (const ImVec2 p : sampleRoute(routeOf(links[i]))) {
+                    float clear = FLT_MAX;
+                    for (const Body &b : bodies)
+                        clear = std::min(clear, distanceToBody(p, b));
+                    for (const ImVec2 o : other_points)
+                        clear = std::min(clear, std::hypot(p.x - o.x, p.y - o.y));
+                    if (clear > best) {
+                        best = clear;
+                        probe[i] = p;
+                    }
+                }
+                CAPTURE(best);
+                CHECK(best > 8.0f);
+                CHECK(probeFrame(widget, probe[i], false).link == links[i]);
+            }
+
+            // The switch centre is inside its body, away from both wires.
+            const ImVec2 centre((bodies[1].min.x + bodies[1].max.x) * 0.5f,
+                                (bodies[1].min.y + bodies[1].max.y) * 0.5f);
+            CHECK(probeFrame(widget, centre, false).link == -1);
+
+            // A click on a wire's route selects that wire and no other.
+            for (int i = 0; i < 2; ++i) {
+                CAPTURE(links[i]);
+                probeFrame(widget, probe[i], false);
+                probeFrame(widget, probe[i], true);
+                probeFrame(widget, probe[i], false);
+                CHECK(ImNodes::IsLinkSelected(links[i]));
+                CHECK_FALSE(ImNodes::IsLinkSelected(links[1 - i]));
+            }
+        }
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
+                 "Forward links keep the single cubic that leaves along each pin's normal",
+                 "[node_graph][rf_node][connectors][route]") {
+    NodeGraphEngine engine;
+    const int a = engine.addNode("Amplifier", nullptr, 1, 1);
+    const int b = engine.addNode("Amplifier", nullptr, 1, 1);
+    const int link_id = engine.addLink(nodeById(engine, a).output_pin_ids.front(),
+                                       nodeById(engine, b).input_pin_ids.front());
+
+    NodeGraphWidget widget(engine, NodeGraphWidgetActions{});
+    ImNodes::EditorContextSet(widget.context());
+    ImNodes::SetNodeEditorSpacePos(a, ImVec2(100.0f, 150.0f));
+    ImNodes::SetNodeEditorSpacePos(b, ImVec2(400.0f, 150.0f));
+    hoveredPinAt(widget, ImVec2(-1000.0f, -1000.0f));
+
+    const auto anchors = widget.observedConnectors();
+    const auto link = linkById(engine, link_id);
+    const ImVec2 p0 = anchorFor(anchors, link.start_pin_id).point;
+    const ImVec2 p3 = anchorFor(anchors, link.end_pin_id).point;
+    const Route route = routeOf(link_id);
+    REQUIRE(route.count == 1);
+    const float len = std::hypot(p3.x - p0.x, p3.y - p0.y);
+    CHECK(samePoint(route.seg[0].p1, ImVec2(p0.x + 0.25f * len, p0.y)));
+    CHECK(samePoint(route.seg[0].p2, ImVec2(p3.x - 0.25f * len, p3.y)));
+}
