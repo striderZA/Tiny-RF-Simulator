@@ -30,10 +30,12 @@ struct ParamChange {
     std::string new_value;
 };
 
-// One matched component pair whose parameters are identical and whose editor
+// One matched component pair whose parameters are identical and whose grid
 // position changed: the pair reads as "moved", with old -> new shown in the
-// table. A pair with any parameter change is a ComponentChange instead, even
-// when its position also moved.
+// table. Both sides carry grid-space positions — the file stores grid, and a
+// container's graph part carries the same grid values — so a canvas pan never
+// creates a moved pair. A pair with any parameter change is a ComponentChange
+// instead, even when its position also moved.
 struct ComponentMove {
     std::string type; // project type string, e.g. "Amplifier"
     int old_index = -1;
@@ -149,16 +151,18 @@ class GitHistoryModel {
     bool repositoryAvailable() const { return m_repository_available; }
 
     // Runs one diff. One git process per selected pair (two `git show` blob
-    // reads plus one `git log` listing at most), never one per commit. Returns
+    // reads plus one `git log` listing at most), plus one `git show` per
+    // declared graph part on a container side; never one per commit. Returns
     // false with `lastError()` filled on failure; the previous result is kept.
     bool runDiff(const DiffRequest &request);
     const HistoryDiff &diff() const { return m_diff; }
     const DiffErrorInfo &lastError() const { return m_last_error; }
 
-    // The two project texts the last successful runDiff() resolved (the commit
-    // blob or the worktree file on each side), for the graphical overlay, which
-    // needs the old revision without a second git fetch. Empty on failure and
-    // on a model that has not run a diff.
+    // The two expanded document texts the last successful runDiff() resolved
+    // (the commit blob or the worktree file on each side, reassembled from
+    // their parts when either is a container), for the graphical overlay,
+    // which needs the old revision without a second git fetch. Empty on
+    // failure and on a model that has not run a diff.
     const std::string &lastOldText() const { return m_last_old_text; }
     const std::string &lastNewText() const { return m_last_new_text; }
 
@@ -207,8 +211,9 @@ std::vector<GraphDiff> diffProjectJson(const std::string &old_json, const std::s
 // ---- Parsed-revision seam (TRS-68 graphical overlay) ----
 
 // One parsed component of a revision's graph payload: the serialized type, its
-// params object, and the optional editor position ("pos") exactly as the file
-// carries it. A missing or non-numeric coordinate reads as no position.
+// params object, and the optional grid position ("pos") exactly as the file
+// carries it — grid space in every current save, including a container's
+// graph part. A missing or non-numeric coordinate reads as no position.
 struct ParsedComponentData {
     std::string type;
     nlohmann::json params = nlohmann::json::object();
@@ -239,10 +244,13 @@ struct ParsedGraphData {
     std::vector<ParsedLinkData> links;
 };
 
-// Parses a project file text into graph payloads. Handles both file shapes:
-// v2 (a `graphs` array of `{name, state}` records) and v1 (the payload at the
-// root, one implicit "Main"). Malformed or non-project JSON yields an empty
-// result; a valid root with no components array yields one empty "Main".
+// Parses a project document text into graph payloads. Handles both file
+// shapes: v2 (a `graphs` array of `{name, state}` records) and v1 (the
+// payload at the root, one implicit "Main"). A container manifest is not a
+// document: expandProjectText() reassembles it first — runDiff() does that
+// for both sides, and lastOldText() carries the expanded old side for the
+// overlay. Malformed or non-project JSON yields an empty result; a valid
+// root with no components array yields one empty "Main".
 std::vector<ParsedGraphData> parseGraphsJson(const std::string &project_json);
 
 // The matching result over two parsed component lists: `pairs` maps old index

@@ -44,12 +44,12 @@ struct OverlayNodeState {
     // For AddedLive / ChangedLive / MovedLive: "Type node-id", like a canvas
     // node label.
     std::string label;
-    // The old editor position (serialized "pos"); false when the old component
+    // The old grid position (serialized "pos"); false when the old component
     // carries no position, so nothing is drawn at an old position.
     bool has_pos = false;
     float old_x = 0.0f;
     float old_y = 0.0f;
-    // The live editor position.
+    // The live grid position (the widget's gridPositionForSave).
     float new_x = 0.0f;
     float new_y = 0.0f;
     // ChangedLive only: the changed parameter keys.
@@ -82,11 +82,11 @@ struct OverlayGraph {
     // Every old link (the parsed-link convention above). Overlay mode ignores
     // it; the side-by-side old pane draws it.
     std::vector<OverlayOldLink> old_links;
-    // Old-component index -> old editor position, for drawing removed links:
+    // Old-component index -> old grid position, for drawing removed links:
     // an endpoint whose old component is unmatched sits at that old position,
     // and one whose partner matched attaches to the live node instead.
     std::map<int, std::pair<float, float>> link_endpoints;
-    // Old-component index -> old editor position, for the side-by-side pane:
+    // Old-component index -> old grid position, for the side-by-side pane:
     // every old component that carries a serialized "pos", so the old pane's
     // links anchor at the old layout even when the pair moved in the live graph.
     std::map<int, std::pair<float, float>> old_positions;
