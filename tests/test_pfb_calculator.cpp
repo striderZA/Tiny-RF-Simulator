@@ -144,3 +144,18 @@ TEST_CASE("PFB calculator rejection basis matches the engine at 2x", "[pfb_calcu
     REQUIRE(metrics.adjacent_rejection_db < -80.0);
     REQUIRE(engine_adjacent_db == Approx(metrics.adjacent_rejection_db).margin(0.01));
 }
+
+TEST_CASE_METHOD(PfbCalculatorImGuiFixture, "PFB calculator retains its selected export format",
+                 "[pfb_calculator]") {
+    NodeGraphEngine graph;
+    ViewManager views;
+    ComponentRegistry components(graph, views);
+    PfbCalculatorWidget calculator(components);
+
+    REQUIRE(calculator.m_export_format == PfbCoefficientFormat::Float64);
+    calculator.m_export_format = PfbCoefficientFormat::UInt32;
+    ImGui::NewFrame();
+    calculator.draw("Filter Calculator");
+    ImGui::Render();
+    REQUIRE(calculator.m_export_format == PfbCoefficientFormat::UInt32);
+}
