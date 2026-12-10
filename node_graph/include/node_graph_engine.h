@@ -15,7 +15,6 @@ enum class LinkRefusalReason {
     IncompatiblePorts,
     InputOccupied,
     Cycle,
-    Rejected,
 };
 
 struct LinkCreationResult {

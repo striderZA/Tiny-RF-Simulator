@@ -883,15 +883,8 @@ void NodeGraphWidget::handleLinkCreation() {
             if (it != m_synth_pin_to_real_pin.end())
                 end_pin = it->second;
         }
-        if (start_pin < 100000 && end_pin < 100000) {
-            LinkCreationResult result;
-            if (m_actions.connectLinkWithReason) {
-                result = m_actions.connectLinkWithReason(start_pin, end_pin);
-            } else if (m_actions.connectLink) {
-                result.link_id = m_actions.connectLink(start_pin, end_pin);
-                if (!result.link_id)
-                    result.refusal_reason = LinkRefusalReason::Rejected;
-            }
+        if (start_pin < 100000 && end_pin < 100000 && m_actions.connectLink) {
+            const LinkCreationResult result = m_actions.connectLink(start_pin, end_pin);
             switch (result.refusal_reason) {
             case LinkRefusalReason::InputOccupied:
                 showNotice("Input already connected", ImGui::GetTime());
@@ -904,9 +897,6 @@ void NodeGraphWidget::handleLinkCreation() {
                 break;
             case LinkRefusalReason::IncompatiblePorts:
                 showNotice("Connection refused: incompatible ports", ImGui::GetTime());
-                break;
-            case LinkRefusalReason::Rejected:
-                showNotice("Connection refused", ImGui::GetTime());
                 break;
             case LinkRefusalReason::None:
                 break;
