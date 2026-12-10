@@ -514,6 +514,7 @@ add_standalone_test(test_agent_app
     LIBS simulator::app
 )
 set_tests_properties(test_agent_app PROPERTIES RUN_SERIAL TRUE)
+target_compile_definitions(test_agent_app PRIVATE APP_BUILD_CONFIG="$<CONFIG>")
 
 # Extension discovery, hardening, trust, and menu labels. External tool launch is POSIX-only.
 set(TEST_EXTENSIONS_SOURCES
