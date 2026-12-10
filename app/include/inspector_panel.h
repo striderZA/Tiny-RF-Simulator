@@ -27,6 +27,8 @@ class PFBChannelizerEngine;
 class RFSwitch2to1Engine;
 class RFSwitch1to3Engine;
 class RFSwitch3to1Engine;
+class RFSwitch1to4Engine;
+class RFSwitch4to1Engine;
 class RFSwitchEngine;
 class ComponentRegistry;
 struct ComponentDefinition;
@@ -133,6 +135,8 @@ class InspectorPanel {
     void drawRFSwitch2to1Properties(RFSwitch2to1Engine &engine, int index);
     void drawRFSwitch1to3Properties(RFSwitch1to3Engine &engine, int index);
     void drawRFSwitch3to1Properties(RFSwitch3to1Engine &engine, int index);
+    void drawRFSwitch1to4Properties(RFSwitch1to4Engine &engine, int index);
+    void drawRFSwitch4to1Properties(RFSwitch4to1Engine &engine, int index);
     void drawGroupPanel(int group_id);
 
   private:

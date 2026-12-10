@@ -32,7 +32,7 @@
 
 // --- Task 1: ComponentTypeRegistry ---
 
-TEST_CASE("ComponentTypeRegistry covers all 18 existing types", "[type_registry]") {
+TEST_CASE("ComponentTypeRegistry covers all 20 existing types", "[type_registry]") {
     auto all = ComponentTypeRegistry::instance().all();
     std::vector<std::string> types;
     for (auto *d : all)
@@ -52,6 +52,8 @@ TEST_CASE("ComponentTypeRegistry covers all 18 existing types", "[type_registry]
                                          "pfb",
                                          "rf_switch_sp3t_1to3",
                                          "rf_switch_sp3t_3to1",
+                                         "rf_switch_sp4t_1to4",
+                                         "rf_switch_sp4t_4to1",
                                          "rf_switch_spdt",
                                          "rf_switch_spdt_2to1",
                                          "s21_profile",
@@ -165,7 +167,8 @@ TEST_CASE("ComponentTypeRegistry authors SPDT and SP3T throws by name", "[librar
     };
     ComponentLibrary lib;
     for (const std::string type :
-         {"rf_switch_spdt", "rf_switch_spdt_2to1", "rf_switch_sp3t_1to3", "rf_switch_sp3t_3to1"}) {
+         {"rf_switch_spdt", "rf_switch_spdt_2to1", "rf_switch_sp3t_1to3", "rf_switch_sp3t_3to1",
+          "rf_switch_sp4t_1to4", "rf_switch_sp4t_4to1"}) {
         CAPTURE(type);
         const auto *d = ComponentTypeRegistry::instance().find(type);
         REQUIRE(d != nullptr);
@@ -179,8 +182,8 @@ TEST_CASE("ComponentTypeRegistry authors SPDT and SP3T throws by name", "[librar
                                          : std::vector<std::string>{"T1", "T2"};
         REQUIRE(field->enum_values == expected_throws);
         CHECK(flags_active_throw(lib.validate(type, {{"active_throw", 1.0}})));
-        if (expected_throws.size() == 2)
-            CHECK(flags_active_throw(lib.validate(type, {{"active_throw", "T3"}})));
+        if (expected_throws.size() < 4)
+            CHECK(flags_active_throw(lib.validate(type, {{"active_throw", "T4"}})));
         CHECK_FALSE(flags_active_throw(lib.validate(
             type, {{"active_throw", expected_throws.back()}, {"insertion_loss_dB", 0.5}})));
     }

@@ -14,6 +14,7 @@
 #include "mixer_engine.h"
 #include "pfb_channelizer_engine.h"
 #include "rf_switch_1to3_engine.h"
+#include "rf_switch_1to4_engine.h"
 #include "rf_switch_2to1_engine.h"
 #include "rf_switch_3to1_engine.h"
 #include "rf_switch_engine.h"
