@@ -202,6 +202,12 @@ Link to the owning document instead of restating its rules or commands on anothe
 - Splitter outputs pass `gain·noise_in` and add `kT(1−gain)` per bin, the attenuator model at the split gain (0.5, −3.01 dB). A kT input reads NF 3.01 dB. S-parameter mode uses per-output `|S2,1|²` / `|S3,1|²` as the gain (row-major 3-port, output row, input column 0); only a loaded 3-port file enables the mode, any other file or a failed load falls back to manual mode. A flat −3 dB 3-port file reproduces manual mode exactly.
 - Combiner noise per bin is `Σ gain_i·noise_i` over connected inputs, plus `kT·max(0, 1 − Σ gain_i)`, plus `gain_i·kT` for each absent input (a 290 K termination). Manual mode uses gain 0.5 per input; S-parameter mode uses `|S21|²` and `|S31|²`. Both modes share this rule in `combinerBinNoise()`; one connected input reduces to the attenuator.
 
+## SP3T Switch Contract
+
+- `rf_switch_sp3t_1to3` has one COM input and T1–T3 outputs; only the selected output receives the insertion-loss path, while the other outputs receive the isolation path. `rf_switch_sp3t_3to1` has T1–T3 inputs and one COM output; each input contributes at its selected insertion loss or unselected isolation level.
+- Both engines clamp and serialize `active_throw` as 0–2 (T1–T3), with the same insertion-loss and isolation defaults and bounds as SPDT. Registry project keys are `RFSwitchSP3T1to3` and `RFSwitchSP3T3to1`; both node kinds use the switch accent and directional SPDT symbols.
+- RF Budget stages support both types; 1:3 follows only its selected output, and 3:1 reaches COM only from the active input. The Network Analyzer accepts a 3:1 switch as a multi-input path component and continues to reject ordinary multi-input components.
+
 ## Ideal Equalizer Gain Contract
 
 - The ideal equalizer's gain profile is `ref_gain_dB + min(0, slope_dB_per_decade * log10(f / ref_freq_Hz))`: the gain never exceeds the reference gain, so a positive slope flattens the curve at the reference above the reference frequency. The slope stays visible below the reference frequency, and negative slopes are unchanged. The per-bin noise path uses the same clamped gain. S-parameter mode applies S21 unclamped.

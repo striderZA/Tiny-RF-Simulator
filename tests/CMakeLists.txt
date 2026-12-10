@@ -117,13 +117,17 @@ add_standalone_test(test_passive_components
             test_antenna.cpp
             test_rf_switch.cpp
             test_rf_switch_2to1.cpp
+            test_rf_switch_1to3.cpp
+            test_rf_switch_3to1.cpp
     LIBS simulator::attenuator_engine simulator::digital_step_attenuator_engine
          simulator::combiner_engine simulator::splitter_engine
          simulator::antenna_engine
          simulator::rf_switch_engine simulator::rf_switch_2to1_engine
+         simulator::rf_switch_1to3_engine simulator::rf_switch_3to1_engine
          simulator::node_graph_engine
     ARGS --skip-benchmarks
 )
+
 
 # Rewire pass characterization and scaling benchmark (its BENCHMARK cases run in CTest).
 add_standalone_test(test_node_graph

@@ -32,7 +32,7 @@
 
 // --- Task 1: ComponentTypeRegistry ---
 
-TEST_CASE("ComponentTypeRegistry covers all 16 existing types", "[type_registry]") {
+TEST_CASE("ComponentTypeRegistry covers all 18 existing types", "[type_registry]") {
     auto all = ComponentTypeRegistry::instance().all();
     std::vector<std::string> types;
     for (auto *d : all)
@@ -50,6 +50,8 @@ TEST_CASE("ComponentTypeRegistry covers all 16 existing types", "[type_registry]
                                          "generator",
                                          "mixer",
                                          "pfb",
+                                         "rf_switch_sp3t_1to3",
+                                         "rf_switch_sp3t_3to1",
                                          "rf_switch_spdt",
                                          "rf_switch_spdt_2to1",
                                          "s21_profile",
@@ -154,7 +156,7 @@ TEST_CASE("ComponentLibrary validate flags unknown enum value", "[library][valid
     REQUIRE(found);
 }
 
-TEST_CASE("ComponentTypeRegistry authors both SPDT throws by name", "[library][validate]") {
+TEST_CASE("ComponentTypeRegistry authors SPDT and SP3T throws by name", "[library][validate]") {
     // Only the active_throw field is under test here; the required
     // insertion_loss_dB is deliberately omitted from the first two params.
     const auto flags_active_throw = [](const std::vector<ValidationIssue> &issues) {
@@ -162,7 +164,8 @@ TEST_CASE("ComponentTypeRegistry authors both SPDT throws by name", "[library][v
                            [](const ValidationIssue &i) { return i.field == "active_throw"; });
     };
     ComponentLibrary lib;
-    for (const std::string type : {"rf_switch_spdt", "rf_switch_spdt_2to1"}) {
+    for (const std::string type :
+         {"rf_switch_spdt", "rf_switch_spdt_2to1", "rf_switch_sp3t_1to3", "rf_switch_sp3t_3to1"}) {
         CAPTURE(type);
         const auto *d = ComponentTypeRegistry::instance().find(type);
         REQUIRE(d != nullptr);
@@ -171,15 +174,15 @@ TEST_CASE("ComponentTypeRegistry authors both SPDT throws by name", "[library][v
                          [](const ParameterField &f) { return f.key == "active_throw"; });
         REQUIRE(field != d->fields.end());
         REQUIRE(field->kind == FieldKind::Enum);
-        REQUIRE(field->enum_values == std::vector<std::string>{"T1", "T2"});
-
-        // A bare number is not a valid throw...
+        const auto expected_throws = type.find("sp3t") != std::string::npos
+                                         ? std::vector<std::string>{"T1", "T2", "T3"}
+                                         : std::vector<std::string>{"T1", "T2"};
+        REQUIRE(field->enum_values == expected_throws);
         CHECK(flags_active_throw(lib.validate(type, {{"active_throw", 1.0}})));
-        // ...a name outside {T1, T2} is rejected...
-        CHECK(flags_active_throw(lib.validate(type, {{"active_throw", "T3"}})));
-        // ...and a named throw plus the required insertion loss is clean.
-        CHECK_FALSE(flags_active_throw(
-            lib.validate(type, {{"active_throw", "T2"}, {"insertion_loss_dB", 0.5}})));
+        if (expected_throws.size() == 2)
+            CHECK(flags_active_throw(lib.validate(type, {{"active_throw", "T3"}})));
+        CHECK_FALSE(flags_active_throw(lib.validate(
+            type, {{"active_throw", expected_throws.back()}, {"insertion_loss_dB", 0.5}})));
     }
 }
 
