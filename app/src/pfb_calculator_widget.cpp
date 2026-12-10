@@ -159,6 +159,15 @@ void PfbCalculatorWidget::draw(const char *title, bool *p_open) {
         m_M = std::clamp(m_M, 2, 2048);
     ImGui::SliderInt("Taps/branch K", &m_K, 1, 64);
     ImGui::SliderFloat("Kaiser beta", &m_beta, 0.0f, 20.0f, "%.2f");
+    static constexpr const char *kCoefficientFormats[] = {"Float64", "Signed int16",
+                                                          "Unsigned uint32"};
+    int coefficient_format = static_cast<int>(m_export_format);
+    if (ImGui::Combo("Coefficient format", &coefficient_format, kCoefficientFormats,
+                     IM_ARRAYSIZE(kCoefficientFormats)))
+        m_export_format = static_cast<PfbCoefficientFormat>(coefficient_format);
+    ImGui::TextDisabled("Text rows: tap index, then value");
+    if (ImGui::Button("Export coefficients") && onExport)
+        onExport(m_cached_design, m_export_format);
     ImGui::SliderFloat("Target rejection (dB)", &m_target_db, 20.0f, 140.0f, "%.0f");
 
     if (target) {
