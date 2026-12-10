@@ -13,6 +13,7 @@
 #include "node_graph_engine.h"
 #include "node_graph_widget.h"
 #include "pfb_view_manager.h"
+#include "project_format.h"
 #include "sha256.h"
 #include <algorithm>
 #include <atomic>
@@ -2168,25 +2169,9 @@ bool ProjectDocument::removeGraph(const int target) {
 
 namespace {
 
-// Container format constants (TRS-99 follow-up 4). The manifest keeps an
-// integer kContainerVersion at the root, and every build refuses a version
-// it does not know before restoring anything (the ladder at
-// kContainerVersion); this build discriminates on `format` first and never
-// feeds a manifest to fromJson() (whose own version gate stays at the
-// document versions 1|2).
-constexpr const char *kContainerFormat = "rf-simulator-project";
-// Container format version. Version 3 is the pre-follow-up-6 schema — the
-// published v0.34.5 writes and reads exactly it; version 4 adds the
-// receiver-requirements and RF-budget section entries; version 5 adds the
-// test-flow reference list (`flows[]`). The ladder keeps every published
-// reader honest: a build whose format version is below a file's refuses
-// that file at the gate below before touching anything, so v0.34.5 never
-// loads a section-split container and can never drop its section entries,
-// a pre-flows build (version 4) never drops `flows`, while this build
-// reads all three versions (a version-3 container carries its sections
-// inside document.json, a version-4 one has no flows).
-constexpr int kContainerVersion = 5;
-constexpr int kContainerOldestReadableVersion = 3;
+// The container format constants (format, version ladder, graph part
+// header) live in project_format.h: the Git History viewer reads the same
+// ladder and must refuse exactly what this store refuses.
 constexpr const char *kPartsFormat = "rf-simulator-parts";
 constexpr const char *kJournalFormat = "rf-simulator-journal";
 constexpr const char *kPartsSuffix = ".parts";
@@ -2199,8 +2184,6 @@ constexpr const char *kDocumentFileName = "document.json";
 // ("graph:<id>") is what the journal, the TestHooks seam, and every
 // diagnostic call the file.
 constexpr const char *kGraphsDirName = "graphs";
-constexpr const char *kGraphPartFormat = "rf-simulator-graph";
-constexpr int kGraphPartVersion = 1;
 constexpr const char *kGraphPartIdPrefix = "graph:";
 
 // App-level section parts (TRS-99 follow-up 6): receiver requirements and
