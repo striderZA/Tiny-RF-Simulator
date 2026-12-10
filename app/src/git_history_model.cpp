@@ -4,6 +4,7 @@
 
 #include "component_guid.h"
 #include "git_status.h"
+#include "project_format.h"
 
 #include <nlohmann/json.hpp>
 
@@ -347,6 +348,162 @@ std::vector<ParsedGraphData> parseGraphsJson(const std::string &project_json) {
     for (const ParsedGraph &graph : parseGraphs(root))
         out.push_back(toPublic(graph));
     return out;
+}
+
+namespace {
+
+// True when a manifest-declared part path would leave the project folder:
+// absolute or rooted paths and any ".." component are refused before a
+// fetch, so the worktree side can never read outside the container's
+// directory (the store's containsParentTraversal discipline).
+bool escapesProjectFolder(const std::string &relative) {
+    if (relative.empty())
+        return true;
+    const std::filesystem::path path(relative);
+    if (path.is_absolute() || path.has_root_name() || path.has_root_directory())
+        return true;
+    for (const auto &part : path)
+        if (part == "..")
+            return true;
+    return false;
+}
+
+// Fetches one manifest-declared part after the containment check. On failure
+// |failure| carries the refusal naming the part, and an escaping path never
+// reaches |fetch|.
+std::optional<std::string> fetchDeclaredPart(const std::string &file, const PartFetcher &fetch,
+                                             ExpansionResult &failure) {
+    if (escapesProjectFolder(file)) {
+        failure = {false,
+                   {},
+                   DiffError::InvalidProjectJson,
+                   "The part path '" + file + "' lies outside the project folder."};
+        return std::nullopt;
+    }
+    std::optional<std::string> bytes = fetch(file);
+    if (!bytes.has_value()) {
+        failure = {false, {}, DiffError::BlobMissing, "The part '" + file + "' could not be read."};
+        return std::nullopt;
+    }
+    return bytes;
+}
+
+} // namespace
+
+ExpansionResult expandProjectText(const std::string &project_text, const PartFetcher &fetch) {
+    bool ok = false;
+    const json root = parseJson(project_text, ok);
+    if (!ok)
+        return {false, {}, DiffError::InvalidProjectJson, "The revision is not a project file."};
+    // Legacy v1/v2 single file: no `format` key, nothing to fetch.
+    if (!root.contains("format"))
+        return {true, project_text, DiffError::None, {}};
+    if (!root["format"].is_string() || root["format"] != kContainerFormat) {
+        const std::string shown =
+            root["format"].is_string() ? root["format"].get<std::string>() : "a non-string";
+        return {false,
+                {},
+                DiffError::InvalidProjectJson,
+                "The revision declares unknown project format '" + shown + "'."};
+    }
+    if (!root.contains("version") || !root["version"].is_number_integer())
+        return {false,
+                {},
+                DiffError::InvalidProjectJson,
+                "The revision declares no integer container version."};
+    const int version = root["version"].get<int>();
+    if (version < kContainerOldestReadableVersion || version > kContainerVersion)
+        return {false,
+                {},
+                DiffError::InvalidProjectJson,
+                "The revision's container version " + std::to_string(version) +
+                    " is outside the readable range " +
+                    std::to_string(kContainerOldestReadableVersion) + " through " +
+                    std::to_string(kContainerVersion) + "."};
+
+    // No graph index: a pre-split container (or an empty collection's save)
+    // whose document part carries the whole payload, read as-is.
+    if (!root.contains("graphs")) {
+        if (!root.contains("document") || !root["document"].is_object() ||
+            !root["document"].contains("file") || !root["document"]["file"].is_string())
+            return {false,
+                    {},
+                    DiffError::InvalidProjectJson,
+                    "The revision declares no graph index and no document part."};
+        const std::string file = root["document"]["file"].get<std::string>();
+        ExpansionResult failure;
+        const std::optional<std::string> bytes = fetchDeclaredPart(file, fetch, failure);
+        if (!bytes.has_value())
+            return failure;
+        bool document_ok = false;
+        const json document = parseJson(*bytes, document_ok);
+        if (!document_ok)
+            return {false,
+                    {},
+                    DiffError::InvalidProjectJson,
+                    "The part '" + file + "' is not a JSON object."};
+        return {true, *bytes, DiffError::None, {}};
+    }
+
+    const json &graphs = root["graphs"];
+    if (!graphs.is_array() || graphs.empty())
+        return {false,
+                {},
+                DiffError::InvalidProjectJson,
+                "The revision's graph index must be a non-empty array."};
+    json assembled_graphs = json::array();
+    std::set<std::string> seen_ids;
+    for (std::size_t i = 0; i < graphs.size(); ++i) {
+        const json &entry = graphs[i];
+        if (!entry.is_object() || !entry.contains("id") || !entry["id"].is_string() ||
+            !entry.contains("name") || !entry["name"].is_string() || !entry.contains("file") ||
+            !entry["file"].is_string())
+            return {false,
+                    {},
+                    DiffError::InvalidProjectJson,
+                    "The revision's graph index entry " + std::to_string(i) +
+                        " needs string 'id', 'name', and 'file' fields."};
+        const std::string id = entry["id"].get<std::string>();
+        if (!seen_ids.insert(id).second)
+            return {false,
+                    {},
+                    DiffError::InvalidProjectJson,
+                    "The revision's graph index declares duplicate graph id '" + id + "'."};
+        const std::string file = entry["file"].get<std::string>();
+        ExpansionResult failure;
+        const std::optional<std::string> bytes = fetchDeclaredPart(file, fetch, failure);
+        if (!bytes.has_value())
+            return failure;
+        bool part_ok = false;
+        const json part = parseJson(*bytes, part_ok);
+        if (!part_ok)
+            return {false,
+                    {},
+                    DiffError::InvalidProjectJson,
+                    "The part '" + file + "' is not a JSON object."};
+        // The store's exact-match part header gate: a reader refuses a part
+        // version it does not know instead of guessing at the payload.
+        if (!part.contains("format") || !part["format"].is_string() ||
+            part["format"] != kGraphPartFormat || !part.contains("version") ||
+            !part["version"].is_number_integer() ||
+            part["version"].get<int>() != kGraphPartVersion || !part.contains("id") ||
+            !part["id"].is_string() || part["id"].get<std::string>() != id)
+            return {false,
+                    {},
+                    DiffError::InvalidProjectJson,
+                    "The part '" + file + "' does not declare the expected graph header."};
+        json state = part;
+        state.erase("format");
+        state.erase("version");
+        state.erase("id");
+        assembled_graphs.push_back(
+            {{"id", id}, {"name", entry["name"].get<std::string>()}, {"state", std::move(state)}});
+    }
+    // Only the graphs travel: nothing in this viewer reads the document or
+    // section parts, so they are never fetched.
+    json assembled = json::object();
+    assembled["graphs"] = std::move(assembled_graphs);
+    return {true, assembled.dump(2), DiffError::None, {}};
 }
 
 MatchResultData matchParsedComponents(const std::vector<ParsedComponentData> &old_components,

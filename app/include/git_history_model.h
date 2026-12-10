@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -170,6 +171,34 @@ class GitHistoryModel {
     std::string m_last_old_text;
     std::string m_last_new_text;
 };
+
+// ---- Container expansion (TRS-109) ----
+
+// Reads the bytes of a manifest-declared part: a "/"-separated path relative
+// to the project folder, or nullopt when it cannot be read. The commit side
+// binds it to `git show`, the worktree side to a file read.
+using PartFetcher = std::function<std::optional<std::string>(const std::string &relative_path)>;
+
+// The outcome of expanding one fetched project text into the document-root
+// shape every parser here understands. On refusal |detail| is a side-free
+// sentence naming what was wrong; runDiff() appends the side label.
+struct ExpansionResult {
+    bool ok = false;
+    std::string document; // the document-root text (v1/v2 shape) when ok
+    DiffError code = DiffError::None;
+    std::string detail;
+};
+
+// Expands |project_text| — a commit blob or the worktree file — into the
+// document-root text. A legacy v1/v2 single file (no `format` key) passes
+// through byte-identical and never calls |fetch|. A container manifest is
+// reassembled from its declared graph parts (or, without a graph index,
+// from its document part), fetched through |fetch| after a containment
+// check; the format/version ladder is the store's (project_format.h), so
+// this refuses exactly the files ContainerProjectStore refuses. Digests are
+// never verified: git hashes committed bytes, and the load path owns the
+// torn-save gate.
+ExpansionResult expandProjectText(const std::string &project_text, const PartFetcher &fetch);
 
 // Structural diff between two parsed project roots. Exposed for tests: the
 // panel calls it through runDiff(), never directly with raw text.
