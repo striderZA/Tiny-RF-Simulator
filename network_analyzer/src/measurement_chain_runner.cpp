@@ -138,11 +138,11 @@ std::optional<MeasurementChainPath> findMeasurementChainPath(const NodeGraphEngi
         auto *component = host.componentForNode(node_id);
         if (!component)
             return std::nullopt;
-        // Only the 2:1 switch defines how two inputs combine (selected throw
-        // at insertion loss, the other at isolation). Any other multi-input
-        // component, such as a combiner, stays unsupported even when singly
-        // fed.
-        if (component->numInputPins() > 1 && component->type_name() != "rf_switch_spdt_2to1")
+        // Multi-input SPDT/SP3T switches route the active input to the output; other
+        // multi-input components such as combiners remain unsupported.
+        const auto type = component->type_name();
+        const bool switch_input = type == "rf_switch_spdt_2to1" || type == "rf_switch_sp3t_3to1";
+        if (component->numInputPins() > 1 && !switch_input)
             return std::nullopt;
         component_of.emplace(node_id, component);
     }

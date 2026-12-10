@@ -41,7 +41,8 @@ RfBudgetSeries normalized(const RfBudgetSeries &source, std::size_t count) {
 }
 
 bool isSwitchType(std::string_view type) {
-    return type == "rf_switch_spdt" || type == "rf_switch_spdt_2to1";
+    return type == "rf_switch_spdt" || type == "rf_switch_spdt_2to1" ||
+           type == "rf_switch_sp3t_1to3" || type == "rf_switch_sp3t_3to1";
 }
 
 int declaredOutputCount(std::string_view type) {
@@ -912,15 +913,18 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
                           ? state.reasons.add("Switch '" + stage.name + "' could not be evaluated.")
                           : response.stage_reason;
     } else if (isSwitchType(stage.type)) {
-        const bool throw_known = response.active_throw >= 0 && response.active_throw < 2;
-        if (!throw_known ||
-            (stage.type == "rf_switch_spdt" && response.active_throw >= response_outputs)) {
+        const int throw_count =
+            stage.type == "rf_switch_spdt" || stage.type == "rf_switch_sp3t_1to3"
+                ? response_outputs
+                : (stage.type == "rf_switch_sp3t_3to1" ? 3 : 2);
+        const bool throw_known = response.active_throw >= 0 && response.active_throw < throw_count;
+        if (!throw_known) {
             dead_reason = state.reasons.add("Switch '" + stage.name + "' could not be evaluated.");
         } else {
             dead_reason =
                 state.reasons.add("Switch '" + stage.name + "' selects T" +
                                   std::to_string(response.active_throw + 1) + " in this mode.");
-            if (stage.type == "rf_switch_spdt")
+            if (stage.type == "rf_switch_spdt" || stage.type == "rf_switch_sp3t_1to3")
                 selected.push_back(response.active_throw);
             else if (input_port == response.active_throw)
                 selected.push_back(0);

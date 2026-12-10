@@ -16,7 +16,9 @@
 #include "logging_core.h"
 #include "mixer_engine.h"
 #include "pfb_channelizer_engine.h"
+#include "rf_switch_1to3_engine.h"
 #include "rf_switch_2to1_engine.h"
+#include "rf_switch_3to1_engine.h"
 #include "rf_switch_engine.h"
 #include "rf_view_ui.h"
 #include "s21_profile_engine.h"
@@ -114,6 +116,14 @@ const std::map<std::string_view, DrawerFn> &drawerMap() {
         {"rf_switch_spdt_2to1",
          [](InspectorPanel &p, IComponentEngine &e) {
              p.drawRFSwitch2to1Properties(static_cast<RFSwitch2to1Engine &>(e), e.id());
+         }},
+        {"rf_switch_sp3t_1to3",
+         [](InspectorPanel &p, IComponentEngine &e) {
+             p.drawRFSwitch1to3Properties(static_cast<RFSwitch1to3Engine &>(e), e.id());
+         }},
+        {"rf_switch_sp3t_3to1",
+         [](InspectorPanel &p, IComponentEngine &e) {
+             p.drawRFSwitch3to1Properties(static_cast<RFSwitch3to1Engine &>(e), e.id());
          }},
     };
     return drawers;
@@ -1291,6 +1301,40 @@ void InspectorPanel::drawRFSwitch2to1Properties(RFSwitch2to1Engine &engine, int 
     // Single source of truth for the throw/loss status line: the same string
     // the node's hover tooltip shows (mirrors drawRFSwitchProperties).
     ImGui::TextUnformatted(engine.hoverSummary().c_str());
+}
+void drawSp3tProperties(auto &engine, const char *description, bool &edited) {
+    ImGui::TextDisabled("%s", description);
+    const int active = engine.activeThrow();
+    for (int port = 0; port < 3; ++port) {
+        if (port != 0)
+            ImGui::SameLine();
+        const char *label = port == 0 ? "T1" : port == 1 ? "T2" : "T3";
+        if (ImGui::RadioButton(label, active == port)) {
+            engine.setActiveThrow(port);
+            edited = true;
+        }
+    }
+    double il = engine.insertionLoss_dB();
+    if (utils::inputDouble("Insertion Loss (dB)", il, 0.1, 1.0, "%.2f", 0.0, 60.0)) {
+        engine.setInsertionLoss_dB(il);
+        edited = true;
+    }
+    double iso = engine.isolation_dB();
+    if (utils::inputDouble("Isolation (dB)", iso, 1.0, 10.0, "%.1f", 0.0, 120.0)) {
+        engine.setIsolation_dB(iso);
+        edited = true;
+    }
+    ImGui::TextUnformatted(engine.hoverSummary().c_str());
+}
+
+void InspectorPanel::drawRFSwitch1to3Properties(RFSwitch1to3Engine &engine, int index) {
+    (void)index;
+    drawSp3tProperties(engine, "SP3T: 1 pole → 3 throws", m_param_edited);
+}
+
+void InspectorPanel::drawRFSwitch3to1Properties(RFSwitch3to1Engine &engine, int index) {
+    (void)index;
+    drawSp3tProperties(engine, "SP3T: 3 throws → 1 pole", m_param_edited);
 }
 
 void InspectorPanel::drawGroupPanel(int group_id) {

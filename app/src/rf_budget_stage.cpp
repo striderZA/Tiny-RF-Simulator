@@ -65,7 +65,8 @@ int stageOutputCount(std::string_view type) {
 }
 
 bool isSwitchType(std::string_view type) {
-    return type == "rf_switch_spdt" || type == "rf_switch_spdt_2to1";
+    return type == "rf_switch_spdt" || type == "rf_switch_spdt_2to1" ||
+           type == "rf_switch_sp3t_1to3" || type == "rf_switch_sp3t_3to1";
 }
 
 // Budget-only mixer settings, merged from the stage's params and the mode's overrides.
