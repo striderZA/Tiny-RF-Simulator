@@ -80,6 +80,8 @@ nlohmann::json buildFlowDocument(const FlowSpec &spec) {
             entry["band_start_Hz"] = measurement.band_start_Hz;
             entry["band_stop_Hz"] = measurement.band_stop_Hz;
         }
+        if (measurement.has_snr_bandwidth)
+            entry["snr_bandwidth_Hz"] = measurement.snr_bandwidth_Hz;
         measure.push_back(std::move(entry));
     }
     root["measure"] = std::move(measure);

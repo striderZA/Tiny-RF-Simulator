@@ -71,6 +71,19 @@ double snr_dB(const Spectrum &spec) {
     return tone->power_dBm - toDbm(power.noise_W);
 }
 
+double snrBandwidth_dB(const Spectrum &spec, double bandwidth_Hz) {
+    const Spectrum::Tone *tone = strongestTone(spec);
+    if (!tone || !std::isfinite(bandwidth_Hz) || !(bandwidth_Hz > 0.0))
+        return nan();
+    const double half_bandwidth_Hz = bandwidth_Hz / 2.0;
+    const rf_power::BandPower power =
+        rf_power::bandPower(spec, rf_power::Band{true, tone->freq_Hz - half_bandwidth_Hz,
+                                                 tone->freq_Hz + half_bandwidth_Hz});
+    if (!power.valid || !power.has_tone)
+        return nan();
+    return tone->power_dBm - toDbm(power.noise_W);
+}
+
 double integratedPower_whole_dBm(const Spectrum &spec) {
     return integratedPower_dBm(spec, rf_power::Band{});
 }
@@ -137,7 +150,10 @@ MetricRegistry::MetricRegistry() {
                    MetricDefinition{"dBm", integratedPower_whole_dBm, integratedPower_band_dBm});
     m_defs.emplace("in_band_noise_dBm",
                    MetricDefinition{"dBm", inBandNoise_whole_dBm, inBandNoise_band_dBm});
-    m_defs.emplace("snr_dB", MetricDefinition{"dB", snr_dB});
+    m_defs.emplace(
+        "snr_dB", MetricDefinition{"dB", snr_dB, {}, [](const Spectrum &spec, double bandwidth_Hz) {
+                                       return snrBandwidth_dB(spec, bandwidth_Hz);
+                                   }});
     m_defs.emplace("peak_to_noise_dB",
                    MetricDefinition{"dB", peakToNoise_whole_dB, peakToNoise_band_dB});
 }

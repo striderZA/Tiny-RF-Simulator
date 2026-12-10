@@ -230,7 +230,8 @@ add_standalone_test(test_flow_harness
     LIBS simulator::test_flow simulator::editor_services common
          simulator::signal_generator_engine simulator::amplifier_engine
          simulator::attenuator_engine simulator::adc_engine
-         simulator::pfb_channelizer_engine simulator::node_graph_engine
+         simulator::spectrum_analyzer_engine simulator::pfb_channelizer_engine
+         simulator::node_graph_engine
 )
 
 # Frequency planning: the UI-free image/half-IF/spur calculations.

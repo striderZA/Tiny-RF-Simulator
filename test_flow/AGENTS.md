@@ -17,8 +17,7 @@ component output ports.
 - `include/flow_author.h` — `buildFlowDocument()` (the document `LoadFlowFile()` reads back),
   `parseConditionValues()`/`formatConditionValues()` (the value text field's grammar and its inverse),
   `writeFlowFile()` (atomic pretty-JSON write)
-- `include/flow_metrics.h` — `MetricSample`, `MetricDefinition` (whole-grid and optional band-limit
-  evaluate), `MetricRegistry` (eight built-ins)
+- `include/flow_metrics.h` — `MetricSample`, `MetricDefinition` (whole-grid, optional fixed-band, and tone-centered SNR-bandwidth evaluation), `MetricRegistry` (eight built-ins)
 - `include/flow_result.h` — `ConditionValue`, `CheckResult`, `FlowRow` (with `passed()` and
   `firstFailedCheck()`), `FlowResult`, `evaluateCheck()`, `toJson()`
 - `include/flow_runner.h` — `LoadFlowFile()`, `ValidateFlow()`, `RunFlow()`
@@ -27,9 +26,9 @@ component output ports.
 
 ## Local Contracts
 
-- Flow files are JSON objects: `version` (required, must be `1`), optional `name` (defaults to the file stem), optional `conditions[]`, required `measure[]`, optional `checks[]`, and optional `monte_carlo`. The version stays `1` for Monte Carlo flows: `distribution`, `monte_carlo`, and the result's new keys are additive, so a corner-only document and its export are unchanged. A condition is `{component, path, values}` or `{component, path, distribution, ...}`; a measurement is `{component, port, metric}` with optional `band_start_Hz` and `band_stop_Hz`; a check is `{metric_ref, min?, max?}` where `metric_ref` is `component:port:metric`. `component` is an `IComponentEngine::id()`, never a graph node id. A measurement's identity is `(component, port, metric)`, so one port can report each metric once and therefore carry one band; the loader refuses a duplicate even when the bands differ.
+- Flow files are JSON objects: `version` (required, must be `1`), optional `name` (defaults to the file stem), optional `conditions[]`, required `measure[]`, optional `checks[]`, and optional `monte_carlo`. The version stays `1` for Monte Carlo flows: `distribution`, `monte_carlo`, and the result's new keys are additive, so an unset-bandwidth flow keeps its prior result shape. A condition is `{component, path, values}` or `{component, path, distribution, ...}`; a measurement is `{component, port, metric}` with optional static `band_start_Hz`/`band_stop_Hz` or optional `snr_bandwidth_Hz`; a check is `{metric_ref, min?, max?}` where `metric_ref` is `component:port:metric`. `component` is an `IComponentEngine::id()`, never a graph node id. A measurement's identity is `(component, port, metric)`, so one port can report each metric once; static bands and tone-centered SNR bandwidth are mutually exclusive.
 - **Addressing is positional and volatile.** A load re-creates components in saved order from the counter's base of 100 (`ProjectSerializer::reset()`), so ids assigned in save order survive a clean save/load, but any deletion or reorder shifts every later id — and because ids stay dense, a stale flow reference can then *silently bind to a different component* (often the same type, so the path still applies) instead of failing. Only `ValidateFlow()`/`RunFlow()`'s resolution decides; a flow file is not portable across a circuit edit until flows address something stable.
-- `ValidateFlow(spec, components)` is the single pre-flight: every condition's component and path/value compatibility, then every measurement's component, output port, metric, and band (both ends, finite, start below stop, metric accepts a band), then every check (names a measurement in this flow, has at least one finite limit, `min` not above `max`, no duplicate target), as a `FlowError` list in the order `RunFlow()` checks them. `RunFlow()` runs this same pass and reports the first issue verbatim, so an attached UI can never call a flow runnable that the harness refuses. It strictly reads the circuit. `RunFlow()` takes `const NodeGraphEngine &` and uses topology/order for reads plus the shared const-graph rewire pass; it never mutates graph topology or editor state.
+- `ValidateFlow(spec, components)` is the single pre-flight: every condition's component and path/value compatibility, then every measurement's component, output port, metric, static band (both ends, finite, start below stop, metric accepts a band), and optional positive finite `snr_bandwidth_Hz` (only on unbanded `snr_dB`), then every check (names a measurement in this flow, has at least one finite limit, `min` not above `max`, no duplicate target), as a `FlowError` list in the order `RunFlow()` checks them. `RunFlow()` runs this same pass and reports the first issue verbatim, so an attached UI can never call a flow runnable that the harness refuses. It strictly reads the circuit. `RunFlow()` takes `const NodeGraphEngine &` and uses topology/order for reads plus the shared const-graph rewire pass; it never mutates graph topology or editor state.
 - `ValidateFlow()` is exhaustive — every value of every condition, not a sample — and stays affordable per frame because it resolves each condition's `path` once with `resolveConditionSlot()` and then checks the values arithmetically with `conditionSlotAccepts()`, with no JSON write per candidate.
 - Execution runs the corner product of every non-sampled condition's `values` times the Monte Carlo sample count; one `FlowRow` is emitted per combination, with the applied values, its sample index, and each measurement. The underlying `RunFlow()` is synchronous and unbounded. `FlowRunSession` runs bounded row slices, restores every original engine state and rewires after each row before it can yield, and leaves a single row indivisible. The Test Flow panel still uses the synchronous boundary and refuses above `TestFlowWidget::kMaxRunRows`; the Agent Server uses the resumable session and caps requests at 1000 rows.
 - This library must not link `simulator::app`, ImGui, implot, or imnodes. It takes
@@ -46,11 +45,14 @@ component output ports.
   `peak_power_dBm` and `peak_freq_Hz` (strongest tone), `noise_floor_dBm_per_Hz` (mean noise
   density), `integrated_power_dBm` (tone plus noise power in an optional band), `in_band_noise_dBm`
   (noise only in an optional band), `peak_to_noise_dB` (strongest in-band tone over in-band noise),
-  and `snr_dB` (strongest tone over the whole grid's integrated noise). A metric returns `NaN` when
-  the input is not measurable. A band is `[band_start_Hz, band_stop_Hz]`, inclusive at both ends and
-  selecting noise bins by their centre; it must be given as both ends on a metric whose
-  `MetricDefinition::compute_band` is set. For a PFB channel output (port 1) `peak_freq_Hz` is an
-  offset from the active channel centre; the PFB full-band output keeps absolute frequencies.
+  and `snr_dB` (strongest tone over whole-grid integrated noise unless `snr_bandwidth_Hz` is set;
+  then it uses noise in a band of that width centered on the strongest output tone at each row).
+  Configured SNR results include `snr_bandwidth_Hz` and `snr_basis: "peak_tone_centered_band"`;
+  unconfigured flows retain their previous result shape and whole-grid calculation. A metric returns
+  `NaN` when the input is not measurable. A static band is `[band_start_Hz, band_stop_Hz]`, inclusive
+  at both ends and selecting noise bins by their centre; it must be given as both ends on a metric
+  whose `MetricDefinition::compute_band` is set. For a PFB channel output (port 1) `peak_freq_Hz` is
+  an offset from the active channel centre; the PFB full-band output keeps absolute frequencies.
 - `describeConditionPaths(snapshot)` lists every scalar leaf of a snapshot in nlohmann's sorted key
   order, containers descended and never listed (`tones` yields `tones[0].freq_Hz`; an empty container
   yields nothing), so a picker built on it cannot offer a container, a missing key or a non-numeric
