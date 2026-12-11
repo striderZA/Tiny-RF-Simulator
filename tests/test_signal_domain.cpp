@@ -17,6 +17,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
+#include <initializer_list>
+#include <map>
+#include <vector>
 
 using Catch::Approx;
 using Catch::Matchers::WithinAbs;
@@ -737,4 +740,285 @@ TEST_CASE("ADC decimation: Fs/D output rate propagates to PFB", "[domain][adc][p
     REQUIRE(!pfb.node().outputs[0].frequencies.empty());
     REQUIRE(pfb.channels().size() == 32);
     REQUIRE(anyChannelHasContent(pfb));
+}
+
+namespace {
+constexpr double kDensity_W_per_Hz = 1e-20;
+const double kGS = dbToLinear(-6.0) * kDensity_W_per_Hz;
+constexpr double kMargin_W_per_Hz = 1e-26;
+
+std::vector<double> gridMHz(int start_MHz, int stop_MHz, int step_MHz) {
+    std::vector<double> f;
+    for (int m = start_MHz; m <= stop_MHz; m += step_MHz)
+        f.push_back(static_cast<double>(m) * 1e6);
+    return f;
+}
+
+std::vector<double> noiseAtMHz(const std::vector<double> &freqs, std::initializer_list<int> mhz) {
+    std::vector<double> n(freqs.size(), 0.0);
+    for (size_t i = 0; i < freqs.size(); ++i)
+        for (int m : mhz)
+            if (freqs[i] == static_cast<double>(m) * 1e6)
+                n[i] = kDensity_W_per_Hz;
+    return n;
+}
+
+struct MixerNoiseRun {
+    std::vector<double> frequencies;
+    std::vector<double> noise_W;
+};
+
+MixerNoiseRun runMixerNoise(const std::vector<double> &freqs, const std::vector<double> &noise,
+                            double lo_Hz, bool complex = false) {
+    NodeGraphEngine graph;
+    Spectrum input;
+    input.frequencies = freqs;
+    input.noise_total_W = noise;
+    input.is_complex_baseband = complex;
+
+    MixerEngine mixer(0, graph);
+    mixer.setLoFreq_Hz(lo_Hz);
+    mixer.node().inputs[0] = &input;
+    mixer.update(0.0);
+
+    const auto &out = mixer.node().outputs[0];
+    return {out.frequencies, out.noise_W};
+}
+
+void requireDeposits(const MixerNoiseRun &run, const std::map<double, double> &expected) {
+    REQUIRE(run.frequencies.size() == run.noise_W.size());
+    for (size_t i = 0; i < run.frequencies.size(); ++i) {
+        const auto it = expected.find(run.frequencies[i]);
+        const double want = it == expected.end() ? 0.0 : it->second;
+        INFO("bin " << run.frequencies[i] << " Hz");
+        REQUIRE(run.noise_W[i] == Approx(want).margin(kMargin_W_per_Hz));
+    }
+}
+
+double depositAt(const MixerNoiseRun &run, double f_Hz) {
+    for (size_t i = 0; i < run.frequencies.size(); ++i)
+        if (run.frequencies[i] == f_Hz)
+            return run.noise_W[i];
+    FAIL("no output bin at " << f_Hz << " Hz");
+    return 0.0;
+}
+} // namespace
+
+TEST_CASE("Mixer real noise: symmetric input on two-sided grid lands on mirrored bins",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-30, 30, 10);
+    const auto run = runMixerNoise(f, noiseAtMHz(f, {-20, 20}), 10e6);
+    requireDeposits(run, {{-30e6, kGS}, {-10e6, kGS}, {10e6, kGS}, {30e6, kGS}});
+}
+TEST_CASE("Mixer real noise: midpoint ties on mirrored pair resolve away from zero",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-30, 30, 10);
+    const auto run = runMixerNoise(f, noiseAtMHz(f, {-20, 20}), 5e6);
+    requireDeposits(run, {{-30e6, kGS}, {-20e6, kGS}, {20e6, kGS}, {30e6, kGS}});
+}
+TEST_CASE("Mixer real noise: sign reversal of a single tone mirrors the output",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-30, 30, 10);
+    const auto pos = runMixerNoise(f, noiseAtMHz(f, {20}), 5e6);
+    const auto neg = runMixerNoise(f, noiseAtMHz(f, {-20}), 5e6);
+    REQUIRE(depositAt(pos, 20e6) + depositAt(pos, 30e6) > 0.0);
+    const size_t n = f.size();
+    for (size_t i = 0; i < n; ++i)
+        REQUIRE(neg.noise_W[n - 1 - i] == Approx(pos.noise_W[i]).margin(kMargin_W_per_Hz));
+}
+TEST_CASE("Mixer real noise: off-midpoint targets take the nearest bin",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-30, 30, 10);
+    const auto run = runMixerNoise(f, noiseAtMHz(f, {20}), 5e6 + 1e3);
+    requireDeposits(run, {{10e6, kGS}, {30e6, kGS}});
+}
+TEST_CASE("Mixer real noise: rounding-scale offset from a midpoint is still a tie",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-30, 30, 10);
+    const auto run = runMixerNoise(f, noiseAtMHz(f, {20}), 5e6 + 1e-8);
+    requireDeposits(run, {{20e6, kGS}, {30e6, kGS}});
+}
+TEST_CASE("Mixer real noise: one-sided input on two-sided grid deposits only its own targets",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-30, 30, 10);
+    const auto run = runMixerNoise(f, noiseAtMHz(f, {20}), 5e6);
+    requireDeposits(run, {{20e6, kGS}, {30e6, kGS}});
+}
+TEST_CASE("Mixer real noise: asymmetric grid keeps mirrored core bins equal",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-60, 40, 10);
+    const std::vector<double> flat(f.size(), kDensity_W_per_Hz);
+    const auto run = runMixerNoise(f, flat, 10e6);
+    for (int m = -30; m <= 30; m += 10) {
+        INFO("core bin " << m << " MHz");
+        REQUIRE(depositAt(run, static_cast<double>(m) * 1e6) == Approx(2.0 * kGS));
+    }
+    for (int m = 10; m <= 30; m += 10)
+        REQUIRE(depositAt(run, static_cast<double>(m) * 1e6) ==
+                Approx(depositAt(run, -static_cast<double>(m) * 1e6)));
+}
+TEST_CASE("Mixer real noise: exact DC targets split between mirrored bins when no DC bin exists",
+          "[mixer][domain][noise_symmetry]") {
+    const std::vector<double> f{-15e6, -5e6, 5e6, 15e6};
+    const auto run = runMixerNoise(f, {0.0, kDensity_W_per_Hz, kDensity_W_per_Hz, 0.0}, 5e6);
+    requireDeposits(run, {{-15e6, kGS}, {-5e6, kGS}, {5e6, kGS}, {15e6, kGS}});
+}
+
+TEST_CASE("Mixer real noise: near-zero targets split only within the tolerance",
+          "[mixer][domain][noise_symmetry]") {
+    const std::vector<double> f{-15e6, -5e6, 5e6, 15e6};
+    const std::vector<double> n{0.0, 0.0, kDensity_W_per_Hz, 0.0};
+    SECTION("rounding-scale target") {
+        requireDeposits(runMixerNoise(f, n, 5e6 + 1e-9),
+                        {{-5e6, 0.5 * kGS}, {5e6, 0.5 * kGS}, {15e6, kGS}});
+    }
+    SECTION("outside the tolerance") {
+        requireDeposits(runMixerNoise(f, n, 5e6 + 1e-6), {{-5e6, kGS}, {15e6, kGS}});
+    }
+}
+TEST_CASE("Mixer real noise: exact DC targets deposit whole contribution at a DC bin",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-10, 10, 5);
+    const auto run = runMixerNoise(f, noiseAtMHz(f, {-5, 5}), 5e6);
+    requireDeposits(run, {{-10e6, kGS}, {0.0, 2.0 * kGS}, {10e6, kGS}});
+}
+
+// Widths are half the distance between neighbours (end bins use their adjacent spacing).
+// Each 12.5 MHz-wide source bin moves to a 17.5 MHz-wide destination.
+TEST_CASE("Mixer real noise: nonuniform translation conserves bin-width-weighted power",
+          "[mixer][domain][noise_symmetry]") {
+    const std::vector<double> f{-40e6, -20e6, -5e6, 5e6, 20e6, 40e6};
+    const auto run =
+        runMixerNoise(f, {0.0, 0.0, kDensity_W_per_Hz, kDensity_W_per_Hz, 0.0, 0.0}, 15e6);
+    requireDeposits(
+        run, {{-20e6, kGS * 12.5 / 17.5}, {-5e6, kGS}, {5e6, kGS}, {20e6, kGS * 12.5 / 17.5}});
+}
+
+TEST_CASE("Mixer real noise: DC split conserves power across unequal bin widths",
+          "[mixer][domain][noise_symmetry]") {
+    const std::vector<double> f{-30e6, -10e6, -5e6, 5e6, 20e6, 40e6};
+    const auto run = runMixerNoise(f, {0.0, 0.0, 0.0, kDensity_W_per_Hz, 0.0, 0.0}, 5e6);
+    requireDeposits(run, {{-5e6, kGS * 5.0 / 6.0}, {5e6, kGS * 1.5}});
+}
+
+TEST_CASE("Mixer real noise: negative-only grid retains signed products",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-30, -10, 10);
+    requireDeposits(runMixerNoise(f, noiseAtMHz(f, {-20}), 5e6), {{-30e6, kGS}, {-20e6, kGS}});
+}
+TEST_CASE("Mixer real noise: targets outside the grid are dropped, not wrapped",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-20, 20, 10);
+    requireDeposits(runMixerNoise(f, noiseAtMHz(f, {20}), 10e6), {{10e6, kGS}});
+    requireDeposits(runMixerNoise(f, noiseAtMHz(f, {-20}), 10e6), {{-10e6, kGS}});
+}
+TEST_CASE("Mixer real noise: LO at 0 Hz keeps per-input deposits independent",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-30, 30, 10);
+    const auto pos = runMixerNoise(f, noiseAtMHz(f, {20}), 0.0);
+    const auto neg = runMixerNoise(f, noiseAtMHz(f, {-20}), 0.0);
+    const auto both = runMixerNoise(f, noiseAtMHz(f, {-20, 20}), 0.0);
+    requireDeposits(both, {{-20e6, 2.0 * kGS}, {20e6, 2.0 * kGS}});
+    for (size_t i = 0; i < f.size(); ++i)
+        REQUIRE(both.noise_W[i] ==
+                Approx(pos.noise_W[i] + neg.noise_W[i]).margin(kMargin_W_per_Hz));
+}
+TEST_CASE("Mixer real noise: one-sided grid keeps |f-LO| and f+LO deposits",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(0, 500, 10);
+    const std::vector<double> flat(f.size(), kDensity_W_per_Hz);
+    const auto run = runMixerNoise(f, flat, 100e6);
+    REQUIRE(depositAt(run, 50e6) == Approx(2.0 * kGS));
+    REQUIRE(depositAt(run, 100e6) == Approx(3.0 * kGS));
+    REQUIRE(depositAt(run, 300e6) == Approx(2.0 * kGS));
+}
+TEST_CASE("Mixer complex noise: translation stays signed and is not mirrored",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-30, 30, 10);
+    const auto run = runMixerNoise(f, noiseAtMHz(f, {-20}), 10e6, true);
+    requireDeposits(run, {{-30e6, kGS}, {-10e6, kGS}});
+}
+
+namespace {
+// Mirrors the width definition documented in mixer_engine.cpp: half the distance to the neighbours,
+// end bins use their adjacent spacing.
+double binWidth(const std::vector<double> &f, size_t i) {
+    if (i == 0)
+        return f[1] - f[0];
+    if (i + 1 == f.size())
+        return f[i] - f[i - 1];
+    return (f[i + 1] - f[i - 1]) * 0.5;
+}
+
+void requireBinsRelative(const MixerNoiseRun &run, const std::vector<double> &expected) {
+    REQUIRE(run.noise_W.size() == expected.size());
+    for (size_t i = 0; i < expected.size(); ++i) {
+        INFO("bin " << run.frequencies[i] << " Hz");
+        REQUIRE(run.noise_W[i] == Approx(expected[i]).epsilon(1e-12));
+    }
+}
+} // namespace
+
+TEST_CASE("Mixer real noise: exact negative bin with 1-ULP neighbours keeps its own deposit",
+          "[mixer][domain][noise_symmetry]") {
+    const double c = -20e6;
+    const double lo = std::nextafter(c, -INFINITY);
+    const double hi = std::nextafter(c, INFINITY);
+    const std::vector<double> f{-30e6, lo, c, hi, 30e6};
+    const std::vector<double> n{0.0, kDensity_W_per_Hz, 2.0 * kDensity_W_per_Hz,
+                                3.0 * kDensity_W_per_Hz, 0.0};
+    // LO 0 deposits each input bin at its own frequency twice (f - LO and f + LO).
+    const double G = dbToLinear(-6.0);
+    const auto run = runMixerNoise(f, n, 0.0);
+    requireBinsRelative(run, {0.0, 2.0 * G * n[1], 2.0 * G * n[2], 2.0 * G * n[3], 0.0});
+}
+
+TEST_CASE("Mixer real noise: DC selects nearest asymmetric tiny central bin",
+          "[mixer][domain][noise_symmetry]") {
+    const std::vector<double> f{-20e9, -1e-6, 1e-5, 1e6, 20e9};
+    const double G = dbToLinear(-6.0);
+    const double D = kDensity_W_per_Hz;
+    const double P = G * D * binWidth(f, 3);
+    const auto run = runMixerNoise(f, {0.0, 0.0, 0.0, D, 0.0}, 1e6);
+    requireBinsRelative(run, {0.0, P / binWidth(f, 1), 0.0, G * D, 0.0});
+}
+
+TEST_CASE("Mixer real noise: DC from 1 MHz splits across mirrored tiny central bins by width",
+          "[mixer][domain][noise_symmetry]") {
+    const std::vector<double> f{-20e9, -1e-6, 1e-6, 1e6, 20e9};
+    const double G = dbToLinear(-6.0);
+    const double D = kDensity_W_per_Hz;
+    const double P = G * D * binWidth(f, 3);
+    const auto run = runMixerNoise(f, {0.0, 0.0, 0.0, D, 0.0}, 1e6);
+    requireBinsRelative(run, {0.0, 0.5 * P / binWidth(f, 1), 0.5 * P / binWidth(f, 2), G * D, 0.0});
+}
+
+TEST_CASE("Mixer real noise: negative grid with 10/23 ULP spacing conserves weighted power under "
+          "clipping",
+          "[mixer][domain][noise_symmetry]") {
+    const double f0 = -1e9;
+    const double u = std::nextafter(f0, 0.0) - f0;
+    const double x1 = f0 + 10.0 * u;
+    const double x2 = x1 + 23.0 * u;
+    const double x3 = x2 + 23.0 * u;
+    const double x4 = x3 + 23.0 * u;
+    const std::vector<double> f{f0, x1, x2, x3, x4};
+    const double G = dbToLinear(-6.0);
+    const double D = kDensity_W_per_Hz;
+    // LO 20 ULP: f0+10u-20u falls below the grid and is clipped; f0+30u lands on x2 (no tie).
+    const auto run = runMixerNoise(f, {0.0, D, 0.0, 0.0, 0.0}, 20.0 * u);
+    const double P = G * D * binWidth(f, 1);
+    requireBinsRelative(run, {0.0, 0.0, P / binWidth(f, 2), 0.0, 0.0});
+    double weighted = 0.0;
+    for (size_t i = 0; i < f.size(); ++i)
+        weighted += run.noise_W[i] * binWidth(f, i);
+    REQUIRE(weighted == Approx(P).epsilon(1e-12));
+}
+
+TEST_CASE("Mixer complex noise: half-bin ties resolve to the lower bin and clipped edges drop",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-30, 30, 10);
+    // LO 5 MHz is half a bin: -25 and -15 tie, 25 ties, and -35/35 fall outside the grid.
+    const auto run = runMixerNoise(f, noiseAtMHz(f, {-30, -20, 30}), 5e6, true);
+    requireDeposits(run, {{-30e6, 2.0 * kGS}, {-20e6, kGS}, {20e6, kGS}});
 }

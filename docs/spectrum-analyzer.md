@@ -60,7 +60,7 @@ Worked example: a real tone of −3 dBm at 100 MHz.
 Folding follows the physics of a real signal:
 
 - Two real tones at the same frequency add as phasors. Two equal tones in phase read +6 dB over one tone (+3.02 dBm for two −3 dBm tones, against 0.01 dBm on each side when double-sided). Two equal tones in opposite phase cancel.
-- Real noise is symmetric, so a flat real noise floor reads about +3 dB per bin over its double-sided reading. A −73 dBm floor double-sided reads −70 dBm single-sided, whatever the grid holds at `-f`. A mixer's output can read unevenly on either side of 0 Hz in the double-sided view (a known open issue); the single-sided view still reads +3 dB over the double-sided bin.
+- Real noise is symmetric, so a flat real noise floor reads about +3 dB per bin over its double-sided reading. A −73 dBm floor double-sided reads −70 dBm single-sided, whatever the grid holds at `-f`. Mixer noise is symmetric where mirrored input and output coverage is present; finite grid edges can clip one side.
 - A tone within one bin of 0 Hz folds into the 0 Hz bin at its full level. Its mirror is the same tone, so it is not counted twice.
 - A real trace on a grid with no bin at or above 0 Hz plots nothing.
 - A span that ends at or below 0 Hz has no folded half inside it. The panel warns in amber, and the plot keeps the span you set rather than drawing an inverted axis. Raise **Stop** above 0 Hz to see the folded trace.

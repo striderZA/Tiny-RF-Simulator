@@ -15,6 +15,7 @@
 #include "graph_editor_actions.h"
 #include "ideal_filter_engine.h"
 #include "logging_core.h"
+#include "mixer_engine.h"
 #include "network_analyzer_engine.h"
 #include "pfb_channelizer_engine.h"
 #include "rf_switch_engine.h"
@@ -1240,6 +1241,28 @@ TEST_CASE("measure_port matches registry and Power Meter totals and sorts stored
     CHECK(result.structured.at("tones")[1].at("phase_deg") == 0.0);
     CHECK(result.structured.at("noise_floor_dBm_per_Hz") == noise_metric->compute(spectrum));
     CHECK_FALSE(result.structured.at("is_complex_baseband").get<bool>());
+}
+
+TEST_CASE("measure_port and power meter integrate translated mixer noise",
+          "[agent_api][measure_port][mixer]") {
+    ApiFixture fixture;
+    auto *generator = fixture.add<SignalGeneratorEngine>("generator");
+    auto *mixer = fixture.add<MixerEngine>("mixer");
+    mixer->setConversionGain_dB(0.0);
+    mixer->setNF_dB(0.0);
+    mixer->setLoFreq_Hz(1e9);
+    REQUIRE(fixture.commands.connect(generator->outputPinId(), mixer->inputPinId()));
+    const auto result =
+        fixture.call("measure_port", {{"epoch", fixture.api.epoch()},
+                                      {"at", {{"component", mixer->id()}, {"port", 0}}}});
+    REQUIRE_FALSE(result.is_error);
+    // 3900 bins survive each of the two translations on the 4000-bin, 10 MHz grid.
+    const double expected_dBm = 10.0 * std::log10(7800.0 * 10e6 * k * T * 1000.0);
+    CHECK(result.structured.at("total_power_dBm").get<double>() ==
+          Catch::Approx(expected_dBm).margin(1e-8));
+    const auto measurement = PowerMeterEngine{}.measure(&mixer->node().outputs[0]);
+    REQUIRE(measurement.valid);
+    CHECK(measurement.power_dBm == Catch::Approx(expected_dBm).margin(1e-8));
 }
 
 TEST_CASE("measure_port uses shared output SNR basis for amplifier and PFB channel",
