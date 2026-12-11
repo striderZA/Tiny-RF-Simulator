@@ -351,9 +351,11 @@ TEST_CASE("Resizing Default keeps Default and rebuilds the built-in font", "[ui_
     REQUIRE(ImGui::GetIO().Fonts->Fonts.Size == 1);
     REQUIRE(fonts.regularFont() == ImGui::GetIO().FontDefault);
     REQUIRE(fonts.regularFont() == fonts.emphasisFont());
+    // One built-in face at every size: the scalable built-in font, so a resize re-rasters the
+    // same face instead of switching to the bitmap built-in face.
     const std::string name = fonts.regularFont()->GetDebugName();
     INFO("atlas font " << name);
-    REQUIRE((name == "ProggyClean.ttf" || name == "ProggyForever.ttf"));
+    REQUIRE(name == "ProggyForever.ttf");
 
     // The built-in size itself keeps the same contract.
     fonts.setSize(static_cast<int>(builtin + 0.5f), false);
@@ -364,7 +366,7 @@ TEST_CASE("Resizing Default keeps Default and rebuilds the built-in font", "[ui_
     REQUIRE(ImGui::GetIO().Fonts->Fonts.Size == 1);
     const std::string builtin_name = fonts.regularFont()->GetDebugName();
     INFO("atlas font " << builtin_name);
-    REQUIRE((builtin_name == "ProggyClean.ttf" || builtin_name == "ProggyForever.ttf"));
+    REQUIRE(builtin_name == "ProggyForever.ttf");
 }
 
 // A family picked earlier and then cleared must not come back through a size change: only a pick
@@ -425,7 +427,7 @@ TEST_CASE("Resizing Default with a saved uninstalled family keeps Default", "[ui
         REQUIRE(ImGui::GetIO().Fonts->Fonts.Size == 1);
         const std::string name = fonts.regularFont()->GetDebugName();
         INFO("atlas font " << name);
-        REQUIRE((name == "ProggyClean.ttf" || name == "ProggyForever.ttf"));
+        REQUIRE(name == "ProggyForever.ttf");
     }
     // The missing-family note is the startup one, not a new complaint from the size changes.
     REQUIRE(fonts.note().find("No Such Mono Family") != std::string::npos);

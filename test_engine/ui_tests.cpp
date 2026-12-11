@@ -1716,7 +1716,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(s_app->m_ui_font.savedFamily().empty());
         IM_CHECK(s_app->m_ui_font.note().empty());
         IM_CHECK(ImGui::GetIO().Fonts->Fonts.Size == 1);
-        IM_CHECK(font_after == "ProggyClean.ttf" || font_after == "ProggyForever.ttf");
+        IM_CHECK(font_after == "ProggyForever.ttf"); // one built-in face at every size
 
         // Leave the session as the case found it: Default, with the saved keys restored.
         ctx->ItemClick("**/Default (built-in)");

@@ -243,7 +243,7 @@ bool UiFontController::rebuild(bool user) {
     // Between frames only. ClearFonts() frees the previous fonts and their atlas glyphs; the
     // backend releases the old texture after its last use.
     // ClearFonts() makes ImGui re-apply the context's stale base size to the style, so the size is
-    // set after it, and again before the fonts are chosen, since AddFontDefault() picks by it.
+    // set after it, and again before the fonts are chosen, since they raster at it.
     io.Fonts->ClearFonts();
     style.FontSizeBase = size_px;
 
@@ -258,11 +258,11 @@ bool UiFontController::rebuild(bool user) {
         std::snprintf(config.Name, sizeof(config.Name), "%s", name.c_str());
         return io.Fonts->AddFontFromMemoryTTF(data, static_cast<int>(bytes.size()), px, &config);
     };
-    // The built-in font at the built-in size is added exactly as before this feature; any other
-    // size uses ImGui's scalable built-in face, since the bitmap built-in font has one size.
-    const auto addDefault = [&io, size_px, this]() -> ImFont * {
-        if (size_px == m_builtin_size)
-            return io.Fonts->AddFontDefault();
+    // Default is one face at every size: ImGui's scalable built-in font, so a size change
+    // re-rasters the same face instead of switching to the bitmap built-in face (TRS-112).
+    // ImGui recommends the vector face above 15 px and documents the bitmap one as a 13 px
+    // pixel-perfect face that does not scale nicely.
+    const auto addDefault = [&io, size_px]() -> ImFont * {
         ImFontConfig config;
         config.SizePixels = size_px * ImGui::GetStyle().FontScaleDpi;
         return io.Fonts->AddFontDefaultVector(&config);
