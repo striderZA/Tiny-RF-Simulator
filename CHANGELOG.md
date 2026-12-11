@@ -1,3 +1,14 @@
+## [0.35.2] - 2026-12-11
+
+### Changed
+
+- **Whole-component rotation** — Rotate 90° now turns ports with the component, and existing wires follow them without changing connections or the signal path. Rotations are saved and undoable; older projects retain their original port positions until rotated.
+- **Mixer noise documentation** — the component library, Network Analyzer, and RF Budget guides clarify mixer noise-figure and image conventions, including limitations of the built-in mixer figures and analyzer readouts. Library values are not automatically converted between SSB and DSB conventions.
+
+### Fixed
+
+- **Real-domain mixer noise symmetry** — mixer noise translation now preserves symmetry on signed real-frequency grids, including DC and half-bin ties. Nonuniform-grid deposition conserves retained noise power; products outside the grid are clipped. Complex and nonnegative real grids retain their existing translation behavior.
+
 ## [0.35.1] - 2026-12-11
 
 ### Added
