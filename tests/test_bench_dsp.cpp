@@ -56,17 +56,22 @@ TEST_CASE("Benchmark: AmplifierEngine update", "[bench][amplifier]") {
 }
 
 TEST_CASE("Benchmark: MixerEngine update", "[bench][mixer]") {
-    SECTION("first call (dirty)") {
+    SECTION("dirty input (generation bumped each iteration)") {
         NodeGraphEngine g;
         SignalGeneratorEngine gen(2, g);
         gen.addTone(100e6, -20.0);
         gen.update(0.0);
         MixerEngine mix(0, g);
         mix.node().inputs[0] = &gen.node().outputs[0];
-        BENCHMARK("Mixer update dirty") { mix.update(0.0); };
+        mix.update(0.0); // prime
+        Spectrum &in = gen.node().outputs[0];
+        BENCHMARK("Mixer update dirty") {
+            in.bumpGeneration();
+            mix.update(0.0);
+        };
     }
 
-    SECTION("subsequent call (dirty skip)") {
+    SECTION("clean input (dirty skip)") {
         NodeGraphEngine g;
         SignalGeneratorEngine gen(2, g);
         gen.addTone(100e6, -20.0);
