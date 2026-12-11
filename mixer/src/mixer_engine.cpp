@@ -1,6 +1,7 @@
 #include "mixer_engine.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <nlohmann/json.hpp>
 
 MixerEngine::MixerEngine(int id, NodeGraphEngine &graph)
@@ -65,7 +66,62 @@ void MixerEngine::update(double dt) {
     double added_density = addedNoiseDensity_W_per_Hz(m_nf_dB, G);
 
     out.noise_W.assign(N, 0.0);
-    if (in_ptr) {
+    if (in_ptr && !in_ptr->is_complex_baseband && out.frequencies.front() < 0.0) {
+        const auto &freq = out.frequencies;
+        const double step = freq[1] - freq[0];
+        const double grid_tolerance =
+            8.0 * std::numeric_limits<double>::epsilon() *
+            std::max({1.0, std::abs(freq.front()), std::abs(freq.back())});
+        bool uniform = true;
+        for (size_t i = 2; i < N; ++i) {
+            if (std::abs((freq[i] - freq[i - 1]) - step) > grid_tolerance) {
+                uniform = false;
+                break;
+            }
+        }
+        const auto width = [&](size_t i) {
+            if (i == 0)
+                return freq[1] - freq[0];
+            if (i + 1 == N)
+                return freq[N - 1] - freq[N - 2];
+            return (freq[i + 1] - freq[i - 1]) * 0.5;
+        };
+        size_t lower_cursor = 0, upper_cursor = 0;
+        const auto deposit = [&](double target, double density, size_t source, size_t &cursor) {
+            if (target < freq.front() || target > freq.back())
+                return;
+            while (cursor < N && freq[cursor] < target)
+                ++cursor;
+            const double tolerance =
+                8.0 * std::numeric_limits<double>::epsilon() *
+                std::max({1.0, std::abs(freq[source]), std::abs(m_lo_freq_Hz), std::abs(target)});
+            const double power = uniform ? density : density * width(source);
+            const auto add = [&](size_t index, double fraction) {
+                out.noise_W[index] += uniform ? power * fraction : power * fraction / width(index);
+            };
+            if (std::abs(target) <= tolerance && cursor > 0 && cursor < N &&
+                freq[cursor - 1] < 0.0 && freq[cursor] > 0.0 &&
+                std::abs(freq[cursor - 1] + freq[cursor]) <= grid_tolerance) {
+                add(cursor - 1, 0.5);
+                add(cursor, 0.5);
+                return;
+            }
+            size_t index = cursor;
+            if (index > 0) {
+                const double left = target - freq[index - 1];
+                const double right = freq[index] - target;
+                if (left < right - tolerance ||
+                    (std::abs(left - right) <= tolerance && target < 0.0))
+                    --index;
+            }
+            add(index, 1.0);
+        };
+        for (size_t i = 0; i < N && i < in_ptr->noise_total_W.size(); ++i) {
+            const double density = G * in_ptr->noise_total_W[i];
+            deposit(freq[i] - m_lo_freq_Hz, density, i, lower_cursor);
+            deposit(freq[i] + m_lo_freq_Hz, density, i, upper_cursor);
+        }
+    } else if (in_ptr) {
         const auto addTranslatedNoise = [&](double frequency_Hz, double density_W_per_Hz) {
             const auto bin =
                 std::lower_bound(out.frequencies.begin(), out.frequencies.end(), frequency_Hz);

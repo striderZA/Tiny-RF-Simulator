@@ -193,8 +193,7 @@ TEST_CASE("SpectrumAnalyzer single-sided: a -73 dBm real noise floor folds to -7
 
 TEST_CASE("SpectrumAnalyzer single-sided: a real noise bin with an empty mirror folds +3 dB",
           "[spectrum][single_sided][noise]") {
-    // The -f bins carry no noise, as a mixer output does on its current grid. Real noise is
-    // symmetric, so the folded +f bin still reads its double-sided level plus 3 dB.
+    // Even when the negative bins are empty, folding uses the positive bin's own density.
     Spectrum spec = makeSpsSpectrum(kSpsNoiseDensity_W_per_Hz, false);
     for (size_t i = 0; i < spec.frequencies.size(); ++i) {
         if (spec.frequencies[i] < 0.0)
@@ -238,8 +237,7 @@ static Spectrum mixerChainOutput(double lo_Hz) {
     return mixer.node().outputs[0];
 }
 
-// The mixer output is not symmetric about 0 Hz (AGENTS.md, Mixer Noise Contract), so the fold must
-// add +3 dB at each probed bin by its own level, not by reading its -f bins.
+// Folding adds +3 dB at each probed bin by its own level, not by reading its -f bins.
 static void checkMixerChainFold(double lo_Hz, const std::vector<double> &probes_Hz) {
     const Spectrum out = mixerChainOutput(lo_Hz);
     for (double probe_Hz : probes_Hz) {
@@ -255,21 +253,19 @@ TEST_CASE("SpectrumAnalyzer single-sided: a generator-to-mixer chain folds +3 dB
           "[spectrum][single_sided][noise][chain]") {
     SECTION("LO 1 GHz") { checkMixerChainFold(1e9, {2e9, 5e9, 10e9}); }
     SECTION("LO 5 GHz") { checkMixerChainFold(5e9, {2e9, 8e9, 12e9}); }
-    SECTION("LO 15 GHz (the image at -10 GHz is empty, so the old fold read 0 dB here)") {
-        checkMixerChainFold(15e9, {2e9, 10e9, 15e9});
-    }
+    SECTION("LO 15 GHz") { checkMixerChainFold(15e9, {2e9, 10e9, 15e9}); }
 }
 
-TEST_CASE("Mixer output keeps its -f asymmetry in the double-sided view (open mixer issue)",
+TEST_CASE("Mixer noise is symmetric in the double-sided view where images are covered",
           "[spectrum][single_sided][noise][chain]") {
-    // Pins the current mixer output, so the single-sided fold is shown not to change the
-    // double-sided view. A mixer fix changes these values on purpose and updates this test with it.
-    const Spectrum lo1 = mixerChainOutput(1e9);
-    const double up = readoutAt(lo1, SpectrumSides::DoubleSided, 5e9);
-    const double down = readoutAt(lo1, SpectrumSides::DoubleSided, -5e9);
-    // With LO 1 GHz, +5 GHz gets 3·G·S and -5 GHz gets G·S.
-    CHECK(up - down == Approx(10.0 * std::log10(3.0)).margin(0.2));
-
+    for (double lo : {1e9, 15e9}) {
+        const Spectrum out = mixerChainOutput(lo);
+        // At LO 15 GHz, 5 GHz's positive image is the missing +20 GHz grid endpoint.
+        const double probe = lo == 15e9 ? 4e9 : 5e9;
+        const double up = readoutAt(out, SpectrumSides::DoubleSided, probe);
+        const double down = readoutAt(out, SpectrumSides::DoubleSided, -probe);
+        CHECK(up - down == Approx(0.0).margin(0.05));
+    }
     const Spectrum lo15 = mixerChainOutput(15e9);
-    CHECK(readoutAt(lo15, SpectrumSides::DoubleSided, -10e9) <= -170.0);
+    CHECK(readoutAt(lo15, SpectrumSides::DoubleSided, -10e9) > -170.0);
 }
