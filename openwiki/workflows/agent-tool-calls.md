@@ -46,16 +46,12 @@ sources:
     resource: repo://app/src/app.cpp
   - id: openwiki-source-fa68239bf614d837d7e5522c
     resource: repo://tests/CMakeLists.txt
-  - id: openwiki-source-d8865e23d4aeb9130e4e47be
-    resource: repo://tests/test_agent_api.cpp
-  - id: openwiki-source-2c08b146e923be0a48822342
-    resource: repo://tests/test_agent_app.cpp
   - id: openwiki-source-86949a298d24dfef3de6fc0c
     resource: repo://tests/test_agent_position_read.cpp
-generated: { by: "omp", at: "2026-11-17T19:18:07.066Z" }
+generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-12-01T04:18:05.717Z
+  - by: openwiki/0.9.0
+    at: 2026-12-11T05:53:10.705Z
 ---
 
 # Agent Tool-Call Lifecycle
@@ -105,13 +101,13 @@ sequenceDiagram
 ## 4. UI-thread pump
 
 - `RFSimulatorApp::update_dsp()` calls `AgentServer::pump()` before the circuit-runtime update, so queued calls execute on the UI thread during the frame loop.
-- Calls run in FIFO order. Before each call the pump checks dialog state. At least one call completes per pump unless the head call is parked; after that the pump stops once `pump_budget` (8 ms) has elapsed.
+- Calls advance in FIFO order. Before each slice the pump checks dialog state. Immediate calls finish in one invocation; yielded tasks advance within a bounded slice and stay ahead of later calls. The default pump budget is 8 ms.
 - While a dialog is open, the head call parks and the pump stops, so later calls wait behind it. The park clock starts when the pump first sees the dialog and resets whenever it sees none. The head call receives `BUSY` ("RF Simulator is showing a dialog; ask the user to close it, then retry") once the dialog has stayed open longer than `park_timeout` (30 s).
 - Exceptions from the dialog-state query or the executor become `INTERNAL` results. Completion handlers run after the pump releases its lock.
 
 ## 5. Dispatch and tool errors
 
-- `AgentApi::execute` routes by tool name through an if-chain covering the eighteen v1 tools. An unknown name returns `InvalidArgument` with the current epoch.
+- `AgentApi` dispatches the nineteen v1 tools; an unknown name returns `InvalidArgument` with the current epoch. `test_flow_run` can yield across frames through a server task.
 - `AgentArgumentError` and other exceptions are caught and returned as error results. An unexpected exception becomes `INTERNAL` ("internal error in <tool>; see the RF Simulator log").
 
 ## 6. Result envelope and epochs
@@ -170,8 +166,8 @@ The widget subtracts current pan to set grid coordinates and uses a pan-scaled f
 
 ## Verification
 
-- Standalone targets: `test_agent_api`, `test_agent_server`, `test_mcp_bridge`, `test_agent_app`, and `test_agent_position_read`, registered in `tests/CMakeLists.txt`. Run one focused target with `ctest --test-dir build -R '^test_mcp_bridge$' --output-on-failure`. Run position read/save coverage with `ctest --test-dir build -R '^test_agent_position_read$' --output-on-failure`. Scope per file is in [tests/AGENTS.md](../../tests/AGENTS.md).
-- Real-client interoperability, minimized-window behavior, and server-restart persistence remain manual acceptance steps (see [agent/AGENTS.md](../../agent/AGENTS.md)).
+- Agent tests are grouped into `test_agent_protocol` (including bridge coverage), `test_agent_api`, `test_agent_app`, and `test_agent_packaged_acceptance`; position cases are in the app group. See [tests/AGENTS.md](../../tests/AGENTS.md).
+- Automated packaged acceptance covers reconnection after server restart; real-client interoperability, minimized-window behavior, and OS-specific GUI behavior remain manual acceptance.
 
 ## Related
 
