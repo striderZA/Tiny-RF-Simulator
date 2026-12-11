@@ -26,6 +26,8 @@ sources:
     resource: repo://app/include/component_type_registry.h
   - id: openwiki-source-cb653eeead15cbc480be66fc
     resource: repo://app/include/editor_history.h
+  - id: openwiki-source-a745cafb9c1d3c9d222acafa
+    resource: repo://app/include/graph_record.h
   - id: openwiki-source-656625537681529c035f392d
     resource: repo://app/include/receiver_requirements.h
   - id: openwiki-source-77fe8973b7526a7bc3ecf4c4
@@ -78,10 +80,10 @@ sources:
     resource: repo://tests/test_path_containment.cpp
   - id: openwiki-source-176b6b1095bfaf01d84f5034
     resource: repo://tutorial/include/tutorial_state.h
-generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
+generated: { by: "omp", at: "2026-12-11T06:14:14.119Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T05:53:10.705Z
+    at: 2026-12-11T06:14:14.119Z
 ---
 
 # Architecture Overview
@@ -196,6 +198,8 @@ flowchart TD
 The loader rejects files larger than 64 MiB and validates top-level structure before restoration. A wrong-shaped top-level section resets the circuit and reports failure, while invalid guarded fields such as project window flags or `graph_state.next_component_id` are rejected before reset so they cannot destroy an already-open project. Malformed component records are skipped without compacting the saved-index map; if deserialization fails after an engine was created, that engine is removed and the corresponding index remains invalid so later links and probes cannot drift onto a different component.
 
 The saved project is a container: a manifest at the `.rfsim` path and a `<path>.parts/` sidecar. The store checks sidecar ownership, writes parts and publishes the manifest through a sibling temporary file. Loading validates the container and its part digests; it also accepts legacy single-file projects. Project data paths are contained to the project directory; save packages external component data into `rf_data/`. Library data files are confined to their definition directory.
+
+A project can hold several named graph records, each with a stable ID; only the active graph runs in the live `CircuitRuntime`. Receiver requirements and the RF budget remain app-level rather than graph-scoped.
 
 Editor revision state distinguishes project edits from UI interaction. A successful save, load, or New records the clean revision. `.rfsim` stores four project window flags, while `SessionState` separately stores broader window visibility preferences in `app.ini` on Windows (it is a no-op elsewhere). `LayoutManager` owns the exe-relative ImGui layout and named layouts, and `TutorialState` owns its exe-relative completion marker. These are distinct from circuit and project state.
 

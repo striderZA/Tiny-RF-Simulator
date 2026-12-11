@@ -32,14 +32,16 @@ sources:
     resource: repo://test_flow/include/flow_types.h
   - id: openwiki-source-7cf82ec60f61d2c0858950cf
     resource: repo://test_flow/src/flow_boundary.cpp
+  - id: openwiki-source-b918e4bebe36761e0a691a4b
+    resource: repo://test_flow/src/flow_monte_carlo.cpp
   - id: openwiki-source-52f658720a7776b6f8c32339
     resource: repo://test_flow/src/flow_params.cpp
   - id: openwiki-source-1425d7c9bb71c8e6d4145122
     resource: repo://test_flow/src/flow_runner.cpp
-generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
+generated: { by: "omp", at: "2026-12-11T06:14:14.119Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T05:53:10.705Z
+    at: 2026-12-11T06:14:14.119Z
 ---
 
 # Test Flow Workflow
@@ -79,7 +81,7 @@ The harness resolves a path once and checks all candidate values against its exi
 
 `LoadFlowFile()` parses and validates JSON structure without reading or changing a circuit. `ValidateFlow(spec, components)` is the live-circuit preflight: it checks every condition component and every value for its path, then each measurement component, output port, and metric. It is read-only and returns errors in the order and wording that `RunFlow()` uses. The panel can therefore disable Run without inventing its own verdict.
 
-`RunFlow()` repeats preflight before producing rows and rejects cyclic topology. Each row starts from targeted engine baselines, applies conditions, rewires, updates engines in topological order, and captures metrics. The row plan combines corner values with optional deterministic Monte Carlo samples; without conditions it produces one row. The synchronous harness itself has no row cap.
+`RunFlow()` repeats preflight before producing rows and rejects cyclic topology. Each row starts from targeted engine baselines, applies conditions, rewires, updates engines in topological order, and captures metrics. The row plan combines corner values with optional deterministic Monte Carlo samples. With no conditions, it produces one row when Monte Carlo is off, or one row per requested sample when it is on. The synchronous harness itself has no row cap.
 
 ```mermaid
 flowchart TD

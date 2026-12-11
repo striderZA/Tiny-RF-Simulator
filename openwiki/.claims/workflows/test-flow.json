@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:0a90da49ef3b71fdb999959033d07c2b6e4be115a4745ee3afd46d4404c9390c",
+  "pageVersion": "sha256:b51deb738dce20979d9889af5bf3efc921066d597206ebd9f068b2593c220efd",
   "claims": [
     {
       "id": "claim_ee8d1e7910ce44b59945ef747f336042",
@@ -351,10 +351,24 @@
           "version": "repo-lines-v1:sha256:a3418e94eda7ca3edc797725d5c052ea1c5a379f4a9d4d483a365ec1e402a6aa:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3M2ExZmIzNTMzODY2NGFlOWExYjVmYTIxZjY4YmZlMDZjM2M3NGVhYWRmMzdhYjVmNmMzOWZmNzNhOGRlMDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczODRlOGE1YzNiOGEwOTVmYjQ4ZDQ2MGI2ZWVhZDc4YjhjODA1OTIzM2EyOTQ5ODFjZDIzNTNlZDRmNmNiOTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY0ZWJlYThiOGJiOGMxOGZlZjVjNWIyMDVhZGVmZmYxOTY3ZmQzZDJlYWNjYWZiOWIxYzFkMDQ0NWE4M2U0MWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA0NTFiYTNmOTk4Mzk3NmM2ZWE3ZjY5NDkxM2EzMTc0ODdkZTg0MzYzNWNiOTQ2ODQxMjZjZTYxOWNiNjA1ZDQifQ"
         }
       ]
+    },
+    {
+      "id": "claim_7962fb0f746b40fab537b15cacf6d938",
+      "statement": "With no conditions, a Test Flow plans one row when Monte Carlo is disabled, or one row per requested sample when it is enabled.",
+      "evidence": [
+        {
+          "resource": "repo://test_flow/src/flow_monte_carlo.cpp#L25-L37",
+          "version": "repo-lines-v1:sha256:2478a093c4e7da2468c9cee08642035e3d86c4193d54f0a2d2abbf8450e5ea3f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkNjFiZDMxOThhMDY0YzA0ZjE2NzhmZDljYjljMmFmOWE1ZmQyNDNkMmNjNTRmNjZmYTEyODMyNGEyZDE3MjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxNDdiZTYzOTNhM2Y1OGEyYjhmOTU3Zjk1MTE4Yzk3ODZiN2M0ZjY3MDRhMjYwOTA2ZTg1ODZiNTQxZDE4NjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg0ZWQ4NTFmMjdjZWU0NjM0OTM1ZmMxNDYyZjVkMzI1NTBmOTZiNDYyODllNDgyNzM4YjFlYmZlMDlhYzI3YzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI4OGJiNzZmOWRkODQ4MjAxNTgwZDc2MWRiMWI1NmJiY2ZmOTIyMmI4MDY4ZjIyZmEyNjg1YjhhMGVjNzI1MWMifQ"
+        },
+        {
+          "resource": "repo://test_flow/src/flow_monte_carlo.cpp#L87-L118",
+          "version": "repo-lines-v1:sha256:05d92199e57f5fbf0e743bac28b5952a0121746f87c9e811ccf383ad67193d5b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmZTg2ZjNlZjM3MGE0ODNkNTk1ZDQyZmVhOGRiYjVmNDFmMTIxYmJjMGEwY2ZmYjJkNjUyOWMyZDRjMWExOTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwMzJlMjNiZTYwMzlhMzlkOTdmM2YzMDMxOWRhMTA4ZWFkOWYwY2ExZjlmOTRlMmJmOWExZTgyN2Q4OWVkZWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM3NTRlYmJmZDhlZmVhNGQ0OWVjNWM3YTM4Yjg3MTYwNWNlNGYzMGM5NTY3NmQ2ZTU5MTBmYzQ4ZjUwMzQ1MTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjllOWQyYmVmYWE4MDUwNjBiZThmZDJlMmU5M2YzYmI3MDlkYTdmYWFmMmZlNTY0MzBlN2QyMmVkNGJlN2UwOTkifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T05:53:10.705Z"
+    "at": "2026-12-11T06:14:14.119Z"
   }
 }

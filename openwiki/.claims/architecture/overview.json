@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8a9ada3183a4d101c35a81ee34e51f8f47510c034577f8ddfd0283b609971fc7",
+  "pageVersion": "sha256:13d3e5d42ba0dd053d6d321a71bcca6a18fc12a32e4fa6089f84649785661b82",
   "claims": [
     {
       "id": "claim_118e102224fe415181c81b50a41406ce",
@@ -431,10 +431,20 @@
           "version": "repo-lines-v1:sha256:d335c328ab154d72744eb8699749951d581fdaf84f56fd85765e78a420f4e9e3:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDMzNWMzMjhhYjE1NGQ3Mjc0NGViODY5OTc0OTk1MWQ1ODFmZGFmODRmNTZmZDg1NzY1ZTc4YTQyMGY0ZTllMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDMzNWMzMjhhYjE1NGQ3Mjc0NGViODY5OTc0OTk1MWQ1ODFmZGFmODRmNTZmZDg1NzY1ZTc4YTQyMGY0ZTllMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTViZGEyZGI1NTQzNjE4ZTgxOTg0ODE4NmJjN2M5NzY3ZWMwNTA3MGU5NjQyZmJiYzE4MTI2YTE3YzYxMjA3OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTgyMGYzMzNjMTgzMjhlMWM0OTlhNTBlODA1NDVjMTM0ZmViNDZiMjI3ZGExOTcxNWZiNDljODg1M2Q3MjUwMCJ9"
         }
       ]
+    },
+    {
+      "id": "claim_c5fe6553b2e04e629adcff2a2a4bb491",
+      "statement": "A project may hold several named graph records with stable IDs; only the active graph runs in CircuitRuntime, while receiver requirements and RF budget remain app-level.",
+      "evidence": [
+        {
+          "resource": "repo://app/include/graph_record.h#L7-L33",
+          "version": "repo-lines-v1:sha256:663dd33bac90f74075c5f5e6f5bc18043fa5b571dc17fcf149891d212618e7d6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNkYzc1OTcyYmNhYThmZDk1Yzk4Yzk4ZDg5MzRjOTcxNTA4ZmY4ZWNlMGNiNmY2MGFlMmIzN2FkOGZiNjkxMTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRlYWM5MTI3YjhmMmU1MTUxNDFjMjMxZTJlYTczNzY5MzY2OTMyYzdmMzA5ZjRjZDJjNWJjNjhiMjRjMWY4NDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllYzQ2MGQxYzVjY2EzMTVjMmEyZmJlYThjOTdiYjNhM2MwZWU4NzY4NDRlMzJmZWNjMzgyZmI3ZTdjMDgyOTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFkNmVmYTYxMDQzMTczMWRiMGRmM2M0N2RiZmE4ODQ5ZmMxNTAzOGNkNTdlNDI2NjJlOGJlYzQ1NDFkMWM3ODgifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T05:53:10.705Z"
+    "at": "2026-12-11T06:14:14.119Z"
   }
 }
