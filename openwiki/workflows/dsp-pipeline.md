@@ -8,6 +8,8 @@ sources:
     resource: repo://adc/include/adc_engine.h
   - id: openwiki-source-d69f1799abf70852a3602a36
     resource: repo://adc/src/adc_engine.cpp
+  - id: openwiki-source-4dd766881eeb1848d297e025
+    resource: repo://agent/AGENTS.md
   - id: openwiki-source-09cfc1b32d53a6a762f8fcf1
     resource: repo://agent/api/src/agent_api.cpp
   - id: openwiki-source-efe3f6f9c5f723b0b2c7d63f
@@ -44,8 +46,6 @@ sources:
     resource: repo://common/spectrum.h
   - id: openwiki-source-6236844d67c4b6a4f4573508
     resource: repo://layout/src/layout_manager.cpp
-  - id: openwiki-source-318263a7857c897eac3da71e
-    resource: repo://network_analyzer/include/network_analyzer_engine.h
   - id: openwiki-source-b28cfd6787af0436a1efadec
     resource: repo://network_analyzer/src/measurement_chain_runner.cpp
   - id: openwiki-source-9a250414ad94d8c41379ca9b
@@ -74,20 +74,16 @@ sources:
     resource: repo://tests/test_issue48_json_loader.cpp
   - id: openwiki-source-b7db63ed89e897f943bf619a
     resource: repo://tests/test_issue70_pfb_reconnect.cpp
-  - id: openwiki-source-0f9230ecfacbecf62404c17d
-    resource: repo://tests/test_issue77_save_failure.cpp
   - id: openwiki-source-4dfd7f9c1762ef4b4babacaf
     resource: repo://tests/test_issue78_multi_output.cpp
-  - id: openwiki-source-44dc58c64deaf5ec52844046
-    resource: repo://tests/test_network_analyzer.cpp
   - id: openwiki-source-a63c004bd18a88209a4fa853
     resource: repo://tests/test_node_hover_snr.cpp
   - id: openwiki-source-08f846c8582718824d718b09
     resource: repo://tutorial/src/tutorial_state.cpp
-generated: { by: "omp", at: "2026-11-17T19:18:07.066Z" }
+generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-12-01T04:18:05.717Z
+  - by: openwiki/0.9.0
+    at: 2026-12-11T05:53:10.705Z
 ---
 
 # DSP Pipeline & Runtime Workflows
@@ -146,7 +142,7 @@ Real-domain tones are stored at full engine power. The Spectrum Analyzer expands
 - Component IDs come from a monotonic counter, `m_next_component_id`, that starts at 100. `removeComponent()` does not rewind it, so a live session never reuses the ID of a removed component.
 - Saving writes the counter as `graph_state.next_component_id`. Loading validates the field as a non-negative integer and restores the larger of the saved and current counter values, so IDs consumed while rebuilding a project are not handed out again.
 - `clearComponentsAndResetIds()` resets the component counter and the graph ID counters, then increments the project epoch. The project load path calls it before restoring a project.
-- The epoch is the agent's stale-call guard. `AgentApi::epoch()` reads the runtime's epoch. `circuit_edit` and `receiver_measure` reject a caller epoch that differs from it with `STALE_EPOCH`. `RfSimulatorApp` calls `AgentApi::noteProjectReplaced()` on New, Tutorial, Open, and checkpoint revert; that clears or reports the agent's checkpoints for the next stale call.
+- The epoch is the agent's stale-call guard. Project replacement, checkpoint revert, and graph switches notify `AgentApi`; switching graphs also clears checkpoints and sets the `switched_graph` cause for stale calls.
 - UI-side guards are different: destructive actions check the dirty revision, and a circuit reload clears the Test Flow panel's latch and stale result.
 - Editor undo and redo advance the project revision (the project reads as unsaved) but never change the runtime epoch; each changed snapshot key applies only where the current value still matches the recorded side, so concurrent edits survive an undo.
 
@@ -154,7 +150,7 @@ Real-domain tones are stored at full engine power. The Spectrum Analyzer expands
 
 The ADC consumes the real RF spectrum at input sample rate `Fs`. It expands real tones into conjugate images, aliases `f_in - f_NCO` modulo `Fs`, drops tones outside the decimated complex passband, and coherently combines tones that land at the same output frequency. Its output rate is `Fs/D`. Decimation is `1`, `2`, `4`, or `8`: `setDecimation()` clamps to 1–8 and snaps to the nearest supported value. The NCO is a normalized `Fs` fraction clamped to ±0.5, so the mixer frequency is `fraction × Fs`. Legacy ADC state without those keys loads decimation 2 and NCO +0.25×Fs. ADC noise is remapped from the single-sided RF grid and configured NSD is added. The result is a complex-baseband `Spectrum`.
 
-The PFB is physically downstream of that ADC output only. Its output 0 is the active channel; output 1 is the reconstructed full-band view. With `M` channels and input rate `Fs`, the channel spacing is `Fs/M` and the channel output rate is `ratio * Fs/M`. The sampling ratio defaults to 1x (critical sampling) and is clamped to 1 or 2 on set and on load. A persisted 2x ratio doubles usable channel bandwidth and output rate without moving channel centers. The active channel's tone weights and noise weights use the same prototype response.
+The PFB is physically downstream of that ADC output only. Its output 0 is the active channel; output 1 is the reconstructed full-band view. With `M` channels and input rate `Fs`, spacing is `Fs/M` and channel output rate is `ratio * Fs/M`. The persisted ratio is 1x or 2x; 2x doubles output rate without changing channel centers, bandwidth, or noise.
 
 ```mermaid
 flowchart LR
@@ -168,7 +164,7 @@ flowchart LR
     Probe --> Analyzer["Spectrum Analyzer: RBW-based display/SNR"]
 ```
 
-For each active channel, the engine integrates the current input-grid noise density through `|H|² * bin_width`, and computes effective ENBW from the corresponding response-weighted widths. The inspector reports that channel noise in dBm and effective ENBW. PFB node-hover SNR compares the strongest finite active-channel tone with this integrated channel noise, independent of analyzer RBW. Ordinary component hover SNR and analyzer traces use the Spectrum Analyzer's RBW-based noise measurement.
+The engine computes channel noise as effective ENBW times the `|H|²`-weighted mean input noise density across the channel support. ENBW comes from the prototype response rather than the input grid. PFB hover SNR compares the strongest passband tone with this integrated channel noise, independently of analyzer RBW. Ordinary component hover SNR uses the analyzer's RBW-based measurement.
 
 ## Probes and analyzer workflows
 
@@ -186,17 +182,17 @@ Collapsed group members leave the ImNodes pool while hidden. The widget keeps pa
 
 ## Dirty state and destructive project actions
 
-Project dirtiness is revision-derived in `EditorCommands`, not a separate app boolean: `isDirty()` compares the current revision with the clean revision recorded by `markClean()`. Accepted component, topology, or group edits advance the revision; rejected commands and selection/probe-only changes retain their defined non-edit semantics. Widget parameter, node-position, and instrument edits call `markModified()`. A successful save, load, or New records the clean revision.
+Project dirtiness is revision-derived in `EditorCommands`: `isDirty()` compares the current revision with the clean revision. Accepted component, topology, group, and probe add/remove edits advance the revision; rejected edits do not. Widget parameter, node-position, and instrument edits call `markModified()`. A successful save, load, or New records the clean revision.
 
 New, Open, Exit, and Tutorial check `isDirty()`. If dirty, the app stores the pending action and opens the Save/Discard/Cancel dialog. Save proceeds only after the revision becomes clean; Discard runs the pending action, and Cancel clears it. Failed saves leave the project dirty, while load validation distinguishes unusable top-level sections (reset to empty) from guarded scalar failures that preserve the open project.
 
 ## Project persistence and recovery
 
-`ProjectSerializer` saves component type/parameters, positions, links and probes as component-index/port references, Network Analyzer endpoints and sweep state, groups, a subset of window flags, graph counters, and Receiver Requirements configuration. It writes a sibling `.tmp` file, checks write/flush/close, and renames it over the target only on success. A failed save leaves the old target intact.
+`ProjectSerializer` saves component state, indexed links and probes, analyzer state, groups, graph records, receiver requirements and other project data. The on-disk container is a manifest at the project path plus a `<path>.parts/` sidecar. The store checks sidecar ownership, writes the parts, and publishes the manifest via a sibling temporary file. A failed manifest publication preserves the previous manifest; a part already rewritten can leave a digest mismatch that a subsequent load rejects.
 
 Load checks file/JSON and top-level section shapes before restoration. A wrong-shaped project section resets to an empty project and returns failure. Malformed guarded fields such as window flags or the component counter are rejected before reset, and the live project is left untouched. Valid components are created in saved order and mapped by original saved index. Bad siblings are skipped with `-1` mappings, and components that throw after registration are removed. Links, probes, analyzer points, and groups restore only through still-valid mappings. Restored links pass the same `CircuitRuntime::connect()` policy as live edits. Groups are then created and collapsed through the editor actions, and their boundary pins are rebuilt once topology and membership exist.
 
-Session and project state remain distinct. `SessionState` persists window visibility and per-PFB view flags to `app.ini` on Windows and is a no-op on other platforms. The `.rfsim` file persists a subset of project window flags and graph state. `LayoutManager` owns the exe-relative default and named ImGui layouts, and `TutorialState` owns its exe-relative completion marker.
+Session and project state remain distinct. `SessionState` persists window visibility and PFB view flags to `app.ini` on Windows and is a no-op on other platforms. Project data is separate. `LayoutManager` owns the exe-relative default and named ImGui layouts, and `TutorialState` owns its completion marker.
 
 ## Focused tests
 

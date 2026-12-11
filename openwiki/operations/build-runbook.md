@@ -10,6 +10,8 @@ sources:
     resource: repo://.githooks/pre-push
   - id: openwiki-source-17e3636a8122b268d25b0c21
     resource: repo://.github/actions/build-and-test/action.yml
+  - id: openwiki-source-a9fbf800cf57655025df2695
+    resource: repo://.github/workflows/master-push.yml
   - id: openwiki-source-4d1d392666be6dfdd7a91a2e
     resource: repo://.github/workflows/release.yml
   - id: openwiki-source-5f1fbd4979e8254a53e79f25
@@ -38,15 +40,15 @@ sources:
     resource: repo://tests/CMakeLists.txt
   - id: openwiki-source-08f846c8582718824d718b09
     resource: repo://tutorial/src/tutorial_state.cpp
-generated: { by: "omp", at: "2026-12-01T04:18:05.717Z" }
+generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-12-01T04:18:05.717Z
+  - by: openwiki/0.9.0
+    at: 2026-12-11T05:53:10.705Z
 ---
 
 # Build & Operations
 
-The project is a C++20 CMake build. The application version is the `project (RfSimulator VERSION ...)` value in `CMakeLists.txt` (currently `0.32.2`). Build artifacts go to `build/bin`, libraries to `build/lib`, and FetchContent sources to `build/_deps`.
+The project is a C++20 CMake build. The application version comes from the `project (RfSimulator VERSION ...)` value in `CMakeLists.txt`. Build artifacts go to `build/bin`, libraries to `build/lib`, and FetchContent sources to `build/_deps`.
 
 ## Build lifecycle
 
@@ -59,17 +61,17 @@ flowchart TD
     E --> F{"Release tag?"}
     F -- "No" --> G["Format and review changes"]
     F -- "Yes" --> H["Validate version and changelog"]
-    H --> I["Build validation matrix and ASan"]
+    H --> I["Run the selected release matrix"]
     I --> J["Package Linux and Windows artifacts"]
-    J --> K["Publish draft GitHub release"]
+    J --> K["Create draft GitHub release"]
 ```
 
-This shows the local build path and the tag-triggered release path; the release workflow requires every validation job to succeed before publication.
+This shows the local build path and the tag-triggered release path; publication follows draft review.
 
 ## Prerequisites and platform rules
 
 - CMake 3.20 or newer, Ninja, Git, and a C++20 compiler are required. OpenGL development libraries and GLFW's platform dependencies are required on Linux/macOS.
-- Windows supports **MinGW-w64 g++**, not MSVC `cl.exe`. The CI environment is MSYS2 `MINGW64`, with Git, GCC, CMake, Ninja, pkg-config, and Python installed. Windows configure requires `MSYSTEM_PREFIX` to point at the MinGW-w64 prefix (an MSYS2 MINGW64 shell sets it; a native MinGW-w64 toolchain exports a Windows path that needs no conversion), because the build resolves the MinGW runtime DLLs that the Windows release zip ships, and a missing DLL fails configure.
+- Windows CI uses MSYS2 **CLANG64** and clang; MinGW-w64 GCC is also supported, but MSVC `cl.exe` is not. Configure requires `MSYSTEM_PREFIX` to locate the toolchain runtime DLLs, and a missing DLL fails configure. Clear the build directory when changing compiler.
 - Linux release legs use GCC 14, and the minor/major matrix adds Clang 18; see [CI and release operations](#ci-and-release-operations). Linux legs configure with `-DGLFW_BUILD_WAYLAND=OFF`; use that option on Linux when X11 compatibility is needed.
 - Enable hooks once per clone if you want commit-time checks:
 
@@ -77,11 +79,11 @@ This shows the local build path and the tag-triggered release path; the release 
 git config core.hooksPath .githooks
 ```
 
-`clang-format-18` is required by the formatting script and the pre-commit hook. If the system package manager does not provide it, `scripts/install-clang-format.sh` installs clang-format 18.1.8 into `$HOME/.cache/clang-format-18`, where `scripts/format.sh` and the hook look for it.
+CI checks with clang-format 18; the resolver accepts newer majors but their output may differ. See [CONTRIBUTING.md](../../CONTRIBUTING.md) for the pinned installer and current setup.
 
 ## Configure and build
 
-Required first configuration (the compiler flags are especially important on Windows):
+Configure with the platform's compiler pair; use `clang++` and `clang` in the Windows MSYS2 CLANG64 shell:
 
 ```bash
 cmake -B build -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
@@ -164,9 +166,7 @@ build/bin/tests "[sparam]"
 ctest --test-dir build -R 'test_test_flow_widget|test_issue87_flow' --output-on-failure
 ```
 
-Catch2 accepts tag and name filters on the `tests` executable. The main `tests` executable contains the core Catch2 sources; many newer or platform-sensitive cases are standalone executables registered by `tests/CMakeLists.txt`. MinGW-w64 can silently drop `TEST_CASE`s beyond a compiler-specific registration ceiling, and the Windows release jobs require `tests.exe --list-tests` to report at least the `MINGW_TEST_CASE_FLOOR` (currently 227). Put new coverage in a standalone target rather than assuming a silently dropped `TEST_CASE` ran.
-
-The `test_ui` target needs a display. On Linux, run it under `xvfb-run --auto-servernum`; CI does not run it on Windows.
+CTest discovers the main Catch2 cases and also registers standalone executables. Windows release builds check both the main executable's registration floor and the combined Catch2 floor, defined in `.github/workflows/release.yml`, to detect dropped cases. UI tests (`test_ui` and `test_ui_font`) are local-only on all platforms.
 
 CTest can run discovered cases in parallel, but do not run two CTest invocations against the same build tree concurrently. Some app-level tests share Windows `app.ini`, layout and tutorial tests share `<exe_dir>/layouts` and `.tutorial_completed`, and extension tests mutate the source `extensions/` root. Relevant targets use `RUN_SERIAL` within one CTest invocation, but that does not serialize separate CTest invocations. Benchmarks are excluded from release CI with `-E "Benchmark"`.
 
@@ -216,13 +216,9 @@ A package must retain `component_data/` and `extensions/` beside the executable 
 
 ## CI and release operations
 
-Pull requests run **no automated CI pipeline**. Run the local format, build, and test gates before requesting review. Automated validation starts only when a `v*` tag is pushed:
+Pull requests run no automated CI. Code-changing pushes to master run Linux Debug AddressSanitizer; the docs workflow runs its link gate for documentation changes. The release workflow also supports manual dispatch without publication.
 
-1. `classify-release` accepts only `X.Y.Z` tags. Patch tags (`Z > 0`) run one Linux GCC 14 Debug validation leg. Minor and major tags (`Z = 0`) run four legs: Linux GCC 14 Debug, Linux GCC 14 Release, Linux Clang 18 Debug, and Windows MinGW-w64 Debug.
-2. `validate-version` requires the tag version to equal the `CMakeLists.txt` project version and runs `scripts/release-notes.sh` for the tag, failing when the matching changelog section is missing or empty.
-3. The format job runs the clang-format 18 check and the sanitizer job runs a Debug AddressSanitizer build on every release tag. The strict-build matrix runs the leg list from step 1. The strict-build and package jobs run CTest with `Benchmark` excluded; Linux runs under `xvfb-run`, and Windows also excludes `test_ui` because it needs an interactive display. Windows checks the workflow-defined `MINGW_TEST_CASE_FLOOR` (currently 227).
-4. The package job builds the optimized Release Linux and Windows package configurations, and those are the only binaries that ship. Debug is validation-only.
-5. After all required jobs pass, the release job creates a **draft** GitHub release whose body is the matching changelog section.
+Each release tag runs version/changelog validation and the clang-format check, then builds and tests the Linux GCC 14 and Windows CLANG64 Release packages. Minor/major tags additionally run Linux Clang 18 Debug and Windows CLANG64 Debug legs. Every leg excludes benchmarks and UI tests. Windows legs verify registration floors. Once required jobs succeed, the release job creates a draft; publishing the draft is a separate step. See [CONTRIBUTING.md](../../CONTRIBUTING.md) for the complete release procedure.
 
 ### Release preparation
 
@@ -248,18 +244,18 @@ On Windows, run the release script as `sh scripts/release.sh …` from Git for W
 
 ### Release artifacts
 
-- `rf-simulator-linux-x86_64.tar.gz` contains exactly three root-level members: `rf-simulator-linux` (copied from `tiny-rf-simulator`), `rf-sim-mcp`, and `component_data/`. Do not place them in a directory inside the archive.
-- `rf-simulator-windows-x86_64.zip` contains one `rf-simulator-windows/` folder with `tiny-rf-simulator.exe`, `rf-sim-mcp.exe`, the MinGW runtime DLLs, and `component_data/`.
+- `rf-simulator-linux-x86_64.tar.gz` has the two executables, `component_data/`, and `.agents/skills/` at archive root.
+- `rf-simulator-windows-x86_64.zip` contains one `rf-simulator-windows/` folder with both executables, CLANG64 runtime DLLs, `component_data/`, and `.agents/skills/`.
 
 ## Troubleshooting
 
 | Symptom | Action |
 |---|---|
-| Windows configure/build fails with MSVC | Use an MSYS2 MinGW64 shell and `g++`; remove `build/` before switching. |
+| Windows configure/build fails with MSVC | Use MSYS2 CLANG64 and `clang++`; clear the build directory before switching compilers. |
 | FetchContent is slow or headers are missing | Let the first configure finish; inspect `build/_deps`; reconfigure or clean only if the dependency cache is incomplete. |
 | Link errors after adding files | Add the source to its module `CMakeLists.txt`, then reconfigure. |
 | Linux GLFW/Wayland configuration trouble | Reconfigure with `-DGLFW_BUILD_WAYLAND=OFF` and install the X11/OpenGL development packages. |
-| UI test hangs or fails headlessly | Use `xvfb-run` on Linux; `test_ui` does not run on Windows CI. |
-| Tests disappear on MinGW | Check `build/bin/tests.exe --list-tests`; move new cases to a standalone target if the count is below the workflow's `MINGW_TEST_CASE_FLOOR` (currently 227). |
+| UI test hangs or fails headlessly | Run UI tests locally with a display; CI excludes them on all platforms. |
+| Tests disappear on Windows | Compare `build/bin/tests.exe --list-tests` and the aggregate Catch2 count to the floors in `release.yml`. |
 | Parallel tests fail around shared app state or extensions | On Windows, app-level tests share `app.ini`; layouts and tutorial tests share executable-relative state and extension tests mutate the source `extensions/` root. Clean leftovers, run one CTest invocation, honor `RUN_SERIAL`, and never overlap separate CTest runs on one build tree. |
 | Installed app cannot find examples or extensions | Verify the executable directory contains `component_data/` and `extensions/` (`<prefix>/bin/component_data/` and `<prefix>/bin/extensions/` for an install tree), rather than relying on the source-tree fallback. |

@@ -1,6 +1,8 @@
 ---
 type: "Reference"
 title: "Connecting an Agent"
+description: Enable the local agent server, configure the MCP bridge, and diagnose connection and security issues.
+tags: [agent, mcp, connection, operations]
 openwiki_generated: true
 sources:
   - id: openwiki-source-4dd766881eeb1848d297e025
@@ -17,28 +19,26 @@ sources:
     resource: repo://agent/mcp/src/main.cpp
   - id: openwiki-source-109ef5962c4be826d7759ce5
     resource: repo://agent/mcp/src/mcp_bridge.cpp
-  - id: openwiki-source-ea4d2883fe61311539ee1809
-    resource: repo://agent/protocol/src/agent_catalog.cpp
   - id: openwiki-source-5cccc848d29020d63b22e842
     resource: repo://agent/protocol/src/agent_endpoint.cpp
   - id: openwiki-source-a22e52612dd2493037e131ad
     resource: repo://agent/protocol/src/agent_socket.cpp
   - id: openwiki-source-748740b94cb058f83f991fb4
     resource: repo://agent/protocol/src/agent_token.cpp
+  - id: openwiki-source-566e993351b4fc9de152907f
+    resource: repo://app/AGENTS.md
   - id: openwiki-source-9467eec4bb12b80bf9739aa7
     resource: repo://app/src/agent_panel_widget.cpp
   - id: openwiki-source-5f1fbd4979e8254a53e79f25
     resource: repo://app/src/app.cpp
-  - id: openwiki-source-65d144a9bd5b3da69b76d204
-    resource: repo://common/AGENTS.md
   - id: openwiki-source-3ce882f1e6c92c2ec4ddc6c9
     resource: repo://common/session_state.h
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "omp", at: "2026-11-17T19:18:07.066Z" }
+generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-11-17T19:18:07.066Z
+  - by: openwiki/0.9.0
+    at: 2026-12-11T05:53:10.705Z
 ---
 
 
@@ -74,7 +74,7 @@ For Claude Code, run:
 claude mcp add rf-sim -- "<install dir>/rf-sim-mcp"
 ```
 
-Replace `<install dir>` with the directory containing the simulator executables. On Windows, use `rf-sim-mcp.exe` in the JSON `command` and the Claude Code command. Agents can save and load validated absolute `.rfsim` paths through `project_save` and `project_load` (no dialogs), but no tool imports or exports `.rflib` files, accepts arbitrary paths, or opens a file dialog.
+Replace `<install dir>` with the directory containing the simulator executables. On Windows, use `rf-sim-mcp.exe`. Agents can save and load validated absolute `.rfsim` paths without dialogs. Library authoring does not accept arbitrary paths or import/export `.rflib` files.
 
 ## Endpoint discovery and permissions
 
@@ -116,7 +116,7 @@ The Agent window Status line shows one of these states: `Off`, `Waiting for a cl
 
 ## Manual acceptance
 
-Automated coverage runs with `ctest --test-dir build -R 'test_agent_|test_mcp_bridge' --output-on-failure`. Real-client interoperability, minimized-window behavior, and server-restart persistence are not covered by automated tests and remain manual acceptance items.
+Automated `test_agent_*` and `test_mcp_bridge` coverage includes protocol, loopback, app fixtures, and packaged reconnect after server restart. Real-client interoperability, minimized-window behavior, and OS-specific GUI behavior remain manual acceptance items.
 
 ## Related pages
 
