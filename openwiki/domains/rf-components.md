@@ -10,6 +10,8 @@ sources:
     resource: repo://AGENTS.md
   - id: openwiki-source-3b7269741963097c808f1c17
     resource: repo://amplifier/src/amplifier_engine.cpp
+  - id: openwiki-source-566e993351b4fc9de152907f
+    resource: repo://app/AGENTS.md
   - id: openwiki-source-bc033392c5f8ce0dd75226a2
     resource: repo://app/src/circuit_runtime.cpp
   - id: openwiki-source-dd0234525c20fcc7f7d85a35
@@ -46,10 +48,12 @@ sources:
     resource: repo://mixer/include/mixer_engine.h
   - id: openwiki-source-5565fa9652878818852a9c63
     resource: repo://mixer/src/mixer_engine.cpp
-  - id: openwiki-source-318263a7857c897eac3da71e
-    resource: repo://network_analyzer/include/network_analyzer_engine.h
+  - id: openwiki-source-b28cfd6787af0436a1efadec
+    resource: repo://network_analyzer/src/measurement_chain_runner.cpp
   - id: openwiki-source-9a250414ad94d8c41379ca9b
     resource: repo://network_analyzer/src/network_analyzer_engine.cpp
+  - id: openwiki-source-f801eaa7f3072123a21d8838
+    resource: repo://pfb_channelizer/AGENTS.md
   - id: openwiki-source-605cee387bb8dd9c0595ad81
     resource: repo://pfb_channelizer/include/pfb_channelizer_engine.h
   - id: openwiki-source-da71d99de250f4d21ae4f02e
@@ -70,36 +74,26 @@ sources:
     resource: repo://splitter/src/splitter_engine.cpp
   - id: openwiki-source-2394c03133ac41a39b442be4
     resource: repo://tests/test_circuit_runtime.cpp
-  - id: openwiki-source-3cc76530eb8f1cb6963e98fc
-    resource: repo://tests/test_combiner.cpp
   - id: openwiki-source-569a2ee434d4f95a6ce49c33
     resource: repo://tests/test_component_authoring.cpp
-  - id: openwiki-source-6e5fec8558c70deccdd0f8ec
-    resource: repo://tests/test_component_dispatch.cpp
-  - id: openwiki-source-8fbec6a99b37874b41a0f8fc
-    resource: repo://tests/test_issue117_numeric_correctness.cpp
   - id: openwiki-source-a3ea98aec0fcd00783847b01
     resource: repo://tests/test_issue182_bounded_inputs.cpp
   - id: openwiki-source-b7db63ed89e897f943bf619a
     resource: repo://tests/test_issue70_pfb_reconnect.cpp
-  - id: openwiki-source-44dc58c64deaf5ec52844046
-    resource: repo://tests/test_network_analyzer.cpp
   - id: openwiki-source-a63c004bd18a88209a4fa853
     resource: repo://tests/test_node_hover_snr.cpp
   - id: openwiki-source-029597cc1988c81067bbf602
     resource: repo://tests/test_pfb_filter_design.cpp
-  - id: openwiki-source-f5f6ff439d7ec9286c6d3c0e
-    resource: repo://tests/test_pfb_sampling_ratio.cpp
   - id: openwiki-source-e8e73733267c7421abe36ed4
     resource: repo://tests/test_rf_switch_2to1.cpp
   - id: openwiki-source-09e6dca847dd12f249df12a2
     resource: repo://tests/test_rf_switch.cpp
   - id: openwiki-source-e2bb8f29e378f71c1aa407c0
     resource: repo://tests/test_spectrum_jitter.cpp
-generated: { by: "omp", at: "2026-12-01T04:18:05.717Z" }
+generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-12-01T04:18:05.717Z
+  - by: openwiki/0.9.0
+    at: 2026-12-11T05:53:10.705Z
 ---
 
 # RF Components — DSP Engines, Channelizers, and Instruments
@@ -121,7 +115,7 @@ flowchart LR
 
 ## Component dispatch and lifecycle
 
-`ComponentTypeRegistry` describes the 13 graph-attached component engine types: `generator`, `amplifier`, `attenuator`, `coax`, `combiner`, `equalizer`, `filter`, `mixer`, `pfb`, `rf_switch_spdt`, `rf_switch_spdt_2to1`, `splitter`, and `adc`. A descriptor supplies canonical and project-file keys, labels, a node kind, a factory, inspector metadata, S-parameter capability, and an `authorable` flag. That flag selects the subset shown in the New Component authoring form; registered graph components are not all authorable. Spectrum and Network Analyzers are instruments, not entries in the graph component registry.
+`ComponentTypeRegistry` describes graph-attached engine types, including generators, amplifiers, ADCs, PFBs, antennas, splitters, combiners, and RF switches in several port configurations. A descriptor supplies canonical and project-file keys, labels, a node kind, a factory, inspector metadata, S-parameter capability, and an `authorable` flag. That flag selects the subset shown in the New Component authoring form. Spectrum and Network Analyzers are separate instruments, not graph components.
 
 Each engine serializes its own parameters through `serialize()` and `deserialize()`. The app persists graph topology separately, and `ProjectSerializer` reconstructs engine types through the shared type registry. Descriptor fields carry requiredness, numeric bounds, and enum values; `ComponentLibrary` validates definitions against them before instantiation. Library JSON uses canonical descriptor keys (for example `attenuation_dB` and `conversion_gain_dB`) rather than UI labels or legacy aliases.
 
@@ -135,7 +129,7 @@ The signal generator has no input pin and emits a `Spectrum` with editable tones
 
 ### RF ADC (`adc/`)
 
-`AdcEngine` is a one-input/one-output real-RF sampling and DDC boundary. It configures input sample rate `fs_Hz`, noise spectral density `nsd_dBm_per_Hz`, decimation, and an NCO as a normalized fraction of the ADC input sample rate. Decimation snaps to `{1, 2, 4, 8}` (nearest, with ties downward); the NCO fraction is clamped to `[-0.5, 0.5]`; sample rate is clamped to at least 1 Hz. Output `fs_Hz` is input `Fs / decimation`, and its complex-baseband frequency grid spans `[-Fs/(2D), Fs/(2D))`.
+`AdcEngine` is a one-input/one-output real-RF sampling and DDC boundary. It configures input sample rate, noise spectral density, decimation, and an NCO as a normalized fraction of the ADC input sample rate. Decimation snaps to `{1, 2, 4, 8}` (nearest, with ties downward); the NCO fraction is clamped to `[-0.5, 0.5]`; sample rate is clamped to at least 1 Hz. Output `fs_Hz` is input `Fs / decimation`, and its complex-baseband frequency grid spans `[-Fs/(2D), Fs/(2D))`. Optional quantization, clipping, jitter and spur parameters model ADC non-idealities.
 
 Tone conversion aliases `f_in - f_NCO` modulo the input sample rate, drops tones outside the decimated complex passband, and coherently combines coincident images. Real-domain input tones are conjugate-expanded before conversion; already-complex input stays unexpanded. The ADC maps input noise onto the output grid and adds its configured NSD. The serialized legacy defaults are decimation 2 and NCO `+0.25 × Fs`; the ADC also accepts the older `fs_Hz` field when `sample_rate_Hz` is absent.
 
@@ -147,11 +141,11 @@ The PFB channelizer is physically downstream of an RF ADC only. The runtime link
 
 ### Amplifier (`amplifier/`)
 
-`AmplifierEngine` applies `gain_dB` and `nf_dB`, optionally loads Touchstone data, and can enable the reusable nonlinear model with `oip2_dBm`, `oip3_dBm`, and `p1db_dBm`. Ideal mode uses flat gain; S-parameter mode applies complex S21 magnitude and phase to tones while carrying the noise-figure model. Nonlinear processing adds harmonic/intermodulation tones and compression, with compression distortion capped at half the fundamental power so the output cannot pass through zero. Missing or invalid RF data falls back to the ordinary parameter model.
+`AmplifierEngine` applies `gain_dB` and `nf_dB`, optionally loads Touchstone data, and can enable the reusable nonlinear model with `oip2_dBm`, `oip3_dBm`, and `p1db_dBm`. Ideal mode uses flat gain; S-parameter mode applies complex S21 to tones and derives its noise figure from gain. Nonlinear processing adds harmonic/intermodulation tones and compression, with compression distortion capped at half the fundamental power. Missing or invalid RF data falls back to the ordinary parameter model.
 
 ### Mixer (`mixer/`)
 
-The one-input/one-output mixer uses `lo_freq_Hz`, `conversion_gain_dB`, and `nf_dB`. Its idealized model emits one tone per sideband at `abs(f - LO)` and `f + LO`, propagates complex-baseband/sample-rate metadata, and follows the double-sideband (DSB) noise convention: each input bin's noise density `G·n` goes to the nearest output-grid bin at `|f − LO|` and at `f + LO`, so a flat input gives `2·G·S` where both images lie in band and `G·S` where only one does; images beyond the output grid's edges are dropped. The LO power that would set a real sideband split is not modelled. It does not model LO harmonics, image rejection, or intermodulation. Copies that differ only by rounding are grouped coherently by the analyzer and power meter.
+The one-input/one-output mixer uses `lo_freq_Hz`, `conversion_gain_dB`, and `nf_dB`. Its idealized model emits one tone per sideband at `abs(f - LO)` and `f + LO`, propagates complex-baseband/sample-rate metadata, and maps input noise to both sidebands at full conversion gain. Images beyond the output grid are dropped. For real input the absolute-value difference term makes positive and negative bins asymmetric; LO power and its real sideband split are not modelled. Copies that differ only by rounding are grouped coherently by the analyzer and power meter.
 
 ### Ideal Filter (`ideal_filter/`)
 
@@ -159,7 +153,7 @@ The filter selects `LPF`, `HPF`, `BPF`, or `BSF`, with `fc_low_Hz` and `fc_high_
 
 ### Equalizer (`equalizer/`)
 
-The ideal gain profile is `ref_gain_dB + slope_dB_per_decade * log10(f / ref_freq_Hz)`, with non-positive reference frequencies guarded. S-parameter mode applies complex S21 to tones and magnitude-squared S21 to noise. Logarithm and zero-frequency cases are guarded against NaN.
+The ideal gain profile is `ref_gain_dB + min(0, slope_dB_per_decade * log10(f / ref_freq_Hz))`; positive slope flattens at the reference gain above the reference frequency. S-parameter mode applies complex S21 to tones and magnitude-squared S21 to noise.
 
 ### Attenuator (`attenuator/`)
 
@@ -173,7 +167,7 @@ The passive one-input/one-output attenuator applies `Pout = Pin - attenuation_dB
 
 ### Splitter and combiner
 
-`SplitterEngine` is one input to two outputs. Each output applies the fixed 3.0103 dB power split to tones and noise, adds the passive thermal term `kT * (1 - g)` with `g = 0.5`, so a kT input reads a 3.01 dB noise figure, preserves phase and signal metadata, and keeps its two indexed outputs as distinct signals whose links and probes must retain the selected port.
+`SplitterEngine` is one input to two outputs. In manual mode each output applies a 3.0103 dB power split and adds passive thermal noise `kT * (1 - g)` with `g = 0.5`; a kT input reads a 3.01 dB noise figure. A loaded three-port S-parameter file supplies per-output gains. Outputs retain distinct port identity.
 
 `CombinerEngine` is two inputs to one output. Manual mode appends each input's tones with 3.0103 dB loss per path. In both modes noise follows one passive rule per bin: each connected input contributes `g_i * noise_i`, `kT * max(0, 1 - g_0 - g_1)` is added as thermal noise, and each absent input adds `g_i * kT` as a 290 K termination. Manual mode uses `g = 0.5` per input; S-parameter mode uses `|S21|^2` and `|S31|^2`. In S-parameter mode a valid three-port Touchstone file maps input 0 through S21 and input 1 through S31. The combiner caches both input pointers and generations. A two-port file does not enter its three-port S-parameter path.
 
@@ -188,15 +182,11 @@ Both orientations persist `active_throw`, `insertion_loss_dB`, and `isolation_dB
 
 `PFBChannelizerEngine` accepts the ADC output and exposes two indexed outputs: output 0 is the active channel view, and output 1 is a reconstructed full-band spectrum. Its shared prototype design uses `M` channels, `K` taps per branch, and Kaiser `beta`. A positive input `fs_Hz` is adopted automatically; the `Fs_Hz` setter also supports standalone configurations without upstream sample-rate metadata.
 
-PFB sampling defaults to critical sampling (`sampling_ratio = 1`) and persists a supported 2x oversampling ratio. Channel centers remain on the `Fs/M` grid, and channel bandwidth stays at `Fs/M` at every ratio. 2x oversampling changes only the channel output rate, which is `ratio * input Fs / M`; output 1 retains the input sample rate. Legacy PFB state without `sampling_ratio` defaults to 1x.
+PFB sampling defaults to critical sampling (`sampling_ratio = 1`) and persists a supported 2x oversampling ratio. Channel centers remain on the `Fs/M` grid; the displayed bandwidth is the prototype's −3 dB width times `Fs/M`. The ratio changes the channel output rate, `ratio * input Fs / M`, without changing channel geometry or noise. Legacy PFB state without `sampling_ratio` defaults to 1x.
 
 For each channel, the engine takes the `|H|²`-weighted mean of the current input noise density over the channel's bins. Channel noise is that mean times the channel's effective noise bandwidth, `Fs/M` times the prototype's normalized noise bandwidth. A channel with fewer than two bins reads NaN (unavailable). The inspector reports active-channel noise in dBm and effective ENBW. PFB hover SNR compares the strongest finite active-channel tone against this integrated channel noise; it does not use analyzer RBW. Ordinary analyzer traces and analyzer SNR remain RBW-based.
 
-The full-spectrum output reconstructs channel noise density across overlapping channel supports and keeps only the strongest filtered representation of any repeated tone. The channelizer clears both output spectra when its input becomes unusable so downstream consumers cannot retain stale output data.
-
-### IQ Plot (`iq_plot/`)
-
-IQ Plot is a display-side transform rather than a graph engine. Its pure helpers construct a complex frequency vector from noise PSD and tones, then use `kiss_fft` for an inverse transform. A 4096-sample ring buffer retains recent samples; EMA Y-axis smoothing and zoom/autoscale affect presentation.
+The full-spectrum output reconstructs channel noise density by overlap averaging and divides each covering channel's tone response back out; duplicate input frequencies keep the stronger input tone. The channelizer clears both output spectra when its input becomes unusable.
 
 ## Analyzer and instrument roles
 
@@ -208,7 +198,7 @@ The widget exposes RBW and VBW over 1 kHz–100 MHz in kHz units so the 1 kHz fl
 
 ### Network Analyzer (`network_analyzer/`)
 
-The Network Analyzer is a singleton floating instrument, not an `IComponentEngine`, and it has no graph node. Point A and Point B are real output pins. It measures the forward chain between them that `findMeasurementChainPath()` returns, on private scratch clones driven by a synthetic tone comb, so the live circuit is neither read for signal purposes nor modified. Switched filter banks that rejoin at a 2:1 RF switch are measured, while combiners and other multi-input components are refused. The discovery and rejection rules are in [Measurement Chains](../domains/measurement-chains.md).
+The Network Analyzer is a singleton floating instrument, not an `IComponentEngine`, and it has no graph node. Point A and Point B are real output pins. It measures the forward chain returned by `findMeasurementChainPath()` on private scratch clones driven by a synthetic tone comb. Switched filter banks rejoining at supported 2:1, 3:1, or 4:1 RF switches are measured, while combiners and other multi-input components are refused. See [Measurement Chains](../domains/measurement-chains.md).
 
 Gain and noise figure are derived from the response, and unavailable results are NaN. A signature over the path and sweep settings skips recomputation when inputs have not changed.
 
@@ -218,7 +208,7 @@ Gain and noise figure are derived from the response, and unavailable results are
 
 ## Focused tests and change checklist
 
-- `tests/test_component_dispatch.cpp` checks the 13 registry types, factories, inspector drawers, node kinds, S-parameter capability, legacy project keys, and descriptor-to-engine construction.
+- `tests/test_component_dispatch.cpp` checks registry factories, inspector drawers, node kinds, S-parameter capability, project keys, and descriptor-to-engine construction.
 - `tests/test_adc_configuration.cpp` covers DDC rates/grid, supported decimation, NCO tuning, serialization, legacy defaults, and input-noise mapping.
 - `tests/test_circuit_runtime.cpp`, `tests/test_issue70_pfb_reconnect.cpp`, and `tests/test_issue37_pfb_input_removal.cpp` cover the ADC-only PFB connection rule, reconnect behavior, and synchronous input clearing after removal.
 - `tests/test_pfb_sampling_ratio.cpp`, `tests/test_pfb_filter_design.cpp`, and `tests/test_node_hover_snr.cpp` cover ratio persistence, channel centers/bandwidth, integrated noise/ENBW, and RBW-independent active-channel hover SNR.

@@ -18,14 +18,16 @@ sources:
     resource: repo://agent/api/src/tool_receiver.cpp
   - id: openwiki-source-566e993351b4fc9de152907f
     resource: repo://app/AGENTS.md
+  - id: openwiki-source-11d3b4337d1de5e03c6cb2d1
+    resource: repo://app/include/app_agent_host.h
   - id: openwiki-source-8c3f2a1fe9422d9010bcc799
     resource: repo://app/include/circuit_runtime.h
-  - id: openwiki-source-eddd217b5fc424e198cfdd6b
-    resource: repo://app/include/component_registry.h
   - id: openwiki-source-a6f41f170cb54f5b8f38bf47
     resource: repo://app/include/component_type_registry.h
   - id: openwiki-source-cb653eeead15cbc480be66fc
     resource: repo://app/include/editor_history.h
+  - id: openwiki-source-a745cafb9c1d3c9d222acafa
+    resource: repo://app/include/graph_record.h
   - id: openwiki-source-656625537681529c035f392d
     resource: repo://app/include/receiver_requirements.h
   - id: openwiki-source-77fe8973b7526a7bc3ecf4c4
@@ -46,8 +48,6 @@ sources:
     resource: repo://app/src/project_serializer.cpp
   - id: openwiki-source-76cf00e5eb6f86db297b4153
     resource: repo://app/src/receiver_performance_measurement.cpp
-  - id: openwiki-source-e7932f8366579c2ce8c1865d
-    resource: repo://app/src/test_flow_widget.cpp
   - id: openwiki-source-ca6cb4b1a14fd7969dfae3ec
     resource: repo://CHANGELOG.md
   - id: openwiki-source-d7839e83f1db8019b777d76e
@@ -60,8 +60,8 @@ sources:
     resource: repo://core/src/core.cpp
   - id: openwiki-source-c4e217301712039a3e937bb2
     resource: repo://layout/include/layout_manager.h
-  - id: openwiki-source-318263a7857c897eac3da71e
-    resource: repo://network_analyzer/include/network_analyzer_engine.h
+  - id: openwiki-source-b28cfd6787af0436a1efadec
+    resource: repo://network_analyzer/src/measurement_chain_runner.cpp
   - id: openwiki-source-9a250414ad94d8c41379ca9b
     resource: repo://network_analyzer/src/network_analyzer_engine.cpp
   - id: openwiki-source-9cfe8ddc08d1f0119df291d5
@@ -70,12 +70,8 @@ sources:
     resource: repo://node_graph/src/rewire.cpp
   - id: openwiki-source-d364d949938a433276255c32
     resource: repo://src/main.cpp
-  - id: openwiki-source-7cf82ec60f61d2c0858950cf
-    resource: repo://test_flow/src/flow_boundary.cpp
-  - id: openwiki-source-0f5985dbf469bdfd8b400c2d
-    resource: repo://tests/test_editor_commands.cpp
-  - id: openwiki-source-798feeba9e1cc5b47be50e7a
-    resource: repo://tests/test_flow_boundary.cpp
+  - id: openwiki-source-d421666d5c747b865626a28b
+    resource: repo://test_flow/AGENTS.md
   - id: openwiki-source-e2cedad6ad87cba9b8bef4fb
     resource: repo://tests/test_issue45_extension_trust.cpp
   - id: openwiki-source-42ef0db762a7ffb82713cae7
@@ -84,10 +80,10 @@ sources:
     resource: repo://tests/test_path_containment.cpp
   - id: openwiki-source-176b6b1095bfaf01d84f5034
     resource: repo://tutorial/include/tutorial_state.h
-generated: { by: "omp", at: "2026-11-17T19:18:07.066Z" }
+generated: { by: "omp", at: "2026-12-11T06:14:14.119Z" }
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-12-01T04:18:05.717Z
+  - by: openwiki/0.9.0
+    at: 2026-12-11T06:14:14.119Z
 ---
 
 # Architecture Overview
@@ -169,7 +165,7 @@ flowchart TD
 
 `ComponentTypeRegistry` is separate from the instance registry. Its descriptors provide canonical type keys, project-file names, labels, node kinds, factories, inspector drawers, parameter metadata, and S-parameter capability. Canvas insertion, duplication, persistence reconstruction, inspector dispatch, component-library validation/instantiation, and node-label mapping use this shared table. The type registry defines what a component type means; `ComponentRegistry` owns which instances currently exist.
 
-`ComponentLibrary` stores reusable definitions rather than live engines. It scans built-in, global, and project-local roots, validates definition data, resolves referenced assets relative to each definition, and asks the runtime/type registry to instantiate a selected definition. A successful insertion is adopted by `EditorCommands` so it participates in normal view synchronization and dirty tracking.
+`ComponentLibrary` stores reusable definitions rather than live engines. It scans project, optional team, global, built-in, and extension data-pack roots in precedence order, validates definition data, resolves referenced assets relative to each definition, and asks the runtime/type registry to instantiate a selected definition. A successful insertion is adopted by `EditorCommands` so it participates in normal view synchronization and dirty tracking.
 
 ## Instruments and measurement integrations
 
@@ -181,7 +177,7 @@ The Receiver Requirements panel is an app-level measurement consumer rather than
 
 ## Agent interface boundary
 
-The `agent/` subsystem is a UI-free protocol and API layer. It uses `IAgentHost`, implemented by `AppAgentHost`, for app-owned behavior such as checkpoints, placement, and editor positions. `circuit_get` reads each component's editor-space position through that host. A `circuit_edit` `move` operation uses the same coordinate space and the host's position setter; it marks the project modified only when the stored position changes. Component, parameter, and topology edits use `EditorCommands`. `RfSimulatorApp` pumps queued agent calls at the start of each frame's `update_dsp()`. The `test_flow_run` tool uses the same run boundary as the Test Flow panel. The layers, dependency rules, and security contracts are in [Agent Interface Architecture](agent-interface.md); the per-call path is in [Agent Tool-Call Lifecycle](../workflows/agent-tool-calls.md).
+The `agent/` subsystem is a UI-free protocol and API layer. It uses `IAgentHost`, implemented by `AppAgentHost`, for app-owned behavior such as checkpoints, placement, and editor positions. `circuit_get` reads each component's editor-space position through that host. A `circuit_edit` `move` operation uses the same coordinate space and the host's position setter; it marks the project modified only when the stored position changes. Component, parameter, and topology edits use `EditorCommands`. `RfSimulatorApp` pumps queued agent calls before each frame's circuit update. The [Agent Interface Architecture](agent-interface.md) describes the layers and security contracts; the per-call path is in [Agent Tool-Call Lifecycle](../workflows/agent-tool-calls.md).
 
 ## Project persistence and lifecycle
 
@@ -201,7 +197,9 @@ flowchart TD
 
 The loader rejects files larger than 64 MiB and validates top-level structure before restoration. A wrong-shaped top-level section resets the circuit and reports failure, while invalid guarded fields such as project window flags or `graph_state.next_component_id` are rejected before reset so they cannot destroy an already-open project. Malformed component records are skipped without compacting the saved-index map; if deserialization fails after an engine was created, that engine is removed and the corresponding index remains invalid so later links and probes cannot drift onto a different component.
 
-Saving serializes into a sibling `.tmp` file, checks write, flush, and close, and renames it over the target only after success. S-parameter paths in projects are confined to the project directory and saved relatively when contained; component-library data files are confined to their definition directory. Missing or rejected RF data does not escape these roots.
+The saved project is a container: a manifest at the `.rfsim` path and a `<path>.parts/` sidecar. The store checks sidecar ownership, writes parts and publishes the manifest through a sibling temporary file. Loading validates the container and its part digests; it also accepts legacy single-file projects. Project data paths are contained to the project directory; save packages external component data into `rf_data/`. Library data files are confined to their definition directory.
+
+A project can hold several named graph records, each with a stable ID; only the active graph runs in the live `CircuitRuntime`. Receiver requirements and the RF budget remain app-level rather than graph-scoped.
 
 Editor revision state distinguishes project edits from UI interaction. A successful save, load, or New records the clean revision. `.rfsim` stores four project window flags, while `SessionState` separately stores broader window visibility preferences in `app.ini` on Windows (it is a no-op elsewhere). `LayoutManager` owns the exe-relative ImGui layout and named layouts, and `TutorialState` owns its exe-relative completion marker. These are distinct from circuit and project state.
 
@@ -234,7 +232,7 @@ For persistence changes, use save and load round trips and malformed-project tes
 
 Agent changes belong with the `test_agent_*` and `test_mcp_bridge` suites. Run `ctest --test-dir build -R 'test_agent_|test_mcp_bridge' --output-on-failure`, and see the [Testing Guide](../testing/guidance.md).
 
-The Test Flow panel and the `test_flow_run` agent tool both call `RunFlowWithinBoundary()`, which snapshots every engine, runs the sweep, restores each snapshot independently, and rewires. `test_flow_boundary` covers that boundary, and `test_test_flow_widget` covers the panel's row limit and restore-failure latch.
+The Test Flow panel uses `RunFlowWithinBoundary()` to snapshot engines, run the sweep, restore each snapshot independently, and rewire. Agent-server `test_flow_run` uses `FlowRunSession` to run bounded slices, restoring engine state and wiring after each row before yielding; direct API execution uses the one-shot boundary. Restore failures suppress results and latch the relevant caller.
 
 ## Source map
 

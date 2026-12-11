@@ -12,6 +12,8 @@ sources:
     resource: repo://agent/api/src/tool_requirements.cpp
   - id: openwiki-source-ea4d2883fe61311539ee1809
     resource: repo://agent/protocol/src/agent_catalog.cpp
+  - id: openwiki-source-566e993351b4fc9de152907f
+    resource: repo://app/AGENTS.md
   - id: openwiki-source-8e028f5320373887a239daa1
     resource: repo://app/include/app.h
   - id: openwiki-source-656625537681529c035f392d
@@ -26,16 +28,18 @@ sources:
     resource: repo://network_analyzer/src/measurement_chain_runner.cpp
   - id: openwiki-source-9a250414ad94d8c41379ca9b
     resource: repo://network_analyzer/src/network_analyzer_engine.cpp
+  - id: openwiki-source-324c71ed3bde752a15e38f08
+    resource: repo://rf_switch_3to1/src/rf_switch_3to1_engine.cpp
   - id: openwiki-source-d8865e23d4aeb9130e4e47be
     resource: repo://tests/test_agent_api.cpp
   - id: openwiki-source-44dc58c64deaf5ec52844046
     resource: repo://tests/test_network_analyzer.cpp
   - id: openwiki-source-82e3ad99f40a09c6e07d781b
     resource: repo://tests/test_receiver_performance_measurements.cpp
-generated: { by: "omp", at: "2026-11-17T19:18:07.066Z" }
+generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-11-17T19:18:07.066Z
+  - by: openwiki/0.9.0
+    at: 2026-12-11T05:53:10.705Z
 ---
 
 # Measurement Chains
@@ -57,9 +61,9 @@ Three consumers measure the circuit between two output ports: the Network Analyz
 - An input is fed from outside the circuit, such as a second live source.
 - An input pin has two links.
 - Point A's component feeds the circuit through more than one output, because the shared stimulus would ignore how that component divides its signal, such as the throw of a 1:2 switch.
-- A component with several inputs is not an RF SPDT 2:1 switch (`rf_switch_spdt_2to1`), so combiners are never measured.
+- A component with several inputs is not an RF SPDT 2:1, SP3T 3:1, or SP4T 4:1 switch, so combiners are never measured.
 
-Branches that cannot reach Point B are pruned, and duplicate links between the same pins collapse to one edge. A switched filter bank whose branches rejoin at a 2:1 switch is accepted: the selected throw passes at insertion loss and the other throw at isolation. The tests also pin the rejected cases: a combiner, a combiner rejoining a fan-out, a switch throw fed from outside the circuit, two links into one input, and a cycle.
+Branches that cannot reach Point B are pruned, and duplicate links between the same pins collapse to one edge. A switched filter bank whose branches rejoin at a supported multi-input switch is accepted: the selected throw passes at insertion loss and other throws at isolation. The tests also cover rejected combiners, external feeds, multiple links into one input, and cycles.
 
 ## Isolated execution
 
