@@ -91,6 +91,8 @@ The download ships 62 built-in definitions under `component_data/library` beside
 
 Built-in definitions have no **Edit** button; they cannot be changed in place.
 
+Mixer NF entries are model inputs, not automatically converted datasheet figures. In particular, the [ADL5801 data sheet](https://www.analog.com/media/en/technical-documentation/data-sheets/ADL5801.pdf) labels its 9.75 dB figure SSB, whereas the simulator also adds retained image noise separately. Its 9.75 dB specification is at 900 MHz RF, not the 2 GHz stated in the built-in note. The [ADL5387 data sheet](https://www.analog.com/media/en/technical-documentation/data-sheets/ADL5387.pdf) specifies 14.7 dB at 900 MHz, not the built-in 11 dB; it does not label that figure SSB or DSB. The four passive mixer entries do not identify an NF sideband convention in their cited manufacturer data. Check the original conditions and conventions before using any part as a prediction; no stored values are silently changed. See [mixer noise conventions](network-analyzer.md#mixer-noise-and-frequency-conversion).
+
 ## Author a part
 
 **New Component...** opens the **Component Form**:

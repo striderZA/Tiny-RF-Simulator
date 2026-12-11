@@ -729,28 +729,31 @@ TEST_CASE("image rejection raises the image noise contribution by the IRR change
 
 TEST_CASE("a first-stage mixer with no image rejection adds the source image term",
           "[rf_budget][cascade][mixer]") {
-    RfBudget budget;
-    budget.point_count = 3;
-    budget.stages.push_back(idealStage("MIX", "mixer",
-                                       {{"lo_freq_Hz", 2.5e9},
-                                        {"conv_gain_dB", 0.0},
-                                        {"nf_dB", 0.0},
-                                        {"image_rejection_dB", 0.0},
-                                        {"sideband", 1}},
-                                       {fromInput()}));
-    budget.outputs.push_back({"IF", "MIX", 0});
-    budget.modes.push_back(emptyRecord(1));
+    for (double nf_dB : {0.0, 6.0}) {
+        RfBudget budget;
+        budget.point_count = 3;
+        budget.stages.push_back(idealStage("MIX", "mixer",
+                                           {{"lo_freq_Hz", 2.5e9},
+                                            {"conv_gain_dB", -6.0},
+                                            {"nf_dB", nf_dB},
+                                            {"image_rejection_dB", 0.0},
+                                            {"sideband", 1}},
+                                           {fromInput()}));
+        budget.outputs.push_back({"IF", "MIX", 0});
+        budget.modes.push_back(emptyRecord(1));
 
-    ComponentLibrary library;
-    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirementSet(), library);
-    const auto &cascade = modeById(evaluation, 1).cascades.at(0);
-    // F_total = F_mixer + 1 with a noiseless mixer: the classic 3.01 dB double-sideband reading.
-    const double expected = 10.0 * std::log10(2.0);
-    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i)
-        CHECK(cascade.stages.back().cumulative_nf_dB.values[i] == Approx(expected).margin(1e-9));
-    const RfBudgetStageResult *mix = findStage(cascade, "MIX");
-    REQUIRE(mix != nullptr);
-    CHECK(mix->image_noise_dB.values[0] == Approx(0.0).margin(1e-9));
+        ComponentLibrary library;
+        const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirementSet(), library);
+        const auto &cascade = modeById(evaluation, 1).cascades.at(0);
+        // Two equal 290 K images: G*k*T*(F+1), referred through the desired path G.
+        const double expected = 10.0 * std::log10(std::pow(10.0, nf_dB / 10.0) + 1.0);
+        for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i)
+            CHECK(cascade.stages.back().cumulative_nf_dB.values[i] ==
+                  Approx(expected).margin(1e-9));
+        const RfBudgetStageResult *mix = findStage(cascade, "MIX");
+        REQUIRE(mix != nullptr);
+        CHECK(mix->image_noise_dB.values[0] == Approx(0.0).margin(1e-9));
+    }
 }
 
 TEST_CASE("four-way splitter budget reaches all outputs", "[rf_budget][cascade]") {

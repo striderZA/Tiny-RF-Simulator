@@ -1362,6 +1362,84 @@ TEST_CASE("NetworkAnalyzer: Y-factor and kT diverge at a DSB mixer's image-summe
     }
 }
 
+// A same-frequency readback takes the output tone at each sweep frequency. It never follows a
+// product to the IF it was translated to: here every sum and difference product misses the grid,
+// so every point reads absent, although the mixer does emit its IF tone at |f - LO|.
+TEST_CASE("NetworkAnalyzer: mixer products off the sweep grid read absent, not IF-tracked",
+          "[network_analyzer][mixer]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    MixerEngine mixer(2, graph);
+    mixer.setLoFreq_Hz(1.5e9);
+    mixer.setConversionGain_dB(0.0);
+    mixer.setNF_dB(3.0);
+    graph.addLink(gen.outputPinId(), mixer.inputPinId());
+    TestNaHost host({&gen, &mixer});
+    NetworkAnalyzerEngine na(graph, host);
+    na.setStartFrequency(1e9);
+    na.setStopFrequency(2e9);
+    na.setPoints(11);
+    na.setPointA(gen.outputPinId());
+    na.setPointB(mixer.outputPinId());
+    na.update();
+
+    REQUIRE(na.gainDb().size() == 11);
+    for (double g : na.gainDb())
+        REQUIRE(std::isnan(g));
+    for (double nf : na.noiseFigureDb())
+        REQUIRE(std::isnan(nf));
+
+    // Non-vacuous: the same mixer emits the IF product at |1.0 GHz - 1.5 GHz| = 0.5 GHz, which a
+    // tracking readback would have found, while no product sits on any sweep frequency.
+    const Spectrum stimulus = sweepStimulus(linearSweepFrequencies(1e9, 2e9, 11), -30.0);
+    mixer.node().inputs[0] = &stimulus;
+    mixer.update(0.0);
+    const auto &products = mixer.node().outputs[0].tones;
+    const bool has_if_product =
+        std::any_of(products.begin(), products.end(),
+                    [](const Spectrum::Tone &t) { return std::abs(t.freq_Hz - 0.5e9) < 1.0; });
+    mixer.node().inputs[0] = nullptr;
+    REQUIRE(has_if_product);
+}
+
+// Two comb inputs land on one output frequency: with LO 100 MHz, the RF 1.4 GHz upper sideband and
+// the RF 1.6 GHz lower sideband both mix onto grid point 1.5 GHz. The readback takes the
+// lowest-index tone at that frequency, so the second product does not contribute to its gain.
+TEST_CASE("NetworkAnalyzer: mixer output shared by two comb inputs reads one product, not the sum",
+          "[network_analyzer][mixer]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    MixerEngine mixer(2, graph);
+    mixer.setLoFreq_Hz(100e6); // == the 100 MHz grid step below
+    mixer.setConversionGain_dB(0.0);
+    mixer.setNF_dB(3.0);
+    graph.addLink(gen.outputPinId(), mixer.inputPinId());
+    TestNaHost host({&gen, &mixer});
+    NetworkAnalyzerEngine na(graph, host);
+    na.setStartFrequency(1e9);
+    na.setStopFrequency(2e9);
+    na.setPoints(11);
+    na.setPointA(gen.outputPinId());
+    na.setPointB(mixer.outputPinId());
+    na.update();
+
+    // Non-vacuous: at the interior grid point 1.5 GHz two mixer tones coincide.
+    const Spectrum stimulus = sweepStimulus(linearSweepFrequencies(1e9, 2e9, 11), -30.0);
+    mixer.node().inputs[0] = &stimulus;
+    mixer.update(0.0);
+    const auto &products = mixer.node().outputs[0].tones;
+    const auto coincident =
+        std::count_if(products.begin(), products.end(),
+                      [](const Spectrum::Tone &t) { return std::abs(t.freq_Hz - 1.5e9) < 1.0; });
+    mixer.node().inputs[0] = nullptr;
+    REQUIRE(coincident == 2);
+
+    const auto &gain = na.gainDb();
+    REQUIRE(gain.size() == 11);
+    for (double g : gain)
+        REQUIRE_THAT(g, WithinAbs(0.0, 0.05));
+}
+
 // ---------------------------------------------------------------------------
 // Engine state basics.
 // ---------------------------------------------------------------------------

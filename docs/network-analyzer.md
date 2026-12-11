@@ -39,11 +39,21 @@ Gain at a point is the response tone at that frequency minus the stimulus power;
 **Noise figure mode** sits with the sweep controls and picks how the analyzer turns output noise into a noise figure.
 
 - **kT (290 K source)** is the default. The analyzer assumes a source at 290 K and reports `NF = 10·log10(P_noise,out / (G·kT))`.
-- **Y-factor** switches the analyzer's source between a cold 290 K termination and a hot one. **Source ENR (dB)** sets the hot source's excess noise ratio, so its noise temperature is `290 K · (1 + 10^(ENR/10))`. The analyzer runs the isolated chain twice at each sweep point and reports `Y = P_hot / P_cold` and `NF = ENR − 10·log10(Y − 1)`. A source ENR of 0 dB or less has no hot state, so every point reads no data. On a chain where each output point carries one input frequency — an attenuator, amplifier, filter, or a same-frequency cascade — the two modes return the same figure, and the Y-factor form is what a noise-figure meter measures. A mixer's double-sideband image noise breaks that equality: one output bin can sum two input images, which the single-source Y-factor formula does not model, so use the kT mode for a mixer chain.
+- **Y-factor** switches the analyzer's source between a cold 290 K termination and a hot one. **Source ENR (dB)** sets the hot source's excess noise ratio, so its noise temperature is `290 K · (1 + 10^(ENR/10))`. The analyzer runs the isolated chain twice and reports `Y = P_hot / P_cold` and `NF = ENR − 10·log10(Y − 1)`. A source ENR of 0 dB or less has no hot state, so every point reads no data. With one input frequency per output point, kT and Y-factor agree. Multiple converted images can make them differ; neither mode identifies a mixer conversion path.
 
 The Y-factor source is the analyzer's own synthetic stimulus, not the generator's output, because the analyzer replaces the source at Point A. Its ENR is the analyzer setting above. A generator's **Noise Temp (K)** in the Inspector sets the thermal floor the real generator emits into the live circuit (`k · T`) and is otherwise independent of the analyzer's source. The generator also shows its equivalent ENR over 290 K.
 
 The noise figure mode and source ENR are saved with the project.
+
+## Mixer noise and frequency conversion
+
+The mixer **Conversion Gain** is the power gain `G` of each sum and difference path, not their combined power. Its configured **Noise Figure** defines `F = 10^(NF/10)` and adds flat output noise density `G·k·290 K·(F−1)`. Each retained, independent input image contributes its own converted density. For source temperatures `T1` and `T2` on two equally gained, distinct image frequencies, the output density at the IF is `G·k·(T1 + T2 + 290 K·(F−1))`; omit an image when it is absent or filtered out. Grid coverage, nearest-bin deposition, and filter response affect the actual result.
+
+With two equal 290 K images and a single wanted signal, the kT-referred factor is `F+1`; heating both images in an ideal Y-factor measurement gives `(F+1)/2`. At configured 0 dB these are 3.01 dB and 0 dB respectively; at 6 dB they are about 6.97 dB and 3.96 dB. With one 290 K image both methods give the configured NF. These are model calculations at a controlled IF, not necessarily readings from this analyzer. SSB and DSB datasheet figures depend on the manufacturer's signal, image, and measurement conventions; do not assume a published value can be entered unchanged without accounting for those conventions. Saved and library values are not automatically converted.
+
+The Network Analyzer uses the same frequency for stimulus and readback. It matches the first output tone within 1 Hz at that frequency and reads noise there; it does not trace which input tone produced the output. For example, with a 100–200 MHz comb and 100 MHz LO, a 150 MHz input converts to 50 MHz, which is not read at the 150 MHz point. That point can have no gain or NF, while a 200 MHz output may instead come from the 100 MHz stimulus. A finite reading can therefore be ambiguous, not a measured RF-to-IF gain. For a conversion measurement, use a controlled single-tone circuit with an output grid covering the IF and inspect the output tone and noise there. The [RF Budget](rf-budget.md#cross-a-mixer) maps frequency planes but approximates image noise separately.
+
+## No data
 
 Points with no data are absent from the traces and skipped by the averages. The panel shows no per-point reason. No data happens when:
 
