@@ -1692,7 +1692,11 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(s_app->m_ui_font.savedFamily().empty());
         const float builtin = s_app->m_ui_font.builtinSize();
         IM_CHECK(builtin > 0.0f);
+        // Default before the drag: the one built-in face. Asserting it here makes the case fail
+        // on the old AddFontDefault()/AddFontDefaultVector() pair, which drew ProggyClean at the
+        // built-in size and only switched to ProggyForever on the resize.
         const std::string font_before = ImGui::GetIO().FontDefault->GetDebugName();
+        IM_CHECK(font_before == "ProggyForever.ttf");
 
         // Press on the slider and drag right over several frames: the value changes while the
         // control is held, so the rebuild may only happen after the release.
@@ -1716,6 +1720,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(s_app->m_ui_font.savedFamily().empty());
         IM_CHECK(s_app->m_ui_font.note().empty());
         IM_CHECK(ImGui::GetIO().Fonts->Fonts.Size == 1);
+        IM_CHECK(font_after == font_before);         // the drag kept the face
         IM_CHECK(font_after == "ProggyForever.ttf"); // one built-in face at every size
 
         // Leave the session as the case found it: Default, with the saved keys restored.
