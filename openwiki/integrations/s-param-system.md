@@ -1,19 +1,19 @@
 ---
 type: Integration Guide
 title: S-Parameter System
-description: Traces Touchstone parsing and complex S-parameter application through the five S-parameter-capable component engines, the component-form picker, library and project data-file resolution, path containment, and the read-only data_file_read agent tool.
+description: Traces Touchstone parsing and complex S-parameter application through component engines, library and project data-file resolution, path containment, and the read-only data_file_read agent tool.
 tags: [s-parameter, touchstone, rf-components, persistence, path-containment, data-file-read]
 sources:
   - id: openwiki-source-5463a01543f8384d18b05f52
     resource: repo://agent/api/src/tool_data_file.cpp
   - id: openwiki-source-ea4d2883fe61311539ee1809
     resource: repo://agent/protocol/src/agent_catalog.cpp
+  - id: openwiki-source-8037e2358a2c4f9b2c722a11
+    resource: repo://AGENTS.md
   - id: openwiki-source-3b7269741963097c808f1c17
     resource: repo://amplifier/src/amplifier_engine.cpp
   - id: openwiki-source-566e993351b4fc9de152907f
     resource: repo://app/AGENTS.md
-  - id: openwiki-source-c26268b659d2e081b2bf2494
-    resource: repo://app/include/component_form_model.h
   - id: openwiki-source-5f1fbd4979e8254a53e79f25
     resource: repo://app/src/app.cpp
   - id: openwiki-source-7521912f4cd608ba12b28d9b
@@ -22,8 +22,6 @@ sources:
     resource: repo://app/src/component_form_widget.cpp
   - id: openwiki-source-dd0234525c20fcc7f7d85a35
     resource: repo://app/src/component_library.cpp
-  - id: openwiki-source-12d90ca6eb6eefd9b169f36a
-    resource: repo://app/src/component_type_registry.cpp
   - id: openwiki-source-baedf8f3f47fa931244e3545
     resource: repo://app/src/project_serializer.cpp
   - id: openwiki-source-223db2b4571547f4d13aacdc
@@ -44,15 +42,15 @@ sources:
     resource: repo://touchstone/src/s_parameter_data.cpp
   - id: openwiki-source-13f3b5d657436db7924cde15
     resource: repo://touchstone/src/touchstone_parser.cpp
-generated: { by: "omp", at: "2026-11-17T19:18:07.066Z" }
+generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-11-17T19:18:07.066Z
+  - by: openwiki/0.9.0
+    at: 2026-12-11T05:53:10.705Z
 ---
 
 # S-Parameter System
 
-Five component types can replace their ideal model with measured complex data from a Touchstone file: amplifier, attenuator, ideal filter, equalizer, and combiner. A file reaches an engine through three routes: the component form, which copies it beside the library JSON on save; library JSON `data_files` and path-bearing parameters; and project files, which store `sparam_filepath`. The `data_file_read` agent tool summarizes these files without changing them.
+Several component types can replace their ideal model with Touchstone data, including amplifiers, attenuators, filters, equalizers, splitters and combiners. A file reaches an engine through the component form, library definitions, or project state. The `data_file_read` agent tool summarizes referenced files without changing them.
 
 ## Parsing
 
@@ -62,7 +60,7 @@ TouchstoneParser supports DB, MA, and RI encodings, converts supported frequency
 
 SParameterData clears prior state before parsing, reports load failure without becoming loaded, linearly interpolates complex parameters with endpoint clamping, and applies magnitude/phase and |S|² noise scaling to spectrum data. `interpolate()` evaluates negative frequencies at `|f|` and returns the conjugate response, matching a real-valued network's frequency symmetry.
 
-Each S-parameter-capable engine applies its data inside its own update() by calling SParameterData::interpolate() and scaling tones and noise itself rather than through applyToSpectrum(); the amplifier, equalizer, and ideal filter apply their selected forward entry, the amplifier also keeps its noise figure and nonlinear processing, the attenuator adds a passive thermal noise term k*T*(1-|S21|^2), the combiner applies S21 to input 0 and S31 to input 1, and each engine falls back to its manual model whenever its S-parameter branch is inactive.
+Engines use `SParameterData::applyToTone()` and `applyToBinPhase()` for forward-coefficient application. The amplifier derives noise figure from gain in S-parameter mode and retains nonlinear processing; the attenuator adds passive thermal noise. Splitters and combiners require three-port or five-port files matching their port count, and use per-path gains for their passive noise models.
 
 ## Activation and persisted keys
 
@@ -74,7 +72,7 @@ All five S-parameter-capable engines (attenuator, combiner, amplifier, equalizer
 
 ## Project files
 
-Project load resolves persisted sparam_filepath and legacy sparam_path values relative to the project directory, rejects parent traversal or weakly-canonical escapes by blanking them before engine deserialization, and save rewrites only contained absolute paths to relative; an external absolute path is therefore neutralized on a later reload.
+Project load resolves persisted path parameters under the project directory and rejects escapes before engine deserialization. Save relativizes contained files and packages eligible external files into `rf_data/` beside the project, subject to size and containment checks.
 
 ## Library data
 
@@ -84,7 +82,7 @@ componentDataFilePath decides by the first s_parameters entry alone and returns 
 
 ## Component form and authoring
 
-The component form shows an S-parameter File row with a Browse... control for each descriptor that sets supports_sparam_file, which covers the amplifier, attenuator, ideal filter, equalizer, and combiner, and saving copies the selected file beside the authored JSON as an s_parameters data_files entry named from the sanitized part number and the source extension.
+The component form offers an S-parameter file picker for descriptors that support one. Saving copies the selected file beside the authored JSON as an `s_parameters` data-file entry using a sanitized part name and source extension.
 
 Component authoring builds the manufacturer directory, the JSON name, and the copied S-parameter file name from sanitizePathSegment(), which keeps only letters, digits, hyphen, underscore, and space; the copy destination comes from dataFileCopyDestination(), which refuses any name that is not a bare file name, and a failed staging copy removes the staged temporaries and aborts the save.
 
