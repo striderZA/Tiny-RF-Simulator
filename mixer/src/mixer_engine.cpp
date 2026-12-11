@@ -69,12 +69,9 @@ void MixerEngine::update(double dt) {
     if (in_ptr && !in_ptr->is_complex_baseband && out.frequencies.front() < 0.0) {
         const auto &freq = out.frequencies;
         const double step = freq[1] - freq[0];
-        const double grid_tolerance =
-            8.0 * std::numeric_limits<double>::epsilon() *
-            std::max({1.0, std::abs(freq.front()), std::abs(freq.back())});
         bool uniform = true;
         for (size_t i = 2; i < N; ++i) {
-            if (std::abs((freq[i] - freq[i - 1]) - step) > grid_tolerance) {
+            if (freq[i] - freq[i - 1] != step) {
                 uniform = false;
                 break;
             }
@@ -95,13 +92,19 @@ void MixerEngine::update(double dt) {
             const double tolerance =
                 8.0 * std::numeric_limits<double>::epsilon() *
                 std::max({1.0, std::abs(freq[source]), std::abs(m_lo_freq_Hz), std::abs(target)});
+            if (freq[cursor] == target) {
+                out.noise_W[cursor] += uniform ? density : density * width(source) / width(cursor);
+                return;
+            }
             const double power = uniform ? density : density * width(source);
             const auto add = [&](size_t index, double fraction) {
                 out.noise_W[index] += uniform ? power * fraction : power * fraction / width(index);
             };
             if (std::abs(target) <= tolerance && cursor > 0 && cursor < N &&
                 freq[cursor - 1] < 0.0 && freq[cursor] > 0.0 &&
-                std::abs(freq[cursor - 1] + freq[cursor]) <= grid_tolerance) {
+                std::abs(freq[cursor - 1] + freq[cursor]) <=
+                    8.0 * std::numeric_limits<double>::epsilon() *
+                        std::max(-freq[cursor - 1], freq[cursor])) {
                 add(cursor - 1, 0.5);
                 add(cursor, 0.5);
                 return;
@@ -110,8 +113,9 @@ void MixerEngine::update(double dt) {
             if (index > 0) {
                 const double left = target - freq[index - 1];
                 const double right = freq[index] - target;
-                if (left < right - tolerance ||
-                    (std::abs(left - right) <= tolerance && target < 0.0))
+                const double tie_tolerance = std::min(tolerance, std::min(left, right) * 1e-9);
+                if (left < right - tie_tolerance ||
+                    (std::abs(left - right) <= tie_tolerance && target < 0.0))
                     --index;
             }
             add(index, 1.0);
@@ -120,6 +124,25 @@ void MixerEngine::update(double dt) {
             const double density = G * in_ptr->noise_total_W[i];
             deposit(freq[i] - m_lo_freq_Hz, density, i, lower_cursor);
             deposit(freq[i] + m_lo_freq_Hz, density, i, upper_cursor);
+        }
+    } else if (in_ptr && in_ptr->is_complex_baseband) {
+        const auto &freq = out.frequencies;
+        size_t lower_cursor = 0, upper_cursor = 0;
+        const auto deposit = [&](double target, double density, size_t &cursor) {
+            if (target < freq.front() || target > freq.back())
+                return;
+            while (cursor < N && freq[cursor] < target)
+                ++cursor;
+            size_t index = cursor;
+            if (index > 0 && target - freq[index - 1] <= freq[index] - target)
+                --index;
+            out.noise_W[index] += density;
+        };
+        for (size_t i = 0; i < in_ptr->frequencies.size() && i < in_ptr->noise_total_W.size();
+             ++i) {
+            const double density = G * in_ptr->noise_total_W[i];
+            deposit(freq[i] - m_lo_freq_Hz, density, lower_cursor);
+            deposit(freq[i] + m_lo_freq_Hz, density, upper_cursor);
         }
     } else if (in_ptr) {
         const auto addTranslatedNoise = [&](double frequency_Hz, double density_W_per_Hz) {

@@ -938,3 +938,87 @@ TEST_CASE("Mixer complex noise: translation stays signed and is not mirrored",
     const auto run = runMixerNoise(f, noiseAtMHz(f, {-20}), 10e6, true);
     requireDeposits(run, {{-30e6, kGS}, {-10e6, kGS}});
 }
+
+namespace {
+// Mirrors the width definition documented in mixer_engine.cpp: half the distance to the neighbours,
+// end bins use their adjacent spacing.
+double binWidth(const std::vector<double> &f, size_t i) {
+    if (i == 0)
+        return f[1] - f[0];
+    if (i + 1 == f.size())
+        return f[i] - f[i - 1];
+    return (f[i + 1] - f[i - 1]) * 0.5;
+}
+
+void requireBinsRelative(const MixerNoiseRun &run, const std::vector<double> &expected) {
+    REQUIRE(run.noise_W.size() == expected.size());
+    for (size_t i = 0; i < expected.size(); ++i) {
+        INFO("bin " << run.frequencies[i] << " Hz");
+        REQUIRE(run.noise_W[i] == Approx(expected[i]).epsilon(1e-12));
+    }
+}
+} // namespace
+
+TEST_CASE("Mixer real noise: exact negative bin with 1-ULP neighbours keeps its own deposit",
+          "[mixer][domain][noise_symmetry]") {
+    const double c = -20e6;
+    const double lo = std::nextafter(c, -INFINITY);
+    const double hi = std::nextafter(c, INFINITY);
+    const std::vector<double> f{-30e6, lo, c, hi, 30e6};
+    const std::vector<double> n{0.0, kDensity_W_per_Hz, 2.0 * kDensity_W_per_Hz,
+                                3.0 * kDensity_W_per_Hz, 0.0};
+    // LO 0 deposits each input bin at its own frequency twice (f - LO and f + LO).
+    const double G = dbToLinear(-6.0);
+    const auto run = runMixerNoise(f, n, 0.0);
+    requireBinsRelative(run, {0.0, 2.0 * G * n[1], 2.0 * G * n[2], 2.0 * G * n[3], 0.0});
+}
+
+TEST_CASE("Mixer real noise: DC selects nearest asymmetric tiny central bin",
+          "[mixer][domain][noise_symmetry]") {
+    const std::vector<double> f{-20e9, -1e-6, 1e-5, 1e6, 20e9};
+    const double G = dbToLinear(-6.0);
+    const double D = kDensity_W_per_Hz;
+    const double P = G * D * binWidth(f, 3);
+    const auto run = runMixerNoise(f, {0.0, 0.0, 0.0, D, 0.0}, 1e6);
+    requireBinsRelative(run, {0.0, P / binWidth(f, 1), 0.0, G * D, 0.0});
+}
+
+TEST_CASE("Mixer real noise: DC from 1 MHz splits across mirrored tiny central bins by width",
+          "[mixer][domain][noise_symmetry]") {
+    const std::vector<double> f{-20e9, -1e-6, 1e-6, 1e6, 20e9};
+    const double G = dbToLinear(-6.0);
+    const double D = kDensity_W_per_Hz;
+    const double P = G * D * binWidth(f, 3);
+    const auto run = runMixerNoise(f, {0.0, 0.0, 0.0, D, 0.0}, 1e6);
+    requireBinsRelative(run, {0.0, 0.5 * P / binWidth(f, 1), 0.5 * P / binWidth(f, 2), G * D, 0.0});
+}
+
+TEST_CASE("Mixer real noise: negative grid with 10/23 ULP spacing conserves weighted power under "
+          "clipping",
+          "[mixer][domain][noise_symmetry]") {
+    const double f0 = -1e9;
+    const double u = std::nextafter(f0, 0.0) - f0;
+    const double x1 = f0 + 10.0 * u;
+    const double x2 = x1 + 23.0 * u;
+    const double x3 = x2 + 23.0 * u;
+    const double x4 = x3 + 23.0 * u;
+    const std::vector<double> f{f0, x1, x2, x3, x4};
+    const double G = dbToLinear(-6.0);
+    const double D = kDensity_W_per_Hz;
+    // LO 20 ULP: f0+10u-20u falls below the grid and is clipped; f0+30u lands on x2 (no tie).
+    const auto run = runMixerNoise(f, {0.0, D, 0.0, 0.0, 0.0}, 20.0 * u);
+    const double P = G * D * binWidth(f, 1);
+    requireBinsRelative(run, {0.0, 0.0, P / binWidth(f, 2), 0.0, 0.0});
+    double weighted = 0.0;
+    for (size_t i = 0; i < f.size(); ++i)
+        weighted += run.noise_W[i] * binWidth(f, i);
+    REQUIRE(weighted == Approx(P).epsilon(1e-12));
+}
+
+TEST_CASE("Mixer complex noise: half-bin ties resolve to the lower bin and clipped edges drop",
+          "[mixer][domain][noise_symmetry]") {
+    const auto f = gridMHz(-30, 30, 10);
+    // LO 5 MHz is half a bin: -25 and -15 tie, 25 ties, and -35/35 fall outside the grid.
+    const auto run = runMixerNoise(f, noiseAtMHz(f, {-30, -20, 30}), 5e6, true);
+    requireDeposits(run, {{-30e6, 2.0 * kGS}, {-20e6, kGS}, {20e6, kGS}});
+}
