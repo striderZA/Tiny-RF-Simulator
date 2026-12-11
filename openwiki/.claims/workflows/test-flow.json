@@ -159,12 +159,8 @@
           "version": "repo-lines-v1:sha256:4ae34c11e0788556bd96d6ebcee88bd60a47ec6f46926f9476544171d2701ade:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBkYWQzOWJmN2QzYTU2NWM4MTQzMDFiYTAwNjM4YmQ2NjQxNGI3NTQ1NDQ0YjE3OTdmNzgxNTk4ZTk4MDkxMTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhN2IxNTgyZjNjN2NhZTFlM2RhOTMwYjZiZmViMGEzNGQ2NjNiM2MzMjM2MDEwYmM1MDUyMjQwNTRkMTQxYWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJhNDlhMjgzM2M5YmRkZjhmMzJmNjBiNWM2MDczYjk4ZDUwNWQ4NDNhNGY2NTBmZGFmNWVmNGU0OTA4ZmRkYzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBiMmUyZmE0OWU0OWI5ZDEzMjljNDkyZDJkMWJjNDEzYmQwZDM3ZDBmMzkxODg1NGUwOGU0NmMxNWNjMGJmNGIifQ"
         },
         {
-          "resource": "repo://app/src/test_flow_widget.cpp#L262-L270",
-          "version": "repo-lines-v1:sha256:3c8df410b9a1abf35a7676d08f2b81117e8e1c3cb8c92f7e2982a6c7e4cbbb53:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGFlYTkyN2U1YTk1M2VjY2RhMzE1NWM2YTFkNzJiOTc4ZDcxYTlkOTY4YzQzZjA0NWEzNDNkMmEwNGNkMTZmZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDBlNDk5ZGU2MDE5YWFjY2YzMzVlOGZhZjlkMjMzZjExMjZjOThkMjg5NTY1ZTg2ZjY2NWYyNTk4ODcyZjNhNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTFiZDA4MDQ0OGUzNTg0YTk4MzY5ZDZjMTkzYmViNTEzZWQ1OGQxYzgxNmRiYTg5Y2RmZWIyZDk2YWNiZGZjNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTYwZjkzOTU1YTdkMjg3ODY5M2FjOGY4NTVmM2VmNGE0YTUxYTk4MDNiOWQ2ZmIyMWE0MGFkODY1MTE2NGJhNiJ9"
-        },
-        {
-          "resource": "repo://test_flow/include/flow_result.h#L20-L29",
-          "version": "repo-lines-v1:sha256:841615fefd78f641d18f8dcf07cb52d428019156c5bcaaa5900767850c809f54:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxMTIzNDJjYWIwYzE0MDBlZDMyMTk2YTJhMDc4MmRkNDBjOTc3M2NhNzJjYTkwNzgxZDE5ODFhNjQzN2JmYjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiOWI0YzAyMGRlMzU0ZDZlOWYzMzk3N2U0ZWJlNDc3MTExOTlhMTA4YWE2ODFmZWYyM2MwOTc3N2Y0MmU0NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ1YWE0NWYzNTVlNmYxNTZkYTA5ZmU4YjdlYWE2MWE2MzE0YjE2YTFkM2M0OTBkMjA1MGFjNzViYTQxMDZjMzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFhMWQxYTYzMzkwMjI5Yzc5ODM0N2U4M2EwNDA1NDQxYzk0MDAwMzUyODRhZDE2OGMxYmY2Y2RmMWQ3MGEzNzAifQ"
+          "resource": "repo://test_flow/AGENTS.md#L78-L84",
+          "version": "repo-lines-v1:sha256:bcd6a9a73f445cbd49199e77de4d0169734607e845e40e5bf9de5088eca2929e:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZWE4MjY5MjJhNjVhMmE3YTZlMjY5NWU0NWQ4MWQ1ZDc2M2FhMzg3M2IzODE2NWZlZGNkYWRiZTViMDkxMjA4ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTIzNGU4ZGE4NzE4MThlNmZjNmZlOGMxOWZhMTYwM2U2NTJkMWY5YTQ3NWIyNTQ5Y2M2OWU4OWJhZWJhYzVlZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjllODQ1ODkwNmJhODM5MjhlNjZiYjI5ZTU3YTNjNTE2ZWRmNTk5OTliZjE2YWQ1YWI2MGIxMGRhZjEyMDJhZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGYyMzhmNjEyNzI3ZmQ1NTdlNThhY2Q3NjkyYzVmMzFjYTZkZjEyYWViY2VhMzMwZjc4NWIxNmY5MGRkNjVkOCJ9"
         }
       ]
     },
@@ -173,7 +169,7 @@
       "statement": "Flow authoring uses a finite-number grammar and atomic sibling-temporary-file writes, while result export writes pretty JSON with a trailing newline and preserves the in-memory successful result when export fails.",
       "evidence": [
         {
-          "resource": "repo://app/src/test_flow_widget.cpp#L233-L260",
+          "resource": "repo://app/src/test_flow_widget.cpp#L330-L357",
           "version": "repo-lines-v1:sha256:2823bf30e9afd92cd675dde1f01c993a98b11ddc06331a3ac38971623582dc97:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4MzBkYWE2NmVkNDYwYzkxYjIzMDkxZGNlMWZmMzE3MWQwNzkzYjFlZTIxMjNhYTRhOTM2ZTI2MTYyNGMyYmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjExYmQwODA0NDhlMzU4NGE5ODM2OWQ2YzE5M2JlYjUxM2VkNThkMWM4MTZkYmE4OWNkZmViMmQ5NmFjYmRmYzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk4NzIyNzUzZDZlMDc0ZTQ4YmNiMGMwZDhiYjNhZjUzZjEzODRiODNmMzUyMzBkZDcxYWRmZjAyNWJiMjg1NzQifQ"
         },
         {
@@ -187,7 +183,7 @@
       "statement": "The supported extension boundary keeps metrics, condition path rules, and UI-free authoring helpers in the test_flow library, with the widget driving those helpers rather than duplicating document or validation logic.",
       "evidence": [
         {
-          "resource": "repo://test_flow/AGENTS.md#L82-L88",
+          "resource": "repo://test_flow/AGENTS.md#L118-L124",
           "version": "repo-lines-v1:sha256:42913feb3e37a70ab9c8995b0b18230c4c9710e5912d5f967753c81252fbbee8:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTI1MjZhNzNhZjNmNjI5MzgwODQxYjQ1M2JmOTk4MDRiZTU1NjRhMDMzZDBmNTlhODljNTRkNDQzNmRhMGNkNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2ZjMDdmMzhmNTk3NDBiZTc4NTYyMjExMDkzYzg1NjdmNTNjMmIyMGYxNGNhZDRjMzQ3NTgxZjc1ZTc3Zjk5ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjZlM2M4NDJmMTFiNGZkNDQ5MzdjNmMyZjUzZDlhNGFmZDkxMThlM2M3ZWM1ZmRiMGEyOWZmMTdlNWUxNjJjNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzM4Y2MxNGM0MjRhOTg2MDU5N2U4MjU0YzlkNTM5YWI1ZmVkMmRlMWRlNjM0ZjI1ZWE1NDJhN2VmZWMwMDJiNSJ9"
         },
         {
@@ -201,36 +197,36 @@
       "statement": "RunFlowWithinBoundary snapshots every non-null live engine with serialize() before running, and a snapshot exception returns SnapshotFailed without calling RunFlow.",
       "evidence": [
         {
-          "resource": "repo://test_flow/src/flow_boundary.cpp#L79-L87",
+          "resource": "repo://test_flow/src/flow_boundary.cpp#L80-L88",
           "version": "repo-lines-v1:sha256:c87251f7f392fc62951da1a62deb78507c2dfd1ba02ad4e2a2e60a2a2f015b25:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmE0MjcwZTFmZjc3ZjJkYjFiZWMyMDdlY2M4YzE3ZWZiMTA3ZGIzMzkyN2I2MGEyMThlM2E1NzU1MGYxZjZmNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjdiNzE5MTMyZDRiMjkzYTQ5YzEwNWE3OWMyNjI3MjE2MGU2NGVjZDQ4Mzg5YTVmZmQxOTJhMzkzNTFlOGQ5NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2E1NzdjYmM2YThkNjczMTZmZWY5YTBkN2Y1NWQzMzE3OWI4ZjY4ODlkNDFhZGU3OTliYWM4YWM3ODQ2OWVkNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjUxYzAyMmM0YzBiN2U4OWY5Y2FkOWU2ZGE0YzE2Mjc2MTRkMzQyYWU3MTVmOTkwOWZjMDQxMjFlNzgyMzMzOCJ9"
         }
       ]
     },
     {
       "id": "claim_568f54539310451090150068263a2b2f",
-      "statement": "RunFlowWithinBoundary calls RunFlow once and records an exception from it as ExecutionFailed, then restores every snapshot once by component ID, letting later restores run after a failure, always rewires inputs, and returns RestoreFailed with the run's result discarded when any restore failed.",
+      "statement": "RunFlowWithinBoundary converts execution exceptions to ExecutionFailed, restores snapshots independently by ID and rewires; RestoreFailed outranks the run outcome and discards rows.",
       "evidence": [
         {
-          "resource": "repo://test_flow/src/flow_boundary.cpp#L88-L120",
-          "version": "repo-lines-v1:sha256:14e83a4ca3cb9441dca3129c06740a27139403ad44ee08a31d7bb79ae273f431:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZTA0YzlkNWJlMjIxNzQ1YTdjYmZhMGIyYmZjZGMxYWMwYThjYzBlNGU4NDI3ZDM3ZWFkYzA0ZTRkMTkyYTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmZTg4YTNlNGVhOGY3ZTIxMDFiMzljNDBkN2M1ZGIxYzZkNTA1NzlmMDJhZTE4OWUyY2M3NGRkYjhmZjQzMjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRjMGZmNDAzYmI3OGJkYmU4NmQ0OTZiOTJiODQxZDA1MjhjNDUyODFlMTgxM2IzNzc1MjIzNTAyMGNkMDdlZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYzMzhmZDI4MWYxMDY0NzIxODQzZDM0ZjA3OGNjYzJjNGNjNjk4M2U1YzgyYmQ4MmJlZjk5MjYxZWQwNmNmMjAifQ"
+          "resource": "repo://test_flow/AGENTS.md#L108-L111",
+          "version": "repo-lines-v1:sha256:ac7b46ab9b497da9e75ce758a961e9013d86bfef0a92b2e2e4339b50b95df3eb:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmFjZWQxN2RiZDY4MjYyZmM1Njk4Y2YzZjE2NjdhMWU5ZjU2NzYxN2ZiNjk5MzVkYzhhMzI3NWExYmIwYjQ4ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjVlZWEyYjA4ZWU3ZDI2NjBkYzQ5MmUyMzU1OWU2NWQ3NmU5NzU2YjJiNTNiNjg0NDFiN2VjNmJhN2JhMWU3YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjlkYmM2ZjY4NDg1MDcxYmY0NTJkNDViN2ZjOGNiNDRiMzNlZTQ4YTNlNmEzYjIzOGYyYzQ3ZDQyMjQ2MTUyMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWVjMGU1NmIzZjgzOTg2Zjg5NTRlODlmOTE4MjVkN2NlODJjNTdjN2E3ZWNiOWVmMTkwZmM1NDNjMTQyNTBmZCJ9"
+        },
+        {
+          "resource": "repo://test_flow/src/flow_boundary.cpp",
+          "version": "repo-file-v1:sha256:92c6c87e8da8f4d83dd07c31451d9e38b890a430559f93844117853bc08e6c68"
         }
       ]
     },
     {
       "id": "claim_e00b45f879e84b11b36183ac2332828e",
-      "statement": "RunFlow restores baselines only when a deserialization fails inside its row loop; after a successful sweep it returns without restoring, so the live engines keep the last row's swept values until the boundary restores them.",
+      "statement": "A successful RunFlow sweep leaves the last swept state until the one-shot boundary restores snapshots; deserialization failure attempts rollback.",
       "evidence": [
         {
-          "resource": "repo://test_flow/src/flow_runner.cpp#L333-L351",
-          "version": "repo-lines-v1:sha256:acb8a730da5702a87365b127c0be2e78163dab9cf565a7afb5570d586b490cb8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNkOWNjZmUwZThlZmI2NWJhMmI3ZmQ3NmIwOTVmYmRhYzI0ZGRlMGU3OTlmZjFjMzU0OWI1MzU1NzMzNjY5NTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkOWUxMjU0NjQyNTU3NmQzZGVhZThjOWI5ZGJmMTI4ZDVkNmRkYWY1ZDdmZTg1NzkzNDkyN2RlZmZhM2I5ZGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiYTI5N2RlNDlmMmM0MjMzOGEzMGViNTBmYTg1MTk0OGNhMzYwZWM3Y2UzYjAwZDMyMWE3ZjcwZGM2NWVkNTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU0NmNkNzBjNTYwNjIwNWExOTNjODA0MTI1NzhlMWIyNmYxNDhkNzE0MzJlNTNlMjNkZTE1YmEwNTRmMjc5Y2IifQ"
+          "resource": "repo://test_flow/AGENTS.md#L108-L110",
+          "version": "repo-lines-v1:sha256:d07663ad079313a953103cdeb0726d7891a455d0809e4e511425b0af3e2010ea:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmFjZWQxN2RiZDY4MjYyZmM1Njk4Y2YzZjE2NjdhMWU5ZjU2NzYxN2ZiNjk5MzVkYzhhMzI3NWExYmIwYjQ4ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjQ2N2Q5MWZmNTQ4ODBmMTIyNWRjZjBhYmEzMDY5MmE2ZjY2MDY1Yjg5MjczOThiMGUwYzdlOWIxMDQ1ZDlmZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjlkYmM2ZjY4NDg1MDcxYmY0NTJkNDViN2ZjOGNiNDRiMzNlZTQ4YTNlNmEzYjIzOGYyYzQ3ZDQyMjQ2MTUyMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2YyMzI0YjMxMTkwODBlMmUxOTYwNmNiMGEwMTFkYzhhMDMzNzlkZDFjZDNiMjk1NDA1OWI4NTNhYmQyN2YyMCJ9"
         },
         {
-          "resource": "repo://test_flow/src/flow_runner.cpp#L380-L398",
-          "version": "repo-lines-v1:sha256:a83a554dd5f3f957524a340139426e517f60984faf999a9fabc19c6b5966fad8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzY2VjMzk0OTEzYjMxM2Q3MGM1YjMwNGY4ZjU1OTRjOWUwNDUyMjE5ZDc2ZjRiMzJlMzI0ZDA2MjQ1YTExMGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MjJjNDJjZDE5YzZkMDNkODA4YzQ1MjcyMDU1MjgyNWI3ZWExYzViNDkxYjIxODUxMWNhYzc0MTVjZjlkOWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM1ODVhNTU1YzM0ZjY5MGZjOWIyYjI4Njc3MTdiNzM0OGMxN2QyYTc1Njc0MWJmMDI0YWU0OTE4ZTAxNTcxYzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNiMzYxOGQ5ZTkwZDg5OGVhZWQwNzQxZjcyN2Q4YTBhYWZhMDg0NGI3M2I5MTBiNjlmMGJmNWYyMWYzYzhiN2QifQ"
-        },
-        {
-          "resource": "repo://test_flow/src/flow_runner.cpp#L487-L493",
-          "version": "repo-lines-v1:sha256:b1f4f23003dad2815d7ab7281ea952a7441c3ae5ff82d7369b9ac073bfbc98e0:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzEyMDBkYjU5MzE0NTdkYmEyNzFjYTQ3Mzk3YmYwOTUzYjNkNjIzNmViZmM4MzQ4ZmJkZjJjOWUwNjQ0MmM0MSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGI2NWEzNzZiYzdjOGE0NTQwYTA1N2NiNjExMmRkYjdhM2RkN2U0NGNkNjdkNDM2NzliZDMyYzc0YzMwOTBhYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+          "resource": "repo://test_flow/src/flow_runner.cpp",
+          "version": "repo-file-v1:sha256:1e11b2dae6445773a81057b53d9356f8ab7a4a1df260d24b8bd587a3430ec777"
         }
       ]
     },
@@ -239,8 +235,8 @@
       "statement": "test_flow_run checks the required epoch before it parses any condition or measurement, and a mismatch returns the stale-epoch error without running the flow.",
       "evidence": [
         {
-          "resource": "repo://agent/api/src/tool_test_flow.cpp#L186-L196",
-          "version": "repo-lines-v1:sha256:70c1810777317bbc3c18c682ee6d3758b665e6004d026437fb735811fef10f32:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU4NWU4ODliMzFjYjg1NTkyOTkyYTc3ODkxYWYxY2YxNjcxMGIwNDRhZjE0ZGMxMzhkNWM0NDY0YzlkYTdhYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjODMwZjJjZmM0NjdmZjNkMzIxNDBhMGZmNmI3YjhlOTFkNDA3MDA4YmI3ZDM0ZjEyZGRiZWI1YWYyNzZmZTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI3ZTQxODQzY2FhYTMzN2FjYWJmOTgxMDA3NDhlYjBmYTk3YWI1ZTg1OGU1YTYzNWVkZTJmNjdkMTUwOGM4YTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZjYWNjZjBlN2E1OGQzZGQ5MTlmMzdlNjFjNDdjMmE1ZDYyZGMxNTA4M2YwNWEwMmRiNWE0MmMzMmU5NjFkNmMifQ"
+          "resource": "repo://agent/api/src/tool_test_flow.cpp#L342-L352",
+          "version": "repo-lines-v1:sha256:f11c9e8cf3573a4236bbb88512864dc0ef2ecabaf72a3b966a7ca302403007db:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU4NWU4ODliMzFjYjg1NTkyOTkyYTc3ODkxYWYxY2YxNjcxMGIwNDRhZjE0ZGMxMzhkNWM0NDY0YzlkYTdhYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjODMwZjJjZmM0NjdmZjNkMzIxNDBhMGZmNmI3YjhlOTFkNDA3MDA4YmI3ZDM0ZjEyZGRiZWI1YWYyNzZmZTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI3ZTQxODQzY2FhYTMzN2FjYWJmOTgxMDA3NDhlYjBmYTk3YWI1ZTg1OGU1YTYzNWVkZTJmNjdkMTUwOGM4YTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZjYWNjZjBlN2E1OGQzZGQ5MTlmMzdlNjFjNDdjMmE1ZDYyZGMxNTA4M2YwNWEwMmRiNWE0MmMzMmU5NjFkNmMifQ"
         }
       ]
     },
@@ -254,89 +250,81 @@
         },
         {
           "resource": "repo://agent/api/src/tool_test_flow.cpp",
-          "version": "repo-file-v1:sha256:cf7dd63c03fe845fb1cad181166863b4b5c544650590125ff19cedfda78821a8"
+          "version": "repo-file-v1:sha256:481e9c0ed3146216ca9b47d2ecb50f0e05aad1310f8ea9a422c1069695ecae7d"
         }
       ]
     },
     {
       "id": "claim_1e92f92624e24c2496e598737363b6e0",
-      "statement": "test_flow_run accepts at most four conditions and one to eight measurements, rejects unknown fields and non-finite values with INVALID_ARGUMENT, and rejects duplicate condition paths and duplicate measurement readings at the later entry.",
+      "statement": "The agent validates condition and measurement shape, finite values, duplicate targets, checks and optional bandwidths before running.",
       "evidence": [
         {
-          "resource": "repo://agent/api/src/tool_test_flow.cpp#L199-L230",
-          "version": "repo-lines-v1:sha256:8bf457059b4f155c7168f755d4ba006eaa40a59cc509565f47f1a88cc7f0335a:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFlM2UxMjJhNjE2ZjdhMDk0YmM2ZGMyNjIwNzkzMThjNWM4YTNlOTlkNTI3YWEzN2FmZGRkN2ViMWVkODZlYTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmNzZlODYwYWJlYzE3OTdhY2FiMmZiZTI5ZDEzMjk3NDE2M2I0ZTY3OTE4ODA5YjM2YTY0NmE1ZGMzNjNkNGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE0ZmIyZDMwNjI2ZWNlZDc2MjE5ZDEyOWU0Njc3NzVmMTNlYTRiZjg4Njc4OTk3Mzk0ODJkYjM0Nzk5ZTczY2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZlMzQ1NTI3ZjU4ZmU1N2ZhMzYxZWRjMDBlNjlmMzY2Yjk4YzBmOTQzNmUwYzUzYWU4OGUwZjUxNmY5ZDAyN2UifQ"
+          "resource": "repo://agent/AGENTS.md#L46-L46",
+          "version": "repo-lines-v1:sha256:3f3babb8d3501a08da655081990544117e3ec9608b9e785c3a53007b8f86c7bb:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2YzYmFiYjhkMzUwMWEwOGRhNjU1MDgxOTkwNTQ0MTE3ZTNlYzk2MDhiOWU3ODVjM2E1MzAwN2I4Zjg2YzdiYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2YzYmFiYjhkMzUwMWEwOGRhNjU1MDgxOTkwNTQ0MTE3ZTNlYzk2MDhiOWU3ODVjM2E1MzAwN2I4Zjg2YzdiYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGE2NTkyMmI5YjJmYzk4ZWMyMTFkN2Y4OGNhNDEyYzdjOGY0ODk4NjVjYjg4MDljNzRjYmI2YmIwMzBjNzA3YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGVlNThlNGQyNjczM2FjM2NlYmRmNTQzNzA1MmIzNTYwMGRjY2NkZjFlNDVhNTMxNjY2ZGIzMTczZTcxZDFiZSJ9"
         },
         {
-          "resource": "repo://agent/api/src/tool_test_flow.cpp#L24-L25",
-          "version": "repo-lines-v1:sha256:498e1ca4b68ba0165d877ca9e2aa59eea9e88d56e371722488cd4a455f026163:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmNjOTEzOWI1MDYwNTNhMGI3NjI1Y2UyYWNkNzg1MmE1ZDMyNjNiZDg4M2M1Nzk2YzBlODdkYTYxYjE5Njc0NSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDQ2NzViNzJmYTVjMzQ0YjIxMWJhOWI5ZmQyZjFkNjBiOWExYzc2NTM2NjFjYTIzMzllM2QyZTQ3NjdjMjhmNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzFkNmU2Zjg4Y2M5MjVmMGE3ODM4ZTU4NmE4ZWRjYTQxNDQzMDNkMjdlMWMyMTZmNDAxM2U4MThiZTA2NWQzNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTkwOWIzNGQ2MmViMTc3NTQ3MTdhMTJkYjY2NjZmNGQ3Y2IzYmY0NWZmYWE3MjVmOTUyNDkwYjlmOTVhYTJlMSJ9"
-        },
-        {
-          "resource": "repo://agent/api/src/tool_test_flow.cpp#L37-L47",
-          "version": "repo-lines-v1:sha256:7703ad1a16eacdbbfb0491086c4a63cc21e33d9bda93b6af5a4f00c4d1a66f83:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhNTZkMDY3NDFmZDc0NzZlOWExOTNkNDM2NDMxMGFlMTBiNTc3MmY4YzcxZjgzMzZiODc2YzNhMzI0NDJjNjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNiZDZkMzljZDI1NThlZDA2Y2IwMmQ2ZjZkY2Y5ZmNlZWI3MmVjY2JlMDk3ZDAyYzkyN2Q4MDAzZTFlOTlkZTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVmNmVhMGQ3NDgzNmRlYmQ4MTZiMmY2ZDA5ZWJjNWM1M2FhNDM2NjNkZjQ0OTA3NDdkMjcyZjMzNWRlZDUzMTMifQ"
-        },
-        {
-          "resource": "repo://agent/api/src/tool_test_flow.cpp#L85-L92",
-          "version": "repo-lines-v1:sha256:1a571962e3c1b088b840efa805f1f5904af9f2194564e675decde2581c0de7a7:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGRiMjdkYjhjMzYzNTc2YjgxNWUxM2FkYWU0NTY5MmQwOTQ0YzAyYWJjZWUyYmI2OTdiYjk1YTk2YmEwMWIyZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjFlMWIwOWIxNGU3ZDFkMjM0ZTZlYTYxOWIyNzMzZTljMTc3YjI1Y2M4ZmVlZWExMzQyNWI0NjQ2ZDE0NmE0MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjQ1OTc2M2U4M2JkNTQ3N2RkZTI5NTY4YTQ4YmNmYzkwZWFlNzU5NTAwMTYzYmI1NWIwZWYwMGE4YmM2NGJlOCJ9"
+          "resource": "repo://agent/api/src/tool_test_flow.cpp",
+          "version": "repo-file-v1:sha256:481e9c0ed3146216ca9b47d2ecb50f0e05aad1310f8ea9a422c1069695ecae7d"
         }
       ]
     },
     {
       "id": "claim_300b952ceba3420c8affc43cc7d489e2",
-      "statement": "test_flow_run refuses a sweep whose saturating row product exceeds 1000 rows before any snapshot is taken, and the error details carry the requested count and the limit.",
+      "statement": "The agent refuses row counts above 1000, counting the corner product times Monte Carlo samples, with requested and limit details.",
       "evidence": [
         {
-          "resource": "repo://agent/api/src/tool_test_flow.cpp#L122-L134",
-          "version": "repo-lines-v1:sha256:b7727c1df48cfd7be244fc8c7872ad82b81faeb3059bb47a0cb50f02fdfacf6e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUyZDYxNDRkZTE1OGU4MGE0NzA1ZWE0OThiMzZjNDYwYTQ0OTg2NGZiNDlhYTIzYjAyNDdiNzAyZDUxOTcwODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAxYTQyYjkxMTE2OTg1MDhlODY0ZTNmN2NlNzQ5NTFjNmE0MDU1NDQ2Mzg4Y2RmOGE4MDA3Y2Q4OGRhMjYzZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlkYjFlMGFhZTI5YmVlYThiYzY5MGZjM2ZiZjVjMzIyOTQ1MTVmMWY2N2QxODNiODU4OWQ0ZWQwYjNjOWQ2Y2EifQ"
+          "resource": "repo://agent/AGENTS.md#L46-L46",
+          "version": "repo-lines-v1:sha256:3f3babb8d3501a08da655081990544117e3ec9608b9e785c3a53007b8f86c7bb:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2YzYmFiYjhkMzUwMWEwOGRhNjU1MDgxOTkwNTQ0MTE3ZTNlYzk2MDhiOWU3ODVjM2E1MzAwN2I4Zjg2YzdiYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2YzYmFiYjhkMzUwMWEwOGRhNjU1MDgxOTkwNTQ0MTE3ZTNlYzk2MDhiOWU3ODVjM2E1MzAwN2I4Zjg2YzdiYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGE2NTkyMmI5YjJmYzk4ZWMyMTFkN2Y4OGNhNDEyYzdjOGY0ODk4NjVjYjg4MDljNzRjYmI2YmIwMzBjNzA3YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGVlNThlNGQyNjczM2FjM2NlYmRmNTQzNzA1MmIzNTYwMGRjY2NkZjFlNDVhNTMxNjY2ZGIzMTczZTcxZDFiZSJ9"
         },
         {
-          "resource": "repo://agent/api/src/tool_test_flow.cpp#L26-L27",
-          "version": "repo-lines-v1:sha256:a5f4b893f9dfbcff5da75f19999e490367cd73f588c0644e3ca911805753ec6b:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmFlYTIxYmRlOGU5Y2JlOWZlYmFhZDAxNjc1NThhMzkwMjZjMDU5ZmQ4ZWZjNmU1OTVlMjc3MzY5MDAwNTkwZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODIxYTliZjJjZWY4ODEwNTM2MDQ1MzczNjQyYjAzMDgxMWZjNTg3YmVhNTQ2NzNkZjFjNDkxODQxMWZiNTcxZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmU2MjEzN2MzOTYxNmM1MmYxMDRlZjE2M2RmNmE3MGI4NTA4ZmEyNDIyYTA5N2MzMjkxZmE1NTllNzFhOTRlMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOWYxMWMxYjM3MTlmYWViMzJjMzI1NmVkYjIwNzQ0ZGExN2QyZjU2ZDRiMmRiNjE5ZjFhNWQxOWViNTIyMWRlNiJ9"
+          "resource": "repo://agent/api/src/tool_test_flow.cpp",
+          "version": "repo-file-v1:sha256:481e9c0ed3146216ca9b47d2ecb50f0e05aad1310f8ea9a422c1069695ecae7d"
         },
         {
-          "resource": "repo://agent/api/src/tool_test_flow.cpp#L232-L239",
-          "version": "repo-lines-v1:sha256:4d4ca7bab4e2b9576a28aa365b48b5135996e9db49ddf197a4f329ed8b9efdac:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzU1OWQwNjBlZjFjZWYyYTI4NjZlNmYwNjQyYjhlMzIyY2NkODUxMWU1Y2UzM2RkYjBiODgyYjA2YTUzODg0YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDg5M2Y0MGUzNzgxZWI4OTZjODJkMDQ2YTA4MDY3YTExZTM1Y2RmMmYxZGZhZjI2ZmVhOTBiOGRiNjY3NjQxMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2IxZjBjYTNjNDcyOTQ5ZGE4YmIxMjk0ZDhmZTAyMTU5ZjZkNjhkZTU0M2Q5OWE5ZjA2NDMyZWJhMDJlMTliZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmM4Y2UwZjM2YmUwMDM3MmUyYWMzNGFlMTZlZjg1OGQ2NjM4MTExZDkwNWY2N2MyOGJhMWJhNDQ5MDQ3NWUzOCJ9"
+          "resource": "repo://test_flow/AGENTS.md#L98-L99",
+          "version": "repo-lines-v1:sha256:be173f0064bc84ab25e208b2fc4d6c1658e8ea0fd355f8176354f8a8e73a49ad:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTBjNzk2MWE2YjlmYzM2YjNlMjdhNjg2NTc3OTRjNWQwOWRlODM0ZTAyMjE4M2M0YWIwY2NkOTE1MmZkMTZkNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzQyZGI2YjU3ZTczYjI2MjYyZmM0ZjBmNmFjODY4YzM5OGY3NDkzOTg3N2FlY2Q3MjA5MGM0OTA1MDU4YzE0NiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDM3MmY3Nzk3MWQ0MTgzNTkyODQ2NDMwODNjMWVlN2RjMjkxMmY3NDBlODViODBlNDc1NzlkZDUwOGI1MGI2OSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmU1MGQyMTdiY2FlMWM2MjM0ZGJkZGNjZWY3Yzk0N2JjNDY1OGY2ZjVkMzI1OGNiMmQ4Yzk1ODgzNmFlZWY3OSJ9"
         }
       ]
     },
     {
       "id": "claim_12bcd63af9094b5e944d0dfeb2fa301d",
-      "statement": "A RestoreFailed outcome from test_flow_run latches the agent flow state, marks the project modified, and returns INTERNAL, while SnapshotFailed and ExecutionFailed return INTERNAL without latching.",
+      "statement": "Agent flow restoration failure suppresses results, marks the project modified and latches the tool until project replacement.",
       "evidence": [
         {
           "resource": "repo://agent/AGENTS.md#L18-L18",
-          "version": "repo-lines-v1:sha256:db0b1b07756235987dd0d09fdb2b25c6ae7c480cb1a642cccef716f2e831eebf:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGIwYjFiMDc3NTYyMzU5ODdkZDBkMDlmZGIyYjI1YzZhZTdjNDgwY2IxYTY0MmNjY2VmNzE2ZjJlODMxZWViZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGIwYjFiMDc3NTYyMzU5ODdkZDBkMDlmZGIyYjI1YzZhZTdjNDgwY2IxYTY0MmNjY2VmNzE2ZjJlODMxZWViZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjJkZTZjOWM0MTZlZDFmZDhlOGVkOGY2NzIyN2U3ZTI2MTJmYjViNjY0MzgyOTg5MzdkYmFlMzllYmQwM2JiOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjFjNGM1YTI2MTQ3MDQyZjkyOTAwZDRhZmQ2MjI3ZDdjY2Y1YzkwOTk4Y2I1MzRhNjA1YTIxMjQyNTBiOGY0ZSJ9"
+          "version": "repo-lines-v1:sha256:db0b1b07756235987dd0d09fdb2b25c6ae7c480cb1a642cccef716f2e831eebf:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGIwYjFiMDc3NTYyMzU5ODdkZDBkMDlmZGIyYjI1YzZhZTdjNDgwY2IxYTY0MmNjY2VmNzE2ZjJlODMxZWViZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGIwYjFiMDc3NTYyMzU5ODdkZDBkMDlmZGIyYjI1YzZhZTdjNDgwY2IxYTY0MmNjY2VmNzE2ZjJlODMxZWViZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjJkZTZjOWM0MTZlZDFmZDhlOGVkOGY2NzIyN2U3ZTI2MTJmYjViNjY0MzgyOTg5MzdkYmFlMzllYmQwM2JiOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDRhNWRjOGExZjY2MmQ0ZDYwYTY4MzFmNjRmNmRjNGRkMjA2OGY4ZTZjY2JjMjIwNDQzMWZhM2UyNDg1NWEyYiJ9"
         },
         {
-          "resource": "repo://agent/api/src/tool_test_flow.cpp#L238-L266",
-          "version": "repo-lines-v1:sha256:044f60e8f7b3414218aff7424f2a15b841ae9155ef69619778adb962a87f51d1:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjZTk5ZjE1ZGZlZThhM2RjODE1MzI2YTUyOWMzZDkwZTFmZTcwMzg1ZmIxMDRiNjUwNjU1NTAwYzNmNWUxZTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjYjRhZDgyNzg3MGZhYjAwOTNkNGY3NTc4MWZkZjM3NTllYTY0NDZhZDNmNzRjMWY1OWUxNWM0MWUyYTI1ZDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ4ODYwMGJmZDkxNWNmMjg0ZDNkMzc1OTJkMmI0YzgxODJjZWRmZTcyNjY0OTkxMmYzZDNkMTRhYmE2OTU1ZmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMwYWJlNWNmN2M1YmE1MDZhN2ZjZGEyMWUzZTEzY2Q5MmFhOTU0N2ZmMjBhNTg1YjJiNTMyYWJmMGFjMmY5ZTQifQ"
+          "resource": "repo://agent/api/src/tool_test_flow.cpp",
+          "version": "repo-file-v1:sha256:481e9c0ed3146216ca9b47d2ecb50f0e05aad1310f8ea9a422c1069695ecae7d"
         }
       ]
     },
     {
       "id": "claim_afecc1b5a8cc448889bc9efe96f12170",
-      "statement": "Ordinary FlowResult errors from test_flow_run map to NOT_FOUND for missing components or ports, PARAM_REJECTED (the AgentErrorCode::ParamRejected wire code) for inapplicable paths, INVALID_ARGUMENT for metric, duplicate, shape, and type errors, and INTERNAL for cyclic graphs and deserialization failures.",
+      "statement": "Agent flow errors map missing components or ports to NOT_FOUND, rejected parameters to PARAM_REJECTED, invalid input to INVALID_ARGUMENT, and execution failures to INTERNAL.",
       "evidence": [
         {
-          "resource": "repo://agent/AGENTS.md#L44-L44",
-          "version": "repo-lines-v1:sha256:70ec36dca2668f253582e87baf032544df170886f25118a8467725c32ad6e9b3:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzBlYzM2ZGNhMjY2OGYyNTM1ODJlODdiYWYwMzI1NDRkZjE3MDg4NmYyNTExOGE4NDY3NzI1YzMyYWQ2ZTliMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzBlYzM2ZGNhMjY2OGYyNTM1ODJlODdiYWYwMzI1NDRkZjE3MDg4NmYyNTExOGE4NDY3NzI1YzMyYWQ2ZTliMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGE2NTkyMmI5YjJmYzk4ZWMyMTFkN2Y4OGNhNDEyYzdjOGY0ODk4NjVjYjg4MDljNzRjYmI2YmIwMzBjNzA3YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWMyMTNiNWJkYWNhODZiMDk4MjRlYzU0NzhhOTcyZmZhOWRkZTdhYjVlOTY3ZTA5OWRhM2YwNTg5MjY1YWQ5ZSJ9"
+          "resource": "repo://agent/AGENTS.md#L46-L46",
+          "version": "repo-lines-v1:sha256:3f3babb8d3501a08da655081990544117e3ec9608b9e785c3a53007b8f86c7bb:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2YzYmFiYjhkMzUwMWEwOGRhNjU1MDgxOTkwNTQ0MTE3ZTNlYzk2MDhiOWU3ODVjM2E1MzAwN2I4Zjg2YzdiYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2YzYmFiYjhkMzUwMWEwOGRhNjU1MDgxOTkwNTQ0MTE3ZTNlYzk2MDhiOWU3ODVjM2E1MzAwN2I4Zjg2YzdiYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGE2NTkyMmI5YjJmYzk4ZWMyMTFkN2Y4OGNhNDEyYzdjOGY0ODk4NjVjYjg4MDljNzRjYmI2YmIwMzBjNzA3YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGVlNThlNGQyNjczM2FjM2NlYmRmNTQzNzA1MmIzNTYwMGRjY2NkZjFlNDVhNTMxNjY2ZGIzMTczZTcxZDFiZSJ9"
         },
         {
-          "resource": "repo://agent/api/src/tool_test_flow.cpp#L132-L155",
-          "version": "repo-lines-v1:sha256:d55b75293eb11b6c3fd9978144553726a0fbb848ff792950da661707def9f855:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJhYzFmMmVjZDg2MWE3ODg1Zjc2N2IwMTc1ZjU0MjE3ZmQ1YzU4OTEzZDUwZDQ4ZDdkZjI4YTYyMzMyYzBiYjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkNDhhNGExYzQ1MDRjZGNjNmFmMDFkODVlYTU2M2VkYmRmYTA5ZmU0YjZlMTYxNWVjMTY1ZGQxMDdlM2EwZTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM1NWFjNTg2YTY3N2Q0OWM4OTljY2ZmODdiMTlhZjc2MjdhMTVhMzBlNTBiYTlhMGQyMjZjODRiM2QyZTljMmMifQ"
+          "resource": "repo://agent/api/src/tool_test_flow.cpp",
+          "version": "repo-file-v1:sha256:481e9c0ed3146216ca9b47d2ecb50f0e05aad1310f8ea9a422c1069695ecae7d"
         }
       ]
     },
     {
       "id": "claim_72fb8cd0a0d74402a40eca1490ed3c90",
-      "statement": "A successful test_flow_run reply echoes the checked epoch with row_count and per-row condition values and metric samples, encodes a non-finite metric value as null, and marks a sample invalid only when the metric is NaN.",
+      "statement": "Successful agent flow results carry epoch, row count and per-row condition and metric values; non-finite numeric values encode as null.",
       "evidence": [
         {
-          "resource": "repo://agent/api/src/tool_test_flow.cpp#L158-L176",
-          "version": "repo-lines-v1:sha256:a54b74cd4665dc5e36d6f6c73ed2d0f47d465dbfd39641cca9ac2a4acfd66534:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3MWQxMDc5YWJjZTVmZTBkMjg0ZWYzYmE4ZmVlMDJjNGY0OTNmMTVlYzJmNzk4YTRkMzI3MzYzYzE1MmZhZjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU1MWM5ZGZhNmVhMGM3N2E1YTdiNzVmYzA0ODU5OWZkNTZhZGJjMGU4YjM4ZDZiOTU0ZDU4YmFjYWZjY2I3NTEifQ"
+          "resource": "repo://agent/api/src/tool_test_flow.cpp",
+          "version": "repo-file-v1:sha256:481e9c0ed3146216ca9b47d2ecb50f0e05aad1310f8ea9a422c1069695ecae7d"
         },
         {
-          "resource": "repo://test_flow/src/flow_runner.cpp#L461-L468",
-          "version": "repo-lines-v1:sha256:a33c675e4382e1b4e666cb606e45bc817aba8a8ed36a0292fd8a5172c344c5f0:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzJhYWVhYWIyZTI1ODMyNWIyZGMxNTFmOWNiN2Q3MThkNmRiMWJkYTE0ZjU5ZDNmMmYxOTg3YmVmMGQxNDU3MSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmM5ZWYwNmVhNWY3YTdkYjZjMjUxMzQxZmUxNGE0ZmQ0ZGMwMDIxYzBkYjYwZWUzMzY4ZTI5ZWRlYWY2YjkzYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZGUyMDY1M2YzM2ViMmZlZjhhMzFjYjFmM2ZjNTY0MDBlNjEyZWUwN2FmM2QzYjUwZmVkZTI3YjBmMGU0NzM1ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2JhMWVlM2M0ZmY5OThiNjJmNDFjZDk4MDg3MDI5NTUxZTY0N2YwY2NhMDQ5ZTA5MzY5YTU2MWY3MmJjNmQ5MiJ9"
+          "resource": "repo://test_flow/AGENTS.md#L78-L84",
+          "version": "repo-lines-v1:sha256:bcd6a9a73f445cbd49199e77de4d0169734607e845e40e5bf9de5088eca2929e:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZWE4MjY5MjJhNjVhMmE3YTZlMjY5NWU0NWQ4MWQ1ZDc2M2FhMzg3M2IzODE2NWZlZGNkYWRiZTViMDkxMjA4ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTIzNGU4ZGE4NzE4MThlNmZjNmZlOGMxOWZhMTYwM2U2NTJkMWY5YTQ3NWIyNTQ5Y2M2OWU4OWJhZWJhYzVlZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjllODQ1ODkwNmJhODM5MjhlNjZiYjI5ZTU3YTNjNTE2ZWRmNTk5OTliZjE2YWQ1YWI2MGIxMGRhZjEyMDJhZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGYyMzhmNjEyNzI3ZmQ1NTdlNThhY2Q3NjkyYzVmMzFjYTZkZjEyYWViY2VhMzMwZjc4NWIxNmY5MGRkNjVkOCJ9"
         }
       ]
     },
@@ -345,36 +333,28 @@
       "statement": "The panel refuses a snapshot failure without latching, and only a RestoreFailed outcome latches it, which stores the restore notice in the status.",
       "evidence": [
         {
-          "resource": "repo://app/src/test_flow_widget.cpp#L200-L218",
+          "resource": "repo://app/src/test_flow_widget.cpp#L297-L315",
           "version": "repo-lines-v1:sha256:424cf5d0fc3232a18d783e48b0d422d4081c15130fac6735fc187405d384a3d4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ2ZTZjYWFkZGIyODYzMjA3MDRkOTRhM2NhYjZhMWE4MzljMTE3NzJhMzdjZmIxMTkwZjk4MGJlYmMzMjgwNzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg2ODliMWFkMjExMzU3MzRjNzIwNGFiYTUwYWRhMTg4ZmZmMWExZWRlOGMwNDk5MmY0Y2NkNWVjOTc5YmI1MzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjExMTkxZDgzYzc3NTEzOWM1OTQ2MzQ3NzY4ODU5MTZkNzFjNjE2ODJlOWNhZmNlYTBhNjRhZDBjYjA1NTczOTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMwYWRiZTMzMTY3YWY1MDA3Mzc0ZDFlYjY5OWM5ZTY5NzMyNzhhZjBhZTE2MmUyMjVlMDcwMDhkMmRmNjA5ZmMifQ"
         }
       ]
     },
     {
       "id": "claim_385dd8b5f56e4b3ab81b5801079ac8ef",
-      "statement": "The panel calls RunFlowWithinBoundary directly, and the agent tool calls it through the default value of its run-boundary seam, so both paths share snapshot, restore, rewire, and outcome classification; AgentServer calls advance the sweep through FlowRunSession in bounded pump slices that restore and rewire before each yield.",
+      "statement": "The panel and direct agent API use the one-shot snapshot/restore boundary; AgentServer uses FlowRunSession and restores and rewires before each yield.",
       "evidence": [
         {
           "resource": "repo://agent/AGENTS.md#L18-L18",
-          "version": "repo-lines-v1:sha256:db0b1b07756235987dd0d09fdb2b25c6ae7c480cb1a642cccef716f2e831eebf:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGIwYjFiMDc3NTYyMzU5ODdkZDBkMDlmZGIyYjI1YzZhZTdjNDgwY2IxYTY0MmNjY2VmNzE2ZjJlODMxZWViZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGIwYjFiMDc3NTYyMzU5ODdkZDBkMDlmZGIyYjI1YzZhZTdjNDgwY2IxYTY0MmNjY2VmNzE2ZjJlODMxZWViZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjJkZTZjOWM0MTZlZDFmZDhlOGVkOGY2NzIyN2U3ZTI2MTJmYjViNjY0MzgyOTg5MzdkYmFlMzllYmQwM2JiOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjFjNGM1YTI2MTQ3MDQyZjkyOTAwZDRhZmQ2MjI3ZDdjY2Y1YzkwOTk4Y2I1MzRhNjA1YTIxMjQyNTBiOGY0ZSJ9"
+          "version": "repo-lines-v1:sha256:db0b1b07756235987dd0d09fdb2b25c6ae7c480cb1a642cccef716f2e831eebf:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGIwYjFiMDc3NTYyMzU5ODdkZDBkMDlmZGIyYjI1YzZhZTdjNDgwY2IxYTY0MmNjY2VmNzE2ZjJlODMxZWViZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGIwYjFiMDc3NTYyMzU5ODdkZDBkMDlmZGIyYjI1YzZhZTdjNDgwY2IxYTY0MmNjY2VmNzE2ZjJlODMxZWViZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjJkZTZjOWM0MTZlZDFmZDhlOGVkOGY2NzIyN2U3ZTI2MTJmYjViNjY0MzgyOTg5MzdkYmFlMzllYmQwM2JiOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDRhNWRjOGExZjY2MmQ0ZDYwYTY4MzFmNjRmNmRjNGRkMjA2OGY4ZTZjY2JjMjIwNDQzMWZhM2UyNDg1NWEyYiJ9"
         },
         {
-          "resource": "repo://app/src/test_flow_widget.cpp#L194-L200",
-          "version": "repo-lines-v1:sha256:9a017ef6aefbf75f021e97f50a00348df0c94d0eb6b54289733b514d43c31840:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDZlNmNhYWRkYjI4NjMyMDcwNGQ5NGEzY2FiNmExYTgzOWMxMTc3MmEzN2NmYjExOTBmOTgwYmViYzMyODA3NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTQ2N2IwYmI1N2FmNGZiYzkzOTUxOTQ3ZTg1ZWVjMGJhZTdiZTgxMmZiOTlmZjU2NWIxYmY5NTU2ODM4MjZlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTU2YTZlYjlhMWU5YmEwZmQ5ZGUwM2YwMGUxZGY4MmJlZGRmODE2ZTBhZDY5ZjAxOGQ5NGI3ODBhZWNlNTM4NiJ9"
-        },
-        {
-          "resource": "repo://test_flow/src/flow_boundary.cpp#L286-L305",
-          "version": "repo-lines-v1:sha256:ccd9c19ba995609175526717a8acd4ef4eb653e0d4eeb93ef7f184714cb5d811:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZTA0YzlkNWJlMjIxNzQ1YTdjYmZhMGIyYmZjZGMxYWMwYThjYzBlNGU4NDI3ZDM3ZWFkYzA0ZTRkMTkyYTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZjMzQ4OWE4MmVlYjgwMDkxYzdjOTUwNjBhYjI2ZDg2NWE5ZDZjYWMyMWZjYWExYmU3MmVlZmMxZjBmM2M1NjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMwZjM5MTNlNzM2OGY2NDI0NjY5Njg1MTVlMzNiZTBiMmVjZDUwZDU1MjQwMGY3NDMxNmViODlhN2Y2NmNhOWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE0YmJjZmZiODEyYmYxODUyNGUyMGRiNDZhMGI0MTY4ZmM1MWVhZjhlMTA0NWM4MWJmZDFlYzIxNjZjNjUzN2IifQ"
-        },
-        {
-          "resource": "repo://test_flow/src/flow_boundary.cpp#L79-L120",
-          "version": "repo-lines-v1:sha256:e8b0a50ce5127bea815f6712cfc8678f7c13ccd666de07047993baab1ebd9ff8:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhNDI3MGUxZmY3N2YyZGIxYmVjMjA3ZWNjOGMxN2VmYjEwN2RiMzM5MjdiNjBhMjE4ZTNhNTc1NTBmMWY2ZjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmZTg4YTNlNGVhOGY3ZTIxMDFiMzljNDBkN2M1ZGIxYzZkNTA1NzlmMDJhZTE4OWUyY2M3NGRkYjhmZjQzMjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNhNTc3Y2JjNmE4ZDY3MzE2ZmVmOWEwZDdmNTVkMzMxNzliOGY2ODg5ZDQxYWRlNzk5YmFjOGFjNzg0NjllZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYzMzhmZDI4MWYxMDY0NzIxODQzZDM0ZjA3OGNjYzJjNGNjNjk4M2U1YzgyYmQ4MmJlZjk5MjYxZWQwNmNmMjAifQ"
+          "resource": "repo://test_flow/include/flow_boundary.h#L15-L42",
+          "version": "repo-lines-v1:sha256:a3418e94eda7ca3edc797725d5c052ea1c5a379f4a9d4d483a365ec1e402a6aa:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3M2ExZmIzNTMzODY2NGFlOWExYjVmYTIxZjY4YmZlMDZjM2M3NGVhYWRmMzdhYjVmNmMzOWZmNzNhOGRlMDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczODRlOGE1YzNiOGEwOTVmYjQ4ZDQ2MGI2ZWVhZDc4YjhjODA1OTIzM2EyOTQ5ODFjZDIzNTNlZDRmNmNiOTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY0ZWJlYThiOGJiOGMxOGZlZjVjNWIyMDVhZGVmZmYxOTY3ZmQzZDJlYWNjYWZiOWIxYzFkMDQ0NWE4M2U0MWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA0NTFiYTNmOTk4Mzk3NmM2ZWE3ZjY5NDkxM2EzMTc0ODdkZTg0MzYzNWNiOTQ2ODQxMjZjZTYxOWNiNjA1ZDQifQ"
         }
       ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.2",
-    "at": "2026-12-01T04:18:05.717Z"
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T05:53:10.705Z"
   }
 }
