@@ -311,3 +311,123 @@ TEST_CASE("A saved emphasis that is not Bold or Medium falls back to Bold, with 
 }
 
 #endif // _WIN32
+// A size request on Default must stay on Default: the saved and applied family stay empty, no
+// note is needed, and the atlas rebuilds through the built-in AddFontDefault* path rather than
+// swapping to another family (TRS-112).
+TEST_CASE("Resizing Default keeps Default and rebuilds the built-in font", "[ui_font][size]") {
+    ImGuiScope imgui;
+    SessionState state(freshDir("default_resize") / "app.ini");
+    UiFontController fonts(state);
+    startUp(fonts);
+    REQUIRE(fonts.appliedFamily().empty());
+    REQUIRE(fonts.savedFamily().empty());
+    const float builtin = fonts.builtinSize();
+    REQUIRE(builtin > 0.0f);
+    const int before = fonts.rebuildCount();
+
+    // The slider is held while the size changes across frames: still no rebuild, still Default.
+    for (int px = ui_font::kMinSizePx; px <= ui_font::kMaxSizePx; ++px) {
+        fonts.setSize(px, true);
+        frame(fonts);
+        INFO("held at " << px << " px");
+        REQUIRE(fonts.appliedFamily().empty());
+        REQUIRE(fonts.savedFamily().empty());
+        REQUIRE(fonts.note().empty());
+    }
+    REQUIRE(fonts.rebuildCount() == before);
+
+    // Release applies the size at once, off the built-in size, on Default.
+    fonts.setSize(18, false);
+    frame(fonts);
+    REQUIRE(fonts.rebuildCount() == before + 1);
+    REQUIRE(fonts.appliedSize() == Catch::Approx(18.0f));
+    REQUIRE(fonts.appliedFamily().empty());
+    REQUIRE(fonts.savedFamily().empty());
+    REQUIRE(fonts.note().empty());
+    REQUIRE(fonts.appliedFaces().empty());
+
+    // The rebuild took the built-in path: one built-in face, no system family, drawn as the
+    // default font for body and emphasis alike.
+    REQUIRE(ImGui::GetIO().Fonts->Fonts.Size == 1);
+    REQUIRE(fonts.regularFont() == ImGui::GetIO().FontDefault);
+    REQUIRE(fonts.regularFont() == fonts.emphasisFont());
+    const std::string name = fonts.regularFont()->GetDebugName();
+    INFO("atlas font " << name);
+    REQUIRE((name == "ProggyClean.ttf" || name == "ProggyForever.ttf"));
+
+    // The built-in size itself keeps the same contract.
+    fonts.setSize(static_cast<int>(builtin + 0.5f), false);
+    frame(fonts);
+    REQUIRE(fonts.appliedFamily().empty());
+    REQUIRE(fonts.savedFamily().empty());
+    REQUIRE(fonts.note().empty());
+    REQUIRE(ImGui::GetIO().Fonts->Fonts.Size == 1);
+    const std::string builtin_name = fonts.regularFont()->GetDebugName();
+    INFO("atlas font " << builtin_name);
+    REQUIRE((builtin_name == "ProggyClean.ttf" || builtin_name == "ProggyForever.ttf"));
+}
+
+// A family picked earlier and then cleared must not come back through a size change: only a pick
+// from the list changes the family (TRS-112).
+TEST_CASE("A size change after returning to Default does not re-apply the picked family",
+          "[ui_font][size]") {
+    ImGuiScope imgui;
+    SessionState state(freshDir("default_after_family") / "app.ini");
+    UiFontController fonts(state);
+    startUp(fonts);
+    const std::vector<std::string> &installed = fonts.installed();
+    if (installed.empty()) {
+        WARN("no monospaced families installed; family return not exercised");
+        return;
+    }
+    const std::string &family = installed.front();
+
+    fonts.select(family);
+    frame(fonts);
+    REQUIRE(fonts.appliedFamily() == family);
+
+    fonts.select("");
+    frame(fonts);
+    REQUIRE(fonts.appliedFamily().empty());
+    REQUIRE(fonts.savedFamily().empty());
+
+    for (int px = ui_font::kMinSizePx; px <= ui_font::kMaxSizePx; ++px) {
+        fonts.setSize(px, false);
+        frame(fonts);
+        INFO("size " << px << " px after " << family);
+        REQUIRE(fonts.appliedFamily().empty());
+        REQUIRE(fonts.savedFamily().empty());
+        REQUIRE(fonts.note().empty());
+        REQUIRE(fonts.appliedFaces().empty());
+    }
+}
+
+#ifdef _WIN32
+// A saved family that is not installed resolves to Default with a note; the size changes must
+// keep it there and must not swap the applied font to any installed family (TRS-112).
+TEST_CASE("Resizing Default with a saved uninstalled family keeps Default", "[ui_font][size]") {
+    SessionState state(freshDir("default_missing_family") / "app.ini");
+    state.save(UiFontController::kSection, UiFontController::kKey, "No Such Mono Family");
+
+    ImGuiScope imgui;
+    UiFontController fonts(state);
+    startUp(fonts);
+    REQUIRE(fonts.appliedFamily().empty());
+    REQUIRE(fonts.savedFamily() == "No Such Mono Family");
+    REQUIRE_FALSE(fonts.note().empty());
+
+    for (int px = ui_font::kMinSizePx; px <= ui_font::kMaxSizePx; ++px) {
+        fonts.setSize(px, false);
+        frame(fonts);
+        INFO("size " << px << " px");
+        REQUIRE(fonts.appliedFamily().empty());
+        REQUIRE(fonts.appliedFaces().empty());
+        REQUIRE(ImGui::GetIO().Fonts->Fonts.Size == 1);
+        const std::string name = fonts.regularFont()->GetDebugName();
+        INFO("atlas font " << name);
+        REQUIRE((name == "ProggyClean.ttf" || name == "ProggyForever.ttf"));
+    }
+    // The missing-family note is the startup one, not a new complaint from the size changes.
+    REQUIRE(fonts.note().find("No Such Mono Family") != std::string::npos);
+}
+#endif // _WIN32
