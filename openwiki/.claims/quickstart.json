@@ -1,14 +1,18 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e0089ae195436ba21f0c1caf6c5b919b77512385bd36c5b8ac9058f7ee20e747",
+  "pageVersion": "sha256:995ab9d529163688f2edc4ebe4d4dd13f9f45fad4772cc07b8e58854f93d35a2",
   "claims": [
     {
       "id": "claim_ced728efb3764ce3b8b32999444d7dee",
-      "statement": "The root CMake project requires CMake 3.20, enables C++20, declares application version 0.32.2, places runtime outputs under build/bin, and fetches dependencies into the active build tree with CMake FetchContent.",
+      "statement": "The root CMake project requires CMake 3.20, enables C++20, places runtime outputs under build/bin, and fetches dependencies into the active build tree.",
       "evidence": [
         {
-          "resource": "repo://CMakeLists.txt",
-          "version": "repo-file-v1:sha256:a5af126f1f221dd1f05a692d4fcb3b6e1c62e2e709ff66a80ced44b3dae65390"
+          "resource": "repo://CMakeLists.txt#L4-L6",
+          "version": "repo-lines-v1:sha256:bb7a658dbf1463f9e90f7bedc1cfd8680b124fe99e80206c64795035e0ceecc2:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODEyZjFmMTk3ZjE4YzA5NTA2YTY2ZDllY2Q4MDI0MGM1ZWM4OGFmYWVkMWM5MDE2MjRhZDI1ZGYzYjBmMjg4MSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODA5YjE1MzRiMWE5N2Q5M2IzMjZmYWY3NTY1ZGFkNmQzNTYzOWI4YWY3NDM5ZTQ0ZmI3YWRmMmMzNzJhNzU1MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWNiMWQ0YTk4OTEwNThhYWNhNDYyYzRkN2Y2MDIxODViZGFmYjc5OGNkYTk1MDE1NmIyMjUzMTQxMmFlMWIyYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmVhZDNhNTg3MGM5MGU4MDBlZjZhZTYxZmM1NWZhMTk5YWRmYzA4MTgyMGZiZGUxOGNkYjY1NDUyYzJmMjZhZiJ9"
+        },
+        {
+          "resource": "repo://CMakeLists.txt#L56-L68",
+          "version": "repo-lines-v1:sha256:caddd367df1834f9b8165822dea2536c2ce0c25faea3f63c728cdf637037ecc1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1ZTc2ZGM3ZjliNjIyYWJhNjdlNzI2MDk3ZmY3ZDFjOWQxMDJkNzE1OGY1YzNkYmUwN2UwMTZiYjYzOWY0NGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU4MDQ3OWMwNzJlMzM5OTU4ODkwY2FiZDAxNTlmNjQ5MjIzOGZlNTJjY2QxMTAxOTRiMmQ0NzFjYTBmOGIxNTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkMWVjZjk0YjhiNzBkZTU5NDFkMTlkN2JjMGM4ZTdiMDcxNDEzZTUzMjU1NmU2ODFmMWEyOTlmZGNjOWE0MzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAxYWVkZjQ5NGQ1NWZiYmJiZjZhMzIzMDcxZTdkZjI0MGYzNDc1MGExMmMzZmY2MDdlNGFmMzM3YTYxNDJiMDgifQ"
         }
       ]
     },
@@ -22,49 +26,49 @@
         },
         {
           "resource": "repo://src/main.cpp",
-          "version": "repo-file-v1:sha256:42e91a8f684857e22f5bae47bea13c7593e3e86e902b4aff758c7b4d69c4085a"
+          "version": "repo-file-v1:sha256:6a1a29e7748e4d6afe5d9cad79294d74b7e34d43ca4d8ca3a3e7ca724956b9fc"
         }
       ]
     },
     {
       "id": "claim_2ca3ffef660b49fca5b8af4fd2ed67d3",
-      "statement": "Built-in component-library data is resolved from the executable-relative component_data/library directory when available, with a current-working-directory component_data/library fallback for build-tree execution; user libraries are also scanned from the home and project-local roots.",
+      "statement": "Built-in library data prefers the executable-relative location with a source-tree fallback; project, optional team and global libraries are scanned too.",
       "evidence": [
         {
-          "resource": "repo://app/src/app.cpp#L1143-L1152",
-          "version": "repo-lines-v1:sha256:310d9c734794617c4ab976407e815060ea9f100298eb7f4964d6462bbb3c5d57:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxMGI2NjRkMDRiMmYxNTAyMTM0MjBiOTRiMjY5MWUwZTk3NjRlMjYwZTFlMTJiMjA3ZDJmNmEzNTRhODkzZjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyNTUzMjUwOGU5MGY5MjdlMjliNTQyYWQyODc2MGU0ZjBlYmZjNjdmMmFiZWE5ZTA2NGU2YjhiODRiYTkyNTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkwMDUyNmVkNjYyNmFhMjM2M2ZiMzZhZmQ1YmNmN2VjNzExMzg2NDdhMWIwNzgyZGY5MzE0MmIzNjZlYWY5ZDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMxNTNmODM5MWRmMTg0Zjk0OGUwZGE0ZWM2ZGMwYzY4NTExNjgwY2I0MThiYWFiMzMyY2JmM2VjNWE4ODRlM2UifQ"
+          "resource": "repo://app/AGENTS.md#L109-L109",
+          "version": "repo-lines-v1:sha256:3f1a91f67831739202aad0f8d8e99ede981c591023a0219f9aa8054a75a41952:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2YxYTkxZjY3ODMxNzM5MjAyYWFkMGY4ZDhlOTllZGU5ODFjNTkxMDIzYTAyMTlmOWFhODA1NGE3NWE0MTk1MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2YxYTkxZjY3ODMxNzM5MjAyYWFkMGY4ZDhlOTllZGU5ODFjNTkxMDIzYTAyMTlmOWFhODA1NGE3NWE0MTk1MiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2FjYTZlYjM0MTUwYTZlYjUyMWQwMDU4MTA1OTdjNTNkNDczYjNlNmEwYjJkNzFmOGQ5ODcxMmZhMTBlYTViNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTMwNDBkMzA0Y2MyNTQzMDRiODlmZDZmMTViYWUwMmU3NDk0NWUxOGI3MjRlNWNhNjhlMmFlNWM5Y2IwZmJhMyJ9"
+        },
+        {
+          "resource": "repo://app/src/app.cpp",
+          "version": "repo-file-v1:sha256:cb42f3b52a824f59629d54f290acd3db58b76b5724ec1527a2435280edbb45e4"
         }
       ]
     },
     {
       "id": "claim_cff064aa5bd84297833627ef142c450c",
-      "statement": "The Catch2 test inventory is registered in tests/CMakeLists.txt through the main tests executable and standalone targets; CTest discovers both, and standalone registration keeps important coverage runnable despite the MinGW-w64 main-binary ceiling (floor 227 in release CI).",
+      "statement": "Catch2 coverage is registered through the main tests executable and standalone subsystem groups; Windows release CI checks main and aggregate registration floors.",
       "evidence": [
         {
-          "resource": "repo://.github/workflows/release.yml",
-          "version": "repo-file-v1:sha256:2db334ca1497aafedf4b8f3429a198f27c8bd0c5044ed7d522a131f6060812a8"
+          "resource": "repo://.github/workflows/release.yml#L22-L34",
+          "version": "repo-lines-v1:sha256:2be13f126d117759e263c86de7b5379ee01fd22e5b8b4b5eef16e60f76b661cf:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwYTU5NGYzNGI3ZjBlYTU3M2RhNzg3MDNlMjc0OTMwZGI3MThjOTQyY2FmM2MwNDI1MTc1NWY2MjNjNjBkNWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczYjI0YjM0M2EzODZhZGQ0NmI2ZmE2Njk5NDk1ZjA5ZmI1YzQ4NzI2MWYwYjg1YWMxOWEzOGU3OGJjYzkyYWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg5Yjc3OThhYmYwNTMzNWM2MjZkY2RlM2NlOTIxOGQwMTYxYzcwZDk0ZjViOTY5MjMwMDc5YmU3ZGYyYzA5ZjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdlMjc0MjI0ZTk4Mjg4MWQ5ODFiOGFkZGZkZGM5ODgwYjJmMWQwNzgwMzE1ZDcwZDVkNTE5MWM3NWY5NWE1YjIifQ"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt",
-          "version": "repo-file-v1:sha256:4013f5f6424e1b4ff280a96e64a8a36327764e11b505914a70ed01d1b2992e81"
+          "resource": "repo://tests/AGENTS.md#L9-L17",
+          "version": "repo-lines-v1:sha256:a75d298051f5ccfc71661bab96cf994f99276c3dc5465ef01d2b5c215b953006:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjZjZTFhYWU4ODdlNDg2OTk2OTQwNzk1OGRlZmM3YzJmZjgxOWE0NzMwYWYxMmYwNTczMmU4MDQ4ZmYwYWE5NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYmFjMTA5Yzk3YzRmZGMyODkxM2MwNGM2ZGJkMjA4MjcxMGQwOTE3YWEwNjYwOTA4ODM0ZDdjOWU5ZTUyNzE3MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNWVlOTQ5NjUzMGRiMjRiMzZiOGRiMzY0MTJjNjFiNTQyOTc2ZDUzMjM5OTZlNmZkMjliZjBlYmVlYzNhMTgwOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDVhYTA3ZmVlNGZkMzEyYWQyMWMzN2YwM2RkNDkyMTJlOWNlNmIzOWRhOTFkNWZhMzFmNDZmZTUyNWQ4MjhiZCJ9"
         }
       ]
     },
     {
       "id": "claim_3759a4cdf9384e4b8358a4069ee16d91",
-      "statement": "The test_flow module is a GUI-free JSON flow schema, validation, parameter-sweep, and measurement harness; its shared run boundary is used by the app's Test Flow panel and the agent test_flow_run tool.",
+      "statement": "The GUI-free Test Flow library owns schema, validation, sweeps and measurements, with one-shot and resumable boundaries used by the app and agent.",
       "evidence": [
         {
-          "resource": "repo://app/src/test_flow_widget.cpp#L194-L200",
-          "version": "repo-lines-v1:sha256:9a017ef6aefbf75f021e97f50a00348df0c94d0eb6b54289733b514d43c31840:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDZlNmNhYWRkYjI4NjMyMDcwNGQ5NGEzY2FiNmExYTgzOWMxMTc3MmEzN2NmYjExOTBmOTgwYmViYzMyODA3NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTQ2N2IwYmI1N2FmNGZiYzkzOTUxOTQ3ZTg1ZWVjMGJhZTdiZTgxMmZiOTlmZjU2NWIxYmY5NTU2ODM4MjZlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTU2YTZlYjlhMWU5YmEwZmQ5ZGUwM2YwMGUxZGY4MmJlZGRmODE2ZTBhZDY5ZjAxOGQ5NGI3ODBhZWNlNTM4NiJ9"
+          "resource": "repo://test_flow/AGENTS.md#L5-L24",
+          "version": "repo-lines-v1:sha256:39f1d48454b902b80c81ae4140b6ee6b80f44b201300e184c8b809a1989791b7:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZTBlODE5MGQxNzA5MGYzZDc3NWZmMmY3ZDExN2U0ODk1NGVlMjNiYmNkYmJlYmRlNTdhOWZjNTUxNzg2ZmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0ZGFiOGU4NzUzNDc4YjcyMzQ3MjlkZTY5NzdiZjcxYjE1NWZhMmU1YjJkYjJjNDY3YjQ5MGQ0ZGRiZDY1Y2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyZmYxMjA5MmViNDc1OGQ2YmI5N2NkZWMwZjRkYmM5ZjU2YzUwZDY3NjQzYWNiNGU3ODc2ZTZmYWViNDI4YTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY2MzkyNjlmY2Q5YjY1ZjE0MjQyYmYwNDZhODE3MzYxMzk3MDEyYWFmYWU2OTY5MTg5NTQ2ZGI0MjMwMjhkZjcifQ"
         },
         {
-          "resource": "repo://test_flow/CMakeLists.txt#L4-L24",
-          "version": "repo-lines-v1:sha256:0d69f4c5f61aa0bb9eee68e7440b8e00433928ab7ee6ffe6b0529d70d98cff7b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhNzEzOWFiZWExZDYzZTA0ODlhOWY3M2Q2Mjg4OWIxMzk4YWU2ODcxNmU1NDJhZjAyNTMzMmI1YWQwMDYyZjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3MTM3ZTI1OGI2YWFlZjAwN2ZkYTVhZjhjMzdjMTY4ZWJkYWUzMjJmNjFmMzlkMWZjMmE0MGViNzBlZGMwODYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg1ZmIzZTIzODYyMTY2NWE0Mjk2YjZmZmY1MDUwMmY2MTdjNjZmYTZjZjM5ZmNlNzcyMzkyMTNhZWVmMGNiZjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
-        },
-        {
-          "resource": "repo://test_flow/include/flow_runner.h#L19-L40",
-          "version": "repo-lines-v1:sha256:eef6400a70436bfbd21404a17780f0f3fe442d61287ba960166e3dd40af93ea7:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjYjkzYmMyN2E5ZWZkZDU0OWY1ODUxODBhNWNlMTZlNDBiYmIyNjVmNzJhN2I4MzViOGQxYzhkODYwZmZmZGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU3ODM1ZmM2NTYzYTAwZmQyODJmYmQ1YWJhMTA2Y2VkYTkyYzY4MmMxNjEyYzkyYTgyNmZmYjU0YTdkNjY0ODAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY1ZmQ4YTcwMWJmNTA1MWQ5OWM2YzQ3OTg1NTFkNGUwYTAzMTkwYmZlZDg2NTFlYjI2M2FmNTY3MTAyZWQ0Y2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://test_flow/include/flow_boundary.h#L15-L42",
+          "version": "repo-lines-v1:sha256:a3418e94eda7ca3edc797725d5c052ea1c5a379f4a9d4d483a365ec1e402a6aa:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3M2ExZmIzNTMzODY2NGFlOWExYjVmYTIxZjY4YmZlMDZjM2M3NGVhYWRmMzdhYjVmNmMzOWZmNzNhOGRlMDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczODRlOGE1YzNiOGEwOTVmYjQ4ZDQ2MGI2ZWVhZDc4YjhjODA1OTIzM2EyOTQ5ODFjZDIzNTNlZDRmNmNiOTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY0ZWJlYThiOGJiOGMxOGZlZjVjNWIyMDVhZGVmZmYxOTY3ZmQzZDJlYWNjYWZiOWIxYzFkMDQ0NWE4M2U0MWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA0NTFiYTNmOTk4Mzk3NmM2ZWE3ZjY5NDkxM2EzMTc0ODdkZTg0MzYzNWNiOTQ2ODQxMjZjZTYxOWNiNjA1ZDQifQ"
         }
       ]
     },
@@ -73,12 +77,12 @@
       "statement": "RF component processing uses UI-independent DSP engines with optional ImGui widgets, while explicit graph routing carries Spectrum data between component engines.",
       "evidence": [
         {
-          "resource": "repo://CONTRIBUTING.md#L196-L203",
+          "resource": "repo://CONTRIBUTING.md#L291-L298",
           "version": "repo-lines-v1:sha256:53d8c22042efc5e1789c498ec74347a3b4396879d8bc3170ab49a668d1d9c06a:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMWJiNGQ3ZTRlZjE4YzY1YWZjZWFiZDg2MTk4OWJjN2ZlY2YwODY2YWRhNzMxODk1YjMzNGY2NWEyNGMzM2Y2NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzY1YjYzYzUxNDc5NGI4YzI4NjU0ODc5NWE1NGI5MzBkYTcyOWE0Yjg4ZjE2NzJkNGY5NjEwNDQyMzkxMGQ3ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjhhMGMwMWViZmM0MDVkZWRlYmZhNjZmMzk4ZGI3MGJjY2Y4MDJkNTcwZWI1ZDk1OTRjMTI5NGYwNTVhNGI4ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDE2MDA2ZDcxN2IyMmI4YWFmYTg2NGNiNjEzZWQzNDM0ODQ3ZjBkNjJmZWI3NjI1MjEwMmJiMTM2NTgzYmI1OCJ9"
         },
         {
-          "resource": "repo://common/component_interface.h#L8-L36",
-          "version": "repo-lines-v1:sha256:f025df33496fa5ac16fa9ca3e2f2b3affa3cebc861afa0849eb1720b1f14af6d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3OTc5MWZlNzViMzY1ZmE3Mzk5ZTlmMTY2OWYxNmZhZTFhOTk2YjQyYTg3NTQ2YzJkMWU3MmZmNzY5MDAyODciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhMWQxYTYzMzkwMjI5Yzc5ODM0N2U4M2EwNDA1NDQxYzk0MDAwMzUyODRhZDE2OGMxYmY2Y2RmMWQ3MGEzNzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIwYWFlOGUwMDQwMGE4MjI0MGUwOTY1MTk3NDJlNTRjNGNiMjE5NTA1MzNlNjkyZDkwNjFjMjk0OWM4NDcxNTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://common/component_interface.h#L8-L50",
+          "version": "repo-lines-v1:sha256:31b1d2614b6f42ab3ba15f7700d5abe837f15643a5868e874caf4d6d1539002c:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3YTUyYzJkNTIzNzgxY2E2ZjkzYTI2MzJmZmFjMTQwYjAxYTkzODE5MGNlYTYxMTM0ZmM5Mzg1NGYxNzNkNTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhMWQxYTYzMzkwMjI5Yzc5ODM0N2U4M2EwNDA1NDQxYzk0MDAwMzUyODRhZDE2OGMxYmY2Y2RmMWQ3MGEzNzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIwYWFlOGUwMDQwMGE4MjI0MGUwOTY1MTk3NDJlNTRjNGNiMjE5NTA1MzNlNjkyZDkwNjFjMjk0OWM4NDcxNTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
           "resource": "repo://common/signal_node.h#L5-L8",
@@ -92,33 +96,37 @@
     },
     {
       "id": "claim_f4144868c7834508bde8b515c090f4af",
-      "statement": "Project and component-library JSON are treated as untrusted input, and S-parameter path containment plus malformed-loader behavior have dedicated standalone test coverage.",
+      "statement": "Project and library JSON are untrusted; malformed-loader and S-parameter path containment behavior have focused regression coverage.",
       "evidence": [
         {
-          "resource": "repo://tests/CMakeLists.txt#L804-L899",
-          "version": "repo-lines-v1:sha256:e10ea2e74ee65290e5f63ca075287fd1b383dff46439e8006b179df16044f33f:eyJzZWxlY3RlZExpbmVDb3VudCI6OTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNmMWNhNzUzMTg1OTFmNGM2NGE3MDViMzgyMDlkZjRiYTMyNzhkNzYyNTVlZmE1NTQyODdjMGI2MzgwZDE2ODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBmYzBjODViMDc0NzFkMTU3MWNmMzdjZTk5Mzc5ZjI4ZGVkNDQ3NGJjM2RiNTNhZjkwMTFiMmZmMTRlMzE0MmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc4OTkxNjZjYWNmNTU3NzRkNGY2OGU0Yjg2MmM2YzBkYzA2YWJhNTJhYmE1MzlhYWVmNTRkZTllYTBlNTI2ZTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFjZDFmYTc3Y2VmZDg5OWVjOGU5Y2Y5ZmQ2MWY5ZjRlMjcyMDMzOWMxMjAwMmIwM2VmOWMwMDIyNGIxZmMwOGMifQ"
+          "resource": "repo://tests/CMakeLists.txt",
+          "version": "repo-file-v1:sha256:afe4c7ce8d73234d04e0cff7d132b1b6a4ebbe19ea55de0d5c6de6de923b3050"
         },
         {
           "resource": "repo://tests/test_issue48_json_loader.cpp",
-          "version": "repo-file-v1:sha256:81062bc6aed9e80b3f2b77026b6d1b981c5253bd41ab486af9dd6cdf563b3d91"
+          "version": "repo-file-v1:sha256:308718588c921adba3bbddec3790fee912222d93f188417372d548a611dc3602"
         },
         {
           "resource": "repo://tests/test_path_containment.cpp",
-          "version": "repo-file-v1:sha256:4309b5a08a2004c60934c21e5d82f0bceaf4a1549c20f7cfb68278afcbf8689f"
+          "version": "repo-file-v1:sha256:b476d6f5a31ac65bca72c8f5f1e2b341f5f6560d0a4efcae94bdc6f5cc3d6e09"
         }
       ]
     },
     {
       "id": "claim_bf3f23c8418148f4af5939ccb4f9192b",
-      "statement": "Pull requests run no automated CI pipeline; the release workflow is tag-triggered, so contributors must run format, build, and tests locally before review.",
+      "statement": "Pull requests run no automated CI; code-changing master pushes run ASan, while release tags and manual dispatch run release validation.",
       "evidence": [
         {
-          "resource": "repo://.github/workflows/release.yml",
-          "version": "repo-file-v1:sha256:2db334ca1497aafedf4b8f3429a198f27c8bd0c5044ed7d522a131f6060812a8"
+          "resource": "repo://.github/workflows/master-push.yml",
+          "version": "repo-file-v1:sha256:e9b53e68aa4db48eb87b29a40e1ceb955973cd009398aac0e95bbac710aed18d"
         },
         {
-          "resource": "repo://CONTRIBUTING.md",
-          "version": "repo-file-v1:sha256:520dd20666adfe97b27c93e6ea1963a71d06bb700c9788efc2cc352f77db6173"
+          "resource": "repo://.github/workflows/release.yml#L3-L20",
+          "version": "repo-lines-v1:sha256:9979c7fc67f3df9b694c68d4bc8947534621daf978441bc74212dcf55ee522da:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5NmRjNDgxNDlmNWE4M2QxZWQ2ZGJiMzliYmM3ZTJiOTAyYWEzZDM0ZDZiZDVhZTRiMjkxYjY4ZGYwY2E3OWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUxZTA0ZDc4ZWVmYjM0MDNlOTUyN2E1ZGM3M2VhOWVjZmEwMWFhYzc5YTFjOGQwMzRlYWNmMjhhOWE2OWEyNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjoyLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVmOWNhZTQxNDE4YTVmOGY0YTFhODI5ZmRkZDAyYmY3NzQ4MmUwYjkwMmQzYzBiNGZmYzExYTg3NGZlNGQxZTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAxOWRhZTUxZDZiMzYwNTVlM2RkMDAzMDViM2UyYmEyMzE4MDQ1YzRkYWE2NDQ2MzUzMzkzNjBmMjE1OWU5NTQifQ"
+        },
+        {
+          "resource": "repo://CONTRIBUTING.md#L154-L164",
+          "version": "repo-lines-v1:sha256:2573f745ee3b9c0b0895fb8cdf27e01287a67c01e1ba29909b2616929ad7a4c5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEzNWNkNmM3ODdlMzQ0ZGUyNjkwZGM1ZDBjYmY0NDFiNDMyOWJlYzcyMzMwMzI3ODY3Nzg0MjIzNDI1NDI3YWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiNDFjZDA2MGQwOTdjMzU0YTI3NWI5Zjg3MjE2ZGJiOWQwNDY2ZjRlM2FlMWZhMzE4ZTBhN2ZkZjM4MjlmZTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRkYWVjYzdlZmE0ZmE1ZjY0NjVmZTM0ZWJjMDk4MzI5YTMwNDU3MDk3YzU1NjRjYmM3N2VhMjMxNWE4NjAxNTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyOTY1ODhiNmNiZTMwMjlmMzA1N2E5YWM4MWJkMWViMmE3MTM4YmUyYTczNmExYTkyNGY0Y2U2NmUyY2U2YTEifQ"
         }
       ]
     },
@@ -127,8 +135,8 @@
       "statement": "The agent subsystem is split into a UI-free protocol library, the simulator::agent_api tools and AgentServer, and the rf-sim-mcp executable, which links the MCP adapter and relays tool calls to the running GUI over the loopback endpoint.",
       "evidence": [
         {
-          "resource": "repo://agent/api/CMakeLists.txt#L3-L37",
-          "version": "repo-lines-v1:sha256:81bfdae2e0456c4933deaaaf3f63165c09324bb6b79445b64164405683f1b9f2:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ1ZTRhYzQ0MDg1OWM0YzFmNjhhZGYxNTZkZjA1NGZjMzA4MTE2ODdkMjYzMjE1NzQ1YmNlZjU3NjQ5MmZkYjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwNjJiMDhhYWZmOGJkMjQ3OTZjNDRjMjFjYjg2MWJlMTkyZGI1YmY0YmY5ZWI3NmRkZDUxYTMwODU4N2I3ODEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjoyLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiMzE1OTJiMDhkMzFkMzRmM2VjNjNmYWM4MmUyM2EyNjZkZGM4ZWRlN2VmZjM1MGNkMDJjYTg1ODk1NGM5NzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIzYTRhYzczYmVjYjljZmUxMzYzMGMwMTZjZWU2ZTVhNjJlNzM4Y2E5NDI1YmEwYWU3MTQ4M2Q0NjFlZGRlNzcifQ"
+          "resource": "repo://agent/api/CMakeLists.txt#L3-L38",
+          "version": "repo-lines-v1:sha256:6929a6657c1adb16f46548deae29055fb5604b62cee24fad4649370ef136338e:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ1ZTRhYzQ0MDg1OWM0YzFmNjhhZGYxNTZkZjA1NGZjMzA4MTE2ODdkMjYzMjE1NzQ1YmNlZjU3NjQ5MmZkYjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwNjJiMDhhYWZmOGJkMjQ3OTZjNDRjMjFjYjg2MWJlMTkyZGI1YmY0YmY5ZWI3NmRkZDUxYTMwODU4N2I3ODEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjoyLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiMzE1OTJiMDhkMzFkMzRmM2VjNjNmYWM4MmUyM2EyNjZkZGM4ZWRlN2VmZjM1MGNkMDJjYTg1ODk1NGM5NzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIzYTRhYzczYmVjYjljZmUxMzYzMGMwMTZjZWU2ZTVhNjJlNzM4Y2E5NDI1YmEwYWU3MTQ4M2Q0NjFlZGRlNzcifQ"
         },
         {
           "resource": "repo://agent/mcp/CMakeLists.txt#L3-L20",
@@ -146,7 +154,7 @@
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.2",
-    "at": "2026-12-01T04:18:05.717Z"
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T05:53:10.705Z"
   }
 }
