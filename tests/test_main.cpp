@@ -614,8 +614,8 @@ double ifYFactor(const Spectrum &cold, const Spectrum &hot, double nf_dB) {
 
 } // namespace
 
-// Cold state: both images at 290 K. Hot state: the 50 MHz image heated to 2900 K (ENR ratio r =
-// 10), the 150 MHz image still at 290 K. Hot output over cold is (r + F)/(F + 1).
+// Cold state: both images at 290 K. Hot state: the 50 MHz image heated to 2900 K (temperature
+// ratio r = 10, linear ENR = 9), the 150 MHz image still at 290 K. Hot/cold is (r + F)/(F + 1).
 TEST_CASE("Mixer IF Y factor with one heated image at NF 0 dB", "[mixer][if-noise][y-factor]") {
     const double r = 2900.0 / T;
     const double F = dbToLinear(0.0);
