@@ -501,6 +501,162 @@ TEST_CASE("Mixer output SNR follows the double-sideband noise convention",
     REQUIRE(snr_out_dB - snr_in_dB == Approx(-10.0 * std::log10(2.0)).margin(1e-6));
 }
 
+namespace {
+
+// Flat IF probe on a 0-500 MHz grid at 1 MHz with LO 100 MHz and G = -6 dB. The IF bin at 50 MHz
+// is fed by the image at 50 MHz (LO - IF) and the signal at 150 MHz (LO + IF). Returns that bin's
+// output noise density over G*k*T, the noise factor it reads against the 290 K reference.
+Spectrum ifNoiseInput(double image_W_Hz, double signal_W_Hz) {
+    Spectrum input;
+    for (int i = 0; i <= 500; ++i)
+        input.frequencies.push_back(i * 1e6);
+    input.noise_total_W.assign(input.frequencies.size(), 0.0);
+    input.noise_total_W[50] = image_W_Hz;
+    input.noise_total_W[150] = signal_W_Hz;
+    return input;
+}
+
+double ifNoiseFactor(const Spectrum &input, double nf_dB) {
+    NodeGraphEngine graph;
+    MixerEngine mix(0, graph);
+    mix.setLoFreq_Hz(100e6);
+    mix.setConversionGain_dB(-6.0);
+    mix.setNF_dB(nf_dB);
+    mix.node().inputs[0] = &input;
+    mix.update(0.0);
+    return mix.node().outputs[0].noise_total_W[50] / (dbToLinear(-6.0) * k * T);
+}
+
+} // namespace
+
+// Configured NF sets the added noise G*k*T*(F-1). One thermal image alone reads G*k*T*F: kT at
+// NF 0 dB, and F*kT (6 dB above kT) at NF 6 dB.
+TEST_CASE("Mixer IF noise with one thermal image at NF 0 dB reads kT", "[mixer][if-noise]") {
+    REQUIRE(ifNoiseFactor(ifNoiseInput(k * T, 0.0), 0.0) == Approx(1.0).epsilon(1e-9));
+}
+
+// Two equal thermal images add their densities: G*k*T*(2 + F - 1). At NF 0 dB that is 2kT (3.01
+// dB).
+TEST_CASE("Mixer IF noise with two thermal images at NF 0 dB reads 2kT", "[mixer][if-noise]") {
+    REQUIRE(ifNoiseFactor(ifNoiseInput(k * T, k * T), 0.0) == Approx(2.0).epsilon(1e-9));
+}
+
+TEST_CASE("Mixer IF noise with one thermal image at NF 6 dB reads F*kT", "[mixer][if-noise]") {
+    REQUIRE(ifNoiseFactor(ifNoiseInput(k * T, 0.0), 6.0) == Approx(dbToLinear(6.0)).epsilon(1e-9));
+}
+
+// Two equal thermal images at NF 6 dB read F + 1 times kT: 3.98 + 1 = 4.98, about 6.97 dB.
+TEST_CASE("Mixer IF noise with two thermal images at NF 6 dB reads (F+1)kT", "[mixer][if-noise]") {
+    REQUIRE(ifNoiseFactor(ifNoiseInput(k * T, k * T), 6.0) ==
+            Approx(dbToLinear(6.0) + 1.0).epsilon(1e-9));
+}
+
+// Unequal images at nonzero source temperatures with per-path gains applied before the mixer:
+// image path 100 K at -3 dB, signal path 2900 K at -10 dB. Each density is the source's k*Ts times
+// its path gain. The IF bin then reads (0.5*100 + 0.1*2900)/T + (F - 1) with F at NF 6 dB.
+TEST_CASE("Mixer IF noise with unequal images at nonzero temperatures and path gains",
+          "[mixer][if-noise]") {
+    const double image_W = k * 100.0 * dbToLinear(-3.0);
+    const double signal_W = k * 2900.0 * dbToLinear(-10.0);
+    const double expected =
+        (100.0 * dbToLinear(-3.0) + 2900.0 * dbToLinear(-10.0)) / T + dbToLinear(6.0) - 1.0;
+    REQUIRE(ifNoiseFactor(ifNoiseInput(image_W, signal_W), 6.0) == Approx(expected).epsilon(1e-9));
+}
+
+TEST_CASE("Mixer IF noise follows a preceding image-rejecting filter", "[mixer][if-noise]") {
+    Spectrum input = ifNoiseInput(k * 580.0, k * 290.0);
+    NodeGraphEngine graph;
+    IdealFilterEngine filter(1, graph);
+    filter.setFilterType(FilterType::BPF);
+    filter.setCutoffs_Hz(140e6, 160e6);
+    filter.node().inputs[0] = &input;
+    filter.update(0.0);
+    // The wanted 150 MHz thermal noise passes; the 50 MHz image does not.
+    CHECK(ifNoiseFactor(filter.node().outputs[0], 6.0) == Approx(3.9810717055).epsilon(1e-9));
+}
+
+// Two equal images from a 100 K source at NF 0 dB carry no added noise: 2 * 100/290 of kT.
+TEST_CASE("Mixer IF noise with two cold images at NF 0 dB scales with source temperature",
+          "[mixer][if-noise]") {
+    REQUIRE(ifNoiseFactor(ifNoiseInput(k * 100.0, k * 100.0), 0.0) ==
+            Approx(200.0 / T).epsilon(1e-9));
+}
+
+// Controlled IF tone: a 150 MHz RF tone at -20 dBm converts to the 50 MHz IF at G = -6 dB.
+TEST_CASE("Mixer IF tone reads the configured conversion gain", "[mixer][if-noise]") {
+    Spectrum input;
+    for (int i = 0; i <= 500; ++i)
+        input.frequencies.push_back(i * 1e6);
+    input.noise_total_W.assign(input.frequencies.size(), 0.0);
+    input.tones.push_back({150e6, -20.0, 0.0});
+
+    NodeGraphEngine graph;
+    MixerEngine mix(0, graph);
+    mix.setLoFreq_Hz(100e6);
+    mix.setConversionGain_dB(-6.0);
+    mix.node().inputs[0] = &input;
+    mix.update(0.0);
+
+    const Spectrum::Tone *if_tone = nullptr;
+    for (const auto &tone : mix.node().outputs[0].tones)
+        if (tone.freq_Hz == 50e6)
+            if_tone = &tone;
+    REQUIRE(if_tone != nullptr);
+    REQUIRE(if_tone->power_dBm == Approx(-20.0 - 6.0).margin(1e-9));
+}
+
+namespace {
+
+// Y factor of the IF bin: hot-state output over cold-state output, same mixer and NF.
+double ifYFactor(const Spectrum &cold, const Spectrum &hot, double nf_dB) {
+    return ifNoiseFactor(hot, nf_dB) / ifNoiseFactor(cold, nf_dB);
+}
+
+} // namespace
+
+// Cold state: both images at 290 K. Hot state: the 50 MHz image heated to 2900 K (ENR ratio r =
+// 10), the 150 MHz image still at 290 K. Hot output over cold is (r + F)/(F + 1).
+TEST_CASE("Mixer IF Y factor with one heated image at NF 0 dB", "[mixer][if-noise][y-factor]") {
+    const double r = 2900.0 / T;
+    const double F = dbToLinear(0.0);
+    const double Y = ifYFactor(ifNoiseInput(k * T, k * T), ifNoiseInput(k * 2900.0, k * T), 0.0);
+    REQUIRE(Y == Approx((r + F) / (F + 1.0)).epsilon(1e-9));
+}
+
+TEST_CASE("Mixer IF Y factor with one heated image at NF 6 dB", "[mixer][if-noise][y-factor]") {
+    const double r = 2900.0 / T;
+    const double F = dbToLinear(6.0);
+    const double Y = ifYFactor(ifNoiseInput(k * T, k * T), ifNoiseInput(k * 2900.0, k * T), 6.0);
+    REQUIRE(Y == Approx((r + F) / (F + 1.0)).epsilon(1e-9));
+}
+
+// Both images heated to 2900 K in the hot state: hot output is (2r + F - 1) against (F + 1) cold.
+TEST_CASE("Mixer IF Y factor with two heated images at NF 0 dB", "[mixer][if-noise][y-factor]") {
+    const double r = 2900.0 / T;
+    const double F = dbToLinear(0.0);
+    const double Y =
+        ifYFactor(ifNoiseInput(k * T, k * T), ifNoiseInput(k * 2900.0, k * 2900.0), 0.0);
+    REQUIRE(Y == Approx((2.0 * r + F - 1.0) / (F + 1.0)).epsilon(1e-9));
+    CHECK(9.0 / (Y - 1.0) == Approx(1.0).epsilon(1e-9));
+}
+
+TEST_CASE("Mixer IF Y factor with two heated images at NF 6 dB", "[mixer][if-noise][y-factor]") {
+    const double r = 2900.0 / T;
+    const double F = dbToLinear(6.0);
+    const double Y =
+        ifYFactor(ifNoiseInput(k * T, k * T), ifNoiseInput(k * 2900.0, k * 2900.0), 6.0);
+    REQUIRE(Y == Approx((2.0 * r + F - 1.0) / (F + 1.0)).epsilon(1e-9));
+    CHECK(9.0 / (Y - 1.0) == Approx((F + 1.0) / 2.0).epsilon(1e-9));
+}
+
+TEST_CASE("Mixer IF Y factor with only one image gives configured NF",
+          "[mixer][if-noise][y-factor]") {
+    for (double nf : {0.0, 6.0}) {
+        const double Y = ifYFactor(ifNoiseInput(k * T, 0.0), ifNoiseInput(k * 2900.0, 0.0), nf);
+        CHECK(9.0 / (Y - 1.0) == Approx(std::pow(10.0, nf / 10.0)).epsilon(1e-9));
+    }
+}
+
 TEST_CASE("Mixer preserves RF noise SNR through an IF filter", "[mixer][domain]") {
     NodeGraphEngine graph;
     SignalGeneratorEngine gen(0, graph);
