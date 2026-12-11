@@ -4,8 +4,8 @@ title: Agent Interface Architecture
 description: Layers, dependency rules, trust boundaries, and security contracts of the rfsim-agent subsystem, which lets an MCP client read and edit a running RF Simulator through rf-sim-mcp. Read this before changing agent transport, protocol, or tool boundaries.
 tags: [agent, mcp, architecture, protocol, security, rf-simulator]
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-12-01T04:18:05.717Z
+  - by: openwiki/0.9.0
+    at: 2026-12-11T05:53:10.705Z
 sources:
   - id: openwiki-source-4dd766881eeb1848d297e025
     resource: repo://agent/AGENTS.md
@@ -39,8 +39,6 @@ sources:
     resource: repo://agent/protocol/src/agent_socket.cpp
   - id: openwiki-source-748740b94cb058f83f991fb4
     resource: repo://agent/protocol/src/agent_token.cpp
-  - id: openwiki-source-566e993351b4fc9de152907f
-    resource: repo://app/AGENTS.md
   - id: openwiki-source-11d3b4337d1de5e03c6cb2d1
     resource: repo://app/include/app_agent_host.h
   - id: openwiki-source-8e028f5320373887a239daa1
@@ -57,7 +55,7 @@ sources:
     resource: repo://node_graph/src/node_graph_widget.cpp
   - id: openwiki-source-d364d949938a433276255c32
     resource: repo://src/main.cpp
-generated: { by: "omp", at: "2026-12-01T04:18:05.717Z" }
+generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
 ---
 
 # Agent Interface Architecture
@@ -99,8 +97,8 @@ flowchart LR
 - `src/main.cpp` constructs `RfSimulatorApp`, calls `startAgentServerIfEnabled()`, and then runs the frame loop.
 - The server is off by default. The persisted `[Agent] ServerEnabled` key decides startup, and enabling or disabling the server writes that key.
 - Each frame, `RfSimulatorApp::update_dsp()` calls `AgentServer::pump()` before the circuit runtime updates.
-- The GUI listener thread handles framing and validated envelopes only. It shares just a mutex-protected inbox, outbox, connection status, and pump-refreshed epoch snapshot with the UI thread. The inbox holds at most 64 queued calls and 8 MiB aggregate payload; network requests and `submit()` beyond either bound receive `OVERLOADED`. `pump()` runs on the UI thread, checks modal state, and invokes the executor in FIFO order; a call parked behind a modal receives `BUSY` after the 30 s park timeout.
-- The bridge reads stdin on a reader thread, runs `McpSession` on a session thread, and dispatches queued calls serially in arrival order on one caller thread.
+- The GUI listener thread handles framing and validated envelopes only. It shares a mutex-protected inbox, outbox, connection status, and pump-refreshed epoch snapshot with the UI thread. The inbox holds at most 64 queued calls and 8 MiB aggregate payload; calls beyond either bound receive `OVERLOADED`. `pump()` runs on the UI thread and advances calls in FIFO order, including bounded slices of yielded work; a call parked behind a modal receives `BUSY` after the 30 s park timeout.
+- The bridge reads stdin on a reader thread, runs `McpSession` on a session thread, and dispatches queued calls serially in arrival order on one caller thread. Its event and call queues each hold at most 64 entries and 8 MiB aggregate payload.
 
 ## Trust boundary
 
@@ -119,7 +117,7 @@ flowchart LR
 - `kAgentCatalogVersion` is 1. The catalog defines nineteen v1 tools: `component_types`, `library_search`, `library_create`, `circuit_get`, `component_get`, `circuit_switch_graph`, `circuit_edit`, `measure_port`, `network_analyzer_sweep`, `data_file_read`, `test_flow_run`, `receiver_measure`, `project_save`, `project_load`, `requirements_get`, `requirements_edit`, `budget_get`, `budget_cascade`, and `budget_edit`.
 - Within one catalog version, changes are additive. Removing or retyping a field or tool requires a version increment.
 - The v1 `circuit_get` component schema includes `position` as an additive optional property. The GUI emits it, but older v1 producers may omit it without violating the schema.
-- No catalog tool grants extension trust, runs external tools, imports or exports `.rflib` files, or accepts arbitrary paths. `data_file_read` takes no paths and never writes, and agents may read only data files a component or library part already references. `library_create` is the sole library-authoring tool: JSON-only definitions in the existing Project (`<cwd>/rf-sim-libraries`) or Global (`~/.rf-sim/libraries`) root, rejecting file-path fields and existing entries. `project_save` writes a validated absolute `.rfsim` path and copies only external files named by component path parameters into the project's `rf_data/` directory; `project_load` opens a validated absolute `.rfsim` path; both reach the GUI only through `IAgentHost` and never open a dialog.
+- No catalog tool grants extension trust, runs external tools, or imports or exports `.rflib` files. `data_file_read` takes no paths and never writes, and agents may read only data files a component or library part already references. `library_create` is the sole library-authoring tool: JSON-only definitions in the existing Project root (beside the open project, or in the working directory when no project is open) or Global root (`~/.rf-sim/libraries`), rejecting file-path fields and existing entries. `project_save` writes a validated absolute `.rfsim` project container and copies only external files named by component path parameters into the project's `rf_data/` directory; `project_load` opens a validated absolute `.rfsim` path; both reach the GUI only through `IAgentHost` and never open a dialog.
 - The bridge verifies the GUI token and catalog version before relaying a call. A malformed reply or JSON-RPC error drops the channel, and a later call reconnects.
 - The MCP session selects a protocol era per request: legacy initialization-era versions `2025-06-18` and `2025-11-25`, or the stateless `2026-07-28` era, which carries its own version and capability metadata.
 
