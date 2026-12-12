@@ -193,6 +193,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     second.stages[1].stage = "Right";
     second.stages[1].gain_dB.values = {50.0, 53.0, 56.0};
     second.stages[1].cumulative_gain_dB.values = {60.0, 64.0, 68.0};
+    second.stages[1].cumulative_nf_dB.values = {3.0, 4.0, 5.0};
     second.stages[0].oip3_out_dBm.values = {70.0, 71.0, 72.0};
     second.stages[1].oip3_out_dBm.values = {80.0, 81.0, 82.0};
     evaluation.modes[0].cascades.push_back(second);
@@ -283,9 +284,31 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     ImGui::End();
     ImGui::LogFinish();
     ImGui::Render();
-    const auto table_row = rendered.find("Right (0/0)");
+    const auto iip3_header = rendered.find("Cum IIP3 (dBm)");
+    REQUIRE(iip3_header != std::string::npos);
+    const auto header = rendered.rfind("Stage", iip3_header);
+    REQUIRE(header != std::string::npos);
+    const auto table_row = rendered.find("Right (0/0)", iip3_header);
     REQUIRE(table_row != std::string::npos);
-    CHECK(rendered.find("64.00", table_row) != std::string::npos);
+    const auto column = [&](std::size_t row, int index) {
+        for (int i = 0; i < index && row != std::string::npos; ++i) {
+            row = rendered.find('|', row);
+            if (row != std::string::npos)
+                ++row;
+        }
+        if (row == std::string::npos)
+            return std::string{};
+        const auto end = rendered.find('|', row);
+        if (end == std::string::npos)
+            return std::string{};
+        const auto first = rendered.find_first_not_of(" \t\r\n", row);
+        const auto last = rendered.find_last_not_of(" \t\r\n", end - 1);
+        if (first == std::string::npos || first > last)
+            return std::string{};
+        return rendered.substr(first, last - first + 1);
+    };
+    CHECK(column(header, 6) == "Cum gain (dB)");
+    CHECK(column(table_row, 6) == "64.00");
     const int selected_point = widget.lastItemRects().detail_point;
     plot = plotFor("OUT2");
     REQUIRE(plot != nullptr);
