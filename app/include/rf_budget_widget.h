@@ -77,6 +77,9 @@ class RfBudgetWidget {
         // Test seam, like the rects above.
         float stage_remove_keep[4] = {};
         float stage_remove_confirm[4] = {};
+        float stage_type_cancel[4] = {};
+        float stage_type_confirm[4] = {};
+        std::vector<std::string> stage_type_losses;
         std::vector<StageRects> stages;
     };
     const ItemRects &lastItemRects() const { return m_item_rects; }
@@ -88,7 +91,7 @@ class RfBudgetWidget {
     const std::string &cascadeConditions() const { return m_cascade_conditions; }
 
   private:
-    enum class Modal { None, RenameStage, StageParams, RenameOutput, RemoveStage };
+    enum class Modal { None, RenameStage, StageParams, RenameOutput, RemoveStage, ChangeType };
 
     void drawToolbar(RfBudget &budget);
     void drawStatus(RfBudget &budget, const RfBudgetEvaluation &evaluation);
@@ -122,6 +125,11 @@ class RfBudgetWidget {
     std::string m_remove_stage_name;
     // Set by the stage's Remove button; drawModals opens the popup later in the same frame.
     bool m_remove_stage_open_request = false;
+    std::optional<RfBudget> m_type_budget;
+    std::string m_type_stage_name;
+    std::string m_type_target;
+    std::vector<std::string> m_type_losses;
+    bool m_type_open_request = false;
     std::array<char, 96> m_name_buffer{};
     std::string m_error;
     ItemRects m_item_rects;
