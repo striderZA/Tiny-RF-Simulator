@@ -8,7 +8,7 @@ A budget **Pass** is a prediction, not a verification: the budget evaluates the 
 
 ## Build the signal chain
 
-The **Signal chain** strip reads like the wiring it describes: a **Budget input** block on the left, one block per stage flowing left to right in chain order, and an **Outputs** block closing the strip on the right. When the dock is narrower than the chain, the strip scrolls horizontally instead of reflowing, so the left-to-right reading survives any dock width.
+The **Signal chain** strip lists a **Budget input** block, one block per stage in table order, and an **Outputs** block. Adjacent blocks are not necessarily connected: each input's feed combo names its actual source and output port, and each named output selects its own stage and port. When the dock is narrower than the strip, it scrolls horizontally.
 
 - **Add Stage** appends a block, named `Stage 1`, `Stage 2`, and so on. The first stage is fed from the **Budget input** automatically.
 - Each block's **Type** list offers **Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), SP3T Switch (1:3), SP3T Switch (3:1), SP4T Switch (1:4), SP4T Switch (4:1), Digital Step Attenuator, Mixer, ADC, Antenna**.

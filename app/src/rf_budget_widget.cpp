@@ -267,21 +267,6 @@ float sweepReserveHeight(bool stacked) {
     return 3.0f * spacing + ripple_line + separator + plots;
 }
 
-float rectMidY(const float rect[4]) { return (rect[1] + rect[3]) * 0.5f; }
-
-// The flow arrow between two blocks, drawn at the height of the block the
-// signal comes from. Non-interactive: it consumes one dummy item only.
-void drawFlowArrow(float y) {
-    const float x0 = ImGui::GetCursorScreenPos().x;
-    const float x1 = x0 + 14.0f;
-    ImDrawList *draw = ImGui::GetWindowDrawList();
-    const ImU32 color = ImGui::GetColorU32(ImGuiCol_Text, 0.7f);
-    draw->AddLine(ImVec2(x0, y), ImVec2(x1 - 4.0f, y), color, 1.5f);
-    draw->AddTriangleFilled(ImVec2(x1 - 5.0f, y - 3.5f), ImVec2(x1 - 5.0f, y + 3.5f), ImVec2(x1, y),
-                            color);
-    ImGui::Dummy(ImVec2(14.0f, 1.0f));
-}
-
 // `text` clipped to `max_width` with a trailing "..."; the tooltip keeps the
 // full name readable.
 std::string elidedText(const std::string &text, float max_width) {
@@ -577,9 +562,8 @@ void RfBudgetWidget::drawSignalChain(RfBudget &budget, const ComponentLibrary &l
     }
     m_item_rects.stages.assign(budget.stages.size(), StageRects{});
 
-    // The chain reads left to right: input, stages in table order, outputs. The blocks keep
-    // fixed widths, so a dock narrower than the chain scrolls the strip horizontally instead
-    // of reflowing it; the signal-flow reading survives any dock width.
+    // Blocks follow table order, not necessarily wiring order. Feed controls name connections.
+    // Fixed widths let a narrow dock scroll horizontally without reflowing the blocks.
     if (!ImGui::BeginChild("budget_chain", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f),
                            ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_HorizontalScrollbar)) {
         ImGui::EndChild();
@@ -587,7 +571,6 @@ void RfBudgetWidget::drawSignalChain(RfBudget &budget, const ComponentLibrary &l
     }
 
     // Budget input block: the comb source every feed can select.
-    float arrow_y = 0.0f;
     if (ImGui::BeginChild("budget_chain_input", ImVec2(kInputBlockWidth, 0.0f),
                           ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders)) {
         ImGui::TextUnformatted("Budget input");
@@ -595,17 +578,11 @@ void RfBudgetWidget::drawSignalChain(RfBudget &budget, const ComponentLibrary &l
     }
     ImGui::EndChild();
     recordRect(m_item_rects.input_block);
-    arrow_y = rectMidY(m_item_rects.input_block);
 
     for (std::size_t index = 0; index < budget.stages.size(); ++index) {
         ImGui::SameLine();
-        drawFlowArrow(arrow_y);
-        ImGui::SameLine();
         drawStageBlock(budget, library, index);
-        arrow_y = rectMidY(m_item_rects.stages[index].block);
     }
-    ImGui::SameLine();
-    drawFlowArrow(arrow_y);
     ImGui::SameLine();
     drawOutputsBlock(budget);
 
