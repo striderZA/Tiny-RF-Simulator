@@ -92,9 +92,8 @@ class RfBudgetWidget {
 
     void drawToolbar(RfBudget &budget);
     void drawStatus(RfBudget &budget, const RfBudgetEvaluation &evaluation);
-    // The horizontal signal-chain strip: budget input block, one block per stage,
-    // outputs block. Stages read left to right in table order; the strip scrolls
-    // horizontally when the dock is narrower than the chain.
+    // The horizontal strip follows table order, not wiring order; each feed combo names its source.
+    // The strip scrolls horizontally when the dock is narrower than its blocks.
     void drawSignalChain(RfBudget &budget, const ComponentLibrary &library);
     void drawStageBlock(RfBudget &budget, const ComponentLibrary &library, std::size_t index);
     void drawOutputsBlock(RfBudget &budget);

@@ -1,9 +1,8 @@
 // Headless-frame coverage for the RF Budget view's signal-chain layout
-// (View > RF Budget). The stages read as a horizontal signal flow: the budget
-// input block on the left, one compact block per stage, the outputs block on
-// the right, inside a strip that scrolls horizontally when the dock is
-// narrow. The widget records the rects of its interactive items (as
-// TestFlowWidget::lastButtonRects() does), because a headless frame has no
+// (View > RF Budget). The budget input, stage blocks in table order, and outputs
+// appear in a strip that scrolls horizontally when the dock is narrow. Feeds
+// name the wiring; adjacency does not. The widget records interactive item rects
+// (as TestFlowWidget::lastButtonRects() does), because a headless frame has no
 // label-based item lookup without the ImGui Test Engine; these tests press at
 // those rects with real mouse events.
 //
@@ -702,6 +701,54 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     REQUIRE_FALSE(rects.stages[0].feed_unfed[0]);
     REQUIRE_FALSE(rectIsEmpty(rects.stages[0].feed_combo[0]));
     REQUIRE_FALSE(rectIsEmpty(rects.stages[1].feed_combo[0]));
+    REQUIRE(rects.stages[0].feed_preview[0] == "Budget input");
+    REQUIRE(rects.stages[1].feed_preview[0] == "Stage 1 out 0");
+    REQUIRE(rects.stages[2].feed_preview[0] == "Stage 2 out 0");
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget lineup does not imply adjacent stages are wired",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    std::string error;
+    REQUIRE(addRfBudgetStage(budget, "splitter", error));
+    REQUIRE(addRfBudgetStage(budget, "amplifier", error));
+    REQUIRE(addRfBudgetStage(budget, "attenuator", error));
+    REQUIRE(addRfBudgetStage(budget, "rf_switch_spdt_2to1", error));
+    budget.stages[1].inputs[0] = RfBudgetFeed{std::string("Stage 1"), 0};
+    budget.stages[2].inputs[0] = RfBudgetFeed{std::string("Stage 1"), 1};
+    budget.stages[3].inputs[0] = RfBudgetFeed{std::string("Stage 2"), 0};
+    budget.stages[3].inputs[1] = RfBudgetFeed{std::string("Stage 3"), 0};
+    REQUIRE(addRfBudgetOutput(budget, 3, 0, error));
+
+    ImGui::GetIO().DisplaySize = ImVec2(2400, 1000);
+    RfBudgetWidget widget;
+    const ImVec2 size(2200.0f, 900.0f);
+    for (int i = 0; i < 8; ++i)
+        drawBudgetFrame(widget, budget, size);
+
+    const auto &rects = widget.lastItemRects();
+    REQUIRE(rects.stages[1].feed_preview[0] == "Stage 1 out 0");
+    REQUIRE(rects.stages[2].feed_preview[0] == "Stage 1 out 1");
+    REQUIRE(rects.stages[3].feed_preview[0] == "Stage 2 out 0");
+    REQUIRE(rects.stages[3].feed_preview[1] == "Stage 3 out 0");
+
+    // The two adjacent branch blocks are not connected. No drawn geometry belongs in their gap.
+    ImGuiWindow *chain = nullptr;
+    for (ImGuiWindow *window : ImGui::GetCurrentContext()->Windows) {
+        if (std::strstr(window->Name, "/budget_chain_") &&
+            !std::strstr(window->Name, "budget_stage_") &&
+            !std::strstr(window->Name, "budget_chain_input") &&
+            !std::strstr(window->Name, "budget_chain_outputs"))
+            chain = window;
+    }
+    REQUIRE(chain != nullptr);
+    for (const ImDrawVert &v : chain->DrawList->VtxBuffer) {
+        CHECK_FALSE((v.pos.x > rects.stages[1].block[2] + 1.0f &&
+                     v.pos.x < rects.stages[2].block[0] - 1.0f &&
+                     v.pos.y > rects.stages[1].block[1] + 2.0f &&
+                     v.pos.y < rects.stages[1].block[3] - 2.0f));
+    }
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
