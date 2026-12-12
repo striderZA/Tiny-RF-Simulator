@@ -411,7 +411,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     auto second = evaluation.modes[0];
     second.mode_id = 2;
     std::swap(second.cascades[0], second.cascades[1]);
-    second.cascades[0].frequencies_Hz = {40.0e6, 55.0e6, 90.0e6};
+    second.cascades[0].frequencies_Hz = {10.0e6, 40.0e6, 55.0e6};
     evaluation.modes.push_back(second);
     requirements.modes.push_back({"Third", requirements.modes[0].config, 3});
     auto third = second;
@@ -468,7 +468,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     click(ImVec2(popup->Pos.x + 30.0f, popup->Pos.y + ImGui::GetStyle().WindowPadding.y +
                                            1.5f * ImGui::GetTextLineHeightWithSpacing()));
     CHECK(widget.lastItemRects().cascade_output == "OUT2");
-    CHECK(widget.lastItemRects().detail_point == 1); // 55 MHz
+    CHECK(widget.lastItemRects().detail_point == 2); // 55 MHz, not the old index
     CHECK(widget.lastItemRects().cascade_context_notice.empty());
 
     requirements.selected = 2;
@@ -492,6 +492,15 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     CHECK(widget.lastItemRects().cascade_output == "OUT1");
     CHECK(widget.lastItemRects().detail_point == 0);
     CHECK(widget.lastItemRects().cascade_context_notice.find("frequency unavailable") !=
+          std::string::npos);
+    CHECK(widget.lastItemRects().cascade_context_notice.find("output unavailable") !=
+          std::string::npos);
+    click(rectCenter(widget.lastItemRects().detail_slider));
+    frame();
+    CHECK(widget.lastItemRects().detail_point == 1);
+    CHECK(widget.lastItemRects().cascade_context_notice.find("frequency unavailable") ==
+          std::string::npos);
+    CHECK(widget.lastItemRects().cascade_context_notice.find("output unavailable") !=
           std::string::npos);
 }
 

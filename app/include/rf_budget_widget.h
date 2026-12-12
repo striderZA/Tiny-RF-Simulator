@@ -153,6 +153,7 @@ class RfBudgetWidget {
     std::string m_context_output;
     std::optional<double> m_context_frequency;
     std::string m_context_notice;
+    std::string m_frequency_notice;
     bool m_restore_context = false;
     int m_cascade_point = 0;
     int m_stage_metric = 0;

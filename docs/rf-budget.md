@@ -84,7 +84,7 @@ The **Cascade** section evaluates the selected mode:
 
 **Override mode** selects which record and overrides you edit; **Cascade mode** independently selects the prediction shown below. Selecting a mode in Receiver Requirements moves both selectors to that mode.
 
-When Cascade mode changes, the view keeps the selected output by name and selects the nearest available frequency on the new grid. If the output is unavailable, it shows the first reached output and says so; if the previous frequency or a valid new point is unavailable, it reports the fallback. A mode with no reached output reports that the previous context is unavailable.
+When Cascade mode changes, the view keeps the selected output by name and selects the nearest available frequency on the new grid. If the output is unavailable, it shows the first reached output and says so; if the previous frequency or a valid new point is unavailable, it reports the fallback. Selecting another point clears the frequency fallback notice. A mode with no reached output reports that the previous context is unavailable.
 
 - Under the selectors, one line names the mode's **Input level** and **SNR bandwidth**, the values output power and SNR are predicted from. Without an input level the line reads amber, and output power and SNR are not predicted.
 - The **verdict strip** shows one pill per metric — **Overall, Gain, NF, Output power, IIP3, SNR, OOB** — for the selected output. Hover a header for its full name: NF is noise figure, OOB is out-of-band suppression. When the dock is narrower than the strip, it scrolls horizontally instead of clipping, so the SNR and OOB pills stay reachable.
