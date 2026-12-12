@@ -180,9 +180,19 @@ std::string formatFrequencyShort(double hz) {
     return number + " " + unit;
 }
 
-int frequencyAxisLabel(double value, char *buffer, int size, void *) {
-    return std::snprintf(buffer, static_cast<std::size_t>(size), "%s",
-                         formatFrequencyShort(value).c_str());
+int frequencyAxisLabel(double value, char *buffer, int size, void *data) {
+    const double scale = *static_cast<const double *>(data);
+    const int written =
+        std::snprintf(buffer, static_cast<std::size_t>(size), "%.9f", value / scale);
+    if (written < 0 || written >= size)
+        return written;
+    int end = written;
+    while (end > 0 && buffer[end - 1] == '0')
+        --end;
+    if (end > 0 && buffer[end - 1] == '.')
+        --end;
+    buffer[end] = '\0';
+    return end;
 }
 
 std::optional<double> stageParamNumber(const RfBudgetStage &stage, const char *key) {
@@ -963,15 +973,30 @@ void RfBudgetWidget::drawOverrides(RfBudget &budget, const ReceiverRequirementsS
         record = nullptr;
         markChanged();
     }
-    if (record &&
-        ImGui::BeginTable("budget_overrides", 4,
-                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                              ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_Resizable |
-                              ImGuiTableFlags_NoSavedSettings)) {
+    int override_rows = 0;
+    if (record) {
+        for (const auto &[stage, overrides] : record->overrides) {
+            (void)stage;
+            override_rows += static_cast<int>(overrides.size());
+        }
+    }
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float override_table_height =
+        ImGui::GetTextLineHeight() + 2.0f * style.CellPadding.y +
+        override_rows * (ImGui::GetFrameHeight() + 2.0f * style.CellPadding.y) +
+        style.ScrollbarSize;
+    if (record && ImGui::BeginTable("budget_overrides", 4,
+                                    ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                                        ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
+                                        ImGuiTableFlags_NoSavedSettings,
+                                    ImVec2(0.0f, override_table_height))) {
         ImGui::TableSetupColumn("Stage", ImGuiTableColumnFlags_WidthFixed, 120.0f);
-        ImGui::TableSetupColumn("Setting", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthFixed, 90.0f);
+        ImGui::TableSetupColumn("Setting", ImGuiTableColumnFlags_WidthFixed, 150.0f);
+        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed,
+                                std::max(140.0f, ImGui::GetFrameHeight() * 4.0f));
+        ImGui::TableSetupColumn(
+            "Actions", ImGuiTableColumnFlags_WidthFixed,
+            std::max(90.0f, ImGui::CalcTextSize("Remove").x + 2.0f * style.FramePadding.x));
         ImGui::TableHeadersRow();
 
         std::optional<std::pair<std::string, std::string>> erase;
@@ -1027,10 +1052,12 @@ void RfBudgetWidget::drawOverrides(RfBudget &budget, const ReceiverRequirementsS
                         markChanged();
                     }
                 }
+                recordRect(m_item_rects.override_value);
 
                 ImGui::TableNextColumn();
                 if (ui::dangerSmallButton("Remove"))
                     erase = std::make_pair(stage_name, key);
+                recordRect(m_item_rects.override_remove);
                 ImGui::PopID();
             }
         }
@@ -1696,10 +1723,29 @@ void RfBudgetWidget::drawSeriesPlot(const char *label, const char *y_label,
         ImGui::TextDisabled("%s: no finite sweep values.", label);
         return;
     }
-    if (!ImPlot::BeginPlot(label, ImVec2(-1.0f, height)))
+    const double magnitude =
+        std::max(std::abs(band_frequencies.front()), std::abs(band_frequencies.back()));
+    double frequency_scale = magnitude >= 1.0e9   ? 1.0e9
+                             : magnitude >= 1.0e6 ? 1.0e6
+                             : magnitude >= 1.0e3 ? 1.0e3
+                                                  : 1.0;
+    const char *axis_label = frequency_scale == 1.0e9   ? "Frequency (GHz)"
+                             : frequency_scale == 1.0e6 ? "Frequency (MHz)"
+                             : frequency_scale == 1.0e3 ? "Frequency (kHz)"
+                                                        : "Frequency (Hz)";
+    // ImPlot centres end ticks on the plot edge; leave room for their text inside the frame.
+    const float end_label_width =
+        std::max(ImGui::CalcTextSize(formatFrequencyShort(band_frequencies.front()).c_str()).x,
+                 ImGui::CalcTextSize(formatFrequencyShort(band_frequencies.back()).c_str()).x);
+    ImVec2 padding = ImPlot::GetStyle().PlotPadding;
+    padding.x = std::max(padding.x, 0.5f * end_label_width + ImGui::GetFontSize());
+    ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, padding);
+    if (!ImPlot::BeginPlot(label, ImVec2(-1.0f, height))) {
+        ImPlot::PopStyleVar();
         return;
-    ImPlot::SetupAxes("Frequency", y_label, ImPlotAxisFlags_None, ImPlotAxisFlags_AutoFit);
-    ImPlot::SetupAxisFormat(ImAxis_X1, frequencyAxisLabel);
+    }
+    ImPlot::SetupAxes(axis_label, y_label, ImPlotAxisFlags_None, ImPlotAxisFlags_AutoFit);
+    ImPlot::SetupAxisFormat(ImAxis_X1, frequencyAxisLabel, &frequency_scale);
     ImPlotSpec limit_spec;
     limit_spec.Flags = ImPlotInfLinesFlags_Horizontal;
     limit_spec.LineColor = rf_view_ui::warnColor();
@@ -1714,6 +1760,7 @@ void RfBudgetWidget::drawSeriesPlot(const char *label, const char *y_label,
     ImPlot::PlotLine("Cumulative", band_frequencies.data(), values.data(),
                      static_cast<int>(band_frequencies.size()));
     ImPlot::EndPlot();
+    ImPlot::PopStyleVar();
 }
 
 void RfBudgetWidget::drawModals(RfBudget &budget) {

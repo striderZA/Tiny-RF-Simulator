@@ -1787,6 +1787,122 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget sweep titles and frequency ticks fit narrow plots",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillLongState(1, budget, requirements, evaluation);
+    ImGui::GetIO().DisplaySize = ImVec2(1600, 1600);
+    for (float scale : {1.0f, 1.5f}) {
+        ImGui::GetStyle().FontScaleMain = scale;
+        for (float width : {420.0f, 540.0f, 760.0f}) {
+            INFO("width=" << width << " font scale=" << scale);
+            RfBudgetWidget widget;
+            const ImVec2 size(width, 800);
+            for (int i = 0; i < 8; ++i)
+                drawBudgetFrame(widget, budget, requirements, evaluation, size);
+            ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+            REQUIRE(window);
+            ImGui::SetScrollY(window, window->Scroll.y + widget.lastItemRects().sweep_top_y -
+                                          window->Pos.y - 40.0f);
+            for (int i = 0; i < 4; ++i)
+                drawBudgetFrame(widget, budget, requirements, evaluation, size);
+            const ImGuiID output_id = ImHashStr("OUT1", 0, window->ID);
+            for (const char *title :
+                 {"Total gain over the band", "Total noise figure over the band"}) {
+                INFO(title);
+                ImPlotPlot *plot =
+                    ImPlot::GetCurrentContext()->Plots.GetByKey(ImHashStr(title, 0, output_id));
+                REQUIRE(plot);
+                CHECK(ImGui::CalcTextSize(title).x <= plot->FrameRect.GetWidth());
+                CHECK(std::strcmp(plot->GetAxisLabel(plot->Axes[ImAxis_X1]), "Frequency (MHz)") ==
+                      0);
+                const auto &ticks = plot->Axes[ImAxis_X1].Ticker;
+                int labels = 0;
+                float last_right = -FLT_MAX;
+                for (int i = 0; i < ticks.Ticks.Size; ++i) {
+                    const auto &tick = ticks.Ticks[i];
+                    if (!tick.ShowLabel || tick.TextOffset < 0)
+                        continue;
+                    const char *label = ticks.TextBuffer.Buf.Data + tick.TextOffset;
+                    CHECK(std::strstr(label, "e+") == nullptr);
+                    if (tick.PixelPos >= plot->PlotRect.Min.x - 1.0f &&
+                        tick.PixelPos <= plot->PlotRect.Max.x + 1.0f) {
+                        const float left = tick.PixelPos - tick.LabelSize.x * 0.5f;
+                        const float right = tick.PixelPos + tick.LabelSize.x * 0.5f;
+                        CHECK(left >= plot->FrameRect.Min.x);
+                        CHECK(right <= plot->FrameRect.Max.x);
+                        CHECK(left >= last_right);
+                        last_right = right;
+                    }
+                    CHECK(std::strstr(label, "e-") == nullptr);
+                    ++labels;
+                }
+                CHECK(labels > 0);
+            }
+        }
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget override value and remove fit at narrow widths",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillLongState(1, budget, requirements, evaluation);
+    setRfBudgetOverride(budget, 1, "Stage 1", "gain_dB", 20.0);
+    ImGui::GetIO().DisplaySize = ImVec2(1600, 1600);
+    for (float scale : {1.0f, 1.5f}) {
+        ImGui::GetStyle().FontScaleMain = scale;
+        for (float width : {420.0f, 540.0f, 760.0f}) {
+            INFO("width=" << width << " font scale=" << scale);
+            setRfBudgetOverride(budget, 1, "Stage 1", "gain_dB", 20.0);
+            RfBudgetWidget widget;
+            for (int i = 0; i < 8; ++i)
+                drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(width, 800));
+            ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+            REQUIRE(window);
+            ImGuiTable *table = ImGui::GetCurrentContext()->Tables.GetByKey(
+                ImHashStr("budget_overrides", 0, window->ID));
+            REQUIRE(table);
+            ImGui::SetScrollY(window,
+                              window->Scroll.y + table->OuterRect.Min.y - window->Pos.y - 60.0f);
+            for (int i = 0; i < 3; ++i)
+                drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(width, 800));
+            const auto &value = table->Columns[2];
+            const auto &actions = table->Columns[3];
+            CHECK(value.WorkMaxX - value.WorkMinX >= ImGui::GetFrameHeight() * 3.5f);
+            CHECK(actions.WorkMaxX - actions.WorkMinX >=
+                  ImGui::CalcTextSize("Remove").x + 2 * ImGui::GetStyle().FramePadding.x);
+            if (actions.WorkMaxX > window->InnerClipRect.Max.x) {
+                REQUIRE(table->InnerWindow->ScrollMax.x > 0.0f);
+                ImGui::SetScrollX(table->InnerWindow, table->InnerWindow->ScrollMax.x);
+                for (int i = 0; i < 3; ++i)
+                    drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(width, 800));
+                CHECK(table->Columns[3].ClipRect.Max.x >= table->Columns[3].WorkMaxX);
+            }
+            const auto click = [&](ImVec2 pos) {
+                ImGui::GetIO().AddMousePosEvent(pos.x, pos.y);
+                drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(width, 800));
+                ImGui::GetIO().AddMouseButtonEvent(0, true);
+                drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(width, 800));
+                ImGui::GetIO().AddMouseButtonEvent(0, false);
+                drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(width, 800));
+            };
+            const auto &value_rect = widget.lastItemRects().override_value;
+            const ImVec2 plus(value_rect[2] - ImGui::GetFrameHeight() * 0.5f,
+                              (value_rect[1] + value_rect[3]) * 0.5f);
+            click(plus);
+            CHECK(budget.modes[0].overrides.at("Stage 1").at("gain_dB") > 20.0);
+            click(rectCenter(widget.lastItemRects().override_remove));
+            CHECK(budget.modes[0].overrides.empty());
+        }
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                  "RF Budget draws an ADC stage block with its params editor",
                  "[rf_budget][widget]") {
     RfBudget budget;
