@@ -62,6 +62,7 @@ class RfBudgetWidget {
         std::vector<std::array<float, 4>> failure_jumps;
         int detail_point = -1;
         float detail_slider[4] = {};
+        std::string point_metric_guidance;
         std::string crossing_stage;
         float cascade_mode_combo[4] = {};
         float cascade_output_combo[4] = {};

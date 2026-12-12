@@ -21,6 +21,7 @@
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 #include "rf_budget_cascade.h"
+#include "rf_budget_plot_metrics.h"
 #include "rf_budget_widget.h"
 
 #include <algorithm>
@@ -240,6 +241,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
         CHECK(hasVertex(1.0, second_value));
     };
     checkPlot("OUT1", "Left", 10.0, 20.0);
+    CHECK(widget.lastItemRects().point_metric_guidance == "Point table column: Gain (dB)");
 
     ImPlotPlot *plot = plotFor("OUT1");
     const float combo_y =
@@ -252,6 +254,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                                            1.5f * ImGui::GetTextLineHeightWithSpacing()));
     frame();
     checkPlot("OUT1", "Left", 10.0, 30.0);
+    CHECK(widget.lastItemRects().point_metric_guidance == "Point table column: Cum gain (dB)");
 
     click(rectCenter(widget.lastItemRects().cascade_output_combo));
     REQUIRE(!ImGui::GetCurrentContext()->OpenPopupStack.empty());
@@ -261,6 +264,31 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                                            1.5f * ImGui::GetTextLineHeightWithSpacing()));
     frame();
     checkPlot("OUT2", "Right", 10.0, 60.0);
+    CHECK(widget.lastItemRects().point_metric_guidance == "Point table column: Cum gain (dB)");
+    const int selected_point = widget.lastItemRects().detail_point;
+    plot = plotFor("OUT2");
+    REQUIRE(plot != nullptr);
+    click(ImVec2(plot->FrameRect.Min.x + 30.0f, plot->FrameRect.Min.y -
+                                                    ImGui::GetStyle().ItemSpacing.y -
+                                                    ImGui::GetFrameHeight() * 0.5f));
+    REQUIRE(!ImGui::GetCurrentContext()->OpenPopupStack.empty());
+    popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+    REQUIRE(popup != nullptr);
+    click(ImVec2(popup->Pos.x + 30.0f, popup->Pos.y + ImGui::GetStyle().WindowPadding.y +
+                                           6.5f * ImGui::GetTextLineHeightWithSpacing()));
+    frame();
+    CHECK(widget.lastItemRects().point_metric_guidance ==
+          "No dedicated point table column for this metric.");
+    CHECK(widget.lastItemRects().detail_point == selected_point);
+    REQUIRE(plotFor("OUT2") != nullptr);
+}
+
+TEST_CASE("RF Budget metrics without point columns remain distinct", "[rf_budget][widget]") {
+    CHECK(kRfBudgetPlotMetrics[6].point_column == nullptr);  // cumulative output OIP3
+    CHECK(kRfBudgetPlotMetrics[8].point_column == nullptr);  // output SNR
+    CHECK(kRfBudgetPlotMetrics[13].point_column == nullptr); // DR2
+    CHECK(std::string(kRfBudgetPlotMetrics[5].point_column) == "Cum IIP3 (dBm)");
+    CHECK(std::string(kRfBudgetPlotMetrics[17].point_column) == "Image noise (dB)");
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,

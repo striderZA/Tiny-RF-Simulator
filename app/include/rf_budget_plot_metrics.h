@@ -8,27 +8,34 @@
 struct RfBudgetPlotMetric {
     const char *label;
     RfBudgetSeries RfBudgetStageResult::*series;
+    const char *point_column;
 };
 
 inline constexpr RfBudgetPlotMetric kRfBudgetPlotMetrics[] = {
-    {"Gain - individual stage (dB)", &RfBudgetStageResult::gain_dB},
-    {"Gain - cumulative (dB)", &RfBudgetStageResult::cumulative_gain_dB},
-    {"Noise figure - individual stage (dB)", &RfBudgetStageResult::nf_dB},
-    {"Noise figure - cumulative (dB)", &RfBudgetStageResult::cumulative_nf_dB},
-    {"IP3 - stage output-referred OIP3 (dBm)", &RfBudgetStageResult::oip3_dBm},
-    {"IP3 - cumulative input-referred IIP3 (dBm)", &RfBudgetStageResult::cumulative_iip3_dBm},
-    {"IP3 - cumulative output-referred OIP3 (dBm)", &RfBudgetStageResult::oip3_out_dBm},
-    {"Signal power - stage output (dBm)", &RfBudgetStageResult::level_dBm},
-    {"SNR - cumulative output (dB)", nullptr},
-    {"Noise figure share - path contribution (%)", &RfBudgetStageResult::nf_share_percent},
-    {"P1dB headroom - individual stage (dB)", &RfBudgetStageResult::p1db_headroom_dB},
-    {"MDS - cumulative input-referred (dBm)", &RfBudgetStageResult::mds_dBm},
-    {"SFDR - cumulative (dB)", &RfBudgetStageResult::sfdr_dB},
-    {"DR2 - cumulative (dB)", &RfBudgetStageResult::dr2_dB},
-    {"DR3 - cumulative (dB)", &RfBudgetStageResult::dr3_dB},
-    {"P1dB - cumulative output-referred (dBm)", &RfBudgetStageResult::p1db_out_dBm},
-    {"EIRP - TX antenna output (dBm)", &RfBudgetStageResult::eirp_dBm},
-    {"Image noise - input-referred (dB above kT)", &RfBudgetStageResult::image_noise_dB},
+    {"Gain - individual stage (dB)", &RfBudgetStageResult::gain_dB, "Gain (dB)"},
+    {"Gain - cumulative (dB)", &RfBudgetStageResult::cumulative_gain_dB, "Cum gain (dB)"},
+    {"Noise figure - individual stage (dB)", &RfBudgetStageResult::nf_dB, "Noise figure (dB)"},
+    {"Noise figure - cumulative (dB)", &RfBudgetStageResult::cumulative_nf_dB,
+     "Cum noise figure (dB)"},
+    {"IP3 - stage output-referred OIP3 (dBm)", &RfBudgetStageResult::oip3_dBm, "OIP3 (dBm)"},
+    {"IP3 - cumulative input-referred IIP3 (dBm)", &RfBudgetStageResult::cumulative_iip3_dBm,
+     "Cum IIP3 (dBm)"},
+    {"IP3 - cumulative output-referred OIP3 (dBm)", &RfBudgetStageResult::oip3_out_dBm, nullptr},
+    {"Signal power - stage output (dBm)", &RfBudgetStageResult::level_dBm, "Level (dBm)"},
+    {"SNR - cumulative output (dB)", nullptr, nullptr},
+    {"Noise figure share - path contribution (%)", &RfBudgetStageResult::nf_share_percent,
+     "Noise figure share (%)"},
+    {"P1dB headroom - individual stage (dB)", &RfBudgetStageResult::p1db_headroom_dB,
+     "P1dB head (dB)"},
+    {"MDS - cumulative input-referred (dBm)", &RfBudgetStageResult::mds_dBm, "MDS (dBm)"},
+    {"SFDR - cumulative (dB)", &RfBudgetStageResult::sfdr_dB, "SFDR (dB)"},
+    {"DR2 - cumulative (dB)", &RfBudgetStageResult::dr2_dB, nullptr},
+    {"DR3 - cumulative (dB)", &RfBudgetStageResult::dr3_dB, "DR3 (dB)"},
+    {"P1dB - cumulative output-referred (dBm)", &RfBudgetStageResult::p1db_out_dBm,
+     "P1dB out (dBm)"},
+    {"EIRP - TX antenna output (dBm)", &RfBudgetStageResult::eirp_dBm, "EIRP (dBm)"},
+    {"Image noise - input-referred (dB above kT)", &RfBudgetStageResult::image_noise_dB,
+     "Image noise (dB)"},
 };
 
 inline double rfBudgetPlotValue(const RfBudgetPlotMetric &metric, const RfBudgetStageResult &stage,
