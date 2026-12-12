@@ -129,6 +129,109 @@ bool removeStagePopupOpen(RfBudgetWidget &widget, RfBudget &budget, ImVec2 size)
 
 } // namespace
 
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget, "RF Budget confirms destructive type changes",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    std::string error;
+    REQUIRE(addRfBudgetStage(budget, "splitter", error));
+    REQUIRE(addRfBudgetStage(budget, "amplifier", error));
+    REQUIRE(addRfBudgetStage(budget, "amplifier", error));
+    budget.stages[0].params = {{"gain_dB", 3}};
+    budget.stages[1].inputs[0] = RfBudgetFeed{std::string("Stage 1"), 0};
+    budget.stages[2].inputs[0] = RfBudgetFeed{std::string("Stage 1"), 1};
+    REQUIRE(addRfBudgetOutput(budget, 0, 1, error));
+    REQUIRE(addRfBudgetOutput(budget, 1, 0, error));
+    setRfBudgetOverride(budget, 7, "Stage 1", "gain_dB", 4);
+    const RfBudget original = budget;
+    ImGui::GetIO().DisplaySize = ImVec2(2000, 1000);
+    RfBudgetWidget widget;
+    int changes = 0;
+    widget.onChange = [&] { ++changes; };
+    const ImVec2 size(1800, 900);
+    for (int i = 0; i < 8; ++i)
+        drawBudgetFrame(widget, budget, size);
+    const auto selectAmplifier = [&] {
+        clickRect(widget, budget, size, widget.lastItemRects().stages[0].type_combo);
+        REQUIRE_FALSE(ImGui::GetCurrentContext()->OpenPopupStack.empty());
+        ImGuiWindow *popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+        REQUIRE(popup != nullptr);
+        const float x = popup->Pos.x + 30.0f;
+        const float y = popup->Pos.y + ImGui::GetStyle().WindowPadding.y +
+                        0.5f * ImGui::GetTextLineHeightWithSpacing();
+        const float rect[] = {x - 1, y - 1, x + 1, y + 1};
+        clickRect(widget, budget, size, rect);
+        drawBudgetFrame(widget, budget, size);
+    };
+    selectAmplifier();
+    CHECK(budget == original);
+    CHECK(changes == 0);
+    const auto losses = widget.lastItemRects().stage_type_losses;
+    CHECK(std::find(losses.begin(), losses.end(), "Parameter: gain_dB") != losses.end());
+    CHECK(std::find(losses.begin(), losses.end(), "Mode 7 override: gain_dB") != losses.end());
+    CHECK(std::find(losses.begin(), losses.end(), "Stage 3 input 0 from output 1") != losses.end());
+    CHECK(std::find(losses.begin(), losses.end(), "Budget output OUT 1 from output 1") !=
+          losses.end());
+    clickRect(widget, budget, size, widget.lastItemRects().stage_type_cancel);
+    CHECK(budget == original);
+    CHECK(changes == 0);
+    selectAmplifier();
+    clickRect(widget, budget, size, widget.lastItemRects().stage_type_confirm);
+    CHECK(changes == 1);
+    CHECK(budget.stages[0].type == "amplifier");
+    CHECK(budget.stages[0].params.empty());
+    CHECK(budget.modes[0].overrides.empty());
+    CHECK(budget.stages[1].inputs[0] == original.stages[1].inputs[0]);
+    CHECK_FALSE(budget.stages[2].inputs[0]);
+    REQUIRE(budget.outputs.size() == 1);
+    CHECK(budget.outputs[0] == original.outputs[1]);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget type change distinguishes lost feeds from retained feeds",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    std::string error;
+    REQUIRE(addRfBudgetStage(budget, "rf_switch_spdt_2to1", error));
+    REQUIRE(addRfBudgetStage(budget, "amplifier", error));
+    budget.stages[0].inputs[1] = RfBudgetFeed{std::string("Stage 2"), 0};
+    budget.stages[0].source = RfBudgetStageSource::Library;
+    budget.stages[0].part_number = "SW-1";
+    ImGui::GetIO().DisplaySize = ImVec2(1600, 1000);
+    RfBudgetWidget widget;
+    int changes = 0;
+    widget.onChange = [&] { ++changes; };
+    const ImVec2 size(1400, 900);
+    for (int i = 0; i < 8; ++i)
+        drawBudgetFrame(widget, budget, size);
+    const auto selectAmplifier = [&] {
+        clickRect(widget, budget, size, widget.lastItemRects().stages[0].type_combo);
+        REQUIRE_FALSE(ImGui::GetCurrentContext()->OpenPopupStack.empty());
+        ImGuiWindow *popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+        REQUIRE(popup != nullptr);
+        const float x = popup->Pos.x + 30.0f;
+        const float y = popup->Pos.y + ImGui::GetStyle().WindowPadding.y +
+                        0.5f * ImGui::GetTextLineHeightWithSpacing();
+        const float rect[] = {x - 1, y - 1, x + 1, y + 1};
+        clickRect(widget, budget, size, rect);
+        drawBudgetFrame(widget, budget, size);
+    };
+    const RfBudget original = budget;
+    selectAmplifier();
+    const auto losses = widget.lastItemRects().stage_type_losses;
+    CHECK(std::find(losses.begin(), losses.end(), "Library part: SW-1") != losses.end());
+    CHECK(std::find(losses.begin(), losses.end(), "Input 1 feed: Stage 2 out 0") != losses.end());
+    clickRect(widget, budget, size, widget.lastItemRects().stage_type_cancel);
+    CHECK(budget == original);
+    budget.stages[0].part_number.clear();
+    budget.stages[0].inputs[1].reset();
+    selectAmplifier();
+    CHECK(budget.stages[0].type == "amplifier");
+    REQUIRE(budget.stages[0].inputs.size() == 1);
+    CHECK(budget.stages[0].inputs[0] == original.stages[0].inputs[0]);
+    CHECK(changes == 1);
+    CHECK(widget.lastItemRects().stage_type_losses.empty());
+}
+
 namespace {
 
 // One requirement mode and one cascade output: the state the cascade selectors draw.
