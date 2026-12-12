@@ -1300,11 +1300,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     RfBudgetEvaluation evaluation;
     evaluation.modes.push_back(mode);
 
-    // The default Utility Space panel is 760 x 800 px; with the default 8 px window padding its
-    // content is 744 px wide, below the 760 px side-by-side width threshold — but the panel is
-    // too short to stack two plots above a readable worst-case table, so the sweep reserves its
-    // height first and sits side by side. The display must be at least as tall as the panel, or
-    // ImGui culls what lies below the viewport.
+    // At 760 px the plots stack even if the viewport is too short to show both at once.
     ImGui::GetIO().DisplaySize = ImVec2(1280.0f, 1000.0f);
     const ImVec2 panel(760.0f, 800.0f);
     RfBudgetWidget widget;
@@ -1732,13 +1728,10 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
         REQUIRE(window != nullptr);
         const RfBudgetWidget::ItemRects &rects = widget.lastItemRects();
         const ImGuiStyle &style = ImGui::GetStyle();
-        const float content_bottom = 20.0f + panel.y - style.WindowPadding.y;
 
-        // The sweep section stays above the panel's content edge, so the plots are on screen
-        // without hunting for them ...
+        // The narrow sweep stacks; the parent scrolls any content below the viewport.
         REQUIRE(rects.sweep_top_y > rects.band_summary_bottom_y);
-        REQUIRE(rects.sweep_bottom_y <= content_bottom);
-        // ... and keeps a usable height (the separator line plus the plots).
+        REQUIRE(rects.sweep_stacked);
         REQUIRE(rects.sweep_bottom_y - rects.sweep_top_y >= min_sweep_height);
 
         if (expect_capped) {
@@ -1762,13 +1755,35 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
         }
     };
 
-    // The default Utility Space panel (760 x 800): with 24 stage rows the worst-case table
-    // used to push the sweep plots below the window's clip rect, where only a sliver of the
-    // plot area showed. Too short to stack above a readable table, the sweep sits side by
-    // side here: separator line plus one 120 px plot row.
-    SECTION("default 760 x 800 panel") { check(ImVec2(760.0f, 800.0f), 140.0f, true); }
+    SECTION("default 760 x 800 panel") { check(ImVec2(760.0f, 800.0f), 260.0f, true); }
     // A panel tall enough to stack above the full table: two full-width plots, still inside.
     SECTION("tall 700 x 1400 panel") { check(ImVec2(700.0f, 1400.0f), 260.0f, false); }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget keeps narrow override actions and sweep readable",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillLongState(1, budget, requirements, evaluation);
+    ImGui::GetIO().DisplaySize = ImVec2(1600, 1600);
+    for (float scale : {1.0f, 1.5f}) {
+        ImGui::GetStyle().FontScaleMain = scale;
+        for (float width : {420.0f, 540.0f, 760.0f, 1200.0f}) {
+            RfBudgetWidget widget;
+            for (int frame = 0; frame < 8; ++frame)
+                drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(width, 800));
+            const auto &rects = widget.lastItemRects();
+            INFO("width=" << width << " font scale=" << scale);
+            CHECK(rects.override_add[2] <= 20.0f + width - ImGui::GetStyle().WindowPadding.x);
+            CHECK(rects.override_add[2] > rects.override_add[0]);
+            if (width <= 760.0f)
+                CHECK(rects.sweep_stacked);
+            if (width == 1200.0f && scale == 1.0f)
+                CHECK_FALSE(rects.sweep_stacked);
+        }
+    }
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
