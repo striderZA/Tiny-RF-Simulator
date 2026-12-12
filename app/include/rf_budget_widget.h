@@ -66,6 +66,10 @@ class RfBudgetWidget {
         std::string crossing_stage;
         float cascade_mode_combo[4] = {};
         float cascade_output_combo[4] = {};
+        float override_add[4] = {};
+        float override_value[4] = {};
+        float override_remove[4] = {};
+        bool sweep_stacked = false;
         // Screen y of the worst-case-over-band table's top and bottom edges, and of the sweep
         // section's top and bottom. The table sits above the sweep, so its bottom is at or above
         // it.
