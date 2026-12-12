@@ -12,6 +12,7 @@ The **Signal chain** strip lists a **Budget input** block, one block per stage i
 
 - **Add Stage** appends a block, named `Stage 1`, `Stage 2`, and so on. The first stage is fed from the **Budget input** automatically.
 - Each block's **Type** list offers **Amplifier, Attenuator, IdealFilter, Coax Cable, Equalizer, Splitter, SPDT Switch, SPDT Switch (2:1), SP3T Switch (1:3), SP3T Switch (3:1), SP4T Switch (1:4), SP4T Switch (4:1), Digital Step Attenuator, Mixer, ADC, Antenna**.
+- A type change that discards a part, parameters, mode overrides, input feeds, downstream feeds, or named outputs lists the losses and asks for confirmation. **Cancel** leaves the budget unchanged. Feeds and outputs on ports that still exist are kept.
 - **Source** picks **Idealized** or **Library**. An idealized stage edits its numbers through the **Params...** editor — each field starts at its default and an **Override** button sets it. A library stage instead picks a part from the [Component Library](component-library.md).
 - Each input port has its own feed combo right in the block: **Unfed** (drawn as a warning, since an unfed stage never reaches the cascade), the **Budget input**, or another stage's output. A splitter feeds all of its outputs; a switch follows its active throw.
 - **Splitter 1:4** routes the budget to all four outputs, with 6.02 dB ideal loss per output.
