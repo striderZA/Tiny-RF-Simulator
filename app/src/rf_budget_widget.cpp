@@ -1496,6 +1496,10 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
             }
         }
         ImGui::EndChild();
+        m_item_rects.point_metric_guidance =
+            metric.point_column ? std::string("Point table column: ") + metric.point_column
+                                : "No dedicated point table column for this metric.";
+        ImGui::TextWrapped("%s", m_item_rects.point_metric_guidance.c_str());
     }
 
     // Stage names may contain newlines. Each extra line grows its table row; reserve it in

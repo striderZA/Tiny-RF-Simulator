@@ -21,6 +21,7 @@
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 #include "rf_budget_cascade.h"
+#include "rf_budget_plot_metrics.h"
 #include "rf_budget_widget.h"
 
 #include <algorithm>
@@ -180,18 +181,21 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     fillCascadeSelectorState(requirements, evaluation);
     auto &first = evaluation.modes[0].cascades[0];
     first.stages[0].stage = "Splitter";
-    first.stages[0].gain_dB.values = {10.0, 10.0, 10.0};
-    first.stages[0].cumulative_gain_dB.values = {10.0, 10.0, 10.0};
+    first.stages[0].gain_dB.values = {10.0, 11.0, 12.0};
+    first.stages[0].cumulative_gain_dB.values = {10.0, 11.0, 12.0};
     RfBudgetStageResult left;
     left.stage = "Left";
-    left.gain_dB.values = {20.0, 20.0, 20.0};
-    left.cumulative_gain_dB.values = {30.0, 30.0, 30.0};
+    left.gain_dB.values = {20.0, 21.0, 22.0};
+    left.cumulative_gain_dB.values = {30.0, 32.0, 34.0};
     first.stages.push_back(left);
     RfBudgetCascade second = first;
     second.output = "OUT2";
     second.stages[1].stage = "Right";
-    second.stages[1].gain_dB.values = {50.0, 50.0, 50.0};
-    second.stages[1].cumulative_gain_dB.values = {60.0, 60.0, 60.0};
+    second.stages[1].gain_dB.values = {50.0, 53.0, 56.0};
+    second.stages[1].cumulative_gain_dB.values = {60.0, 64.0, 68.0};
+    second.stages[1].cumulative_nf_dB.values = {3.0, 4.0, 5.0};
+    second.stages[0].oip3_out_dBm.values = {70.0, 71.0, 72.0};
+    second.stages[1].oip3_out_dBm.values = {80.0, 81.0, 82.0};
     evaluation.modes[0].cascades.push_back(second);
 
     ImGui::GetIO().DisplaySize = ImVec2(1600, 2400);
@@ -240,6 +244,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
         CHECK(hasVertex(1.0, second_value));
     };
     checkPlot("OUT1", "Left", 10.0, 20.0);
+    CHECK(widget.lastItemRects().point_metric_guidance == "Point table column: Gain (dB)");
 
     ImPlotPlot *plot = plotFor("OUT1");
     const float combo_y =
@@ -252,6 +257,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                                            1.5f * ImGui::GetTextLineHeightWithSpacing()));
     frame();
     checkPlot("OUT1", "Left", 10.0, 30.0);
+    CHECK(widget.lastItemRects().point_metric_guidance == "Point table column: Cum gain (dB)");
 
     click(rectCenter(widget.lastItemRects().cascade_output_combo));
     REQUIRE(!ImGui::GetCurrentContext()->OpenPopupStack.empty());
@@ -261,6 +267,73 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                                            1.5f * ImGui::GetTextLineHeightWithSpacing()));
     frame();
     checkPlot("OUT2", "Right", 10.0, 60.0);
+    CHECK(widget.lastItemRects().point_metric_guidance == "Point table column: Cum gain (dB)");
+    click(rectCenter(widget.lastItemRects().detail_slider));
+    REQUIRE(widget.lastItemRects().detail_point == 1);
+    for (int i = 0; i < 3; ++i)
+        frame();
+    checkPlot("OUT2", "Right", 11.0, 64.0);
+    ComponentLibrary library;
+    ImGui::NewFrame();
+    ImGui::Begin("Log capture");
+    ImGui::LogToBuffer();
+    ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+    widget.draw("RF Budget", nullptr, budget, requirements, library, evaluation);
+    const std::string rendered = ImGui::GetCurrentContext()->LogBuffer.c_str();
+    ImGui::End();
+    ImGui::LogFinish();
+    ImGui::Render();
+    const auto iip3_header = rendered.find("Cum IIP3 (dBm)");
+    REQUIRE(iip3_header != std::string::npos);
+    const auto header = rendered.rfind("Stage", iip3_header);
+    REQUIRE(header != std::string::npos);
+    const auto table_row = rendered.find("Right (0/0)", iip3_header);
+    REQUIRE(table_row != std::string::npos);
+    const auto column = [&](std::size_t row, int index) {
+        for (int i = 0; i < index && row != std::string::npos; ++i) {
+            row = rendered.find('|', row);
+            if (row != std::string::npos)
+                ++row;
+        }
+        if (row == std::string::npos)
+            return std::string{};
+        const auto end = rendered.find('|', row);
+        if (end == std::string::npos)
+            return std::string{};
+        const auto first = rendered.find_first_not_of(" \t\r\n", row);
+        const auto last = rendered.find_last_not_of(" \t\r\n", end - 1);
+        if (first == std::string::npos || first > last)
+            return std::string{};
+        return rendered.substr(first, last - first + 1);
+    };
+    CHECK(column(header, 6) == "Cum gain (dB)");
+    CHECK(column(table_row, 6) == "64.00");
+    const int selected_point = widget.lastItemRects().detail_point;
+    plot = plotFor("OUT2");
+    REQUIRE(plot != nullptr);
+    click(ImVec2(plot->FrameRect.Min.x + 30.0f, plot->FrameRect.Min.y -
+                                                    ImGui::GetStyle().ItemSpacing.y -
+                                                    ImGui::GetFrameHeight() * 0.5f));
+    REQUIRE(!ImGui::GetCurrentContext()->OpenPopupStack.empty());
+    popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+    REQUIRE(popup != nullptr);
+    click(ImVec2(popup->Pos.x + 30.0f, popup->Pos.y + ImGui::GetStyle().WindowPadding.y +
+                                           6.5f * ImGui::GetTextLineHeightWithSpacing()));
+    frame();
+    CHECK(widget.lastItemRects().point_metric_guidance ==
+          "No dedicated point table column for this metric.");
+    CHECK(widget.lastItemRects().detail_point == selected_point);
+    REQUIRE(plotFor("OUT2") != nullptr);
+    checkPlot("OUT2", "Right", 71.0, 81.0);
+}
+
+TEST_CASE("RF Budget metrics without point columns remain distinct", "[rf_budget][widget]") {
+    CHECK(kRfBudgetPlotMetrics[6].point_column == nullptr);  // cumulative output OIP3
+    CHECK(kRfBudgetPlotMetrics[8].point_column == nullptr);  // output SNR
+    CHECK(kRfBudgetPlotMetrics[13].point_column == nullptr); // DR2
+    CHECK(std::string(kRfBudgetPlotMetrics[5].point_column) == "Cum IIP3 (dBm)");
+    CHECK(std::string(kRfBudgetPlotMetrics[17].point_column) == "Image noise (dB)");
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
