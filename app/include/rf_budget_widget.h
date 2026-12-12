@@ -97,8 +97,10 @@ class RfBudgetWidget {
     void drawStatus(RfBudget &budget, const RfBudgetEvaluation &evaluation);
     // The horizontal strip follows table order, not wiring order; each feed combo names its source.
     // The strip scrolls horizontally when the dock is narrower than its blocks.
-    void drawSignalChain(RfBudget &budget, const ComponentLibrary &library);
-    void drawStageBlock(RfBudget &budget, const ComponentLibrary &library, std::size_t index);
+    void drawSignalChain(RfBudget &budget, const ReceiverRequirementsSet &requirements,
+                         const ComponentLibrary &library);
+    void drawStageBlock(RfBudget &budget, const ReceiverRequirementsSet &requirements,
+                        const ComponentLibrary &library, std::size_t index);
     void drawOutputsBlock(RfBudget &budget);
     void drawOverrides(RfBudget &budget, const ReceiverRequirementsSet &requirements);
     void drawCascade(const RfBudget &budget, const ReceiverRequirementsSet &requirements,

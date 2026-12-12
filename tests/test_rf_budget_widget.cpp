@@ -167,7 +167,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget, "RF Budget confirms destruc
     CHECK(changes == 0);
     const auto losses = widget.lastItemRects().stage_type_losses;
     CHECK(std::find(losses.begin(), losses.end(), "Parameter: gain_dB") != losses.end());
-    CHECK(std::find(losses.begin(), losses.end(), "Mode 7 override: gain_dB") != losses.end());
+    CHECK(std::find(losses.begin(), losses.end(), "Orphaned mode 7 override: gain_dB") !=
+          losses.end());
     CHECK(std::find(losses.begin(), losses.end(), "Stage 3 input 0 from output 1") != losses.end());
     CHECK(std::find(losses.begin(), losses.end(), "Budget output OUT 1 from output 1") !=
           losses.end());
@@ -175,7 +176,14 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget, "RF Budget confirms destruc
     CHECK(budget == original);
     CHECK(changes == 0);
     selectAmplifier();
+    ++budget.point_count;
     clickRect(widget, budget, size, widget.lastItemRects().stage_type_confirm);
+    CHECK(widget.error() == "Budget changed; choose the stage type again.");
+    CHECK(changes == 0);
+    drawBudgetFrame(widget, budget, size);
+    selectAmplifier();
+    clickRect(widget, budget, size, widget.lastItemRects().stage_type_confirm);
+    CHECK(widget.error().empty());
     CHECK(changes == 1);
     CHECK(budget.stages[0].type == "amplifier");
     CHECK(budget.stages[0].params.empty());
@@ -184,6 +192,50 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget, "RF Budget confirms destruc
     CHECK_FALSE(budget.stages[2].inputs[0]);
     REQUIRE(budget.outputs.size() == 1);
     CHECK(budget.outputs[0] == original.outputs[1]);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget, "RF Budget warning names affected modes",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    std::string error;
+    REQUIRE(addRfBudgetStage(budget, "attenuator", error));
+    setRfBudgetOverride(budget, 7, "Stage 1", "atten_dB", 4);
+    setRfBudgetOverride(budget, 42, "Stage 1", "atten_dB", 5);
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back({"Wideband receive", std::nullopt, 7});
+    requirements.modes.push_back({"Narrowband receive", std::nullopt, 11});
+    requirements.selected = 1;
+    requirements.next_mode_id = 12;
+    RfBudgetEvaluation evaluation;
+    ImGui::GetIO().DisplaySize = ImVec2(1600, 1000);
+    RfBudgetWidget widget;
+    const ImVec2 size(1400, 900);
+    const auto frame = [&] { drawBudgetFrame(widget, budget, requirements, evaluation, size); };
+    const auto click = [&](ImVec2 pos) {
+        ImGui::GetIO().AddMousePosEvent(pos.x, pos.y);
+        frame();
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        frame();
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        frame();
+    };
+    for (int i = 0; i < 8; ++i)
+        frame();
+    click(rectCenter(widget.lastItemRects().stages[0].type_combo));
+    REQUIRE_FALSE(ImGui::GetCurrentContext()->OpenPopupStack.empty());
+    ImGuiWindow *popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+    REQUIRE(popup != nullptr);
+    click(ImVec2(popup->Pos.x + 30.0f, popup->Pos.y + ImGui::GetStyle().WindowPadding.y +
+                                           0.5f * ImGui::GetTextLineHeightWithSpacing()));
+    frame();
+    const auto &losses = widget.lastItemRects().stage_type_losses;
+    CHECK(std::find(losses.begin(), losses.end(), "Mode 'Wideband receive' override: atten_dB") !=
+          losses.end());
+    CHECK(std::find(losses.begin(), losses.end(), "Orphaned mode 42 override: atten_dB") !=
+          losses.end());
+    CHECK(std::none_of(losses.begin(), losses.end(), [](const auto &loss) {
+        return loss.find("Narrowband receive") != std::string::npos;
+    }));
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,

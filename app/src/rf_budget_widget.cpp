@@ -46,8 +46,9 @@ const RfBudgetStageType *stageTypeInfo(std::string_view type) {
     return nullptr;
 }
 
-std::vector<std::string> typeChangeLosses(const RfBudget &budget, std::size_t index,
-                                          const RfBudgetStageType &type) {
+std::vector<std::string> typeChangeLosses(const RfBudget &budget,
+                                          const ReceiverRequirementsSet &requirements,
+                                          std::size_t index, const RfBudgetStageType &type) {
     const auto &stage = budget.stages[index];
     std::vector<std::string> losses;
     if (!stage.part_number.empty())
@@ -57,9 +58,12 @@ std::vector<std::string> typeChangeLosses(const RfBudget &budget, std::size_t in
     for (const auto &mode : budget.modes) {
         const auto found = mode.overrides.find(stage.name);
         if (found != mode.overrides.end()) {
+            const auto *requirement = findReceiverRequirementsMode(requirements, mode.mode_id);
+            const std::string label = requirement ? "Mode '" + requirement->name + "'"
+                                                  : "Orphaned mode " + std::to_string(mode.mode_id);
             for (const auto &[key, value] : found->second) {
                 (void)value;
-                losses.push_back("Mode " + std::to_string(mode.mode_id) + " override: " + key);
+                losses.push_back(label + " override: " + key);
             }
         }
     }
@@ -501,7 +505,7 @@ void RfBudgetWidget::draw(const char *title, bool *p_open, RfBudget &budget,
     m_item_rects = ItemRects{}; // the last draw's rects only, for the headless tests
     drawToolbar(budget);
     drawStatus(budget, evaluation);
-    drawSignalChain(budget, library);
+    drawSignalChain(budget, requirements, library);
     drawOverrides(budget, requirements);
     drawCascade(budget, requirements, evaluation);
     drawModals(budget);
@@ -595,7 +599,8 @@ void RfBudgetWidget::drawStatus(RfBudget &budget, const RfBudgetEvaluation &eval
                            evaluation.orphaned_mode_ids.size());
 }
 
-void RfBudgetWidget::drawSignalChain(RfBudget &budget, const ComponentLibrary &library) {
+void RfBudgetWidget::drawSignalChain(RfBudget &budget, const ReceiverRequirementsSet &requirements,
+                                     const ComponentLibrary &library) {
     rf_view_ui::sectionHeader("Signal chain");
     if (budget.stages.empty()) {
         rf_view_ui::hint("Add Stage appends an amplifier block. Give it a name you recognize, "
@@ -624,7 +629,7 @@ void RfBudgetWidget::drawSignalChain(RfBudget &budget, const ComponentLibrary &l
 
     for (std::size_t index = 0; index < budget.stages.size(); ++index) {
         ImGui::SameLine();
-        drawStageBlock(budget, library, index);
+        drawStageBlock(budget, requirements, library, index);
     }
     ImGui::SameLine();
     drawOutputsBlock(budget);
@@ -633,8 +638,8 @@ void RfBudgetWidget::drawSignalChain(RfBudget &budget, const ComponentLibrary &l
     ImGui::EndChild();
 }
 
-void RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &library,
-                                    std::size_t index) {
+void RfBudgetWidget::drawStageBlock(RfBudget &budget, const ReceiverRequirementsSet &requirements,
+                                    const ComponentLibrary &library, std::size_t index) {
     RfBudgetStage &stage = budget.stages[index];
     StageRects &rects = m_item_rects.stages[index];
     ImGui::PushID(static_cast<int>(index));
@@ -661,9 +666,10 @@ void RfBudgetWidget::drawStageBlock(RfBudget &budget, const ComponentLibrary &li
             for (const RfBudgetStageType &type : rfBudgetStageTypes()) {
                 const bool selected = type.type == stage.type;
                 if (ImGui::Selectable(stageTypeLabel(type.type).c_str(), selected) && !selected) {
-                    auto losses = typeChangeLosses(budget, index, type);
+                    auto losses = typeChangeLosses(budget, requirements, index, type);
                     if (losses.empty()) {
                         setRfBudgetStageType(budget, index, type.type);
+                        m_error.clear();
                         markChanged();
                     } else {
                         m_type_budget = budget;
@@ -1911,6 +1917,7 @@ void RfBudgetWidget::drawModals(RfBudget &budget) {
                     for (std::size_t index = 0; index < budget.stages.size(); ++index) {
                         if (budget.stages[index].name == m_type_stage_name) {
                             setRfBudgetStageType(budget, index, m_type_target);
+                            m_error.clear();
                             markChanged();
                             break;
                         }
