@@ -1672,6 +1672,67 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->SetRef("");
         ctx->Yield(2);
     };
+    // TRS-112: dragging the Font size slider while the family is Default keeps Default. The saved
+    // and applied family stay empty, no note appears, and the atlas rebuilds at the dragged size
+    // through the built-in font path - only a pick from the list may change the family.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "settings_font_size_drag_keeps_default");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        const std::string saved_font_before = s_app->m_state.load("Settings", "UiFont", "");
+        const std::string saved_size_before = s_app->m_state.load("Settings", "UiFontSize", "");
+
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("View/Preferences/UI Font...");
+        ctx->Yield(2);
+        IM_CHECK(s_app->m_show_settings);
+        ctx->SetRef("Settings");
+        ctx->Yield(2);
+        ctx->ItemClick("**/Default (built-in)");
+        ctx->Yield(3);
+        IM_CHECK(s_app->m_ui_font.appliedFamily().empty());
+        IM_CHECK(s_app->m_ui_font.savedFamily().empty());
+        const float builtin = s_app->m_ui_font.builtinSize();
+        IM_CHECK(builtin > 0.0f);
+        // Default before the drag: the one built-in face. Asserting it here makes the case fail
+        // on the old AddFontDefault()/AddFontDefaultVector() pair, which drew ProggyClean at the
+        // built-in size and only switched to ProggyForever on the resize.
+        const std::string font_before = ImGui::GetIO().FontDefault->GetDebugName();
+        IM_CHECK(font_before == "ProggyForever.ttf");
+
+        // Press on the slider and drag right over several frames: the value changes while the
+        // control is held, so the rebuild may only happen after the release.
+        const ImGuiTestItemInfo slider = ctx->ItemInfo("Font size");
+        const ImVec2 start = slider.RectFull.GetCenter();
+        ctx->MouseMoveToPos(start);
+        ctx->MouseDown();
+        for (int step = 1; step <= 6; ++step) {
+            ctx->MouseMoveToPos(ImVec2(start.x + step * 30.0f, start.y));
+            ctx->Yield(1);
+        }
+        ctx->MouseUp();
+        for (int frame = 0; frame < 60 && s_app->m_ui_font.appliedSize() == builtin; ++frame)
+            ctx->Yield(1);
+
+        const std::string font_after = ImGui::GetIO().FontDefault->GetDebugName();
+        std::printf("[font-size-drag] builtin=%.1f applied=%.1f font \"%s\" -> \"%s\"\n", builtin,
+                    s_app->m_ui_font.appliedSize(), font_before.c_str(), font_after.c_str());
+        IM_CHECK(s_app->m_ui_font.appliedSize() != builtin); // the atlas rebuilt at the new size
+        IM_CHECK(s_app->m_ui_font.appliedFamily().empty());  // still Default
+        IM_CHECK(s_app->m_ui_font.savedFamily().empty());
+        IM_CHECK(s_app->m_ui_font.note().empty());
+        IM_CHECK(ImGui::GetIO().Fonts->Fonts.Size == 1);
+        IM_CHECK(font_after == font_before);         // the drag kept the face
+        IM_CHECK(font_after == "ProggyForever.ttf"); // one built-in face at every size
+
+        // Leave the session as the case found it: Default, with the saved keys restored.
+        ctx->ItemClick("**/Default (built-in)");
+        ctx->Yield(3);
+        s_app->m_state.save("Settings", "UiFont", saved_font_before.c_str());
+        s_app->m_state.save("Settings", "UiFontSize", saved_size_before.c_str());
+        s_app->m_show_settings = false;
+        ctx->SetRef("");
+        ctx->Yield(2);
+    };
+
     // Style rows: each face a family lists is a row of the Style combo under its own label, and
     // choosing that row applies that face (its own file, weight, and slant). A duplicate label or a
     // missing italic row would apply the wrong face or fail to click, so this checks the combo
