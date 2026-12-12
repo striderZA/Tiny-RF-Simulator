@@ -264,6 +264,164 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget failure jump follows the selected output and sample",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillCascadeSelectorState(requirements, evaluation);
+    auto &first = evaluation.modes[0].cascades[0];
+    first.stages[0].stage = "Stage 1";
+    first.stages[0].cumulative_gain_dB.values = {20.0, 20.0, 20.0};
+    RfBudgetStageResult next;
+    next.stage = "Stage 2";
+    next.cumulative_gain_dB.values = {16.99, 16.99, 16.99};
+    first.stages.push_back(next);
+    first.failures.push_back(
+        {"Gain", "dB", RfBudgetLimitSide::Minimum, 30.0, 10.0, 50.0e6, "Stage 1", 20.0});
+    RfBudgetCascade second = first;
+    second.output = "OUT2";
+    second.failures[0].worst_frequency_Hz = 70.0e6;
+    second.failures[0].stage = "Stage 2";
+    evaluation.modes[0].cascades.push_back(second);
+
+    ImGui::GetIO().DisplaySize = ImVec2(1600, 2400);
+    const ImVec2 size(1200, 2200);
+    RfBudgetWidget widget;
+    const auto frame = [&] { drawBudgetFrame(widget, budget, requirements, evaluation, size); };
+    const auto click = [&](ImVec2 pos) {
+        ImGui::GetIO().AddMousePosEvent(pos.x, pos.y);
+        frame();
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        frame();
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        frame();
+    };
+    for (int i = 0; i < 8; ++i)
+        frame();
+    REQUIRE(widget.lastItemRects().failure_jumps.size() == 1);
+    click(rectCenter(widget.lastItemRects().failure_jumps[0].data()));
+    CHECK(widget.lastItemRects().detail_point == 1);
+    CHECK(widget.lastItemRects().crossing_stage == "Stage 1");
+    ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+    REQUIRE(window != nullptr);
+    window->Scroll.y = 0.0f;
+    for (int i = 0; i < 3; ++i)
+        frame();
+    click(rectCenter(widget.lastItemRects().cascade_output_combo));
+    ImGuiWindow *popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+    REQUIRE(popup != nullptr);
+    click(ImVec2(popup->Pos.x + 30.0f, popup->Pos.y + ImGui::GetStyle().WindowPadding.y +
+                                           1.5f * ImGui::GetTextLineHeightWithSpacing()));
+    CHECK(widget.lastItemRects().crossing_stage.empty());
+    click(rectCenter(widget.lastItemRects().failure_jumps[0].data()));
+    CHECK(widget.lastItemRects().detail_point == 2);
+    CHECK(widget.lastItemRects().crossing_stage == "Stage 2");
+    window->Scroll.y = 0.0f;
+    for (int i = 0; i < 3; ++i)
+        frame();
+    auto &failure = evaluation.modes[0].cascades[1].failures[0];
+    failure.worst_frequency_Hz = 65.0e6;
+    frame();
+    click(rectCenter(widget.lastItemRects().failure_jumps[0].data()));
+    CHECK(widget.lastItemRects().detail_point == 2);
+    CHECK(widget.lastItemRects().crossing_stage.empty());
+    failure.worst_frequency_Hz = 50.0e6;
+    failure.stage = "Missing stage";
+    frame();
+    click(rectCenter(widget.lastItemRects().failure_jumps[0].data()));
+    CHECK(widget.lastItemRects().detail_point == 1);
+    CHECK(widget.lastItemRects().crossing_stage.empty());
+    window->Scroll.y = 0.0f;
+    for (int i = 0; i < 3; ++i)
+        frame();
+    failure.metric = "Out-of-band suppression";
+    failure.worst_frequency_Hz = 70.0e6 + 0.5;
+    failure.stage = "Stage 2";
+    frame();
+    click(rectCenter(widget.lastItemRects().failure_jumps[0].data()));
+    CHECK(widget.lastItemRects().detail_point == 2);
+    CHECK(widget.lastItemRects().crossing_stage == "Stage 2");
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget failure jump traces the reported branched gain example",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    budget.point_count = 5;
+    std::string error;
+    REQUIRE(addRfBudgetStage(budget, "amplifier", error));
+    REQUIRE(addRfBudgetStage(budget, "splitter", error));
+    REQUIRE(addRfBudgetStage(budget, "equalizer", error));
+    budget.stages[0].inputs[0] = RfBudgetFeed{std::nullopt, 0};
+    budget.stages[0].params = {{"gain_dB", 20.0}};
+    budget.stages[1].inputs[0] = RfBudgetFeed{std::string("Stage 1"), 0};
+    budget.stages[2].inputs[0] = RfBudgetFeed{std::string("Stage 2"), 0};
+    budget.stages[2].params = {
+        {"ref_gain_dB", 0.0}, {"ref_freq_Hz", 5e6}, {"slope_dB_per_decade", 10.0}};
+    REQUIRE(addRfBudgetOutput(budget, 2, 0, error));
+    REQUIRE(addRfBudgetOutput(budget, 1, 1, error));
+    ensureRfBudgetModeRecord(budget, 1);
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 1e6;
+    config.band_stop_Hz = 5e6;
+    config.gain = ReceiverGainLimits{30.0, 60.0};
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back({"Mode", config, 1});
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    REQUIRE(evaluation.modes.size() == 1);
+    REQUIRE(evaluation.modes[0].cascades.size() == 2);
+    const auto &first = evaluation.modes[0].cascades[0];
+    REQUIRE(first.failures.size() == 1);
+    CHECK(first.failures[0].worst_frequency_Hz == 1e6);
+    CHECK(first.failures[0].stage == "Stage 1");
+    CHECK(std::abs(first.failures[0].worst_value - 10.0) < 0.05);
+    CHECK(std::abs(first.stages[1].cumulative_gain_dB.values[0] - 16.99) < 0.05);
+    CHECK(evaluation.modes[0].cascades[1].failures[0].stage == "Stage 1");
+    ImGui::GetIO().DisplaySize = ImVec2(1600, 2400);
+    ImVec2 size(1200, 2200);
+    RfBudgetWidget widget;
+    const auto frame = [&] { drawBudgetFrame(widget, budget, requirements, evaluation, size); };
+    for (int i = 0; i < 8; ++i)
+        frame();
+    const ImVec2 pos = rectCenter(widget.lastItemRects().failure_jumps[0].data());
+    ImGui::GetIO().AddMousePosEvent(pos.x, pos.y);
+    frame();
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    frame();
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    frame();
+    CHECK(widget.lastItemRects().detail_point == 0);
+    CHECK(widget.lastItemRects().crossing_stage == "Stage 1");
+    size = ImVec2(760, 800);
+    ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+    REQUIRE(window != nullptr);
+    const ImGuiID output_id = ImHashStr(first.output.c_str(), 0, window->ID);
+    window->StateStorage.SetInt(ImHashStr("At one frequency", 0, output_id), 0);
+    for (int i = 0; i < 8; ++i)
+        frame();
+    window->Scroll.y = std::clamp(window->Scroll.y + widget.lastItemRects().failure_jumps[0][1] -
+                                      window->InnerClipRect.Min.y - 20.0f,
+                                  0.0f, window->ScrollMax.y);
+    for (int i = 0; i < 4; ++i)
+        frame();
+    const ImVec2 narrow_pos = rectCenter(widget.lastItemRects().failure_jumps[0].data());
+    ImGui::GetIO().AddMousePosEvent(narrow_pos.x, narrow_pos.y);
+    frame();
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    frame();
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    frame();
+    for (int i = 0; i < 4; ++i)
+        frame();
+    CHECK(widget.lastItemRects().detail_point == 0);
+    CHECK(widget.lastItemRects().crossing_stage == "Stage 1");
+    CHECK(widget.lastItemRects().detail_slider[1] >= window->InnerClipRect.Min.y);
+    CHECK(widget.lastItemRects().detail_slider[3] <= window->InnerClipRect.Max.y);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                  "RF Budget stage names fit a scrollable default-width plot",
                  "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
