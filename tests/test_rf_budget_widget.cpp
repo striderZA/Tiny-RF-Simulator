@@ -187,6 +187,77 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget, "RF Budget confirms destruc
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget type confirmation preserves and disconnects evaluated routes",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    std::string error;
+    REQUIRE(addRfBudgetStage(budget, "splitter_1to4", error));
+    REQUIRE(addRfBudgetStage(budget, "amplifier", error));
+    REQUIRE(addRfBudgetStage(budget, "amplifier", error));
+    budget.point_count = 2;
+    budget.stages[1].inputs[0] = RfBudgetFeed{std::string("Stage 1"), 0};
+    budget.stages[2].inputs[0] = RfBudgetFeed{std::string("Stage 1"), 1};
+    REQUIRE(addRfBudgetOutput(budget, 1, 0, error));
+    REQUIRE(addRfBudgetOutput(budget, 2, 0, error));
+    REQUIRE(addRfBudgetOutput(budget, 0, 2, error));
+    ensureRfBudgetModeRecord(budget, 1);
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 1.0e9;
+    config.band_stop_Hz = 2.0e9;
+    config.measurement_conditions.input_level_dBm = -30.0;
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back({"Band", config, 1});
+    requirements.next_mode_id = 2;
+    ComponentLibrary library;
+    REQUIRE_FALSE(validateRfBudget(budget));
+    const auto checkRoutes = [&](bool changed) {
+        const auto evaluation = evaluateRfBudget(budget, requirements, library);
+        REQUIRE(evaluation.modes.size() == 1);
+        const auto &mode = evaluation.modes[0];
+        REQUIRE(mode.cascades.size() == (changed ? 1 : 3));
+        CHECK(mode.cascades[0].output == "OUT 1");
+        REQUIRE(mode.cascades[0].stages.size() == 2);
+        CHECK(mode.cascades[0].stages[0].stage == "Stage 1");
+        CHECK(mode.cascades[0].stages[1].stage == "Stage 2");
+        if (changed) {
+            REQUIRE(mode.unreached.size() == 1);
+            CHECK(mode.unreached[0].output == "OUT 2");
+        } else {
+            CHECK(mode.unreached.empty());
+            CHECK(mode.cascades[1].output == "OUT 2");
+            CHECK(mode.cascades[2].output == "OUT 3");
+        }
+    };
+    checkRoutes(false);
+    ImGui::GetIO().DisplaySize = ImVec2(2000, 1000);
+    RfBudgetWidget widget;
+    const ImVec2 size(1800, 900);
+    for (int i = 0; i < 8; ++i)
+        drawBudgetFrame(widget, budget, size);
+    const auto selectAmplifier = [&] {
+        clickRect(widget, budget, size, widget.lastItemRects().stages[0].type_combo);
+        REQUIRE_FALSE(ImGui::GetCurrentContext()->OpenPopupStack.empty());
+        ImGuiWindow *popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+        REQUIRE(popup != nullptr);
+        const float x = popup->Pos.x + 30.0f;
+        const float y = popup->Pos.y + ImGui::GetStyle().WindowPadding.y +
+                        0.5f * ImGui::GetTextLineHeightWithSpacing();
+        const float rect[] = {x - 1, y - 1, x + 1, y + 1};
+        clickRect(widget, budget, size, rect);
+        drawBudgetFrame(widget, budget, size);
+    };
+    selectAmplifier();
+    clickRect(widget, budget, size, widget.lastItemRects().stage_type_cancel);
+    checkRoutes(false);
+    selectAmplifier();
+    clickRect(widget, budget, size, widget.lastItemRects().stage_type_confirm);
+    REQUIRE(budget.outputs.size() == 2);
+    CHECK(budget.outputs[0].name == "OUT 1");
+    CHECK(budget.outputs[1].name == "OUT 2");
+    checkRoutes(true);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                  "RF Budget type change distinguishes lost feeds from retained feeds",
                  "[rf_budget][widget]") {
     RfBudget budget;
