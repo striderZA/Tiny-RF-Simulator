@@ -1416,10 +1416,11 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
         ImGui::EndChild();
     }
 
-    if (ImGui::BeginTable("budget_cascade", 17,
-                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                              ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
-                              ImGuiTableFlags_NoSavedSettings)) {
+    if (ImGui::BeginTable(
+            "budget_cascade", 17,
+            ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
+                ImGuiTableFlags_ScrollX | ImGuiTableFlags_NoSavedSettings,
+            ImVec2(0.0f, scrollTableHeight(static_cast<int>(cascade.stages.size()))))) {
         ImGui::TableSetupColumn("Stage");
         ImGui::TableSetupColumn("Plane");
         ImGui::TableSetupColumn("Gain (dB)");
