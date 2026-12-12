@@ -181,18 +181,20 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     fillCascadeSelectorState(requirements, evaluation);
     auto &first = evaluation.modes[0].cascades[0];
     first.stages[0].stage = "Splitter";
-    first.stages[0].gain_dB.values = {10.0, 10.0, 10.0};
-    first.stages[0].cumulative_gain_dB.values = {10.0, 10.0, 10.0};
+    first.stages[0].gain_dB.values = {10.0, 11.0, 12.0};
+    first.stages[0].cumulative_gain_dB.values = {10.0, 11.0, 12.0};
     RfBudgetStageResult left;
     left.stage = "Left";
-    left.gain_dB.values = {20.0, 20.0, 20.0};
-    left.cumulative_gain_dB.values = {30.0, 30.0, 30.0};
+    left.gain_dB.values = {20.0, 21.0, 22.0};
+    left.cumulative_gain_dB.values = {30.0, 32.0, 34.0};
     first.stages.push_back(left);
     RfBudgetCascade second = first;
     second.output = "OUT2";
     second.stages[1].stage = "Right";
-    second.stages[1].gain_dB.values = {50.0, 50.0, 50.0};
-    second.stages[1].cumulative_gain_dB.values = {60.0, 60.0, 60.0};
+    second.stages[1].gain_dB.values = {50.0, 53.0, 56.0};
+    second.stages[1].cumulative_gain_dB.values = {60.0, 64.0, 68.0};
+    second.stages[0].oip3_out_dBm.values = {70.0, 71.0, 72.0};
+    second.stages[1].oip3_out_dBm.values = {80.0, 81.0, 82.0};
     evaluation.modes[0].cascades.push_back(second);
 
     ImGui::GetIO().DisplaySize = ImVec2(1600, 2400);
@@ -265,6 +267,25 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     frame();
     checkPlot("OUT2", "Right", 10.0, 60.0);
     CHECK(widget.lastItemRects().point_metric_guidance == "Point table column: Cum gain (dB)");
+    click(rectCenter(widget.lastItemRects().detail_slider));
+    REQUIRE(widget.lastItemRects().detail_point == 1);
+    for (int i = 0; i < 3; ++i)
+        frame();
+    checkPlot("OUT2", "Right", 11.0, 64.0);
+    ComponentLibrary library;
+    ImGui::NewFrame();
+    ImGui::Begin("Log capture");
+    ImGui::LogToBuffer();
+    ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+    widget.draw("RF Budget", nullptr, budget, requirements, library, evaluation);
+    const std::string rendered = ImGui::GetCurrentContext()->LogBuffer.c_str();
+    ImGui::End();
+    ImGui::LogFinish();
+    ImGui::Render();
+    const auto table_row = rendered.find("Right (0/0)");
+    REQUIRE(table_row != std::string::npos);
+    CHECK(rendered.find("64.00", table_row) != std::string::npos);
     const int selected_point = widget.lastItemRects().detail_point;
     plot = plotFor("OUT2");
     REQUIRE(plot != nullptr);
@@ -281,6 +302,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
           "No dedicated point table column for this metric.");
     CHECK(widget.lastItemRects().detail_point == selected_point);
     REQUIRE(plotFor("OUT2") != nullptr);
+    checkPlot("OUT2", "Right", 71.0, 81.0);
 }
 
 TEST_CASE("RF Budget metrics without point columns remain distinct", "[rf_budget][widget]") {
