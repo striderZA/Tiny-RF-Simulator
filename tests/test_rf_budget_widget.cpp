@@ -319,6 +319,60 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget point table remains reachable with the stage plot open",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillCascadeSelectorState(requirements, evaluation);
+    auto &stages = evaluation.modes[0].cascades[0].stages;
+    stages[0].gain_dB.values = {10.0, 10.0, 10.0};
+    stages[0].stage = "First line\nSecond line\nThird line";
+    stages.push_back(stages[0]);
+    stages.back().stage = "Second stage";
+    ImGui::GetIO().DisplaySize = ImVec2(1600, 1600);
+    RfBudgetWidget widget;
+    for (float scale : {1.0f, 1.8f}) {
+        ImGui::GetIO().FontGlobalScale = scale;
+        for (ImVec2 size : {ImVec2(420, 600), ImVec2(540, 800), ImVec2(760, 1000)}) {
+            const auto frame = [&] {
+                drawBudgetFrame(widget, budget, requirements, evaluation, size);
+            };
+            frame();
+            ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+            REQUIRE(window != nullptr);
+            const ImGuiID output_id = ImHashStr("OUT1", 0, window->ID);
+            window->StateStorage.SetInt(ImHashStr("At one frequency", 0, output_id), 1);
+            for (int i = 0; i < 8; ++i)
+                frame();
+            ImGuiWindow *plot_window = stagePlotWindow(window, "OUT1");
+            REQUIRE(plot_window != nullptr);
+            window->Scroll.y =
+                std::clamp(window->Scroll.y + plot_window->Pos.y - window->InnerClipRect.Min.y,
+                           0.0f, window->ScrollMax.y);
+            for (int i = 0; i < 8; ++i)
+                frame();
+            CHECK(plot_window->Rect().Min.y >= window->InnerClipRect.Min.y - 1.0f);
+            CHECK(plot_window->Rect().Max.y <= window->InnerClipRect.Max.y + 1.0f);
+            window->Scroll.y = window->ScrollMax.y;
+            for (int i = 0; i < 8; ++i)
+                frame();
+            const ImGuiID table_id = ImHashStr("budget_cascade", 0, output_id);
+            char name[128];
+            std::snprintf(name, sizeof(name), "%s/budget_cascade_%08X", window->Name, table_id);
+            ImGuiWindow *table = ImGui::FindWindowByName(name);
+            REQUIRE(table != nullptr);
+            INFO("width=" << size.x << " height=" << size.y << " font scale=" << scale);
+            CHECK(table->Size.y >= 3.0f * ImGui::GetTextLineHeight());
+            CHECK(table->Rect().Max.y <= window->InnerClipRect.Max.y + 1.0f);
+            CHECK(table->Rect().Min.y >= window->InnerClipRect.Min.y - 1.0f);
+            CHECK(table->ScrollMax.x > 0.0f);
+            CHECK(table->ScrollMax.y == 0.0f);
+        }
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                  "RF Budget cascade selectors share a line only when they fit",
                  "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
