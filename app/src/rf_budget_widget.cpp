@@ -5,6 +5,7 @@
 #include "group_delay.h"
 #include "imgui.h"
 #include "implot.h"
+#include "implot_internal.h"
 #include "rf_budget_plot_metrics.h"
 #include "rf_view_ui.h"
 #include "ui_theme.h"
@@ -193,6 +194,24 @@ int frequencyAxisLabel(double value, char *buffer, int size, void *data) {
         --end;
     buffer[end] = '\0';
     return end;
+}
+
+// The default locator prunes only once; long engineering labels can still overlap.
+void frequencyTickLocator(ImPlotTicker &ticker, const ImPlotRange &range, float pixels,
+                          bool vertical, ImPlotFormatter formatter, void *formatter_data) {
+    ImPlot::Locator_Default(ticker, range, pixels, vertical, formatter, formatter_data);
+    float last_right = -FLT_MAX;
+    for (ImPlotTick &tick : ticker.Ticks) {
+        if (!tick.ShowLabel || tick.TextOffset < 0)
+            continue;
+        const float center = static_cast<float>((tick.PlotPos - range.Min) / range.Size()) * pixels;
+        const float left = center - tick.LabelSize.x * 0.5f;
+        if (left < last_right + ImGui::GetStyle().ItemSpacing.x) {
+            tick.ShowLabel = false;
+        } else {
+            last_right = center + tick.LabelSize.x * 0.5f;
+        }
+    }
 }
 
 std::optional<double> stageParamNumber(const RfBudgetStage &stage, const char *key) {
@@ -988,7 +1007,7 @@ void RfBudgetWidget::drawOverrides(RfBudget &budget, const ReceiverRequirementsS
     if (record && ImGui::BeginTable("budget_overrides", 4,
                                     ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                                         ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
-                                        ImGuiTableFlags_NoSavedSettings,
+                                        ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings,
                                     ImVec2(0.0f, override_table_height))) {
         ImGui::TableSetupColumn("Stage", ImGuiTableColumnFlags_WidthFixed, 120.0f);
         ImGui::TableSetupColumn("Setting", ImGuiTableColumnFlags_WidthFixed, 150.0f);
@@ -1746,6 +1765,7 @@ void RfBudgetWidget::drawSeriesPlot(const char *label, const char *y_label,
     }
     ImPlot::SetupAxes(axis_label, y_label, ImPlotAxisFlags_None, ImPlotAxisFlags_AutoFit);
     ImPlot::SetupAxisFormat(ImAxis_X1, frequencyAxisLabel, &frequency_scale);
+    ImPlot::GetCurrentPlot()->Axes[ImAxis_X1].Locator = frequencyTickLocator;
     ImPlotSpec limit_spec;
     limit_spec.Flags = ImPlotInfLinesFlags_Horizontal;
     limit_spec.LineColor = rf_view_ui::warnColor();

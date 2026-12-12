@@ -76,7 +76,7 @@ flowchart LR
 
 - **Budget this mode** gives the selected mode a budget record, so it is predicted even with no overrides. Without a record the mode is not predicted at all.
 - **Clear budget record** removes the record — after you remove that mode's overrides first.
-- The overrides table pins one setting of one stage for this mode only, for example a switch's active throw. Each override starts from the stage's current value and can be edited or removed in its row. In a narrow dock, scroll the table horizontally to reach the value and **Remove** controls.
+- The overrides table pins one setting of one stage for this mode only, for example a switch's active throw. Each override starts from the stage's current value and can be edited or removed in its row. Drag a column boundary to reveal a longer name; in a narrow dock, scroll the table horizontally to reach the value and **Remove** controls.
 
 ## Read the cascade
 

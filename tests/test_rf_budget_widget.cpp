@@ -1845,6 +1845,105 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     }
 }
 
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget, "RF Budget GHz sweep ticks do not overlap",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillLongState(1, budget, requirements, evaluation);
+    ImGui::GetIO().DisplaySize = ImVec2(1600, 1600);
+    for (const auto band : {std::pair{2.4e9, 2.5e9}, std::pair{999.9e6, 1000.1e6}}) {
+        requirements.modes[0].config->band_start_Hz = band.first;
+        requirements.modes[0].config->band_stop_Hz = band.second;
+        evaluation.modes[0].cascades[0].frequencies_Hz = {
+            band.first, (band.first + band.second) / 2, band.second};
+        for (float scale : {1.0f, 20.0f / 13.0f}) {
+            ImGui::GetStyle().FontScaleMain = scale;
+            for (float width : {420.0f, 540.0f, 760.0f, 1200.0f}) {
+                INFO("band=" << band.first << " to " << band.second << " width=" << width
+                             << " scale=" << scale);
+                ImPlot::DestroyContext();
+                ImPlot::CreateContext();
+                RfBudgetWidget widget;
+                for (int i = 0; i < 8; ++i)
+                    drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(width, 800));
+                ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+                REQUIRE(window);
+                ImGui::SetScrollY(window, window->Scroll.y + widget.lastItemRects().sweep_top_y -
+                                              window->Pos.y - 40.0f);
+                for (int i = 0; i < 4; ++i)
+                    drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(width, 800));
+                for (const char *title :
+                     {"Total gain over the band", "Total noise figure over the band"}) {
+                    INFO(title);
+                    ImPlotPlot *plot = nullptr;
+                    auto &plots = ImPlot::GetCurrentContext()->Plots;
+                    for (int i = 0; i < plots.GetMapSize(); ++i) {
+                        ImPlotPlot *candidate = plots.TryGetMapData(i);
+                        if (candidate && candidate->TitleOffset >= 0 &&
+                            std::strcmp(candidate->GetTitle(), title) == 0)
+                            plot = candidate;
+                    }
+                    REQUIRE(plot);
+                    float last_right = -FLT_MAX;
+                    int labels = 0;
+                    for (const auto &tick : plot->Axes[ImAxis_X1].Ticker.Ticks) {
+                        if (!tick.ShowLabel || tick.TextOffset < 0 ||
+                            tick.PixelPos < plot->PlotRect.Min.x - 1 ||
+                            tick.PixelPos > plot->PlotRect.Max.x + 1)
+                            continue;
+                        CHECK(tick.PixelPos - tick.LabelSize.x * 0.5f >= last_right);
+                        last_right = tick.PixelPos + tick.LabelSize.x * 0.5f;
+                        ++labels;
+                    }
+                    CHECK(labels >= 2);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget override stage column can be widened", "[rf_budget][widget]") {
+    RfBudget budget;
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillLongState(1, budget, requirements, evaluation);
+    std::string error;
+    REQUIRE(renameRfBudgetStage(budget, 0, "Front-end low-noise amplifier", error));
+    setRfBudgetOverride(budget, 1, "Front-end low-noise amplifier", "gain_dB", 20.0);
+    ImGui::GetIO().DisplaySize = ImVec2(1600, 1600);
+    RfBudgetWidget widget;
+    auto frame = [&] {
+        drawBudgetFrame(widget, budget, requirements, evaluation, ImVec2(1200, 800));
+    };
+    for (int i = 0; i < 8; ++i)
+        frame();
+    ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+    REQUIRE(window);
+    ImGuiTable *table =
+        ImGui::GetCurrentContext()->Tables.GetByKey(ImHashStr("budget_overrides", 0, window->ID));
+    REQUIRE(table);
+    ImGui::SetScrollY(window, window->Scroll.y + table->OuterRect.Min.y - window->Pos.y - 60.0f);
+    for (int i = 0; i < 4; ++i)
+        frame();
+    const float before = table->Columns[0].WidthGiven;
+    ImGui::GetIO().AddMousePosEvent(table->Columns[0].MaxX,
+                                    table->OuterRect.Min.y + ImGui::GetTextLineHeight() * 0.5f);
+    frame();
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    frame();
+    ImGui::GetIO().AddMousePosEvent(table->Columns[0].MaxX + 120.0f,
+                                    table->OuterRect.Min.y + ImGui::GetTextLineHeight() * 0.5f);
+    frame();
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    frame();
+    frame();
+    CHECK(table->Columns[0].WidthGiven > before + 50.0f);
+    CHECK(table->Columns[0].WorkMaxX - table->Columns[0].WorkMinX >=
+          ImGui::CalcTextSize("Front-end low-noise amplifier").x);
+}
+
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                  "RF Budget override value and remove fit at narrow widths",
                  "[rf_budget][widget]") {
