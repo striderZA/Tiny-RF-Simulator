@@ -392,6 +392,29 @@ void drawSeriesRangeCell(const RfBudgetSeries &series, const RfBudgetReasonTable
         ImGui::SetTooltip("%s", reason.c_str());
 }
 
+// Match the sample used by the verdict, never a merely nearby in-band point.
+std::optional<std::size_t> failurePoint(const RfBudgetCascade &cascade,
+                                        const RfBudgetFailure &failure,
+                                        const ReceiverRequirementsConfig *config) {
+    const bool oob = failure.metric == "Out-of-band suppression";
+    std::optional<std::size_t> result;
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+        const double frequency = cascade.frequencies_Hz[i];
+        if (!std::isfinite(frequency) || !std::isfinite(failure.worst_frequency_Hz))
+            continue;
+        if (!oob &&
+            (!config || frequency < config->band_start_Hz || frequency > config->band_stop_Hz))
+            continue;
+        const double distance = std::abs(frequency - failure.worst_frequency_Hz);
+        if ((oob ? distance <= 1.0 : distance == 0.0) && distance < best) {
+            result = i;
+            best = distance;
+        }
+    }
+    return result;
+}
+
 } // namespace
 
 void RfBudgetWidget::markChanged() {
@@ -443,6 +466,7 @@ void RfBudgetWidget::draw(const char *title, bool *p_open, RfBudget &budget,
         m_override_key = 0;
         m_cascade_output = 0;
         m_cascade_point = 0;
+        m_jump_failure.reset();
     }
     m_last_requirements_selected = requirements.selected;
 
@@ -1063,6 +1087,7 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
                 m_cascade_mode = index;
                 m_cascade_output = 0;
                 m_cascade_point = 0;
+                m_jump_failure.reset();
             }
             ImGui::PopID();
         }
@@ -1108,6 +1133,7 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
             if (ImGui::Selectable(mode->cascades[index].output.c_str(), selected) && !selected) {
                 m_cascade_output = index;
                 m_cascade_point = 0;
+                m_jump_failure.reset();
             }
         }
         ImGui::EndCombo();
@@ -1132,6 +1158,22 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
         rf_view_ui::hint("No cascade points.");
         return;
     }
+    const auto &session_config = requirements.modes[m_cascade_mode].config;
+    const ReceiverRequirementsConfig *config = session_config ? &*session_config : nullptr;
+    if (m_jump_failure) {
+        const auto &jump = *m_jump_failure;
+        const bool still_present = std::any_of(
+            cascade.failures.begin(), cascade.failures.end(), [&](const RfBudgetFailure &f) {
+                return f.metric == jump.metric && f.side == jump.side && f.limit == jump.limit &&
+                       f.worst_frequency_Hz == jump.worst_frequency_Hz && f.stage == jump.stage &&
+                       f.worst_value == jump.worst_value && f.stage_value == jump.stage_value;
+            });
+        const auto point = failurePoint(cascade, jump, config);
+        if (m_jump_mode != mode->mode_id || m_jump_output != cascade.output || !still_present ||
+            !point || static_cast<int>(*point) != m_jump_point || m_cascade_point != m_jump_point)
+            m_jump_failure.reset();
+    }
+    bool jump_to_detail = false;
 
     // The requirement verdicts and the aggregate, side by side, so the outcome is readable
     // before the numbers.
@@ -1171,17 +1213,35 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
     // Each limit the verdict fails: its worst value, and the stage that breaks it first. Wrapped,
     // so a narrow dock keeps the whole sentence.
     m_item_rects.verdict_failure_lines = static_cast<int>(cascade.failures.size());
-    for (const RfBudgetFailure &failure : cascade.failures) {
+    for (std::size_t i = 0; i < cascade.failures.size(); ++i) {
+        const RfBudgetFailure &failure = cascade.failures[i];
+        ImGui::PushID(static_cast<int>(i));
         ImGui::PushStyleColor(ImGuiCol_Text, rf_view_ui::failColor());
         ImGui::TextWrapped("%s", rfBudgetFailureText(failure).c_str());
         ImGui::PopStyleColor();
+        const auto point = failurePoint(cascade, failure, config);
+        ImGui::BeginDisabled(!point.has_value());
+        if (ImGui::Button("Show point detail")) {
+            m_cascade_point = static_cast<int>(*point);
+            m_jump_point = m_cascade_point;
+            m_jump_mode = mode->mode_id;
+            m_jump_output = cascade.output;
+            m_jump_failure = failure;
+            jump_to_detail = true;
+        }
+        std::array<float, 4> rect{};
+        recordRect(rect.data());
+        m_item_rects.failure_jumps.push_back(rect);
+        ImGui::EndDisabled();
+        if (!point && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("No matching sampled frequency is available for this failure.");
+        ImGui::PopID();
     }
 
     // --- Worst case over the band ---------------------------------------------------------------
     // The stage table is the evidence a user reads after the verdict, so it sits above the sweep
     // plots and inside the default panel height. The sweep's own height is reserved before the
     // table is drawn (below), so the plots stay on screen whatever the table's row count.
-    const auto &session_config = requirements.modes[m_cascade_mode].config;
     std::optional<double> gain_min;
     std::optional<double> gain_max;
     std::optional<double> nf_max;
@@ -1256,9 +1316,13 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
     // The cursor sits one item spacing below the last plot's bottom edge.
     m_item_rects.sweep_bottom_y = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y;
     // Collapsible per-frequency detail, below the sweep.
-    if (ImGui::CollapsingHeader("At one frequency")) {
-        drawPointDetail(cascade, evaluation, session_config ? &*session_config : nullptr);
-    }
+    if (jump_to_detail)
+        ImGui::SetNextItemOpen(true, ImGuiCond_Always);
+    const bool point_open = ImGui::CollapsingHeader("At one frequency");
+    if (jump_to_detail)
+        ImGui::SetScrollHereY(0.0f);
+    if (point_open)
+        drawPointDetail(cascade, evaluation, config);
     ImGui::PopID();
 }
 
@@ -1365,11 +1429,29 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
     const std::size_t count = cascade.frequencies_Hz.size();
     m_cascade_point = std::clamp(m_cascade_point, 0, static_cast<int>(count) - 1);
     ImGui::SetNextItemWidth(260.0f);
-    ImGui::SliderInt("Point", &m_cascade_point, 0, static_cast<int>(count) - 1);
+    if (ImGui::SliderInt("Point", &m_cascade_point, 0, static_cast<int>(count) - 1))
+        m_jump_failure.reset();
+    recordRect(m_item_rects.detail_slider);
     ImGui::SameLine();
     ImGui::Text("%.6g Hz", cascade.frequencies_Hz[static_cast<std::size_t>(m_cascade_point)]);
 
     const std::size_t point = static_cast<std::size_t>(m_cascade_point);
+    m_item_rects.detail_point = m_cascade_point;
+    if (m_jump_failure) {
+        const auto &name = m_jump_failure->stage;
+        const bool found =
+            !name.empty() &&
+            std::any_of(cascade.stages.begin(), cascade.stages.end(),
+                        [&](const RfBudgetStageResult &stage) { return stage.stage == name; });
+        if (found) {
+            m_item_rects.crossing_stage = name;
+            ImGui::TextWrapped("First cumulative crossing: %s. This is not necessarily the root "
+                               "cause of the full shortfall.",
+                               name.c_str());
+        } else {
+            ImGui::TextWrapped("First-crossing stage is unavailable for this point.");
+        }
+    }
     if (ImGui::CollapsingHeader("Plot by stage", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::SetNextItemWidth(-1.0f);
         if (ImGui::BeginCombo("##stage_metric", kRfBudgetPlotMetrics[m_stage_metric].label)) {
@@ -1449,8 +1531,16 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
         ImGui::TableHeadersRow();
         for (const RfBudgetStageResult &stage : cascade.stages) {
             ImGui::TableNextRow();
+            if (m_jump_failure && !m_item_rects.crossing_stage.empty() &&
+                stage.stage == m_item_rects.crossing_stage)
+                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0,
+                                       ImGui::GetColorU32(ImGuiCol_Header));
             ImGui::TableNextColumn();
-            ImGui::Text("%s (%d/%d)", stage.stage.c_str(), stage.input_port, stage.output_port);
+            ImGui::Text("%s%s (%d/%d)",
+                        stage.stage == m_item_rects.crossing_stage && m_jump_failure
+                            ? "First crossing: "
+                            : "",
+                        stage.stage.c_str(), stage.input_port, stage.output_port);
             ImGui::TableNextColumn();
             if (stage.is_mixer)
                 ImGui::Text("%s -> %s", planeName(stage.plane).c_str(),

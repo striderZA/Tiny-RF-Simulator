@@ -59,6 +59,10 @@ class RfBudgetWidget {
         float verdict_scroll_max_x = 0.0f;
         // The failing-limit lines drawn under the verdict strip for the selected output.
         int verdict_failure_lines = 0;
+        std::vector<std::array<float, 4>> failure_jumps;
+        int detail_point = -1;
+        float detail_slider[4] = {};
+        std::string crossing_stage;
         float cascade_mode_combo[4] = {};
         float cascade_output_combo[4] = {};
         // Screen y of the worst-case-over-band table's top and bottom edges, and of the sweep
@@ -132,5 +136,9 @@ class RfBudgetWidget {
     std::size_t m_cascade_output = 0;
     int m_cascade_point = 0;
     int m_stage_metric = 0;
+    std::optional<RfBudgetFailure> m_jump_failure;
+    std::uint32_t m_jump_mode = 0;
+    std::string m_jump_output;
+    int m_jump_point = -1;
     std::string m_cascade_conditions;
 };
