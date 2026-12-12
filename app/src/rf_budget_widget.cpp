@@ -1416,11 +1416,19 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
         ImGui::EndChild();
     }
 
-    if (ImGui::BeginTable(
-            "budget_cascade", 17,
-            ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
-                ImGuiTableFlags_ScrollX | ImGuiTableFlags_NoSavedSettings,
-            ImVec2(0.0f, scrollTableHeight(static_cast<int>(cascade.stages.size()))))) {
+    // Stage names may contain newlines. Each extra line grows its table row; reserve it in
+    // the parent rather than hiding later stages in the horizontal-scroll child.
+    float table_height = scrollTableHeight(static_cast<int>(cascade.stages.size()));
+    for (const RfBudgetStageResult &stage : cascade.stages)
+        table_height +=
+            static_cast<float>(std::count(stage.stage.begin(), stage.stage.end(), '\n')) *
+            ImGui::GetTextLineHeight();
+
+    if (ImGui::BeginTable("budget_cascade", 17,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                              ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
+                              ImGuiTableFlags_NoSavedSettings,
+                          ImVec2(0.0f, table_height))) {
         ImGui::TableSetupColumn("Stage");
         ImGui::TableSetupColumn("Plane");
         ImGui::TableSetupColumn("Gain (dB)");

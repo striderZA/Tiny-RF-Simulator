@@ -327,6 +327,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     fillCascadeSelectorState(requirements, evaluation);
     auto &stages = evaluation.modes[0].cascades[0].stages;
     stages[0].gain_dB.values = {10.0, 10.0, 10.0};
+    stages[0].stage = "First line\nSecond line\nThird line";
     stages.push_back(stages[0]);
     stages.back().stage = "Second stage";
     ImGui::GetIO().DisplaySize = ImVec2(1600, 1600);
@@ -366,6 +367,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
             CHECK(table->Rect().Max.y <= window->InnerClipRect.Max.y + 1.0f);
             CHECK(table->Rect().Min.y >= window->InnerClipRect.Min.y - 1.0f);
             CHECK(table->ScrollMax.x > 0.0f);
+            CHECK(table->ScrollMax.y == 0.0f);
         }
     }
 }
