@@ -538,8 +538,7 @@ void RfBudgetWidget::draw(const char *title, bool *p_open, RfBudget &budget,
         m_cascade_mode = selected;
         m_override_stage = 0;
         m_override_key = 0;
-        m_cascade_output = 0;
-        m_cascade_point = 0;
+        m_restore_context = true;
         m_jump_failure.reset();
     }
     m_last_requirements_selected = requirements.selected;
@@ -950,7 +949,7 @@ void RfBudgetWidget::drawOverrides(RfBudget &budget, const ReceiverRequirementsS
     for (std::size_t index = 0; index < requirements.modes.size(); ++index)
         m_override_mode_labels.push_back(modeLabel(requirements, budget, index));
     const std::string &override_preview = m_override_mode_labels[m_override_mode];
-    if (ImGui::BeginCombo("Mode##override_mode", override_preview.c_str())) {
+    if (ImGui::BeginCombo("Override mode##override_mode", override_preview.c_str())) {
         for (std::size_t index = 0; index < requirements.modes.size(); ++index) {
             ImGui::PushID(static_cast<int>(index));
             const bool selected = index == m_override_mode;
@@ -1178,23 +1177,27 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
     // A combo's label is drawn past its frame, so each selector's width is its combo, the inner
     // spacing, and the measured label; the line is both selectors plus the item spacing between.
     const ImGuiStyle &style = ImGui::GetStyle();
+    if (m_cascade_mode >= requirements.modes.size()) {
+        m_cascade_mode = 0;
+        m_restore_context = true;
+        m_jump_failure.reset();
+    }
     const float mode_selector_width =
-        kCascadeModeComboWidth + style.ItemInnerSpacing.x + ImGui::CalcTextSize("Mode").x;
+        kCascadeModeComboWidth + style.ItemInnerSpacing.x + ImGui::CalcTextSize("Cascade mode").x;
     const float output_selector_width =
         kCascadeOutputComboWidth + style.ItemInnerSpacing.x + ImGui::CalcTextSize("Output").x;
     const float one_line_width = mode_selector_width + style.ItemSpacing.x + output_selector_width;
     const bool selectors_one_line = ImGui::GetContentRegionAvail().x >= one_line_width;
     ImGui::SetNextItemWidth(kCascadeModeComboWidth);
     const std::string cascade_preview = modeLabel(requirements, budget, m_cascade_mode);
-    if (ImGui::BeginCombo("Mode##cascade_mode", cascade_preview.c_str())) {
+    if (ImGui::BeginCombo("Cascade mode##cascade_mode", cascade_preview.c_str())) {
         for (std::size_t index = 0; index < requirements.modes.size(); ++index) {
             ImGui::PushID(static_cast<int>(index));
             const bool selected = index == m_cascade_mode;
             const std::string label = modeLabel(requirements, budget, index);
             if (ImGui::Selectable(label.c_str(), selected) && !selected) {
                 m_cascade_mode = index;
-                m_cascade_output = 0;
-                m_cascade_point = 0;
+                m_restore_context = true;
                 m_jump_failure.reset();
             }
             ImGui::PopID();
@@ -1205,6 +1208,21 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
 
     const RfBudgetModeResult *mode =
         findRfBudgetModeResult(evaluation, requirements.modes[m_cascade_mode].id);
+    if (m_restore_context &&
+        (!mode || mode->status != RfBudgetModeStatus::Budgeted || mode->cascades.empty())) {
+        m_context_output.clear();
+        m_context_frequency.reset();
+        m_frequency_notice.clear();
+        m_context_notice = "Previous output and frequency are unavailable in this mode.";
+        m_restore_context = false;
+        m_cascade_output = 0;
+        m_cascade_point = 0;
+    }
+    if (!m_context_notice.empty() &&
+        (!mode || mode->status != RfBudgetModeStatus::Budgeted || mode->cascades.empty())) {
+        m_item_rects.cascade_context_notice = m_context_notice;
+        rf_view_ui::hint(m_context_notice.c_str());
+    }
     if (!mode) {
         rf_view_ui::hint("This mode has not been evaluated.");
         return;
@@ -1229,6 +1247,35 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
 
     if (mode->cascades.empty())
         return;
+    if (m_restore_context) {
+        const auto found =
+            std::find_if(mode->cascades.begin(), mode->cascades.end(),
+                         [&](const RfBudgetCascade &c) { return c.output == m_context_output; });
+        const bool output_found = !m_context_output.empty() && found != mode->cascades.end();
+        m_cascade_output =
+            output_found ? static_cast<std::size_t>(found - mode->cascades.begin()) : 0;
+        m_context_notice =
+            output_found ? "" : "Previous output unavailable; showing the first reached output.";
+        const auto &frequencies = mode->cascades[m_cascade_output].frequencies_Hz;
+        std::optional<std::size_t> nearest;
+        double distance = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 0; i < frequencies.size(); ++i) {
+            if (!std::isfinite(frequencies[i]))
+                continue;
+            const double d =
+                m_context_frequency ? std::abs(frequencies[i] - *m_context_frequency) : 0.0;
+            if (!nearest || d < distance) {
+                nearest = i;
+                distance = d;
+            }
+        }
+        m_cascade_point = nearest ? static_cast<int>(*nearest) : 0;
+        m_frequency_notice = !nearest ? "No valid frequency is available."
+                             : !m_context_frequency
+                                 ? "Previous frequency unavailable; showing the first point."
+                                 : "";
+        m_restore_context = false;
+    }
     m_cascade_output = std::min(m_cascade_output, mode->cascades.size() - 1);
     // One row for both cascade selectors when they fit; its own row otherwise.
     if (selectors_one_line)
@@ -1240,6 +1287,8 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
             const bool selected = index == m_cascade_output;
             if (ImGui::Selectable(mode->cascades[index].output.c_str(), selected) && !selected) {
                 m_cascade_output = index;
+                m_context_notice.clear();
+                m_frequency_notice.clear();
                 m_cascade_point = 0;
                 m_jump_failure.reset();
             }
@@ -1247,6 +1296,15 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
         ImGui::EndCombo();
     }
     recordRect(m_item_rects.cascade_output_combo);
+    m_item_rects.cascade_output = mode->cascades[m_cascade_output].output;
+    m_item_rects.cascade_context_notice = m_context_notice;
+    if (!m_frequency_notice.empty()) {
+        if (!m_item_rects.cascade_context_notice.empty())
+            m_item_rects.cascade_context_notice += " ";
+        m_item_rects.cascade_context_notice += m_frequency_notice;
+    }
+    if (!m_item_rects.cascade_context_notice.empty())
+        rf_view_ui::hint(m_item_rects.cascade_context_notice.c_str());
 
     // The input level and SNR bandwidth the cascade is predicted at. Without an input level the
     // output power and SNR have no value, so the line reads amber.
@@ -1262,10 +1320,13 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
 
     const RfBudgetCascade &cascade = mode->cascades[m_cascade_output];
     const std::size_t count = cascade.frequencies_Hz.size();
+    m_context_output = cascade.output;
+    m_context_frequency.reset();
     if (count == 0 || cascade.stages.empty()) {
         rf_view_ui::hint("No cascade points.");
         return;
     }
+    m_cascade_point = std::clamp(m_cascade_point, 0, static_cast<int>(count) - 1);
     const auto &session_config = requirements.modes[m_cascade_mode].config;
     const ReceiverRequirementsConfig *config = session_config ? &*session_config : nullptr;
     if (m_jump_failure) {
@@ -1330,6 +1391,7 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
         const auto point = failurePoint(cascade, failure, config);
         ImGui::BeginDisabled(!point.has_value());
         if (ImGui::Button("Show point detail")) {
+            m_frequency_notice.clear();
             m_cascade_point = static_cast<int>(*point);
             m_jump_point = m_cascade_point;
             m_jump_mode = mode->mode_id;
@@ -1422,6 +1484,10 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
         ImGui::SetScrollHereY(0.0f);
     if (point_open)
         drawPointDetail(cascade, evaluation, config);
+    const double selected_frequency =
+        cascade.frequencies_Hz[static_cast<std::size_t>(m_cascade_point)];
+    if (std::isfinite(selected_frequency))
+        m_context_frequency = selected_frequency;
     ImGui::PopID();
 }
 
@@ -1529,8 +1595,10 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
     m_cascade_point = std::clamp(m_cascade_point, 0, static_cast<int>(count) - 1);
     const float detail_right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     ImGui::SetNextItemWidth(260.0f);
-    if (ImGui::SliderInt("Point", &m_cascade_point, 0, static_cast<int>(count) - 1))
+    if (ImGui::SliderInt("Point", &m_cascade_point, 0, static_cast<int>(count) - 1)) {
         m_jump_failure.reset();
+        m_frequency_notice.clear();
+    }
     recordRect(m_item_rects.detail_slider);
     const std::string frequency =
         formatFrequencyShort(cascade.frequencies_Hz[static_cast<std::size_t>(m_cascade_point)]);

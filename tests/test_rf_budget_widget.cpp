@@ -398,6 +398,113 @@ ImPlotPlot *stagePlot(ImGuiWindow *parent, const char *output) {
 } // namespace
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget mode switches retain output and nearest frequency or explain fallback",
+                 "[rf_budget][widget]") {
+    RfBudget budget = wiredBudget();
+    ReceiverRequirementsSet requirements;
+    RfBudgetEvaluation evaluation;
+    fillCascadeSelectorState(requirements, evaluation);
+    auto other_output = evaluation.modes[0].cascades[0];
+    other_output.output = "OUT2";
+    evaluation.modes[0].cascades.push_back(other_output);
+    requirements.modes.push_back({"Second", requirements.modes[0].config, 2});
+    auto second = evaluation.modes[0];
+    second.mode_id = 2;
+    std::swap(second.cascades[0], second.cascades[1]);
+    second.cascades[0].frequencies_Hz = {10.0e6, 40.0e6, 55.0e6};
+    evaluation.modes.push_back(second);
+    requirements.modes.push_back({"Third", requirements.modes[0].config, 3});
+    auto third = second;
+    third.mode_id = 3;
+    third.cascades.erase(third.cascades.begin());
+    third.cascades[0].frequencies_Hz = {10.0e6, 60.0e6, 100.0e6};
+    evaluation.modes.push_back(third);
+    requirements.modes.push_back({"Empty", requirements.modes[0].config, 4});
+    auto empty = third;
+    empty.mode_id = 4;
+    empty.cascades.clear();
+    evaluation.modes.push_back(empty);
+    requirements.modes.push_back({"No points", requirements.modes[0].config, 5});
+    auto no_points = third;
+    no_points.mode_id = 5;
+    no_points.cascades[0].frequencies_Hz.clear();
+    evaluation.modes.push_back(no_points);
+
+    ImGui::GetIO().DisplaySize = ImVec2(1600, 2400);
+    RfBudgetWidget widget;
+    const ImVec2 size(1200, 2200);
+    const auto frame = [&] { drawBudgetFrame(widget, budget, requirements, evaluation, size); };
+    const auto click = [&](ImVec2 pos) {
+        ImGui::GetIO().AddMousePosEvent(pos.x, pos.y);
+        frame();
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        frame();
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        frame();
+    };
+    frame();
+    ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+    REQUIRE(window != nullptr);
+    for (const char *output : {"OUT1", "OUT2"}) {
+        const ImGuiID id = ImHashStr(output, 0, window->ID);
+        window->StateStorage.SetInt(ImHashStr("At one frequency", 0, id), 1);
+    }
+    for (int i = 0; i < 8; ++i)
+        frame();
+    click(rectCenter(widget.lastItemRects().cascade_output_combo));
+    REQUIRE_FALSE(ImGui::GetCurrentContext()->OpenPopupStack.empty());
+    ImGuiWindow *popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+    REQUIRE(popup != nullptr);
+    click(ImVec2(popup->Pos.x + 30.0f, popup->Pos.y + ImGui::GetStyle().WindowPadding.y +
+                                           1.5f * ImGui::GetTextLineHeightWithSpacing()));
+    click(rectCenter(widget.lastItemRects().detail_slider));
+    REQUIRE(widget.lastItemRects().cascade_output == "OUT2");
+    REQUIRE(widget.lastItemRects().detail_point == 1); // 50 MHz
+
+    click(rectCenter(widget.lastItemRects().cascade_mode_combo));
+    REQUIRE_FALSE(ImGui::GetCurrentContext()->OpenPopupStack.empty());
+    popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+    REQUIRE(popup != nullptr);
+    click(ImVec2(popup->Pos.x + 30.0f, popup->Pos.y + ImGui::GetStyle().WindowPadding.y +
+                                           1.5f * ImGui::GetTextLineHeightWithSpacing()));
+    CHECK(widget.lastItemRects().cascade_output == "OUT2");
+    CHECK(widget.lastItemRects().detail_point == 2); // 55 MHz, not the old index
+    CHECK(widget.lastItemRects().cascade_context_notice.empty());
+
+    requirements.selected = 2;
+    frame();
+    CHECK(widget.lastItemRects().cascade_output == "OUT1");
+    CHECK(widget.lastItemRects().detail_point == 1); // 60 MHz
+    CHECK(widget.lastItemRects().cascade_context_notice.find("output unavailable") !=
+          std::string::npos);
+
+    requirements.selected = 4;
+    frame();
+    CHECK(widget.lastItemRects().cascade_output == "OUT1");
+    CHECK(widget.lastItemRects().cascade_context_notice.find("No valid frequency") !=
+          std::string::npos);
+
+    requirements.selected = 3;
+    frame();
+    CHECK(widget.lastItemRects().cascade_context_notice.find("unavailable") != std::string::npos);
+    requirements.selected = 0;
+    frame();
+    CHECK(widget.lastItemRects().cascade_output == "OUT1");
+    CHECK(widget.lastItemRects().detail_point == 0);
+    CHECK(widget.lastItemRects().cascade_context_notice.find("frequency unavailable") !=
+          std::string::npos);
+    CHECK(widget.lastItemRects().cascade_context_notice.find("output unavailable") !=
+          std::string::npos);
+    click(rectCenter(widget.lastItemRects().detail_slider));
+    frame();
+    CHECK(widget.lastItemRects().detail_point == 1);
+    CHECK(widget.lastItemRects().cascade_context_notice.find("frequency unavailable") ==
+          std::string::npos);
+    CHECK(widget.lastItemRects().cascade_context_notice.find("output unavailable") !=
+          std::string::npos);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
                  "RF Budget stage plot follows metric and output selection",
                  "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();

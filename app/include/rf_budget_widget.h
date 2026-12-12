@@ -66,6 +66,8 @@ class RfBudgetWidget {
         std::string crossing_stage;
         float cascade_mode_combo[4] = {};
         float cascade_output_combo[4] = {};
+        std::string cascade_output;
+        std::string cascade_context_notice;
         float override_add[4] = {};
         float override_value[4] = {};
         float override_remove[4] = {};
@@ -148,6 +150,11 @@ class RfBudgetWidget {
     std::size_t m_override_key = 0;
     std::size_t m_cascade_mode = 0;
     std::size_t m_cascade_output = 0;
+    std::string m_context_output;
+    std::optional<double> m_context_frequency;
+    std::string m_context_notice;
+    std::string m_frequency_notice;
+    bool m_restore_context = false;
     int m_cascade_point = 0;
     int m_stage_metric = 0;
     std::optional<RfBudgetFailure> m_jump_failure;
