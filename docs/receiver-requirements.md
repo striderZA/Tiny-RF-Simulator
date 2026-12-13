@@ -43,6 +43,7 @@ Out-of-band points are judged by the [RF Budget](rf-budget.md) prediction, not b
 The **Measured result** table shows one row per metric: the **Limit** as configured, the in-band worst-case **Observed** range, and a **Status** pill.
 In a narrow dock the **Limit** and **Observed** cells wrap onto more lines, so the full range stays readable.
 The section names the analyzer's Point A and Point B and the actual sweep grid's frequency range and point count. An unset or stale point is identified, and an incomplete measurement explains whether the path, sweep coverage, or samples are unavailable or the receiver measurement is still running. **Open Network Analyzer** opens its settings. Widen its sweep to cover the full requirements band when needed; sweep coverage alone does not guarantee every measurement sample is available.
+Point A must be the output actually connected to the path reaching Point B. Selecting a different output on the same component gives no measured result.
 
 Each metric's **Status** pill follows one decision path over the analyzer's sweep of the mode's band:
 

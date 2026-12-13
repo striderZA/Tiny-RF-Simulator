@@ -286,21 +286,6 @@ float drawEvaluation(const ReceiverRequirementsState &state,
     const ReceiverRequirementsConfig &config = *state.config;
 
     rf_view_ui::sectionHeader("Measured result");
-    if (measurement) {
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextWrapped("Point A: %s", measurement->point_a.c_str());
-        ImGui::TextWrapped("Point B: %s", measurement->point_b.c_str());
-        if (measurement->sweep_start_Hz && measurement->sweep_stop_Hz)
-            ImGui::TextWrapped("Sweep: %.9g to %.9g Hz (%zu points)", *measurement->sweep_start_Hz,
-                               *measurement->sweep_stop_Hz, measurement->sweep_points);
-        else
-            ImGui::TextUnformatted("Sweep: unavailable");
-        if (!measurement->reason.empty())
-            ImGui::TextWrapped("Incomplete: %s", measurement->reason.c_str());
-        ImGui::PopTextWrapPos();
-        if (ImGui::Button("Open Network Analyzer") && open_analyzer)
-            open_analyzer();
-    }
     const float top = ImGui::GetCursorPosY();
     float height = 0.0f;
     if (ImGui::BeginTable("requirements_evaluation", 4,
@@ -344,6 +329,21 @@ float drawEvaluation(const ReceiverRequirementsState &state,
         rf_view_ui::statusBadge(result.overall, nullptr, neutral);
         ImGui::EndTable();
         height = ImGui::GetCursorPosY() - top;
+    }
+    if (measurement) {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextWrapped("Point A: %s", measurement->point_a.c_str());
+        ImGui::TextWrapped("Point B: %s", measurement->point_b.c_str());
+        if (measurement->sweep_start_Hz && measurement->sweep_stop_Hz)
+            ImGui::TextWrapped("Sweep: %.9g to %.9g Hz (%zu points)", *measurement->sweep_start_Hz,
+                               *measurement->sweep_stop_Hz, measurement->sweep_points);
+        else
+            ImGui::TextUnformatted("Sweep: unavailable");
+        if (!measurement->reason.empty())
+            ImGui::TextWrapped("Incomplete: %s", measurement->reason.c_str());
+        ImGui::PopTextWrapPos();
+        if (ImGui::Button("Open Network Analyzer") && open_analyzer)
+            open_analyzer();
     }
     if (config.output_power && !config.measurement_conditions.input_level_dBm)
         rf_view_ui::hint("Output power is measured only with an input level set in the form.");
@@ -485,9 +485,12 @@ receiverMeasurementContext(const NodeGraphEngine &graph, const IMeasurementChain
         context.sweep_stop_Hz = frequency;
         ++context.sweep_points;
     }
-    if (context.point_a == "Not selected" || context.point_b == "Not selected" ||
-        context.point_a == "Unavailable (stale selection)" ||
-        context.point_b == "Unavailable (stale selection)") {
+    if (config.snr && !config.gain && !config.nf_max_dB && !config.output_power &&
+        !config.iip3_min_dBm && !result.snr_measured) {
+        context.reason = "SNR is predicted by the budget, not measured here.";
+    } else if (context.point_a == "Not selected" || context.point_b == "Not selected" ||
+               context.point_a == "Unavailable (stale selection)" ||
+               context.point_b == "Unavailable (stale selection)") {
         context.reason = "Select valid Point A and Point B.";
     } else if (!findMeasurementChainPath(graph, host, point_a, point_b)) {
         context.reason = "No supported measurement path connects Point A to Point B.";
@@ -512,9 +515,6 @@ receiverMeasurementContext(const NodeGraphEngine &graph, const IMeasurementChain
                  (result.output_power.status == ReceiverRequirementStatus::Incomplete ||
                   result.iip3.status == ReceiverRequirementStatus::Incomplete))
             context.reason = "Receiver measurement is in progress.";
-        else if (!config.gain && !config.nf_max_dB && !config.output_power &&
-                 !config.iip3_min_dBm && config.snr)
-            context.reason = "SNR is predicted by the budget, not measured here.";
         else
             context.reason = "One or more enabled measurement samples are unavailable.";
     }

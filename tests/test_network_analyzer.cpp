@@ -218,6 +218,36 @@ TEST_CASE("MeasurementChainRunner: path preserves exact multi-output ports",
     REQUIRE_THAT(edge_result->tones[0].power_dBm, WithinAbs(-23.0103, 0.05));
 }
 
+TEST_CASE("Network Analyzer rejects an unconnected Point A output", "[network_analyzer][runner]") {
+    NodeGraphEngine graph;
+    SplitterEngine splitter(1, graph);
+    AmplifierEngine amplifier(2, graph);
+    amplifier.setGain_dB(10.0);
+    graph.addLink(splitter.outputPinId(0), amplifier.inputPinId());
+    TestNaHost host({&splitter, &amplifier});
+    NetworkAnalyzerEngine analyzer(graph, host);
+    analyzer.setStartFrequency(5.0e6);
+    analyzer.setStopFrequency(10.0e6);
+    analyzer.setPoints(2);
+    analyzer.setPointA(splitter.outputPinId(0));
+    analyzer.setPointB(amplifier.outputPinId());
+    analyzer.update();
+    REQUIRE_THAT(analyzer.gainDb()[0], WithinAbs(10.0, 0.1));
+
+    analyzer.setPointA(splitter.outputPinId(1));
+    analyzer.update();
+    CHECK_FALSE(
+        findMeasurementChainPath(graph, host, splitter.outputPinId(1), amplifier.outputPinId()));
+    CHECK(std::isnan(analyzer.gainDb()[0]));
+    CHECK(std::isnan(analyzer.noiseFigureDb()[0]));
+    CHECK_FALSE(
+        findMeasurementChainPath(graph, host, splitter.inputPinId(), amplifier.outputPinId()));
+
+    analyzer.setPointA(splitter.outputPinId(0));
+    analyzer.update();
+    CHECK_THAT(analyzer.gainDb()[0], WithinAbs(10.0, 0.1));
+}
+
 TEST_CASE("MeasurementChainRunner: singly fed RF switch path is supported",
           "[network_analyzer][runner]") {
     NodeGraphEngine graph;
@@ -395,10 +425,11 @@ TEST_CASE("MeasurementChainRunner: SP4T 4:1 uses the active T4 input",
 TEST_CASE("MeasurementChainRunner: Point A feeds the measured circuit through one output",
           "[network_analyzer][runner][issue169]") {
     FilterBank_test_network_analyzer bank;
-    // Point A names a component, not a pin: picked on the fan-out's T2 output
-    // pin, the T1 branch is still measured through the T1 output feeding it.
+    // The branch is reachable only from its selected fan-out output.
+    REQUIRE_FALSE(findMeasurementChainPath(bank.graph, bank.host, bank.fan_out.outputPinId(1),
+                                           bank.branch_1.outputPinId()));
     const auto one_branch = findMeasurementChainPath(
-        bank.graph, bank.host, bank.fan_out.outputPinId(1), bank.branch_1.outputPinId());
+        bank.graph, bank.host, bank.fan_out.outputPinId(0), bank.branch_1.outputPinId());
     REQUIRE(one_branch.has_value());
     REQUIRE(one_branch->edges.size() == 1);
     REQUIRE(one_branch->edges[0].output_port == 0);
@@ -832,14 +863,14 @@ TEST_CASE("NetworkAnalyzer: probing does not perturb a real consumer", "[network
     gen.addTone(1e9, -20.0);
     SplitterEngine splitter(2, graph);
     AttenuatorEngine consumer(3, graph); // real second consumer of splitter OUT1
-    AttenuatorEngine branch(4, graph);   // downstream of splitter OUT2 -> Point B
+    AttenuatorEngine branch(4, graph);   // second consumer of splitter OUT1 -> Point B
     graph.addLink(gen.outputPinId(), splitter.inputPinId());
     graph.addLink(splitter.outputPinId(), consumer.inputPinId());
-    graph.addLink(splitter.outputPinId(1), branch.inputPinId());
+    graph.addLink(splitter.outputPinId(), branch.inputPinId());
     // NodeGraphEngine links are topology-only; wire the real execution paths.
     splitter.node().inputs[0] = &gen.node().outputs[0];
     consumer.node().inputs[0] = &splitter.node().outputs[0];
-    branch.node().inputs[0] = &splitter.node().outputs[1];
+    branch.node().inputs[0] = &splitter.node().outputs[0];
 
     TestNaHost host({&gen, &splitter, &consumer, &branch});
     NetworkAnalyzerEngine na(graph, host);

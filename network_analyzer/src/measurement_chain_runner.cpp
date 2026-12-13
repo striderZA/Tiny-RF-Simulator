@@ -51,9 +51,10 @@ std::optional<MeasurementChainPath> findMeasurementChainPath(const NodeGraphEngi
             output_owner.emplace(node.output_pin_ids[o],
                                  PinOwner{node.node_id, static_cast<int>(o)});
     }
-    // Point B reads one exact output port of its component.
+    // Both instrument points name exact output pins.
+    const auto point_a = output_owner.find(point_a_pin);
     const auto point_b = output_owner.find(point_b_pin);
-    if (point_b == output_owner.end())
+    if (point_a == output_owner.end() || point_b == output_owner.end())
         return std::nullopt;
 
     // Distinct links between known pins. Duplicate links (same start pin ->
@@ -117,18 +118,14 @@ std::optional<MeasurementChainPath> findMeasurementChainPath(const NodeGraphEngi
     // Every member input must be reproducible on the clones: fed by Point A's
     // component (the stimulus) or by another member. A feed from neither is a
     // live source the clones cannot represent, so reject it rather than report
-    // a plausible but wrong NF. The stimulus replaces every output of Point
-    // A's component alike, so feeds through two of its outputs would ignore
-    // how that component divides its signal (e.g. a 1:2 switch's throw).
-    std::optional<int> point_a_output;
+    // a plausible but wrong NF. Every stimulus feed must use the exact Point A output.
     std::unordered_map<int, IComponentEngine *> component_of;
     for (int node_id : members) {
         std::unordered_set<int> fed_ports;
         for (const Link *link : in_links[node_id]) {
             if (link->from.node == start_node) {
-                if (point_a_output && *point_a_output != link->from.port)
+                if (link->from.port != point_a->second.port)
                     return std::nullopt;
-                point_a_output = link->from.port;
             } else if (!members.count(link->from.node)) {
                 return std::nullopt;
             }
