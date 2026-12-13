@@ -8231,25 +8231,27 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             seeded.band_stop_Hz = 2500.0e6;
             seeded.oob_suppression[0].offset_Hz = -123456789.125;
             s_app->testSetSingleModeRequirements(seeded);
-            ImGui::SetWindowSize(ImGui::FindWindowByName("Utility Space"), ImVec2(400.0f, 800.0f),
-                                 ImGuiCond_Always);
-            ctx->Yield(5);
-            IM_CHECK(std::fabs(panel->Size.x - 384.0f) < 1.0f);
-            ctx->ScrollToItem(offset_id, ImGuiAxis_Y);
-            ctx->Yield(3);
-            ctx->ItemClick(offset_id);
-            ctx->Yield(2);
-            IM_CHECK(GImGui->ActiveId == offset_id);
-            IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == "-123.456789125");
-            IM_CHECK(GImGui->InputTextState.Scroll.x <= 0.5f);
-            ctx->KeyPress(ImGuiKey_Escape);
-            ctx->Yield(2);
-            const float required =
-                ImGui::CalcTextSize("-123.456789125").x + 2.0f * ImGui::GetStyle().FramePadding.x;
-            const ImGuiTestItemInfo reviewed_offset = ctx->ItemInfo(offset_id);
-            IM_CHECK(reviewed_offset.RectFull.GetWidth() >= required);
-            IM_CHECK(reviewed_offset.RectClipped.GetWidth() >= required);
-            IM_CHECK(reviewed_offset.RectFull.Max.x <= panel->InnerRect.Max.x + 1.0f);
+            for (const float panel_width : {384.0f, 284.0f}) {
+                ImGui::SetWindowSize(ImGui::FindWindowByName("Utility Space"),
+                                     ImVec2(panel_width + 16.0f, 800.0f), ImGuiCond_Always);
+                ctx->Yield(5);
+                IM_CHECK(std::fabs(panel->Size.x - panel_width) < 1.0f);
+                ctx->ScrollToItem(offset_id, ImGuiAxis_Y);
+                ctx->Yield(3);
+                ctx->ItemClick(offset_id);
+                ctx->Yield(2);
+                IM_CHECK(GImGui->ActiveId == offset_id);
+                IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == "-123.456789125");
+                IM_CHECK(GImGui->InputTextState.Scroll.x <= 0.5f);
+                ctx->KeyPress(ImGuiKey_Escape);
+                ctx->Yield(2);
+                const float required = ImGui::CalcTextSize("-123.456789125").x +
+                                       2.0f * ImGui::GetStyle().FramePadding.x;
+                const ImGuiTestItemInfo reviewed_offset = ctx->ItemInfo(offset_id);
+                IM_CHECK(reviewed_offset.RectFull.GetWidth() >= required);
+                IM_CHECK(reviewed_offset.RectClipped.GetWidth() >= required);
+                IM_CHECK(reviewed_offset.RectFull.Max.x <= panel->InnerRect.Max.x + 1.0f);
+            }
             const auto state = s_app->testReceiverRequirementsState();
             IM_CHECK(state.config.has_value());
             if (state.config)
@@ -8258,6 +8260,161 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                 IM_CHECK_EQ(state.config->oob_suppression[0].offset_Hz, -123456789.125);
         }
         if (ImGuiWindow *host = ImGui::FindWindowByName("Utility Space"))
+            ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->m_show_receiver_requirements = false;
+        ctx->Yield(5);
+    };
+
+    // A sub-hertz negative offset at 24 px is shown in scientific MHz notation. At the 284 px dock
+    // the text is wider than one line, so the editable field wraps it (InputTextMultiline with word
+    // wrap); at 384 px it may stay on one line. The wrapped text must fit inside the field's frame
+    // at both widths. Keyboard edit and cancel leave the stored Hz exact, and so do save/reopen.
+    t = IM_REGISTER_TEST(e, "rf_simulator",
+                         "receiver_requirements_oob_offset_scientific_full_value_24px");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        const float builtin_size = s_app->m_ui_font.builtinSize();
+        s_app->m_ui_font.setSize(24, false);
+        ctx->Yield(5);
+        const std::string full = "-1.2345678901234566e-07";
+        const double offset_Hz = -0.12345678901234566;
+        ReceiverRequirementsConfig seeded;
+        seeded.band_start_Hz = 1.0e6;
+        seeded.band_stop_Hz = 10.0e6;
+        seeded.gain = ReceiverGainLimits{-3.0, 3.0};
+        seeded.oob_suppression.push_back(
+            ReceiverOOBSuppressionPoint{ReceiverOOBSuppressionAnchor::BandStart, offset_Hz, 30.0});
+        s_app->testSetSingleModeRequirements(seeded);
+        ImVec2 old_size{};
+        // The host carries 16 px of chrome beyond the panel: a 300 px host gives a 284 px panel.
+        ImGuiWindow *panel = dockReceiverRequirementsAtWidth(ctx, 300.0f, old_size);
+        IM_CHECK(panel != nullptr && panel->Active);
+        if (!panel) {
+            s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
+            s_app->m_show_receiver_requirements = false;
+            return;
+        }
+        IM_CHECK(std::fabs(panel->Size.x - 284.0f) < 1.0f);
+        const ImGuiID offset_id = oobRowFieldId(panel, "Offset (MHz)");
+        ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
+        const ImGuiStyle &style = ImGui::GetStyle();
+
+        // The stored Hz is the seeded value exactly, and a model change would show as a mismatch.
+        const auto hzUnchanged = [&]() {
+            const auto state = s_app->testReceiverRequirementsState();
+            return state.config.has_value() && state.config->oob_suppression.size() == 1 &&
+                   state.config->oob_suppression[0].offset_Hz == offset_Hz;
+        };
+
+        // Focuses the field, checks its live buffer and the rendered wrapped text at this panel
+        // width, then cancels with Escape. The wrapped text must sit inside the field's frame,
+        // which is the rectangle the rendered lines are clipped to.
+        const auto checkWrappedRender = [&](float panel_width) {
+            ImGui::SetWindowSize(host, ImVec2(panel_width + 16.0f, 800.0f), ImGuiCond_Always);
+            ctx->Yield(5);
+            settlePanelScrollToBottom(ctx);
+            ctx->SetRef("Receiver Requirements");
+            ctx->ScrollToItem(offset_id, ImGuiAxis_Y);
+            ctx->Yield(3);
+            ctx->ItemClick(offset_id);
+            ctx->Yield(2);
+            IM_CHECK(GImGui->ActiveId == offset_id);
+            IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == full);
+            if (panel_width == 284.0f) {
+                IM_CHECK((GImGui->InputTextState.Flags & ImGuiInputTextFlags_WordWrap) != 0);
+                IM_CHECK(GImGui->InputTextState.LineCount >= 2);
+                IM_CHECK(GImGui->InputTextState.Scroll.x <= 0.5f);
+            }
+            ctx->KeyPress(ImGuiKey_Escape);
+            ctx->Yield(2);
+            const ImGuiTestItemInfo info = ctx->ItemInfo(offset_id);
+            IM_CHECK(info.RectFull.Max.x <= panel->InnerRect.Max.x + 1.0f);
+            // Wrapped height at the field's text width must fit the frame, not only the panel.
+            const float wrap_w = info.RectFull.GetWidth() - 2.0f * style.FramePadding.x;
+            const float text_h = ImGui::CalcTextSize(full.c_str(), nullptr, false, wrap_w).y;
+            IM_CHECK(info.RectFull.GetHeight() >= text_h + 2.0f * style.FramePadding.y);
+            IM_CHECK(info.RectClipped.GetHeight() >= text_h + 2.0f * style.FramePadding.y);
+            IM_CHECK(hzUnchanged());
+        };
+
+        // Keyboard editing on the focused field, then Escape: the model keeps the exact Hz.
+        const auto checkKeyboardEditCancel = [&]() {
+            ctx->SetRef("Receiver Requirements");
+            ctx->ItemClick(offset_id);
+            ctx->Yield(2);
+            IM_CHECK(GImGui->ActiveId == offset_id);
+            // A click can leave the caret mid-value; Ctrl+End moves it past the whole text.
+            ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_End);
+            ctx->Yield(2);
+            ctx->KeyPress(ImGuiKey_Backspace);
+            ctx->Yield(2);
+            IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == "-1.2345678901234566e-0");
+            ctx->KeyChars("9");
+            ctx->Yield(2);
+            IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == "-1.2345678901234566e-09");
+            ctx->KeyPress(ImGuiKey_Escape);
+            ctx->Yield(2);
+            IM_CHECK(hzUnchanged());
+        };
+
+        checkWrappedRender(284.0f);
+        checkKeyboardEditCancel();
+        // Resizing across the single-line/multiline breakpoint must not lose keyboard focus.
+        ctx->ItemClick(offset_id);
+        ctx->Yield(2);
+        IM_CHECK(GImGui->ActiveId == offset_id);
+        ImGui::SetWindowSize(host, ImVec2(400.0f, 800.0f), ImGuiCond_Always);
+        ctx->Yield(5);
+        IM_CHECK(GImGui->ActiveId == offset_id);
+        IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == full);
+        ImGui::SetWindowSize(host, ImVec2(300.0f, 800.0f), ImGuiCond_Always);
+        ctx->Yield(5);
+        IM_CHECK(GImGui->ActiveId == offset_id);
+        IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == full);
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->Yield(2);
+        checkWrappedRender(384.0f);
+
+        // Save, drop the in-memory set, reopen: the exact Hz returns and the wrapped render holds.
+        namespace fs = std::filesystem;
+        const auto path =
+            (fs::temp_directory_path() / "rf_sim_trs150_offset_scientific.rfsim").string();
+        IM_CHECK(s_app->saveProject(path));
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ctx->Yield(2);
+        IM_CHECK(s_app->loadProject(path));
+        waitForUi(ctx, [] { return s_app->testReceiverRequirementsState().config.has_value(); });
+        IM_CHECK(hzUnchanged());
+        checkWrappedRender(284.0f);
+        // Editing the wrapped field and applying it writes the new exact Hz value, which also
+        // survives a save/reopen; bare Enter in the multiline editor must not insert a newline.
+        constexpr double edited_offset_Hz = -0.0012345678901234566;
+        ctx->ItemInputValue(offset_id, "-1.2345678901234566e-09");
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        waitForUi(ctx, [&] {
+            const auto state = s_app->testReceiverRequirementsState();
+            return state.config && !state.config->oob_suppression.empty() &&
+                   state.config->oob_suppression[0].offset_Hz == edited_offset_Hz;
+        });
+        auto edited = s_app->testReceiverRequirementsState();
+        IM_CHECK(edited.config && !edited.config->oob_suppression.empty());
+        if (edited.config && !edited.config->oob_suppression.empty())
+            IM_CHECK_EQ(edited.config->oob_suppression[0].offset_Hz, edited_offset_Hz);
+        IM_CHECK(s_app->saveProject(path));
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ctx->Yield(2);
+        IM_CHECK(s_app->loadProject(path));
+        edited = s_app->testReceiverRequirementsState();
+        IM_CHECK(edited.config && !edited.config->oob_suppression.empty());
+        if (edited.config && !edited.config->oob_suppression.empty())
+            IM_CHECK_EQ(edited.config->oob_suppression[0].offset_Hz, edited_offset_Hz);
+        std::error_code ec;
+        fs::remove(path, ec);
+        fs::remove_all(path + ".parts", ec);
+
+        if (host)
             ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
         s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
         s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
