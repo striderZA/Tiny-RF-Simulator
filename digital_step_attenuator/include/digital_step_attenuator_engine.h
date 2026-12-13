@@ -64,11 +64,14 @@ class DigitalStepAttenuatorEngine : public AttenuatorEngine {
     SparamStateStatus sparamStateStatus() const;
     // One sentence per configured entry that failed, naming its code and path.
     std::vector<std::string> sparamStateErrors() const;
+    // Loaded response for a configured code, or nullptr when the code is negative, unmapped, or
+    // its entry failed. Independent of the programmed code; owned by the engine.
+    const SParameterData *sparamStateData(int code) const;
     // Moves each configured entry's path through `retarget` (nullopt keeps it). Only the path
     // changes: loaded responses stay in memory and no file is read, so a source deleted or
     // changed since it loaded cannot alter what the engine computes.
     void retargetSParamStatePaths(
-        const std::function<std::optional<std::string>(const std::string &)> &retarget);
+        const std::function<std::optional<std::string>(int, const std::string &)> &retarget);
 
     // The S21 file behind the programmed code, when that code is Active.
     const std::string &sparamFilepath() const override;

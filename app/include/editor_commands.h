@@ -98,9 +98,10 @@ class EditorCommands {
     // Drops the records and group depth, and recaptures the baseline.
     void clearHistory();
 
-    // Keep history and its baseline aligned with non-editing project-data relocation.
+    // Keep history and baseline aligned with project-data relocation by component and state.
     void retargetSparamStatePaths(
-        const std::function<std::optional<std::string>(const std::string &)> &retarget);
+        const std::function<std::optional<std::string>(const std::string &guid, int code,
+                                                       const std::string &path)> &retarget);
 
     IComponentEngine *createComponent(const ComponentFactory &factory);
     ComponentAddResult createComponentWithParams(const ComponentFactory &factory,

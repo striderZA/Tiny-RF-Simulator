@@ -611,18 +611,21 @@ void EditorCommands::clearHistory() {
 }
 
 void EditorCommands::retargetSparamStatePaths(
-    const std::function<std::optional<std::string>(const std::string &)> &retarget) {
+    const std::function<std::optional<std::string>(const std::string &guid, int code,
+                                                   const std::string &path)> &retarget) {
     const auto rewrite = [&retarget](ComponentState &component) {
         if (component.type_name != "digital_step_attenuator" ||
             !component.state.contains("sparam_states") ||
             !component.state["sparam_states"].is_array())
             return;
         for (auto &state : component.state["sparam_states"]) {
-            if (!state.is_object() || !state.contains("sparam_filepath") ||
+            if (!state.is_object() || !state.contains("code") ||
+                !state["code"].is_number_integer() || !state.contains("sparam_filepath") ||
                 !state["sparam_filepath"].is_string())
                 continue;
             auto &path = state["sparam_filepath"];
-            if (const auto replacement = retarget(path.get<std::string>()))
+            if (const auto replacement =
+                    retarget(component.guid, state["code"].get<int>(), path.get<std::string>()))
                 path = *replacement;
         }
     };

@@ -35,6 +35,8 @@ void AppAgentHost::beginCheckpoint(const AgentCall &call) {
         m_hooks.begin_edit_group();
     m_pending_tool = call.tool;
     m_pending_client = call.client;
+    // Captured first: capturing may renew a duplicate GUID, which the JSON must carry.
+    m_pending_sparam = m_hooks.capture_sparam ? m_hooks.capture_sparam() : SparamSnapshotsByGraph{};
     m_pending_snapshot = m_hooks.capture();
     m_has_pending = true;
 }
@@ -55,6 +57,7 @@ void AppAgentHost::commitCheckpoint(const std::string &summary) {
     cp.client = std::move(m_pending_client);
     cp.summary = summary;
     cp.snapshot = std::move(m_pending_snapshot);
+    cp.sparam_snapshots = std::move(m_pending_sparam);
 
     m_checkpoints.push_back(std::move(cp));
     m_has_pending = false;
@@ -72,6 +75,7 @@ void AppAgentHost::discardCheckpoint() {
     m_pending_tool.clear();
     m_pending_client.clear();
     m_pending_snapshot = nlohmann::json();
+    m_pending_sparam.clear();
 }
 
 const AgentCheckpoint *AppAgentHost::findCheckpoint(std::uint64_t id) const {

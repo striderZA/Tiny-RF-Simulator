@@ -133,9 +133,9 @@ std::vector<std::pair<int, std::string>> DigitalStepAttenuatorEngine::sparamStat
 }
 
 void DigitalStepAttenuatorEngine::retargetSParamStatePaths(
-    const std::function<std::optional<std::string>(const std::string &)> &retarget) {
+    const std::function<std::optional<std::string>(int, const std::string &)> &retarget) {
     for (auto &s : m_states) {
-        if (const auto path = retarget(s.entry.sparam_filepath))
+        if (const auto path = retarget(s.entry.code, s.entry.sparam_filepath))
             s.entry.sparam_filepath = *path;
     }
 }
@@ -165,9 +165,13 @@ const std::string &DigitalStepAttenuatorEngine::sparamFilepath() const {
     return (s && s->data && s->error.empty()) ? s->entry.sparam_filepath : empty;
 }
 
-const SParameterData *DigitalStepAttenuatorEngine::sparamDataPtr() const {
-    const LoadedState *s = findState(m_code);
+const SParameterData *DigitalStepAttenuatorEngine::sparamStateData(int code) const {
+    const LoadedState *s = findState(code);
     return (s && s->error.empty()) ? s->data.get() : nullptr;
+}
+
+const SParameterData *DigitalStepAttenuatorEngine::sparamDataPtr() const {
+    return sparamStateData(m_code);
 }
 
 void DigitalStepAttenuatorEngine::update(double dt) {

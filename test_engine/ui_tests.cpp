@@ -4068,13 +4068,24 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const auto project = (root / "undo.rfsim").string();
         s_app->m_current_project_path = project;
         s_app->refreshExtensions();
+        IM_CHECK(s_app->saveProject(project));
         IComponentEngine *placed = s_app->testAddLibraryPart("UI-DSA-UNDO");
         IM_CHECK(placed != nullptr);
         if (placed) {
             const int node = placed->graphNodeId();
-            IM_CHECK(s_app->saveProject(project));
+            ComponentLibrary library;
+            library.scan((root / "rf-sim-libraries").string(), DefinitionSource::Project);
+            const auto parts = library.byType("digital_step_attenuator");
+            IM_CHECK(parts.size() == 1);
+            if (parts.size() == 1) {
+                const auto removed = library.removeEntry(*parts[0], {root / "rf-sim-libraries"});
+                IM_CHECK(removed.status == ComponentLibraryDeleteStatus::Deleted);
+            }
             ctx->SetRef("");
             ctx->WindowFocus("Node Editor");
+            ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_S);
+            ctx->Yield(2);
+            IM_CHECK(!s_app->isDirty());
             ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
             ctx->Yield(2);
             IM_CHECK(s_app->testComponents().find(node) == nullptr);

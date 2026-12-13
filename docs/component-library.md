@@ -104,7 +104,7 @@ Mixer NF entries are model inputs, not automatically converted datasheet figures
    For a digital step attenuator, use **Per-state S-parameter files** and **Add state** to enter a control **Code** and browse for its two-port `.s2p` file. Repeat for each measured setting. Code 6 is 3 dB of programmed attenuation with a 0.5 dB step; the reference insertion loss is separate. Each file supplies the complete measured response, without adding the nominal loss again.
 
    With at least one state file, an unmapped code or a file that cannot be loaded produces no response; the Properties panel reports the state or error. With no state files, the existing ideal model applies. The files are copied beside the definition and retained when the part is placed and the project saved.
-   State codes must fit the part's bit depth. Saving a project copies its project-library DSA state files into `rf_data/`, so the saved circuit retains those responses if the library part is later deleted.
+   State codes must fit the part's bit depth. Saving a project preserves the responses loaded by its DSA states in `rf_data/`, even if the original files have since changed.
 5. Pick **Save To**: **Project** (`rf-sim-libraries` in the project file's folder, or the working directory when no project is open) or **Global** (`~/.rf-sim/libraries` on Linux, `%USERPROFILE%\.rf-sim\libraries` on Windows).
 
 **Save** writes the definition as JSON — `<root>/<type>/<manufacturer>/<part number>.json` — and the part appears in the browser immediately, no **Refresh** needed. Saving marks the project dirty even though the circuit did not change, and [undo](undo-redo.md) does not remove the file.
@@ -113,7 +113,7 @@ A part's **Edit** button (user-defined parts only) reopens the same form pre-fil
 
 ### Delete a part
 
-Project and Global parts carry a **Delete** button; Team and Built-in parts are read-only and have neither **Edit** nor **Delete**. Delete asks first: a **Delete part?** popup names the part; **Cancel** keeps it, **Delete** removes its JSON and unshared data files, and the row disappears. Files referenced by another indexed part remain. A deletion that is refused or fails (for example the definition's file lies outside the writable library roots, or the JSON cannot be removed) is logged and the row stays. Deleting a library part never touches placed components: they keep their copied parameters.
+Project and Global parts carry a **Delete** button; Team and Built-in parts are read-only and have neither **Edit** nor **Delete**. Delete asks first: a **Delete part?** popup names the part; **Cancel** keeps it, **Delete** removes its JSON and unshared data files, and the row disappears. Per-state Touchstone files and files referenced by another indexed part remain. A deletion that is refused or fails (for example the definition's file lies outside the writable library roots, or the JSON cannot be removed) is logged and the row stays. Deleting a library part never touches placed components: they keep their copied parameters.
 
 ## Refresh
 

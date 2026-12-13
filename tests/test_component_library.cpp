@@ -978,7 +978,7 @@ TEST_CASE(
     CHECK_FALSE(engine->sparamStateErrors().empty());
 }
 
-TEST_CASE("removeEntry deletes a digital step attenuator's per-state files with its JSON",
+TEST_CASE("removeEntry keeps a digital step attenuator's per-state files",
           "[library][delete][digital_step_attenuator]") {
     StateTempDir dir;
     const auto project_dir = dir.path / "project";
@@ -997,8 +997,32 @@ TEST_CASE("removeEntry deletes a digital step attenuator's per-state files with 
         lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(dir.path)});
     REQUIRE(result.status == ComponentLibraryDeleteStatus::Deleted);
     CHECK_FALSE(std::filesystem::exists(json_path));
-    CHECK_FALSE(std::filesystem::exists(project_dir / "ZX76_0.s2p"));
-    CHECK_FALSE(std::filesystem::exists(project_dir / "ZX76_5.s2p"));
+    CHECK(std::filesystem::exists(project_dir / "ZX76_0.s2p"));
+    CHECK(std::filesystem::exists(project_dir / "ZX76_5.s2p"));
+}
+
+TEST_CASE("removeEntry keeps a per-state file the part also lists in data_files",
+          "[library][delete][digital_step_attenuator]") {
+    StateTempDir dir;
+    const auto project_dir = dir.path / "project";
+    std::filesystem::create_directories(project_dir);
+    writeTwoPortTouchstone(project_dir / "ZX76_0.s2p");
+    const auto json_path = project_dir / "ZX76.json";
+    std::ofstream(json_path) << R"({"schema_version":2,"type":"digital_step_attenuator",)"
+                                R"("part_number":"ZX76","parameters":{"bit_depth":6,)"
+                                R"("step_dB":0.5,"ref_loss_dB":1.4,"sparam_states":)"
+                                R"([{"code":0,"sparam_filepath":"ZX76_0.s2p"}]},)"
+                                R"("data_files":[{"type":"s_parameters","path":"ZX76_0.s2p"}]})";
+
+    ComponentLibrary lib;
+    lib.loadFile(json_path.string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 1);
+
+    const auto result =
+        lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(dir.path)});
+    REQUIRE(result.status == ComponentLibraryDeleteStatus::Deleted);
+    CHECK_FALSE(std::filesystem::exists(json_path));
+    CHECK(std::filesystem::exists(project_dir / "ZX76_0.s2p"));
 }
 
 TEST_CASE("removeEntry never deletes a JSON a state mapping names, even when unindexed",
@@ -1023,7 +1047,7 @@ TEST_CASE("removeEntry never deletes a JSON a state mapping names, even when uni
         lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(dir.path)});
     REQUIRE(result.status == ComponentLibraryDeleteStatus::Deleted);
     CHECK_FALSE(std::filesystem::exists(json_path));
-    CHECK_FALSE(std::filesystem::exists(project_dir / "ZX76_0.s2p"));
+    CHECK(std::filesystem::exists(project_dir / "ZX76_0.s2p"));
     CHECK(std::filesystem::exists(victim));
 }
 
@@ -1124,7 +1148,7 @@ TEST_CASE("removeEntry keeps a per-state file another part still maps",
     REQUIRE(result.status == ComponentLibraryDeleteStatus::Deleted);
     CHECK_FALSE(std::filesystem::exists(json_path));
     CHECK(std::filesystem::exists(project_dir / "ZX76_0.s2p"));
-    CHECK_FALSE(std::filesystem::exists(project_dir / "ZX76_5.s2p"));
+    CHECK(std::filesystem::exists(project_dir / "ZX76_5.s2p"));
     CHECK(std::filesystem::exists(other_path));
 }
 

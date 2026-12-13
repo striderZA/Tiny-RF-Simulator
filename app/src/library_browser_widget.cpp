@@ -210,6 +210,7 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
             ImGui::Text("Delete %s?", m_delete_pending->part_number.c_str());
             ImGui::Spacing();
             ImGui::Text("This removes the part's JSON and unshared data files from disk.");
+            ImGui::Text("Per-state Touchstone (.sNp) files are always kept.");
             ImGui::Spacing();
             if (ui::dangerButton("Delete")) {
                 if (onDeleteComponent)

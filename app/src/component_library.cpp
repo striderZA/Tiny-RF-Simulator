@@ -74,17 +74,6 @@ std::optional<fs::path> resolveDataFilePath(const fs::path &json_dir, const std:
     return resolved;
 }
 
-// True only for a Touchstone file name (.s<N>p, N >= 1). Deletion never touches any other file.
-bool isTouchstoneFile(const fs::path &path) {
-    const std::string ext = path.extension().string();
-    if (ext.size() < 4 || ext.front() != '.' ||
-        std::tolower(static_cast<unsigned char>(ext[1])) != 's' ||
-        std::tolower(static_cast<unsigned char>(ext.back())) != 'p')
-        return false;
-    return std::all_of(ext.begin() + 2, ext.end() - 1,
-                       [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; });
-}
-
 // True only for a bare file name that cannot escape the directory it is joined
 // to: non-empty, no '/' or '\' (rejected on both platforms so a library
 // authored on one is safe on the other), no drive/root prefix and no "."/".."
@@ -502,6 +491,10 @@ ComponentLibrary::removeEntry(const ComponentDefinition &def,
                           "directory");
         targets.push_back(*resolved);
     }
+    // Per-state Touchstone files are never deleted: this service cannot see the live, inactive
+    // or unsaved components that still map them. A state path escaping the part's folder still
+    // refuses the delete, as an unresolvable data file does.
+    std::set<fs::path> kept;
     nlohmann::json state_params = def.parameters;
     for (PathParameterSlot slot : pathParameterSlots(state_params)) {
         if (!slot.state_entry)
@@ -510,25 +503,19 @@ ComponentLibrary::removeEntry(const ComponentDefinition &def,
         const auto resolved = resolveDataFilePath(json_dir, name);
         if (!resolved)
             return refuse("state file '" + name + "' does not resolve inside the part's directory");
-        if (!isTouchstoneFile(*resolved)) {
-            LOG_WARN("ComponentLibrary: state file '%s' is not a Touchstone file; kept on disk",
-                     name.c_str());
-            continue;
-        }
-        targets.push_back(*resolved);
+        kept.insert(*resolved);
     }
     // A file another indexed part references, as data_files, a scalar path parameter or a state
     // path, stays on disk: deleting it would break that part.
-    std::set<fs::path> shared;
     for (const auto &other : m_definitions) {
         if (other.source_path == json_path.string())
             continue;
         const auto refs = referencedDataFiles(other);
-        shared.insert(refs.begin(), refs.end());
+        kept.insert(refs.begin(), refs.end());
     }
     targets.erase(
         std::remove_if(targets.begin(), targets.end(),
-                       [&shared](const fs::path &target) { return shared.count(target) > 0; }),
+                       [&kept](const fs::path &target) { return kept.count(target) > 0; }),
         targets.end());
     targets.push_back(json_path);
 

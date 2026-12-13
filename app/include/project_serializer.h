@@ -5,6 +5,7 @@
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -28,11 +29,37 @@ struct ProjectJsonOptions {
     bool window_state = true;
 };
 
-// Data files a save packaged, keyed by the normalized absolute path they were loaded from. The
-// value is the rf_data copy the save wrote. Only a successful save hands this to
-// retargetPackagedData().
-using PackagedDataMap = std::map<std::string, std::filesystem::path>;
-using DataPathRetarget = std::function<std::optional<std::string>(const std::string &)>;
+// The rf_data copy of a stored data path, keyed by the component GUID, the state's control code and
+// the stored path. Returns the copy's absolute path, or nullopt to keep the stored path.
+using DataPathRetarget = std::function<std::optional<std::string>(const std::string &guid, int code,
+                                                                  const std::string &path)>;
+class DigitalStepAttenuatorEngine;
+class FileBackedState;
+
+// Per-save rf_data bookkeeping shared by every packager of one save: the copies the save used
+// (project-relative), the files and directories it created (removed on failure), the destinations
+// counted against the 256-file / 512 MiB budget, and their byte total.
+struct ProjectDataSink {
+    std::vector<std::string> saved_files;
+    std::vector<std::filesystem::path> created_files;
+    std::vector<std::filesystem::path> created_directories;
+    std::vector<std::filesystem::path> destinations;
+    std::uintmax_t bytes = 0;
+};
+
+// One digital step attenuator's responses as packaged by a save. `engine` holds the responses: the
+// live engine, or for an inactive record a scratch engine restored from its snapshot (`owned`).
+// `paths` maps each (control code, stored path) to its absolute rf_data copy. A record entry
+// (record >= 0) is recaptured into that record's snapshot once the save succeeds.
+struct LiveSparamRetarget {
+    DigitalStepAttenuatorEngine *engine = nullptr;
+    std::string guid;
+    std::map<std::pair<int, std::string>, std::string> paths;
+    // Declared before `owned`: the scratch engine refers to this graph, so the engine dies first.
+    std::shared_ptr<NodeGraphEngine> graph;
+    std::shared_ptr<DigitalStepAttenuatorEngine> owned;
+    int record = -1;
+};
 
 // The logical project document: everything a project file records, held as
 // live app state, and its transformation to and from the JSON root
@@ -88,9 +115,25 @@ class ProjectDocument {
     // record for a v1 file, or the file's records for a v2 one. Records carry
     // serialized payloads; only the active record is live in the runtime.
     const GraphCollection &graphCollection() const { return m_collection; }
-    // Moves the live engines and inactive records onto the rf_data copies of a successful save.
-    void retargetPackagedData(const PackagedDataMap &packaged,
-                              const std::function<void(const DataPathRetarget &)> &on_retarget);
+    // Loaded S-parameter responses by graph record id (see ProjectSerializer). Capture renews
+    // duplicate GUIDs, so call it before toJson(); restore runs after fromJson() succeeds.
+    SparamSnapshotsByGraph captureSparamSnapshotsByGraph();
+    void restoreSparamSnapshotsByGraph(const SparamSnapshotsByGraph &snapshots);
+    // Writes each live and inactive-record DSA's loaded responses into rf_data as normalized
+    // lossless RI Touchstone copies, and rewrites the matching sparam_states entries of |root| to
+    // them. Live responses come from the live engines; inactive records come from their snapshots,
+    // never from their source files. Fails closed on any unloaded, failed or non-2-port response.
+    // Engines and records change only through retargetLiveSparamStates(), after the save succeeds.
+    bool packageLiveSparamStates(nlohmann::json &root, const std::filesystem::path &project_dir,
+                                 ProjectDataSink &sink, std::vector<LiveSparamRetarget> &retargets);
+    // Rebases each packaged DSA onto its copies: live engines take the new paths, and inactive
+    // records get a recaptured snapshot and rewritten payload paths, so a later switch restores
+    // them.
+    void retargetLiveSparamStates(const std::vector<LiveSparamRetarget> &retargets);
+    // Hands the live copies to |on_retarget| so editor history and its baseline rebase onto them.
+    // History describes the live graph only, so inactive records are not part of this map.
+    void retargetPackagedData(const std::function<void(const DataPathRetarget &)> &on_retarget,
+                              const std::vector<LiveSparamRetarget> &retargets);
 
     // True when the latest load saw a component record without a stable GUID
     // (absent, non-string, or malformed). The live circuit already carries
@@ -156,6 +199,11 @@ class ProjectDocument {
     // Network Analyzer pins, and the position cache. reset() also clears the
     // app-level sections; a graph switch reuses this without touching them.
     void resetLiveGraph();
+    // Loaded-response snapshots keyed by component GUID, and inactive GUID preparation.
+    std::map<std::string, std::shared_ptr<const FileBackedState>> captureLiveSparamSnapshots();
+    void restoreLiveSparamSnapshots(
+        const std::map<std::string, std::shared_ptr<const FileBackedState>> &snapshots);
+    void prepareInactiveRecordGuids();
 
     CircuitRuntime &m_runtime;
     GraphEditorActions &m_editor_actions;
@@ -272,6 +320,15 @@ class ProjectSerializer {
     static TestHooks &testHooks();
 
     const GraphCollection &graphCollection() const { return m_document.graphCollection(); }
+    // Loaded S-parameter responses of every graph record, keyed by record id. Capture renews
+    // duplicate GUIDs, so call it before toJson(). Restore applies a set after fromJson() succeeds:
+    // each record takes its entry by id, and the active record's live engines take theirs by GUID.
+    SparamSnapshotsByGraph captureSparamSnapshotsByGraph() {
+        return m_document.captureSparamSnapshotsByGraph();
+    }
+    void restoreSparamSnapshotsByGraph(const SparamSnapshotsByGraph &snapshots) {
+        m_document.restoreSparamSnapshotsByGraph(snapshots);
+    }
     bool guidsMigrated() const { return m_document.guidsMigrated(); }
     bool switchGraph(int target) { return m_document.switchGraph(target); }
     bool addGraph(const std::string &name) { return m_document.addGraph(name); }

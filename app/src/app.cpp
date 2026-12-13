@@ -519,6 +519,7 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
     // --- Agent host & API -------------------------------------------------
     AppAgentHost::Hooks agent_hooks;
     agent_hooks.capture = [this]() { return m_serializer->toJson({std::nullopt, false}); };
+    agent_hooks.capture_sparam = [this]() { return m_serializer->captureSparamSnapshotsByGraph(); };
     agent_hooks.project_name = [this]() -> std::optional<std::string> {
         if (m_current_project_path.empty())
             return std::nullopt;
@@ -2347,11 +2348,15 @@ void RfSimulatorApp::revertAgentCheckpoint(std::uint64_t checkpoint_id) {
     }
 
     const nlohmann::json snapshot = checkpoint->snapshot;
+    const SparamSnapshotsByGraph sparam_snapshots = checkpoint->sparam_snapshots;
     if (!m_serializer->fromJson(snapshot, {std::nullopt, false}, "agent checkpoint")) {
         LOG_ERROR("Could not restore agent checkpoint %llu",
                   static_cast<unsigned long long>(checkpoint_id));
         return;
     }
+    // The serialized snapshot re-reads each DSA's files; the loaded responses captured with the
+    // checkpoint replace those reads, so a revert never substitutes what the disk holds now.
+    m_serializer->restoreSparamSnapshotsByGraph(sparam_snapshots);
 
     syncComponentViews();
     m_power_meter_widget->clearSource();

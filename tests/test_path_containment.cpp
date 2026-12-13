@@ -285,8 +285,15 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
     CHECK(rel0.rfind("rf_data/", 0) == 0);
     CHECK(rel1.rfind("rf_data/", 0) == 0);
     CHECK(rel0 != rel1);
-    CHECK(readFile(base / rel0) == readFile(ext3));
-    CHECK(readFile(base / rel1) == readFile(ext6));
+    SParameterData saved0, saved1;
+    REQUIRE(saved0.load((base / rel0).string()));
+    REQUIRE(saved1.load((base / rel1).string()));
+    REQUIRE(dsa->sparamStateData(0) != nullptr);
+    REQUIRE(dsa->sparamStateData(1) != nullptr);
+    CHECK(saved0.freqs() == dsa->sparamStateData(0)->freqs());
+    CHECK(saved0.params() == dsa->sparamStateData(0)->params());
+    CHECK(saved1.freqs() == dsa->sparamStateData(1)->freqs());
+    CHECK(saved1.params() == dsa->sparamStateData(1)->params());
 
     {
         RfSimulatorApp reopened;
@@ -1642,8 +1649,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
     const auto result = library.removeEntry(*definitions[0], {project_library});
     REQUIRE(result.status == ComponentLibraryDeleteStatus::Deleted);
     CHECK_FALSE(std::filesystem::exists(library_dir / "dsa.json"));
-    CHECK_FALSE(std::filesystem::exists(library_dir / "code0.s2p"));
-    CHECK_FALSE(std::filesystem::exists(library_dir / "code1.s2p"));
+    CHECK(std::filesystem::exists(library_dir / "code0.s2p"));
+    CHECK(std::filesystem::exists(library_dir / "code1.s2p"));
 
     {
         RfSimulatorApp reopened;
@@ -1723,10 +1730,9 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
         }
 
         removeLibraryDsaPart(project_library);
-        REQUIRE_FALSE(std::filesystem::exists(project_library / "dsa" / "code0.s2p"));
+        REQUIRE(std::filesystem::exists(project_library / "dsa" / "code0.s2p"));
 
-        // The live engine still names the deleted library files; the second save must
-        // package them from the copies the first save wrote instead of failing.
+        // The placed state files remain available after library deletion.
         REQUIRE(app.saveProject(project_path.string()));
         CHECK(loadedS21Mag(dsa->sparamDataPtr()) == Catch::Approx(0.5));
         for (const auto &entry : dsa->sparamStateFiles())
@@ -1866,6 +1872,384 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
         REQUIRE(dsas.size() == 1);
         CHECK(dsas[0]->code() == 1);
         CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.25));
+    }
+    std::filesystem::remove_all(base);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "A placed DSA survives library deletion before its first save",
+                 "[containment][project][library][states][loaded]") {
+    const auto base =
+        scratchDir("containment_dsa_delete_before_save_" + test_temp_paths::processTag());
+    const auto project = base / "project.rfsim";
+    const auto library = base / "rf-sim-libraries";
+    writeLibraryDsaPart(library);
+    writeS21(library / "dsa" / "code0.s2p", 0.7);
+    std::filesystem::path saved;
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        REQUIRE(app.saveProject(project.string()));
+        REQUIRE(app.loadProject(project.string()));
+        auto *dsa =
+            dynamic_cast<DigitalStepAttenuatorEngine *>(app.testAddLibraryPart("TEST-DSA-PN"));
+        REQUIRE(dsa != nullptr);
+        CHECK(loadedS21Mag(dsa->sparamDataPtr()) == Catch::Approx(0.7));
+        removeLibraryDsaPart(library);
+        SECTION("Save") { saved = project; }
+        SECTION("Save As") {
+            std::filesystem::create_directories(base / "moved");
+            saved = base / "moved" / "project.rfsim";
+        }
+        REQUIRE(app.saveProject(saved.string()));
+    }
+    {
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(saved.string()));
+        auto dsas = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.7));
+    }
+    std::filesystem::remove_all(base);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Saving DSAs retains their distinct loaded responses after source overwrite",
+                 "[containment][project][library][states][loaded]") {
+    const auto base =
+        scratchDir("containment_dsa_loaded_overwrite_" + test_temp_paths::processTag());
+    const auto project = base / "project.rfsim";
+    const auto library = base / "rf-sim-libraries";
+    const auto source = library / "dsa" / "code0.s2p";
+    writeLibraryDsaPart(library);
+    writeS21(source, 0.7);
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        REQUIRE(app.saveProject(project.string()));
+        REQUIRE(app.loadProject(project.string()));
+        auto *first =
+            dynamic_cast<DigitalStepAttenuatorEngine *>(app.testAddLibraryPart("TEST-DSA-PN"));
+        REQUIRE(first != nullptr);
+        writeS21(source, 0.2);
+        auto *second =
+            dynamic_cast<DigitalStepAttenuatorEngine *>(app.testAddLibraryPart("TEST-DSA-PN"));
+        REQUIRE(second != nullptr);
+        CHECK(loadedS21Mag(first->sparamDataPtr()) == Catch::Approx(0.7));
+        CHECK(loadedS21Mag(second->sparamDataPtr()) == Catch::Approx(0.2));
+        REQUIRE(app.saveProject(project.string()));
+        CHECK(loadedS21Mag(first->sparamDataPtr()) == Catch::Approx(0.7));
+        CHECK(loadedS21Mag(second->sparamDataPtr()) == Catch::Approx(0.2));
+        REQUIRE(app.testEditorCommands().undo());
+        REQUIRE(app.testEditorCommands().undo());
+        CHECK(app.testComponents().byType<DigitalStepAttenuatorEngine>().empty());
+        REQUIRE(app.testEditorCommands().redo());
+        REQUIRE(app.testEditorCommands().redo());
+        auto restored = app.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(restored.size() == 2);
+        CHECK(loadedS21Mag(restored[0]->sparamDataPtr()) == Catch::Approx(0.7));
+        CHECK(loadedS21Mag(restored[1]->sparamDataPtr()) == Catch::Approx(0.2));
+    }
+    {
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(project.string()));
+        auto dsas = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 2);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.7));
+        CHECK(loadedS21Mag(dsas[1]->sparamDataPtr()) == Catch::Approx(0.2));
+    }
+    std::filesystem::remove_all(base);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "A switched graph retains its loaded DSA response after source overwrite",
+                 "[containment][project][library][states][loaded][graphs]") {
+    const auto base =
+        scratchDir("containment_dsa_inactive_overwrite_" + test_temp_paths::processTag());
+    const auto project = base / "project.rfsim";
+    const auto library = base / "rf-sim-libraries";
+    const auto source = library / "dsa" / "code0.s2p";
+    writeLibraryDsaPart(library);
+    writeS21(source, 0.7);
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        REQUIRE(app.saveProject(project.string()));
+        REQUIRE(app.loadProject(project.string()));
+        REQUIRE(app.testAddLibraryPart("TEST-DSA-PN") != nullptr);
+        REQUIRE(app.addGraph("Second"));
+        REQUIRE(app.switchGraph(1));
+        writeS21(source, 0.2);
+        REQUIRE(app.saveProject(project.string()));
+        REQUIRE(app.switchGraph(0));
+        auto dsas = app.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.7));
+    }
+    {
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(project.string()));
+        REQUIRE(reopened.switchGraph(0));
+        auto dsas = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.7));
+    }
+    std::filesystem::remove_all(base);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Saved DSA snapshots preserve complex renormalized two-port data",
+                 "[containment][project][library][states][loaded]") {
+    const auto base = scratchDir("containment_dsa_matrix_" + test_temp_paths::processTag());
+    const auto project = base / "project.rfsim";
+    const auto library = base / "rf-sim-libraries";
+    const auto source = library / "dsa" / "code0.s2p";
+    writeLibraryDsaPart(library);
+    {
+        std::ofstream out(source);
+        out << "# Hz S RI R 75\n"
+            << "1e9 0.1 0.05 0.7 0.1 0.03 -0.02 0.2 0.04\n"
+            << "2e9 0.2 -0.03 0.5 -0.1 0.04 0.01 0.1 -0.02\n";
+    }
+    std::vector<double> freqs;
+    std::vector<std::vector<std::complex<double>>> params;
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        REQUIRE(app.saveProject(project.string()));
+        REQUIRE(app.loadProject(project.string()));
+        auto *dsa =
+            dynamic_cast<DigitalStepAttenuatorEngine *>(app.testAddLibraryPart("TEST-DSA-PN"));
+        REQUIRE(dsa != nullptr);
+        REQUIRE(dsa->sparamDataPtr() != nullptr);
+        freqs = dsa->sparamDataPtr()->freqs();
+        params = dsa->sparamDataPtr()->params();
+        writeS21(source, 0.2);
+        REQUIRE(app.saveProject(project.string()));
+    }
+    {
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(project.string()));
+        auto dsas = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        const auto *data = dsas[0]->sparamDataPtr();
+        REQUIRE(data != nullptr);
+        CHECK(data->freqs() == freqs);
+        CHECK(data->params() == params);
+    }
+    std::filesystem::remove_all(base);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Saving a DSA with an unloaded mapped state fails without replacing the project",
+                 "[containment][project][states][loaded][failure]") {
+    const auto base = scratchDir("containment_dsa_unloaded_" + test_temp_paths::processTag());
+    const auto project = base / "project.rfsim";
+    RfSimulatorApp app;
+    app.newProject();
+    REQUIRE(app.saveProject(project.string()));
+    const auto previous = readFile(project);
+    auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+        app.testCreateComponent("digital_step_attenuator", 9907));
+    REQUIRE(dsa != nullptr);
+    dsa->setSParamStates({{0, (base / "missing.s2p").string()}});
+    CHECK(dsa->sparamDataPtr() == nullptr);
+    CHECK_FALSE(app.saveProject(project.string()));
+    CHECK(readFile(project) == previous);
+    std::filesystem::remove_all(base);
+}
+
+#ifdef _WIN32
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Saving loaded DSA states refuses an rf_data junction",
+                 "[containment][project][states][loaded][junction]") {
+    const auto tag = test_temp_paths::processTag();
+    const auto base = scratchDir("containment_dsa_junction_" + tag);
+    const auto foreign = scratchDir("containment_dsa_junction_target_" + tag);
+    const auto source = base / "source.s2p";
+    writeS21(source, 0.7);
+    REQUIRE(createDirectoryJunction(base / "rf_data", foreign));
+    JunctionGuard junction{base / "rf_data"};
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+            app.testCreateComponent("digital_step_attenuator", 9907));
+        REQUIRE(dsa != nullptr);
+        dsa->setSParamStates({{0, source.string()}});
+        REQUIRE(dsa->sparamDataPtr() != nullptr);
+        CHECK_FALSE(app.saveProject((base / "project.rfsim").string()));
+        CHECK(std::filesystem::is_empty(foreign));
+    }
+    removeDirectoryJunction(base / "rf_data");
+    std::filesystem::remove_all(base);
+    std::filesystem::remove_all(foreign);
+}
+#endif
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "A loaded DSA can save after its source file is removed",
+                 "[containment][project][states][loaded]") {
+    const auto base = scratchDir("containment_dsa_source_removed_" + test_temp_paths::processTag());
+    const auto source = base / "state.s2p";
+    const auto project = base / "project.rfsim";
+    writeS21(source, 0.7);
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+            app.testCreateComponent("digital_step_attenuator", 9907));
+        REQUIRE(dsa != nullptr);
+        dsa->setSParamStates({{0, source.string()}});
+        REQUIRE(dsa->sparamDataPtr() != nullptr);
+        REQUIRE(std::filesystem::remove(source));
+        REQUIRE(app.saveProject(project.string()));
+    }
+    {
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(project.string()));
+        auto dsas = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.7));
+    }
+    std::filesystem::remove_all(base);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "A duplicated graph retains the loaded DSA response after source overwrite",
+                 "[containment][project][states][loaded][graphs]") {
+    const auto base = scratchDir("containment_dsa_duplicate_" + test_temp_paths::processTag());
+    const auto source = base / "state.s2p";
+    const auto project = base / "project.rfsim";
+    writeS21(source, 0.7);
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+            app.testCreateComponent("digital_step_attenuator", 9907));
+        REQUIRE(dsa != nullptr);
+        dsa->setSParamStates({{0, source.string()}});
+        REQUIRE(dsa->sparamDataPtr() != nullptr);
+        REQUIRE(app.duplicateGraph(0, "Copy"));
+        writeS21(source, 0.2);
+        REQUIRE(app.switchGraph(1));
+        auto dsas = app.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.7));
+        REQUIRE(app.saveProject(project.string()));
+    }
+    {
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(project.string()));
+        REQUIRE(reopened.switchGraph(0));
+        auto dsas = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.7));
+    }
+    std::filesystem::remove_all(base);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Repeated DSA saves reuse snapshots and refuse a conflicting destination",
+                 "[containment][project][states][loaded]") {
+    const auto base = scratchDir("containment_dsa_snapshot_reuse_" + test_temp_paths::processTag());
+    const auto source = base / "state.s2p";
+    const auto project = base / "project.rfsim";
+    writeS21(source, 0.7);
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+            app.testCreateComponent("digital_step_attenuator", 9907));
+        REQUIRE(dsa != nullptr);
+        dsa->setSParamStates({{0, source.string()}});
+        REQUIRE(app.saveProject(project.string()));
+        const auto snapshot = std::filesystem::path(dsa->sparamFilepath());
+        REQUIRE(std::filesystem::exists(snapshot));
+        SECTION("Unchanged saves reuse the same file") {
+            REQUIRE(app.saveProject(project.string()));
+            CHECK(std::filesystem::path(dsa->sparamFilepath()) == snapshot);
+            CHECK(app.lastSavedDataFiles().empty());
+            REQUIRE(app.saveProject(project.string()));
+            CHECK(app.lastSavedDataFiles().empty());
+        }
+        SECTION("A conflicting file fails without replacing the project") {
+            const auto previous = readFile(project);
+            std::ofstream(snapshot, std::ios::binary | std::ios::trunc)
+                << std::string(1024 * 1024, 'x');
+            CHECK_FALSE(app.saveProject(project.string()));
+            CHECK(readFile(project) == previous);
+            CHECK(loadedS21Mag(dsa->sparamDataPtr()) == Catch::Approx(0.7));
+        }
+    }
+    std::filesystem::remove_all(base);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "An unvisited inactive graph reads its DSA file only when selected",
+                 "[containment][project][states][loaded][graphs]") {
+    const auto base = scratchDir("containment_dsa_lazy_" + test_temp_paths::processTag());
+    const auto source = base / "state.s2p";
+    const auto project = base / "project.rfsim";
+    writeS21(source, 0.7);
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+            app.testCreateComponent("digital_step_attenuator", 9907));
+        REQUIRE(dsa != nullptr);
+        dsa->setSParamStates({{0, source.string()}});
+        REQUIRE(app.addGraph("Second"));
+        REQUIRE(app.switchGraph(1));
+        REQUIRE(app.saveProject(project.string()));
+    }
+    const auto saved = project_file_test_support::readSavedDocument(project);
+    const auto stored = saved["graphs"][0]["state"]["components"][0]["params"]["sparam_states"][0]
+                             ["sparam_filepath"]
+                                 .get<std::string>();
+    {
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(project.string()));
+        writeS21(base / stored, 0.2);
+        REQUIRE(reopened.switchGraph(0));
+        auto dsas = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.2));
+    }
+    std::filesystem::remove_all(base);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Inactive DSA packaging selects its type when another component shares its GUID",
+                 "[containment][project][states][loaded][graphs]") {
+    const auto base = scratchDir("containment_dsa_duplicate_guid_" + test_temp_paths::processTag());
+    const auto source = base / "state.s2p";
+    const auto project = base / "project.rfsim";
+    writeS21(source, 0.7);
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        REQUIRE(app.testCreateComponent("amplifier", 9906) != nullptr);
+        auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+            app.testCreateComponent("digital_step_attenuator", 9907));
+        REQUIRE(dsa != nullptr);
+        dsa->setSParamStates({{0, source.string()}});
+        REQUIRE(app.addGraph("Second"));
+        REQUIRE(app.switchGraph(1));
+        auto snapshot = app.testProjectSerializer().toJson({std::nullopt, false});
+        auto &components = snapshot["graphs"][0]["state"]["components"];
+        REQUIRE(components.size() == 2);
+        components[0]["guid"] = components[1]["guid"];
+        REQUIRE(app.testProjectSerializer().fromJson(snapshot, {std::nullopt, false}, "test"));
+        REQUIRE(app.saveProject(project.string()));
+    }
+    {
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(project.string()));
+        REQUIRE(reopened.switchGraph(0));
+        auto dsas = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.7));
     }
     std::filesystem::remove_all(base);
 }

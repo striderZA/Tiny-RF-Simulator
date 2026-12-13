@@ -8,6 +8,7 @@
 #include "circuit_runtime.h"
 #include "component_type_registry.h"
 #include "design_report.h"
+#include "digital_step_attenuator_engine.h"
 #include "file_dialog_service.h"
 #include "graph_editor_actions.h"
 #include "imgui.h"
@@ -16,6 +17,7 @@
 #include "implot.h"
 #include "logging_core.h"
 #include "node_graph_widget.h"
+#include "s_parameter_data.h"
 #include "signal_generator_engine.h"
 #include "test_temp_paths.h"
 
@@ -1105,6 +1107,94 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
 
     // Project is dirty after revert.
     CHECK(app.isDirty());
+}
+
+// ======================================================================
+// Test: a revert keeps the loaded DSA response of an inactive graph
+//
+// Main holds a DSA loaded from a file holding S21 = 0.7 while it is inactive. A checkpoint is
+// taken on Second; the file then changes to 0.2. Reverting and switching back must restore the
+// 0.7 response the checkpoint captured, and a save must reopen with it.
+// ======================================================================
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "Revert keeps the loaded DSA response of an inactive graph", "[agent_app]") {
+    app.newProject();
+    const auto data_path = makePath("dsa_state0.s2p");
+    writeText(data_path, "# GHz S MA R 50\n1.0 0.0 0.0 0.7 0.0 0.0 0.0 0.0 0.0\n");
+    auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+        app.testCreateComponent("digital_step_attenuator", 9907));
+    REQUIRE(dsa != nullptr);
+    dsa->setSParamStates({{0, data_path.string()}});
+    REQUIRE(dsa->sparamStateData(0) != nullptr);
+    const auto loaded = dsa->sparamStateData(0)->params();
+
+    // Main goes inactive holding the 0.7 response; the edit under test happens on Second.
+    REQUIRE(app.addGraph("Second"));
+    REQUIRE(app.switchGraph(1));
+    app.testAgentCall(
+        "circuit_edit",
+        ordered_json{{"epoch", app.testProjectEpoch()},
+                     {"ops", ordered_json::array(
+                                 {{{"op", "add"}, {"ref", "gen"}, {"type", "generator"}}})}});
+    REQUIRE(app.testAgentHost().checkpoints().size() == 1);
+    const auto checkpoint_id = app.testAgentHost().checkpoints().back().id;
+
+    // The file changes after the checkpoint, so a fresh read would now see 0.2.
+    writeText(data_path, "# GHz S MA R 50\n1.0 0.0 0.0 0.2 0.0 0.0 0.0 0.0 0.0\n");
+    SParameterData changed;
+    REQUIRE(changed.load(data_path.string()));
+    REQUIRE(changed.params() != loaded);
+
+    app.revertAgentCheckpoint(checkpoint_id);
+    REQUIRE(app.switchGraph(0));
+    auto dsas = app.testComponents().byType<DigitalStepAttenuatorEngine>();
+    REQUIRE(dsas.size() == 1);
+    REQUIRE(dsas[0]->sparamStateData(0) != nullptr);
+    CHECK(dsas[0]->sparamStateData(0)->params() == loaded);
+
+    const auto saved_path = makePath("dsa_revert.rfsim");
+    REQUIRE(app.saveProject(saved_path.string()));
+    RfSimulatorApp reopened;
+    reopened.loadProject(saved_path.string());
+    auto reopened_dsas = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+    REQUIRE(reopened_dsas.size() == 1);
+    REQUIRE(reopened_dsas[0]->sparamStateData(0) != nullptr);
+    CHECK(reopened_dsas[0]->sparamStateData(0)->params() == loaded);
+}
+
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "Revert restores the active DSA response captured by each checkpoint",
+                 "[agent_app]") {
+    app.newProject();
+    const auto path = makePath("dsa_active_checkpoint.s2p");
+    writeText(path, "# GHz S MA R 50\n1 0 0 0.7 0 0 0 0 0\n");
+    auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+        app.testCreateComponent("digital_step_attenuator", 9907));
+    REQUIRE(dsa != nullptr);
+    dsa->setSParamStates({{0, path.string()}});
+    REQUIRE(dsa->sparamStateData(0) != nullptr);
+    const auto original = dsa->sparamStateData(0)->params();
+    const auto addGenerator = [&]() {
+        return app.testAgentCall(
+            "circuit_edit",
+            ordered_json{{"epoch", app.testProjectEpoch()},
+                         {"ops", ordered_json::array(
+                                     {{{"op", "add"}, {"ref", "gen"}, {"type", "generator"}}})}});
+    };
+    REQUIRE_FALSE(addGenerator().is_error);
+    REQUIRE(app.testAgentHost().checkpoints().size() == 1);
+    const auto first = app.testAgentHost().checkpoints().front().id;
+    writeText(path, "# GHz S MA R 50\n1 0 0 0.2 0 0 0 0 0\n");
+    dsa->setSParamStates({{0, path.string()}});
+    REQUIRE(dsa->sparamStateData(0) != nullptr);
+    REQUIRE(dsa->sparamStateData(0)->params() != original);
+    REQUIRE_FALSE(addGenerator().is_error);
+    REQUIRE(app.testAgentHost().checkpoints().size() == 2);
+    app.revertAgentCheckpoint(first);
+    const auto dsas = app.testComponents().byType<DigitalStepAttenuatorEngine>();
+    REQUIRE(dsas.size() == 1);
+    REQUIRE(dsas[0]->sparamStateData(0) != nullptr);
+    CHECK(dsas[0]->sparamStateData(0)->params() == original);
 }
 
 // ======================================================================

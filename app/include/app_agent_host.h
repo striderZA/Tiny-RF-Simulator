@@ -1,6 +1,7 @@
 #pragma once
 
 #include "agent_host.h"
+#include "graph_record.h"
 #include "node_graph_widget.h"
 
 #include <array>
@@ -8,6 +9,8 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -23,6 +26,9 @@ struct AgentCheckpoint {
     std::chrono::system_clock::time_point time;
     std::string tool, client, summary;
     nlohmann::json snapshot;
+    // Loaded responses the serialized snapshot cannot express: restored after the snapshot is
+    // applied, so a revert keeps what was loaded instead of re-reading files that may have changed.
+    SparamSnapshotsByGraph sparam_snapshots;
 };
 
 // -----------------------------------------------------------------------
@@ -50,6 +56,8 @@ class AppAgentHost final : public IAgentHost {
         // Undo grouping for one tool call: begin opens the record, end commits it under `label`.
         std::function<void()> begin_edit_group;
         std::function<void(const std::string &label)> end_edit_group;
+        // Loaded S-parameter responses of every graph record, captured with the checkpoint.
+        std::function<SparamSnapshotsByGraph()> capture_sparam;
     };
 
     AppAgentHost(NodeGraphWidget &graph_widget, Hooks hooks);
@@ -100,6 +108,7 @@ class AppAgentHost final : public IAgentHost {
     // In-progress checkpoint (between begin/commit or begin/discard).
     std::string m_pending_tool, m_pending_client;
     nlohmann::json m_pending_snapshot;
+    SparamSnapshotsByGraph m_pending_sparam;
     bool m_has_pending = false;
 
     std::uint64_t m_next_checkpoint_id = 1;

@@ -29,12 +29,17 @@
 #include <iomanip>
 #include <iterator>
 #include <limits>
+#include <locale>
+#include <map>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <set>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 #ifdef _WIN32
@@ -445,10 +450,6 @@ void resolveSparamParams(nlohmann::json &params, const fs::path &project_dir) {
     }
 }
 
-// Project-local component library folder beside the project file (app.cpp's Project root).
-// Its files are packaged into rf_data on save rather than referenced in place.
-constexpr const char *kProjectLibraryDirName = "rf-sim-libraries";
-
 // Visits the params object of every component in a graph record's state (graphToJson's shape).
 template <typename Visit> void forEachRecordParams(nlohmann::json &state, Visit visit) {
     if (!state.is_object() || !state.contains("components") || !state["components"].is_array())
@@ -552,19 +553,82 @@ bool isUnverifiedProjectDataDirectory([[maybe_unused]] const fs::path &path,
 #endif
 }
 
-// Keys a data-file path by its normalized absolute form, so the engines, the records and the save
-// that packaged a file agree on which file it is.
-std::string retainedKey(const fs::path &absolute) {
+// The rf_data directory of one save. Created when absent and recorded for rollback. Refused when it
+// is a symlink, a junction or another reparse point, or is not a directory: std::filesystem reports
+// a junction as an ordinary directory, so the attributes of the directory as given are checked.
+bool ensureProjectDataDirectory(const fs::path &project_dir, ProjectDataSink &sink) {
+    const fs::path data_dir = project_dir / "rf_data";
     std::error_code ec;
-    const fs::path canonical = fs::weakly_canonical(absolute, ec);
-    return (ec ? absolute.lexically_normal() : canonical).generic_string();
+    const auto status = fs::symlink_status(data_dir, ec);
+    if (ec && ec != std::errc::no_such_file_or_directory) {
+        LOG_ERROR("Could not inspect project RF data directory: %s", ec.message().c_str());
+        return false;
+    }
+    ec.clear();
+    if (fs::exists(status)) {
+        if (isUnverifiedProjectDataDirectory(data_dir, status) || !fs::is_directory(status)) {
+            LOG_ERROR(
+                "Could not preserve project RF data: rf_data is not a verified real directory");
+            return false;
+        }
+        return true;
+    }
+    if (!fs::create_directory(data_dir, ec) || ec) {
+        LOG_ERROR("Could not create project RF data directory: %s", ec.message().c_str());
+        return false;
+    }
+    sink.created_directories.push_back(data_dir);
+    return true;
 }
 
+// Counts one destination of |size| bytes against this save's budget: at most 256 unique files and
+// 512 MiB in total, each at most 256 MiB. A destination this save already counted costs nothing
+// more.
+bool reserveProjectDataFile(ProjectDataSink &sink, const fs::path &destination, std::uintmax_t size,
+                            const std::string &label) {
+    if (size > kMaxProjectDataFileBytes) {
+        LOG_ERROR("Could not preserve project RF data %s: file exceeds the 256 MiB limit",
+                  label.c_str());
+        return false;
+    }
+    if (std::find(sink.destinations.begin(), sink.destinations.end(), destination) !=
+        sink.destinations.end())
+        return true;
+    if (sink.destinations.size() >= kMaxProjectDataFileCount ||
+        size > kMaxProjectDataTotalBytes - sink.bytes) {
+        LOG_ERROR("Could not preserve project RF data: save exceeds 256 files or 512 MiB total");
+        return false;
+    }
+    sink.destinations.push_back(destination);
+    sink.bytes += size;
+    return true;
+}
+
+// The project-relative, forward-slashed form of |destination| under |project_dir|.
+bool projectRelativeDataPath(const fs::path &project_dir, const fs::path &destination,
+                             std::string &relative_out) {
+    std::error_code ec;
+    const fs::path canonical_root = fs::weakly_canonical(project_dir, ec);
+    if (ec) {
+        LOG_ERROR("Could not resolve project directory while packaging RF data: %s",
+                  project_dir.string().c_str());
+        return false;
+    }
+    const fs::path relative = fs::relative(destination, canonical_root, ec);
+    if (ec) {
+        LOG_ERROR("Could not relativize copied project RF data: %s", ec.message().c_str());
+        return false;
+    }
+    relative_out = relative.generic_string();
+    return true;
+}
+
+// Packages every data-file path a save names except the sparam_states entries, which the live
+// packager has already moved into rf_data. A path inside the project folder is stored
+// project-relative. An external file is copied into rf_data through a temp file and a hard link, so
+// an existing copy is never overwritten.
 bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_dir,
-                                std::vector<std::string> &saved_files,
-                                std::vector<fs::path> &created_files,
-                                std::vector<fs::path> &created_directories,
-                                PackagedDataMap &packaged) {
+                                ProjectDataSink &sink) {
     // V1 saves keep the graph payload at the file root; a v2 save moves it
     // under every record's `state`. Packaging must see both so external RF
     // data is relativized and copied no matter which shape toJson() produced.
@@ -582,8 +646,6 @@ bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_di
         return true;
     std::error_code ec;
     const fs::path canonical_root = fs::weakly_canonical(project_dir, ec);
-    std::uintmax_t total_external_bytes = 0;
-    std::vector<fs::path> seen_destinations;
     if (ec) {
         LOG_ERROR("Could not resolve project directory while packaging RF data: %s",
                   project_dir.string().c_str());
@@ -598,14 +660,8 @@ bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_di
             for (const auto &slot : pathParameterSlots(component["params"])) {
                 nlohmann::json &stored = *slot.value;
                 const std::string value = stored.get<std::string>();
-                if (value.empty()) {
-                    if (slot.state_entry) {
-                        LOG_ERROR("Could not preserve sparam_states data: an entry has no "
-                                  "sparam_filepath");
-                        return false;
-                    }
+                if (value.empty())
                     continue;
-                }
                 const fs::path original(value);
                 const fs::path source =
                     original.is_absolute() ? original : (project_dir / original);
@@ -623,25 +679,11 @@ bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_di
                               ec.message().c_str());
                     return false;
                 }
-                // Project-library state files need their own copy so deleting a part cannot
-                // remove a saved digital step attenuator's measured data.
-                std::error_code library_ec;
-                const fs::path library_root =
-                    fs::weakly_canonical(canonical_root / kProjectLibraryDirName, library_ec);
-                if (library_ec) {
-                    LOG_ERROR("Could not resolve the project library folder: %s",
-                              library_ec.message().c_str());
-                    return false;
-                }
-                if (pathWithinRoot(canonical_root, resolved) &&
-                    (!slot.state_entry || !pathWithinRoot(library_root, resolved))) {
-                    const fs::path relative = fs::relative(resolved, canonical_root, ec);
-                    if (ec) {
-                        LOG_ERROR("Could not relativize project RF data reference %s: %s",
-                                  value.c_str(), ec.message().c_str());
+                if (pathWithinRoot(canonical_root, resolved)) {
+                    std::string relative;
+                    if (!projectRelativeDataPath(project_dir, resolved, relative))
                         return false;
-                    }
-                    stored = relative.generic_string();
+                    stored = relative;
                     continue;
                 }
 
@@ -657,44 +699,12 @@ bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_di
                     LOG_ERROR("Could not read project RF data reference %s", value.c_str());
                     return false;
                 }
-
-                const fs::path data_dir = project_dir / "rf_data";
-                const auto data_dir_status = fs::symlink_status(data_dir, ec);
-                if (ec && ec != std::errc::no_such_file_or_directory) {
-                    LOG_ERROR("Could not inspect project RF data directory: %s",
-                              ec.message().c_str());
-                    return false;
-                }
-                ec.clear();
-                if (fs::exists(data_dir_status)) {
-                    if (isUnverifiedProjectDataDirectory(data_dir, data_dir_status) ||
-                        !fs::is_directory(data_dir_status)) {
-                        LOG_ERROR("Could not preserve project RF data: rf_data is not a verified "
-                                  "real directory");
-                        return false;
-                    }
-                } else if (!fs::create_directory(data_dir, ec) || ec) {
-                    LOG_ERROR("Could not create project RF data directory: %s",
-                              ec.message().c_str());
-                    return false;
-                } else {
-                    created_directories.push_back(data_dir);
-                }
-
                 std::ostringstream filename;
                 filename << std::hex << *hash << "-" << safeProjectDataName(resolved);
-                const fs::path destination = data_dir / filename.str();
-                if (std::find(seen_destinations.begin(), seen_destinations.end(), destination) ==
-                    seen_destinations.end()) {
-                    if (seen_destinations.size() >= kMaxProjectDataFileCount ||
-                        size > kMaxProjectDataTotalBytes - total_external_bytes) {
-                        LOG_ERROR("Could not preserve project RF data: save exceeds 256 files or "
-                                  "512 MiB total");
-                        return false;
-                    }
-                    seen_destinations.push_back(destination);
-                    total_external_bytes += size;
-                }
+                const fs::path destination = project_dir / "rf_data" / filename.str();
+                if (!reserveProjectDataFile(sink, destination, size, value) ||
+                    !ensureProjectDataDirectory(project_dir, sink))
+                    return false;
                 const auto destination_status = fs::symlink_status(destination, ec);
                 if (ec && ec != std::errc::no_such_file_or_directory) {
                     LOG_ERROR("Could not inspect project RF data destination: %s",
@@ -740,20 +750,15 @@ bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_di
                     }
                     std::error_code rm_ec;
                     fs::remove(temp, rm_ec);
-                    created_files.push_back(destination);
+                    sink.created_files.push_back(destination);
                     copied_now = true;
                 }
-
-                const fs::path relative = fs::relative(destination, canonical_root, ec);
-                if (ec) {
-                    LOG_ERROR("Could not relativize copied project RF data: %s",
-                              ec.message().c_str());
+                std::string relative;
+                if (!projectRelativeDataPath(project_dir, destination, relative))
                     return false;
-                }
-                packaged[retainedKey(source)] = destination;
-                stored = relative.generic_string();
+                stored = relative;
                 if (copied_now)
-                    saved_files.push_back(relative.generic_string());
+                    sink.saved_files.push_back(relative);
             }
         }
     }
@@ -996,6 +1001,290 @@ std::string normalizeReceiverRequirementsOverflowNumbers(const std::string &text
     return normalized;
 }
 
+// Touchstone text of one loaded response: 50-ohm RI two-port data at max_digits10 precision,
+// columns in the file's S11 S21 S12 S22 order, so reloading the text yields the same
+// SParameterData. nullopt when the response cannot round-trip: unloaded, not two-port, or with a
+// non-finite or non-increasing frequency grid.
+std::optional<std::string> touchstoneRiText(const SParameterData &data) {
+    const auto &freqs = data.freqs();
+    const auto &params = data.params();
+    if (!data.loaded() || data.numPorts() != 2 || params.size() != freqs.size())
+        return std::nullopt;
+    for (size_t i = 0; i < freqs.size(); ++i) {
+        if (!std::isfinite(freqs[i]) || freqs[i] < 0.0 || (i > 0 && freqs[i] <= freqs[i - 1]))
+            return std::nullopt;
+        if (params[i].size() != 4)
+            return std::nullopt;
+        for (const auto &v : params[i])
+            if (!std::isfinite(v.real()) || !std::isfinite(v.imag()))
+                return std::nullopt;
+    }
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out << std::setprecision(std::numeric_limits<double>::max_digits10);
+    out << "! Digital step attenuator state exported from loaded in-memory data\n";
+    out << "# Hz S RI R 50\n";
+    // The loader stores a two-port row-major (S11 S12 S21 S22); the file lists S11 S21 S12 S22.
+    constexpr int kTouchstoneOrder[4] = {0, 2, 1, 3};
+    for (size_t i = 0; i < freqs.size(); ++i) {
+        out << freqs[i];
+        for (const int k : kTouchstoneOrder)
+            out << ' ' << params[i][k].real() << ' ' << params[i][k].imag();
+        out << '\n';
+        if (out.tellp() > static_cast<std::streamoff>(kMaxProjectDataFileBytes))
+            return std::nullopt;
+    }
+    return out.str();
+}
+
+std::uint64_t fnv1aBytes(const std::string &bytes) {
+    std::uint64_t hash = 14695981039346656037ULL;
+    for (const unsigned char c : bytes) {
+        hash ^= c;
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+// Writes |bytes| to |destination| through a unique temp file and a hard link, so an existing file
+// is never overwritten. An identical existing file is reused; a different one is a collision.
+// |copied_now| reports whether this call created the file.
+bool installGeneratedProjectData(const std::string &bytes, const fs::path &destination,
+                                 const std::string &label, ProjectDataSink &sink,
+                                 bool &copied_now) {
+    std::error_code ec;
+    const auto destination_status = fs::symlink_status(destination, ec);
+    if (ec && ec != std::errc::no_such_file_or_directory) {
+        LOG_ERROR("Could not inspect project RF data destination: %s", ec.message().c_str());
+        return false;
+    }
+    ec.clear();
+    copied_now = false;
+    if (fs::exists(destination_status)) {
+        if (fs::is_symlink(destination_status) || !fs::is_regular_file(destination_status)) {
+            LOG_ERROR("Could not preserve project RF data: destination collision at %s",
+                      destination.string().c_str());
+            return false;
+        }
+        const auto size = fs::file_size(destination, ec);
+        if (ec || size != bytes.size()) {
+            LOG_ERROR("Could not preserve project RF data: destination collision at %s",
+                      destination.string().c_str());
+            return false;
+        }
+        std::ifstream in(destination, std::ios::binary);
+        char buffer[8192];
+        size_t offset = 0;
+        while (in && offset < bytes.size()) {
+            const auto count = std::min(sizeof(buffer), bytes.size() - offset);
+            in.read(buffer, static_cast<std::streamsize>(count));
+            if (in.gcount() != static_cast<std::streamsize>(count) ||
+                !std::equal(buffer, buffer + count, bytes.data() + offset))
+                break;
+            offset += count;
+        }
+        if (offset != bytes.size()) {
+            LOG_ERROR("Could not preserve project RF data: destination collision at %s",
+                      destination.string().c_str());
+            return false;
+        }
+        return true;
+    }
+    const fs::path temp = uniqueProjectDataTempPath(destination);
+    bool name_taken = false;
+    CreatedTempIdentity identity;
+    FILE *out = openExclusiveProjectTemp(temp, name_taken, ec, identity);
+    if (!out) {
+        LOG_ERROR("Could not create project RF data temp for %s: %s", label.c_str(),
+                  ec.message().c_str());
+        return false;
+    }
+    bool written = std::fwrite(bytes.data(), 1, bytes.size(), out) == bytes.size();
+    if (written && (std::fflush(out) != 0 || std::ferror(out) != 0))
+        written = false;
+    if (std::fclose(out) != 0)
+        written = false;
+    if (!written) {
+        discardCreatedTemp(temp, identity);
+        LOG_ERROR("Could not write project RF data for %s", label.c_str());
+        return false;
+    }
+    fs::create_hard_link(temp, destination, ec);
+    discardCreatedTemp(temp, identity);
+    if (ec) {
+        LOG_ERROR("Could not install project RF data for %s: %s", label.c_str(),
+                  ec.message().c_str());
+        return false;
+    }
+    sink.created_files.push_back(destination);
+    copied_now = true;
+    return true;
+}
+
+// The GUID of graph node |node_id|, or empty when the graph holds no such node.
+std::string nodeGuid(const NodeGraphEngine &graph, int node_id) {
+    for (const auto &gn : graph.nodes())
+        if (gn.node_id == node_id)
+            return gn.guid;
+    return {};
+}
+
+// The stable GUID a component record carries; empty when absent or not a stable GUID.
+std::string jsonComponentGuid(const nlohmann::json &cj) {
+    if (!cj.contains("guid") || !cj["guid"].is_string())
+        return {};
+    const std::string guid = cj["guid"].get<std::string>();
+    return simulator::component_guid::isStable(guid) ? guid : std::string{};
+}
+
+// True for a digital step attenuator's component record.
+bool isDsaRecord(const nlohmann::json &cj) {
+    if (!cj.is_object() || !cj.contains("type") || !cj["type"].is_string())
+        return false;
+    const ComponentTypeDescriptor *desc =
+        ComponentTypeRegistry::instance().findByProjectType(cj["type"].get<std::string>());
+    return desc && desc->type == "digital_step_attenuator";
+}
+
+// Writes one digital step attenuator's loaded responses into rf_data from memory and points the
+// matching sparam_states entries of |params| at the copies. |source| holds the responses: the live
+// engine, or a scratch engine restored from a record's snapshot. Every entry must name a loaded
+// two-port response.
+bool packageDsaStates(nlohmann::json &params, const DigitalStepAttenuatorEngine &source,
+                      const fs::path &project_dir, ProjectDataSink &sink,
+                      LiveSparamRetarget &retarget) {
+    if (!params.is_object() || !params.contains(kSparamStatesKey) ||
+        !params[kSparamStatesKey].is_array())
+        return true;
+    const auto files = source.sparamStateFiles();
+    for (auto &entry : params[kSparamStatesKey]) {
+        std::optional<int> code;
+        if (entry.is_object() && entry.contains("code"))
+            code = checkedJsonInt(entry["code"]);
+        if (!code) {
+            LOG_ERROR("Could not preserve sparam_states data: an entry has no integer code");
+            return false;
+        }
+        const auto file = std::find_if(files.begin(), files.end(),
+                                       [&code](const auto &f) { return f.first == *code; });
+        const SParameterData *data = file == files.end() ? nullptr : source.sparamStateData(*code);
+        if (!data) {
+            LOG_ERROR("Could not preserve sparam_states data: code %d has no loaded S-parameter "
+                      "response",
+                      *code);
+            return false;
+        }
+        const auto text = touchstoneRiText(*data);
+        if (!text) {
+            LOG_ERROR("Could not preserve sparam_states data: code %d is not a loaded, lossless "
+                      "2-port response",
+                      *code);
+            return false;
+        }
+        // Content-addressed name: identical responses share one copy, distinct ones never collide.
+        std::ostringstream name;
+        name << std::hex << fnv1aBytes(*text) << "-state.s2p";
+        const fs::path leaf(name.str());
+        const fs::path destination = project_dir / "rf_data" / leaf;
+        if (!reserveProjectDataFile(sink, destination, text->size(), file->second) ||
+            !ensureProjectDataDirectory(project_dir, sink))
+            return false;
+        bool copied_now = false;
+        if (!installGeneratedProjectData(*text, destination, file->second, sink, copied_now))
+            return false;
+        std::string relative;
+        if (!projectRelativeDataPath(project_dir, destination, relative))
+            return false;
+        retarget.paths[std::make_pair(*code, file->second)] = destination.generic_string();
+        entry["sparam_filepath"] = relative;
+        if (copied_now)
+            sink.saved_files.push_back(relative);
+    }
+    return true;
+}
+
+// Packages the live graph's digital step attenuators. |components_json| aligns with |live|.
+bool packageLiveComponents(nlohmann::json &components_json, std::span<IComponentEngine *const> live,
+                           const fs::path &project_dir, ProjectDataSink &sink,
+                           std::vector<LiveSparamRetarget> &retargets) {
+    if (!components_json.is_array() || components_json.size() != live.size()) {
+        LOG_ERROR("Could not preserve sparam_states data: the saved components do not match the "
+                  "live graph");
+        return false;
+    }
+    for (size_t i = 0; i < live.size(); ++i) {
+        auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(live[i]);
+        if (!dsa)
+            continue;
+        nlohmann::json &cj = components_json[i];
+        if (!cj.is_object() || !cj.contains("params"))
+            continue;
+        const std::string guid = jsonComponentGuid(cj);
+        if (guid.empty()) {
+            LOG_ERROR("Could not preserve sparam_states data: a digital step attenuator has no "
+                      "stable GUID");
+            return false;
+        }
+        LiveSparamRetarget retarget;
+        retarget.engine = dsa;
+        retarget.guid = guid;
+        if (!packageDsaStates(cj["params"], *dsa, project_dir, sink, retarget))
+            return false;
+        if (!retarget.paths.empty())
+            retargets.push_back(std::move(retarget));
+    }
+    return true;
+}
+
+// Packages inactive loaded snapshots; never-visited records are read lazily on save.
+bool packageRecordComponents(
+    nlohmann::json &components_json, const GraphRecord &record, int record_index,
+    const fs::path &project_dir, ProjectDataSink &sink, std::vector<LiveSparamRetarget> &retargets,
+    std::map<std::string, std::shared_ptr<const FileBackedState>> &unvisited) {
+    for (auto &cj : components_json) {
+        if (!isDsaRecord(cj) || !cj.contains("params") || !cj["params"].is_object() ||
+            !cj["params"].contains(kSparamStatesKey))
+            continue;
+        const std::string guid = jsonComponentGuid(cj);
+        const auto snapshot = record.sparam_snapshots.find(guid);
+        if (guid.empty()) {
+            LOG_ERROR(
+                "Could not preserve sparam_states data: an inactive graph component has no GUID");
+            return false;
+        }
+        LiveSparamRetarget retarget;
+        retarget.graph = std::make_shared<NodeGraphEngine>();
+        retarget.owned = std::make_shared<DigitalStepAttenuatorEngine>(0, *retarget.graph);
+        if (snapshot != record.sparam_snapshots.end() && snapshot->second) {
+            retarget.owned->restoreFileBackedState(*snapshot->second);
+        } else {
+            const auto &originals = record.state.at("components");
+            const auto original =
+                std::find_if(originals.begin(), originals.end(), [&](const auto &item) {
+                    return isDsaRecord(item) && jsonComponentGuid(item) == guid;
+                });
+            if (original == originals.end() || !original->contains("params"))
+                return false;
+            const auto &params = (*original)["params"];
+            const std::string key = params.value(kSparamStatesKey, nlohmann::json::array()).dump();
+            const auto found = unvisited.find(key);
+            if (found != unvisited.end()) {
+                retarget.owned->restoreFileBackedState(*found->second);
+            } else {
+                retarget.owned->deserialize(params);
+                unvisited.emplace(key, retarget.owned->captureFileBackedState());
+            }
+        }
+        retarget.engine = retarget.owned.get();
+        retarget.guid = guid;
+        retarget.record = record_index;
+        if (!packageDsaStates(cj["params"], *retarget.engine, project_dir, sink, retarget))
+            return false;
+        retargets.push_back(std::move(retarget));
+    }
+    return true;
+}
+
 } // namespace
 
 ProjectDocument::ProjectDocument(CircuitRuntime &runtime, GraphEditorActions &editor_actions,
@@ -1030,16 +1319,16 @@ bool ProjectSerializer::save(const std::string &path, std::vector<std::string> *
     // document root is exactly what toJson() produces, so checkpoints and the
     // saved part share one byte shape (the old write-only "name" key is gone).
 
-    std::vector<std::string> saved_data_files;
-    std::vector<fs::path> created_data_files;
-    std::vector<fs::path> created_data_directories;
-    PackagedDataMap packaged_data;
-    const auto failSave = [&created_data_files, &created_data_directories]() {
-        removeCreatedProjectData(created_data_files, created_data_directories);
+    // Every RF data copy of this save shares one budget and one rollback list.
+    ProjectDataSink sink;
+    std::vector<LiveSparamRetarget> retargets;
+    const auto failSave = [&sink]() {
+        removeCreatedProjectData(sink.created_files, sink.created_directories);
         return false;
     };
-    if (!packageExternalProjectData(root, save_project_dir, saved_data_files, created_data_files,
-                                    created_data_directories, packaged_data))
+    if (!m_document.packageLiveSparamStates(root, save_project_dir, sink, retargets))
+        return failSave();
+    if (!packageExternalProjectData(root, save_project_dir, sink))
         return failSave();
     // The store serializes the root (dump(2)) and publishes it through the
     // atomic temp+rename path (issue #113). A failure here still rolls back
@@ -1047,11 +1336,12 @@ bool ProjectSerializer::save(const std::string &path, std::vector<std::string> *
     if (!m_store->write(path, std::move(root)))
         return failSave();
     // Only a successful write moves the live engines and inactive records onto the copies.
-    m_document.retargetPackagedData(packaged_data, onRetargetPackagedData);
+    m_document.retargetLiveSparamStates(retargets);
+    m_document.retargetPackagedData(onRetargetPackagedData, retargets);
 
     if (copied_data_files)
-        *copied_data_files = std::move(saved_data_files);
-    for (const auto &copied : created_data_files)
+        *copied_data_files = std::move(sink.saved_files);
+    for (const auto &copied : sink.created_files)
         LOG_INFO("Copied external project RF data to %s", copied.string().c_str());
     LOG_INFO("Saved project to %s", path.c_str());
     return true;
@@ -1556,6 +1846,9 @@ bool ProjectDocument::fromJson(nlohmann::json root, const ProjectJsonOptions &op
             m_collection.graphs.push_back(std::move(record));
         }
 
+        // Inactive graphs stay inert until selected or saved.
+        prepareInactiveRecordGuids();
+
         if (root.contains("receiver_requirements")) {
             m_receiver_requirements = receiverRequirementsFromJson(root["receiver_requirements"]);
             if (!m_receiver_requirements.invalid_reason.empty())
@@ -1998,41 +2291,177 @@ void ProjectDocument::reset() {
     m_collection.active = 0;
 }
 
-void ProjectDocument::retargetPackagedData(
-    const PackagedDataMap &packaged,
-    const std::function<void(const DataPathRetarget &)> &on_retarget) {
-    if (packaged.empty())
-        return;
-    const auto retarget = [&packaged](const std::string &stored) -> std::optional<std::string> {
-        const fs::path path(stored);
-        if (!path.is_absolute())
-            return std::nullopt;
-        const auto it = packaged.find(retainedKey(path));
-        if (it == packaged.end())
-            return std::nullopt;
-        return it->second.generic_string();
-    };
-    // Live DSAs move only their state paths: loaded responses stay in memory.
-    for (IComponentEngine *comp : components().all()) {
-        if (auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(comp))
-            dsa->retargetSParamStatePaths(retarget);
+bool ProjectDocument::packageLiveSparamStates(nlohmann::json &root, const fs::path &project_dir,
+                                              ProjectDataSink &sink,
+                                              std::vector<LiveSparamRetarget> &retargets) {
+    const auto live = components().all();
+    if (!root.contains("graphs") || !root["graphs"].is_array()) {
+        if (!root.contains("components") || !root["components"].is_array())
+            return true;
+        return packageLiveComponents(root["components"], live, project_dir, sink, retargets);
     }
-    // Inactive records: rewrite only the data-file paths; the active record is recaptured on save.
+    nlohmann::json &graphs = root["graphs"];
+    std::map<std::string, std::shared_ptr<const FileBackedState>> unvisited;
+    for (size_t i = 0; i < graphs.size(); ++i) {
+        if (!graphs[i].contains("state") || !graphs[i]["state"].contains("components") ||
+            !graphs[i]["state"]["components"].is_array())
+            continue;
+        nlohmann::json &components_json = graphs[i]["state"]["components"];
+        if (static_cast<int>(i) == m_collection.active) {
+            if (!packageLiveComponents(components_json, live, project_dir, sink, retargets))
+                return false;
+        } else if (!packageRecordComponents(components_json, m_collection.graphs[i],
+                                            static_cast<int>(i), project_dir, sink, retargets,
+                                            unvisited)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void ProjectDocument::retargetLiveSparamStates(const std::vector<LiveSparamRetarget> &retargets) {
+    for (const LiveSparamRetarget &retarget : retargets) {
+        const auto copyOf = [&retarget](int code,
+                                        const std::string &path) -> std::optional<std::string> {
+            const auto it = retarget.paths.find(std::make_pair(code, path));
+            if (it == retarget.paths.end())
+                return std::nullopt;
+            return it->second;
+        };
+        retarget.engine->retargetSParamStatePaths(copyOf);
+        if (retarget.record < 0)
+            continue;
+        GraphRecord &record = m_collection.graphs[static_cast<size_t>(retarget.record)];
+        record.sparam_snapshots[retarget.guid] = retarget.engine->captureFileBackedState();
+        // The record payload names the copies too, so a later switch and Save As restore them.
+        for (auto &cj : record.state["components"]) {
+            if (jsonComponentGuid(cj) != retarget.guid || !cj.contains("params") ||
+                !cj["params"].contains(kSparamStatesKey) ||
+                !cj["params"][kSparamStatesKey].is_array())
+                continue;
+            for (auto &entry : cj["params"][kSparamStatesKey]) {
+                if (!entry.is_object() || !entry.contains("code") ||
+                    !entry.contains("sparam_filepath") || !entry["sparam_filepath"].is_string())
+                    continue;
+                const auto code = checkedJsonInt(entry["code"]);
+                if (!code)
+                    continue;
+                if (const auto copy = copyOf(*code, entry["sparam_filepath"].get<std::string>()))
+                    entry["sparam_filepath"] = *copy;
+            }
+        }
+    }
+}
+
+void ProjectDocument::retargetPackagedData(
+    const std::function<void(const DataPathRetarget &)> &on_retarget,
+    const std::vector<LiveSparamRetarget> &retargets) {
+    // History and its baseline describe the live graph, so only live copies rebase them. Two live
+    // engines that map one (guid, code, path) to different copies leave it unmapped rather than
+    // guess.
+    std::map<std::tuple<std::string, int, std::string>, std::optional<std::string>> copies;
+    for (const LiveSparamRetarget &retarget : retargets) {
+        if (retarget.record >= 0)
+            continue;
+        for (const auto &[state_key, copy] : retarget.paths) {
+            const auto [it, inserted] = copies.try_emplace(
+                std::make_tuple(retarget.guid, state_key.first, state_key.second), copy);
+            if (!inserted && it->second != copy)
+                it->second.reset();
+        }
+    }
+    if (copies.empty() || !on_retarget)
+        return;
+    on_retarget(
+        [copies = std::move(copies)](const std::string &guid, int code,
+                                     const std::string &path) -> std::optional<std::string> {
+            const auto it = copies.find(std::make_tuple(guid, code, path));
+            if (it == copies.end())
+                return std::nullopt;
+            return it->second;
+        });
+}
+
+std::map<std::string, std::shared_ptr<const FileBackedState>>
+ProjectDocument::captureLiveSparamSnapshots() {
+    std::map<std::string, std::shared_ptr<const FileBackedState>> snapshots;
+    for (IComponentEngine *comp : components().all()) {
+        auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(comp);
+        if (!dsa)
+            continue;
+        std::string guid = nodeGuid(graph(), comp->graphNodeId());
+        if (!simulator::component_guid::isStable(guid) || snapshots.contains(guid)) {
+            // A repeated GUID cannot name one record engine, so the later engine takes a fresh
+            // identity.
+            guid = simulator::component_guid::generate();
+            (void)m_editor_actions.setNodeGuid(comp->graphNodeId(), guid);
+        }
+        snapshots.emplace(guid, dsa->captureFileBackedState());
+    }
+    return snapshots;
+}
+
+void ProjectDocument::restoreLiveSparamSnapshots(
+    const std::map<std::string, std::shared_ptr<const FileBackedState>> &snapshots) {
+    for (IComponentEngine *comp : components().all()) {
+        auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(comp);
+        if (!dsa)
+            continue;
+        const auto it = snapshots.find(nodeGuid(graph(), comp->graphNodeId()));
+        if (it != snapshots.end())
+            dsa->restoreFileBackedState(*it->second);
+    }
+}
+
+SparamSnapshotsByGraph ProjectDocument::captureSparamSnapshotsByGraph() {
+    SparamSnapshotsByGraph by_graph;
+    for (size_t i = 0; i < m_collection.graphs.size(); ++i) {
+        const GraphRecord &record = m_collection.graphs[i];
+        // Only the active record is live; an inactive one shares its stored immutable snapshots,
+        // and a record never visited yet has none (it reads its files on the next switch).
+        by_graph[record.id] = static_cast<int>(i) == m_collection.active
+                                  ? captureLiveSparamSnapshots()
+                                  : record.sparam_snapshots;
+    }
+    return by_graph;
+}
+
+void ProjectDocument::restoreSparamSnapshotsByGraph(const SparamSnapshotsByGraph &snapshots) {
+    for (size_t i = 0; i < m_collection.graphs.size(); ++i) {
+        GraphRecord &record = m_collection.graphs[i];
+        const auto it = snapshots.find(record.id);
+        if (it == snapshots.end())
+            continue;
+        if (static_cast<int>(i) == m_collection.active)
+            restoreLiveSparamSnapshots(it->second);
+        else
+            record.sparam_snapshots = it->second;
+    }
+}
+
+void ProjectDocument::prepareInactiveRecordGuids() {
     for (size_t i = 0; i < m_collection.graphs.size(); ++i) {
         if (static_cast<int>(i) == m_collection.active)
             continue;
-        forEachRecordParams(m_collection.graphs[i].state, [&](nlohmann::json &params) {
-            for (const auto &slot : pathParameterSlots(params)) {
-                if (!slot.state_entry)
-                    continue;
-                nlohmann::json &stored = *slot.value;
-                if (const auto moved = retarget(stored.get<std::string>()))
-                    stored = *moved;
+        GraphRecord &record = m_collection.graphs[i];
+        record.sparam_snapshots.clear();
+        if (!record.state.contains("components") || !record.state["components"].is_array())
+            continue;
+        // Each digital step attenuator gets a GUID unique within its record, so its snapshot is
+        // unambiguous.
+        std::set<std::string> seen;
+        for (auto &cj : record.state["components"]) {
+            if (!isDsaRecord(cj))
+                continue;
+            std::string guid = jsonComponentGuid(cj);
+            if (guid.empty() || !seen.insert(guid).second) {
+                guid = simulator::component_guid::generate();
+                cj["guid"] = guid;
+                seen.insert(guid);
+                m_guids_migrated = true;
             }
-        });
+        }
     }
-    if (on_retarget)
-        on_retarget(retarget);
 }
 
 void ProjectDocument::resetLiveGraph() {
@@ -2118,8 +2547,9 @@ bool ProjectDocument::switchGraph(const int target) {
 
     // The live graph is captured verbatim: sparam_root = nullopt keeps the
     // project-relative paths as stored, so restore never resolves them twice.
-    m_collection.graphs[static_cast<size_t>(m_collection.active)].state =
-        graphToJson(ProjectJsonOptions{});
+    auto &active_record = m_collection.graphs[static_cast<size_t>(m_collection.active)];
+    active_record.sparam_snapshots = captureLiveSparamSnapshots();
+    active_record.state = graphToJson(ProjectJsonOptions{});
     m_collection.active = target;
 
     // The epoch advances exactly once here, like a project replacement, so
@@ -2136,6 +2566,8 @@ bool ProjectDocument::switchGraph(const int target) {
             LOG_ERROR("Failed to restore graph record %d", target);
             return false;
         }
+        restoreLiveSparamSnapshots(
+            m_collection.graphs[static_cast<size_t>(target)].sparam_snapshots);
     } catch (const std::exception &e) {
         // Same policy as fromJson(): any exception escaping restoration is
         // converted into a logged false result instead of propagating out of
@@ -2208,7 +2640,9 @@ bool ProjectDocument::duplicateGraph(const int target, const std::string &name) 
     if (target == m_collection.active) {
         // The live circuit is the record's current state: capture it so the
         // copy includes edits made since the last switch.
-        m_collection.graphs[static_cast<size_t>(target)].state = graphToJson(ProjectJsonOptions{});
+        auto &active_record = m_collection.graphs[static_cast<size_t>(target)];
+        active_record.sparam_snapshots = captureLiveSparamSnapshots();
+        active_record.state = graphToJson(ProjectJsonOptions{});
     }
     m_collection.graphs.push_back(m_collection.graphs[static_cast<size_t>(target)]);
     m_collection.graphs.back().name = name;
@@ -2249,6 +2683,8 @@ bool ProjectDocument::removeGraph(const int target) {
                 LOG_ERROR("Failed to restore graph record %d after removing the active one", next);
                 return false;
             }
+            restoreLiveSparamSnapshots(
+                m_collection.graphs[static_cast<size_t>(next)].sparam_snapshots);
         } catch (const std::exception &e) {
             // Same policy as switchGraph(): an exception escaping restoration
             // becomes a logged false instead of propagating out of a

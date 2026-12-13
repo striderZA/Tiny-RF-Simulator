@@ -468,6 +468,56 @@ TEST_CASE("Digital step attenuator: a snapshot pins every state, not only the ac
     CHECK(runTone(att, 1e9, 0.0).tones[0].power_dBm == Catch::Approx(-3.4).margin(1e-6));
 }
 
+TEST_CASE("Digital step attenuator: sparamStateData returns each state's loaded response",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    DigitalStepAttenuatorEngine att(1, graph);
+    att.setSParamStates({{6, files.six}, {12, files.twelve}, {9, files.six + ".missing"}});
+
+    const SParameterData *six = att.sparamStateData(6);
+    const SParameterData *twelve = att.sparamStateData(12);
+    REQUIRE(six != nullptr);
+    REQUIRE(twelve != nullptr);
+    CHECK(six != twelve);
+    const auto s21_dB = [](const SParameterData *d) {
+        return 20.0 * std::log10(std::abs(d->interpolate(1e9, 2)));
+    };
+    CHECK(s21_dB(six) == Catch::Approx(-3.4).margin(1e-6));
+    CHECK(s21_dB(twelve) == Catch::Approx(-6.3).margin(1e-6));
+
+    // Unmapped, negative, and failed entries have no response.
+    CHECK(att.sparamStateData(7) == nullptr);
+    CHECK(att.sparamStateData(-1) == nullptr);
+    CHECK(att.sparamStateData(9) == nullptr);
+
+    // The programmed-code accessor agrees with the per-code one.
+    att.setCode(12);
+    CHECK(att.sparamDataPtr() == twelve);
+}
+
+TEST_CASE("Digital step attenuator: sparamStateData keeps loaded responses after source change",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    DigitalStepAttenuatorEngine att(1, graph);
+    att.setSParamStates({{6, files.six}, {12, files.twelve}});
+
+    // Delete one source and overwrite the other; neither change may reach the loaded responses.
+    std::filesystem::remove(files.six);
+    writeS2p("code12.s2p", {{1.0, -0.5}, {2.0, -0.5}, {3.0, -0.5}});
+
+    const SParameterData *six = att.sparamStateData(6);
+    const SParameterData *twelve = att.sparamStateData(12);
+    REQUIRE(six != nullptr);
+    REQUIRE(twelve != nullptr);
+    const auto s21_dB = [](const SParameterData *d) {
+        return 20.0 * std::log10(std::abs(d->interpolate(1e9, 2)));
+    };
+    CHECK(s21_dB(six) == Catch::Approx(-3.4).margin(1e-6));
+    CHECK(s21_dB(twelve) == Catch::Approx(-6.3).margin(1e-6));
+}
+
 TEST_CASE("Digital step attenuator: non-array sparam_states fails closed, not to ideal",
           "[digital_step_attenuator]") {
     NodeGraphEngine graph;
