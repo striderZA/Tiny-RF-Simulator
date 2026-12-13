@@ -454,6 +454,11 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
         m_rf_budget_evaluation_dirty = true;
         noteWidgetEdit("Edit requirements");
     };
+    m_receiver_requirements_widget->onOpenNetworkAnalyzer = [this]() {
+        m_show_utility_space = true;
+        m_show_na = true;
+        ImGui::SetWindowFocus("Network Analyzer");
+    };
     m_rf_budget_widget = std::make_unique<RfBudgetWidget>();
     m_rf_budget_widget->onChange = [this]() {
         markDirty();
@@ -3979,9 +3984,13 @@ void RfSimulatorApp::draw_ui() {
             measurement_state, m_na_engine.startFrequency(), m_na_engine.stopFrequency(),
             m_na_engine.sweepFrequencies(), m_na_engine.gainDb(), m_na_engine.noiseFigureDb(),
             measurements.output_power_dBm, measurements.iip3_dBm);
+        const auto context = receiverMeasurementContext(
+            m_circuit_runtime.graph(), m_na_host, m_na_engine.pointAPin(), m_na_engine.pointBPin(),
+            m_na_engine.sweepFrequencies(), measurement_config, result,
+            m_receiver_performance_engine.isInProgress());
         m_receiver_requirements_widget->draw("Receiver Requirements", &m_show_receiver_requirements,
                                              m_receiver_requirements, result,
-                                             m_rf_budget_evaluation, &m_rf_budget);
+                                             m_rf_budget_evaluation, &m_rf_budget, &context);
     }
 
     if (utility_views_visible && m_show_sparam_viewer) {

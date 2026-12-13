@@ -2,6 +2,8 @@
 
 #include "git_status.h"
 #include "imgui.h"
+#include "measurement_chain_runner.h"
+#include "node_graph_engine.h"
 #include "rf_view_ui.h"
 #include "ui_theme.h"
 
@@ -271,7 +273,8 @@ void drawMetricRow(const char *label, const std::string &limit,
 
 float drawEvaluation(const ReceiverRequirementsState &state,
                      const ReceiverRequirementsEvaluation &result, float &word_overhang_px,
-                     bool neutral) {
+                     bool neutral, const ReceiverMeasurementContext *measurement,
+                     const std::function<void()> &open_analyzer) {
     if (!state.invalid_reason.empty()) {
         rf_view_ui::hint(state.invalid_reason.c_str());
         return 0.0f;
@@ -326,6 +329,21 @@ float drawEvaluation(const ReceiverRequirementsState &state,
         rf_view_ui::statusBadge(result.overall, nullptr, neutral);
         ImGui::EndTable();
         height = ImGui::GetCursorPosY() - top;
+    }
+    if (measurement) {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextWrapped("Point A: %s", measurement->point_a.c_str());
+        ImGui::TextWrapped("Point B: %s", measurement->point_b.c_str());
+        if (measurement->sweep_start_Hz && measurement->sweep_stop_Hz)
+            ImGui::TextWrapped("Sweep: %.9g to %.9g Hz (%zu points)", *measurement->sweep_start_Hz,
+                               *measurement->sweep_stop_Hz, measurement->sweep_points);
+        else
+            ImGui::TextUnformatted("Sweep: unavailable");
+        if (!measurement->reason.empty())
+            ImGui::TextWrapped("Incomplete: %s", measurement->reason.c_str());
+        ImGui::PopTextWrapPos();
+        if (ImGui::Button("Open Network Analyzer") && open_analyzer)
+            open_analyzer();
     }
     if (config.output_power && !config.measurement_conditions.input_level_dBm)
         rf_view_ui::hint("Output power is measured only with an input level set in the form.");
@@ -439,6 +457,69 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
     return scroll_max_x;
 }
 } // namespace
+
+ReceiverMeasurementContext
+receiverMeasurementContext(const NodeGraphEngine &graph, const IMeasurementChainHost &host,
+                           int point_a, int point_b, const std::vector<double> &frequencies,
+                           const ReceiverRequirementsConfig &config,
+                           const ReceiverRequirementsEvaluation &result, bool in_progress) {
+    ReceiverMeasurementContext context;
+    const auto label = [&graph](int pin) {
+        if (pin < 0)
+            return std::string("Not selected");
+        for (const auto &node : graph.nodes()) {
+            for (std::size_t i = 0; i < node.output_pin_ids.size(); ++i) {
+                if (node.output_pin_ids[i] == pin)
+                    return node.label + " OUT" + std::to_string(i + 1);
+            }
+        }
+        return std::string("Unavailable (stale selection)");
+    };
+    context.point_a = label(point_a);
+    context.point_b = label(point_b);
+    for (double frequency : frequencies) {
+        if (!std::isfinite(frequency))
+            continue;
+        if (!context.sweep_start_Hz)
+            context.sweep_start_Hz = frequency;
+        context.sweep_stop_Hz = frequency;
+        ++context.sweep_points;
+    }
+    if (config.snr && !config.gain && !config.nf_max_dB && !config.output_power &&
+        !config.iip3_min_dBm && !result.snr_measured) {
+        context.reason = "SNR is predicted by the budget, not measured here.";
+    } else if (context.point_a == "Not selected" || context.point_b == "Not selected" ||
+               context.point_a == "Unavailable (stale selection)" ||
+               context.point_b == "Unavailable (stale selection)") {
+        context.reason = "Select valid Point A and Point B.";
+    } else if (!findMeasurementChainPath(graph, host, point_a, point_b)) {
+        context.reason = "No supported measurement path connects Point A to Point B.";
+    } else if (!context.sweep_start_Hz) {
+        context.reason = "No analyzer sweep is available.";
+    } else if (*context.sweep_start_Hz > *context.sweep_stop_Hz) {
+        context.reason = "Analyzer sweep start is above its stop.";
+    } else if (result.overall == ReceiverRequirementStatus::Incomplete ||
+               result.gain.status == ReceiverRequirementStatus::Incomplete ||
+               result.noise_figure.status == ReceiverRequirementStatus::Incomplete ||
+               result.output_power.status == ReceiverRequirementStatus::Incomplete ||
+               result.iip3.status == ReceiverRequirementStatus::Incomplete) {
+        const bool in_band = std::any_of(frequencies.begin(), frequencies.end(), [&](double f) {
+            return std::isfinite(f) && f >= config.band_start_Hz && f <= config.band_stop_Hz;
+        });
+        if (!in_band)
+            context.reason = "No sweep sample lies in the requirements band.";
+        else if (*context.sweep_start_Hz > config.band_start_Hz ||
+                 *context.sweep_stop_Hz < config.band_stop_Hz)
+            context.reason = "The sweep does not cover the requirements band.";
+        else if (in_progress &&
+                 (result.output_power.status == ReceiverRequirementStatus::Incomplete ||
+                  result.iip3.status == ReceiverRequirementStatus::Incomplete))
+            context.reason = "Receiver measurement is in progress.";
+        else
+            context.reason = "One or more enabled measurement samples are unavailable.";
+    }
+    return context;
+}
 
 ReceiverRequirementStatusTone receiverRequirementStatusTone(ReceiverRequirementStatus status) {
     switch (status) {
@@ -832,7 +913,8 @@ void ReceiverRequirementsWidget::drawApplyBar(ReceiverRequirementsSet &set) {
 
 void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverRequirementsSet &set,
                                       const ReceiverRequirementsEvaluation &result,
-                                      const RfBudgetEvaluation &budget, const RfBudget *records) {
+                                      const RfBudgetEvaluation &budget, const RfBudget *records,
+                                      const ReceiverMeasurementContext *measurement) {
     // An external change reloads the draft only when it changes the selected mode.
     // Edits to other modes keep the unapplied draft, which still describes the selected mode.
     if (!m_initialized) {
@@ -895,7 +977,8 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
             if (unapplied)
                 rf_view_ui::hint("Results show the applied limits until you Apply or Cancel.");
             m_measured_result_height =
-                drawEvaluation(state, result, m_measured_word_overhang_px, unapplied);
+                drawEvaluation(state, result, m_measured_word_overhang_px, unapplied, measurement,
+                               onOpenNetworkAnalyzer);
             m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode, unapplied);
             ImGui::EndTable();
         }
@@ -912,7 +995,8 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
         if (pending)
             rf_view_ui::hint("Results show the applied limits until you Apply or Cancel.");
         m_measured_result_height = drawEvaluation(selectedReceiverRequirementsState(set), result,
-                                                  m_measured_word_overhang_px, pending);
+                                                  m_measured_word_overhang_px, pending, measurement,
+                                                  onOpenNetworkAnalyzer);
         m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode, pending);
     }
     ImGui::End();

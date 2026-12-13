@@ -52,9 +52,9 @@ struct MeasurementChainPath {
     std::string signature() const;
 };
 
-// Returns nullopt when Point B is unreachable from Point A or the circuit
-// cannot be reproduced by one feed-forward clone pass: it has a cycle or an
-// unregistered component; an input is fed from outside the circuit (e.g. a
+// Returns nullopt when Point A is not the output feeding the path, Point B is
+// unreachable from Point A, or the circuit cannot be reproduced by one feed-forward clone pass:
+// it has a cycle or an unregistered component; an input is fed from outside the circuit (e.g. a
 // second live source); one input pin has two links; a component other than
 // Point A's has several inputs and is not an RF SPDT 2:1 switch (a combiner
 // merges paths with semantics the analyzer does not define); or Point A's
