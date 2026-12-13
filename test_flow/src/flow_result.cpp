@@ -85,6 +85,8 @@ nlohmann::json FlowResult::toJson() const {
             entry["value"] = encodeValue(sample.value);
             entry["unit"] = sample.unit;
             entry["valid"] = sample.valid;
+            if (!sample.unavailable_reason.empty())
+                entry["unavailable_reason"] = sample.unavailable_reason;
             if (sample.snr_bandwidth_Hz) {
                 entry["snr_bandwidth_Hz"] = *sample.snr_bandwidth_Hz;
                 entry["snr_basis"] = sample.snr_basis;

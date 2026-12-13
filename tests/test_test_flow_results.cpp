@@ -529,3 +529,55 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_results,
     CHECK(text.find("No check") != std::string::npos);
     CHECK(text.find("Check applies") != std::string::npos);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_results,
+                 "TestFlowWidget: replacement does not carry check limits to another flow",
+                 "[test_flow][widget][replacement][check]") {
+    RfSimulatorApp app;
+    auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    REQUIRE(app.testConnectLink(generator.outputPinId(), amplifier.inputPinId()).has_value());
+    const std::string ref = std::to_string(amplifier.id()) + ":0:power_dBm";
+    const auto a = writeFlow(
+        "replace_check_a",
+        flowJson(generator.id(), amplifier.id(), "power_dBm",
+                 nlohmann::json::array({nlohmann::json{{"metric_ref", ref}, {"max", -25.0}}})));
+    const auto b = writeFlow(
+        "replace_check_b",
+        flowJson(generator.id(), amplifier.id(), "power_dBm",
+                 nlohmann::json::array({nlohmann::json{{"metric_ref", ref}, {"max", 10.0}}})));
+    ScopedRemove_test_test_flow_results cleanup_a{a}, cleanup_b{b};
+    auto &widget = app.testTestFlowWidget();
+    REQUIRE(widget.loadFlow(a.string()));
+    REQUIRE(widget.beginEditingMeasurement(0));
+    REQUIRE(widget.authoringCheckMaxText() == "-25");
+    REQUIRE(widget.loadFlow(b.string()));
+    CHECK(widget.authoringCheckMaxText().empty());
+    navigateTo(widget, "Add check");
+    pressKey(widget, ImGuiKey_Space);
+    REQUIRE(widget.spec().checks.size() == 1);
+    CHECK(widget.spec().checks[0].max == 10.0);
+    REQUIRE(widget.run());
+    for (const auto &row : widget.result()->rows)
+        CHECK(row.passed());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_results,
+                 "TestFlowWidget results: an excluded tone is identified for banded peak to noise",
+                 "[test_flow][widget][results][band]") {
+    RfSimulatorApp app;
+    auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto &widget = app.testTestFlowWidget();
+    REQUIRE(widget.addMeasurement(generator.id(), 0, "peak_freq_Hz"));
+    REQUIRE(widget.addMeasurement(generator.id(), 0, "peak_to_noise_dB", 1.0, 2.0));
+    REQUIRE(widget.run());
+    REQUIRE(widget.result()->rows[0].metrics[0].valid);
+    REQUIRE_FALSE(widget.result()->rows[0].metrics[1].valid);
+    const auto json = widget.result()->toJson();
+    const std::string ref = std::to_string(generator.id()) + ":0:peak_to_noise_dB";
+    CHECK(json["rows"][0]["metrics"][ref]["unavailable_reason"] ==
+          "No tone in the selected band; peak-to-noise requires an in-band tone.");
+    const std::string text = frame(widget, "band_excluded");
+    CHECK(text.find("No tone in the selected band") != std::string::npos);
+    CHECK(text.find("No check") != std::string::npos);
+}

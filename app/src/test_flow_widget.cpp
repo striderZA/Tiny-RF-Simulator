@@ -334,6 +334,10 @@ bool TestFlowWidget::loadFlow(const std::string &path) {
     m_form_meas_edit_index = -1;
     m_pending_meas_removal.reset();
     m_form_error.clear();
+    m_form_check_min.clear();
+    m_form_check_max.clear();
+    m_check_error.clear();
+    m_missing_check_ref.clear();
     m_load_state = LoadFlowFile(path);
     // The latch notice, when there is one, rides along with this load's own
     // error (or with the empty status of a clean load).
@@ -591,6 +595,10 @@ bool TestFlowWidget::newFlowFromCircuit() {
     m_form_meas_edit_index = -1;
     m_pending_meas_removal.reset();
     m_form_error.clear();
+    m_form_check_min.clear();
+    m_form_check_max.clear();
+    m_check_error.clear();
+    m_missing_check_ref.clear();
     m_draft = std::move(seeded);
     m_draft_changed.reset();
 
@@ -1437,6 +1445,10 @@ bool TestFlowWidget::saveFlow(const std::string &path) {
     m_form_meas_edit_index = -1;
     m_pending_meas_removal.reset();
     m_form_error.clear();
+    m_form_check_min.clear();
+    m_form_check_max.clear();
+    m_check_error.clear();
+    m_missing_check_ref.clear();
     m_load_state = std::move(saved);
     setStatus("Saved flow to '" + path + "'.");
     return true;
@@ -2027,7 +2039,9 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                         ImGui::TableNextColumn();
                         ImGui::TextUnformatted(checked ? "Check applies" : "No check");
                         ImGui::TableNextColumn();
-                        if (sample.name == "peak_freq_Hz" || sample.name == "peak_power_dBm")
+                        if (!sample.unavailable_reason.empty())
+                            ImGui::TextUnformatted(sample.unavailable_reason.c_str());
+                        else if (sample.name == "peak_freq_Hz" || sample.name == "peak_power_dBm")
                             ImGui::TextUnformatted("Requires a finite tone; none is usable.");
                         else if (sample.name == "snr_dB" || sample.name == "peak_to_noise_dB")
                             ImGui::TextUnformatted(
