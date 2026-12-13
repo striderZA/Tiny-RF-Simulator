@@ -769,6 +769,9 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
         }
     }
     ImGui::EndDisabled();
+    if (has_modes)
+        rf_view_ui::hint("Add mode copies the selected mode's applied band, limits and input "
+                         "level. Later edits are independent; RF Budget overrides are not copied.");
     // Removing a mode deletes its limits, so it waits for confirmation. The mode is matched by its
     // id when confirmed, so a set changed meanwhile never removes a different mode.
     if (ImGui::BeginPopupModal(kRemoveModeTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -844,12 +847,10 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     output_power.field(kLabels[5], m_buffers[5], numericFieldWidth(kFieldWidth, kNumericSample));
     output_power.field(kLabels[6], m_buffers[6], numericFieldWidth(kFieldWidth, kNumericSample));
     ImGui::EndDisabled();
-    // The input level is a measurement condition, but it only gates output
-    // power, so it joins the limit it feeds and remains editable when the
-    // limit is off.
+    // The shared input condition remains editable even when output power is off.
     output_power.field(kLabels[12], m_buffers[12], numericFieldWidth(kFieldWidth, kNumericSample));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Output power is measured at this input level.");
+    rf_view_ui::hint("Output power and predicted SNR use this shared input level. "
+                     "Either limit requires it; Apply reports a missing level here.");
     if (containsError(m_error, "Output power") || containsError(m_error, "output power") ||
         containsError(m_error, "input level") || containsError(m_error, "Input level"))
         validationLine(m_error, &m_reveal_error);
@@ -869,12 +870,11 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
 
     FlowRow snr;
     snr.checkbox("Enable SNR", &m_snr_enabled);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("SNR uses the input level set beside Output power.");
     ImGui::BeginDisabled(!m_snr_enabled);
     snr.field(kLabels[13], m_buffers[13], numericFieldWidth(kFieldWidth, kNumericSample));
     snr.field(kLabels[14], m_buffers[14], numericFieldWidth(kFieldWidth, kNumericSample));
     ImGui::EndDisabled();
+    rf_view_ui::hint("Predicted SNR uses Input level beside Output power; Apply requires it.");
     if (containsError(m_error, "SNR") && !containsError(m_error, "input level"))
         validationLine(m_error, &m_reveal_error);
 }
