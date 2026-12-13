@@ -146,43 +146,71 @@ void FlowRowPlanner::advanceOne() {
             finishDimension();
         break;
     }
+    case Stage::Emit:
+        emitOne();
+        break;
+    case Stage::Done:
+        break;
+    }
+}
 
-    std::vector<std::size_t> counter(explicit_indices.size(), 0);
-    rows->clear();
-    while (true) {
-        std::vector<double> base(spec.conditions.size(), 0.0);
-        for (std::size_t position = 0; position < explicit_indices.size(); ++position) {
-            const std::size_t condition_index = explicit_indices[position];
-            base[condition_index] = spec.conditions[condition_index].values[counter[position]];
+void FlowRowPlanner::finishDimension() {
+    ++dimension_;
+    cursor_ = 0;
+    strata_ready_ = false;
+    if (dimension_ == dimensions_)
+        stage_ = Stage::Emit;
+    else
+        stage_ = latin_hypercube_ ? Stage::Permute : Stage::Sample;
+}
+
+void FlowRowPlanner::emitOne() {
+    // Corners of the non-sampled conditions form the outer loop; every corner runs
+    // all samples. A flow with no sampled conditions repeats its corner per sample.
+    if (!corner_ready_) {
+        corner_base_.assign(spec_.conditions.size(), 0.0);
+        for (std::size_t position = 0; position < explicit_indices_.size(); ++position) {
+            const std::size_t index = explicit_indices_[position];
+            corner_base_[index] = spec_.conditions[index].values[counter_[position]];
         }
-
-        for (std::size_t sample = 0; sample < sample_count; ++sample) {
-            FlowRowPlan row;
-            row.sample = static_cast<std::uint32_t>(sample);
-            row.values = base;
-            for (std::size_t dimension = 0; dimension < dimensions; ++dimension) {
-                row.values[sampled_indices[dimension]] =
-                    sampled_values[sample * dimensions + dimension];
-            }
-            rows->push_back(std::move(row));
-        }
-
-        if (explicit_indices.empty())
-            break;
-
-        bool wrapped = false;
-        for (std::size_t position = explicit_indices.size(); position > 0;) {
-            --position;
-            ++counter[position];
-            if (counter[position] < spec.conditions[explicit_indices[position]].values.size())
-                break;
-            counter[position] = 0;
-            if (position == 0)
-                wrapped = true;
-        }
-        if (wrapped)
-            break;
+        corner_ready_ = true;
+        emit_sample_ = 0;
     }
 
+    FlowRowPlan row;
+    row.sample = static_cast<std::uint32_t>(emit_sample_);
+    row.values = corner_base_;
+    for (std::size_t dimension = 0; dimension < dimensions_; ++dimension)
+        row.values[sampled_indices_[dimension]] =
+            sampled_values_[dimension * sample_count_ + emit_sample_];
+    rows_.push_back(std::move(row));
+
+    if (++emit_sample_ < sample_count_)
+        return;
+    corner_ready_ = false;
+    if (explicit_indices_.empty()) {
+        stage_ = Stage::Done;
+        return;
+    }
+    for (std::size_t position = explicit_indices_.size(); position > 0;) {
+        --position;
+        ++counter_[position];
+        if (counter_[position] < spec_.conditions[explicit_indices_[position]].values.size())
+            return;
+        counter_[position] = 0;
+    }
+    stage_ = Stage::Done;
+}
+
+bool buildFlowRows(const FlowSpec &spec, const std::vector<ConditionSlotKind> &slot_kinds,
+                   std::vector<FlowRowPlan> *rows, std::string *error) {
+    FlowRowPlanner planner(spec, slot_kinds);
+    if (!planner.valid()) {
+        if (error)
+            *error = planner.error();
+        return false;
+    }
+    planner.step(std::numeric_limits<std::size_t>::max());
+    *rows = planner.takeRows();
     return true;
 }
