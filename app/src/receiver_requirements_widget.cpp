@@ -38,6 +38,8 @@ constexpr float kMinFlowFrameWidth = 60.0f;
 // Samples a numeric field must fit at its floor width. A wider font widens the field past its floor
 // instead of clipping the value; the default font keeps the floors.
 constexpr const char *kNumericSample = "-00000000.000";
+// Signed 17-digit MHz values can include a decimal point and a three-digit exponent.
+constexpr const char *kFrequencySample = "-0.0000000000000000e-000";
 constexpr const char *kShortNumericSample = "-000.00";
 // Above this content width the view splits into a form pane and a results pane,
 // the same side-by-side-over-a-threshold arrangement the RF Budget view uses for
@@ -1115,12 +1117,14 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     // The band leads: every other limit, and each out-of-band point, is measured against it.
     const float numeric = numericFieldWidth(kFieldWidth, kNumericSample);
     const float numeric_min = numericFieldWidth(0.0f, kNumericSample);
+    const float frequency = numericFieldWidth(kFieldWidth, kFrequencySample);
+    const float frequency_min = numericFieldWidth(0.0f, kFrequencySample);
     const std::vector<FormRow> rows = {
         {nullptr,
          nullptr,
          true,
-         {numberCell(kLabels[0], &m_buffers[0], numeric, numeric_min),
-          numberCell(kLabels[1], &m_buffers[1], numeric, numeric_min)},
+         {numberCell(kLabels[0], &m_buffers[0], frequency, frequency_min),
+          numberCell(kLabels[1], &m_buffers[1], frequency, frequency_min)},
          nullptr,
          containsError(m_error, "Requirement band")},
         {"Enable gain",
@@ -1155,7 +1159,7 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
          &m_iip3_enabled,
          m_iip3_enabled,
          {numberCell(kLabels[7], &m_buffers[7], numeric, numeric_min),
-          numberCell(kLabels[8], &m_buffers[8], numeric, numeric_min),
+          numberCell(kLabels[8], &m_buffers[8], frequency, frequency_min),
           numberCell(kLabels[9], &m_buffers[9], numeric, numeric_min),
           numberCell(kLabels[10], &m_buffers[10], numeric, numeric_min),
           numberCell(kLabels[11], &m_buffers[11], numeric, numeric_min)},
@@ -1165,7 +1169,7 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
          &m_snr_enabled,
          m_snr_enabled,
          {numberCell(kLabels[13], &m_buffers[13], numeric, numeric_min),
-          numberCell(kLabels[14], &m_buffers[14], numeric, numeric_min)},
+          numberCell(kLabels[14], &m_buffers[14], frequency, frequency_min)},
          nullptr,
          containsError(m_error, "SNR") && !containsError(m_error, "input level")},
     };
@@ -1224,8 +1228,8 @@ void ReceiverRequirementsWidget::drawOobPoints() {
         }
     }
     // The rows share one aligned grid: anchor, offset and min columns, then the remove action.
-    const float numeric = numericFieldWidth(kFieldWidth, kNumericSample);
-    const float numeric_min = numericFieldWidth(0.0f, kNumericSample);
+    const float numeric = numericFieldWidth(kFieldWidth, kFrequencySample);
+    const float numeric_min = numericFieldWidth(0.0f, kFrequencySample);
     const float short_numeric = numericFieldWidth(kMinFieldWidth, kShortNumericSample);
     const float short_min = numericFieldWidth(0.0f, kShortNumericSample);
     const float remove_frame =

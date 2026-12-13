@@ -8225,6 +8225,37 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                 IM_CHECK(offset.RectClipped.GetWidth() >= text_width);
                 IM_CHECK(offset.RectFull.Max.x <= panel->InnerRect.Max.x + 1.0f);
             }
+            // The reviewed 384 px Requirements dock: this loaded value previously lost its last
+            // digit even though the input rectangle itself stayed inside the panel.
+            seeded.band_start_Hz = 2400.0e6;
+            seeded.band_stop_Hz = 2500.0e6;
+            seeded.oob_suppression[0].offset_Hz = -123456789.125;
+            s_app->testSetSingleModeRequirements(seeded);
+            ImGui::SetWindowSize(ImGui::FindWindowByName("Utility Space"), ImVec2(400.0f, 800.0f),
+                                 ImGuiCond_Always);
+            ctx->Yield(5);
+            IM_CHECK(std::fabs(panel->Size.x - 384.0f) < 1.0f);
+            ctx->ScrollToItem(offset_id, ImGuiAxis_Y);
+            ctx->Yield(3);
+            ctx->ItemClick(offset_id);
+            ctx->Yield(2);
+            IM_CHECK(GImGui->ActiveId == offset_id);
+            IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == "-123.456789125");
+            IM_CHECK(GImGui->InputTextState.Scroll.x <= 0.5f);
+            ctx->KeyPress(ImGuiKey_Escape);
+            ctx->Yield(2);
+            const float required =
+                ImGui::CalcTextSize("-123.456789125").x + 2.0f * ImGui::GetStyle().FramePadding.x;
+            const ImGuiTestItemInfo reviewed_offset = ctx->ItemInfo(offset_id);
+            IM_CHECK(reviewed_offset.RectFull.GetWidth() >= required);
+            IM_CHECK(reviewed_offset.RectClipped.GetWidth() >= required);
+            IM_CHECK(reviewed_offset.RectFull.Max.x <= panel->InnerRect.Max.x + 1.0f);
+            const auto state = s_app->testReceiverRequirementsState();
+            IM_CHECK(state.config.has_value());
+            if (state.config)
+                IM_CHECK_EQ(state.config->oob_suppression.size(), 1u);
+            if (state.config && !state.config->oob_suppression.empty())
+                IM_CHECK_EQ(state.config->oob_suppression[0].offset_Hz, -123456789.125);
         }
         if (ImGuiWindow *host = ImGui::FindWindowByName("Utility Space"))
             ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
