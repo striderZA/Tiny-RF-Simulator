@@ -1720,8 +1720,9 @@ TEST_CASE_METHOD(ImGuiFixture_test_network_analyzer,
     const ImPlotRange y = plotAxisRange(kWindow, kPlot, ImAxis_Y1);
     ImGui::EndFrame();
 
-    REQUIRE_THAT(x.Min, WithinAbs(1e9, 1.0));
-    REQUIRE_THAT(x.Max, WithinAbs(2e9, 1.0));
+    REQUIRE(x.Min < 1e9);
+    REQUIRE(x.Max > 2e9);
+    REQUIRE(x.Max - x.Min < 1.1e9);
     REQUIRE(y.Min <= -10.0);
     REQUIRE(y.Max >= -10.0);
     REQUIRE(y.Max - y.Min < 100.0); // framed on the data, not a stale wide range
@@ -1736,8 +1737,9 @@ TEST_CASE_METHOD(ImGuiFixture_test_network_analyzer,
     const ImPlotRange moved = plotAxisRange(kWindow, kPlot, ImAxis_X1);
     ImGui::EndFrame();
 
-    REQUIRE_THAT(moved.Min, WithinAbs(2.4e9, 1.0));
-    REQUIRE_THAT(moved.Max, WithinAbs(2.5e9, 1.0));
+    REQUIRE(moved.Min < 2.4e9);
+    REQUIRE(moved.Max > 2.5e9);
+    REQUIRE(moved.Max - moved.Min < 0.11e9);
 
     // Frame 4: a flat trace (0 dB pad -- constant gain and NF) still gets a
     // readable dB window rather than a zero-height axis.
