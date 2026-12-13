@@ -295,6 +295,50 @@ ImGuiTestItemInfo findMenuItem(ImGuiTestContext *ctx, const char *visible_prefix
     return found;
 }
 
+// Docks the Receiver Requirements panel into the Utility Space group, sets the host width, and
+// returns the panel. The host's previous size is returned through `old_size` for cleanup.
+ImGuiWindow *dockReceiverRequirementsAtWidth(ImGuiTestContext *ctx, float host_width,
+                                             ImVec2 &old_size) {
+    ensureUtilitySpaceVisible(ctx);
+    s_app->m_show_receiver_requirements = true;
+    ImGui::DockBuilderDockWindow("Receiver Requirements",
+                                 ImHashStr("UtilityDockSpace", 0, ImHashStr("Utility Space")));
+    ctx->Yield(3);
+    ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
+    if (host) {
+        old_size = host->Size;
+        ImGui::SetWindowSize(host, ImVec2(host_width, 800.0f), ImGuiCond_Always);
+    }
+    ctx->Yield(5);
+    return ImGui::FindWindowByName("Receiver Requirements");
+}
+
+// ImGui ID of a field in the first out-of-band row. A wrapped field submits under its label with an
+// empty debug label, so the label lookup cannot reach it; the scoped ID can.
+ImGuiID oobRowFieldId(const ImGuiWindow *panel, const char *label) {
+    const int row = 0;
+    const ImGuiID row_id = ImHashData(&row, sizeof(row), panel->ID);
+    return ImHashStr(label, 0, row_id);
+}
+
+// Enables gain limits and adds one out-of-band row with the given typed offset (MHz) and a Min
+// of 30 dB. The panel is scrolled to the bottom before the Add button is pressed.
+void addOobRowForLayout(ImGuiTestContext *ctx, const char *offset_mhz) {
+    ctx->SetRef("Receiver Requirements");
+    if (!ctx->ItemIsChecked("Enable gain"))
+        ctx->ItemCheck("Enable gain");
+    ctx->ItemInputValue("Band start (MHz)", "1.234567891");
+    ctx->ItemInputValue("Band stop (MHz)", "10");
+    ctx->ItemInputValue("Gain min (dB)", "-3");
+    ctx->ItemInputValue("Gain max (dB)", "3");
+    settlePanelScrollToBottom(ctx);
+    ctx->ItemClick("Add out-of-band point");
+    ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
+    ctx->ItemInputValue(oobRowFieldId(panel, "Offset (MHz)"), offset_mhz);
+    ctx->ItemInputValue(oobRowFieldId(panel, "Min (dB)"), "30");
+    ctx->Yield(3);
+}
+
 } // namespace
 
 void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
@@ -7224,23 +7268,23 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
         IM_CHECK(panel && panel->Active && dockedInUtilityGroup(panel));
         ctx->SetRef("Receiver Requirements");
-        const auto tabTo = [&](const char *label) {
+        const auto tabTo = [&](auto label) {
             const ImGuiID id = ctx->ItemInfo(label).ID;
             for (int n = 0; n < 80 && GImGui->NavId != id; ++n)
                 ctx->KeyPress(ImGuiKey_Tab);
             IM_CHECK(GImGui->NavId == id);
         };
-        const auto input = [&](const char *label, const char *value) {
+        const auto input = [&](auto label, const char *value) {
             tabTo(label);
             IM_CHECK(GImGui->ActiveId == ctx->ItemInfo(label).ID);
             ctx->KeyCharsReplace(value);
             ctx->KeyPress(ImGuiKey_Enter);
         };
-        const auto activate = [&](const char *label) {
+        const auto activate = [&](auto label) {
             tabTo(label);
             ctx->KeyPress(ImGuiKey_Space);
         };
-        const auto within_panel = [&](const char *label) {
+        const auto within_panel = [&](auto label) {
             const ImRect rect = ctx->ItemInfo(label).RectFull;
             return rect.Min.x >= panel->InnerClipRect.Min.x - 0.5f &&
                    rect.Max.x <= panel->InnerClipRect.Max.x + 0.5f;
@@ -7270,9 +7314,10 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         input("Gain min (dB)", "0");
         input("Gain max (dB)", "20");
         activate("Add out-of-band point");
-        input("**/Offset (MHz)", "-0.25");
-        IM_CHECK(within_panel("**/Offset (MHz)"));
-        input("**/Min (dB)", "30");
+        const ImGuiID offset_id = oobRowFieldId(panel, "Offset (MHz)");
+        input(offset_id, "-0.25");
+        IM_CHECK(within_panel(offset_id));
+        input(oobRowFieldId(panel, "Min (dB)"), "30");
         activate("Apply requirements");
         ctx->Yield(3);
         IM_CHECK(set.modes[0].config.has_value());
