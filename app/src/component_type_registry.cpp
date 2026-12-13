@@ -204,6 +204,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     dsa.abbrev = "DSA";
     dsa.kind = NodeKind::DigitalStepAttenuator;
     dsa.authorable = true;
+    dsa.supports_sparam_states = true;
     dsa.supports_sparam_file = false;
     // Authoring fields mirror the Mini-Circuits ZX76-31R5A-PN+ datasheet
     // defaults: 6 bits, 0.5 dB step, 1.4 dB typ insertion loss at zero code.

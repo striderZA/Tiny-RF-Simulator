@@ -2,8 +2,15 @@
 #include "component_form_widget.h"
 #include "component_library.h"
 #include "file_dialog_service.h"
+#include <algorithm>
 #include <cstring>
 #include <imgui.h>
+#include <optional>
+
+namespace {
+const std::vector<std::string> kSparamFilters = {"S-parameter Files",
+                                                 "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"};
+} // namespace
 
 ComponentFormWidget::ComponentFormWidget(ComponentFormModel &model) : m_model(&model) {}
 
@@ -16,6 +23,42 @@ void ComponentFormWidget::initBuffersOnce() {
     std::strncpy(m_description_buf, m_model->description().c_str(), sizeof(m_description_buf) - 1);
     std::strncpy(m_notes_buf, m_model->notes().c_str(), sizeof(m_notes_buf) - 1);
     m_buffers_initialized = true;
+}
+
+void ComponentFormWidget::drawSparamStates(const std::vector<ValidationIssue> &issues,
+                                           const RequestOpenFile &dialogs) {
+    ImGui::TextUnformatted("Per-state S-parameter files");
+    ImGui::TextDisabled("Each code uses its own file. A code with no file has no response.");
+    // Row edits are applied after the loop, so a removed row never shifts the rows drawn after it.
+    std::optional<std::size_t> remove_row;
+    const auto &rows = m_model->sparamStates();
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        ImGui::PushID(static_cast<int>(i));
+        int code = rows[i].code;
+        ImGui::SetNextItemWidth(90.0f);
+        if (ImGui::InputInt("Code", &code, 1, 8))
+            m_model->setSparamStateCode(i, code);
+        ImGui::SameLine();
+        if (ImGui::Button("Browse...") && dialogs)
+            dialogs("Select S-parameter file", kSparamFilters, static_cast<int>(i));
+        ImGui::SameLine();
+        if (ImGui::Button("Remove"))
+            remove_row = i;
+        const std::string shown = !rows[i].source_path.empty() ? rows[i].source_path
+                                  : rows[i].file_name.empty()  ? std::string("(none)")
+                                                               : rows[i].file_name;
+        ImGui::TextWrapped("%s", shown.c_str());
+        ImGui::PopID();
+    }
+    if (remove_row)
+        m_model->removeSparamState(*remove_row);
+    if (ImGui::Button("Add state"))
+        m_model->addSparamState();
+    if (const auto issue =
+            std::find_if(issues.begin(), issues.end(),
+                         [](const ValidationIssue &i) { return i.field == "sparam_states"; });
+        issue != issues.end())
+        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", issue->message.c_str());
 }
 
 bool ComponentFormWidget::draw(const ComponentLibrary &library, const RequestOpenFile &dialogs) {
@@ -39,6 +82,7 @@ bool ComponentFormWidget::draw(const ComponentLibrary &library, const RequestOpe
     if (ImGui::InputTextMultiline("Notes", m_notes_buf, sizeof(m_notes_buf)))
         m_model->setNotes(m_notes_buf);
 
+    ImGui::BeginDisabled(m_dialog_busy);
     if (m_model->descriptor().supports_sparam_file) {
         ImGui::TextUnformatted("S-parameter File");
         ImGui::SameLine();
@@ -48,10 +92,12 @@ bool ComponentFormWidget::draw(const ComponentLibrary &library, const RequestOpe
         ImGui::SameLine();
         if (ImGui::Button("Browse...")) {
             if (dialogs)
-                dialogs("Select S-parameter file",
-                        {"S-parameter Files", "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"});
+                dialogs("Select S-parameter file", kSparamFilters, -1);
         }
     }
+    if (m_model->descriptor().supports_sparam_states)
+        drawSparamStates(issues, dialogs);
+    ImGui::EndDisabled();
 
     ImGui::Separator();
 
@@ -112,9 +158,7 @@ bool ComponentFormWidget::draw(const ComponentLibrary &library, const RequestOpe
             ImGui::SameLine();
             if (ImGui::Button("Browse...")) {
                 if (dialogs)
-                    dialogs(
-                        "Select S-parameter file",
-                        {"S-parameter Files", "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"});
+                    dialogs("Select S-parameter file", kSparamFilters, -1);
             }
             break;
         }
@@ -141,9 +185,9 @@ bool ComponentFormWidget::draw(const ComponentLibrary &library, const RequestOpe
     }
     // Whole-definition issues (no specific field), and issues of a field the
     // current parameters hide, surface under the Save button: an inline message
-    // under a hidden field would never be seen.
+    // under a hidden field would never be seen. The per-state block shows its own issue inline.
     const auto shown_inline = [&](const std::string &key) {
-        if (key == "part_number")
+        if (key == "part_number" || key == "sparam_states")
             return true;
         for (const auto &field : m_model->descriptor().fields)
             if (field.key == key)

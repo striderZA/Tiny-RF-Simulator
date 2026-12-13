@@ -4,6 +4,7 @@
 #include "circuit_runtime.h"
 #include "combiner_engine.h"
 #include "component_library.h"
+#include "digital_step_attenuator_engine.h"
 #include "equalizer_engine.h"
 #include "graph_editor_actions.h"
 #include "ideal_filter_engine.h"
@@ -11,6 +12,7 @@
 #include "mixer_engine.h"
 #include "splitter_engine.h"
 #include "test_temp_paths.h"
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
@@ -864,4 +866,254 @@ TEST_CASE("libraryRowLabel uses single-letter scope markers and no description",
         CHECK(libraryRowLabel(def).find("[DATA]") == std::string::npos);
         CHECK(libraryRowLabel(def).find("[!]") == std::string::npos);
     }
+}
+
+namespace {
+
+// Minimal 2-port Touchstone file, enough for the engine to load a per-state response.
+void writeTwoPortTouchstone(const std::filesystem::path &path) {
+    std::ofstream ofs(path);
+    ofs << "# GHz S MA R 50\n1.0 0.5 0.0 2.0 90.0 0.1 180.0 0.3 -45.0\n";
+}
+
+// Scratch directory per test process, removed on scope exit.
+struct StateTempDir {
+    std::filesystem::path path;
+    StateTempDir()
+        : path(std::filesystem::temp_directory_path() /
+               ("dsa_states_" + test_temp_paths::processTag())) {
+        std::filesystem::remove_all(path);
+        std::filesystem::create_directories(path);
+    }
+    ~StateTempDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+// Writes a digital step attenuator library JSON whose sparam_states entries are `states`.
+std::filesystem::path writeDsaDefinition(const std::filesystem::path &dir,
+                                         const nlohmann::json &states) {
+    const auto json_path = dir / "ZX76.json";
+    nlohmann::json j = {
+        {"schema_version", 2},
+        {"type", "digital_step_attenuator"},
+        {"part_number", "ZX76"},
+        {"parameters",
+         {{"bit_depth", 6}, {"step_dB", 0.5}, {"ref_loss_dB", 1.4}, {"sparam_states", states}}}};
+    std::ofstream ofs(json_path);
+    ofs << j.dump(2);
+    return json_path;
+}
+
+} // namespace
+
+TEST_CASE("Digital step attenuator part places and loads its per-state files beside its JSON",
+          "[library][digital_step_attenuator]") {
+    StateTempDir dir;
+    const auto lib_dir = dir.path / "dsa";
+    std::filesystem::create_directories(lib_dir);
+    writeTwoPortTouchstone(lib_dir / "ZX76_0.s2p");
+    writeTwoPortTouchstone(lib_dir / "ZX76_5.s2p");
+    const auto json_path =
+        writeDsaDefinition(lib_dir, {{{"code", 0}, {"sparam_filepath", "ZX76_0.s2p"}},
+                                     {{"code", 5}, {"sparam_filepath", "ZX76_5.s2p"}}});
+
+    ComponentLibrary lib;
+    lib.loadFile(json_path.string());
+    REQUIRE(lib.all().size() == 1);
+
+    CircuitRuntime runtime;
+    GraphEditorActions actions(runtime);
+    auto *engine = dynamic_cast<DigitalStepAttenuatorEngine *>(
+        lib.instantiate(*lib.all().front(), runtime, actions));
+    REQUIRE(engine != nullptr);
+
+    // Both mapped states resolve to their files beside the JSON, in the declared order.
+    const auto files = engine->sparamStateFiles();
+    REQUIRE(files.size() == 2);
+    CHECK(files[0].first == 0);
+    CHECK(std::filesystem::equivalent(files[0].second, lib_dir / "ZX76_0.s2p"));
+    CHECK(files[1].first == 5);
+    CHECK(std::filesystem::equivalent(files[1].second, lib_dir / "ZX76_5.s2p"));
+    CHECK(engine->sparamStateStatus() == SparamStateStatus::Active);
+}
+
+TEST_CASE(
+    "Digital step attenuator state file outside the library folder is reported and fails closed",
+    "[library][digital_step_attenuator]") {
+    StateTempDir dir;
+    const auto lib_dir = dir.path / "dsa";
+    std::filesystem::create_directories(lib_dir);
+    writeTwoPortTouchstone(dir.path / "outside.s2p");
+    writeTwoPortTouchstone(lib_dir / "ZX76_0.s2p");
+    const auto json_path =
+        writeDsaDefinition(lib_dir, {{{"code", 0}, {"sparam_filepath", "ZX76_0.s2p"}},
+                                     {{"code", 1}, {"sparam_filepath", "../outside.s2p"}}});
+
+    ComponentLibrary lib;
+    lib.loadFile(json_path.string());
+    REQUIRE(lib.all().size() == 1);
+    const auto &def = *lib.all().front();
+
+    CircuitRuntime runtime;
+    GraphEditorActions actions(runtime);
+    auto *engine =
+        dynamic_cast<DigitalStepAttenuatorEngine *>(lib.instantiate(def, runtime, actions));
+    REQUIRE(engine != nullptr);
+
+    // The escaping file is never loaded, and applyDefinition names it in a sentence.
+    const auto sentences = lib.applyDefinition(def, *engine);
+    const bool reported = std::any_of(sentences.begin(), sentences.end(), [](const std::string &s) {
+        return s.find("outside the library folder") != std::string::npos;
+    });
+    CHECK(reported);
+    for (const auto &[code, path] : engine->sparamStateFiles())
+        if (code == 1)
+            CHECK(path.empty());
+
+    // Code 1 is mapped but failed, so it fails closed instead of using ideal or code 0's file.
+    engine->setCode(1);
+    CHECK(engine->sparamStateStatus() == SparamStateStatus::Failed);
+    CHECK_FALSE(engine->sparamStateErrors().empty());
+}
+
+TEST_CASE("removeEntry deletes a digital step attenuator's per-state files with its JSON",
+          "[library][delete][digital_step_attenuator]") {
+    StateTempDir dir;
+    const auto project_dir = dir.path / "project";
+    std::filesystem::create_directories(project_dir);
+    writeTwoPortTouchstone(project_dir / "ZX76_0.s2p");
+    writeTwoPortTouchstone(project_dir / "ZX76_5.s2p");
+    const auto json_path =
+        writeDsaDefinition(project_dir, {{{"code", 0}, {"sparam_filepath", "ZX76_0.s2p"}},
+                                         {{"code", 5}, {"sparam_filepath", "ZX76_5.s2p"}}});
+
+    ComponentLibrary lib;
+    lib.loadFile(json_path.string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 1);
+
+    const auto result =
+        lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(dir.path)});
+    REQUIRE(result.status == ComponentLibraryDeleteStatus::Deleted);
+    CHECK_FALSE(std::filesystem::exists(json_path));
+    CHECK_FALSE(std::filesystem::exists(project_dir / "ZX76_0.s2p"));
+    CHECK_FALSE(std::filesystem::exists(project_dir / "ZX76_5.s2p"));
+}
+
+TEST_CASE("removeEntry refuses when a per-state file escapes the part's folder",
+          "[library][delete][digital_step_attenuator]") {
+    StateTempDir dir;
+    const auto project_dir = dir.path / "project";
+    std::filesystem::create_directories(project_dir);
+    writeTwoPortTouchstone(dir.path / "outside.s2p");
+    const auto json_path =
+        writeDsaDefinition(project_dir, {{{"code", 1}, {"sparam_filepath", "../outside.s2p"}}});
+
+    ComponentLibrary lib;
+    lib.loadFile(json_path.string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 1);
+
+    const auto result =
+        lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(dir.path)});
+    CHECK(result.status == ComponentLibraryDeleteStatus::NotDeletable);
+    CHECK(std::filesystem::exists(dir.path / "outside.s2p"));
+    CHECK(std::filesystem::exists(json_path));
+}
+
+TEST_CASE("removeEntry keeps a per-state file another part still maps",
+          "[library][delete][digital_step_attenuator]") {
+    StateTempDir dir;
+    const auto project_dir = dir.path / "project";
+    std::filesystem::create_directories(project_dir);
+    writeTwoPortTouchstone(project_dir / "ZX76_0.s2p");
+    writeTwoPortTouchstone(project_dir / "ZX76_5.s2p");
+    const auto json_path =
+        writeDsaDefinition(project_dir, {{{"code", 0}, {"sparam_filepath", "ZX76_0.s2p"}},
+                                         {{"code", 5}, {"sparam_filepath", "ZX76_5.s2p"}}});
+    const auto other_path = project_dir / "ZX76B.json";
+    std::ofstream(other_path) << R"({"schema_version":2,"type":"digital_step_attenuator",)"
+                                 R"("part_number":"ZX76B","parameters":{"bit_depth":6,)"
+                                 R"("step_dB":0.5,"ref_loss_dB":1.4,"sparam_states":)"
+                                 R"([{"code":0,"sparam_filepath":"ZX76_0.s2p"}]}})";
+
+    ComponentLibrary lib;
+    lib.loadFile(json_path.string(), DefinitionSource::Project);
+    lib.loadFile(other_path.string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 2);
+
+    const auto defs = lib.all();
+    const auto found = std::find_if(defs.begin(), defs.end(), [](const ComponentDefinition *d) {
+        return d->part_number == "ZX76";
+    });
+    REQUIRE(found != defs.end());
+    const auto result = lib.removeEntry(**found, {std::filesystem::weakly_canonical(dir.path)});
+    REQUIRE(result.status == ComponentLibraryDeleteStatus::Deleted);
+    CHECK_FALSE(std::filesystem::exists(json_path));
+    CHECK(std::filesystem::exists(project_dir / "ZX76_0.s2p"));
+    CHECK_FALSE(std::filesystem::exists(project_dir / "ZX76_5.s2p"));
+    CHECK(std::filesystem::exists(other_path));
+}
+
+TEST_CASE("removeEntry keeps a data file another part references in data_files",
+          "[library][delete]") {
+    StateTempDir dir;
+    const auto project_dir = dir.path / "project";
+    std::filesystem::create_directories(project_dir);
+    writeTwoPortTouchstone(project_dir / "SHARED.s2p");
+    const auto json_a = project_dir / "a.json";
+    const auto json_b = project_dir / "b.json";
+    std::ofstream(json_a) << R"({"schema_version":2,"type":"attenuator","part_number":"SHR-A",)"
+                             R"("parameters":{"attenuation_dB":6.0},)"
+                             R"("data_files":[{"type":"s_parameters","path":"SHARED.s2p"}]})";
+    std::ofstream(json_b) << R"({"schema_version":2,"type":"attenuator","part_number":"SHR-B",)"
+                             R"("parameters":{"attenuation_dB":6.0},)"
+                             R"("data_files":[{"type":"s_parameters","path":"SHARED.s2p"}]})";
+
+    ComponentLibrary lib;
+    lib.loadFile(json_a.string(), DefinitionSource::Project);
+    lib.loadFile(json_b.string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 2);
+
+    const auto defs = lib.all();
+    const auto found = std::find_if(defs.begin(), defs.end(), [](const ComponentDefinition *d) {
+        return d->part_number == "SHR-A";
+    });
+    REQUIRE(found != defs.end());
+    const auto result = lib.removeEntry(**found, {std::filesystem::weakly_canonical(dir.path)});
+    REQUIRE(result.status == ComponentLibraryDeleteStatus::Deleted);
+    CHECK_FALSE(std::filesystem::exists(json_a));
+    CHECK(std::filesystem::exists(project_dir / "SHARED.s2p"));
+    CHECK(std::filesystem::exists(json_b));
+}
+
+TEST_CASE("removeEntry keeps a per-state file another part names as a scalar parameter",
+          "[library][delete][digital_step_attenuator]") {
+    StateTempDir dir;
+    const auto project_dir = dir.path / "project";
+    std::filesystem::create_directories(project_dir);
+    writeTwoPortTouchstone(project_dir / "ZX76_0.s2p");
+    const auto json_path =
+        writeDsaDefinition(project_dir, {{{"code", 0}, {"sparam_filepath", "ZX76_0.s2p"}}});
+    const auto other_path = project_dir / "ZX76S.json";
+    std::ofstream(other_path) << R"({"schema_version":2,"type":"digital_step_attenuator",)"
+                                 R"("part_number":"ZX76S","parameters":{"bit_depth":6,)"
+                                 R"("step_dB":0.5,"ref_loss_dB":1.4,)"
+                                 R"("sparam_filepath":"ZX76_0.s2p"}})";
+
+    ComponentLibrary lib;
+    lib.loadFile(json_path.string(), DefinitionSource::Project);
+    lib.loadFile(other_path.string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 2);
+
+    const auto defs = lib.all();
+    const auto found = std::find_if(defs.begin(), defs.end(), [](const ComponentDefinition *d) {
+        return d->part_number == "ZX76";
+    });
+    REQUIRE(found != defs.end());
+    const auto result = lib.removeEntry(**found, {std::filesystem::weakly_canonical(dir.path)});
+    REQUIRE(result.status == ComponentLibraryDeleteStatus::Deleted);
+    CHECK_FALSE(std::filesystem::exists(json_path));
+    CHECK(std::filesystem::exists(project_dir / "ZX76_0.s2p"));
+    CHECK(std::filesystem::exists(other_path));
 }

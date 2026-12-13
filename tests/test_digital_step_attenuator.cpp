@@ -1,10 +1,13 @@
 #include "digital_step_attenuator_engine.h"
 #include "node_graph_engine.h"
 #include "spectrum.h"
+#include "test_temp_paths.h"
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <nlohmann/json.hpp>
 
 namespace {
@@ -245,4 +248,264 @@ TEST_CASE("Benchmark: DigitalStepAttenuatorEngine update", "[bench][digital_step
         att.update(0.0); // prime
         BENCHMARK("Step attenuator update clean (dirty skip)") { att.update(0.0); };
     }
+}
+
+// Per-state measured responses (sparam_states). The files are written under the
+// process temp root. Codes 6 and 12 are 3 dB and 6 dB nominal at the 0.5 dB step; their
+// S21 values differ in both level and frequency slope, so either state's answer is distinct.
+namespace {
+
+std::filesystem::path writeS2p(const std::string &name,
+                               const std::vector<std::pair<double, double>> &freq_GHz_s21_dB) {
+    const auto dir = std::filesystem::temp_directory_path() / "dsa_sparam_states";
+    std::filesystem::create_directories(dir);
+    const auto path = dir / name;
+    std::ofstream out(path);
+    out << "# GHz S DB R 50\n";
+    for (const auto &[f, s21] : freq_GHz_s21_dB)
+        out << f << " -20 0 " << s21 << " 0 " << s21 << " 0 -20 0\n";
+    return path;
+}
+
+struct StateFiles {
+    std::string six = writeS2p("code6.s2p", {{1.0, -3.4}, {2.0, -3.1}, {3.0, -2.8}}).string();
+    std::string twelve = writeS2p("code12.s2p", {{1.0, -6.3}, {2.0, -5.9}, {3.0, -5.6}}).string();
+};
+
+// Owns the input spectrum for one test, so the engine's input pointer stays valid across
+// calls. Every change bumps the generation, which is what the engine's clean-cache check reads.
+struct ToneDriver {
+    Spectrum in;
+    Spectrum operator()(DigitalStepAttenuatorEngine &att, double tone_Hz, double power_dBm,
+                        double noise_W = 1e-21) {
+        in = buildTestSpectrum(tone_Hz, power_dBm);
+        in.noise_total_W.assign(3, noise_W);
+        in.bumpGeneration();
+        att.node().inputs[0] = &in;
+        att.update(0.0);
+        return att.node().outputs[0];
+    }
+};
+
+} // namespace
+
+TEST_CASE("Digital step attenuator: each state applies only its own measured S21",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    ToneDriver runTone;
+    DigitalStepAttenuatorEngine att(1, graph);
+    att.setSParamStates({{6, files.six}, {12, files.twelve}});
+
+    // Nominal 6 dB would give -4.4 dB at code 6 on top of the file; the file alone is applied.
+    att.setCode(6);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Active);
+    const Spectrum six_1 = runTone(att, 1e9, 0.0);
+    REQUIRE(six_1.tones.size() == 1);
+    CHECK(six_1.tones[0].power_dBm == Catch::Approx(-3.4).margin(1e-6));
+    const Spectrum six_3 = runTone(att, 3e9, 0.0);
+    CHECK(six_3.tones[0].power_dBm == Catch::Approx(-2.8).margin(1e-6));
+
+    // A code change recomputes on the next update with the other file.
+    att.setCode(12);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Active);
+    const Spectrum twelve_1 = runTone(att, 1e9, 0.0);
+    CHECK(twelve_1.tones[0].power_dBm == Catch::Approx(-6.3).margin(1e-6));
+    const Spectrum twelve_3 = runTone(att, 3e9, 0.0);
+    CHECK(twelve_3.tones[0].power_dBm == Catch::Approx(-5.6).margin(1e-6));
+}
+
+TEST_CASE("Digital step attenuator: measured state noise follows |S21|^2",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    ToneDriver runTone;
+    DigitalStepAttenuatorEngine att(1, graph);
+    att.setSParamStates({{12, files.twelve}});
+    att.setCode(12);
+
+    // The file gains differ per bin (-6.3, -5.9, -5.6 dB at 1, 2, 3 GHz), so each bin
+    // checks its own |S21|^2.
+    const Spectrum out = runTone(att, 2e9, -10.0, 1e-21);
+    const double s21_dB[3] = {-6.3, -5.9, -5.6};
+    REQUIRE(out.noise_total_W.size() == 3);
+    for (size_t i = 0; i < 3; ++i) {
+        const double mag_sq = std::pow(10.0, s21_dB[i] / 10.0);
+        CHECK(out.noise_W[i] == Catch::Approx(1e-21 * mag_sq).epsilon(1e-9));
+        CHECK(out.noise_added_W[i] ==
+              Catch::Approx(TEST_K * TEST_T * (1.0 - mag_sq)).epsilon(1e-9));
+        CHECK(out.noise_total_W[i] ==
+              Catch::Approx(1e-21 * mag_sq + TEST_K * TEST_T * (1.0 - mag_sq)).epsilon(1e-9));
+    }
+}
+
+TEST_CASE("Digital step attenuator: an unmapped code fails closed, not to a neighbour",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    ToneDriver runTone;
+    DigitalStepAttenuatorEngine att(1, graph);
+    att.setSParamStates({{6, files.six}});
+
+    att.setCode(12);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Unmapped);
+    const Spectrum out = runTone(att, 1e9, 0.0);
+    CHECK(out.tones.empty());
+    for (double n : out.noise_total_W)
+        CHECK(n == 0.0);
+    CHECK(att.hoverSummary().find("no S-parameter state") != std::string::npos);
+}
+
+TEST_CASE("Digital step attenuator: invalid mapped files are reported and fail closed",
+          "[digital_step_attenuator]") {
+    NodeGraphEngine graph;
+    ToneDriver runTone;
+    DigitalStepAttenuatorEngine att(1, graph);
+    const auto garbage = std::filesystem::temp_directory_path() / "dsa_sparam_states" / "bad.s2p";
+    std::filesystem::create_directories(garbage.parent_path());
+    std::ofstream(garbage) << "not touchstone data\n";
+
+    att.setSParamStates({{6, garbage.string()}, {9, ""}});
+    att.setCode(6);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Failed);
+    CHECK(runTone(att, 1e9, 0.0).tones.empty());
+    const auto errors = att.sparamStateErrors();
+    REQUIRE(errors.size() == 2);
+    CHECK(errors[0].find("code 6") != std::string::npos);
+    CHECK(errors[0].find("bad.s2p") != std::string::npos);
+    CHECK(errors[1].find("code 9") != std::string::npos);
+
+    // A mapped code with no file must not drop to the ideal model.
+    att.setCode(9);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Failed);
+    CHECK(runTone(att, 1e9, 0.0).tones.empty());
+}
+
+TEST_CASE("Digital step attenuator: duplicate state codes fail both entries",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    ToneDriver runTone;
+    DigitalStepAttenuatorEngine att(1, graph);
+    att.setSParamStates({{6, files.six}, {6, files.twelve}});
+
+    att.setCode(6);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Failed);
+    CHECK(runTone(att, 1e9, 0.0).tones.empty());
+    CHECK(att.sparamStateErrors().size() == 2);
+}
+
+TEST_CASE("Digital step attenuator: empty mapping restores the ideal model",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    ToneDriver runTone;
+    DigitalStepAttenuatorEngine att(1, graph);
+    att.setCode(6);
+    att.setSParamStates({{6, files.six}});
+    CHECK(runTone(att, 1e9, 0.0).tones[0].power_dBm == Catch::Approx(-3.4).margin(1e-6));
+
+    att.setSParamStates({});
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Ideal);
+    CHECK(att.sparamStateFiles().empty());
+    CHECK(runTone(att, 1e9, 0.0).tones[0].power_dBm == Catch::Approx(-4.4).margin(1e-9));
+    CHECK(att.serialize().contains("sparam_states") == false);
+}
+
+TEST_CASE("Digital step attenuator: sparam_states survive serialization",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    ToneDriver runTone;
+    DigitalStepAttenuatorEngine att(1, graph);
+    att.setSParamStates({{6, files.six}, {12, files.twelve}});
+    const nlohmann::json saved = att.serialize();
+
+    DigitalStepAttenuatorEngine loaded(2, graph);
+    loaded.deserialize(saved);
+    const auto files_out = loaded.sparamStateFiles();
+    REQUIRE(files_out.size() == 2);
+    CHECK(files_out[0] == std::pair<int, std::string>{6, files.six});
+    CHECK(files_out[1] == std::pair<int, std::string>{12, files.twelve});
+
+    loaded.setCode(12);
+    CHECK(loaded.sparamStateStatus() == SparamStateStatus::Active);
+    CHECK(runTone(loaded, 1e9, 0.0).tones[0].power_dBm == Catch::Approx(-6.3).margin(1e-6));
+}
+
+TEST_CASE("Digital step attenuator: malformed sparam_states entries keep the mapping present",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    ToneDriver runTone;
+    DigitalStepAttenuatorEngine att(1, graph);
+    nlohmann::json j = {
+        {"code", 6}, {"sparam_states", nlohmann::json::array({{{"sparam_filepath", files.six}}})}};
+    att.deserialize(j);
+    att.setCode(6);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Unmapped);
+    CHECK(runTone(att, 1e9, 0.0).tones.empty());
+}
+
+TEST_CASE("Digital step attenuator: a snapshot pins every state, not only the active one",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    ToneDriver runTone;
+    DigitalStepAttenuatorEngine att(1, graph);
+    att.setSParamStates({{6, files.six}, {12, files.twelve}});
+    const auto snapshot = att.captureFileBackedState();
+
+    // Rewrite the inactive file, then restore: the snapshot must keep the loaded response.
+    writeS2p("code12.s2p", {{1.0, -0.5}, {2.0, -0.5}, {3.0, -0.5}});
+    att.setSParamStates({});
+    att.restoreFileBackedState(*snapshot);
+
+    att.setCode(12);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Active);
+    CHECK(runTone(att, 1e9, 0.0).tones[0].power_dBm == Catch::Approx(-6.3).margin(1e-6));
+    att.setCode(6);
+    CHECK(runTone(att, 1e9, 0.0).tones[0].power_dBm == Catch::Approx(-3.4).margin(1e-6));
+}
+
+TEST_CASE("Digital step attenuator: non-array sparam_states fails closed, not to ideal",
+          "[digital_step_attenuator]") {
+    NodeGraphEngine graph;
+    ToneDriver runTone;
+    DigitalStepAttenuatorEngine att(1, graph);
+    att.deserialize({{"code", 6}, {"sparam_states", "not a list"}});
+
+    att.setCode(6);
+    CHECK(att.sparamStateStatus() != SparamStateStatus::Ideal);
+    CHECK(runTone(att, 1e9, 0.0).tones.empty());
+    const auto errors = att.sparamStateErrors();
+    REQUIRE(errors.size() == 1);
+    CHECK(errors[0].find("malformed") != std::string::npos);
+}
+
+TEST_CASE("Digital step attenuator: partial deserialize keeps the existing state mapping",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    ToneDriver runTone;
+    DigitalStepAttenuatorEngine att(1, graph);
+    att.setSParamStates({{6, files.six}, {12, files.twelve}});
+
+    att.deserialize({{"code", 12}});
+    CHECK(att.sparamStateFiles().size() == 2);
+    att.setCode(12);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Active);
+    CHECK(runTone(att, 1e9, 0.0).tones[0].power_dBm == Catch::Approx(-6.3).margin(1e-6));
+}
+
+TEST_CASE("Digital step attenuator: an explicit empty sparam_states list restores ideal",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    DigitalStepAttenuatorEngine att(1, graph);
+    att.setSParamStates({{6, files.six}});
+
+    att.deserialize({{"sparam_states", nlohmann::json::array()}});
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Ideal);
+    CHECK(att.sparamStateFiles().empty());
 }

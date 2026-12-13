@@ -38,6 +38,14 @@ class AttenuatorEngine : public ComponentEngineBase {
         return m_sparam_data.loaded() ? &m_sparam_data : nullptr;
     }
 
+  protected:
+    // Two-port S21 pipeline shared by S-parameter mode and derived engines: writes
+    // outputs[0] from the input with the S21 response of `data` (the file alone sets the
+    // gain; no nominal attenuation is applied). Tones and phase follow S21, noise is
+    // noise_in*|S21|^2 + kT(1-|S21|^2). Bumps the output generation. Callers own the
+    // dirty/cache prologue (beginUpdate()).
+    void applySParamS21(const SParameterData &data, const Spectrum *in_ptr);
+
   private:
     double m_atten_dB = 0.0;
 

@@ -4,9 +4,11 @@
 #include "attenuator_engine.h"
 #include "component_engine_base.h"
 #include "component_registry.h"
+#include "digital_step_attenuator_engine.h"
 #include "flow_boundary.h"
 #include "flow_types.h"
 #include "node_graph_engine.h"
+#include "signal_generator_engine.h"
 #include "test_temp_paths.h"
 #include "view_manager.h"
 
@@ -321,4 +323,35 @@ TEST_CASE("A one-shot run keeps Touchstone data when the file is gone afterwards
     CHECK(atten.sparamMode());
     REQUIRE(atten.sparamLoaded());
     CHECK(std::abs(atten.sparamData().interpolate(1.5e9, kS21Index)) == Catch::Approx(0.5));
+}
+
+TEST_CASE("A step attenuator sweep uses each captured state response",
+          "[test_flow][boundary][touchstone][digital_step_attenuator]") {
+    const auto three = writeFlatS2p("flow_dsa_three.s2p", 0.7);
+    const auto six = writeFlatS2p("flow_dsa_six.s2p", 0.4);
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components{graph, view};
+    auto &gen = components.add<SignalGeneratorEngine>(1, graph);
+    auto &dsa = components.add<DigitalStepAttenuatorEngine>(2, graph);
+    gen.addTone(1e9, -10.0, 0.0);
+    dsa.deserialize({{"code", 6},
+                     {"sparam_states",
+                      nlohmann::json::array({{{"code", 6}, {"sparam_filepath", three.string()}},
+                                             {{"code", 12}, {"sparam_filepath", six.string()}}})}});
+    graph.addLink(gen.outputPinId(), dsa.inputPinId());
+    FlowSpec spec;
+    spec.conditions = {Condition{2, "code", {6.0, 12.0}}};
+    spec.measure = {Measurement{2, 0, "peak_power_dBm"}};
+    FlowRunSession session(spec, components.all(), graph);
+    writeFlatS2p(six.filename().string(), 0.9);
+    REQUIRE(session.advance(2, std::chrono::seconds(1)));
+    REQUIRE(session.outcome().status == BoundaryStatus::Completed);
+    const auto &rows = session.outcome().result.rows;
+    REQUIRE(rows.size() == 2);
+    REQUIRE(rows[0].metrics[0].valid);
+    REQUIRE(rows[1].metrics[0].valid);
+    CHECK(rows[0].metrics[0].value == Catch::Approx(-10.0 + 20 * std::log10(0.7)).margin(1e-8));
+    CHECK(rows[1].metrics[0].value == Catch::Approx(-10.0 + 20 * std::log10(0.4)).margin(1e-8));
+    CHECK(dsa.code() == 6);
 }

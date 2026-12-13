@@ -38,66 +38,64 @@ void AttenuatorEngine::setSParamFilepath(const std::string &path) {
     m_dirty = true;
 }
 
+void AttenuatorEngine::applySParamS21(const SParameterData &data, const Spectrum *in_ptr) {
+    auto &out = m_node.outputs[0];
+
+    if (in_ptr && !in_ptr->frequencies.empty())
+        out.frequencies = in_ptr->frequencies;
+    else if (out.frequencies.size() < 2)
+        buildDefaultFrequencyGrid(out.frequencies);
+
+    const size_t N = out.frequencies.size();
+    const int idx = 1 * data.numPorts() + 0; // S21 index
+
+    out.tones = in_ptr ? in_ptr->tones : std::vector<Spectrum::Tone>{};
+    out.is_complex_baseband = in_ptr ? in_ptr->is_complex_baseband : false;
+    for (auto &t : out.tones)
+        data.applyToTone(t, idx);
+    data.markOutOfBand(in_ptr, out);
+    data.applyToBinPhase(in_ptr, out, idx);
+
+    if (N < 2) {
+        out.noise_W.assign(N, 0.0);
+        out.noise_added_W.assign(N, 0.0);
+        out.noise_total_W.assign(N, 0.0);
+        out.bumpGeneration();
+        return;
+    }
+
+    // Passive noise model: noise_total = noise_in * |S21|^2 + k*T*(1 - |S21|^2)
+    const double k = 1.3806e-23;
+    const double T = 290.0;
+
+    out.noise_W.assign(N, 0.0);
+    out.noise_added_W.assign(N, 0.0);
+    out.noise_total_W.resize(N);
+
+    for (size_t i = 0; i < N; ++i) {
+        auto S = data.interpolate(out.frequencies[i], idx);
+        double mag_sq = std::norm(S); // |S21|^2
+        double noise_in =
+            (in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0);
+
+        out.noise_W[i] = noise_in * mag_sq;
+        out.noise_added_W[i] = k * T * (1.0 - mag_sq);
+        out.noise_total_W[i] = out.noise_W[i] + out.noise_added_W[i];
+    }
+
+    out.fs_Hz = in_ptr ? in_ptr->fs_Hz : 0.0;
+    out.bumpGeneration();
+}
+
 void AttenuatorEngine::update(double dt) {
     (void)dt;
     const Spectrum *in_ptr = m_node.inputs.empty() ? nullptr : m_node.inputs[0];
 
     // --- S-parameter mode ---
     if (m_sparam_mode && m_sparam_data.loaded()) {
-        if (!m_dirty && in_ptr == m_cached_input_ptr &&
-            (!in_ptr || in_ptr->generation == m_cached_input_generation))
+        if (!beginUpdate(in_ptr))
             return;
-        m_dirty = false;
-        m_cached_input_ptr = in_ptr;
-        if (in_ptr)
-            m_cached_input_generation = in_ptr->generation;
-
-        auto &out = m_node.outputs[0];
-
-        if (in_ptr && !in_ptr->frequencies.empty())
-            out.frequencies = in_ptr->frequencies;
-        else if (out.frequencies.size() < 2)
-            buildDefaultFrequencyGrid(out.frequencies);
-
-        const size_t N = out.frequencies.size();
-        int idx = 1 * m_sparam_data.numPorts() + 0; // S21 index
-
-        out.tones = in_ptr ? in_ptr->tones : std::vector<Spectrum::Tone>{};
-        out.is_complex_baseband = in_ptr ? in_ptr->is_complex_baseband : false;
-        for (auto &t : out.tones)
-            m_sparam_data.applyToTone(t, idx);
-        m_sparam_data.markOutOfBand(in_ptr, out);
-        m_sparam_data.applyToBinPhase(in_ptr, out, idx);
-
-        if (N < 2) {
-            out.noise_W.assign(N, 0.0);
-            out.noise_added_W.assign(N, 0.0);
-            out.noise_total_W.assign(N, 0.0);
-            out.bumpGeneration();
-            return;
-        }
-
-        // Passive noise model: noise_total = noise_in * |S21|^2 + k*T*(1 - |S21|^2)
-        const double k = 1.3806e-23;
-        const double T = 290.0;
-
-        out.noise_W.assign(N, 0.0);
-        out.noise_added_W.assign(N, 0.0);
-        out.noise_total_W.resize(N);
-
-        for (size_t i = 0; i < N; ++i) {
-            auto S = m_sparam_data.interpolate(out.frequencies[i], idx);
-            double mag_sq = std::norm(S); // |S21|^2
-            double noise_in =
-                (in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0);
-
-            out.noise_W[i] = noise_in * mag_sq;
-            out.noise_added_W[i] = k * T * (1.0 - mag_sq);
-            out.noise_total_W[i] = out.noise_W[i] + out.noise_added_W[i];
-        }
-
-        out.fs_Hz = in_ptr ? in_ptr->fs_Hz : 0.0;
-        out.bumpGeneration();
+        applySParamS21(m_sparam_data, in_ptr);
         return;
     }
 

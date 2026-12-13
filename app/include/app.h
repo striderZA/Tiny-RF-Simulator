@@ -370,6 +370,9 @@ class RfSimulatorApp {
     }
     ComponentFormModel &testComponentFormModel() { return *m_component_form_model; }
     bool testSaveComponentForm() { return saveComponentForm(); }
+    // Test seam: the next saveComponentForm() fails at the component-file commit, after every
+    // S-parameter copy is installed, so the rollback path runs. Consumed by that save.
+    void testFailComponentSaveCommitOnNextSave() { m_test_fail_component_save_commit = true; }
 
     void openFileDialog();
     void finishPendingActionAfterSave();
@@ -463,6 +466,7 @@ class RfSimulatorApp {
     int m_graph_delete_target = -1;
 
     bool m_test_throw_on_next_duplicate = false;
+    bool m_test_fail_component_save_commit = false;
 
     // Widget parameter edits arrive as many small model writes while a control is dragged. The
     // first label is kept until the edit is flushed, so one gesture is one undo record.
@@ -581,6 +585,8 @@ class RfSimulatorApp {
     std::string m_component_form_destination_root;
     std::unique_ptr<ComponentFormModel> m_component_form_model;
     std::unique_ptr<ComponentFormWidget> m_component_form_widget;
+    // Bumped each time a form opens, so a file dialog completion from an earlier form is dropped.
+    std::uint64_t m_component_form_generation = 0;
     std::string m_component_form_error;
     // Async native file dialogs: the GUI thread never blocks on a dialog, and
     // the agent host reports the open dialog through appModalOpen() so the

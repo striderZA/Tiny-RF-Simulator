@@ -20,6 +20,8 @@
 #include "circuit_runtime.h"
 #include "component_form_model.h"
 #include "component_library.h"
+#include "component_params.h"
+#include "digital_step_attenuator_engine.h"
 #include "graph_editor_actions.h"
 #include "imgui.h"
 #include "imnodes.h"
@@ -161,6 +163,146 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
     }
     std::filesystem::remove_all(base);
     std::filesystem::remove(decoy);
+}
+
+// sparam_states: every state file is a data-file path under the same containment rules as the
+// scalar sparam_filepath. A refused state path must drop its component, never load it as ideal.
+TEST_CASE("pathParameterSlots lists scalar paths and sparam_states file paths",
+          "[containment][project][states]") {
+    nlohmann::json params = {{"sparam_filepath", "a.s2p"},
+                             {"sparam_states",
+                              {{{"code", 0}, {"sparam_filepath", "s0.s2p"}},
+                               {{"code", 1}, {"sparam_filepath", "s1.s2p"}},
+                               {{"code", 2}}}}};
+
+    const auto slots = pathParameterSlots(params);
+    REQUIRE(slots.size() == 3);
+    CHECK(*slots[0].value == "a.s2p");
+    CHECK_FALSE(slots[0].state_entry);
+    CHECK(*slots[1].value == "s0.s2p");
+    CHECK(slots[1].state_entry);
+    CHECK(*slots[2].value == "s1.s2p");
+    CHECK(slots[2].state_entry);
+}
+
+TEST_CASE("relativizeSparamParams makes in-project sparam_states paths project-relative",
+          "[containment][project][states]") {
+    const auto project =
+        std::filesystem::weakly_canonical(scratchDir("containment_states_relative"));
+    const auto outside = project.parent_path() / "containment_states_relative_outside.s2p";
+    nlohmann::json params = {
+        {"sparam_states",
+         {{{"code", 0}, {"sparam_filepath", (project / "rf_data/s0.s2p").string()}},
+          {{"code", 1}, {"sparam_filepath", outside.string()}}}}};
+
+    relativizeSparamParams(params, project);
+
+    CHECK(params["sparam_states"][0]["sparam_filepath"] == "rf_data/s0.s2p");
+    CHECK(std::filesystem::path(params["sparam_states"][1]["sparam_filepath"].get<std::string>())
+              .is_absolute());
+    std::filesystem::remove_all(project);
+}
+
+TEST_CASE_METHOD(
+    ImGuiFixture_test_path_containment,
+    "Project load keeps a component whose sparam_states file is refused as an invalid state",
+    "[containment][project][states]") {
+    auto base = scratchDir("containment_states_project_test");
+    const auto project_path = base / "proj.rfsim";
+    const auto decoy = base.parent_path() / "containment_states_decoy.s2p";
+    writeS2p(decoy); // valid file OUTSIDE the project dir
+    writeS2p(base / "data/good.s2p");
+
+    auto dsaWithState = [](const std::string &filepath) {
+        nlohmann::json cj;
+        cj["type"] = "DigitalStepAttenuator";
+        cj["params"]["sparam_states"] =
+            nlohmann::json::array({{{"code", 0}, {"sparam_filepath", filepath}}});
+        return cj;
+    };
+    nlohmann::json comps = nlohmann::json::array();
+    comps.push_back(dsaWithState(decoy.string()));
+    comps.push_back(dsaWithState("../../escape.s2p"));
+    comps.push_back(dsaWithState(""));
+    comps.push_back(dsaWithState("data/good.s2p"));
+    writeProject(project_path, comps);
+
+    {
+        RfSimulatorApp app;
+        app.loadProject(project_path.string());
+        // Refused states are logged and kept as invalid entries: no component is dropped,
+        // no outside path reaches the engine, and no state falls back to another file.
+        REQUIRE(app.componentCount() == 4);
+        auto dsas = app.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 4);
+        for (std::size_t i = 0; i < 3; ++i) {
+            const auto files = dsas[i]->sparamStateFiles();
+            REQUIRE(files.size() == 1);
+            CHECK(files[0].second.empty());
+            CHECK(dsas[i]->sparamDataPtr() == nullptr);
+        }
+        CHECK(dsas[3]->sparamDataPtr() != nullptr);
+    }
+    std::filesystem::remove_all(base);
+    std::filesystem::remove(decoy);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Project save copies sparam_states files into rf_data and reopens each code",
+                 "[containment][project][states][roundtrip]") {
+    const auto tag = test_temp_paths::processTag();
+    auto base = scratchDir("containment_states_roundtrip_" + tag);
+    const auto ext3 = base.parent_path() / ("states_3db_" + tag + ".s2p");
+    const auto ext6 = base.parent_path() / ("states_6db_" + tag + ".s2p");
+    // Same two-port layout as kMinimalS2p, with S21 at -3 dB and -6 dB.
+    auto writeAttenuation = [](const std::filesystem::path &path, const char *s21_mag) {
+        std::ofstream ofs(path);
+        ofs << "# GHz S MA R 50\n1.0 0.0 0.0 " << s21_mag << " 0.0 0.0 0.0 0.0 0.0\n";
+    };
+    writeAttenuation(ext3, "0.7079");
+    writeAttenuation(ext6, "0.5012");
+    const auto project_path = base / "project.rfsim";
+
+    RfSimulatorApp app;
+    app.newProject();
+    auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+        app.testCreateComponent("digital_step_attenuator", 9907));
+    REQUIRE(dsa != nullptr);
+    dsa->setSParamStates({{0, ext3.string()}, {1, ext6.string()}});
+    REQUIRE(dsa->sparamDataPtr() != nullptr);
+    REQUIRE(app.saveProject(project_path.string()));
+
+    const auto saved = project_file_test_support::readSavedDocument(project_path);
+    const auto &states = saved["components"][0]["params"]["sparam_states"];
+    REQUIRE(states.size() == 2);
+    CHECK(states[0]["code"] == 0);
+    CHECK(states[1]["code"] == 1);
+    const auto rel0 = states[0]["sparam_filepath"].get<std::string>();
+    const auto rel1 = states[1]["sparam_filepath"].get<std::string>();
+    CHECK(rel0.rfind("rf_data/", 0) == 0);
+    CHECK(rel1.rfind("rf_data/", 0) == 0);
+    CHECK(rel0 != rel1);
+    CHECK(readFile(base / rel0) == readFile(ext3));
+    CHECK(readFile(base / rel1) == readFile(ext6));
+
+    {
+        RfSimulatorApp reopened;
+        reopened.loadProject(project_path.string());
+        auto dsas = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        const auto files = dsas[0]->sparamStateFiles();
+        REQUIRE(files.size() == 2);
+        CHECK(files[0].first == 0);
+        CHECK(files[0].second == std::filesystem::weakly_canonical(base / rel0).string());
+        CHECK(files[1].first == 1);
+        CHECK(files[1].second == std::filesystem::weakly_canonical(base / rel1).string());
+        CHECK(dsas[0]->sparamFilepath() == files[0].second);
+        dsas[0]->setCode(1);
+        CHECK(dsas[0]->sparamFilepath() == files[1].second);
+    }
+    std::filesystem::remove_all(base);
+    std::filesystem::remove(ext3);
+    std::filesystem::remove(ext6);
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
@@ -1273,3 +1415,83 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
     std::filesystem::remove(external);
 }
 #endif
+
+// A failure at the component-file commit, after every S-parameter copy is installed, must
+// remove the new installs and put back the files an edit had replaced.
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Component save rolls back installed S-parameter files when the commit fails",
+                 "[containment][rollback]") {
+    namespace fs = std::filesystem;
+    const auto base =
+        fs::temp_directory_path() / ("containment_rollback_" + test_temp_paths::processTag());
+    fs::remove_all(base);
+    const fs::path root = base / "library";
+    const fs::path dir = root / "digital_step_attenuator" / "Acme";
+    const auto pick = [&](const std::string &name, const std::string &text) {
+        fs::create_directories(base / "picks");
+        const auto path = base / "picks" / name;
+        std::ofstream(path, std::ios::binary) << text;
+        return path.string();
+    };
+    const std::string original_text = kMinimalS2p;
+    const std::string replacement_text =
+        "# GHz S MA R 50\n2.0 0.4 10.0 1.5 80.0 0.2 170.0 0.2 -30.0\n";
+
+    // New component: both installs are fresh, so a failed commit must remove them.
+    {
+        RfSimulatorApp app;
+        app.testOpenNewComponentForm("digital_step_attenuator", root.string());
+        auto &model = app.testComponentFormModel();
+        model.setPartNumber("RB2");
+        model.setManufacturer("Acme");
+        model.addSparamState();
+        model.addSparamState();
+        model.setSparamStateSource(0, pick("n0.s2p", original_text));
+        model.setSparamStateSource(1, pick("n1.s2p", original_text));
+        app.testFailComponentSaveCommitOnNextSave();
+        CHECK_FALSE(app.testSaveComponentForm());
+    }
+    CHECK_FALSE(fs::exists(dir / "RB2.json"));
+    CHECK_FALSE(fs::exists(dir / "RB2_0.s2p"));
+    CHECK_FALSE(fs::exists(dir / "RB2_1.s2p"));
+
+    // Committed component RB1 with states 0 and 1.
+    {
+        RfSimulatorApp app;
+        app.testOpenNewComponentForm("digital_step_attenuator", root.string());
+        auto &model = app.testComponentFormModel();
+        model.setPartNumber("RB1");
+        model.setManufacturer("Acme");
+        model.addSparamState();
+        model.addSparamState();
+        model.setSparamStateSource(0, pick("o0.s2p", original_text));
+        model.setSparamStateSource(1, pick("o1.s2p", original_text));
+        REQUIRE(app.testSaveComponentForm());
+    }
+    const fs::path json_path = dir / "RB1.json";
+    const std::string json_before = readFile(json_path);
+
+    // Edit: states 0 and 1 replace existing files (backed up), state 2 is a fresh install.
+    ComponentLibrary lib;
+    lib.loadFile(json_path.string());
+    REQUIRE(lib.all().size() == 1);
+    {
+        RfSimulatorApp app;
+        app.testOpenEditComponentForm(*lib.all().front());
+        auto &model = app.testComponentFormModel();
+        model.setSparamStateSource(0, pick("r0.s2p", replacement_text));
+        model.setSparamStateSource(1, pick("r1.s2p", replacement_text));
+        model.addSparamState();
+        model.setSparamStateSource(2, pick("r2.s2p", replacement_text));
+        app.testFailComponentSaveCommitOnNextSave();
+        CHECK_FALSE(app.testSaveComponentForm());
+    }
+    CHECK(readFile(dir / "RB1_0.s2p") == original_text);
+    CHECK(readFile(dir / "RB1_1.s2p") == original_text);
+    CHECK_FALSE(fs::exists(dir / "RB1_2.s2p"));
+    CHECK(readFile(json_path) == json_before);
+    for (const auto &entry : fs::directory_iterator(dir))
+        CHECK(entry.path().filename().string().find(".sparam-") == std::string::npos);
+
+    fs::remove_all(base);
+}

@@ -768,3 +768,87 @@ TEST_CASE("The built-in ZX76-31R5A-PN+ part loads and instantiates with datashee
     CHECK(dsa->code() == 0);
     CHECK(dsa->maxCode() == 63);
 }
+
+TEST_CASE("Digital step attenuator form rows take the lowest free code and stage picks",
+          "[library][digital_step_attenuator][form]") {
+    const auto *descriptor = ComponentTypeRegistry::instance().find("digital_step_attenuator");
+    REQUIRE(descriptor != nullptr);
+    ComponentFormModel model(*descriptor);
+    model.setPartNumber("ZX76");
+
+    model.addSparamState();
+    model.addSparamState();
+    REQUIRE(model.sparamStates().size() == 2);
+    CHECK(model.sparamStates()[0].code == 0);
+    CHECK(model.sparamStates()[1].code == 1);
+
+    model.setSparamStateCode(1, 5);
+    model.setSparamStateSource(0, "/picked/a.s2p");
+    model.setSparamStateSource(1, "/picked/b.s2p");
+    model.removeSparamState(0);
+    REQUIRE(model.sparamStates().size() == 1);
+    CHECK(model.sparamStates()[0].code == 5);
+
+    // Only the picked row is staged, under its code-derived library name.
+    const auto staged = model.stagedSparamFiles();
+    REQUIRE(staged.size() == 1);
+    CHECK(staged[0].source_path == "/picked/b.s2p");
+    CHECK(staged[0].file_name == "ZX76_5.s2p");
+
+    const auto def = model.buildDefinition();
+    REQUIRE(def.parameters.contains("sparam_states"));
+    REQUIRE(def.parameters["sparam_states"].size() == 1);
+    CHECK(def.parameters["sparam_states"][0]["code"] == 5);
+    CHECK(def.parameters["sparam_states"][0]["sparam_filepath"] == "ZX76_5.s2p");
+}
+
+TEST_CASE("Digital step attenuator form without state rows keeps the legacy ideal definition",
+          "[library][digital_step_attenuator][form]") {
+    const auto *descriptor = ComponentTypeRegistry::instance().find("digital_step_attenuator");
+    REQUIRE(descriptor != nullptr);
+    ComponentFormModel model(*descriptor);
+    model.setPartNumber("ZX76");
+    CHECK_FALSE(model.buildDefinition().parameters.contains("sparam_states"));
+}
+
+TEST_CASE("Digital step attenuator state rows report missing files and duplicate codes",
+          "[library][digital_step_attenuator][form]") {
+    const auto *descriptor = ComponentTypeRegistry::instance().find("digital_step_attenuator");
+    REQUIRE(descriptor != nullptr);
+    ComponentLibrary lib;
+
+    // A row with no picked or stored file is refused under the sparam_states field.
+    ComponentFormModel model(*descriptor);
+    model.setPartNumber("ZX76");
+    model.setParameter("bit_depth", 6);
+    model.setParameter("step_dB", 0.5);
+    model.setParameter("ref_loss_dB", 1.4);
+    model.addSparamState();
+    auto issues = model.validate(lib);
+    REQUIRE_FALSE(issues.empty());
+    CHECK(issues.front().field == "sparam_states");
+
+    // Two rows on one code are refused.
+    model.setSparamStateSource(0, "/picked/a.s2p");
+    model.addSparamState();
+    model.setSparamStateCode(1, 0);
+    model.setSparamStateSource(1, "/picked/b.s2p");
+    issues = model.validate(lib);
+    REQUIRE_FALSE(issues.empty());
+    CHECK(issues.front().field == "sparam_states");
+
+    // The library validator enforces the same shape for a hand-written definition.
+    nlohmann::json base = {{"bit_depth", 6}, {"step_dB", 0.5}, {"ref_loss_dB", 1.4}};
+    nlohmann::json out_of_range = base;
+    out_of_range["sparam_states"] = {{{"code", 70000}, {"sparam_filepath", "a.s2p"}}};
+    issues = lib.validate("digital_step_attenuator", out_of_range);
+    REQUIRE_FALSE(issues.empty());
+    CHECK(issues.front().field == "sparam_states");
+
+    // Per-state files are refused for a type that does not declare support for them.
+    nlohmann::json attenuator = {{"attenuation_dB", 6.0}};
+    attenuator["sparam_states"] = {{{"code", 0}, {"sparam_filepath", "a.s2p"}}};
+    issues = lib.validate("attenuator", attenuator);
+    REQUIRE_FALSE(issues.empty());
+    CHECK(issues.front().field == "sparam_states");
+}

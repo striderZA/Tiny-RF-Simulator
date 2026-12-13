@@ -1247,6 +1247,28 @@ void InspectorPanel::drawDigitalStepAttenuatorProperties(DigitalStepAttenuatorEn
 
     ImGui::Text("Atten: %.2f dB (code %d/%d)", engine.totalAttenuation_dB(), engine.code(),
                 engine.maxCode());
+
+    // Per-state S-parameter status for the programmed code. Unmapped and Failed fail closed.
+    ImGui::Separator();
+    ImGui::TextUnformatted("Per-state S-parameters");
+    switch (engine.sparamStateStatus()) {
+    case SparamStateStatus::Ideal:
+        ImGui::TextDisabled("Ideal: no per-state files");
+        break;
+    case SparamStateStatus::Active:
+        ImGui::Text("Active: code %d", engine.code());
+        break;
+    case SparamStateStatus::Unmapped:
+        ImGui::Text("Unmapped (no response) for code %d", engine.code());
+        break;
+    case SparamStateStatus::Failed:
+        ImGui::Text("Failed: file for code %d did not load (no response)", engine.code());
+        break;
+    }
+    for (const auto &[code, path] : engine.sparamStateFiles())
+        ImGui::TextDisabled("code %d: %s", code, path.c_str());
+    for (const auto &error : engine.sparamStateErrors())
+        ImGui::TextWrapped("%s", error.c_str());
 }
 
 void InspectorPanel::drawCombinerProperties(CombinerEngine &engine, int index) {

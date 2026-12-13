@@ -2,16 +2,19 @@
 #include "amplifier_engine.h"
 #include "component_params.h"
 #include "component_type_registry.h"
+#include "digital_step_attenuator_engine.h"
 #include "logging_core.h"
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <system_error>
 
@@ -236,6 +239,47 @@ std::optional<fs::path> componentDataFilePath(const ComponentDefinition &definit
     return std::nullopt;
 }
 
+namespace {
+
+// Shape check for "sparam_states": a list of {code, sparam_filepath} with unique codes in 0..65535.
+void appendSparamStateIssues(const nlohmann::json &parameters,
+                             const ComponentTypeDescriptor &descriptor,
+                             std::vector<ValidationIssue> &issues) {
+    if (!parameters.contains("sparam_states"))
+        return;
+    if (!descriptor.supports_sparam_states) {
+        issues.push_back({"sparam_states",
+                          "Per-state S-parameter files are not supported for this component type"});
+        return;
+    }
+    const auto &states = parameters["sparam_states"];
+    if (!states.is_array()) {
+        issues.push_back({"sparam_states", "'Per-state S-parameter files' must be a list"});
+        return;
+    }
+    std::set<std::int64_t> codes;
+    for (const auto &state : states) {
+        if (!state.is_object() || !state.contains("code") || !state["code"].is_number_integer() ||
+            !state.contains("sparam_filepath") || !state["sparam_filepath"].is_string() ||
+            state["sparam_filepath"].get<std::string>().empty()) {
+            issues.push_back(
+                {"sparam_states", "Each state needs an integer code and an S-parameter file"});
+            return;
+        }
+        const auto code = state["code"].get<std::int64_t>();
+        if (code < 0 || code > 65535) {
+            issues.push_back({"sparam_states", "State code must be from 0 to 65535"});
+            return;
+        }
+        if (!codes.insert(code).second) {
+            issues.push_back({"sparam_states", "Duplicate state code " + std::to_string(code)});
+            return;
+        }
+    }
+}
+
+} // namespace
+
 std::string sanitizePathSegment(const std::string &s, const std::string &fallback) {
     std::string out;
     out.reserve(s.size());
@@ -314,6 +358,7 @@ std::vector<ValidationIssue> ComponentLibrary::validate(const std::string &type,
         }
         }
     }
+    appendSparamStateIssues(parameters, *descriptor, issues);
     if (type == "filter")
         appendFilterCutoffIssues(parameters, issues);
     return issues;
@@ -362,6 +407,26 @@ void ComponentLibrary::upsert(const ComponentDefinition &def) {
     insertShadowAware(ComponentDefinition(def));
 }
 
+// Every data file `definition` references (data_files entries, then every path parameter and
+// per-state path in its parameters), resolved against its JSON's folder as removeEntry resolves
+// them. Unresolvable references name no file on disk and are skipped.
+static std::set<fs::path> referencedDataFiles(const ComponentDefinition &definition) {
+    std::set<fs::path> files;
+    if (definition.source_path.empty())
+        return files;
+    const fs::path json_dir = fs::path(definition.source_path).parent_path();
+    for (const DataFileRef &ref : definition.data_files) {
+        if (auto resolved = resolveDataFilePath(json_dir, ref.path))
+            files.insert(*resolved);
+    }
+    nlohmann::json params = definition.parameters;
+    for (PathParameterSlot slot : pathParameterSlots(params)) {
+        if (auto resolved = resolveDataFilePath(json_dir, slot.value->get<std::string>()))
+            files.insert(*resolved);
+    }
+    return files;
+}
+
 ComponentLibraryDeleteResult
 ComponentLibrary::removeEntry(const ComponentDefinition &def,
                               const std::vector<fs::path> &writable_roots) {
@@ -407,6 +472,29 @@ ComponentLibrary::removeEntry(const ComponentDefinition &def,
                           "directory");
         targets.push_back(*resolved);
     }
+    nlohmann::json state_params = def.parameters;
+    for (PathParameterSlot slot : pathParameterSlots(state_params)) {
+        if (!slot.state_entry)
+            continue;
+        const std::string name = slot.value->get<std::string>();
+        const auto resolved = resolveDataFilePath(json_dir, name);
+        if (!resolved)
+            return refuse("state file '" + name + "' does not resolve inside the part's directory");
+        targets.push_back(*resolved);
+    }
+    // A file another indexed part references, as data_files, a scalar path parameter or a state
+    // path, stays on disk: deleting it would break that part.
+    std::set<fs::path> shared;
+    for (const auto &other : m_definitions) {
+        if (other.source_path == json_path.string())
+            continue;
+        const auto refs = referencedDataFiles(other);
+        shared.insert(refs.begin(), refs.end());
+    }
+    targets.erase(
+        std::remove_if(targets.begin(), targets.end(),
+                       [&shared](const fs::path &target) { return shared.count(target) > 0; }),
+        targets.end());
     targets.push_back(json_path);
 
     for (const auto &target : targets) {
@@ -475,7 +563,7 @@ ComponentLibraryCreateResult ComponentLibrary::createUserEntry(ComponentDefiniti
             bool path_parameter = false;
             for (const char *path_key : kPathParameterKeys)
                 path_parameter = path_parameter || key == path_key;
-            if (path_parameter) {
+            if (path_parameter || key == "sparam_states") {
                 issues.push_back({key, "File-path parameters are not supported"});
                 continue;
             }
@@ -881,7 +969,38 @@ std::vector<std::string> ComponentLibrary::applyDefinition(const ComponentDefini
             }
         }
     }
+    if (params.is_object() && params.contains("sparam_states") &&
+        params["sparam_states"].is_array()) {
+        // A state whose file escapes the library folder keeps its entry with an empty path, so the
+        // engine reports it as a failed mapping and never falls back to ideal or another state.
+        nlohmann::json resolved_states = nlohmann::json::array();
+        for (const auto &state : params["sparam_states"]) {
+            if (!state.is_object() || !state.contains("sparam_filepath") ||
+                !state["sparam_filepath"].is_string())
+                continue; // rejected by validate(), never instantiated
+            const std::string value = state["sparam_filepath"].get<std::string>();
+            const auto resolved =
+                def.source_path.empty() ? std::nullopt : resolveDataFilePath(json_dir, value);
+            nlohmann::json entry = state;
+            if (resolved) {
+                entry["sparam_filepath"] = resolved->string();
+            } else {
+                LOG_WARN("ComponentLibrary: rejecting state file '%s' for %s (must stay within the "
+                         "library directory)",
+                         value.c_str(), def.part_number.c_str());
+                entry["sparam_filepath"] = "";
+                not_applied.push_back("S-parameter file '" + value + "' for " + def.part_number +
+                                      " is outside the library folder.");
+            }
+            resolved_states.push_back(std::move(entry));
+        }
+        params["sparam_states"] = std::move(resolved_states);
+    }
     engine.deserialize(params);
+    if (const auto *dsa = dynamic_cast<const DigitalStepAttenuatorEngine *>(&engine)) {
+        for (const auto &error : dsa->sparamStateErrors())
+            not_applied.push_back(error);
+    }
 
     bool sparam_data_file_consumed = false;
     bool sparam_reported = false;

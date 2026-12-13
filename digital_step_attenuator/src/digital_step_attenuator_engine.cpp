@@ -1,6 +1,42 @@
 #include "digital_step_attenuator_engine.h"
+#include "common.h"
+#include "logging_core.h"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
+
+// Snapshot of every configured entry, including the parsed data of each Active one.
+// Restoring it reinstates all responses without reading any file again.
+struct DigitalStepAttenuatorEngine::FileState : FileBackedState {
+    std::vector<LoadedState> states;
+};
+
+namespace {} // namespace
+
+DigitalStepAttenuatorEngine::LoadedState
+DigitalStepAttenuatorEngine::loadState(const DsaSParamState &entry) {
+    DigitalStepAttenuatorEngine::LoadedState out;
+    out.entry = entry;
+    if (entry.code < 0) {
+        out.error = "malformed sparam_states entry";
+        return out;
+    }
+    if (entry.sparam_filepath.empty()) {
+        out.error = "no S-parameter file path";
+        return out;
+    }
+    auto data = std::make_shared<SParameterData>();
+    if (!data->load(entry.sparam_filepath)) {
+        out.error = "cannot load S-parameter file";
+        return out;
+    }
+    if (data->numPorts() != 2) {
+        out.error = "expected a 2-port file, got " + std::to_string(data->numPorts()) + " ports";
+        return out;
+    }
+    out.data = std::move(data);
+    return out;
+}
 
 DigitalStepAttenuatorEngine::DigitalStepAttenuatorEngine(int id, NodeGraphEngine &graph)
     : AttenuatorEngine(id, graph, "Digital Step Attenuator") {
@@ -39,11 +75,137 @@ void DigitalStepAttenuatorEngine::setCode(int code) {
     applyAttenuation();
 }
 
+void DigitalStepAttenuatorEngine::setSParamStates(const std::vector<DsaSParamState> &states) {
+    m_states.clear();
+    m_states.reserve(states.size());
+    for (const auto &entry : states)
+        m_states.push_back(loadState(entry));
+    // An ambiguous code must not pick either file.
+    for (size_t i = 0; i < m_states.size(); ++i) {
+        for (size_t j = i + 1; j < m_states.size(); ++j) {
+            if (m_states[i].entry.code != m_states[j].entry.code)
+                continue;
+            const std::string msg = "duplicate code " + std::to_string(m_states[i].entry.code);
+            m_states[i].error = msg;
+            m_states[j].error = msg;
+            m_states[i].data.reset();
+            m_states[j].data.reset();
+        }
+    }
+    for (const auto &s : m_states) {
+        if (!s.error.empty())
+            LOG_WARN("Digital step attenuator code %d: %s: %s", s.entry.code, s.error.c_str(),
+                     s.entry.sparam_filepath.c_str());
+    }
+    m_dirty = true;
+}
+
+const DigitalStepAttenuatorEngine::LoadedState *
+DigitalStepAttenuatorEngine::findState(int code) const {
+    for (const auto &s : m_states) {
+        if (s.entry.code == code)
+            return &s;
+    }
+    return nullptr;
+}
+
+std::vector<std::pair<int, std::string>> DigitalStepAttenuatorEngine::sparamStateFiles() const {
+    std::vector<std::pair<int, std::string>> files;
+    files.reserve(m_states.size());
+    for (const auto &s : m_states)
+        files.emplace_back(s.entry.code, s.entry.sparam_filepath);
+    return files;
+}
+
+SparamStateStatus DigitalStepAttenuatorEngine::sparamStateStatus() const {
+    if (m_states.empty())
+        return SparamStateStatus::Ideal;
+    const LoadedState *s = findState(m_code);
+    if (!s)
+        return SparamStateStatus::Unmapped;
+    return s->data && s->error.empty() ? SparamStateStatus::Active : SparamStateStatus::Failed;
+}
+
+std::vector<std::string> DigitalStepAttenuatorEngine::sparamStateErrors() const {
+    std::vector<std::string> errors;
+    for (const auto &s : m_states) {
+        if (!s.error.empty())
+            errors.push_back("code " + std::to_string(s.entry.code) + " (" +
+                             s.entry.sparam_filepath + "): " + s.error);
+    }
+    return errors;
+}
+
+const std::string &DigitalStepAttenuatorEngine::sparamFilepath() const {
+    static const std::string empty;
+    const LoadedState *s = findState(m_code);
+    return (s && s->data && s->error.empty()) ? s->entry.sparam_filepath : empty;
+}
+
+const SParameterData *DigitalStepAttenuatorEngine::sparamDataPtr() const {
+    const LoadedState *s = findState(m_code);
+    return (s && s->error.empty()) ? s->data.get() : nullptr;
+}
+
+void DigitalStepAttenuatorEngine::update(double dt) {
+    if (m_states.empty()) {
+        AttenuatorEngine::update(dt);
+        return;
+    }
+    const Spectrum *in_ptr = m_node.inputs.empty() ? nullptr : m_node.inputs[0];
+    if (!beginUpdate(in_ptr))
+        return;
+
+    const LoadedState *state = findState(m_code);
+    if (state && state->data && state->error.empty()) {
+        // The file alone sets the response: the nominal attenuation and reference loss are not
+        // applied on top of it.
+        applySParamS21(*state->data, in_ptr);
+        return;
+    }
+
+    // Fail closed: no response for this code, so nothing passes and no substitute is used.
+    auto &out = m_node.outputs[0];
+    if (in_ptr && !in_ptr->frequencies.empty())
+        out.frequencies = in_ptr->frequencies;
+    else if (out.frequencies.size() < 2)
+        buildDefaultFrequencyGrid(out.frequencies);
+    const size_t N = out.frequencies.size();
+    out.fs_Hz = in_ptr ? in_ptr->fs_Hz : 0.0;
+    out.is_complex_baseband = in_ptr ? in_ptr->is_complex_baseband : false;
+    out.tones.clear();
+    out.out_of_band.clear();
+    out.phase_deg.assign(N, 0.0);
+    out.noise_W.assign(N, 0.0);
+    out.noise_added_W.assign(N, 0.0);
+    out.noise_total_W.assign(N, 0.0);
+    out.bumpGeneration();
+}
+
+std::shared_ptr<const FileBackedState> DigitalStepAttenuatorEngine::captureFileBackedState() const {
+    auto snapshot = std::make_shared<FileState>();
+    snapshot->states = m_states;
+    return snapshot;
+}
+
+void DigitalStepAttenuatorEngine::restoreFileBackedState(const FileBackedState &state) {
+    m_states = static_cast<const FileState &>(state).states;
+    m_dirty = true;
+}
+
 nlohmann::json DigitalStepAttenuatorEngine::serialize() const {
-    return {{"bit_depth", m_bit_depth},
-            {"step_dB", m_step_dB},
-            {"ref_loss_dB", m_ref_loss_dB},
-            {"code", m_code}};
+    nlohmann::json j = {{"bit_depth", m_bit_depth},
+                        {"step_dB", m_step_dB},
+                        {"ref_loss_dB", m_ref_loss_dB},
+                        {"code", m_code}};
+    if (!m_states.empty()) {
+        auto states = nlohmann::json::array();
+        for (const auto &s : m_states)
+            states.push_back(
+                {{"code", s.entry.code}, {"sparam_filepath", s.entry.sparam_filepath}});
+        j["sparam_states"] = std::move(states);
+    }
+    return j;
 }
 
 void DigitalStepAttenuatorEngine::deserialize(const nlohmann::json &j) {
@@ -62,10 +224,51 @@ void DigitalStepAttenuatorEngine::deserialize(const nlohmann::json &j) {
         m_code = std::clamp(static_cast<int>(std::llround(j["code"].get<double>())), 0, maxCode());
     else
         m_code = std::clamp(m_code, 0, maxCode());
+
+    // An absent key keeps the current mapping, so a partial document changes only what it names.
+    // A present key replaces it. A non-array or malformed entry gets code -1: it never matches a
+    // programmed code, so the mapping stays present and unlisted codes fail closed.
+    if (j.contains("sparam_states")) {
+        std::vector<DsaSParamState> states;
+        const auto &list = j["sparam_states"];
+        if (!list.is_array()) {
+            LOG_WARN("Digital step attenuator: sparam_states is not an array; failing closed");
+            states.push_back({-1, ""});
+        } else {
+            for (const auto &e : list) {
+                DsaSParamState entry;
+                const bool code_ok = e.is_object() && e.contains("code") && e["code"].is_number();
+                if (code_ok) {
+                    entry.code = static_cast<int>(std::llround(e["code"].get<double>()));
+                } else {
+                    entry.code = -1;
+                    LOG_WARN(
+                        "Digital step attenuator: malformed sparam_states entry; failing closed");
+                }
+                if (e.is_object() && e.contains("sparam_filepath") &&
+                    e["sparam_filepath"].is_string())
+                    entry.sparam_filepath = e["sparam_filepath"].get<std::string>();
+                states.push_back(std::move(entry));
+            }
+        }
+        setSParamStates(states);
+    }
     applyAttenuation();
 }
 
 std::string DigitalStepAttenuatorEngine::hoverSummary() const {
-    return "Step Attn: " + std::to_string(totalAttenuation_dB()) + " dB (code " +
-           std::to_string(m_code) + "/" + std::to_string(maxCode()) + ")";
+    std::string summary = "Step Attn: " + std::to_string(totalAttenuation_dB()) + " dB (code " +
+                          std::to_string(m_code) + "/" + std::to_string(maxCode()) + ")";
+    switch (sparamStateStatus()) {
+    case SparamStateStatus::Ideal:
+    case SparamStateStatus::Active:
+        break;
+    case SparamStateStatus::Unmapped:
+        summary += " [no S-parameter state]";
+        break;
+    case SparamStateStatus::Failed:
+        summary += " [S-parameter state failed]";
+        break;
+    }
+    return summary;
 }

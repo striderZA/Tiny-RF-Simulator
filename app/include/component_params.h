@@ -13,6 +13,19 @@ class IComponentEngine;
 // agent and inspector writes never set them.
 inline constexpr const char *kPathParameterKeys[] = {"sparam_filepath", "sparam_path",
                                                      "amp_filepath", "ampf_filepath"};
+// Array of per-state S-parameter mappings; each entry's "sparam_filepath" is a data-file path.
+inline constexpr const char *kSparamStatesKey = "sparam_states";
+
+// One data-file path string inside serialized component params. |state_entry| marks a
+// sparam_states entry, which must never degrade to the ideal response when its path is refused.
+struct PathParameterSlot {
+    nlohmann::json *value;
+    bool state_entry;
+};
+
+// Every string-valued data-file path in |params|: the kPathParameterKeys scalars, then each
+// sparam_states[i].sparam_filepath. Non-object params yield none.
+std::vector<PathParameterSlot> pathParameterSlots(nlohmann::json &params);
 
 enum class ParamWriteStatus {
     Applied,

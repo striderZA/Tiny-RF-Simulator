@@ -239,7 +239,7 @@ add_standalone_test(test_flow_harness
             test_issue130_flow_indices.cpp
     LIBS simulator::test_flow simulator::editor_services common
          simulator::signal_generator_engine simulator::amplifier_engine
-         simulator::attenuator_engine simulator::adc_engine
+         simulator::attenuator_engine simulator::digital_step_attenuator_engine simulator::adc_engine
          simulator::spectrum_analyzer_engine simulator::pfb_channelizer_engine
          simulator::node_graph_engine
 )

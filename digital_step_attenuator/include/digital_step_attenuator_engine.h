@@ -1,6 +1,29 @@
 #pragma once
 
 #include "attenuator_engine.h"
+#include "s_parameter_data.h"
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+// One entry of the shared `sparam_states` contract: the measured 2-port
+// Touchstone response for a control code. The file holds the full measured
+// response, so neither the reference loss nor the nominal step attenuation is
+// applied on top of it. Paths are resolved by the caller; the engine loads them as given.
+struct DsaSParamState {
+    int code = 0;
+    std::string sparam_filepath;
+};
+
+// Response for the programmed code.
+//   Ideal    - no mapping configured: the legacy passive model.
+//   Active   - the code's file loaded as a 2-port response: its S21 drives the output.
+//   Unmapped - a mapping exists but has no entry for this code.
+//   Failed   - the code's entry has no path, failed to load, is not 2-port, or
+//              shares its code with another entry.
+// Unmapped and Failed fail closed: the output carries no tones and no noise.
+enum class SparamStateStatus { Ideal, Active, Unmapped, Failed };
 
 // Digital step attenuator, modeled on parts like the Mini-Circuits
 // ZX76-31R5A-PN+: an integer control code selects attenuation in fixed
@@ -10,6 +33,10 @@
 // The DSP is the attenuator's own passive model, inherited unchanged:
 // tones drop by atten_dB and each bin's noise is
 //   noise_total = G*noise_in + k*T*(1 - G),  G = 10^(-atten_dB/10).
+//
+// With a per-state mapping (setSParamStates), an Active code's measured S21
+// replaces the ideal model: tones and noise use |S21| exactly as the inherited
+// two-port S-parameter pipeline does.
 //
 // Defaults are the ZX76-31R5A-PN+ datasheet values: 6 bits, 0.5 dB step,
 // 1.4 dB typ insertion loss at zero code (DC-1 GHz; 2.0 dB max, 1.9 dB typ
@@ -22,6 +49,23 @@ class DigitalStepAttenuatorEngine : public AttenuatorEngine {
     std::string hoverSummary() const override;
     nlohmann::json serialize() const override;
     void deserialize(const nlohmann::json &j) override;
+    void update(double dt) override;
+    std::shared_ptr<const FileBackedState> captureFileBackedState() const override;
+    void restoreFileBackedState(const FileBackedState &state) override;
+
+    // Replaces the per-state mapping and loads every file now. An empty list
+    // restores the ideal model. Duplicate codes make both entries Failed.
+    void setSParamStates(const std::vector<DsaSParamState> &states);
+    // code -> resolved path, in configured order (paths kept even when a file failed).
+    std::vector<std::pair<int, std::string>> sparamStateFiles() const;
+    // Status for the programmed code.
+    SparamStateStatus sparamStateStatus() const;
+    // One sentence per configured entry that failed, naming its code and path.
+    std::vector<std::string> sparamStateErrors() const;
+
+    // The S21 file behind the programmed code, when that code is Active.
+    const std::string &sparamFilepath() const override;
+    const SParameterData *sparamDataPtr() const override;
 
     void setBitDepth(int bits);
     int bitDepth() const { return m_bit_depth; }
@@ -43,6 +87,18 @@ class DigitalStepAttenuatorEngine : public AttenuatorEngine {
     static constexpr double MAX_REF_LOSS_DB = 30.0;
 
   private:
+    // A configured entry after its file was read. `data` is set only when the
+    // file loaded as a 2-port response; `error` is empty only when `data` is set.
+    struct LoadedState {
+        DsaSParamState entry;
+        std::shared_ptr<const SParameterData> data;
+        std::string error;
+    };
+    struct FileState;
+
+    static LoadedState loadState(const DsaSParamState &entry);
+    const LoadedState *findState(int code) const;
+
     // Pushes totalAttenuation_dB() into the attenuator base, which clamps
     // it into [0, 200] dB and marks the engine dirty.
     void applyAttenuation();
@@ -51,4 +107,5 @@ class DigitalStepAttenuatorEngine : public AttenuatorEngine {
     double m_step_dB = 0.5;
     double m_ref_loss_dB = 1.4;
     int m_code = 0;
+    std::vector<LoadedState> m_states;
 };

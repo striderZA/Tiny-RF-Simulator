@@ -7,6 +7,20 @@
 #include <optional>
 #include <string>
 
+// One digital code's S-parameter file in the form. `file_name` is the entry as stored in the
+// library JSON; `source_path` is a picked file not yet copied beside the JSON.
+struct SparamStateRow {
+    int code = 0;
+    std::string file_name;
+    std::string source_path;
+};
+
+// A picked file to copy beside the library JSON under `file_name`.
+struct StagedSparamFile {
+    std::string source_path;
+    std::string file_name;
+};
+
 class ComponentFormModel {
   public:
     explicit ComponentFormModel(const ComponentTypeDescriptor &descriptor);
@@ -38,16 +52,33 @@ class ComponentFormModel {
     void setSparamSourcePath(const std::string &path) { m_sparam_source_path = path; }
     const std::string &sparamSourcePath() const { return m_sparam_source_path; }
 
+    // Per-state S-parameter files ("sparam_states"). Rows keep their entry order. A new row takes
+    // the lowest unused code. A picked file is staged on its row until save.
+    const std::vector<SparamStateRow> &sparamStates() const { return m_sparam_states; }
+    void addSparamState();
+    void removeSparamState(std::size_t row);
+    void setSparamStateCode(std::size_t row, int code);
+    void setSparamStateSource(std::size_t row, const std::string &path);
+
     // Original source_path when editing an existing entry; empty for a new entry.
     void setSourcePath(const std::string &path) { m_source_path = path; }
     const std::string &sourcePath() const { return m_source_path; }
     // Assets attached to the definition before this edit.
     const std::vector<DataFileRef> &originalDataFiles() const { return m_original_data_files; }
+    // Per-state file names the definition referenced before this edit.
+    const std::vector<std::string> &originalSparamStateFiles() const {
+        return m_original_sparam_state_files;
+    }
 
     std::vector<ValidationIssue> validate(const ComponentLibrary &library) const;
     ComponentDefinition buildDefinition() const;
+    // Every picked file this save must copy beside the library JSON: the single S-parameter pick
+    // and each per-state pick, each under its library file name.
+    std::vector<StagedSparamFile> stagedSparamFiles() const;
 
   private:
+    std::string stagedFileName(int code) const;
+
     const ComponentTypeDescriptor &m_descriptor;
     std::string m_part_number;
     std::string m_manufacturer;
@@ -57,4 +88,6 @@ class ComponentFormModel {
     std::string m_source_path;
     nlohmann::json m_parameters = nlohmann::json::object();
     std::vector<DataFileRef> m_original_data_files;
+    std::vector<SparamStateRow> m_sparam_states;
+    std::vector<std::string> m_original_sparam_state_files;
 };

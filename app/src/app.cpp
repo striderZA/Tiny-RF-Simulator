@@ -29,6 +29,7 @@
 #include <fstream>
 #include <functional>
 #include <limits>
+#include <ranges>
 #include <sstream>
 
 #include <string_view>
@@ -2615,6 +2616,7 @@ void RfSimulatorApp::openNewComponentForm(const std::string &type) {
     m_component_form_model = std::make_unique<ComponentFormModel>(*descriptor);
     m_component_form_widget = std::make_unique<ComponentFormWidget>(*m_component_form_model);
     m_component_form_error.clear();
+    ++m_component_form_generation;
     m_show_component_form = true;
 }
 
@@ -2627,6 +2629,7 @@ void RfSimulatorApp::openEditComponentForm(const ComponentDefinition &def) {
     m_component_form_model->loadFrom(def);
     m_component_form_widget = std::make_unique<ComponentFormWidget>(*m_component_form_model);
     m_component_form_error.clear();
+    ++m_component_form_generation;
     m_show_component_form = true;
 }
 
@@ -2675,31 +2678,66 @@ bool RfSimulatorApp::saveComponentForm() {
         }
     }
 
-    // Preflight the S-parameter destination before staging it beside the component JSON.
-    const bool has_sparam_pick = !model.sparamSourcePath().empty();
-    fs::path dest_sparam;
-    bool destination_exists = false;
-    if (has_sparam_pick) {
+    // Preflight every picked data file (the single S-parameter pick and each per-state pick)
+    // before staging it beside the component JSON.
+    const fs::path dest_dir = fs::path(def.source_path).parent_path();
+    struct StagedCopy {
+        std::string name;
+        fs::path source;
+        fs::path dest;
+        fs::path temp;
+        fs::path backup;
+        bool destination_exists = false;
+        bool backed_up = false;
+        bool installed = false;
+    };
+    std::vector<StagedCopy> copies;
+
+    // True when `path`, resolved against the definition at `source_path`, names `dest`.
+    const auto path_references_destination =
+        [](const std::string &path, const std::string &source_path, const fs::path &dest) {
+            if (source_path.empty())
+                return false;
+            fs::path referenced_path(path);
+            for (const auto &part : referenced_path)
+                if (part == "..")
+                    return false;
+            const fs::path definition_directory = fs::path(source_path).parent_path();
+            if (definition_directory.empty())
+                return false;
+            if (!referenced_path.is_absolute())
+                referenced_path = definition_directory / referenced_path;
+
+            std::error_code containment_error;
+            const fs::path canonical_root =
+                fs::weakly_canonical(definition_directory, containment_error);
+            if (containment_error)
+                return false;
+            containment_error.clear();
+            const fs::path canonical_reference =
+                fs::weakly_canonical(referenced_path, containment_error);
+            if (containment_error)
+                return false;
+            auto root_part = canonical_root.begin();
+            auto reference_part = canonical_reference.begin();
+            for (; root_part != canonical_root.end(); ++root_part, ++reference_part)
+                if (reference_part == canonical_reference.end() || *root_part != *reference_part)
+                    return false;
+
+            std::error_code compare_error;
+            return fs::equivalent(canonical_reference, dest, compare_error) && !compare_error;
+        };
+
+    for (const auto &file : model.stagedSparamFiles()) {
         // Issue #120: never join an unchecked data-file name onto dest_dir.
-        // ComponentFormModel::buildDefinition() already derives the name from a
-        // sanitized part number, so through the authoring form this gate cannot
-        // currently fire — it is deliberate defence in depth for a definition
-        // that reaches this point by any other route. The gate's rejection table
-        // is unit-tested against dataFileCopyDestination(), and the save path
-        // around it (both the new-entry and the edit coordinate) end to end in
-        // tests/test_path_containment.cpp.
-        const std::string data_name =
-            def.data_files.empty() ? std::string() : def.data_files.front().path;
-        fs::path dest_dir = fs::path(def.source_path).parent_path();
-        const auto copy_destination = dataFileCopyDestination(dest_dir.string(), data_name);
+        const auto copy_destination = dataFileCopyDestination(dest_dir.string(), file.file_name);
         if (!copy_destination) {
-            m_component_form_error = "Refusing unsafe S-parameter file name '" + data_name +
+            m_component_form_error = "Refusing unsafe S-parameter file name '" + file.file_name +
                                      "': expected a plain file name inside the library root.";
             return false;
         }
-        dest_sparam = *copy_destination;
         std::error_code ec;
-        const auto destination_status = fs::symlink_status(dest_sparam, ec);
+        const auto destination_status = fs::symlink_status(*copy_destination, ec);
         if (ec == std::errc::no_such_file_or_directory) {
             ec.clear();
         } else if (ec) {
@@ -2707,63 +2745,29 @@ bool RfSimulatorApp::saveComponentForm() {
             return false;
         }
         if (!ec && fs::is_symlink(destination_status)) {
-            m_component_form_error = "Refusing to overwrite symbolic link '" + data_name + "'.";
+            m_component_form_error =
+                "Refusing to overwrite symbolic link '" + file.file_name + "'.";
             return false;
         }
-
-        destination_exists = !ec && fs::exists(destination_status);
+        const bool destination_exists = !ec && fs::exists(destination_status);
         if (destination_exists) {
-            const auto path_references_destination = [&](const std::string &path,
-                                                         const std::string &source_path) {
-                if (source_path.empty())
-                    return false;
-                fs::path referenced_path(path);
-                for (const auto &part : referenced_path)
-                    if (part == "..")
-                        return false;
-                const fs::path definition_directory = fs::path(source_path).parent_path();
-                if (definition_directory.empty())
-                    return false;
-                if (!referenced_path.is_absolute())
-                    referenced_path = definition_directory / referenced_path;
-
-                std::error_code containment_error;
-                const fs::path canonical_root =
-                    fs::weakly_canonical(definition_directory, containment_error);
-                if (containment_error)
-                    return false;
-                containment_error.clear();
-                const fs::path canonical_reference =
-                    fs::weakly_canonical(referenced_path, containment_error);
-                if (containment_error)
-                    return false;
-                auto root_part = canonical_root.begin();
-                auto reference_part = canonical_reference.begin();
-                for (; root_part != canonical_root.end(); ++root_part, ++reference_part)
-                    if (reference_part == canonical_reference.end() ||
-                        *root_part != *reference_part)
-                        return false;
-
-                std::error_code compare_error;
-                return fs::equivalent(canonical_reference, dest_sparam, compare_error) &&
-                       !compare_error;
-            };
+            // An existing file may be overwritten only when the edited component itself names it.
             bool belongs_to_edited_component = false;
             if (m_component_form_is_edit) {
-                for (const auto &file : model.originalDataFiles()) {
-                    if (file.type == "s_parameters" &&
-                        path_references_destination(file.path, model.sourcePath())) {
+                for (const auto &ref : model.originalDataFiles())
+                    if (ref.type == "s_parameters" &&
+                        path_references_destination(ref.path, model.sourcePath(),
+                                                    *copy_destination))
                         belongs_to_edited_component = true;
-                        break;
-                    }
-                }
+                for (const auto &name : model.originalSparamStateFiles())
+                    if (path_references_destination(name, model.sourcePath(), *copy_destination))
+                        belongs_to_edited_component = true;
                 for (const char *key : kPathParameterKeys) {
                     const auto path = model.parameter(key);
                     if (path.is_string() &&
-                        path_references_destination(path.get<std::string>(), model.sourcePath())) {
+                        path_references_destination(path.get<std::string>(), model.sourcePath(),
+                                                    *copy_destination))
                         belongs_to_edited_component = true;
-                        break;
-                    }
                 }
             }
 
@@ -2772,24 +2776,17 @@ bool RfSimulatorApp::saveComponentForm() {
                 for (const auto *other : m_library.all()) {
                     if (!other || other->source_path == model.sourcePath())
                         continue;
-                    for (const auto &file : other->data_files) {
-                        if (file.type == "s_parameters" &&
-                            path_references_destination(file.path, other->source_path)) {
+                    for (const auto &ref : other->data_files)
+                        if (ref.type == "s_parameters" &&
+                            path_references_destination(ref.path, other->source_path,
+                                                        *copy_destination))
                             referenced_by_another_component = true;
-                            break;
-                        }
-                    }
-                    if (referenced_by_another_component || !other->parameters.is_object())
-                        continue;
-                    for (const char *key : kPathParameterKeys) {
-                        if (!other->parameters.contains(key))
-                            continue;
-                        const auto &path = other->parameters[key];
-                        if (path.is_string() && path_references_destination(path.get<std::string>(),
-                                                                            other->source_path)) {
-                            referenced_by_another_component = true;
-                            break;
-                        }
+                    if (!referenced_by_another_component && other->parameters.is_object()) {
+                        nlohmann::json other_params = other->parameters;
+                        for (PathParameterSlot slot : pathParameterSlots(other_params))
+                            if (path_references_destination(slot.value->get<std::string>(),
+                                                            other->source_path, *copy_destination))
+                                referenced_by_another_component = true;
                     }
                     if (referenced_by_another_component)
                         break;
@@ -2798,11 +2795,13 @@ bool RfSimulatorApp::saveComponentForm() {
 
             if (!belongs_to_edited_component || referenced_by_another_component) {
                 m_component_form_error = "Refusing to overwrite existing S-parameter file '" +
-                                         data_name +
+                                         file.file_name +
                                          "'; it may be referenced by another component.";
                 return false;
             }
         }
+        copies.push_back(
+            {file.file_name, file.source_path, *copy_destination, {}, {}, destination_exists});
     }
 
     nlohmann::json j;
@@ -2827,13 +2826,11 @@ bool RfSimulatorApp::saveComponentForm() {
         std::to_string(++save_sequence);
     fs::path definition_temp = def.source_path;
     definition_temp += ".component-tmp-" + save_id;
-    fs::path sparam_temp;
-    fs::path sparam_backup;
-    if (has_sparam_pick) {
-        sparam_temp = dest_sparam;
-        sparam_temp += ".sparam-tmp-" + save_id;
-        sparam_backup = dest_sparam;
-        sparam_backup += ".sparam-bak-" + save_id;
+    for (auto &copy : copies) {
+        copy.temp = copy.dest;
+        copy.temp += ".sparam-tmp-" + save_id;
+        copy.backup = copy.dest;
+        copy.backup += ".sparam-bak-" + save_id;
     }
 
     const auto temp_path_available = [](const fs::path &path) {
@@ -2843,9 +2840,11 @@ bool RfSimulatorApp::saveComponentForm() {
             return true;
         return !check_ec && !fs::exists(status) && !fs::is_symlink(status);
     };
-    if (!temp_path_available(definition_temp) ||
-        (has_sparam_pick &&
-         (!temp_path_available(sparam_temp) || !temp_path_available(sparam_backup)))) {
+    bool temps_available = temp_path_available(definition_temp);
+    for (const auto &copy : copies)
+        temps_available =
+            temps_available && temp_path_available(copy.temp) && temp_path_available(copy.backup);
+    if (!temps_available) {
         m_component_form_error = "Could not reserve temporary component-save paths.";
         return false;
     }
@@ -2855,6 +2854,11 @@ bool RfSimulatorApp::saveComponentForm() {
             return;
         std::error_code ignored;
         fs::remove(path, ignored);
+    };
+    const auto remove_all_temps = [&]() {
+        remove_temp(definition_temp);
+        for (const auto &copy : copies)
+            remove_temp(copy.temp);
     };
     std::ofstream out(definition_temp, std::ios::binary | std::ios::trunc);
     if (!out) {
@@ -2877,91 +2881,105 @@ bool RfSimulatorApp::saveComponentForm() {
     }
 
     std::error_code ec;
-    if (has_sparam_pick) {
-        fs::copy_file(model.sparamSourcePath(), sparam_temp, fs::copy_options::none, ec);
+    for (const auto &copy : copies) {
+        fs::copy_file(copy.source, copy.temp, fs::copy_options::none, ec);
         if (ec) {
-            remove_temp(definition_temp);
-            remove_temp(sparam_temp);
+            remove_all_temps();
             m_component_form_error = "Failed to stage S-parameter file: " + ec.message();
             return false;
         }
+    }
 
-        ec.clear();
-        const auto current_status = fs::symlink_status(dest_sparam, ec);
-        if (ec == std::errc::no_such_file_or_directory) {
-            ec.clear();
-        } else if (ec) {
-            remove_temp(definition_temp);
-            remove_temp(sparam_temp);
-            m_component_form_error = "Could not recheck S-parameter destination: " + ec.message();
-            return false;
+    // Undoes every install and backup move made so far, newest first, so the previous files
+    // are back in place. Per-copy state drives it, so a failure after any copy was moved or
+    // installed (not only copies with an existing destination) removes what was installed and
+    // restores what was moved. Returns any rollback failure for the error message.
+    const auto rollback = [&]() {
+        std::string failures;
+        for (auto &copy : std::views::reverse(copies)) {
+            std::error_code rollback_ec;
+            if (copy.installed) {
+                fs::remove(copy.dest, rollback_ec);
+                if (rollback_ec)
+                    failures +=
+                        "; removing '" + copy.name + "' also failed: " + rollback_ec.message();
+            }
+            if (copy.backed_up) {
+                rollback_ec.clear();
+                fs::rename(copy.backup, copy.dest, rollback_ec);
+                if (rollback_ec)
+                    failures +=
+                        "; restoring '" + copy.name + "' also failed: " + rollback_ec.message();
+            }
         }
+        return failures;
+    };
+
+    for (auto &copy : copies) {
+        ec.clear();
+        const auto current_status = fs::symlink_status(copy.dest, ec);
+        if (ec == std::errc::no_such_file_or_directory)
+            ec.clear();
         if (!ec && fs::is_symlink(current_status)) {
-            remove_temp(definition_temp);
-            remove_temp(sparam_temp);
+            const std::string undo = rollback();
+            remove_all_temps();
             m_component_form_error =
-                "Refusing to overwrite symbolic link '" + dest_sparam.filename().string() + "'.";
+                "Refusing to overwrite symbolic link '" + copy.name + "'." + undo;
             return false;
         }
         const bool destination_still_exists = !ec && fs::exists(current_status);
-        if (destination_still_exists != destination_exists) {
-            remove_temp(definition_temp);
-            remove_temp(sparam_temp);
-            m_component_form_error = "S-parameter destination changed while saving.";
+        if (destination_still_exists != copy.destination_exists) {
+            const std::string undo = rollback();
+            remove_all_temps();
+            m_component_form_error = "S-parameter destination changed while saving." + undo;
             return false;
         }
 
-        if (destination_exists) {
+        if (copy.destination_exists) {
             ec.clear();
-            fs::rename(dest_sparam, sparam_backup, ec);
+            fs::rename(copy.dest, copy.backup, ec);
             if (ec) {
-                remove_temp(definition_temp);
-                remove_temp(sparam_temp);
+                const std::string undo = rollback();
+                remove_all_temps();
                 m_component_form_error =
-                    "Could not preserve existing S-parameter file: " + ec.message();
+                    "Could not preserve existing S-parameter file: " + ec.message() + undo;
                 return false;
             }
+            copy.backed_up = true;
         }
         ec.clear();
-        fs::rename(sparam_temp, dest_sparam, ec);
+        fs::rename(copy.temp, copy.dest, ec);
         if (ec) {
-            std::error_code rollback_ec;
-            if (destination_exists)
-                fs::rename(sparam_backup, dest_sparam, rollback_ec);
-            remove_temp(definition_temp);
-            remove_temp(sparam_temp);
-            m_component_form_error = "Could not install S-parameter file: " + ec.message();
-            if (rollback_ec)
-                m_component_form_error +=
-                    "; restoring the original also failed: " + rollback_ec.message();
+            const std::string undo = rollback();
+            remove_all_temps();
+            m_component_form_error = "Could not install S-parameter file: " + ec.message() + undo;
             return false;
         }
+        copy.installed = true;
     }
 
     ec.clear();
-    fs::rename(definition_temp, def.source_path, ec);
+    if (m_test_fail_component_save_commit) {
+        m_test_fail_component_save_commit = false;
+        ec = std::make_error_code(std::errc::io_error);
+    } else {
+        fs::rename(definition_temp, def.source_path, ec);
+    }
     if (ec) {
-        std::error_code rollback_ec;
-        if (has_sparam_pick) {
-            if (destination_exists)
-                fs::rename(sparam_backup, dest_sparam, rollback_ec);
-            else
-                fs::remove(dest_sparam, rollback_ec);
-        }
+        const std::string undo = rollback();
         remove_temp(definition_temp);
-        m_component_form_error = "Could not replace component file: " + ec.message();
-        if (rollback_ec)
-            m_component_form_error +=
-                "; restoring the previous S-parameter asset also failed: " + rollback_ec.message();
+        m_component_form_error = "Could not replace component file: " + ec.message() + undo;
         return false;
     }
 
-    if (has_sparam_pick && destination_exists) {
-        ec.clear();
-        fs::remove(sparam_backup, ec);
-        if (ec)
-            LOG_WARN("Could not remove S-parameter backup %s: %s", sparam_backup.string().c_str(),
-                     ec.message().c_str());
+    for (const auto &copy : copies) {
+        if (!copy.destination_exists)
+            continue;
+        std::error_code backup_ec;
+        fs::remove(copy.backup, backup_ec);
+        if (backup_ec)
+            LOG_WARN("Could not remove S-parameter backup %s: %s", copy.backup.string().c_str(),
+                     backup_ec.message().c_str());
     }
 
     def.issues = m_library.validate(def.type, def.parameters);
@@ -3016,18 +3034,36 @@ void RfSimulatorApp::drawComponentFormModal() {
         }
 
         bool save_clicked = m_component_form_widget->draw(
-            m_library, [this](std::string title, std::vector<std::string> filters) {
+            m_library, [this](std::string title, std::vector<std::string> filters, int row) {
                 if (!m_file_dialog_service || !m_component_form_model)
                     return false;
-                // The completion re-reads the then-current form model, so a
-                // form closed or reopened mid-dialog cannot dangle.
-                return m_file_dialog_service->requestOpenFile(
+                // The completion applies only to the form that requested it: a form closed or
+                // reopened mid-dialog, or a row that no longer exists, drops the file.
+                const std::uint64_t generation = m_component_form_generation;
+                const ComponentFormModel *model = m_component_form_model.get();
+                m_component_form_widget->setDialogBusy(true);
+                const bool requested = m_file_dialog_service->requestOpenFile(
                     std::move(title), std::move(filters),
-                    [this](const std::vector<std::string> &result) {
-                        if (result.empty() || !m_component_form_model)
+                    [this, row, generation, model](const std::vector<std::string> &result) {
+                        if (generation != m_component_form_generation ||
+                            m_component_form_model.get() != model)
                             return;
-                        m_component_form_model->setSparamSourcePath(result[0]);
+                        m_component_form_widget->setDialogBusy(false);
+                        if (result.empty())
+                            return;
+                        // row < 0 is the single S-parameter file; otherwise a per-state row.
+                        if (row < 0) {
+                            m_component_form_model->setSparamSourcePath(result[0]);
+                            return;
+                        }
+                        const auto row_index = static_cast<std::size_t>(row);
+                        if (row_index >= m_component_form_model->sparamStates().size())
+                            return;
+                        m_component_form_model->setSparamStateSource(row_index, result[0]);
                     });
+                if (!requested)
+                    m_component_form_widget->setDialogBusy(false);
+                return requested;
             });
         if (!m_component_form_error.empty())
             ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s",

@@ -34,6 +34,8 @@ ParamWriteResult failure(ParamWriteStatus status, std::string path = {},
 }
 
 bool isPathParameter(std::string_view key) {
+    if (key == kSparamStatesKey)
+        return true;
     for (const char *path_key : kPathParameterKeys) {
         if (key == path_key)
             return true;
@@ -451,13 +453,32 @@ bool pathWithinRoot(const std::filesystem::path &root, const std::filesystem::pa
     return true;
 }
 
-void relativizeSparamParams(nlohmann::json &params, const std::filesystem::path &project_dir) {
+std::vector<PathParameterSlot> pathParameterSlots(nlohmann::json &params) {
+    std::vector<PathParameterSlot> slots;
     if (!params.is_object())
-        return;
+        return slots;
     for (const char *key : kPathParameterKeys) {
-        if (!params.contains(key) || !params[key].is_string())
-            continue;
-        std::filesystem::path path(params[key].get<std::string>());
+        const auto it = params.find(key);
+        if (it != params.end() && it->is_string())
+            slots.push_back({&*it, false});
+    }
+    const auto states = params.find(kSparamStatesKey);
+    if (states != params.end() && states->is_array()) {
+        for (auto &entry : *states) {
+            if (!entry.is_object())
+                continue;
+            const auto path = entry.find("sparam_filepath");
+            if (path != entry.end() && path->is_string())
+                slots.push_back({&*path, true});
+        }
+    }
+    return slots;
+}
+
+void relativizeSparamParams(nlohmann::json &params, const std::filesystem::path &project_dir) {
+    for (const auto &slot : pathParameterSlots(params)) {
+        nlohmann::json &value = *slot.value;
+        std::filesystem::path path(value.get<std::string>());
         if (path.empty())
             continue;
         std::error_code ec;
@@ -465,13 +486,13 @@ void relativizeSparamParams(nlohmann::json &params, const std::filesystem::path 
             path = fs::absolute(path, ec);
             if (ec)
                 continue;
-            params[key] = path.string();
+            value = path.string();
         }
         if (!pathWithinRoot(project_dir, path))
             continue;
         const std::filesystem::path relative = fs::relative(path, project_dir, ec);
         if (!ec)
-            params[key] = relative.generic_string();
+            value = relative.generic_string();
     }
 }
 

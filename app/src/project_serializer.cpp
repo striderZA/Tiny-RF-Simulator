@@ -421,23 +421,26 @@ std::optional<std::string> resolveSparamPath(const fs::path &project_dir,
 
 // Load boundary: rewrite data-file path params in-place. Contained paths are
 // resolved to their canonical absolute form (the engine loads them, and the
-// save boundary re-relativizes them for round-trip); paths that escape the
-// project dir are neutralized to "" with a warning.
+// save boundary re-relativizes them for round-trip). A path that escapes the
+// project dir is neutralized to "" and logged. A sparam_states entry keeps its
+// code with the empty path, so the engine reports that state invalid and never
+// substitutes the ideal response or another state; no outside path reaches the engine.
 void resolveSparamParams(nlohmann::json &params, const fs::path &project_dir) {
-    if (!params.is_object())
-        return;
-    for (const char *key : kPathParameterKeys) {
-        if (!params.contains(key) || !params[key].is_string())
+    for (const auto &slot : pathParameterSlots(params)) {
+        nlohmann::json &value = *slot.value;
+        const std::string input = value.get<std::string>();
+        if (input.empty())
             continue;
-        const std::string value = params[key].get<std::string>();
-        if (value.empty())
+        if (const auto resolved = resolveSparamPath(project_dir, input)) {
+            value = *resolved;
             continue;
-        if (const auto resolved = resolveSparamPath(project_dir, value)) {
-            params[key] = *resolved;
-        } else {
-            LOG_WARN("Project data-file path rejected (outside project dir): %s", value.c_str());
-            params[key] = "";
         }
+        if (slot.state_entry)
+            LOG_ERROR("sparam_states file rejected (outside project dir), state is invalid: %s",
+                      input.c_str());
+        else
+            LOG_WARN("Project data-file path rejected (outside project dir): %s", input.c_str());
+        value = "";
     }
 }
 // Resolve relative engine paths against the process CWD (the engine's open-file
@@ -569,13 +572,17 @@ bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_di
             if (!component.is_object() || !component.contains("params") ||
                 !component["params"].is_object())
                 continue;
-            auto &params = component["params"];
-            for (const char *key : kPathParameterKeys) {
-                if (!params.contains(key) || !params[key].is_string())
+            for (const auto &slot : pathParameterSlots(component["params"])) {
+                nlohmann::json &stored = *slot.value;
+                const std::string value = stored.get<std::string>();
+                if (value.empty()) {
+                    if (slot.state_entry) {
+                        LOG_ERROR("Could not preserve sparam_states data: an entry has no "
+                                  "sparam_filepath");
+                        return false;
+                    }
                     continue;
-                const std::string value = params[key].get<std::string>();
-                if (value.empty())
-                    continue;
+                }
                 const fs::path original(value);
                 const fs::path source =
                     original.is_absolute() ? original : (project_dir / original);
@@ -600,7 +607,7 @@ bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_di
                                   value.c_str(), ec.message().c_str());
                         return false;
                     }
-                    params[key] = relative.generic_string();
+                    stored = relative.generic_string();
                     continue;
                 }
 
@@ -709,7 +716,7 @@ bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_di
                               ec.message().c_str());
                     return false;
                 }
-                params[key] = relative.generic_string();
+                stored = relative.generic_string();
                 if (copied_now)
                     saved_files.push_back(relative.generic_string());
             }

@@ -9,6 +9,7 @@
 #include "app.h"
 #include "attenuator_engine.h"
 #include "coax_cable_engine.h"
+#include "component_form_model.h"
 #include "digital_step_attenuator_engine.h"
 #include "equalizer_engine.h"
 #include "ideal_filter_engine.h"
@@ -8755,6 +8756,30 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(browse.ID != 0);
         // Close the modal: it re-opens every frame while open and would block
         // hover in the next test.
+        ctx->ItemClick("**/Component Form/Cancel");
+        ctx->Yield(2);
+    };
+
+    t = IM_REGISTER_TEST(e, "rf_simulator", "component_form_dsa_long_path_actions");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        s_app->testOpenNewComponentForm("digital_step_attenuator", "");
+        ctx->Yield(2);
+        ctx->SetRef("Component Form");
+        ctx->ItemClick("Add state");
+        s_app->testComponentFormModel().setSparamStateSource(0, std::string(300, 'x') + ".s2p");
+        ctx->Yield(2);
+        ImGuiWindow *panel = ImGui::FindWindowByName("Component Form");
+        IM_CHECK(panel != nullptr);
+        const auto browse = ctx->ItemInfo("**/Browse...", ImGuiTestOpFlags_NoError);
+        const auto remove = ctx->ItemInfo("**/Remove", ImGuiTestOpFlags_NoError);
+        IM_CHECK(browse.ID != 0);
+        IM_CHECK(remove.ID != 0);
+        if (panel) {
+            IM_CHECK(browse.RectFull.Max.x <= panel->InnerRect.Max.x + 1.0f);
+            IM_CHECK(remove.RectFull.Max.x <= panel->InnerRect.Max.x + 1.0f);
+        }
+        ctx->ItemClick("**/Remove");
+        IM_CHECK(s_app->testComponentFormModel().sparamStates().empty());
         ctx->ItemClick("**/Component Form/Cancel");
         ctx->Yield(2);
     };

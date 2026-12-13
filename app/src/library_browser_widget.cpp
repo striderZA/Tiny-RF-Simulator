@@ -209,7 +209,7 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
         if (m_delete_pending) {
             ImGui::Text("Delete %s?", m_delete_pending->part_number.c_str());
             ImGui::Spacing();
-            ImGui::Text("This removes the part's JSON and its data files from disk.");
+            ImGui::Text("This removes the part's JSON and unshared data files from disk.");
             ImGui::Spacing();
             if (ui::dangerButton("Delete")) {
                 if (onDeleteComponent)

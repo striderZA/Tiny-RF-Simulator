@@ -42,6 +42,8 @@ struct ComponentTypeDescriptor {
     NodeKind kind = NodeKind::Unknown;
     bool authorable = false; // appears in New Component form combo
     bool supports_sparam_file = false;
+    // Per-state S-parameter files: parameters["sparam_states"] maps digital codes to files.
+    bool supports_sparam_states = false;
     // Apply a containment-checked library S-param file; true means the engine
     // accepted it for S-parameter operation.
     std::function<bool(IComponentEngine &, const std::string &)> load_sparam_file;
