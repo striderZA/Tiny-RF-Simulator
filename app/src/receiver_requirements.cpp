@@ -32,16 +32,6 @@ bool modeNamesEqual(std::string_view first, std::string_view second) {
     return asciiLowercase(first) == asciiLowercase(second);
 }
 
-std::optional<double> parseNumber(const std::string &text) {
-    if (text.empty())
-        return std::nullopt;
-    char *end = nullptr;
-    const double value = std::strtod(text.c_str(), &end);
-    if (end == text.c_str() || *end != '\0' || !std::isfinite(value))
-        return std::nullopt;
-    return value;
-}
-
 ReceiverMetricEvaluation unavailable(ReceiverRequirementStatus status) { return {status, {}, {}}; }
 
 ReceiverMetricEvaluation assess(const std::vector<double> &frequencies,
@@ -350,6 +340,16 @@ std::optional<std::uint32_t> positiveModeId(const nlohmann::json &value) {
     return std::nullopt;
 }
 } // namespace
+
+std::optional<double> parseReceiverRequirementsNumber(const std::string &text) {
+    if (text.empty())
+        return std::nullopt;
+    char *end = nullptr;
+    const double value = std::strtod(text.c_str(), &end);
+    if (end == text.c_str() || *end != '\0' || !std::isfinite(value))
+        return std::nullopt;
+    return value;
+}
 
 double receiverOOBSuppressionFrequency_Hz(const ReceiverRequirementsConfig &config,
                                           const ReceiverOOBSuppressionPoint &point) {
@@ -815,8 +815,8 @@ ReceiverRequirementsState selectedReceiverRequirementsState(const ReceiverRequir
 
 std::optional<ReceiverRequirementsConfig>
 parseReceiverRequirementsDraft(const ReceiverRequirementsDraft &draft, std::string &error) {
-    const auto band_start = parseNumber(draft.band_start_Hz);
-    const auto band_stop = parseNumber(draft.band_stop_Hz);
+    const auto band_start = parseReceiverRequirementsNumber(draft.band_start_Hz);
+    const auto band_stop = parseReceiverRequirementsNumber(draft.band_stop_Hz);
     if (!band_start || !band_stop) {
         error = "Requirement band endpoints must be finite numbers.";
         return std::nullopt;
@@ -826,7 +826,7 @@ parseReceiverRequirementsDraft(const ReceiverRequirementsDraft &draft, std::stri
     config.band_stop_Hz = *band_stop;
 
     auto required = [&](const std::string &text, const char *label) -> std::optional<double> {
-        auto value = parseNumber(text);
+        auto value = parseReceiverRequirementsNumber(text);
         if (!value)
             error = std::string(label) + " must be a finite number.";
         return value;
@@ -875,7 +875,7 @@ parseReceiverRequirementsDraft(const ReceiverRequirementsDraft &draft, std::stri
         return std::nullopt;
     }
     if (!draft.input_level_dBm.empty()) {
-        auto level = parseNumber(draft.input_level_dBm);
+        auto level = parseReceiverRequirementsNumber(draft.input_level_dBm);
         if (!level) {
             error = "Input level must be a finite number.";
             return std::nullopt;
@@ -890,12 +890,12 @@ parseReceiverRequirementsDraft(const ReceiverRequirementsDraft &draft, std::stri
             error = "Out-of-band anchor must be band start or band stop.";
             return std::nullopt;
         }
-        auto offset = parseNumber(row.offset_Hz);
+        auto offset = parseReceiverRequirementsNumber(row.offset_Hz);
         if (!offset) {
             error = "Out-of-band offset must be a finite number.";
             return std::nullopt;
         }
-        auto minimum = parseNumber(row.min_dB);
+        auto minimum = parseReceiverRequirementsNumber(row.min_dB);
         if (!minimum) {
             error = "Out-of-band suppression must be a finite number.";
             return std::nullopt;

@@ -160,24 +160,15 @@ class FlowRow {
 std::string oobRowFrequencyText(const std::array<char, 128> &band_start,
                                 const std::array<char, 128> &band_stop, int anchor,
                                 const std::array<char, 128> &offset) {
-    const char *edge_text = anchor == 0 ? band_start.data() : band_stop.data();
-    char *end = nullptr;
-    const double edge = std::strtod(edge_text, &end);
-    if (end == edge_text)
+    const auto edge =
+        parseReceiverRequirementsNumber(anchor == 0 ? band_start.data() : band_stop.data());
+    const auto offset_value = parseReceiverRequirementsNumber(offset.data());
+    if (!edge || !offset_value || !std::isfinite(*edge + *offset_value))
         return "@ -";
-    const double offset_value = std::strtod(offset.data(), &end);
-    if (end == offset.data())
-        return "@ -";
-    const double frequency = edge + offset_value;
-    char text[40];
-    if (std::fabs(frequency) >= 1.0e9)
-        std::snprintf(text, sizeof(text), "@ %.4g GHz", frequency * 1.0e-9);
-    else if (std::fabs(frequency) >= 1.0e6)
-        std::snprintf(text, sizeof(text), "@ %.4g MHz", frequency * 1.0e-6);
-    else if (std::fabs(frequency) >= 1.0e3)
-        std::snprintf(text, sizeof(text), "@ %.4g kHz", frequency * 1.0e-3);
-    else
-        std::snprintf(text, sizeof(text), "@ %.4g Hz", frequency);
+    const double frequency = *edge + *offset_value;
+    char text[64];
+    std::snprintf(text, sizeof(text), "@ %.*g Hz", std::numeric_limits<double>::max_digits10,
+                  frequency);
     return text;
 }
 
@@ -202,6 +193,22 @@ bool sameDraft(const ReceiverRequirementsDraft &a, const ReceiverRequirementsDra
            a.output_power_enabled == b.output_power_enabled && a.iip3_enabled == b.iip3_enabled &&
            a.input_level_dBm == b.input_level_dBm && a.snr_enabled == b.snr_enabled &&
            a.snr_min_dB == b.snr_min_dB && a.snr_bandwidth_Hz == b.snr_bandwidth_Hz;
+}
+
+void validationLine(const std::string &error, bool *reveal = nullptr) {
+    if (error.empty())
+        return;
+    ImGui::PushStyleColor(ImGuiCol_Text, rf_view_ui::failColor());
+    ImGui::TextWrapped("%s", error.c_str());
+    ImGui::PopStyleColor();
+    if (reveal && *reveal) {
+        ImGui::SetScrollHereY(0.5f);
+        *reveal = false;
+    }
+}
+
+bool containsError(const std::string &error, const char *part) {
+    return error.find(part) != std::string::npos;
 }
 
 // True when both sets select the same mode with the same name and config, so an unapplied draft
@@ -653,6 +660,7 @@ void ReceiverRequirementsWidget::resetDraft(const ReceiverRequirementsSet &set) 
     fillModeName(set);
     m_initialized = true;
     m_error.clear();
+    m_reveal_error = false;
     m_mode_error.clear();
     m_notice.clear();
 }
@@ -808,6 +816,8 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     FlowRow band;
     band.field(kLabels[0], m_buffers[0], numericFieldWidth(kFieldWidth, kNumericSample));
     band.field(kLabels[1], m_buffers[1], numericFieldWidth(kFieldWidth, kNumericSample));
+    if (containsError(m_error, "Requirement band"))
+        validationLine(m_error, &m_reveal_error);
 
     // Each optional metric is one row: the enable checkbox leads and names it,
     // its fields follow in the same flow.
@@ -817,12 +827,16 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     gain.field(kLabels[2], m_buffers[2], numericFieldWidth(kFieldWidth, kNumericSample));
     gain.field(kLabels[3], m_buffers[3], numericFieldWidth(kFieldWidth, kNumericSample));
     ImGui::EndDisabled();
+    if (containsError(m_error, "gain") || containsError(m_error, "Gain"))
+        validationLine(m_error, &m_reveal_error);
 
     FlowRow noise_figure;
     noise_figure.checkbox("Enable noise figure", &m_nf_enabled);
     ImGui::BeginDisabled(!m_nf_enabled);
     noise_figure.field(kLabels[4], m_buffers[4], numericFieldWidth(kFieldWidth, kNumericSample));
     ImGui::EndDisabled();
+    if (containsError(m_error, "Noise figure"))
+        validationLine(m_error, &m_reveal_error);
 
     FlowRow output_power;
     output_power.checkbox("Enable output power", &m_output_power_enabled);
@@ -836,6 +850,9 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     output_power.field(kLabels[12], m_buffers[12], numericFieldWidth(kFieldWidth, kNumericSample));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Output power is measured at this input level.");
+    if (containsError(m_error, "Output power") || containsError(m_error, "output power") ||
+        containsError(m_error, "input level") || containsError(m_error, "Input level"))
+        validationLine(m_error, &m_reveal_error);
 
     FlowRow iip3;
     iip3.checkbox("Enable IIP3", &m_iip3_enabled);
@@ -847,6 +864,8 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     iip3.field(kLabels[10], m_buffers[10], numericFieldWidth(kFieldWidth, kNumericSample));
     iip3.field(kLabels[11], m_buffers[11], numericFieldWidth(kFieldWidth, kNumericSample));
     ImGui::EndDisabled();
+    if (containsError(m_error, "IIP3"))
+        validationLine(m_error, &m_reveal_error);
 
     FlowRow snr;
     snr.checkbox("Enable SNR", &m_snr_enabled);
@@ -856,6 +875,8 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     snr.field(kLabels[13], m_buffers[13], numericFieldWidth(kFieldWidth, kNumericSample));
     snr.field(kLabels[14], m_buffers[14], numericFieldWidth(kFieldWidth, kNumericSample));
     ImGui::EndDisabled();
+    if (containsError(m_error, "SNR") && !containsError(m_error, "input level"))
+        validationLine(m_error, &m_reveal_error);
 }
 
 void ReceiverRequirementsWidget::drawOobPoints() {
@@ -877,6 +898,20 @@ void ReceiverRequirementsWidget::drawOobPoints() {
                   kMaxReceiverOOBSuppressionPoints);
     ImGui::SameLine();
     ImGui::TextDisabled("%s", counter);
+    std::size_t error_row = m_oob_rows.size();
+    if (containsError(m_error, "Out-of-band") && !containsError(m_error, "gain limits")) {
+        auto prefix = makeDraft();
+        for (std::size_t i = 0; i < m_oob_rows.size(); ++i) {
+            prefix.oob_suppression.resize(i + 1);
+            std::string reason;
+            parseReceiverRequirementsDraft(prefix, reason);
+            if (reason == m_error) {
+                error_row = i;
+                break;
+            }
+            prefix = makeDraft();
+        }
+    }
     for (std::size_t row = 0; row < m_oob_rows.size(); ++row) {
         ImGui::PushID(static_cast<int>(row));
         OobRow &oob = m_oob_rows[row];
@@ -891,6 +926,8 @@ void ReceiverRequirementsWidget::drawOobPoints() {
             ImGui::PopID();
             break;
         }
+        if (row == error_row)
+            validationLine(m_error, &m_reveal_error);
         ImGui::PopID();
     }
 }
@@ -915,6 +952,8 @@ void ReceiverRequirementsWidget::drawApplyBar(ReceiverRequirementsSet &set) {
                 onChange();
         } else {
             m_error = std::move(error);
+            m_error_draft = draft;
+            m_reveal_error = true;
         }
     }
     if (pending_edits)
@@ -930,13 +969,6 @@ void ReceiverRequirementsWidget::drawApplyBar(ReceiverRequirementsSet &set) {
     ImGui::EndDisabled();
     ImGui::SameLine();
     rf_view_ui::reservedLine(still_pending ? "Unapplied edits" : "");
-    // The refusal sits under the row that produced it and wraps, so it never clips and never
-    // moves a control that is under the pointer.
-    if (!m_error.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, rf_view_ui::failColor());
-        ImGui::TextWrapped("%s", m_error.c_str());
-        ImGui::PopStyleColor();
-    }
 }
 
 void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverRequirementsSet &set,
@@ -957,6 +989,10 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
                 m_notice = "Selected mode changed elsewhere; unapplied edits were discarded.";
         }
     }
+    if (!m_error.empty() && !sameDraft(makeDraft(), m_error_draft)) {
+        m_error.clear();
+        m_reveal_error = false;
+    }
 
     if (!ImGui::Begin(title, p_open)) {
         ImGui::End();
@@ -973,6 +1009,8 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
     bool unapplied = !sameDraft(makeDraft(), m_baseline);
 
     drawModeBar(set, has_modes, selected_index, unapplied, records);
+    if (!has_modes && !set.invalid_reason.empty())
+        validationLine("Invalid configuration: " + set.invalid_reason);
 
     if (!has_modes) {
         ImGui::End();

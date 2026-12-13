@@ -6623,8 +6623,21 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK_EQ(s_app->projectRevision(), clean_revision);
         waitForUi(ctx, [&]() { return !s_app->testReceiverRequirementsError().empty(); });
         IM_CHECK(!s_app->testReceiverRequirementsError().empty());
+        ImGui::LogToBuffer();
+        GImGui->LogWindow = nullptr;
+        ctx->Yield(1);
+        const std::string rendered = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        const auto input_label = rendered.find("Input level (dBm)");
+        const auto diagnostic = rendered.find("Output power needs an input level (dBm).");
+        const auto iip3_label = rendered.find("Enable IIP3", input_label);
+        IM_CHECK(input_label != std::string::npos && diagnostic != std::string::npos &&
+                 iip3_label != std::string::npos && input_label < diagnostic &&
+                 diagnostic < iip3_label);
 
         ctx->ItemInputValue("Input level (dBm)", "-30");
+        ctx->Yield(2);
+        IM_CHECK(s_app->testReceiverRequirementsError().empty());
         settlePanelScrollToBottom(ctx);
         ctx->ItemClick("Apply requirements");
         waitForUi(ctx, [&]() { return state().config.has_value(); });
@@ -6686,9 +6699,26 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(6);
         IM_CHECK(!state().config.has_value());
         IM_CHECK_EQ(s_app->projectRevision(), revision_before_invalid);
+        IM_CHECK(!s_app->testReceiverRequirementsError().empty());
+        {
+            ImGui::LogToBuffer();
+            GImGui->LogWindow = nullptr;
+            ctx->Yield(1);
+            const std::string rendered = GImGui->LogBuffer.c_str();
+            ImGui::LogFinish();
+            const auto band_stop = rendered.find("Band stop (Hz)");
+            const auto diagnostic =
+                rendered.find("Requirement band start must be below band stop.");
+            const auto gain_label = rendered.find("Enable gain", band_stop);
+            IM_CHECK(band_stop != std::string::npos && diagnostic != std::string::npos &&
+                     gain_label != std::string::npos && band_stop < diagnostic &&
+                     diagnostic < gain_label);
+        }
 
         ctx->ItemInputValue("Band start (Hz)", "1000000");
         ctx->ItemInputValue("Band stop (Hz)", "10000000");
+        ctx->Yield(2);
+        IM_CHECK(s_app->testReceiverRequirementsError().empty());
         settlePanelScrollToBottom(ctx);
         ctx->ItemClick("Apply requirements");
         waitForUi(ctx, [&]() { return state().config.has_value(); });
@@ -6705,6 +6735,58 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         }
         IM_CHECK(s_app->projectRevision() > revision_before_invalid);
         IM_CHECK(s_app->isDirty());
+
+        // A bad OOB point must not replace the already applied limits.
+        const auto applied_before_oob = *state().config;
+        const auto revision_before_oob = s_app->projectRevision();
+        ctx->ScrollToItem("Add out-of-band point", ImGuiAxis_Y);
+        ctx->ItemClick("Add out-of-band point");
+        ctx->ItemInputValue("**/Offset (Hz)", "-500000");
+        ctx->ItemInputValue("**/Min (dB)", "20");
+        ctx->ItemClick("Add out-of-band point");
+        const int row = 1;
+        const ImGuiID row_id = ImHashData(&row, sizeof(row), panel->ID);
+        const ImGuiID offset_id = ImHashStr("Offset (Hz)", 0, row_id);
+        const ImGuiID min_id = ImHashStr("Min (dB)", 0, row_id);
+        ctx->ItemInputValue(offset_id, "0junk");
+        ctx->ItemInputValue(min_id, "30");
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        ctx->Yield(2);
+        IM_CHECK(state().config == applied_before_oob);
+        IM_CHECK(!s_app->testReceiverRequirementsError().empty());
+        ImGui::LogToBuffer();
+        GImGui->LogWindow = nullptr;
+        ctx->Yield(1);
+        const std::string rendered = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        const auto first_preview = rendered.find("@ 500000 Hz");
+        const auto invalid_preview = rendered.find("@ -", first_preview);
+        const auto diagnostic = rendered.find("Out-of-band offset must be a finite number.");
+        const auto apply_label = rendered.find("Apply requirements", invalid_preview);
+        IM_CHECK(first_preview != std::string::npos);
+        IM_CHECK(invalid_preview != std::string::npos);
+        IM_CHECK(diagnostic != std::string::npos && diagnostic > invalid_preview &&
+                 apply_label != std::string::npos && diagnostic < apply_label);
+        ctx->ItemInputValue(offset_id, "0");
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        ctx->Yield(3);
+        IM_CHECK(state().config == applied_before_oob);
+        IM_CHECK_EQ(s_app->projectRevision(), revision_before_oob);
+        IM_CHECK(!s_app->testReceiverRequirementsError().empty());
+        ctx->ItemInputValue(offset_id, "-600000");
+        ctx->Yield(2);
+        IM_CHECK(s_app->testReceiverRequirementsError().empty());
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        ctx->Yield(3);
+        IM_CHECK(state().config.has_value());
+        if (state().config) {
+            IM_CHECK_EQ(state().config->oob_suppression.size(), 2u);
+            if (state().config->oob_suppression.size() == 2)
+                IM_CHECK_EQ(state().config->oob_suppression[1].offset_Hz, -600000.0);
+        }
 
         auto &invalid_set = s_app->testReceiverRequirements();
         invalid_set = ReceiverRequirementsSet{};
@@ -7176,6 +7258,56 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->SetRef("");
         ctx->Yield(2);
         s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+    };
+
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_reveals_rejected_band");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ensureUtilitySpaceVisible(ctx);
+        s_app->m_show_receiver_requirements = true;
+        ImGui::DockBuilderDockWindow("Receiver Requirements", 0);
+        ctx->Yield(3);
+        ctx->WindowResize("Receiver Requirements", ImVec2(443.0f, 600.0f));
+        ctx->Yield(2);
+        ReceiverRequirementsConfig config;
+        config.band_start_Hz = 100e6;
+        config.band_stop_Hz = 1e9;
+        config.gain = ReceiverGainLimits{0.0, 20.0};
+        for (int i = 1; i <= 5; ++i)
+            config.oob_suppression.push_back(
+                {ReceiverOOBSuppressionAnchor::BandStop, i * 1e6, 30.0});
+        s_app->testSetSingleModeRequirements(config);
+        ctx->Yield(3);
+        ctx->SetRef("Receiver Requirements");
+        ctx->ItemInputValue("Band start (Hz)", "2000000000");
+        ctx->ScrollToItem("Apply requirements", ImGuiAxis_Y);
+        ctx->Yield(2);
+        ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
+        IM_CHECK(panel != nullptr);
+        const auto before = ctx->ItemInfo("Band stop (Hz)");
+        IM_CHECK(before.RectFull.Max.y < panel->InnerRect.Min.y);
+        const auto revision = s_app->projectRevision();
+        ctx->ItemClick("Apply requirements");
+        ctx->Yield(4);
+        IM_CHECK(s_app->testReceiverRequirementsState().config == config);
+        IM_CHECK_EQ(s_app->projectRevision(), revision);
+        IM_CHECK(!s_app->testReceiverRequirementsError().empty());
+        const auto band = ctx->ItemInfo("Band stop (Hz)");
+        IM_CHECK(band.RectFull.Min.y >= panel->InnerRect.Min.y);
+        IM_CHECK(band.RectFull.Max.y + ImGui::GetTextLineHeightWithSpacing() <=
+                 panel->InnerRect.Max.y);
+        ctx->ItemInputValue("Band start (Hz)", "100000000");
+        ctx->Yield(2);
+        IM_CHECK(s_app->testReceiverRequirementsError().empty());
+        ctx->ScrollToItem("Apply requirements", ImGuiAxis_Y);
+        ctx->ItemClick("Apply requirements");
+        ctx->Yield(2);
+        IM_CHECK(s_app->testReceiverRequirementsState().config == config);
+        const ImGuiID utility_root = ImHashStr("UtilityDockSpace", 0, ImHashStr("Utility Space"));
+        ImGui::DockBuilderDockWindow("Receiver Requirements", utility_root);
+        s_app->m_show_receiver_requirements = false;
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ctx->SetRef("");
+        ctx->Yield(2);
     };
 
     // The requirements view must use the dock it lives in: compact enough to
