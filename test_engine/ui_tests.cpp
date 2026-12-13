@@ -7376,6 +7376,14 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         // window shows no horizontal scrollbar by design, so an overflowing
         // row would be silently unreachable).
         IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
+        // A 360 px Utility Space host leaves the Requirements panel about 344 px wide.
+        // The entire guidance must remain reachable without horizontal scrolling there too.
+        ctx->SetRef("");
+        ctx->WindowResize("Receiver Requirements", ImVec2(344.0f, 800.0f));
+        ctx->Yield(3);
+        ctx->SetRef("Receiver Requirements");
+        IM_CHECK(std::fabs(panel->Size.x - 344.0f) < 1.0f);
+        IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
         // Every pinned window-scoped control is still submitted and finds its
         // input. The per-point controls of an out-of-band row carry their row
         // index in their id, so they are covered by the content bound above.
@@ -7515,8 +7523,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             return;
         IM_CHECK(dockedInUtilityGroup(panel));
 
-        // A fully populated mode fills every section; the compact layout must
-        // still keep the verdict on screen in the default dock.
+        // A fully populated mode keeps the whole view on screen in the default dock.
         ReceiverRequirementsConfig config;
         config.band_start_Hz = 1.0e6;
         config.band_stop_Hz = 10.0e6;
@@ -7537,15 +7544,28 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->ScrollToTop("//Receiver Requirements");
         ctx->Yield(2);
         ctx->SetRef("Receiver Requirements");
-        // The default utility dock (~744 px usable) holds the whole view —
-        // form, verdict, and budget hint — on one screen, with nothing
-        // overflowing sideways either.
+        // All controls, guidance and verdicts fit without scrolling or horizontal overflow.
         IM_CHECK_EQ(panel->Scroll.y, 0.0f);
         IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
         IM_CHECK(panel->ContentSize.y <= panel->InnerRect.GetHeight() + 2.0f);
         ImGuiTestItemInfo metric = ctx->ItemInfo("**/Metric");
         IM_CHECK(metric.ID != 0);
         IM_CHECK(metric.RectFull.Min.y < panel->Rect().Max.y);
+        ImGui::LogToBuffer();
+        GImGui->LogWindow = nullptr;
+        ctx->Yield(1);
+        const std::string rendered = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        const auto mode = rendered.find("Add mode copies");
+        const auto band = rendered.find("Band start (Hz)");
+        const auto input = rendered.find("Input level (dBm)");
+        const auto output_hint = rendered.find("Power/SNR need input; Apply flags missing.");
+        const auto iip3 = rendered.find("Enable IIP3");
+        const auto snr = rendered.find("Enable SNR");
+        const auto snr_hint = rendered.find("Predicted SNR needs Input level");
+        const auto oob = rendered.find("Out-of-band suppression");
+        IM_CHECK(mode < band && band < input && input < output_hint && output_hint < iip3);
+        IM_CHECK(iip3 < snr && snr < snr_hint && snr_hint < oob && oob != std::string::npos);
 
         ctx->SetRef("##MainMenuBar");
         ctx->MenuClick("View/Receiver Requirements");

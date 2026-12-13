@@ -9,7 +9,7 @@ The **Measured result** uses the [Network Analyzer](network-analyzer.md)'s point
 The panel edits one mode at a time.
 
 - **Mode** picks the mode to view, stretching to the dock's width, with **Remove mode** at the end of its row. A mode with a budget record shows `(budgeted)` in the list, as it does in the RF Budget view. The choice is saved with the project but does not itself mark the project dirty.
-- Type a name in **Mode name**, then **Add mode** to create it. A new mode **copies the selected mode's limits** — a handy way to make a variant.
+- Type a name in **Mode name**, then **Add mode** to create it. The selected mode's applied band, limits, and input level are copied. The new mode's later edits are independent; its RF Budget overrides are not copied. With no selected mode, the new mode starts without limits.
 - **Rename mode** renames the selected mode immediately.
 - **Remove mode** asks for confirmation, then removes the mode and its limits.
 
@@ -24,13 +24,13 @@ The rows reflow to the dock: a row holds as many fields as fit with their labels
 | **Band** | **Band start (Hz)**, **Band stop (Hz)** — start below stop. |
 | **Enable gain** | **Gain min (dB)** and **Gain max (dB)**. |
 | **Enable noise figure** | **Noise figure max (dB)**. |
-| **Enable output power** | **Output power min (dBm)** and **max (dBm)**, plus **Input level (dBm)** (−174 to +10), which stays editable while the limit is off. Output power is measured from the input level, not from a generator tone — hover the field for the reminder. |
+| **Enable output power** | **Output power min (dBm)** and **max (dBm)**, plus **Input level (dBm)** (−174 to +10), which stays editable while the limit is off. Output power is measured from this input level, not from a generator tone. |
 | **Enable IIP3** | **IIP3 min (dBm)** and the two-tone test: **IIP3 tone spacing (Hz)**, **input start (dBm)**, **input stop (dBm)**, **input step (dB)** — 3 to 101 sweep levels. |
-| **Enable SNR** | **SNR minimum (dB)** and **SNR bandwidth (Hz)**. SNR uses the input level set beside Output power — hover the checkbox for the reminder. |
+| **Enable SNR** | **SNR minimum (dB)** and **SNR bandwidth (Hz)**. The budget predicts SNR using the same **Input level** beside Output power. |
 
 SNR and out-of-band suppression are prediction-only here. Measured **Overall** excludes both; each budget output's predicted **Overall** includes the applicable predictions.
 
-Edits are a draft until you click **Apply requirements**; **Cancel** restores the applied values. A refusal appears in red beside the relevant limit or out-of-band point, and the panel scrolls to it. Editing the draft clears the old refusal. For example, an output-power or SNR limit needs an input level first. A rejected draft leaves the applied limits unchanged. While a draft is pending, the mode controls are disabled until you apply or cancel. Applying with every metric off clears the mode's configuration. A retained invalid project configuration is reported even when no modes loaded.
+Edits are a draft until you click **Apply requirements**; **Cancel** restores the applied values. A refusal appears in red beside the relevant limit or out-of-band point, and the panel scrolls to it. Editing the draft clears the old refusal. Output-power and SNR limits each require the shared input level: if it is missing, Apply reports the refusal beside that field. A rejected draft leaves the applied limits unchanged. While a draft is pending, the mode controls are disabled until you apply or cancel. Applying with every metric off clears the mode's configuration. A retained invalid project configuration is reported even when no modes loaded.
 
 In a wide dock (about 980 px of content width or more), the limits form and the measured results sit side by side, so the verdict stays in view while you edit; in a narrow dock the results sit below the form. Either way the results keep showing the applied limits while a draft is pending, in neutral colours under a note, until you click **Apply requirements** or **Cancel**.
 
