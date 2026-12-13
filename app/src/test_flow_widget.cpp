@@ -876,6 +876,10 @@ bool TestFlowWidget::addMeasurement(int component, int port, const std::string &
 
     FlowSpec &draft = mutableDraft();
     draft.measure.push_back(measurement);
+    if (metricRef(component, port, metric) == m_missing_check_ref) {
+        m_check_error.clear();
+        m_missing_check_ref.clear();
+    }
     (void)result();
     setStatus("Measurement added: " + std::to_string(component) + " port " + std::to_string(port) +
               " " + metric + ".");
@@ -903,6 +907,7 @@ bool TestFlowWidget::removeMeasurement(size_t index) {
 
 bool TestFlowWidget::addCheck(int component, int port, const std::string &metric,
                               std::optional<double> min, std::optional<double> max) {
+    m_missing_check_ref.clear();
     if (!min && !max) {
         setStatus("A check needs a minimum, a maximum, or both.");
         return false;
@@ -920,6 +925,7 @@ bool TestFlowWidget::addCheck(int component, int port, const std::string &metric
         }
     }
     if (!measured) {
+        m_missing_check_ref = ref;
         setStatus("Add the measurement '" + ref + "' before checking it.");
         return false;
     }
@@ -1039,6 +1045,10 @@ bool TestFlowWidget::commitAuthoringForm() {
 }
 
 void TestFlowWidget::setAuthoringMeasurement(int component, int port, const std::string &metric) {
+    if (!m_missing_check_ref.empty() && metricRef(component, port, metric) != m_missing_check_ref) {
+        m_check_error.clear();
+        m_missing_check_ref.clear();
+    }
     m_form_meas_component = component;
     m_form_meas_port = port;
     m_form_meas_metric = metric;
@@ -1132,6 +1142,7 @@ bool TestFlowWidget::commitAuthoringMeasurement() {
 }
 
 bool TestFlowWidget::commitAuthoringCheck() {
+    m_missing_check_ref.clear();
     if (m_form_meas_component < 0) {
         setStatus("Pick the measurement to check first.");
         return false;
@@ -1950,8 +1961,9 @@ void TestFlowWidget::drawAuthoringForms() {
     // ---- Measurement form ---------------------------------------------------
     ImGui::SeparatorText("Author a measurement");
     const AuthoringComponent *measured = label_for(m_form_meas_component);
-    fieldWidth("Measure component", 240);
-    if (ImGui::BeginCombo("Measure component",
+    ImGui::TextUnformatted("Measure component");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::BeginCombo("##Measure component",
                           measured ? measured->label.c_str() : "<pick a component>")) {
         for (const AuthoringComponent &entry : components) {
             IComponentEngine *component = componentById(entry.component);
@@ -2016,13 +2028,16 @@ void TestFlowWidget::drawAuthoringForms() {
         char band_stop[64] = {};
         std::snprintf(band_start, sizeof(band_start), "%s", m_form_meas_band_start.c_str());
         std::snprintf(band_stop, sizeof(band_stop), "%s", m_form_meas_band_stop.c_str());
-        fieldWidth("Band start (Hz)", 140);
-        if (ImGui::InputTextWithHint("Band start (Hz)", "whole grid", band_start,
+        ImGui::TextUnformatted("Band start (Hz)");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::InputTextWithHint("##Band start (Hz)", "whole grid", band_start,
                                      sizeof(band_start)))
             m_measurement_error =
                 setAuthoringMeasurementBand(band_start, m_form_meas_band_stop) ? "" : m_status;
-        fieldWidth("Band stop (Hz)", 140);
-        if (ImGui::InputTextWithHint("Band stop (Hz)", "whole grid", band_stop, sizeof(band_stop)))
+        ImGui::TextUnformatted("Band stop (Hz)");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::InputTextWithHint("##Band stop (Hz)", "whole grid", band_stop,
+                                     sizeof(band_stop)))
             m_measurement_error =
                 setAuthoringMeasurementBand(m_form_meas_band_start, band_stop) ? "" : m_status;
     } else if (definition && definition->compute_snr_bandwidth) {
@@ -2031,8 +2046,9 @@ void TestFlowWidget::drawAuthoringForms() {
         char snr_bandwidth[64] = {};
         std::snprintf(snr_bandwidth, sizeof(snr_bandwidth), "%s",
                       m_form_meas_snr_bandwidth.c_str());
-        fieldWidth("SNR bandwidth (Hz)", 170);
-        if (ImGui::InputTextWithHint("SNR bandwidth (Hz)", "full grid", snr_bandwidth,
+        ImGui::TextUnformatted("SNR bandwidth (Hz)");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::InputTextWithHint("##SNR bandwidth (Hz)", "full grid", snr_bandwidth,
                                      sizeof(snr_bandwidth)))
             m_measurement_error =
                 setAuthoringMeasurementSnrBandwidth(snr_bandwidth) ? "" : m_status;
@@ -2055,11 +2071,15 @@ void TestFlowWidget::drawAuthoringForms() {
     std::snprintf(check_min, sizeof(check_min), "%s", m_form_check_min.c_str());
     std::snprintf(check_max, sizeof(check_max), "%s", m_form_check_max.c_str());
     fieldWidth("Check min", 140);
-    if (ImGui::InputTextWithHint("Check min", "no minimum", check_min, sizeof(check_min)))
+    if (ImGui::InputTextWithHint("Check min", "no minimum", check_min, sizeof(check_min))) {
+        m_missing_check_ref.clear();
         m_check_error = setAuthoringCheckLimits(check_min, m_form_check_max) ? "" : m_status;
+    }
     fieldWidth("Check max", 140);
-    if (ImGui::InputTextWithHint("Check max", "no maximum", check_max, sizeof(check_max)))
+    if (ImGui::InputTextWithHint("Check max", "no maximum", check_max, sizeof(check_max))) {
+        m_missing_check_ref.clear();
         m_check_error = setAuthoringCheckLimits(m_form_check_min, check_max) ? "" : m_status;
+    }
     ImGui::BeginDisabled(m_form_meas_component < 0);
     if (ImGui::Button("Add check"))
         m_check_error = commitAuthoringCheck() ? "" : m_status;
