@@ -12,7 +12,7 @@ The **Authoring** section builds the sweep:
 
 1. Click **New from Circuit** to scaffold a draft. It picks the first component that has an output port, adds one `power_dBm` measurement on its port 0, and pre-fills the condition form with the first component that exposes a numeric parameter and that parameter's current value.
 2. Pick a **Component** from the list. Each entry shows the component's id and type, for example `100 Amplifier`.
-3. Pick a **Key** from the list. The list shows the component's real parameter keys — the saved key names, not the inspector labels — each with its type and current value, for example `atten_dB  (number = -3)`. Non-numeric keys are listed but disabled. Picking a key seeds the values field with its current value, so the sweep starts from where the circuit is now.
+3. Pick a **Key** from the list. The list shows the component's saved parameter keys, with known labels and units, type, and current value. Non-numeric keys are listed but disabled. Picking a key seeds the values field with its current value, so the sweep starts from where the circuit is now. Labels do not change the saved keys.
 4. Type the sweep **Values**, for example `-30, -20, -10`. Separate numbers with commas, semicolons, or spaces.
 5. Click **Add condition**. The condition appears in the table with its component, path, values, and count. A row's **Edit** button loads it back into the form (**Update condition** replaces it, **Cancel edit** leaves it alone); **Remove** deletes it.
 
@@ -49,7 +49,7 @@ A metric reads `N/A` when the port's signal cannot be measured that way, for exa
 
 An optional **check** judges a measurement on every row. In the **Acceptance check** fields, type a **Check min** and/or a **Check max** for the measurement currently selected in the measurement form, then click **Add check**. At least one limit is required; a value exactly on a limit passes. The measurement must already be in the flow. The check appears in the **Check** column of the Measurements table, where **clear check** removes it; adding a second check on the same measurement replaces the first.
 
-A check refers to its measurement by `component:port:metric`. Removing the measurement removes its check too.
+Use a measurement row's **Edit** to load its target, band and current check limits into the form. **Update measurement** preserves the check when the target remains the same; use **Add check** to apply edited limits. Changing the component, port or metric warns that its check will be lost and requires **Update and discard check**. Removing a checked measurement also asks for confirmation.
 
 ## Sample tolerances (Monte Carlo)
 
@@ -89,13 +89,13 @@ If the circuit could not be restored, the panel latches: `Restore failed: <reaso
 
 ## Read the results
 
-The **Results** table appears after a successful run. One row per sweep combination: the **Row** number, one column per condition (`100:tones[0].power_dBm = -30`), and one column per measurement (`101:0:power_dBm = 12.5 dBm`). When the flow has checks, a **Pass/Fail** column shows each row's verdict and a line above the table reads `Checks: n passed / m failed`; a failed row names the first failed check. The table scrolls instead of growing the window.
+The **Results** table appears after a successful run. One row per sweep combination: the **Row** number, one column per condition (`100:tones[0].power_dBm = -30`), and one column per measurement (`101:0:power_dBm = 12.5 dBm`). With checks, row and check-evaluation totals are shown separately. **Show failed rows only** filters the table; **Failed checks** lists each failed evaluation with its value, unit, limits, and unavailable or out-of-range reason. The table scrolls instead of growing the window.
 
 Changing the committed flow definition or circuit clears the previous result. Run again before exporting; uncommitted form edits and view-only actions keep the current result. The design report also omits a cleared result.
 
-Click **Export...** to save the results as JSON. Each row lists the conditions it applied — the value the component actually took after normalization — and each metric's value, unit, and validity. With checks, each row also carries its `checks` array, a `passed` verdict (`null` when the flow has no checks), and the `first_failure` metric reference, and the root carries a `check_summary`. Non-finite readings export as `null`.
+Click **Export...** to save the complete results as JSON, regardless of the row filter. Each row lists the conditions it applied — the value the component actually took after normalization — and each metric's value, unit, and validity. With checks, each row also carries its `checks` array, a `passed` verdict (`null` when the flow has no checks), and the `first_failure` metric reference, and the root carries a `check_summary`. Non-finite readings export as `null`.
 
-A Monte Carlo result also shows **Yield** (rows whose checks all passed) and a statistics table per metric: count, valid count, mean, sample standard deviation, min, max, p1/p5/p50/p95/p99, the metric's own yield, and Cpk where a limit exists. A histogram is drawn for every metric, and the **Scatter** controls plot a chosen condition value against a chosen metric, colouring failing rows separately. The JSON export gains a `monte_carlo` object, a per-row `sample` index, and a `statistics` object; a corner-only flow's export keeps its previous shape.
+A Monte Carlo result also shows **Yield** (rows whose checks all passed) and a statistics table per metric: count, valid count, mean, sample standard deviation, min, max, p1/p5/p50/p95/p99, the metric's own yield, and Cpk where a limit exists. Summary values carry the metric's units. A histogram is drawn for every metric, and the **Scatter** controls identify conditions by component and path and plot a chosen condition against a chosen metric, colouring failing rows separately. The JSON export gains a `monte_carlo` object, a per-row `sample` index, and a `statistics` object; a corner-only flow's export keeps its previous shape.
 
 ## Save, reload, and open
 

@@ -561,7 +561,7 @@ add_standalone_test(test_ui_font
 
 # Test Flow runner panel: the RunFlow() snapshot boundary and the latched restoration failure.
 add_standalone_test(test_flow_app
-    SOURCES test_test_flow_widget.cpp
+    SOURCES test_test_flow_widget.cpp test_test_flow_results.cpp
     LIBS simulator::app simulator::test_flow
 )
 set_tests_properties(test_flow_app PROPERTIES RUN_SERIAL TRUE)

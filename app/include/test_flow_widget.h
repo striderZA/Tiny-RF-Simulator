@@ -289,10 +289,37 @@ class TestFlowWidget {
     // Sets the limit text for the next Add check. Blank means "no limit"; at least
     // one must be present and each must parse as a finite number.
     bool setAuthoringCheckLimits(const std::string &min_text, const std::string &max_text);
-    bool commitAuthoringMeasurement();
+    bool commitAuthoringMeasurement(bool discard_check = false);
     // Adds the check in the limit fields to the measurement the measurement form
     // currently names (which must already be in the flow).
     bool commitAuthoringCheck();
+    // Row-level measurement edit. beginEditingMeasurement() loads the row and its
+    // check into the measurement and check forms, and the next commit replaces the
+    // row in place (commitAuthoringMeasurement() then answers to the edit index).
+    // A target change drops the row's check, so it is refused until the author
+    // confirms with discard_check.
+    int authoringMeasurementEditIndex() const { return m_form_meas_edit_index; }
+    bool beginEditingMeasurement(size_t index);
+    void cancelEditingMeasurement();
+    // The metric reference of the check that replacing measurement `index` with
+    // this target would drop, or nullopt when nothing would be lost. A band or SNR
+    // bandwidth change keeps the reference, so it keeps the check.
+    std::optional<std::string> checkLossForMeasurementEdit(size_t index, int component, int port,
+                                                           const std::string &metric) const;
+    // Replaces one measurement in place, with the same validation as
+    // addMeasurement(). Its check follows the row when the metric reference is
+    // unchanged; a target change that would drop a check is refused unless
+    // discard_check is true.
+    bool updateMeasurement(size_t index, int component, int port, const std::string &metric,
+                           std::optional<double> band_start_Hz, std::optional<double> band_stop_Hz,
+                           std::optional<double> snr_bandwidth_Hz, bool discard_check = false);
+    // Removal with a warning. A measurement without a check is removed at once.
+    // One with a check is held as a pending removal until confirmMeasurementRemoval()
+    // removes it with its check, or cancelMeasurementRemoval() keeps it.
+    bool requestMeasurementRemoval(size_t index);
+    bool measurementRemovalPending() const { return m_pending_meas_removal.has_value(); }
+    bool confirmMeasurementRemoval();
+    void cancelMeasurementRemoval();
 
     // One swept input as the panel renders it. `component` is the flow's
     // IComponentEngine::id(); it is resolved by iterating
@@ -420,6 +447,12 @@ class TestFlowWidget {
     // addCondition()'s body, with `editing` exempt from the duplicate-target check.
     bool placeCondition(std::optional<size_t> editing, int component, const std::string &path,
                         const std::vector<double> &values, const Distribution *distribution);
+    // The one path addMeasurement() and updateMeasurement() share: pre-flight,
+    // duplicate-target rule, then the append or in-place replacement. `editing`
+    // is exempt from the duplicate check; a check it would lose is dropped only
+    // with discard_check.
+    bool placeMeasurement(std::optional<size_t> editing, const Measurement &measurement,
+                          bool discard_check);
     // The Authoring section draw() renders: the component/key/values form for a
     // condition, and the component/port/metric form for a measurement. Everything
     // it offers comes from authoringComponents() and the metric registry, so the
@@ -485,9 +518,17 @@ class TestFlowWidget {
     std::string m_check_error;
     std::string m_missing_check_ref;
 
+    // The measurement row being edited (-1 for none), and a removal awaiting the
+    // author's confirmation because that row carries a check.
+    int m_form_meas_edit_index = -1;
+    std::optional<size_t> m_pending_meas_removal;
+    std::string m_pending_meas_removal_ref;
+
     // Result-view selection: which condition and metric the scatter plots.
     int m_scatter_condition = 0;
     std::string m_scatter_metric;
+    // Results filter: when set, the result table lists only rows with a failed check.
+    bool m_results_failed_only = false;
 
     ButtonRects m_button_rects;
 };
