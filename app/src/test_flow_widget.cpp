@@ -195,6 +195,25 @@ void recordItemRect(float out[4]) {
     out[3] = max.y;
 }
 
+void sameLineIfFits(const char *label) {
+    const float width = ImGui::CalcTextSize(label).x + 2.0f * ImGui::GetStyle().FramePadding.x;
+    if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width <=
+        ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x)
+        ImGui::SameLine();
+}
+
+void fieldWidth(const char *label, float preferred) {
+    const float label_width = ImGui::CalcTextSize(label).x + ImGui::GetStyle().ItemInnerSpacing.x;
+    ImGui::SetNextItemWidth(
+        std::max(1.0f, std::min(preferred, ImGui::GetContentRegionAvail().x - label_width)));
+}
+
+void wrappedIssue(const std::string &text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, kIssueColor);
+    ImGui::TextWrapped("%s", text.c_str());
+    ImGui::PopStyleColor();
+}
+
 } // namespace
 
 TestFlowWidget::TestFlowWidget(const ComponentRegistry &components, const NodeGraphEngine &graph)
@@ -857,6 +876,10 @@ bool TestFlowWidget::addMeasurement(int component, int port, const std::string &
 
     FlowSpec &draft = mutableDraft();
     draft.measure.push_back(measurement);
+    if (metricRef(component, port, metric) == m_missing_check_ref) {
+        m_check_error.clear();
+        m_missing_check_ref.clear();
+    }
     (void)result();
     setStatus("Measurement added: " + std::to_string(component) + " port " + std::to_string(port) +
               " " + metric + ".");
@@ -884,6 +907,7 @@ bool TestFlowWidget::removeMeasurement(size_t index) {
 
 bool TestFlowWidget::addCheck(int component, int port, const std::string &metric,
                               std::optional<double> min, std::optional<double> max) {
+    m_missing_check_ref.clear();
     if (!min && !max) {
         setStatus("A check needs a minimum, a maximum, or both.");
         return false;
@@ -901,6 +925,7 @@ bool TestFlowWidget::addCheck(int component, int port, const std::string &metric
         }
     }
     if (!measured) {
+        m_missing_check_ref = ref;
         setStatus("Add the measurement '" + ref + "' before checking it.");
         return false;
     }
@@ -1020,6 +1045,10 @@ bool TestFlowWidget::commitAuthoringForm() {
 }
 
 void TestFlowWidget::setAuthoringMeasurement(int component, int port, const std::string &metric) {
+    if (!m_missing_check_ref.empty() && metricRef(component, port, metric) != m_missing_check_ref) {
+        m_check_error.clear();
+        m_missing_check_ref.clear();
+    }
     m_form_meas_component = component;
     m_form_meas_port = port;
     m_form_meas_metric = metric;
@@ -1113,6 +1142,7 @@ bool TestFlowWidget::commitAuthoringMeasurement() {
 }
 
 bool TestFlowWidget::commitAuthoringCheck() {
+    m_missing_check_ref.clear();
     if (m_form_meas_component < 0) {
         setStatus("Pick the measurement to check first.");
         return false;
@@ -1283,7 +1313,7 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
     }
     recordItemRect(m_button_rects.open);
 
-    ImGui::SameLine();
+    sameLineIfFits("Reload");
     // Reload re-reads the selected file, so a hand edit outside the app can be
     // picked up without going through the open dialog again.
     ImGui::BeginDisabled(m_selected_path.empty());
@@ -1292,12 +1322,12 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
     recordItemRect(m_button_rects.reload);
     ImGui::EndDisabled();
 
-    ImGui::SameLine();
+    sameLineIfFits("New from Circuit");
     if (ImGui::Button("New from Circuit"))
         newFlowFromCircuit();
     recordItemRect(m_button_rects.new_from_circuit);
 
-    ImGui::SameLine();
+    sameLineIfFits("Save Flow...");
     ImGui::BeginDisabled(!state.loaded);
     if (ImGui::Button("Save Flow...")) {
         if (save_dialog)
@@ -1306,14 +1336,14 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
     recordItemRect(m_button_rects.save_flow);
     ImGui::EndDisabled();
 
-    ImGui::SameLine();
+    sameLineIfFits("Run");
     ImGui::BeginDisabled(!state.runnable);
     if (ImGui::Button("Run"))
         run();
     recordItemRect(m_button_rects.run);
     ImGui::EndDisabled();
 
-    ImGui::SameLine();
+    sameLineIfFits("Export...");
     ImGui::BeginDisabled(!m_result || !m_result->ok || m_restore_failed);
     if (ImGui::Button("Export...")) {
         if (export_dialog)
@@ -1326,9 +1356,12 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
         ImGui::SeparatorText("Conditions");
         if (state.conditions.empty()) {
             ImGui::TextUnformatted("None: a single row.");
-        } else if (ImGui::BeginTable("conditions", 5,
-                                     ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                                         ImGuiTableFlags_SizingFixedFit)) {
+        } else if (ImGui::BeginTable(
+                       "conditions", 5,
+                       ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                           ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX,
+                       ImVec2(0, ImGui::GetTextLineHeightWithSpacing() *
+                                     (static_cast<float>(state.conditions.size()) + 2.5f)))) {
             ImGui::TableSetupColumn("Component");
             ImGui::TableSetupColumn("Path");
             ImGui::TableSetupColumn("Values");
@@ -1392,13 +1425,16 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                     hint += entry.path_hints[i];
                 }
             }
-            ImGui::TextColored(kIssueColor, "%s", hint.c_str());
+            wrappedIssue(hint);
         }
 
         ImGui::SeparatorText("Measurements");
-        if (ImGui::BeginTable("measurements", 7,
-                              ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                                  ImGuiTableFlags_SizingFixedFit)) {
+        if (ImGui::BeginTable(
+                "measurements", 7,
+                ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit |
+                    ImGuiTableFlags_ScrollX,
+                ImVec2(0, ImGui::GetTextLineHeightWithSpacing() *
+                              (static_cast<float>(state.measurements.size()) + 2.5f)))) {
             ImGui::TableSetupColumn("Component");
             ImGui::TableSetupColumn("Output Port");
             ImGui::TableSetupColumn("Metric");
@@ -1477,7 +1513,7 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
 
         ImGui::Text("Expected rows: %zu", state.expected_rows);
         for (const std::string &issue : state.issues)
-            ImGui::TextColored(kIssueColor, "%s", issue.c_str());
+            wrappedIssue(issue);
 
         ImGui::SeparatorText("Monte Carlo");
         MonteCarloConfig monte_carlo = spec().monte_carlo;
@@ -1498,13 +1534,11 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                 setMonteCarlo(true, static_cast<std::size_t>(samples), monte_carlo.seed,
                               monte_carlo.sampling);
             }
-            ImGui::SameLine();
             ImU64 seed = static_cast<ImU64>(monte_carlo.seed);
             ImGui::SetNextItemWidth(180);
             if (ImGui::InputScalar("Seed", ImGuiDataType_U64, &seed))
                 setMonteCarlo(true, monte_carlo.samples, static_cast<std::uint64_t>(seed),
                               monte_carlo.sampling);
-            ImGui::SameLine();
             ImGui::SetNextItemWidth(150);
             int sampling = monte_carlo.sampling == MonteCarloSampling::LatinHypercube ? 1 : 0;
             if (ImGui::Combo("Sampling", &sampling, "Random\0Latin hypercube\0"))
@@ -1803,7 +1837,7 @@ void TestFlowWidget::drawAuthoringForms() {
 
     // ---- Condition form -----------------------------------------------------
     const AuthoringComponent *chosen = label_for(m_form_component);
-    ImGui::SetNextItemWidth(240);
+    fieldWidth("Component", 240);
     if (ImGui::BeginCombo("Component", chosen ? chosen->label.c_str() : "<pick a component>")) {
         for (const AuthoringComponent &entry : components) {
             const bool selected = entry.component == m_form_component;
@@ -1815,7 +1849,6 @@ void TestFlowWidget::drawAuthoringForms() {
         ImGui::EndCombo();
     }
 
-    ImGui::SameLine();
     // The key picker lists exactly the component's serialize() keys: numeric ones
     // are selectable and show the value a new sweep would start from, a key the
     // draft already sweeps is marked, and a non-numeric key is shown but disabled
@@ -1827,7 +1860,7 @@ void TestFlowWidget::drawAuthoringForms() {
         key_label = offer->path + " (" + offer->type_name + " = " + formatValue(offer->value) + ")";
     else if (!m_form_path.empty())
         key_label = m_form_path + " (not a key here)";
-    ImGui::SetNextItemWidth(340);
+    fieldWidth("Key", 340);
     if (ImGui::BeginCombo("Key", key_label.c_str())) {
         if (!chosen) {
             ImGui::TextDisabled("Pick a component first");
@@ -1857,7 +1890,7 @@ void TestFlowWidget::drawAuthoringForms() {
     }
 
     int distribution_mode = static_cast<int>(m_form_distribution);
-    ImGui::SetNextItemWidth(170);
+    fieldWidth("Definition", 170);
     if (ImGui::Combo("Definition", &distribution_mode, "Values\0Uniform\0Gaussian\0Log-normal\0")) {
         setAuthoringDistribution(static_cast<DistributionKind>(distribution_mode), m_form_dist_mean,
                                  m_form_dist_sigma, m_form_dist_min, m_form_dist_max);
@@ -1872,7 +1905,7 @@ void TestFlowWidget::drawAuthoringForms() {
         if (m_values_buffer.size() < m_form_values.size() + kValuesBufferHeadroom)
             m_values_buffer.resize(m_form_values.size() + kValuesBufferHeadroom);
         std::snprintf(m_values_buffer.data(), m_values_buffer.size(), "%s", m_form_values.c_str());
-        ImGui::SetNextItemWidth(420);
+        fieldWidth("Values", 420);
         if (ImGui::InputTextWithHint("Values", "e.g. -30, -20, -10", m_values_buffer.data(),
                                      m_values_buffer.size()))
             setAuthoringValuesText(m_values_buffer.data());
@@ -1887,19 +1920,19 @@ void TestFlowWidget::drawAuthoringForms() {
         std::snprintf(max_text, sizeof(max_text), "%s", m_form_dist_max.c_str());
         bool changed = false;
         if (m_form_distribution != DistributionKind::Uniform) {
-            ImGui::SetNextItemWidth(140);
+            fieldWidth("Mean", 140);
             changed |= ImGui::InputText("Mean", mean_text, sizeof(mean_text));
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(140);
+            fieldWidth("Sigma", 140);
             changed |= ImGui::InputText("Sigma", sigma_text, sizeof(sigma_text));
         }
-        ImGui::SetNextItemWidth(140);
+        fieldWidth(m_form_distribution == DistributionKind::Uniform ? "Min" : "Min (optional)",
+                   140);
         changed |= ImGui::InputTextWithHint(
             m_form_distribution == DistributionKind::Uniform ? "Min" : "Min (optional)",
             m_form_distribution == DistributionKind::Uniform ? "lower bound" : "no clamp", min_text,
             sizeof(min_text));
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(140);
+        fieldWidth(m_form_distribution == DistributionKind::Uniform ? "Max" : "Max (optional)",
+                   140);
         changed |= ImGui::InputTextWithHint(
             m_form_distribution == DistributionKind::Uniform ? "Max" : "Max (optional)",
             m_form_distribution == DistributionKind::Uniform ? "upper bound" : "no clamp", max_text,
@@ -1909,7 +1942,7 @@ void TestFlowWidget::drawAuthoringForms() {
                                      max_text);
     }
     if (!m_form_error.empty())
-        ImGui::TextColored(kIssueColor, "%s", m_form_error.c_str());
+        wrappedIssue(m_form_error);
 
     const bool editing = m_form_edit_index >= 0;
     ImGui::BeginDisabled(m_form_component < 0 || m_form_path.empty());
@@ -1918,19 +1951,19 @@ void TestFlowWidget::drawAuthoringForms() {
     recordItemRect(m_button_rects.add_condition);
     ImGui::EndDisabled();
     if (editing) {
-        ImGui::SameLine();
+        sameLineIfFits("Cancel edit");
         if (ImGui::Button("Cancel edit"))
             cancelEditingCondition();
         recordItemRect(m_button_rects.cancel_edit);
-        ImGui::SameLine();
         ImGui::Text("editing condition %d", m_form_edit_index + 1);
     }
 
     // ---- Measurement form ---------------------------------------------------
     ImGui::SeparatorText("Author a measurement");
     const AuthoringComponent *measured = label_for(m_form_meas_component);
-    ImGui::SetNextItemWidth(240);
-    if (ImGui::BeginCombo("Measure component",
+    ImGui::TextUnformatted("Measure component");
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::BeginCombo("##Measure component",
                           measured ? measured->label.c_str() : "<pick a component>")) {
         for (const AuthoringComponent &entry : components) {
             IComponentEngine *component = componentById(entry.component);
@@ -1951,10 +1984,9 @@ void TestFlowWidget::drawAuthoringForms() {
         ImGui::EndCombo();
     }
 
-    ImGui::SameLine();
     IComponentEngine *measured_component = componentById(m_form_meas_component);
     const size_t ports = measured_component ? measured_component->node().outputs.size() : 0;
-    ImGui::SetNextItemWidth(80);
+    fieldWidth("Port", 80);
     if (ImGui::BeginCombo("Port", std::to_string(m_form_meas_port).c_str())) {
         for (size_t port = 0; port < ports; ++port) {
             const std::string label = std::to_string(port);
@@ -1967,45 +1999,69 @@ void TestFlowWidget::drawAuthoringForms() {
         ImGui::EndCombo();
     }
 
-    ImGui::SameLine();
     // The registry's names() is unordered; sorting gives the combo a stable order.
     std::vector<std::string> metrics = MetricRegistry::instance().names();
     std::sort(metrics.begin(), metrics.end());
-    ImGui::SetNextItemWidth(220);
+    fieldWidth("Metric", 220);
     if (ImGui::BeginCombo("Metric", m_form_meas_metric.c_str())) {
         for (const std::string &metric : metrics) {
             const bool selected = metric == m_form_meas_metric;
-            if (ImGui::Selectable(metric.c_str(), selected))
+            if (ImGui::Selectable(metric.c_str(), selected)) {
+                if (!selected) {
+                    m_form_meas_band_start.clear();
+                    m_form_meas_band_stop.clear();
+                    m_form_meas_snr_bandwidth.clear();
+                    m_measurement_error.clear();
+                }
                 setAuthoringMeasurement(m_form_meas_component, m_form_meas_port, metric);
+            }
             if (selected)
                 ImGui::SetItemDefaultFocus();
         }
         ImGui::EndCombo();
     }
 
-    // Optional fixed band for band-aware metrics and a tone-centered band for snr_dB.
-    char band_start[64] = {};
-    char band_stop[64] = {};
-    std::snprintf(band_start, sizeof(band_start), "%s", m_form_meas_band_start.c_str());
-    std::snprintf(band_stop, sizeof(band_stop), "%s", m_form_meas_band_stop.c_str());
-    ImGui::SetNextItemWidth(140);
-    if (ImGui::InputTextWithHint("Band start (Hz)", "whole grid", band_start, sizeof(band_start)))
-        setAuthoringMeasurementBand(band_start, m_form_meas_band_stop);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(140);
-    if (ImGui::InputTextWithHint("Band stop (Hz)", "whole grid", band_stop, sizeof(band_stop)))
-        setAuthoringMeasurementBand(m_form_meas_band_start, band_stop);
-    ImGui::SameLine();
-    char snr_bandwidth[64] = {};
-    std::snprintf(snr_bandwidth, sizeof(snr_bandwidth), "%s", m_form_meas_snr_bandwidth.c_str());
-    ImGui::SetNextItemWidth(170);
-    if (ImGui::InputTextWithHint("SNR bandwidth (Hz)", "full grid", snr_bandwidth,
-                                 sizeof(snr_bandwidth)))
-        setAuthoringMeasurementSnrBandwidth(snr_bandwidth);
+    const MetricDefinition *definition = MetricRegistry::instance().find(m_form_meas_metric);
+    if (definition && definition->acceptsBand()) {
+        ImGui::TextWrapped("Fixed endpoints in Hz; leave both empty to use the whole grid.");
+        char band_start[64] = {};
+        char band_stop[64] = {};
+        std::snprintf(band_start, sizeof(band_start), "%s", m_form_meas_band_start.c_str());
+        std::snprintf(band_stop, sizeof(band_stop), "%s", m_form_meas_band_stop.c_str());
+        ImGui::TextUnformatted("Band start (Hz)");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::InputTextWithHint("##Band start (Hz)", "whole grid", band_start,
+                                     sizeof(band_start)))
+            m_measurement_error =
+                setAuthoringMeasurementBand(band_start, m_form_meas_band_stop) ? "" : m_status;
+        ImGui::TextUnformatted("Band stop (Hz)");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::InputTextWithHint("##Band stop (Hz)", "whole grid", band_stop,
+                                     sizeof(band_stop)))
+            m_measurement_error =
+                setAuthoringMeasurementBand(m_form_meas_band_start, band_stop) ? "" : m_status;
+    } else if (definition && definition->compute_snr_bandwidth) {
+        ImGui::TextWrapped(
+            "Bandwidth in Hz is centered on the strongest tone; leave empty for whole-grid noise.");
+        char snr_bandwidth[64] = {};
+        std::snprintf(snr_bandwidth, sizeof(snr_bandwidth), "%s",
+                      m_form_meas_snr_bandwidth.c_str());
+        ImGui::TextUnformatted("SNR bandwidth (Hz)");
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::InputTextWithHint("##SNR bandwidth (Hz)", "full grid", snr_bandwidth,
+                                     sizeof(snr_bandwidth)))
+            m_measurement_error =
+                setAuthoringMeasurementSnrBandwidth(snr_bandwidth) ? "" : m_status;
+    }
     ImGui::BeginDisabled(m_form_meas_component < 0);
     if (ImGui::Button("Add measurement"))
-        commitAuthoringMeasurement();
+        m_measurement_error = commitAuthoringMeasurement() ? "" : m_status;
     ImGui::EndDisabled();
+    if (!m_measurement_error.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kIssueColor);
+        ImGui::TextWrapped("%s", m_measurement_error.c_str());
+        ImGui::PopStyleColor();
+    }
 
     // Acceptance limits for the measurement the form names. The measurement must
     // already be in the flow; the button says so when it is not.
@@ -2014,18 +2070,25 @@ void TestFlowWidget::drawAuthoringForms() {
     char check_max[64] = {};
     std::snprintf(check_min, sizeof(check_min), "%s", m_form_check_min.c_str());
     std::snprintf(check_max, sizeof(check_max), "%s", m_form_check_max.c_str());
-    ImGui::SetNextItemWidth(140);
-    if (ImGui::InputTextWithHint("Check min", "no minimum", check_min, sizeof(check_min)))
-        setAuthoringCheckLimits(check_min, m_form_check_max);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(140);
-    if (ImGui::InputTextWithHint("Check max", "no maximum", check_max, sizeof(check_max)))
-        setAuthoringCheckLimits(m_form_check_min, check_max);
-    ImGui::SameLine();
+    fieldWidth("Check min", 140);
+    if (ImGui::InputTextWithHint("Check min", "no minimum", check_min, sizeof(check_min))) {
+        m_missing_check_ref.clear();
+        m_check_error = setAuthoringCheckLimits(check_min, m_form_check_max) ? "" : m_status;
+    }
+    fieldWidth("Check max", 140);
+    if (ImGui::InputTextWithHint("Check max", "no maximum", check_max, sizeof(check_max))) {
+        m_missing_check_ref.clear();
+        m_check_error = setAuthoringCheckLimits(m_form_check_min, check_max) ? "" : m_status;
+    }
     ImGui::BeginDisabled(m_form_meas_component < 0);
     if (ImGui::Button("Add check"))
-        commitAuthoringCheck();
+        m_check_error = commitAuthoringCheck() ? "" : m_status;
     ImGui::EndDisabled();
+    if (!m_check_error.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, kIssueColor);
+        ImGui::TextWrapped("%s", m_check_error.c_str());
+        ImGui::PopStyleColor();
+    }
 }
 
 void TestFlowWidget::resetAfterCircuitReload() {
