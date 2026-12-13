@@ -292,7 +292,18 @@ const std::optional<FlowResult> &TestFlowWidget::result() const {
     return m_result;
 }
 
+bool TestFlowWidget::draftActive() const {
+    if (!m_draft)
+        return false;
+    if (!m_load_state.ok)
+        return true;
+    if (!m_draft_changed)
+        m_draft_changed = buildFlowDocument(*m_draft) != buildFlowDocument(m_load_state.spec);
+    return *m_draft_changed;
+}
+
 FlowSpec &TestFlowWidget::mutableDraft() {
+    m_draft_changed.reset();
     if (!m_draft) {
         // The first edit copies whatever is effective — a loaded file's spec, or
         // an empty one when nothing is loaded — so an author who starts from a
@@ -312,11 +323,12 @@ bool TestFlowWidget::loadFlow(const std::string &path) {
     // in-tool draft goes the same way — the file is the truth again — but that
     // is a discard of unsaved edits, so the status says so rather than letting it
     // disappear quietly.
-    const bool had_draft = m_draft.has_value();
+    const bool had_draft = draftActive();
     m_selected_path = path;
     m_result.reset();
     m_status.clear();
     m_draft.reset();
+    m_draft_changed.reset();
     m_form_edit_index = -1;
     m_form_error.clear();
     m_load_state = LoadFlowFile(path);
@@ -353,6 +365,8 @@ void TestFlowWidget::performReplacement(Replacement action,
 
 void TestFlowWidget::requestReplacement(Replacement action,
                                         const std::function<void()> &open_dialog) {
+    if (m_replacement != Replacement::None)
+        return;
     m_reload_path = m_selected_path;
     if (draftActive()) {
         m_replacement = action;
@@ -566,13 +580,14 @@ bool TestFlowWidget::newFlowFromCircuit() {
     // A scaffold is a new, unsaved flow: the previous file's identity and load
     // record no longer describe what the panel holds, and its result is stale.
     // A draft it replaces is unsaved work, so the status names that too.
-    const bool replaced_draft = m_draft.has_value();
+    const bool replaced_draft = draftActive();
     m_selected_path.clear();
     m_load_state = FlowLoadResult{};
     m_result.reset();
     m_form_edit_index = -1;
     m_form_error.clear();
     m_draft = std::move(seeded);
+    m_draft_changed.reset();
 
     setAuthoringComponent(form_component >= 0 ? form_component : measure_component);
     if (form_component >= 0)
@@ -1226,6 +1241,7 @@ bool TestFlowWidget::saveFlow(const std::string &path) {
     m_selected_path = path;
     m_result.reset();
     m_draft.reset();
+    m_draft_changed.reset();
     m_form_edit_index = -1;
     m_form_error.clear();
     m_load_state = std::move(saved);
@@ -1349,6 +1365,7 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
 
     // Each callback runs only for its own clicked button: a canceled native
     // dialog is a no-op because the app lambda never entered the model.
+    ImGui::BeginDisabled(m_replacement != Replacement::None);
     if (ImGui::Button("Open Flow..."))
         requestReplacement(Replacement::Open, open_dialog);
     recordItemRect(m_button_rects.open);
@@ -1374,6 +1391,7 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
             save_dialog();
     }
     recordItemRect(m_button_rects.save_flow);
+    ImGui::EndDisabled();
     ImGui::EndDisabled();
 
     sameLineIfFits("Run");

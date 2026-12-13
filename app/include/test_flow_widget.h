@@ -112,12 +112,8 @@ class TestFlowWidget {
     // neither (check hasSpec()).
     const FlowSpec &spec() const;
     bool hasSpec() const;
-    // True while the panel holds edits that are not (yet) in the selected file:
-    // either a draft seeded from the circuit or a loaded flow edited in place.
-    // Saving writes it and loads it straight back, so this clears on success —
-    // and so does a load or reload, which discards the draft and says so in the
-    // status. A *refused* edit never creates one.
-    bool draftActive() const { return m_draft.has_value(); }
+    // Unsaved means an untitled draft or a draft differing from the loaded flow.
+    bool draftActive() const;
     // Completes a save requested by the replacement confirmation, including cancellation.
     void finishReplacementSave(bool saved);
 
@@ -441,6 +437,7 @@ class TestFlowWidget {
     // exists it is the effective spec, so the panel shows what the author is
     // working on rather than what the file on disk holds.
     std::optional<FlowSpec> m_draft;
+    mutable std::optional<bool> m_draft_changed;
     Replacement m_replacement = Replacement::None;
     bool m_replacement_saved = false;
     std::string m_reload_path;

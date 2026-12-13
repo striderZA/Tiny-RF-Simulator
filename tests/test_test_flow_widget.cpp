@@ -2426,6 +2426,64 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: unchanged file-backed drafts reload without confirmation",
+                 "[test_flow][widget][guard]") {
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components(graph, view);
+    constexpr int id = 880;
+    components.add<IntegerSlotEngine>(id, graph);
+    TestFlowWidget widget(components, graph);
+    const fs::path path = uniqueTempPath("guard_unchanged");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    writeText(path, countFlowJson(id, {1.0}));
+    REQUIRE(widget.loadFlow(path.string()));
+    SECTION("reapply the same value") { REQUIRE(widget.updateCondition(0, id, "count", {1.0})); }
+    SECTION("restore the original value") {
+        REQUIRE(widget.updateCondition(0, id, "count", {2.0}));
+        REQUIRE(widget.draftActive());
+        REQUIRE(widget.updateCondition(0, id, "count", {1.0}));
+    }
+    REQUIRE_FALSE(widget.draftActive());
+    writeText(path, countFlowJson(id, {3.0}));
+    const auto noop = [] {};
+    auto rects = warmUpAndReadRects(widget, noop, noop);
+    clickButton(widget, rects.reload, noop, noop);
+    REQUIRE(widget.spec().conditions[0].values == std::vector<double>{3.0});
+    REQUIRE(widget.lastButtonRects().guard_cancel[2] == 0.0f);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: pending save cannot be redirected by another action",
+                 "[test_flow][widget][guard]") {
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components(graph, view);
+    components.add<IntegerSlotEngine>(880, graph);
+    TestFlowWidget widget(components, graph);
+    const fs::path path = uniqueTempPath("guard_pending");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    REQUIRE(widget.newFlowFromCircuit());
+    int opens = 0;
+    const auto open = [&] { ++opens; };
+    const auto noop = [] {};
+    auto rects = warmUpAndReadRects(widget, open, noop, noop);
+    clickButton(widget, rects.open, open, noop, noop);
+    drawFrame(widget, open, noop, noop);
+    drawFrame(widget, open, noop, noop);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_save, open, noop, noop);
+    rects = warmUpAndReadRects(widget, open, noop, noop);
+    clickButton(widget, rects.new_from_circuit, open, noop, noop);
+    REQUIRE(widget.saveFlow(path.string()));
+    widget.finishReplacementSave(true);
+    drawFrame(widget, open, noop, noop);
+    REQUIRE(opens == 1);
+    REQUIRE(widget.selectedPath() == path.string());
+    REQUIRE_FALSE(widget.draftActive());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: app dialog completion resumes guarded replacement",
                  "[test_flow][widget][guard][dialog]") {
     class Backend : public FileDialogBackend {
