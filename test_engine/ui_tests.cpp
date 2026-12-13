@@ -6623,6 +6623,17 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK_EQ(s_app->projectRevision(), clean_revision);
         waitForUi(ctx, [&]() { return !s_app->testReceiverRequirementsError().empty(); });
         IM_CHECK(!s_app->testReceiverRequirementsError().empty());
+        ImGui::LogToBuffer();
+        GImGui->LogWindow = nullptr;
+        ctx->Yield(1);
+        const std::string rendered = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        const auto input_label = rendered.find("Input level (dBm)");
+        const auto diagnostic = rendered.find("Output power needs an input level (dBm).");
+        const auto iip3_label = rendered.find("Enable IIP3", input_label);
+        IM_CHECK(input_label != std::string::npos && diagnostic != std::string::npos &&
+                 iip3_label != std::string::npos && input_label < diagnostic &&
+                 diagnostic < iip3_label);
 
         ctx->ItemInputValue("Input level (dBm)", "-30");
         ctx->Yield(2);
@@ -6689,6 +6700,20 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(!state().config.has_value());
         IM_CHECK_EQ(s_app->projectRevision(), revision_before_invalid);
         IM_CHECK(!s_app->testReceiverRequirementsError().empty());
+        {
+            ImGui::LogToBuffer();
+            GImGui->LogWindow = nullptr;
+            ctx->Yield(1);
+            const std::string rendered = GImGui->LogBuffer.c_str();
+            ImGui::LogFinish();
+            const auto band_stop = rendered.find("Band stop (Hz)");
+            const auto diagnostic =
+                rendered.find("Requirement band start must be below band stop.");
+            const auto gain_label = rendered.find("Enable gain", band_stop);
+            IM_CHECK(band_stop != std::string::npos && diagnostic != std::string::npos &&
+                     gain_label != std::string::npos && band_stop < diagnostic &&
+                     diagnostic < gain_label);
+        }
 
         ctx->ItemInputValue("Band start (Hz)", "1000000");
         ctx->ItemInputValue("Band stop (Hz)", "10000000");
@@ -6716,22 +6741,41 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const auto revision_before_oob = s_app->projectRevision();
         ctx->ScrollToItem("Add out-of-band point", ImGuiAxis_Y);
         ctx->ItemClick("Add out-of-band point");
-        ctx->ItemInputValue("**/Offset (Hz)", "0junk");
-        ctx->ItemInputValue("**/Min (dB)", "30");
+        ctx->ItemInputValue("**/Offset (Hz)", "-500000");
+        ctx->ItemInputValue("**/Min (dB)", "20");
+        ctx->ItemClick("Add out-of-band point");
+        const int row = 1;
+        const ImGuiID row_id = ImHashData(&row, sizeof(row), panel->ID);
+        const ImGuiID offset_id = ImHashStr("Offset (Hz)", 0, row_id);
+        const ImGuiID min_id = ImHashStr("Min (dB)", 0, row_id);
+        ctx->ItemInputValue(offset_id, "0junk");
+        ctx->ItemInputValue(min_id, "30");
         settlePanelScrollToBottom(ctx);
         ctx->ItemClick("Apply requirements");
         ctx->Yield(2);
         IM_CHECK(state().config == applied_before_oob);
         IM_CHECK(!s_app->testReceiverRequirementsError().empty());
-        ctx->ItemInputValue("**/Offset (Hz)", "0");
-        ctx->ItemInputValue("**/Min (dB)", "30");
+        ImGui::LogToBuffer();
+        GImGui->LogWindow = nullptr;
+        ctx->Yield(1);
+        const std::string rendered = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        const auto first_preview = rendered.find("@ 500000 Hz");
+        const auto invalid_preview = rendered.find("@ -", first_preview);
+        const auto diagnostic = rendered.find("Out-of-band offset must be a finite number.");
+        const auto apply_label = rendered.find("Apply requirements", invalid_preview);
+        IM_CHECK(first_preview != std::string::npos);
+        IM_CHECK(invalid_preview != std::string::npos);
+        IM_CHECK(diagnostic != std::string::npos && diagnostic > invalid_preview &&
+                 apply_label != std::string::npos && diagnostic < apply_label);
+        ctx->ItemInputValue(offset_id, "0");
         settlePanelScrollToBottom(ctx);
         ctx->ItemClick("Apply requirements");
         ctx->Yield(3);
         IM_CHECK(state().config == applied_before_oob);
         IM_CHECK_EQ(s_app->projectRevision(), revision_before_oob);
         IM_CHECK(!s_app->testReceiverRequirementsError().empty());
-        ctx->ItemInputValue("**/Offset (Hz)", "-500000");
+        ctx->ItemInputValue(offset_id, "-600000");
         ctx->Yield(2);
         IM_CHECK(s_app->testReceiverRequirementsError().empty());
         settlePanelScrollToBottom(ctx);
@@ -6739,9 +6783,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(3);
         IM_CHECK(state().config.has_value());
         if (state().config) {
-            IM_CHECK_EQ(state().config->oob_suppression.size(), 1u);
-            if (state().config->oob_suppression.size() == 1)
-                IM_CHECK_EQ(state().config->oob_suppression[0].offset_Hz, -500000.0);
+            IM_CHECK_EQ(state().config->oob_suppression.size(), 2u);
+            if (state().config->oob_suppression.size() == 2)
+                IM_CHECK_EQ(state().config->oob_suppression[1].offset_Hz, -600000.0);
         }
 
         auto &invalid_set = s_app->testReceiverRequirements();
