@@ -10,6 +10,7 @@
 #include "attenuator_engine.h"
 #include "coax_cable_engine.h"
 #include "digital_step_attenuator_engine.h"
+#include "equalizer_engine.h"
 #include "ideal_filter_engine.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -5958,6 +5959,58 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         s_app->testRfBudget() = {};
         ctx->Yield(2);
     };
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_failure_trace_handoff");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ensureUtilitySpaceVisible(ctx);
+        auto *source = s_app->testCreateComponent("generator", 9341);
+        auto *eq = dynamic_cast<EqualizerEngine *>(s_app->testCreateComponent("equalizer", 9342));
+        IM_CHECK(source != nullptr && eq != nullptr);
+        if (!source || !eq)
+            return;
+        eq->setRefFreq_Hz(10e6);
+        eq->setRefGain_dB(20.0);
+        eq->setSlope_dBPerDecade(20.0);
+        IM_CHECK(s_app->testConnectLink(source->outputPinId(), eq->inputPinId()).has_value());
+        auto &na = s_app->testNetworkAnalyzerEngine();
+        na.setStartFrequency(1e6);
+        na.setStopFrequency(10e6);
+        na.setPoints(10);
+        na.setPointA(source->outputPinId());
+        na.setPointB(eq->outputPinId());
+        ReceiverRequirementsConfig config;
+        config.band_start_Hz = 1e6;
+        config.band_stop_Hz = 10e6;
+        config.gain = ReceiverGainLimits{5.0, 25.0};
+        s_app->testSetSingleModeRequirements(config);
+        s_app->m_show_receiver_requirements = true;
+        s_app->m_show_na = false;
+        ctx->Yield(3);
+        const auto result =
+            evaluateReceiverRequirements({config, {}}, 1e6, 10e6, na.sweepFrequencies(),
+                                         na.gainDb(), na.noiseFigureDb(), {}, {});
+        IM_CHECK(result.gain.status == ReceiverRequirementStatus::Fail);
+        IM_CHECK(result.gain.minimum_failure_frequency_Hz == 1e6);
+        IM_CHECK(std::fabs(na.gainDb().front()) < 0.1);
+        IM_CHECK(std::fabs(na.gainDb().back() - 20.0) < 0.1);
+        ctx->SetRef("Receiver Requirements");
+        ctx->ScrollToItem("**/Show in Network Analyzer", ImGuiAxis_Y);
+        ctx->ItemClick("**/Show in Network Analyzer");
+        ctx->Yield(3);
+        IM_CHECK(s_app->m_show_na);
+        ctx->SetRef("Network Analyzer");
+        IM_CHECK(ctx->ItemExists("**/Clear"));
+        ctx->ItemClick("**/Clear");
+        s_app->m_show_na = false;
+        s_app->m_show_receiver_requirements = false;
+        na.setPointA(-1);
+        na.setPointB(-1);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->testRemoveComponent(eq->graphNodeId());
+        s_app->testRemoveComponent(source->graphNodeId());
+        ctx->SetRef("");
+        ctx->Yield(2);
+    };
+
     t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_analyzer_edit_frame_is_current");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         ensureUtilitySpaceVisible(ctx);
