@@ -8,7 +8,7 @@ The analyzer does not read the live signal. It builds an isolated copy of the ch
 
 Two lists pick the points. Each lists the output pins of every node in the graph, as `<node label> OUT1`, `OUT2`, and so on.
 
-- **Point A (Reference)** is where the analyzer injects its stimulus. The component at A and everything upstream of it is *not* part of the measurement — the stimulus replaces that output.
+- **Point A (Reference)** is the exact output feeding the path to Point B, where the analyzer injects its stimulus. The component at A and everything upstream of it is *not* part of the measurement — the stimulus replaces that output. Selecting an unconnected output gives no data, even if another output of the same component reaches Point B.
 - **Point B (Measured)** is the output port read as the response. For a multi-output block, pick the exact port.
 
 A and B must sit on two different components in a forward chain. A and B on the same component, or no path from A to B, gives no data. Leaving either point on `(none)` empties the plot and the averages read **no data**.

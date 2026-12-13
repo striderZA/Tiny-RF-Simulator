@@ -1,12 +1,15 @@
 #include "amplifier_engine.h"
 #include "attenuator_engine.h"
 #include "measurement_chain_runner.h"
+#include "network_analyzer_engine.h"
 #include "node_graph_engine.h"
 #include "receiver_performance_measurement.h"
 #include "receiver_requirements.h"
+#include "receiver_requirements_widget.h"
 #include "rf_switch_2to1_engine.h"
 #include "rf_switch_engine.h"
 #include "signal_generator_engine.h"
+#include "splitter_engine.h"
 #include <algorithm>
 #include <catch2/benchmark/catch_benchmark_all.hpp>
 #include <catch2/catch_approx.hpp>
@@ -194,6 +197,119 @@ void runRequestToCompletion(ReceiverPerformanceMeasurementEngine &engine,
 }
 
 } // namespace
+
+TEST_CASE("Measured requirements context follows analyzer path and sweep",
+          "[receiver_measurements]") {
+    Circuit c;
+    ReceiverRequirementsConfig settings;
+    settings.band_start_Hz = 1.0e9;
+    settings.band_stop_Hz = 2.0e9;
+    settings.gain = ReceiverGainLimits{-100.0, 100.0};
+    ReceiverRequirementsState state{settings, {}};
+    const std::vector<double> grid{0.5e9, 1.0e9, 2.0e9, 2.5e9};
+    const std::vector<double> gain{0, 0, 0, 0};
+    const auto verdict =
+        evaluateReceiverRequirements(state, grid.front(), grid.back(), grid, gain, {}, {}, {});
+    auto context = receiverMeasurementContext(c.graph, c.host, c.generator.outputPinId(),
+                                              c.pointB(), grid, settings, verdict, false);
+    CHECK(context.point_a.find("OUT1") != std::string::npos);
+    CHECK(context.point_b.find("OUT1") != std::string::npos);
+    CHECK(context.sweep_start_Hz == 0.5e9);
+    CHECK(context.sweep_stop_Hz == 2.5e9);
+    CHECK(context.reason.empty());
+
+    context =
+        receiverMeasurementContext(c.graph, c.host, -1, c.pointB(), grid, settings, verdict, false);
+    CHECK(context.point_a == "Not selected");
+    CHECK_FALSE(context.reason.empty());
+    context = receiverMeasurementContext(c.graph, c.host, 999999, c.pointB(), grid, settings,
+                                         verdict, false);
+    CHECK(context.point_a == "Unavailable (stale selection)");
+    CHECK_FALSE(context.reason.empty());
+    c.graph.removeAllLinks();
+    context = receiverMeasurementContext(c.graph, c.host, c.generator.outputPinId(), c.pointB(),
+                                         grid, settings, verdict, false);
+    CHECK(context.reason.find("path") != std::string::npos);
+}
+
+TEST_CASE("Measured requirements context explains incomplete coverage", "[receiver_measurements]") {
+    Circuit c;
+    ReceiverRequirementsConfig settings;
+    settings.band_start_Hz = 1.0e9;
+    settings.band_stop_Hz = 2.0e9;
+    settings.gain = ReceiverGainLimits{-100.0, 100.0};
+    ReceiverRequirementsState state{settings, {}};
+    const auto check = [&](const std::vector<double> &grid, const std::vector<double> &gain,
+                           bool in_progress) {
+        const auto verdict =
+            evaluateReceiverRequirements(state, grid.empty() ? 0 : grid.front(),
+                                         grid.empty() ? 0 : grid.back(), grid, gain, {}, {}, {});
+        return receiverMeasurementContext(c.graph, c.host, c.generator.outputPinId(), c.pointB(),
+                                          grid, settings, verdict, in_progress);
+    };
+    CHECK(check({}, {}, false).reason.find("sweep") != std::string::npos);
+    const auto reversed = check({2.5e9, 1.5e9, 0.5e9}, {0, 0, 0}, false);
+    CHECK(reversed.sweep_start_Hz == 2.5e9);
+    CHECK(reversed.sweep_stop_Hz == 0.5e9);
+    CHECK(reversed.reason.find("start") != std::string::npos);
+    CHECK(check({1.2e9, 1.8e9}, {0, 0}, false).reason.find("cover") != std::string::npos);
+    CHECK(check({0.5e9, 2.5e9}, {0, 0}, false).reason.find("sample") != std::string::npos);
+    CHECK(check({1.0e9, 2.0e9}, {0, std::nan("")}, false).reason.find("unavailable") !=
+          std::string::npos);
+    settings.output_power = ReceiverOutputPowerLimits{-100.0, 100.0};
+    settings.measurement_conditions.input_level_dBm = -30.0;
+    state.config = settings;
+    CHECK(check({1.0e9, 2.0e9}, {0, 0}, true).reason.find("progress") != std::string::npos);
+    settings.gain.reset();
+    settings.output_power.reset();
+    settings.snr = ReceiverSNRLimit{10.0, 1.0e6};
+    state.config = settings;
+    CHECK(check({1.0e9, 2.0e9}, {0, 0}, false).reason.find("SNR") != std::string::npos);
+    CHECK(check({1.0e9, 1.5e9}, {0, 0}, false).reason.find("SNR") != std::string::npos);
+    CHECK(check({}, {}, false).reason.find("SNR") != std::string::npos);
+}
+
+TEST_CASE("Receiver measurements reject the wrong Point A output", "[receiver_measurements]") {
+    NodeGraphEngine graph;
+    SplitterEngine splitter(1, graph);
+    AmplifierEngine amplifier(2, graph);
+    amplifier.setGain_dB(10.0);
+    graph.addLink(splitter.outputPinId(0), amplifier.inputPinId());
+    Host host({&splitter, &amplifier});
+    NetworkAnalyzerEngine analyzer(graph, host);
+    analyzer.setStartFrequency(5.0e6);
+    analyzer.setStopFrequency(10.0e6);
+    analyzer.setPoints(2);
+    analyzer.setPointA(splitter.outputPinId(0));
+    analyzer.setPointB(amplifier.outputPinId());
+    analyzer.update();
+    ReceiverRequirementsConfig settings;
+    settings.band_start_Hz = 5.0e6;
+    settings.band_stop_Hz = 10.0e6;
+    settings.gain = ReceiverGainLimits{0.0, 20.0};
+    settings.output_power = ReceiverOutputPowerLimits{-40.0, 0.0};
+    settings.measurement_conditions.input_level_dBm = -20.0;
+    ReceiverPerformanceMeasurementEngine receiver(graph, host);
+    runToCompletion(receiver, settings, splitter.outputPinId(0), amplifier.outputPinId(),
+                    analyzer.sweepFrequencies());
+    REQUIRE(std::isfinite(receiver.measurements().output_power_dBm[0]));
+
+    analyzer.setPointA(splitter.outputPinId(1));
+    analyzer.update();
+    runToCompletion(receiver, settings, splitter.outputPinId(1), amplifier.outputPinId(),
+                    analyzer.sweepFrequencies());
+    CHECK(std::isnan(receiver.measurements().output_power_dBm[0]));
+    const ReceiverRequirementsState state{settings, {}};
+    const auto verdict = evaluateReceiverRequirements(
+        state, analyzer.startFrequency(), analyzer.stopFrequency(), analyzer.sweepFrequencies(),
+        analyzer.gainDb(), analyzer.noiseFigureDb(), receiver.measurements().output_power_dBm, {});
+    CHECK(verdict.overall == ReceiverRequirementStatus::Incomplete);
+    const auto context =
+        receiverMeasurementContext(graph, host, splitter.outputPinId(1), amplifier.outputPinId(),
+                                   analyzer.sweepFrequencies(), settings, verdict, false);
+    CHECK(context.point_a.find("OUT2") != std::string::npos);
+    CHECK(context.reason.find("path") != std::string::npos);
+}
 
 TEST_CASE("Receiver measurement engine measures output power through the configured chain",
           "[receiver_measurements]") {

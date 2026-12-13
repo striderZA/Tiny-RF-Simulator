@@ -159,6 +159,9 @@ void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
             m_param_edited = true;
         }
     }
+    // The controls and every later consumer in this frame must use the same sweep and path.
+    if (m_param_edited)
+        m_engine.update();
 
     ImGui::Separator();
 
