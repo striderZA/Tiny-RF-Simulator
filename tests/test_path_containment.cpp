@@ -2253,3 +2253,46 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
     }
     std::filesystem::remove_all(base);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Editing a DSA code keeps loaded responses after source files change",
+                 "[containment][project][states][loaded][undo]") {
+    const auto base =
+        scratchDir("containment_dsa_code_after_overwrite_" + test_temp_paths::processTag());
+    const auto project = base / "project.rfsim";
+    const auto library = base / "rf-sim-libraries";
+    writeLibraryDsaPart(library);
+    const auto first = library / "dsa" / "code0.s2p";
+    const auto second = library / "dsa" / "code1.s2p";
+    writeS21(first, 0.7);
+    writeS21(second, 0.4);
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        REQUIRE(app.saveProject(project.string()));
+        REQUIRE(app.loadProject(project.string()));
+        auto *dsa =
+            dynamic_cast<DigitalStepAttenuatorEngine *>(app.testAddLibraryPart("TEST-DSA-PN"));
+        REQUIRE(dsa != nullptr);
+        writeS21(first, 0.2);
+        writeS21(second, 0.1);
+        REQUIRE(
+            app.testEditorCommands().setComponentParams(dsa->graphNodeId(), {{"code", 1}}).ok());
+        CHECK(loadedS21Mag(dsa->sparamDataPtr()) == Catch::Approx(0.4));
+        REQUIRE(app.testEditorCommands().undo());
+        CHECK(loadedS21Mag(dsa->sparamDataPtr()) == Catch::Approx(0.7));
+        REQUIRE(app.testEditorCommands().redo());
+        CHECK(loadedS21Mag(dsa->sparamDataPtr()) == Catch::Approx(0.4));
+        REQUIRE(app.saveProject(project.string()));
+    }
+    {
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(project.string()));
+        auto dsas = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.4));
+        dsas[0]->setCode(0);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.7));
+    }
+    std::filesystem::remove_all(base);
+}

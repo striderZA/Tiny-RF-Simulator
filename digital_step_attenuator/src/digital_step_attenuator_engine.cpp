@@ -281,7 +281,15 @@ void DigitalStepAttenuatorEngine::deserialize(const nlohmann::json &j) {
                 states.push_back(std::move(entry));
             }
         }
-        setSParamStates(states);
+        const bool unchanged =
+            states.size() == m_states.size() &&
+            std::equal(states.begin(), states.end(), m_states.begin(),
+                       [](const auto &entry, const auto &loaded) {
+                           return entry.code == loaded.entry.code &&
+                                  entry.sparam_filepath == loaded.entry.sparam_filepath;
+                       });
+        if (!unchanged)
+            setSParamStates(states);
     }
     applyAttenuation();
 }
