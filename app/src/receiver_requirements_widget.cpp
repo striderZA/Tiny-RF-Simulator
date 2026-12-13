@@ -406,7 +406,10 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
             const auto measure = [](std::string_view text) {
                 return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
             };
-            const std::string shown = fitTextToWidth(cascade.output, output_width, measure);
+            std::string name = cascade.output;
+            std::replace(name.begin(), name.end(), '\n', ' ');
+            std::replace(name.begin(), name.end(), '\r', ' ');
+            const std::string shown = fitTextToWidth(name, output_width, measure);
             ImGui::TextUnformatted(shown.c_str());
             if (shown != cascade.output && ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s", cascade.output.c_str());

@@ -7062,7 +7062,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         budget.stages.push_back(stage);
         budget.outputs = {
             {"Receiver Main Output - Wideband Direct Sampling Channel A / 01", "AMP", 0},
-            {"RX2", "AMP", 0},
+            {"Line1\nLine2\nLine3\nLine4\nLine5\nLine6", "AMP", 0},
             {"RX3", "AMP", 0},
             {"RX4", "AMP", 0},
             {"RX5", "AMP", 0},
@@ -7082,6 +7082,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK_EQ(cascades.size(), 8u);
         IM_CHECK(std::any_of(cascades.begin(), cascades.end(), [](const RfBudgetCascade &cascade) {
             return cascade.output == "RX8";
+        }));
+        IM_CHECK(std::any_of(cascades.begin(), cascades.end(), [](const RfBudgetCascade &cascade) {
+            return cascade.output == "Line1\nLine2\nLine3\nLine4\nLine5\nLine6";
         }));
         ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
         ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
