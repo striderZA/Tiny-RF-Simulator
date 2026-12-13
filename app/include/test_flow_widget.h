@@ -471,6 +471,8 @@ class TestFlowWidget {
     std::string m_form_meas_snr_bandwidth;
     std::string m_form_check_min;
     std::string m_form_check_max;
+    std::string m_measurement_error;
+    std::string m_check_error;
 
     // Result-view selection: which condition and metric the scatter plots.
     int m_scatter_condition = 0;
