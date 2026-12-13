@@ -30,6 +30,11 @@ class NetworkAnalyzerWidget {
     // The Clear button in the panel dismisses it.
     void showFailure(double frequency_Hz, const char *metric);
 
+    // Dismisses the selected measurement. The app calls it wherever the circuit is replaced
+    // (new, load, reload, graph switch or delete, tutorial, checkpoint revert): a marker from
+    // the old circuit must not sit on a new circuit that happens to share the same settings.
+    void clearFailure() { m_failure.reset(); }
+
   private:
     // Analyzer settings that determine the plotted measurement.
     struct SweepSnapshot {

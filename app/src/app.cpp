@@ -910,6 +910,7 @@ void RfSimulatorApp::newProject() {
     syncComponentViews();
     m_spectrum_widget->setProbeLabels({});
     m_spectrum_widget->setProbeColorSlots({});
+    m_na_widget->clearFailure();
     m_current_project_path.clear();
     refreshExtensions();
     m_git_history_widget->setProjectPath({});
@@ -963,6 +964,7 @@ bool RfSimulatorApp::switchGraph(const int target) {
     m_power_meter_widget->clearSource();
     m_spectrum_widget->setProbeLabels({});
     m_spectrum_widget->setProbeColorSlots({});
+    m_na_widget->clearFailure();
     m_test_flow_widget->resetAfterCircuitReload();
 
     // The on-disk file held whichever record was active at save time, not the
@@ -998,6 +1000,7 @@ void RfSimulatorApp::afterGraphActivation() {
     m_power_meter_widget->clearSource();
     m_spectrum_widget->setProbeLabels({});
     m_spectrum_widget->setProbeColorSlots({});
+    m_na_widget->clearFailure();
     m_test_flow_widget->resetAfterCircuitReload();
 
     // The on-disk file held whichever record was active at save time, not the
@@ -1334,6 +1337,7 @@ void RfSimulatorApp::startTutorial() {
 
     m_tutorial_state.start();
     m_show_tutorial = true;
+    m_na_widget->clearFailure();
 
     m_agent_api->noteProjectReplaced(AgentReplacementCause::Tutorial);
 }
@@ -2186,6 +2190,7 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
     // circuit intact must not discard them. The retained flow selection is
     // validated against the new circuit by the panel itself.
     m_test_flow_widget->resetAfterCircuitReload();
+    m_na_widget->clearFailure();
 
     // The container's flow selection replaces the panel's after the reload
     // cleared the latch: the stored flow (resolved against this project's
@@ -2217,6 +2222,7 @@ void RfSimulatorApp::afterFailedLoadReset() {
     m_git_history_widget->setProjectPath({});
     m_editor_commands.markModified();
     m_editor_commands.clearHistory();
+    m_na_widget->clearFailure();
     // Extension discovery is rooted at the project directory, so it must be
     // re-derived once the path is gone: otherwise the destroyed project's
     // project-local tools and data packs stay active under the now-untitled
@@ -2284,6 +2290,7 @@ bool RfSimulatorApp::reloadFromDisk() {
     // rule as a load or a graph switch); clearHistory() recaptures the
     // baseline only, so the dirty state below is decided by the persist.
     m_editor_commands.clearHistory();
+    m_na_widget->clearFailure();
     m_test_flow_widget->resetAfterCircuitReload();
 
     // The container's flow selection replaces the panel's after the reload
@@ -2338,6 +2345,7 @@ void RfSimulatorApp::revertAgentCheckpoint(std::uint64_t checkpoint_id) {
 
     syncComponentViews();
     m_power_meter_widget->clearSource();
+    m_na_widget->clearFailure();
     m_test_flow_widget->resetAfterCircuitReload();
     // The restored snapshot replaces the budget and requirements. Refresh the library/evaluation
     // inputs so both views show the restored state instead of the pre-revert verdicts.

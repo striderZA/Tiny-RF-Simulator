@@ -66,7 +66,7 @@ Points with no data are absent from the traces and skipped by the averages. The 
 - no tone arrives at B at that frequency, or it is more than 100 dB below the stimulus;
 - the point is outside a Touchstone file's frequency band. The Amplifier, Attenuator, Equalizer, and Ideal Filter hold the edge value outside the band — that held value still sets the live signal — and the Splitter's S-parameter mode marks its outputs the same way — but the analyzer reads such points as no data. The inspector shows each file's band.
 
-The panel has no general-purpose markers, hold, or single-shot controls; it recomputes live while it is visible. A measured failure selected in Receiver Requirements can show its frequency on the gain/noise-figure plot. Output power and IIP3 are not plotted there.
+The panel has no general-purpose markers, hold, or single-shot controls; it recomputes live while it is visible. A measured failure selected in Receiver Requirements can show its frequency on the gain/noise-figure plot. The selection is cleared when the circuit is replaced or you switch graphs. Output power and IIP3 are not plotted there.
 
 ## Receiver requirements use this sweep
 

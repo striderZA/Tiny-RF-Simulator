@@ -27,6 +27,12 @@ struct PlotLimits {
 constexpr double kMinDbSpan = 10.0;
 // Headroom kept above and below the measured values, as a fraction of the span.
 constexpr double kDbMargin = 0.1;
+// Frequency headroom beyond each sweep end, as a fraction of the sweep span, so a
+// selected-measurement marker at an exact sweep endpoint sits inside the plot area instead of
+// being half-clipped at the frame. Only the axis moves; the plotted data stays exact.
+constexpr double kFreqMargin = 0.02;
+// Pad for a sweep with no span (one point): a fraction of its magnitude, at least 1 Hz.
+constexpr double kMinFreqPad = 1.0;
 
 // ImPlot auto-fits a plot only on the frame it is first drawn and never
 // again, so a panel opened before any probe point is selected -- or a sweep
@@ -40,8 +46,12 @@ PlotLimits plotLimitsFor(const std::vector<double> &freqs, const std::vector<dou
         return limits; // nothing is plotted: leave ImPlot's own range alone
 
     const auto freq_ends = std::minmax_element(freqs.begin(), freqs.end());
-    limits.x_min = *freq_ends.first;
-    limits.x_max = *freq_ends.second;
+    const double f_lo = *freq_ends.first;
+    const double f_hi = *freq_ends.second;
+    const double pad = f_hi > f_lo ? kFreqMargin * (f_hi - f_lo)
+                                   : kFreqMargin * std::max(std::abs(f_lo), kMinFreqPad);
+    limits.x_min = f_lo - pad;
+    limits.x_max = f_hi + pad;
 
     double lo = 0.0;
     double hi = 0.0;
