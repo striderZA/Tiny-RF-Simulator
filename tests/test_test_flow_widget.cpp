@@ -2302,10 +2302,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     REQUIRE(save_calls == 0);
     REQUIRE(open_calls == 0);
 
-    // Seeding again replaces the draft, and the status says so: re-clicking the
-    // button must not quietly throw away what the author just added.
+    // A second scaffold asks before replacing unsaved work.
     rects = warmUpAndReadRects(widget, open_dialog, noop, save_dialog);
     clickButton(widget, rects.new_from_circuit, open_dialog, noop, save_dialog);
+    drawFrame(widget, open_dialog, noop, save_dialog);
+    drawFrame(widget, open_dialog, noop, save_dialog);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_discard, open_dialog, noop, save_dialog);
     REQUIRE(widget.statusMessage().find("previous in-tool edits were replaced") !=
             std::string::npos);
     REQUIRE(save_calls == 0);
@@ -2339,6 +2342,85 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     REQUIRE(widget.result()->rows.size() == 2);
     REQUIRE(save_calls == 1);
     REQUIRE(open_calls == 0);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: replacement confirmation preserves unsaved drafts",
+                 "[test_flow][widget][guard]") {
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components(graph, view);
+    constexpr int id = 880;
+    components.add<IntegerSlotEngine>(id, graph);
+    TestFlowWidget widget(components, graph);
+    const fs::path path = uniqueTempPath("guard_source");
+    const fs::path saved = uniqueTempPath("guard_saved");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup_saved{saved};
+    writeText(path, countFlowJson(id, {1.0}));
+    const auto noop = [] {};
+    int opens = 0;
+    int saves = 0;
+    const auto open = [&] { ++opens; };
+    const auto save = [&] { ++saves; };
+
+    REQUIRE(widget.newFlowFromCircuit());
+    REQUIRE(widget.addCondition(id, "count", {2.0, 3.0}));
+    auto rects = warmUpAndReadRects(widget, open, noop, save);
+    clickButton(widget, rects.open, open, noop, save);
+    REQUIRE(opens == 0);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_cancel, open, noop, save);
+    REQUIRE(widget.selectedPath().empty());
+    REQUIRE(widget.spec().conditions[0].values == std::vector<double>{2.0, 3.0});
+
+    rects = warmUpAndReadRects(widget, open, noop, save);
+    clickButton(widget, rects.open, open, noop, save);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_save, open, noop, save);
+    REQUIRE(saves == 1);
+    widget.finishReplacementSave(false);
+    drawFrame(widget, open, noop, save);
+    REQUIRE(opens == 0);
+    REQUIRE(widget.draftActive());
+    REQUIRE(widget.selectedPath().empty());
+
+    REQUIRE(widget.loadFlow(path.string()));
+    REQUIRE(widget.updateCondition(0, id, "count", {4.0, 5.0}));
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(760, 620), ImGuiCond_Always);
+    ImGui::LogToBuffer();
+    widget.draw("Test Flow", nullptr, open, noop, save);
+    const std::string selection = GImGui->LogBuffer.c_str();
+    ImGui::LogFinish();
+    ImGui::Render();
+    REQUIRE(selection.find(path.string()) != std::string::npos);
+    REQUIRE(selection.find("(unsaved)") != std::string::npos);
+    rects = warmUpAndReadRects(widget, open, noop, save);
+    clickButton(widget, rects.reload, open, noop, save);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_save, open, noop, save);
+    REQUIRE_FALSE(widget.saveFlow(uniqueMissingDirectoryPath("guard").string()));
+    widget.finishReplacementSave(false);
+    drawFrame(widget, open, noop, save);
+    REQUIRE(widget.selectedPath() == path.string());
+    REQUIRE(widget.spec().conditions[0].values == std::vector<double>{4.0, 5.0});
+
+    rects = warmUpAndReadRects(widget, open, noop, save);
+    clickButton(widget, rects.reload, open, noop, save);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_save, open, noop, save);
+    REQUIRE(widget.saveFlow(saved.string()));
+    widget.finishReplacementSave(true);
+    drawFrame(widget, open, noop, save);
+    REQUIRE(widget.selectedPath() == path.string());
+    REQUIRE(widget.spec().conditions[0].values == std::vector<double>{1.0});
+    REQUIRE_FALSE(widget.draftActive());
+
+    rects = warmUpAndReadRects(widget, open, noop, save);
+    clickButton(widget, rects.open, open, noop, save);
+    REQUIRE(opens == 1);
 }
 
 // ---------------------------------------------------------------------------
