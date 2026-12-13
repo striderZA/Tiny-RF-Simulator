@@ -385,3 +385,120 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_results,
     CHECK(text.find("{ " + second_label + " } Parameter") != std::string::npos);
     CHECK(text.find("{ " + first_label + " } Parameter") == std::string::npos);
 }
+
+TEST_CASE_METHOD(
+    ImGuiFixture_test_test_flow_results,
+    "TestFlowWidget results: a silent -inf value renders as below min, not unavailable",
+    "[test_flow][widget][results]") {
+    RfSimulatorApp app;
+    SignalGeneratorEngine &generator =
+        *app.testComponents().byType<SignalGeneratorEngine>().front();
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    // No link: the amplifier's output grid is valid but carries no power, so
+    // power_dBm is a valid -infinity rather than an unreadable metric.
+
+    const std::string ref = std::to_string(amplifier.id()) + ":0:power_dBm";
+    const fs::path path = writeFlow(
+        "silent_below",
+        flowJson(generator.id(), amplifier.id(), "power_dBm",
+                 nlohmann::json::array({nlohmann::json{{"metric_ref", ref}, {"min", -100.0}}})));
+    ScopedRemove_test_test_flow_results cleanup{path};
+
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    REQUIRE(widget.loadFlow(path.string()));
+    REQUIRE(widget.run());
+    REQUIRE(widget.result()->ok);
+    for (const FlowRow &row : widget.result()->rows) {
+        REQUIRE(row.checks.size() == 1);
+        CHECK(row.checks[0].valid);
+        CHECK(std::isinf(row.checks[0].value));
+        CHECK(row.checks[0].value < 0.0);
+        CHECK_FALSE(row.checks[0].passed);
+    }
+
+    const std::string text = frame(widget, "silent_below");
+    CHECK(text.find("Out of range: below min") != std::string::npos);
+    CHECK(text.find("-inf") != std::string::npos);
+    CHECK(text.find("min -100") != std::string::npos);
+    CHECK(text.find("Unavailable") == std::string::npos);
+}
+
+TEST_CASE_METHOD(
+    ImGuiFixture_test_test_flow_results,
+    "TestFlowWidget results: a finite measured value and its finite limit stay distinct",
+    "[test_flow][widget][results]") {
+    RfSimulatorApp app;
+    SignalGeneratorEngine &generator =
+        *app.testComponents().byType<SignalGeneratorEngine>().front();
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    REQUIRE(app.testConnectLink(generator.outputPinId(), amplifier.inputPinId()).has_value());
+
+    // Every sweep point is a finite power far above this max: each failure
+    // shows a finite measured value next to the finite limit it broke.
+    const std::string ref = std::to_string(amplifier.id()) + ":0:power_dBm";
+    const fs::path path = writeFlow(
+        "finite_limit",
+        flowJson(generator.id(), amplifier.id(), "power_dBm",
+                 nlohmann::json::array({nlohmann::json{{"metric_ref", ref}, {"max", -1000.0}}})));
+    ScopedRemove_test_test_flow_results cleanup{path};
+
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    REQUIRE(widget.loadFlow(path.string()));
+    REQUIRE(widget.run());
+    for (const FlowRow &row : widget.result()->rows) {
+        REQUIRE(row.checks.size() == 1);
+        REQUIRE(row.checks[0].valid);
+        REQUIRE(std::isfinite(row.checks[0].value));
+        CHECK_FALSE(row.checks[0].passed);
+    }
+
+    const std::string text = frame(widget, "finite_limit");
+    CHECK(text.find("max -1000") != std::string::npos);
+    CHECK(text.find("Out of range: above max") != std::string::npos);
+    CHECK(text.find("Unavailable") == std::string::npos);
+    CHECK(text.find("-inf") == std::string::npos);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_results,
+                 "TestFlowWidget results: a limit one ulp below the reading renders distinctly",
+                 "[test_flow][widget][results]") {
+    RfSimulatorApp app;
+    SignalGeneratorEngine &generator =
+        *app.testComponents().byType<SignalGeneratorEngine>().front();
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    REQUIRE(app.testConnectLink(generator.outputPinId(), amplifier.inputPinId()).has_value());
+    const std::string ref = std::to_string(amplifier.id()) + ":0:power_dBm";
+
+    // Baseline: a limit every reading passes, to learn the exact first reading.
+    const fs::path baseline = writeFlow(
+        "ulp_baseline",
+        flowJson(generator.id(), amplifier.id(), "power_dBm",
+                 nlohmann::json::array({nlohmann::json{{"metric_ref", ref}, {"max", 1.0e9}}})));
+    ScopedRemove_test_test_flow_results baseline_cleanup{baseline};
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    REQUIRE(widget.loadFlow(baseline.string()));
+    REQUIRE(widget.run());
+    const double reading = widget.result()->rows[0].checks[0].value;
+    REQUIRE(std::isfinite(reading));
+
+    // One ulp below the reading: row 0 must fail, and both numbers must print
+    // as distinct shortest round-trip strings, not as a rounded pair.
+    const double limit = std::nextafter(reading, -std::numeric_limits<double>::infinity());
+    REQUIRE(limit < reading);
+    const fs::path path = writeFlow(
+        "ulp_limit",
+        flowJson(generator.id(), amplifier.id(), "power_dBm",
+                 nlohmann::json::array({nlohmann::json{{"metric_ref", ref}, {"max", limit}}})));
+    ScopedRemove_test_test_flow_results cleanup{path};
+    REQUIRE(widget.loadFlow(path.string()));
+    REQUIRE(widget.run());
+    REQUIRE_FALSE(widget.result()->rows[0].passed());
+
+    const std::string reading_text = formatConditionValues({reading});
+    const std::string limit_text = formatConditionValues({limit});
+    REQUIRE(reading_text != limit_text);
+    const std::string text = frame(widget, "ulp_limit");
+    CHECK(text.find("max " + limit_text) != std::string::npos);
+    CHECK(text.find(reading_text) != std::string::npos);
+    CHECK(text.find("Out of range: above max") != std::string::npos);
+}
