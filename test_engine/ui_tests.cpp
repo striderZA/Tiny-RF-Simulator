@@ -7063,6 +7063,146 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
     };
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_mhz_fraction_save_reopen");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ctx->Yield(2);
+        ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
+        if (panel && panel->Active) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Receiver Requirements");
+            ctx->SetRef("");
+            ctx->Yield(2);
+        }
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("View/Receiver Requirements");
+        ctx->SetRef("");
+        ctx->Yield(3);
+        panel = ImGui::FindWindowByName("Receiver Requirements");
+        IM_CHECK(panel != nullptr && panel->Active);
+        if (!panel || !panel->Active)
+            return;
+        ctx->ScrollToTop("//Receiver Requirements");
+        ctx->Yield(2);
+        const auto state = [&]() { return s_app->testReceiverRequirementsState(); };
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ctx->Yield(3);
+
+        // Fractional MHz and a negative offset are typed into the real fields. Each value is
+        // a binary fraction, so the Hz conversion is exact and the assertions compare exactly.
+        ctx->SetRef("Receiver Requirements");
+        if (!ctx->ItemIsChecked("Enable gain"))
+            ctx->ItemCheck("Enable gain");
+        ctx->ItemInputValue("Band start (MHz)", "1.25");
+        ctx->ItemInputValue("Band stop (MHz)", "2.5");
+        ctx->ItemInputValue("Gain min (dB)", "0");
+        ctx->ItemInputValue("Gain max (dB)", "20");
+        ctx->ItemClick("Add out-of-band point");
+        ctx->ItemInputValue("**/Offset (MHz)", "-0.25");
+        ctx->ItemInputValue("**/Min (dB)", "30");
+        if (!ctx->ItemIsChecked("Enable IIP3"))
+            ctx->ItemCheck("Enable IIP3");
+        ctx->ItemInputValue("IIP3 min (dBm)", "10");
+        ctx->ItemInputValue("IIP3 tone spacing (MHz)", "0.5");
+        ctx->ItemInputValue("IIP3 input start (dBm)", "-60");
+        ctx->ItemInputValue("IIP3 input stop (dBm)", "-40");
+        ctx->ItemInputValue("IIP3 input step (dB)", "2");
+        if (!ctx->ItemIsChecked("Enable SNR"))
+            ctx->ItemCheck("Enable SNR");
+        ctx->ItemInputValue("SNR minimum (dB)", "20");
+        ctx->ItemInputValue("SNR bandwidth (MHz)", "0.125");
+        ctx->ItemInputValue("Input level (dBm)", "-30");
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        waitForUi(ctx, [&]() { return state().config.has_value(); });
+        IM_CHECK(state().config.has_value());
+        if (!state().config)
+            return;
+        IM_CHECK_EQ(state().config->band_start_Hz, 1.25e6);
+        IM_CHECK_EQ(state().config->band_stop_Hz, 2.5e6);
+        IM_CHECK_EQ(state().config->oob_suppression.size(), 1u);
+        if (!state().config->oob_suppression.empty())
+            IM_CHECK_EQ(state().config->oob_suppression[0].offset_Hz, -250000.0);
+        IM_CHECK(state().config->measurement_conditions.iip3.has_value());
+        if (state().config->measurement_conditions.iip3)
+            IM_CHECK_EQ(state().config->measurement_conditions.iip3->tone_spacing_Hz, 500000.0);
+        IM_CHECK(state().config->snr.has_value());
+        if (state().config->snr)
+            IM_CHECK_EQ(state().config->snr->bandwidth_Hz, 125000.0);
+        IM_CHECK(state().config->measurement_conditions.input_level_dBm == -30.0);
+
+        // Save, drop the in-memory set, and reopen the file: the Hz values must come back
+        // exactly, proving the MHz entry round-trips through the project, not only the model.
+        namespace fs = std::filesystem;
+        const auto path = (fs::temp_directory_path() / "rf_sim_trs150_mhz_fraction.rfsim").string();
+        IM_CHECK(s_app->saveProject(path));
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ctx->Yield(2);
+        IM_CHECK(s_app->loadProject(path));
+        waitForUi(ctx, [&]() { return state().config.has_value(); });
+        IM_CHECK(state().config.has_value());
+        if (state().config) {
+            IM_CHECK_EQ(state().config->band_start_Hz, 1.25e6);
+            IM_CHECK_EQ(state().config->band_stop_Hz, 2.5e6);
+            IM_CHECK_EQ(state().config->oob_suppression.size(), 1u);
+            if (!state().config->oob_suppression.empty())
+                IM_CHECK_EQ(state().config->oob_suppression[0].offset_Hz, -250000.0);
+        }
+        if (state().config) {
+            if (state().config->measurement_conditions.iip3)
+                IM_CHECK_EQ(state().config->measurement_conditions.iip3->tone_spacing_Hz, 500000.0);
+            if (state().config->snr)
+                IM_CHECK_EQ(state().config->snr->bandwidth_Hz, 125000.0);
+        }
+        settlePanelScrollToBottom(ctx);
+        ctx->Yield(3);
+        ImGui::LogToBuffer();
+        GImGui->LogWindow = nullptr;
+        ctx->Yield(1);
+        const std::string reloaded_log = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        IM_CHECK(reloaded_log.find("Band start (MHz)") != std::string::npos);
+        IM_CHECK(reloaded_log.find("@ 1 MHz") != std::string::npos);
+
+        // Preservation: a loaded band start that has no exact MHz form (1234567.891 Hz) must
+        // survive an unrelated edit and a save/reopen cycle unchanged.
+        auto preserved = *state().config;
+        preserved.band_start_Hz = 1234567.891;
+        s_app->testSetSingleModeRequirements(preserved);
+        ctx->Yield(3);
+        IM_CHECK(s_app->saveProject(path));
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ctx->Yield(2);
+        IM_CHECK(s_app->loadProject(path));
+        waitForUi(ctx, [&]() { return state().config.has_value(); });
+        IM_CHECK(state().config.has_value());
+        if (state().config)
+            IM_CHECK_EQ(state().config->band_start_Hz, 1234567.891);
+        ctx->SetRef("Receiver Requirements");
+        ctx->ItemInputValue("Gain max (dB)", "25");
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        waitForUi(ctx, [&]() {
+            return state().config.has_value() && state().config->gain.has_value() &&
+                   state().config->gain->maximum_dB == 25.0;
+        });
+        IM_CHECK(state().config.has_value());
+        if (state().config) {
+            IM_CHECK_EQ(state().config->band_start_Hz, 1234567.891);
+            IM_CHECK(state().config->gain.has_value());
+            if (state().config->gain)
+                IM_CHECK_EQ(state().config->gain->maximum_dB, 25.0);
+        }
+        std::error_code ec;
+        fs::remove(path, ec);
+        fs::remove_all(path + ".parts", ec);
+
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("View/Receiver Requirements");
+        ctx->SetRef("");
+        ctx->Yield(2);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+    };
+
     t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_keyboard_journey");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         const float builtin_size = s_app->m_ui_font.builtinSize();
@@ -7752,6 +7892,29 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const ImGuiTestItemInfo apply_button = ctx->ItemInfo("Apply requirements");
         IM_CHECK(apply_button.ID != 0);
         IM_CHECK(apply_button.RectFull.Max.y <= panel->InnerClipRect.Max.y + 2.0f);
+
+        // Numeric frames sharing a column also share a right edge; their labels begin after
+        // that edge and the same ImGui item spacing.
+        const char *numeric_labels[] = {
+            "Band start (MHz)",        "Band stop (MHz)",        "Gain min (dB)",
+            "Gain max (dB)",           "Noise figure max (dB)",  "Output power min (dBm)",
+            "Output power max (dBm)",  "Input level (dBm)",      "IIP3 min (dBm)",
+            "IIP3 tone spacing (MHz)", "IIP3 input start (dBm)", "IIP3 input stop (dBm)",
+            "IIP3 input step (dB)",    "SNR minimum (dB)",       "SNR bandwidth (MHz)"};
+        int aligned_pairs = 0;
+        for (std::size_t i = 0; i < std::size(numeric_labels); ++i) {
+            const ImGuiTestItemInfo a = ctx->ItemInfo(numeric_labels[i]);
+            if (a.ID == 0)
+                continue;
+            for (std::size_t j = i + 1; j < std::size(numeric_labels); ++j) {
+                const ImGuiTestItemInfo b = ctx->ItemInfo(numeric_labels[j]);
+                if (b.ID == 0 || std::fabs(a.RectFull.Min.x - b.RectFull.Min.x) > 1.0f)
+                    continue;
+                ++aligned_pairs;
+                IM_CHECK(std::fabs(a.RectFull.Max.x - b.RectFull.Max.x) < 1.0f);
+            }
+        }
+        IM_CHECK(aligned_pairs >= 1);
 
         // The top of the form, then the lower controls after scrolling them into view. Each
         // capture holds only drawn text, so the order checks are split across the two.
