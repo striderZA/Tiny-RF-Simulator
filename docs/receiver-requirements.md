@@ -17,7 +17,7 @@ A mode name is up to 64 characters, unique, and without `#`. Up to 64 modes fit.
 
 ## Limits
 
-Frequencies in the limits form and the measured results (sweep range and failure frequencies) are shown in MHz. The project file and the agent interface store and report the same values in Hz.
+Frequencies in the limits form and the measured results (sweep range and failure frequencies) are shown in MHz. Fractional entries retain their precision: for example, `1.000007` MHz is 1,000,007 Hz. The project file and agent interface store and report the same values in Hz.
 
 Related controls use aligned columns sized for the current font. When the dock is narrow, fields wrap or stack instead of extending past the panel. Scroll vertically to reach controls and results that do not fit. Each optional metric is led by its enable checkbox; the band is always set:
 

@@ -9,11 +9,13 @@
 #include "ui_theme.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string>
 
 namespace {
@@ -80,6 +82,76 @@ std::string shortestDecimal(double value) {
             break;
     }
     return text;
+}
+
+// The Hz text of a plain decimal MHz text, found by moving its decimal point six places in the text
+// itself: the exponent gains 6 and the digits are kept, so no binary product is formed. Accepts
+// leading white space (as strtod does), an optional sign, digits with an optional point, and an
+// optional exponent. Anything else (trailing text, hex floats, "inf") returns nullopt, and the
+// caller converts the parsed value instead.
+std::optional<std::string> mhzTextToHzText(const std::string &text) {
+    const std::size_t n = text.size();
+    std::size_t i = 0;
+    while (i < n && std::isspace(static_cast<unsigned char>(text[i])))
+        ++i;
+    std::string out;
+    if (i < n && (text[i] == '+' || text[i] == '-'))
+        out += text[i++];
+    std::size_t digits = 0;
+    while (i < n && std::isdigit(static_cast<unsigned char>(text[i]))) {
+        out += text[i++];
+        ++digits;
+    }
+    if (i < n && text[i] == '.') {
+        out += text[i++];
+        while (i < n && std::isdigit(static_cast<unsigned char>(text[i]))) {
+            out += text[i++];
+            ++digits;
+        }
+    }
+    if (digits == 0)
+        return std::nullopt;
+    long long exponent = 0;
+    if (i < n && (text[i] == 'e' || text[i] == 'E')) {
+        ++i;
+        bool negative = false;
+        if (i < n && (text[i] == '+' || text[i] == '-'))
+            negative = text[i++] == '-';
+        std::size_t exp_digits = 0; // every digit, leading zeros included
+        std::size_t significant = 0;
+        for (; i < n && std::isdigit(static_cast<unsigned char>(text[i])); ++i, ++exp_digits) {
+            const int digit = text[i] - '0';
+            if (significant == 0 && digit == 0)
+                continue; // leading zeros carry no magnitude and do not count toward the bound
+            if (++significant > 15)
+                return std::nullopt;
+            exponent = exponent * 10 + digit;
+        }
+        if (exp_digits == 0)
+            return std::nullopt;
+        if (negative)
+            exponent = -exponent;
+    }
+    if (i != n)
+        return std::nullopt;
+    return out + "e" + std::to_string(exponent + 6);
+}
+
+// The MHz text shown for a stored Hz value: the fewest significant digits whose text, moved to Hz
+// by mhzTextToHzText and parsed, is exactly `hz`. Where no digit count round-trips, the 15 to 17
+// digit text of shortestDecimal is used. The stored Hz text is never changed by this.
+std::string shortestMhzText(double hz) {
+    char text[64];
+    for (int digits = 1; digits <= 17; ++digits) {
+        std::snprintf(text, sizeof(text), "%.*g", digits, hz / 1e6);
+        const auto hz_text = mhzTextToHzText(text);
+        if (!hz_text)
+            break;
+        const auto back = parseReceiverRequirementsNumber(*hz_text);
+        if (back && *back == hz)
+            return text;
+    }
+    return shortestDecimal(hz / 1e6);
 }
 
 // The absolute frequency, in MHz, a draft out-of-band row names: the chosen band edge plus the
@@ -207,6 +279,9 @@ struct FormCell {
     float frame;
     bool fixed;
     std::function<void(float, bool)> draw; // frame width and whether the label is drawn above
+    // The narrowest frame a compact tier may give the control; 0 for none. A numeric field's
+    // sample width, so a compact tier never clips its value.
+    float min_frame = 0.0f;
 };
 
 // Submits a widget under the ID its visible label gives it, with an empty label. A label drawn
@@ -217,15 +292,17 @@ template <typename Submit> void submitUnderLabelId(const char *label, Submit sub
     ImGui::PopID();
 }
 
-FormCell numberCell(const char *label, std::array<char, 128> *text, float frame) {
-    return FormCell{label, frame, false, [label, text](float width, bool hidden) {
+FormCell numberCell(const char *label, std::array<char, 128> *text, float frame, float min_frame) {
+    return FormCell{label, frame, false,
+                    [label, text](float width, bool hidden) {
                         ImGui::SetNextItemWidth(width);
                         if (hidden)
                             submitUnderLabelId(
                                 label, [&] { ImGui::InputText("", text->data(), text->size()); });
                         else
                             ImGui::InputText(label, text->data(), text->size());
-                    }};
+                    },
+                    min_frame};
 }
 
 // One form row: an optional enable checkbox leads it, its cells follow, then the note and the
@@ -238,6 +315,7 @@ struct FormRow {
     const char *note; // disabled text beneath the row; nullptr for none
     bool error;       // shows the validation line beneath the row
     int id = -1;
+    bool note_own_line = false; // the note always takes its own line beneath the row
 };
 
 // Pack rows into font-measured columns with shared frame and label positions. Stack and wrap
@@ -284,7 +362,9 @@ void drawAlignedForm(const std::vector<FormRow> &rows, const std::string &error,
                 }
                 const FormCell &cell = row.cells[k - offsetOf(row)];
                 const float frame =
-                    compact && !cell.fixed ? std::min(cell.frame, compact_frame) : cell.frame;
+                    compact && !cell.fixed
+                        ? std::max(cell.min_frame, std::min(cell.frame, compact_frame))
+                        : cell.frame;
                 col.frame = std::max(col.frame, frame);
                 col.label = std::max(col.label, labelWidth(cell.label));
             }
@@ -358,9 +438,11 @@ void drawAlignedForm(const std::vector<FormRow> &rows, const std::string &error,
                 const FormCell &cell = row.cells[k - offset];
                 // Stacked: a label too wide for its frame is shown wrapped above the field, and the
                 // field's ID is hidden so the label is not drawn twice. A stacked field keeps its
-                // own frame, shrunk beside its label; a column shares one frame.
+                // own frame, shrunk beside its label; a column shares one frame. A numeric field
+                // whose sample cannot fit beside its label takes the full width on its own line.
                 const float label = labelWidth(cell.label);
-                const bool wrap = stacked && !cell.fixed && avail - label < kMinFlowFrameWidth;
+                const bool wrap = stacked && !cell.fixed &&
+                                  avail - label < std::max(kMinFlowFrameWidth, cell.min_frame);
                 if (wrap) {
                     ImGui::SetCursorPosX(left);
                     ImGui::PushTextWrapPos(0.0f);
@@ -382,8 +464,8 @@ void drawAlignedForm(const std::vector<FormRow> &rows, const std::string &error,
             ImGui::PopID();
         if (row.note) {
             // A note joins the row's last line when its width remains; otherwise it takes its own.
-            const bool beside =
-                !stacked && items > 0 && avail - row_end - gap >= ImGui::CalcTextSize(row.note).x;
+            const bool beside = !stacked && !row.note_own_line && items > 0 &&
+                                avail - row_end - gap >= ImGui::CalcTextSize(row.note).x;
             if (beside)
                 ImGui::SameLine();
             else
@@ -746,7 +828,7 @@ void ReceiverRequirementsWidget::setFrequency(std::array<char, 128> &typed, HzTe
     std::array<char, 128> exact{};
     setNumber(exact, hz);
     text.hz = exact.data();
-    std::snprintf(typed.data(), typed.size(), "%s", shortestDecimal(hz / 1e6).c_str());
+    std::snprintf(typed.data(), typed.size(), "%s", shortestMhzText(hz).c_str());
     text.shown = typed;
 }
 
@@ -758,6 +840,8 @@ std::string ReceiverRequirementsWidget::draftFrequency(const std::array<char, 12
     const auto mhz = parseReceiverRequirementsNumber(typed.data());
     if (!mhz)
         return typed.data();
+    if (auto hz = mhzTextToHzText(typed.data()))
+        return *hz;
     std::array<char, 128> hz{};
     setNumber(hz, *mhz * 1e6);
     return hz.data();
@@ -1019,32 +1103,33 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
 void ReceiverRequirementsWidget::drawLimitsForm() {
     // The band leads: every other limit, and each out-of-band point, is measured against it.
     const float numeric = numericFieldWidth(kFieldWidth, kNumericSample);
+    const float numeric_min = numericFieldWidth(0.0f, kNumericSample);
     const std::vector<FormRow> rows = {
         {nullptr,
          nullptr,
          true,
-         {numberCell(kLabels[0], &m_buffers[0], numeric),
-          numberCell(kLabels[1], &m_buffers[1], numeric)},
+         {numberCell(kLabels[0], &m_buffers[0], numeric, numeric_min),
+          numberCell(kLabels[1], &m_buffers[1], numeric, numeric_min)},
          nullptr,
          containsError(m_error, "Requirement band")},
         {"Enable gain",
          &m_gain_enabled,
          m_gain_enabled,
-         {numberCell(kLabels[2], &m_buffers[2], numeric),
-          numberCell(kLabels[3], &m_buffers[3], numeric)},
+         {numberCell(kLabels[2], &m_buffers[2], numeric, numeric_min),
+          numberCell(kLabels[3], &m_buffers[3], numeric, numeric_min)},
          nullptr,
          containsError(m_error, "gain") || containsError(m_error, "Gain")},
         {"Enable noise figure",
          &m_nf_enabled,
          m_nf_enabled,
-         {numberCell(kLabels[4], &m_buffers[4], numeric)},
+         {numberCell(kLabels[4], &m_buffers[4], numeric, numeric_min)},
          nullptr,
          containsError(m_error, "Noise figure")},
         {"Enable output power",
          &m_output_power_enabled,
          m_output_power_enabled,
-         {numberCell(kLabels[5], &m_buffers[5], numeric),
-          numberCell(kLabels[6], &m_buffers[6], numeric)},
+         {numberCell(kLabels[5], &m_buffers[5], numeric, numeric_min),
+          numberCell(kLabels[6], &m_buffers[6], numeric, numeric_min)},
          nullptr,
          (containsError(m_error, "Output power") || containsError(m_error, "output power")) &&
              !containsError(m_error, "input level") && !containsError(m_error, "Input level")},
@@ -1052,24 +1137,24 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
         {nullptr,
          nullptr,
          true,
-         {numberCell(kLabels[12], &m_buffers[12], numeric)},
+         {numberCell(kLabels[12], &m_buffers[12], numeric, numeric_min)},
          "Power/SNR need input; Apply flags missing.",
          containsError(m_error, "input level") || containsError(m_error, "Input level")},
         {"Enable IIP3",
          &m_iip3_enabled,
          m_iip3_enabled,
-         {numberCell(kLabels[7], &m_buffers[7], numeric),
-          numberCell(kLabels[8], &m_buffers[8], numeric),
-          numberCell(kLabels[9], &m_buffers[9], numeric),
-          numberCell(kLabels[10], &m_buffers[10], numeric),
-          numberCell(kLabels[11], &m_buffers[11], numeric)},
+         {numberCell(kLabels[7], &m_buffers[7], numeric, numeric_min),
+          numberCell(kLabels[8], &m_buffers[8], numeric, numeric_min),
+          numberCell(kLabels[9], &m_buffers[9], numeric, numeric_min),
+          numberCell(kLabels[10], &m_buffers[10], numeric, numeric_min),
+          numberCell(kLabels[11], &m_buffers[11], numeric, numeric_min)},
          nullptr,
          containsError(m_error, "IIP3")},
         {"Enable SNR",
          &m_snr_enabled,
          m_snr_enabled,
-         {numberCell(kLabels[13], &m_buffers[13], numeric),
-          numberCell(kLabels[14], &m_buffers[14], numeric)},
+         {numberCell(kLabels[13], &m_buffers[13], numeric, numeric_min),
+          numberCell(kLabels[14], &m_buffers[14], numeric, numeric_min)},
          nullptr,
          containsError(m_error, "SNR") && !containsError(m_error, "input level")},
     };
@@ -1129,7 +1214,9 @@ void ReceiverRequirementsWidget::drawOobPoints() {
     }
     // The rows share one aligned grid: anchor, offset and min columns, then the remove action.
     const float numeric = numericFieldWidth(kFieldWidth, kNumericSample);
+    const float numeric_min = numericFieldWidth(0.0f, kNumericSample);
     const float short_numeric = numericFieldWidth(kMinFieldWidth, kShortNumericSample);
+    const float short_min = numericFieldWidth(0.0f, kShortNumericSample);
     const float remove_frame =
         ImGui::CalcTextSize("Remove point").x + 2.0f * ImGui::GetStyle().FramePadding.x;
     const char *anchors[] = {"Band start", "Band stop"};
@@ -1157,23 +1244,19 @@ void ReceiverRequirementsWidget::drawOobPoints() {
                             if (ui::dangerSmallButton("Remove point"))
                                 pressed = row;
                         }};
-        // The preview wraps within the content width: at a large font its text can be wider than
-        // the dock, and a fixed width would extend the content.
-        FormCell preview{"", ImGui::CalcTextSize(previews.back().c_str()).x, true,
-                         [text = previews.back()](float, bool) {
-                             ImGui::AlignTextToFramePadding();
-                             ImGui::PushTextWrapPos(0.0f);
-                             ImGui::TextDisabled("%s", text.c_str());
-                             ImGui::PopTextWrapPos();
-                         }};
-        rows.push_back(FormRow{nullptr,
-                               nullptr,
-                               true,
-                               {anchor, numberCell("Offset (MHz)", &oob.offset, numeric),
-                                numberCell("Min (dB)", &oob.min, short_numeric), preview, remove},
-                               nullptr,
-                               row == error_row,
-                               static_cast<int>(row)});
+        // The preview is not a grid cell: it is drawn on its own line beneath the row, so its text
+        // never sets a column width. `previews` is reserved, so the note's pointer stays valid.
+        rows.push_back(FormRow{
+            nullptr,
+            nullptr,
+            true,
+            {anchor, numberCell("Offset (MHz)", &oob.offset, numeric, numeric_min),
+             numberCell("Min (dB)", &oob.min, short_numeric, short_min), remove},
+            previews.back().c_str(),
+            row == error_row,
+            static_cast<int>(row),
+            true,
+        });
     }
     drawAlignedForm(rows, m_error, &m_reveal_error);
     if (pressed < m_oob_rows.size())
