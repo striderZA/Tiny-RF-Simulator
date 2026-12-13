@@ -285,3 +285,103 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_results,
     CHECK(filtered.find("Rows: " + std::to_string(passed_rows) + " passed / " +
                         std::to_string(failed_rows) + " failed") != std::string::npos);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_results,
+                 "TestFlowWidget results: Monte Carlo scatter selects between two amplifiers' gain",
+                 "[test_flow][widget][results][monte_carlo]") {
+    RfSimulatorApp app;
+    SignalGeneratorEngine &generator =
+        *app.testComponents().byType<SignalGeneratorEngine>().front();
+    AmplifierEngine &first = *app.testComponents().byType<AmplifierEngine>().front();
+    auto *second = dynamic_cast<AmplifierEngine *>(
+        app.testAddComponentAtPosition("amplifier", ImVec2(700.0f, 240.0f)));
+    REQUIRE(second != nullptr);
+    REQUIRE(second->id() != first.id());
+    REQUIRE(app.testConnectLink(generator.outputPinId(), first.inputPinId()).has_value());
+    REQUIRE(app.testConnectLink(first.outputPinId(), second->inputPinId()).has_value());
+
+    // Two distinct gain_dB conditions with disjoint ranges, measured at the
+    // second amplifier's output so both gains shape the plotted power.
+    const nlohmann::json flow = {
+        {"version", 1},
+        {"name", "two gains"},
+        {"conditions", nlohmann::json::array({nlohmann::json{{"component", first.id()},
+                                                             {"path", "gain_dB"},
+                                                             {"distribution", "uniform"},
+                                                             {"min", 10.0},
+                                                             {"max", 20.0}},
+                                              nlohmann::json{{"component", second->id()},
+                                                             {"path", "gain_dB"},
+                                                             {"distribution", "uniform"},
+                                                             {"min", 0.0},
+                                                             {"max", 5.0}}})},
+        {"measure", nlohmann::json::array({nlohmann::json{
+                        {"component", second->id()}, {"port", 0}, {"metric", "power_dBm"}}})},
+        {"monte_carlo", {{"samples", 12}, {"seed", 3}, {"sampling", "random"}}}};
+    const fs::path path = writeFlow("monte_carlo", flow.dump(2));
+    ScopedRemove_test_test_flow_results cleanup{path};
+
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    REQUIRE(widget.loadFlow(path.string()));
+    REQUIRE(widget.run());
+    const FlowResult &result = *widget.result();
+    REQUIRE(result.ok);
+    REQUIRE(result.monte_carlo.enabled);
+    REQUIRE(result.rows.size() == 12);
+    REQUIRE(result.rows.front().conditions.size() == 2);
+
+    // Each condition's plotted x is its own sampled gain: the widget scatters
+    // exactly metricScatter(result, index), so the two choices differ in data.
+    const std::string metric_ref = std::to_string(second->id()) + ":0:power_dBm";
+    const std::vector<ScatterPoint> first_points = metricScatter(result, 0, metric_ref);
+    const std::vector<ScatterPoint> second_points = metricScatter(result, 1, metric_ref);
+    REQUIRE(first_points.size() == 12);
+    REQUIRE(second_points.size() == 12);
+    for (const ScatterPoint &point : first_points)
+        CHECK((point.x >= 10.0 && point.x <= 20.0));
+    for (const ScatterPoint &point : second_points)
+        CHECK((point.x >= 0.0 && point.x <= 5.0));
+
+    const std::string first_label = std::to_string(first.id()) + ":gain_dB";
+    const std::string second_label = std::to_string(second->id()) + ":gain_dB";
+
+    // Parameter combo: the closed preview shows the first choice only.
+    std::string text = frame(widget, "scatter_closed");
+    CHECK(text.find("{ " + first_label + " } Parameter") != std::string::npos);
+    CHECK(text.find("{ " + second_label + " } Parameter") == std::string::npos);
+    // Unit: the statistics table prints the metric's unit after its values.
+    CHECK(text.find("dBm") != std::string::npos);
+
+    navigateTo(widget, "Parameter");
+    // Open the combo: ImGui opens it on the Space press, held across the frames
+    // that lay out the popup.
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Space, true);
+    frame(widget);
+    frame(widget);
+    REQUIRE(GImGui->OpenPopupStack.Size > 0);
+    ImGuiWindow *popup = GImGui->OpenPopupStack.back().Window;
+    REQUIRE(popup != nullptr);
+    // Click the second row of the open popup. Rows are one text line apart with
+    // ImGui's item spacing, below the popup's window padding; the popup's own
+    // position is read from the window the open-popup stack holds.
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float pitch = ImGui::GetTextLineHeightWithSpacing();
+    const ImVec2 row_centre(popup->Pos.x + style.WindowPadding.x + 20.0f,
+                            popup->Pos.y + style.WindowPadding.y + pitch +
+                                0.5f * ImGui::GetTextLineHeight());
+    ImGui::GetIO().AddMousePosEvent(row_centre.x, row_centre.y);
+    frame(widget);
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    frame(widget);
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    frame(widget);
+    REQUIRE(GImGui->OpenPopupStack.Size == 0);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Space, false);
+    frame(widget);
+
+    // The closed Parameter combo previews the selected choice; the metric combo
+    // and the result table's condition cells carry no "{ label } Parameter" text.
+    text = frame(widget, "scatter_selected");
+    CHECK(text.find("{ " + second_label + " } Parameter") != std::string::npos);
+    CHECK(text.find("{ " + first_label + " } Parameter") == std::string::npos);
+}
