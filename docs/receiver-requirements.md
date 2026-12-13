@@ -2,7 +2,7 @@
 
 Receiver Requirements checks the circuit against named requirement modes — each with its own band, gain, noise-figure, output-power, and IIP3 limits, plus its own input level. Open it from **View > Receiver Requirements**. The View item toggles the dockable panel, its visibility persists between runs, and the panel opens in the [Utility Space](utility-views.md) group beside the main window.
 
-The **Measured result** uses the [Network Analyzer](network-analyzer.md)'s points and sweep: Point A is where the measurement starts, Point B is the output, and the sweep is the frequency grid. The separate Budget prediction uses the RF Budget instead. The analyzer can stay closed; measurement still uses its settings.
+The **Measured result** uses the [Network Analyzer](network-analyzer.md)'s points and sweep: Point A is where the circuit measurement starts, Point B is the output, and the sweep is the frequency grid. The analyzer can stay closed; measurement still uses its settings. The separate **Budget prediction** uses the RF Budget, not the measured circuit path. A named budget output can describe a different path, so measured and predicted verdicts can disagree.
 
 ## Modes
 
@@ -27,6 +27,8 @@ The rows reflow to the dock: a row holds as many fields as fit with their labels
 | **Enable output power** | **Output power min (dBm)** and **max (dBm)**, plus **Input level (dBm)** (−174 to +10), which stays editable while the limit is off. Output power is measured from the input level, not from a generator tone — hover the field for the reminder. |
 | **Enable IIP3** | **IIP3 min (dBm)** and the two-tone test: **IIP3 tone spacing (Hz)**, **input start (dBm)**, **input stop (dBm)**, **input step (dB)** — 3 to 101 sweep levels. |
 | **Enable SNR** | **SNR minimum (dB)** and **SNR bandwidth (Hz)**. SNR uses the input level set beside Output power — hover the checkbox for the reminder. |
+
+SNR and out-of-band suppression are prediction-only here. Measured **Overall** excludes both; each budget output's predicted **Overall** includes the applicable predictions.
 
 Edits are a draft until you click **Apply requirements**; **Cancel** restores the applied values. A refusal appears in red under the button — for example, an output-power or SNR limit needs an input level first. While a draft is pending, the mode controls are disabled until you apply or cancel. Applying with every metric off clears the mode's configuration.
 
@@ -62,7 +64,7 @@ flowchart TD
 - **Pass** — full band coverage, at least one sample, and no violation.
 - **Not configured** — the metric's checkbox is off.
 
-**Overall** covers the measured gain, noise-figure, output-power, and IIP3 metrics. It fails if any enabled one fails, passes only if every enabled one passes, and is otherwise **Incomplete**. SNR and out-of-band points are not part of it: the Budget prediction judges them (see the SNR note below and [Out-of-band suppression](#out-of-band-suppression)). A mode whose only limit is SNR has nothing measured to pass, so its Overall reads **Incomplete**.
+**Overall** covers the measured gain, noise-figure, output-power, and IIP3 metrics. It fails if any enabled one fails, passes only if every enabled one passes, and is otherwise **Incomplete**. SNR and out-of-band points are not part of it: the Budget prediction judges them (see [Out-of-band suppression](#out-of-band-suppression)). A mode whose only limit is SNR has nothing measured to pass, so its Overall reads **Incomplete**.
 
 Two metrics have extra conditions:
 
@@ -73,4 +75,4 @@ A freshly applied limit can read **Incomplete** for a moment while the measureme
 
 ## Budget prediction
 
-Below the measured table, the **Budget prediction** section shows each reached output's predicted verdict from the [RF Budget](rf-budget.md) — with gain, NF, output power, IIP3, SNR, and OOB columns; hover a column header for its full name. Scroll the panel down to reach the table. When the dock is narrower than the table, scroll it horizontally; the Output column stays visible beside the verdicts. Output names display on one line; hover a shortened or multiline name to see it in full. `Not budgeted for this mode` means the mode needs a budget record first: open **View > RF Budget** and click **Budget this mode**.
+Below the measured table, the **Budget prediction** section shows each reached output's predicted verdict from the [RF Budget](rf-budget.md) — with gain, NF, output power, IIP3, SNR, and OOB columns; hover a column header for its full name. Each output has its own **Overall**, combining its applicable predicted metrics, including SNR and OOB when configured. Its budget path need not match the measured Point A-to-Point B circuit path; for example, measured gain can fail while predicted gain passes, or vice versa. Scroll the panel down to reach the table. When the dock is narrower than the table, scroll it horizontally; the Output column stays visible beside the verdicts. Output names display on one line; hover a shortened or multiline name to see it in full. `Not budgeted for this mode` means the mode needs a budget record first: open **View > RF Budget** and click **Budget this mode**.

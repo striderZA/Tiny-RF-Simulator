@@ -6019,6 +6019,17 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         config.band_stop_Hz = 10e6;
         config.gain = ReceiverGainLimits{5.0, 25.0};
         s_app->testSetSingleModeRequirements(config);
+        RfBudget budget;
+        budget.point_count = 10;
+        RfBudgetStage stage;
+        stage.name = "AMP";
+        stage.type = "amplifier";
+        stage.params = {{"gain_dB", 10.0}, {"nf_dB", 2.0}};
+        stage.inputs = {RfBudgetFeed{std::nullopt, 0}};
+        budget.stages.push_back(stage);
+        budget.outputs = {{"RX1", "AMP", 0}};
+        budget.modes = {{s_app->testReceiverRequirements().modes[0].id, {}}};
+        s_app->testRfBudget() = budget;
         s_app->m_show_receiver_requirements = true;
         s_app->m_show_na = false;
         ctx->Yield(3);
@@ -6026,6 +6037,18 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             evaluateReceiverRequirements({config, {}}, 1e6, 10e6, na.sweepFrequencies(),
                                          na.gainDb(), na.noiseFigureDb(), {}, {});
         IM_CHECK(result.gain.status == ReceiverRequirementStatus::Fail);
+        IM_CHECK_EQ(result.overall, ReceiverRequirementStatus::Fail);
+        const auto &prediction = s_app->testRfBudgetEvaluation();
+        IM_CHECK_EQ(prediction.modes.size(), 1u);
+        if (prediction.modes.size() == 1 && prediction.modes[0].cascades.size() == 1) {
+            IM_CHECK(prediction.modes[0].cascades[0].output == "RX1");
+            IM_CHECK_EQ(prediction.modes[0].cascades[0].verdict.gain.status,
+                        ReceiverRequirementStatus::Pass);
+            IM_CHECK_EQ(prediction.modes[0].cascades[0].verdict.overall,
+                        ReceiverRequirementStatus::Pass);
+        } else {
+            IM_CHECK(false);
+        }
         IM_CHECK(result.gain.minimum_failure_frequency_Hz == 1e6);
         IM_CHECK(std::fabs(na.gainDb().front()) < 0.1);
         IM_CHECK(std::fabs(na.gainDb().back() - 20.0) < 0.1);
@@ -6037,6 +6060,29 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->SetRef("Network Analyzer");
         IM_CHECK(ctx->ItemExists("**/Clear"));
         ctx->ItemClick("**/Clear");
+        // Reverse the outcomes without changing either path.
+        config.gain = ReceiverGainLimits{-1.0, 5.0};
+        eq->setRefGain_dB(0.0);
+        eq->setSlope_dBPerDecade(0.0);
+        s_app->testSetSingleModeRequirements(config);
+        ctx->Yield(5);
+        const auto reverse =
+            evaluateReceiverRequirements({config, {}}, 1e6, 10e6, na.sweepFrequencies(),
+                                         na.gainDb(), na.noiseFigureDb(), {}, {});
+        IM_CHECK_EQ(reverse.gain.status, ReceiverRequirementStatus::Pass);
+        IM_CHECK_EQ(reverse.overall, ReceiverRequirementStatus::Pass);
+        const auto &reverse_prediction = s_app->testRfBudgetEvaluation();
+        IM_CHECK_EQ(reverse_prediction.modes.size(), 1u);
+        if (reverse_prediction.modes.size() == 1 &&
+            reverse_prediction.modes[0].cascades.size() == 1) {
+            IM_CHECK_EQ(reverse_prediction.modes[0].cascades[0].verdict.gain.status,
+                        ReceiverRequirementStatus::Fail);
+            IM_CHECK_EQ(reverse_prediction.modes[0].cascades[0].verdict.overall,
+                        ReceiverRequirementStatus::Fail);
+        } else {
+            IM_CHECK(false);
+        }
+        s_app->testRfBudget() = {};
         s_app->m_show_na = false;
         s_app->m_show_receiver_requirements = false;
         na.setPointA(-1);
