@@ -90,6 +90,7 @@ enum class PendingAction { None, New, Open, OpenRecent, Close, Exit, Tutorial, R
 class RfSimulatorApp {
   public:
     RfSimulatorApp();
+    explicit RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_service);
     void draw_ui();
     void update_dsp();
     void refreshExtensions();

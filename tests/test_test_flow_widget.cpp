@@ -16,6 +16,7 @@
 #include "app.h"
 #include "component_engine_base.h"
 #include "component_registry.h"
+#include "file_dialog_service.h"
 #include "flow_author.h"
 #include "flow_runner.h"
 #include "imgui.h"
@@ -41,6 +42,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 struct ImGuiFixture_test_test_flow_widget {
@@ -2421,6 +2423,96 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     rects = warmUpAndReadRects(widget, open, noop, save);
     clickButton(widget, rects.open, open, noop, save);
     REQUIRE(opens == 1);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: app dialog completion resumes guarded replacement",
+                 "[test_flow][widget][guard][dialog]") {
+    class Backend : public FileDialogBackend {
+      public:
+        std::vector<std::string> save_result;
+        std::vector<std::string> open_result;
+        std::vector<std::string> openFile(const std::string &,
+                                          const std::vector<std::string> &) override {
+            return open_result;
+        }
+        std::vector<std::string> saveFile(const std::string &, const std::vector<std::string> &,
+                                          const std::string &) override {
+            return save_result;
+        }
+        std::vector<std::string> selectFolder(const std::string &, const std::string &) override {
+            return {};
+        }
+    };
+    const fs::path source = uniqueTempPath("async_source");
+    const fs::path saved = uniqueTempPath("async_saved");
+    const fs::path replacement = uniqueTempPath("async_replacement");
+    ScopedRemove_test_test_flow_widget remove_source{source};
+    ScopedRemove_test_test_flow_widget remove_saved{saved};
+    ScopedRemove_test_test_flow_widget remove_replacement{replacement};
+    auto backend = std::make_unique<Backend>();
+    Backend *raw = backend.get();
+    auto service = std::make_unique<FileDialogService>(std::move(backend));
+    FileDialogService *dialogs = service.get();
+    RfSimulatorApp app(std::move(service));
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    auto *generator = app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto *amplifier = app.testComponents().byType<AmplifierEngine>().front();
+    writeText(source, sweepFlowJson(generator->id(), amplifier->id(), 1));
+    writeText(replacement, sweepFlowJson(generator->id(), amplifier->id(), 3));
+    REQUIRE(widget.loadFlow(source.string()));
+    REQUIRE(widget.updateCondition(0, generator->id(), "tones[0].power_dBm", {-10, -20}));
+    const auto open = [&] { app.openTestFlowDialog(); };
+    const auto save = [&] { app.saveTestFlowDialog(); };
+    const auto noop = [] {};
+    const auto pump = [&] {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (dialogs->busy() && std::chrono::steady_clock::now() < deadline) {
+            dialogs->pump();
+            std::this_thread::yield();
+        }
+        REQUIRE_FALSE(dialogs->busy());
+    };
+    bool replace_with_open = false;
+    bool expect_save = false;
+    SECTION("cancelled save keeps file-backed draft") { raw->save_result = {}; }
+    SECTION("failed save keeps file-backed draft") {
+        raw->save_result = {uniqueMissingDirectoryPath("async_guard").string()};
+    }
+    SECTION("successful save resumes New") {
+        raw->save_result = {saved.string()};
+        expect_save = true;
+    }
+    SECTION("successful save resumes Open") {
+        raw->save_result = {saved.string()};
+        raw->open_result = {replacement.string()};
+        expect_save = true;
+        replace_with_open = true;
+    }
+    auto rects = warmUpAndReadRects(widget, open, noop, save);
+    clickButton(widget, replace_with_open ? rects.open : rects.new_from_circuit, open, noop, save);
+    drawFrame(widget, open, noop, save);
+    drawFrame(widget, open, noop, save);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_save, open, noop, save);
+    REQUIRE(dialogs->busy());
+    pump();
+    drawFrame(widget, open, noop, save);
+    INFO(widget.statusMessage());
+    if (replace_with_open) {
+        pump();
+        drawFrame(widget, open, noop, save);
+        REQUIRE(widget.selectedPath() == replacement.string());
+        REQUIRE(widget.preview().expected_rows == 3);
+    } else if (expect_save) {
+        REQUIRE(widget.selectedPath().empty());
+        REQUIRE(widget.spec().name == "from circuit");
+        REQUIRE(fs::exists(saved));
+    } else {
+        REQUIRE(widget.selectedPath() == source.string());
+        REQUIRE(widget.draftActive());
+        REQUIRE(widget.preview().expected_rows == 2);
+    }
 }
 
 // ---------------------------------------------------------------------------

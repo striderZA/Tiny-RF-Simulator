@@ -180,10 +180,13 @@ std::string viewportPanKey(const std::string &project_path, const std::string &g
 
 } // namespace
 
-RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
+RfSimulatorApp::RfSimulatorApp() : RfSimulatorApp(makeAppFileDialogService()) {}
+
+RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_service)
+    : m_graph_editor_actions(m_circuit_runtime),
+      m_file_dialog_service(std::move(file_dialog_service)) {
     // The file-dialog service runs native dialogs off the GUI thread; the
     // agent host parks the agent queue while one is open (see appModalOpen()).
-    m_file_dialog_service = makeAppFileDialogService();
     m_editor_commands.onComponentsChanged = [this]() { syncComponentViews(); };
 
     // The Team library root: persisted in the cross-platform SettingsStore
