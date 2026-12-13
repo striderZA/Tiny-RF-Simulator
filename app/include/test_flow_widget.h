@@ -112,12 +112,11 @@ class TestFlowWidget {
     // neither (check hasSpec()).
     const FlowSpec &spec() const;
     bool hasSpec() const;
-    // True while the panel holds edits that are not (yet) in the selected file:
-    // either a draft seeded from the circuit or a loaded flow edited in place.
-    // Saving writes it and loads it straight back, so this clears on success —
-    // and so does a load or reload, which discards the draft and says so in the
-    // status. A *refused* edit never creates one.
-    bool draftActive() const { return m_draft.has_value(); }
+    // Unsaved means an untitled draft or a draft differing from the loaded flow.
+    bool draftActive() const;
+    // Completes a save requested by the replacement confirmation, including cancellation.
+    void finishReplacementSave(bool saved);
+    bool requestingReplacementSave() const { return m_requesting_replacement_save; }
 
     // One serialize() key the authoring form can offer for a component, plus
     // whether the draft already conditions on it — the marker that turns "why is
@@ -381,6 +380,9 @@ class TestFlowWidget {
         float save_flow[4] = {};
         float add_condition[4] = {};
         float cancel_edit[4] = {};
+        float guard_save[4] = {};
+        float guard_discard[4] = {};
+        float guard_cancel[4] = {};
     };
     const ButtonRects &lastButtonRects() const { return m_button_rects; }
 
@@ -424,6 +426,9 @@ class TestFlowWidget {
     // panel can only ever name something the circuit and the harness know.
     void drawAuthoringForms();
 
+    enum class Replacement { None, Open, Reload, New };
+    void requestReplacement(Replacement action, const std::function<void()> &open_dialog);
+    void performReplacement(Replacement action, const std::function<void()> &open_dialog);
     const ComponentRegistry &m_components;
     const NodeGraphEngine &m_graph;
     std::string m_selected_path;
@@ -433,6 +438,11 @@ class TestFlowWidget {
     // exists it is the effective spec, so the panel shows what the author is
     // working on rather than what the file on disk holds.
     std::optional<FlowSpec> m_draft;
+    mutable std::optional<bool> m_draft_changed;
+    Replacement m_replacement = Replacement::None;
+    bool m_replacement_saved = false;
+    bool m_requesting_replacement_save = false;
+    std::string m_reload_path;
     mutable std::optional<FlowResult> m_result;
     nlohmann::json m_result_identity;
     std::vector<std::optional<SParameterData>> m_result_sparameters;

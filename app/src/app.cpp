@@ -180,10 +180,13 @@ std::string viewportPanKey(const std::string &project_path, const std::string &g
 
 } // namespace
 
-RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
+RfSimulatorApp::RfSimulatorApp() : RfSimulatorApp(makeAppFileDialogService()) {}
+
+RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_service)
+    : m_graph_editor_actions(m_circuit_runtime),
+      m_file_dialog_service(std::move(file_dialog_service)) {
     // The file-dialog service runs native dialogs off the GUI thread; the
     // agent host parks the agent queue while one is open (see appModalOpen()).
-    m_file_dialog_service = makeAppFileDialogService();
     m_editor_commands.onComponentsChanged = [this]() { syncComponentViews(); };
 
     // The Team library root: persisted in the cross-platform SettingsStore
@@ -2376,11 +2379,16 @@ void RfSimulatorApp::exportTestFlowDialog() {
 }
 
 void RfSimulatorApp::saveTestFlowDialog() {
-    m_file_dialog_service->requestSaveFile("Save Test Flow", {"JSON flow (*.json)", "*.json"}, ".",
-                                           [this](const std::vector<std::string> &result) {
-                                               if (!result.empty())
-                                                   m_test_flow_widget->saveFlow(result[0]);
-                                           });
+    const bool replacement_save = m_test_flow_widget->requestingReplacementSave();
+    if (!m_file_dialog_service->requestSaveFile(
+            "Save Test Flow", {"JSON flow (*.json)", "*.json"}, ".",
+            [this, replacement_save](const std::vector<std::string> &result) {
+                const bool saved = !result.empty() && m_test_flow_widget->saveFlow(result[0]);
+                if (replacement_save)
+                    m_test_flow_widget->finishReplacementSave(saved);
+            }) &&
+        replacement_save)
+        m_test_flow_widget->finishReplacementSave(false);
 }
 
 void RfSimulatorApp::exportFrequencyPlanDialog() {

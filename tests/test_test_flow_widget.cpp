@@ -16,6 +16,7 @@
 #include "app.h"
 #include "component_engine_base.h"
 #include "component_registry.h"
+#include "file_dialog_service.h"
 #include "flow_author.h"
 #include "flow_runner.h"
 #include "imgui.h"
@@ -41,6 +42,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 struct ImGuiFixture_test_test_flow_widget {
@@ -2302,10 +2304,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     REQUIRE(save_calls == 0);
     REQUIRE(open_calls == 0);
 
-    // Seeding again replaces the draft, and the status says so: re-clicking the
-    // button must not quietly throw away what the author just added.
+    // A second scaffold asks before replacing unsaved work.
     rects = warmUpAndReadRects(widget, open_dialog, noop, save_dialog);
     clickButton(widget, rects.new_from_circuit, open_dialog, noop, save_dialog);
+    drawFrame(widget, open_dialog, noop, save_dialog);
+    drawFrame(widget, open_dialog, noop, save_dialog);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_discard, open_dialog, noop, save_dialog);
     REQUIRE(widget.statusMessage().find("previous in-tool edits were replaced") !=
             std::string::npos);
     REQUIRE(save_calls == 0);
@@ -2339,6 +2344,295 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     REQUIRE(widget.result()->rows.size() == 2);
     REQUIRE(save_calls == 1);
     REQUIRE(open_calls == 0);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: replacement confirmation preserves unsaved drafts",
+                 "[test_flow][widget][guard]") {
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components(graph, view);
+    constexpr int id = 880;
+    components.add<IntegerSlotEngine>(id, graph);
+    TestFlowWidget widget(components, graph);
+    const fs::path path = uniqueTempPath("guard_source");
+    const fs::path saved = uniqueTempPath("guard_saved");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    ScopedRemove_test_test_flow_widget cleanup_saved{saved};
+    writeText(path, countFlowJson(id, {1.0}));
+    const auto noop = [] {};
+    int opens = 0;
+    int saves = 0;
+    const auto open = [&] { ++opens; };
+    const auto save = [&] { ++saves; };
+
+    REQUIRE(widget.newFlowFromCircuit());
+    REQUIRE(widget.addCondition(id, "count", {2.0, 3.0}));
+    auto rects = warmUpAndReadRects(widget, open, noop, save);
+    clickButton(widget, rects.open, open, noop, save);
+    REQUIRE(opens == 0);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_cancel, open, noop, save);
+    REQUIRE(widget.selectedPath().empty());
+    REQUIRE(widget.spec().conditions[0].values == std::vector<double>{2.0, 3.0});
+
+    rects = warmUpAndReadRects(widget, open, noop, save);
+    clickButton(widget, rects.open, open, noop, save);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_save, open, noop, save);
+    REQUIRE(saves == 1);
+    widget.finishReplacementSave(false);
+    drawFrame(widget, open, noop, save);
+    REQUIRE(opens == 0);
+    REQUIRE(widget.draftActive());
+    REQUIRE(widget.selectedPath().empty());
+
+    REQUIRE(widget.loadFlow(path.string()));
+    REQUIRE(widget.updateCondition(0, id, "count", {4.0, 5.0}));
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(760, 620), ImGuiCond_Always);
+    ImGui::LogToBuffer();
+    widget.draw("Test Flow", nullptr, open, noop, save);
+    const std::string selection = GImGui->LogBuffer.c_str();
+    ImGui::LogFinish();
+    ImGui::Render();
+    REQUIRE(selection.find(path.string()) != std::string::npos);
+    REQUIRE(selection.find("(unsaved)") != std::string::npos);
+    rects = warmUpAndReadRects(widget, open, noop, save);
+    clickButton(widget, rects.reload, open, noop, save);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_save, open, noop, save);
+    REQUIRE_FALSE(widget.saveFlow(uniqueMissingDirectoryPath("guard").string()));
+    widget.finishReplacementSave(false);
+    drawFrame(widget, open, noop, save);
+    REQUIRE(widget.selectedPath() == path.string());
+    REQUIRE(widget.spec().conditions[0].values == std::vector<double>{4.0, 5.0});
+
+    rects = warmUpAndReadRects(widget, open, noop, save);
+    clickButton(widget, rects.reload, open, noop, save);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_save, open, noop, save);
+    REQUIRE(widget.saveFlow(saved.string()));
+    widget.finishReplacementSave(true);
+    drawFrame(widget, open, noop, save);
+    REQUIRE(widget.selectedPath() == path.string());
+    REQUIRE(widget.spec().conditions[0].values == std::vector<double>{1.0});
+    REQUIRE_FALSE(widget.draftActive());
+
+    rects = warmUpAndReadRects(widget, open, noop, save);
+    clickButton(widget, rects.open, open, noop, save);
+    REQUIRE(opens == 1);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: unchanged file-backed drafts reload without confirmation",
+                 "[test_flow][widget][guard]") {
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components(graph, view);
+    constexpr int id = 880;
+    components.add<IntegerSlotEngine>(id, graph);
+    TestFlowWidget widget(components, graph);
+    const fs::path path = uniqueTempPath("guard_unchanged");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    writeText(path, countFlowJson(id, {1.0}));
+    REQUIRE(widget.loadFlow(path.string()));
+    SECTION("reapply the same value") { REQUIRE(widget.updateCondition(0, id, "count", {1.0})); }
+    SECTION("restore the original value") {
+        REQUIRE(widget.updateCondition(0, id, "count", {2.0}));
+        REQUIRE(widget.draftActive());
+        REQUIRE(widget.updateCondition(0, id, "count", {1.0}));
+    }
+    REQUIRE_FALSE(widget.draftActive());
+    writeText(path, countFlowJson(id, {3.0}));
+    const auto noop = [] {};
+    auto rects = warmUpAndReadRects(widget, noop, noop);
+    clickButton(widget, rects.reload, noop, noop);
+    REQUIRE(widget.spec().conditions[0].values == std::vector<double>{3.0});
+    REQUIRE(widget.lastButtonRects().guard_cancel[2] == 0.0f);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: pending save cannot be redirected by another action",
+                 "[test_flow][widget][guard]") {
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components(graph, view);
+    components.add<IntegerSlotEngine>(880, graph);
+    TestFlowWidget widget(components, graph);
+    const fs::path path = uniqueTempPath("guard_pending");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    REQUIRE(widget.newFlowFromCircuit());
+    int opens = 0;
+    const auto open = [&] { ++opens; };
+    const auto noop = [] {};
+    auto rects = warmUpAndReadRects(widget, open, noop, noop);
+    clickButton(widget, rects.open, open, noop, noop);
+    drawFrame(widget, open, noop, noop);
+    drawFrame(widget, open, noop, noop);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_save, open, noop, noop);
+    rects = warmUpAndReadRects(widget, open, noop, noop);
+    clickButton(widget, rects.new_from_circuit, open, noop, noop);
+    REQUIRE(widget.saveFlow(path.string()));
+    widget.finishReplacementSave(true);
+    drawFrame(widget, open, noop, noop);
+    REQUIRE(opens == 1);
+    REQUIRE(widget.selectedPath() == path.string());
+    REQUIRE_FALSE(widget.draftActive());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: app dialog completion resumes guarded replacement",
+                 "[test_flow][widget][guard][dialog]") {
+    class Backend : public FileDialogBackend {
+      public:
+        std::vector<std::string> save_result;
+        std::vector<std::string> open_result;
+        std::vector<std::string> openFile(const std::string &,
+                                          const std::vector<std::string> &) override {
+            return open_result;
+        }
+        std::vector<std::string> saveFile(const std::string &, const std::vector<std::string> &,
+                                          const std::string &) override {
+            return save_result;
+        }
+        std::vector<std::string> selectFolder(const std::string &, const std::string &) override {
+            return {};
+        }
+    };
+    const fs::path source = uniqueTempPath("async_source");
+    const fs::path saved = uniqueTempPath("async_saved");
+    const fs::path replacement = uniqueTempPath("async_replacement");
+    ScopedRemove_test_test_flow_widget remove_source{source};
+    ScopedRemove_test_test_flow_widget remove_saved{saved};
+    ScopedRemove_test_test_flow_widget remove_replacement{replacement};
+    auto backend = std::make_unique<Backend>();
+    Backend *raw = backend.get();
+    auto service = std::make_unique<FileDialogService>(std::move(backend));
+    FileDialogService *dialogs = service.get();
+    RfSimulatorApp app(std::move(service));
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    auto *generator = app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto *amplifier = app.testComponents().byType<AmplifierEngine>().front();
+    writeText(source, sweepFlowJson(generator->id(), amplifier->id(), 1));
+    writeText(replacement, sweepFlowJson(generator->id(), amplifier->id(), 3));
+    REQUIRE(widget.loadFlow(source.string()));
+    REQUIRE(widget.updateCondition(0, generator->id(), "tones[0].power_dBm", {-10, -20}));
+    const auto open = [&] { app.openTestFlowDialog(); };
+    const auto save = [&] { app.saveTestFlowDialog(); };
+    const auto noop = [] {};
+    const auto pump = [&] {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (dialogs->busy() && std::chrono::steady_clock::now() < deadline) {
+            dialogs->pump();
+            std::this_thread::yield();
+        }
+        REQUIRE_FALSE(dialogs->busy());
+    };
+    bool replace_with_open = false;
+    bool expect_save = false;
+    SECTION("cancelled save keeps file-backed draft") { raw->save_result = {}; }
+    SECTION("failed save keeps file-backed draft") {
+        raw->save_result = {uniqueMissingDirectoryPath("async_guard").string()};
+    }
+    SECTION("successful save resumes New") {
+        raw->save_result = {saved.string()};
+        expect_save = true;
+    }
+    SECTION("successful save resumes Open") {
+        raw->save_result = {saved.string()};
+        raw->open_result = {replacement.string()};
+        expect_save = true;
+        replace_with_open = true;
+    }
+    auto rects = warmUpAndReadRects(widget, open, noop, save);
+    clickButton(widget, replace_with_open ? rects.open : rects.new_from_circuit, open, noop, save);
+    drawFrame(widget, open, noop, save);
+    drawFrame(widget, open, noop, save);
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.guard_save, open, noop, save);
+    REQUIRE(dialogs->busy());
+    pump();
+    drawFrame(widget, open, noop, save);
+    INFO(widget.statusMessage());
+    if (replace_with_open) {
+        pump();
+        drawFrame(widget, open, noop, save);
+        REQUIRE(widget.selectedPath() == replacement.string());
+        REQUIRE(widget.preview().expected_rows == 3);
+    } else if (expect_save) {
+        REQUIRE(widget.selectedPath().empty());
+        REQUIRE(widget.spec().name == "from circuit");
+        REQUIRE(fs::exists(saved));
+    } else {
+        REQUIRE(widget.selectedPath() == source.string());
+        REQUIRE(widget.draftActive());
+        REQUIRE(widget.preview().expected_rows == 2);
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: ordinary save cannot answer a later replacement confirmation",
+                 "[test_flow][widget][guard][dialog]") {
+    class Backend : public FileDialogBackend {
+      public:
+        std::vector<std::string> save_result;
+        std::vector<std::string> openFile(const std::string &,
+                                          const std::vector<std::string> &) override {
+            return {};
+        }
+        std::vector<std::string> saveFile(const std::string &, const std::vector<std::string> &,
+                                          const std::string &) override {
+            return save_result;
+        }
+        std::vector<std::string> selectFolder(const std::string &, const std::string &) override {
+            return {};
+        }
+    };
+    const fs::path source = uniqueTempPath("ordinary_save_source");
+    const fs::path saved = uniqueTempPath("ordinary_save_target");
+    ScopedRemove_test_test_flow_widget remove_source{source};
+    ScopedRemove_test_test_flow_widget remove_saved{saved};
+    auto backend = std::make_unique<Backend>();
+    Backend *raw = backend.get();
+    auto service = std::make_unique<FileDialogService>(std::move(backend));
+    FileDialogService *dialogs = service.get();
+    RfSimulatorApp app(std::move(service));
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    auto *generator = app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto *amplifier = app.testComponents().byType<AmplifierEngine>().front();
+    writeText(source, sweepFlowJson(generator->id(), amplifier->id(), 1));
+    REQUIRE(widget.loadFlow(source.string()));
+    REQUIRE(widget.updateCondition(0, generator->id(), "tones[0].power_dBm", {-10, -20}));
+    bool cancelled = false;
+    SECTION("successful ordinary save then Cancel") { raw->save_result = {saved.string()}; }
+    SECTION("cancelled ordinary save then Discard") { cancelled = true; }
+    const auto noop = [] {};
+    const auto save = [&] { app.saveTestFlowDialog(); };
+    auto rects = warmUpAndReadRects(widget, noop, noop, save);
+    clickButton(widget, rects.save_flow, noop, noop, save);
+    REQUIRE(dialogs->busy());
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.reload, noop, noop, save);
+    drawFrame(widget, noop, noop, save);
+    drawFrame(widget, noop, noop, save);
+    rects = widget.lastButtonRects();
+    REQUIRE(rects.guard_cancel[2] > rects.guard_cancel[0]);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (dialogs->busy() && std::chrono::steady_clock::now() < deadline) {
+        dialogs->pump();
+        std::this_thread::yield();
+    }
+    REQUIRE_FALSE(dialogs->busy());
+    drawFrame(widget, noop, noop, save);
+    REQUIRE(widget.preview().expected_rows == 2);
+    REQUIRE(widget.selectedPath() == (cancelled ? source.string() : saved.string()));
+    rects = widget.lastButtonRects();
+    clickButton(widget, cancelled ? rects.guard_discard : rects.guard_cancel, noop, noop, save);
+    REQUIRE(widget.selectedPath() == (cancelled ? source.string() : saved.string()));
+    REQUIRE(widget.preview().expected_rows == (cancelled ? 1 : 2));
 }
 
 // ---------------------------------------------------------------------------
