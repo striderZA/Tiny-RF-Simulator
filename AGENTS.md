@@ -3,6 +3,7 @@
 AI coding agent guidance for the RF Simulator codebase.
 
 Human conventions (setup, build, testing, style, git, CI, and release) live in [CONTRIBUTING.md](CONTRIBUTING.md). Read it before changing code. Other references: [README.md](README.md) for the overview, [`.clang-format`](.clang-format) for style rules, and [openwiki/architecture/overview.md](openwiki/architecture/overview.md) for the generated architecture reference (retrieval only, not binding).
+- The app icon is the approved Spectrum Bars artwork in `assets/icons/`: 16, 32, and 48 px are distinct native designs; the 256 px icon is an integer enlargement of the 32 px design. Keep the Windows ICO, GLFW RGBA arrays in `core/src/spectrum_bars_pixels.h`, and Linux desktop icons consistent with those sources; do not smooth their pixels.
 
 # DOX framework
 

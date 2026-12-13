@@ -290,6 +290,15 @@ add_subdirectory("test_engine")
 # =============================================================================
 install(TARGETS tiny-rf-simulator rf-sim-mcp RUNTIME DESTINATION bin)
 
+if(UNIX AND NOT APPLE)
+    install(FILES assets/icons/tiny-rf-simulator.desktop DESTINATION share/applications)
+    foreach(size 16 32 48 256)
+        install(FILES assets/icons/spectrum-bars-${size}.png
+            DESTINATION share/icons/hicolor/${size}x${size}/apps
+            RENAME tiny-rf-simulator.png)
+    endforeach()
+endif()
+
 # Windows runtime DLLs that the release zip ships. The release workflow copies
 # the same set from /clang64/bin, the CLANG64 prefix of its MSYS2 shell.
 # Resolve that same bin directory here from MSYSTEM_PREFIX. An MSYS2 shell
