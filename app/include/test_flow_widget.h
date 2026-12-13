@@ -116,6 +116,7 @@ class TestFlowWidget {
     bool draftActive() const;
     // Completes a save requested by the replacement confirmation, including cancellation.
     void finishReplacementSave(bool saved);
+    bool requestingReplacementSave() const { return m_requesting_replacement_save; }
 
     // One serialize() key the authoring form can offer for a component, plus
     // whether the draft already conditions on it — the marker that turns "why is
@@ -440,6 +441,7 @@ class TestFlowWidget {
     mutable std::optional<bool> m_draft_changed;
     Replacement m_replacement = Replacement::None;
     bool m_replacement_saved = false;
+    bool m_requesting_replacement_save = false;
     std::string m_reload_path;
     mutable std::optional<FlowResult> m_result;
     nlohmann::json m_result_identity;

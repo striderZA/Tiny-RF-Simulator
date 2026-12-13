@@ -2573,6 +2573,68 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     }
 }
 
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: ordinary save cannot answer a later replacement confirmation",
+                 "[test_flow][widget][guard][dialog]") {
+    class Backend : public FileDialogBackend {
+      public:
+        std::vector<std::string> save_result;
+        std::vector<std::string> openFile(const std::string &,
+                                          const std::vector<std::string> &) override {
+            return {};
+        }
+        std::vector<std::string> saveFile(const std::string &, const std::vector<std::string> &,
+                                          const std::string &) override {
+            return save_result;
+        }
+        std::vector<std::string> selectFolder(const std::string &, const std::string &) override {
+            return {};
+        }
+    };
+    const fs::path source = uniqueTempPath("ordinary_save_source");
+    const fs::path saved = uniqueTempPath("ordinary_save_target");
+    ScopedRemove_test_test_flow_widget remove_source{source};
+    ScopedRemove_test_test_flow_widget remove_saved{saved};
+    auto backend = std::make_unique<Backend>();
+    Backend *raw = backend.get();
+    auto service = std::make_unique<FileDialogService>(std::move(backend));
+    FileDialogService *dialogs = service.get();
+    RfSimulatorApp app(std::move(service));
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    auto *generator = app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto *amplifier = app.testComponents().byType<AmplifierEngine>().front();
+    writeText(source, sweepFlowJson(generator->id(), amplifier->id(), 1));
+    REQUIRE(widget.loadFlow(source.string()));
+    REQUIRE(widget.updateCondition(0, generator->id(), "tones[0].power_dBm", {-10, -20}));
+    bool cancelled = false;
+    SECTION("successful ordinary save then Cancel") { raw->save_result = {saved.string()}; }
+    SECTION("cancelled ordinary save then Discard") { cancelled = true; }
+    const auto noop = [] {};
+    const auto save = [&] { app.saveTestFlowDialog(); };
+    auto rects = warmUpAndReadRects(widget, noop, noop, save);
+    clickButton(widget, rects.save_flow, noop, noop, save);
+    REQUIRE(dialogs->busy());
+    rects = widget.lastButtonRects();
+    clickButton(widget, rects.reload, noop, noop, save);
+    drawFrame(widget, noop, noop, save);
+    drawFrame(widget, noop, noop, save);
+    rects = widget.lastButtonRects();
+    REQUIRE(rects.guard_cancel[2] > rects.guard_cancel[0]);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (dialogs->busy() && std::chrono::steady_clock::now() < deadline) {
+        dialogs->pump();
+        std::this_thread::yield();
+    }
+    REQUIRE_FALSE(dialogs->busy());
+    drawFrame(widget, noop, noop, save);
+    REQUIRE(widget.preview().expected_rows == 2);
+    REQUIRE(widget.selectedPath() == (cancelled ? source.string() : saved.string()));
+    rects = widget.lastButtonRects();
+    clickButton(widget, cancelled ? rects.guard_discard : rects.guard_cancel, noop, noop, save);
+    REQUIRE(widget.selectedPath() == (cancelled ? source.string() : saved.string()));
+    REQUIRE(widget.preview().expected_rows == (cancelled ? 1 : 2));
+}
+
 // ---------------------------------------------------------------------------
 TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: banded measurements and checks author, save, and reload",

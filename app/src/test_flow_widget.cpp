@@ -1420,10 +1420,13 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
         ImGui::TextUnformatted("Save changes to the current flow before replacing it?");
         if (ImGui::Button("Save")) {
             ImGui::CloseCurrentPopup();
-            if (save_dialog)
+            if (save_dialog) {
+                m_requesting_replacement_save = true;
                 save_dialog();
-            else
+                m_requesting_replacement_save = false;
+            } else {
                 finishReplacementSave(false);
+            }
         }
         recordItemRect(m_button_rects.guard_save);
         ImGui::SameLine();
