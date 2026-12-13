@@ -375,9 +375,6 @@ float drawEvaluation(const ReceiverRequirementsState &state,
     }
     if (config.output_power && !config.measurement_conditions.input_level_dBm)
         rf_view_ui::hint("Output power is measured only with an input level set in the form.");
-    if (config.snr && !result.snr_measured)
-        rf_view_ui::hint("SNR is not measured here, so it is left out of the measured Overall. "
-                         "The Budget prediction judges it.");
     return height;
 }
 
@@ -863,6 +860,9 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
 
 void ReceiverRequirementsWidget::drawOobPoints() {
     rf_view_ui::sectionHeader("Out-of-band suppression");
+    rf_view_ui::hint("SNR and OOB: budget prediction only. Measured Overall excludes both; "
+                     "predicted Overall includes applicable predictions per output. "
+                     "The measured A-to-B circuit may differ from the budget path.");
     ImGui::BeginDisabled(m_oob_rows.size() >= kMaxReceiverOOBSuppressionPoints);
     if (ImGui::Button("Add out-of-band point"))
         m_oob_rows.push_back(OobRow{});
