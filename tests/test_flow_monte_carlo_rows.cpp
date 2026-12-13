@@ -183,7 +183,7 @@ FlowSpec mixedSpec(MonteCarloSampling sampling, std::size_t samples) {
 const std::vector<ConditionSlotKind> kSlots = {ConditionSlotKind::Float, ConditionSlotKind::Float,
                                                ConditionSlotKind::Signed};
 
-std::vector<FlowRowPlan> referenceRows(const FlowSpec &spec) {
+std::vector<FlowRowPlan> plannedRows(const FlowSpec &spec) {
     std::vector<FlowRowPlan> rows;
     std::string error;
     REQUIRE(buildFlowRows(spec, kSlots, &rows, &error));
@@ -233,10 +233,40 @@ TEST_CASE("monte carlo planner: every step budget reproduces buildFlowRows", "[m
     }
 }
 
+TEST_CASE("monte carlo planner preserves seeded samples from the original sampler",
+          "[monte_carlo]") {
+    const std::vector<std::vector<double>> expected = {
+        {10.303600796742604, 8.130355088176895, 10.915098818986204, 13.824006908951651,
+         9.008337327180195},
+        {7.603398087166918, 11.694980784823469, 12.29778177570873, 9.398536393435286,
+         12.163431944307774}};
+    const std::vector<std::vector<double>> integers = {{2, 4, 3, -1, -2}, {-1, 1, 0, 2, -1}};
+    for (size_t mode = 0; mode < 2; ++mode) {
+        FlowSpec spec = mixedSpec(
+            mode == 0 ? MonteCarloSampling::LatinHypercube : MonteCarloSampling::Random, 5);
+        spec.conditions.erase(spec.conditions.begin());
+        const std::vector<ConditionSlotKind> slots = {ConditionSlotKind::Float,
+                                                      ConditionSlotKind::Signed};
+        for (size_t budget : {size_t{1}, size_t{7}, size_t{64}}) {
+            FlowRowPlanner planner(spec, slots);
+            REQUIRE(planner.valid());
+            while (!planner.done())
+                planner.step(budget);
+            const auto rows = planner.takeRows();
+            REQUIRE(rows.size() == 5);
+            for (size_t i = 0; i < rows.size(); ++i) {
+                CHECK(rows[i].sample == i);
+                CHECK(rows[i].values[0] == Catch::Approx(expected[mode][i]).margin(1e-11));
+                CHECK(rows[i].values[1] == integers[mode][i]);
+            }
+        }
+    }
+}
+
 TEST_CASE("monte carlo planner: a zero budget does nothing and partial rows are a prefix",
           "[monte_carlo]") {
     const FlowSpec spec = mixedSpec(MonteCarloSampling::LatinHypercube, 20);
-    const std::vector<FlowRowPlan> expected = referenceRows(spec);
+    const std::vector<FlowRowPlan> expected = plannedRows(spec);
 
     FlowRowPlanner planner(spec, kSlots);
     CHECK(planner.step(0) == 0);
@@ -260,7 +290,7 @@ TEST_CASE("monte carlo planner: a zero budget does nothing and partial rows are 
 TEST_CASE("monte carlo planner: a past deadline does no work and abandoning cancels cleanly",
           "[monte_carlo]") {
     const FlowSpec spec = mixedSpec(MonteCarloSampling::Random, 15);
-    const std::vector<FlowRowPlan> expected = referenceRows(spec);
+    const std::vector<FlowRowPlan> expected = plannedRows(spec);
 
     FlowRowPlanner expired(spec, kSlots);
     CHECK(expired.step(100, FlowRowPlanner::Clock::now() - std::chrono::seconds(1)) == 0);
