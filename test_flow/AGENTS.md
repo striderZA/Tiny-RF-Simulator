@@ -77,6 +77,7 @@ component output ports.
   one value of a list cannot perturb the value the author did not touch.
 - Non-finite metric values encode as JSON `null`; `valid` distinguishes a measurement from a
   failure.
+- An invalid fixed-band `peak_to_noise_dB` sample records `unavailable_reason` when its validated band power has no in-band tone; JSON exports that field only when present. A malformed spectrum is not labelled as a missing tone.
 - A check is evaluated per row against that row's own `MetricSample`: a value exactly on `min` or
   `max` passes, an unreadable metric fails, and the first failed check is named. `FlowRow::passed()`
   is true when there are no checks; the JSON row's `passed` is `null` in that case. `toJson()` adds
@@ -101,8 +102,7 @@ component output ports.
   min/max, p1/p5/p50/p95/p99, yield, and Cpk, plus the run's overall yield; `metricHistogram()` and
   `metricScatter()` feed the panel. Yield is `passed / checked` rows and is absent (not 100%) without
   checks; Cpk is absent when SD is zero or no limit exists.
-- Only a Monte Carlo result's JSON gains `monte_carlo`, per-row `sample`, and `statistics`; a
-  corner-only result stays byte-identical to the pre-Monte-Carlo shape.
+- Only a Monte Carlo result's JSON gains `monte_carlo`, per-row `sample`, and `statistics`; a corner-only result otherwise keeps its previous shape except for an applicable `unavailable_reason`.
 - A fatal flow error yields `ok = false` with zero rows, and the loaded spec is reset — a failed load
   never leaks partially parsed conditions.
 - `RunFlow()` converts component `deserialize()` exceptions into `DeserializeFailed`, attempts to restore

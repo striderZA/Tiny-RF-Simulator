@@ -3093,3 +3093,233 @@ TEST_CASE("TestFlowWidget: flowPortabilityNote names an outside flow and stays s
     CHECK(note.find(outside_flow) != std::string::npos);
     CHECK(note.find("not relocatable") != std::string::npos);
 }
+
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: a band edit replaces the row in place and keeps its check",
+                 "[test_flow][widget][panel][authoring][measurement][edit]") {
+    RfSimulatorApp app;
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    const int id = amplifier.id();
+    const std::string ref = metricRef(id, 0, "in_band_noise_dBm");
+
+    REQUIRE(widget.addMeasurement(id, 0, "in_band_noise_dBm", 1.0e9, 2.0e9));
+    REQUIRE(widget.addCheck(id, 0, "in_band_noise_dBm", std::nullopt, -100.0));
+
+    // Same metric reference: the target is unchanged, so the check is not lost.
+    REQUIRE_FALSE(widget.checkLossForMeasurementEdit(0, id, 0, "in_band_noise_dBm").has_value());
+    REQUIRE(widget.updateMeasurement(0, id, 0, "in_band_noise_dBm", 1.5e9, 2.5e9, std::nullopt));
+    REQUIRE(widget.spec().measure.size() == 1);
+    REQUIRE(widget.spec().measure[0].band_start_Hz == 1.5e9);
+    REQUIRE(widget.spec().measure[0].band_stop_Hz == 2.5e9);
+    REQUIRE(widget.spec().checks.size() == 1);
+    REQUIRE(widget.spec().checks[0].metric_ref == ref);
+    REQUIRE(widget.spec().checks[0].max == -100.0);
+    REQUIRE(widget.preview().runnable);
+}
+
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: a target change that would drop a check needs confirmation",
+                 "[test_flow][widget][panel][authoring][measurement][edit]") {
+    RfSimulatorApp app;
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    const int id = amplifier.id();
+    const std::string ref = metricRef(id, 0, "in_band_noise_dBm");
+
+    REQUIRE(widget.addMeasurement(id, 0, "in_band_noise_dBm", 1.0e9, 2.0e9));
+    REQUIRE(widget.addCheck(id, 0, "in_band_noise_dBm", std::nullopt, -100.0));
+
+    // The loss is named before anything is written.
+    REQUIRE(widget.checkLossForMeasurementEdit(0, id, 0, "power_dBm") == ref);
+    REQUIRE_FALSE(
+        widget.updateMeasurement(0, id, 0, "power_dBm", std::nullopt, std::nullopt, std::nullopt));
+    REQUIRE(widget.spec().measure[0].metric == "in_band_noise_dBm");
+    REQUIRE(widget.spec().checks.size() == 1);
+
+    // Confirmed, the row and its check change together.
+    REQUIRE(widget.updateMeasurement(0, id, 0, "power_dBm", std::nullopt, std::nullopt,
+                                     std::nullopt, true));
+    REQUIRE(widget.spec().measure[0].metric == "power_dBm");
+    REQUIRE(widget.spec().checks.empty());
+}
+
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(
+    ImGuiFixture_test_test_flow_widget,
+    "TestFlowWidget: an edit onto another row's reading is refused, its own target is not",
+    "[test_flow][widget][panel][authoring][measurement][edit][failure]") {
+    RfSimulatorApp app;
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    const int id = amplifier.id();
+
+    REQUIRE(widget.addMeasurement(id, 0, "power_dBm"));
+    REQUIRE(widget.addMeasurement(id, 0, "in_band_noise_dBm", 1.0e9, 2.0e9));
+
+    REQUIRE_FALSE(
+        widget.updateMeasurement(1, id, 0, "power_dBm", std::nullopt, std::nullopt, std::nullopt));
+    REQUIRE(widget.spec().measure[1].metric == "in_band_noise_dBm");
+    REQUIRE(widget.spec().measure[1].band_start_Hz == 1.0e9);
+
+    // Keeping its own reading while moving the band is not a duplicate.
+    REQUIRE(widget.updateMeasurement(1, id, 0, "in_band_noise_dBm", 3.0e9, 4.0e9, std::nullopt));
+    REQUIRE(widget.spec().measure[1].band_start_Hz == 3.0e9);
+}
+
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(
+    ImGuiFixture_test_test_flow_widget,
+    "TestFlowWidget: the measurement form prefills a row exactly and commits it in place",
+    "[test_flow][widget][panel][authoring][measurement][edit]") {
+    RfSimulatorApp app;
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    const int id = amplifier.id();
+
+    // Awkward values: the form must reproduce them bit for bit on an unchanged commit.
+    const double start = 1.2345678901e9;
+    const double stop = 2.0e9 + 0.1234;
+    REQUIRE(widget.addMeasurement(id, 0, "in_band_noise_dBm", start, stop));
+    REQUIRE(widget.addCheck(id, 0, "in_band_noise_dBm", -100.5, std::nullopt));
+
+    REQUIRE(widget.beginEditingMeasurement(0));
+    REQUIRE(widget.authoringMeasurementEditIndex() == 0);
+    REQUIRE(std::stod(widget.authoringMeasurementBandStartText()) == start);
+    REQUIRE(widget.authoringCheckMinText() == "-100.5");
+    REQUIRE(widget.authoringCheckMaxText().empty());
+    REQUIRE(widget.setAuthoringCheckLimits("-95.25", "-80"));
+    REQUIRE(widget.commitAuthoringCheck());
+    REQUIRE(widget.spec().checks.size() == 1);
+    REQUIRE(widget.spec().checks[0].metric_ref == metricRef(id, 0, "in_band_noise_dBm"));
+    REQUIRE(widget.spec().checks[0].min == -95.25);
+    REQUIRE(widget.spec().checks[0].max == -80.0);
+
+    REQUIRE(widget.commitAuthoringMeasurement());
+    REQUIRE(widget.authoringMeasurementEditIndex() == -1);
+    REQUIRE(widget.spec().measure.size() == 1);
+    REQUIRE(widget.spec().measure[0].band_start_Hz == start);
+    REQUIRE(widget.spec().measure[0].band_stop_Hz == stop);
+    REQUIRE(widget.spec().checks.size() == 1);
+    REQUIRE(widget.spec().checks[0].min == -95.25);
+
+    // A band typed into the form lands on the same row, with its check.
+    REQUIRE(widget.beginEditingMeasurement(0));
+    REQUIRE(widget.setAuthoringMeasurementBand("3.0e9", "4.0e9"));
+    REQUIRE(widget.commitAuthoringMeasurement());
+    REQUIRE(widget.spec().measure.size() == 1);
+    REQUIRE(widget.spec().measure[0].band_start_Hz == 3.0e9);
+    REQUIRE(widget.spec().checks.size() == 1);
+}
+
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: the form holds a target-changing edit until the author confirms",
+                 "[test_flow][widget][panel][authoring][measurement][edit][failure]") {
+    RfSimulatorApp app;
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    const int id = amplifier.id();
+
+    REQUIRE(widget.addMeasurement(id, 0, "in_band_noise_dBm", 1.0e9, 2.0e9));
+    REQUIRE(widget.addCheck(id, 0, "in_band_noise_dBm", std::nullopt, -100.0));
+
+    REQUIRE(widget.beginEditingMeasurement(0));
+    widget.setAuthoringMeasurement(id, 0, "power_dBm");
+    REQUIRE(widget.setAuthoringMeasurementBand("", ""));
+    REQUIRE_FALSE(widget.commitAuthoringMeasurement());
+    REQUIRE(widget.authoringMeasurementEditIndex() == 0);
+    REQUIRE(widget.spec().measure[0].metric == "in_band_noise_dBm");
+    REQUIRE(widget.spec().checks.size() == 1);
+
+    REQUIRE(widget.commitAuthoringMeasurement(true));
+    REQUIRE(widget.authoringMeasurementEditIndex() == -1);
+    REQUIRE(widget.spec().measure[0].metric == "power_dBm");
+    REQUIRE(widget.spec().checks.empty());
+}
+
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: the edit follows its row when an earlier row is removed",
+                 "[test_flow][widget][panel][authoring][measurement][edit]") {
+    RfSimulatorApp app;
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    const int id = amplifier.id();
+
+    REQUIRE(widget.addMeasurement(id, 0, "power_dBm"));
+    REQUIRE(widget.addMeasurement(id, 0, "in_band_noise_dBm", 1.0e9, 2.0e9));
+
+    REQUIRE(widget.beginEditingMeasurement(1));
+    REQUIRE(widget.removeMeasurement(0));
+    REQUIRE(widget.authoringMeasurementEditIndex() == 0);
+    REQUIRE(widget.setAuthoringMeasurementBand("3.0e9", "4.0e9"));
+    REQUIRE(widget.commitAuthoringMeasurement());
+    REQUIRE(widget.spec().measure.size() == 1);
+    REQUIRE(widget.spec().measure[0].metric == "in_band_noise_dBm");
+    REQUIRE(widget.spec().measure[0].band_start_Hz == 3.0e9);
+
+    // Removing the edited row itself ends the edit.
+    REQUIRE(widget.beginEditingMeasurement(0));
+    REQUIRE(widget.removeMeasurement(0));
+    REQUIRE(widget.authoringMeasurementEditIndex() == -1);
+}
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: removing a checked measurement waits for confirmation",
+                 "[test_flow][widget][panel][authoring][measurement][delete]") {
+    RfSimulatorApp app;
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    const int id = amplifier.id();
+
+    REQUIRE(widget.addMeasurement(id, 0, "in_band_noise_dBm", 1.0e9, 2.0e9));
+    REQUIRE(widget.addCheck(id, 0, "in_band_noise_dBm", std::nullopt, -100.0));
+    REQUIRE(widget.addMeasurement(id, 0, "power_dBm"));
+
+    // A row without a check goes at once.
+    REQUIRE(widget.requestMeasurementRemoval(1));
+    REQUIRE_FALSE(widget.measurementRemovalPending());
+    REQUIRE(widget.spec().measure.size() == 1);
+
+    // A checked row is only held: nothing changes until the author confirms.
+    REQUIRE(widget.requestMeasurementRemoval(0));
+    REQUIRE(widget.measurementRemovalPending());
+    REQUIRE(widget.spec().measure.size() == 1);
+    REQUIRE(widget.spec().checks.size() == 1);
+
+    widget.cancelMeasurementRemoval();
+    REQUIRE_FALSE(widget.measurementRemovalPending());
+    REQUIRE(widget.spec().measure.size() == 1);
+    REQUIRE_FALSE(widget.confirmMeasurementRemoval());
+
+    REQUIRE(widget.requestMeasurementRemoval(0));
+    REQUIRE(widget.confirmMeasurementRemoval());
+    REQUIRE(widget.spec().measure.empty());
+    REQUIRE(widget.spec().checks.empty());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: changing a measurement target does not reuse check limits",
+                 "[test_flow][widget][measurement][check_target]") {
+    RfSimulatorApp app;
+    auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    auto &widget = app.testTestFlowWidget();
+    const int id = amplifier.id();
+    REQUIRE(widget.addMeasurement(id, 0, "in_band_noise_dBm"));
+    REQUIRE(widget.addMeasurement(id, 0, "peak_freq_Hz"));
+    REQUIRE(widget.addCheck(id, 0, "in_band_noise_dBm", std::nullopt, -100.0));
+    REQUIRE(widget.addCheck(id, 0, "peak_freq_Hz", 1e9, std::nullopt));
+    REQUIRE(widget.beginEditingMeasurement(0));
+    REQUIRE(widget.authoringCheckMaxText() == "-100");
+    widget.setAuthoringMeasurement(id, 0, "peak_freq_Hz");
+    CHECK(widget.authoringCheckMinText().empty());
+    CHECK(widget.authoringCheckMaxText().empty());
+    CHECK_FALSE(widget.commitAuthoringCheck());
+    REQUIRE(widget.spec().checks.size() == 2);
+    CHECK(widget.spec().checks[1].min == 1e9);
+    CHECK_FALSE(widget.spec().checks[1].has_max);
+    CHECK(widget.spec().checks[0].max == -100.0);
+}
