@@ -281,6 +281,204 @@ void drawMetricRow(const char *label, const std::string &limit,
         ImGui::TextDisabled("Budget prediction");
 }
 
+// One control of an aligned form. `frame` is its font-measured width and `draw` draws the control
+// at the width the form gives it. A fixed cell keeps `frame` even in a stacked form, so a button
+// is never shrunk under its label.
+struct FormCell {
+    const char *label; // beside the control; "" for none
+    float frame;
+    bool fixed;
+    std::function<void(float, bool)> draw; // frame width and whether the label is drawn above
+};
+
+// Submits a widget under the ID its visible label gives it, with an empty label. A label drawn
+// elsewhere (wrapped above the control) then keeps the same ID and focus.
+template <typename Submit> void submitUnderLabelId(const char *label, Submit submit) {
+    ImGui::PushOverrideID(ImGui::GetID(label));
+    submit();
+    ImGui::PopID();
+}
+
+FormCell numberCell(const char *label, std::array<char, 128> *text, float frame) {
+    return FormCell{label, frame, false, [label, text](float width, bool hidden) {
+                        ImGui::SetNextItemWidth(width);
+                        if (hidden)
+                            submitUnderLabelId(
+                                label, [&] { ImGui::InputText("", text->data(), text->size()); });
+                        else
+                            ImGui::InputText(label, text->data(), text->size());
+                    }};
+}
+
+// One form row: an optional enable checkbox leads it, its cells follow, then the note and the
+// validation line beneath. An id >= 0 scopes the row's IDs, for rows that repeat their labels.
+struct FormRow {
+    const char *leader; // enable checkbox label; nullptr leaves the leader column empty
+    bool *checked;
+    bool enabled; // the cells are disabled while false
+    std::vector<FormCell> cells;
+    const char *note; // disabled text beneath the row; nullptr for none
+    bool error;       // shows the validation line beneath the row
+    int id = -1;
+};
+
+// Pack rows into font-measured columns with shared frame and label positions. Stack and wrap
+// labels when a column cannot fit at the current width.
+void drawAlignedForm(const std::vector<FormRow> &rows, const std::string &error, bool *reveal) {
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float gap = style.ItemSpacing.x;
+    const float inner = style.ItemInnerSpacing.x;
+    const float avail = ImGui::GetContentRegionAvail().x;
+    // Compact numeric frame: the narrowest a field may be while columns are still tried.
+    const float compact_frame =
+        std::max(kMinFlowFrameWidth,
+                 ImGui::CalcTextSize(kShortNumericSample).x + 2.0f * style.FramePadding.x);
+    const auto labelWidth = [inner](const char *label) {
+        return ImGui::CalcTextSize(label).x + inner;
+    };
+    // A row's checkbox is its first item and a peer of the field cells: it takes a column like any
+    // other item, so the leader needs no column of its own.
+    const auto offsetOf = [](const FormRow &row) -> std::size_t { return row.leader ? 1 : 0; };
+    const auto itemsOf = [&offsetOf](const FormRow &row) {
+        return row.cells.size() + offsetOf(row);
+    };
+    std::size_t max_items = 0;
+    for (const FormRow &row : rows)
+        max_items = std::max(max_items, itemsOf(row));
+
+    // What one column needs: its widest checkbox, and for its fields the widest frame and the
+    // widest label. Every field in a column shares that frame width, so input boxes share a left
+    // edge and their labels share a start, whatever each label's own length.
+    struct ColumnMeasure {
+        float checkbox = 0.0f;
+        float frame = 0.0f;
+        float label = 0.0f;
+    };
+    const auto measure = [&](std::size_t count, bool compact) {
+        std::vector<ColumnMeasure> cols(count);
+        for (const FormRow &row : rows) {
+            for (std::size_t k = 0; k < itemsOf(row); ++k) {
+                ColumnMeasure &col = cols[k % count];
+                if (k < offsetOf(row)) {
+                    col.checkbox = std::max(col.checkbox, ImGui::GetFrameHeight() + inner +
+                                                              ImGui::CalcTextSize(row.leader).x);
+                    continue;
+                }
+                const FormCell &cell = row.cells[k - offsetOf(row)];
+                const float frame =
+                    compact && !cell.fixed ? std::min(cell.frame, compact_frame) : cell.frame;
+                col.frame = std::max(col.frame, frame);
+                col.label = std::max(col.label, labelWidth(cell.label));
+            }
+        }
+        return cols;
+    };
+
+    // The most columns that fit, widest first. Full frames are tried first, then compact frames,
+    // so a dock short of width keeps aligned columns before it stacks.
+    std::vector<ColumnMeasure> chosen;
+    std::vector<float> column_width;
+    bool fits = false;
+    for (const bool compact : {false, true}) {
+        for (std::size_t count = max_items; count >= 1 && !fits; --count) {
+            const std::vector<ColumnMeasure> cols = measure(count, compact);
+            std::vector<float> widths(count);
+            float total = gap * static_cast<float>(count - 1);
+            for (std::size_t k = 0; k < count; ++k) {
+                widths[k] = std::max(cols[k].checkbox, cols[k].frame + cols[k].label);
+                total += widths[k];
+            }
+            if (total <= avail) {
+                fits = true;
+                chosen = cols;
+                column_width = widths;
+            }
+        }
+        if (fits)
+            break;
+    }
+    const bool stacked = !fits;
+    const std::size_t columns = stacked ? 1 : column_width.size();
+    std::vector<float> column_x(columns, 0.0f);
+    for (std::size_t k = 1; k < columns; ++k)
+        column_x[k] = column_x[k - 1] + column_width[k - 1] + gap;
+
+    const float left = ImGui::GetCursorPosX();
+    for (const FormRow &row : rows) {
+        if (row.id >= 0)
+            ImGui::PushID(row.id);
+        const std::size_t offset = offsetOf(row);
+        const std::size_t items = itemsOf(row);
+        float row_end = 0.0f; // right edge of the row's last item, from the form's left
+        bool disabled = false;
+        for (std::size_t k = 0; k < items; ++k) {
+            const std::size_t slot = stacked ? 0 : k % columns;
+            if (!stacked && slot != 0)
+                ImGui::SameLine();
+            ImGui::SetCursorPosX(left + (stacked ? 0.0f : column_x[slot]));
+            if (k < offset) {
+                // A checkbox label too wide for the line is shown wrapped above, its ID hidden.
+                const bool wrap =
+                    stacked &&
+                    ImGui::GetFrameHeight() + inner + ImGui::CalcTextSize(row.leader).x > avail;
+                if (wrap) {
+                    ImGui::PushTextWrapPos(0.0f);
+                    ImGui::TextUnformatted(row.leader);
+                    ImGui::PopTextWrapPos();
+                    ImGui::SetCursorPosX(left);
+                }
+                if (wrap)
+                    submitUnderLabelId(row.leader, [&] { ImGui::Checkbox("", row.checked); });
+                else
+                    ImGui::Checkbox(row.leader, row.checked);
+            } else {
+                // The fields of an unchecked row stay disabled; the checkbox itself never is.
+                if (!disabled) {
+                    ImGui::BeginDisabled(!row.enabled);
+                    disabled = true;
+                }
+                const FormCell &cell = row.cells[k - offset];
+                // Stacked: a label too wide for its frame is shown wrapped above the field, and the
+                // field's ID is hidden so the label is not drawn twice. A stacked field keeps its
+                // own frame, shrunk beside its label; a column shares one frame.
+                const float label = labelWidth(cell.label);
+                const bool wrap = stacked && !cell.fixed && avail - label < kMinFlowFrameWidth;
+                if (wrap) {
+                    ImGui::SetCursorPosX(left);
+                    ImGui::PushTextWrapPos(0.0f);
+                    ImGui::TextUnformatted(cell.label);
+                    ImGui::PopTextWrapPos();
+                    ImGui::SetCursorPosX(left);
+                }
+                const float frame = stacked ? (cell.fixed ? cell.frame
+                                               : wrap     ? avail
+                                                          : std::min(cell.frame, avail - label))
+                                            : chosen[slot].frame;
+                cell.draw(frame, wrap);
+            }
+            row_end = stacked ? 0.0f : column_x[slot] + column_width[slot];
+        }
+        if (disabled)
+            ImGui::EndDisabled();
+        if (row.id >= 0)
+            ImGui::PopID();
+        if (row.note) {
+            // A note joins the row's last line when its width remains; otherwise it takes its own.
+            const bool beside =
+                !stacked && items > 0 && avail - row_end - gap >= ImGui::CalcTextSize(row.note).x;
+            if (beside)
+                ImGui::SameLine();
+            else
+                ImGui::SetCursorPosX(left);
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextDisabled("%s", row.note);
+            ImGui::PopTextWrapPos();
+        }
+        if (row.error)
+            validationLine(error, reveal);
+    }
+}
+
 float drawEvaluation(const ReceiverRequirementsState &state,
                      const ReceiverRequirementsEvaluation &result, float &word_overhang_px,
                      bool neutral, const ReceiverMeasurementContext *measurement,
