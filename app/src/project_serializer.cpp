@@ -1508,7 +1508,7 @@ nlohmann::json ProjectDocument::graphToJson(const ProjectJsonOptions &options) {
     // params plus Point A/B as {comp, port, is_output} pairs, using the same
     // pin_map machinery as probe_pins (the engine-level serialize() stores raw
     // pin ids, which are not portable across graph rebuilds on load).
-    nlohmann::json na_json;
+    nlohmann::json na_json = m_na_engine.conversionSettings();
     na_json["start_freq_hz"] = m_na_engine.startFrequency();
     na_json["stop_freq_hz"] = m_na_engine.stopFrequency();
     na_json["points"] = m_na_engine.points();
@@ -2139,6 +2139,7 @@ bool ProjectDocument::restoreGraphJson(const nlohmann::json &payload,
     // component elsewhere in the file cannot shift the index mapping.
     // Absent keys keep the engine's current (default or last-set) value.
     const auto &saved_na = section("network_analyzer");
+    m_na_engine.restoreConversionSettings(saved_na);
     if (!saved_na.is_null()) {
         // The payload validation guarantees 'network_analyzer' is an object; guard each
         // field so a wrong-typed value cannot abort restoration (absent
@@ -2474,6 +2475,7 @@ void ProjectDocument::resetLiveGraph() {
     // id survives into the next project and can alias a newly allocated pin.
     m_na_engine.setPointA(-1);
     m_na_engine.setPointB(-1);
+    m_na_engine.restoreConversionSettings(nullptr);
 
     m_graph_widget.clearPositionCache();
 }

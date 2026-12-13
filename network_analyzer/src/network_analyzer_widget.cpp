@@ -119,10 +119,10 @@ void NetworkAnalyzerWidget::showFailure(double frequency_Hz, const char *metric)
 }
 
 NetworkAnalyzerWidget::SweepSnapshot NetworkAnalyzerWidget::currentSnapshot() const {
-    return SweepSnapshot{m_engine.startFrequency(),  m_engine.stopFrequency(),
-                         m_engine.points(),          m_engine.stimulusPower(),
-                         m_engine.noiseFigureMode(), m_engine.sourceEnrDb(),
-                         m_engine.pointAPin(),       m_engine.pointBPin()};
+    return SweepSnapshot{
+        m_engine.startFrequency(), m_engine.stopFrequency(),   m_engine.points(),
+        m_engine.stimulusPower(),  m_engine.noiseFigureMode(), m_engine.sourceEnrDb(),
+        m_engine.pointAPin(),      m_engine.pointBPin(),       m_engine.measurementMode()};
 }
 
 void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
@@ -196,6 +196,22 @@ void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
         m_engine.setStimulusPower(power);
         m_param_edited = true;
     }
+    using Mode = NetworkAnalyzerEngine::MeasurementMode;
+    using Product = NetworkAnalyzerEngine::ConversionProduct;
+    int mode = m_engine.measurementMode() == Mode::SingleConversion ? 1 : 0;
+    if (ImGui::Combo("Measurement mode", &mode, "Same Plane\0Single Conversion\0")) {
+        m_engine.setMeasurementMode(mode ? Mode::SingleConversion : Mode::SamePlane);
+        m_param_edited = true;
+    }
+    const bool conversion = mode == 1;
+    if (conversion) {
+        int product = m_engine.conversionProduct() == Product::Sum ? 1 : 0;
+        if (ImGui::Combo("Conversion product", &product,
+                         "Difference (|RF - LO|)\0Sum (RF + LO)\0")) {
+            m_engine.setConversionProduct(product ? Product::Sum : Product::Difference);
+            m_param_edited = true;
+        }
+    }
     int nf_mode =
         m_engine.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor ? 1 : 0;
     const char *nf_modes[] = {"kT (290 K source)", "Y-factor"};
@@ -204,7 +220,8 @@ void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
                                                  : NetworkAnalyzerEngine::NoiseFigureMode::kT);
         m_param_edited = true;
     }
-    if (m_engine.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor) {
+    if (!conversion &&
+        m_engine.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor) {
         double enr = m_engine.sourceEnrDb();
         if (utils::inputDouble("Source ENR (dB)", enr, 0.5, 2.0, "%.1f", 0.0, 60.0)) {
             m_engine.setSourceEnrDb(enr);
@@ -227,13 +244,19 @@ void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
         ImPlot::SetNextAxesLimits(limits.x_min, limits.x_max, limits.y_min, limits.y_max,
                                   ImPlotCond_Always);
 
-    if (ImPlot::BeginPlot("Gain / Noise Figure vs Frequency", ImVec2(-1, -80))) {
-        ImPlot::SetupAxes("Frequency (Hz)", "dB");
+    if (ImPlot::BeginPlot("Gain / Noise Figure vs Frequency", ImVec2(-1, conversion ? 240 : -80))) {
+        ImPlot::SetupAxes(conversion ? "Input RF (Hz)" : "Frequency (Hz)", "dB");
         if (!freqs.empty() && freqs.size() == gain.size() && freqs.size() == nf.size()) {
-            ImPlot::PlotLine("Gain (dB)", freqs.data(), gain.data(),
-                             static_cast<int>(freqs.size()));
+            ImPlotSpec spec;
+            if (conversion) {
+                // A single valid sample between unavailable bins has no line segment.
+                spec.Marker = ImPlotMarker_Circle;
+                spec.MarkerSize = 2.0f;
+            }
+            ImPlot::PlotLine("Gain (dB)", freqs.data(), gain.data(), static_cast<int>(freqs.size()),
+                             spec);
             ImPlot::PlotLine("Noise Figure (dB)", freqs.data(), nf.data(),
-                             static_cast<int>(freqs.size()));
+                             static_cast<int>(freqs.size()), spec);
         }
         // Marker only while the analyzer still matches the settings it was selected under.
         if (m_failure && m_failure->plot != FailurePlot::NotPlotted &&
@@ -271,6 +294,57 @@ void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
         ImGui::Text("Avg NF: %.2f dB", nf_sum / nf_n);
     else
         ImGui::TextDisabled("Avg NF: no data");
+    if (conversion) {
+        ImGui::TextWrapped("kT-referred NF includes modeled mixer image noise. Group delay is not "
+                           "measured in Single Conversion mode.");
+        if (nf_mode == 1)
+            ImGui::TextWrapped("Converted Y-factor NF is unavailable: the hot source also heats "
+                               "the mixer image.");
+        const auto &converted = m_engine.convertedFrequencies();
+        if (converted.empty()) {
+            const auto reason = m_engine.conversionGainIssue(0);
+            if (!reason.empty())
+                ImGui::TextWrapped("%.*s", static_cast<int>(reason.size()), reason.data());
+        } else if (ImGui::BeginTable("Conversion results", 4,
+                                     ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX |
+                                         ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV,
+                                     ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 9), 760)) {
+            ImGui::TableSetupColumn("Input RF (Hz)", ImGuiTableColumnFlags_WidthFixed, 130);
+            ImGui::TableSetupColumn("Converted (Hz)", ImGuiTableColumnFlags_WidthFixed, 130);
+            ImGui::TableSetupColumn("Gain (dB)");
+            ImGui::TableSetupColumn("NF (dB)");
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableHeadersRow();
+            const auto metric = [](double value, std::string_view reason) {
+                if (std::isfinite(value))
+                    ImGui::Text("%.2f", value);
+                else {
+                    ImGui::TextDisabled("Unavailable");
+                    ImGui::SetItemTooltip("%.*s", static_cast<int>(reason.size()), reason.data());
+                }
+            };
+            ImGuiListClipper clipper;
+            clipper.Begin(static_cast<int>(converted.size()));
+            while (clipper.Step()) {
+                for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                    const auto i = static_cast<std::size_t>(row);
+                    ImGui::TableNextRow();
+                    ImGui::TableSetColumnIndex(0);
+                    ImGui::Text("%.10g", freqs[i]);
+                    ImGui::TableSetColumnIndex(1);
+                    if (std::isfinite(converted[i]))
+                        ImGui::Text("%.10g", converted[i]);
+                    else
+                        ImGui::TextDisabled("Unavailable");
+                    ImGui::TableSetColumnIndex(2);
+                    metric(gain[i], m_engine.conversionGainIssue(i));
+                    ImGui::TableSetColumnIndex(3);
+                    metric(nf[i], m_engine.conversionNoiseIssue(i));
+                }
+            }
+            ImGui::EndTable();
+        }
+    }
 
     if (m_failure) {
         const FailureMarker &failure = *m_failure;
@@ -298,8 +372,9 @@ void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
 
     // Group delay is the derivative of the response phase, so it has its own scale and plot.
     const auto &group_delay = m_engine.groupDelayS();
-    ImGui::SeparatorText("Group delay");
-    if (ImPlot::BeginPlot("Group Delay vs Frequency", ImVec2(-1, 140))) {
+    if (!conversion)
+        ImGui::SeparatorText("Group delay");
+    if (!conversion && ImPlot::BeginPlot("Group Delay vs Frequency", ImVec2(-1, 140))) {
         ImPlot::SetupAxes("Frequency (Hz)", "Group delay (s)", ImPlotAxisFlags_AutoFit,
                           ImPlotAxisFlags_AutoFit);
         if (!freqs.empty() && freqs.size() == group_delay.size()) {

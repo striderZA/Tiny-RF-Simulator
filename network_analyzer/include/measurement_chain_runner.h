@@ -75,6 +75,17 @@ class IsolatedChainRunner {
     // destruction.
     const Spectrum *run(const Spectrum &stimulus);
 
+    struct ConversionRun {
+        std::string_view issue;
+        const Spectrum *output = nullptr;
+    };
+    // Keep only the selected product of the RF tone at the mixer output. Noise is unchanged.
+    ConversionRun runConversion(const Spectrum &stimulus, std::size_t mixer_index, bool sum,
+                                double if_Hz);
+    std::optional<double> conversionNoiseDensity(const MeasurementChainPath &path,
+                                                 const Spectrum &stimulus, std::size_t mixer_index,
+                                                 double lo_Hz, double if_Hz) const;
+
   private:
     const IMeasurementChainHost &m_host;
     std::unique_ptr<IMeasurementChainScratch> m_scratch;

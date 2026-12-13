@@ -292,6 +292,7 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
                                         ? "yfactor"
                                         : "kt"},
                            {"enr_db", m_na_engine.sourceEnrDb()}};
+        state["na_conversion"] = m_na_engine.conversionSettings();
         return state;
     };
     m_editor_commands.applyAppState = [this](const std::string &key, const nlohmann::json &value) {
@@ -331,6 +332,8 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
                                                : NetworkAnalyzerEngine::NoiseFigureMode::kT);
             m_na_engine.setSourceEnrDb(value.value("enr_db", 15.0));
         }
+        if (key == "na_conversion")
+            m_na_engine.restoreConversionSettings(value);
     };
     m_serializer = std::make_unique<ProjectSerializer>(
         m_circuit_runtime, m_graph_editor_actions, *m_graph_widget, m_pfb_views,
@@ -4051,8 +4054,12 @@ void RfSimulatorApp::draw_ui() {
     const bool receiver_requirements_visible =
         utility_views_visible && m_show_receiver_requirements;
     const bool rf_budget_visible = utility_views_visible && m_show_rf_budget;
+    const auto conversionActive = [this] {
+        return m_na_engine.measurementMode() ==
+               NetworkAnalyzerEngine::MeasurementMode::SingleConversion;
+    };
 
-    if (m_show_na || receiver_requirements_visible)
+    if (m_show_na || (receiver_requirements_visible && !conversionActive()))
         m_na_engine.update();
     if (m_show_na)
         m_na_widget->draw("Network Analyzer", &m_show_na);
@@ -4067,19 +4074,23 @@ void RfSimulatorApp::draw_ui() {
         ReceiverRequirementsConfig measurement_config;
         if (measurement_state.config && measurement_state.invalid_reason.empty())
             measurement_config = *measurement_state.config;
+        const bool conversion = conversionActive();
+        const std::vector<double> empty;
+        const auto &frequencies = conversion ? empty : m_na_engine.sweepFrequencies();
         m_receiver_performance_engine.update(measurement_config, m_na_engine.pointAPin(),
-                                             m_na_engine.pointBPin(),
-                                             m_na_engine.sweepFrequencies());
+                                             m_na_engine.pointBPin(), frequencies);
 
         const auto &measurements = m_receiver_performance_engine.measurements();
         const auto result = evaluateReceiverRequirements(
             measurement_state, m_na_engine.startFrequency(), m_na_engine.stopFrequency(),
-            m_na_engine.sweepFrequencies(), m_na_engine.gainDb(), m_na_engine.noiseFigureDb(),
-            measurements.output_power_dBm, measurements.iip3_dBm);
-        const auto context = receiverMeasurementContext(
+            frequencies, conversion ? empty : m_na_engine.gainDb(),
+            conversion ? empty : m_na_engine.noiseFigureDb(), measurements.output_power_dBm,
+            measurements.iip3_dBm);
+        auto context = receiverMeasurementContext(
             m_circuit_runtime.graph(), m_na_host, m_na_engine.pointAPin(), m_na_engine.pointBPin(),
-            m_na_engine.sweepFrequencies(), measurement_config, result,
-            m_receiver_performance_engine.isInProgress());
+            frequencies, measurement_config, result, m_receiver_performance_engine.isInProgress());
+        if (conversion)
+            context.reason = "Measured requirements need a Same Plane analyzer sweep.";
         if (focus_requirements)
             ImGui::SetNextWindowFocus();
         m_receiver_requirements_widget->draw("Receiver Requirements", &m_show_receiver_requirements,

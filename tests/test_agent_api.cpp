@@ -1432,6 +1432,8 @@ TEST_CASE("network_analyzer_sweep matches direct engine summary and sampled arra
     REQUIRE(generator);
     REQUIRE(amplifier);
     REQUIRE(fixture.commands.connect(generator->outputPinId(), amplifier->inputPinId()));
+    using Mode = NetworkAnalyzerEngine::MeasurementMode;
+    fixture.network_analyzer.setMeasurementMode(Mode::SingleConversion);
     const auto result = fixture.call("network_analyzer_sweep",
                                      {{"epoch", fixture.api.epoch()},
                                       {"point_a", {{"component", generator->id()}, {"port", 0}}},
@@ -1442,6 +1444,7 @@ TEST_CASE("network_analyzer_sweep matches direct engine summary and sampled arra
                                       {"stimulus_dBm", -25.0},
                                       {"arrays", {{"max_points", 3}}}});
     REQUIRE_FALSE(result.is_error);
+    CHECK(fixture.network_analyzer.measurementMode() == Mode::SingleConversion);
     NetworkAnalyzerEngine direct(fixture.runtime.graph(), fixture.chain_host);
     direct.setPointA(generator->outputPinId());
     direct.setPointB(amplifier->outputPinId());

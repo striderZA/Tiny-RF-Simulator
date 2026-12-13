@@ -1,6 +1,7 @@
 #include "network_analyzer_engine.h"
 
 #include "common.h"
+#include "component_interface.h"
 #include "group_delay.h"
 #include "sweep_response.h"
 
@@ -11,7 +12,7 @@
 #include <optional>
 
 NetworkAnalyzerEngine::NetworkAnalyzerEngine(const NodeGraphEngine &graph,
-                                             IMeasurementChainHost &host)
+                                             const IMeasurementChainHost &host)
     : m_graph(graph), m_host(host) {}
 
 void NetworkAnalyzerEngine::setStartFrequency(double hz) {
@@ -58,12 +59,16 @@ void NetworkAnalyzerEngine::computeMeasurement() {
     const size_t N = m_stimulus_freqs.size();
     const double nan = std::numeric_limits<double>::quiet_NaN();
 
+    const bool conversion = m_measurement_mode == MeasurementMode::SingleConversion;
     auto path = findMeasurementChainPath(m_graph, m_host, m_point_a_pin, m_point_b_pin);
     if (!path || path->components.size() < 2) {
         m_gain_dB.assign(N, nan);
         m_nf_dB.assign(N, nan);
         m_group_delay_s.assign(N, nan);
         m_cached_signature.clear();
+        clearConversionResult();
+        if (conversion)
+            m_conversion_path_issue = "No supported path from Point A to Point B.";
         return;
     }
 
@@ -73,13 +78,27 @@ void NetworkAnalyzerEngine::computeMeasurement() {
                   m_stop_freq, m_points, m_stimulus_power_dBm, m_point_a_pin, m_point_b_pin,
                   static_cast<int>(m_noise_figure_mode), m_source_enr_dB);
     signature += sweep_buf;
-    if (signature == m_cached_signature)
+    const Spectrum *source_grid = nullptr;
+    if (conversion) {
+        const auto port = static_cast<std::size_t>(path->edges.front().output_port);
+        source_grid = &path->components.front()->node().outputs[port];
+        signature += m_conversion_product == ConversionProduct::Sum ? ",sum" : ",difference";
+        signature += source_grid->is_complex_baseband ? ",complex" : ",real";
+    }
+    if (signature == m_cached_signature &&
+        (!source_grid || source_grid->frequencies == m_cached_conversion_grid))
         return;
     m_cached_signature = std::move(signature);
 
     m_gain_dB.assign(N, std::numeric_limits<double>::quiet_NaN());
     m_nf_dB.assign(N, std::numeric_limits<double>::quiet_NaN());
     m_group_delay_s.assign(N, nan);
+    clearConversionResult();
+    if (conversion) {
+        m_cached_conversion_grid = source_grid->frequencies;
+        computeConversion(*path, *source_grid);
+        return;
+    }
     IsolatedChainRunner runner(m_host);
     if (!runner.prepare(*path))
         return;
@@ -149,7 +168,8 @@ void NetworkAnalyzerEngine::update() {
 }
 
 nlohmann::json NetworkAnalyzerEngine::serialize() const {
-    return {
+    auto settings = conversionSettings();
+    settings.update(nlohmann::json{
         {"start_freq_hz", m_start_freq},
         {"stop_freq_hz", m_stop_freq},
         {"points", m_points},
@@ -157,10 +177,12 @@ nlohmann::json NetworkAnalyzerEngine::serialize() const {
         {"noise_figure_mode", m_noise_figure_mode == NoiseFigureMode::YFactor ? "yfactor" : "kt"},
         {"source_enr_dB", m_source_enr_dB},
         {"point_a_pin", m_point_a_pin},
-        {"point_b_pin", m_point_b_pin}};
+        {"point_b_pin", m_point_b_pin}});
+    return settings;
 }
 
 void NetworkAnalyzerEngine::deserialize(const nlohmann::json &j) {
+    restoreConversionSettings(j);
     m_start_freq = j.value("start_freq_hz", 1e9);
     m_stop_freq = j.value("stop_freq_hz", 6e9);
     m_points = std::clamp(j.value("points", 201), 2, 2001);

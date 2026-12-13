@@ -101,6 +101,10 @@ class NonlinearModel {
             return r;
 
         double total_distortion_mW = 0.0;
+        const auto addProduct = [&](double frequency_Hz, double power_dBm) {
+            r.extra_tones.push_back(
+                {.freq_Hz = frequency_Hz, .power_dBm = power_dBm, .is_distortion = true});
+        };
 
         // Second-order coefficient for a fundamental at freq_Hz.
         const auto k1_at = [&](double freq_Hz) {
@@ -133,13 +137,13 @@ class NonlinearModel {
             // H2: v_in^2 term -> RMS k1*A^2/(2*sqrt(2)) = k1*Vp1^2/sqrt(2), A = sqrt(2)*Vp1
             double V_h2 = k1_at(tone.freq_Hz) * Vp1 * Vp1 / std::sqrt(2.0);
             double H2_dBm = vToDbm(V_h2);
-            r.extra_tones.push_back({tone.freq_Hz * 2.0, H2_dBm, 0.0});
+            addProduct(tone.freq_Hz * 2.0, H2_dBm);
             total_distortion_mW += dbmToW(H2_dBm);
 
             // H3: one third the amplitude of equal-power IM3 for a cubic term.
             double V_h3 = k2_at(tone.freq_Hz) * Vp1 * Vp1 * Vp1 / 4.0;
             double H3_dBm = vToDbm(V_h3);
-            r.extra_tones.push_back({tone.freq_Hz * 3.0, H3_dBm, 0.0});
+            addProduct(tone.freq_Hz * 3.0, H3_dBm);
             total_distortion_mW += dbmToW(H3_dBm);
         }
 
@@ -161,20 +165,20 @@ class NonlinearModel {
                 const double k1_im2 = std::max(k1_at(f1), k1_at(f2));
                 double V_im2 = k1_im2 * Vp1 * Vp2;
                 double IM2_dBm = vToDbm(V_im2);
-                r.extra_tones.push_back({std::abs(f1 - f2), IM2_dBm, 0.0});
-                r.extra_tones.push_back({f1 + f2, IM2_dBm, 0.0});
+                addProduct(std::abs(f1 - f2), IM2_dBm);
+                addProduct(f1 + f2, IM2_dBm);
                 total_distortion_mW += 2.0 * dbmToW(IM2_dBm);
 
                 double V_im3_12 = (3.0 / 4.0) * k2_at(f1) * Vp1 * Vp1 * Vp2;
                 double IM3_12_dBm = vToDbm(V_im3_12);
-                r.extra_tones.push_back({2.0 * f1 + f2, IM3_12_dBm, 0.0});
-                r.extra_tones.push_back({std::abs(2.0 * f1 - f2), IM3_12_dBm, 0.0});
+                addProduct(2.0 * f1 + f2, IM3_12_dBm);
+                addProduct(std::abs(2.0 * f1 - f2), IM3_12_dBm);
                 total_distortion_mW += 2.0 * dbmToW(IM3_12_dBm);
 
                 double V_im3_21 = (3.0 / 4.0) * k2_at(f2) * Vp1 * Vp2 * Vp2;
                 double IM3_21_dBm = vToDbm(V_im3_21);
-                r.extra_tones.push_back({2.0 * f2 + f1, IM3_21_dBm, 0.0});
-                r.extra_tones.push_back({std::abs(f1 - 2.0 * f2), IM3_21_dBm, 0.0});
+                addProduct(2.0 * f2 + f1, IM3_21_dBm);
+                addProduct(std::abs(f1 - 2.0 * f2), IM3_21_dBm);
                 total_distortion_mW += 2.0 * dbmToW(IM3_21_dBm);
             }
         }

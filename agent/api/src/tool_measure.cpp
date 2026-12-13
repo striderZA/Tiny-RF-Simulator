@@ -427,11 +427,19 @@ AgentToolResult executeNetworkAnalyzerSweepTool(const AgentApi &api, const Agent
         context.commands.markModified();
         context.host.commitCheckpoint("network analyzer settings");
     }
-    engine.update();
+    // The existing tool contract is same-plane even when the GUI is measuring a conversion.
+    std::optional<NetworkAnalyzerEngine> same_plane;
+    if (engine.measurementMode() == NetworkAnalyzerEngine::MeasurementMode::SingleConversion) {
+        same_plane.emplace(context.runtime.graph(), context.chain_host);
+        same_plane->deserialize(engine.serialize());
+        same_plane->setMeasurementMode(NetworkAnalyzerEngine::MeasurementMode::SamePlane);
+    }
+    auto &measurement = same_plane ? *same_plane : engine;
+    measurement.update();
 
-    const auto &frequencies = engine.sweepFrequencies();
-    const auto &gain = engine.gainDb();
-    const auto &nf = engine.noiseFigureDb();
+    const auto &frequencies = measurement.sweepFrequencies();
+    const auto &gain = measurement.gainDb();
+    const auto &nf = measurement.noiseFigureDb();
     std::size_t valid_points = 0;
     for (std::size_t i = 0; i < frequencies.size() && i < gain.size() && i < nf.size(); ++i)
         if (std::isfinite(gain[i]) && std::isfinite(nf[i]))
