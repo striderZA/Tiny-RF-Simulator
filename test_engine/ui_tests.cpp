@@ -7771,6 +7771,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             return;
         const auto &cascades = evaluation.modes[0].cascades;
         IM_CHECK_EQ(cascades.size(), 8u);
+        IM_CHECK(!cascades.empty() &&
+                 cascades[0].verdict.oob_suppression.status == ReceiverRequirementStatus::Fail);
         IM_CHECK(std::any_of(cascades.begin(), cascades.end(), [](const RfBudgetCascade &cascade) {
             return cascade.output == "RX8";
         }));
@@ -7783,6 +7785,54 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         if (!host || !panel)
             return;
         const ImVec2 old_size = host->Size;
+        ctx->SetRef("Receiver Requirements");
+        for (const float width : {730.0f, 740.0f, 780.0f}) {
+            ImGui::SetWindowSize(host, ImVec2(width, 800.0f), ImGuiCond_Always);
+            ctx->Yield(5);
+            settlePanelScrollToBottom(ctx);
+            ctx->Yield(5);
+            ImGuiTable *table = nullptr;
+            for (int n = 0; n < GImGui->Tables.GetMapSize(); ++n) {
+                ImGuiTable *candidate = GImGui->Tables.GetByIndex(n);
+                if (candidate && candidate->OuterWindow == panel && candidate->ColumnsCount == 8 &&
+                    candidate->InnerWindow != panel)
+                    table = candidate;
+            }
+            IM_CHECK(table != nullptr);
+            if (!table)
+                continue;
+            if (width < 780.0f) {
+                IM_CHECK(table->InnerWindow->ScrollMax.x > 0.0f);
+                IM_CHECK(ctx->ItemExists("Previous verdicts"));
+                IM_CHECK(ctx->ItemExists("Next verdicts"));
+                if (width == 740.0f) {
+                    ctx->KeyPress(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R);
+                    const ImGuiID next = ctx->ItemInfo("Next verdicts").ID;
+                    for (int step = 0; step < 80 && GImGui->NavId != next; ++step)
+                        ctx->KeyPress(ImGuiKey_Tab);
+                    IM_CHECK(GImGui->NavId == next);
+                    ctx->KeyPress(ImGuiKey_Space);
+                    ctx->Yield(5);
+                    IM_CHECK(table->InnerWindow->Scroll.x > 0.0f);
+                    const auto &oob = table->Columns[7];
+                    IM_CHECK(oob.ClipRect.Min.x <= oob.WorkMinX);
+                    IM_CHECK(oob.ClipRect.Max.x >= oob.WorkMinX + ImGui::CalcTextSize("Fail").x);
+                }
+            } else {
+                IM_CHECK_EQ(table->InnerWindow->ScrollMax.x, 0.0f);
+                IM_CHECK(ctx->ItemExists("Next verdicts"));
+                const ImGuiID next = ctx->ItemInfo("Next verdicts").ID;
+                for (int step = 0; step < 80 && GImGui->NavId != next; ++step)
+                    ctx->KeyPress(ImGuiKey_Tab);
+                IM_CHECK(GImGui->NavId == next);
+                ctx->KeyPress(ImGuiKey_Space);
+                ctx->Yield(5);
+                ImGui::SetWindowSize(host, ImVec2(740.0f, 800.0f), ImGuiCond_Always);
+                ctx->Yield(5);
+                IM_CHECK(table->InnerWindow->ScrollMax.x > 0.0f);
+                IM_CHECK_EQ(table->InnerWindow->Scroll.x, 0.0f);
+            }
+        }
         for (const ImVec2 size : {ImVec2(440, 800), ImVec2(440, 960), ImVec2(1100, 800)}) {
             ImGui::SetWindowSize(host, size, ImGuiCond_Always);
             ctx->Yield(5);

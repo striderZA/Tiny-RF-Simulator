@@ -415,10 +415,7 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
         ImGui::TextDisabled("No output is reached by this mode.");
     float scroll_max_x = 0.0f;
     const ImGuiStyle &style = ImGui::GetStyle();
-    const float minimum_table_width = ImGui::CalcTextSize("Receiver output...").x +
-                                      7.0f * ImGui::CalcTextSize("Incomplete").x +
-                                      16.0f * style.CellPadding.x;
-    if (!budget->cascades.empty() && ImGui::GetContentRegionAvail().x < minimum_table_width) {
+    if (!budget->cascades.empty()) {
         if (ImGui::Button("Previous verdicts")) {
             scroll_direction = -1;
             scroll_wait = 2;
@@ -501,7 +498,8 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
             }
             ImGui::SetScrollX(ImGui::GetScrollX() + delta);
             scroll_direction = 0;
-        }
+        } else if (scroll_direction != 0)
+            scroll_direction = 0;
         for (std::size_t i = 0; i < std::size(columns); ++i) {
             ImGui::TableSetColumnIndex(static_cast<int>(i));
             ImGui::TableHeader(columns[i].header);
