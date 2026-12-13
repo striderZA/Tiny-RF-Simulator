@@ -7048,6 +7048,162 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
     };
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_keyboard_journey");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        const float builtin_size = s_app->m_ui_font.builtinSize();
+        const int font_size = std::strstr(ctx->Test->Name, "large")
+                                  ? 24
+                                  : static_cast<int>(std::lround(builtin_size));
+        s_app->m_ui_font.setSize(font_size, false);
+        ctx->Yield(5);
+        IM_CHECK(std::fabs(s_app->m_ui_font.appliedSize() - font_size) < 1.0f);
+        s_app->newProject();
+        s_app->m_show_receiver_requirements = false;
+        s_app->m_show_utility_space = false;
+        ImGui::DockBuilderDockWindow("Receiver Requirements",
+                                     ImHashStr("UtilityDockSpace", 0, ImHashStr("Utility Space")));
+        ctx->Yield(3);
+        ctx->SetInputMode(ImGuiInputSource_Keyboard);
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R);
+        ctx->Yield(3);
+        ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
+        IM_CHECK(panel && panel->Active && dockedInUtilityGroup(panel));
+        ctx->SetRef("Receiver Requirements");
+        const auto tabTo = [&](const char *label) {
+            const ImGuiID id = ctx->ItemInfo(label).ID;
+            for (int n = 0; n < 80 && GImGui->NavId != id; ++n)
+                ctx->KeyPress(ImGuiKey_Tab);
+            IM_CHECK(GImGui->NavId == id);
+        };
+        const auto input = [&](const char *label, const char *value) {
+            tabTo(label);
+            IM_CHECK(GImGui->ActiveId == ctx->ItemInfo(label).ID);
+            ctx->KeyCharsReplace(value);
+            ctx->KeyPress(ImGuiKey_Enter);
+        };
+        const auto activate = [&](const char *label) {
+            tabTo(label);
+            ctx->KeyPress(ImGuiKey_Space);
+        };
+        input("Mode name", "Keyboard mode");
+        activate("Add mode");
+        ctx->Yield(3);
+        auto &set = s_app->testReceiverRequirements();
+        IM_CHECK(set.modes.size() == 1);
+        if (set.modes.empty())
+            return;
+        input("Band start (Hz)", "1000000");
+        input("Band stop (Hz)", "10000000");
+        activate("Enable gain");
+        input("Gain min (dB)", "0");
+        input("Gain max (dB)", "20");
+        activate("Add out-of-band point");
+        input("**/Offset (Hz)", "-500000");
+        input("**/Min (dB)", "30");
+        activate("Apply requirements");
+        ctx->Yield(3);
+        IM_CHECK(set.modes[0].config.has_value());
+        if (set.modes[0].config)
+            IM_CHECK_EQ(set.modes[0].config->oob_suppression.size(), 1u);
+        IM_CHECK(dockedInUtilityGroup(panel));
+        IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
+        ImGui::LogToBuffer();
+        GImGui->LogWindow = nullptr;
+        ctx->Yield();
+        const std::string rendered = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        IM_CHECK(rendered.find("OOB needs gain") != std::string::npos);
+        input("Band stop (Hz)", "9000000");
+        activate("Cancel");
+        ctx->Yield(2);
+        if (set.modes[0].config)
+            IM_CHECK_EQ(set.modes[0].config->band_stop_Hz, 10000000.0);
+        RfBudget budget;
+        RfBudgetStage stage;
+        stage.name = "AMP";
+        stage.type = "amplifier";
+        stage.inputs = {RfBudgetFeed{std::nullopt, 0}};
+        budget.stages.push_back(stage);
+        budget.outputs = {{"Receiver Main Output - Wideband Channel", "AMP", 0}};
+        budget.modes = {{set.modes[0].id, {}}};
+        s_app->testRfBudget() = budget;
+        input("Mode name", "Second mode");
+        activate("Add mode");
+        ctx->Yield(2);
+        IM_CHECK_EQ(set.modes.size(), 2u);
+        IM_CHECK_EQ(set.selected, 1u);
+        activate("Mode");
+        ctx->KeyPress(ImGuiKey_UpArrow);
+        ctx->KeyPress(ImGuiKey_Enter);
+        ctx->Yield(2);
+        IM_CHECK_EQ(set.selected, 0u);
+        ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
+        const ImVec2 old_size = host->Size;
+        ImGui::SetWindowSize(host, ImVec2(440, 800), ImGuiCond_Always);
+        ctx->Yield(5);
+        tabTo("Next verdicts");
+        ctx->Yield(5);
+        ImGuiTable *prediction = nullptr;
+        for (int n = 0; n < GImGui->Tables.GetMapSize(); ++n) {
+            ImGuiTable *candidate = GImGui->Tables.GetByIndex(n);
+            if (candidate && candidate->OuterWindow == panel && candidate->ColumnsCount == 8 &&
+                candidate->InnerWindow != panel)
+                prediction = candidate;
+        }
+        IM_CHECK(prediction != nullptr);
+        bool seen_forward[3] = {};
+        bool seen_reverse[3] = {};
+        const auto record_visible = [&](bool *seen) {
+            if (!prediction)
+                return;
+            const char *headers[] = {"NF", "Output power", "IIP3"};
+            for (int i = 0; i < 3; ++i) {
+                const float required = std::max(ImGui::CalcTextSize(headers[i]).x,
+                                                ImGui::CalcTextSize("Not configured").x);
+                const auto &column = prediction->Columns[i + 3];
+                seen[i] |= column.ClipRect.Min.x <= column.WorkMinX &&
+                           column.ClipRect.Max.x >= column.WorkMinX + required;
+            }
+        };
+        for (int step = 0; step < 30; ++step) {
+            record_visible(seen_forward);
+            if (prediction &&
+                prediction->InnerWindow->Scroll.x >= prediction->InnerWindow->ScrollMax.x)
+                break;
+            activate("Next verdicts");
+            ctx->Yield(3);
+        }
+        IM_CHECK(prediction &&
+                 prediction->InnerWindow->Scroll.x >= prediction->InnerWindow->ScrollMax.x - 1.0f);
+        if (prediction) {
+            IM_CHECK(prediction->Columns[0].ClipRect.GetWidth() >= ImGui::CalcTextSize("Output").x);
+            IM_CHECK(prediction->Columns[7].ClipRect.GetWidth() >= ImGui::CalcTextSize("OOB").x);
+        }
+        for (int step = 0; step < 30; ++step) {
+            record_visible(seen_reverse);
+            if (prediction && prediction->InnerWindow->Scroll.x <= 1.0f)
+                break;
+            activate("Previous verdicts");
+            ctx->Yield(3);
+        }
+        IM_CHECK(prediction && prediction->InnerWindow->Scroll.x <= 1.0f);
+        for (int i = 0; i < 3; ++i) {
+            IM_CHECK(seen_forward[i]);
+            IM_CHECK(seen_reverse[i]);
+        }
+        IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
+        ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        s_app->testRfBudget() = {};
+        ctx->SetInputMode(ImGuiInputSource_Mouse);
+        s_app->m_show_receiver_requirements = false;
+        s_app->newProject();
+        s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
+        ctx->Yield(5);
+    };
+    const auto keyboard_journey = t->TestFunc;
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_keyboard_journey_large");
+    t->TestFunc = keyboard_journey;
+
     t = IM_REGISTER_TEST(e, "rf_simulator",
                          "receiver_requirements_modes_add_rename_remove_and_switch");
     t->TestFunc = [](ImGuiTestContext *ctx) {
@@ -7615,6 +7771,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             return;
         const auto &cascades = evaluation.modes[0].cascades;
         IM_CHECK_EQ(cascades.size(), 8u);
+        IM_CHECK(!cascades.empty() &&
+                 cascades[0].verdict.oob_suppression.status == ReceiverRequirementStatus::Fail);
         IM_CHECK(std::any_of(cascades.begin(), cascades.end(), [](const RfBudgetCascade &cascade) {
             return cascade.output == "RX8";
         }));
@@ -7627,6 +7785,54 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         if (!host || !panel)
             return;
         const ImVec2 old_size = host->Size;
+        ctx->SetRef("Receiver Requirements");
+        for (const float width : {730.0f, 740.0f, 780.0f}) {
+            ImGui::SetWindowSize(host, ImVec2(width, 800.0f), ImGuiCond_Always);
+            ctx->Yield(5);
+            settlePanelScrollToBottom(ctx);
+            ctx->Yield(5);
+            ImGuiTable *table = nullptr;
+            for (int n = 0; n < GImGui->Tables.GetMapSize(); ++n) {
+                ImGuiTable *candidate = GImGui->Tables.GetByIndex(n);
+                if (candidate && candidate->OuterWindow == panel && candidate->ColumnsCount == 8 &&
+                    candidate->InnerWindow != panel)
+                    table = candidate;
+            }
+            IM_CHECK(table != nullptr);
+            if (!table)
+                continue;
+            if (width < 780.0f) {
+                IM_CHECK(table->InnerWindow->ScrollMax.x > 0.0f);
+                IM_CHECK(ctx->ItemExists("Previous verdicts"));
+                IM_CHECK(ctx->ItemExists("Next verdicts"));
+                if (width == 740.0f) {
+                    ctx->KeyPress(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R);
+                    const ImGuiID next = ctx->ItemInfo("Next verdicts").ID;
+                    for (int step = 0; step < 80 && GImGui->NavId != next; ++step)
+                        ctx->KeyPress(ImGuiKey_Tab);
+                    IM_CHECK(GImGui->NavId == next);
+                    ctx->KeyPress(ImGuiKey_Space);
+                    ctx->Yield(5);
+                    IM_CHECK(table->InnerWindow->Scroll.x > 0.0f);
+                    const auto &oob = table->Columns[7];
+                    IM_CHECK(oob.ClipRect.Min.x <= oob.WorkMinX);
+                    IM_CHECK(oob.ClipRect.Max.x >= oob.WorkMinX + ImGui::CalcTextSize("Fail").x);
+                }
+            } else {
+                IM_CHECK_EQ(table->InnerWindow->ScrollMax.x, 0.0f);
+                IM_CHECK(ctx->ItemExists("Next verdicts"));
+                const ImGuiID next = ctx->ItemInfo("Next verdicts").ID;
+                for (int step = 0; step < 80 && GImGui->NavId != next; ++step)
+                    ctx->KeyPress(ImGuiKey_Tab);
+                IM_CHECK(GImGui->NavId == next);
+                ctx->KeyPress(ImGuiKey_Space);
+                ctx->Yield(5);
+                ImGui::SetWindowSize(host, ImVec2(740.0f, 800.0f), ImGuiCond_Always);
+                ctx->Yield(5);
+                IM_CHECK(table->InnerWindow->ScrollMax.x > 0.0f);
+                IM_CHECK_EQ(table->InnerWindow->Scroll.x, 0.0f);
+            }
+        }
         for (const ImVec2 size : {ImVec2(440, 800), ImVec2(440, 960), ImVec2(1100, 800)}) {
             ImGui::SetWindowSize(host, size, ImGuiCond_Always);
             ctx->Yield(5);

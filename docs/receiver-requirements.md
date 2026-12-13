@@ -1,6 +1,6 @@
 # Receiver Requirements
 
-Receiver Requirements checks the circuit against named requirement modes — each with its own band, gain, noise-figure, output-power, and IIP3 limits, plus its own input level. Open it from **View > Receiver Requirements**. The View item toggles the dockable panel, its visibility persists between runs, and the panel opens in the [Utility Space](utility-views.md) group beside the main window.
+Receiver Requirements checks the circuit against named requirement modes — each with its own band, gain, noise-figure, output-power, and IIP3 limits, plus its own input level. Open it from **View > Receiver Requirements** or press **Ctrl+Shift+R** to open and focus it. The View item toggles the dockable panel, its visibility persists between runs, and the panel opens in the [Utility Space](utility-views.md) group beside the main window.
 
 The **Measured result** uses the [Network Analyzer](network-analyzer.md)'s points and sweep: Point A is where the circuit measurement starts, Point B is the output, and the sweep is the frequency grid. The analyzer can stay closed; measurement still uses its settings. The separate **Budget prediction** uses the RF Budget, not the measured circuit path. A named budget output can describe a different path, so measured and predicted verdicts can disagree.
 
@@ -36,7 +36,7 @@ In a wide dock (about 980 px of content width or more), the limits form and the 
 
 ## Out-of-band suppression
 
-Each point says how far below the in-band **Gain min** the cascade must fall outside the band. Pick the **Anchor** (**Band start** or **Band stop**), an **Offset (Hz)**, and a **Min (dB)**; the row shows the absolute frequency the point names, so a typo reads as a wrong MHz value instead of hiding in an offset. The point sits at the band edge plus the offset, outside the band, and requires gain limits to be enabled — hover **Add out-of-band point** for the rule. The counter beside it tracks the point count; up to 16 points fit.
+Each point says how far below the in-band **Gain min** the cascade must fall outside the band. Pick the **Anchor** (**Band start** or **Band stop**), an **Offset (Hz)**, and a **Min (dB)**; the row shows the absolute frequency the point names, so a typo reads as a wrong MHz value instead of hiding in an offset. The point sits at the band edge plus the offset, outside the band, and requires gain limits to be enabled. The counter beside it tracks the point count; up to 16 points fit.
 
 Out-of-band points are judged by the [RF Budget](rf-budget.md) prediction, not by the live measurement — the measured table here stays in-band only.
 
@@ -76,3 +76,5 @@ A freshly applied limit can read **Incomplete** for a moment while the measureme
 ## Budget prediction
 
 Below the measured table, the **Budget prediction** section shows each reached output's predicted verdict from the [RF Budget](rf-budget.md) — with gain, NF, output power, IIP3, SNR, and OOB columns; hover a column header for its full name. Each output has its own **Overall**, combining its applicable predicted metrics, including SNR and OOB when configured. Its budget path need not match the measured Point A-to-Point B circuit path; for example, measured gain can fail while predicted gain passes, or vice versa. Scroll the panel down to reach the table. When the dock is narrower than the table, scroll it horizontally; the Output column stays visible beside the verdicts. Output names display on one line; hover a shortened or multiline name to see it in full. `Not budgeted for this mode` means the mode needs a budget record first: open **View > RF Budget** and click **Budget this mode**.
+
+Use **Previous verdicts** and **Next verdicts** to scroll an overflowing verdict table with the keyboard. The controls remain available when the table fits.
