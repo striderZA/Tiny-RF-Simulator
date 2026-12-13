@@ -278,6 +278,13 @@ jobs:
           cp artifacts/build-linux/build/bin/tiny-rf-simulator rf-simulator-linux/rf-simulator-linux
           cp artifacts/build-linux/build/bin/rf-sim-mcp rf-simulator-linux/rf-sim-mcp
           cp -R artifacts/build-linux/component_data rf-simulator-linux/component_data
+          mkdir -p rf-simulator-linux/share/applications
+          cp assets/icons/tiny-rf-simulator.desktop rf-simulator-linux/share/applications/
+          for size in 16 32 48 256; do
+            dir="rf-simulator-linux/share/icons/hicolor/${size}x${size}/apps"
+            mkdir -p "$dir"
+            cp "assets/icons/spectrum-bars-${size}.png" "$dir/tiny-rf-simulator.png"
+          done
           # Agent skills ride inside the archives so the installers can set
           # them up without a second download; the checkout is the tag.
           # cp -R creates only the last component, so make .agents first.
@@ -285,11 +292,15 @@ jobs:
           cp -R .agents/skills rf-simulator-linux/.agents/skills
           chmod +x rf-simulator-linux/rf-simulator-linux rf-simulator-linux/rf-sim-mcp
           tar -czf rf-simulator-linux-x86_64.tar.gz -C rf-simulator-linux \
-            rf-simulator-linux rf-sim-mcp component_data .agents/skills
+            rf-simulator-linux rf-sim-mcp component_data .agents/skills share
           tar -tzf rf-simulator-linux-x86_64.tar.gz | grep -Fx 'rf-simulator-linux'
           tar -tzf rf-simulator-linux-x86_64.tar.gz | grep -Fx 'rf-sim-mcp'
           tar -tzf rf-simulator-linux-x86_64.tar.gz | grep -Fx 'component_data/library/filters/mini-circuits/slp-50.json'
           tar -tzf rf-simulator-linux-x86_64.tar.gz | grep -Fx '.agents/skills/using-rf-sim-mcp/SKILL.md'
+          tar -tzf rf-simulator-linux-x86_64.tar.gz | grep -Fx 'share/applications/tiny-rf-simulator.desktop'
+          for size in 16 32 48 256; do
+            tar -tzf rf-simulator-linux-x86_64.tar.gz | grep -Fx "share/icons/hicolor/${size}x${size}/apps/tiny-rf-simulator.png"
+          done
 
       - name: Package Windows binaries + DLLs
         run: |

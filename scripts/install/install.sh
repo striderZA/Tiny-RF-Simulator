@@ -191,6 +191,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
     note "Dry run: verified ${VERSION:-the newest release}, would install it into $SHARE."
     note "Files that would be installed: $APP_FILES"
     note "Executables that would be linked into $BIN: rf-simulator, rf-sim-mcp"
+    if [ -f "$WORK/extract/share/applications/tiny-rf-simulator.desktop" ]; then
+        note "Desktop entry and icons would be installed under $PREFIX/share."
+    fi
     if [ -d "$WORK/extract/.agents/skills" ] && [ -n "$(ls "$WORK/extract/.agents/skills" 2>/dev/null)" ]; then
         note "Agent skills that would be installed into $SKILLS_DIR"
     else
@@ -277,6 +280,23 @@ link() {
 
 link "$SHARE/rf-simulator-linux" rf-simulator
 link "$SHARE/rf-sim-mcp" rf-sim-mcp
+
+# Older releases have no desktop assets; leave any existing integration alone.
+DESKTOP_SRC="$WORK/extract/share/applications/tiny-rf-simulator.desktop"
+if [ -f "$DESKTOP_SRC" ]; then
+    for size in 16 32 48 256; do
+        icon="share/icons/hicolor/${size}x${size}/apps/tiny-rf-simulator.png"
+        [ -f "$WORK/extract/$icon" ] || die "The archive is missing $icon."
+        mkdir -p "$PREFIX/share/icons/hicolor/${size}x${size}/apps" || die "Could not create icon directory."
+        cp "$WORK/extract/$icon" "$PREFIX/share/icons/hicolor/${size}x${size}/apps/" || die "Could not install $icon."
+    done
+    mkdir -p "$PREFIX/share/applications" || die "Could not create applications directory."
+    # A desktop launcher does not inherit the user's shell PATH. Use the actual
+    # executable path and quote/escape it according to the desktop entry spec.
+    EXEC_PATH=$(printf '%s' "$(cd "$SHARE" && pwd -P)/rf-simulator-linux" | sed 's/[\\"`$]/\\&/g')
+    export EXEC_PATH
+    awk '/^Exec=/ { print "Exec=\"" ENVIRON["EXEC_PATH"] "\""; next } { print }' "$DESKTOP_SRC" >"$PREFIX/share/applications/tiny-rf-simulator.desktop" || die "Could not install desktop entry."
+fi
 
 case ":$PATH:" in
 *":$BIN:"*) ;;
