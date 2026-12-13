@@ -502,3 +502,30 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_results,
     CHECK(text.find(reading_text) != std::string::npos);
     CHECK(text.find("Out of range: above max") != std::string::npos);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_results,
+                 "TestFlowWidget results: unavailable measurements are explained without checks",
+                 "[test_flow][widget][results][unchecked]") {
+    RfSimulatorApp app;
+    auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    auto &widget = app.testTestFlowWidget();
+    REQUIRE(widget.addMeasurement(amplifier.id(), 0, "peak_freq_Hz"));
+    REQUIRE(widget.addMeasurement(amplifier.id(), 0, "snr_dB"));
+    REQUIRE(widget.run());
+    const std::string ref = std::to_string(amplifier.id()) + ":0:";
+    auto text = frame(widget, "unchecked_unavailable");
+    CHECK(text.find("Unavailable measurements") != std::string::npos);
+    CHECK(text.find(ref + "peak_freq_Hz") != std::string::npos);
+    CHECK(text.find(ref + "snr_dB") != std::string::npos);
+    CHECK(countOf(text, "No check") >= 2);
+    CHECK(text.find("Requires a finite tone") != std::string::npos);
+    CHECK(text.find("Requires a usable tone and measurable spectrum/noise") != std::string::npos);
+
+    REQUIRE(widget.addCheck(amplifier.id(), 0, "peak_freq_Hz", 1e9, std::nullopt));
+    REQUIRE(widget.run());
+    text = frame(widget, "mixed_unavailable");
+    CHECK(text.find("Unavailable measurements") != std::string::npos);
+    CHECK(text.find(ref + "snr_dB") != std::string::npos);
+    CHECK(text.find("No check") != std::string::npos);
+    CHECK(text.find("Check applies") != std::string::npos);
+}

@@ -49,7 +49,7 @@ A metric reads `N/A` when the port's signal cannot be measured that way, for exa
 
 An optional **check** judges a measurement on every row. In the **Acceptance check** fields, type a **Check min** and/or a **Check max** for the measurement currently selected in the measurement form, then click **Add check**. At least one limit is required; a value exactly on a limit passes. The measurement must already be in the flow. The check appears in the **Check** column of the Measurements table, where **clear check** removes it; adding a second check on the same measurement replaces the first.
 
-Use a measurement row's **Edit** to load its target, band and current check limits into the form. **Update measurement** preserves the check when the target remains the same; use **Add check** to apply edited limits. Changing the component, port or metric warns that its check will be lost and requires **Update and discard check**. Removing a checked measurement also asks for confirmation.
+Use a measurement row's **Edit** to load its target, band and current check limits into the form. **Update measurement** preserves the check when the target remains the same; use **Add check** to apply edited limits. Changing component, port or metric clears the form's check limits so they cannot be applied to another target. Changing the measurement target warns that its check will be lost and requires **Update and discard check**. Removing a checked measurement also asks for confirmation.
 
 ## Sample tolerances (Monte Carlo)
 
@@ -89,7 +89,7 @@ If the circuit could not be restored, the panel latches: `Restore failed: <reaso
 
 ## Read the results
 
-The **Results** table appears after a successful run. One row per sweep combination: the **Row** number, one column per condition (`100:tones[0].power_dBm = -30`), and one column per measurement (`101:0:power_dBm = 12.5 dBm`). With checks, row and check-evaluation totals are shown separately. **Show failed rows only** filters the table; **Failed checks** lists each failed evaluation with its value, unit, limits, and unavailable or out-of-range reason. The table scrolls instead of growing the window.
+The **Results** table appears after a successful run. One row per sweep combination: the **Row** number, one column per condition (`100:tones[0].power_dBm = -30`), and one column per measurement (`101:0:power_dBm = 12.5 dBm`). **Unavailable measurements** names each unavailable metric, its measurement prerequisites and whether a check applies, including metrics without checks. With checks, row and check-evaluation totals are shown separately. **Show failed rows only** filters the table; **Failed checks** lists each failed evaluation with its value, unit, limits, and unavailable or out-of-range reason. The table scrolls instead of growing the window.
 
 Changing the committed flow definition or circuit clears the previous result. Run again before exporting; uncommitted form edits and view-only actions keep the current result. The design report also omits a cleared result.
 

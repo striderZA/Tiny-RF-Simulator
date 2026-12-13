@@ -3300,3 +3300,26 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     REQUIRE(widget.spec().measure.empty());
     REQUIRE(widget.spec().checks.empty());
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: changing a measurement target does not reuse check limits",
+                 "[test_flow][widget][measurement][check_target]") {
+    RfSimulatorApp app;
+    auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    auto &widget = app.testTestFlowWidget();
+    const int id = amplifier.id();
+    REQUIRE(widget.addMeasurement(id, 0, "in_band_noise_dBm"));
+    REQUIRE(widget.addMeasurement(id, 0, "peak_freq_Hz"));
+    REQUIRE(widget.addCheck(id, 0, "in_band_noise_dBm", std::nullopt, -100.0));
+    REQUIRE(widget.addCheck(id, 0, "peak_freq_Hz", 1e9, std::nullopt));
+    REQUIRE(widget.beginEditingMeasurement(0));
+    REQUIRE(widget.authoringCheckMaxText() == "-100");
+    widget.setAuthoringMeasurement(id, 0, "peak_freq_Hz");
+    CHECK(widget.authoringCheckMinText().empty());
+    CHECK(widget.authoringCheckMaxText().empty());
+    CHECK_FALSE(widget.commitAuthoringCheck());
+    REQUIRE(widget.spec().checks.size() == 2);
+    CHECK(widget.spec().checks[1].min == 1e9);
+    CHECK_FALSE(widget.spec().checks[1].has_max);
+    CHECK(widget.spec().checks[0].max == -100.0);
+}

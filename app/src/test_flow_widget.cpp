@@ -1269,6 +1269,12 @@ bool TestFlowWidget::commitAuthoringForm() {
 }
 
 void TestFlowWidget::setAuthoringMeasurement(int component, int port, const std::string &metric) {
+    if (component != m_form_meas_component || port != m_form_meas_port ||
+        metric != m_form_meas_metric) {
+        m_form_check_min.clear();
+        m_form_check_max.clear();
+        m_check_error.clear();
+    }
     if (!m_missing_check_ref.empty() && metricRef(component, port, metric) != m_missing_check_ref) {
         m_check_error.clear();
         m_missing_check_ref.clear();
@@ -1980,6 +1986,59 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                 }
             }
             ImGui::EndTable();
+        }
+        // A metric can be unavailable even when no acceptance check exists.
+        // Keep this separate from failed checks so every unavailable sample is named.
+        std::vector<std::pair<size_t, size_t>> unavailable;
+        for (size_t r = 0; r < m_result->rows.size(); ++r) {
+            const FlowRow &row = m_result->rows[r];
+            for (size_t m = 0; m < row.metrics.size(); ++m) {
+                if (!row.metrics[m].valid)
+                    unavailable.emplace_back(r, m);
+            }
+        }
+        if (!unavailable.empty() &&
+            ImGui::CollapsingHeader("Unavailable measurements", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (ImGui::BeginTable("unavailable_measurements", 4,
+                                  ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                                      ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY |
+                                      ImGuiTableFlags_SizingFixedFit,
+                                  ImVec2(0.0f, table_height))) {
+                for (const char *column : {"Row", "Metric", "Check", "Reason"})
+                    ImGui::TableSetupColumn(column);
+                ImGui::TableHeadersRow();
+                ImGuiListClipper clipper;
+                clipper.Begin(static_cast<int>(unavailable.size()));
+                while (clipper.Step()) {
+                    for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+                        const auto [row_index, metric_index] = unavailable[static_cast<size_t>(i)];
+                        const FlowRow &row = m_result->rows[row_index];
+                        const MetricSample &sample = row.metrics[metric_index];
+                        const std::string ref =
+                            metricRef(sample.component, sample.port, sample.name);
+                        const bool checked = std::any_of(
+                            row.checks.begin(), row.checks.end(),
+                            [&](const CheckResult &check) { return check.metric_ref == ref; });
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        ImGui::Text("%zu", row_index);
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(ref.c_str());
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(checked ? "Check applies" : "No check");
+                        ImGui::TableNextColumn();
+                        if (sample.name == "peak_freq_Hz" || sample.name == "peak_power_dBm")
+                            ImGui::TextUnformatted("Requires a finite tone; none is usable.");
+                        else if (sample.name == "snr_dB" || sample.name == "peak_to_noise_dB")
+                            ImGui::TextUnformatted(
+                                "Requires a usable tone and measurable spectrum/noise.");
+                        else
+                            ImGui::TextUnformatted("Metric cannot be computed from the port "
+                                                   "spectrum; check the signal and band.");
+                    }
+                }
+                ImGui::EndTable();
+            }
         }
 
         // Every failed check, not only each row's first, with the measured value
