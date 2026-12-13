@@ -6180,6 +6180,19 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(2);
         IM_CHECK(has_pass_green(panel));
 
+        // The handoff opens the existing analyzer without making a project edit.
+        s_app->m_show_na = false;
+        const auto before_handoff = s_app->projectRevision();
+        ctx->SetRef("Receiver Requirements");
+        ctx->ItemClick("Open Network Analyzer");
+        ctx->Yield(3);
+        IM_CHECK(s_app->m_show_na);
+        ImGuiWindow *analyzer = ImGui::FindWindowByName("Network Analyzer");
+        IM_CHECK(analyzer != nullptr && analyzer->Active);
+        IM_CHECK_EQ(s_app->projectRevision(), before_handoff);
+        s_app->m_show_na = false;
+        ctx->SetRef("");
+
         ctx->SetRef("##MainMenuBar");
         ctx->MenuClick("View/Receiver Requirements");
         ctx->SetRef("");
