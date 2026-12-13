@@ -4,6 +4,7 @@
 #include "flow_params.h"
 #include "flow_result.h"
 #include "flow_runner.h"
+#include "s_parameter_data.h"
 
 #include <cstdint>
 #include <functional>
@@ -409,6 +410,8 @@ class TestFlowWidget {
     // whole spec every frame instead of trusting what was true when it was built.
     FlowSpec &mutableDraft();
     nlohmann::json resultIdentity() const;
+    std::vector<std::optional<SParameterData>> captureSParameters() const;
+    bool sParametersMatch() const;
     // The component a flow id resolves to, or nullptr. Registry ids are the
     // flow's addressing space; graph node ids are not.
     IComponentEngine *componentById(int component) const;
@@ -432,6 +435,7 @@ class TestFlowWidget {
     std::optional<FlowSpec> m_draft;
     mutable std::optional<FlowResult> m_result;
     nlohmann::json m_result_identity;
+    std::vector<std::optional<SParameterData>> m_result_sparameters;
     mutable std::string m_status;
     bool m_restore_failed = false;
     // The exact message set when the latch was taken; re-stated by every later

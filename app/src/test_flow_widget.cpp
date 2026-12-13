@@ -236,8 +236,37 @@ nlohmann::json TestFlowWidget::resultIdentity() const {
     return identity;
 }
 
+std::vector<std::optional<SParameterData>> TestFlowWidget::captureSParameters() const {
+    std::vector<std::optional<SParameterData>> data;
+    data.reserve(m_components.all().size());
+    for (const IComponentEngine *component : m_components.all()) {
+        const SParameterData *current = component->sparamDataPtr();
+        if (current)
+            data.emplace_back(*current);
+        else
+            data.emplace_back(std::nullopt);
+    }
+    return data;
+}
+
+bool TestFlowWidget::sParametersMatch() const {
+    const auto components = m_components.all();
+    if (components.size() != m_result_sparameters.size())
+        return false;
+    for (size_t i = 0; i < components.size(); ++i) {
+        const SParameterData *current = components[i]->sparamDataPtr();
+        const auto &saved = m_result_sparameters[i];
+        if (static_cast<bool>(current) != saved.has_value())
+            return false;
+        if (current && (current->numPorts() != saved->numPorts() ||
+                        current->freqs() != saved->freqs() || current->params() != saved->params()))
+            return false;
+    }
+    return true;
+}
+
 const std::optional<FlowResult> &TestFlowWidget::result() const {
-    if (m_result && resultIdentity() != m_result_identity) {
+    if (m_result && (resultIdentity() != m_result_identity || !sParametersMatch())) {
         m_result.reset();
         m_status = "Results cleared: the flow or circuit changed. Run again to export.";
     }
@@ -315,6 +344,7 @@ bool TestFlowWidget::run() {
     // This one-shot boundary snapshots every engine, runs the flow, restores each snapshot
     // independently, and rewires. AgentServer's FlowRunSession keeps the same restore invariant
     // between slices; this outcome decides what the panel shows.
+    m_result_sparameters = captureSParameters();
     const BoundaryOutcome outcome = RunFlowWithinBoundary(spec(), m_components.all(), m_graph);
     switch (outcome.status) {
     case BoundaryStatus::SnapshotFailed:
@@ -343,6 +373,8 @@ bool TestFlowWidget::run() {
     // succeeded.
     m_result = outcome.result;
     m_result_identity = resultIdentity();
+    if (!result())
+        return false;
     if (!outcome.result.ok) {
         setStatus(outcome.result.error.message);
         return false;

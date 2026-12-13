@@ -18,7 +18,7 @@ Application orchestration and UI for the simulator, including the app-bound proj
   per-metric statistics table, histograms, and parameter-vs-metric scatter with ImPlot. Distribution
   mode is form state; the committed condition and `monte_carlo` section are flow data. Disabling
   Monte Carlo while a condition samples is refused.
-- Test Flow results are tied to the effective flow document, component identities and serialized parameters, and graph links. A changed identity clears the result before display, JSON export, or design-report export; form state, probes, and other view-only changes do not. Run again to produce a current result.
+- Test Flow results are tied to the effective flow document, component identities and serialized parameters, loaded S-parameter tables, and graph links. A changed identity clears the result before display, JSON export, or design-report export; form state, probes, identical data reloads, and other view-only changes do not. Run again to produce a current result.
 - `PFBViewManager` owns the per-PFB Channelizer view (the channel overview and selected-channel spectrum) and its visibility. `clear()` is reserved for bulk engine destruction and runs first in `ProjectSerializer::reset()`, before the engines are destroyed.
 - `NetworkAnalyzerEngine` and `NetworkAnalyzerWidget` are a singleton instrument owned by `RfSimulatorApp`. Each measurement runs in a private scratch graph (`NaScratch`, `IsolatedChainRunner`); the reusable `MeasurementChainPath` stays in `network_analyzer_engine`.
 - `NaHost` is constructed from the runtime's const `components()` view, so Network Analyzer lookups cannot mutate runtime components through it.

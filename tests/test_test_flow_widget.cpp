@@ -2188,6 +2188,54 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     }
 }
 
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: reloading changed S-parameters invalidates a passing run",
+                 "[test_flow][widget][freshness][sparam]") {
+    RfSimulatorApp app;
+    auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    REQUIRE(app.testConnectLink(generator.outputPinId(), amplifier.inputPinId()).has_value());
+    ScopedTempDir_test_test_flow_widget temp("reload_sparam");
+    const auto sparam = temp.file("gain.s2p");
+    const auto flow = temp.file("flow.json");
+    const auto json = temp.file("result.json");
+    const auto report = temp.file("report.html");
+    const std::string low = "# Hz S RI R 50\n1e9 0 0 1 0 0 0 0 0\n2e9 0 0 1 0 0 0 0 0\n";
+    const std::string high = "# Hz S RI R 50\n1e9 0 0 100 0 0 0 0 0\n2e9 0 0 100 0 0 0 0 0\n";
+    writeText(sparam, low);
+    amplifier.setSParamFilepath(sparam.string());
+    REQUIRE(amplifier.sparamMode());
+    writeText(flow, sweepFlowJson(generator.id(), amplifier.id(), 1));
+    auto &widget = app.testTestFlowWidget();
+    REQUIRE(widget.loadFlow(flow.string()));
+    REQUIRE(widget.addCheck(amplifier.id(), 0, "power_dBm", std::nullopt, -10.0));
+    REQUIRE(widget.run());
+    REQUIRE(widget.result()->rows[0].passed());
+    amplifier.setSParamFilepath(sparam.string());
+    REQUIRE(widget.result().has_value());
+    writeText(sparam, high);
+    REQUIRE(widget.result().has_value()); // disk alone is not the loaded circuit
+    amplifier.setSParamFilepath(sparam.string());
+    SECTION("panel") {
+        drawFrame(widget, [] {}, [] {});
+        REQUIRE_FALSE(widget.result().has_value());
+    }
+    SECTION("JSON export") {
+        REQUIRE_FALSE(widget.exportResult(json.string()));
+        REQUIRE_FALSE(fs::exists(json));
+    }
+    SECTION("design report") {
+        std::string error;
+        REQUIRE(app.exportDesignReport(report.string(), error));
+        std::ifstream input(report);
+        const std::string html((std::istreambuf_iterator<char>(input)), {});
+        REQUIRE(html.find("No test-flow result is available") != std::string::npos);
+    }
+    REQUIRE(widget.run());
+    REQUIRE_FALSE(widget.result()->rows[0].passed());
+    REQUIRE(widget.exportResult(json.string()));
+}
+
 // ---------------------------------------------------------------------------
 TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: a distribution condition and Monte Carlo settings run",
