@@ -1,3 +1,15 @@
+## [0.35.4] - 2026-12-13
+
+### Changed
+
+- **Test Flow progress and cancellation** — runs show completed and total rows and can be cancelled during sample preparation or after the current row. Partial results are discarded; loaded component file data stays fixed throughout the run even if files change on disk.
+- **Test Flow authoring and results** — edit measurements and their checks by row, inspect failed checks and unavailable measurements, and filter to failed rows. Narrow docks wrap the toolbar and let tables scroll horizontally.
+- **Unsaved Test Flow drafts** — opening, reloading, or creating a flow now offers Save, Discard, or Cancel before replacing an unsaved draft.
+
+### Fixed
+
+- **Stale Test Flow results** — changing the committed flow or circuit clears previous results, preventing stale exports and design reports. View-only actions and uncommitted form edits preserve them.
+
 ## [0.35.3] - 2026-12-13
 
 ### Changed
