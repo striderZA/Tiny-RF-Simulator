@@ -2376,11 +2376,13 @@ void RfSimulatorApp::exportTestFlowDialog() {
 }
 
 void RfSimulatorApp::saveTestFlowDialog() {
-    m_file_dialog_service->requestSaveFile("Save Test Flow", {"JSON flow (*.json)", "*.json"}, ".",
-                                           [this](const std::vector<std::string> &result) {
-                                               if (!result.empty())
-                                                   m_test_flow_widget->saveFlow(result[0]);
-                                           });
+    if (!m_file_dialog_service->requestSaveFile(
+            "Save Test Flow", {"JSON flow (*.json)", "*.json"}, ".",
+            [this](const std::vector<std::string> &result) {
+                const bool saved = !result.empty() && m_test_flow_widget->saveFlow(result[0]);
+                m_test_flow_widget->finishReplacementSave(saved);
+            }))
+        m_test_flow_widget->finishReplacementSave(false);
 }
 
 void RfSimulatorApp::exportFrequencyPlanDialog() {

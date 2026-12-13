@@ -339,6 +339,38 @@ bool TestFlowWidget::reloadFlow() {
     return loadFlow(m_selected_path);
 }
 
+void TestFlowWidget::performReplacement(Replacement action,
+                                        const std::function<void()> &open_dialog) {
+    if (action == Replacement::Open) {
+        if (open_dialog)
+            open_dialog();
+    } else if (action == Replacement::Reload) {
+        loadFlow(m_reload_path);
+    } else if (action == Replacement::New) {
+        newFlowFromCircuit();
+    }
+}
+
+void TestFlowWidget::requestReplacement(Replacement action,
+                                        const std::function<void()> &open_dialog) {
+    m_reload_path = m_selected_path;
+    if (draftActive()) {
+        m_replacement = action;
+        ImGui::OpenPopup("Unsaved Test Flow");
+    } else {
+        performReplacement(action, open_dialog);
+    }
+}
+
+void TestFlowWidget::finishReplacementSave(bool saved) {
+    if (m_replacement != Replacement::None) {
+        if (saved && !draftActive())
+            m_replacement_saved = true;
+        else
+            m_replacement = Replacement::None;
+    }
+}
+
 bool TestFlowWidget::run() {
     if (m_restore_failed) {
         // Re-state the original failure (which names the reload) rather than a
@@ -1186,8 +1218,17 @@ bool TestFlowWidget::saveFlow(const std::string &path) {
     // the draft is cleared by the same path that cleared it for a fresh
     // selection. A written-but-unloadable file would be a bug here, and this
     // reports it rather than claiming a save that cannot be read.
-    if (!loadFlow(path))
+    FlowLoadResult saved = LoadFlowFile(path);
+    if (!saved.ok) {
+        setStatus(saved.error.message);
         return false;
+    }
+    m_selected_path = path;
+    m_result.reset();
+    m_draft.reset();
+    m_form_edit_index = -1;
+    m_form_error.clear();
+    m_load_state = std::move(saved);
     setStatus("Saved flow to '" + path + "'.");
     return true;
 }
@@ -1294,7 +1335,8 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
         ImGui::TextUnformatted(draftActive() ? "Flow: authored in the panel (unsaved)."
                                              : "No flow selected.");
     else
-        ImGui::TextWrapped("Flow: %s", m_selected_path.c_str());
+        ImGui::TextWrapped("Flow: %s%s", m_selected_path.c_str(),
+                           draftActive() ? " (unsaved)" : "");
     if (!portability_note.empty())
         ImGui::TextColored(ImColor(ui_tokens::imU32FromRgb(ui_tokens::kStatusWarn)), "%s",
                            portability_note.c_str());
@@ -1307,10 +1349,8 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
 
     // Each callback runs only for its own clicked button: a canceled native
     // dialog is a no-op because the app lambda never entered the model.
-    if (ImGui::Button("Open Flow...")) {
-        if (open_dialog)
-            open_dialog();
-    }
+    if (ImGui::Button("Open Flow..."))
+        requestReplacement(Replacement::Open, open_dialog);
     recordItemRect(m_button_rects.open);
 
     sameLineIfFits("Reload");
@@ -1318,13 +1358,13 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
     // picked up without going through the open dialog again.
     ImGui::BeginDisabled(m_selected_path.empty());
     if (ImGui::Button("Reload"))
-        reloadFlow();
+        requestReplacement(Replacement::Reload, open_dialog);
     recordItemRect(m_button_rects.reload);
     ImGui::EndDisabled();
 
     sameLineIfFits("New from Circuit");
     if (ImGui::Button("New from Circuit"))
-        newFlowFromCircuit();
+        requestReplacement(Replacement::New, open_dialog);
     recordItemRect(m_button_rects.new_from_circuit);
 
     sameLineIfFits("Save Flow...");
@@ -1351,6 +1391,39 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
     }
     recordItemRect(m_button_rects.export_button);
     ImGui::EndDisabled();
+
+    if (m_replacement_saved) {
+        m_replacement_saved = false;
+        const Replacement action = m_replacement;
+        m_replacement = Replacement::None;
+        performReplacement(action, open_dialog);
+    }
+    if (ImGui::BeginPopupModal("Unsaved Test Flow", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("Save changes to the current flow before replacing it?");
+        if (ImGui::Button("Save")) {
+            ImGui::CloseCurrentPopup();
+            if (save_dialog)
+                save_dialog();
+            else
+                finishReplacementSave(false);
+        }
+        recordItemRect(m_button_rects.guard_save);
+        ImGui::SameLine();
+        if (ImGui::Button("Discard")) {
+            const Replacement action = m_replacement;
+            m_replacement = Replacement::None;
+            ImGui::CloseCurrentPopup();
+            performReplacement(action, open_dialog);
+        }
+        recordItemRect(m_button_rects.guard_discard);
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) {
+            m_replacement = Replacement::None;
+            ImGui::CloseCurrentPopup();
+        }
+        recordItemRect(m_button_rects.guard_cancel);
+        ImGui::EndPopup();
+    }
 
     if (state.loaded) {
         ImGui::SeparatorText("Conditions");

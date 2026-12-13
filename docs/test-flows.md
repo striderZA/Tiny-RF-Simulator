@@ -10,7 +10,7 @@ In a narrow dock the toolbar wraps and the Conditions and Measurements tables sc
 
 The **Authoring** section builds the sweep:
 
-1. Click **New from Circuit** to scaffold a draft. It picks the first component that has an output port, adds one `power_dBm` measurement on its port 0, and pre-fills the condition form with the first component that exposes a numeric parameter and that parameter's current value. The previous in-tool draft, if any, is replaced.
+1. Click **New from Circuit** to scaffold a draft. It picks the first component that has an output port, adds one `power_dBm` measurement on its port 0, and pre-fills the condition form with the first component that exposes a numeric parameter and that parameter's current value.
 2. Pick a **Component** from the list. Each entry shows the component's id and type, for example `100 Amplifier`.
 3. Pick a **Key** from the list. The list shows the component's real parameter keys — the saved key names, not the inspector labels — each with its type and current value, for example `atten_dB  (number = -3)`. Non-numeric keys are listed but disabled. Picking a key seeds the values field with its current value, so the sweep starts from where the circuit is now.
 4. Type the sweep **Values**, for example `-30, -20, -10`. Separate numbers with commas, semicolons, or spaces.
@@ -100,9 +100,11 @@ A Monte Carlo result also shows **Yield** (rows whose checks all passed) and a s
 ## Save, reload, and open
 
 - **Save Flow...** writes the flow as JSON (`JSON flow (*.json)`), then loads the saved file straight back so the panel and the file agree. A flow needs at least one measurement before it can be saved.
-- **Open Flow...** loads a saved flow. Loading a file discards in-tool edits; the status line says so.
+- **Open Flow...** loads a saved flow.
 - **Reload** re-reads the selected file, so a hand edit outside the app is picked up without reopening the dialog.
 - The selected flow is saved with the project and restored when the project reopens. The project stores a reference to the flow file, not a copy: a file inside the project's folder is kept by its relative path, a file outside by an absolute path, and the panel then shows an amber note that the project is not relocatable as a unit. If the file has moved or cannot be parsed when the project reopens, the selection still comes back and the status line says why the flow could not be loaded.
+
+The selection line marks an unsaved draft, including edits to a loaded file. Before **Open Flow...**, **Reload**, or **New from Circuit** replaces it, choose **Save**, **Discard**, or **Cancel**. A cancelled or failed save keeps the draft and selection; a successful save continues the requested action.
 
 A flow file is plain JSON:
 
