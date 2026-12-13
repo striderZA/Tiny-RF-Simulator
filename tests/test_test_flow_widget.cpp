@@ -3067,6 +3067,101 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow prepares a large Latin hypercube without blocking start",
+                 "[test_flow][widget][progress]") {
+    RfSimulatorApp app;
+    auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    nlohmann::json conditions = nlohmann::json::array();
+    for (int i = 0; i < 128; ++i) {
+        if (i >= static_cast<int>(generator.toneCount()))
+            generator.addTone(1e9 + i * 1e6, -30.0);
+        conditions.push_back({{"component", generator.id()},
+                              {"path", "tones[" + std::to_string(i) + "].power_dBm"},
+                              {"distribution", "gaussian"},
+                              {"mean", -30.0},
+                              {"sigma", 1.0}});
+    }
+    nlohmann::json flow = {
+        {"version", 1},
+        {"name", "large LHS"},
+        {"conditions", conditions},
+        {"measure", nlohmann::json::array({nlohmann::json{
+                        {"component", amplifier.id()}, {"port", 0}, {"metric", "power_dBm"}}})},
+        {"monte_carlo", {{"samples", 10000}, {"seed", 77}, {"sampling", "latin_hypercube"}}}};
+    const auto path = uniqueTempPath("large_lhs");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    writeText(path, flow.dump());
+    auto &widget = app.testTestFlowWidget();
+    REQUIRE(widget.loadFlow(path.string()));
+    const auto start = std::chrono::steady_clock::now();
+    REQUIRE(widget.startRun());
+    const auto started = std::chrono::steady_clock::now();
+    widget.advanceRun();
+    const auto finished = std::chrono::steady_clock::now();
+    WARN("128-dimension LHS start "
+         << std::chrono::duration_cast<std::chrono::microseconds>(started - start).count()
+         << " us; first tick "
+         << std::chrono::duration_cast<std::chrono::microseconds>(finished - started).count()
+         << " us");
+    REQUIRE(widget.runActive());
+    REQUIRE(widget.completedRows() == 0);
+    widget.cancelRun();
+    REQUIRE_FALSE(widget.runActive());
+    REQUIRE_FALSE(widget.result());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow preserves loaded Touchstone after external changes between slices",
+                 "[test_flow][widget][sparam][progress]") {
+    for (bool monte_carlo : {false, true}) {
+        for (bool cancel : {false, true}) {
+            RfSimulatorApp app;
+            auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
+            auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+            REQUIRE(app.testConnectLink(generator.outputPinId(), amplifier.inputPinId()));
+            ScopedTempDir_test_test_flow_widget temp("external_sparam");
+            const auto sparam = temp.file("gain.s2p");
+            const auto flow = temp.file("flow.json");
+            const std::string original =
+                "# Hz S RI R 50\n1e9 0 0 0.5 0 0 0 0 0\n2e9 0 0 0.5 0 0 0 0 0\n";
+            const std::string changed =
+                "# Hz S RI R 50\n1e9 0 0 0.1 0 0 0 0 0\n2e9 0 0 0.1 0 0 0 0 0\n";
+            writeText(sparam, original);
+            amplifier.setSParamFilepath(sparam.string());
+            REQUIRE(amplifier.sparamMode());
+            writeText(flow, sweepFlowJson(generator.id(), amplifier.id(), monte_carlo ? 1 : 400));
+            auto &widget = app.testTestFlowWidget();
+            REQUIRE(widget.loadFlow(flow.string()));
+            if (monte_carlo) {
+                REQUIRE(widget.setMonteCarlo(true, 400, 77, MonteCarloSampling::LatinHypercube));
+                Distribution distribution;
+                distribution.kind = DistributionKind::Gaussian;
+                distribution.mean = -30;
+                distribution.sigma = 1.0;
+                REQUIRE(widget.updateDistributionCondition(0, generator.id(), "tones[0].power_dBm",
+                                                           distribution));
+            }
+            REQUIRE(widget.startRun());
+            for (int tick = 0; tick < 1000 && widget.runActive() && widget.completedRows() == 0;
+                 ++tick)
+                widget.advanceRun();
+            REQUIRE(widget.runActive());
+            REQUIRE(widget.completedRows() > 0);
+            writeText(sparam, changed);
+            if (cancel)
+                widget.cancelRun();
+            else
+                widget.advanceRun();
+            REQUIRE(amplifier.sparamData().interpolate(1e9, 2).real() == Catch::Approx(0.5));
+            if (widget.runActive())
+                widget.cancelRun();
+            REQUIRE_FALSE(widget.result());
+        }
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "TestFlowWidget: reloading changed S-parameters invalidates a passing run",
                  "[test_flow][widget][freshness][sparam]") {
     RfSimulatorApp app;
