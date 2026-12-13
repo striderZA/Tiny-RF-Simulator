@@ -1094,17 +1094,24 @@ void oobHeading(const char *label) {
 }
 
 void ReceiverRequirementsWidget::drawOobPoints() {
-    rf_view_ui::sectionHeader("Out-of-band suppression");
-    rf_view_ui::hint("SNR/OOB: budget only; measured Overall excludes both, predicted includes "
-                     "both. Paths may differ. OOB needs gain: point gain <= Gain min - Min.");
+    oobHeading("Out-of-band suppression");
+    rf_view_ui::hint("SNR/OOB: measured Overall excludes; budget Overall includes. OOB needs gain: "
+                     "point <= Gain min - Min; paths may differ.");
     ImGui::BeginDisabled(m_oob_rows.size() >= kMaxReceiverOOBSuppressionPoints);
-    if (ImGui::Button("Add out-of-band point"))
+    // "Add OOB point###Add out-of-band point": the visible label is short for a large font, and the
+    // ID hashes from "###" onward, so it stays that of the full label and existing selectors match.
+    const bool add_pressed = ImGui::Button("Add OOB point###Add out-of-band point");
+    if (add_pressed)
         m_oob_rows.push_back(OobRow{});
     ImGui::EndDisabled();
     char counter[16];
     std::snprintf(counter, sizeof(counter), "%zu/%zu", m_oob_rows.size(),
                   kMaxReceiverOOBSuppressionPoints);
-    ImGui::SameLine();
+    // The counter joins the button's line only when its text fits beside the button.
+    const float room =
+        ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - ImGui::GetItemRectMax().x;
+    if (room >= ImGui::CalcTextSize(counter).x + ImGui::GetStyle().ItemSpacing.x)
+        ImGui::SameLine();
     ImGui::TextDisabled("%s", counter);
     std::size_t error_row = m_oob_rows.size();
     if (containsError(m_error, "Out-of-band") && !containsError(m_error, "gain limits")) {
@@ -1120,24 +1127,57 @@ void ReceiverRequirementsWidget::drawOobPoints() {
             prefix = makeDraft();
         }
     }
+    // The rows share one aligned grid: anchor, offset and min columns, then the remove action.
+    const float numeric = numericFieldWidth(kFieldWidth, kNumericSample);
+    const float short_numeric = numericFieldWidth(kMinFieldWidth, kShortNumericSample);
+    const float remove_frame =
+        ImGui::CalcTextSize("Remove point").x + 2.0f * ImGui::GetStyle().FramePadding.x;
+    const char *anchors[] = {"Band start", "Band stop"};
+    const std::string band_start_hz = draftFrequency(m_buffers[0], m_band_start_hz);
+    const std::string band_stop_hz = draftFrequency(m_buffers[1], m_band_stop_hz);
+    std::vector<std::string> previews;
+    previews.reserve(m_oob_rows.size());
+    std::vector<FormRow> rows;
+    rows.reserve(m_oob_rows.size());
+    std::size_t pressed = m_oob_rows.size();
     for (std::size_t row = 0; row < m_oob_rows.size(); ++row) {
-        ImGui::PushID(static_cast<int>(row));
         OobRow &oob = m_oob_rows[row];
-        FlowRow line;
-        const char *anchors[] = {"Band start", "Band stop"};
-        line.combo("Anchor", &oob.anchor, anchors, 2, kAnchorComboWidth);
-        line.field("Offset (Hz)", oob.offset, numericFieldWidth(kFieldWidth, kNumericSample));
-        line.field("Min (dB)", oob.min, numericFieldWidth(kMinFieldWidth, kShortNumericSample));
-        line.note(oobRowFrequencyText(m_buffers[0], m_buffers[1], oob.anchor, oob.offset).c_str());
-        if (line.dangerEnd("Remove point")) {
-            m_oob_rows.erase(m_oob_rows.begin() + static_cast<std::ptrdiff_t>(row));
-            ImGui::PopID();
-            break;
-        }
-        if (row == error_row)
-            validationLine(m_error, &m_reveal_error);
-        ImGui::PopID();
+        previews.push_back(oobRowFrequencyText(band_start_hz, band_stop_hz, oob.anchor,
+                                               draftFrequency(oob.offset, oob.offset_hz)));
+        FormCell anchor{"Anchor", kAnchorComboWidth, false,
+                        [&oob, &anchors](float width, bool hidden) {
+                            ImGui::SetNextItemWidth(width);
+                            if (hidden)
+                                submitUnderLabelId(
+                                    "Anchor", [&] { ImGui::Combo("", &oob.anchor, anchors, 2); });
+                            else
+                                ImGui::Combo("Anchor", &oob.anchor, anchors, 2);
+                        }};
+        FormCell remove{"", remove_frame, true, [row, &pressed](float, bool) {
+                            if (ui::dangerSmallButton("Remove point"))
+                                pressed = row;
+                        }};
+        // The preview wraps within the content width: at a large font its text can be wider than
+        // the dock, and a fixed width would extend the content.
+        FormCell preview{"", ImGui::CalcTextSize(previews.back().c_str()).x, true,
+                         [text = previews.back()](float, bool) {
+                             ImGui::AlignTextToFramePadding();
+                             ImGui::PushTextWrapPos(0.0f);
+                             ImGui::TextDisabled("%s", text.c_str());
+                             ImGui::PopTextWrapPos();
+                         }};
+        rows.push_back(FormRow{nullptr,
+                               nullptr,
+                               true,
+                               {anchor, numberCell("Offset (MHz)", &oob.offset, numeric),
+                                numberCell("Min (dB)", &oob.min, short_numeric), preview, remove},
+                               nullptr,
+                               row == error_row,
+                               static_cast<int>(row)});
     }
+    drawAlignedForm(rows, m_error, &m_reveal_error);
+    if (pressed < m_oob_rows.size())
+        m_oob_rows.erase(m_oob_rows.begin() + static_cast<std::ptrdiff_t>(pressed));
 }
 
 void ReceiverRequirementsWidget::drawApplyBar(ReceiverRequirementsSet &set) {
@@ -1170,15 +1210,27 @@ void ReceiverRequirementsWidget::drawApplyBar(ReceiverRequirementsSet &set) {
     // result table appears in the same frame the edit was accepted instead of
     // one frame later.
     const bool still_pending = !sameDraft(makeDraft(), m_baseline);
-    ImGui::SameLine();
+    // Cancel joins Apply's line only when its measured width fits beside Apply.
+    const float cancel_width =
+        ImGui::CalcTextSize("Cancel").x + 2.0f * ImGui::GetStyle().FramePadding.x;
+    const float room =
+        ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - ImGui::GetItemRectMax().x;
+    if (room >= cancel_width + ImGui::GetStyle().ItemSpacing.x)
+        ImGui::SameLine();
     ImGui::BeginDisabled(!still_pending && m_error.empty());
     if (ImGui::Button("Cancel")) {
         m_focus_mode_name = ImGui::IsItemFocused();
         resetDraft(set);
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
-    rf_view_ui::reservedLine(still_pending ? "Unapplied edits" : "");
+    // The status joins the Cancel line only when its text fits; otherwise it wraps below rather
+    // than extending the content width.
+    const float status_room =
+        ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - ImGui::GetItemRectMax().x;
+    const char *status = still_pending ? "Unapplied edits" : "";
+    if (status_room >= ImGui::CalcTextSize(status).x + ImGui::GetStyle().ItemSpacing.x)
+        ImGui::SameLine();
+    rf_view_ui::reservedLine(status);
 }
 
 void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverRequirementsSet &set,
