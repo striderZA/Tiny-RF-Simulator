@@ -2,9 +2,12 @@
 #include "imgui.h"
 #include "implot.h"
 #include "node_graph_engine.h"
+#include "ui_tokens.h"
 #include "utils.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -24,6 +27,12 @@ struct PlotLimits {
 constexpr double kMinDbSpan = 10.0;
 // Headroom kept above and below the measured values, as a fraction of the span.
 constexpr double kDbMargin = 0.1;
+// Frequency headroom beyond each sweep end, as a fraction of the sweep span, so a
+// selected-measurement marker at an exact sweep endpoint sits inside the plot area instead of
+// being half-clipped at the frame. Only the axis moves; the plotted data stays exact.
+constexpr double kFreqMargin = 0.02;
+// Pad for a sweep with no span (one point): a fraction of its magnitude, at least 1 Hz.
+constexpr double kMinFreqPad = 1.0;
 
 // ImPlot auto-fits a plot only on the frame it is first drawn and never
 // again, so a panel opened before any probe point is selected -- or a sweep
@@ -37,8 +46,12 @@ PlotLimits plotLimitsFor(const std::vector<double> &freqs, const std::vector<dou
         return limits; // nothing is plotted: leave ImPlot's own range alone
 
     const auto freq_ends = std::minmax_element(freqs.begin(), freqs.end());
-    limits.x_min = *freq_ends.first;
-    limits.x_max = *freq_ends.second;
+    const double f_lo = *freq_ends.first;
+    const double f_hi = *freq_ends.second;
+    const double pad = f_hi > f_lo ? kFreqMargin * (f_hi - f_lo)
+                                   : kFreqMargin * std::max(std::abs(f_lo), kMinFreqPad);
+    limits.x_min = f_lo - pad;
+    limits.x_max = f_hi + pad;
 
     double lo = 0.0;
     double hi = 0.0;
@@ -67,11 +80,50 @@ PlotLimits plotLimitsFor(const std::vector<double> &freqs, const std::vector<dou
     return limits;
 }
 
+// Frequency in the largest SI unit that keeps the value at or above 1, e.g. "2.45 GHz".
+std::string formatFrequency(double hz) {
+    const double magnitude = std::abs(hz);
+    const double scale = magnitude >= 1.0e9   ? 1.0e9
+                         : magnitude >= 1.0e6 ? 1.0e6
+                         : magnitude >= 1.0e3 ? 1.0e3
+                                              : 1.0;
+    const char *unit = scale == 1.0e9   ? "GHz"
+                       : scale == 1.0e6 ? "MHz"
+                       : scale == 1.0e3 ? "kHz"
+                                        : "Hz";
+    char buffer[64];
+    std::snprintf(buffer, sizeof(buffer), "%.6g %s", hz / scale, unit);
+    return buffer;
+}
+
+// Shared status-warning token as an ImGui colour.
+ImVec4 warnColor() {
+    const uint32_t c = ui_tokens::kStatusWarn;
+    return ImVec4(((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f,
+                  1.0f);
+}
+
 } // namespace
 
 NetworkAnalyzerWidget::NetworkAnalyzerWidget(NetworkAnalyzerEngine &engine,
                                              const NodeGraphEngine &graph)
     : m_engine(engine), m_graph(graph) {}
+
+void NetworkAnalyzerWidget::showFailure(double frequency_Hz, const char *metric) {
+    FailurePlot plot = FailurePlot::NotPlotted;
+    if (std::strcmp(metric, "Gain") == 0)
+        plot = FailurePlot::Gain;
+    else if (std::strcmp(metric, "Noise figure") == 0)
+        plot = FailurePlot::NoiseFigure;
+    m_failure = FailureMarker{frequency_Hz, metric, plot, currentSnapshot()};
+}
+
+NetworkAnalyzerWidget::SweepSnapshot NetworkAnalyzerWidget::currentSnapshot() const {
+    return SweepSnapshot{m_engine.startFrequency(),  m_engine.stopFrequency(),
+                         m_engine.points(),          m_engine.stimulusPower(),
+                         m_engine.noiseFigureMode(), m_engine.sourceEnrDb(),
+                         m_engine.pointAPin(),       m_engine.pointBPin()};
+}
 
 void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
     if (!ImGui::Begin(title, p_open)) {
@@ -183,6 +235,15 @@ void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
             ImPlot::PlotLine("Noise Figure (dB)", freqs.data(), nf.data(),
                              static_cast<int>(freqs.size()));
         }
+        // Marker only while the analyzer still matches the settings it was selected under.
+        if (m_failure && m_failure->plot != FailurePlot::NotPlotted &&
+            m_failure->settings == currentSnapshot()) {
+            const std::string label = "Selected measurement: " + m_failure->metric + " at " +
+                                      formatFrequency(m_failure->frequency_Hz);
+            ImPlotSpec marker_spec;
+            marker_spec.LineColor = warnColor();
+            ImPlot::PlotInfLines(label.c_str(), &m_failure->frequency_Hz, 1, marker_spec);
+        }
         ImPlot::EndPlot();
     }
 
@@ -210,6 +271,30 @@ void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
         ImGui::Text("Avg NF: %.2f dB", nf_sum / nf_n);
     else
         ImGui::TextDisabled("Avg NF: no data");
+
+    if (m_failure) {
+        const FailureMarker &failure = *m_failure;
+        const std::string where = failure.metric + " at " + formatFrequency(failure.frequency_Hz);
+        if (failure.settings != currentSnapshot()) {
+            ImGui::TextColored(warnColor(),
+                               "Selected measurement, %s: analyzer settings changed since it was "
+                               "selected; marker hidden.",
+                               where.c_str());
+        } else if (failure.plot == FailurePlot::NotPlotted) {
+            ImGui::TextDisabled("Selected measurement, %s: not plotted here (this view plots Gain "
+                                "and Noise figure).",
+                                where.c_str());
+        } else if (!freqs.empty() &&
+                   (failure.frequency_Hz < *std::min_element(freqs.begin(), freqs.end()) ||
+                    failure.frequency_Hz > *std::max_element(freqs.begin(), freqs.end()))) {
+            ImGui::Text("Selected measurement, %s: outside the swept range, not on the plot.",
+                        where.c_str());
+        } else {
+            ImGui::Text("Selected measurement, %s", where.c_str());
+        }
+        if (ImGui::SmallButton("Clear"))
+            m_failure.reset();
+    }
 
     // Group delay is the derivative of the response phase, so it has its own scale and plot.
     const auto &group_delay = m_engine.groupDelayS();

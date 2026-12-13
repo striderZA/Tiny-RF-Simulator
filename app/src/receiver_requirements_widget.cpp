@@ -274,7 +274,8 @@ void drawMetricRow(const char *label, const std::string &limit,
 float drawEvaluation(const ReceiverRequirementsState &state,
                      const ReceiverRequirementsEvaluation &result, float &word_overhang_px,
                      bool neutral, const ReceiverMeasurementContext *measurement,
-                     const std::function<void()> &open_analyzer) {
+                     const std::function<void()> &open_analyzer,
+                     const std::function<void(double, const char *)> &show_failure) {
     if (!state.invalid_reason.empty()) {
         rf_view_ui::hint(state.invalid_reason.c_str());
         return 0.0f;
@@ -330,6 +331,33 @@ float drawEvaluation(const ReceiverRequirementsState &state,
         ImGui::EndTable();
         height = ImGui::GetCursorPosY() - top;
     }
+    const auto drawFailure = [&](const char *name, const ReceiverMetricEvaluation &metric,
+                                 const char *unit) {
+        if (metric.status != ReceiverRequirementStatus::Fail)
+            return;
+        ImGui::PushID(name);
+        const auto side = [&](const char *label, std::optional<double> frequency,
+                              std::optional<double> value) {
+            if (!frequency)
+                return;
+            ImGui::TextWrapped("Measured %s %s: %s %s at %.12g Hz", name, label,
+                               value ? rf_view_ui::formatDb(*value).c_str() : "unavailable", unit,
+                               *frequency);
+            ImGui::PushID(label);
+            if (ImGui::Button("Show in Network Analyzer") && show_failure)
+                show_failure(*frequency, name);
+            ImGui::PopID();
+        };
+        side("below minimum", metric.minimum_failure_frequency_Hz, metric.observed_min);
+        side("above maximum", metric.maximum_failure_frequency_Hz, metric.observed_max);
+        if (!metric.minimum_failure_frequency_Hz && !metric.maximum_failure_frequency_Hz)
+            ImGui::TextWrapped("Measured %s failure: frequency unavailable", name);
+        ImGui::PopID();
+    };
+    drawFailure("Gain", result.gain, "dB");
+    drawFailure("Noise figure", result.noise_figure, "dB");
+    drawFailure("Output power", result.output_power, "dBm");
+    drawFailure("IIP3", result.iip3, "dBm");
     if (measurement) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextWrapped("Point A: %s", measurement->point_a.c_str());
@@ -978,7 +1006,7 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
                 rf_view_ui::hint("Results show the applied limits until you Apply or Cancel.");
             m_measured_result_height =
                 drawEvaluation(state, result, m_measured_word_overhang_px, unapplied, measurement,
-                               onOpenNetworkAnalyzer);
+                               onOpenNetworkAnalyzer, onShowMeasuredFailure);
             m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode, unapplied);
             ImGui::EndTable();
         }
@@ -996,7 +1024,7 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
             rf_view_ui::hint("Results show the applied limits until you Apply or Cancel.");
         m_measured_result_height = drawEvaluation(selectedReceiverRequirementsState(set), result,
                                                   m_measured_word_overhang_px, pending, measurement,
-                                                  onOpenNetworkAnalyzer);
+                                                  onOpenNetworkAnalyzer, onShowMeasuredFailure);
         m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode, pending);
     }
     ImGui::End();
