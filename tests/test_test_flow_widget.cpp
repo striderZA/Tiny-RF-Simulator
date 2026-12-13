@@ -3190,6 +3190,12 @@ TEST_CASE_METHOD(
     REQUIRE(std::stod(widget.authoringMeasurementBandStartText()) == start);
     REQUIRE(widget.authoringCheckMinText() == "-100.5");
     REQUIRE(widget.authoringCheckMaxText().empty());
+    REQUIRE(widget.setAuthoringCheckLimits("-95.25", "-80"));
+    REQUIRE(widget.commitAuthoringCheck());
+    REQUIRE(widget.spec().checks.size() == 1);
+    REQUIRE(widget.spec().checks[0].metric_ref == metricRef(id, 0, "in_band_noise_dBm"));
+    REQUIRE(widget.spec().checks[0].min == -95.25);
+    REQUIRE(widget.spec().checks[0].max == -80.0);
 
     REQUIRE(widget.commitAuthoringMeasurement());
     REQUIRE(widget.authoringMeasurementEditIndex() == -1);
@@ -3197,7 +3203,7 @@ TEST_CASE_METHOD(
     REQUIRE(widget.spec().measure[0].band_start_Hz == start);
     REQUIRE(widget.spec().measure[0].band_stop_Hz == stop);
     REQUIRE(widget.spec().checks.size() == 1);
-    REQUIRE(widget.spec().checks[0].min == -100.5);
+    REQUIRE(widget.spec().checks[0].min == -95.25);
 
     // A band typed into the form lands on the same row, with its check.
     REQUIRE(widget.beginEditingMeasurement(0));
