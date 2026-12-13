@@ -52,6 +52,12 @@ printf '{"part": "fixture"}\n' >"$FIXTURE/src/component_data/library/part.json"
 mkdir -p "$FIXTURE/src/.agents/skills/using-rf-sim-mcp"
 printf -- '---\nname: using-rf-sim-mcp\n---\nnew skill\n' >"$FIXTURE/src/.agents/skills/using-rf-sim-mcp/SKILL.md"
 printf 'new reference\n' >"$FIXTURE/src/.agents/skills/using-rf-sim-mcp/reference.md"
+mkdir -p "$FIXTURE/src/share/applications"
+cp "$SCRIPT_DIR/../../assets/icons/tiny-rf-simulator.desktop" "$FIXTURE/src/share/applications/"
+for size in 16 32 48 256; do
+    mkdir -p "$FIXTURE/src/share/icons/hicolor/${size}x${size}/apps"
+    cp "$SCRIPT_DIR/../../assets/icons/spectrum-bars-$size.png" "$FIXTURE/src/share/icons/hicolor/${size}x${size}/apps/tiny-rf-simulator.png"
+done
 
 # Rebuild the fixture archive and its SHA256SUMS entry (the test rewrites the
 # archive for the no-skills-tree case and restores it afterwards).
@@ -65,7 +71,7 @@ write_sums() {
     printf '%s  %s\n' "$HASH" "rf-simulator-windows-x86_64.zip" >>"$SUMS"
 }
 make_fixture_archive() {
-    tar -czf "$ARCHIVE" -C "$FIXTURE/src" rf-simulator-linux rf-sim-mcp component_data .agents/skills
+    tar -czf "$ARCHIVE" -C "$FIXTURE/src" rf-simulator-linux rf-sim-mcp component_data .agents/skills share
     write_sums
 }
 make_fixture_archive
@@ -142,6 +148,11 @@ grep -q 'new-app' "$FAKEBIN/home/.local/share/rf-simulator/rf-simulator-linux" |
 [ -x "$FAKEBIN/home/.local/bin/rf-sim-mcp" ] || fail "no rf-sim-mcp symlink"
 [ "$(readlink "$FAKEBIN/home/.local/bin/rf-simulator")" = "$FAKEBIN/home/.local/share/rf-simulator/rf-simulator-linux" ] ||
     fail "the symlink does not point at the installed app"
+DESKTOP="$FAKEBIN/home/.local/share/applications/tiny-rf-simulator.desktop"
+grep -Fx "Exec=\"$FAKEBIN/home/.local/share/rf-simulator/rf-simulator-linux\"" "$DESKTOP" || fail "desktop entry does not launch the installed app"
+for size in 16 32 48 256; do
+    cmp "$FIXTURE/src/share/icons/hicolor/${size}x${size}/apps/tiny-rf-simulator.png" "$FAKEBIN/home/.local/share/icons/hicolor/${size}x${size}/apps/tiny-rf-simulator.png" || fail "missing or changed $size px icon"
+done
 echo "ok - fresh install lands in ~/.local/share and links ~/.local/bin"
 
 # --------------------------------------------- upgrade keeps user files
@@ -158,6 +169,12 @@ grep -q 'keep me' "$SHARE/extension_trust.json" || fail "extension_trust.json wa
 [ "$(readlink "$INSTALL_DIR/.local/bin/rf-simulator")" = "$SHARE/rf-simulator-linux" ] ||
     fail "the symlink was not retargeted"
 echo "ok - upgrade replaces the app and keeps layouts and trust records"
+
+# Desktop launches the installed executable even when the prefix has spaces.
+SPACE_PREFIX="$ROOT/prefix with spaces"
+run_install spaces.log --prefix "$SPACE_PREFIX" || fail "space-prefix install failed: $(cat "$ROOT/spaces.log")"
+grep -Fx "Exec=\"$SPACE_PREFIX/share/rf-simulator/rf-simulator-linux\"" "$SPACE_PREFIX/share/applications/tiny-rf-simulator.desktop" || fail "desktop entry mishandles a prefix with spaces"
+cmp "$FIXTURE/src/share/icons/hicolor/16x16/apps/tiny-rf-simulator.png" "$SPACE_PREFIX/share/icons/hicolor/16x16/apps/tiny-rf-simulator.png" || fail "custom prefix is missing the 16 px icon"
 
 # --------------------------------------------------------- --dry-run
 INSTALL_DRY="$ROOT/install-dry"

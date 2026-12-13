@@ -34,7 +34,7 @@ sha256sum -c SHA256SUMS --ignore-missing
 
 | System | Archive | Contents |
 | --- | --- | --- |
-| Linux (x86_64) | `rf-simulator-linux-x86_64.tar.gz` | Two executables at the top level, `rf-simulator-linux` and the agent bridge `rf-sim-mcp`, plus the `component_data/` folder with the built-in component library and the `.agents/skills/` folder with the agent skills |
+| Linux (x86_64) | `rf-simulator-linux-x86_64.tar.gz` | Two executables at the top level, `rf-simulator-linux` and `rf-sim-mcp`, plus `component_data/`, `.agents/skills/`, and `share/` containing the desktop entry and icons |
 | Windows (x86_64) | `rf-simulator-windows-x86_64.zip` | A folder, `rf-simulator-windows`, with `tiny-rf-simulator.exe`, the agent bridge `rf-sim-mcp.exe`, the two runtime DLLs (`libc++.dll` and `libwinpthread-1.dll`), the `component_data/` folder with the built-in component library, and the `.agents/skills/` folder with the agent skills |
 
 ## Install with a script
@@ -54,6 +54,8 @@ The installer puts the executables and `component_data/` in `~/.local/share/rf-s
 ```bash
 rf-simulator
 ```
+
+The installer also installs a **Tiny RF Simulator** desktop entry and icons under `~/.local/share`; `--prefix` places them under that prefix instead. Desktop environments discover applications from their configured data directories.
 
 Running from an archive instead: extract it, then start the simulator from the folder you extracted into:
 

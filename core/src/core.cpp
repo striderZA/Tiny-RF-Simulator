@@ -3,6 +3,7 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl2.h"
 #include "layout_manager.h"
+#include "spectrum_bars_pixels.h"
 #include <GLFW/glfw3.h>
 #include <imgui_internal.h>
 #include <implot.h>
@@ -41,6 +42,10 @@ bool RfSimulatorCore::Initialize() {
         glfwTerminate();
         return false;
     }
+
+    GLFWimage icons[] = {
+        {16, 16, kSpectrumBars16}, {32, 32, kSpectrumBars32}, {48, 48, kSpectrumBars48}};
+    glfwSetWindowIcon(p_impl->window, 3, icons);
 
     glfwMakeContextCurrent(p_impl->window);
     glfwSwapInterval(1);
