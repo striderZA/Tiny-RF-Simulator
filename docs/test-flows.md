@@ -87,6 +87,8 @@ If the circuit could not be restored, the panel latches: `Restore failed: <reaso
 
 The **Results** table appears after a successful run. One row per sweep combination: the **Row** number, one column per condition (`100:tones[0].power_dBm = -30`), and one column per measurement (`101:0:power_dBm = 12.5 dBm`). When the flow has checks, a **Pass/Fail** column shows each row's verdict and a line above the table reads `Checks: n passed / m failed`; a failed row names the first failed check. The table scrolls instead of growing the window.
 
+Changing the committed flow definition or circuit clears the previous result. Run again before exporting; uncommitted form edits and view-only actions keep the current result. The design report also omits a cleared result.
+
 Click **Export...** to save the results as JSON. Each row lists the conditions it applied — the value the component actually took after normalization — and each metric's value, unit, and validity. With checks, each row also carries its `checks` array, a `passed` verdict (`null` when the flow has no checks), and the `first_failure` metric reference, and the root carries a `check_summary`. Non-finite readings export as `null`.
 
 A Monte Carlo result also shows **Yield** (rows whose checks all passed) and a statistics table per metric: count, valid count, mean, sample standard deviation, min, max, p1/p5/p50/p95/p99, the metric's own yield, and Cpk where a limit exists. A histogram is drawn for every metric, and the **Scatter** controls plot a chosen condition value against a chosen metric, colouring failing rows separately. The JSON export gains a `monte_carlo` object, a per-row `sample` index, and a `statistics` object; a corner-only flow's export keeps its previous shape.

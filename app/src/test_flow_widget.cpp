@@ -221,6 +221,29 @@ const FlowSpec &TestFlowWidget::spec() const {
 
 bool TestFlowWidget::hasSpec() const { return m_draft.has_value() || m_load_state.ok; }
 
+nlohmann::json TestFlowWidget::resultIdentity() const {
+    nlohmann::json identity;
+    identity["flow"] = buildFlowDocument(spec());
+    identity["components"] = nlohmann::json::array();
+    for (const IComponentEngine *component : m_components.all()) {
+        identity["components"].push_back({component->id(), component->graphNodeId(),
+                                          std::string(component->type_name()),
+                                          component->serialize()});
+    }
+    identity["links"] = nlohmann::json::array();
+    for (const GraphLink &link : m_graph.links())
+        identity["links"].push_back({link.start_pin_id, link.end_pin_id});
+    return identity;
+}
+
+const std::optional<FlowResult> &TestFlowWidget::result() const {
+    if (m_result && resultIdentity() != m_result_identity) {
+        m_result.reset();
+        m_status = "Results cleared: the flow or circuit changed. Run again to export.";
+    }
+    return m_result;
+}
+
 FlowSpec &TestFlowWidget::mutableDraft() {
     if (!m_draft) {
         // The first edit copies whatever is effective — a loaded file's spec, or
@@ -319,6 +342,7 @@ bool TestFlowWidget::run() {
     // An ordinary FlowResult error is the user's diagnostic and is kept, because restoration
     // succeeded.
     m_result = outcome.result;
+    m_result_identity = resultIdentity();
     if (!outcome.result.ok) {
         setStatus(outcome.result.error.message);
         return false;
@@ -330,7 +354,7 @@ bool TestFlowWidget::run() {
 bool TestFlowWidget::exportResult(const std::string &path) {
     // The result stays in memory whatever the write does: a failed export is a
     // report, not a discard, so the user can pick another path and retry.
-    if (m_restore_failed || !m_result || !m_result->ok) {
+    if (m_restore_failed || !result() || !m_result->ok) {
         setStatus("Export unavailable: no successful run to export.");
         return false;
     }
@@ -655,6 +679,7 @@ bool TestFlowWidget::placeCondition(std::optional<size_t> editing, int component
         draft.conditions[*editing] = std::move(placed);
     else
         draft.conditions.push_back(std::move(placed));
+    (void)result();
 
     std::string detail = sampled ? " (" + formatDistribution(*distribution) + ")."
                                  : " (" + std::to_string(values.size()) +
@@ -700,6 +725,7 @@ bool TestFlowWidget::removeCondition(size_t index) {
     }
     FlowSpec &draft = mutableDraft();
     draft.conditions.erase(draft.conditions.begin() + static_cast<std::ptrdiff_t>(index));
+    (void)result();
     // The form's edit target is an index; keep it pointing at the same row after
     // the erase, or leave edit mode when that row was the one removed.
     if (m_form_edit_index == static_cast<int>(index))
@@ -737,6 +763,7 @@ bool TestFlowWidget::setMonteCarlo(bool enabled, std::size_t samples, std::uint6
 
     FlowSpec &draft = mutableDraft();
     draft.monte_carlo = candidate.monte_carlo;
+    (void)result();
     if (!enabled) {
         setStatus("Monte Carlo sampling off.");
         return true;
@@ -798,6 +825,7 @@ bool TestFlowWidget::addMeasurement(int component, int port, const std::string &
 
     FlowSpec &draft = mutableDraft();
     draft.measure.push_back(measurement);
+    (void)result();
     setStatus("Measurement added: " + std::to_string(component) + " port " + std::to_string(port) +
               " " + metric + ".");
     return true;
@@ -817,6 +845,7 @@ bool TestFlowWidget::removeMeasurement(size_t index) {
     draft.checks.erase(std::remove_if(draft.checks.begin(), draft.checks.end(),
                                       [&](const Check &check) { return check.metric_ref == ref; }),
                        draft.checks.end());
+    (void)result();
     setStatus("Measurement removed.");
     return true;
 }
@@ -881,6 +910,7 @@ bool TestFlowWidget::addCheck(int component, int port, const std::string &metric
     }
     if (!applied)
         draft.checks.push_back(check);
+    (void)result();
     setStatus("Check " + (replaced ? std::string("updated") : std::string("added")) + " on '" +
               ref + "'.");
     return true;
@@ -903,6 +933,7 @@ bool TestFlowWidget::removeCheck(const std::string &metric_ref) {
         std::remove_if(draft.checks.begin(), draft.checks.end(),
                        [&](const Check &check) { return check.metric_ref == metric_ref; }),
         draft.checks.end());
+    (void)result();
     setStatus("Check removed.");
     return true;
 }
@@ -1194,6 +1225,7 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
         ImGui::End();
         return;
     }
+    (void)result();
     m_button_rects = ButtonRects{};
 
     if (m_selected_path.empty())

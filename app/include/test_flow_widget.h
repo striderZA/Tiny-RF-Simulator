@@ -96,7 +96,7 @@ class TestFlowWidget {
 
     const std::string &selectedPath() const { return m_selected_path; }
     const FlowLoadResult &loadState() const { return m_load_state; }
-    const std::optional<FlowResult> &result() const { return m_result; }
+    const std::optional<FlowResult> &result() const;
     // While restoreFailed() is true this always includes the latched
     // restoration-failure notice, whatever the last load attempt reported.
     const std::string &statusMessage() const { return m_status; }
@@ -408,6 +408,7 @@ class TestFlowWidget {
     // replaced under it (a project load), which is why preview() revalidates the
     // whole spec every frame instead of trusting what was true when it was built.
     FlowSpec &mutableDraft();
+    nlohmann::json resultIdentity() const;
     // The component a flow id resolves to, or nullptr. Registry ids are the
     // flow's addressing space; graph node ids are not.
     IComponentEngine *componentById(int component) const;
@@ -429,8 +430,9 @@ class TestFlowWidget {
     // exists it is the effective spec, so the panel shows what the author is
     // working on rather than what the file on disk holds.
     std::optional<FlowSpec> m_draft;
-    std::optional<FlowResult> m_result;
-    std::string m_status;
+    mutable std::optional<FlowResult> m_result;
+    nlohmann::json m_result_identity;
+    mutable std::string m_status;
     bool m_restore_failed = false;
     // The exact message set when the latch was taken; re-stated by every later
     // status write that would otherwise hide why the panel is blocked. Empty

@@ -2112,6 +2112,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     // Replacing the check with an impossible maximum fails every row and names
     // the first failed check.
     REQUIRE(widget.addCheck(amplifier.id(), 0, "power_dBm", std::nullopt, -1000.0));
+    REQUIRE_FALSE(widget.result().has_value());
+    REQUIRE_FALSE(widget.exportResult(export_path.string()));
     REQUIRE(widget.spec().checks.size() == 1);
     REQUIRE(widget.run());
     REQUIRE(widget.result().has_value());
@@ -2130,6 +2132,60 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     REQUIRE(exported["rows"][0]["passed"] == false);
     REQUIRE(exported["rows"][0]["first_failure"] == metricRef(amplifier.id(), 0, "power_dBm"));
     REQUIRE(exported["rows"][0]["checks"][0]["max"] == -1000.0);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: effective changes invalidate results but form state does not",
+                 "[test_flow][widget][freshness]") {
+    RfSimulatorApp app;
+    auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto &widget = app.testTestFlowWidget();
+    REQUIRE(widget.newFlowFromCircuit());
+    REQUIRE(widget.addCondition(generator.id(), "tones[0].power_dBm", {-20.0}));
+    REQUIRE(widget.run());
+
+    SECTION("uncommitted form and probe changes") {
+        widget.setAuthoringComponent(generator.id());
+        REQUIRE(widget.setAuthoringPath("tones[0].power_dBm"));
+        REQUIRE(widget.setAuthoringValuesText("-10"));
+        REQUIRE(app.testAddProbePin(generator.outputPinId()));
+        REQUIRE(widget.result().has_value());
+    }
+    SECTION("unchanged definition") {
+        REQUIRE(widget.updateCondition(0, generator.id(), "tones[0].power_dBm", {-20.0}));
+        REQUIRE(widget.result().has_value());
+    }
+    SECTION("topology") {
+        auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+        REQUIRE(app.testConnectLink(generator.outputPinId(), amplifier.inputPinId()).has_value());
+        const fs::path path = uniqueTempPath("stale_link_export");
+        ScopedRemove_test_test_flow_widget cleanup{path};
+        REQUIRE_FALSE(widget.exportResult(path.string()));
+        REQUIRE_FALSE(widget.result().has_value());
+    }
+    SECTION("condition") {
+        REQUIRE(widget.updateCondition(0, generator.id(), "tones[0].power_dBm", {-10.0}));
+        REQUIRE_FALSE(widget.result().has_value());
+    }
+    SECTION("measurement") {
+        REQUIRE(widget.addMeasurement(generator.id(), 0, "peak_freq_Hz"));
+        REQUIRE_FALSE(widget.result().has_value());
+    }
+    SECTION("Monte Carlo") {
+        REQUIRE(widget.setMonteCarlo(true, 5, 1, MonteCarloSampling::Random));
+        REQUIRE_FALSE(widget.result().has_value());
+    }
+    SECTION("circuit parameters") {
+        auto state = generator.serialize();
+        state["noise_temperature_K"] = 400.0;
+        generator.deserialize(state);
+        REQUIRE_FALSE(widget.result().has_value());
+        const fs::path path = uniqueTempPath("stale_circuit_export");
+        ScopedRemove_test_test_flow_widget cleanup{path};
+        REQUIRE_FALSE(widget.exportResult(path.string()));
+        REQUIRE(widget.run());
+        REQUIRE(widget.result().has_value());
+    }
 }
 
 // ---------------------------------------------------------------------------
