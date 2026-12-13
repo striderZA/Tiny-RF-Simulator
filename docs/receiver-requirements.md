@@ -30,7 +30,7 @@ The rows reflow to the dock: a row holds as many fields as fit with their labels
 
 SNR and out-of-band suppression are prediction-only here. Measured **Overall** excludes both; each budget output's predicted **Overall** includes the applicable predictions.
 
-Edits are a draft until you click **Apply requirements**; **Cancel** restores the applied values. A refusal appears in red under the button — for example, an output-power or SNR limit needs an input level first. While a draft is pending, the mode controls are disabled until you apply or cancel. Applying with every metric off clears the mode's configuration.
+Edits are a draft until you click **Apply requirements**; **Cancel** restores the applied values. A refusal appears in red beside the relevant limit or out-of-band point; editing the draft clears the old refusal. For example, an output-power or SNR limit needs an input level first. A rejected draft leaves the applied limits unchanged. While a draft is pending, the mode controls are disabled until you apply or cancel. Applying with every metric off clears the mode's configuration. A retained invalid project configuration is reported even when no modes loaded.
 
 In a wide dock (about 980 px of content width or more), the limits form and the measured results sit side by side, so the verdict stays in view while you edit; in a narrow dock the results sit below the form. Either way the results keep showing the applied limits while a draft is pending, in neutral colours under a note, until you click **Apply requirements** or **Cancel**.
 
