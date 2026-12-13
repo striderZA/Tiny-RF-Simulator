@@ -99,6 +99,7 @@ class ReceiverRequirementsWidget {
     bool m_iip3_enabled = false;
     bool m_snr_enabled = false;
     bool m_initialized = false;
+    bool m_reveal_error = false;
     std::string m_error;
     std::string m_mode_error; // the last Add/Rename/Remove refusal, shown under the mode controls
     std::string m_notice;

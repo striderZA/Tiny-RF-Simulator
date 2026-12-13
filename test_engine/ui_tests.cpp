@@ -7260,6 +7260,56 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
     };
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_reveals_rejected_band");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ensureUtilitySpaceVisible(ctx);
+        s_app->m_show_receiver_requirements = true;
+        ImGui::DockBuilderDockWindow("Receiver Requirements", 0);
+        ctx->Yield(3);
+        ctx->WindowResize("Receiver Requirements", ImVec2(443.0f, 600.0f));
+        ctx->Yield(2);
+        ReceiverRequirementsConfig config;
+        config.band_start_Hz = 100e6;
+        config.band_stop_Hz = 1e9;
+        config.gain = ReceiverGainLimits{0.0, 20.0};
+        for (int i = 1; i <= 5; ++i)
+            config.oob_suppression.push_back(
+                {ReceiverOOBSuppressionAnchor::BandStop, i * 1e6, 30.0});
+        s_app->testSetSingleModeRequirements(config);
+        ctx->Yield(3);
+        ctx->SetRef("Receiver Requirements");
+        ctx->ItemInputValue("Band start (Hz)", "2000000000");
+        ctx->ScrollToItem("Apply requirements", ImGuiAxis_Y);
+        ctx->Yield(2);
+        ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
+        IM_CHECK(panel != nullptr);
+        const auto before = ctx->ItemInfo("Band stop (Hz)");
+        IM_CHECK(before.RectFull.Max.y < panel->InnerRect.Min.y);
+        const auto revision = s_app->projectRevision();
+        ctx->ItemClick("Apply requirements");
+        ctx->Yield(4);
+        IM_CHECK(s_app->testReceiverRequirementsState().config == config);
+        IM_CHECK_EQ(s_app->projectRevision(), revision);
+        IM_CHECK(!s_app->testReceiverRequirementsError().empty());
+        const auto band = ctx->ItemInfo("Band stop (Hz)");
+        IM_CHECK(band.RectFull.Min.y >= panel->InnerRect.Min.y);
+        IM_CHECK(band.RectFull.Max.y + ImGui::GetTextLineHeightWithSpacing() <=
+                 panel->InnerRect.Max.y);
+        ctx->ItemInputValue("Band start (Hz)", "100000000");
+        ctx->Yield(2);
+        IM_CHECK(s_app->testReceiverRequirementsError().empty());
+        ctx->ScrollToItem("Apply requirements", ImGuiAxis_Y);
+        ctx->ItemClick("Apply requirements");
+        ctx->Yield(2);
+        IM_CHECK(s_app->testReceiverRequirementsState().config == config);
+        const ImGuiID utility_root = ImHashStr("UtilityDockSpace", 0, ImHashStr("Utility Space"));
+        ImGui::DockBuilderDockWindow("Receiver Requirements", utility_root);
+        s_app->m_show_receiver_requirements = false;
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ctx->SetRef("");
+        ctx->Yield(2);
+    };
+
     // The requirements view must use the dock it lives in: compact enough to
     // fit a narrow dock without a horizontal scrollbar, verdict beside the
     // form in a wide one, and on screen at the default docked size without

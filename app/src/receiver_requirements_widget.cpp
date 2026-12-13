@@ -195,12 +195,16 @@ bool sameDraft(const ReceiverRequirementsDraft &a, const ReceiverRequirementsDra
            a.snr_min_dB == b.snr_min_dB && a.snr_bandwidth_Hz == b.snr_bandwidth_Hz;
 }
 
-void validationLine(const std::string &error) {
+void validationLine(const std::string &error, bool *reveal = nullptr) {
     if (error.empty())
         return;
     ImGui::PushStyleColor(ImGuiCol_Text, rf_view_ui::failColor());
     ImGui::TextWrapped("%s", error.c_str());
     ImGui::PopStyleColor();
+    if (reveal && *reveal) {
+        ImGui::SetScrollHereY(0.5f);
+        *reveal = false;
+    }
 }
 
 bool containsError(const std::string &error, const char *part) {
@@ -656,6 +660,7 @@ void ReceiverRequirementsWidget::resetDraft(const ReceiverRequirementsSet &set) 
     fillModeName(set);
     m_initialized = true;
     m_error.clear();
+    m_reveal_error = false;
     m_mode_error.clear();
     m_notice.clear();
 }
@@ -812,7 +817,7 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     band.field(kLabels[0], m_buffers[0], numericFieldWidth(kFieldWidth, kNumericSample));
     band.field(kLabels[1], m_buffers[1], numericFieldWidth(kFieldWidth, kNumericSample));
     if (containsError(m_error, "Requirement band"))
-        validationLine(m_error);
+        validationLine(m_error, &m_reveal_error);
 
     // Each optional metric is one row: the enable checkbox leads and names it,
     // its fields follow in the same flow.
@@ -823,7 +828,7 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     gain.field(kLabels[3], m_buffers[3], numericFieldWidth(kFieldWidth, kNumericSample));
     ImGui::EndDisabled();
     if (containsError(m_error, "gain") || containsError(m_error, "Gain"))
-        validationLine(m_error);
+        validationLine(m_error, &m_reveal_error);
 
     FlowRow noise_figure;
     noise_figure.checkbox("Enable noise figure", &m_nf_enabled);
@@ -831,7 +836,7 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     noise_figure.field(kLabels[4], m_buffers[4], numericFieldWidth(kFieldWidth, kNumericSample));
     ImGui::EndDisabled();
     if (containsError(m_error, "Noise figure"))
-        validationLine(m_error);
+        validationLine(m_error, &m_reveal_error);
 
     FlowRow output_power;
     output_power.checkbox("Enable output power", &m_output_power_enabled);
@@ -847,7 +852,7 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
         ImGui::SetTooltip("Output power is measured at this input level.");
     if (containsError(m_error, "Output power") || containsError(m_error, "output power") ||
         containsError(m_error, "input level") || containsError(m_error, "Input level"))
-        validationLine(m_error);
+        validationLine(m_error, &m_reveal_error);
 
     FlowRow iip3;
     iip3.checkbox("Enable IIP3", &m_iip3_enabled);
@@ -860,7 +865,7 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     iip3.field(kLabels[11], m_buffers[11], numericFieldWidth(kFieldWidth, kNumericSample));
     ImGui::EndDisabled();
     if (containsError(m_error, "IIP3"))
-        validationLine(m_error);
+        validationLine(m_error, &m_reveal_error);
 
     FlowRow snr;
     snr.checkbox("Enable SNR", &m_snr_enabled);
@@ -871,7 +876,7 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     snr.field(kLabels[14], m_buffers[14], numericFieldWidth(kFieldWidth, kNumericSample));
     ImGui::EndDisabled();
     if (containsError(m_error, "SNR") && !containsError(m_error, "input level"))
-        validationLine(m_error);
+        validationLine(m_error, &m_reveal_error);
 }
 
 void ReceiverRequirementsWidget::drawOobPoints() {
@@ -922,7 +927,7 @@ void ReceiverRequirementsWidget::drawOobPoints() {
             break;
         }
         if (row == error_row)
-            validationLine(m_error);
+            validationLine(m_error, &m_reveal_error);
         ImGui::PopID();
     }
 }
@@ -948,6 +953,7 @@ void ReceiverRequirementsWidget::drawApplyBar(ReceiverRequirementsSet &set) {
         } else {
             m_error = std::move(error);
             m_error_draft = draft;
+            m_reveal_error = true;
         }
     }
     if (pending_edits)
@@ -983,8 +989,10 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
                 m_notice = "Selected mode changed elsewhere; unapplied edits were discarded.";
         }
     }
-    if (!m_error.empty() && !sameDraft(makeDraft(), m_error_draft))
+    if (!m_error.empty() && !sameDraft(makeDraft(), m_error_draft)) {
         m_error.clear();
+        m_reveal_error = false;
+    }
 
     if (!ImGui::Begin(title, p_open)) {
         ImGui::End();
