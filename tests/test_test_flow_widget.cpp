@@ -19,6 +19,7 @@
 #include "flow_author.h"
 #include "flow_runner.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imnodes.h"
 #include "implot.h"
 #include "node_graph_engine.h"
@@ -1963,6 +1964,106 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     // runnable, with one row per value.
     REQUIRE(widget.preview().runnable);
     REQUIRE(widget.preview().expected_rows == values.size());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: toolbar remains within narrow and scaled windows",
+                 "[test_flow][widget][layout]") {
+    RfSimulatorApp app;
+    auto &widget = app.testTestFlowWidget();
+    REQUIRE(widget.newFlowFromCircuit());
+    for (float scale : {1.0f, 1.5f}) {
+        ImGui::GetIO().FontGlobalScale = scale;
+        for (float width : {320.0f, 760.0f}) {
+            for (int frame = 0; frame < 3; ++frame) {
+                ImGui::NewFrame();
+                ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_Always);
+                ImGui::SetNextWindowSize(ImVec2(width, 1000), ImGuiCond_Always);
+                widget.draw("Test Flow", nullptr, [] {}, [] {});
+                ImGui::Render();
+            }
+            const auto &r = widget.lastButtonRects();
+            for (const float *rect :
+                 {r.open, r.reload, r.new_from_circuit, r.save_flow, r.run, r.export_button}) {
+                INFO("width=" << width << " scale=" << scale);
+                REQUIRE(rect[0] >= 20.0f);
+                REQUIRE(rect[2] <= 20.0f + width);
+                REQUIRE(rect[2] > rect[0]);
+            }
+        }
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: narrow tables expose their clipped columns by scrolling",
+                 "[test_flow][widget][layout]") {
+    RfSimulatorApp app;
+    auto &widget = app.testTestFlowWidget();
+    REQUIRE(widget.newFlowFromCircuit());
+    auto *generator = app.testComponents().byType<SignalGeneratorEngine>().front();
+    REQUIRE(widget.addCondition(generator->id(), "tones[0].power_dBm", {-30, -20}));
+    for (int frame = 0; frame < 5; ++frame) {
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(320, 1000), ImGuiCond_Always);
+        widget.draw("Test Flow", nullptr, [] {}, [] {});
+        ImGui::Render();
+    }
+    auto *window = ImGui::FindWindowByName("Test Flow");
+    REQUIRE(window);
+    for (const char *name : {"conditions", "measurements"}) {
+        auto *table = ImGui::TableFindByID(window->GetID(name));
+        INFO(name);
+        REQUIRE(table);
+        REQUIRE(table->InnerWindow != window);
+        REQUIRE(table->InnerWindow->ScrollMax.x > 0.0f);
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: named controls are reachable by tab in narrow windows",
+                 "[test_flow][widget][layout][keyboard]") {
+    RfSimulatorApp app;
+    auto &widget = app.testTestFlowWidget();
+    REQUIRE(widget.newFlowFromCircuit());
+    REQUIRE(widget.run());
+    widget.setAuthoringMeasurement(
+        app.testComponents().byType<SignalGeneratorEngine>().front()->id(), 0, "power_dBm");
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    for (float scale : {1.0f, 1.5f}) {
+        ImGui::GetIO().FontGlobalScale = scale;
+        for (float width : {320.0f, 760.0f}) {
+            const auto frame = [&] {
+                ImGui::NewFrame();
+                ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_Always);
+                ImGui::SetNextWindowSize(ImVec2(width, 600), ImGuiCond_Always);
+                widget.draw("Test Flow", nullptr, [] {}, [] {});
+                ImGui::Render();
+            };
+            frame();
+            auto *window = ImGui::FindWindowByName("Test Flow");
+            REQUIRE(window);
+            ImGui::FocusWindow(window);
+            frame();
+            for (const char *name :
+                 {"Open Flow...", "New from Circuit", "Run", "Export...", "Component", "Key",
+                  "Values", "Add condition", "Measure component", "Port", "Metric",
+                  "Add measurement", "Check min", "Check max", "Add check"}) {
+                const ImGuiID target = window->GetID(name);
+                for (int step = 0; step < 100 && GImGui->NavId != target; ++step) {
+                    ImGui::GetIO().AddKeyEvent(ImGuiKey_Tab, true);
+                    frame();
+                    ImGui::GetIO().AddKeyEvent(ImGuiKey_Tab, false);
+                    frame();
+                }
+                INFO("target=" << name << " width=" << width << " scale=" << scale);
+                REQUIRE(GImGui->NavId == target);
+                const ImRect rect = window->NavRectRel[ImGuiNavLayer_Main];
+                REQUIRE(rect.Min.x >= 0.0f);
+                REQUIRE(rect.Max.x <= width);
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
