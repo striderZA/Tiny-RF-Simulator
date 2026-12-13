@@ -91,11 +91,7 @@ component output ports.
   condition requires the flow-level `monte_carlo` object: `{"samples": 1..10000, "seed": uint64,
   "sampling": "random|latin_hypercube"}`; defaults are seed 0 and random. `validateDistribution()` and
   `validateMonteCarlo()` are the shared rule, used by the loader, pre-flight, agent tool, and widget.
-- `flow_monte_carlo.h` owns the deterministic sampler and row plan. `flowRowCount()` is corner values
-  times samples (saturating, one row without conditions), and `buildFlowRows()` is the only expansion:
-  corner rows are the outer loop and every corner runs all samples. Sampling uses SplitMix64 and an
-  inverse-normal CDF, never `std::` distributions, so a seed reproduces across platforms. Integer slots
-  round (away from zero on a tie) and unsigned slots clamp at zero before `applyConditionValue()`.
+- `flow_monte_carlo.h` owns deterministic sampling and row planning. `flowRowCount()` is corner values times samples (saturating, one row without conditions). `FlowRowPlanner` prepares the same rows incrementally; `buildFlowRows()` uses it to completion for synchronous callers. Corner rows are the outer loop and every corner runs all samples. Sampling uses SplitMix64 and an inverse-normal CDF, never `std::` distributions, so a seed reproduces across platforms. Integer slots round (away from zero on a tie) and unsigned slots clamp at zero before `applyConditionValue()`.
 - Monte Carlo row counts are `corner product × samples`. The panel caps a run at `TestFlowWidget::kMaxRunRows` (10000); the agent caps a request at 1000 rows including samples.
 - `flow_statistics.h` is UI-free: `computeStatistics()` reports per-metric count, mean, sample SD,
   min/max, p1/p5/p50/p95/p99, yield, and Cpk, plus the run's overall yield; `metricHistogram()` and
@@ -107,7 +103,7 @@ component output ports.
 - `RunFlow()` converts component `deserialize()` exceptions into `DeserializeFailed`, attempts to restore
   targeted baseline snapshots, reports rollback failure details, and returns no rows.
 - `RunFlowWithinBoundary()` is the one-shot boundary for synchronous callers. It snapshots every engine before execution (snapshot failure refuses the run), runs `RunFlow()` (exceptions become `ExecutionFailed`), restores snapshots independently by id (including missing-id diagnostics), and always rewires. `RestoreFailed` outranks the run outcome and discards rows; the caller owns the latch.
-- `FlowRunSession` is the resumable form: it prevalidates the complete spec, runs each row from the captured baseline, and restores every engine plus wiring before returning from an advance. Advances obey the caller's row/time budget; a single row is indivisible. A caller must cancel while the captured circuit is still current, or abandon after an epoch/revision change without touching stale state.
+- `FlowRunSession` is the resumable form: it prevalidates the complete spec, prepares the sample plan in bounded slices, runs each row from the captured baseline, and restores every engine plus wiring before returning from an advance. Loaded file-backed data is pinned at snapshot and reinstated after deserialization, even when the file changes or disappears. Advances obey the caller's row/time budget; a single row is indivisible. A caller must cancel while the captured circuit is still current, or abandon after an epoch/revision change without touching stale state.
 - `test_flow` is one of the mirrored format-check directory lists in `scripts/format.sh`,
   `.githooks/pre-commit`, and `.github/workflows/release.yml`; keep all three in lockstep when
   directories are added or removed.
