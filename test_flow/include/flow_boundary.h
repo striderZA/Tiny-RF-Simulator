@@ -12,8 +12,8 @@
 
 class NodeGraphEngine;
 
-// The one-shot boundary used by the Test Flow panel and direct AgentApi calls. It snapshots
-// every engine, runs the flow, restores each snapshot independently, and rewires.
+// The one-shot boundary used by synchronous callers. It snapshots every engine,
+// runs the flow, restores each snapshot independently, and rewires.
 enum class BoundaryStatus { Completed, SnapshotFailed, ExecutionFailed, RestoreFailed };
 
 struct BoundaryOutcome {
@@ -42,6 +42,7 @@ class FlowRunSession {
     bool advance(std::size_t max_rows, std::chrono::steady_clock::duration budget);
     bool complete() const;
     const BoundaryOutcome &outcome() const;
+    BoundaryOutcome takeOutcome();
 
     // Restore the captured state now, or discard the snapshot without touching live objects.
     void cancel();

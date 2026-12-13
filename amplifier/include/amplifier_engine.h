@@ -6,6 +6,7 @@
 #include "node_graph_engine.h"
 #include "nonlinear_model.h"
 #include "s_parameter_data.h"
+#include "s_parameter_file_state.h"
 #include "signal_node.h"
 #include <algorithm>
 #include <optional>
@@ -50,6 +51,8 @@ class AmplifierEngine : public ComponentEngineBase {
     void update(double dt) override;
     nlohmann::json serialize() const override;
     void deserialize(const nlohmann::json &) override;
+    std::shared_ptr<const FileBackedState> captureFileBackedState() const override;
+    void restoreFileBackedState(const FileBackedState &) override;
 
     double gain_dB() const { return m_gain_dB; }
     double nf_dB() const { return m_nf_dB; }

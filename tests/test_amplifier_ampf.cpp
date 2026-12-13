@@ -236,6 +236,23 @@ TEST_CASE("amp-f selection picks the block with the selected VAR and COND values
     CHECK(powerAt(fallback_out, 3.0e9) == Approx(powerAt(fallback.extra_tones, 3.0e9)));
 }
 
+TEST_CASE("Pinned amp-f data resolves the current block selection", "[ampf][select]") {
+    Scratch_test_amplifier_ampf scratch;
+    const auto path =
+        scratch.write("pinned.ampf", kHead + "# COLUMNS: OIP3_dBm\n"
+                                             "VAR VG=1\nBEGIN\n1000 10.0\n1300 10.0\nEND\n"
+                                             "VAR VG=2\nBEGIN\n1000 30.0\n1300 30.0\nEND\n");
+    NodeGraphEngine graph;
+    AmplifierEngine amp(0, graph);
+    amp.setAmpfFilepath(path);
+    amp.setAmpfSelection({{"VG", 1.0}});
+    auto pinned = amp.captureFileBackedState();
+    amp.setAmpfSelection({{"VG", 2.0}});
+    amp.restoreFileBackedState(*pinned);
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(30.0));
+}
+
 TEST_CASE("A rejected amp-f file keeps its path and error; with no AMP file, the scalar applies",
           "[ampf][parse]") {
     Scratch_test_amplifier_ampf scratch;

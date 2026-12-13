@@ -167,3 +167,34 @@ TEST_CASE("Out-of-range sparam_fwd_idx falls back to S21, never unity", "[sparam
     SECTION("equalizer") { requireOutOfRangeFwdIdxLoadsS21<EqualizerEngine>(); }
     SECTION("ideal filter") { requireOutOfRangeFwdIdxLoadsS21<IdealFilterEngine>(); }
 }
+
+TEST_CASE("Pinned S-parameters validate the requested index against the captured matrix",
+          "[sparam][snapshot]") {
+    const std::string three_port = std::string(PROJECT_SOURCE_DIR) +
+                                   "/component_data/splitters/mpd-0226ch/MPD-0226CH_CH_25C_F.s3p";
+    NodeGraphEngine graph;
+    SECTION("equalizer") {
+        EqualizerEngine engine(0, graph);
+        engine.setSParamFilepath(three_port);
+        REQUIRE(engine.sparamLoaded());
+        const auto pinned = engine.captureFileBackedState();
+        auto state = engine.serialize();
+        state["sparam_filepath"] = s2p_path();
+        state["sparam_fwd_idx"] = 8;
+        engine.deserialize(state);
+        engine.restoreFileBackedState(*pinned);
+        CHECK(engine.serialize()["sparam_fwd_idx"] == 8);
+    }
+    SECTION("ideal filter") {
+        IdealFilterEngine engine(0, graph);
+        engine.setSParamFilepath(three_port);
+        REQUIRE(engine.sparamLoaded());
+        const auto pinned = engine.captureFileBackedState();
+        auto state = engine.serialize();
+        state["sparam_filepath"] = s2p_path();
+        state["sparam_fwd_idx"] = 8;
+        engine.deserialize(state);
+        engine.restoreFileBackedState(*pinned);
+        CHECK(engine.serialize()["sparam_fwd_idx"] == 8);
+    }
+}

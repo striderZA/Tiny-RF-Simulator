@@ -159,6 +159,15 @@ void AttenuatorEngine::update(double dt) {
     out.bumpGeneration();
 }
 
+std::shared_ptr<const FileBackedState> AttenuatorEngine::captureFileBackedState() const {
+    return captureSParamFile(m_sparam_data, m_sparam_mode);
+}
+
+void AttenuatorEngine::restoreFileBackedState(const FileBackedState &state) {
+    restoreSParamFile(state, m_sparam_data, m_sparam_mode);
+    m_dirty = true;
+}
+
 nlohmann::json AttenuatorEngine::serialize() const {
     return {{"atten_dB", m_atten_dB},
             {"sparam_mode", m_sparam_mode},

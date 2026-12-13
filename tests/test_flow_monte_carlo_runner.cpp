@@ -180,3 +180,19 @@ TEST_CASE("monte carlo runner: the resumable session matches the one-shot run",
     }
     CHECK(sliced.monte_carlo.enabled);
 }
+
+TEST_CASE("monte carlo runner: preparation yields and can be cancelled before the first row",
+          "[monte_carlo][runner]") {
+    NodeGraphEngine graph;
+    GainEngine engine(100, graph);
+    FlowSpec spec = monteCarloSpec(100, 10000, 5, false);
+    spec.monte_carlo.sampling = MonteCarloSampling::LatinHypercube;
+    auto components = one(engine);
+    FlowRunSession session(spec, components, graph);
+    REQUIRE_FALSE(session.advance(1, std::chrono::steady_clock::duration::zero()));
+    REQUIRE(session.outcome().result.rows.empty());
+    session.cancel();
+    REQUIRE(session.complete());
+    REQUIRE(session.outcome().result.rows.empty());
+    REQUIRE(engine.gain_dB == 0.0);
+}

@@ -1,17 +1,23 @@
 // Standalone, UI-free coverage for the one-shot flow boundary and resumable session used by the
 // Test Flow panel and Agent Server. It pins snapshot/restore, rewiring, row ordering, and yielding;
 // a restore failure is never silent.
+#include "attenuator_engine.h"
 #include "component_engine_base.h"
 #include "component_registry.h"
 #include "flow_boundary.h"
 #include "flow_types.h"
 #include "node_graph_engine.h"
+#include "test_temp_paths.h"
 #include "view_manager.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -229,4 +235,90 @@ TEST_CASE("A bounded flow session keeps each row's checks across slices",
         CHECK(row.hasChecks());
     }
     CHECK(tracking.serialize() == before);
+}
+
+namespace {
+
+// Writes a two-port Touchstone file whose S21 is a flat real gain, so the loaded magnitude
+// identifies which version of the file an engine holds.
+std::filesystem::path writeFlatS2p(const std::string &name, double s21_linear) {
+    const auto path = std::filesystem::temp_directory_path() / name;
+    std::ofstream out(path, std::ios::trunc);
+    out << "# Hz S RI R 50\n";
+    out << "1e9 0 0 " << s21_linear << " 0 0 0 0 0\n";
+    out << "2e9 0 0 " << s21_linear << " 0 0 0 0 0\n";
+    return path;
+}
+
+constexpr int kS21Index = 2; // row 1, column 0 of a two-port matrix
+
+FlowSpec attenuationSweepSpec(int component) {
+    FlowSpec spec;
+    spec.name = "touchstone-boundary";
+    spec.conditions = {Condition{component, "atten_dB", {1.0, 2.0}}};
+    spec.measure = {Measurement{component, 0, "power_dBm"}};
+    return spec;
+}
+
+} // namespace
+
+TEST_CASE("A session restores the Touchstone data it captured after the file is rewritten",
+          "[test_flow][boundary][touchstone]") {
+    const auto path = writeFlatS2p("test_flow_boundary_session.s2p", 0.5);
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components{graph, view};
+    auto &atten = components.add<AttenuatorEngine>(1, graph);
+    atten.setSParamFilepath(path.string());
+    REQUIRE(atten.sparamMode());
+
+    FlowRunSession session(attenuationSweepSpec(1), components.all(), graph);
+    writeFlatS2p(path.filename().string(), 0.9);
+    REQUIRE(session.advance(2, std::chrono::seconds(1)));
+    REQUIRE(session.outcome().status == BoundaryStatus::Completed);
+    REQUIRE(session.outcome().result.rows.size() == 2);
+
+    CHECK(atten.sparamMode());
+    REQUIRE(atten.sparamLoaded());
+    CHECK(std::abs(atten.sparamData().interpolate(1.5e9, kS21Index)) == Catch::Approx(0.5));
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("A cancelled session restores the Touchstone data it captured",
+          "[test_flow][boundary][touchstone]") {
+    const auto path = writeFlatS2p("test_flow_boundary_cancel.s2p", 0.5);
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components{graph, view};
+    auto &atten = components.add<AttenuatorEngine>(1, graph);
+    atten.setSParamFilepath(path.string());
+
+    FlowRunSession session(attenuationSweepSpec(1), components.all(), graph);
+    REQUIRE_FALSE(session.advance(1, std::chrono::seconds(1)));
+    writeFlatS2p(path.filename().string(), 0.9);
+    session.cancel();
+
+    REQUIRE(session.complete());
+    CHECK(session.outcome().status == BoundaryStatus::ExecutionFailed);
+    CHECK(atten.sparamMode());
+    CHECK(std::abs(atten.sparamData().interpolate(1.5e9, kS21Index)) == Catch::Approx(0.5));
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("A one-shot run keeps Touchstone data when the file is gone afterwards",
+          "[test_flow][boundary][touchstone]") {
+    const auto path = writeFlatS2p("test_flow_boundary_missing.s2p", 0.5);
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components{graph, view};
+    auto &atten = components.add<AttenuatorEngine>(1, graph);
+    atten.setSParamFilepath(path.string());
+    std::filesystem::remove(path);
+
+    const auto outcome = RunFlowWithinBoundary(attenuationSweepSpec(1), components.all(), graph);
+
+    CHECK(outcome.status == BoundaryStatus::Completed);
+    CHECK(atten.sparamMode());
+    REQUIRE(atten.sparamLoaded());
+    CHECK(std::abs(atten.sparamData().interpolate(1.5e9, kS21Index)) == Catch::Approx(0.5));
 }
