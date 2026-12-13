@@ -3260,3 +3260,37 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     REQUIRE(widget.removeMeasurement(0));
     REQUIRE(widget.authoringMeasurementEditIndex() == -1);
 }
+// ---------------------------------------------------------------------------
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "TestFlowWidget: removing a checked measurement waits for confirmation",
+                 "[test_flow][widget][panel][authoring][measurement][delete]") {
+    RfSimulatorApp app;
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    const int id = amplifier.id();
+
+    REQUIRE(widget.addMeasurement(id, 0, "in_band_noise_dBm", 1.0e9, 2.0e9));
+    REQUIRE(widget.addCheck(id, 0, "in_band_noise_dBm", std::nullopt, -100.0));
+    REQUIRE(widget.addMeasurement(id, 0, "power_dBm"));
+
+    // A row without a check goes at once.
+    REQUIRE(widget.requestMeasurementRemoval(1));
+    REQUIRE_FALSE(widget.measurementRemovalPending());
+    REQUIRE(widget.spec().measure.size() == 1);
+
+    // A checked row is only held: nothing changes until the author confirms.
+    REQUIRE(widget.requestMeasurementRemoval(0));
+    REQUIRE(widget.measurementRemovalPending());
+    REQUIRE(widget.spec().measure.size() == 1);
+    REQUIRE(widget.spec().checks.size() == 1);
+
+    widget.cancelMeasurementRemoval();
+    REQUIRE_FALSE(widget.measurementRemovalPending());
+    REQUIRE(widget.spec().measure.size() == 1);
+    REQUIRE_FALSE(widget.confirmMeasurementRemoval());
+
+    REQUIRE(widget.requestMeasurementRemoval(0));
+    REQUIRE(widget.confirmMeasurementRemoval());
+    REQUIRE(widget.spec().measure.empty());
+    REQUIRE(widget.spec().checks.empty());
+}

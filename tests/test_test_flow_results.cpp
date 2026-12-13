@@ -188,3 +188,100 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_results,
     REQUIRE(widget.result().has_value());
     CHECK(widget.result()->toJson().dump() == json_before);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_results,
+                 "TestFlowWidget results: an invalid peak frequency renders as unavailable",
+                 "[test_flow][widget][results]") {
+    RfSimulatorApp app;
+    SignalGeneratorEngine &generator =
+        *app.testComponents().byType<SignalGeneratorEngine>().front();
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    // No link: the amplifier's output spectrum has no tones, so peak_freq_Hz is
+    // not computable and the check has no valid reading to judge.
+
+    const std::string ref = std::to_string(amplifier.id()) + ":0:peak_freq_Hz";
+    const fs::path path = writeFlow(
+        "unavailable",
+        flowJson(generator.id(), amplifier.id(), "peak_freq_Hz",
+                 nlohmann::json::array({nlohmann::json{{"metric_ref", ref}, {"min", 1.0e9}}})));
+    ScopedRemove_test_test_flow_results cleanup{path};
+
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    REQUIRE(widget.loadFlow(path.string()));
+    REQUIRE(widget.run());
+    REQUIRE(widget.result()->ok);
+    for (const FlowRow &row : widget.result()->rows) {
+        REQUIRE(row.checks.size() == 1);
+        CHECK_FALSE(row.checks[0].valid);
+        CHECK_FALSE(row.checks[0].passed);
+    }
+
+    const std::string text = frame(widget, "unavailable");
+    CHECK(text.find("Unavailable: no valid reading") != std::string::npos);
+    CHECK(text.find("Out of range") == std::string::npos);
+    CHECK(text.find("N/A") != std::string::npos);
+    CHECK(text.find("min ") != std::string::npos);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_results,
+                 "TestFlowWidget results: the failed-only filter lists only failing rows",
+                 "[test_flow][widget][results]") {
+    RfSimulatorApp app;
+    SignalGeneratorEngine &generator =
+        *app.testComponents().byType<SignalGeneratorEngine>().front();
+    AmplifierEngine &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    REQUIRE(app.testConnectLink(generator.outputPinId(), amplifier.inputPinId()).has_value());
+    const std::string ref = std::to_string(amplifier.id()) + ":0:power_dBm";
+
+    // First run without a binding limit to learn the three measured levels, then
+    // judge them against a max between the lowest and highest.
+    const fs::path probe = writeFlow(
+        "probe",
+        flowJson(generator.id(), amplifier.id(), "power_dBm",
+                 nlohmann::json::array({nlohmann::json{{"metric_ref", ref}, {"max", 1.0e9}}})));
+    ScopedRemove_test_test_flow_results probe_cleanup{probe};
+    TestFlowWidget &widget = app.testTestFlowWidget();
+    REQUIRE(widget.loadFlow(probe.string()));
+    REQUIRE(widget.run());
+    REQUIRE(widget.result()->rows.size() == 3);
+    double lowest = std::numeric_limits<double>::infinity();
+    double highest = -std::numeric_limits<double>::infinity();
+    for (const FlowRow &row : widget.result()->rows) {
+        REQUIRE(row.metrics[0].valid);
+        lowest = std::min(lowest, row.metrics[0].value);
+        highest = std::max(highest, row.metrics[0].value);
+    }
+    REQUIRE(highest > lowest);
+    const double threshold = 0.5 * (lowest + highest);
+
+    const fs::path path = writeFlow(
+        "filter",
+        flowJson(generator.id(), amplifier.id(), "power_dBm",
+                 nlohmann::json::array({nlohmann::json{{"metric_ref", ref}, {"max", threshold}}})));
+    ScopedRemove_test_test_flow_results cleanup{path};
+    REQUIRE(widget.loadFlow(path.string()));
+    REQUIRE(widget.run());
+
+    size_t failed_rows = 0;
+    for (const FlowRow &row : widget.result()->rows) {
+        if (!row.passed())
+            ++failed_rows;
+    }
+    REQUIRE(failed_rows > 0);
+    REQUIRE(failed_rows < 3);
+    const size_t passed_rows = 3 - failed_rows;
+
+    // The header reads "Pass/Fail" once; each passing row shown adds a "Pass" cell.
+    const std::string unfiltered = frame(widget, "filter_off");
+    CHECK(countOf(unfiltered, "Pass") == 1 + passed_rows);
+    CHECK(countOf(unfiltered, "Fail (") == failed_rows);
+
+    navigateTo(widget, kFilterLabel);
+    pressKey(widget, ImGuiKey_Space);
+
+    const std::string filtered = frame(widget, "filter_on");
+    CHECK(countOf(filtered, "Pass") == 1);
+    CHECK(countOf(filtered, "Fail (") == failed_rows);
+    CHECK(filtered.find("Rows: " + std::to_string(passed_rows) + " passed / " +
+                        std::to_string(failed_rows) + " failed") != std::string::npos);
+}
