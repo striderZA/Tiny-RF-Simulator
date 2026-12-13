@@ -55,11 +55,23 @@ An SSB noise figure refers the output noise to one wanted signal conversion path
 
 For the uniform-grid example above with two equal 290 K images and a single wanted signal, the kT-referred factor is `F+1`. If both noise images are heated equally, the ideal Y-factor formula gives `(F+1)/2`, the same numerical factor as an equal-gain two-sideband reference under these assumptions. Heating both noise bands does not itself supply two wanted signals or make this analyzer track them. At configured 0 dB these factors are 3.01 dB and 0 dB respectively; at 6 dB they are about 6.97 dB and 3.96 dB. With one 290 K image both methods give the configured NF. These are model calculations at a controlled IF, not necessarily readings from this analyzer. Do not assume a published value can be entered unchanged without accounting for its conventions. Saved and library values are not automatically converted.
 
-The Network Analyzer uses the same frequency for stimulus and readback. It matches the first output tone within 1 Hz at that frequency and reads noise there; it does not trace which input tone produced the output. For example, with a 100–200 MHz comb and 100 MHz LO, a 150 MHz input converts to 50 MHz, which is not read at the 150 MHz point. That point can have no gain or NF, while a 200 MHz output may instead come from the 100 MHz stimulus. A finite reading can therefore be ambiguous, not a measured RF-to-IF gain. For a conversion measurement, use a controlled single-tone circuit with an output grid covering the IF and inspect the output tone and noise there. The [RF Budget](rf-budget.md#cross-a-mixer) maps frequency planes but approximates image noise separately.
+**Same Plane** (the default) uses the same frequency for stimulus and readback. It matches the first output tone within 1 Hz of that frequency; a finite reading through a mixer can come from another comb tone. Use **Single Conversion** for an RF-to-IF measurement instead.
+
+### Measure one conversion
+
+1. Set **Measurement mode** to **Single Conversion**. The path must contain exactly one mixer, with no branch bypassing it and no complex-baseband conversion.
+2. Set **Conversion product** to **Difference (|RF - LO|)** or **Sum (RF + LO)**. The analyzer uses the mixer’s configured LO.
+3. Set the sweep to the input RF band. The analyzer injects one tone per point and retains only its selected mixer product for the downstream stages. It does not measure compression or intermodulation caused by other products in the IF chain.
+   When branches carry copies of that same stimulus, the analyzer adds their selected output tones coherently, using phase as well as level.
+4. Read the plot versus input RF and the **Conversion results** table for both frequencies, gain, and NF at each point. Hover **Unavailable** for the reason. A tone can have valid gain outside the sampled noise grid. Group delay is not measured in this mode.
+
+Converted kT-referred NF uses a 290 K synthetic source on Point A's frequency grid and reads the IF noise sample against the selected path gain. It includes modeled image noise and needs in-band samples at the IF and contributing mixer inputs; it does not interpolate across missing samples. If the sweep does not align with those samples, NF is unavailable even when gain is valid. Converted Y-factor NF is unavailable because the broadband hot source also heats the mixer image. Keep **Noise figure mode** at **kT (290 K source)** for a conversion NF reading.
+
+The mode and product are saved with the graph. Multi-conversion measurement is not supported. The [RF Budget](rf-budget.md#cross-a-mixer) predicts frequency-plane changes separately.
 
 ## No data
 
-Points with no data are absent from the traces and skipped by the averages. The panel shows no per-point reason. No data happens when:
+Points with no data are absent from the traces and skipped by the averages. In **Single Conversion**, the result table distinguishes missing gain from missing NF. No data happens when:
 
 - there is no forward path from A to B, or the topology is unsupported — for example a combiner inside the measured chain, a cycle, or a second live source feeding the chain;
 - an input pin carries two links;
@@ -71,3 +83,5 @@ The panel has no general-purpose markers, hold, or single-shot controls; it reco
 ## Receiver requirements use this sweep
 
 The [Receiver Requirements](receiver-requirements.md) panel reuses the Network Analyzer's points and sweep. Each requirement mode is judged only when this sweep covers the mode's whole band with at least one in-band point and no in-band no-data gaps — otherwise the mode reads **Incomplete**. If a mode reads Incomplete, widen the analyzer's start and stop frequencies.
+
+Measured requirements need **Same Plane**. The conversion sweep does not feed the measured verdict; the budget prediction stays available.

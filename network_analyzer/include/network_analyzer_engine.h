@@ -44,8 +44,17 @@ class NetworkAnalyzerEngine {
     //   YFactor — the synthetic source is run cold (290 K) and hot (ENR over 290 K), and
     //             NF = ENR - 10*log10(Y - 1) with Y = P_hot / P_cold at each point.
     enum class NoiseFigureMode { kT, YFactor };
+    enum class MeasurementMode { SamePlane, SingleConversion };
+    enum class ConversionProduct { Difference, Sum };
 
-    NetworkAnalyzerEngine(const NodeGraphEngine &graph, IMeasurementChainHost &host);
+    void setMeasurementMode(MeasurementMode mode) { m_measurement_mode = mode; }
+    MeasurementMode measurementMode() const { return m_measurement_mode; }
+    void setConversionProduct(ConversionProduct product) { m_conversion_product = product; }
+    ConversionProduct conversionProduct() const { return m_conversion_product; }
+    nlohmann::json conversionSettings() const;
+    void restoreConversionSettings(const nlohmann::json &settings);
+
+    NetworkAnalyzerEngine(const NodeGraphEngine &graph, const IMeasurementChainHost &host);
 
     void setStartFrequency(double hz);
     void setStopFrequency(double hz);
@@ -77,6 +86,9 @@ class NetworkAnalyzerEngine {
     const std::vector<double> &sweepFrequencies() const { return m_stimulus_freqs; }
     const std::vector<double> &gainDb() const { return m_gain_dB; }
     const std::vector<double> &noiseFigureDb() const { return m_nf_dB; }
+    const std::vector<double> &convertedFrequencies() const { return m_converted_freqs; }
+    std::string_view conversionGainIssue(std::size_t i) const;
+    std::string_view conversionNoiseIssue(std::size_t i) const;
     // dy/dx of the unwrapped response phase: tau(f) = -(1/360)*d(phase_deg)/df, in seconds.
     const std::vector<double> &groupDelayS() const { return m_group_delay_s; }
 
@@ -92,13 +104,15 @@ class NetworkAnalyzerEngine {
   private:
     const NodeGraphEngine &m_graph;
 
-    IMeasurementChainHost &m_host; // resolves live engines + builds clone passes
+    const IMeasurementChainHost &m_host; // resolves live engines + builds clone passes
 
     double m_start_freq = 1e9;
     double m_stop_freq = 6e9;
     int m_points = 201;
     double m_stimulus_power_dBm = -30.0; // small-signal/linear by default
     NoiseFigureMode m_noise_figure_mode = NoiseFigureMode::kT;
+    MeasurementMode m_measurement_mode = MeasurementMode::SamePlane;
+    ConversionProduct m_conversion_product = ConversionProduct::Difference;
     double m_source_enr_dB = 15.0; // typical noise-source ENR; only used in Y-factor mode
     int m_point_a_pin = -1;
     int m_point_b_pin = -1;
@@ -108,9 +122,16 @@ class NetworkAnalyzerEngine {
     std::vector<double> m_gain_dB;
     std::vector<double> m_nf_dB;
     std::vector<double> m_group_delay_s;
+    std::vector<double> m_converted_freqs;
+    std::vector<double> m_cached_conversion_grid;
+    std::vector<std::string_view> m_conversion_gain_issues;
+    std::vector<std::string_view> m_conversion_noise_issues;
+    std::string_view m_conversion_path_issue;
     std::string m_cached_signature; // see computeMeasurement()'s dirty-check
     Spectrum m_stimulus;            // private tone-comb stimulus, not attached to any node
 
     void rebuildStimulus();
     void computeMeasurement();
+    void computeConversion(const MeasurementChainPath &path, const Spectrum &source_grid);
+    void clearConversionResult();
 };

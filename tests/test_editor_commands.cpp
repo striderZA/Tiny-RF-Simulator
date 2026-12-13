@@ -1831,7 +1831,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_editor_commands, "Undo restores an RF budget 
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
-                 "Undo restores the Network Analyzer noise figure mode and source ENR",
+                 "Undo restores Network Analyzer noise and conversion settings",
                  "[editor_commands][app][undo][network_analyzer]") {
     RfSimulatorApp app;
     app.testEditorCommands().clearHistory();
@@ -1846,6 +1846,10 @@ TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
     const double default_enr = na.sourceEnrDb();
     na.setNoiseFigureMode(NetworkAnalyzerEngine::NoiseFigureMode::YFactor);
     na.setSourceEnrDb(22.0);
+    using Mode = NetworkAnalyzerEngine::MeasurementMode;
+    using Product = NetworkAnalyzerEngine::ConversionProduct;
+    na.setMeasurementMode(Mode::SingleConversion);
+    na.setConversionProduct(Product::Sum);
     app.testNoteWidgetEdit("Set analyzer points");
     app.testFlushWidgetEdit();
 
@@ -1854,6 +1858,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
     REQUIRE(app.testEditorCommands().undo());
     REQUIRE(na.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::kT);
     REQUIRE(na.sourceEnrDb() == default_enr);
+    REQUIRE(na.measurementMode() == Mode::SamePlane);
+    REQUIRE(na.conversionProduct() == Product::Difference);
     REQUIRE(app.testComponents().all().size() == with_amplifier);
 
     // The earlier add is the next record, not skipped by the mode change.
@@ -1864,6 +1870,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
     REQUIRE(app.testEditorCommands().redo());
     REQUIRE(na.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor);
     REQUIRE(na.sourceEnrDb() == 22.0);
+    REQUIRE(na.measurementMode() == Mode::SingleConversion);
+    REQUIRE(na.conversionProduct() == Product::Sum);
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
