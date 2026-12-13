@@ -1,5 +1,6 @@
 #include "receiver_requirements_widget.h"
 
+#include "git_status.h"
 #include "imgui.h"
 #include "rf_view_ui.h"
 #include "ui_theme.h"
@@ -360,11 +361,20 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
     if (budget->cascades.empty())
         ImGui::TextDisabled("No output is reached by this mode.");
     float scroll_max_x = 0.0f;
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float header_height = ImGui::GetTextLineHeight() + 2.0f * style.CellPadding.y;
+    // Status badges add 2 px above and below their text (rf_view_ui::tag).
+    const float row_height = header_height + 4.0f;
+    const float table_height = header_height +
+                               row_height * static_cast<float>(budget->cascades.size()) +
+                               style.ScrollbarSize;
     if (!budget->cascades.empty() &&
         ImGui::BeginTable("budget_prediction", 8,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
-                              ImGuiTableFlags_NoSavedSettings)) {
+                              ImGuiTableFlags_NoSavedSettings,
+                          ImVec2(0.0f, table_height))) {
+        ImGui::TableSetupScrollFreeze(1, 0);
         constexpr rf_view_ui::HeaderColumn columns[] = {
             {"Output", "Output"},
             {"Overall", "Overall"},
@@ -375,11 +385,34 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
             {"SNR", "SNR"},
             {"OOB", "Out-of-band suppression"},
         };
-        rf_view_ui::tableHeaders(columns);
+        float output_width = ImGui::CalcTextSize("Output").x;
+        const float max_output_width = ImGui::CalcTextSize("Receiver output...").x;
+        for (const RfBudgetCascade &cascade : budget->cascades)
+            output_width = std::max(output_width, ImGui::CalcTextSize(cascade.output.c_str()).x);
+        output_width = std::min(output_width, max_output_width);
+        ImGui::TableSetupColumn(columns[0].header, ImGuiTableColumnFlags_WidthFixed, output_width);
+        for (std::size_t i = 1; i < std::size(columns); ++i)
+            ImGui::TableSetupColumn(columns[i].header);
+        ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+        for (std::size_t i = 0; i < std::size(columns); ++i) {
+            ImGui::TableSetColumnIndex(static_cast<int>(i));
+            ImGui::TableHeader(columns[i].header);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", columns[i].name);
+        }
         for (const RfBudgetCascade &cascade : budget->cascades) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(cascade.output.c_str());
+            const auto measure = [](std::string_view text) {
+                return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
+            };
+            std::string name = cascade.output;
+            std::replace(name.begin(), name.end(), '\n', ' ');
+            std::replace(name.begin(), name.end(), '\r', ' ');
+            const std::string shown = fitTextToWidth(name, output_width, measure);
+            ImGui::TextUnformatted(shown.c_str());
+            if (shown != cascade.output && ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", cascade.output.c_str());
             ImGui::TableNextColumn();
             rf_view_ui::metricStatus(
                 ReceiverMetricEvaluation{cascade.verdict.overall, std::nullopt, std::nullopt},

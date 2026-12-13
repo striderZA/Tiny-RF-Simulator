@@ -7039,6 +7039,97 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
     };
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_prediction_reachable_in_dock");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ensureUtilitySpaceVisible(ctx);
+        s_app->m_show_receiver_requirements = true;
+        ReceiverRequirementsConfig config;
+        config.band_start_Hz = 1.0e6;
+        config.band_stop_Hz = 10.0e6;
+        config.gain = ReceiverGainLimits{5.0, 25.0};
+        config.snr = ReceiverSNRLimit{10.0, 1.0e6};
+        config.measurement_conditions.input_level_dBm = -30.0;
+        config.oob_suppression.push_back(
+            ReceiverOOBSuppressionPoint{ReceiverOOBSuppressionAnchor::BandStop, 1.0e6, 5.0});
+        s_app->testSetSingleModeRequirements(config);
+        RfBudget budget;
+        budget.point_count = 5;
+        RfBudgetStage stage;
+        stage.name = "AMP";
+        stage.type = "amplifier";
+        stage.params = {{"gain_dB", 10.0}, {"nf_dB", 2.0}};
+        stage.inputs = {RfBudgetFeed{std::nullopt, 0}};
+        budget.stages.push_back(stage);
+        budget.outputs = {
+            {"Receiver Main Output - Wideband Direct Sampling Channel A / 01", "AMP", 0},
+            {"Line1\nLine2\nLine3\nLine4\nLine5\nLine6", "AMP", 0},
+            {"RX3", "AMP", 0},
+            {"RX4", "AMP", 0},
+            {"RX5", "AMP", 0},
+            {"RX6", "AMP", 0},
+            {"RX7", "AMP", 0},
+            {"RX8", "AMP", 0}};
+        budget.modes = {{s_app->testReceiverRequirements().modes[0].id, {}}};
+        s_app->testRfBudget() = budget;
+        ImGui::DockBuilderDockWindow("Receiver Requirements",
+                                     ImHashStr("UtilityDockSpace", 0, ImHashStr("Utility Space")));
+        ctx->Yield(5);
+        const auto &evaluation = s_app->testRfBudgetEvaluation();
+        IM_CHECK_EQ(evaluation.modes.size(), 1u);
+        if (evaluation.modes.size() != 1)
+            return;
+        const auto &cascades = evaluation.modes[0].cascades;
+        IM_CHECK_EQ(cascades.size(), 8u);
+        IM_CHECK(std::any_of(cascades.begin(), cascades.end(), [](const RfBudgetCascade &cascade) {
+            return cascade.output == "RX8";
+        }));
+        IM_CHECK(std::any_of(cascades.begin(), cascades.end(), [](const RfBudgetCascade &cascade) {
+            return cascade.output == "Line1\nLine2\nLine3\nLine4\nLine5\nLine6";
+        }));
+        ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
+        ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
+        IM_CHECK(host != nullptr && panel != nullptr && dockedInUtilityGroup(panel));
+        if (!host || !panel)
+            return;
+        const ImVec2 old_size = host->Size;
+        for (const ImVec2 size : {ImVec2(440, 800), ImVec2(440, 960), ImVec2(1100, 800)}) {
+            ImGui::SetWindowSize(host, size, ImGuiCond_Always);
+            ctx->Yield(5);
+            settlePanelScrollToBottom(ctx);
+            ctx->Yield(5);
+            IM_CHECK(std::fabs(host->Size.x - size.x) < 1.0f);
+            IM_CHECK(std::fabs(host->Size.y - size.y) < 1.0f);
+            ImGuiTable *table = nullptr;
+            ImGuiContext &g = *ImGui::GetCurrentContext();
+            for (int n = 0; n < g.Tables.GetMapSize(); ++n) {
+                ImGuiTable *candidate = g.Tables.GetByIndex(n);
+                if (candidate && candidate->OuterWindow == panel && candidate->ColumnsCount == 8 &&
+                    candidate->InnerWindow != panel)
+                    table = candidate;
+            }
+            IM_CHECK(table != nullptr);
+            if (!table)
+                continue;
+            ImGuiWindow *child = table->InnerWindow;
+            IM_CHECK_EQ(child->ScrollMax.y, 0.0f);
+            IM_CHECK(child->Rect().Min.y >= panel->InnerRect.Min.y);
+            IM_CHECK(child->Rect().Max.y <= panel->InnerRect.Max.y + 1.0f);
+            ImGui::SetScrollX(child, child->ScrollMax.x);
+            ctx->Yield(4);
+            IM_CHECK(child->Scroll.x > 0.0f);
+            IM_CHECK_EQ(table->FreezeColumnsCount, 1);
+            IM_CHECK(table->Columns[0].ClipRect.GetWidth() >= ImGui::CalcTextSize("Receiver...").x);
+            IM_CHECK(table->Columns[6].ClipRect.GetWidth() >= ImGui::CalcTextSize("SNR").x);
+            IM_CHECK(table->Columns[7].ClipRect.GetWidth() >= ImGui::CalcTextSize("OOB").x);
+            IM_CHECK(table->Columns[6].ClipRect.GetWidth() >= ImGui::CalcTextSize("Pass").x);
+            IM_CHECK(table->Columns[7].ClipRect.GetWidth() >= ImGui::CalcTextSize("Fail").x);
+        }
+        ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        s_app->testRfBudget() = {};
+        s_app->m_show_receiver_requirements = false;
+        ctx->Yield(2);
+    };
+
     // Agent panel control callbacks are replaced here, so the tests exercise
     // the UI without enabling the production listener or persisting a setting.
     t = IM_REGISTER_TEST(e, "rf_simulator", "agent_panel_server_toggle_callback");
