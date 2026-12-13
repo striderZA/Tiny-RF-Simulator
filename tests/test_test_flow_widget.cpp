@@ -366,6 +366,104 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow resumable restore failure latches without publishing rows",
+                 "[test_flow][widget][progress]") {
+    for (bool monte_carlo : {false, true}) {
+        for (bool cancel : {false, true}) {
+            NodeGraphEngine graph;
+            ViewManager view;
+            ComponentRegistry components(graph, view);
+            components.add<BaselineRejectingEngine_test_test_flow_widget>(700, graph, 1.0);
+            auto &tracking = components.add<TrackingEngine_test_test_flow_widget>(701, graph, 5.0);
+            const auto path = uniqueTempPath("resumable_restore_failure");
+            ScopedRemove_test_test_flow_widget cleanup{path};
+            writeText(path, singleValueFlowJson(700, 701, 2.0));
+            TestFlowWidget widget(components, graph);
+            REQUIRE(widget.loadFlow(path.string()));
+            if (monte_carlo)
+                REQUIRE(widget.setMonteCarlo(true, 2, 77, MonteCarloSampling::Random));
+            REQUIRE(widget.startRun());
+            if (cancel)
+                widget.cancelRun();
+            else
+                widget.advanceRun();
+            REQUIRE_FALSE(widget.runActive());
+            REQUIRE(widget.restoreFailed());
+            REQUIRE_FALSE(widget.result());
+            REQUIRE(tracking.value() == Catch::Approx(5.0));
+            REQUIRE_FALSE(widget.startRun());
+        }
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow reports constructor snapshot and restore failures",
+                 "[test_flow][widget][progress]") {
+    for (bool cancel : {false, true}) {
+        NodeGraphEngine graph;
+        ViewManager view;
+        ComponentRegistry components(graph, view);
+        components.add<BaselineRejectingEngine_test_test_flow_widget>(700, graph, 1.0);
+        components.add<TrackingEngine_test_test_flow_widget>(701, graph, 5.0);
+        const auto path = uniqueTempPath("constructor_restore");
+        ScopedRemove_test_test_flow_widget cleanup{path};
+        writeText(path, singleValueFlowJson(999, 701, 2.0));
+        TestFlowWidget widget(components, graph);
+        REQUIRE(widget.loadFlow(path.string()));
+        REQUIRE(widget.startRun());
+        if (cancel)
+            widget.cancelRun();
+        else
+            widget.advanceRun();
+        REQUIRE(widget.restoreFailed());
+        REQUIRE_FALSE(widget.result());
+    }
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components(graph, view);
+    auto &tracking = components.add<TrackingEngine_test_test_flow_widget>(701, graph, 5.0);
+    const auto path = uniqueTempPath("constructor_snapshot");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    writeText(path, singleValueFlowJson(701, 701, 2.0));
+    TestFlowWidget widget(components, graph);
+    REQUIRE(widget.loadFlow(path.string()));
+    tracking.fail_snapshot = true;
+    REQUIRE_FALSE(widget.startRun());
+    REQUIRE_FALSE(widget.runActive());
+    REQUIRE(widget.statusMessage().find("snapshot") != std::string::npos);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow resumable validation failures restore and publish no result",
+                 "[test_flow][widget][progress]") {
+    RfSimulatorApp app;
+    auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    auto &widget = app.testTestFlowWidget();
+    const auto path = uniqueTempPath("resumable_invalid");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    writeText(path, sweepFlowJson(987654, amplifier.id(), 3));
+    REQUIRE(widget.loadFlow(path.string()));
+    const auto baseline = snapshotComponents(app.testComponents());
+    const auto links = snapshotLinks(app.testGraphEngine());
+    const auto revision = app.projectRevision();
+    for (bool monte_carlo : {false, true}) {
+        if (monte_carlo)
+            REQUIRE(widget.setMonteCarlo(true, 2, 77, MonteCarloSampling::Random));
+        REQUIRE(widget.startRun());
+        widget.advanceRun();
+        REQUIRE_FALSE(widget.runActive());
+        REQUIRE_FALSE(widget.result());
+        REQUIRE_FALSE(widget.restoreFailed());
+        REQUIRE_FALSE(widget.statusMessage().empty());
+        const auto after = snapshotComponents(app.testComponents());
+        for (size_t i = 0; i < after.size(); ++i)
+            REQUIRE(after[i].state == baseline[i].state);
+        REQUIRE(snapshotLinks(app.testGraphEngine()) == links);
+        REQUIRE(app.projectRevision() == revision);
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "Test Flow stops without undoing an intervening circuit deletion",
                  "[test_flow][widget][progress]") {
     RfSimulatorApp app;
