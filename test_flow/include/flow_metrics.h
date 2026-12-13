@@ -16,6 +16,7 @@ struct MetricSample {
     bool valid = false;
     std::optional<double> snr_bandwidth_Hz;
     std::string snr_basis;
+    std::string unavailable_reason;
 };
 
 struct MetricDefinition {

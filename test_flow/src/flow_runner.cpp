@@ -1,5 +1,6 @@
 #include "flow_runner.h"
 
+#include "band_power.h"
 #include "component_interface.h"
 #include "flow_metrics.h"
 #include "flow_monte_carlo.h"
@@ -805,6 +806,14 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
             }
             sample.value = measured;
             sample.valid = !std::isnan(measured);
+            if (!sample.valid && measurement.metric == "peak_to_noise_dB" && measurement.has_band) {
+                const rf_power::Band band{true, measurement.band_start_Hz,
+                                          measurement.band_stop_Hz};
+                const rf_power::BandPower power = rf_power::bandPower(output, band);
+                if (power.valid && !power.has_tone)
+                    sample.unavailable_reason =
+                        "No tone in the selected band; peak-to-noise requires an in-band tone.";
+            }
             row.metrics.push_back(std::move(sample));
         }
 
