@@ -74,14 +74,17 @@ template <typename Condition> void waitForUi(ImGuiTestContext *ctx, Condition co
 // land short or keep moving while the content height changes; clicking an item
 // before the offset settles targets a stale rectangle.
 void settlePanelScrollToBottom(ImGuiTestContext *ctx) {
-    ctx->ScrollToBottom("//Receiver Requirements");
-    ImGuiWindow *window = ImGui::FindWindowByName("Receiver Requirements");
-    float previous = window ? window->Scroll.y : 0.0f;
+    // ctx->ScrollToBottom aborts the whole test when the target it computed goes stale as the
+    // form's height changes (requested 161, got 144). Re-target ScrollMax each frame instead.
+    float previous = -1.0f;
     int stable_frames = 0;
     for (int frame = 0; frame < 60 && stable_frames < 2; ++frame) {
         ctx->Yield();
-        window = ImGui::FindWindowByName("Receiver Requirements");
-        const float current = window ? window->Scroll.y : previous;
+        ImGuiWindow *window = ImGui::FindWindowByName("Receiver Requirements");
+        if (!window)
+            return;
+        ImGui::SetScrollY(window, window->ScrollMax.y);
+        const float current = window->Scroll.y;
         stable_frames = std::fabs(current - previous) < 0.5f ? stable_frames + 1 : 0;
         previous = current;
     }
@@ -290,6 +293,49 @@ ImGuiTestItemInfo findMenuItem(ImGuiTestContext *ctx, const char *visible_prefix
             found = item;
     }
     return found;
+}
+
+// Docks the Receiver Requirements panel into the Utility Space group, sets the host width, and
+// returns the panel. The host's previous size is returned through `old_size` for cleanup.
+ImGuiWindow *dockReceiverRequirementsAtWidth(ImGuiTestContext *ctx, float host_width,
+                                             ImVec2 &old_size) {
+    ensureUtilitySpaceVisible(ctx);
+    s_app->m_show_receiver_requirements = true;
+    ImGui::DockBuilderDockWindow("Receiver Requirements",
+                                 ImHashStr("UtilityDockSpace", 0, ImHashStr("Utility Space")));
+    ctx->Yield(3);
+    ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
+    if (host) {
+        old_size = host->Size;
+        ImGui::SetWindowSize(host, ImVec2(host_width, 800.0f), ImGuiCond_Always);
+    }
+    ctx->Yield(5);
+    return ImGui::FindWindowByName("Receiver Requirements");
+}
+
+// ImGui ID of an out-of-band row's field. A wrapped field submits with an empty debug label,
+// so the label lookup cannot reach it; the scoped ID can.
+ImGuiID oobRowFieldId(const ImGuiWindow *panel, const char *label, int row = 0) {
+    const ImGuiID row_id = ImHashData(&row, sizeof(row), panel->ID);
+    return ImHashStr(label, 0, row_id);
+}
+
+// Enables gain limits and adds one out-of-band row with the given typed offset (MHz) and a Min
+// of 30 dB. The panel is scrolled to the bottom before the Add button is pressed.
+void addOobRowForLayout(ImGuiTestContext *ctx, const char *offset_mhz) {
+    ctx->SetRef("Receiver Requirements");
+    if (!ctx->ItemIsChecked("Enable gain"))
+        ctx->ItemCheck("Enable gain");
+    ctx->ItemInputValue("Band start (MHz)", "1.234567891");
+    ctx->ItemInputValue("Band stop (MHz)", "10");
+    ctx->ItemInputValue("Gain min (dB)", "-3");
+    ctx->ItemInputValue("Gain max (dB)", "3");
+    settlePanelScrollToBottom(ctx);
+    ctx->ItemClick("Add out-of-band point");
+    ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
+    ctx->ItemInputValue(oobRowFieldId(panel, "Offset (MHz)"), offset_mhz);
+    ctx->ItemInputValue(oobRowFieldId(panel, "Min (dB)"), "30");
+    ctx->Yield(3);
 }
 
 } // namespace
@@ -6537,7 +6583,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(panel && panel->DrawList && panel->DrawList->VtxBuffer.Size > 0);
         IM_CHECK(has_pass_green(panel));
         ctx->SetRef("Receiver Requirements");
-        ctx->ItemInputValue("Band stop (Hz)", "9000000");
+        ctx->ItemInputValue("Band stop (MHz)", "9");
         ctx->Yield(2);
         IM_CHECK(state().config.has_value());
         IM_CHECK_EQ(state().config->band_stop_Hz, 10.0e6);
@@ -6546,7 +6592,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->ItemClick("Cancel");
         waitForUi(ctx, [&]() { return has_pass_green(panel); });
         ctx->SetRef("");
-        ctx->ScrollToBottom("//Receiver Requirements");
+        settlePanelScrollToBottom(ctx);
         ctx->Yield(2);
         IM_CHECK(has_pass_green(panel));
 
@@ -6608,8 +6654,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         // project revision stay untouched until the input level supplies the
         // measured source power.
         ctx->SetRef("Receiver Requirements");
-        ctx->ItemInputValue("Band start (Hz)", "1000000");
-        ctx->ItemInputValue("Band stop (Hz)", "10000000");
+        ctx->ItemInputValue("Band start (MHz)", "1");
+        ctx->ItemInputValue("Band stop (MHz)", "10");
         ctx->ItemCheck("Enable output power");
         ctx->ItemInputValue("Output power min (dBm)", "-40");
         ctx->ItemInputValue("Output power max (dBm)", "0");
@@ -6623,6 +6669,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK_EQ(s_app->projectRevision(), clean_revision);
         waitForUi(ctx, [&]() { return !s_app->testReceiverRequirementsError().empty(); });
         IM_CHECK(!s_app->testReceiverRequirementsError().empty());
+        ctx->ScrollToItem("Input level (dBm)", ImGuiAxis_Y);
+        ctx->Yield(3);
         ImGui::LogToBuffer();
         GImGui->LogWindow = nullptr;
         ctx->Yield(1);
@@ -6688,8 +6736,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->SetRef("Receiver Requirements");
         ctx->ItemCheck("Enable gain");
         ctx->ItemCheck("Enable noise figure");
-        ctx->ItemInputValue("Band start (Hz)", "2000000");
-        ctx->ItemInputValue("Band stop (Hz)", "1000000");
+        ctx->ItemInputValue("Band start (MHz)", "2");
+        ctx->ItemInputValue("Band stop (MHz)", "1");
         ctx->ItemInputValue("Gain min (dB)", "-3");
         ctx->ItemInputValue("Gain max (dB)", "3");
         ctx->ItemInputValue("Noise figure max (dB)", "5");
@@ -6701,22 +6749,29 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK_EQ(s_app->projectRevision(), revision_before_invalid);
         IM_CHECK(!s_app->testReceiverRequirementsError().empty());
         {
+            ctx->ScrollToItem("Band stop (MHz)", ImGuiAxis_Y);
+            ctx->Yield(3);
             ImGui::LogToBuffer();
             GImGui->LogWindow = nullptr;
             ctx->Yield(1);
             const std::string rendered = GImGui->LogBuffer.c_str();
             ImGui::LogFinish();
-            const auto band_stop = rendered.find("Band stop (Hz)");
+            const auto band_stop = rendered.find("Band stop (MHz)");
             const auto diagnostic =
                 rendered.find("Requirement band start must be below band stop.");
             const auto gain_label = rendered.find("Enable gain", band_stop);
-            IM_CHECK(band_stop != std::string::npos && diagnostic != std::string::npos &&
-                     gain_label != std::string::npos && band_stop < diagnostic &&
-                     diagnostic < gain_label);
+            const bool ordered = band_stop != std::string::npos &&
+                                 diagnostic != std::string::npos &&
+                                 gain_label != std::string::npos && band_stop < diagnostic &&
+                                 diagnostic < gain_label;
+            if (!ordered)
+                ctx->LogWarning("band diagnostic order failed; rendered log:\n%s",
+                                rendered.c_str());
+            IM_CHECK(ordered);
         }
 
-        ctx->ItemInputValue("Band start (Hz)", "1000000");
-        ctx->ItemInputValue("Band stop (Hz)", "10000000");
+        ctx->ItemInputValue("Band start (MHz)", "1");
+        ctx->ItemInputValue("Band stop (MHz)", "10");
         ctx->Yield(2);
         IM_CHECK(s_app->testReceiverRequirementsError().empty());
         settlePanelScrollToBottom(ctx);
@@ -6741,12 +6796,12 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const auto revision_before_oob = s_app->projectRevision();
         ctx->ScrollToItem("Add out-of-band point", ImGuiAxis_Y);
         ctx->ItemClick("Add out-of-band point");
-        ctx->ItemInputValue("**/Offset (Hz)", "-500000");
+        ctx->ItemInputValue("**/Offset (MHz)", "-0.5");
         ctx->ItemInputValue("**/Min (dB)", "20");
         ctx->ItemClick("Add out-of-band point");
         const int row = 1;
         const ImGuiID row_id = ImHashData(&row, sizeof(row), panel->ID);
-        const ImGuiID offset_id = ImHashStr("Offset (Hz)", 0, row_id);
+        const ImGuiID offset_id = ImHashStr("Offset (MHz)", 0, row_id);
         const ImGuiID min_id = ImHashStr("Min (dB)", 0, row_id);
         ctx->ItemInputValue(offset_id, "0junk");
         ctx->ItemInputValue(min_id, "30");
@@ -6760,7 +6815,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(1);
         const std::string rendered = GImGui->LogBuffer.c_str();
         ImGui::LogFinish();
-        const auto first_preview = rendered.find("@ 500000 Hz");
+        const auto first_preview = rendered.find("@ 0.5 MHz");
         const auto invalid_preview = rendered.find("@ -", first_preview);
         const auto diagnostic = rendered.find("Out-of-band offset must be a finite number.");
         const auto apply_label = rendered.find("Apply requirements", invalid_preview);
@@ -6775,7 +6830,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(state().config == applied_before_oob);
         IM_CHECK_EQ(s_app->projectRevision(), revision_before_oob);
         IM_CHECK(!s_app->testReceiverRequirementsError().empty());
-        ctx->ItemInputValue(offset_id, "-600000");
+        ctx->ItemInputValue(offset_id, "-0.6");
         ctx->Yield(2);
         IM_CHECK(s_app->testReceiverRequirementsError().empty());
         settlePanelScrollToBottom(ctx);
@@ -6795,7 +6850,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->SetRef("Receiver Requirements");
         // Retained malformed data has no modes, so the limit fields stay hidden
         // until Add mode clears the invalid marker.
-        IM_CHECK(!ctx->ItemExists("Band start (Hz)"));
+        IM_CHECK(!ctx->ItemExists("Band start (MHz)"));
         ctx->ScrollToTop("//Receiver Requirements");
         ctx->ItemInputValue("Mode name", "Repaired");
         ctx->ItemClick("Add mode");
@@ -6805,8 +6860,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(s_app->projectRevision() > revision_before_repair);
         ctx->ItemCheck("Enable gain");
         ctx->ItemCheck("Enable noise figure");
-        ctx->ItemInputValue("Band start (Hz)", "1000000");
-        ctx->ItemInputValue("Band stop (Hz)", "10000000");
+        ctx->ItemInputValue("Band start (MHz)", "1");
+        ctx->ItemInputValue("Band stop (MHz)", "10");
         ctx->ItemInputValue("Gain min (dB)", "-3");
         ctx->ItemInputValue("Gain max (dB)", "3");
         ctx->ItemInputValue("Noise figure max (dB)", "5");
@@ -6872,8 +6927,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         setEnabled("Enable noise figure", true);
         setEnabled("Enable output power", true);
         setEnabled("Enable IIP3", true);
-        ctx->ItemInputValue("Band start (Hz)", "1000000");
-        ctx->ItemInputValue("Band stop (Hz)", "10000000");
+        ctx->ItemInputValue("Band start (MHz)", "1");
+        ctx->ItemInputValue("Band stop (MHz)", "10");
         ctx->ItemInputValue("Gain min (dB)", "-3");
         ctx->ItemInputValue("Gain max (dB)", "3");
         ctx->ItemInputValue("Noise figure max (dB)", "5");
@@ -6881,7 +6936,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->ItemInputValue("Output power max (dBm)", "-30");
         ctx->ItemInputValue("Input level (dBm)", "-30");
         ctx->ItemInputValue("IIP3 min (dBm)", "10");
-        ctx->ItemInputValue("IIP3 tone spacing (Hz)", "1000000");
+        ctx->ItemInputValue("IIP3 tone spacing (MHz)", "1");
         ctx->ItemInputValue("IIP3 input start (dBm)", "-20");
         ctx->ItemInputValue("IIP3 input stop (dBm)", "-30");
         ctx->ItemInputValue("IIP3 input step (dB)", "5");
@@ -6909,7 +6964,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->ItemInputValue("Output power min (dBm)", "-40");
         ctx->ItemInputValue("Output power max (dBm)", "0");
         ctx->ItemInputValue("Input level (dBm)", "-30");
-        ctx->ItemInputValue("IIP3 tone spacing (Hz)", "2000000");
+        ctx->ItemInputValue("IIP3 tone spacing (MHz)", "2");
         ctx->ItemInputValue("IIP3 input start (dBm)", "-60");
         ctx->ItemInputValue("IIP3 input stop (dBm)", "-40");
         ctx->ItemInputValue("IIP3 input step (dB)", "2");
@@ -6952,7 +7007,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
 
         const auto applied = *state().config;
         clean_revision = s_app->projectRevision();
-        ctx->ItemInputValue("Band stop (Hz)", "9000000");
+        ctx->ItemInputValue("Band stop (MHz)", "9");
         ctx->ItemInputValue("Output power max (dBm)", "-5");
         setEnabled("Enable gain", false);
         ctx->ItemClick("Cancel");
@@ -7018,6 +7073,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         waitForUi(ctx, [&]() {
             return state().config.has_value() && state().config->output_power.has_value();
         });
+        if (!(state().config.has_value() && state().config->output_power.has_value()))
+            ctx->LogWarning("output power apply not applied; receiver error: '%s'",
+                            s_app->testReceiverRequirementsError().c_str());
         IM_CHECK(state().config.has_value() && state().config->output_power.has_value());
 
         setEnabled("Enable IIP3", false);
@@ -7031,7 +7089,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(state().config->output_power.has_value());
         setEnabled("Enable IIP3", true);
         ctx->ItemInputValue("IIP3 min (dBm)", "10");
-        ctx->ItemInputValue("IIP3 tone spacing (Hz)", "2000000");
+        ctx->ItemInputValue("IIP3 tone spacing (MHz)", "2");
         ctx->ItemInputValue("IIP3 input start (dBm)", "-60");
         ctx->ItemInputValue("IIP3 input stop (dBm)", "-40");
         ctx->ItemInputValue("IIP3 input step (dB)", "2");
@@ -7040,6 +7098,146 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             return state().config.has_value() && state().config->iip3_min_dBm.has_value();
         });
         IM_CHECK(state().config.has_value() && state().config->iip3_min_dBm.has_value());
+
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("View/Receiver Requirements");
+        ctx->SetRef("");
+        ctx->Yield(2);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+    };
+
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_mhz_fraction_save_reopen");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ctx->Yield(2);
+        ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
+        if (panel && panel->Active) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Receiver Requirements");
+            ctx->SetRef("");
+            ctx->Yield(2);
+        }
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("View/Receiver Requirements");
+        ctx->SetRef("");
+        ctx->Yield(3);
+        panel = ImGui::FindWindowByName("Receiver Requirements");
+        IM_CHECK(panel != nullptr && panel->Active);
+        if (!panel || !panel->Active)
+            return;
+        ctx->ScrollToTop("//Receiver Requirements");
+        ctx->Yield(2);
+        const auto state = [&]() { return s_app->testReceiverRequirementsState(); };
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ctx->Yield(3);
+
+        // Fractional MHz and a negative offset are typed into the real fields. Each value is
+        // a binary fraction, so the Hz conversion is exact and the assertions compare exactly.
+        ctx->SetRef("Receiver Requirements");
+        if (!ctx->ItemIsChecked("Enable gain"))
+            ctx->ItemCheck("Enable gain");
+        ctx->ItemInputValue("Band start (MHz)", "1.25");
+        ctx->ItemInputValue("Band stop (MHz)", "2.5");
+        ctx->ItemInputValue("Gain min (dB)", "0");
+        ctx->ItemInputValue("Gain max (dB)", "20");
+        ctx->ItemClick("Add out-of-band point");
+        ctx->ItemInputValue("**/Offset (MHz)", "-0.25");
+        ctx->ItemInputValue("**/Min (dB)", "30");
+        if (!ctx->ItemIsChecked("Enable IIP3"))
+            ctx->ItemCheck("Enable IIP3");
+        ctx->ItemInputValue("IIP3 min (dBm)", "10");
+        ctx->ItemInputValue("IIP3 tone spacing (MHz)", "0.5");
+        ctx->ItemInputValue("IIP3 input start (dBm)", "-60");
+        ctx->ItemInputValue("IIP3 input stop (dBm)", "-40");
+        ctx->ItemInputValue("IIP3 input step (dB)", "2");
+        if (!ctx->ItemIsChecked("Enable SNR"))
+            ctx->ItemCheck("Enable SNR");
+        ctx->ItemInputValue("SNR minimum (dB)", "20");
+        ctx->ItemInputValue("SNR bandwidth (MHz)", "0.125");
+        ctx->ItemInputValue("Input level (dBm)", "-30");
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        waitForUi(ctx, [&]() { return state().config.has_value(); });
+        IM_CHECK(state().config.has_value());
+        if (!state().config)
+            return;
+        IM_CHECK_EQ(state().config->band_start_Hz, 1.25e6);
+        IM_CHECK_EQ(state().config->band_stop_Hz, 2.5e6);
+        IM_CHECK_EQ(state().config->oob_suppression.size(), 1u);
+        if (!state().config->oob_suppression.empty())
+            IM_CHECK_EQ(state().config->oob_suppression[0].offset_Hz, -250000.0);
+        IM_CHECK(state().config->measurement_conditions.iip3.has_value());
+        if (state().config->measurement_conditions.iip3)
+            IM_CHECK_EQ(state().config->measurement_conditions.iip3->tone_spacing_Hz, 500000.0);
+        IM_CHECK(state().config->snr.has_value());
+        if (state().config->snr)
+            IM_CHECK_EQ(state().config->snr->bandwidth_Hz, 125000.0);
+        IM_CHECK(state().config->measurement_conditions.input_level_dBm == -30.0);
+
+        // Save, drop the in-memory set, and reopen the file: the Hz values must come back
+        // exactly, proving the MHz entry round-trips through the project, not only the model.
+        namespace fs = std::filesystem;
+        const auto path = (fs::temp_directory_path() / "rf_sim_trs150_mhz_fraction.rfsim").string();
+        IM_CHECK(s_app->saveProject(path));
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ctx->Yield(2);
+        IM_CHECK(s_app->loadProject(path));
+        waitForUi(ctx, [&]() { return state().config.has_value(); });
+        IM_CHECK(state().config.has_value());
+        if (state().config) {
+            IM_CHECK_EQ(state().config->band_start_Hz, 1.25e6);
+            IM_CHECK_EQ(state().config->band_stop_Hz, 2.5e6);
+            IM_CHECK_EQ(state().config->oob_suppression.size(), 1u);
+            if (!state().config->oob_suppression.empty())
+                IM_CHECK_EQ(state().config->oob_suppression[0].offset_Hz, -250000.0);
+        }
+        if (state().config) {
+            if (state().config->measurement_conditions.iip3)
+                IM_CHECK_EQ(state().config->measurement_conditions.iip3->tone_spacing_Hz, 500000.0);
+            if (state().config->snr)
+                IM_CHECK_EQ(state().config->snr->bandwidth_Hz, 125000.0);
+        }
+        settlePanelScrollToBottom(ctx);
+        ctx->Yield(3);
+        ImGui::LogToBuffer();
+        GImGui->LogWindow = nullptr;
+        ctx->Yield(1);
+        const std::string reloaded_log = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        IM_CHECK(reloaded_log.find("Band start (MHz)") != std::string::npos);
+        IM_CHECK(reloaded_log.find("@ 1 MHz") != std::string::npos);
+
+        // Preservation: a loaded band start that has no exact MHz form (1234567.891 Hz) must
+        // survive an unrelated edit and a save/reopen cycle unchanged.
+        auto preserved = *state().config;
+        preserved.band_start_Hz = 1234567.891;
+        s_app->testSetSingleModeRequirements(preserved);
+        ctx->Yield(3);
+        IM_CHECK(s_app->saveProject(path));
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ctx->Yield(2);
+        IM_CHECK(s_app->loadProject(path));
+        waitForUi(ctx, [&]() { return state().config.has_value(); });
+        IM_CHECK(state().config.has_value());
+        if (state().config)
+            IM_CHECK_EQ(state().config->band_start_Hz, 1234567.891);
+        ctx->SetRef("Receiver Requirements");
+        ctx->ItemInputValue("Gain max (dB)", "25");
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        waitForUi(ctx, [&]() {
+            return state().config.has_value() && state().config->gain.has_value() &&
+                   state().config->gain->maximum_dB == 25.0;
+        });
+        IM_CHECK(state().config.has_value());
+        if (state().config) {
+            IM_CHECK_EQ(state().config->band_start_Hz, 1234567.891);
+            IM_CHECK(state().config->gain.has_value());
+            if (state().config->gain)
+                IM_CHECK_EQ(state().config->gain->maximum_dB, 25.0);
+        }
+        std::error_code ec;
+        fs::remove(path, ec);
+        fs::remove_all(path + ".parts", ec);
 
         ctx->SetRef("##MainMenuBar");
         ctx->MenuClick("View/Receiver Requirements");
@@ -7069,21 +7267,26 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
         IM_CHECK(panel && panel->Active && dockedInUtilityGroup(panel));
         ctx->SetRef("Receiver Requirements");
-        const auto tabTo = [&](const char *label) {
+        const auto tabTo = [&](auto label) {
             const ImGuiID id = ctx->ItemInfo(label).ID;
             for (int n = 0; n < 80 && GImGui->NavId != id; ++n)
                 ctx->KeyPress(ImGuiKey_Tab);
             IM_CHECK(GImGui->NavId == id);
         };
-        const auto input = [&](const char *label, const char *value) {
+        const auto input = [&](auto label, const char *value) {
             tabTo(label);
             IM_CHECK(GImGui->ActiveId == ctx->ItemInfo(label).ID);
             ctx->KeyCharsReplace(value);
             ctx->KeyPress(ImGuiKey_Enter);
         };
-        const auto activate = [&](const char *label) {
+        const auto activate = [&](auto label) {
             tabTo(label);
             ctx->KeyPress(ImGuiKey_Space);
+        };
+        const auto within_panel = [&](auto label) {
+            const ImRect rect = ctx->ItemInfo(label).RectFull;
+            return rect.Min.x >= panel->InnerClipRect.Min.x - 0.5f &&
+                   rect.Max.x <= panel->InnerClipRect.Max.x + 0.5f;
         };
         input("Mode name", "Keyboard mode");
         activate("Add mode");
@@ -7092,19 +7295,35 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(set.modes.size() == 1);
         if (set.modes.empty())
             return;
-        input("Band start (Hz)", "1000000");
-        input("Band stop (Hz)", "10000000");
+        ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
+        IM_CHECK(host != nullptr);
+        if (!host)
+            return;
+        const ImVec2 host_size = host->Size;
+        // Normal width is 440 px; the 24 px font case runs at 360 px, where labels wrap.
+        const float host_width = font_size == 24 ? 360.0f : 440.0f;
+        ImGui::SetWindowSize(host, ImVec2(host_width, 800), ImGuiCond_Always);
+        ctx->Yield(5);
+        IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
+        input("Band start (MHz)", "1");
+        input("Band stop (MHz)", "10");
+        IM_CHECK(within_panel("Band start (MHz)"));
+        IM_CHECK(within_panel("Band stop (MHz)"));
         activate("Enable gain");
         input("Gain min (dB)", "0");
         input("Gain max (dB)", "20");
         activate("Add out-of-band point");
-        input("**/Offset (Hz)", "-500000");
-        input("**/Min (dB)", "30");
+        const ImGuiID offset_id = oobRowFieldId(panel, "Offset (MHz)");
+        input(offset_id, "-0.25");
+        IM_CHECK(within_panel(offset_id));
+        input(oobRowFieldId(panel, "Min (dB)"), "30");
         activate("Apply requirements");
         ctx->Yield(3);
         IM_CHECK(set.modes[0].config.has_value());
         if (set.modes[0].config)
             IM_CHECK_EQ(set.modes[0].config->oob_suppression.size(), 1u);
+        if (set.modes[0].config && !set.modes[0].config->oob_suppression.empty())
+            IM_CHECK_EQ(set.modes[0].config->oob_suppression[0].offset_Hz, -250000.0);
         IM_CHECK(dockedInUtilityGroup(panel));
         IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
         ImGui::LogToBuffer();
@@ -7113,7 +7332,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const std::string rendered = GImGui->LogBuffer.c_str();
         ImGui::LogFinish();
         IM_CHECK(rendered.find("OOB needs gain") != std::string::npos);
-        input("Band stop (Hz)", "9000000");
+        IM_CHECK(rendered.find("@ 0.75 MHz") != std::string::npos);
+        input("Band stop (MHz)", "9");
         activate("Cancel");
         ctx->Yield(2);
         if (set.modes[0].config)
@@ -7137,8 +7357,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->KeyPress(ImGuiKey_Enter);
         ctx->Yield(2);
         IM_CHECK_EQ(set.selected, 0u);
-        ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
-        const ImVec2 old_size = host->Size;
+        ctx->Yield(5);
+        // The verdict table needs the normal 440 px width; the host is restored at the end.
         ImGui::SetWindowSize(host, ImVec2(440, 800), ImGuiCond_Always);
         ctx->Yield(5);
         tabTo("Next verdicts");
@@ -7192,7 +7412,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             IM_CHECK(seen_reverse[i]);
         }
         IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
-        ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        ImGui::SetWindowSize(host, host_size, ImGuiCond_Always);
         s_app->testRfBudget() = {};
         ctx->SetInputMode(ImGuiInputSource_Mouse);
         s_app->m_show_receiver_requirements = false;
@@ -7232,7 +7452,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         set = ReceiverRequirementsSet{};
         ctx->Yield(3);
         ctx->SetRef("Receiver Requirements");
-        IM_CHECK(!ctx->ItemExists("Band start (Hz)"));
+        IM_CHECK(!ctx->ItemExists("Band start (MHz)"));
         IM_CHECK(!ctx->ItemExists("Apply requirements"));
 
         // 1. An empty set accepts the first mode through the name field.
@@ -7246,8 +7466,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(s_app->projectRevision() > revision);
 
         revision = s_app->projectRevision();
-        ctx->ItemInputValue("Band start (Hz)", "5000000");
-        ctx->ItemInputValue("Band stop (Hz)", "10000000");
+        ctx->ItemInputValue("Band start (MHz)", "5");
+        ctx->ItemInputValue("Band stop (MHz)", "10");
         ctx->ItemCheck("Enable gain");
         ctx->ItemInputValue("Gain min (dB)", "0");
         ctx->ItemInputValue("Gain max (dB)", "20");
@@ -7277,7 +7497,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
 
         // 3. Unapplied edits disable the mode controls, so a combo click cannot
         // switch modes, while Cancel restores the applied config.
-        ctx->ItemInputValue("Band stop (Hz)", "9000000");
+        ctx->ItemInputValue("Band stop (MHz)", "9");
         ctx->Yield(3);
         IM_CHECK((ctx->ItemInfo("Mode").ItemFlags & ImGuiItemFlags_Disabled) != 0);
         IM_CHECK((ctx->ItemInfo("Add mode").ItemFlags & ImGuiItemFlags_Disabled) != 0);
@@ -7385,7 +7605,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
 
         // 1. An agent edit to the other mode leaves the selected mode's unapplied draft in place.
         ctx->SetRef("Receiver Requirements");
-        ctx->ItemInputValue("Band stop (Hz)", "3000000000");
+        ctx->ItemInputValue("Band stop (MHz)", "3000");
         ctx->Yield(2);
         set.modes[0].config->nf_max_dB = 4.0;
         ctx->Yield(3);
@@ -7397,7 +7617,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
 
         // 2. An agent edit to the selected mode discards its unapplied draft instead of applying
         // it.
-        ctx->ItemInputValue("Band stop (Hz)", "4000000000");
+        ctx->ItemInputValue("Band stop (MHz)", "4000");
         ctx->Yield(2);
         set.modes[1].config->band_stop_Hz = 2.5e9;
         ctx->Yield(3);
@@ -7434,12 +7654,12 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         s_app->testSetSingleModeRequirements(config);
         ctx->Yield(3);
         ctx->SetRef("Receiver Requirements");
-        ctx->ItemInputValue("Band start (Hz)", "2000000000");
+        ctx->ItemInputValue("Band start (MHz)", "2000");
         ctx->ScrollToItem("Apply requirements", ImGuiAxis_Y);
         ctx->Yield(2);
         ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
         IM_CHECK(panel != nullptr);
-        const auto before = ctx->ItemInfo("Band stop (Hz)");
+        const auto before = ctx->ItemInfo("Band stop (MHz)");
         IM_CHECK(before.RectFull.Max.y < panel->InnerRect.Min.y);
         const auto revision = s_app->projectRevision();
         ctx->ItemClick("Apply requirements");
@@ -7447,11 +7667,11 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(s_app->testReceiverRequirementsState().config == config);
         IM_CHECK_EQ(s_app->projectRevision(), revision);
         IM_CHECK(!s_app->testReceiverRequirementsError().empty());
-        const auto band = ctx->ItemInfo("Band stop (Hz)");
+        const auto band = ctx->ItemInfo("Band stop (MHz)");
         IM_CHECK(band.RectFull.Min.y >= panel->InnerRect.Min.y);
         IM_CHECK(band.RectFull.Max.y + ImGui::GetTextLineHeightWithSpacing() <=
                  panel->InnerRect.Max.y);
-        ctx->ItemInputValue("Band start (Hz)", "100000000");
+        ctx->ItemInputValue("Band start (MHz)", "100");
         ctx->Yield(2);
         IM_CHECK(s_app->testReceiverRequirementsError().empty());
         ctx->ScrollToItem("Apply requirements", ImGuiAxis_Y);
@@ -7548,8 +7768,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                                   "Add mode",
                                   "Rename mode",
                                   "Remove mode",
-                                  "Band start (Hz)",
-                                  "Band stop (Hz)",
+                                  "Band start (MHz)",
+                                  "Band stop (MHz)",
                                   "Enable gain",
                                   "Gain min (dB)",
                                   "Gain max (dB)",
@@ -7561,13 +7781,13 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                                   "Input level (dBm)",
                                   "Enable IIP3",
                                   "IIP3 min (dBm)",
-                                  "IIP3 tone spacing (Hz)",
+                                  "IIP3 tone spacing (MHz)",
                                   "IIP3 input start (dBm)",
                                   "IIP3 input stop (dBm)",
                                   "IIP3 input step (dB)",
                                   "Enable SNR",
                                   "SNR minimum (dB)",
-                                  "SNR bandwidth (Hz)",
+                                  "SNR bandwidth (MHz)",
                                   "Add out-of-band point",
                                   "Apply requirements",
                                   "Cancel"};
@@ -7634,9 +7854,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const ImRect panel_rect = panel->Rect();
 
         ctx->SetRef("Receiver Requirements");
-        // The measured verdict sits beside the form, above the fold: the
-        // table header cell and a form control share the same rows of the
-        // window, and the apply bar is on screen without scrolling.
+        // The measured verdict sits beside the form: the table header cell and a form control
+        // share the same rows of the window. Apply is reached by scrolling.
         ImGuiTestItemInfo metric = ctx->ItemInfo("**/Metric");
         ImGuiTestItemInfo enable_gain = ctx->ItemInfo("**/Enable gain");
         ImGuiTestItemInfo apply = ctx->ItemInfo("Apply requirements");
@@ -7645,12 +7864,15 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(apply.ID != 0);
         IM_CHECK(metric.RectFull.Min.y < enable_gain.RectFull.Max.y + 40.0f);
         IM_CHECK(metric.RectFull.Min.y < panel_rect.Max.y);
-        IM_CHECK(apply.RectFull.Max.y < panel_rect.Max.y);
+        ctx->ScrollToItem("Apply requirements", ImGuiAxis_Y);
+        ctx->Yield(2);
+        apply = ctx->ItemInfo("Apply requirements");
+        IM_CHECK(apply.RectFull.Max.y <= panel->InnerClipRect.Max.y + 2.0f);
 
         // The applied result stays visible while a draft is pending: it shows the applied
         // limits, and the note above it says so (table items are scoped by the layout table,
         // hence the deep search).
-        ctx->ItemInputValue("**/Band stop (Hz)", "9000000");
+        ctx->ItemInputValue("**/Band stop (MHz)", "9");
         ctx->Yield(2);
         IM_CHECK(ctx->ItemInfo("**/Metric").ID != 0);
         ctx->ItemClick("Cancel");
@@ -7659,7 +7881,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     };
 
     t = IM_REGISTER_TEST(e, "rf_simulator",
-                         "receiver_requirements_default_dock_shows_verdict_without_scrolling");
+                         "receiver_requirements_default_dock_controls_and_verdict_reachable");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         ctx->Yield(2);
         ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
@@ -7700,28 +7922,69 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->ScrollToTop("//Receiver Requirements");
         ctx->Yield(2);
         ctx->SetRef("Receiver Requirements");
-        // All controls, guidance and verdicts fit without scrolling or horizontal overflow.
-        IM_CHECK_EQ(panel->Scroll.y, 0.0f);
+        // Controls, guidance and verdicts stay reachable by scrolling; the form may be taller
+        // than the dock. Horizontal overflow is still forbidden.
         IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
-        IM_CHECK(panel->ContentSize.y <= panel->InnerRect.GetHeight() + 2.0f);
+        ctx->ScrollToItem("**/Metric", ImGuiAxis_Y);
+        ctx->Yield(2);
         ImGuiTestItemInfo metric = ctx->ItemInfo("**/Metric");
         IM_CHECK(metric.ID != 0);
-        IM_CHECK(metric.RectFull.Min.y < panel->Rect().Max.y);
+        IM_CHECK(metric.RectFull.Min.y >= panel->InnerClipRect.Min.y - 2.0f);
+        IM_CHECK(metric.RectFull.Max.y <= panel->InnerClipRect.Max.y + 2.0f);
+        ctx->ScrollToItem("Apply requirements", ImGuiAxis_Y);
+        ctx->Yield(2);
+        const ImGuiTestItemInfo apply_button = ctx->ItemInfo("Apply requirements");
+        IM_CHECK(apply_button.ID != 0);
+        IM_CHECK(apply_button.RectFull.Max.y <= panel->InnerClipRect.Max.y + 2.0f);
+
+        // Numeric frames sharing a column also share a right edge; their labels begin after
+        // that edge and the same ImGui item spacing.
+        const char *numeric_labels[] = {
+            "Band start (MHz)",        "Band stop (MHz)",        "Gain min (dB)",
+            "Gain max (dB)",           "Noise figure max (dB)",  "Output power min (dBm)",
+            "Output power max (dBm)",  "Input level (dBm)",      "IIP3 min (dBm)",
+            "IIP3 tone spacing (MHz)", "IIP3 input start (dBm)", "IIP3 input stop (dBm)",
+            "IIP3 input step (dB)",    "SNR minimum (dB)",       "SNR bandwidth (MHz)"};
+        int aligned_pairs = 0;
+        for (std::size_t i = 0; i < std::size(numeric_labels); ++i) {
+            const ImGuiTestItemInfo a = ctx->ItemInfo(numeric_labels[i]);
+            if (a.ID == 0)
+                continue;
+            for (std::size_t j = i + 1; j < std::size(numeric_labels); ++j) {
+                const ImGuiTestItemInfo b = ctx->ItemInfo(numeric_labels[j]);
+                if (b.ID == 0 || std::fabs(a.RectFull.Min.x - b.RectFull.Min.x) > 1.0f)
+                    continue;
+                ++aligned_pairs;
+                IM_CHECK(std::fabs(a.RectFull.Max.x - b.RectFull.Max.x) < 1.0f);
+            }
+        }
+        IM_CHECK(aligned_pairs >= 1);
+
+        // The top of the form, then the lower controls after scrolling them into view. Each
+        // capture holds only drawn text, so the order checks are split across the two.
+        ctx->ScrollToTop("//Receiver Requirements");
+        ctx->Yield(2);
         ImGui::LogToBuffer();
         GImGui->LogWindow = nullptr;
         ctx->Yield(1);
-        const std::string rendered = GImGui->LogBuffer.c_str();
+        std::string rendered = GImGui->LogBuffer.c_str();
         ImGui::LogFinish();
         const auto mode = rendered.find("Add mode copies");
-        const auto band = rendered.find("Band start (Hz)");
+        const auto band = rendered.find("Band start (MHz)");
         const auto input = rendered.find("Input level (dBm)");
         const auto output_hint = rendered.find("Power/SNR need input; Apply flags missing.");
+        IM_CHECK(mode < band && band < input && input < output_hint);
+        ctx->ScrollToItem("Enable IIP3", ImGuiAxis_Y);
+        ctx->Yield(2);
+        ImGui::LogToBuffer();
+        GImGui->LogWindow = nullptr;
+        ctx->Yield(1);
+        rendered = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
         const auto iip3 = rendered.find("Enable IIP3");
         const auto snr = rendered.find("Enable SNR");
-        const auto snr_hint = rendered.find("Predicted SNR needs Input level");
         const auto oob = rendered.find("Out-of-band suppression");
-        IM_CHECK(mode < band && band < input && input < output_hint && output_hint < iip3);
-        IM_CHECK(iip3 < snr && snr < snr_hint && snr_hint < oob && oob != std::string::npos);
+        IM_CHECK(iip3 < snr && snr < oob && oob != std::string::npos);
 
         ctx->SetRef("##MainMenuBar");
         ctx->MenuClick("View/Receiver Requirements");
@@ -7869,6 +8132,393 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         s_app->testRfBudget() = {};
         s_app->m_show_receiver_requirements = false;
         ctx->Yield(2);
+    };
+
+    // Entry precision and the sweep boundary: "1.000007" MHz must store exactly 1000007 Hz, a
+    // signed "+" band start and an exponent offset must parse, and a band that ends exactly at the
+    // sweep stop is covered (coverage is inclusive).
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_mhz_entry_exact_boundary");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ImVec2 old_size{};
+        ImGuiWindow *panel = dockReceiverRequirementsAtWidth(ctx, 760.0f, old_size);
+        IM_CHECK(panel != nullptr && panel->Active);
+        if (!panel) {
+            s_app->m_show_receiver_requirements = false;
+            return;
+        }
+        ctx->SetRef("Receiver Requirements");
+        if (!ctx->ItemIsChecked("Enable gain"))
+            ctx->ItemCheck("Enable gain");
+        ctx->ItemInputValue("Band start (MHz)", "0.9");
+        ctx->ItemInputValue("Band stop (MHz)", "1.000007");
+        ctx->ItemInputValue("Gain min (dB)", "-3");
+        ctx->ItemInputValue("Gain max (dB)", "3");
+        ctx->ItemClick("Add out-of-band point");
+        ctx->ItemInputValue("**/Offset (MHz)", "-2.5e-1");
+        ctx->ItemInputValue("**/Min (dB)", "30");
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        waitForUi(ctx, [] { return s_app->testReceiverRequirementsState().config.has_value(); });
+        const auto state = s_app->testReceiverRequirementsState();
+        IM_CHECK(state.config.has_value());
+        if (state.config) {
+            IM_CHECK_EQ(state.config->band_start_Hz, 900000.0);
+            IM_CHECK_EQ(state.config->band_stop_Hz, 1000007.0);
+            IM_CHECK_EQ(state.config->oob_suppression.size(), 1u);
+            if (!state.config->oob_suppression.empty())
+                IM_CHECK_EQ(state.config->oob_suppression[0].offset_Hz, -250000.0);
+            const auto evaluation = evaluateReceiverRequirements(
+                state, 900000.0, 1000007.0, {900000.0, 1000007.0}, {0.0, 0.0}, {}, {}, {});
+            IM_CHECK(evaluation.gain.status == ReceiverRequirementStatus::Pass);
+            IM_CHECK(evaluation.overall == ReceiverRequirementStatus::Pass);
+        }
+        if (ImGuiWindow *host = ImGui::FindWindowByName("Utility Space"))
+            ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->m_show_receiver_requirements = false;
+        ctx->Yield(2);
+    };
+
+    // Layout at a narrow dock with the 24 px font: the Offset field's own frame must hold the
+    // typed value (frame and clipped rect at least the text width plus frame padding), not merely
+    // sit inside the panel's bounding rectangle.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_oob_offset_frame_24px");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        const float builtin_size = s_app->m_ui_font.builtinSize();
+        s_app->m_ui_font.setSize(24, false);
+        ctx->Yield(5);
+        ReceiverRequirementsConfig seeded;
+        seeded.band_start_Hz = 1234567.891;
+        seeded.band_stop_Hz = 10.0e6;
+        seeded.gain = ReceiverGainLimits{-3.0, 3.0};
+        seeded.oob_suppression.push_back(ReceiverOOBSuppressionPoint{
+            ReceiverOOBSuppressionAnchor::BandStart, -123456.789, 30.0});
+        s_app->testSetSingleModeRequirements(seeded);
+        ImVec2 old_size{};
+        ImGuiWindow *panel = dockReceiverRequirementsAtWidth(ctx, 344.0f, old_size);
+        IM_CHECK(panel != nullptr && panel->Active);
+        if (panel) {
+            ctx->SetRef("Receiver Requirements");
+            // The loaded offset shows the shortest MHz text that round-trips to its Hz value.
+            const float frame_text = ImGui::CalcTextSize("-0.123456789").x;
+            const ImGuiID offset_id = oobRowFieldId(panel, "Offset (MHz)");
+            for (const float width : {344.0f, 284.0f}) {
+                ImGui::SetWindowSize(ImGui::FindWindowByName("Utility Space"),
+                                     ImVec2(width, 800.0f), ImGuiCond_Always);
+                ctx->Yield(5);
+                settlePanelScrollToBottom(ctx);
+                ctx->SetRef("Receiver Requirements");
+                ctx->ScrollToItem(offset_id, ImGuiAxis_Y);
+                ctx->Yield(3);
+                // Focus the field so its live buffer is readable, then cancel without edits.
+                ctx->ItemClick(offset_id);
+                ctx->Yield(2);
+                IM_CHECK(GImGui->ActiveId == offset_id);
+                const std::string shown = GImGui->InputTextState.TextA.Data;
+                IM_CHECK(shown.find("-0.123456789") != std::string::npos);
+                ctx->KeyPress(ImGuiKey_Escape);
+                ctx->Yield(2);
+                const float text_width = frame_text + 2.0f * ImGui::GetStyle().FramePadding.x;
+                const ImGuiTestItemInfo offset = ctx->ItemInfo(offset_id);
+                IM_CHECK(offset.RectFull.GetWidth() >= text_width);
+                IM_CHECK(offset.RectClipped.GetWidth() >= text_width);
+                IM_CHECK(offset.RectFull.Max.x <= panel->InnerRect.Max.x + 1.0f);
+            }
+            // The reviewed 384 px Requirements dock: this loaded value previously lost its last
+            // digit even though the input rectangle itself stayed inside the panel.
+            seeded.band_start_Hz = 2400.0e6;
+            seeded.band_stop_Hz = 2500.0e6;
+            seeded.oob_suppression[0].offset_Hz = -123456789.125;
+            s_app->testSetSingleModeRequirements(seeded);
+            for (const float panel_width : {384.0f, 284.0f}) {
+                ImGui::SetWindowSize(ImGui::FindWindowByName("Utility Space"),
+                                     ImVec2(panel_width + 16.0f, 800.0f), ImGuiCond_Always);
+                ctx->Yield(5);
+                IM_CHECK(std::fabs(panel->Size.x - panel_width) < 1.0f);
+                ctx->ScrollToItem(offset_id, ImGuiAxis_Y);
+                ctx->Yield(3);
+                ctx->ItemClick(offset_id);
+                ctx->Yield(2);
+                IM_CHECK(GImGui->ActiveId == offset_id);
+                IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == "-123.456789125");
+                IM_CHECK(GImGui->InputTextState.Scroll.x <= 0.5f);
+                ctx->KeyPress(ImGuiKey_Escape);
+                ctx->Yield(2);
+                const float required = ImGui::CalcTextSize("-123.456789125").x +
+                                       2.0f * ImGui::GetStyle().FramePadding.x;
+                const ImGuiTestItemInfo reviewed_offset = ctx->ItemInfo(offset_id);
+                IM_CHECK(reviewed_offset.RectFull.GetWidth() >= required);
+                IM_CHECK(reviewed_offset.RectClipped.GetWidth() >= required);
+                IM_CHECK(reviewed_offset.RectFull.Max.x <= panel->InnerRect.Max.x + 1.0f);
+            }
+            const auto state = s_app->testReceiverRequirementsState();
+            IM_CHECK(state.config.has_value());
+            if (state.config)
+                IM_CHECK_EQ(state.config->oob_suppression.size(), 1u);
+            if (state.config && !state.config->oob_suppression.empty())
+                IM_CHECK_EQ(state.config->oob_suppression[0].offset_Hz, -123456789.125);
+        }
+        if (ImGuiWindow *host = ImGui::FindWindowByName("Utility Space"))
+            ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->m_show_receiver_requirements = false;
+        ctx->Yield(5);
+    };
+
+    // A sub-hertz negative offset at 24 px is shown in scientific MHz notation. At the 284 px dock
+    // the text is wider than one line, so the editable field wraps it (InputTextMultiline with word
+    // wrap); at 384 px it may stay on one line. The wrapped text must fit inside the field's frame
+    // at both widths. Keyboard edit and cancel leave the stored Hz exact, and so do save/reopen.
+    t = IM_REGISTER_TEST(e, "rf_simulator",
+                         "receiver_requirements_oob_offset_scientific_full_value_24px");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        const float builtin_size = s_app->m_ui_font.builtinSize();
+        s_app->m_ui_font.setSize(24, false);
+        ctx->Yield(5);
+        const std::string full = "-1.2345678901234566e-07";
+        const double offset_Hz = -0.12345678901234566;
+        ReceiverRequirementsConfig seeded;
+        seeded.band_start_Hz = 1.0e6;
+        seeded.band_stop_Hz = 10.0e6;
+        seeded.gain = ReceiverGainLimits{-3.0, 3.0};
+        seeded.oob_suppression.push_back(
+            ReceiverOOBSuppressionPoint{ReceiverOOBSuppressionAnchor::BandStart, offset_Hz, 30.0});
+        s_app->testSetSingleModeRequirements(seeded);
+        ImVec2 old_size{};
+        // The host carries 16 px of chrome beyond the panel: a 300 px host gives a 284 px panel.
+        ImGuiWindow *panel = dockReceiverRequirementsAtWidth(ctx, 300.0f, old_size);
+        IM_CHECK(panel != nullptr && panel->Active);
+        if (!panel) {
+            s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
+            s_app->m_show_receiver_requirements = false;
+            return;
+        }
+        IM_CHECK(std::fabs(panel->Size.x - 284.0f) < 1.0f);
+        const ImGuiID offset_id = oobRowFieldId(panel, "Offset (MHz)");
+        ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
+        const ImGuiStyle &style = ImGui::GetStyle();
+
+        // The stored Hz is the seeded value exactly, and a model change would show as a mismatch.
+        const auto hzUnchanged = [&]() {
+            const auto state = s_app->testReceiverRequirementsState();
+            return state.config.has_value() && state.config->oob_suppression.size() == 1 &&
+                   state.config->oob_suppression[0].offset_Hz == offset_Hz;
+        };
+
+        // Focuses the field, checks its live buffer and the rendered wrapped text at this panel
+        // width, then cancels with Escape. The wrapped text must sit inside the field's frame,
+        // which is the rectangle the rendered lines are clipped to.
+        const auto checkWrappedRender = [&](float panel_width) {
+            ImGui::SetWindowSize(host, ImVec2(panel_width + 16.0f, 800.0f), ImGuiCond_Always);
+            ctx->Yield(5);
+            settlePanelScrollToBottom(ctx);
+            ctx->SetRef("Receiver Requirements");
+            ctx->ScrollToItem(offset_id, ImGuiAxis_Y);
+            ctx->Yield(3);
+            ctx->ItemClick(offset_id);
+            ctx->Yield(2);
+            IM_CHECK(GImGui->ActiveId == offset_id);
+            IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == full);
+            if (panel_width == 284.0f) {
+                IM_CHECK((GImGui->InputTextState.Flags & ImGuiInputTextFlags_WordWrap) != 0);
+                IM_CHECK(GImGui->InputTextState.LineCount >= 2);
+                IM_CHECK(GImGui->InputTextState.Scroll.x <= 0.5f);
+            }
+            ctx->KeyPress(ImGuiKey_Escape);
+            ctx->Yield(2);
+            const ImGuiTestItemInfo info = ctx->ItemInfo(offset_id);
+            IM_CHECK(info.RectFull.Max.x <= panel->InnerRect.Max.x + 1.0f);
+            // Wrapped height at the field's text width must fit the frame, not only the panel.
+            const float wrap_w = info.RectFull.GetWidth() - 2.0f * style.FramePadding.x;
+            const float text_h = ImGui::CalcTextSize(full.c_str(), nullptr, false, wrap_w).y;
+            IM_CHECK(info.RectFull.GetHeight() >= text_h + 2.0f * style.FramePadding.y);
+            IM_CHECK(info.RectClipped.GetHeight() >= text_h + 2.0f * style.FramePadding.y);
+            IM_CHECK(hzUnchanged());
+        };
+
+        // Keyboard editing on the focused field, then Escape: the model keeps the exact Hz.
+        const auto checkKeyboardEditCancel = [&]() {
+            ctx->SetRef("Receiver Requirements");
+            ctx->ItemClick(offset_id);
+            ctx->Yield(2);
+            IM_CHECK(GImGui->ActiveId == offset_id);
+            // A click can leave the caret mid-value; Ctrl+End moves it past the whole text.
+            ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_End);
+            ctx->Yield(2);
+            ctx->KeyPress(ImGuiKey_Backspace);
+            ctx->Yield(2);
+            IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == "-1.2345678901234566e-0");
+            ctx->KeyChars("9");
+            ctx->Yield(2);
+            IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == "-1.2345678901234566e-09");
+            ctx->KeyPress(ImGuiKey_Escape);
+            ctx->Yield(2);
+            IM_CHECK(hzUnchanged());
+        };
+
+        checkWrappedRender(284.0f);
+        checkKeyboardEditCancel();
+        // Resizing across the single-line/multiline breakpoint must not lose keyboard focus.
+        ctx->ItemClick(offset_id);
+        ctx->Yield(2);
+        IM_CHECK(GImGui->ActiveId == offset_id);
+        ImGui::SetWindowSize(host, ImVec2(400.0f, 800.0f), ImGuiCond_Always);
+        ctx->Yield(5);
+        IM_CHECK(GImGui->ActiveId == offset_id);
+        IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == full);
+        ImGui::SetWindowSize(host, ImVec2(300.0f, 800.0f), ImGuiCond_Always);
+        ctx->Yield(5);
+        IM_CHECK(GImGui->ActiveId == offset_id);
+        IM_CHECK(std::string(GImGui->InputTextState.TextA.Data) == full);
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->Yield(2);
+        checkWrappedRender(384.0f);
+
+        // Save, drop the in-memory set, reopen: the exact Hz returns and the wrapped render holds.
+        namespace fs = std::filesystem;
+        const auto path =
+            (fs::temp_directory_path() / "rf_sim_trs150_offset_scientific.rfsim").string();
+        IM_CHECK(s_app->saveProject(path));
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ctx->Yield(2);
+        IM_CHECK(s_app->loadProject(path));
+        waitForUi(ctx, [] { return s_app->testReceiverRequirementsState().config.has_value(); });
+        IM_CHECK(hzUnchanged());
+        checkWrappedRender(284.0f);
+        // Editing the wrapped field and applying it writes the new exact Hz value, which also
+        // survives a save/reopen; bare Enter in the multiline editor must not insert a newline.
+        constexpr double edited_offset_Hz = -0.0012345678901234566;
+        ctx->ItemInputValue(offset_id, "-1.2345678901234566e-09");
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        waitForUi(ctx, [&] {
+            const auto state = s_app->testReceiverRequirementsState();
+            return state.config && !state.config->oob_suppression.empty() &&
+                   state.config->oob_suppression[0].offset_Hz == edited_offset_Hz;
+        });
+        auto edited = s_app->testReceiverRequirementsState();
+        IM_CHECK(edited.config && !edited.config->oob_suppression.empty());
+        if (edited.config && !edited.config->oob_suppression.empty())
+            IM_CHECK_EQ(edited.config->oob_suppression[0].offset_Hz, edited_offset_Hz);
+        IM_CHECK(s_app->saveProject(path));
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ctx->Yield(2);
+        IM_CHECK(s_app->loadProject(path));
+        edited = s_app->testReceiverRequirementsState();
+        IM_CHECK(edited.config && !edited.config->oob_suppression.empty());
+        if (edited.config && !edited.config->oob_suppression.empty())
+            IM_CHECK_EQ(edited.config->oob_suppression[0].offset_Hz, edited_offset_Hz);
+        std::error_code ec;
+        fs::remove(path, ec);
+        fs::remove_all(path + ".parts", ec);
+
+        if (host)
+            ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->m_show_receiver_requirements = false;
+        ctx->Yield(5);
+    };
+
+    // Offset, Min and Remove point keep their positions when the typed offset changes at fixed
+    // 584 px and 744 px: a preview text change must not shift the fixed-width neighbours.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_oob_offset_edit_stable_cells");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        const float builtin_size = s_app->m_ui_font.builtinSize();
+        s_app->m_ui_font.setSize(24, false);
+        ctx->Yield(5);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ImVec2 old_size{};
+        ImGuiWindow *panel = dockReceiverRequirementsAtWidth(ctx, 584.0f, old_size);
+        IM_CHECK(panel != nullptr && panel->Active);
+        if (panel) {
+            addOobRowForLayout(ctx, "-0.123456789");
+            ctx->SetRef("Receiver Requirements");
+            const ImGuiID offset_id = oobRowFieldId(panel, "Offset (MHz)");
+            const ImGuiID min_id = oobRowFieldId(panel, "Min (dB)");
+            ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
+            for (const float width : {584.0f, 744.0f}) {
+                ImGui::SetWindowSize(host, ImVec2(width, 800.0f), ImGuiCond_Always);
+                ctx->Yield(5);
+                ctx->ItemInputValue(offset_id, "-0.123456789");
+                ctx->Yield(3);
+                settlePanelScrollToBottom(ctx);
+                ctx->Yield(3);
+                const auto cellOrigin = [panel](const ImGuiTestItemInfo &info) {
+                    return ImVec2(info.RectFull.Min.x - (panel->Pos.x - panel->Scroll.x),
+                                  info.RectFull.Min.y - (panel->Pos.y - panel->Scroll.y));
+                };
+                const ImVec2 before_offset = cellOrigin(ctx->ItemInfo(offset_id));
+                const ImVec2 before_min = cellOrigin(ctx->ItemInfo(min_id));
+                const ImVec2 before_remove = cellOrigin(ctx->ItemInfo("**/Remove point"));
+                ctx->ItemInputValue(offset_id, "-0.234567891");
+                ctx->Yield(3);
+                settlePanelScrollToBottom(ctx);
+                ctx->Yield(3);
+                const ImVec2 after_offset = cellOrigin(ctx->ItemInfo(offset_id));
+                const ImVec2 after_min = cellOrigin(ctx->ItemInfo(min_id));
+                const ImVec2 after_remove = cellOrigin(ctx->ItemInfo("**/Remove point"));
+                IM_CHECK(std::fabs(after_offset.x - before_offset.x) < 0.5f);
+                IM_CHECK(std::fabs(after_offset.y - before_offset.y) < 0.5f);
+                IM_CHECK(std::fabs(after_min.x - before_min.x) < 0.5f);
+                IM_CHECK(std::fabs(after_min.y - before_min.y) < 0.5f);
+                IM_CHECK(std::fabs(after_remove.x - before_remove.x) < 0.5f);
+                IM_CHECK(std::fabs(after_remove.y - before_remove.y) < 0.5f);
+                ImGui::LogToBuffer();
+                GImGui->LogWindow = nullptr;
+                ctx->Yield(1);
+                const std::string rendered = GImGui->LogBuffer.c_str();
+                ImGui::LogFinish();
+                IM_CHECK(rendered.find("@ 1 MHz") != std::string::npos);
+            }
+        }
+        if (ImGuiWindow *host = ImGui::FindWindowByName("Utility Space"))
+            ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->m_show_receiver_requirements = false;
+        ctx->Yield(5);
+    };
+
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_oob_preview_wrap_keeps_rows");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        const float builtin_size = s_app->m_ui_font.builtinSize();
+        s_app->m_ui_font.setSize(24, false);
+        ctx->Yield(5);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ImVec2 old_size{};
+        ImGuiWindow *panel = dockReceiverRequirementsAtWidth(ctx, 284.0f, old_size);
+        IM_CHECK(panel != nullptr && panel->Active);
+        if (panel) {
+            addOobRowForLayout(ctx, "-0.234567891"); // preview @ 1 MHz
+            ctx->ItemClick("Add out-of-band point");
+            const ImGuiID first = oobRowFieldId(panel, "Offset (MHz)");
+            const ImGuiID second = oobRowFieldId(panel, "Offset (MHz)", 1);
+            ctx->ItemInputValue(second, "-0.5");
+            ctx->Yield(3);
+            settlePanelScrollToBottom(ctx);
+            ctx->Yield(3);
+            const float width = panel->WorkRect.GetWidth();
+            IM_CHECK(ImGui::CalcTextSize("@ 1 MHz", nullptr, false, width).y <=
+                     ImGui::GetTextLineHeight());
+            IM_CHECK(ImGui::CalcTextSize("@ 1.2345678908765432 MHz", nullptr, false, width).y >
+                     ImGui::GetTextLineHeight());
+            const auto before = ctx->ItemInfo(second).RectFull.Min.y + panel->Scroll.y;
+            ctx->ItemInputValue(first, "-0.000000000123456789");
+            ctx->Yield(3);
+            settlePanelScrollToBottom(ctx);
+            ctx->Yield(3);
+            const auto after = ctx->ItemInfo(second).RectFull.Min.y + panel->Scroll.y;
+            IM_CHECK(std::fabs(after - before) < 0.5f);
+        }
+        if (ImGuiWindow *host = ImGui::FindWindowByName("Utility Space"))
+            ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->m_show_receiver_requirements = false;
+        ctx->Yield(5);
     };
 
     // Agent panel control callbacks are replaced here, so the tests exercise

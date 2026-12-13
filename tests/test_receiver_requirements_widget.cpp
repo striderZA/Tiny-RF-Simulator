@@ -17,6 +17,8 @@
 #include "rf_view_ui.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <vector>
@@ -92,8 +94,19 @@ TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
     ImGui::LogFinish();
     ImGui::End();
     ImGui::Render();
-    CHECK(rendered.find("999999999.8") != std::string::npos);
-    CHECK(rendered.find("999999999.7") != std::string::npos);
+    // Parse every "@ <value> MHz" preview and compare within 1e-9 MHz (1e-3 Hz), so the
+    // check does not depend on the binary tail of the printed digits.
+    const auto previewNear = [&rendered](double expected_MHz) {
+        for (std::size_t pos = rendered.find("@ "); pos != std::string::npos;
+             pos = rendered.find("@ ", pos + 2)) {
+            const double value = std::strtod(rendered.c_str() + pos + 2, nullptr);
+            if (std::fabs(value - expected_MHz) < 1e-9)
+                return true;
+        }
+        return false;
+    };
+    CHECK(previewNear(999.9999999));
+    CHECK(previewNear(999.9999998));
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,

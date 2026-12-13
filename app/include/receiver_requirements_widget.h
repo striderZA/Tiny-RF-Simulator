@@ -63,21 +63,33 @@ class ReceiverRequirementsWidget {
     const std::string &modePreview() const { return m_mode_preview; }
 
   private:
+    // A frequency field is typed in MHz. `shown` is the text last written from the exact Hz value
+    // `hz`; while the typed text still equals `shown`, the draft keeps `hz`, so an untouched field
+    // never loses precision.
+    struct HzText {
+        std::array<char, 128> shown{};
+        std::string hz;
+    };
     struct OobRow {
         std::array<char, 128> offset{};
+        HzText offset_hz;
         std::array<char, 128> min{};
         int anchor = 0;
     };
 
     void resetDraft(const ReceiverRequirementsSet &set);
+    // Frequency fields are typed in MHz. setFrequency() writes an exact Hz value into the typed
+    // text and its HzText; draftFrequency() returns the draft Hz text for the typed text.
+    static void setFrequency(std::array<char, 128> &typed, HzText &text, double hz);
+    static std::string draftFrequency(const std::array<char, 128> &typed, const HzText &text);
     void fillModeName(const ReceiverRequirementsSet &set);
     ReceiverRequirementsDraft makeDraft() const;
     // The Mode combo and the Add/Rename/Remove buttons stay in one BeginDisabled
     // scope while a draft is pending; the helpers keep that grouping in one place.
     void drawModeBar(ReceiverRequirementsSet &set, bool has_modes, std::size_t selected_index,
                      bool unapplied, const RfBudget *records);
-    // The band and every optional limit, one flowing row per metric with the
-    // enable checkbox as the row leader.
+    // The band and every optional limit as an aligned form: one row per metric, the enable
+    // checkbox in a leader column, and columns measured from the font.
     void drawLimitsForm();
     void drawOobPoints();
     void drawApplyBar(ReceiverRequirementsSet &set);
@@ -89,6 +101,10 @@ class ReceiverRequirementsWidget {
     std::array<std::array<char, 128>, 15> m_buffers{};
     std::array<char, 128> m_mode_name{};
     std::vector<OobRow> m_oob_rows;
+    HzText m_band_start_hz;
+    HzText m_band_stop_hz;
+    HzText m_tone_spacing_hz;
+    HzText m_snr_bandwidth_hz;
     float m_measured_result_height = 0.0f;
     float m_measured_word_overhang_px = 0.0f;
     std::vector<std::string> m_mode_labels;

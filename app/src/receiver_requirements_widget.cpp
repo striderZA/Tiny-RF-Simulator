@@ -9,21 +9,24 @@
 #include "ui_theme.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
+#include <optional>
 #include <string>
 
 namespace {
 using rf_view_ui::limitRange;
 
 constexpr const char *kLabels[] = {
-    "Band start (Hz)",        "Band stop (Hz)",        "Gain min (dB)",
+    "Band start (MHz)",       "Band stop (MHz)",       "Gain min (dB)",
     "Gain max (dB)",          "Noise figure max (dB)", "Output power min (dBm)",
-    "Output power max (dBm)", "IIP3 min (dBm)",        "IIP3 tone spacing (Hz)",
+    "Output power max (dBm)", "IIP3 min (dBm)",        "IIP3 tone spacing (MHz)",
     "IIP3 input start (dBm)", "IIP3 input stop (dBm)", "IIP3 input step (dB)",
-    "Input level (dBm)",      "SNR minimum (dB)",      "SNR bandwidth (Hz)"};
+    "Input level (dBm)",      "SNR minimum (dB)",      "SNR bandwidth (MHz)"};
 
 constexpr const char *kRemoveModeTitle = "Remove mode?";
 constexpr float kFieldWidth = 110.0f;
@@ -35,6 +38,8 @@ constexpr float kMinFlowFrameWidth = 60.0f;
 // Samples a numeric field must fit at its floor width. A wider font widens the field past its floor
 // instead of clipping the value; the default font keeps the floors.
 constexpr const char *kNumericSample = "-00000000.000";
+// Signed 17-digit MHz values can include a decimal point and a three-digit exponent.
+constexpr const char *kFrequencySample = "-0.0000000000000000e-000";
 constexpr const char *kShortNumericSample = "-000.00";
 // Above this content width the view splits into a form pane and a results pane,
 // the same side-by-side-over-a-threshold arrangement the RF Budget view uses for
@@ -70,109 +75,96 @@ void setNumber(std::array<char, 128> &buffer, double value) {
                   value);
 }
 
-// One responsive row of controls: each control joins the current line while it
-// fits with its label, otherwise the row wraps to the next line. The window
-// shows no horizontal scrollbar, so a row wider than the dock would clip
-// silently; flowing keeps every control reachable at any dock width.
-class FlowRow {
-  public:
-    // A label+frame control (text input, combo); returns the control's state.
-    bool field(const char *label, std::array<char, 128> &buffer, float frame_width) {
-        const float use = place(frame_width, label);
-        ImGui::SetNextItemWidth(use);
-        const bool edited = ImGui::InputText(label, buffer.data(), buffer.size());
-        m_line_used_x = ImGui::GetItemRectMax().x;
-        return edited;
+// The shortest decimal text that reads back as `value` exactly, from 15 to 17 significant digits.
+std::string shortestDecimal(double value) {
+    char text[64];
+    for (int digits = 15; digits <= 17; ++digits) {
+        std::snprintf(text, sizeof(text), "%.*g", digits, value);
+        if (std::strtod(text, nullptr) == value)
+            break;
     }
+    return text;
+}
 
-    bool combo(const char *label, int *item, const char *const items[], int count,
-               float frame_width) {
-        const float use = place(frame_width, label);
-        ImGui::SetNextItemWidth(use);
-        const bool opened = ImGui::Combo(label, item, items, count);
-        m_line_used_x = ImGui::GetItemRectMax().x;
-        return opened;
+// The Hz text of a plain decimal MHz text, found by moving its decimal point six places in the text
+// itself: the exponent gains 6 and the digits are kept, so no binary product is formed. Accepts
+// leading white space (as strtod does), an optional sign, digits with an optional point, and an
+// optional exponent. Anything else (trailing text, hex floats, "inf") returns nullopt, and the
+// caller converts the parsed value instead.
+std::optional<std::string> mhzTextToHzText(const std::string &text) {
+    const std::size_t n = text.size();
+    std::size_t i = 0;
+    while (i < n && std::isspace(static_cast<unsigned char>(text[i])))
+        ++i;
+    std::string out;
+    if (i < n && (text[i] == '+' || text[i] == '-'))
+        out += text[i++];
+    std::size_t digits = 0;
+    while (i < n && std::isdigit(static_cast<unsigned char>(text[i]))) {
+        out += text[i++];
+        ++digits;
     }
-
-    // A checkbox that leads its row and names its metric.
-    bool checkbox(const char *label, bool *value) {
-        place(ImGui::GetFrameHeight(), label);
-        const bool toggled = ImGui::Checkbox(label, value);
-        m_line_used_x = ImGui::GetItemRectMax().x;
-        return toggled;
+    if (i < n && text[i] == '.') {
+        out += text[i++];
+        while (i < n && std::isdigit(static_cast<unsigned char>(text[i]))) {
+            out += text[i++];
+            ++digits;
+        }
     }
-
-    // A disabled note that takes part in the flow, such as the two-tone test
-    // leader or a row's computed frequency.
-    void note(const char *text) {
-        place(ImGui::CalcTextSize(text).x, "");
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("%s", text);
-        ImGui::PopTextWrapPos();
-        m_line_used_x = ImGui::GetItemRectMax().x;
+    if (digits == 0)
+        return std::nullopt;
+    long long exponent = 0;
+    if (i < n && (text[i] == 'e' || text[i] == 'E')) {
+        ++i;
+        bool negative = false;
+        if (i < n && (text[i] == '+' || text[i] == '-'))
+            negative = text[i++] == '-';
+        std::size_t exp_digits = 0; // every digit, leading zeros included
+        std::size_t significant = 0;
+        for (; i < n && std::isdigit(static_cast<unsigned char>(text[i])); ++i, ++exp_digits) {
+            const int digit = text[i] - '0';
+            if (significant == 0 && digit == 0)
+                continue; // leading zeros carry no magnitude and do not count toward the bound
+            if (++significant > 15)
+                return std::nullopt;
+            exponent = exponent * 10 + digit;
+        }
+        if (exp_digits == 0)
+            return std::nullopt;
+        if (negative)
+            exponent = -exponent;
     }
+    if (i != n)
+        return std::nullopt;
+    return out + "e" + std::to_string(exponent + 6);
+}
 
-    // A destructive small button at the row's end, behind the wider gap every
-    // destructive control keeps; wraps to a fresh line only when it cannot fit.
-    bool dangerEnd(const char *label) {
-        const ImGuiStyle &style = ImGui::GetStyle();
-        const float width = ImGui::CalcTextSize(label).x + 4.0f;
-        if (m_first)
-            beginLine();
-        else if (m_content_max_x - m_line_used_x >= 3.0f * style.ItemSpacing.x + width)
-            ImGui::SameLine(0.0f, 3.0f * style.ItemSpacing.x);
-        const bool pressed = ui::dangerSmallButton(label);
-        m_line_used_x = ImGui::GetItemRectMax().x;
-        return pressed;
+// The MHz text shown for a stored Hz value: the fewest significant digits whose text, moved to Hz
+// by mhzTextToHzText and parsed, is exactly `hz`. Where no digit count round-trips, the 15 to 17
+// digit text of shortestDecimal is used. The stored Hz text is never changed by this.
+std::string shortestMhzText(double hz) {
+    char text[64];
+    for (int digits = 1; digits <= 17; ++digits) {
+        std::snprintf(text, sizeof(text), "%.*g", digits, hz / 1e6);
+        const auto hz_text = mhzTextToHzText(text);
+        if (!hz_text)
+            break;
+        const auto back = parseReceiverRequirementsNumber(*hz_text);
+        if (back && *back == hz)
+            return text;
     }
+    return shortestDecimal(hz / 1e6);
+}
 
-  private:
-    // The cursor sits below the previous item once it is drawn, so the space
-    // left on its line is tracked explicitly: the line's right limit from the
-    // fresh-line cursor, and the last item's right edge after each draw.
-    void beginLine() {
-        const ImVec2 pos = ImGui::GetCursorScreenPos();
-        m_content_max_x = pos.x + ImGui::GetContentRegionAvail().x;
-        m_line_used_x = pos.x;
-        m_first = false;
-    }
-
-    // Positions the next control: joins the current line while the control and
-    // its label fit, otherwise lets it wrap to the next line. Returns the frame
-    // width to draw with, narrowed to the widest that fits the line.
-    float place(float frame_width, const char *label) {
-        const ImGuiStyle &style = ImGui::GetStyle();
-        const float label_width = ImGui::CalcTextSize(label).x + style.ItemInnerSpacing.x;
-        if (m_first)
-            beginLine();
-        else if (m_content_max_x - m_line_used_x - style.ItemSpacing.x >= frame_width + label_width)
-            ImGui::SameLine();
-        const float avail = ImGui::GetContentRegionAvail().x;
-        // std::clamp would assert when frame_width < the floor (a short
-        // note), so compose the same bound with min/max.
-        return std::min(frame_width, std::max(kMinFlowFrameWidth, avail - label_width));
-    }
-
-    bool m_first = true;
-    float m_content_max_x = 0.0f; // screen x of the line's right limit
-    float m_line_used_x = 0.0f;   // screen x of the last drawn item's right edge
-};
-
-// The absolute frequency a draft out-of-band row names: the chosen band edge
-// plus the typed offset. "-" while the band or offset text is not a number.
-std::string oobRowFrequencyText(const std::array<char, 128> &band_start,
-                                const std::array<char, 128> &band_stop, int anchor,
-                                const std::array<char, 128> &offset) {
-    const auto edge =
-        parseReceiverRequirementsNumber(anchor == 0 ? band_start.data() : band_stop.data());
-    const auto offset_value = parseReceiverRequirementsNumber(offset.data());
+// The absolute frequency, in MHz, a draft out-of-band row names: the chosen band edge plus the
+// typed offset, both as draft Hz text. "@ -" while either is not a number.
+std::string oobRowFrequencyText(const std::string &band_start_hz, const std::string &band_stop_hz,
+                                int anchor, const std::string &offset_hz) {
+    const auto edge = parseReceiverRequirementsNumber(anchor == 0 ? band_start_hz : band_stop_hz);
+    const auto offset_value = parseReceiverRequirementsNumber(offset_hz);
     if (!edge || !offset_value || !std::isfinite(*edge + *offset_value))
         return "@ -";
-    const double frequency = *edge + *offset_value;
-    char text[64];
-    std::snprintf(text, sizeof(text), "@ %.*g Hz", std::numeric_limits<double>::max_digits10,
-                  frequency);
-    return text;
+    return "@ " + shortestDecimal((*edge + *offset_value) / 1e6) + " MHz";
 }
 
 bool sameDraft(const ReceiverRequirementsDraft &a, const ReceiverRequirementsDraft &b) {
@@ -281,6 +273,267 @@ void drawMetricRow(const char *label, const std::string &limit,
         ImGui::TextDisabled("Budget prediction");
 }
 
+// One control of an aligned form. `frame` is its font-measured width and `draw` draws the control
+// at the width the form gives it. A fixed cell keeps `frame` even in a stacked form, so a button
+// is never shrunk under its label.
+struct FormCell {
+    const char *label; // beside the control; "" for none
+    float frame;
+    bool fixed;
+    std::function<void(float, bool)> draw; // frame width and whether the label is drawn above
+    // The narrowest frame a compact tier may give the control; 0 for none. A numeric field's
+    // sample width, so a compact tier never clips its value.
+    float min_frame = 0.0f;
+};
+
+// Submits a widget under the ID its visible label gives it, with an empty label. A label drawn
+// elsewhere (wrapped above the control) then keeps the same ID and focus.
+template <typename Submit> void submitUnderLabelId(const char *label, Submit submit) {
+    ImGui::PushOverrideID(ImGui::GetID(label));
+    submit();
+    ImGui::PopID();
+}
+
+FormCell numberCell(const char *label, std::array<char, 128> *text, float frame, float min_frame) {
+    return FormCell{label, frame, false,
+                    [label, text](float width, bool hidden) {
+                        ImGui::SetNextItemWidth(width);
+                        if (hidden)
+                            submitUnderLabelId(
+                                label, [&] { ImGui::InputText("", text->data(), text->size()); });
+                        else
+                            ImGui::InputText(label, text->data(), text->size());
+                    },
+                    min_frame};
+}
+
+// Rejects a line break typed, pasted, or entered with Shift+Enter, so a frequency field stays one
+// number however it is edited.
+int rejectLineBreak(ImGuiInputTextCallbackData *data) {
+    return data->EventChar == '\n' || data->EventChar == '\r' ? 1 : 0;
+}
+
+// A frequency field that cannot hold its full text at this width becomes a word-wrapped,
+// editable multiline box whose height is the sample's wrapped height, so the value is never
+// clipped and the row keeps the same height whatever it holds. Wider fields keep numberCell's
+// single line. Enter validates as in a single-line field; Ctrl+Enter is refused with the other
+// line breaks; Tab still moves focus.
+FormCell frequencyNumberCell(const char *label, std::array<char, 128> *text, float frame,
+                             float min_frame) {
+    FormCell single = numberCell(label, text, frame, min_frame);
+    return FormCell{label, frame, false,
+                    [label, text, min_frame, single](float width, bool hidden) {
+                        if (width >= min_frame) {
+                            single.draw(width, hidden);
+                            return;
+                        }
+                        const ImGuiStyle &style = ImGui::GetStyle();
+                        const float text_height =
+                            ImGui::CalcTextSize(kFrequencySample, nullptr, false,
+                                                width - 2.0f * style.FramePadding.x)
+                                .y;
+                        const ImVec2 size(width, text_height + 2.0f * style.FramePadding.y);
+                        const ImGuiInputTextFlags flags = ImGuiInputTextFlags_WordWrap |
+                                                          ImGuiInputTextFlags_CtrlEnterForNewLine |
+                                                          ImGuiInputTextFlags_CallbackCharFilter;
+                        ImGui::SetNextItemWidth(width);
+                        if (hidden)
+                            submitUnderLabelId(label, [&] {
+                                ImGui::InputTextMultiline("", text->data(), text->size(), size,
+                                                          flags, rejectLineBreak);
+                            });
+                        else
+                            ImGui::InputTextMultiline(label, text->data(), text->size(), size,
+                                                      flags, rejectLineBreak);
+                    },
+                    min_frame};
+}
+
+// One form row: an optional enable checkbox leads it, its cells follow, then the note and the
+// validation line beneath. An id >= 0 scopes the row's IDs, for rows that repeat their labels.
+struct FormRow {
+    const char *leader; // enable checkbox label; nullptr leaves the leader column empty
+    bool *checked;
+    bool enabled; // the cells are disabled while false
+    std::vector<FormCell> cells;
+    const char *note; // disabled text beneath the row; nullptr for none
+    bool error;       // shows the validation line beneath the row
+    int id = -1;
+    bool note_own_line = false; // the note always takes its own line beneath the row
+};
+
+// Pack rows into font-measured columns with shared frame and label positions. Stack and wrap
+// labels when a column cannot fit at the current width.
+void drawAlignedForm(const std::vector<FormRow> &rows, const std::string &error, bool *reveal) {
+    const ImGuiStyle &style = ImGui::GetStyle();
+    // Reserve space for the longest possible formatted double, independent of the current preview.
+    float preview_height = 0.0f;
+    const float gap = style.ItemSpacing.x;
+    const float inner = style.ItemInnerSpacing.x;
+    const float avail = ImGui::GetContentRegionAvail().x;
+    // Compact numeric frame: the narrowest a field may be while columns are still tried.
+    const float compact_frame =
+        std::max(kMinFlowFrameWidth,
+                 ImGui::CalcTextSize(kShortNumericSample).x + 2.0f * style.FramePadding.x);
+    const auto labelWidth = [inner](const char *label) {
+        return ImGui::CalcTextSize(label).x + inner;
+    };
+    // A row's checkbox is its first item and a peer of the field cells: it takes a column like any
+    // other item, so the leader needs no column of its own.
+    const auto offsetOf = [](const FormRow &row) -> std::size_t { return row.leader ? 1 : 0; };
+    const auto itemsOf = [&offsetOf](const FormRow &row) {
+        return row.cells.size() + offsetOf(row);
+    };
+    std::size_t max_items = 0;
+    for (const FormRow &row : rows)
+        max_items = std::max(max_items, itemsOf(row));
+
+    // What one column needs: its widest checkbox, and for its fields the widest frame and the
+    // widest label. Every field in a column shares that frame width, so input boxes share a left
+    // edge and their labels share a start, whatever each label's own length.
+    struct ColumnMeasure {
+        float checkbox = 0.0f;
+        float frame = 0.0f;
+        float label = 0.0f;
+    };
+    const auto measure = [&](std::size_t count, bool compact) {
+        std::vector<ColumnMeasure> cols(count);
+        for (const FormRow &row : rows) {
+            for (std::size_t k = 0; k < itemsOf(row); ++k) {
+                ColumnMeasure &col = cols[k % count];
+                if (k < offsetOf(row)) {
+                    col.checkbox = std::max(col.checkbox, ImGui::GetFrameHeight() + inner +
+                                                              ImGui::CalcTextSize(row.leader).x);
+                    continue;
+                }
+                const FormCell &cell = row.cells[k - offsetOf(row)];
+                const float frame =
+                    compact && !cell.fixed
+                        ? std::max(cell.min_frame, std::min(cell.frame, compact_frame))
+                        : cell.frame;
+                col.frame = std::max(col.frame, frame);
+                col.label = std::max(col.label, labelWidth(cell.label));
+            }
+        }
+        return cols;
+    };
+
+    // The most columns that fit, widest first. Full frames are tried first, then compact frames,
+    // so a dock short of width keeps aligned columns before it stacks.
+    std::vector<ColumnMeasure> chosen;
+    std::vector<float> column_width;
+    bool fits = false;
+    for (const bool compact : {false, true}) {
+        for (std::size_t count = max_items; count >= 1 && !fits; --count) {
+            const std::vector<ColumnMeasure> cols = measure(count, compact);
+            std::vector<float> widths(count);
+            float total = gap * static_cast<float>(count - 1);
+            for (std::size_t k = 0; k < count; ++k) {
+                widths[k] = std::max(cols[k].checkbox, cols[k].frame + cols[k].label);
+                total += widths[k];
+            }
+            if (total <= avail) {
+                fits = true;
+                chosen = cols;
+                column_width = widths;
+            }
+        }
+        if (fits)
+            break;
+    }
+    const bool stacked = !fits;
+    const std::size_t columns = stacked ? 1 : column_width.size();
+    std::vector<float> column_x(columns, 0.0f);
+    for (std::size_t k = 1; k < columns; ++k)
+        column_x[k] = column_x[k - 1] + column_width[k - 1] + gap;
+
+    const float left = ImGui::GetCursorPosX();
+    for (const FormRow &row : rows) {
+        if (row.id >= 0)
+            ImGui::PushID(row.id);
+        const std::size_t offset = offsetOf(row);
+        const std::size_t items = itemsOf(row);
+        float row_end = 0.0f; // right edge of the row's last item, from the form's left
+        bool disabled = false;
+        for (std::size_t k = 0; k < items; ++k) {
+            const std::size_t slot = stacked ? 0 : k % columns;
+            if (!stacked && slot != 0)
+                ImGui::SameLine();
+            ImGui::SetCursorPosX(left + (stacked ? 0.0f : column_x[slot]));
+            if (k < offset) {
+                // A checkbox label too wide for the line is shown wrapped above, its ID hidden.
+                const bool wrap =
+                    stacked &&
+                    ImGui::GetFrameHeight() + inner + ImGui::CalcTextSize(row.leader).x > avail;
+                if (wrap) {
+                    ImGui::PushTextWrapPos(0.0f);
+                    ImGui::TextUnformatted(row.leader);
+                    ImGui::PopTextWrapPos();
+                    ImGui::SetCursorPosX(left);
+                }
+                if (wrap)
+                    submitUnderLabelId(row.leader, [&] { ImGui::Checkbox("", row.checked); });
+                else
+                    ImGui::Checkbox(row.leader, row.checked);
+            } else {
+                // The fields of an unchecked row stay disabled; the checkbox itself never is.
+                if (!disabled) {
+                    ImGui::BeginDisabled(!row.enabled);
+                    disabled = true;
+                }
+                const FormCell &cell = row.cells[k - offset];
+                // Stacked: a label too wide for its frame is shown wrapped above the field, and the
+                // field's ID is hidden so the label is not drawn twice. A stacked field keeps its
+                // own frame, shrunk beside its label; a column shares one frame. A numeric field
+                // whose sample cannot fit beside its label takes the full width on its own line.
+                const float label = labelWidth(cell.label);
+                const bool wrap = stacked && !cell.fixed &&
+                                  avail - label < std::max(kMinFlowFrameWidth, cell.min_frame);
+                if (wrap) {
+                    ImGui::SetCursorPosX(left);
+                    ImGui::PushTextWrapPos(0.0f);
+                    ImGui::TextUnformatted(cell.label);
+                    ImGui::PopTextWrapPos();
+                    ImGui::SetCursorPosX(left);
+                }
+                const float frame = stacked ? (cell.fixed ? cell.frame
+                                               : wrap     ? avail
+                                                          : std::min(cell.frame, avail - label))
+                                            : chosen[slot].frame;
+                cell.draw(frame, wrap);
+            }
+            row_end = stacked ? 0.0f : column_x[slot] + column_width[slot];
+        }
+        if (disabled)
+            ImGui::EndDisabled();
+        if (row.id >= 0)
+            ImGui::PopID();
+        if (row.note) {
+            // A note joins the row's last line when its width remains; otherwise it takes its own.
+            const bool beside = !stacked && !row.note_own_line && items > 0 &&
+                                avail - row_end - gap >= ImGui::CalcTextSize(row.note).x;
+            if (beside)
+                ImGui::SameLine();
+            else
+                ImGui::SetCursorPosX(left);
+            const float note_top = ImGui::GetCursorPosY();
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextDisabled("%s", row.note);
+            ImGui::PopTextWrapPos();
+            if (row.note_own_line) {
+                if (preview_height == 0.0f)
+                    preview_height =
+                        ImGui::CalcTextSize("@ -8.8888888888888888e-888 MHz", nullptr, false, avail)
+                            .y;
+                ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY(),
+                                              note_top + preview_height + style.ItemSpacing.y));
+            }
+        }
+        if (row.error)
+            validationLine(error, reveal);
+    }
+}
+
 float drawEvaluation(const ReceiverRequirementsState &state,
                      const ReceiverRequirementsEvaluation &result, float &word_overhang_px,
                      bool neutral, const ReceiverMeasurementContext *measurement,
@@ -350,9 +603,9 @@ float drawEvaluation(const ReceiverRequirementsState &state,
                               std::optional<double> value) {
             if (!frequency)
                 return;
-            ImGui::TextWrapped("Measured %s %s: %s %s at %.12g Hz", name, label,
+            ImGui::TextWrapped("Measured %s %s: %s %s at %s MHz", name, label,
                                value ? rf_view_ui::formatDb(*value).c_str() : "unavailable", unit,
-                               *frequency);
+                               shortestDecimal(*frequency / 1e6).c_str());
             ImGui::PushID(label);
             if (ImGui::Button("Show in Network Analyzer") && show_failure)
                 show_failure(*frequency, name);
@@ -373,8 +626,10 @@ float drawEvaluation(const ReceiverRequirementsState &state,
         ImGui::TextWrapped("Point A: %s", measurement->point_a.c_str());
         ImGui::TextWrapped("Point B: %s", measurement->point_b.c_str());
         if (measurement->sweep_start_Hz && measurement->sweep_stop_Hz)
-            ImGui::TextWrapped("Sweep: %.9g to %.9g Hz (%zu points)", *measurement->sweep_start_Hz,
-                               *measurement->sweep_stop_Hz, measurement->sweep_points);
+            ImGui::TextWrapped("Sweep: %s to %s MHz (%zu points)",
+                               shortestDecimal(*measurement->sweep_start_Hz / 1e6).c_str(),
+                               shortestDecimal(*measurement->sweep_stop_Hz / 1e6).c_str(),
+                               measurement->sweep_points);
         else
             ImGui::TextUnformatted("Sweep: unavailable");
         if (!measurement->reason.empty())
@@ -623,17 +878,41 @@ ReceiverRequirementStatusTone receiverRequirementStatusTone(ReceiverRequirementS
     return ReceiverRequirementStatusTone::Neutral;
 }
 
+void ReceiverRequirementsWidget::setFrequency(std::array<char, 128> &typed, HzText &text,
+                                              double hz) {
+    std::array<char, 128> exact{};
+    setNumber(exact, hz);
+    text.hz = exact.data();
+    std::snprintf(typed.data(), typed.size(), "%s", shortestMhzText(hz).c_str());
+    text.shown = typed;
+}
+
+std::string ReceiverRequirementsWidget::draftFrequency(const std::array<char, 128> &typed,
+                                                       const HzText &text) {
+    if (std::strcmp(typed.data(), text.shown.data()) == 0)
+        return text.hz;
+    // Malformed or non-finite text goes to the draft as typed, so the parser refuses it as usual.
+    const auto mhz = parseReceiverRequirementsNumber(typed.data());
+    if (!mhz)
+        return typed.data();
+    if (auto hz = mhzTextToHzText(typed.data()))
+        return *hz;
+    std::array<char, 128> hz{};
+    setNumber(hz, *mhz * 1e6);
+    return hz.data();
+}
+
 ReceiverRequirementsDraft ReceiverRequirementsWidget::makeDraft() const {
     ReceiverRequirementsDraft draft;
-    draft.band_start_Hz = m_buffers[0].data();
-    draft.band_stop_Hz = m_buffers[1].data();
+    draft.band_start_Hz = draftFrequency(m_buffers[0], m_band_start_hz);
+    draft.band_stop_Hz = draftFrequency(m_buffers[1], m_band_stop_hz);
     draft.gain_min_dB = m_buffers[2].data();
     draft.gain_max_dB = m_buffers[3].data();
     draft.nf_max_dB = m_buffers[4].data();
     draft.output_power_min_dBm = m_buffers[5].data();
     draft.output_power_max_dBm = m_buffers[6].data();
     draft.iip3_min_dBm = m_buffers[7].data();
-    draft.iip3_tone_spacing_Hz = m_buffers[8].data();
+    draft.iip3_tone_spacing_Hz = draftFrequency(m_buffers[8], m_tone_spacing_hz);
     draft.iip3_input_start_dBm = m_buffers[9].data();
     draft.iip3_input_stop_dBm = m_buffers[10].data();
     draft.iip3_input_step_dB = m_buffers[11].data();
@@ -644,10 +923,11 @@ ReceiverRequirementsDraft ReceiverRequirementsWidget::makeDraft() const {
     draft.input_level_dBm = m_buffers[12].data();
     draft.snr_enabled = m_snr_enabled;
     draft.snr_min_dB = m_buffers[13].data();
-    draft.snr_bandwidth_Hz = m_buffers[14].data();
+    draft.snr_bandwidth_Hz = draftFrequency(m_buffers[14], m_snr_bandwidth_hz);
     draft.oob_suppression.reserve(m_oob_rows.size());
     for (const auto &row : m_oob_rows)
-        draft.oob_suppression.push_back({row.anchor, row.offset.data(), row.min.data()});
+        draft.oob_suppression.push_back(
+            {row.anchor, draftFrequency(row.offset, row.offset_hz), row.min.data()});
     return draft;
 }
 
@@ -664,13 +944,17 @@ void ReceiverRequirementsWidget::resetDraft(const ReceiverRequirementsSet &set) 
     for (auto &buffer : m_buffers)
         buffer.fill('\0');
     m_oob_rows.clear();
+    m_band_start_hz = {};
+    m_band_stop_hz = {};
+    m_tone_spacing_hz = {};
+    m_snr_bandwidth_hz = {};
     m_gain_enabled = m_nf_enabled = m_output_power_enabled = m_iip3_enabled = false;
     m_snr_enabled = false;
     const auto state = selectedReceiverRequirementsState(set);
     if (state.config && state.invalid_reason.empty()) {
         const auto &config = *state.config;
-        setNumber(m_buffers[0], config.band_start_Hz);
-        setNumber(m_buffers[1], config.band_stop_Hz);
+        setFrequency(m_buffers[0], m_band_start_hz, config.band_start_Hz);
+        setFrequency(m_buffers[1], m_band_stop_hz, config.band_stop_Hz);
         if (config.gain) {
             m_gain_enabled = true;
             setNumber(m_buffers[2], config.gain->minimum_dB);
@@ -691,7 +975,7 @@ void ReceiverRequirementsWidget::resetDraft(const ReceiverRequirementsSet &set) 
         }
         if (config.measurement_conditions.iip3) {
             const auto &settings = *config.measurement_conditions.iip3;
-            setNumber(m_buffers[8], settings.tone_spacing_Hz);
+            setFrequency(m_buffers[8], m_tone_spacing_hz, settings.tone_spacing_Hz);
             setNumber(m_buffers[9], settings.input_start_dBm);
             setNumber(m_buffers[10], settings.input_stop_dBm);
             setNumber(m_buffers[11], settings.input_step_dB);
@@ -699,14 +983,14 @@ void ReceiverRequirementsWidget::resetDraft(const ReceiverRequirementsSet &set) 
         if (config.snr) {
             m_snr_enabled = true;
             setNumber(m_buffers[13], config.snr->minimum_dB);
-            setNumber(m_buffers[14], config.snr->bandwidth_Hz);
+            setFrequency(m_buffers[14], m_snr_bandwidth_hz, config.snr->bandwidth_Hz);
         }
         if (config.measurement_conditions.input_level_dBm)
             setNumber(m_buffers[12], *config.measurement_conditions.input_level_dBm);
         for (const auto &point : config.oob_suppression) {
             OobRow row;
             row.anchor = point.anchor == ReceiverOOBSuppressionAnchor::BandStart ? 0 : 1;
-            setNumber(row.offset, point.offset_Hz);
+            setFrequency(row.offset, row.offset_hz, point.offset_Hz);
             setNumber(row.min, point.min_dB);
             m_oob_rows.push_back(row);
         }
@@ -744,9 +1028,10 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
     // A first frame of a small window can report less width than the 150 px
     // floor, so compose the bound instead of std::clamp (which asserts when
     // the upper bound falls below the lower one).
-    const float selector_width = std::min(
-        selector_row_width, std::max(150.0f, selector_row_width - selector_label - remove_width -
-                                                 3.0f * style.ItemSpacing.x));
+    const float selector_width =
+        std::min(selector_row_width,
+                 std::max(kMinFlowFrameWidth, selector_row_width - selector_label - remove_width -
+                                                  3.0f * style.ItemSpacing.x));
     const ImVec2 selector_pos = ImGui::GetCursorScreenPos();
     const float content_right = selector_pos.x + selector_row_width;
     m_mode_labels.clear();
@@ -790,8 +1075,9 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
     const float name_row_width = ImGui::GetContentRegionAvail().x;
     const float name_row_right = name_pos.x + name_row_width;
     const float name_width =
-        std::min(name_row_width, std::max(150.0f, name_row_width - name_label - add_width -
-                                                      rename_width - 2.0f * style.ItemSpacing.x));
+        std::min(name_row_width,
+                 std::max(kMinFlowFrameWidth, name_row_width - name_label - add_width -
+                                                  rename_width - 2.0f * style.ItemSpacing.x));
     ImGui::SetNextItemWidth(name_width);
     if (m_focus_mode_name) {
         ImGui::SetKeyboardFocusHere();
@@ -870,82 +1156,104 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
 }
 
 void ReceiverRequirementsWidget::drawLimitsForm() {
-    // The band leads: every other limit, and each out-of-band point, is
-    // measured against it.
-    FlowRow band;
-    band.field(kLabels[0], m_buffers[0], numericFieldWidth(kFieldWidth, kNumericSample));
-    band.field(kLabels[1], m_buffers[1], numericFieldWidth(kFieldWidth, kNumericSample));
-    if (containsError(m_error, "Requirement band"))
-        validationLine(m_error, &m_reveal_error);
+    // The band leads: every other limit, and each out-of-band point, is measured against it.
+    const float numeric = numericFieldWidth(kFieldWidth, kNumericSample);
+    const float numeric_min = numericFieldWidth(0.0f, kNumericSample);
+    const float frequency = numericFieldWidth(kFieldWidth, kFrequencySample);
+    const float frequency_min = numericFieldWidth(0.0f, kFrequencySample);
+    const std::vector<FormRow> rows = {
+        {nullptr,
+         nullptr,
+         true,
+         {numberCell(kLabels[0], &m_buffers[0], frequency, frequency_min),
+          numberCell(kLabels[1], &m_buffers[1], frequency, frequency_min)},
+         nullptr,
+         containsError(m_error, "Requirement band")},
+        {"Enable gain",
+         &m_gain_enabled,
+         m_gain_enabled,
+         {numberCell(kLabels[2], &m_buffers[2], numeric, numeric_min),
+          numberCell(kLabels[3], &m_buffers[3], numeric, numeric_min)},
+         nullptr,
+         containsError(m_error, "gain") || containsError(m_error, "Gain")},
+        {"Enable noise figure",
+         &m_nf_enabled,
+         m_nf_enabled,
+         {numberCell(kLabels[4], &m_buffers[4], numeric, numeric_min)},
+         nullptr,
+         containsError(m_error, "Noise figure")},
+        {"Enable output power",
+         &m_output_power_enabled,
+         m_output_power_enabled,
+         {numberCell(kLabels[5], &m_buffers[5], numeric, numeric_min),
+          numberCell(kLabels[6], &m_buffers[6], numeric, numeric_min)},
+         nullptr,
+         (containsError(m_error, "Output power") || containsError(m_error, "output power")) &&
+             !containsError(m_error, "input level") && !containsError(m_error, "Input level")},
+        // The shared input condition stays editable whether or not output power is enabled.
+        {nullptr,
+         nullptr,
+         true,
+         {numberCell(kLabels[12], &m_buffers[12], numeric, numeric_min)},
+         "Power/SNR need input; Apply flags missing.",
+         containsError(m_error, "input level") || containsError(m_error, "Input level")},
+        {"Enable IIP3",
+         &m_iip3_enabled,
+         m_iip3_enabled,
+         {numberCell(kLabels[7], &m_buffers[7], numeric, numeric_min),
+          numberCell(kLabels[8], &m_buffers[8], frequency, frequency_min),
+          numberCell(kLabels[9], &m_buffers[9], numeric, numeric_min),
+          numberCell(kLabels[10], &m_buffers[10], numeric, numeric_min),
+          numberCell(kLabels[11], &m_buffers[11], numeric, numeric_min)},
+         nullptr,
+         containsError(m_error, "IIP3")},
+        {"Enable SNR",
+         &m_snr_enabled,
+         m_snr_enabled,
+         {numberCell(kLabels[13], &m_buffers[13], numeric, numeric_min),
+          numberCell(kLabels[14], &m_buffers[14], frequency, frequency_min)},
+         nullptr,
+         containsError(m_error, "SNR") && !containsError(m_error, "input level")},
+    };
+    drawAlignedForm(rows, m_error, &m_reveal_error);
+}
 
-    // Each optional metric is one row: the enable checkbox leads and names it,
-    // its fields follow in the same flow.
-    FlowRow gain;
-    gain.checkbox("Enable gain", &m_gain_enabled);
-    ImGui::BeginDisabled(!m_gain_enabled);
-    gain.field(kLabels[2], m_buffers[2], numericFieldWidth(kFieldWidth, kNumericSample));
-    gain.field(kLabels[3], m_buffers[3], numericFieldWidth(kFieldWidth, kNumericSample));
-    ImGui::EndDisabled();
-    if (containsError(m_error, "gain") || containsError(m_error, "Gain"))
-        validationLine(m_error, &m_reveal_error);
-
-    FlowRow noise_figure;
-    noise_figure.checkbox("Enable noise figure", &m_nf_enabled);
-    ImGui::BeginDisabled(!m_nf_enabled);
-    noise_figure.field(kLabels[4], m_buffers[4], numericFieldWidth(kFieldWidth, kNumericSample));
-    ImGui::EndDisabled();
-    if (containsError(m_error, "Noise figure"))
-        validationLine(m_error, &m_reveal_error);
-
-    FlowRow output_power;
-    output_power.checkbox("Enable output power", &m_output_power_enabled);
-    ImGui::BeginDisabled(!m_output_power_enabled);
-    output_power.field(kLabels[5], m_buffers[5], numericFieldWidth(kFieldWidth, kNumericSample));
-    output_power.field(kLabels[6], m_buffers[6], numericFieldWidth(kFieldWidth, kNumericSample));
-    ImGui::EndDisabled();
-    // The shared input condition remains editable even when output power is off.
-    output_power.field(kLabels[12], m_buffers[12], numericFieldWidth(kFieldWidth, kNumericSample));
-    output_power.note("Power/SNR need input; Apply flags missing.");
-    if (containsError(m_error, "Output power") || containsError(m_error, "output power") ||
-        containsError(m_error, "input level") || containsError(m_error, "Input level"))
-        validationLine(m_error, &m_reveal_error);
-
-    FlowRow iip3;
-    iip3.checkbox("Enable IIP3", &m_iip3_enabled);
-    ImGui::BeginDisabled(!m_iip3_enabled);
-    iip3.field(kLabels[7], m_buffers[7], numericFieldWidth(kFieldWidth, kNumericSample));
-    iip3.note("Two-tone test");
-    iip3.field(kLabels[8], m_buffers[8], numericFieldWidth(kFieldWidth, kNumericSample));
-    iip3.field(kLabels[9], m_buffers[9], numericFieldWidth(kFieldWidth, kNumericSample));
-    iip3.field(kLabels[10], m_buffers[10], numericFieldWidth(kFieldWidth, kNumericSample));
-    iip3.field(kLabels[11], m_buffers[11], numericFieldWidth(kFieldWidth, kNumericSample));
-    ImGui::EndDisabled();
-    if (containsError(m_error, "IIP3"))
-        validationLine(m_error, &m_reveal_error);
-
-    FlowRow snr;
-    snr.checkbox("Enable SNR", &m_snr_enabled);
-    ImGui::BeginDisabled(!m_snr_enabled);
-    snr.field(kLabels[13], m_buffers[13], numericFieldWidth(kFieldWidth, kNumericSample));
-    snr.field(kLabels[14], m_buffers[14], numericFieldWidth(kFieldWidth, kNumericSample));
-    ImGui::EndDisabled();
-    snr.note("Predicted SNR needs Input level; Apply flags missing.");
-    if (containsError(m_error, "SNR") && !containsError(m_error, "input level"))
-        validationLine(m_error, &m_reveal_error);
+// The OOB heading. SeparatorText cannot wrap, so a heading wider than the content is drawn as
+// wrapped text above a full-width separator; otherwise it is the usual section heading.
+void oobHeading(const char *label) {
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float needed = ImGui::CalcTextSize(label).x + 2.0f * style.SeparatorTextPadding.x;
+    ImGui::Spacing();
+    if (needed <= ImGui::GetContentRegionAvail().x) {
+        ImGui::SeparatorText(label);
+    } else {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(label);
+        ImGui::PopTextWrapPos();
+        ImGui::Separator();
+    }
+    ImGui::Spacing();
 }
 
 void ReceiverRequirementsWidget::drawOobPoints() {
-    rf_view_ui::sectionHeader("Out-of-band suppression");
-    rf_view_ui::hint("SNR/OOB: budget only; measured Overall excludes both, predicted includes "
-                     "both. Paths may differ. OOB needs gain: point gain <= Gain min - Min.");
+    oobHeading("Out-of-band suppression");
+    rf_view_ui::hint("SNR/OOB: measured Overall excludes; budget Overall includes. OOB needs gain: "
+                     "point <= Gain min - Min; paths may differ.");
     ImGui::BeginDisabled(m_oob_rows.size() >= kMaxReceiverOOBSuppressionPoints);
-    if (ImGui::Button("Add out-of-band point"))
+    // "Add OOB point###Add out-of-band point": the visible label is short for a large font, and the
+    // ID hashes from "###" onward, so it stays that of the full label and existing selectors match.
+    const bool add_pressed = ImGui::Button("Add OOB point###Add out-of-band point");
+    if (add_pressed)
         m_oob_rows.push_back(OobRow{});
     ImGui::EndDisabled();
     char counter[16];
     std::snprintf(counter, sizeof(counter), "%zu/%zu", m_oob_rows.size(),
                   kMaxReceiverOOBSuppressionPoints);
-    ImGui::SameLine();
+    // The counter joins the button's line only when its text fits beside the button.
+    const float room =
+        ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - ImGui::GetItemRectMax().x;
+    if (room >= ImGui::CalcTextSize(counter).x + ImGui::GetStyle().ItemSpacing.x)
+        ImGui::SameLine();
     ImGui::TextDisabled("%s", counter);
     std::size_t error_row = m_oob_rows.size();
     if (containsError(m_error, "Out-of-band") && !containsError(m_error, "gain limits")) {
@@ -961,24 +1269,55 @@ void ReceiverRequirementsWidget::drawOobPoints() {
             prefix = makeDraft();
         }
     }
+    // The rows share one aligned grid: anchor, offset and min columns, then the remove action.
+    const float numeric = numericFieldWidth(kFieldWidth, kFrequencySample);
+    const float numeric_min = numericFieldWidth(0.0f, kFrequencySample);
+    const float short_numeric = numericFieldWidth(kMinFieldWidth, kShortNumericSample);
+    const float short_min = numericFieldWidth(0.0f, kShortNumericSample);
+    const float remove_frame =
+        ImGui::CalcTextSize("Remove point").x + 2.0f * ImGui::GetStyle().FramePadding.x;
+    const char *anchors[] = {"Band start", "Band stop"};
+    const std::string band_start_hz = draftFrequency(m_buffers[0], m_band_start_hz);
+    const std::string band_stop_hz = draftFrequency(m_buffers[1], m_band_stop_hz);
+    std::vector<std::string> previews;
+    previews.reserve(m_oob_rows.size());
+    std::vector<FormRow> rows;
+    rows.reserve(m_oob_rows.size());
+    std::size_t pressed = m_oob_rows.size();
     for (std::size_t row = 0; row < m_oob_rows.size(); ++row) {
-        ImGui::PushID(static_cast<int>(row));
         OobRow &oob = m_oob_rows[row];
-        FlowRow line;
-        const char *anchors[] = {"Band start", "Band stop"};
-        line.combo("Anchor", &oob.anchor, anchors, 2, kAnchorComboWidth);
-        line.field("Offset (Hz)", oob.offset, numericFieldWidth(kFieldWidth, kNumericSample));
-        line.field("Min (dB)", oob.min, numericFieldWidth(kMinFieldWidth, kShortNumericSample));
-        line.note(oobRowFrequencyText(m_buffers[0], m_buffers[1], oob.anchor, oob.offset).c_str());
-        if (line.dangerEnd("Remove point")) {
-            m_oob_rows.erase(m_oob_rows.begin() + static_cast<std::ptrdiff_t>(row));
-            ImGui::PopID();
-            break;
-        }
-        if (row == error_row)
-            validationLine(m_error, &m_reveal_error);
-        ImGui::PopID();
+        previews.push_back(oobRowFrequencyText(band_start_hz, band_stop_hz, oob.anchor,
+                                               draftFrequency(oob.offset, oob.offset_hz)));
+        FormCell anchor{"Anchor", kAnchorComboWidth, false,
+                        [&oob, &anchors](float width, bool hidden) {
+                            ImGui::SetNextItemWidth(width);
+                            if (hidden)
+                                submitUnderLabelId(
+                                    "Anchor", [&] { ImGui::Combo("", &oob.anchor, anchors, 2); });
+                            else
+                                ImGui::Combo("Anchor", &oob.anchor, anchors, 2);
+                        }};
+        FormCell remove{"", remove_frame, true, [row, &pressed](float, bool) {
+                            if (ui::dangerSmallButton("Remove point"))
+                                pressed = row;
+                        }};
+        // The preview is not a grid cell: it is drawn on its own line beneath the row, so its text
+        // never sets a column width. `previews` is reserved, so the note's pointer stays valid.
+        rows.push_back(FormRow{
+            nullptr,
+            nullptr,
+            true,
+            {anchor, frequencyNumberCell("Offset (MHz)", &oob.offset, numeric, numeric_min),
+             numberCell("Min (dB)", &oob.min, short_numeric, short_min), remove},
+            previews.back().c_str(),
+            row == error_row,
+            static_cast<int>(row),
+            true,
+        });
     }
+    drawAlignedForm(rows, m_error, &m_reveal_error);
+    if (pressed < m_oob_rows.size())
+        m_oob_rows.erase(m_oob_rows.begin() + static_cast<std::ptrdiff_t>(pressed));
 }
 
 void ReceiverRequirementsWidget::drawApplyBar(ReceiverRequirementsSet &set) {
@@ -1011,15 +1350,27 @@ void ReceiverRequirementsWidget::drawApplyBar(ReceiverRequirementsSet &set) {
     // result table appears in the same frame the edit was accepted instead of
     // one frame later.
     const bool still_pending = !sameDraft(makeDraft(), m_baseline);
-    ImGui::SameLine();
+    // Cancel joins Apply's line only when its measured width fits beside Apply.
+    const float cancel_width =
+        ImGui::CalcTextSize("Cancel").x + 2.0f * ImGui::GetStyle().FramePadding.x;
+    const float room =
+        ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - ImGui::GetItemRectMax().x;
+    if (room >= cancel_width + ImGui::GetStyle().ItemSpacing.x)
+        ImGui::SameLine();
     ImGui::BeginDisabled(!still_pending && m_error.empty());
     if (ImGui::Button("Cancel")) {
         m_focus_mode_name = ImGui::IsItemFocused();
         resetDraft(set);
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
-    rf_view_ui::reservedLine(still_pending ? "Unapplied edits" : "");
+    // The status joins the Cancel line only when its text fits; otherwise it wraps below rather
+    // than extending the content width.
+    const float status_room =
+        ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - ImGui::GetItemRectMax().x;
+    const char *status = still_pending ? "Unapplied edits" : "";
+    if (status_room >= ImGui::CalcTextSize(status).x + ImGui::GetStyle().ItemSpacing.x)
+        ImGui::SameLine();
+    rf_view_ui::reservedLine(status);
 }
 
 void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverRequirementsSet &set,
