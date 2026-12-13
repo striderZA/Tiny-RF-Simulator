@@ -7050,6 +7050,13 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
 
     t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_keyboard_journey");
     t->TestFunc = [](ImGuiTestContext *ctx) {
+        const float builtin_size = s_app->m_ui_font.builtinSize();
+        const int font_size = std::strstr(ctx->Test->Name, "large")
+                                  ? 24
+                                  : static_cast<int>(std::lround(builtin_size));
+        s_app->m_ui_font.setSize(font_size, false);
+        ctx->Yield(5);
+        IM_CHECK(std::fabs(s_app->m_ui_font.appliedSize() - font_size) < 1.0f);
         s_app->newProject();
         s_app->m_show_receiver_requirements = false;
         s_app->m_show_utility_space = false;
@@ -7098,11 +7105,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(set.modes[0].config.has_value());
         if (set.modes[0].config)
             IM_CHECK_EQ(set.modes[0].config->oob_suppression.size(), 1u);
-        const float builtin_size = s_app->m_ui_font.builtinSize();
-        s_app->m_ui_font.setSize(24, false);
-        ctx->Yield(5);
         IM_CHECK(dockedInUtilityGroup(panel));
-        IM_CHECK(s_app->m_ui_font.appliedSize() >= 23.0f);
         IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
         ImGui::LogToBuffer();
         GImGui->LogWindow = nullptr;
@@ -7138,8 +7141,10 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const ImVec2 old_size = host->Size;
         ImGui::SetWindowSize(host, ImVec2(440, 800), ImGuiCond_Always);
         ctx->Yield(5);
-        activate("Next verdicts");
-        ctx->Yield(3);
+        for (int step = 0; step < 5; ++step) {
+            activate("Next verdicts");
+            ctx->Yield(3);
+        }
         ImGuiTable *prediction = nullptr;
         for (int n = 0; n < GImGui->Tables.GetMapSize(); ++n) {
             ImGuiTable *candidate = GImGui->Tables.GetByIndex(n);
@@ -7148,6 +7153,10 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                 prediction = candidate;
         }
         IM_CHECK(prediction && prediction->InnerWindow->Scroll.x > 0.0f);
+        if (prediction) {
+            IM_CHECK(prediction->Columns[0].ClipRect.GetWidth() >= ImGui::CalcTextSize("RX").x);
+            IM_CHECK(prediction->Columns[7].ClipRect.GetWidth() >= ImGui::CalcTextSize("OOB").x);
+        }
         const float scrolled_right = prediction ? prediction->InnerWindow->Scroll.x : 0.0f;
         activate("Previous verdicts");
         ctx->Yield(10);
@@ -7155,12 +7164,15 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
         ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
         s_app->testRfBudget() = {};
-        s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
-        ctx->Yield(5);
         ctx->SetInputMode(ImGuiInputSource_Mouse);
         s_app->m_show_receiver_requirements = false;
         s_app->newProject();
+        s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
+        ctx->Yield(5);
     };
+    const auto keyboard_journey = t->TestFunc;
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_keyboard_journey_large");
+    t->TestFunc = keyboard_journey;
 
     t = IM_REGISTER_TEST(e, "rf_simulator",
                          "receiver_requirements_modes_add_rename_remove_and_switch");
