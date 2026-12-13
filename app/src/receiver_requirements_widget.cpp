@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <string>
 
@@ -19,11 +20,11 @@ namespace {
 using rf_view_ui::limitRange;
 
 constexpr const char *kLabels[] = {
-    "Band start (Hz)",        "Band stop (Hz)",        "Gain min (dB)",
+    "Band start (MHz)",       "Band stop (MHz)",       "Gain min (dB)",
     "Gain max (dB)",          "Noise figure max (dB)", "Output power min (dBm)",
-    "Output power max (dBm)", "IIP3 min (dBm)",        "IIP3 tone spacing (Hz)",
+    "Output power max (dBm)", "IIP3 min (dBm)",        "IIP3 tone spacing (MHz)",
     "IIP3 input start (dBm)", "IIP3 input stop (dBm)", "IIP3 input step (dB)",
-    "Input level (dBm)",      "SNR minimum (dB)",      "SNR bandwidth (Hz)"};
+    "Input level (dBm)",      "SNR minimum (dB)",      "SNR bandwidth (MHz)"};
 
 constexpr const char *kRemoveModeTitle = "Remove mode?";
 constexpr float kFieldWidth = 110.0f;
@@ -70,109 +71,26 @@ void setNumber(std::array<char, 128> &buffer, double value) {
                   value);
 }
 
-// One responsive row of controls: each control joins the current line while it
-// fits with its label, otherwise the row wraps to the next line. The window
-// shows no horizontal scrollbar, so a row wider than the dock would clip
-// silently; flowing keeps every control reachable at any dock width.
-class FlowRow {
-  public:
-    // A label+frame control (text input, combo); returns the control's state.
-    bool field(const char *label, std::array<char, 128> &buffer, float frame_width) {
-        const float use = place(frame_width, label);
-        ImGui::SetNextItemWidth(use);
-        const bool edited = ImGui::InputText(label, buffer.data(), buffer.size());
-        m_line_used_x = ImGui::GetItemRectMax().x;
-        return edited;
+// The shortest decimal text that reads back as `value` exactly, from 15 to 17 significant digits.
+std::string shortestDecimal(double value) {
+    char text[64];
+    for (int digits = 15; digits <= 17; ++digits) {
+        std::snprintf(text, sizeof(text), "%.*g", digits, value);
+        if (std::strtod(text, nullptr) == value)
+            break;
     }
+    return text;
+}
 
-    bool combo(const char *label, int *item, const char *const items[], int count,
-               float frame_width) {
-        const float use = place(frame_width, label);
-        ImGui::SetNextItemWidth(use);
-        const bool opened = ImGui::Combo(label, item, items, count);
-        m_line_used_x = ImGui::GetItemRectMax().x;
-        return opened;
-    }
-
-    // A checkbox that leads its row and names its metric.
-    bool checkbox(const char *label, bool *value) {
-        place(ImGui::GetFrameHeight(), label);
-        const bool toggled = ImGui::Checkbox(label, value);
-        m_line_used_x = ImGui::GetItemRectMax().x;
-        return toggled;
-    }
-
-    // A disabled note that takes part in the flow, such as the two-tone test
-    // leader or a row's computed frequency.
-    void note(const char *text) {
-        place(ImGui::CalcTextSize(text).x, "");
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("%s", text);
-        ImGui::PopTextWrapPos();
-        m_line_used_x = ImGui::GetItemRectMax().x;
-    }
-
-    // A destructive small button at the row's end, behind the wider gap every
-    // destructive control keeps; wraps to a fresh line only when it cannot fit.
-    bool dangerEnd(const char *label) {
-        const ImGuiStyle &style = ImGui::GetStyle();
-        const float width = ImGui::CalcTextSize(label).x + 4.0f;
-        if (m_first)
-            beginLine();
-        else if (m_content_max_x - m_line_used_x >= 3.0f * style.ItemSpacing.x + width)
-            ImGui::SameLine(0.0f, 3.0f * style.ItemSpacing.x);
-        const bool pressed = ui::dangerSmallButton(label);
-        m_line_used_x = ImGui::GetItemRectMax().x;
-        return pressed;
-    }
-
-  private:
-    // The cursor sits below the previous item once it is drawn, so the space
-    // left on its line is tracked explicitly: the line's right limit from the
-    // fresh-line cursor, and the last item's right edge after each draw.
-    void beginLine() {
-        const ImVec2 pos = ImGui::GetCursorScreenPos();
-        m_content_max_x = pos.x + ImGui::GetContentRegionAvail().x;
-        m_line_used_x = pos.x;
-        m_first = false;
-    }
-
-    // Positions the next control: joins the current line while the control and
-    // its label fit, otherwise lets it wrap to the next line. Returns the frame
-    // width to draw with, narrowed to the widest that fits the line.
-    float place(float frame_width, const char *label) {
-        const ImGuiStyle &style = ImGui::GetStyle();
-        const float label_width = ImGui::CalcTextSize(label).x + style.ItemInnerSpacing.x;
-        if (m_first)
-            beginLine();
-        else if (m_content_max_x - m_line_used_x - style.ItemSpacing.x >= frame_width + label_width)
-            ImGui::SameLine();
-        const float avail = ImGui::GetContentRegionAvail().x;
-        // std::clamp would assert when frame_width < the floor (a short
-        // note), so compose the same bound with min/max.
-        return std::min(frame_width, std::max(kMinFlowFrameWidth, avail - label_width));
-    }
-
-    bool m_first = true;
-    float m_content_max_x = 0.0f; // screen x of the line's right limit
-    float m_line_used_x = 0.0f;   // screen x of the last drawn item's right edge
-};
-
-// The absolute frequency a draft out-of-band row names: the chosen band edge
-// plus the typed offset. "-" while the band or offset text is not a number.
-std::string oobRowFrequencyText(const std::array<char, 128> &band_start,
-                                const std::array<char, 128> &band_stop, int anchor,
-                                const std::array<char, 128> &offset) {
-    const auto edge =
-        parseReceiverRequirementsNumber(anchor == 0 ? band_start.data() : band_stop.data());
-    const auto offset_value = parseReceiverRequirementsNumber(offset.data());
+// The absolute frequency, in MHz, a draft out-of-band row names: the chosen band edge plus the
+// typed offset, both as draft Hz text. "@ -" while either is not a number.
+std::string oobRowFrequencyText(const std::string &band_start_hz, const std::string &band_stop_hz,
+                                int anchor, const std::string &offset_hz) {
+    const auto edge = parseReceiverRequirementsNumber(anchor == 0 ? band_start_hz : band_stop_hz);
+    const auto offset_value = parseReceiverRequirementsNumber(offset_hz);
     if (!edge || !offset_value || !std::isfinite(*edge + *offset_value))
         return "@ -";
-    const double frequency = *edge + *offset_value;
-    char text[64];
-    std::snprintf(text, sizeof(text), "@ %.*g Hz", std::numeric_limits<double>::max_digits10,
-                  frequency);
-    return text;
+    return "@ " + shortestDecimal((*edge + *offset_value) / 1e6) + " MHz";
 }
 
 bool sameDraft(const ReceiverRequirementsDraft &a, const ReceiverRequirementsDraft &b) {
@@ -548,9 +466,9 @@ float drawEvaluation(const ReceiverRequirementsState &state,
                               std::optional<double> value) {
             if (!frequency)
                 return;
-            ImGui::TextWrapped("Measured %s %s: %s %s at %.12g Hz", name, label,
+            ImGui::TextWrapped("Measured %s %s: %s %s at %s MHz", name, label,
                                value ? rf_view_ui::formatDb(*value).c_str() : "unavailable", unit,
-                               *frequency);
+                               shortestDecimal(*frequency / 1e6).c_str());
             ImGui::PushID(label);
             if (ImGui::Button("Show in Network Analyzer") && show_failure)
                 show_failure(*frequency, name);
@@ -571,8 +489,10 @@ float drawEvaluation(const ReceiverRequirementsState &state,
         ImGui::TextWrapped("Point A: %s", measurement->point_a.c_str());
         ImGui::TextWrapped("Point B: %s", measurement->point_b.c_str());
         if (measurement->sweep_start_Hz && measurement->sweep_stop_Hz)
-            ImGui::TextWrapped("Sweep: %.9g to %.9g Hz (%zu points)", *measurement->sweep_start_Hz,
-                               *measurement->sweep_stop_Hz, measurement->sweep_points);
+            ImGui::TextWrapped("Sweep: %s to %s MHz (%zu points)",
+                               shortestDecimal(*measurement->sweep_start_Hz / 1e6).c_str(),
+                               shortestDecimal(*measurement->sweep_stop_Hz / 1e6).c_str(),
+                               measurement->sweep_points);
         else
             ImGui::TextUnformatted("Sweep: unavailable");
         if (!measurement->reason.empty())
@@ -821,17 +741,39 @@ ReceiverRequirementStatusTone receiverRequirementStatusTone(ReceiverRequirementS
     return ReceiverRequirementStatusTone::Neutral;
 }
 
+void ReceiverRequirementsWidget::setFrequency(std::array<char, 128> &typed, HzText &text,
+                                              double hz) {
+    std::array<char, 128> exact{};
+    setNumber(exact, hz);
+    text.hz = exact.data();
+    std::snprintf(typed.data(), typed.size(), "%s", shortestDecimal(hz / 1e6).c_str());
+    text.shown = typed;
+}
+
+std::string ReceiverRequirementsWidget::draftFrequency(const std::array<char, 128> &typed,
+                                                       const HzText &text) {
+    if (std::strcmp(typed.data(), text.shown.data()) == 0)
+        return text.hz;
+    // Malformed or non-finite text goes to the draft as typed, so the parser refuses it as usual.
+    const auto mhz = parseReceiverRequirementsNumber(typed.data());
+    if (!mhz)
+        return typed.data();
+    std::array<char, 128> hz{};
+    setNumber(hz, *mhz * 1e6);
+    return hz.data();
+}
+
 ReceiverRequirementsDraft ReceiverRequirementsWidget::makeDraft() const {
     ReceiverRequirementsDraft draft;
-    draft.band_start_Hz = m_buffers[0].data();
-    draft.band_stop_Hz = m_buffers[1].data();
+    draft.band_start_Hz = draftFrequency(m_buffers[0], m_band_start_hz);
+    draft.band_stop_Hz = draftFrequency(m_buffers[1], m_band_stop_hz);
     draft.gain_min_dB = m_buffers[2].data();
     draft.gain_max_dB = m_buffers[3].data();
     draft.nf_max_dB = m_buffers[4].data();
     draft.output_power_min_dBm = m_buffers[5].data();
     draft.output_power_max_dBm = m_buffers[6].data();
     draft.iip3_min_dBm = m_buffers[7].data();
-    draft.iip3_tone_spacing_Hz = m_buffers[8].data();
+    draft.iip3_tone_spacing_Hz = draftFrequency(m_buffers[8], m_tone_spacing_hz);
     draft.iip3_input_start_dBm = m_buffers[9].data();
     draft.iip3_input_stop_dBm = m_buffers[10].data();
     draft.iip3_input_step_dB = m_buffers[11].data();
@@ -842,10 +784,11 @@ ReceiverRequirementsDraft ReceiverRequirementsWidget::makeDraft() const {
     draft.input_level_dBm = m_buffers[12].data();
     draft.snr_enabled = m_snr_enabled;
     draft.snr_min_dB = m_buffers[13].data();
-    draft.snr_bandwidth_Hz = m_buffers[14].data();
+    draft.snr_bandwidth_Hz = draftFrequency(m_buffers[14], m_snr_bandwidth_hz);
     draft.oob_suppression.reserve(m_oob_rows.size());
     for (const auto &row : m_oob_rows)
-        draft.oob_suppression.push_back({row.anchor, row.offset.data(), row.min.data()});
+        draft.oob_suppression.push_back(
+            {row.anchor, draftFrequency(row.offset, row.offset_hz), row.min.data()});
     return draft;
 }
 
@@ -862,13 +805,17 @@ void ReceiverRequirementsWidget::resetDraft(const ReceiverRequirementsSet &set) 
     for (auto &buffer : m_buffers)
         buffer.fill('\0');
     m_oob_rows.clear();
+    m_band_start_hz = {};
+    m_band_stop_hz = {};
+    m_tone_spacing_hz = {};
+    m_snr_bandwidth_hz = {};
     m_gain_enabled = m_nf_enabled = m_output_power_enabled = m_iip3_enabled = false;
     m_snr_enabled = false;
     const auto state = selectedReceiverRequirementsState(set);
     if (state.config && state.invalid_reason.empty()) {
         const auto &config = *state.config;
-        setNumber(m_buffers[0], config.band_start_Hz);
-        setNumber(m_buffers[1], config.band_stop_Hz);
+        setFrequency(m_buffers[0], m_band_start_hz, config.band_start_Hz);
+        setFrequency(m_buffers[1], m_band_stop_hz, config.band_stop_Hz);
         if (config.gain) {
             m_gain_enabled = true;
             setNumber(m_buffers[2], config.gain->minimum_dB);
@@ -889,7 +836,7 @@ void ReceiverRequirementsWidget::resetDraft(const ReceiverRequirementsSet &set) 
         }
         if (config.measurement_conditions.iip3) {
             const auto &settings = *config.measurement_conditions.iip3;
-            setNumber(m_buffers[8], settings.tone_spacing_Hz);
+            setFrequency(m_buffers[8], m_tone_spacing_hz, settings.tone_spacing_Hz);
             setNumber(m_buffers[9], settings.input_start_dBm);
             setNumber(m_buffers[10], settings.input_stop_dBm);
             setNumber(m_buffers[11], settings.input_step_dB);
@@ -897,14 +844,14 @@ void ReceiverRequirementsWidget::resetDraft(const ReceiverRequirementsSet &set) 
         if (config.snr) {
             m_snr_enabled = true;
             setNumber(m_buffers[13], config.snr->minimum_dB);
-            setNumber(m_buffers[14], config.snr->bandwidth_Hz);
+            setFrequency(m_buffers[14], m_snr_bandwidth_hz, config.snr->bandwidth_Hz);
         }
         if (config.measurement_conditions.input_level_dBm)
             setNumber(m_buffers[12], *config.measurement_conditions.input_level_dBm);
         for (const auto &point : config.oob_suppression) {
             OobRow row;
             row.anchor = point.anchor == ReceiverOOBSuppressionAnchor::BandStart ? 0 : 1;
-            setNumber(row.offset, point.offset_Hz);
+            setFrequency(row.offset, row.offset_hz, point.offset_Hz);
             setNumber(row.min, point.min_dB);
             m_oob_rows.push_back(row);
         }
