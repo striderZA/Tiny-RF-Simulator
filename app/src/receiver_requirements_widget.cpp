@@ -770,8 +770,8 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
     }
     ImGui::EndDisabled();
     if (has_modes)
-        rf_view_ui::hint("Add mode copies the selected mode's applied band, limits and input "
-                         "level. Later edits are independent; RF Budget overrides are not copied.");
+        rf_view_ui::hint("Add mode copies applied band, limits, input; edits independent; "
+                         "RF Budget overrides not copied.");
     // Removing a mode deletes its limits, so it waits for confirmation. The mode is matched by its
     // id when confirmed, so a set changed meanwhile never removes a different mode.
     if (ImGui::BeginPopupModal(kRemoveModeTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -795,9 +795,7 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
         }
         ImGui::EndPopup();
     }
-    // The status line always occupies exactly one wrapped line, so an appearing
-    // hint or error never shifts the limit fields under the mouse or a scripted
-    // click beyond the one line it may already wrap to.
+    // Mode feedback is shown only when needed; the copy guidance stays visible.
     if (!m_mode_error.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, rf_view_ui::failColor());
         ImGui::TextWrapped("%s", m_mode_error.c_str());
@@ -806,9 +804,7 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
         ImGui::TextDisabled("%s", m_notice.c_str());
     } else if (unapplied) {
         ImGui::TextDisabled("Apply or cancel edits to change modes");
-    } else if (has_modes) {
-        ImGui::TextDisabled("Add mode uses the name in Mode name.");
-    } else {
+    } else if (!has_modes) {
         rf_view_ui::hint(kNoModesHint);
     }
 }
@@ -849,8 +845,7 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     ImGui::EndDisabled();
     // The shared input condition remains editable even when output power is off.
     output_power.field(kLabels[12], m_buffers[12], numericFieldWidth(kFieldWidth, kNumericSample));
-    rf_view_ui::hint("Output power and predicted SNR use this shared input level. "
-                     "Either limit requires it; Apply reports a missing level here.");
+    output_power.note("Power/SNR need input; Apply flags missing.");
     if (containsError(m_error, "Output power") || containsError(m_error, "output power") ||
         containsError(m_error, "input level") || containsError(m_error, "Input level"))
         validationLine(m_error, &m_reveal_error);
@@ -874,7 +869,7 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
     snr.field(kLabels[13], m_buffers[13], numericFieldWidth(kFieldWidth, kNumericSample));
     snr.field(kLabels[14], m_buffers[14], numericFieldWidth(kFieldWidth, kNumericSample));
     ImGui::EndDisabled();
-    rf_view_ui::hint("Predicted SNR uses Input level beside Output power; Apply requires it.");
+    snr.note("Predicted SNR needs Input level; Apply flags missing.");
     if (containsError(m_error, "SNR") && !containsError(m_error, "input level"))
         validationLine(m_error, &m_reveal_error);
 }

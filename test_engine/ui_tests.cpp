@@ -7494,7 +7494,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(ctx->ItemInfo("**/Metric").ID != 0);
     };
 
-    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_default_dock_verdict_reachable");
+    t = IM_REGISTER_TEST(e, "rf_simulator",
+                         "receiver_requirements_default_dock_shows_verdict_without_scrolling");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         ctx->Yield(2);
         ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
@@ -7514,7 +7515,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             return;
         IM_CHECK(dockedInUtilityGroup(panel));
 
-        // A fully populated mode must keep the verdict reachable in the default dock.
+        // A fully populated mode keeps the whole view on screen in the default dock.
         ReceiverRequirementsConfig config;
         config.band_start_Hz = 1.0e6;
         config.band_stop_Hz = 10.0e6;
@@ -7535,14 +7536,28 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->ScrollToTop("//Receiver Requirements");
         ctx->Yield(2);
         ctx->SetRef("Receiver Requirements");
-        // The extra guidance can require vertical scrolling, but not horizontal overflow.
+        // All controls, guidance and verdicts fit without scrolling or horizontal overflow.
         IM_CHECK_EQ(panel->Scroll.y, 0.0f);
         IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
-        ctx->ScrollToItem("**/Metric", ImGuiAxis_Y);
+        IM_CHECK(panel->ContentSize.y <= panel->InnerRect.GetHeight() + 2.0f);
         ImGuiTestItemInfo metric = ctx->ItemInfo("**/Metric");
         IM_CHECK(metric.ID != 0);
-        IM_CHECK(metric.RectFull.Min.y >= panel->InnerRect.Min.y);
-        IM_CHECK(metric.RectFull.Max.y <= panel->InnerRect.Max.y);
+        IM_CHECK(metric.RectFull.Min.y < panel->Rect().Max.y);
+        ImGui::LogToBuffer();
+        GImGui->LogWindow = nullptr;
+        ctx->Yield(1);
+        const std::string rendered = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        const auto mode = rendered.find("Add mode copies");
+        const auto band = rendered.find("Band start (Hz)");
+        const auto input = rendered.find("Input level (dBm)");
+        const auto output_hint = rendered.find("Power/SNR need input; Apply flags missing.");
+        const auto iip3 = rendered.find("Enable IIP3");
+        const auto snr = rendered.find("Enable SNR");
+        const auto snr_hint = rendered.find("Predicted SNR needs Input level");
+        const auto oob = rendered.find("Out-of-band suppression");
+        IM_CHECK(mode < band && band < input && input < output_hint && output_hint < iip3);
+        IM_CHECK(iip3 < snr && snr < snr_hint && snr_hint < oob && oob != std::string::npos);
 
         ctx->SetRef("##MainMenuBar");
         ctx->MenuClick("View/Receiver Requirements");
