@@ -8135,6 +8135,166 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(2);
     };
 
+    // Entry precision and the sweep boundary: "1.000007" MHz must store exactly 1000007 Hz, a
+    // signed "+" band start and an exponent offset must parse, and a band that ends exactly at the
+    // sweep stop is covered (coverage is inclusive).
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_mhz_entry_exact_boundary");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ImVec2 old_size{};
+        ImGuiWindow *panel = dockReceiverRequirementsAtWidth(ctx, 760.0f, old_size);
+        IM_CHECK(panel != nullptr && panel->Active);
+        if (!panel) {
+            s_app->m_show_receiver_requirements = false;
+            return;
+        }
+        ctx->SetRef("Receiver Requirements");
+        if (!ctx->ItemIsChecked("Enable gain"))
+            ctx->ItemCheck("Enable gain");
+        ctx->ItemInputValue("Band start (MHz)", "0.9");
+        ctx->ItemInputValue("Band stop (MHz)", "1.000007");
+        ctx->ItemInputValue("Gain min (dB)", "-3");
+        ctx->ItemInputValue("Gain max (dB)", "3");
+        ctx->ItemClick("Add out-of-band point");
+        ctx->ItemInputValue("**/Offset (MHz)", "-2.5e-1");
+        ctx->ItemInputValue("**/Min (dB)", "30");
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        waitForUi(ctx, [] { return s_app->testReceiverRequirementsState().config.has_value(); });
+        const auto state = s_app->testReceiverRequirementsState();
+        IM_CHECK(state.config.has_value());
+        if (state.config) {
+            IM_CHECK_EQ(state.config->band_start_Hz, 900000.0);
+            IM_CHECK_EQ(state.config->band_stop_Hz, 1000007.0);
+            IM_CHECK_EQ(state.config->oob_suppression.size(), 1u);
+            if (!state.config->oob_suppression.empty())
+                IM_CHECK_EQ(state.config->oob_suppression[0].offset_Hz, -250000.0);
+            const auto evaluation = evaluateReceiverRequirements(
+                state, 900000.0, 1000007.0, {900000.0, 1000007.0}, {0.0, 0.0}, {}, {}, {});
+            IM_CHECK(evaluation.gain.status == ReceiverRequirementStatus::Pass);
+            IM_CHECK(evaluation.overall == ReceiverRequirementStatus::Pass);
+        }
+        if (ImGuiWindow *host = ImGui::FindWindowByName("Utility Space"))
+            ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->m_show_receiver_requirements = false;
+        ctx->Yield(2);
+    };
+
+    // Layout at a narrow dock with the 24 px font: the Offset field's own frame must hold the
+    // typed value (frame and clipped rect at least the text width plus frame padding), not merely
+    // sit inside the panel's bounding rectangle.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_oob_offset_frame_24px");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        const float builtin_size = s_app->m_ui_font.builtinSize();
+        s_app->m_ui_font.setSize(24, false);
+        ctx->Yield(5);
+        ReceiverRequirementsConfig seeded;
+        seeded.band_start_Hz = 1234567.891;
+        seeded.band_stop_Hz = 10.0e6;
+        seeded.gain = ReceiverGainLimits{-3.0, 3.0};
+        seeded.oob_suppression.push_back(ReceiverOOBSuppressionPoint{
+            ReceiverOOBSuppressionAnchor::BandStart, -123456.789, 30.0});
+        s_app->testSetSingleModeRequirements(seeded);
+        ImVec2 old_size{};
+        ImGuiWindow *panel = dockReceiverRequirementsAtWidth(ctx, 344.0f, old_size);
+        IM_CHECK(panel != nullptr && panel->Active);
+        if (panel) {
+            ctx->SetRef("Receiver Requirements");
+            // The loaded offset shows the shortest MHz text that round-trips to its Hz value.
+            const float frame_text = ImGui::CalcTextSize("-0.123456789").x;
+            const ImGuiID offset_id = oobRowFieldId(panel, "Offset (MHz)");
+            for (const float width : {344.0f, 284.0f}) {
+                ImGui::SetWindowSize(ImGui::FindWindowByName("Utility Space"),
+                                     ImVec2(width, 800.0f), ImGuiCond_Always);
+                ctx->Yield(5);
+                settlePanelScrollToBottom(ctx);
+                ctx->SetRef("Receiver Requirements");
+                ctx->ScrollToItem(offset_id, ImGuiAxis_Y);
+                ctx->Yield(3);
+                // Focus the field so its live buffer is readable, then cancel without edits.
+                ctx->ItemClick(offset_id);
+                ctx->Yield(2);
+                IM_CHECK(GImGui->ActiveId == offset_id);
+                const std::string shown = GImGui->InputTextState.TextA.Data;
+                IM_CHECK(shown.find("-0.123456789") != std::string::npos);
+                ctx->KeyPress(ImGuiKey_Escape);
+                ctx->Yield(2);
+                const float text_width = frame_text + 2.0f * ImGui::GetStyle().FramePadding.x;
+                const ImGuiTestItemInfo offset = ctx->ItemInfo(offset_id);
+                IM_CHECK(offset.RectFull.GetWidth() >= text_width);
+                IM_CHECK(offset.RectClipped.GetWidth() >= text_width);
+                IM_CHECK(offset.RectFull.Max.x <= panel->InnerRect.Max.x + 1.0f);
+            }
+        }
+        if (ImGuiWindow *host = ImGui::FindWindowByName("Utility Space"))
+            ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->m_show_receiver_requirements = false;
+        ctx->Yield(5);
+    };
+
+    // Offset, Min and Remove point keep their positions when the typed offset changes at fixed
+    // 584 px and 744 px: a preview text change must not shift the fixed-width neighbours.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_oob_offset_edit_stable_cells");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        const float builtin_size = s_app->m_ui_font.builtinSize();
+        s_app->m_ui_font.setSize(24, false);
+        ctx->Yield(5);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ImVec2 old_size{};
+        ImGuiWindow *panel = dockReceiverRequirementsAtWidth(ctx, 584.0f, old_size);
+        IM_CHECK(panel != nullptr && panel->Active);
+        if (panel) {
+            addOobRowForLayout(ctx, "-0.123456789");
+            ctx->SetRef("Receiver Requirements");
+            const ImGuiID offset_id = oobRowFieldId(panel, "Offset (MHz)");
+            const ImGuiID min_id = oobRowFieldId(panel, "Min (dB)");
+            ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
+            for (const float width : {584.0f, 744.0f}) {
+                ImGui::SetWindowSize(host, ImVec2(width, 800.0f), ImGuiCond_Always);
+                ctx->Yield(5);
+                ctx->ItemInputValue(offset_id, "-0.123456789");
+                ctx->Yield(3);
+                settlePanelScrollToBottom(ctx);
+                ctx->Yield(3);
+                const auto cellOrigin = [panel](const ImGuiTestItemInfo &info) {
+                    return ImVec2(info.RectFull.Min.x - (panel->Pos.x - panel->Scroll.x),
+                                  info.RectFull.Min.y - (panel->Pos.y - panel->Scroll.y));
+                };
+                const ImVec2 before_offset = cellOrigin(ctx->ItemInfo(offset_id));
+                const ImVec2 before_min = cellOrigin(ctx->ItemInfo(min_id));
+                const ImVec2 before_remove = cellOrigin(ctx->ItemInfo("**/Remove point"));
+                ctx->ItemInputValue(offset_id, "-0.234567891");
+                ctx->Yield(3);
+                settlePanelScrollToBottom(ctx);
+                ctx->Yield(3);
+                const ImVec2 after_offset = cellOrigin(ctx->ItemInfo(offset_id));
+                const ImVec2 after_min = cellOrigin(ctx->ItemInfo(min_id));
+                const ImVec2 after_remove = cellOrigin(ctx->ItemInfo("**/Remove point"));
+                IM_CHECK(std::fabs(after_offset.x - before_offset.x) < 0.5f);
+                IM_CHECK(std::fabs(after_offset.y - before_offset.y) < 0.5f);
+                IM_CHECK(std::fabs(after_min.x - before_min.x) < 0.5f);
+                IM_CHECK(std::fabs(after_min.y - before_min.y) < 0.5f);
+                IM_CHECK(std::fabs(after_remove.x - before_remove.x) < 0.5f);
+                IM_CHECK(std::fabs(after_remove.y - before_remove.y) < 0.5f);
+                ImGui::LogToBuffer();
+                GImGui->LogWindow = nullptr;
+                ctx->Yield(1);
+                const std::string rendered = GImGui->LogBuffer.c_str();
+                ImGui::LogFinish();
+                IM_CHECK(rendered.find("@ 1 MHz") != std::string::npos);
+            }
+        }
+        if (ImGuiWindow *host = ImGui::FindWindowByName("Utility Space"))
+            ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->m_show_receiver_requirements = false;
+        ctx->Yield(5);
+    };
+
     // Agent panel control callbacks are replaced here, so the tests exercise
     // the UI without enabling the production listener or persisting a setting.
     t = IM_REGISTER_TEST(e, "rf_simulator", "agent_panel_server_toggle_callback");
