@@ -509,3 +509,47 @@ TEST_CASE("Digital step attenuator: an explicit empty sparam_states list restore
     CHECK(att.sparamStateStatus() == SparamStateStatus::Ideal);
     CHECK(att.sparamStateFiles().empty());
 }
+
+TEST_CASE("Digital step attenuator: fractional sparam_states code fails closed, not rounded",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    ToneDriver runTone;
+    DigitalStepAttenuatorEngine att(1, graph);
+    // 5.5 must not round onto code 6 and map the six-code file there.
+    att.deserialize({{"sparam_states",
+                      nlohmann::json::array({{{"code", 5.5}, {"sparam_filepath", files.six}}})}});
+    att.setCode(6);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Unmapped);
+    CHECK(runTone(att, 1e9, 0.0).tones.empty());
+    att.setCode(5);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Unmapped);
+}
+
+TEST_CASE("Digital step attenuator: integral float sparam_states code still maps",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    ToneDriver runTone;
+    DigitalStepAttenuatorEngine att(1, graph);
+    const nlohmann::json entry = {{"code", 6.0}, {"sparam_filepath", files.six}};
+    att.deserialize({{"sparam_states", nlohmann::json::array({entry})}});
+    att.setCode(6);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Active);
+    CHECK(runTone(att, 1e9, 0.0).tones[0].power_dBm == Catch::Approx(-3.4).margin(1e-6));
+}
+
+TEST_CASE("Digital step attenuator: out-of-int-range sparam_states code fails closed, no wrap",
+          "[digital_step_attenuator]") {
+    StateFiles files;
+    NodeGraphEngine graph;
+    DigitalStepAttenuatorEngine att(1, graph);
+    // 2^32 cast to int would wrap to 0; a huge value must never reach an integer cast.
+    const nlohmann::json wrap = {{"code", 4294967296.0}, {"sparam_filepath", files.six}};
+    const nlohmann::json huge = {{"code", 1e300}, {"sparam_filepath", files.twelve}};
+    att.deserialize({{"sparam_states", nlohmann::json::array({wrap, huge})}});
+    att.setCode(0);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Unmapped);
+    att.setCode(6);
+    CHECK(att.sparamStateStatus() == SparamStateStatus::Unmapped);
+}

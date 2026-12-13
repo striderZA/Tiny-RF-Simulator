@@ -3,7 +3,9 @@
 #include "logging_core.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
+#include <optional>
 
 // Snapshot of every configured entry, including the parsed data of each Active one.
 // Restoring it reinstates all responses without reading any file again.
@@ -11,7 +13,20 @@ struct DigitalStepAttenuatorEngine::FileState : FileBackedState {
     std::vector<LoadedState> states;
 };
 
-namespace {} // namespace
+namespace {
+
+// A JSON number that is a whole value within [lo, hi]. Fractional, non-finite, and out-of-range
+// numbers yield nullopt: a state code is never rounded onto a neighbouring code.
+std::optional<int> wholeNumberIn(const nlohmann::json &v, int lo, int hi) {
+    if (!v.is_number())
+        return std::nullopt;
+    const double d = v.get<double>();
+    if (!std::isfinite(d) || std::floor(d) != d || d < lo || d > hi)
+        return std::nullopt;
+    return static_cast<int>(d);
+}
+
+} // namespace
 
 DigitalStepAttenuatorEngine::LoadedState
 DigitalStepAttenuatorEngine::loadState(const DsaSParamState &entry) {
@@ -115,6 +130,14 @@ std::vector<std::pair<int, std::string>> DigitalStepAttenuatorEngine::sparamStat
     for (const auto &s : m_states)
         files.emplace_back(s.entry.code, s.entry.sparam_filepath);
     return files;
+}
+
+void DigitalStepAttenuatorEngine::retargetSParamStatePaths(
+    const std::function<std::optional<std::string>(const std::string &)> &retarget) {
+    for (auto &s : m_states) {
+        if (const auto path = retarget(s.entry.sparam_filepath))
+            s.entry.sparam_filepath = *path;
+    }
 }
 
 SparamStateStatus DigitalStepAttenuatorEngine::sparamStateStatus() const {
@@ -237,9 +260,12 @@ void DigitalStepAttenuatorEngine::deserialize(const nlohmann::json &j) {
         } else {
             for (const auto &e : list) {
                 DsaSParamState entry;
-                const bool code_ok = e.is_object() && e.contains("code") && e["code"].is_number();
-                if (code_ok) {
-                    entry.code = static_cast<int>(std::llround(e["code"].get<double>()));
+                const auto code = e.is_object() && e.contains("code")
+                                      ? wholeNumberIn(e["code"], std::numeric_limits<int>::min(),
+                                                      std::numeric_limits<int>::max())
+                                      : std::nullopt;
+                if (code) {
+                    entry.code = *code;
                 } else {
                     entry.code = -1;
                     LOG_WARN(

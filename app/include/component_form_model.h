@@ -3,6 +3,7 @@
 
 #include "component_library.h"
 #include "component_type_registry.h"
+#include <functional>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -71,12 +72,22 @@ class ComponentFormModel {
     }
 
     std::vector<ValidationIssue> validate(const ComponentLibrary &library) const;
-    ComponentDefinition buildDefinition() const;
+    // `taken` reports a file name already on disk beside the library JSON. A per-state pick never
+    // takes such a name, nor one the definition named before this edit (placed components still
+    // load those, even for a removed or repicked row). A single pick may replace the entry's own
+    // original data file in place, as before. Omitted, only those names count.
+    using SparamFileNameTaken = std::function<bool(const std::string &file_name)>;
+    ComponentDefinition buildDefinition(const SparamFileNameTaken &taken = {}) const;
     // Every picked file this save must copy beside the library JSON: the single S-parameter pick
-    // and each per-state pick, each under its library file name.
-    std::vector<StagedSparamFile> stagedSparamFiles() const;
+    // and each per-state pick, each under its resolved library file name.
+    std::vector<StagedSparamFile> stagedSparamFiles(const SparamFileNameTaken &taken = {}) const;
 
   private:
+    struct SparamFileNames {
+        std::string single;
+        std::vector<std::string> rows;
+    };
+    SparamFileNames resolveSparamFileNames(const SparamFileNameTaken &taken) const;
     std::string stagedFileName(int code) const;
 
     const ComponentTypeDescriptor &m_descriptor;

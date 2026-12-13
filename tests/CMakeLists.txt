@@ -460,6 +460,7 @@ add_standalone_test(test_spectrum_analyzer_app
 add_standalone_test(test_component_library
     SOURCES test_component_authoring.cpp
             test_component_dispatch.cpp
+            test_component_state_save.cpp
             test_issue79_component_validation.cpp
             test_issue174_parameter_keys.cpp
             test_filter_library_export.cpp

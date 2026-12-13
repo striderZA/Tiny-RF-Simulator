@@ -7,6 +7,7 @@
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -26,6 +27,11 @@ struct ProjectJsonOptions {
     std::optional<std::filesystem::path> sparam_root;
     bool window_state = true;
 };
+
+// Data files a save packaged, keyed by the normalized absolute path they were loaded from. The
+// value is the rf_data copy the save wrote. Only a successful save hands this to
+// retargetPackagedData().
+using PackagedDataMap = std::map<std::string, std::filesystem::path>;
 
 // The logical project document: everything a project file records, held as
 // live app state, and its transformation to and from the JSON root
@@ -81,6 +87,8 @@ class ProjectDocument {
     // record for a v1 file, or the file's records for a v2 one. Records carry
     // serialized payloads; only the active record is live in the runtime.
     const GraphCollection &graphCollection() const { return m_collection; }
+    // Moves the live engines and inactive records onto the rf_data copies of a successful save.
+    void retargetPackagedData(const PackagedDataMap &packaged);
 
     // True when the latest load saw a component record without a stable GUID
     // (absent, non-string, or malformed). The live circuit already carries

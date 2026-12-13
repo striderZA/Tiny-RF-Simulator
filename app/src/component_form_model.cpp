@@ -2,6 +2,7 @@
 #include "component_form_model.h"
 #include "component_params.h"
 #include <filesystem>
+#include <set>
 
 namespace {
 // Lowest code in 0..65535 not already used by a row, so a new row never duplicates one.
@@ -115,23 +116,69 @@ std::string ComponentFormModel::stagedFileName(int code) const {
     return sanitizePathSegment(m_part_number, "component") + "_" + std::to_string(code);
 }
 
-std::vector<StagedSparamFile> ComponentFormModel::stagedSparamFiles() const {
-    std::vector<StagedSparamFile> staged;
+ComponentFormModel::SparamFileNames
+ComponentFormModel::resolveSparamFileNames(const SparamFileNameTaken &taken) const {
+    // Files the definition named before this edit: a placed component may still load them, so
+    // a state pick never takes one, even when its row was repicked or removed. The single
+    // S-param file keeps its prior rules: its own original data file may be replaced in place.
+    std::set<std::string> reserved(m_original_sparam_state_files.begin(),
+                                   m_original_sparam_state_files.end());
+    std::set<std::string> data_originals;
+    for (const auto &ref : m_original_data_files)
+        data_originals.insert(ref.path);
+    if (m_sparam_source_path.empty())
+        reserved.insert(data_originals.begin(), data_originals.end());
+    for (const auto &row : m_sparam_states)
+        if (row.source_path.empty())
+            reserved.insert(row.file_name);
+
+    const auto blocked = [&](const std::string &name, bool single) {
+        if (reserved.contains(name))
+            return true;
+        if (data_originals.contains(name))
+            return !single;
+        return taken && taken(name);
+    };
+    const auto pick = [&](const std::string &stem, const std::string &ext, bool single) {
+        std::string name = stem + ext;
+        for (int suffix = 2; blocked(name, single); ++suffix)
+            name = stem + "_" + std::to_string(suffix) + ext;
+        reserved.insert(name);
+        return name;
+    };
+
+    SparamFileNames names;
     if (!m_sparam_source_path.empty()) {
+        // The data file is copied next to the destination JSON, so its name must be as
+        // traversal-proof as the JSON name itself (issue #120).
         auto ext = std::filesystem::path(m_sparam_source_path).extension().string();
-        staged.push_back(
-            {m_sparam_source_path, sanitizePathSegment(m_part_number, "component") + ext});
+        names.single = pick(sanitizePathSegment(m_part_number, "component"), ext, true);
     }
     for (const auto &row : m_sparam_states) {
-        if (row.source_path.empty())
-            continue;
-        auto ext = std::filesystem::path(row.source_path).extension().string();
-        staged.push_back({row.source_path, stagedFileName(row.code) + ext});
+        if (!row.source_path.empty()) {
+            auto ext = std::filesystem::path(row.source_path).extension().string();
+            names.rows.push_back(pick(stagedFileName(row.code), ext, false));
+        } else {
+            names.rows.push_back(row.file_name);
+        }
+    }
+    return names;
+}
+
+std::vector<StagedSparamFile>
+ComponentFormModel::stagedSparamFiles(const SparamFileNameTaken &taken) const {
+    const auto names = resolveSparamFileNames(taken);
+    std::vector<StagedSparamFile> staged;
+    if (!m_sparam_source_path.empty())
+        staged.push_back({m_sparam_source_path, names.single});
+    for (std::size_t i = 0; i < m_sparam_states.size(); ++i) {
+        if (!m_sparam_states[i].source_path.empty())
+            staged.push_back({m_sparam_states[i].source_path, names.rows[i]});
     }
     return staged;
 }
 
-ComponentDefinition ComponentFormModel::buildDefinition() const {
+ComponentDefinition ComponentFormModel::buildDefinition(const SparamFileNameTaken &taken) const {
     ComponentDefinition def;
     def.schema_version = 2;
     def.type = m_descriptor.type;
@@ -141,29 +188,18 @@ ComponentDefinition ComponentFormModel::buildDefinition() const {
     def.notes = m_notes;
     def.parameters = m_parameters;
     def.source_path = m_source_path;
+    const auto names = resolveSparamFileNames(taken);
     if (!m_sparam_states.empty()) {
         // An empty list is the legacy ideal path, so the key is written only when a row exists.
         nlohmann::json states = nlohmann::json::array();
-        for (const auto &row : m_sparam_states) {
-            std::string file_name = row.file_name;
-            if (!row.source_path.empty()) {
-                auto ext = std::filesystem::path(row.source_path).extension().string();
-                file_name = stagedFileName(row.code) + ext;
-            }
-            states.push_back({{"code", row.code}, {"sparam_filepath", file_name}});
-        }
+        for (std::size_t i = 0; i < m_sparam_states.size(); ++i)
+            states.push_back(
+                {{"code", m_sparam_states[i].code}, {"sparam_filepath", names.rows[i]}});
         def.parameters["sparam_states"] = std::move(states);
     }
-    if (!m_sparam_source_path.empty()) {
-        // The data file is copied next to the destination JSON, so its name
-        // must be as traversal-proof as the JSON name itself (issue #120): the
-        // raw part number would otherwise carry '..' or a separator into the
-        // copy destination.
-        auto ext = std::filesystem::path(m_sparam_source_path).extension().string();
-        def.data_files.push_back(
-            {"s_parameters", sanitizePathSegment(m_part_number, "component") + ext});
-    } else if (!m_original_data_files.empty()) {
+    if (!m_sparam_source_path.empty())
+        def.data_files.push_back({"s_parameters", names.single});
+    else if (!m_original_data_files.empty())
         def.data_files = m_original_data_files;
-    }
     return def;
 }

@@ -4,6 +4,7 @@
 #include "component_params.h"
 #include "component_registry.h"
 #include "component_type_registry.h"
+#include "digital_step_attenuator_engine.h"
 #include "graph_editor_actions.h"
 #include "ideal_filter_engine.h"
 #include "imgui.h"
@@ -443,6 +444,19 @@ void resolveSparamParams(nlohmann::json &params, const fs::path &project_dir) {
         value = "";
     }
 }
+
+// Project-local component library folder beside the project file (app.cpp's Project root).
+// Its files are packaged into rf_data on save rather than referenced in place.
+constexpr const char *kProjectLibraryDirName = "rf-sim-libraries";
+
+// Visits the params object of every component in a graph record's state (graphToJson's shape).
+template <typename Visit> void forEachRecordParams(nlohmann::json &state, Visit visit) {
+    if (!state.is_object() || !state.contains("components") || !state["components"].is_array())
+        return;
+    for (auto &cj : state["components"])
+        if (cj.is_object() && cj.contains("params") && cj["params"].is_object())
+            visit(cj["params"]);
+}
 // Resolve relative engine paths against the process CWD (the engine's open-file
 // behavior) before persisting project-contained references relative to project_dir.
 
@@ -538,10 +552,19 @@ bool isUnverifiedProjectDataDirectory([[maybe_unused]] const fs::path &path,
 #endif
 }
 
+// Keys a data-file path by its normalized absolute form, so the engines, the records and the save
+// that packaged a file agree on which file it is.
+std::string retainedKey(const fs::path &absolute) {
+    std::error_code ec;
+    const fs::path canonical = fs::weakly_canonical(absolute, ec);
+    return (ec ? absolute.lexically_normal() : canonical).generic_string();
+}
+
 bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_dir,
                                 std::vector<std::string> &saved_files,
                                 std::vector<fs::path> &created_files,
-                                std::vector<fs::path> &created_directories) {
+                                std::vector<fs::path> &created_directories,
+                                PackagedDataMap &packaged) {
     // V1 saves keep the graph payload at the file root; a v2 save moves it
     // under every record's `state`. Packaging must see both so external RF
     // data is relativized and copied no matter which shape toJson() produced.
@@ -600,7 +623,18 @@ bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_di
                               ec.message().c_str());
                     return false;
                 }
-                if (pathWithinRoot(canonical_root, resolved)) {
+                // Project-library state files need their own copy so deleting a part cannot
+                // remove a saved digital step attenuator's measured data.
+                std::error_code library_ec;
+                const fs::path library_root =
+                    fs::weakly_canonical(canonical_root / kProjectLibraryDirName, library_ec);
+                if (library_ec) {
+                    LOG_ERROR("Could not resolve the project library folder: %s",
+                              library_ec.message().c_str());
+                    return false;
+                }
+                if (pathWithinRoot(canonical_root, resolved) &&
+                    (!slot.state_entry || !pathWithinRoot(library_root, resolved))) {
                     const fs::path relative = fs::relative(resolved, canonical_root, ec);
                     if (ec) {
                         LOG_ERROR("Could not relativize project RF data reference %s: %s",
@@ -716,6 +750,7 @@ bool packageExternalProjectData(nlohmann::json &root, const fs::path &project_di
                               ec.message().c_str());
                     return false;
                 }
+                packaged[retainedKey(source)] = destination;
                 stored = relative.generic_string();
                 if (copied_now)
                     saved_files.push_back(relative.generic_string());
@@ -998,18 +1033,21 @@ bool ProjectSerializer::save(const std::string &path, std::vector<std::string> *
     std::vector<std::string> saved_data_files;
     std::vector<fs::path> created_data_files;
     std::vector<fs::path> created_data_directories;
+    PackagedDataMap packaged_data;
     const auto failSave = [&created_data_files, &created_data_directories]() {
         removeCreatedProjectData(created_data_files, created_data_directories);
         return false;
     };
     if (!packageExternalProjectData(root, save_project_dir, saved_data_files, created_data_files,
-                                    created_data_directories))
+                                    created_data_directories, packaged_data))
         return failSave();
     // The store serializes the root (dump(2)) and publishes it through the
     // atomic temp+rename path (issue #113). A failure here still rolls back
     // the RF data packaged above, so only the previous file remains (issue #77).
     if (!m_store->write(path, std::move(root)))
         return failSave();
+    // Only a successful write moves the live engines and inactive records onto the copies.
+    m_document.retargetPackagedData(packaged_data);
 
     if (copied_data_files)
         *copied_data_files = std::move(saved_data_files);
@@ -1051,11 +1089,18 @@ nlohmann::json ProjectDocument::toJson(const ProjectJsonOptions &options) {
         // edited since the last switch (the same rule duplicateGraph applies
         // when the active record is copied).
         m_collection.graphs[static_cast<size_t>(m_collection.active)].state =
-            graphToJson(ProjectJsonOptions{options.sparam_root, false});
+            graphToJson(ProjectJsonOptions{});
         nlohmann::json graphs = nlohmann::json::array();
-        for (const GraphRecord &record : m_collection.graphs)
-            graphs.push_back(
-                nlohmann::json{{"id", record.id}, {"name", record.name}, {"state", record.state}});
+        for (const GraphRecord &record : m_collection.graphs) {
+            // Records keep live, resolved paths; only the written copy goes project-relative.
+            nlohmann::json state = record.state;
+            if (options.sparam_root)
+                forEachRecordParams(state, [&](nlohmann::json &params) {
+                    relativizeSparamParams(params, *options.sparam_root);
+                });
+            graphs.push_back(nlohmann::json{
+                {"id", record.id}, {"name", record.name}, {"state", std::move(state)}});
+        }
         root["graphs"] = std::move(graphs);
         root["active_graph"] = m_collection.active;
     }
@@ -1471,6 +1516,12 @@ bool ProjectDocument::fromJson(nlohmann::json root, const ProjectJsonOptions &op
                 record.name = entry["name"].get<std::string>();
                 if (entry.contains("state") && !entry["state"].is_null())
                     record.state = entry["state"];
+                // Every record resolves its S-param paths on load, not only the active one: a
+                // switch restores a record without resolving it, and Save As packages it.
+                if (options.sparam_root)
+                    forEachRecordParams(record.state, [&](nlohmann::json &params) {
+                        resolveSparamParams(params, *options.sparam_root);
+                    });
                 // A usable incoming id keeps the record's identity (a
                 // container or a checkpoint round-trips it); anything else
                 // mints a fresh one, like a component GUID without a stable
@@ -1945,6 +1996,39 @@ void ProjectDocument::reset() {
     seed.id = mintGraphId(m_collection);
     m_collection.graphs.push_back(std::move(seed));
     m_collection.active = 0;
+}
+
+void ProjectDocument::retargetPackagedData(const PackagedDataMap &packaged) {
+    if (packaged.empty())
+        return;
+    const auto retarget = [&packaged](const std::string &stored) -> std::optional<std::string> {
+        const fs::path path(stored);
+        if (!path.is_absolute())
+            return std::nullopt;
+        const auto it = packaged.find(retainedKey(path));
+        if (it == packaged.end())
+            return std::nullopt;
+        return it->second.generic_string();
+    };
+    // Live DSAs move only their state paths: loaded responses stay in memory.
+    for (IComponentEngine *comp : components().all()) {
+        if (auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(comp))
+            dsa->retargetSParamStatePaths(retarget);
+    }
+    // Inactive records: rewrite only the data-file paths; the active record is recaptured on save.
+    for (size_t i = 0; i < m_collection.graphs.size(); ++i) {
+        if (static_cast<int>(i) == m_collection.active)
+            continue;
+        forEachRecordParams(m_collection.graphs[i].state, [&](nlohmann::json &params) {
+            for (const auto &slot : pathParameterSlots(params)) {
+                if (!slot.state_entry)
+                    continue;
+                nlohmann::json &stored = *slot.value;
+                if (const auto moved = retarget(stored.get<std::string>()))
+                    stored = *moved;
+            }
+        });
+    }
 }
 
 void ProjectDocument::resetLiveGraph() {

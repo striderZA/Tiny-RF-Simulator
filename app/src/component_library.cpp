@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
@@ -71,6 +72,17 @@ std::optional<fs::path> resolveDataFilePath(const fs::path &json_dir, const std:
     if (ec)
         return std::nullopt;
     return resolved;
+}
+
+// True only for a Touchstone file name (.s<N>p, N >= 1). Deletion never touches any other file.
+bool isTouchstoneFile(const fs::path &path) {
+    const std::string ext = path.extension().string();
+    if (ext.size() < 4 || ext.front() != '.' ||
+        std::tolower(static_cast<unsigned char>(ext[1])) != 's' ||
+        std::tolower(static_cast<unsigned char>(ext.back())) != 'p')
+        return false;
+    return std::all_of(ext.begin() + 2, ext.end() - 1,
+                       [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; });
 }
 
 // True only for a bare file name that cannot escape the directory it is joined
@@ -241,7 +253,23 @@ std::optional<fs::path> componentDataFilePath(const ComponentDefinition &definit
 
 namespace {
 
-// Shape check for "sparam_states": a list of {code, sparam_filepath} with unique codes in 0..65535.
+// The largest state code the configured bit depth addresses (2^bits - 1). The depth is read as
+// the engine reads it: a JSON number clamped to the field's range and rounded to whole bits; an
+// absent or non-numeric depth takes the field's default.
+std::int64_t maxStateCode(const nlohmann::json &parameters,
+                          const ComponentTypeDescriptor &descriptor) {
+    const auto field = std::find_if(descriptor.fields.begin(), descriptor.fields.end(),
+                                    [](const auto &f) { return f.key == "bit_depth"; });
+    double bits = field->default_value.get<double>();
+    if (parameters.contains("bit_depth") && parameters["bit_depth"].is_number())
+        bits = parameters["bit_depth"].get<double>();
+    const auto whole_bits =
+        static_cast<std::int64_t>(std::llround(std::clamp(bits, field->min, field->max)));
+    return (std::int64_t{1} << whole_bits) - 1;
+}
+
+// Shape check for "sparam_states": a list of {code, sparam_filepath} with unique codes, each code
+// within the configured bit depth.
 void appendSparamStateIssues(const nlohmann::json &parameters,
                              const ComponentTypeDescriptor &descriptor,
                              std::vector<ValidationIssue> &issues) {
@@ -257,6 +285,7 @@ void appendSparamStateIssues(const nlohmann::json &parameters,
         issues.push_back({"sparam_states", "'Per-state S-parameter files' must be a list"});
         return;
     }
+    const std::int64_t max_code = maxStateCode(parameters, descriptor);
     std::set<std::int64_t> codes;
     for (const auto &state : states) {
         if (!state.is_object() || !state.contains("code") || !state["code"].is_number_integer() ||
@@ -267,8 +296,9 @@ void appendSparamStateIssues(const nlohmann::json &parameters,
             return;
         }
         const auto code = state["code"].get<std::int64_t>();
-        if (code < 0 || code > 65535) {
-            issues.push_back({"sparam_states", "State code must be from 0 to 65535"});
+        if (code < 0 || code > max_code) {
+            issues.push_back(
+                {"sparam_states", "State code must be from 0 to " + std::to_string(max_code)});
             return;
         }
         if (!codes.insert(code).second) {
@@ -480,6 +510,11 @@ ComponentLibrary::removeEntry(const ComponentDefinition &def,
         const auto resolved = resolveDataFilePath(json_dir, name);
         if (!resolved)
             return refuse("state file '" + name + "' does not resolve inside the part's directory");
+        if (!isTouchstoneFile(*resolved)) {
+            LOG_WARN("ComponentLibrary: state file '%s' is not a Touchstone file; kept on disk",
+                     name.c_str());
+            continue;
+        }
         targets.push_back(*resolved);
     }
     // A file another indexed part references, as data_files, a scalar path parameter or a state

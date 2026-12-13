@@ -852,3 +852,75 @@ TEST_CASE("Digital step attenuator state rows report missing files and duplicate
     REQUIRE_FALSE(issues.empty());
     CHECK(issues.front().field == "sparam_states");
 }
+
+TEST_CASE("Digital step attenuator staged state never reuses a file a kept row names",
+          "[library][digital_step_attenuator][form][regression]") {
+    const auto *descriptor = ComponentTypeRegistry::instance().find("digital_step_attenuator");
+    REQUIRE(descriptor != nullptr);
+    ComponentDefinition existing;
+    existing.type = "digital_step_attenuator";
+    existing.part_number = "ZX76";
+    existing.source_path = "/lib/digital_step_attenuator/Acme/ZX76.json";
+    existing.parameters = {{"sparam_states", {{{"code", 6}, {"sparam_filepath", "ZX76_6.s2p"}}}}};
+    ComponentFormModel model(*descriptor);
+    model.loadFrom(existing);
+    model.setSourcePath(existing.source_path);
+
+    // The kept file now answers code 12, and a new pick takes code 6.
+    model.setSparamStateCode(0, 12);
+    model.addSparamState();
+    model.setSparamStateCode(1, 6);
+    model.setSparamStateSource(1, "/picked/b.s2p");
+
+    const auto def = model.buildDefinition();
+    REQUIRE(def.parameters["sparam_states"].size() == 2);
+    CHECK(def.parameters["sparam_states"][0]["code"] == 12);
+    CHECK(def.parameters["sparam_states"][0]["sparam_filepath"] == "ZX76_6.s2p");
+    CHECK(def.parameters["sparam_states"][1]["code"] == 6);
+    const std::string staged_name = def.parameters["sparam_states"][1]["sparam_filepath"];
+    CHECK(staged_name != "ZX76_6.s2p");
+    const auto staged = model.stagedSparamFiles();
+    REQUIRE(staged.size() == 1);
+    CHECK(staged[0].file_name == staged_name);
+}
+
+TEST_CASE("Digital step attenuator staged state skips a file name already taken on disk",
+          "[library][digital_step_attenuator][form][regression]") {
+    const auto *descriptor = ComponentTypeRegistry::instance().find("digital_step_attenuator");
+    REQUIRE(descriptor != nullptr);
+    ComponentFormModel model(*descriptor);
+    model.setPartNumber("ZX76");
+    model.addSparamState();
+    model.setSparamStateCode(0, 5);
+    model.setSparamStateSource(0, "/picked/a.s2p");
+
+    const auto taken = [](const std::string &name) { return name == "ZX76_5.s2p"; };
+    const auto staged = model.stagedSparamFiles(taken);
+    REQUIRE(staged.size() == 1);
+    CHECK(staged[0].file_name == "ZX76_5_2.s2p");
+    const auto def = model.buildDefinition(taken);
+    CHECK(def.parameters["sparam_states"][0]["sparam_filepath"] == "ZX76_5_2.s2p");
+}
+
+TEST_CASE("Digital step attenuator edit never repicks over its stored file",
+          "[library][digital_step_attenuator][form][regression]") {
+    const auto *descriptor = ComponentTypeRegistry::instance().find("digital_step_attenuator");
+    REQUIRE(descriptor != nullptr);
+    ComponentDefinition existing;
+    existing.type = "digital_step_attenuator";
+    existing.part_number = "ZX76";
+    existing.source_path = "/lib/digital_step_attenuator/Acme/ZX76.json";
+    existing.parameters = {{"sparam_states", {{{"code", 6}, {"sparam_filepath", "ZX76_6.s2p"}}}}};
+    ComponentFormModel model(*descriptor);
+    model.loadFrom(existing);
+    model.setSourcePath(existing.source_path);
+    model.setSparamStateSource(0, "/picked/b.s2p");
+
+    // The file the edited entry names still backs placed components, so the pick gets a new name.
+    const auto taken = [](const std::string &name) { return name == "ZX76_6.s2p"; };
+    const auto staged = model.stagedSparamFiles(taken);
+    REQUIRE(staged.size() == 1);
+    CHECK(staged[0].file_name == "ZX76_6_2.s2p");
+    CHECK(model.buildDefinition().parameters["sparam_states"][0]["sparam_filepath"] ==
+          "ZX76_6_2.s2p");
+}

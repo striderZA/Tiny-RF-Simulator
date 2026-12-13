@@ -1001,6 +1001,79 @@ TEST_CASE("removeEntry deletes a digital step attenuator's per-state files with 
     CHECK_FALSE(std::filesystem::exists(project_dir / "ZX76_5.s2p"));
 }
 
+TEST_CASE("removeEntry never deletes a JSON a state mapping names, even when unindexed",
+          "[library][delete][digital_step_attenuator]") {
+    StateTempDir dir;
+    const auto project_dir = dir.path / "project";
+    std::filesystem::create_directories(project_dir);
+    writeTwoPortTouchstone(project_dir / "ZX76_0.s2p");
+    const auto victim = project_dir / "Victim.json";
+    std::ofstream(victim)
+        << R"({"schema_version":1,"type":"amplifier","part_number":"VICTIM",)"
+        << R"("parameters":{"gain_dB":10.0,"nf_dB":3.0,"oip3_dBm":30.0,"p1db_dBm":15.0}})";
+    const auto json_path =
+        writeDsaDefinition(project_dir, {{{"code", 0}, {"sparam_filepath", "ZX76_0.s2p"}},
+                                         {{"code", 1}, {"sparam_filepath", "Victim.json"}}});
+
+    ComponentLibrary lib;
+    lib.loadFile(json_path.string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 1);
+
+    const auto result =
+        lib.removeEntry(*lib.all().front(), {std::filesystem::weakly_canonical(dir.path)});
+    REQUIRE(result.status == ComponentLibraryDeleteStatus::Deleted);
+    CHECK_FALSE(std::filesystem::exists(json_path));
+    CHECK_FALSE(std::filesystem::exists(project_dir / "ZX76_0.s2p"));
+    CHECK(std::filesystem::exists(victim));
+}
+
+TEST_CASE("removeEntry keeps an indexed JSON that a state mapping names",
+          "[library][delete][digital_step_attenuator]") {
+    StateTempDir dir;
+    const auto project_dir = dir.path / "project";
+    std::filesystem::create_directories(project_dir);
+    const auto victim = project_dir / "Victim.json";
+    std::ofstream(victim)
+        << R"({"schema_version":1,"type":"amplifier","part_number":"VICTIM",)"
+        << R"("parameters":{"gain_dB":10.0,"nf_dB":3.0,"oip3_dBm":30.0,"p1db_dBm":15.0}})";
+    const auto json_path =
+        writeDsaDefinition(project_dir, {{{"code", 0}, {"sparam_filepath", "Victim.json"}}});
+
+    ComponentLibrary lib;
+    lib.loadFile(victim.string(), DefinitionSource::Project);
+    lib.loadFile(json_path.string(), DefinitionSource::Project);
+    REQUIRE(lib.all().size() == 2);
+    const ComponentDefinition *dsa = nullptr;
+    for (const auto *def : lib.all())
+        if (def->type == "digital_step_attenuator")
+            dsa = def;
+    REQUIRE(dsa != nullptr);
+
+    const auto result = lib.removeEntry(*dsa, {std::filesystem::weakly_canonical(dir.path)});
+    REQUIRE(result.status == ComponentLibraryDeleteStatus::Deleted);
+    CHECK_FALSE(std::filesystem::exists(json_path));
+    CHECK(std::filesystem::exists(victim));
+}
+
+TEST_CASE("digital step attenuator state codes are bounded by the configured bit depth",
+          "[library][validate][digital_step_attenuator]") {
+    const ComponentLibrary lib;
+    const auto validateCode = [&lib](int bit_depth, int code) {
+        const nlohmann::json params = {
+            {"bit_depth", bit_depth},
+            {"step_dB", 0.5},
+            {"ref_loss_dB", 1.4},
+            {"sparam_states",
+             nlohmann::json::array({{{"code", code}, {"sparam_filepath", "a.s2p"}}})}};
+        return lib.validate("digital_step_attenuator", params);
+    };
+    CHECK(validateCode(6, 63).empty());
+    CHECK_FALSE(validateCode(6, 64).empty());
+    CHECK(validateCode(1, 1).empty());
+    CHECK_FALSE(validateCode(1, 2).empty());
+    CHECK(validateCode(16, 65535).empty());
+}
+
 TEST_CASE("removeEntry refuses when a per-state file escapes the part's folder",
           "[library][delete][digital_step_attenuator]") {
     StateTempDir dir;

@@ -2650,24 +2650,23 @@ void RfSimulatorApp::testOpenEditComponentForm(const ComponentDefinition &def) {
 bool RfSimulatorApp::saveComponentForm() {
     namespace fs = std::filesystem;
     auto &model = *m_component_form_model;
-    auto def = model.buildDefinition();
 
-    std::string root;
+    std::string source_path;
     if (m_component_form_is_edit) {
         // Overwrite in place — no rename-on-identity-change.
-        def.source_path = model.sourcePath();
+        source_path = model.sourcePath();
     } else {
-        root = m_component_form_destination_root;
+        const std::string root = m_component_form_destination_root;
         if (root.empty()) {
             m_component_form_error = "Choose a destination (Project or Global) before saving.";
             return false;
         }
-        std::string safe_man = sanitizePathSegment(def.manufacturer, "unknown");
-        std::string safe_pn = sanitizePathSegment(def.part_number, "component");
-        fs::path dir = fs::path(root) / def.type / safe_man;
-        def.source_path = (dir / (safe_pn + ".json")).string();
-        if (fs::exists(def.source_path)) {
-            m_component_form_error = "A component already exists at " + def.source_path;
+        std::string safe_man = sanitizePathSegment(model.manufacturer(), "unknown");
+        std::string safe_pn = sanitizePathSegment(model.partNumber(), "component");
+        fs::path dir = fs::path(root) / model.descriptor().type / safe_man;
+        source_path = (dir / (safe_pn + ".json")).string();
+        if (fs::exists(source_path)) {
+            m_component_form_error = "A component already exists at " + source_path;
             return false;
         }
         std::error_code ec;
@@ -2680,7 +2679,19 @@ bool RfSimulatorApp::saveComponentForm() {
 
     // Preflight every picked data file (the single S-parameter pick and each per-state pick)
     // before staging it beside the component JSON.
-    const fs::path dest_dir = fs::path(def.source_path).parent_path();
+    const fs::path dest_dir = fs::path(source_path).parent_path();
+    // A new pick never takes a name already on disk beside the JSON, so it cannot overwrite a
+    // file another entry or a placed component loads. Unsafe names report as not taken and are
+    // refused by the destination check below.
+    const auto name_taken = [&dest_dir](const std::string &file_name) {
+        const auto destination = dataFileCopyDestination(dest_dir.string(), file_name);
+        std::error_code status_ec;
+        const auto status =
+            destination ? fs::symlink_status(*destination, status_ec) : fs::file_status{};
+        return destination && !status_ec && fs::exists(status);
+    };
+    auto def = model.buildDefinition(name_taken);
+    def.source_path = source_path;
     struct StagedCopy {
         std::string name;
         fs::path source;
@@ -2728,7 +2739,7 @@ bool RfSimulatorApp::saveComponentForm() {
             return fs::equivalent(canonical_reference, dest, compare_error) && !compare_error;
         };
 
-    for (const auto &file : model.stagedSparamFiles()) {
+    for (const auto &file : model.stagedSparamFiles(name_taken)) {
         // Issue #120: never join an unchecked data-file name onto dest_dir.
         const auto copy_destination = dataFileCopyDestination(dest_dir.string(), file.file_name);
         if (!copy_destination) {
