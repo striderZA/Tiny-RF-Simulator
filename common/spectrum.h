@@ -36,6 +36,8 @@ struct Spectrum {
         // True when an S-parameter component held an edge value for this tone (freq outside
         // the file band). Copied with the tone through downstream components.
         bool out_of_band = false;
+        // Generated harmonic or intermodulation product; analog transfer preserves this flag.
+        bool is_distortion = false;
     };
 
     std::vector<double> frequencies;

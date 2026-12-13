@@ -46,6 +46,7 @@ class NetworkAnalyzerWidget {
         double source_enr_dB;
         int point_a_pin;
         int point_b_pin;
+        NetworkAnalyzerEngine::MeasurementMode measurement_mode;
         bool operator==(const SweepSnapshot &) const = default;
     };
     enum class FailurePlot { Gain, NoiseFigure, NotPlotted };

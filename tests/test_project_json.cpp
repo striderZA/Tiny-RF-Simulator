@@ -745,14 +745,18 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_project_json,
-                 "switching a loaded v2 project restores per-graph NA points",
-                 "[project_json][graphs][write][switch]") {
+                 "switching a loaded v2 project restores per-graph NA points and conversion",
+                 "[project_json][graphs][write][switch][network_analyzer]") {
     RfSimulatorApp app;
     app.newProject();
     auto *gen1 = static_cast<SignalGeneratorEngine *>(app.testCreateComponent("generator", 10001));
     REQUIRE(gen1 != nullptr);
     app.testNetworkAnalyzerEngine().setPoints(11);
     app.testNetworkAnalyzerEngine().setPointA(gen1->outputPinId());
+    using Mode = NetworkAnalyzerEngine::MeasurementMode;
+    using Product = NetworkAnalyzerEngine::ConversionProduct;
+    app.testNetworkAnalyzerEngine().setMeasurementMode(Mode::SingleConversion);
+    app.testNetworkAnalyzerEngine().setConversionProduct(Product::Sum);
     REQUIRE(app.testProjectSerializer().addGraph("Spare"));
     REQUIRE(app.saveProject(tempPath("_na_points").string()));
     const int points_before = app.testNetworkAnalyzerEngine().points();
@@ -760,16 +764,22 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
     RfSimulatorApp app2;
     REQUIRE(app2.loadProject(tempPath("_na_points").string()));
     REQUIRE(app2.testNetworkAnalyzerEngine().points() == 11);
+    CHECK(app2.testNetworkAnalyzerEngine().measurementMode() == Mode::SingleConversion);
+    CHECK(app2.testNetworkAnalyzerEngine().conversionProduct() == Product::Sum);
     REQUIRE(app2.testProjectSerializer().switchGraph(1));
     // The pin ids are graph-coupled: the empty Spare record carries no NA
     // points, so the stale Main pin must not survive into it.
     CHECK(app2.testNetworkAnalyzerEngine().pointAPin() == -1);
     CHECK(app2.testNetworkAnalyzerEngine().pointBPin() == -1);
+    CHECK(app2.testNetworkAnalyzerEngine().measurementMode() == Mode::SamePlane);
+    CHECK(app2.testNetworkAnalyzerEngine().conversionProduct() == Product::Difference);
     // Sweep settings are instrument-level; the record's own sweep values are
     // what a switch restores. Switching back brings Main's point back.
     REQUIRE(app2.testProjectSerializer().switchGraph(0));
     CHECK(app2.testNetworkAnalyzerEngine().points() == 11);
     CHECK(app2.testNetworkAnalyzerEngine().pointAPin() != -1);
+    CHECK(app2.testNetworkAnalyzerEngine().measurementMode() == Mode::SingleConversion);
+    CHECK(app2.testNetworkAnalyzerEngine().conversionProduct() == Product::Sum);
     CHECK(app2.testNetworkAnalyzerEngine().startFrequency() ==
           app.testNetworkAnalyzerEngine().startFrequency());
     std::filesystem::remove(tempPath("_na_points"));

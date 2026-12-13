@@ -37,12 +37,14 @@ void MixerEngine::update(double dt) {
             // has phase −φ when f < LO. Complex input shifts without conjugation.
             const bool conjugates = !in_ptr->is_complex_baseband && tone.freq_Hz < m_lo_freq_Hz;
             lower.phase_deg = conjugates ? -tone.phase_deg : tone.phase_deg;
+            lower.is_distortion = tone.is_distortion;
             out.tones.push_back(lower);
 
             Spectrum::Tone upper;
             upper.freq_Hz = tone.freq_Hz + m_lo_freq_Hz;
             upper.power_dBm = tone.power_dBm + m_conv_gain_dB;
             upper.phase_deg = tone.phase_deg;
+            upper.is_distortion = tone.is_distortion;
             out.tones.push_back(upper);
         }
     }
