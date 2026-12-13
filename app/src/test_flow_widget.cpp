@@ -3,6 +3,7 @@
 #include "component_interface.h"
 #include "component_params.h"
 #include "component_registry.h"
+#include "component_type_registry.h"
 #include "flow_author.h"
 #include "flow_boundary.h"
 #include "flow_metrics.h"
@@ -330,6 +331,8 @@ bool TestFlowWidget::loadFlow(const std::string &path) {
     m_draft.reset();
     m_draft_changed.reset();
     m_form_edit_index = -1;
+    m_form_meas_edit_index = -1;
+    m_pending_meas_removal.reset();
     m_form_error.clear();
     m_load_state = LoadFlowFile(path);
     // The latch notice, when there is one, rides along with this load's own
@@ -585,6 +588,8 @@ bool TestFlowWidget::newFlowFromCircuit() {
     m_load_state = FlowLoadResult{};
     m_result.reset();
     m_form_edit_index = -1;
+    m_form_meas_edit_index = -1;
+    m_pending_meas_removal.reset();
     m_form_error.clear();
     m_draft = std::move(seeded);
     m_draft_changed.reset();
@@ -873,6 +878,29 @@ bool TestFlowWidget::setMonteCarlo(bool enabled, std::size_t samples, std::uint6
     return true;
 }
 
+namespace {
+
+// The measurement a form or API call names. A band or SNR bandwidth is set only
+// when given, as the flow file itself records it.
+Measurement buildMeasurement(int component, int port, const std::string &metric,
+                             std::optional<double> band_start_Hz,
+                             std::optional<double> band_stop_Hz,
+                             std::optional<double> snr_bandwidth_Hz) {
+    Measurement measurement{component, port, metric};
+    if (band_start_Hz) {
+        measurement.has_band = true;
+        measurement.band_start_Hz = *band_start_Hz;
+        measurement.band_stop_Hz = *band_stop_Hz;
+    }
+    if (snr_bandwidth_Hz) {
+        measurement.has_snr_bandwidth = true;
+        measurement.snr_bandwidth_Hz = *snr_bandwidth_Hz;
+    }
+    return measurement;
+}
+
+} // namespace
+
 bool TestFlowWidget::addMeasurement(int component, int port, const std::string &metric) {
     return addMeasurement(component, port, metric, std::nullopt, std::nullopt, std::nullopt);
 }
@@ -891,18 +919,44 @@ bool TestFlowWidget::addMeasurement(int component, int port, const std::string &
         setStatus("A band needs both a start and a stop, or neither.");
         return false;
     }
+    if (!placeMeasurement(std::nullopt,
+                          buildMeasurement(component, port, metric, band_start_Hz, band_stop_Hz,
+                                           snr_bandwidth_Hz),
+                          false))
+        return false;
+    setStatus("Measurement added: " + std::to_string(component) + " port " + std::to_string(port) +
+              " " + metric + ".");
+    return true;
+}
 
-    Measurement measurement{component, port, metric};
-    if (band_start_Hz) {
-        measurement.has_band = true;
-        measurement.band_start_Hz = *band_start_Hz;
-        measurement.band_stop_Hz = *band_stop_Hz;
+bool TestFlowWidget::removeMeasurement(size_t index) {
+    if (index >= spec().measure.size()) {
+        setStatus("No such measurement to remove.");
+        return false;
     }
-    if (snr_bandwidth_Hz) {
-        measurement.has_snr_bandwidth = true;
-        measurement.snr_bandwidth_Hz = *snr_bandwidth_Hz;
-    }
+    const std::string ref = metricRef(spec().measure[index].component, spec().measure[index].port,
+                                      spec().measure[index].metric);
+    FlowSpec &draft = mutableDraft();
+    draft.measure.erase(draft.measure.begin() + static_cast<std::ptrdiff_t>(index));
+    // A check on a measurement that no longer exists could not run, so it goes
+    // with it rather than leaving the flow un-saveable.
+    draft.checks.erase(std::remove_if(draft.checks.begin(), draft.checks.end(),
+                                      [&](const Check &check) { return check.metric_ref == ref; }),
+                       draft.checks.end());
+    // The edit form's row follows the erase: removing the edited row ends the edit,
+    // and a row after it moves up one.
+    if (m_form_meas_edit_index == static_cast<int>(index))
+        m_form_meas_edit_index = -1;
+    else if (m_form_meas_edit_index > static_cast<int>(index))
+        --m_form_meas_edit_index;
+    m_pending_meas_removal.reset();
+    (void)result();
+    setStatus("Measurement removed.");
+    return true;
+}
 
+bool TestFlowWidget::placeMeasurement(std::optional<size_t> editing, const Measurement &measurement,
+                                      bool discard_check) {
     FlowSpec candidate;
     candidate.measure.push_back(measurement);
     const std::vector<FlowError> issues = ValidateFlow(candidate, m_components.all());
@@ -912,28 +966,91 @@ bool TestFlowWidget::addMeasurement(int component, int port, const std::string &
     }
 
     // Checked against the effective spec, like the condition duplicate rule, so a
-    // refusal happens before any draft is created.
-    for (const Measurement &existing : spec().measure) {
-        if (existing.component == component && existing.port == port && existing.metric == metric) {
-            setStatus("Component " + std::to_string(component) + " already reports '" + metric +
-                      "' at port " + std::to_string(port) + "'.");
+    // refusal happens before any draft is created. The row being edited is exempt.
+    for (size_t i = 0; i < spec().measure.size(); ++i) {
+        const Measurement &existing = spec().measure[i];
+        if (editing == i)
+            continue;
+        if (existing.component == measurement.component && existing.port == measurement.port &&
+            existing.metric == measurement.metric) {
+            setStatus("Component " + std::to_string(measurement.component) + " already reports '" +
+                      measurement.metric + "' at port " + std::to_string(measurement.port) + "'.");
+            return false;
+        }
+    }
+
+    std::optional<std::string> lost;
+    if (editing) {
+        lost = checkLossForMeasurementEdit(*editing, measurement.component, measurement.port,
+                                           measurement.metric);
+        if (lost && !discard_check) {
+            setStatus("Changing this measurement's target drops its check on '" + *lost +
+                      "'. Confirm to discard that check.");
             return false;
         }
     }
 
     FlowSpec &draft = mutableDraft();
-    draft.measure.push_back(measurement);
-    if (metricRef(component, port, metric) == m_missing_check_ref) {
-        m_check_error.clear();
-        m_missing_check_ref.clear();
+    if (editing) {
+        draft.measure[*editing] = measurement;
+        if (lost) {
+            draft.checks.erase(
+                std::remove_if(draft.checks.begin(), draft.checks.end(),
+                               [&](const Check &check) { return check.metric_ref == *lost; }),
+                draft.checks.end());
+        }
+    } else {
+        draft.measure.push_back(measurement);
+        if (metricRef(measurement.component, measurement.port, measurement.metric) ==
+            m_missing_check_ref) {
+            m_check_error.clear();
+            m_missing_check_ref.clear();
+        }
     }
     (void)result();
-    setStatus("Measurement added: " + std::to_string(component) + " port " + std::to_string(port) +
-              " " + metric + ".");
     return true;
 }
 
-bool TestFlowWidget::removeMeasurement(size_t index) {
+bool TestFlowWidget::updateMeasurement(size_t index, int component, int port,
+                                       const std::string &metric,
+                                       std::optional<double> band_start_Hz,
+                                       std::optional<double> band_stop_Hz,
+                                       std::optional<double> snr_bandwidth_Hz, bool discard_check) {
+    if (index >= spec().measure.size()) {
+        setStatus("No such measurement to update.");
+        return false;
+    }
+    if (band_start_Hz.has_value() != band_stop_Hz.has_value()) {
+        setStatus("A band needs both a start and a stop, or neither.");
+        return false;
+    }
+    if (!placeMeasurement(index,
+                          buildMeasurement(component, port, metric, band_start_Hz, band_stop_Hz,
+                                           snr_bandwidth_Hz),
+                          discard_check))
+        return false;
+    setStatus("Measurement updated: " + std::to_string(component) + " port " +
+              std::to_string(port) + " " + metric + ".");
+    return true;
+}
+
+std::optional<std::string>
+TestFlowWidget::checkLossForMeasurementEdit(size_t index, int component, int port,
+                                            const std::string &metric) const {
+    if (index >= spec().measure.size())
+        return std::nullopt;
+    const Measurement &current = spec().measure[index];
+    const std::string old_ref = metricRef(current.component, current.port, current.metric);
+    if (metricRef(component, port, metric) == old_ref)
+        return std::nullopt;
+    for (const Check &check : spec().checks) {
+        if (check.metric_ref == old_ref)
+            return old_ref;
+    }
+    return std::nullopt;
+}
+
+bool TestFlowWidget::beginEditingMeasurement(size_t index) {
     if (index >= spec().measure.size()) {
         setStatus("No such measurement to remove.");
         return false;
