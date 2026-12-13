@@ -1,3 +1,16 @@
+## [0.35.3] - 2026-12-13
+
+### Changed
+
+- **Receiver Requirements** — measured results identify the Network Analyzer path and sweep coverage, explain incomplete measurements, and link to analyzer settings. Failed limits show the worst violating frequency and can open it in the analyzer. The panel distinguishes measured circuit results from RF Budget predictions, shows validation beside invalid inputs, clarifies mode copies and input level, and improves keyboard and large-font access to verdicts.
+- **RF Budget** — failure details can open the matching frequency and mark the first cumulative limit crossing. Mode switches retain the output and nearest frequency where available; stage type changes warn before discarding settings or connections. Narrow-dock layouts, verdict and point-table access, chart labels, and signal-chain presentation are clearer.
+- **Application icon** — Spectrum Bars artwork now identifies the app on Windows and Linux, including the Linux desktop installation.
+
+### Fixed
+
+- **Default font resizing** — resizing the default UI font keeps the same built-in typeface at every size.
+- **Measured receiver path** — measurements reject a Point A output that does not feed the selected path, and analyzer results refresh when settings are edited.
+
 ## [0.35.2] - 2026-12-11
 
 ### Changed
