@@ -889,9 +889,10 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
     // A first frame of a small window can report less width than the 150 px
     // floor, so compose the bound instead of std::clamp (which asserts when
     // the upper bound falls below the lower one).
-    const float selector_width = std::min(
-        selector_row_width, std::max(150.0f, selector_row_width - selector_label - remove_width -
-                                                 3.0f * style.ItemSpacing.x));
+    const float selector_width =
+        std::min(selector_row_width,
+                 std::max(kMinFlowFrameWidth, selector_row_width - selector_label - remove_width -
+                                                  3.0f * style.ItemSpacing.x));
     const ImVec2 selector_pos = ImGui::GetCursorScreenPos();
     const float content_right = selector_pos.x + selector_row_width;
     m_mode_labels.clear();
@@ -935,8 +936,9 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
     const float name_row_width = ImGui::GetContentRegionAvail().x;
     const float name_row_right = name_pos.x + name_row_width;
     const float name_width =
-        std::min(name_row_width, std::max(150.0f, name_row_width - name_label - add_width -
-                                                      rename_width - 2.0f * style.ItemSpacing.x));
+        std::min(name_row_width,
+                 std::max(kMinFlowFrameWidth, name_row_width - name_label - add_width -
+                                                  rename_width - 2.0f * style.ItemSpacing.x));
     ImGui::SetNextItemWidth(name_width);
     if (m_focus_mode_name) {
         ImGui::SetKeyboardFocusHere();
@@ -1015,68 +1017,80 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
 }
 
 void ReceiverRequirementsWidget::drawLimitsForm() {
-    // The band leads: every other limit, and each out-of-band point, is
-    // measured against it.
-    FlowRow band;
-    band.field(kLabels[0], m_buffers[0], numericFieldWidth(kFieldWidth, kNumericSample));
-    band.field(kLabels[1], m_buffers[1], numericFieldWidth(kFieldWidth, kNumericSample));
-    if (containsError(m_error, "Requirement band"))
-        validationLine(m_error, &m_reveal_error);
+    // The band leads: every other limit, and each out-of-band point, is measured against it.
+    const float numeric = numericFieldWidth(kFieldWidth, kNumericSample);
+    const std::vector<FormRow> rows = {
+        {nullptr,
+         nullptr,
+         true,
+         {numberCell(kLabels[0], &m_buffers[0], numeric),
+          numberCell(kLabels[1], &m_buffers[1], numeric)},
+         nullptr,
+         containsError(m_error, "Requirement band")},
+        {"Enable gain",
+         &m_gain_enabled,
+         m_gain_enabled,
+         {numberCell(kLabels[2], &m_buffers[2], numeric),
+          numberCell(kLabels[3], &m_buffers[3], numeric)},
+         nullptr,
+         containsError(m_error, "gain") || containsError(m_error, "Gain")},
+        {"Enable noise figure",
+         &m_nf_enabled,
+         m_nf_enabled,
+         {numberCell(kLabels[4], &m_buffers[4], numeric)},
+         nullptr,
+         containsError(m_error, "Noise figure")},
+        {"Enable output power",
+         &m_output_power_enabled,
+         m_output_power_enabled,
+         {numberCell(kLabels[5], &m_buffers[5], numeric),
+          numberCell(kLabels[6], &m_buffers[6], numeric)},
+         nullptr,
+         (containsError(m_error, "Output power") || containsError(m_error, "output power")) &&
+             !containsError(m_error, "input level") && !containsError(m_error, "Input level")},
+        // The shared input condition stays editable whether or not output power is enabled.
+        {nullptr,
+         nullptr,
+         true,
+         {numberCell(kLabels[12], &m_buffers[12], numeric)},
+         "Power/SNR need input; Apply flags missing.",
+         containsError(m_error, "input level") || containsError(m_error, "Input level")},
+        {"Enable IIP3",
+         &m_iip3_enabled,
+         m_iip3_enabled,
+         {numberCell(kLabels[7], &m_buffers[7], numeric),
+          numberCell(kLabels[8], &m_buffers[8], numeric),
+          numberCell(kLabels[9], &m_buffers[9], numeric),
+          numberCell(kLabels[10], &m_buffers[10], numeric),
+          numberCell(kLabels[11], &m_buffers[11], numeric)},
+         nullptr,
+         containsError(m_error, "IIP3")},
+        {"Enable SNR",
+         &m_snr_enabled,
+         m_snr_enabled,
+         {numberCell(kLabels[13], &m_buffers[13], numeric),
+          numberCell(kLabels[14], &m_buffers[14], numeric)},
+         nullptr,
+         containsError(m_error, "SNR") && !containsError(m_error, "input level")},
+    };
+    drawAlignedForm(rows, m_error, &m_reveal_error);
+}
 
-    // Each optional metric is one row: the enable checkbox leads and names it,
-    // its fields follow in the same flow.
-    FlowRow gain;
-    gain.checkbox("Enable gain", &m_gain_enabled);
-    ImGui::BeginDisabled(!m_gain_enabled);
-    gain.field(kLabels[2], m_buffers[2], numericFieldWidth(kFieldWidth, kNumericSample));
-    gain.field(kLabels[3], m_buffers[3], numericFieldWidth(kFieldWidth, kNumericSample));
-    ImGui::EndDisabled();
-    if (containsError(m_error, "gain") || containsError(m_error, "Gain"))
-        validationLine(m_error, &m_reveal_error);
-
-    FlowRow noise_figure;
-    noise_figure.checkbox("Enable noise figure", &m_nf_enabled);
-    ImGui::BeginDisabled(!m_nf_enabled);
-    noise_figure.field(kLabels[4], m_buffers[4], numericFieldWidth(kFieldWidth, kNumericSample));
-    ImGui::EndDisabled();
-    if (containsError(m_error, "Noise figure"))
-        validationLine(m_error, &m_reveal_error);
-
-    FlowRow output_power;
-    output_power.checkbox("Enable output power", &m_output_power_enabled);
-    ImGui::BeginDisabled(!m_output_power_enabled);
-    output_power.field(kLabels[5], m_buffers[5], numericFieldWidth(kFieldWidth, kNumericSample));
-    output_power.field(kLabels[6], m_buffers[6], numericFieldWidth(kFieldWidth, kNumericSample));
-    ImGui::EndDisabled();
-    // The shared input condition remains editable even when output power is off.
-    output_power.field(kLabels[12], m_buffers[12], numericFieldWidth(kFieldWidth, kNumericSample));
-    output_power.note("Power/SNR need input; Apply flags missing.");
-    if (containsError(m_error, "Output power") || containsError(m_error, "output power") ||
-        containsError(m_error, "input level") || containsError(m_error, "Input level"))
-        validationLine(m_error, &m_reveal_error);
-
-    FlowRow iip3;
-    iip3.checkbox("Enable IIP3", &m_iip3_enabled);
-    ImGui::BeginDisabled(!m_iip3_enabled);
-    iip3.field(kLabels[7], m_buffers[7], numericFieldWidth(kFieldWidth, kNumericSample));
-    iip3.note("Two-tone test");
-    iip3.field(kLabels[8], m_buffers[8], numericFieldWidth(kFieldWidth, kNumericSample));
-    iip3.field(kLabels[9], m_buffers[9], numericFieldWidth(kFieldWidth, kNumericSample));
-    iip3.field(kLabels[10], m_buffers[10], numericFieldWidth(kFieldWidth, kNumericSample));
-    iip3.field(kLabels[11], m_buffers[11], numericFieldWidth(kFieldWidth, kNumericSample));
-    ImGui::EndDisabled();
-    if (containsError(m_error, "IIP3"))
-        validationLine(m_error, &m_reveal_error);
-
-    FlowRow snr;
-    snr.checkbox("Enable SNR", &m_snr_enabled);
-    ImGui::BeginDisabled(!m_snr_enabled);
-    snr.field(kLabels[13], m_buffers[13], numericFieldWidth(kFieldWidth, kNumericSample));
-    snr.field(kLabels[14], m_buffers[14], numericFieldWidth(kFieldWidth, kNumericSample));
-    ImGui::EndDisabled();
-    snr.note("Predicted SNR needs Input level; Apply flags missing.");
-    if (containsError(m_error, "SNR") && !containsError(m_error, "input level"))
-        validationLine(m_error, &m_reveal_error);
+// The OOB heading. SeparatorText cannot wrap, so a heading wider than the content is drawn as
+// wrapped text above a full-width separator; otherwise it is the usual section heading.
+void oobHeading(const char *label) {
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float needed = ImGui::CalcTextSize(label).x + 2.0f * style.SeparatorTextPadding.x;
+    ImGui::Spacing();
+    if (needed <= ImGui::GetContentRegionAvail().x) {
+        ImGui::SeparatorText(label);
+    } else {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(label);
+        ImGui::PopTextWrapPos();
+        ImGui::Separator();
+    }
+    ImGui::Spacing();
 }
 
 void ReceiverRequirementsWidget::drawOobPoints() {
