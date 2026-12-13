@@ -1052,21 +1052,81 @@ TestFlowWidget::checkLossForMeasurementEdit(size_t index, int component, int por
 
 bool TestFlowWidget::beginEditingMeasurement(size_t index) {
     if (index >= spec().measure.size()) {
+        setStatus("No such measurement to edit.");
+        return false;
+    }
+    const Measurement measurement = spec().measure[index];
+    setAuthoringMeasurement(measurement.component, measurement.port, measurement.metric);
+    // The shortest round-trip text, so committing the unchanged fields stores
+    // exactly the numbers the flow holds.
+    m_form_meas_band_start =
+        measurement.has_band ? formatConditionValues({measurement.band_start_Hz}) : std::string();
+    m_form_meas_band_stop =
+        measurement.has_band ? formatConditionValues({measurement.band_stop_Hz}) : std::string();
+    m_form_meas_snr_bandwidth = measurement.has_snr_bandwidth
+                                    ? formatConditionValues({measurement.snr_bandwidth_Hz})
+                                    : std::string();
+    // The check on this row, if any, supplies the acceptance limits.
+    const std::string ref = metricRef(measurement.component, measurement.port, measurement.metric);
+    m_form_check_min.clear();
+    m_form_check_max.clear();
+    for (const Check &check : spec().checks) {
+        if (check.metric_ref != ref)
+            continue;
+        if (check.has_min)
+            m_form_check_min = formatConditionValues({check.min});
+        if (check.has_max)
+            m_form_check_max = formatConditionValues({check.max});
+        break;
+    }
+    m_form_meas_edit_index = static_cast<int>(index);
+    m_measurement_error.clear();
+    setStatus("Editing measurement " + std::to_string(index + 1) + ".");
+    return true;
+}
+
+void TestFlowWidget::cancelEditingMeasurement() {
+    m_form_meas_edit_index = -1;
+    m_measurement_error.clear();
+}
+
+bool TestFlowWidget::requestMeasurementRemoval(size_t index) {
+    if (index >= spec().measure.size()) {
         setStatus("No such measurement to remove.");
         return false;
     }
-    const std::string ref = metricRef(spec().measure[index].component, spec().measure[index].port,
-                                      spec().measure[index].metric);
-    FlowSpec &draft = mutableDraft();
-    draft.measure.erase(draft.measure.begin() + static_cast<std::ptrdiff_t>(index));
-    // A check on a measurement that no longer exists could not run, so it goes
-    // with it rather than leaving the flow un-saveable.
-    draft.checks.erase(std::remove_if(draft.checks.begin(), draft.checks.end(),
-                                      [&](const Check &check) { return check.metric_ref == ref; }),
-                       draft.checks.end());
-    (void)result();
-    setStatus("Measurement removed.");
+    const Measurement &measurement = spec().measure[index];
+    const std::string ref = metricRef(measurement.component, measurement.port, measurement.metric);
+    const bool has_check = std::any_of(spec().checks.begin(), spec().checks.end(),
+                                       [&](const Check &check) { return check.metric_ref == ref; });
+    if (!has_check)
+        return removeMeasurement(index);
+    m_pending_meas_removal = index;
+    m_pending_meas_removal_ref = ref;
+    setStatus("This measurement has a check on '" + ref + "'. Confirm to remove both.");
     return true;
+}
+
+bool TestFlowWidget::confirmMeasurementRemoval() {
+    if (!m_pending_meas_removal) {
+        setStatus("No measurement removal is waiting for confirmation.");
+        return false;
+    }
+    const size_t index = *m_pending_meas_removal;
+    const std::string ref = m_pending_meas_removal_ref;
+    cancelMeasurementRemoval();
+    if (index >= spec().measure.size() ||
+        metricRef(spec().measure[index].component, spec().measure[index].port,
+                  spec().measure[index].metric) != ref) {
+        setStatus("The measurement changed before the removal was confirmed; nothing was removed.");
+        return false;
+    }
+    return removeMeasurement(index);
+}
+
+void TestFlowWidget::cancelMeasurementRemoval() {
+    m_pending_meas_removal.reset();
+    m_pending_meas_removal_ref.clear();
 }
 
 bool TestFlowWidget::addCheck(int component, int port, const std::string &metric,
@@ -1278,7 +1338,7 @@ bool TestFlowWidget::setAuthoringCheckLimits(const std::string &min_text,
     return true;
 }
 
-bool TestFlowWidget::commitAuthoringMeasurement() {
+bool TestFlowWidget::commitAuthoringMeasurement(bool discard_check) {
     if (m_form_meas_component < 0) {
         setStatus("Pick a measurement component first.");
         return false;
@@ -1300,6 +1360,14 @@ bool TestFlowWidget::commitAuthoringMeasurement() {
     if (bandwidth && !(*bandwidth > 0.0)) {
         setStatus("The SNR bandwidth must be positive.");
         return false;
+    }
+    if (m_form_meas_edit_index >= 0) {
+        if (!updateMeasurement(static_cast<size_t>(m_form_meas_edit_index), m_form_meas_component,
+                               m_form_meas_port, m_form_meas_metric, start, stop, bandwidth,
+                               discard_check))
+            return false;
+        m_form_meas_edit_index = -1;
+        return true;
     }
     return addMeasurement(m_form_meas_component, m_form_meas_port, m_form_meas_metric, start, stop,
                           bandwidth);
@@ -1360,6 +1428,8 @@ bool TestFlowWidget::saveFlow(const std::string &path) {
     m_draft.reset();
     m_draft_changed.reset();
     m_form_edit_index = -1;
+    m_form_meas_edit_index = -1;
+    m_pending_meas_removal.reset();
     m_form_error.clear();
     m_load_state = std::move(saved);
     setStatus("Saved flow to '" + path + "'.");
@@ -1715,11 +1785,23 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                     ImGui::TextColored(kIssueColor, "unresolved");
 
                 ImGui::TableNextColumn();
+                if (ImGui::SmallButton("Edit"))
+                    beginEditingMeasurement(i);
+                ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
                 if (ui::dangerSmallButton("Remove"))
-                    removeMeasurement(i);
+                    requestMeasurementRemoval(i);
                 ImGui::PopID();
             }
             ImGui::EndTable();
+        }
+
+        if (measurementRemovalPending()) {
+            wrappedIssue("This measurement has a check. Removing it also removes that check.");
+            if (ui::dangerSmallButton("Confirm remove"))
+                confirmMeasurementRemoval();
+            sameLineIfFits("Keep measurement");
+            if (ImGui::SmallButton("Keep measurement"))
+                cancelMeasurementRemoval();
         }
 
         ImGui::Text("Expected rows: %zu", state.expected_rows);
@@ -1771,10 +1853,18 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
         bool has_checks = false;
         size_t checks_passed = 0;
         size_t checks_failed = 0;
+        size_t rows_passed = 0;
+        size_t rows_failed = 0;
         for (const FlowRow &row : m_result->rows) {
             condition_columns = std::max(condition_columns, row.conditions.size());
             metric_columns = std::max(metric_columns, row.metrics.size());
             has_checks = has_checks || row.hasChecks();
+            if (row.hasChecks()) {
+                if (row.passed())
+                    ++rows_passed;
+                else
+                    ++rows_failed;
+            }
             for (const CheckResult &check : row.checks) {
                 if (check.passed)
                     ++checks_passed;
@@ -1783,10 +1873,23 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
             }
         }
         if (has_checks) {
+            ImGui::Text("Rows: %zu passed / %zu failed", rows_passed, rows_failed);
             ImGui::Text("Checks: %zu passed / %zu failed", checks_passed, checks_failed);
-            if (checks_failed > 0)
-                ImGui::TextColored(kIssueColor, "%zu check(s) failed.", checks_failed);
+            ImGui::Checkbox("Show failed rows only", &m_results_failed_only);
         }
+
+        // The filter lists failed rows by index; the clipper then walks that list.
+        const bool filter_rows = has_checks && m_results_failed_only;
+        std::vector<size_t> failed_rows;
+        if (filter_rows) {
+            failed_rows.reserve(rows_failed);
+            for (size_t i = 0; i < m_result->rows.size(); ++i) {
+                const FlowRow &row = m_result->rows[i];
+                if (row.hasChecks() && !row.passed())
+                    failed_rows.push_back(i);
+            }
+        }
+        const size_t shown_rows = filter_rows ? failed_rows.size() : m_result->rows.size();
 
         // One row per FlowRow, addressed by its index so every cell keeps a
         // stable ImGui id across frames. The table is height-bounded and its rows
@@ -1815,13 +1918,14 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
             }
             ImGui::TableHeadersRow();
 
-            const int row_count = static_cast<int>(std::min<size_t>(
-                m_result->rows.size(), static_cast<size_t>(std::numeric_limits<int>::max())));
+            const int row_count = static_cast<int>(
+                std::min<size_t>(shown_rows, static_cast<size_t>(std::numeric_limits<int>::max())));
             ImGuiListClipper clipper;
             clipper.Begin(row_count);
             while (clipper.Step()) {
                 for (int r = clipper.DisplayStart; r < clipper.DisplayEnd; ++r) {
-                    const size_t row_index = static_cast<size_t>(r);
+                    const size_t row_index =
+                        filter_rows ? failed_rows[static_cast<size_t>(r)] : static_cast<size_t>(r);
                     const FlowRow &row = m_result->rows[row_index];
                     ImGui::PushID(r);
                     ImGui::TableNextRow();
