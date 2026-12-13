@@ -459,6 +459,13 @@ RfSimulatorApp::RfSimulatorApp() : m_graph_editor_actions(m_circuit_runtime) {
         m_show_na = true;
         ImGui::SetWindowFocus("Network Analyzer");
     };
+    m_receiver_requirements_widget->onShowMeasuredFailure = [this](double frequency,
+                                                                   const char *metric) {
+        m_na_widget->showFailure(frequency, metric);
+        m_show_utility_space = true;
+        m_show_na = true;
+        ImGui::SetWindowFocus("Network Analyzer");
+    };
     m_rf_budget_widget = std::make_unique<RfBudgetWidget>();
     m_rf_budget_widget->onChange = [this]() {
         markDirty();

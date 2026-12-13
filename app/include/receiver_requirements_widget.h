@@ -43,6 +43,7 @@ class ReceiverRequirementsWidget {
 
     std::function<void()> onChange;
     std::function<void()> onOpenNetworkAnalyzer;
+    std::function<void(double, const char *)> onShowMeasuredFailure;
     // The last Apply refusal, shown next to the Apply button; empty when there is none.
     const std::string &error() const { return m_error; }
     // The budget prediction table's horizontal scroll range in the last draw(); 0 when the
