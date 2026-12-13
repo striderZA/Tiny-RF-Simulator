@@ -1,7 +1,7 @@
 #pragma once
 #include "component_engine_base.h"
 #include "node_graph_engine.h"
-#include "s_parameter_data.h"
+#include "s_parameter_file_state.h"
 #include "signal_node.h"
 #include <stdexcept>
 
@@ -47,6 +47,8 @@ class IdealFilterEngine : public ComponentEngineBase {
     void update(double dt) override;
     nlohmann::json serialize() const override;
     void deserialize(const nlohmann::json &) override;
+    std::shared_ptr<const FileBackedState> captureFileBackedState() const override;
+    void restoreFileBackedState(const FileBackedState &) override;
 
     // S-parameter mode
     void setSParamFilepath(const std::string &path);
@@ -74,6 +76,7 @@ class IdealFilterEngine : public ComponentEngineBase {
     std::string m_sparam_filepath;
     bool m_sparam_mode = false;
     int m_sparam_fwd_idx = 0;
+    int m_deserialized_sparam_fwd_idx = 0;
     const Spectrum *m_cached_sparam_input = nullptr;
     uint64_t m_cached_sparam_generation = 0;
 };

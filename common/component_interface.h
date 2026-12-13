@@ -1,9 +1,15 @@
 #pragma once
 
 #include "signal_node.h"
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
+
+class FileBackedState {
+  public:
+    virtual ~FileBackedState() = default;
+};
 
 class SParameterData;
 
@@ -47,4 +53,13 @@ class IComponentEngine {
     // Serialization — default no-op
     virtual nlohmann::json serialize() const { return nlohmann::json::object(); }
     virtual void deserialize(const nlohmann::json &) {}
+
+    // In-memory copy of file-backed data that deserialize() reloads from disk. serialize() keeps
+    // only paths, so restoring through deserialize() alone would load whatever the file holds now.
+    // Engines that reload files override both; the default has none.
+    virtual std::shared_ptr<const FileBackedState> captureFileBackedState() const {
+        return nullptr;
+    }
+    // Installs a state captured by captureFileBackedState() without reading any file.
+    virtual void restoreFileBackedState(const FileBackedState &) {}
 };

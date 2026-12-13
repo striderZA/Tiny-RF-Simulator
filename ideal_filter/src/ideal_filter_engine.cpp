@@ -163,6 +163,20 @@ void IdealFilterEngine::update(double dt) {
     out.bumpGeneration();
 }
 
+std::shared_ptr<const FileBackedState> IdealFilterEngine::captureFileBackedState() const {
+    return captureSParamFile(m_sparam_data, m_sparam_mode);
+}
+
+void IdealFilterEngine::restoreFileBackedState(const FileBackedState &state) {
+    restoreSParamFile(state, m_sparam_data, m_sparam_mode);
+    const int size = m_sparam_data.numPorts() * m_sparam_data.numPorts();
+    m_sparam_fwd_idx = m_sparam_data.loaded() && (m_deserialized_sparam_fwd_idx < 0 ||
+                                                  m_deserialized_sparam_fwd_idx >= size)
+                           ? m_sparam_data.numPorts()
+                           : m_deserialized_sparam_fwd_idx;
+    m_dirty = true;
+}
+
 nlohmann::json IdealFilterEngine::serialize() const {
     return {{"filter_type", static_cast<int>(m_type)},
             {"fc_low_Hz", m_fc_low_Hz},
@@ -220,6 +234,7 @@ void IdealFilterEngine::deserialize(const nlohmann::json &j) {
     // An absent index selects S21 for a loaded file, as setSParamFilepath() does.
     const int default_fwd_idx = m_sparam_data.loaded() ? m_sparam_data.numPorts() : 0;
     m_sparam_fwd_idx = j.value("sparam_fwd_idx", default_fwd_idx);
+    m_deserialized_sparam_fwd_idx = m_sparam_fwd_idx;
     // An index outside the loaded matrix would read as unity in SParameterData::interpolate,
     // so it falls back to the S21 default. Agent writes then see the adjustment and roll back.
     const int matrix_size = m_sparam_data.numPorts() * m_sparam_data.numPorts();
