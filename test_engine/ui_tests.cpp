@@ -6625,6 +6625,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(!s_app->testReceiverRequirementsError().empty());
 
         ctx->ItemInputValue("Input level (dBm)", "-30");
+        ctx->Yield(2);
+        IM_CHECK(s_app->testReceiverRequirementsError().empty());
         settlePanelScrollToBottom(ctx);
         ctx->ItemClick("Apply requirements");
         waitForUi(ctx, [&]() { return state().config.has_value(); });
@@ -6686,9 +6688,12 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(6);
         IM_CHECK(!state().config.has_value());
         IM_CHECK_EQ(s_app->projectRevision(), revision_before_invalid);
+        IM_CHECK(!s_app->testReceiverRequirementsError().empty());
 
         ctx->ItemInputValue("Band start (Hz)", "1000000");
         ctx->ItemInputValue("Band stop (Hz)", "10000000");
+        ctx->Yield(2);
+        IM_CHECK(s_app->testReceiverRequirementsError().empty());
         settlePanelScrollToBottom(ctx);
         ctx->ItemClick("Apply requirements");
         waitForUi(ctx, [&]() { return state().config.has_value(); });
@@ -6705,6 +6710,39 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         }
         IM_CHECK(s_app->projectRevision() > revision_before_invalid);
         IM_CHECK(s_app->isDirty());
+
+        // A bad OOB point must not replace the already applied limits.
+        const auto applied_before_oob = *state().config;
+        const auto revision_before_oob = s_app->projectRevision();
+        ctx->ScrollToItem("Add out-of-band point", ImGuiAxis_Y);
+        ctx->ItemClick("Add out-of-band point");
+        ctx->ItemInputValue("**/Offset (Hz)", "0junk");
+        ctx->ItemInputValue("**/Min (dB)", "30");
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        ctx->Yield(2);
+        IM_CHECK(state().config == applied_before_oob);
+        IM_CHECK(!s_app->testReceiverRequirementsError().empty());
+        ctx->ItemInputValue("**/Offset (Hz)", "0");
+        ctx->ItemInputValue("**/Min (dB)", "30");
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        ctx->Yield(3);
+        IM_CHECK(state().config == applied_before_oob);
+        IM_CHECK_EQ(s_app->projectRevision(), revision_before_oob);
+        IM_CHECK(!s_app->testReceiverRequirementsError().empty());
+        ctx->ItemInputValue("**/Offset (Hz)", "-500000");
+        ctx->Yield(2);
+        IM_CHECK(s_app->testReceiverRequirementsError().empty());
+        settlePanelScrollToBottom(ctx);
+        ctx->ItemClick("Apply requirements");
+        ctx->Yield(3);
+        IM_CHECK(state().config.has_value());
+        if (state().config) {
+            IM_CHECK_EQ(state().config->oob_suppression.size(), 1u);
+            if (state().config->oob_suppression.size() == 1)
+                IM_CHECK_EQ(state().config->oob_suppression[0].offset_Hz, -500000.0);
+        }
 
         auto &invalid_set = s_app->testReceiverRequirements();
         invalid_set = ReceiverRequirementsSet{};

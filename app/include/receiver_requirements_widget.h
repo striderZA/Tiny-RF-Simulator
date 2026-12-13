@@ -44,7 +44,7 @@ class ReceiverRequirementsWidget {
     std::function<void()> onChange;
     std::function<void()> onOpenNetworkAnalyzer;
     std::function<void(double, const char *)> onShowMeasuredFailure;
-    // The last Apply refusal, shown next to the Apply button; empty when there is none.
+    // The last Apply refusal; cleared when the draft changes.
     const std::string &error() const { return m_error; }
     // The budget prediction table's horizontal scroll range in the last draw(); 0 when the
     // table is not drawn or all its columns fit. Test seam, like RfBudgetWidget's rects.
@@ -83,6 +83,7 @@ class ReceiverRequirementsWidget {
     void drawApplyBar(ReceiverRequirementsSet &set);
     float m_budget_prediction_scroll_max_x = 0.0f;
     ReceiverRequirementsDraft m_baseline;
+    ReceiverRequirementsDraft m_error_draft;
     std::array<std::array<char, 128>, 15> m_buffers{};
     std::array<char, 128> m_mode_name{};
     std::vector<OobRow> m_oob_rows;
@@ -98,7 +99,7 @@ class ReceiverRequirementsWidget {
     bool m_iip3_enabled = false;
     bool m_snr_enabled = false;
     bool m_initialized = false;
-    std::string m_error;      // the last Apply refusal, shown next to Apply
+    std::string m_error;
     std::string m_mode_error; // the last Add/Rename/Remove refusal, shown under the mode controls
     std::string m_notice;
     std::uint32_t m_remove_id = 0; // the mode the open Remove popup would delete

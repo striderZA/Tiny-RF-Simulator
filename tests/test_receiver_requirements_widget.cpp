@@ -9,6 +9,7 @@
 // A scrolling ImGui table that lies wholly below the window's visible area is culled by
 // BeginTable(), so these windows are tall enough to show the table.
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "receiver_requirements.h"
 #include "receiver_requirements_widget.h"
 #include "rf_budget.h"
@@ -52,6 +53,48 @@ void drawReceiverFrame(ReceiverRequirementsWidget &widget, ReceiverRequirementsS
 }
 
 } // namespace
+
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
+                 "Receiver reports retained invalid data without modes",
+                 "[receiver_requirements][widget]") {
+    ReceiverRequirementsSet set;
+    set.invalid_reason = "malformed project data";
+    ReceiverRequirementsWidget widget;
+    ImGui::NewFrame();
+    ImGui::Begin("Capture");
+    ImGui::LogToBuffer();
+    ImGui::SetNextWindowSize(ImVec2(900.0f, 2000.0f), ImGuiCond_Always);
+    widget.draw("Receiver Requirements", nullptr, set, {});
+    const std::string rendered = GImGui->LogBuffer.c_str();
+    ImGui::LogFinish();
+    ImGui::End();
+    ImGui::Render();
+    CHECK(rendered.find("malformed project data") != std::string::npos);
+}
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
+                 "Receiver OOB previews distinguish nearby frequencies",
+                 "[receiver_requirements][widget]") {
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 1e9;
+    config.band_stop_Hz = 2e9;
+    config.gain = ReceiverGainLimits{0.0, 10.0};
+    config.oob_suppression = {{ReceiverOOBSuppressionAnchor::BandStart, -0.1, 30.0},
+                              {ReceiverOOBSuppressionAnchor::BandStart, -0.2, 30.0}};
+    ReceiverRequirementsSet set;
+    set.modes.push_back({"Test", config, 1});
+    ReceiverRequirementsWidget widget;
+    ImGui::NewFrame();
+    ImGui::Begin("Capture");
+    ImGui::LogToBuffer();
+    ImGui::SetNextWindowSize(ImVec2(900.0f, 2000.0f), ImGuiCond_Always);
+    widget.draw("Receiver Requirements", nullptr, set, {});
+    const std::string rendered = GImGui->LogBuffer.c_str();
+    ImGui::LogFinish();
+    ImGui::End();
+    ImGui::Render();
+    CHECK(rendered.find("999999999.8") != std::string::npos);
+    CHECK(rendered.find("999999999.7") != std::string::npos);
+}
 
 TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
                  "Receiver budget prediction scrolls horizontally when the dock is narrow",

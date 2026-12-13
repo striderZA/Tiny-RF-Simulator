@@ -173,6 +173,8 @@ struct ReceiverRequirementsEvaluation {
     std::vector<ReceiverOOBSuppressionEvaluation> oob_points;
     ReceiverRequirementStatus overall = ReceiverRequirementStatus::Incomplete;
 };
+// Parses the same finite numeric text accepted by the requirements draft.
+std::optional<double> parseReceiverRequirementsNumber(const std::string &text);
 
 std::optional<ReceiverRequirementsConfig>
 parseReceiverRequirementsDraft(const ReceiverRequirementsDraft &draft, std::string &error);
