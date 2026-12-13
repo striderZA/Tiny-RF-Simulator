@@ -313,10 +313,9 @@ ImGuiWindow *dockReceiverRequirementsAtWidth(ImGuiTestContext *ctx, float host_w
     return ImGui::FindWindowByName("Receiver Requirements");
 }
 
-// ImGui ID of a field in the first out-of-band row. A wrapped field submits under its label with an
-// empty debug label, so the label lookup cannot reach it; the scoped ID can.
-ImGuiID oobRowFieldId(const ImGuiWindow *panel, const char *label) {
-    const int row = 0;
+// ImGui ID of an out-of-band row's field. A wrapped field submits with an empty debug label,
+// so the label lookup cannot reach it; the scoped ID can.
+ImGuiID oobRowFieldId(const ImGuiWindow *panel, const char *label, int row = 0) {
     const ImGuiID row_id = ImHashData(&row, sizeof(row), panel->ID);
     return ImHashStr(label, 0, row_id);
 }
@@ -8286,6 +8285,45 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                 ImGui::LogFinish();
                 IM_CHECK(rendered.find("@ 1 MHz") != std::string::npos);
             }
+        }
+        if (ImGuiWindow *host = ImGui::FindWindowByName("Utility Space"))
+            ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->m_show_receiver_requirements = false;
+        ctx->Yield(5);
+    };
+
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_oob_preview_wrap_keeps_rows");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        const float builtin_size = s_app->m_ui_font.builtinSize();
+        s_app->m_ui_font.setSize(24, false);
+        ctx->Yield(5);
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        ImVec2 old_size{};
+        ImGuiWindow *panel = dockReceiverRequirementsAtWidth(ctx, 284.0f, old_size);
+        IM_CHECK(panel != nullptr && panel->Active);
+        if (panel) {
+            addOobRowForLayout(ctx, "-0.234567891"); // preview @ 1 MHz
+            ctx->ItemClick("Add out-of-band point");
+            const ImGuiID first = oobRowFieldId(panel, "Offset (MHz)");
+            const ImGuiID second = oobRowFieldId(panel, "Offset (MHz)", 1);
+            ctx->ItemInputValue(second, "-0.5");
+            ctx->Yield(3);
+            settlePanelScrollToBottom(ctx);
+            ctx->Yield(3);
+            const float width = panel->WorkRect.GetWidth();
+            IM_CHECK(ImGui::CalcTextSize("@ 1 MHz", nullptr, false, width).y <=
+                     ImGui::GetTextLineHeight());
+            IM_CHECK(ImGui::CalcTextSize("@ 1.2345678908765432 MHz", nullptr, false, width).y >
+                     ImGui::GetTextLineHeight());
+            const auto before = ctx->ItemInfo(second).RectFull.Min.y + panel->Scroll.y;
+            ctx->ItemInputValue(first, "-0.000000000123456789");
+            ctx->Yield(3);
+            settlePanelScrollToBottom(ctx);
+            ctx->Yield(3);
+            const auto after = ctx->ItemInfo(second).RectFull.Min.y + panel->Scroll.y;
+            IM_CHECK(std::fabs(after - before) < 0.5f);
         }
         if (ImGuiWindow *host = ImGui::FindWindowByName("Utility Space"))
             ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);

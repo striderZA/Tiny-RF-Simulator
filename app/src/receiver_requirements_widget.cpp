@@ -322,6 +322,8 @@ struct FormRow {
 // labels when a column cannot fit at the current width.
 void drawAlignedForm(const std::vector<FormRow> &rows, const std::string &error, bool *reveal) {
     const ImGuiStyle &style = ImGui::GetStyle();
+    // Reserve space for the longest possible formatted double, independent of the current preview.
+    float preview_height = 0.0f;
     const float gap = style.ItemSpacing.x;
     const float inner = style.ItemInnerSpacing.x;
     const float avail = ImGui::GetContentRegionAvail().x;
@@ -470,9 +472,18 @@ void drawAlignedForm(const std::vector<FormRow> &rows, const std::string &error,
                 ImGui::SameLine();
             else
                 ImGui::SetCursorPosX(left);
+            const float note_top = ImGui::GetCursorPosY();
             ImGui::PushTextWrapPos(0.0f);
             ImGui::TextDisabled("%s", row.note);
             ImGui::PopTextWrapPos();
+            if (row.note_own_line) {
+                if (preview_height == 0.0f)
+                    preview_height =
+                        ImGui::CalcTextSize("@ -8.8888888888888888e-888 MHz", nullptr, false, avail)
+                            .y;
+                ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY(),
+                                              note_top + preview_height + style.ItemSpacing.y));
+            }
         }
         if (row.error)
             validationLine(error, reveal);
