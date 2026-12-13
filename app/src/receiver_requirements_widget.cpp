@@ -2,6 +2,7 @@
 
 #include "git_status.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "measurement_chain_runner.h"
 #include "node_graph_engine.h"
 #include "rf_view_ui.h"
@@ -388,7 +389,7 @@ float drawEvaluation(const ReceiverRequirementsState &state,
 }
 
 float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetModeResult *budget,
-                           bool neutral, int &scroll_direction) {
+                           bool neutral, int &scroll_direction, int &scroll_wait) {
     if (!evaluation.not_evaluated_reason.empty() ||
         (budget && budget->status == RfBudgetModeStatus::NotConfigured)) {
         rf_view_ui::sectionHeader("Budget prediction");
@@ -420,6 +421,7 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
     if (!budget->cascades.empty() && ImGui::GetContentRegionAvail().x < minimum_table_width) {
         if (ImGui::Button("Previous verdicts")) {
             scroll_direction = -1;
+            scroll_wait = 2;
             ImGui::SetScrollHereY(0.1f);
         }
         const float next_width = ImGui::CalcTextSize("Next verdicts").x +
@@ -430,6 +432,7 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
             ImGui::SameLine();
         if (ImGui::Button("Next verdicts")) {
             scroll_direction = 1;
+            scroll_wait = 2;
             ImGui::SetScrollHereY(0.1f);
         }
     }
@@ -445,11 +448,6 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_NoSavedSettings,
                           ImVec2(0.0f, table_height))) {
-        if (scroll_direction != 0 && ImGui::GetScrollMaxX() > 0.0f) {
-            ImGui::SetScrollX(ImGui::GetScrollX() +
-                              scroll_direction * ImGui::GetWindowWidth() * 0.75f);
-            scroll_direction = 0;
-        }
         ImGui::TableSetupScrollFreeze(1, 0);
         constexpr rf_view_ui::HeaderColumn columns[] = {
             {"Output", "Output"},
@@ -466,10 +464,44 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
         for (const RfBudgetCascade &cascade : budget->cascades)
             output_width = std::max(output_width, ImGui::CalcTextSize(cascade.output.c_str()).x);
         output_width = std::min(output_width, max_output_width);
+        // Leave room for a complete status beside the frozen output at large fonts.
+        const float status_width =
+            ImGui::CalcTextSize("Invalid configuration").x + 4.0f * style.CellPadding.x + 8.0f;
+        output_width =
+            std::min(output_width, std::max(0.0f, ImGui::GetWindowWidth() - status_width));
         ImGui::TableSetupColumn(columns[0].header, ImGuiTableColumnFlags_WidthFixed, output_width);
         for (std::size_t i = 1; i < std::size(columns); ++i)
             ImGui::TableSetupColumn(columns[i].header);
         ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+        if (scroll_direction != 0 && scroll_wait > 0)
+            --scroll_wait;
+        else if (scroll_direction != 0 && ImGui::GetScrollMaxX() > 0.0f) {
+            const ImGuiTable *table = ImGui::GetCurrentTable();
+            const float frozen_right = table->Columns[0].MaxX;
+            const float right = table->InnerClipRect.Max.x;
+            float delta = 0.0f;
+            if (scroll_direction > 0) {
+                for (int i = 1; i < table->ColumnsCount; ++i) {
+                    const auto &column = table->Columns[i];
+                    if (column.MaxX > right + 1.0f && column.MinX > frozen_right + 1.0f) {
+                        delta = column.MinX - frozen_right;
+                        break;
+                    }
+                }
+                if (delta == 0.0f)
+                    delta = right - frozen_right;
+            } else {
+                for (int i = table->ColumnsCount - 1; i >= 1; --i) {
+                    const auto &column = table->Columns[i];
+                    if (column.MinX < frozen_right - 1.0f) {
+                        delta = column.MinX - frozen_right;
+                        break;
+                    }
+                }
+            }
+            ImGui::SetScrollX(ImGui::GetScrollX() + delta);
+            scroll_direction = 0;
+        }
         for (std::size_t i = 0; i < std::size(columns); ++i) {
             ImGui::TableSetColumnIndex(static_cast<int>(i));
             ImGui::TableHeader(columns[i].header);
@@ -1066,8 +1098,8 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
             m_measured_result_height =
                 drawEvaluation(state, result, m_measured_word_overhang_px, unapplied, measurement,
                                onOpenNetworkAnalyzer, onShowMeasuredFailure);
-            m_budget_prediction_scroll_max_x =
-                drawBudgetPrediction(budget, budget_mode, unapplied, m_budget_scroll_direction);
+            m_budget_prediction_scroll_max_x = drawBudgetPrediction(
+                budget, budget_mode, unapplied, m_budget_scroll_direction, m_budget_scroll_wait);
             ImGui::EndTable();
         }
         // The out-of-band rows and the actions they feed span the full width.
@@ -1085,8 +1117,8 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
         m_measured_result_height = drawEvaluation(selectedReceiverRequirementsState(set), result,
                                                   m_measured_word_overhang_px, pending, measurement,
                                                   onOpenNetworkAnalyzer, onShowMeasuredFailure);
-        m_budget_prediction_scroll_max_x =
-            drawBudgetPrediction(budget, budget_mode, pending, m_budget_scroll_direction);
+        m_budget_prediction_scroll_max_x = drawBudgetPrediction(
+            budget, budget_mode, pending, m_budget_scroll_direction, m_budget_scroll_wait);
     }
     ImGui::End();
 }

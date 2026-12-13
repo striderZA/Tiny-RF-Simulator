@@ -7124,7 +7124,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         stage.type = "amplifier";
         stage.inputs = {RfBudgetFeed{std::nullopt, 0}};
         budget.stages.push_back(stage);
-        budget.outputs = {{"RX", "AMP", 0}};
+        budget.outputs = {{"Receiver Main Output - Wideband Channel", "AMP", 0}};
         budget.modes = {{set.modes[0].id, {}}};
         s_app->testRfBudget() = budget;
         input("Mode name", "Second mode");
@@ -7141,10 +7141,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const ImVec2 old_size = host->Size;
         ImGui::SetWindowSize(host, ImVec2(440, 800), ImGuiCond_Always);
         ctx->Yield(5);
-        for (int step = 0; step < 5; ++step) {
-            activate("Next verdicts");
-            ctx->Yield(3);
-        }
+        tabTo("Next verdicts");
+        ctx->Yield(5);
         ImGuiTable *prediction = nullptr;
         for (int n = 0; n < GImGui->Tables.GetMapSize(); ++n) {
             ImGuiTable *candidate = GImGui->Tables.GetByIndex(n);
@@ -7152,15 +7150,47 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                 candidate->InnerWindow != panel)
                 prediction = candidate;
         }
-        IM_CHECK(prediction && prediction->InnerWindow->Scroll.x > 0.0f);
+        IM_CHECK(prediction != nullptr);
+        bool seen_forward[3] = {};
+        bool seen_reverse[3] = {};
+        const auto record_visible = [&](bool *seen) {
+            if (!prediction)
+                return;
+            const char *headers[] = {"NF", "Output power", "IIP3"};
+            for (int i = 0; i < 3; ++i) {
+                const float required = std::max(ImGui::CalcTextSize(headers[i]).x,
+                                                ImGui::CalcTextSize("Not configured").x);
+                const auto &column = prediction->Columns[i + 3];
+                seen[i] |= column.ClipRect.Min.x <= column.WorkMinX &&
+                           column.ClipRect.Max.x >= column.WorkMinX + required;
+            }
+        };
+        for (int step = 0; step < 30; ++step) {
+            record_visible(seen_forward);
+            if (prediction &&
+                prediction->InnerWindow->Scroll.x >= prediction->InnerWindow->ScrollMax.x)
+                break;
+            activate("Next verdicts");
+            ctx->Yield(3);
+        }
+        IM_CHECK(prediction &&
+                 prediction->InnerWindow->Scroll.x >= prediction->InnerWindow->ScrollMax.x - 1.0f);
         if (prediction) {
-            IM_CHECK(prediction->Columns[0].ClipRect.GetWidth() >= ImGui::CalcTextSize("RX").x);
+            IM_CHECK(prediction->Columns[0].ClipRect.GetWidth() >= ImGui::CalcTextSize("Output").x);
             IM_CHECK(prediction->Columns[7].ClipRect.GetWidth() >= ImGui::CalcTextSize("OOB").x);
         }
-        const float scrolled_right = prediction ? prediction->InnerWindow->Scroll.x : 0.0f;
-        activate("Previous verdicts");
-        ctx->Yield(10);
-        IM_CHECK(prediction && prediction->InnerWindow->Scroll.x < scrolled_right);
+        for (int step = 0; step < 30; ++step) {
+            record_visible(seen_reverse);
+            if (prediction && prediction->InnerWindow->Scroll.x <= 1.0f)
+                break;
+            activate("Previous verdicts");
+            ctx->Yield(3);
+        }
+        IM_CHECK(prediction && prediction->InnerWindow->Scroll.x <= 1.0f);
+        for (int i = 0; i < 3; ++i) {
+            IM_CHECK(seen_forward[i]);
+            IM_CHECK(seen_reverse[i]);
+        }
         IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
         ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
         s_app->testRfBudget() = {};
