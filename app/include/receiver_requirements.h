@@ -141,6 +141,11 @@ struct ReceiverMetricEvaluation {
     ReceiverRequirementStatus status = ReceiverRequirementStatus::Incomplete;
     std::optional<double> observed_min;
     std::optional<double> observed_max;
+    // Frequency of the worst violating sample on each side: the lowest value below the minimum and
+    // the highest value above the maximum. The first equal extreme wins. Unset when that sample's
+    // frequency is unknown (mismatched frequency and value vectors) or the side has no violation.
+    std::optional<double> minimum_failure_frequency_Hz;
+    std::optional<double> maximum_failure_frequency_Hz;
 };
 
 // One configured suppression point's result. observed_gain_dB and suppression_dB are captured

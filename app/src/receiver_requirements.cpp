@@ -53,6 +53,11 @@ ReceiverMetricEvaluation assess(const std::vector<double> &frequencies,
     bool failed = false;
     double observed_min = 0.0;
     double observed_max = 0.0;
+    // Worst violating value per side; the first equal extreme keeps its frequency.
+    std::optional<double> lowest_violation;
+    std::optional<double> highest_violation;
+    std::optional<double> lowest_violation_frequency;
+    std::optional<double> highest_violation_frequency;
     const std::size_t aligned_size = std::min(frequencies.size(), values.size());
     for (std::size_t i = 0; i < aligned_size; ++i) {
         const double frequency = frequencies[i];
@@ -70,15 +75,28 @@ ReceiverMetricEvaluation assess(const std::vector<double> &frequencies,
             observed_max = std::max(observed_max, value);
         }
         any = true;
-        if ((minimum && value < *minimum) || (maximum && value > *maximum))
+        if (minimum && value < *minimum) {
             failed = true;
+            if (!lowest_violation || value < *lowest_violation) {
+                lowest_violation = value;
+                lowest_violation_frequency = frequency;
+            }
+        }
+        if (maximum && value > *maximum) {
+            failed = true;
+            if (!highest_violation || value > *highest_violation) {
+                highest_violation = value;
+                highest_violation_frequency = frequency;
+            }
+        }
     }
     const auto status =
         failed ? ReceiverRequirementStatus::Fail
                : (!band_covered || !any || missing ? ReceiverRequirementStatus::Incomplete
                                                    : ReceiverRequirementStatus::Pass);
     return {status, any ? std::optional<double>(observed_min) : std::nullopt,
-            any ? std::optional<double>(observed_max) : std::nullopt};
+            any ? std::optional<double>(observed_max) : std::nullopt, lowest_violation_frequency,
+            highest_violation_frequency};
 }
 
 ReceiverRequirementStatus aggregate(const ReceiverRequirementsEvaluation &result) {

@@ -1350,3 +1350,106 @@ TEST_CASE("an SNR-only draft keeps the mode configured", "[receiver_requirements
     REQUIRE(state.config.has_value());
     REQUIRE(state.config->snr.has_value());
 }
+
+TEST_CASE("ReceiverRequirements records the worst violating frequency on each side",
+          "[receiver_requirements]") {
+    const std::vector<double> frequencies = {1.0e9, 1.25e9, 1.5e9, 1.75e9, 2.0e9};
+    const std::vector<double> nf(5, 3.0);
+    const std::vector<double> output(5, -10.0);
+    const std::vector<double> iip3(5, 15.0);
+    const auto run = [&](const std::vector<double> &gain, const std::vector<double> &freqs) {
+        return evaluateReceiverRequirements(configuredState(), 0.9e9, 2.1e9, freqs, gain, nf,
+                                            output, iip3);
+    };
+
+    // Lower side: 7 at 2.0 GHz is worse than 8 at 1.25 GHz. Upper side: only 25 at 1.75 GHz.
+    const auto lower_and_upper = run({12.0, 8.0, 9.0, 25.0, 7.0}, frequencies);
+    CHECK(lower_and_upper.gain.status == ReceiverRequirementStatus::Fail);
+    REQUIRE(lower_and_upper.gain.minimum_failure_frequency_Hz.has_value());
+    REQUIRE(lower_and_upper.gain.maximum_failure_frequency_Hz.has_value());
+    CHECK(*lower_and_upper.gain.minimum_failure_frequency_Hz == 2.0e9);
+    CHECK(*lower_and_upper.gain.maximum_failure_frequency_Hz == 1.75e9);
+
+    // Equal extremes keep the first sample: 7 at 1.25 GHz beats 7 at 2.0 GHz; 25 at 1.75 GHz
+    // beats 25 at 2.0 GHz.
+    const auto ties = run({12.0, 7.0, 9.0, 25.0, 25.0}, frequencies);
+    REQUIRE(ties.gain.minimum_failure_frequency_Hz.has_value());
+    REQUIRE(ties.gain.maximum_failure_frequency_Hz.has_value());
+    CHECK(*ties.gain.minimum_failure_frequency_Hz == 1.25e9);
+    CHECK(*ties.gain.maximum_failure_frequency_Hz == 1.75e9);
+
+    // Infinite values are real violations and take part in the same extreme selection.
+    const double inf = std::numeric_limits<double>::infinity();
+    const auto infinite = run({12.0, -inf, 9.0, inf, 7.0}, frequencies);
+    REQUIRE(infinite.gain.minimum_failure_frequency_Hz.has_value());
+    REQUIRE(infinite.gain.maximum_failure_frequency_Hz.has_value());
+    CHECK(*infinite.gain.minimum_failure_frequency_Hz == 1.25e9);
+    CHECK(*infinite.gain.maximum_failure_frequency_Hz == 1.75e9);
+}
+
+TEST_CASE("ReceiverRequirements reports no failure frequency for a passing or out-of-band side",
+          "[receiver_requirements]") {
+    const std::vector<double> nf(5, 3.0);
+    const std::vector<double> output(5, -10.0);
+    const std::vector<double> iip3(5, 15.0);
+    const std::vector<double> frequencies = {0.9e9, 1.0e9, 1.5e9, 2.0e9, 2.1e9};
+
+    // Out-of-band samples at 0.9 and 2.1 GHz violate the gain limits but are not judged.
+    const auto passing =
+        evaluateReceiverRequirements(configuredState(), 0.9e9, 2.1e9, frequencies,
+                                     {0.0, 12.0, 15.0, 18.0, 0.0}, nf, output, iip3);
+    CHECK(passing.gain.status == ReceiverRequirementStatus::Pass);
+    CHECK_FALSE(passing.gain.minimum_failure_frequency_Hz.has_value());
+    CHECK_FALSE(passing.gain.maximum_failure_frequency_Hz.has_value());
+}
+
+TEST_CASE("ReceiverRequirements keeps failure frequency to the judged samples it can pair",
+          "[receiver_requirements]") {
+    const std::vector<double> nf(5, 3.0);
+    const std::vector<double> output(5, -10.0);
+    const std::vector<double> iip3(5, 15.0);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+
+    // A worse violation at a non-finite frequency is not judged, so the 2.0 GHz sample is the
+    // lower evidence and the status is still judged from it.
+    const auto unpaired_frequency = evaluateReceiverRequirements(
+        configuredState(), 0.9e9, 2.1e9, {1.0e9, nan, 1.5e9, 1.75e9, 2.0e9},
+        {12.0, 1.0, 9.0, 25.0, 7.0}, nf, output, iip3);
+    CHECK(unpaired_frequency.gain.status == ReceiverRequirementStatus::Fail);
+    REQUIRE(unpaired_frequency.gain.minimum_failure_frequency_Hz.has_value());
+    CHECK(*unpaired_frequency.gain.minimum_failure_frequency_Hz == 2.0e9);
+
+    // Mismatched lengths still pair the aligned prefix by index, so its violations keep their
+    // frequencies. The trailing unpaired value is ignored.
+    const auto mismatched = evaluateReceiverRequirements(
+        configuredState(), 0.9e9, 2.1e9, {1.0e9, 1.25e9, 1.5e9, 1.75e9},
+        {12.0, 8.0, 9.0, 25.0, 7.0}, nf, output, iip3);
+    CHECK(mismatched.gain.status == ReceiverRequirementStatus::Fail);
+    REQUIRE(mismatched.gain.minimum_failure_frequency_Hz.has_value());
+    REQUIRE(mismatched.gain.maximum_failure_frequency_Hz.has_value());
+    CHECK(*mismatched.gain.minimum_failure_frequency_Hz == 1.25e9);
+    CHECK(*mismatched.gain.maximum_failure_frequency_Hz == 1.75e9);
+}
+
+TEST_CASE("ReceiverRequirements records failure frequencies for simultaneous metric failures",
+          "[receiver_requirements]") {
+    const std::vector<double> frequencies = {1.0e9, 1.25e9, 1.5e9, 1.75e9, 2.0e9};
+    const std::vector<double> gain = {12.0, 15.0, 15.0, 15.0, 15.0};
+    const std::vector<double> nf = {3.0, 3.0, 6.0, 3.0, 3.0};
+    const std::vector<double> output = {-10.0, -10.0, -10.0, -40.0, -10.0};
+    const std::vector<double> iip3 = {15.0, 15.0, 15.0, 15.0, 5.0};
+    const auto result = evaluateReceiverRequirements(configuredState(), 0.9e9, 2.1e9, frequencies,
+                                                     gain, nf, output, iip3);
+    CHECK(result.overall == ReceiverRequirementStatus::Fail);
+    CHECK(result.noise_figure.status == ReceiverRequirementStatus::Fail);
+    REQUIRE(result.noise_figure.maximum_failure_frequency_Hz.has_value());
+    CHECK(*result.noise_figure.maximum_failure_frequency_Hz == 1.5e9);
+    CHECK_FALSE(result.noise_figure.minimum_failure_frequency_Hz.has_value());
+    CHECK(result.output_power.status == ReceiverRequirementStatus::Fail);
+    REQUIRE(result.output_power.minimum_failure_frequency_Hz.has_value());
+    CHECK(*result.output_power.minimum_failure_frequency_Hz == 1.75e9);
+    CHECK_FALSE(result.output_power.maximum_failure_frequency_Hz.has_value());
+    CHECK(result.iip3.status == ReceiverRequirementStatus::Fail);
+    REQUIRE(result.iip3.minimum_failure_frequency_Hz.has_value());
+    CHECK(*result.iip3.minimum_failure_frequency_Hz == 2.0e9);
+}
