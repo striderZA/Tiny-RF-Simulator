@@ -3172,6 +3172,7 @@ constexpr Shortcut kShortcutUndo{"Ctrl+Z", ImGuiKey_Z, true, false};
 constexpr Shortcut kShortcutRedo{"Ctrl+Shift+Z", ImGuiKey_Z, true, true};
 constexpr Shortcut kShortcutRedoAlt{"Ctrl+Y", ImGuiKey_Y, true, false};
 constexpr Shortcut kShortcutHelp{"F1", ImGuiKey_F1, false, false};
+constexpr Shortcut kShortcutRequirements{"Ctrl+Shift+R", ImGuiKey_R, true, true};
 constexpr Shortcut kShortcutDuplicate{"Ctrl+D", ImGuiKey_D, true, false};
 constexpr Shortcut kShortcutRotate{"R", ImGuiKey_R, false, false};
 constexpr Shortcut kShortcutSelectAll{"Ctrl+A", ImGuiKey_A, true, false};
@@ -3482,15 +3483,17 @@ void RfSimulatorApp::draw_ui() {
             ImGui::Separator();
             // A utility view requested while the group is closed opens the
             // group instead of toggling the hidden view off.
-            const auto utility_view_item = [this](const char *label, bool &visible) {
-                if (!ImGui::MenuItem(label, nullptr, &visible))
+            const auto utility_view_item = [this](const char *label, bool &visible,
+                                                  const char *shortcut = nullptr) {
+                if (!ImGui::MenuItem(label, shortcut, &visible))
                     return;
                 if (!m_show_utility_space) {
                     m_show_utility_space = true;
                     visible = true;
                 }
             };
-            utility_view_item("Receiver Requirements", m_show_receiver_requirements);
+            utility_view_item("Receiver Requirements", m_show_receiver_requirements,
+                              kShortcutRequirements.display);
             utility_view_item("RF Budget", m_show_rf_budget);
             utility_view_item("Frequency Planner", m_show_frequency_planner);
             utility_view_item("Filter Designer", m_show_filter_designer);
@@ -3708,6 +3711,13 @@ void RfSimulatorApp::draw_ui() {
         ImGui::SameLine();
         ImGui::TextDisabled("%s", version_title.c_str());
         ImGui::EndMainMenuBar();
+    }
+    const bool focus_requirements = !io.WantTextInput && !ImGui::IsAnyItemActive() &&
+                                    !ImGui::IsPopupOpen((ImGuiID)0, ImGuiPopupFlags_AnyPopup) &&
+                                    shortcutPressed(kShortcutRequirements, true);
+    if (focus_requirements) {
+        m_show_utility_space = true;
+        m_show_receiver_requirements = true;
     }
 
     // The utility docking group. Drawn ahead of the views so its dock node
@@ -4003,6 +4013,8 @@ void RfSimulatorApp::draw_ui() {
             m_circuit_runtime.graph(), m_na_host, m_na_engine.pointAPin(), m_na_engine.pointBPin(),
             m_na_engine.sweepFrequencies(), measurement_config, result,
             m_receiver_performance_engine.isInProgress());
+        if (focus_requirements)
+            ImGui::SetNextWindowFocus();
         m_receiver_requirements_widget->draw("Receiver Requirements", &m_show_receiver_requirements,
                                              m_receiver_requirements, result,
                                              m_rf_budget_evaluation, &m_rf_budget, &context);

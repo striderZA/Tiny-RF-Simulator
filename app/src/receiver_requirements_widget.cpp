@@ -388,7 +388,7 @@ float drawEvaluation(const ReceiverRequirementsState &state,
 }
 
 float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetModeResult *budget,
-                           bool neutral) {
+                           bool neutral, int &scroll_direction) {
     if (!evaluation.not_evaluated_reason.empty() ||
         (budget && budget->status == RfBudgetModeStatus::NotConfigured)) {
         rf_view_ui::sectionHeader("Budget prediction");
@@ -414,6 +414,25 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
         ImGui::TextDisabled("No output is reached by this mode.");
     float scroll_max_x = 0.0f;
     const ImGuiStyle &style = ImGui::GetStyle();
+    const float minimum_table_width = ImGui::CalcTextSize("Receiver output...").x +
+                                      7.0f * ImGui::CalcTextSize("Incomplete").x +
+                                      16.0f * style.CellPadding.x;
+    if (!budget->cascades.empty() && ImGui::GetContentRegionAvail().x < minimum_table_width) {
+        if (ImGui::Button("Previous verdicts")) {
+            scroll_direction = -1;
+            ImGui::SetScrollHereY(0.1f);
+        }
+        const float next_width = ImGui::CalcTextSize("Next verdicts").x +
+                                 2.0f * style.FramePadding.x + style.ItemSpacing.x;
+        if (ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x -
+                ImGui::GetItemRectMax().x >=
+            next_width)
+            ImGui::SameLine();
+        if (ImGui::Button("Next verdicts")) {
+            scroll_direction = 1;
+            ImGui::SetScrollHereY(0.1f);
+        }
+    }
     const float header_height = ImGui::GetTextLineHeight() + 2.0f * style.CellPadding.y;
     // Status badges add 2 px above and below their text (rf_view_ui::tag).
     const float row_height = header_height + 4.0f;
@@ -426,6 +445,11 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_NoSavedSettings,
                           ImVec2(0.0f, table_height))) {
+        if (scroll_direction != 0 && ImGui::GetScrollMaxX() > 0.0f) {
+            ImGui::SetScrollX(ImGui::GetScrollX() +
+                              scroll_direction * ImGui::GetWindowWidth() * 0.75f);
+            scroll_direction = 0;
+        }
         ImGui::TableSetupScrollFreeze(1, 0);
         constexpr rf_view_ui::HeaderColumn columns[] = {
             {"Output", "Output"},
@@ -739,6 +763,10 @@ void ReceiverRequirementsWidget::drawModeBar(ReceiverRequirementsSet &set, bool 
         std::min(name_row_width, std::max(150.0f, name_row_width - name_label - add_width -
                                                       rename_width - 2.0f * style.ItemSpacing.x));
     ImGui::SetNextItemWidth(name_width);
+    if (m_focus_mode_name) {
+        ImGui::SetKeyboardFocusHere();
+        m_focus_mode_name = false;
+    }
     if (ImGui::InputText("Mode name", m_mode_name.data(), m_mode_name.size()))
         m_mode_error.clear();
     // The Add button joins only beside the name field and its trailing label.
@@ -878,18 +906,12 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
 
 void ReceiverRequirementsWidget::drawOobPoints() {
     rf_view_ui::sectionHeader("Out-of-band suppression");
-    rf_view_ui::hint("SNR and OOB: budget prediction only. Measured Overall excludes both; "
-                     "predicted Overall includes applicable predictions per output. "
-                     "The measured A-to-B circuit may differ from the budget path.");
+    rf_view_ui::hint("SNR/OOB: budget only; measured Overall excludes both, predicted includes "
+                     "both. Paths may differ. OOB needs gain: point gain <= Gain min - Min.");
     ImGui::BeginDisabled(m_oob_rows.size() >= kMaxReceiverOOBSuppressionPoints);
     if (ImGui::Button("Add out-of-band point"))
         m_oob_rows.push_back(OobRow{});
     ImGui::EndDisabled();
-    // The rule a point encodes; kept off the standing layout so a narrow dock
-    // does not spend a line on it.
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Each point needs gain limits: the cascade gain at the anchor plus "
-                          "the offset must fall at least its Min below the in-band Gain min.");
     char counter[16];
     std::snprintf(counter, sizeof(counter), "%zu/%zu", m_oob_rows.size(),
                   kMaxReceiverOOBSuppressionPoints);
@@ -961,8 +983,10 @@ void ReceiverRequirementsWidget::drawApplyBar(ReceiverRequirementsSet &set) {
     const bool still_pending = !sameDraft(makeDraft(), m_baseline);
     ImGui::SameLine();
     ImGui::BeginDisabled(!still_pending && m_error.empty());
-    if (ImGui::Button("Cancel"))
+    if (ImGui::Button("Cancel")) {
+        m_focus_mode_name = ImGui::IsItemFocused();
         resetDraft(set);
+    }
     ImGui::EndDisabled();
     ImGui::SameLine();
     rf_view_ui::reservedLine(still_pending ? "Unapplied edits" : "");
@@ -1042,7 +1066,8 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
             m_measured_result_height =
                 drawEvaluation(state, result, m_measured_word_overhang_px, unapplied, measurement,
                                onOpenNetworkAnalyzer, onShowMeasuredFailure);
-            m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode, unapplied);
+            m_budget_prediction_scroll_max_x =
+                drawBudgetPrediction(budget, budget_mode, unapplied, m_budget_scroll_direction);
             ImGui::EndTable();
         }
         // The out-of-band rows and the actions they feed span the full width.
@@ -1060,7 +1085,8 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
         m_measured_result_height = drawEvaluation(selectedReceiverRequirementsState(set), result,
                                                   m_measured_word_overhang_px, pending, measurement,
                                                   onOpenNetworkAnalyzer, onShowMeasuredFailure);
-        m_budget_prediction_scroll_max_x = drawBudgetPrediction(budget, budget_mode, pending);
+        m_budget_prediction_scroll_max_x =
+            drawBudgetPrediction(budget, budget_mode, pending, m_budget_scroll_direction);
     }
     ImGui::End();
 }

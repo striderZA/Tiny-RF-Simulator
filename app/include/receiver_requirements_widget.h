@@ -82,6 +82,7 @@ class ReceiverRequirementsWidget {
     void drawOobPoints();
     void drawApplyBar(ReceiverRequirementsSet &set);
     float m_budget_prediction_scroll_max_x = 0.0f;
+    int m_budget_scroll_direction = 0;
     ReceiverRequirementsDraft m_baseline;
     ReceiverRequirementsDraft m_error_draft;
     std::array<std::array<char, 128>, 15> m_buffers{};
@@ -98,6 +99,7 @@ class ReceiverRequirementsWidget {
     bool m_output_power_enabled = false;
     bool m_iip3_enabled = false;
     bool m_snr_enabled = false;
+    bool m_focus_mode_name = false;
     bool m_initialized = false;
     bool m_reveal_error = false;
     std::string m_error;

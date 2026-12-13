@@ -7048,6 +7048,120 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
     };
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_keyboard_journey");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        s_app->newProject();
+        s_app->m_show_receiver_requirements = false;
+        s_app->m_show_utility_space = false;
+        ImGui::DockBuilderDockWindow("Receiver Requirements",
+                                     ImHashStr("UtilityDockSpace", 0, ImHashStr("Utility Space")));
+        ctx->Yield(3);
+        ctx->SetInputMode(ImGuiInputSource_Keyboard);
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R);
+        ctx->Yield(3);
+        ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
+        IM_CHECK(panel && panel->Active && dockedInUtilityGroup(panel));
+        ctx->SetRef("Receiver Requirements");
+        const auto tabTo = [&](const char *label) {
+            const ImGuiID id = ctx->ItemInfo(label).ID;
+            for (int n = 0; n < 80 && GImGui->NavId != id; ++n)
+                ctx->KeyPress(ImGuiKey_Tab);
+            IM_CHECK(GImGui->NavId == id);
+        };
+        const auto input = [&](const char *label, const char *value) {
+            tabTo(label);
+            IM_CHECK(GImGui->ActiveId == ctx->ItemInfo(label).ID);
+            ctx->KeyCharsReplace(value);
+            ctx->KeyPress(ImGuiKey_Enter);
+        };
+        const auto activate = [&](const char *label) {
+            tabTo(label);
+            ctx->KeyPress(ImGuiKey_Space);
+        };
+        input("Mode name", "Keyboard mode");
+        activate("Add mode");
+        ctx->Yield(3);
+        auto &set = s_app->testReceiverRequirements();
+        IM_CHECK(set.modes.size() == 1);
+        if (set.modes.empty())
+            return;
+        input("Band start (Hz)", "1000000");
+        input("Band stop (Hz)", "10000000");
+        activate("Enable gain");
+        input("Gain min (dB)", "0");
+        input("Gain max (dB)", "20");
+        activate("Add out-of-band point");
+        input("**/Offset (Hz)", "-500000");
+        input("**/Min (dB)", "30");
+        activate("Apply requirements");
+        ctx->Yield(3);
+        IM_CHECK(set.modes[0].config.has_value());
+        if (set.modes[0].config)
+            IM_CHECK_EQ(set.modes[0].config->oob_suppression.size(), 1u);
+        const float builtin_size = s_app->m_ui_font.builtinSize();
+        s_app->m_ui_font.setSize(24, false);
+        ctx->Yield(5);
+        IM_CHECK(dockedInUtilityGroup(panel));
+        IM_CHECK(s_app->m_ui_font.appliedSize() >= 23.0f);
+        IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
+        ImGui::LogToBuffer();
+        GImGui->LogWindow = nullptr;
+        ctx->Yield();
+        const std::string rendered = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        IM_CHECK(rendered.find("OOB needs gain") != std::string::npos);
+        input("Band stop (Hz)", "9000000");
+        activate("Cancel");
+        ctx->Yield(2);
+        if (set.modes[0].config)
+            IM_CHECK_EQ(set.modes[0].config->band_stop_Hz, 10000000.0);
+        RfBudget budget;
+        RfBudgetStage stage;
+        stage.name = "AMP";
+        stage.type = "amplifier";
+        stage.inputs = {RfBudgetFeed{std::nullopt, 0}};
+        budget.stages.push_back(stage);
+        budget.outputs = {{"RX", "AMP", 0}};
+        budget.modes = {{set.modes[0].id, {}}};
+        s_app->testRfBudget() = budget;
+        input("Mode name", "Second mode");
+        activate("Add mode");
+        ctx->Yield(2);
+        IM_CHECK_EQ(set.modes.size(), 2u);
+        IM_CHECK_EQ(set.selected, 1u);
+        activate("Mode");
+        ctx->KeyPress(ImGuiKey_UpArrow);
+        ctx->KeyPress(ImGuiKey_Enter);
+        ctx->Yield(2);
+        IM_CHECK_EQ(set.selected, 0u);
+        ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
+        const ImVec2 old_size = host->Size;
+        ImGui::SetWindowSize(host, ImVec2(440, 800), ImGuiCond_Always);
+        ctx->Yield(5);
+        activate("Next verdicts");
+        ctx->Yield(3);
+        ImGuiTable *prediction = nullptr;
+        for (int n = 0; n < GImGui->Tables.GetMapSize(); ++n) {
+            ImGuiTable *candidate = GImGui->Tables.GetByIndex(n);
+            if (candidate && candidate->OuterWindow == panel && candidate->ColumnsCount == 8 &&
+                candidate->InnerWindow != panel)
+                prediction = candidate;
+        }
+        IM_CHECK(prediction && prediction->InnerWindow->Scroll.x > 0.0f);
+        const float scrolled_right = prediction ? prediction->InnerWindow->Scroll.x : 0.0f;
+        activate("Previous verdicts");
+        ctx->Yield(10);
+        IM_CHECK(prediction && prediction->InnerWindow->Scroll.x < scrolled_right);
+        IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
+        ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
+        s_app->testRfBudget() = {};
+        s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
+        ctx->Yield(5);
+        ctx->SetInputMode(ImGuiInputSource_Mouse);
+        s_app->m_show_receiver_requirements = false;
+        s_app->newProject();
+    };
+
     t = IM_REGISTER_TEST(e, "rf_simulator",
                          "receiver_requirements_modes_add_rename_remove_and_switch");
     t->TestFunc = [](ImGuiTestContext *ctx) {
