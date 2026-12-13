@@ -7074,6 +7074,15 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ImGui::DockBuilderDockWindow("Receiver Requirements",
                                      ImHashStr("UtilityDockSpace", 0, ImHashStr("Utility Space")));
         ctx->Yield(5);
+        const auto &evaluation = s_app->testRfBudgetEvaluation();
+        IM_CHECK_EQ(evaluation.modes.size(), 1u);
+        if (evaluation.modes.size() != 1)
+            return;
+        const auto &cascades = evaluation.modes[0].cascades;
+        IM_CHECK_EQ(cascades.size(), 8u);
+        IM_CHECK(std::any_of(cascades.begin(), cascades.end(), [](const RfBudgetCascade &cascade) {
+            return cascade.output == "RX8";
+        }));
         ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
         ImGuiWindow *panel = ImGui::FindWindowByName("Receiver Requirements");
         IM_CHECK(host != nullptr && panel != nullptr && dockedInUtilityGroup(panel));
