@@ -5958,6 +5958,82 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         s_app->testRfBudget() = {};
         ctx->Yield(2);
     };
+    t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_analyzer_edit_frame_is_current");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ensureUtilitySpaceVisible(ctx);
+        auto *splitter = s_app->testCreateComponent("splitter", 9311);
+        auto *amplifier =
+            dynamic_cast<AmplifierEngine *>(s_app->testCreateComponent("amplifier", 9312));
+        IM_CHECK(splitter != nullptr && amplifier != nullptr);
+        if (!splitter || !amplifier)
+            return;
+        amplifier->setGain_dB(10.0);
+        IM_CHECK(
+            s_app->testConnectLink(splitter->outputPinId(0), amplifier->inputPinId()).has_value());
+        auto &na = s_app->testNetworkAnalyzerEngine();
+        na.setStartFrequency(5.0e6);
+        na.setStopFrequency(10.0e6);
+        na.setPoints(3);
+        na.setPointA(splitter->outputPinId(0));
+        na.setPointB(amplifier->outputPinId());
+        ReceiverRequirementsConfig config;
+        config.band_start_Hz = 5.0e6;
+        config.band_stop_Hz = 10.0e6;
+        config.gain = ReceiverGainLimits{0.0, 20.0};
+        s_app->testSetSingleModeRequirements(config);
+        s_app->m_show_na = true;
+        s_app->m_show_receiver_requirements = true;
+        ctx->Yield(3);
+        ImGui::DockBuilderDockWindow("Network Analyzer", 0);
+        ImGui::DockBuilderDockWindow("Receiver Requirements", 0);
+        ctx->Yield(3);
+        IM_CHECK(!na.gainDb().empty() && std::isfinite(na.gainDb()[0]));
+
+        std::string label;
+        for (const auto &node : s_app->testGraphEngine().nodes())
+            if (node.node_id == splitter->graphNodeId())
+                label = node.label;
+        struct EditFrame {
+            NetworkAnalyzerEngine *na;
+            ReceiverRequirementsConfig config;
+            int target;
+            bool observed = false;
+            bool unavailable = false;
+            ReceiverRequirementStatus overall = ReceiverRequirementStatus::Pass;
+        } frame{&na, config, splitter->outputPinId(1)};
+        ImGuiContextHook hook;
+        hook.Type = ImGuiContextHookType_RenderPre;
+        hook.UserData = &frame;
+        hook.Callback = [](ImGuiContext *, ImGuiContextHook *h) {
+            auto &f = *static_cast<EditFrame *>(h->UserData);
+            if (f.observed || f.na->pointAPin() != f.target)
+                return;
+            f.observed = true;
+            f.unavailable = !f.na->gainDb().empty() && std::isnan(f.na->gainDb()[0]);
+            const ReceiverRequirementsState state{f.config, {}};
+            f.overall = evaluateReceiverRequirements(
+                            state, f.na->startFrequency(), f.na->stopFrequency(),
+                            f.na->sweepFrequencies(), f.na->gainDb(), f.na->noiseFigureDb(), {}, {})
+                            .overall;
+        };
+        const ImGuiID hook_id = ImGui::AddContextHook(ImGui::GetCurrentContext(), &hook);
+        ctx->SetRef("Network Analyzer");
+        ctx->ComboClick(("Point A (Reference)/" + label + " OUT2").c_str());
+        ImGui::RemoveContextHook(ImGui::GetCurrentContext(), hook_id);
+        IM_CHECK(frame.observed);
+        IM_CHECK(frame.unavailable);
+        IM_CHECK(frame.overall == ReceiverRequirementStatus::Incomplete);
+        ctx->SetRef("");
+        na.setPointA(-1);
+        na.setPointB(-1);
+        s_app->m_show_na = false;
+        s_app->m_show_receiver_requirements = false;
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->testRemoveComponent(amplifier->graphNodeId());
+        s_app->testRemoveComponent(splitter->graphNodeId());
+        ctx->Yield(2);
+    };
+
     t = IM_REGISTER_TEST(
         e, "rf_simulator",
         "receiver_requirements_view_updates_analyzer_and_resumes_receiver_measurements");
