@@ -38,7 +38,7 @@ In a wide dock (about 980 px of content width or more), the limits form and the 
 
 ## Out-of-band suppression
 
-Each point says how far below the in-band **Gain min** the cascade must fall outside the band. Choose **Add OOB point**, then pick the **Anchor** (**Band start** or **Band stop**), an **Offset (MHz)**, and a **Min (dB)**; the row shows the absolute frequency the point names in MHz. The point sits at the band edge plus the offset, outside the band, and requires gain limits to be enabled. The counter tracks the point count; up to 16 points fit.
+Each point says how far below the in-band **Gain min** the cascade must fall outside the band. Choose **Add OOB point**, then pick the **Anchor** (**Band start** or **Band stop**), an **Offset (MHz)**, and a **Min (dB)**; the row shows the absolute frequency the point names in MHz. In a narrow dock, the offset field wraps long values onto multiple lines while remaining editable. The point sits at the band edge plus the offset, outside the band, and requires gain limits to be enabled. The counter tracks the point count; up to 16 points fit.
 
 Out-of-band points are judged by the [RF Budget](rf-budget.md) prediction, not by the live measurement — the measured table here stays in-band only.
 

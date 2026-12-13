@@ -307,6 +307,48 @@ FormCell numberCell(const char *label, std::array<char, 128> *text, float frame,
                     min_frame};
 }
 
+// Rejects a line break typed, pasted, or entered with Shift+Enter, so a frequency field stays one
+// number however it is edited.
+int rejectLineBreak(ImGuiInputTextCallbackData *data) {
+    return data->EventChar == '\n' || data->EventChar == '\r' ? 1 : 0;
+}
+
+// A frequency field that cannot hold its full text at this width becomes a word-wrapped,
+// editable multiline box whose height is the sample's wrapped height, so the value is never
+// clipped and the row keeps the same height whatever it holds. Wider fields keep numberCell's
+// single line. Enter validates as in a single-line field; Ctrl+Enter is refused with the other
+// line breaks; Tab still moves focus.
+FormCell frequencyNumberCell(const char *label, std::array<char, 128> *text, float frame,
+                             float min_frame) {
+    FormCell single = numberCell(label, text, frame, min_frame);
+    return FormCell{label, frame, false,
+                    [label, text, min_frame, single](float width, bool hidden) {
+                        if (width >= min_frame) {
+                            single.draw(width, hidden);
+                            return;
+                        }
+                        const ImGuiStyle &style = ImGui::GetStyle();
+                        const float text_height =
+                            ImGui::CalcTextSize(kFrequencySample, nullptr, false,
+                                                width - 2.0f * style.FramePadding.x)
+                                .y;
+                        const ImVec2 size(width, text_height + 2.0f * style.FramePadding.y);
+                        const ImGuiInputTextFlags flags = ImGuiInputTextFlags_WordWrap |
+                                                          ImGuiInputTextFlags_CtrlEnterForNewLine |
+                                                          ImGuiInputTextFlags_CallbackCharFilter;
+                        ImGui::SetNextItemWidth(width);
+                        if (hidden)
+                            submitUnderLabelId(label, [&] {
+                                ImGui::InputTextMultiline("", text->data(), text->size(), size,
+                                                          flags, rejectLineBreak);
+                            });
+                        else
+                            ImGui::InputTextMultiline(label, text->data(), text->size(), size,
+                                                      flags, rejectLineBreak);
+                    },
+                    min_frame};
+}
+
 // One form row: an optional enable checkbox leads it, its cells follow, then the note and the
 // validation line beneath. An id >= 0 scopes the row's IDs, for rows that repeat their labels.
 struct FormRow {
@@ -1265,7 +1307,7 @@ void ReceiverRequirementsWidget::drawOobPoints() {
             nullptr,
             nullptr,
             true,
-            {anchor, numberCell("Offset (MHz)", &oob.offset, numeric, numeric_min),
+            {anchor, frequencyNumberCell("Offset (MHz)", &oob.offset, numeric, numeric_min),
              numberCell("Min (dB)", &oob.min, short_numeric, short_min), remove},
             previews.back().c_str(),
             row == error_row,
