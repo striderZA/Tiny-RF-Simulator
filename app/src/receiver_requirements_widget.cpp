@@ -360,11 +360,17 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
     if (budget->cascades.empty())
         ImGui::TextDisabled("No output is reached by this mode.");
     float scroll_max_x = 0.0f;
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float row_height = ImGui::GetTextLineHeight() + 2.0f * style.CellPadding.y;
+    const float table_height =
+        row_height * static_cast<float>(budget->cascades.size() + 1) + style.ScrollbarSize;
     if (!budget->cascades.empty() &&
         ImGui::BeginTable("budget_prediction", 8,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
-                              ImGuiTableFlags_NoSavedSettings)) {
+                              ImGuiTableFlags_NoSavedSettings,
+                          ImVec2(0.0f, table_height))) {
+        ImGui::TableSetupScrollFreeze(1, 0);
         constexpr rf_view_ui::HeaderColumn columns[] = {
             {"Output", "Output"},
             {"Overall", "Overall"},
