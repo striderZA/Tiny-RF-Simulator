@@ -16,6 +16,8 @@
 #include "imgui_internal.h"
 #include "imgui_test_engine/imgui_te_context.h"
 #include "imgui_test_engine/imgui_te_engine.h"
+#include "implot.h"
+#include "implot_internal.h"
 #include "mixer_engine.h"
 #include "s21_profile_engine.h"
 #include "signal_generator_engine.h"
@@ -121,6 +123,41 @@ void ensureUtilitySpaceVisible(ImGuiTestContext *ctx) {
     ctx->MenuClick("View/Utility Space");
     ctx->SetRef("");
     ctx->Yield(3);
+}
+
+// Pixel geometry of a selected Network Analyzer measurement marker as drawn in the last frame.
+// plot_found is false when the gain/NF plot is not in the window. The marker's x comes from the
+// plot's own axis range and canvas, and visible_vertices counts warning-coloured vertices of the
+// window's draw list at that x, inside the plot rectangle (the plot's clip area).
+struct NaMarkerDraw {
+    bool plot_found = false;
+    ImRect plot;
+    float x = 0.0f;
+    int visible_vertices = 0;
+};
+
+NaMarkerDraw naMarkerDraw(double frequency_Hz) {
+    NaMarkerDraw out;
+    ImGuiWindow *window = ImGui::FindWindowByName("Network Analyzer");
+    if (!window)
+        return out;
+    ImPlotPlot *plot = GImPlot->Plots.GetByKey(window->GetID("Gain / Noise Figure vs Frequency"));
+    if (!plot)
+        return out;
+    out.plot_found = true;
+    out.plot = plot->PlotRect;
+    const ImPlotRange range = plot->Axes[ImAxis_X1].Range;
+    out.x = plot->PlotRect.Min.x +
+            static_cast<float>((frequency_Hz - range.Min) / (range.Max - range.Min)) *
+                plot->PlotRect.GetWidth();
+    // ui_tokens::kStatusWarn (0xFFC740) as the ImGui colour the marker is drawn with.
+    const ImU32 warn = IM_COL32(0xFF, 0xC7, 0x40, 0xFF);
+    for (const ImDrawVert &v : window->DrawList->VtxBuffer) {
+        if (v.col == warn && std::fabs(v.pos.x - out.x) <= 2.0f && v.pos.y >= out.plot.Min.y &&
+            v.pos.y <= out.plot.Max.y)
+            ++out.visible_vertices;
+    }
+    return out;
 }
 
 struct AgentPanelUiCleanup {
@@ -6007,6 +6044,164 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
         s_app->testRemoveComponent(eq->graphNodeId());
         s_app->testRemoveComponent(source->graphNodeId());
+        ctx->SetRef("");
+        ctx->Yield(2);
+    };
+
+    // A measured failure selected in the Network Analyzer is session-only and names the circuit
+    // it was taken from. A graph switch to a duplicate with the same sweep and pins must clear
+    // it; a refused switch must leave it in place.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "na_failure_marker_cleared_on_graph_switch");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ensureUtilitySpaceVisible(ctx);
+        s_app->newProject();
+        auto *source = s_app->testCreateComponent("generator", 9351);
+        auto *eq = dynamic_cast<EqualizerEngine *>(s_app->testCreateComponent("equalizer", 9352));
+        IM_CHECK(source != nullptr && eq != nullptr);
+        if (!source || !eq)
+            return;
+        eq->setRefFreq_Hz(10e6);
+        eq->setRefGain_dB(20.0);
+        eq->setSlope_dBPerDecade(20.0);
+        IM_CHECK(s_app->testConnectLink(source->outputPinId(), eq->inputPinId()).has_value());
+        auto &na = s_app->testNetworkAnalyzerEngine();
+        na.setStartFrequency(1e6);
+        na.setStopFrequency(10e6);
+        na.setPoints(10);
+        na.setPointA(source->outputPinId());
+        na.setPointB(eq->outputPinId());
+        ReceiverRequirementsConfig config;
+        config.band_start_Hz = 1e6;
+        config.band_stop_Hz = 9e6;
+        config.gain = ReceiverGainLimits{-100.0, 15.0};
+        s_app->testSetSingleModeRequirements(config);
+        s_app->m_show_receiver_requirements = true;
+        s_app->m_show_na = false;
+        ctx->Yield(3);
+        const auto result =
+            evaluateReceiverRequirements({config, {}}, 1e6, 10e6, na.sweepFrequencies(),
+                                         na.gainDb(), na.noiseFigureDb(), {}, {});
+        IM_CHECK(result.gain.maximum_failure_frequency_Hz == 9e6);
+        ctx->SetRef("Receiver Requirements");
+        ctx->ScrollToItem("**/Show in Network Analyzer", ImGuiAxis_Y);
+        ctx->ItemClick("**/Show in Network Analyzer");
+        ctx->Yield(3);
+        IM_CHECK(s_app->m_show_na);
+        ctx->SetRef("Network Analyzer");
+        IM_CHECK(ctx->ItemExists("**/Clear"));
+        IM_CHECK(naMarkerDraw(9e6).visible_vertices > 0);
+
+        // A refused switch (no such record) leaves the selected measurement in place.
+        IM_CHECK(!s_app->switchGraph(99));
+        ctx->Yield(2);
+        IM_CHECK(ctx->ItemExists("**/Clear"));
+
+        // A duplicate of the active graph carries the same sweep and pins, so the settings
+        // snapshot would still match: the switch itself must clear the marker.
+        IM_CHECK(s_app->addGraph("Failure base"));
+        const int source_index = s_app->graphCollection().active;
+        IM_CHECK(s_app->duplicateGraph(source_index, "Failure copy"));
+        const int copy_index = static_cast<int>(s_app->graphCollection().graphs.size()) - 1;
+        IM_CHECK(s_app->switchGraph(copy_index));
+        ctx->Yield(3);
+        IM_CHECK_EQ(s_app->graphCollection().active, copy_index);
+        IM_CHECK_EQ(na.startFrequency(), 1e6);
+        IM_CHECK_EQ(na.stopFrequency(), 10e6);
+        IM_CHECK(ImGui::FindWindowByName("Network Analyzer") != nullptr);
+        IM_CHECK(!ctx->ItemExists("**/Clear"));
+        IM_CHECK(naMarkerDraw(9e6).visible_vertices == 0);
+
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->m_show_receiver_requirements = false;
+        s_app->m_show_na = false;
+        s_app->newProject();
+        ctx->SetRef("");
+        ctx->Yield(2);
+    };
+
+    // The selected measurement marker must be drawn inside the plot's clip area, not on its edge:
+    // 1 MHz (lower sweep end) and 10 MHz (upper sweep end) are the endpoint cases, and 9 MHz is
+    // the interior case. A band stopping at 9 MHz makes the worst 9 MHz failure on the monotonic
+    // equalizer; a band to 10 MHz makes the 10 MHz endpoint the worst failure.
+    t = IM_REGISTER_TEST(e, "rf_simulator", "na_failure_marker_drawn_inside_plot");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ensureUtilitySpaceVisible(ctx);
+        s_app->newProject();
+        auto *source = s_app->testCreateComponent("generator", 9361);
+        auto *eq = dynamic_cast<EqualizerEngine *>(s_app->testCreateComponent("equalizer", 9362));
+        IM_CHECK(source != nullptr && eq != nullptr);
+        if (!source || !eq)
+            return;
+        eq->setRefFreq_Hz(10e6);
+        eq->setRefGain_dB(20.0);
+        eq->setSlope_dBPerDecade(20.0);
+        IM_CHECK(s_app->testConnectLink(source->outputPinId(), eq->inputPinId()).has_value());
+        auto &na = s_app->testNetworkAnalyzerEngine();
+        na.setStartFrequency(1e6);
+        na.setStopFrequency(10e6);
+        na.setPoints(10);
+        na.setPointA(source->outputPinId());
+        na.setPointB(eq->outputPinId());
+        ctx->Yield(2);
+
+        // Gain runs 0 dB at 1 MHz to 20 dB at 10 MHz. A minimum of 5 dB fails at the lower end
+        // (1 MHz); a maximum of 15 dB fails from 5.6 MHz up, worst at the band's upper edge.
+        struct Case {
+            double band_stop_Hz;
+            ReceiverGainLimits gain;
+            bool below;
+            double expected_Hz;
+        };
+        const Case cases[] = {
+            {10e6, ReceiverGainLimits{5.0, 25.0}, true, 1e6},
+            {10e6, ReceiverGainLimits{-100.0, 15.0}, false, 10e6},
+            {9e6, ReceiverGainLimits{-100.0, 15.0}, false, 9e6},
+        };
+        auto &na_ref = na;
+        for (const Case &c : cases) {
+            ReceiverRequirementsConfig config;
+            config.band_start_Hz = 1e6;
+            config.band_stop_Hz = c.band_stop_Hz;
+            config.gain = c.gain;
+            s_app->testSetSingleModeRequirements(config);
+            s_app->m_show_receiver_requirements = true;
+            s_app->m_show_na = false;
+            ctx->Yield(3);
+            const auto result = evaluateReceiverRequirements(
+                {config, {}}, 1e6, c.band_stop_Hz, na_ref.sweepFrequencies(), na_ref.gainDb(),
+                na_ref.noiseFigureDb(), {}, {});
+            const auto failure = c.below ? result.gain.minimum_failure_frequency_Hz
+                                         : result.gain.maximum_failure_frequency_Hz;
+            IM_CHECK(failure.has_value());
+            IM_CHECK_EQ(failure.value_or(-1.0), c.expected_Hz);
+
+            ctx->SetRef("Receiver Requirements");
+            ctx->ScrollToItem("**/Show in Network Analyzer", ImGuiAxis_Y);
+            ctx->ItemClick("**/Show in Network Analyzer");
+            ctx->Yield(3);
+            IM_CHECK(s_app->m_show_na);
+            ctx->SetRef("Network Analyzer");
+            ctx->Yield(3);
+
+            const NaMarkerDraw drawn = naMarkerDraw(c.expected_Hz);
+            IM_CHECK(drawn.plot_found);
+            // The marker line is clipped to the plot rectangle: a marker on the plot edge has no
+            // visible line, so it must sit inside the edge by a margin, with its vertices drawn.
+            constexpr float kEdgeMarginPx = 1.0f;
+            IM_CHECK(drawn.x > drawn.plot.Min.x + kEdgeMarginPx);
+            IM_CHECK(drawn.x < drawn.plot.Max.x - kEdgeMarginPx);
+            IM_CHECK(drawn.visible_vertices > 0);
+
+            ctx->ItemClick("**/Clear");
+            ctx->Yield(2);
+        }
+
+        s_app->testSetSingleModeRequirements(ReceiverRequirementsConfig{});
+        s_app->m_show_receiver_requirements = false;
+        s_app->m_show_na = false;
+        na.setPointA(-1);
+        na.setPointB(-1);
+        s_app->newProject();
         ctx->SetRef("");
         ctx->Yield(2);
     };
