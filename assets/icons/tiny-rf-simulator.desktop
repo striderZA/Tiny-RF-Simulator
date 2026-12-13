@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Tiny RF Simulator
+Exec=tiny-rf-simulator
+Icon=tiny-rf-simulator
+Terminal=false
+Categories=Science;Engineering;
