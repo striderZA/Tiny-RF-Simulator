@@ -9,6 +9,24 @@
 #include <string>
 #include <vector>
 
+class NodeGraphEngine;
+class IMeasurementChainHost;
+
+struct ReceiverMeasurementContext {
+    std::string point_a;
+    std::string point_b;
+    std::optional<double> sweep_start_Hz;
+    std::optional<double> sweep_stop_Hz;
+    std::size_t sweep_points = 0;
+    std::string reason;
+};
+
+ReceiverMeasurementContext
+receiverMeasurementContext(const NodeGraphEngine &graph, const IMeasurementChainHost &host,
+                           int point_a, int point_b, const std::vector<double> &frequencies,
+                           const ReceiverRequirementsConfig &config,
+                           const ReceiverRequirementsEvaluation &result, bool in_progress);
+
 enum class ReceiverRequirementStatusTone { Neutral, PassGreen, FailRed };
 
 ReceiverRequirementStatusTone receiverRequirementStatusTone(ReceiverRequirementStatus status);
@@ -20,9 +38,11 @@ class ReceiverRequirementsWidget {
     void draw(const char *title, bool *p_open, ReceiverRequirementsSet &set,
               const ReceiverRequirementsEvaluation &result,
               const RfBudgetEvaluation &budget = RfBudgetEvaluation{},
-              const RfBudget *records = nullptr);
+              const RfBudget *records = nullptr,
+              const ReceiverMeasurementContext *measurement = nullptr);
 
     std::function<void()> onChange;
+    std::function<void()> onOpenNetworkAnalyzer;
     // The last Apply refusal, shown next to the Apply button; empty when there is none.
     const std::string &error() const { return m_error; }
     // The budget prediction table's horizontal scroll range in the last draw(); 0 when the

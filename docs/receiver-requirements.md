@@ -2,7 +2,7 @@
 
 Receiver Requirements checks the circuit against named requirement modes — each with its own band, gain, noise-figure, output-power, and IIP3 limits, plus its own input level. Open it from **View > Receiver Requirements**. The View item toggles the dockable panel, its visibility persists between runs, and the panel opens in the [Utility Space](utility-views.md) group beside the main window.
 
-Every verdict in this view is measured live on the [Network Analyzer](network-analyzer.md)'s points and sweep: Point A is where the measurement starts, Point B is the output, and the sweep is the frequency grid. The Network Analyzer window can stay closed; the measurement still uses its settings. Widen the analyzer's start and stop frequencies until they cover a mode's whole band, or the mode reads **Incomplete**.
+The **Measured result** uses the [Network Analyzer](network-analyzer.md)'s points and sweep: Point A is where the measurement starts, Point B is the output, and the sweep is the frequency grid. The separate Budget prediction uses the RF Budget instead. The analyzer can stay closed; measurement still uses its settings.
 
 ## Modes
 
@@ -42,6 +42,7 @@ Out-of-band points are judged by the [RF Budget](rf-budget.md) prediction, not b
 
 The **Measured result** table shows one row per metric: the **Limit** as configured, the in-band worst-case **Observed** range, and a **Status** pill.
 In a narrow dock the **Limit** and **Observed** cells wrap onto more lines, so the full range stays readable.
+The section names the analyzer's Point A and Point B and the actual sweep grid's frequency range and point count. An unset or stale point is identified, and an incomplete measurement explains whether the path, sweep coverage, or samples are unavailable or the receiver measurement is still running. **Open Network Analyzer** opens its settings. Widen its sweep to cover the full requirements band when needed; sweep coverage alone does not guarantee every measurement sample is available.
 
 Each metric's **Status** pill follows one decision path over the analyzer's sweep of the mode's band:
 
