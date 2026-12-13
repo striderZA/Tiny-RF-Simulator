@@ -496,6 +496,9 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
     };
     m_test_flow_widget =
         std::make_unique<TestFlowWidget>(m_circuit_runtime.components(), m_circuit_runtime.graph());
+    m_test_flow_widget->circuitVersion = [this]() {
+        return std::pair{m_circuit_runtime.epoch(), m_editor_commands.revision()};
+    };
 
     // Ensure all engine nodes are registered with the widget's imnodes context
     // so saveProject() can read node positions (GetNodeEditorSpacePos) without
@@ -936,7 +939,7 @@ bool RfSimulatorApp::switchGraph(const int target) {
     commitPendingWidgetEdit();
     // A refused switch must leave everything else untouched: the refusal
     // checks run before any capture.
-    if (m_agent_api->flowRunActive()) {
+    if (m_agent_api->flowRunActive() || m_test_flow_widget->runActive()) {
         LOG_WARN("Graph switch refused while a test flow run is in progress");
         return false;
     }
@@ -1045,7 +1048,7 @@ bool RfSimulatorApp::deleteGraph(const int target) {
     // Deleting the active graph replaces the live circuit under a running
     // test flow, so the refusal check runs before any mutation — the same
     // policy switchGraph enforces.
-    if (was_active && m_agent_api->flowRunActive()) {
+    if (was_active && (m_agent_api->flowRunActive() || m_test_flow_widget->runActive())) {
         LOG_WARN("Graph deletion refused while a test flow run is in progress");
         return false;
     }
@@ -3056,6 +3059,7 @@ void RfSimulatorApp::update_dsp() {
 
     if (m_agent_server)
         m_agent_server->pump();
+    m_test_flow_widget->advanceRun();
 
     m_circuit_runtime.update(0.0);
 

@@ -312,6 +312,8 @@ bool FlowRunSession::complete() const { return m_impl->is_complete; }
 
 const BoundaryOutcome &FlowRunSession::outcome() const { return m_impl->outcome; }
 
+BoundaryOutcome FlowRunSession::takeOutcome() { return std::move(m_impl->outcome); }
+
 void FlowRunSession::cancel() { m_impl->cancel(); }
 
 void FlowRunSession::abandon() noexcept { m_impl->abandon(); }

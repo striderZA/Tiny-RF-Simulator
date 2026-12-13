@@ -1,6 +1,7 @@
 #pragma once
 
 #include "flow_author.h"
+#include "flow_boundary.h"
 #include "flow_params.h"
 #include "flow_result.h"
 #include "flow_runner.h"
@@ -8,6 +9,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -60,6 +62,14 @@ class NodeGraphEngine;
 class TestFlowWidget {
   public:
     TestFlowWidget(const ComponentRegistry &components, const NodeGraphEngine &graph);
+    ~TestFlowWidget();
+    bool startRun();
+    void advanceRun();
+    void cancelRun();
+    bool runActive() const { return static_cast<bool>(m_run_session); }
+    size_t completedRows() const;
+    size_t totalRows() const { return m_run_total; }
+    std::function<std::pair<std::uint64_t, std::uint64_t>()> circuitVersion;
 
     // Replaces the selection and clears the previous result before parsing, so
     // a failed load can never leave stale rows behind. Returns false when the
@@ -365,11 +375,7 @@ class TestFlowWidget {
         std::string component_label;
     };
 
-    // The most sweep rows the panel will run. A flow above it is refused by both
-    // preview() (as an issue, so Run is disabled with a visible reason) and
-    // run() — the cartesian product is executed synchronously on the UI thread,
-    // so an unbounded sweep is a frozen window rather than a long wait. Raise it
-    // only together with off-thread execution.
+    // The panel refuses larger sweeps to bound result and row-plan storage.
     static constexpr size_t kMaxRunRows = 10000;
 
     // How many of a component's serialize() keys a single unresolved condition
@@ -401,6 +407,7 @@ class TestFlowWidget {
     struct ButtonRects {
         float open[4] = {};
         float run[4] = {};
+        float cancel_run[4] = {};
         float export_button[4] = {};
         float reload[4] = {};
         float new_from_circuit[4] = {};
@@ -478,6 +485,9 @@ class TestFlowWidget {
     std::string m_reload_path;
     mutable std::optional<FlowResult> m_result;
     nlohmann::json m_result_identity;
+    std::unique_ptr<FlowRunSession> m_run_session;
+    std::pair<std::uint64_t, std::uint64_t> m_run_version{};
+    size_t m_run_total = 0;
     std::vector<std::optional<SParameterData>> m_result_sparameters;
     mutable std::string m_status;
     bool m_restore_failed = false;
