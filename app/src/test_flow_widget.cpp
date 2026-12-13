@@ -1982,6 +1982,87 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
             ImGui::EndTable();
         }
 
+        // Every failed check, not only each row's first, with the measured value
+        // (when a reading exists), the limits it was judged against, and why it
+        // failed. The list is built only while the section is open.
+        if (checks_failed > 0 &&
+            ImGui::CollapsingHeader("Failed checks", ImGuiTreeNodeFlags_DefaultOpen)) {
+            std::vector<std::pair<size_t, size_t>> failed_checks;
+            failed_checks.reserve(checks_failed);
+            for (size_t r = 0; r < m_result->rows.size(); ++r) {
+                const FlowRow &row = m_result->rows[r];
+                for (size_t k = 0; k < row.checks.size(); ++k) {
+                    if (!row.checks[k].passed)
+                        failed_checks.emplace_back(r, k);
+                }
+            }
+
+            const int failed_count = static_cast<int>(std::min<size_t>(
+                failed_checks.size(), static_cast<size_t>(std::numeric_limits<int>::max())));
+            if (ImGui::BeginTable("failed_checks", 6,
+                                  ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                                      ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY |
+                                      ImGuiTableFlags_SizingFixedFit,
+                                  ImVec2(0.0f, table_height))) {
+                for (const char *column : {"Row", "Check", "Metric", "Measured", "Limit", "Reason"})
+                    ImGui::TableSetupColumn(column);
+                ImGui::TableHeadersRow();
+
+                ImGuiListClipper clipper;
+                clipper.Begin(failed_count);
+                while (clipper.Step()) {
+                    for (int f = clipper.DisplayStart; f < clipper.DisplayEnd; ++f) {
+                        const auto [row_index, check_index] = failed_checks[static_cast<size_t>(f)];
+                        const CheckResult &check = m_result->rows[row_index].checks[check_index];
+                        const bool readable = check.valid && !std::isnan(check.value);
+                        const auto exactValue = [](double value) {
+                            if (std::isinf(value))
+                                return value < 0 ? std::string("-inf") : std::string("+inf");
+                            return formatConditionValues({value});
+                        };
+                        const std::string unit_suffix = check.unit.empty() ? "" : " " + check.unit;
+
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        ImGui::Text("%zu", row_index);
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(check.metric_ref.c_str());
+                        ImGui::TableNextColumn();
+                        ImGui::Text("%d:%d:%s", check.component, check.port, check.metric.c_str());
+                        ImGui::TableNextColumn();
+                        if (readable)
+                            ImGui::Text("%s%s", exactValue(check.value).c_str(),
+                                        unit_suffix.c_str());
+                        else
+                            ImGui::TextUnformatted("N/A");
+                        ImGui::TableNextColumn();
+                        std::string limit;
+                        if (check.has_min)
+                            limit += "min " + exactValue(check.min);
+                        if (check.has_max) {
+                            if (!limit.empty())
+                                limit += ", ";
+                            limit += "max " + exactValue(check.max);
+                        }
+                        if (limit.empty())
+                            ImGui::TextUnformatted("none");
+                        else
+                            ImGui::Text("%s%s", limit.c_str(), unit_suffix.c_str());
+                        ImGui::TableNextColumn();
+                        // A failed check is either unreadable or outside a limit; a
+                        // readable value that failed must have broken min or max.
+                        if (!readable)
+                            ImGui::TextUnformatted("Unavailable: no valid reading");
+                        else if (check.has_min && check.value < check.min)
+                            ImGui::TextUnformatted("Out of range: below min");
+                        else
+                            ImGui::TextUnformatted("Out of range: above max");
+                    }
+                }
+                ImGui::EndTable();
+            }
+        }
+
         if (m_result->monte_carlo.enabled) {
             const FlowStatistics statistics = computeStatistics(*m_result);
             ImGui::SeparatorText("Monte Carlo statistics");
@@ -2010,7 +2091,10 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                     for (double value : {metric.mean, metric.sd, metric.min, metric.max, metric.p1,
                                          metric.p5, metric.p50, metric.p95, metric.p99}) {
                         ImGui::TableNextColumn();
-                        ImGui::TextUnformatted(formatValue(value).c_str());
+                        const std::string text =
+                            formatValue(value) +
+                            (std::isfinite(value) && !metric.unit.empty() ? " " + metric.unit : "");
+                        ImGui::TextUnformatted(text.c_str());
                     }
                     ImGui::TableNextColumn();
                     if (metric.has_yield)
@@ -2063,13 +2147,16 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                     if (m_scatter_condition < 0 ||
                         static_cast<size_t>(m_scatter_condition) >= condition_count)
                         m_scatter_condition = 0;
+                    const auto conditionLabel = [](const ConditionValue &condition) {
+                        return std::to_string(condition.component) + ":" + condition.path;
+                    };
                     std::string condition_label =
-                        m_result->rows.front()
-                            .conditions[static_cast<size_t>(m_scatter_condition)]
-                            .path;
+                        conditionLabel(m_result->rows.front()
+                                           .conditions[static_cast<size_t>(m_scatter_condition)]);
                     if (ImGui::BeginCombo("Parameter", condition_label.c_str())) {
                         for (size_t index = 0; index < condition_count; ++index) {
-                            const std::string label = m_result->rows.front().conditions[index].path;
+                            const std::string label =
+                                conditionLabel(m_result->rows.front().conditions[index]);
                             if (ImGui::Selectable(label.c_str(), static_cast<size_t>(
                                                                      m_scatter_condition) == index))
                                 m_scatter_condition = static_cast<int>(index);
@@ -2152,6 +2239,22 @@ void TestFlowWidget::drawAuthoringForms() {
 
     // ---- Condition form -----------------------------------------------------
     const AuthoringComponent *chosen = label_for(m_form_component);
+    IComponentEngine *condition_engine = componentById(m_form_component);
+    const ComponentTypeDescriptor *condition_type =
+        condition_engine ? ComponentTypeRegistry::instance().find(condition_engine->type_name())
+                         : nullptr;
+    const auto pathLabel = [condition_type](const AuthoringPath &path) {
+        std::string text = path.path;
+        if (condition_type) {
+            if (const ParameterField *field = findStateField(*condition_type, path.path)) {
+                if (!field->label.empty())
+                    text += " — " + field->label;
+                if (!field->unit.empty())
+                    text += " (" + field->unit + ")";
+            }
+        }
+        return text;
+    };
     fieldWidth("Component", 240);
     if (ImGui::BeginCombo("Component", chosen ? chosen->label.c_str() : "<pick a component>")) {
         for (const AuthoringComponent &entry : components) {
@@ -2172,7 +2275,8 @@ void TestFlowWidget::drawAuthoringForms() {
     const AuthoringPath *offer = path_offer(chosen, m_form_path);
     std::string key_label = "<pick a key>";
     if (offer)
-        key_label = offer->path + " (" + offer->type_name + " = " + formatValue(offer->value) + ")";
+        key_label =
+            pathLabel(*offer) + " (" + offer->type_name + " = " + formatValue(offer->value) + ")";
     else if (!m_form_path.empty())
         key_label = m_form_path + " (not a key here)";
     fieldWidth("Key", 340);
@@ -2184,7 +2288,7 @@ void TestFlowWidget::drawAuthoringForms() {
         }
         if (chosen) {
             for (const AuthoringPath &candidate : chosen->paths) {
-                std::string label = candidate.path + "  (" + candidate.type_name + " = " +
+                std::string label = pathLabel(candidate) + "  (" + candidate.type_name + " = " +
                                     formatValue(candidate.value) + ")";
                 if (candidate.used)
                     label += "  [already swept]";
@@ -2235,6 +2339,8 @@ void TestFlowWidget::drawAuthoringForms() {
         std::snprintf(max_text, sizeof(max_text), "%s", m_form_dist_max.c_str());
         bool changed = false;
         if (m_form_distribution != DistributionKind::Uniform) {
+            if (m_form_distribution == DistributionKind::LogNormal)
+                ImGui::TextWrapped("Mean and Sigma are in log-space (natural logarithm).");
             fieldWidth("Mean", 140);
             changed |= ImGui::InputText("Mean", mean_text, sizeof(mean_text));
             fieldWidth("Sigma", 140);
@@ -2274,7 +2380,7 @@ void TestFlowWidget::drawAuthoringForms() {
     }
 
     // ---- Measurement form ---------------------------------------------------
-    ImGui::SeparatorText("Author a measurement");
+    ImGui::SeparatorText(m_form_meas_edit_index >= 0 ? "Edit measurement" : "Author a measurement");
     const AuthoringComponent *measured = label_for(m_form_meas_component);
     ImGui::TextUnformatted("Measure component");
     ImGui::SetNextItemWidth(-1.0f);
@@ -2368,10 +2474,28 @@ void TestFlowWidget::drawAuthoringForms() {
             m_measurement_error =
                 setAuthoringMeasurementSnrBandwidth(snr_bandwidth) ? "" : m_status;
     }
+    // A row being edited is named by this form. Moving it to another target would
+    // drop that row's check, so the button then says so and is the confirmation.
+    const bool editing_measurement = m_form_meas_edit_index >= 0;
+    std::optional<std::string> check_loss;
+    if (editing_measurement)
+        check_loss = checkLossForMeasurementEdit(static_cast<size_t>(m_form_meas_edit_index),
+                                                 m_form_meas_component, m_form_meas_port,
+                                                 m_form_meas_metric);
     ImGui::BeginDisabled(m_form_meas_component < 0);
-    if (ImGui::Button("Add measurement"))
-        m_measurement_error = commitAuthoringMeasurement() ? "" : m_status;
+    const char *commit_label = !editing_measurement ? "Add measurement"
+                               : check_loss         ? "Update and discard check"
+                                                    : "Update measurement";
+    if (ImGui::Button(commit_label))
+        m_measurement_error = commitAuthoringMeasurement(check_loss.has_value()) ? "" : m_status;
     ImGui::EndDisabled();
+    if (editing_measurement) {
+        sameLineIfFits("Cancel measurement edit");
+        if (ImGui::Button("Cancel measurement edit"))
+            cancelEditingMeasurement();
+    }
+    if (check_loss)
+        wrappedIssue("Saving this target drops the check on '" + *check_loss + "'.");
     if (!m_measurement_error.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, kIssueColor);
         ImGui::TextWrapped("%s", m_measurement_error.c_str());
@@ -2381,6 +2505,10 @@ void TestFlowWidget::drawAuthoringForms() {
     // Acceptance limits for the measurement the form names. The measurement must
     // already be in the flow; the button says so when it is not.
     ImGui::SeparatorText("Acceptance check");
+    ImGui::Text("Target: %d:%d:%s", m_form_meas_component, m_form_meas_port,
+                m_form_meas_metric.c_str());
+    if (definition && !definition->unit.empty())
+        ImGui::Text("Limit units: %s", definition->unit.c_str());
     char check_min[64] = {};
     char check_max[64] = {};
     std::snprintf(check_min, sizeof(check_min), "%s", m_form_check_min.c_str());
