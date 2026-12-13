@@ -48,7 +48,7 @@ IsolatedChainRunner::ConversionRun IsolatedChainRunner::runConversion(const Spec
         std::size_t kept = 0;
         for (std::size_t j = 0; j < input.tones.size(); ++j) {
             const auto &rf = input.tones[j];
-            if (rf.freq_Hz != rf_Hz)
+            if (rf.is_distortion || rf.freq_Hz != rf_Hz)
                 continue;
             if (rf.out_of_band)
                 return {"RF tone is outside characterized coverage."};
@@ -207,7 +207,9 @@ void NetworkAnalyzerEngine::computeConversion(const MeasurementChainPath &path,
             continue;
         }
         const auto &tones = run.output->tones;
-        const auto at_if = [output_Hz](const auto &tone) { return tone.freq_Hz == output_Hz; };
+        const auto at_if = [output_Hz](const auto &tone) {
+            return !tone.is_distortion && tone.freq_Hz == output_Hz;
+        };
         const auto tone = std::find_if(tones.begin(), tones.end(), at_if);
         if (tone == tones.end()) {
             gain_issue = "No selected tone at Point B.";

@@ -1609,6 +1609,88 @@ TEST_CASE("NetworkAnalyzer: a switch cannot hide an uncovered mixer noise image"
     REQUIRE_FALSE(na.conversionNoiseIssue(0).empty());
 }
 
+TEST_CASE("NetworkAnalyzer: RF intermodulation is not converted as wanted gain",
+          "[network_analyzer][conversion][distortion]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    AmplifierEngine first(2, graph), second(3, graph);
+    MixerEngine mixer(4, graph);
+    first.setGain_dB(20.0);
+    second.setGain_dB(10.0);
+    for (auto *amp : {&first, &second}) {
+        amp->setEnableNonlinear(true);
+        amp->setOIP2_dBm(10.0);
+        amp->setOIP3_dBm(20.0);
+    }
+    mixer.setLoFreq_Hz(100e6);
+    graph.addLink(gen.outputPinId(), first.inputPinId());
+    graph.addLink(first.outputPinId(), second.inputPinId());
+    graph.addLink(second.outputPinId(), mixer.inputPinId());
+    TestNaHost host({&gen, &first, &second, &mixer});
+    NetworkAnalyzerEngine na(graph, host);
+    na.setPointA(gen.outputPinId());
+    na.setPointB(mixer.outputPinId());
+    na.setMeasurementMode(NetworkAnalyzerEngine::MeasurementMode::SingleConversion);
+    na.setStartFrequency(1e9);
+    na.setStopFrequency(1.01e9);
+    na.setStimulusPower(-20.0);
+    na.setPoints(2);
+    na.update();
+
+    gen.addTone(1e9, -20.0);
+    gen.update(0.0);
+    first.node().inputs[0] = &gen.node().outputs[0];
+    first.update(0.0);
+    second.node().inputs[0] = &first.node().outputs[0];
+    second.update(0.0);
+    const auto &tones = second.node().outputs[0].tones;
+    REQUIRE(tones.front().freq_Hz == 1e9);
+    REQUIRE(std::count_if(tones.begin(), tones.end(),
+                          [](const auto &t) { return t.freq_Hz == 1e9; }) > 1);
+    const double gain = tones.front().power_dBm + mixer.conversionGain_dB() + 20.0;
+    REQUIRE_THAT(na.gainDb()[0], WithinAbs(gain, 1e-9));
+}
+
+TEST_CASE("NetworkAnalyzer: IF intermodulation cannot replace a cancelled carrier",
+          "[network_analyzer][conversion][distortion]") {
+    const auto path = writeAnalyzerDelayLineS2p(0.5 / 900e6);
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    MixerEngine mixer(2, graph);
+    SplitterEngine split(3, graph);
+    AmplifierEngine delay(4, graph), amp(6, graph);
+    RFSwitch2to1Engine merge(5, graph);
+    mixer.setLoFreq_Hz(100e6);
+    delay.setSParamFilepath(path.string());
+    REQUIRE(delay.sparamLoaded());
+    merge.setIsolation_dB(merge.insertionLoss_dB());
+    amp.setGain_dB(30.0);
+    amp.setOIP3_dBm(10.0);
+    graph.addLink(gen.outputPinId(), mixer.inputPinId());
+    graph.addLink(mixer.outputPinId(), split.inputPinId());
+    graph.addLink(split.outputPinId(0), merge.inputPinId(0));
+    graph.addLink(split.outputPinId(1), delay.inputPinId());
+    graph.addLink(delay.outputPinId(), merge.inputPinId(1));
+    graph.addLink(merge.outputPinId(), amp.inputPinId());
+    TestNaHost host({&gen, &mixer, &split, &delay, &merge, &amp});
+    NetworkAnalyzerEngine na(graph, host);
+    na.setPointA(gen.outputPinId());
+    na.setPointB(amp.outputPinId());
+    na.setMeasurementMode(NetworkAnalyzerEngine::MeasurementMode::SingleConversion);
+    na.setStartFrequency(1e9);
+    na.setStopFrequency(1.01e9);
+    na.setStimulusPower(-20.0);
+    na.setPoints(2);
+    na.update();
+    REQUIRE(std::isnan(na.gainDb()[0])); // Equal IF branches, 180 degrees apart.
+    amp.setEnableNonlinear(true);
+    na.update();
+    REQUIRE(std::isnan(na.gainDb()[0]));
+    REQUIRE(std::isnan(na.noiseFigureDb()[0]));
+    REQUIRE(na.conversionGainIssue(0).find("cancels") != std::string_view::npos);
+    std::filesystem::remove(path);
+}
+
 // ---------------------------------------------------------------------------
 // Engine state basics.
 // ---------------------------------------------------------------------------
