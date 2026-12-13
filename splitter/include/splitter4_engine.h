@@ -1,6 +1,6 @@
 #pragma once
 
-#include "s_parameter_data.h"
+#include "s_parameter_file_state.h"
 #include <string>
 
 #include "component_engine_base.h"
@@ -21,6 +21,8 @@ class Splitter4Engine : public ComponentEngineBase {
     void update(double dt) override;
     nlohmann::json serialize() const override;
     void deserialize(const nlohmann::json &) override;
+    std::shared_ptr<const FileBackedState> captureFileBackedState() const override;
+    void restoreFileBackedState(const FileBackedState &) override;
 
     void setSParamMode(bool enabled);
     bool sparamMode() const { return m_sparam_mode; }

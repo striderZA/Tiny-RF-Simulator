@@ -127,6 +127,15 @@ std::string Combiner4Engine::hoverSummary() const {
     return "Combiner 4:1: 4→1, -6 dB";
 }
 
+std::shared_ptr<const FileBackedState> Combiner4Engine::captureFileBackedState() const {
+    return captureSParamFile(m_sparam_data, m_sparam_mode);
+}
+
+void Combiner4Engine::restoreFileBackedState(const FileBackedState &state) {
+    restoreSParamFile(state, m_sparam_data, m_sparam_mode);
+    m_dirty = true;
+}
+
 nlohmann::json Combiner4Engine::serialize() const {
     return {{"manual_mode", m_manual_mode},
             {"sparam_mode", m_sparam_mode},
