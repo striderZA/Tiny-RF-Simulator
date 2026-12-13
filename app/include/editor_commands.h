@@ -98,6 +98,10 @@ class EditorCommands {
     // Drops the records and group depth, and recaptures the baseline.
     void clearHistory();
 
+    // Keep history and its baseline aligned with non-editing project-data relocation.
+    void retargetSparamStatePaths(
+        const std::function<std::optional<std::string>(const std::string &)> &retarget);
+
     IComponentEngine *createComponent(const ComponentFactory &factory);
     ComponentAddResult createComponentWithParams(const ComponentFactory &factory,
                                                  const nlohmann::ordered_json &params);

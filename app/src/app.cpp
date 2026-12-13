@@ -336,6 +336,9 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
         m_circuit_runtime, m_graph_editor_actions, *m_graph_widget, m_pfb_views,
         m_receiver_requirements, m_rf_budget, m_show_log, m_show_spectrum, m_show_properties,
         m_show_node_editor, m_na_engine);
+    m_serializer->onRetargetPackagedData = [this](const DataPathRetarget &retarget) {
+        m_editor_commands.retargetSparamStatePaths(retarget);
+    };
 
     std::vector<NodeGraphWidget::AddableComponent> addable;
     for (const auto *desc : ComponentTypeRegistry::instance().all()) {

@@ -32,6 +32,7 @@ struct ProjectJsonOptions {
 // value is the rf_data copy the save wrote. Only a successful save hands this to
 // retargetPackagedData().
 using PackagedDataMap = std::map<std::string, std::filesystem::path>;
+using DataPathRetarget = std::function<std::optional<std::string>(const std::string &)>;
 
 // The logical project document: everything a project file records, held as
 // live app state, and its transformation to and from the JSON root
@@ -88,7 +89,8 @@ class ProjectDocument {
     // serialized payloads; only the active record is live in the runtime.
     const GraphCollection &graphCollection() const { return m_collection; }
     // Moves the live engines and inactive records onto the rf_data copies of a successful save.
-    void retargetPackagedData(const PackagedDataMap &packaged);
+    void retargetPackagedData(const PackagedDataMap &packaged,
+                              const std::function<void(const DataPathRetarget &)> &on_retarget);
 
     // True when the latest load saw a component record without a stable GUID
     // (absent, non-string, or malformed). The live circuit already carries
@@ -188,6 +190,9 @@ class ProjectSerializer {
         : m_document(runtime, editor_actions, graph_widget, pfb_views, receiver_requirements,
                      rf_budget, show_log, show_spectrum, show_properties, show_node_editor,
                      na_engine) {}
+
+    // Rebase app-owned snapshots after a successful data-file relocation.
+    std::function<void(const DataPathRetarget &)> onRetargetPackagedData;
 
     nlohmann::json toJson(const ProjectJsonOptions &options) { return m_document.toJson(options); }
     bool fromJson(nlohmann::json root, const ProjectJsonOptions &options,

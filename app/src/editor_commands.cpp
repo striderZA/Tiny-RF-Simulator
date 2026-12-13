@@ -610,6 +610,27 @@ void EditorCommands::clearHistory() {
     m_baseline = capture();
 }
 
+void EditorCommands::retargetSparamStatePaths(
+    const std::function<std::optional<std::string>(const std::string &)> &retarget) {
+    const auto rewrite = [&retarget](ComponentState &component) {
+        if (component.type_name != "digital_step_attenuator" ||
+            !component.state.contains("sparam_states") ||
+            !component.state["sparam_states"].is_array())
+            return;
+        for (auto &state : component.state["sparam_states"]) {
+            if (!state.is_object() || !state.contains("sparam_filepath") ||
+                !state["sparam_filepath"].is_string())
+                continue;
+            auto &path = state["sparam_filepath"];
+            if (const auto replacement = retarget(path.get<std::string>()))
+                path = *replacement;
+        }
+    };
+    for (auto &[node, component] : m_baseline.components)
+        rewrite(component);
+    m_history.rewriteComponentStates(rewrite);
+}
+
 void EditorCommands::applyDeltas(const EditorDelta &forward, std::string &step) {
     // One capture for the whole pass: each key applies only where the current value still equals
     // the record's before side, so a key edited since the record is left alone.

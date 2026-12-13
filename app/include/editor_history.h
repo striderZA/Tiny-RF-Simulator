@@ -4,6 +4,7 @@
 #include <compare>
 #include <cstddef>
 #include <deque>
+#include <functional>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -105,6 +106,8 @@ class EditorHistory {
     // Monotonic count of records ever pushed. Eviction and clear() do not reset it, so a caller
     // holding a value from before an operation can tell a push apart from an eviction.
     std::size_t pushCount() const { return m_pushes; }
+    // Rewrite component snapshots on both sides without moving the undo/redo cursor.
+    void rewriteComponentStates(const std::function<void(ComponentState &)> &rewrite);
 
   private:
     std::deque<HistoryRecord> m_records;

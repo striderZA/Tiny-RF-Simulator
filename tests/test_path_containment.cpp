@@ -1796,3 +1796,76 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
     }
     std::filesystem::remove_all(base);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Saving a measured library DSA preserves placement undo and redo",
+                 "[containment][project][library][states][undo]") {
+    const auto base = scratchDir("containment_dsa_save_undo_" + test_temp_paths::processTag());
+    const auto project = base / "project.rfsim";
+    const auto library = base / "rf-sim-libraries";
+    writeLibraryDsaPart(library);
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        REQUIRE(app.saveProject(project.string()));
+    }
+    {
+        RfSimulatorApp app;
+        REQUIRE(app.loadProject(project.string()));
+        REQUIRE(app.testAddLibraryPart("TEST-DSA-PN") != nullptr);
+        REQUIRE(app.testEditorCommands().canUndo());
+        REQUIRE(app.saveProject(project.string()));
+        CHECK_FALSE(app.isDirty());
+        removeLibraryDsaPart(library);
+        REQUIRE(app.testEditorCommands().undo());
+        CHECK(app.testComponents().byType<DigitalStepAttenuatorEngine>().empty());
+        CHECK(app.isDirty());
+        REQUIRE(app.testEditorCommands().redo());
+        auto dsas = app.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.5));
+        dsas[0]->setCode(1);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.25));
+        REQUIRE(app.saveProject(project.string()));
+    }
+    std::filesystem::remove_all(base);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Saving measured state edits preserves the complete undo and redo chain",
+                 "[containment][project][library][states][undo]") {
+    const auto base = scratchDir("containment_dsa_history_" + test_temp_paths::processTag());
+    const auto project = base / "project.rfsim";
+    const auto library = base / "rf-sim-libraries";
+    writeLibraryDsaPart(library);
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        REQUIRE(app.saveProject(project.string()));
+    }
+    {
+        RfSimulatorApp app;
+        REQUIRE(app.loadProject(project.string()));
+        auto *dsa =
+            dynamic_cast<DigitalStepAttenuatorEngine *>(app.testAddLibraryPart("TEST-DSA-PN"));
+        REQUIRE(dsa != nullptr);
+        const int node = dsa->graphNodeId();
+        REQUIRE(app.testEditorCommands().setComponentParams(node, {{"code", 1}}).ok());
+        REQUIRE(app.saveProject(project.string()));
+        removeLibraryDsaPart(library);
+        REQUIRE(app.testEditorCommands().undo());
+        CHECK(dsa->code() == 0);
+        CHECK(loadedS21Mag(dsa->sparamDataPtr()) == Catch::Approx(0.5));
+        std::filesystem::create_directories(base / "moved");
+        REQUIRE(app.saveProject((base / "moved" / "project.rfsim").string()));
+        REQUIRE(app.testEditorCommands().undo());
+        CHECK(app.testComponents().byType<DigitalStepAttenuatorEngine>().empty());
+        REQUIRE(app.testEditorCommands().redo());
+        REQUIRE(app.testEditorCommands().redo());
+        auto dsas = app.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        CHECK(dsas[0]->code() == 1);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.25));
+    }
+    std::filesystem::remove_all(base);
+}

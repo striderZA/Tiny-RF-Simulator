@@ -116,6 +116,17 @@ void EditorHistory::clear() {
     m_cursor = 0;
 }
 
+void EditorHistory::rewriteComponentStates(const std::function<void(ComponentState &)> &rewrite) {
+    for (auto &record : m_records) {
+        for (auto &[node, change] : record.delta.components) {
+            if (change.before)
+                rewrite(*change.before);
+            if (change.after)
+                rewrite(*change.after);
+        }
+    }
+}
+
 std::size_t EditorHistory::undoCount() const { return m_cursor; }
 
 std::size_t EditorHistory::redoCount() const { return m_records.size() - m_cursor; }

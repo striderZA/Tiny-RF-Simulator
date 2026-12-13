@@ -4053,6 +4053,38 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         NodeHelper::deleteSelectedNode(ctx);
     };
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "dsa_save_placement_ctrl_z");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        namespace fs = std::filesystem;
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const fs::path root =
+            fs::temp_directory_path() / ("rf_sim_dsa_undo_" + std::to_string(stamp));
+        const fs::path part_dir = root / "rf-sim-libraries" / "dsa";
+        fs::create_directories(part_dir);
+        std::ofstream(part_dir / "state.s2p") << "# GHz S MA R 50\n1 0 0 0.7 0 0 0 0 0\n";
+        std::ofstream(part_dir / "part.json")
+            << R"({"schema_version":1,"type":"digital_step_attenuator","part_number":"UI-DSA-UNDO","parameters":{"bit_depth":6,"step_dB":0.5,"ref_loss_dB":1.4,"sparam_states":[{"code":0,"sparam_filepath":"state.s2p"}]}})";
+        const auto old_project = s_app->m_current_project_path;
+        const auto project = (root / "undo.rfsim").string();
+        s_app->m_current_project_path = project;
+        s_app->refreshExtensions();
+        IComponentEngine *placed = s_app->testAddLibraryPart("UI-DSA-UNDO");
+        IM_CHECK(placed != nullptr);
+        if (placed) {
+            const int node = placed->graphNodeId();
+            IM_CHECK(s_app->saveProject(project));
+            ctx->SetRef("");
+            ctx->WindowFocus("Node Editor");
+            ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+            ctx->Yield(2);
+            IM_CHECK(s_app->testComponents().find(node) == nullptr);
+        }
+        s_app->m_current_project_path = old_project;
+        s_app->refreshExtensions();
+        std::error_code ec;
+        fs::remove_all(root, ec);
+    };
+
     // Issue #200: a library part gets a Part dropdown that swaps it in place. The seeded amplifier
     // is a manual part, so its Properties panel has none. The two library parts are written to a
     // temporary project-local library, as the component-library case above does, because the

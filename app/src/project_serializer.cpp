@@ -1047,7 +1047,7 @@ bool ProjectSerializer::save(const std::string &path, std::vector<std::string> *
     if (!m_store->write(path, std::move(root)))
         return failSave();
     // Only a successful write moves the live engines and inactive records onto the copies.
-    m_document.retargetPackagedData(packaged_data);
+    m_document.retargetPackagedData(packaged_data, onRetargetPackagedData);
 
     if (copied_data_files)
         *copied_data_files = std::move(saved_data_files);
@@ -1998,7 +1998,9 @@ void ProjectDocument::reset() {
     m_collection.active = 0;
 }
 
-void ProjectDocument::retargetPackagedData(const PackagedDataMap &packaged) {
+void ProjectDocument::retargetPackagedData(
+    const PackagedDataMap &packaged,
+    const std::function<void(const DataPathRetarget &)> &on_retarget) {
     if (packaged.empty())
         return;
     const auto retarget = [&packaged](const std::string &stored) -> std::optional<std::string> {
@@ -2029,6 +2031,8 @@ void ProjectDocument::retargetPackagedData(const PackagedDataMap &packaged) {
             }
         });
     }
+    if (on_retarget)
+        on_retarget(retarget);
 }
 
 void ProjectDocument::resetLiveGraph() {
