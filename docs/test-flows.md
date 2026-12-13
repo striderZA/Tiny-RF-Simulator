@@ -71,6 +71,8 @@ The panel previews the sweep before it runs: **Expected rows: N** counts every c
 
 **Run** applies the sweep row by row: each row sets the conditions, takes the measurements, then restores the circuit's parameters, links, and dirty flag exactly as they were before the next row. A clean run leaves the circuit untouched. On success the status reads `Flow completed: N row(s).`
 
+During a run the panel shows completed and total rows, starting at zero while samples are prepared. **Cancel run** stops preparation or stops after the current row and discards all partial results; they cannot be exported or included in a design report. Changing the flow or circuit also stops the run and discards partial results. A graph switch is refused while the run is active. The run keeps the circuit's already-loaded file data even if its files change on disk. Work is divided between UI updates, but a single expensive row cannot be interrupted.
+
 A run walks the sweep like this, from draft to exported JSON:
 
 ```mermaid

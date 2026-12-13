@@ -34,6 +34,15 @@ void Splitter4Engine::setSParamFilepath(const std::string &path) {
 
 std::string Splitter4Engine::hoverSummary() const { return "Split: -6 dB | 1 in, 4 out"; }
 
+std::shared_ptr<const FileBackedState> Splitter4Engine::captureFileBackedState() const {
+    return captureSParamFile(m_sparam_data, m_sparam_mode);
+}
+
+void Splitter4Engine::restoreFileBackedState(const FileBackedState &state) {
+    restoreSParamFile(state, m_sparam_data, m_sparam_mode);
+    m_dirty = true;
+}
+
 nlohmann::json Splitter4Engine::serialize() const {
     return {{"sparam_mode", m_sparam_mode}, {"sparam_filepath", m_sparam_filepath}};
 }

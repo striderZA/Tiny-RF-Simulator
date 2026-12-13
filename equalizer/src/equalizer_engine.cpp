@@ -149,6 +149,20 @@ std::string EqualizerEngine::hoverSummary() const {
     return buf;
 }
 
+std::shared_ptr<const FileBackedState> EqualizerEngine::captureFileBackedState() const {
+    return captureSParamFile(m_sparam_data, m_sparam_mode);
+}
+
+void EqualizerEngine::restoreFileBackedState(const FileBackedState &state) {
+    restoreSParamFile(state, m_sparam_data, m_sparam_mode);
+    const int size = m_sparam_data.numPorts() * m_sparam_data.numPorts();
+    m_sparam_fwd_idx = m_sparam_data.loaded() && (m_deserialized_sparam_fwd_idx < 0 ||
+                                                  m_deserialized_sparam_fwd_idx >= size)
+                           ? m_sparam_data.numPorts()
+                           : m_deserialized_sparam_fwd_idx;
+    m_dirty = true;
+}
+
 nlohmann::json EqualizerEngine::serialize() const {
     return {{"ref_gain_dB", m_ref_gain_dB},
             {"ref_freq_Hz", m_ref_freq_Hz},
@@ -170,6 +184,7 @@ void EqualizerEngine::deserialize(const nlohmann::json &j) {
     // An absent index selects S21 for a loaded file, as setSParamFilepath() does.
     const int default_fwd_idx = m_sparam_data.loaded() ? m_sparam_data.numPorts() : 0;
     m_sparam_fwd_idx = j.value("sparam_fwd_idx", default_fwd_idx);
+    m_deserialized_sparam_fwd_idx = m_sparam_fwd_idx;
     // An index outside the loaded matrix would read as unity in SParameterData::interpolate,
     // so it falls back to the S21 default. Agent writes then see the adjustment and roll back.
     const int matrix_size = m_sparam_data.numPorts() * m_sparam_data.numPorts();

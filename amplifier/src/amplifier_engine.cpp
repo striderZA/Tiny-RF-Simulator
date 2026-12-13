@@ -3,6 +3,18 @@
 #include <cmath>
 #include <nlohmann/json.hpp>
 
+namespace {
+
+// Everything the amplifier holds from its files, pinned together so a restore never re-reads one.
+struct AmplifierFileState final : SParamFileState {
+    std::optional<AmpFile> amp;
+    std::string amp_error;
+    std::optional<AmpfFile> ampf;
+    std::string ampf_error;
+};
+
+} // namespace
+
 AmplifierEngine::AmplifierEngine(int id, NodeGraphEngine &graph)
     : ComponentEngineBase(id, graph, "Amplifier", 1, 1) {}
 
@@ -467,6 +479,29 @@ void AmplifierEngine::update(double dt) {
     }
 
     out.bumpGeneration();
+}
+
+std::shared_ptr<const FileBackedState> AmplifierEngine::captureFileBackedState() const {
+    auto state = std::make_shared<AmplifierFileState>();
+    state->data = m_sparam_data;
+    state->mode = m_sparam_mode;
+    state->amp = m_amp;
+    state->amp_error = m_amp_error;
+    state->ampf = m_ampf;
+    state->ampf_error = m_ampf_error;
+    return state;
+}
+
+void AmplifierEngine::restoreFileBackedState(const FileBackedState &state) {
+    const auto &pinned = static_cast<const AmplifierFileState &>(state);
+    restoreSParamFile(pinned, m_sparam_data, m_sparam_mode);
+    m_amp = pinned.amp;
+    m_amp_error = pinned.amp_error;
+    m_ampf = pinned.ampf;
+    m_ampf_error = pinned.ampf_error;
+    if (m_ampf)
+        resolveAmpfBlock();
+    m_dirty = true;
 }
 
 nlohmann::json AmplifierEngine::serialize() const {

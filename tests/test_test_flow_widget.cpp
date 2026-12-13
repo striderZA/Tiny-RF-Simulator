@@ -24,6 +24,7 @@
 #include "imnodes.h"
 #include "implot.h"
 #include "node_graph_engine.h"
+#include "pfb_channelizer_engine.h"
 #include "signal_generator_engine.h"
 #include "test_flow_widget.h"
 #include "test_temp_paths.h"
@@ -185,8 +186,10 @@ class BaselineRejectingEngine_test_test_flow_widget final : public ComponentEngi
     void deserialize(const nlohmann::json &snapshot) override {
         ++m_deserialize_calls;
         const double value = snapshot.at("value").get<double>();
-        if (value == m_baseline)
+        if (value == m_baseline) {
+            m_value = value + 1.0;
             throw std::runtime_error("intentional baseline restore failure");
+        }
         m_value = value;
     }
 
@@ -210,7 +213,11 @@ class TrackingEngine_test_test_flow_widget final : public ComponentEngineBase {
     std::string hoverSummary() const override { return "Tracking"; }
     void update(double) override {}
 
-    nlohmann::json serialize() const override { return {{"value", m_value}}; }
+    nlohmann::json serialize() const override {
+        if (fail_snapshot)
+            throw std::runtime_error("intentional snapshot failure");
+        return {{"value", m_value}};
+    }
     void deserialize(const nlohmann::json &snapshot) override {
         ++m_deserialize_calls;
         m_value = snapshot.at("value").get<double>();
@@ -218,6 +225,7 @@ class TrackingEngine_test_test_flow_widget final : public ComponentEngineBase {
 
     double value() const { return m_value; }
     int deserializeCalls() const { return m_deserialize_calls; }
+    bool fail_snapshot = false;
 
   private:
     double m_value;
@@ -276,6 +284,242 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     }
     REQUIRE(snapshotLinks(app.testGraphEngine()) == links_before);
     REQUIRE(app.projectRevision() == revision_before);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow resumable runs discard cancelled sweep and Monte Carlo results",
+                 "[test_flow][widget][progress]") {
+    RfSimulatorApp app;
+    auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    REQUIRE(app.testConnectLink(generator.outputPinId(), amplifier.inputPinId()).has_value());
+    auto &widget = app.testTestFlowWidget();
+    const auto path = uniqueTempPath("resumable");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    writeText(path, sweepFlowJson(generator.id(), amplifier.id(), 200));
+    REQUIRE(widget.loadFlow(path.string()));
+    const auto baseline = snapshotComponents(app.testComponents());
+    const auto links = snapshotLinks(app.testGraphEngine());
+    const auto revision = app.projectRevision();
+    for (bool monte_carlo : {false, true}) {
+        if (monte_carlo) {
+            REQUIRE(widget.loadFlow(path.string()));
+            REQUIRE(widget.setMonteCarlo(true, 2, 77, MonteCarloSampling::Random));
+        }
+        REQUIRE(widget.startRun());
+        REQUIRE(widget.completedRows() == 0);
+        widget.advanceRun();
+        REQUIRE(widget.runActive());
+        REQUIRE(widget.completedRows() > 0);
+        REQUIRE(widget.completedRows() <= 64);
+        REQUIRE_FALSE(widget.result().has_value());
+        widget.cancelRun();
+        REQUIRE_FALSE(widget.runActive());
+        REQUIRE_FALSE(widget.result().has_value());
+        REQUIRE(widget.statusMessage().find("cancelled") != std::string::npos);
+        REQUIRE_FALSE(widget.exportResult(uniqueTempPath("cancelled_export").string()));
+        const auto after = snapshotComponents(app.testComponents());
+        REQUIRE(after.size() == baseline.size());
+        for (size_t i = 0; i < after.size(); ++i)
+            REQUIRE(after[i].state == baseline[i].state);
+        REQUIRE(snapshotLinks(app.testGraphEngine()) == links);
+        REQUIRE(app.projectRevision() == revision);
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow resumable runs finish and reject stale circuit state",
+                 "[test_flow][widget][progress]") {
+    RfSimulatorApp app;
+    auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    REQUIRE(app.testConnectLink(generator.outputPinId(), amplifier.inputPinId()).has_value());
+    auto &widget = app.testTestFlowWidget();
+    const auto path = uniqueTempPath("resumable_complete");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    writeText(path, sweepFlowJson(generator.id(), amplifier.id(), 3));
+    REQUIRE(widget.loadFlow(path.string()));
+    const auto baseline = snapshotComponents(app.testComponents());
+    const auto links = snapshotLinks(app.testGraphEngine());
+    const auto revision = app.projectRevision();
+    for (bool monte_carlo : {false, true}) {
+        if (monte_carlo)
+            REQUIRE(widget.setMonteCarlo(true, 3, 77, MonteCarloSampling::Random));
+        REQUIRE(widget.startRun());
+        while (widget.runActive())
+            widget.advanceRun();
+        REQUIRE(widget.result());
+        REQUIRE(widget.result()->ok);
+        REQUIRE(widget.result()->rows.size() == (monte_carlo ? 9 : 3));
+        const auto after = snapshotComponents(app.testComponents());
+        for (size_t i = 0; i < after.size(); ++i)
+            REQUIRE(after[i].state == baseline[i].state);
+        REQUIRE(snapshotLinks(app.testGraphEngine()) == links);
+        REQUIRE(app.projectRevision() == revision);
+    }
+    REQUIRE(app.addGraph("other"));
+    REQUIRE(widget.startRun());
+    REQUIRE_FALSE(app.switchGraph(1));
+    app.newProject();
+    REQUIRE_FALSE(widget.runActive());
+    REQUIRE_FALSE(widget.result());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow resumable restore failure latches without publishing rows",
+                 "[test_flow][widget][progress]") {
+    for (bool monte_carlo : {false, true}) {
+        for (bool cancel : {false, true}) {
+            NodeGraphEngine graph;
+            ViewManager view;
+            ComponentRegistry components(graph, view);
+            components.add<BaselineRejectingEngine_test_test_flow_widget>(700, graph, 1.0);
+            auto &tracking = components.add<TrackingEngine_test_test_flow_widget>(701, graph, 5.0);
+            const auto path = uniqueTempPath("resumable_restore_failure");
+            ScopedRemove_test_test_flow_widget cleanup{path};
+            writeText(path, singleValueFlowJson(700, 701, 2.0));
+            TestFlowWidget widget(components, graph);
+            REQUIRE(widget.loadFlow(path.string()));
+            if (monte_carlo)
+                REQUIRE(widget.setMonteCarlo(true, 2, 77, MonteCarloSampling::Random));
+            REQUIRE(widget.startRun());
+            if (cancel)
+                widget.cancelRun();
+            else
+                widget.advanceRun();
+            REQUIRE_FALSE(widget.runActive());
+            REQUIRE(widget.restoreFailed());
+            REQUIRE_FALSE(widget.result());
+            REQUIRE(tracking.value() == Catch::Approx(5.0));
+            REQUIRE_FALSE(widget.startRun());
+        }
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow reports constructor snapshot and restore failures",
+                 "[test_flow][widget][progress]") {
+    for (bool cancel : {false, true}) {
+        NodeGraphEngine graph;
+        ViewManager view;
+        ComponentRegistry components(graph, view);
+        components.add<BaselineRejectingEngine_test_test_flow_widget>(700, graph, 1.0);
+        components.add<TrackingEngine_test_test_flow_widget>(701, graph, 5.0);
+        const auto path = uniqueTempPath("constructor_restore");
+        ScopedRemove_test_test_flow_widget cleanup{path};
+        writeText(path, singleValueFlowJson(999, 701, 2.0));
+        TestFlowWidget widget(components, graph);
+        REQUIRE(widget.loadFlow(path.string()));
+        REQUIRE(widget.startRun());
+        if (cancel)
+            widget.cancelRun();
+        else
+            widget.advanceRun();
+        REQUIRE(widget.restoreFailed());
+        REQUIRE_FALSE(widget.result());
+    }
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components(graph, view);
+    auto &tracking = components.add<TrackingEngine_test_test_flow_widget>(701, graph, 5.0);
+    const auto path = uniqueTempPath("constructor_snapshot");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    writeText(path, singleValueFlowJson(701, 701, 2.0));
+    TestFlowWidget widget(components, graph);
+    REQUIRE(widget.loadFlow(path.string()));
+    tracking.fail_snapshot = true;
+    REQUIRE_FALSE(widget.startRun());
+    REQUIRE_FALSE(widget.runActive());
+    REQUIRE(widget.statusMessage().find("snapshot") != std::string::npos);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow resumable validation failures restore and publish no result",
+                 "[test_flow][widget][progress]") {
+    RfSimulatorApp app;
+    auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    auto &widget = app.testTestFlowWidget();
+    const auto path = uniqueTempPath("resumable_invalid");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    writeText(path, sweepFlowJson(987654, amplifier.id(), 3));
+    REQUIRE(widget.loadFlow(path.string()));
+    const auto baseline = snapshotComponents(app.testComponents());
+    const auto links = snapshotLinks(app.testGraphEngine());
+    const auto revision = app.projectRevision();
+    for (bool monte_carlo : {false, true}) {
+        if (monte_carlo)
+            REQUIRE(widget.setMonteCarlo(true, 2, 77, MonteCarloSampling::Random));
+        REQUIRE(widget.startRun());
+        widget.advanceRun();
+        REQUIRE_FALSE(widget.runActive());
+        REQUIRE_FALSE(widget.result());
+        REQUIRE_FALSE(widget.restoreFailed());
+        REQUIRE_FALSE(widget.statusMessage().empty());
+        const auto after = snapshotComponents(app.testComponents());
+        for (size_t i = 0; i < after.size(); ++i)
+            REQUIRE(after[i].state == baseline[i].state);
+        REQUIRE(snapshotLinks(app.testGraphEngine()) == links);
+        REQUIRE(app.projectRevision() == revision);
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow stops without undoing an intervening circuit deletion",
+                 "[test_flow][widget][progress]") {
+    RfSimulatorApp app;
+    auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    const int amplifier_node = amplifier.graphNodeId();
+    const auto path = uniqueTempPath("resumable_changed");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    writeText(path, sweepFlowJson(generator.id(), amplifier.id(), 200));
+    auto &widget = app.testTestFlowWidget();
+    REQUIRE(widget.loadFlow(path.string()));
+    REQUIRE(widget.startRun());
+    widget.advanceRun();
+    REQUIRE(widget.runActive());
+    REQUIRE(app.testRemoveComponent(amplifier_node));
+    widget.advanceRun();
+    REQUIRE_FALSE(widget.runActive());
+    REQUIRE_FALSE(widget.result());
+    REQUIRE(app.componentCount() == 1);
+    REQUIRE(widget.statusMessage().find("changed") != std::string::npos);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow yields between expensive PFB sweep rows",
+                 "[test_flow][widget][progress]") {
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components(graph, view);
+    auto &generator = components.add<SignalGeneratorEngine>(800, graph);
+    auto &adc = components.add<AdcEngine>(801, graph);
+    auto &pfb = components.add<PFBChannelizerEngine>(802, graph);
+    generator.addTone(10e6, -30.0);
+    generator.setFs_Hz(400e6);
+    adc.setFs_Hz(400e6);
+    pfb.setChannelCount(2048);
+    pfb.setTapsPerBranch(8);
+    graph.addLink(generator.outputPinId(), adc.inputPinId());
+    graph.addLink(adc.outputPinId(), pfb.inputPinId());
+    const auto path = uniqueTempPath("resumable_expensive");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    writeText(path, sweepFlowJson(generator.id(), pfb.id(), 200));
+    TestFlowWidget widget(components, graph);
+    REQUIRE(widget.loadFlow(path.string()));
+    REQUIRE(widget.startRun());
+    const auto start = std::chrono::steady_clock::now();
+    widget.advanceRun();
+    const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+                             std::chrono::steady_clock::now() - start)
+                             .count();
+    WARN("PFB M=2048 K=8 first slice: " << elapsed << " us, " << widget.completedRows()
+                                        << " of 200 rows; " << widget.statusMessage());
+    REQUIRE(widget.runActive());
+    REQUIRE(widget.completedRows() > 0);
+    REQUIRE(widget.completedRows() < 200);
+    widget.cancelRun();
+    REQUIRE_FALSE(widget.result());
 }
 
 // ---------------------------------------------------------------------------
@@ -543,6 +787,30 @@ TestFlowWidget::ButtonRects warmUpAndReadRects(TestFlowWidget &widget,
 }
 
 } // namespace
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow panel cancel button discards an active run",
+                 "[test_flow][widget][progress]") {
+    RfSimulatorApp app;
+    auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    const auto path = uniqueTempPath("cancel_button");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    writeText(path, sweepFlowJson(generator.id(), amplifier.id(), 200));
+    auto &widget = app.testTestFlowWidget();
+    REQUIRE(widget.loadFlow(path.string()));
+    const auto noop = [] {};
+    auto rects = warmUpAndReadRects(widget, noop, noop);
+    clickButton(widget, rects.run, noop, noop);
+    REQUIRE(widget.runActive());
+    widget.advanceRun();
+    REQUIRE(widget.completedRows() > 0);
+    rects = warmUpAndReadRects(widget, noop, noop);
+    REQUIRE(rects.cancel_run[2] > rects.cancel_run[0]);
+    clickButton(widget, rects.cancel_run, noop, noop);
+    REQUIRE_FALSE(widget.runActive());
+    REQUIRE_FALSE(widget.result());
+}
 
 // ---------------------------------------------------------------------------
 TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
@@ -1118,6 +1386,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     const TestFlowWidget::ButtonRects runnable_rects =
         warmUpAndReadRects(widget, open_dialog, export_dialog);
     clickButton(widget, runnable_rects.run, open_dialog, export_dialog);
+    while (widget.runActive())
+        widget.advanceRun();
     REQUIRE(widget.result().has_value());
     REQUIRE(widget.result()->ok);
 
@@ -2339,6 +2609,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     // has: the run's result decides the second click.
     rects = warmUpAndReadRects(widget, open_dialog, noop, save_dialog);
     clickButton(widget, rects.run, open_dialog, noop, save_dialog);
+    while (widget.runActive())
+        widget.advanceRun();
     REQUIRE(widget.result().has_value());
     REQUIRE(widget.result()->ok);
     REQUIRE(widget.result()->rows.size() == 2);
@@ -2791,6 +3063,101 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
         REQUIRE_FALSE(widget.exportResult(path.string()));
         REQUIRE(widget.run());
         REQUIRE(widget.result().has_value());
+    }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow prepares a large Latin hypercube without blocking start",
+                 "[test_flow][widget][progress]") {
+    RfSimulatorApp app;
+    auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+    nlohmann::json conditions = nlohmann::json::array();
+    for (int i = 0; i < 128; ++i) {
+        if (i >= static_cast<int>(generator.toneCount()))
+            generator.addTone(1e9 + i * 1e6, -30.0);
+        conditions.push_back({{"component", generator.id()},
+                              {"path", "tones[" + std::to_string(i) + "].power_dBm"},
+                              {"distribution", "gaussian"},
+                              {"mean", -30.0},
+                              {"sigma", 1.0}});
+    }
+    nlohmann::json flow = {
+        {"version", 1},
+        {"name", "large LHS"},
+        {"conditions", conditions},
+        {"measure", nlohmann::json::array({nlohmann::json{
+                        {"component", amplifier.id()}, {"port", 0}, {"metric", "power_dBm"}}})},
+        {"monte_carlo", {{"samples", 10000}, {"seed", 77}, {"sampling", "latin_hypercube"}}}};
+    const auto path = uniqueTempPath("large_lhs");
+    ScopedRemove_test_test_flow_widget cleanup{path};
+    writeText(path, flow.dump());
+    auto &widget = app.testTestFlowWidget();
+    REQUIRE(widget.loadFlow(path.string()));
+    const auto start = std::chrono::steady_clock::now();
+    REQUIRE(widget.startRun());
+    const auto started = std::chrono::steady_clock::now();
+    widget.advanceRun();
+    const auto finished = std::chrono::steady_clock::now();
+    WARN("128-dimension LHS start "
+         << std::chrono::duration_cast<std::chrono::microseconds>(started - start).count()
+         << " us; first tick "
+         << std::chrono::duration_cast<std::chrono::microseconds>(finished - started).count()
+         << " us");
+    REQUIRE(widget.runActive());
+    REQUIRE(widget.completedRows() == 0);
+    widget.cancelRun();
+    REQUIRE_FALSE(widget.runActive());
+    REQUIRE_FALSE(widget.result());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Test Flow preserves loaded Touchstone after external changes between slices",
+                 "[test_flow][widget][sparam][progress]") {
+    for (bool monte_carlo : {false, true}) {
+        for (bool cancel : {false, true}) {
+            RfSimulatorApp app;
+            auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
+            auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+            REQUIRE(app.testConnectLink(generator.outputPinId(), amplifier.inputPinId()));
+            ScopedTempDir_test_test_flow_widget temp("external_sparam");
+            const auto sparam = temp.file("gain.s2p");
+            const auto flow = temp.file("flow.json");
+            const std::string original =
+                "# Hz S RI R 50\n1e9 0 0 0.5 0 0 0 0 0\n2e9 0 0 0.5 0 0 0 0 0\n";
+            const std::string changed =
+                "# Hz S RI R 50\n1e9 0 0 0.1 0 0 0 0 0\n2e9 0 0 0.1 0 0 0 0 0\n";
+            writeText(sparam, original);
+            amplifier.setSParamFilepath(sparam.string());
+            REQUIRE(amplifier.sparamMode());
+            writeText(flow, sweepFlowJson(generator.id(), amplifier.id(), monte_carlo ? 1 : 400));
+            auto &widget = app.testTestFlowWidget();
+            REQUIRE(widget.loadFlow(flow.string()));
+            if (monte_carlo) {
+                REQUIRE(widget.setMonteCarlo(true, 400, 77, MonteCarloSampling::LatinHypercube));
+                Distribution distribution;
+                distribution.kind = DistributionKind::Gaussian;
+                distribution.mean = -30;
+                distribution.sigma = 1.0;
+                REQUIRE(widget.updateDistributionCondition(0, generator.id(), "tones[0].power_dBm",
+                                                           distribution));
+            }
+            REQUIRE(widget.startRun());
+            for (int tick = 0; tick < 1000 && widget.runActive() && widget.completedRows() == 0;
+                 ++tick)
+                widget.advanceRun();
+            REQUIRE(widget.runActive());
+            REQUIRE(widget.completedRows() > 0);
+            writeText(sparam, changed);
+            if (cancel)
+                widget.cancelRun();
+            else
+                widget.advanceRun();
+            REQUIRE(amplifier.sparamData().interpolate(1e9, 2).real() == Catch::Approx(0.5));
+            if (widget.runActive())
+                widget.cancelRun();
+            REQUIRE_FALSE(widget.result());
+        }
     }
 }
 

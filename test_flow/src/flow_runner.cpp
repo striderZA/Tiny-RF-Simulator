@@ -437,6 +437,7 @@ std::vector<FlowError> ValidateFlow(const FlowSpec &spec,
         issues.push_back({code, monte_carlo_error});
     }
 
+    std::unordered_map<IComponentEngine *, nlohmann::json> snapshots;
     for (const auto &condition : spec.conditions) {
         IComponentEngine *component = engineById(components, condition.component);
         if (!component) {
@@ -450,7 +451,10 @@ std::vector<FlowError> ValidateFlow(const FlowSpec &spec,
         // is resolved once and each candidate is then checked arithmetically —
         // no JSON write per value — because this pass also runs once per frame
         // for a panel that uses it as its Run-button pre-flight.
-        nlohmann::json snapshot = component->serialize();
+        auto found = snapshots.find(component);
+        if (found == snapshots.end())
+            found = snapshots.emplace(component, component->serialize()).first;
+        const nlohmann::json &snapshot = found->second;
         ConditionSlotKind kind = ConditionSlotKind::Float;
         std::string error;
         if (!resolveConditionSlot(snapshot, condition.path, &kind, &error)) {
@@ -625,6 +629,9 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
     // 3. Freeze one baseline snapshot per targeted component. Every row patches a
     //    clone of it, so a row never depends on the previous row's state.
     std::vector<std::pair<int, nlohmann::json>> baselines;
+    // In-memory file data per baseline, parallel to `baselines`. deserialize() reloads files from
+    // disk, so every row and rollback reinstates this instead of whatever the files hold now.
+    std::vector<std::shared_ptr<const FileBackedState>> pinned_files;
     for (const auto &condition : spec.conditions) {
         bool seen = false;
         for (const auto &baseline : baselines) {
@@ -635,15 +642,20 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
         }
         if (seen)
             continue;
-        baselines.emplace_back(condition.component,
-                               engineById(components, condition.component)->serialize());
+        IComponentEngine *engine = engineById(components, condition.component);
+        baselines.emplace_back(condition.component, engine->serialize());
+        pinned_files.push_back(engine->captureFileBackedState());
     }
 
     const auto restoreBaselines = [&]() -> std::string {
         std::string rollback_error;
-        for (const auto &baseline : baselines) {
+        for (size_t b = 0; b < baselines.size(); ++b) {
+            const auto &baseline = baselines[b];
             try {
-                engineById(components, baseline.first)->deserialize(baseline.second);
+                IComponentEngine *engine = engineById(components, baseline.first);
+                engine->deserialize(baseline.second);
+                if (pinned_files[b])
+                    engine->restoreFileBackedState(*pinned_files[b]);
             } catch (const std::exception &e) {
                 if (!rollback_error.empty())
                     rollback_error += "; ";
@@ -712,6 +724,8 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
             IComponentEngine *engine = engineById(components, baselines[b].first);
             try {
                 engine->deserialize(working[b]);
+                if (pinned_files[b])
+                    engine->restoreFileBackedState(*pinned_files[b]);
             } catch (const std::exception &e) {
                 const std::string rollback_error = restoreBaselines();
                 std::string message = "failed to deserialize component " +

@@ -2,7 +2,7 @@
 
 #include "component_engine_base.h"
 #include "node_graph_engine.h"
-#include "s_parameter_data.h"
+#include "s_parameter_file_state.h"
 #include "signal_node.h"
 #include "spectrum.h"
 #include <string>
@@ -24,6 +24,8 @@ class CombinerEngine : public ComponentEngineBase {
     void update(double dt) override;
     nlohmann::json serialize() const override;
     void deserialize(const nlohmann::json &) override;
+    std::shared_ptr<const FileBackedState> captureFileBackedState() const override;
+    void restoreFileBackedState(const FileBackedState &) override;
 
     void setManualMode(bool enabled);
     bool manualMode() const { return m_manual_mode; }

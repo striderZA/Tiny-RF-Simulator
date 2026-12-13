@@ -18,6 +18,8 @@ namespace {
 struct Snapshot {
     int id = 0;
     nlohmann::json state;
+    // In-memory file data pinned at capture; deserialize() alone would reload the file on disk.
+    std::shared_ptr<const FileBackedState> file_state;
 };
 
 // Restore messages join with "; " in the order the restores ran.
@@ -35,7 +37,8 @@ bool captureSnapshots(std::span<IComponentEngine *const> components,
         if (!component)
             continue;
         try {
-            snapshots.push_back({component->id(), component->serialize()});
+            snapshots.push_back(
+                {component->id(), component->serialize(), component->captureFileBackedState()});
         } catch (const std::exception &error) {
             failure = error.what();
             return false;
@@ -65,6 +68,8 @@ std::string restoreSnapshots(const std::vector<Snapshot> &snapshots,
         }
         try {
             target->deserialize(snapshot.state);
+            if (snapshot.file_state)
+                target->restoreFileBackedState(*snapshot.file_state);
         } catch (const std::exception &error) {
             appendMessage(messages, componentLabel(snapshot.id) + error.what());
         } catch (...) {
@@ -138,10 +143,8 @@ struct FlowRunSession::Impl {
             return;
         }
 
-        // Precompute every row once, so the Monte Carlo draws come from the seed
-        // rather than from how many slices the caller happened to run. A sampled
-        // value must be rounded into its slot before RunFlow() applies it, which
-        // is the same pass the synchronous runner makes.
+        // Resolve slot kinds now; the potentially large sample plan is prepared
+        // incrementally by advance() under the same deadline as row execution.
         std::vector<ConditionSlotKind> slot_kinds(spec.conditions.size(), ConditionSlotKind::Float);
         for (std::size_t c = 0; c < spec.conditions.size(); ++c) {
             const Condition &condition = spec.conditions[c];
@@ -156,15 +159,15 @@ struct FlowRunSession::Impl {
                 break;
             }
         }
-        std::string plan_error;
-        if (!buildFlowRows(spec, slot_kinds, &row_plan, &plan_error)) {
+        planner = std::make_unique<FlowRowPlanner>(spec, slot_kinds);
+        if (!planner->valid()) {
             outcome.result.name = spec.name;
             outcome.result.error.code = FlowErrorCode::InvalidMonteCarlo;
-            outcome.result.error.message = plan_error;
+            outcome.result.error.message = planner->error();
             completeWithRestore();
             return;
         }
-        row_count = row_plan.size();
+        row_count = flowRowCount(spec);
         outcome.result.name = spec.name;
         outcome.result.monte_carlo = spec.monte_carlo;
     }
@@ -213,6 +216,17 @@ struct FlowRunSession::Impl {
             return is_complete;
 
         const auto started = std::chrono::steady_clock::now();
+        if (planner) {
+            // The work cap bounds even a zero-duration budget and the deadline
+            // bounds batches on machines with different sampling costs.
+            planner->step(4096, started + budget);
+            if (!planner->done())
+                return false;
+            row_plan = planner->takeRows();
+            planner.reset();
+            if (std::chrono::steady_clock::now() - started >= budget)
+                return false;
+        }
         std::size_t processed = 0;
         std::optional<FlowError> flow_error;
         std::string execution_error;
@@ -292,6 +306,7 @@ struct FlowRunSession::Impl {
     const NodeGraphEngine *graph;
     std::vector<Snapshot> snapshots;
     BoundaryOutcome outcome;
+    std::unique_ptr<FlowRowPlanner> planner;
     std::vector<FlowRowPlan> row_plan;
     std::uint64_t row_count = 1;
     std::uint64_t rows_completed = 0;
@@ -311,6 +326,8 @@ bool FlowRunSession::advance(std::size_t max_rows, std::chrono::steady_clock::du
 bool FlowRunSession::complete() const { return m_impl->is_complete; }
 
 const BoundaryOutcome &FlowRunSession::outcome() const { return m_impl->outcome; }
+
+BoundaryOutcome FlowRunSession::takeOutcome() { return std::move(m_impl->outcome); }
 
 void FlowRunSession::cancel() { m_impl->cancel(); }
 

@@ -224,6 +224,91 @@ TestFlowWidget::TestFlowWidget(const ComponentRegistry &components, const NodeGr
     m_form_meas_metric = kDefaultMetric;
 }
 
+TestFlowWidget::~TestFlowWidget() = default;
+
+size_t TestFlowWidget::completedRows() const {
+    return m_run_session ? m_run_session->outcome().result.rows.size() : 0;
+}
+
+bool TestFlowWidget::startRun() {
+    if (m_run_session || m_restore_failed || !hasSpec() || expectedRowCount(spec()) > kMaxRunRows)
+        return false;
+    m_result.reset();
+    m_run_total = expectedRowCount(spec());
+    try {
+        m_result_identity = resultIdentity();
+        m_result_sparameters = captureSParameters();
+        m_run_version =
+            circuitVersion ? circuitVersion() : std::pair<std::uint64_t, std::uint64_t>{};
+        m_run_session = std::make_unique<FlowRunSession>(spec(), m_components.all(), m_graph);
+    } catch (const std::exception &error) {
+        setStatus("Run refused: cannot snapshot the circuit (" + std::string(error.what()) + ")");
+        return false;
+    }
+    setStatus("Flow running.");
+    return true;
+}
+
+void TestFlowWidget::advanceRun() {
+    if (!m_run_session)
+        return;
+    if (!(m_run_session->complete() &&
+          m_run_session->outcome().status == BoundaryStatus::RestoreFailed) &&
+        ((circuitVersion && circuitVersion() != m_run_version) ||
+         resultIdentity() != m_result_identity || !sParametersMatch())) {
+        m_run_session->abandon();
+        m_run_session.reset();
+        setStatus("Run stopped: the flow or circuit changed. Partial results discarded.");
+        return;
+    }
+    if (!m_run_session->advance(64, std::chrono::milliseconds(6)))
+        return;
+    BoundaryOutcome outcome = m_run_session->takeOutcome();
+    if (outcome.status == BoundaryStatus::RestoreFailed) {
+        m_restore_failure =
+            "Restore failed: " + outcome.message + " — reload the circuit to run flows again.";
+        m_restore_failed = true;
+        m_status = m_restore_failure;
+    } else if (outcome.status != BoundaryStatus::Completed) {
+        setStatus("Run failed: " + outcome.message);
+    } else if (!outcome.result.ok) {
+        setStatus(outcome.result.error.message);
+    } else {
+        m_result = std::move(outcome.result);
+        setStatus("Flow completed: " + std::to_string(m_result->rows.size()) + " row(s).");
+    }
+    m_run_session.reset();
+}
+
+void TestFlowWidget::cancelRun() {
+    if (!m_run_session)
+        return;
+    if (m_run_session->complete()) {
+        advanceRun();
+        return;
+    }
+    if ((circuitVersion && circuitVersion() != m_run_version) ||
+        resultIdentity() != m_result_identity || !sParametersMatch()) {
+        m_run_session->abandon();
+        m_run_session.reset();
+        setStatus("Run stopped: the flow or circuit changed. Partial results discarded.");
+        return;
+    }
+    const size_t completed = completedRows();
+    m_run_session->cancel();
+    const BoundaryOutcome &outcome = m_run_session->outcome();
+    if (outcome.status == BoundaryStatus::RestoreFailed) {
+        m_restore_failure =
+            "Restore failed: " + outcome.message + " — reload the circuit to run flows again.";
+        m_restore_failed = true;
+        m_status = m_restore_failure;
+    } else {
+        setStatus("Run cancelled after " + std::to_string(completed) + " of " +
+                  std::to_string(m_run_total) + " rows. Partial results discarded.");
+    }
+    m_run_session.reset();
+}
+
 void TestFlowWidget::setStatus(const std::string &message) {
     m_status = message;
     if (m_restore_failed)
@@ -1570,7 +1655,7 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
 
     // Each callback runs only for its own clicked button: a canceled native
     // dialog is a no-op because the app lambda never entered the model.
-    ImGui::BeginDisabled(m_replacement != Replacement::None);
+    ImGui::BeginDisabled(m_replacement != Replacement::None || runActive());
     if (ImGui::Button("Open Flow..."))
         requestReplacement(Replacement::Open, open_dialog);
     recordItemRect(m_button_rects.open);
@@ -1600,9 +1685,9 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
     ImGui::EndDisabled();
 
     sameLineIfFits("Run");
-    ImGui::BeginDisabled(!state.runnable);
+    ImGui::BeginDisabled(!state.runnable || runActive());
     if (ImGui::Button("Run"))
-        run();
+        startRun();
     recordItemRect(m_button_rects.run);
     ImGui::EndDisabled();
 
@@ -1614,6 +1699,12 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
     }
     recordItemRect(m_button_rects.export_button);
     ImGui::EndDisabled();
+    if (runActive()) {
+        ImGui::Text("Completed: %zu / %zu", completedRows(), totalRows());
+        if (ImGui::Button("Cancel run"))
+            cancelRun();
+        recordItemRect(m_button_rects.cancel_run);
+    }
 
     if (m_replacement_saved) {
         m_replacement_saved = false;
@@ -2608,6 +2699,10 @@ void TestFlowWidget::drawAuthoringForms() {
 }
 
 void TestFlowWidget::resetAfterCircuitReload() {
+    if (m_run_session) {
+        m_run_session->abandon();
+        m_run_session.reset();
+    }
     m_restore_failed = false;
     m_restore_failure.clear();
     m_result.reset();
