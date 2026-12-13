@@ -105,7 +105,9 @@ class FlowRow {
     // leader or a row's computed frequency.
     void note(const char *text) {
         place(ImGui::CalcTextSize(text).x, "");
+        ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("%s", text);
+        ImGui::PopTextWrapPos();
         m_line_used_x = ImGui::GetItemRectMax().x;
     }
 

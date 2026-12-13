@@ -7376,6 +7376,14 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         // window shows no horizontal scrollbar by design, so an overflowing
         // row would be silently unreachable).
         IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
+        // A 360 px Utility Space host leaves the Requirements panel about 344 px wide.
+        // The entire guidance must remain reachable without horizontal scrolling there too.
+        ctx->SetRef("");
+        ctx->WindowResize("Receiver Requirements", ImVec2(344.0f, 800.0f));
+        ctx->Yield(3);
+        ctx->SetRef("Receiver Requirements");
+        IM_CHECK(std::fabs(panel->Size.x - 344.0f) < 1.0f);
+        IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
         // Every pinned window-scoped control is still submitted and finds its
         // input. The per-point controls of an out-of-band row carry their row
         // index in their id, so they are covered by the content bound above.
