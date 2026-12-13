@@ -17,16 +17,18 @@ A mode name is up to 64 characters, unique, and without `#`. Up to 64 modes fit.
 
 ## Limits
 
-The rows reflow to the dock: a row holds as many fields as fit with their labels and wraps the rest to the next line, so a narrow dock never hides a field off the right edge. Each optional metric is one row led by its enable checkbox; the band is always set:
+Frequencies in the limits form and the measured results (sweep range and failure frequencies) are shown in MHz. The project file and the agent interface store and report the same values in Hz.
+
+Related controls use aligned columns sized for the current font. When the dock is narrow, fields wrap or stack instead of extending past the panel. Scroll vertically to reach controls and results that do not fit. Each optional metric is led by its enable checkbox; the band is always set:
 
 | Metric row | Fields |
 | --- | --- |
-| **Band** | **Band start (Hz)**, **Band stop (Hz)** — start below stop. |
+| **Band** | **Band start (MHz)**, **Band stop (MHz)** — start below stop. |
 | **Enable gain** | **Gain min (dB)** and **Gain max (dB)**. |
 | **Enable noise figure** | **Noise figure max (dB)**. |
-| **Enable output power** | **Output power min (dBm)** and **max (dBm)**, plus **Input level (dBm)** (−174 to +10), which stays editable while the limit is off. Output power is measured from this input level, not from a generator tone. |
-| **Enable IIP3** | **IIP3 min (dBm)** and the two-tone test: **IIP3 tone spacing (Hz)**, **input start (dBm)**, **input stop (dBm)**, **input step (dB)** — 3 to 101 sweep levels. |
-| **Enable SNR** | **SNR minimum (dB)** and **SNR bandwidth (Hz)**. The budget predicts SNR using the same **Input level** beside Output power. |
+| **Enable output power** | **Output power min (dBm)** and **max (dBm)**. The separate **Input level (dBm)** (−174 to +10) stays editable while the limit is off. Output power is measured from this input level, not from a generator tone. |
+| **Enable IIP3** | **IIP3 min (dBm)** and the two-tone test: **IIP3 tone spacing (MHz)**, **input start (dBm)**, **input stop (dBm)**, **input step (dB)** — 3 to 101 sweep levels. |
+| **Enable SNR** | **SNR minimum (dB)** and **SNR bandwidth (MHz)**. The budget predicts SNR using the same **Input level** beside Output power. |
 
 SNR and out-of-band suppression are prediction-only here. Measured **Overall** excludes both; each budget output's predicted **Overall** includes the applicable predictions.
 
@@ -36,7 +38,7 @@ In a wide dock (about 980 px of content width or more), the limits form and the 
 
 ## Out-of-band suppression
 
-Each point says how far below the in-band **Gain min** the cascade must fall outside the band. Pick the **Anchor** (**Band start** or **Band stop**), an **Offset (Hz)**, and a **Min (dB)**; the row shows the absolute frequency the point names, so a typo reads as a wrong MHz value instead of hiding in an offset. The point sits at the band edge plus the offset, outside the band, and requires gain limits to be enabled. The counter beside it tracks the point count; up to 16 points fit.
+Each point says how far below the in-band **Gain min** the cascade must fall outside the band. Choose **Add OOB point**, then pick the **Anchor** (**Band start** or **Band stop**), an **Offset (MHz)**, and a **Min (dB)**; the row shows the absolute frequency the point names in MHz. The point sits at the band edge plus the offset, outside the band, and requires gain limits to be enabled. The counter tracks the point count; up to 16 points fit.
 
 Out-of-band points are judged by the [RF Budget](rf-budget.md) prediction, not by the live measurement — the measured table here stays in-band only.
 
