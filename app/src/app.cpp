@@ -2536,7 +2536,10 @@ ReceiverMeasurementSnapshot RfSimulatorApp::measureReceiverRequirements() {
 }
 
 bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &error) {
-    refreshRfBudgetEvaluation();
+    // Export fingerprints disk inputs. Evaluate the budget from those files rather than
+    // using the interactive cache, which is keyed by edits and library refreshes.
+    const auto budget_evaluation =
+        evaluateRfBudget(m_rf_budget, m_receiver_requirements, m_library);
     design_report::Inputs inputs;
     inputs.project_name = projectDisplayName(m_current_project_path);
     inputs.project_path = m_current_project_path;
@@ -2548,7 +2551,7 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
     inputs.generated_at = currentLocalTimestamp();
     inputs.font_family = m_ui_font.appliedFamily();
     inputs.requirements = &m_receiver_requirements;
-    inputs.evaluation = &m_rf_budget_evaluation;
+    inputs.evaluation = &budget_evaluation;
     std::optional<ReceiverMeasurementSnapshot> measured;
     if (!m_receiver_requirements.modes.empty()) {
         const auto &mode = m_receiver_requirements.modes[m_receiver_requirements.selected];
@@ -2560,8 +2563,7 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
             if (measured->context.sweep_points != 0)
                 inputs.measurement_stimulus_dBm = m_na_engine.stimulusPower();
             inputs.measurement_correspondence = m_receiver_requirements_widget->correspondenceText(
-                &measured->context, findRfBudgetModeResult(m_rf_budget_evaluation, mode.id),
-                mode.id);
+                &measured->context, findRfBudgetModeResult(budget_evaluation, mode.id), mode.id);
             if (m_na_engine.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor)
                 inputs.measurement_y_factor_enr_dB = m_na_engine.sourceEnrDb();
         }

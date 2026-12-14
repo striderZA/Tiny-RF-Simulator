@@ -3221,6 +3221,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     const std::string pack = "rf-sim-extensions/handoff/";
     const std::string definition = pack + "library/ReviewLna.json";
     const std::string dataset = pack + "library/gain.s2p";
+    const std::string budget_dataset = pack + "library/budget-gain.s2p";
     const auto read = [](const fs::path &path) {
         std::ifstream stream(path, std::ios::binary);
         REQUIRE(stream.good());
@@ -3232,10 +3233,11 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
         R"({"schema_version":1,"id":"handoff","name":"Review LNA","version":"1","kind":"data-pack","library_roots":["library"]})");
     writeText(source.file(definition), R"({"schema_version":1,"type":"amplifier",
       "part_number":"HandoffReviewLna","parameters":{"gain_dB":10,"nf_dB":2},
-      "data_files":[{"type":"s_parameters","path":"gain.s2p"}]})");
+      "data_files":[{"type":"s_parameters","path":"budget-gain.s2p"}]})");
     writeText(source.file(dataset), "! RF Simulator provenance: synthetic placeholder\n"
                                     "# Hz S RI R 50\n1e9 0 0 3 0 0 0 0 0\n"
                                     "2e9 0 0 3 0 0 0 0 0\n");
+    writeText(source.file(budget_dataset), read(source.file(dataset)));
     {
         RfSimulatorApp app;
         auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
@@ -3293,6 +3295,15 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
         }
         CHECK(found_mismatch);
         writeText(source.file(dataset), original);
+
+        // Only the budget uses this copy; placed engine and library revision stay unchanged.
+        writeText(source.file(budget_dataset),
+                  "# Hz S RI R 50\n1e9 0 0 1 0 0 0 0 0\n2e9 0 0 1 0 0 0 0 0\n");
+        REQUIRE(app.exportDesignReport(source.file("changed-budget.html").string(), error));
+        const auto changed = read(source.file("changed-budget.csv"));
+        CHECK(changed.find(",Gain,Fail,") != std::string::npos);
+        CHECK(changed.find(",Gain,Pass,") != std::string::npos);
+        writeText(source.file(budget_dataset), original);
     }
     const auto manifest = nlohmann::json::parse(read(source.file("review.dependencies.json")));
     INFO(manifest.dump(2));
