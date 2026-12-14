@@ -476,103 +476,21 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
     };
     m_descriptors.push_back(comb4);
 
-    ComponentTypeDescriptor rfsw;
-    rfsw.type = "rf_switch_spdt";
-    rfsw.project_type = "RFSwitchSPDT";
-    rfsw.display_name = "SPDT Switch";
-    rfsw.menu_label = "Add SPDT Switch";
-    rfsw.label_prefix = "SPDT Switch";
-    rfsw.abbrev = "SW";
-    rfsw.kind = NodeKind::RFSwitchSPDT;
-    rfsw.authorable = true;
-    rfsw.supports_sparam_file = false;
-    rfsw.fields = {
-        {"active_throw", "Active Throw", "", FieldKind::Enum, false, 0, 0, {"T1", "T2"}, "T1", ""},
-        {"insertion_loss_dB",
-         "Insertion Loss",
-         "dB",
-         FieldKind::Number,
-         true,
-         0.0,
-         60.0,
-         {},
-         0.5,
-         ""},
-        {"isolation_dB", "Isolation", "dB", FieldKind::Number, false, 0.0, 120.0, {}, 40.0, ""},
-    };
-    rfsw.state_fields = {
-        stateField("active_throw", "Active Throw", "", FieldKind::Enum,
-                   "Selects the active switch throw.", {"T1", "T2"}),
-        stateField("insertion_loss_dB", "Insertion Loss", "dB", FieldKind::Number,
-                   "Sets the selected throw's insertion loss."),
-        stateField("isolation_dB", "Isolation", "dB", FieldKind::Number,
-                   "Sets the isolation between switch throws."),
-    };
-    rfsw.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
-        return static_cast<IComponentEngine *>(&registry.add<RFSwitchEngine>(id, graph));
-    };
-    m_descriptors.push_back(rfsw);
-
-    ComponentTypeDescriptor rfsw2;
-    rfsw2.type = "rf_switch_spdt_2to1";
-    rfsw2.project_type = "RFSwitchSPDT2to1";
-    rfsw2.display_name = "SPDT Switch (2:1)";
-    rfsw2.menu_label = "Add SPDT Switch (2:1)";
-    rfsw2.label_prefix = "SPDT Switch (2:1)";
-    rfsw2.abbrev = "SW 2:1";
-    rfsw2.kind = NodeKind::RFSwitchSPDT2to1;
-    rfsw2.authorable = true;
-    rfsw2.supports_sparam_file = false;
-    rfsw2.fields = {
-        {"active_throw", "Active Throw", "", FieldKind::Enum, false, 0, 0, {"T1", "T2"}, "T1", ""},
-        {"insertion_loss_dB",
-         "Insertion Loss",
-         "dB",
-         FieldKind::Number,
-         true,
-         0.0,
-         60.0,
-         {},
-         0.5,
-         ""},
-        {"isolation_dB", "Isolation", "dB", FieldKind::Number, false, 0.0, 120.0, {}, 40.0, ""},
-    };
-    rfsw2.state_fields = {
-        stateField("active_throw", "Active Throw", "", FieldKind::Enum,
-                   "Selects the active switch throw.", {"T1", "T2"}),
-        stateField("insertion_loss_dB", "Insertion Loss", "dB", FieldKind::Number,
-                   "Sets the selected throw's insertion loss."),
-        stateField("isolation_dB", "Isolation", "dB", FieldKind::Number,
-                   "Sets the isolation between switch throws."),
-    };
-    rfsw2.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
-        return static_cast<IComponentEngine *>(&registry.add<RFSwitch2to1Engine>(id, graph));
-    };
-    m_descriptors.push_back(rfsw2);
-    auto addSp3tDescriptor = [this](const std::string &type, const std::string &project_type,
-                                    const std::string &name, const std::string &abbrev,
-                                    NodeKind kind, bool one_to_three) {
+    auto addSwitch = [this]<typename Engine>(const char *type, const char *project_type,
+                                             const char *name, const char *abbrev, NodeKind kind,
+                                             const std::vector<std::string> &throws) {
         ComponentTypeDescriptor descriptor;
         descriptor.type = type;
         descriptor.project_type = project_type;
         descriptor.display_name = name;
-        descriptor.menu_label = "Add " + name;
+        descriptor.menu_label = "Add " + descriptor.display_name;
         descriptor.label_prefix = name;
         descriptor.abbrev = abbrev;
         descriptor.kind = kind;
         descriptor.authorable = true;
         descriptor.supports_sparam_file = false;
         descriptor.fields = {
-            {"active_throw",
-             "Active Throw",
-             "",
-             FieldKind::Enum,
-             false,
-             0,
-             0,
-             {"T1", "T2", "T3"},
-             "T1",
-             ""},
+            {"active_throw", "Active Throw", "", FieldKind::Enum, false, 0, 0, throws, "T1", ""},
             {"insertion_loss_dB",
              "Insertion Loss",
              "dB",
@@ -587,80 +505,35 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
         };
         descriptor.state_fields = {
             stateField("active_throw", "Active Throw", "", FieldKind::Enum,
-                       "Selects the active switch throw.", {"T1", "T2", "T3"}),
+                       "Selects the active switch throw.", throws),
             stateField("insertion_loss_dB", "Insertion Loss", "dB", FieldKind::Number,
                        "Sets the selected throw's insertion loss."),
             stateField("isolation_dB", "Isolation", "dB", FieldKind::Number,
                        "Sets the isolation between switch throws."),
         };
-        descriptor.create = [one_to_three](ComponentRegistry &registry, NodeGraphEngine &graph,
-                                           int id) -> IComponentEngine * {
-            if (one_to_three)
-                return &registry.add<RFSwitch1to3Engine>(id, graph);
-            return &registry.add<RFSwitch3to1Engine>(id, graph);
+        descriptor.create = [](ComponentRegistry &registry, NodeGraphEngine &graph,
+                               int id) -> IComponentEngine * {
+            return &registry.add<Engine>(id, graph);
         };
         m_descriptors.push_back(std::move(descriptor));
     };
-    addSp3tDescriptor("rf_switch_sp3t_1to3", "RFSwitchSP3T1to3", "SP3T Switch (1:3)", "SW 1:3",
-                      NodeKind::RFSwitchSP3T1to3, true);
-    addSp3tDescriptor("rf_switch_sp3t_3to1", "RFSwitchSP3T3to1", "SP3T Switch (3:1)", "SW 3:1",
-                      NodeKind::RFSwitchSP3T3to1, false);
-    auto addSp4tDescriptor = [this](const std::string &type, const std::string &project_type,
-                                    const std::string &name, const std::string &abbrev,
-                                    NodeKind kind, bool one_to_four) {
-        ComponentTypeDescriptor descriptor;
-        descriptor.type = type;
-        descriptor.project_type = project_type;
-        descriptor.display_name = name;
-        descriptor.menu_label = "Add " + name;
-        descriptor.label_prefix = name;
-        descriptor.abbrev = abbrev;
-        descriptor.kind = kind;
-        descriptor.authorable = true;
-        descriptor.supports_sparam_file = false;
-        descriptor.fields = {
-            {"active_throw",
-             "Active Throw",
-             "",
-             FieldKind::Enum,
-             false,
-             0,
-             0,
-             {"T1", "T2", "T3", "T4"},
-             "T1",
-             ""},
-            {"insertion_loss_dB",
-             "Insertion Loss",
-             "dB",
-             FieldKind::Number,
-             true,
-             0.0,
-             60.0,
-             {},
-             0.5,
-             ""},
-            {"isolation_dB", "Isolation", "dB", FieldKind::Number, false, 0.0, 120.0, {}, 40.0, ""},
-        };
-        descriptor.state_fields = {
-            stateField("active_throw", "Active Throw", "", FieldKind::Enum,
-                       "Selects the active switch throw.", {"T1", "T2", "T3", "T4"}),
-            stateField("insertion_loss_dB", "Insertion Loss", "dB", FieldKind::Number,
-                       "Sets the selected throw's insertion loss."),
-            stateField("isolation_dB", "Isolation", "dB", FieldKind::Number,
-                       "Sets the isolation between switch throws."),
-        };
-        descriptor.create = [one_to_four](ComponentRegistry &registry, NodeGraphEngine &graph,
-                                          int id) -> IComponentEngine * {
-            if (one_to_four)
-                return &registry.add<RFSwitch1to4Engine>(id, graph);
-            return &registry.add<RFSwitch4to1Engine>(id, graph);
-        };
-        m_descriptors.push_back(std::move(descriptor));
-    };
-    addSp4tDescriptor("rf_switch_sp4t_1to4", "RFSwitchSP4T1to4", "SP4T Switch (1:4)", "SW 1:4",
-                      NodeKind::RFSwitchSP4T1to4, true);
-    addSp4tDescriptor("rf_switch_sp4t_4to1", "RFSwitchSP4T4to1", "SP4T Switch (4:1)", "SW 4:1",
-                      NodeKind::RFSwitchSP4T4to1, false);
+    addSwitch.operator()<RFSwitchEngine>("rf_switch_spdt", "RFSwitchSPDT", "SPDT Switch", "SW",
+                                         NodeKind::RFSwitchSPDT, {"T1", "T2"});
+    addSwitch.operator()<RFSwitch2to1Engine>("rf_switch_spdt_2to1", "RFSwitchSPDT2to1",
+                                             "SPDT Switch (2:1)", "SW 2:1",
+                                             NodeKind::RFSwitchSPDT2to1, {"T1", "T2"});
+    addSwitch.operator()<RFSwitch1to3Engine>("rf_switch_sp3t_1to3", "RFSwitchSP3T1to3",
+                                             "SP3T Switch (1:3)", "SW 1:3",
+                                             NodeKind::RFSwitchSP3T1to3, {"T1", "T2", "T3"});
+    addSwitch.operator()<RFSwitch3to1Engine>("rf_switch_sp3t_3to1", "RFSwitchSP3T3to1",
+                                             "SP3T Switch (3:1)", "SW 3:1",
+                                             NodeKind::RFSwitchSP3T3to1, {"T1", "T2", "T3"});
+    addSwitch.operator()<RFSwitch1to4Engine>("rf_switch_sp4t_1to4", "RFSwitchSP4T1to4",
+                                             "SP4T Switch (1:4)", "SW 1:4",
+                                             NodeKind::RFSwitchSP4T1to4, {"T1", "T2", "T3", "T4"});
+    addSwitch.operator()<RFSwitch4to1Engine>("rf_switch_sp4t_4to1", "RFSwitchSP4T4to1",
+                                             "SP4T Switch (4:1)", "SW 4:1",
+                                             NodeKind::RFSwitchSP4T4to1, {"T1", "T2", "T3", "T4"});
 
     ComponentTypeDescriptor adc;
     adc.type = "adc";
