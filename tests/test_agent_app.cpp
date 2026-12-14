@@ -1851,8 +1851,8 @@ TEST_CASE_METHOD(AppFixture_test_agent_app, "design report separates live and pr
                  "[agent_app]") {
     app.newProject();
     ReceiverRequirementsConfig config;
-    config.band_start_Hz = 100e6;
-    config.band_stop_Hz = 101e6;
+    config.band_start_Hz = 1'000'000'000;
+    config.band_stop_Hz = 1'000'200'000;
     config.gain = ReceiverGainLimits{10.0, 20.0};
     config.snr = ReceiverSNRLimit{10.0, 1e6};
     config.oob_suppression = {{ReceiverOOBSuppressionAnchor::BandStop, 1e6, 0.0}};
@@ -1922,11 +1922,16 @@ TEST_CASE_METHOD(AppFixture_test_agent_app, "design report separates live and pr
     CHECK(csv.find("(2 points)") != std::string::npos);
     CHECK(csv.find("Path correspondence unknown") != std::string::npos);
 
-    analyzer.setStopFrequency(100.5e6);
+    analyzer.setStopFrequency(1'000'100'000);
     REQUIRE(app.exportDesignReport(report.string(), error));
     const auto partial = read(csv_path);
     CHECK(partial.find("The sweep does not cover the requirements band.") != std::string::npos);
     CHECK(partial.find(",Measured Overall,Fail,") != std::string::npos);
+    const auto partial_html = read(report);
+    for (const auto *text : {&partial, &partial_html}) {
+        CHECK(text->find("1000000000 Hz to 1000100000 Hz (2 points)") != std::string::npos);
+        CHECK(text->find("1000000000 Hz to 1000200000 Hz") != std::string::npos);
+    }
 
     analyzer.setPointB(-1);
     REQUIRE(app.exportDesignReport(report.string(), error));

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -57,6 +58,14 @@ std::string formatFrequency(double hz) {
     else
         std::snprintf(text, sizeof(text), "%.4g Hz", hz);
     return text;
+}
+
+// Report provenance in Hz without unit scaling or rounding. Fixed to_chars uses
+// the shortest round-trip decimal; the buffer fits even subnormal IEEE doubles.
+std::string exactFrequency(double hz) {
+    char text[350];
+    const auto result = std::to_chars(text, text + sizeof(text), hz, std::chars_format::fixed);
+    return std::string(text, result.ptr) + " Hz";
 }
 
 std::string rangeText(double low, double high) {
@@ -421,12 +430,12 @@ void visitMeasurementContext(const Inputs &inputs, const ReceiverRequirementsMod
     row("Point A", context.point_a);
     row("Point B", context.point_b);
     row("Sweep", context.sweep_start_Hz && context.sweep_stop_Hz
-                     ? "Same Plane, " + formatFrequency(*context.sweep_start_Hz) + " to " +
-                           formatFrequency(*context.sweep_stop_Hz) + " (" +
+                     ? "Same Plane, " + exactFrequency(*context.sweep_start_Hz) + " to " +
+                           exactFrequency(*context.sweep_stop_Hz) + " (" +
                            std::to_string(context.sweep_points) + " points)"
                      : "Unavailable");
     row("Requirements band",
-        formatFrequency(config.band_start_Hz) + " to " + formatFrequency(config.band_stop_Hz));
+        exactFrequency(config.band_start_Hz) + " to " + exactFrequency(config.band_stop_Hz));
     if (inputs.measurement_stimulus_dBm)
         row("Analyzer stimulus level", formatDb(*inputs.measurement_stimulus_dBm) + " dBm");
     if (config.nf_max_dB && context.sweep_points != 0)

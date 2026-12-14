@@ -34,6 +34,8 @@ The executive summary's headline combines budget predictions and test-flow check
 live measured verdict separately: a shared mode name does not establish that the A/B path matches a
 budget output, and even a user-confirmed path does not verify either verdict. Export captures the
 measurement available at that point; it does not wait for an in-progress receiver sweep to finish.
+The measured sweep and requirements-band endpoints are written in Hz without rounding, so
+nearly coincident endpoints remain distinguishable in both formats.
 
 ## Printing
 
