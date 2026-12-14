@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       matrix:
-        description: "patch: Release package builds only (the Linux build+test is the single Linux validation). minor: adds Linux Clang 18 Debug and Windows CLANG64 Debug legs."
+        description: "patch: Linux Debug AddressSanitizer and Release package builds. minor: adds Linux Clang 18 Debug and Windows CLANG64 Debug legs."
         required: true
         type: choice
         options:
@@ -40,12 +40,8 @@ jobs:
   classify-release:
     runs-on: ubuntu-24.04
     outputs:
-      # JSON array of the package job's build legs, chosen by tag class. Every
-      # tag gets the Release legs that ship (Linux GCC 14 and Windows
-      # CLANG64); the Linux Release leg's build-and-test is the single
-      # Linux validation. Minor/major tags add Debug-only legs beside them:
-      # Linux Clang 18 Debug and Windows CLANG64 Debug (strict Debug assertions
-      # and the Windows TEST_CASE floor).
+      # Every run builds the shipping Release legs. Minor/major tags (or
+      # the minor dispatch tier) add Linux Clang 18 and Windows CLANG64 Debug.
       matrix: ${{ steps.classify.outputs.matrix }}
       version: ${{ steps.classify.outputs.version }}
     steps:
@@ -110,18 +106,35 @@ jobs:
           fi
           echo "Version and changelog checks passed for $TAG_VERSION"
 
-  # No pull-request pipeline exists, and every push to master that changes
-  # code is sanitized by master-push.yml before a tag is ever cut (docs-only
-  # pushes are skipped; the Docs workflow covers them). Release validation runs on
-  # release tags and on workflow_dispatch, which never publishes: format on
-  # every run; package's matrix is chosen by classify-release — the Release
-  # legs
-  # that ship on every tag (the Linux Release build-and-test is the single
-  # Linux validation), plus Linux Clang 18 Debug and Windows CLANG64 Debug legs on
-  # minor/major tags. Debug legs validate only: they upload no artifacts and
-  # run no packaging steps. Release configurations are built only by the
-  # package job.
-  # docs.yml is separate and is not tag-gated.
+  # Automatic build/test validation runs only on v* tags. Manual dispatch
+  # runs the same validation without creating a draft. Docs CI is independent.
+  sanitizer:
+    runs-on: ubuntu-24.04
+    name: AddressSanitizer
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build cmake pkg-config g++-14 \
+            libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl1-mesa-dev
+      - name: Configure (ASan)
+        run: >-
+          cmake -B build -G Ninja
+          -DCMAKE_CXX_COMPILER=g++-14
+          -DCMAKE_C_COMPILER=gcc-14
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
+          -DGLFW_BUILD_WAYLAND=OFF
+      - name: Build
+        run: cmake --build build
+      - name: Test (ASan)
+        run: |
+          cd build
+          # UI tests are local-only; every CI leg excludes them.
+          ASAN_OPTIONS=halt_on_error=1:detect_leaks=0 ctest --output-on-failure -E "Benchmark|test_ui"
+
   format:
     needs: classify-release
     runs-on: ubuntu-24.04
@@ -159,10 +172,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # Every tag configures, builds, and tests the exact Release build that
-      # ships. On minor/major tags the Debug legs beside it run the same
-      # build-and-test for extra compiler/assertion coverage; the Linux
-      # Release leg is the tag's single full Linux validation.
+      # Test the exact Release builds that ship, plus the selected Debug legs.
       - name: Build and test
         uses: ./.github/actions/build-and-test
         with:
@@ -246,11 +256,12 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [classify-release, validate-version, format, package]
+    needs: [classify-release, validate-version, format, sanitizer, package]
     if: >-
       always() &&
       needs.validate-version.result == 'success' &&
       needs.format.result == 'success' &&
+      needs.sanitizer.result == 'success' &&
       needs.package.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
