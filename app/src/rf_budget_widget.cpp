@@ -1241,9 +1241,11 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
         rf_view_ui::hint("No output is reached by this mode.");
     }
 
-    for (const RfBudgetUnreachedOutput &unreached : mode->unreached)
-        ImGui::TextColored(rf_view_ui::failColor(), "%s: %s", unreached.output.c_str(),
-                           unreached.reason.c_str());
+    for (const RfBudgetUnreachedOutput &unreached : mode->unreached) {
+        ImGui::PushStyleColor(ImGuiCol_Text, rf_view_ui::failColor());
+        ImGui::TextWrapped("%s: %s", unreached.output.c_str(), unreached.reason.c_str());
+        ImGui::PopStyleColor();
+    }
 
     if (mode->cascades.empty())
         return;
