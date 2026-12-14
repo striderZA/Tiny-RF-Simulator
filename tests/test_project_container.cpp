@@ -2627,12 +2627,25 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
         REQUIRE(app.saveProject(handed_off.string()));
         CHECK(readText(asset) == asset_bytes);
         CHECK(readText(handed_off) == manifest_bytes);
-        for (bool missing : {false, true}) {
-            CAPTURE(missing);
-            if (missing)
+        const auto document_path = parts / "document.json";
+        const auto document_bytes = readText(document_path);
+        for (int damage : {0, 1, 2}) {
+            CAPTURE(damage);
+            if (damage == 1)
                 REQUIRE(fs::remove(asset));
-            else
+            else if (damage == 0)
                 writeText(asset, "00");
+            else {
+                const auto replacement = readText(parts / ("dsa-" + original_six + ".json"));
+                writeText(asset, replacement);
+                auto document = readJson(document_path);
+                document["dsa_asset_parts"][original_twelve] = simulator::sha256::hex(replacement);
+                writeJson(document_path, document);
+                auto manifest = readJson(handed_off);
+                manifest["document"]["sha256"] = simulator::sha256::hex(readText(document_path));
+                writeJson(handed_off, manifest);
+            }
+            const auto damaged_manifest = readText(handed_off);
             std::string report_error;
             REQUIRE(app.exportDesignReport((handoff / "damaged.html").string(), report_error));
             const auto damaged = readJson(handoff / "damaged.dependencies.json");
@@ -2645,7 +2658,11 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
             CHECK(app.testProjectEpoch() == before_reload);
             CHECK(app.m_current_project_path == handed_off.string());
             CHECK_FALSE(app.loadProject(handed_off.string()));
-            CHECK(readText(handed_off) == manifest_bytes);
+            CHECK(readText(handed_off) == damaged_manifest);
+            if (damage == 2) {
+                writeText(document_path, document_bytes);
+                writeText(handed_off, manifest_bytes);
+            }
             writeText(asset, asset_bytes);
             REQUIRE(app.loadProject(handed_off.string()));
         }

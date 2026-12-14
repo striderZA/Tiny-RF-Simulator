@@ -2,6 +2,7 @@
 
 #include "component_library.h"
 #include "component_params.h"
+#include "dsa_project_assets.h"
 #include "extension_manifest.h"
 #include "flow_author.h"
 #include "flow_runner.h"
@@ -59,7 +60,7 @@ class Inventory {
 
     Json add(std::string_view role, const fs::path &path, const fs::path *read_root = nullptr,
              bool parse = false, std::string_view expected_hash = {},
-             const FlowSpec *loaded_flow = nullptr, bool *matches_expected_hash = nullptr) {
+             const FlowSpec *loaded_flow = nullptr, std::string *verified_bytes = nullptr) {
         std::error_code ec;
         const auto absolute = fs::absolute(path, ec);
         const auto canonical = ec ? path : fs::weakly_canonical(absolute, ec);
@@ -117,8 +118,8 @@ class Inventory {
         entry["status"] = "hashed";
         entry["sha256"] = simulator::sha256::hex(bytes);
         checkDigest(entry, expected_hash);
-        if (matches_expected_hash)
-            *matches_expected_hash = entry.at("sha256") == expected_hash;
+        if (verified_bytes && entry.at("sha256") == expected_hash)
+            *verified_bytes = std::move(bytes);
         if (role == "test flow") {
             const auto loaded = LoadFlowFile(path.string());
             if (!loaded.ok)
@@ -197,11 +198,20 @@ class Inventory {
                 warn("Invalid measured DSA asset part reference.");
                 continue;
             }
-            bool verified = false;
+            std::string encoded;
             add("DSA asset part", parts / ("dsa-" + id + ".json"), &parts, false,
-                digest.get_ref<const std::string &>(), nullptr, &verified);
-            if (verified)
-                m_verified_dsa_parts.insert(id);
+                digest.get_ref<const std::string &>(), nullptr, &encoded);
+            if (encoded.empty())
+                continue;
+            try {
+                if (simulator::sha256::hex(dsa_project::decode(encoded)) == id) {
+                    m_verified_dsa_parts.insert(id);
+                    continue;
+                }
+            } catch (const std::runtime_error &) {
+                // The encoded part can hash correctly but still fail decoding.
+            }
+            warn("Invalid measured DSA payload identity: " + id);
         }
     }
 
