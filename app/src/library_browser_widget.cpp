@@ -13,6 +13,7 @@ namespace {
 // source root. Built-in parts carry no marker; they are the default.
 const char *sourceBadge(DefinitionSource source) {
     switch (source) {
+    case DefinitionSource::Extension:
     case DefinitionSource::BuiltIn:
         return "";
     case DefinitionSource::Global:
@@ -23,22 +24,6 @@ const char *sourceBadge(DefinitionSource source) {
         return "[P]";
     }
     return "[?]";
-}
-
-// Full source word for the tooltip's Source line, where the single-letter
-// scope marker alone would be cryptic.
-const char *sourceName(DefinitionSource source) {
-    switch (source) {
-    case DefinitionSource::BuiltIn:
-        return "Built-in";
-    case DefinitionSource::Global:
-        return "Global";
-    case DefinitionSource::Team:
-        return "Team";
-    case DefinitionSource::Project:
-        return "Project";
-    }
-    return "Unknown";
 }
 
 } // namespace

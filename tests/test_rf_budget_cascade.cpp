@@ -590,6 +590,36 @@ TEST_CASE("switch overrides route each mode to its own output", "[rf_budget][cas
     CHECK(thrown.unreached[0].reason == "Switch 'SW' selects T2 in this mode.");
 }
 
+TEST_CASE("An ambiguous library switch names its conflicting definitions on the output",
+          "[rf_budget][cascade][library_precedence]") {
+    RfBudget budget;
+    auto &stage = budget.stages.emplace_back(idealStage("SW", "rf_switch_spdt", {}, {fromInput()}));
+    stage.source = RfBudgetStageSource::Library;
+    stage.part_number = "SW1";
+    budget.outputs = {{"RX", "SW", 0}};
+    budget.modes = {emptyRecord(1)};
+
+    ComponentLibrary library;
+    ComponentDefinition definition{};
+    definition.type = stage.type;
+    definition.part_number = stage.part_number;
+    definition.source = DefinitionSource::Project;
+    definition.parameters = {{"insertion_loss_dB", 0.5}};
+    for (const auto *path : {"switch-a.json", "switch-b.json"}) {
+        definition.source_path = path;
+        library.upsert(definition);
+    }
+
+    const auto evaluation = evaluateRfBudget(budget, requirementSet(), library);
+    const auto &result = evaluation.modes.at(0);
+    CHECK(result.cascades.empty());
+    REQUIRE(result.unreached.size() == 1);
+    const auto &reason = result.unreached[0].reason;
+    CHECK(reason.find("switch-a.json") != std::string::npos);
+    CHECK(reason.find("switch-b.json") != std::string::npos);
+    CHECK(reason.find("rename") != std::string::npos);
+}
+
 TEST_CASE("splitter feeds every output", "[rf_budget][cascade]") {
     RfBudget budget;
     budget.point_count = 3;

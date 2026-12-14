@@ -22,6 +22,7 @@
 #include "rf_budget_cascade.h"
 #include "rf_budget_plot_metrics.h"
 #include "rf_budget_widget.h"
+#include "rf_view_ui.h"
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -1483,6 +1484,45 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
         drawSteadyState(widget, budget, requirements, evaluation, 744.0f);
         REQUIRE(widget.lastItemRects().verdict_scroll_max_x == 0.0f);
     }
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget shows the entire unreached-output diagnostic in a narrow dock",
+                 "[rf_budget][widget]") {
+    RfBudget budget;
+    ReceiverRequirementsSet requirements;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 40e6;
+    config.band_stop_Hz = 60e6;
+    requirements.modes.push_back({"Receive", config, 1});
+
+    const std::string root = "project/rf-sim-libraries/" + std::string(180, 'a') + "/";
+    const std::string reason = "Library part AM1084 is ambiguous: '" + root +
+                               "AM1084-original.json' '" + root +
+                               "am1084-duplicate.json'. "
+                               "Rename the extra part and refresh the Component Library.";
+    RfBudgetModeResult mode;
+    mode.mode_id = 1;
+    mode.status = RfBudgetModeStatus::Budgeted;
+    mode.unreached = {{"IF2", reason}};
+    RfBudgetEvaluation evaluation;
+    evaluation.modes.push_back(std::move(mode));
+    const std::string text = "IF2: " + reason;
+    const auto glyphs = text.size() - std::count(text.begin(), text.end(), ' ');
+
+    RfBudgetWidget widget;
+    drawSteadyState(widget, budget, requirements, evaluation, 744.0f);
+    const auto *window = ImGui::FindWindowByName("RF Budget");
+    REQUIRE(window);
+    const ImU32 diagnostic_color = ImGui::ColorConvertFloat4ToU32(rf_view_ui::failColor());
+    const auto &vertices = window->DrawList->VtxBuffer;
+    // The default font emits a quad per visible non-space glyph. A clipped line omits
+    // glyphs, including the second filename and the instructions at the end.
+    const auto visible_vertices =
+        std::count_if(vertices.begin(), vertices.end(), [&](const ImDrawVert &vertex) {
+            return vertex.col == diagnostic_color && window->InnerClipRect.Contains(vertex.pos);
+        });
+    CHECK(visible_vertices == 4 * glyphs);
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
