@@ -6,12 +6,14 @@
 #include "schematic_export.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 
-// A self-contained design-review report over the evaluated project: the
-// receiver requirements compliance matrix, each mode's RF budget cascade,
-// per-stage failures, figures of merit, inline SVG plots, and the last test
-// flow result. UI-free so the writer is testable without a window.
+struct ReceiverMeasurementSnapshot;
+
+// Self-contained design review: separate requirements predictions and live
+// measurements, RF budget cascades, inline SVG plots, and the last test flow result.
+// UI-free so the writer is testable without a window.
 namespace design_report {
 
 // Everything the report renders, captured at export time. `generated_at` is
@@ -34,6 +36,11 @@ struct Inputs {
     // project data or the widget (never from the engine, which is
     // position-free). A null snapshot omits the schematic section.
     std::shared_ptr<const schematic_export::GraphSnapshot> schematic;
+    // Live result for requirements->selected, captured alongside its analyzer settings.
+    const ReceiverMeasurementSnapshot *measured = nullptr;
+    std::string measurement_correspondence;
+    std::optional<double> measurement_y_factor_enr_dB;
+    std::optional<double> measurement_stimulus_dBm;
 };
 
 // The complete HTML document. Every text value is escaped; a NaN or +/-inf

@@ -2546,6 +2546,23 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
     inputs.font_family = m_ui_font.appliedFamily();
     inputs.requirements = &m_receiver_requirements;
     inputs.evaluation = &m_rf_budget_evaluation;
+    std::optional<ReceiverMeasurementSnapshot> measured;
+    if (!m_receiver_requirements.modes.empty()) {
+        const auto &mode = m_receiver_requirements.modes[m_receiver_requirements.selected];
+        if (mode.config) {
+            if (m_na_engine.measurementMode() == NetworkAnalyzerEngine::MeasurementMode::SamePlane)
+                m_na_engine.update();
+            measured = measureReceiverRequirements();
+            inputs.measured = &*measured;
+            if (measured->context.sweep_points != 0)
+                inputs.measurement_stimulus_dBm = m_na_engine.stimulusPower();
+            inputs.measurement_correspondence = m_receiver_requirements_widget->correspondenceText(
+                &measured->context, findRfBudgetModeResult(m_rf_budget_evaluation, mode.id),
+                mode.id);
+            if (m_na_engine.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor)
+                inputs.measurement_y_factor_enr_dB = m_na_engine.sourceEnrDb();
+        }
+    }
     const std::optional<FlowResult> &flow = m_test_flow_widget->result();
     inputs.flow = flow ? &*flow : nullptr;
 
