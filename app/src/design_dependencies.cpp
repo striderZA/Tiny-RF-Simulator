@@ -2,6 +2,7 @@
 
 #include "component_library.h"
 #include "component_params.h"
+#include "dsa_project_assets.h"
 #include "extension_manifest.h"
 #include "flow_author.h"
 #include "flow_runner.h"
@@ -59,7 +60,7 @@ class Inventory {
 
     Json add(std::string_view role, const fs::path &path, const fs::path *read_root = nullptr,
              bool parse = false, std::string_view expected_hash = {},
-             const FlowSpec *loaded_flow = nullptr) {
+             const FlowSpec *loaded_flow = nullptr, std::string *verified_bytes = nullptr) {
         std::error_code ec;
         const auto absolute = fs::absolute(path, ec);
         const auto canonical = ec ? path : fs::weakly_canonical(absolute, ec);
@@ -95,7 +96,8 @@ class Inventory {
             return {};
         }
         const auto size = fs::is_regular_file(status) ? fs::file_size(path, ec) : 0;
-        if (ec || !fs::is_regular_file(status) || size > 256ULL * 1024 * 1024) {
+        const auto limit = role == "DSA asset part" ? 512ULL : 256ULL;
+        if (ec || !fs::is_regular_file(status) || size > limit * 1024 * 1024) {
             entry["status"] = "unreadable";
             warn("Cannot hash " + std::string(role) + ": " + location);
             return {};
@@ -116,6 +118,8 @@ class Inventory {
         entry["status"] = "hashed";
         entry["sha256"] = simulator::sha256::hex(bytes);
         checkDigest(entry, expected_hash);
+        if (verified_bytes && entry.at("sha256") == expected_hash)
+            *verified_bytes = std::move(bytes);
         if (role == "test flow") {
             const auto loaded = LoadFlowFile(path.string());
             if (!loaded.ok)
@@ -158,12 +162,70 @@ class Inventory {
             add("component data", path, nullptr, false, digest.get_ref<const std::string &>());
     }
 
-    void graph(const Json &graph) {
+    void dsa(const Json &params, std::string_view scope, std::string_view graph,
+             std::size_t component_index) {
+        const auto states = params.find("measured_states");
+        const auto code = params.find("code");
+        if (states == params.end() || !states->is_array() || code == params.end() ||
+            !code->is_number_integer())
+            return;
+        Json entry = {{"scope", scope},
+                      {"graph", graph},
+                      {"component_index", component_index},
+                      {"selected_code", *code},
+                      {"selected_asset", nullptr},
+                      {"status", "unmapped"},
+                      {"states", *states}};
+        for (const auto &row : *states) {
+            const auto state_code = row.find("code");
+            const auto asset = stringField(row, "asset");
+            if (state_code != row.end() && *state_code == *code && !asset.empty()) {
+                entry["selected_asset"] = asset;
+                entry["status"] = "resolved";
+                break;
+            }
+        }
+        m_dsa.push_back(std::move(entry));
+    }
+
+    void dsaParts(const Json &doc, const fs::path &parts) {
+        const auto index = doc.find("dsa_asset_parts");
+        if (index == doc.end() || !index->is_object())
+            return;
+        for (const auto &[id, digest] : index->items()) {
+            if (id.size() != 64 || id.find_first_not_of("0123456789abcdef") != id.npos ||
+                !digest.is_string()) {
+                warn("Invalid measured DSA asset part reference.");
+                continue;
+            }
+            std::string encoded;
+            add("DSA asset part", parts / ("dsa-" + id + ".json"), &parts, false,
+                digest.get_ref<const std::string &>(), nullptr, &encoded);
+            if (encoded.empty())
+                continue;
+            try {
+                if (simulator::sha256::hex(dsa_project::decode(encoded)) == id) {
+                    m_verified_dsa_parts.insert(id);
+                    continue;
+                }
+            } catch (const std::runtime_error &) {
+                // The encoded part can hash correctly but still fail decoding.
+            }
+            warn("Invalid measured DSA payload identity: " + id);
+        }
+    }
+
+    void graph(const Json &graph, std::string_view id = {}) {
         if (const auto components = graph.find("components");
             components != graph.end() && components->is_array()) {
+            std::size_t index = 0;
             for (const auto &component : *components) {
-                if (const auto params = component.find("params"); params != component.end())
+                if (const auto params = component.find("params"); params != component.end()) {
                     parameters(*params, &m_root);
+                    if (stringField(component, "type") == "DigitalStepAttenuator")
+                        dsa(*params, "saved", id, index);
+                }
+                ++index;
             }
         }
     }
@@ -175,7 +237,7 @@ class Inventory {
             if (const auto graphs = doc.find("graphs"); graphs != doc.end() && graphs->is_array())
                 for (const auto &entry : *graphs)
                     if (const auto state = entry.find("state"); state != entry.end())
-                        graph(*state);
+                        graph(*state, stringField(entry, "id"));
         }
         if (include_budget) {
             if (const auto section = doc.find("rf_budget"); section != doc.end())
@@ -255,6 +317,12 @@ class Inventory {
     }
 
     Json finish(std::string_view version, std::string_view revision, std::string_view environment) {
+        for (auto &state : m_dsa) {
+            if (state.at("scope") == "saved" && state.at("status") == "resolved" &&
+                !m_verified_dsa_parts.contains(
+                    state.at("selected_asset").get_ref<const std::string &>()))
+                state["status"] = "unavailable";
+        }
         auto files = Json::array();
         for (auto &[key, entry] : m_files)
             files.push_back(std::move(entry));
@@ -263,6 +331,7 @@ class Inventory {
                 {"app",
                  {{"version", version}, {"git_revision", revision}, {"environment", environment}}},
                 {"files", std::move(files)},
+                {"measured_dsa", std::move(m_dsa)},
                 {"warnings", m_warnings}};
     }
 
@@ -271,6 +340,8 @@ class Inventory {
     const std::vector<const ExtensionManifest *> &m_data_packs;
     std::map<std::pair<std::string, std::string>, Json> m_files;
     std::set<const ComponentDefinition *> m_seen_definitions;
+    Json m_dsa = Json::array();
+    std::set<std::string> m_verified_dsa_parts;
     std::set<std::string> m_warnings;
 };
 } // namespace
@@ -308,17 +379,18 @@ nlohmann::json collectDependencies(
                     continue;
                 }
                 const auto content = inventory.part(*part);
-                if (std::string_view(key) == "document")
+                if (std::string_view(key) == "document") {
                     inventory.document(content, library, !saved.contains("graphs"),
                                        !saved.contains("rf_budget"));
-                else if (std::string_view(key) == "rf_budget") {
+                    inventory.dsaParts(content, parts);
+                } else if (std::string_view(key) == "rf_budget") {
                     if (const auto payload = content.find("payload"); payload != content.end())
                         inventory.budget(rfBudgetFromJson(*payload), library);
                 }
             }
             if (const auto graphs = saved.find("graphs"); graphs != saved.end())
                 for (const auto &graph : *graphs)
-                    inventory.graph(inventory.part(graph));
+                    inventory.graph(inventory.part(graph), stringField(graph, "id"));
         } else {
             inventory.document(saved, library, true, true);
         }
@@ -347,9 +419,11 @@ nlohmann::json collectDependencies(
         inventory.warn("Unsaved project edits are not represented by the saved project hash.");
     if (flow_draft)
         inventory.warn("Unsaved flow edits are not represented by a flow file hash.");
+    std::size_t index = 0;
     for (const auto &component : live_components) {
         inventory.parameters(component.at("params"));
         inventory.loadedFiles(component.at("loaded_files"));
+        inventory.dsa(component.at("params"), "live", {}, index++);
     }
     inventory.budget(live_budget, library);
     return inventory.finish(version, revision, environment);

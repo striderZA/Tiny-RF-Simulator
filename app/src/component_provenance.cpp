@@ -1,6 +1,7 @@
 #include "component_provenance.h"
 
 #include "amplifier_engine.h"
+#include "digital_step_attenuator_engine.h"
 #include "s21_profile_engine.h"
 #include "s_parameter_data.h"
 #include <filesystem>
@@ -66,6 +67,23 @@ void appendInterceptSources(ComponentProvenance &result, const AmplifierEngine &
 
 ComponentProvenance componentProvenance(const IComponentEngine &engine) {
     ComponentProvenance result{"Idealized model", {}};
+    if (const auto *dsa = dynamic_cast<const DigitalStepAttenuatorEngine *>(&engine);
+        dsa && dsa->sparamMode()) {
+        result.model = "Measured DSA state model";
+        const auto code = std::to_string(dsa->code());
+        if (const auto *data = dsa->sparamDataPtr()) {
+            result.sources.push_back({originLabel(data->origin()),
+                                      filename(dsa->selectedSourcePath()),
+                                      "Hardware code " + code +
+                                          "; project asset SHA-256: " + data->fileSha256() +
+                                          ". Filename is import provenance only.",
+                                      {}});
+        } else {
+            result.sources.push_back(
+                {"Unavailable", {}, "Unmapped measured DSA code " + code + ".", {}});
+        }
+        return result;
+    }
     const auto &path = engine.sparamFilepath();
     const auto *data = engine.sparamDataPtr();
     if (!path.empty() || engine.sparamMode()) {

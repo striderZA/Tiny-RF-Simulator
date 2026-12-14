@@ -1624,8 +1624,9 @@ std::string renderHtml(const Inputs &inputs) {
         out << "<section id=\"dependencies\"><h2>Design dependency handoff</h2>"
                "<p>The HTML contains results, not the design files. Share the companion "
                "<code>.dependencies.json</code> and the listed files with the same app build. "
-               "Hashes describe disk bytes at export, not necessarily the inputs cached by "
-               "the simulator. Reopen and rerun the copied project to check reproducibility.</p>";
+               "File hashes describe disk bytes at export. Measured DSA asset IDs describe "
+               "the imported Touchstone payload, not its original file on disk. "
+               "Reopen and rerun the copied project to check reproducibility.</p>";
         const auto &warnings = inputs.dependencies->at("warnings");
         if (!warnings.empty()) {
             out << "<ul>";
