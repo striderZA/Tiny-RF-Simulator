@@ -572,4 +572,19 @@ TEST_CASE("Spectrum analyzer displays a PFB channel output at its channel centre
     REQUIRE(moved.frequencies.front() ==
             Approx(raw.frequencies.front() + moved_centre).margin(1e-9));
     REQUIRE(moved.tones[0].freq_Hz == Approx(raw.tones[0].freq_Hz + moved_centre).margin(1e-6));
+
+    pfb.node().inputs[0] = nullptr;
+    pfb.update(0.0);
+    widget.setPFBs({});
+    REQUIRE(&widget.displaySpectrumForTest(raw) == &raw);
+
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+    widget.setPFBs({&pfb});
+    const auto &reconnected = widget.displaySpectrumForTest(raw);
+    REQUIRE(&reconnected != &raw);
+    REQUIRE_FALSE(reconnected.frequencies.empty());
+    CHECK(reconnected.frequencies.front() ==
+          Approx(raw.frequencies.front() + moved_centre).margin(1e-9));
+    CHECK(&widget.displaySpectrumForTest(raw_full) == &raw_full);
 }

@@ -919,8 +919,7 @@ void RfSimulatorApp::newProject() {
     m_power_meter_widget->clearSource();
     m_serializer->reset();
     syncComponentViews();
-    m_spectrum_widget->setProbeLabels({});
-    m_spectrum_widget->setProbeColorSlots({});
+    m_spectrum_widget->setProbes({});
     m_na_widget->clearFailure();
     m_current_project_path.clear();
     refreshExtensions();
@@ -976,8 +975,7 @@ void RfSimulatorApp::afterGraphActivation() {
     // Component-bound views follow the replacement, in newProject()'s order.
     syncComponentViews();
     m_power_meter_widget->clearSource();
-    m_spectrum_widget->setProbeLabels({});
-    m_spectrum_widget->setProbeColorSlots({});
+    m_spectrum_widget->setProbes({});
     m_na_widget->clearFailure();
     m_test_flow_widget->resetAfterCircuitReload();
 
@@ -3129,12 +3127,15 @@ void RfSimulatorApp::update_dsp() {
     // (node, output-index) pair so OUT2 of a splitter/PFB probes the right
     // Spectrum instead of always outputs[0].
     const auto probed_sources = graph.probedSignalNodes();
-    std::vector<std::string> probe_labels;
-    std::vector<std::pair<SignalNode *, int>> probe_targets;
-    std::vector<std::string> antenna_readouts;
-    probe_targets.reserve(probed_sources.size());
-    for (const auto &ps : probed_sources) {
-        std::string label;
+    const auto &probe_pins = graph.probePins();
+    std::vector<SpectrumAnalyzerWidget::Probe> probes;
+    probes.reserve(probed_sources.size());
+    for (size_t i = 0; i < probed_sources.size(); ++i) {
+        const auto &ps = probed_sources[i];
+        const int pin_id = probe_pins[i];
+        auto &probe = probes.emplace_back(pin_id, ps.node, ps.output_index, std::string{},
+                                          graph.probeColorSlotForPin(pin_id), std::string{});
+        auto &label = probe.label;
         if (ps.node) {
             const AntennaEngine *antenna = nullptr;
             for (const auto &node : graph.nodes()) {
@@ -3181,29 +3182,12 @@ void RfSimulatorApp::update_dsp() {
                             readout << ", S_boresight(" << antenna->referenceDistance_m() << " m) "
                                     << s_wm2 << " W/m²";
                     }
-                    antenna_readouts.push_back(readout.str());
-                } else {
-                    antenna_readouts.emplace_back();
+                    probe.antenna_readout = readout.str();
                 }
-            } else {
-                antenna_readouts.emplace_back();
             }
-            probe_targets.emplace_back(ps.node, ps.output_index);
         }
-        probe_labels.push_back(label);
     }
-    m_spectrum_widget->setProbeLabels(probe_labels);
-    m_spectrum_widget->setAntennaReadouts(antenna_readouts);
-    m_spectrum_widget->setProbeTargets(probe_targets);
-    // The node canvas colours a probe ring by the engine's stable colour slot; hand the same
-    // slots to the analyzer so its legend trace matches the pin even when probe order differs
-    // from node registration order.
-    std::vector<int> probe_color_slots;
-    const auto &probe_pins = graph.probePins();
-    probe_color_slots.reserve(probe_pins.size());
-    for (int pin_id : probe_pins)
-        probe_color_slots.push_back(graph.probeColorSlotForPin(pin_id));
-    m_spectrum_widget->setProbeColorSlots(probe_color_slots);
+    m_spectrum_widget->setProbes(std::move(probes));
 
     for (auto *node : view_manager.nodes()) {
         if (node) {
@@ -3215,10 +3199,9 @@ void RfSimulatorApp::update_dsp() {
     }
 
     // Sync PFB pointers to spectrum analyzer and inspector panel
-    auto pfb_ptrs = m_circuit_runtime.components().byType<PFBChannelizerEngine>();
-    std::vector<PFBChannelizerEngine *> pfb_vec(pfb_ptrs.begin(), pfb_ptrs.end());
-    m_spectrum_widget->setPFBs(pfb_vec);
-    m_inspector_panel->setPFBs(pfb_vec);
+    const auto pfb_ptrs = m_circuit_runtime.components().byType<PFBChannelizerEngine>();
+    m_spectrum_widget->setPFBs(pfb_ptrs);
+    m_inspector_panel->setPFBs(pfb_ptrs);
     m_inspector_panel->setPFBWindowVisibility(&m_pfb_views.gridVisibility());
 }
 

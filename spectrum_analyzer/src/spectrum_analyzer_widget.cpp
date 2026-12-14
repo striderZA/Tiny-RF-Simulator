@@ -93,10 +93,9 @@ SpectrumAnalyzerWidget::SpectrumAnalyzerWidget(SpectrumAnalyzerEngine &engine,
     : m_engine(engine), m_view_manager(vm) {}
 
 void SpectrumAnalyzerWidget::setPFBs(const std::vector<PFBChannelizerEngine *> &pfbs) {
-    m_pfb_ptrs = pfbs;
     m_pfb_map.clear();
     m_pfb_output0_map.clear();
-    for (auto *pfb : m_pfb_ptrs) {
+    for (auto *pfb : pfbs) {
         if (pfb) {
             m_pfb_map[&pfb->node()] = pfb;
             m_pfb_output0_map[&pfb->node().outputs[0]] = pfb;
@@ -104,13 +103,12 @@ void SpectrumAnalyzerWidget::setPFBs(const std::vector<PFBChannelizerEngine *> &
     }
 }
 
-void SpectrumAnalyzerWidget::setProbeTargets(
-    const std::vector<std::pair<SignalNode *, int>> &targets) {
-    m_probe_targets = targets;
+void SpectrumAnalyzerWidget::setProbes(std::vector<Probe> probes) {
+    m_probes = std::move(probes);
     m_probe_output_index.clear();
-    for (const auto &[node, output_index] : targets)
-        if (node)
-            m_probe_output_index[node] = output_index;
+    for (const auto &probe : m_probes)
+        if (probe.node)
+            m_probe_output_index[probe.node] = probe.output_index;
 }
 
 const Spectrum &SpectrumAnalyzerWidget::outputSpectrumFor(SignalNode *node) const {
@@ -123,25 +121,19 @@ const Spectrum &SpectrumAnalyzerWidget::outputSpectrumFor(SignalNode *node) cons
     return node->outputs.empty() ? kEmpty : node->outputs[0];
 }
 
-std::vector<MeasurementProbeId> SpectrumAnalyzerWidget::measurementProbeIds() const {
-    std::vector<MeasurementProbeId> ids;
-    ids.reserve(m_probe_targets.size());
-    for (const auto &[node, output_index] : m_probe_targets) {
-        ids.push_back(MeasurementProbeId{node, output_index});
-    }
-    return ids;
+const Spectrum *SpectrumAnalyzerWidget::spectrumForProbe(const Probe &probe) {
+    if (!probe.node || probe.node->outputs.empty())
+        return nullptr;
+    const auto &outputs = probe.node->outputs;
+    const auto index = static_cast<size_t>(probe.output_index);
+    return &outputs[index < outputs.size() ? index : 0];
 }
 
 const Spectrum *SpectrumAnalyzerWidget::spectrumForProbeSlot(size_t slot) const {
-    if (slot >= m_probe_targets.size())
-        return nullptr;
-    SignalNode *node = m_probe_targets[slot].first;
-    if (!node || node->outputs.empty())
-        return nullptr;
-    const int output_index = m_probe_targets[slot].second;
-    if (output_index >= 0 && static_cast<size_t>(output_index) < node->outputs.size())
-        return &node->outputs[static_cast<size_t>(output_index)];
-    return &node->outputs[0];
+    for (const auto &probe : m_probes)
+        if (probe.node && slot-- == 0)
+            return spectrumForProbe(probe);
+    return nullptr;
 }
 
 int SpectrumAnalyzerWidget::displayedOutputIndex(SignalNode *node) const {
@@ -156,13 +148,17 @@ int SpectrumAnalyzerWidget::probeSlotForNode(SignalNode *node) const {
     // it, so a node probed at two outputs takes the label of the output being drawn.
     const int output_index = displayedOutputIndex(node);
     int first_for_node = -1;
-    for (size_t slot = 0; slot < m_probe_targets.size(); ++slot) {
-        if (m_probe_targets[slot].first != node)
+    int resolved_slot = 0;
+    for (const auto &probe : m_probes) {
+        if (!probe.node)
             continue;
-        if (first_for_node < 0)
-            first_for_node = static_cast<int>(slot);
-        if (m_probe_targets[slot].second == output_index)
-            return static_cast<int>(slot);
+        if (probe.node == node) {
+            if (first_for_node < 0)
+                first_for_node = resolved_slot;
+            if (probe.output_index == output_index)
+                return resolved_slot;
+        }
+        ++resolved_slot;
     }
     return first_for_node;
 }
@@ -197,8 +193,9 @@ void SpectrumAnalyzerWidget::rebuildLegendEntries(const std::vector<SignalNode *
     // without disturbing the assignments of the probes that remain.
     for (auto it = m_trace_color_slots.begin(); it != m_trace_color_slots.end();) {
         const auto [node, output_index] = it->first;
-        const bool live = std::find(m_probe_targets.begin(), m_probe_targets.end(),
-                                    std::make_pair(node, output_index)) != m_probe_targets.end();
+        const bool live = std::any_of(m_probes.begin(), m_probes.end(), [&](const Probe &probe) {
+            return probe.node == node && probe.output_index == output_index;
+        });
         it = live ? std::next(it) : m_trace_color_slots.erase(it);
     }
 
@@ -210,12 +207,12 @@ void SpectrumAnalyzerWidget::rebuildLegendEntries(const std::vector<SignalNode *
         TraceLegendEntry entry;
         entry.node = node;
         const int slot = probeSlotForNode(node);
-        entry.label = slot >= 0 && static_cast<size_t>(slot) < m_probe_labels.size()
-                          ? m_probe_labels[static_cast<size_t>(slot)]
-                          : "Probe " + std::to_string(m_legend_entries.size());
-        entry.color_slot = slot >= 0 && static_cast<size_t>(slot) < m_probe_color_slots.size()
-                               ? m_probe_color_slots[static_cast<size_t>(slot)]
-                               : colorSlotForProbe(node, displayedOutputIndex(node));
+        // Preserve the legacy display ordinal: legend metadata uses the resolved ordinal
+        // in the full pin list, even when an unresolved slot precedes this trace.
+        entry.label =
+            slot >= 0 ? m_probes[slot].label : "Probe " + std::to_string(m_legend_entries.size());
+        entry.color_slot = slot >= 0 ? m_probes[slot].color_slot
+                                     : colorSlotForProbe(node, displayedOutputIndex(node));
         entry.visible = traceVisible(node);
         m_legend_entries.push_back(std::move(entry));
     }
@@ -239,8 +236,8 @@ const Spectrum *SpectrumAnalyzerWidget::displaySpectrumForProbeSlot(size_t slot)
 
 void SpectrumAnalyzerWidget::prunePfbDisplaySpectra() {
     std::unordered_set<const Spectrum *> live;
-    for (size_t slot = 0; slot < m_probe_targets.size(); ++slot)
-        if (const Spectrum *raw = spectrumForProbeSlot(slot))
+    for (const auto &probe : m_probes)
+        if (const Spectrum *raw = spectrumForProbe(probe))
             live.insert(raw);
     for (auto it = m_pfb_display_specs.begin(); it != m_pfb_display_specs.end();) {
         if (live.count(it->first) == 0)
@@ -956,8 +953,8 @@ void SpectrumAnalyzerWidget::drawOccupiedBandwidthTable() {
 }
 
 std::string SpectrumAnalyzerWidget::probeLabelAt(int index) const {
-    if (index >= 0 && static_cast<size_t>(index) < m_probe_labels.size())
-        return m_probe_labels[static_cast<size_t>(index)];
+    if (index >= 0 && static_cast<size_t>(index) < m_probes.size())
+        return m_probes[static_cast<size_t>(index)].label;
     return "probe";
 }
 
@@ -1075,10 +1072,10 @@ void SpectrumAnalyzerWidget::drawMeasureOnField(const std::vector<MeasurementPro
     // probe's own trace. The chosen probe stays selected while hidden/absent so the
     // fallback below can explain why the readout is back on the visible traces.
     std::vector<std::string> measure_items;
-    measure_items.reserve(m_probe_labels.size() + 1);
+    measure_items.reserve(m_probes.size() + 1);
     measure_items.emplace_back("All visible");
-    for (size_t i = 0; i < m_probe_labels.size(); ++i)
-        measure_items.push_back("[" + std::to_string(i) + "] " + m_probe_labels[i]);
+    for (size_t i = 0; i < m_probes.size(); ++i)
+        measure_items.push_back("[" + std::to_string(i) + "] " + m_probes[i].label);
 
     int measure_index = 0;
     if (!m_measurement.allVisible() && m_measurement_resolution.requested_index >= 0) {
@@ -1165,40 +1162,48 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
                  : std::next(it);
     }
 
-    const std::vector<MeasurementProbeId> probe_ids = measurementProbeIds();
     rebuildLegendEntries(active_nodes);
-    // Visibility belongs to the trace's stable probe identity, while probes are listed in
-    // probe-pin order and active nodes in registration order; map by identity, not by slot.
-    std::vector<bool> probe_visible(probe_ids.size(), false);
-    for (size_t i = 0; i < probe_ids.size(); ++i) {
-        SignalNode *node = m_probe_targets[i].first;
+    // The measurement model receives only resolved probes, in pin order. The picker still
+    // displays every pin slot, preserving its legacy indexing when a slot is unresolved.
+    std::vector<MeasurementProbeId> probe_ids;
+    std::vector<bool> probe_visible;
+    probe_ids.reserve(m_probes.size());
+    probe_visible.reserve(m_probes.size());
+    for (const auto &probe : m_probes) {
+        if (!probe.node)
+            continue;
+        probe_ids.push_back({probe.node, probe.output_index});
         const bool active =
-            std::find(active_nodes.begin(), active_nodes.end(), node) != active_nodes.end();
-        probe_visible[i] = active && traceVisible(node);
+            std::find(active_nodes.begin(), active_nodes.end(), probe.node) != active_nodes.end();
+        probe_visible.push_back(active && traceVisible(probe.node));
     }
     m_measurement_resolution = m_measurement.resolve(probe_ids, probe_visible);
 
-    if (m_probe_labels.empty()) {
+    if (m_probes.empty()) {
         ImGui::Text("No node probed");
     } else {
         std::string probes = "Probes:";
-        for (size_t i = 0; i < m_probe_labels.size(); ++i)
-            probes += "  [" + std::to_string(i) + "] " + m_probe_labels[i];
+        for (size_t i = 0; i < m_probes.size(); ++i)
+            probes += "  [" + std::to_string(i) + "] " + m_probes[i].label;
         ImGui::TextUnformatted(probes.c_str());
         // An antenna output's tones are EIRPs (isotropic-equiv.), not conducted watts.
         // Its readout line names P_in, EIRP, and the boresight density at R; the string is
         // built by the app from the engine, so the density stays out of the Spectrum bins.
         m_antenna_readout_lines.clear();
-        for (size_t i = 0; i < m_antenna_readouts.size() && i < m_probe_labels.size(); ++i) {
-            if (m_antenna_readouts[i].empty())
+        size_t resolved_slot = 0;
+        for (const auto &probe : m_probes) {
+            if (!probe.node)
                 continue;
-            ImGui::TextDisabled("  [%zu] %s", i, m_antenna_readouts[i].c_str());
-            m_antenna_readout_lines.push_back("  [" + std::to_string(i) + "] " +
-                                              m_antenna_readouts[i]);
+            const size_t slot = resolved_slot++;
+            if (probe.antenna_readout.empty())
+                continue;
+            ImGui::TextDisabled("  [%zu] %s", slot, probe.antenna_readout.c_str());
+            m_antenna_readout_lines.push_back("  [" + std::to_string(slot) + "] " +
+                                              probe.antenna_readout);
         }
     }
 
-    const bool has_probes = !m_probe_labels.empty();
+    const bool has_probes = !m_probes.empty();
     const float block_avail = ImGui::GetContentRegionAvail().x;
     const float min_width = twoColumnMinWidth();
     const bool two_columns = block_avail >= min_width;

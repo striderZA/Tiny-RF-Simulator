@@ -63,12 +63,10 @@ TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
     SpectrumAnalyzerEngine engine;
     SpectrumAnalyzerWidget widget(engine, view);
 
-    widget.setProbeTargets({{&antenna_node, 0}, {&plain_node, 0}});
-    widget.setProbeLabels({"Antenna 1 OUT - radiated (isotropic-equiv.)", "Amp 2 OUT"});
-    widget.setAntennaReadouts({"radiated (isotropic-equiv.): P_in -10.00 dBm, EIRP 0.00 dBm, "
-                               "S_boresight(100 m) 7.96e-09 W/m²",
-                               ""});
-    widget.setProbeColorSlots({0, 1});
+    widget.setProbes({{10, &antenna_node, 0, "Antenna 1 OUT - radiated (isotropic-equiv.)", 0,
+                       "radiated (isotropic-equiv.): P_in -10.00 dBm, EIRP 0.00 dBm, "
+                       "S_boresight(100 m) 7.96e-09 W/m²"},
+                      {11, &plain_node, 0, "Amp 2 OUT", 1, {}}});
     drawAnalyzerFrame(widget);
 
     // Test seam: the drawn readout lines after the probe list. The widget renders only the
@@ -84,6 +82,35 @@ TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
     REQUIRE(entries.size() == 2);
     CHECK(entries[0].label == "Antenna 1 OUT - radiated (isotropic-equiv.)");
     CHECK(entries[1].label == "Amp 2 OUT");
+}
+
+TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
+                 "An unresolved pin does not change the last resolved output plotted",
+                 "[spectrum_analyzer][legend]") {
+    ViewManager view;
+    SignalNode node;
+    giveGrid(node);
+    giveGrid(node);
+    view.registerNode(&node);
+    SpectrumAnalyzerEngine engine;
+    SpectrumAnalyzerWidget widget(engine, view);
+
+    widget.setProbes({{10, nullptr, 0, {}, 0, {}},
+                      {11, &node, 0, "Splitter OUT", 1, {}},
+                      {12, &node, 1, "Splitter OUT2", 2, {}}});
+    drawAnalyzerFrame(widget);
+    REQUIRE(widget.legendEntries().size() == 1);
+    // OUT2 is the last resolved probe. Its legacy resolved ordinal is 1, so the
+    // legend reads full-list slot 1 until the unresolved slot is removed.
+    CHECK(widget.legendEntries()[0].label == "Splitter OUT");
+    CHECK(widget.legendEntries()[0].color_slot == 1);
+
+    widget.setProbes(
+        {{11, &node, 0, "Splitter OUT", 1, {}}, {12, &node, 1, "Splitter OUT2", 2, {}}});
+    drawAnalyzerFrame(widget);
+    REQUIRE(widget.legendEntries().size() == 1);
+    CHECK(widget.legendEntries()[0].label == "Splitter OUT2");
+    CHECK(widget.legendEntries()[0].color_slot == 2);
 }
 
 } // namespace
@@ -109,9 +136,8 @@ TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
     // Probe order C, A, B differs from registration order A, B, C, so any label lookup that
     // indexes active nodes by probe slot names the wrong trace. The colour slots are the node
     // graph's: C was probed first (0), A second (1), B third (2).
-    widget.setProbeTargets({{&c, 0}, {&a, 0}, {&b, 0}});
-    widget.setProbeLabels({"C OUT", "A OUT", "B OUT"});
-    widget.setProbeColorSlots({0, 1, 2});
+    widget.setProbes(
+        {{12, &c, 0, "C OUT", 0, {}}, {10, &a, 0, "A OUT", 1, {}}, {11, &b, 0, "B OUT", 2, {}}});
     drawAnalyzerFrame(widget);
 
     const auto labelOf = [](const std::vector<SpectrumAnalyzerWidget::TraceLegendEntry> &entries,
@@ -143,9 +169,7 @@ TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
     // Deselect the middle probe (A). B and C keep their own labels and colours; neither
     // label shifts onto the other trace.
     a.view_enabled = false;
-    widget.setProbeTargets({{&c, 0}, {&b, 0}});
-    widget.setProbeLabels({"C OUT", "B OUT"});
-    widget.setProbeColorSlots({0, 2});
+    widget.setProbes({{12, &c, 0, "C OUT", 0, {}}, {11, &b, 0, "B OUT", 2, {}}});
     drawAnalyzerFrame(widget);
 
     const auto &after = widget.legendEntries();
