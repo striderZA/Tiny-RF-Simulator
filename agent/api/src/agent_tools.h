@@ -4,9 +4,9 @@
 #include "component_params.h"
 
 // Callers own checkpoint policy and the host owns snapshots.
-class AgentCheckpoint {
+class AgentCheckpointFinalizer {
   public:
-    explicit AgentCheckpoint(IAgentHost &host) : m_host(host) {}
+    explicit AgentCheckpointFinalizer(IAgentHost &host) : m_host(host) {}
     void commit(const std::string &summary) { m_host.commitCheckpoint(summary); }
     void discard() { m_host.discardCheckpoint(); }
     void interrupt(const std::string &summary) {

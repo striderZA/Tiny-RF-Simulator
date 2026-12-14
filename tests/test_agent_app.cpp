@@ -543,6 +543,8 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
     const auto baseline_points = analyzer.points();
     const auto baseline_a = analyzer.pointAPin();
     const auto baseline_b = analyzer.pointBPin();
+    app.testEditorCommands().markClean();
+    REQUIRE_FALSE(app.isDirty());
     const auto revision = app.projectRevision();
     const auto epoch = app.testProjectEpoch();
     const auto &checkpoints = app.testAgentHost().checkpoints();
@@ -558,6 +560,7 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
         CHECK(result.structured.at("error").at("code") == "NO_MEASUREMENT");
         CHECK(result.structured.at("error").at("details").at("reason") == "NO_PATH");
         CHECK(analyzer.points() == points);
+        CHECK(app.isDirty());
         CHECK(app.projectRevision() == revision + 1);
         REQUIRE(checkpoints.size() == checkpoint_count + 1);
         CHECK(checkpoints.back().summary == "network analyzer settings");

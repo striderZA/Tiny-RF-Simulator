@@ -416,7 +416,7 @@ AgentToolResult executeNetworkAnalyzerSweepTool(const AgentApi &api, const Agent
                          next_stop != engine.stopFrequency() || next_points != engine.points() ||
                          next_stimulus != engine.stimulusPower() ||
                          point_a.pin != engine.pointAPin() || point_b.pin != engine.pointBPin();
-    AgentCheckpoint checkpoint(context.host);
+    AgentCheckpointFinalizer checkpoint(context.host);
     if (changed)
         context.host.beginCheckpoint(call);
     try {

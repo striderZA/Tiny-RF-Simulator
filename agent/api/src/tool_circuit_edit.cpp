@@ -199,7 +199,7 @@ struct EditSummary {
 // stay revertable, and no open snapshot outlives the call.
 class OpenCheckpointGuard {
   public:
-    OpenCheckpointGuard(AgentCheckpoint &checkpoint, const EditSummary &summary) noexcept
+    OpenCheckpointGuard(AgentCheckpointFinalizer &checkpoint, const EditSummary &summary) noexcept
         : m_checkpoint(checkpoint), m_summary(summary) {}
     OpenCheckpointGuard(const OpenCheckpointGuard &) = delete;
     OpenCheckpointGuard &operator=(const OpenCheckpointGuard &) = delete;
@@ -218,7 +218,7 @@ class OpenCheckpointGuard {
     void close() noexcept { m_open = false; }
 
   private:
-    AgentCheckpoint &m_checkpoint;
+    AgentCheckpointFinalizer &m_checkpoint;
     const EditSummary &m_summary;
     bool m_open = true;
 };
@@ -482,7 +482,7 @@ AgentToolResult executeCircuitEditTool(const AgentApi &api, const AgentCall &cal
     std::vector<std::optional<std::array<float, 2>>> positions;
     EditSummary summary;
     context.host.beginCheckpoint(call);
-    AgentCheckpoint checkpoint(context.host);
+    AgentCheckpointFinalizer checkpoint(context.host);
     OpenCheckpointGuard open_checkpoint(checkpoint, summary);
 
     const auto finish = [&](bool preserve_empty_checkpoint = false) {

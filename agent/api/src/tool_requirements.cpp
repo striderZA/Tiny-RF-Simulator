@@ -162,7 +162,7 @@ AgentToolResult executeRequirementsEditTool(const AgentApi &api, const AgentCall
                                   api.m_context.commands.isDirty(), set);
 
     api.m_context.host.beginCheckpoint(call);
-    AgentCheckpoint checkpoint(api.m_context.host);
+    AgentCheckpointFinalizer checkpoint(api.m_context.host);
     bool applied = false;
     try {
         applied = api.m_context.host.setReceiverRequirements(set);

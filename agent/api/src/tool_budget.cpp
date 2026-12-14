@@ -497,7 +497,7 @@ AgentToolResult executeBudgetEditTool(const AgentApi &api, const AgentCall &call
                              "numbers or remove entries");
 
     api.m_context.host.beginCheckpoint(call);
-    AgentCheckpoint checkpoint(api.m_context.host);
+    AgentCheckpointFinalizer checkpoint(api.m_context.host);
     bool applied = false;
     try {
         applied = api.m_context.host.setRfBudget(decoded);
