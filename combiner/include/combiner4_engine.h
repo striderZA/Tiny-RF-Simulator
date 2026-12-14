@@ -1,6 +1,7 @@
 #pragma once
 
 #include "component_engine_base.h"
+#include "multi_input_invalidation.h"
 #include "node_graph_engine.h"
 #include "s_parameter_file_state.h"
 #include "signal_node.h"
@@ -49,8 +50,7 @@ class Combiner4Engine : public ComponentEngineBase {
     SParameterData m_sparam_data;
     std::string m_refusal_reason; // empty when the last combine was accepted
 
-    const Spectrum *m_cached_inputs[4] = {};
-    uint64_t m_cached_generations[4] = {};
+    MultiInputInvalidation<4> m_input_invalidation;
 
     static constexpr int NUM_INPUTS = 4;
     static constexpr int NUM_PORTS = 5;
