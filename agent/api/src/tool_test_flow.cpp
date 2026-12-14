@@ -466,23 +466,6 @@ parseTestFlowRequest(const AgentCall &call, std::uint64_t epoch,
     return std::nullopt;
 }
 
-class CompletedFlowTask final : public IAgentCallTask {
-  public:
-    explicit CompletedFlowTask(AgentToolResult result) : m_result(std::move(result)) {}
-
-    std::optional<AgentToolResult> advance(std::chrono::steady_clock::duration) override {
-        if (!m_result)
-            return std::nullopt;
-        std::optional<AgentToolResult> result{std::move(*m_result)};
-        m_result.reset();
-        return result;
-    }
-
-    void cancel() noexcept override { m_result.reset(); }
-
-  private:
-    std::optional<AgentToolResult> m_result;
-};
 } // namespace
 
 class AgentTestFlowRunTask final : public IAgentCallTask {
@@ -634,6 +617,6 @@ std::unique_ptr<IAgentCallTask> startTestFlowRunTask(AgentApi &api, const AgentC
     FlowSpec spec;
     if (auto early = parseTestFlowRequest(call, epoch, api.m_last_replacement_cause,
                                           api.m_undone_summaries, api.m_flow_latch_message, spec))
-        return std::make_unique<CompletedFlowTask>(std::move(*early));
+        return completedAgentCallTask(std::move(*early));
     return std::make_unique<AgentTestFlowRunTask>(api, std::move(spec), epoch);
 }

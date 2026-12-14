@@ -24,12 +24,6 @@ using OrderedJson = nlohmann::ordered_json;
 
 [[noreturn]] void fail(AgentError error) { throw AgentArgumentError(std::move(error)); }
 
-[[noreturn]] void invalid(std::string path, std::string message) {
-    AgentError error{AgentErrorCode::InvalidArgument, std::move(message)};
-    error.details = {{"path", std::move(path)}};
-    fail(std::move(error));
-}
-
 AgentToolResult internalError(const AgentApi &api, std::string message) {
     return agentErrorResult(AgentError{AgentErrorCode::Internal, std::move(message)}, api.epoch());
 }
@@ -47,22 +41,8 @@ AgentToolResult noMeasurement(const AgentApi &api, std::string reason, std::stri
 // Unknown top-level argument keys, matching the schema's additionalProperties.
 void checkArgumentKeys(const OrderedJson &arguments) {
     if (!arguments.is_object())
-        invalid("/", "expected an object");
-    for (const auto &member : arguments.items()) {
-        const std::string_view key = member.key();
-        if (key != "epoch" && key != "revision" && key != "budget")
-            invalid("/" + std::string(key), "unknown field");
-    }
-}
-
-// Rejects a member of `object` outside `allowed`, reported at its full JSON pointer.
-void checkMemberKeys(const OrderedJson &object, const std::string &path,
-                     std::initializer_list<std::string_view> allowed) {
-    for (const auto &member : object.items()) {
-        const std::string_view key = member.key();
-        if (std::find(allowed.begin(), allowed.end(), key) == allowed.end())
-            invalid(path + "/" + std::string(key), "unknown field");
-    }
+        invalidAgentArgument("/", "expected an object");
+    checkMemberKeys(arguments, "", {"epoch", "revision", "budget"});
 }
 
 // Walks every nested budget member, so a misspelled key is refused with its full path instead of
@@ -117,18 +97,6 @@ void checkBudgetKeys(const OrderedJson &budget) {
             continue;
         // Stage names and their param keys are open: the model owns their validation.
     }
-}
-
-// The optional revision precondition from budget_get; absent means no precondition.
-std::optional<std::uint64_t> optionalRevision(const OrderedJson &arguments) {
-    const auto found = arguments.find("revision");
-    if (found == arguments.end())
-        return std::nullopt;
-    if (found->is_number_unsigned())
-        return found->get<std::uint64_t>();
-    if (found->is_number_integer() && found->get<std::int64_t>() >= 0)
-        return static_cast<std::uint64_t>(found->get<std::int64_t>());
-    invalid("/revision", "expected a non-negative integer");
 }
 
 std::string_view requirementStatusName(ReceiverRequirementStatus status) {
@@ -372,9 +340,9 @@ AgentToolResult executeBudgetCascadeTool(const AgentApi &api, const AgentCall &c
     const int mode_id = args.requiredInt("mode_id");
     const auto output_it = call.arguments.find("output");
     if (output_it == call.arguments.end())
-        invalid("/output", "required field is missing");
+        invalidAgentArgument("/output", "required field is missing");
     if (!output_it->is_string())
-        invalid("/output", "expected a string");
+        invalidAgentArgument("/output", "expected a string");
     const std::string output = output_it->get<std::string>();
     const int start_index = args.optionalInt("start_index", 0, 0, std::numeric_limits<int>::max());
     const int count = args.optionalInt("count", 50, 1, 50);
@@ -419,7 +387,7 @@ AgentToolResult executeBudgetCascadeTool(const AgentApi &api, const AgentCall &c
 
     const int point_count = static_cast<int>(cascade->frequencies_Hz.size());
     if (start_index >= point_count)
-        invalid("/start_index", "expected a start index inside the measured points");
+        invalidAgentArgument("/start_index", "expected a start index inside the measured points");
     const std::size_t begin = static_cast<std::size_t>(start_index);
     const std::size_t page = std::min<std::size_t>(static_cast<std::size_t>(count),
                                                    cascade->frequencies_Hz.size() - begin);
@@ -455,25 +423,25 @@ AgentToolResult executeBudgetEditTool(const AgentApi &api, const AgentCall &call
 
     const auto found = call.arguments.find("budget");
     if (found == call.arguments.end())
-        invalid("/budget", "required field is missing");
+        invalidAgentArgument("/budget", "required field is missing");
     if (!found->is_object())
-        invalid("/budget", "expected an object");
+        invalidAgentArgument("/budget", "expected an object");
 
     const auto format = found->find("format");
     if (format == found->end())
-        invalid("/budget/format", "required field is missing");
+        invalidAgentArgument("/budget/format", "required field is missing");
     if ((!format->is_number_integer() && !format->is_number_unsigned()) ||
         format->get<long long>() != kRfBudgetFormat)
-        invalid("/budget/format", "expected 1");
+        invalidAgentArgument("/budget/format", "expected 1");
     checkBudgetKeys(*found);
 
     RfBudget decoded = rfBudgetFromJson(*found);
     if (!decoded.invalid_reason.empty())
-        invalid("/budget", decoded.invalid_reason);
+        invalidAgentArgument("/budget", decoded.invalid_reason);
     // Decoding accepts a partial table so the view can build one in steps; the agent contract
     // still accepts only a complete budget.
     if (auto reason = validateRfBudget(decoded))
-        invalid("/budget", *reason);
+        invalidAgentArgument("/budget", *reason);
 
     const std::optional<RfBudget> current_budget = api.m_context.host.rfBudget();
     const std::optional<ReceiverRequirementsSet> requirements =
@@ -489,8 +457,8 @@ AgentToolResult executeBudgetEditTool(const AgentApi &api, const AgentCall &call
             const bool stored = current_budget.has_value() &&
                                 findRfBudgetModeRecord(*current_budget, id) != nullptr;
             if (!current_mode && !stored)
-                invalid("/budget/modes/" + std::to_string(index) + "/mode_id",
-                        "no requirements mode has id " + std::to_string(id));
+                invalidAgentArgument("/budget/modes/" + std::to_string(index) + "/mode_id",
+                                     "no requirements mode has id " + std::to_string(id));
         }
     }
 
@@ -524,24 +492,26 @@ AgentToolResult executeBudgetEditTool(const AgentApi &api, const AgentCall &call
     if (!agentReplyFitsProtocolLine(budgetResult(api.epoch(), api.m_context.commands.revision(),
                                                  api.m_context.commands.isDirty(), decoded,
                                                  *requirements, api.m_context.library)))
-        invalid("/budget", "the budget is too large to read back in one reply; shorten its part "
-                           "numbers or remove entries");
+        invalidAgentArgument("/budget",
+                             "the budget is too large to read back in one reply; shorten its part "
+                             "numbers or remove entries");
 
     api.m_context.host.beginCheckpoint(call);
+    AgentCheckpointFinalizer checkpoint(api.m_context.host);
     bool applied = false;
     try {
         applied = api.m_context.host.setRfBudget(decoded);
     } catch (...) {
         // Applied-mode changes stay revertable through the committed snapshot.
-        api.m_context.host.commitCheckpoint("interrupted: rf budget");
+        checkpoint.interrupt("rf budget");
         throw;
     }
     if (!applied) {
-        api.m_context.host.discardCheckpoint();
+        checkpoint.discard();
         return internalError(api, "the host rejected the RF budget");
     }
     api.m_context.commands.markModified();
-    api.m_context.host.commitCheckpoint("rf budget");
+    checkpoint.commit("rf budget");
     return budgetResult(api.epoch(), api.m_context.commands.revision(),
                         api.m_context.commands.isDirty(), decoded, *requirements,
                         api.m_context.library);

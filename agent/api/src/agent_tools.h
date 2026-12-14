@@ -1,8 +1,23 @@
 #pragma once
 
 #include "agent_api.h"
-
 #include "component_params.h"
+
+// Callers own checkpoint policy and the host owns snapshots.
+class AgentCheckpointFinalizer {
+  public:
+    explicit AgentCheckpointFinalizer(IAgentHost &host) : m_host(host) {}
+    void commit(const std::string &summary) { m_host.commitCheckpoint(summary); }
+    void discard() { m_host.discardCheckpoint(); }
+    void interrupt(const std::string &summary) {
+        commit(summary.empty() ? "interrupted" : "interrupted: " + summary);
+    }
+
+  private:
+    IAgentHost &m_host;
+};
+
+std::unique_ptr<IAgentCallTask> completedAgentCallTask(AgentToolResult result);
 
 AgentToolResult executeCircuitReadTool(const AgentApi &api, const AgentCall &call);
 AgentToolResult executeComponentReadTool(const AgentApi &api, const AgentCall &call);
@@ -28,6 +43,9 @@ AgentToolResult executeBudgetEditTool(const AgentApi &api, const AgentCall &call
 AgentError agentParamError(const ParamWriteResult &result, int op_index);
 
 IComponentEngine *findById(const CircuitRuntime &runtime, int component_id);
+AgentToolResult staleCircuitEpochError(std::uint64_t epoch, const std::string &cause,
+                                       const std::vector<std::string> &undone,
+                                       std::uint64_t sent_epoch);
 AgentToolResult staleMeasurementEpochError(std::uint64_t epoch, const std::string &cause,
                                            const std::vector<std::string> &undone);
 // The epoch every edit or measurement call carries. Judged before any other argument, so a stale

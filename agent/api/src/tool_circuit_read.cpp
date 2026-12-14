@@ -140,22 +140,6 @@ Json parameterInfo(const IComponentEngine &component) {
     return agent_api_detail::parameterInfo(*descriptor);
 }
 
-AgentToolResult staleEpoch(std::uint64_t current_epoch, const std::string &cause,
-                           const std::vector<std::string> &undone, std::uint64_t sent_epoch) {
-    std::string message = "epoch " + std::to_string(sent_epoch) + " is stale; ";
-    Json details{{"epoch", current_epoch}};
-    if (!cause.empty()) {
-        message += cause + "; ";
-        details["cause"] = cause;
-    }
-    message += "call circuit_get";
-    if (cause == "reverted")
-        details["undone"] = undone;
-    AgentError error{AgentErrorCode::StaleEpoch, std::move(message)};
-    error.details = std::move(details);
-    return agentErrorResult(error, current_epoch);
-}
-
 AgentToolResult componentNotFound(std::uint64_t current_epoch, int component_id) {
     AgentError error{AgentErrorCode::NotFound,
                      "component " + std::to_string(component_id) + " is not in epoch " +
@@ -294,8 +278,8 @@ AgentToolResult executeComponentReadTool(const AgentApi &api, const AgentCall &c
     const std::uint64_t sent_epoch = args.requiredUInt64("epoch");
     const int component_id = args.requiredInt("component");
     if (sent_epoch != api.epoch())
-        return staleEpoch(api.epoch(), api.m_last_replacement_cause, api.m_undone_summaries,
-                          sent_epoch);
+        return staleCircuitEpochError(api.epoch(), api.m_last_replacement_cause,
+                                      api.m_undone_summaries, sent_epoch);
 
     IComponentEngine *component = findById(context.runtime, component_id);
     if (!component)

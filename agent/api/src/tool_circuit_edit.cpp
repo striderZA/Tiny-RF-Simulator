@@ -199,16 +199,15 @@ struct EditSummary {
 // stay revertable, and no open snapshot outlives the call.
 class OpenCheckpointGuard {
   public:
-    OpenCheckpointGuard(IAgentHost &host, const EditSummary &summary) noexcept
-        : m_host(host), m_summary(summary) {}
+    OpenCheckpointGuard(AgentCheckpointFinalizer &checkpoint, const EditSummary &summary) noexcept
+        : m_checkpoint(checkpoint), m_summary(summary) {}
     OpenCheckpointGuard(const OpenCheckpointGuard &) = delete;
     OpenCheckpointGuard &operator=(const OpenCheckpointGuard &) = delete;
     ~OpenCheckpointGuard() {
         if (!m_open)
             return;
         try {
-            const std::string text = m_summary.text();
-            m_host.commitCheckpoint(text.empty() ? "interrupted" : "interrupted: " + text);
+            m_checkpoint.interrupt(m_summary.text());
         } catch (const std::exception &error) {
             LOG_ERROR("circuit_edit could not close its checkpoint: %s", error.what());
         } catch (...) {
@@ -219,7 +218,7 @@ class OpenCheckpointGuard {
     void close() noexcept { m_open = false; }
 
   private:
-    IAgentHost &m_host;
+    AgentCheckpointFinalizer &m_checkpoint;
     const EditSummary &m_summary;
     bool m_open = true;
 };
@@ -472,20 +471,9 @@ AgentToolResult executeCircuitEditTool(const AgentApi &api, const AgentCall &cal
     if (ops_it->empty() || ops_it->size() > 64)
         invalid("/ops", "expected between 1 and 64 operations");
     const std::uint64_t epoch = api.epoch();
-    if (sent_epoch != epoch) {
-        std::string message = "epoch " + std::to_string(sent_epoch) + " is stale; ";
-        Json details{{"epoch", epoch}};
-        if (!api.m_last_replacement_cause.empty()) {
-            message += api.m_last_replacement_cause + "; ";
-            details["cause"] = api.m_last_replacement_cause;
-        }
-        message += "call circuit_get";
-        if (api.m_last_replacement_cause == "reverted")
-            details["undone"] = api.m_undone_summaries;
-        AgentError error{AgentErrorCode::StaleEpoch, std::move(message)};
-        error.details = std::move(details);
-        return agentErrorResult(error, epoch);
-    }
+    if (sent_epoch != epoch)
+        return staleCircuitEpochError(epoch, api.m_last_replacement_cause, api.m_undone_summaries,
+                                      sent_epoch);
 
     Json applied = Json::array();
     std::unordered_map<std::string, int> refs_by_name;
@@ -494,7 +482,8 @@ AgentToolResult executeCircuitEditTool(const AgentApi &api, const AgentCall &cal
     std::vector<std::optional<std::array<float, 2>>> positions;
     EditSummary summary;
     context.host.beginCheckpoint(call);
-    OpenCheckpointGuard open_checkpoint(context.host, summary);
+    AgentCheckpointFinalizer checkpoint(context.host);
+    OpenCheckpointGuard open_checkpoint(checkpoint, summary);
 
     const auto finish = [&](bool preserve_empty_checkpoint = false) {
         // No-op results do not create empty checkpoints or evict real history.
@@ -503,7 +492,7 @@ AgentToolResult executeCircuitEditTool(const AgentApi &api, const AgentCall &cal
                         [](const Json &entry) { return !entry.value("unchanged", false); });
         if (!state_changed && !preserve_empty_checkpoint) {
             open_checkpoint.close();
-            context.host.discardCheckpoint();
+            checkpoint.discard();
             return;
         }
         // Placement is part of the call's edit: it must run while the checkpoint's undo group is
@@ -514,7 +503,7 @@ AgentToolResult executeCircuitEditTool(const AgentApi &api, const AgentCall &cal
             context.host.placeComponents(
                 planAgentPlacement(added_node_ids, positions, context.runtime.graph()));
         open_checkpoint.close();
-        context.host.commitCheckpoint(summary.text());
+        checkpoint.commit(summary.text());
     };
 
     const auto process = [&](std::size_t index, const OrderedJson &operation) {

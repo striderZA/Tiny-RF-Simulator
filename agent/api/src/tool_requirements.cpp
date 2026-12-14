@@ -19,31 +19,11 @@ using OrderedJson = nlohmann::ordered_json;
 
 [[noreturn]] void fail(AgentError error) { throw AgentArgumentError(std::move(error)); }
 
-[[noreturn]] void invalid(std::string path, std::string message) {
-    AgentError error{AgentErrorCode::InvalidArgument, std::move(message)};
-    error.details = {{"path", std::move(path)}};
-    fail(std::move(error));
-}
-
 // Unknown top-level argument keys, matching the schema's additionalProperties.
 void checkArgumentKeys(const OrderedJson &arguments) {
     if (!arguments.is_object())
-        invalid("/", "expected an object");
-    for (const auto &member : arguments.items()) {
-        const std::string_view key = member.key();
-        if (key != "epoch" && key != "requirements" && key != "revision")
-            invalid("/" + std::string(key), "unknown field");
-    }
-}
-
-// Rejects a member of `object` outside `allowed`, reported at its full JSON pointer.
-void checkMemberKeys(const OrderedJson &object, const std::string &path,
-                     std::initializer_list<std::string_view> allowed) {
-    for (const auto &member : object.items()) {
-        const std::string_view key = member.key();
-        if (std::find(allowed.begin(), allowed.end(), key) == allowed.end())
-            invalid(path + "/" + std::string(key), "unknown field");
-    }
+        invalidAgentArgument("/", "expected an object");
+    checkMemberKeys(arguments, "", {"epoch", "revision", "requirements"});
 }
 
 // Checks a config object and its measurement conditions. Members of other types are left to the
@@ -99,18 +79,6 @@ void checkRequirementsKeys(const OrderedJson &requirements, bool with_ids) {
     }
 }
 
-// The optional revision precondition from requirements_get; absent means no precondition.
-std::optional<std::uint64_t> optionalRevision(const OrderedJson &arguments) {
-    const auto found = arguments.find("revision");
-    if (found == arguments.end())
-        return std::nullopt;
-    if (found->is_number_unsigned())
-        return found->get<std::uint64_t>();
-    if (found->is_number_integer() && found->get<std::int64_t>() >= 0)
-        return static_cast<std::uint64_t>(found->get<std::int64_t>());
-    invalid("/revision", "expected a non-negative integer");
-}
-
 AgentToolResult unavailable(const AgentApi &api) {
     return agentErrorResult(
         AgentError{AgentErrorCode::Internal, "receiver requirements are unavailable"}, api.epoch());
@@ -156,18 +124,18 @@ AgentToolResult executeRequirementsEditTool(const AgentApi &api, const AgentCall
 
     const auto found = call.arguments.find("requirements");
     if (found == call.arguments.end())
-        invalid("/requirements", "required field is missing");
+        invalidAgentArgument("/requirements", "required field is missing");
     if (!found->is_object())
-        invalid("/requirements", "expected an object");
+        invalidAgentArgument("/requirements", "expected an object");
 
     const auto format = found->find("format");
     if (format == found->end())
-        invalid("/requirements/format", "required field is missing");
+        invalidAgentArgument("/requirements/format", "required field is missing");
     if (!format->is_number_integer() && !format->is_number_unsigned())
-        invalid("/requirements/format", "expected 2 or 3");
+        invalidAgentArgument("/requirements/format", "expected 2 or 3");
     const long long format_number = format->get<long long>();
     if (format_number != 2 && format_number != kReceiverRequirementsFormat)
-        invalid("/requirements/format", "expected 2 or 3");
+        invalidAgentArgument("/requirements/format", "expected 2 or 3");
     checkRequirementsKeys(*found, format_number == kReceiverRequirementsFormat);
 
     const std::optional<ReceiverRequirementsSet> current =
@@ -179,7 +147,7 @@ AgentToolResult executeRequirementsEditTool(const AgentApi &api, const AgentCall
     std::optional<ReceiverRequirementsSet> decoded =
         receiverRequirementsFromEdit(*found, *current, error_path, error);
     if (!decoded)
-        invalid(error_path, error);
+        invalidAgentArgument(error_path, error);
     ReceiverRequirementsSet set = std::move(*decoded);
     // A revision from requirements_get refuses an edit made against an older read, so a GUI Apply
     // or circuit edit since then survives. Mode selection does not advance the revision.
@@ -194,24 +162,25 @@ AgentToolResult executeRequirementsEditTool(const AgentApi &api, const AgentCall
                                   api.m_context.commands.isDirty(), set);
 
     api.m_context.host.beginCheckpoint(call);
+    AgentCheckpointFinalizer checkpoint(api.m_context.host);
     bool applied = false;
     try {
         applied = api.m_context.host.setReceiverRequirements(set);
     } catch (...) {
         // Applied-mode changes stay revertable through the committed snapshot.
-        api.m_context.host.commitCheckpoint("interrupted: receiver requirements");
+        checkpoint.interrupt("receiver requirements");
         throw;
     }
     if (!applied) {
         // The host has requirements state but refused the write. Nothing was applied, so the open
         // checkpoint is discarded; only a throw commits it as interrupted.
-        api.m_context.host.discardCheckpoint();
+        checkpoint.discard();
         return agentErrorResult(
             AgentError{AgentErrorCode::Internal, "the host rejected the receiver requirements"},
             epoch);
     }
     api.m_context.commands.markModified();
-    api.m_context.host.commitCheckpoint("receiver requirements");
+    checkpoint.commit("receiver requirements");
     return requirementsResult(api.epoch(), api.m_context.commands.revision(),
                               api.m_context.commands.isDirty(), set);
 }
