@@ -1231,8 +1231,11 @@ void InspectorPanel::drawDigitalStepAttenuatorProperties(DigitalStepAttenuatorEn
     // bit depth is configurable, so per-bit toggles would be ZX76-specific.
     int bits = engine.bitDepth();
     if (ImGui::InputInt("Bit Depth", &bits, 1, 1)) {
+        const int previous = engine.bitDepth();
         engine.setBitDepth(bits);
-        m_param_edited = true;
+        if (engine.bitDepth() == previous && bits < previous && engine.sparamMode())
+            LOG_WARN("Remove measured mappings above the new code range before reducing bit depth");
+        m_param_edited |= engine.bitDepth() != previous;
     }
 
     double step = engine.stepSize_dB();
@@ -1255,8 +1258,48 @@ void InspectorPanel::drawDigitalStepAttenuatorProperties(DigitalStepAttenuatorEn
         m_param_edited = true;
     }
 
-    ImGui::Text("Atten: %.2f dB (code %d/%d)", engine.totalAttenuation_dB(), engine.code(),
-                engine.maxCode());
+    if (engine.sparamMode()) {
+        ImGui::TextUnformatted(engine.hoverSummary().c_str());
+        const auto state = std::static_pointer_cast<const DigitalStepAttenuatorEngine::StateTable>(
+            engine.pinnedFileState());
+        for (const auto &[mapped_code, entry] : state->entries)
+            ImGui::TextWrapped("Code %d: %s", mapped_code, entry.source.c_str());
+    } else {
+        ImGui::Text("Atten: %.2f dB (code %d/%d)", engine.totalAttenuation_dB(), engine.code(),
+                    engine.maxCode());
+    }
+
+    const auto import = [](DigitalStepAttenuatorEngine &target, int selected_code,
+                           const std::string &path) {
+        const auto error = target.importMeasuredStates(
+            nlohmann::json::array({{{"code", selected_code}, {"file", path}}}), true);
+        if (!error.empty())
+            LOG_WARN("%s", error.c_str());
+        return error.empty();
+    };
+    if (ImGui::Button("Import / Replace Current Code") && m_dialogs) {
+        const int node_id = engine.graphNodeId();
+        const int selected_code = engine.code();
+        const auto identity = engine.node().outputs.front().identity.value;
+        m_dialogs->requestOpenFile(
+            "Select a measured two-port Touchstone file", {"Touchstone", "*.s2p"},
+            [this, node_id, selected_code, identity,
+             import](const std::vector<std::string> &paths) {
+                if (paths.empty())
+                    return;
+                auto *target = dynamic_cast<DigitalStepAttenuatorEngine *>(resolveEngine(node_id));
+                if (target && target->node().outputs.front().identity.value == identity &&
+                    import(*target, selected_code, paths.front()) && onParamChange)
+                    onParamChange();
+            });
+    }
+    if (engine.sparamDataPtr()) {
+        if (ImGui::Button("Reload Current Code"))
+            m_param_edited |= import(engine, engine.code(), engine.selectedSourcePath());
+        ImGui::SameLine();
+        if (ImGui::Button("Remove Current Mapping"))
+            m_param_edited |= engine.removeMeasuredState(engine.code());
+    }
 }
 
 void InspectorPanel::drawCombinerProperties(CombinerEngine &engine, int index) {

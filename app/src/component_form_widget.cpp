@@ -2,6 +2,7 @@
 #include "component_form_widget.h"
 #include "component_library.h"
 #include "file_dialog_service.h"
+#include <cfloat>
 #include <cstring>
 #include <imgui.h>
 
@@ -15,6 +16,11 @@ void ComponentFormWidget::initBuffersOnce() {
                  sizeof(m_manufacturer_buf) - 1);
     std::strncpy(m_description_buf, m_model->description().c_str(), sizeof(m_description_buf) - 1);
     std::strncpy(m_notes_buf, m_model->notes().c_str(), sizeof(m_notes_buf) - 1);
+    if (m_model->descriptor().type == "digital_step_attenuator") {
+        const auto states = m_model->parameter("sparam_states");
+        if (!states.is_null())
+            m_dsa_states_text = states.dump(2);
+    }
     m_buffers_initialized = true;
 }
 
@@ -127,6 +133,29 @@ bool ComponentFormWidget::draw(const ComponentLibrary &library, const RequestOpe
             ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", issue->message.c_str());
         }
         ImGui::PopID();
+    }
+
+    if (m_model->descriptor().type == "digital_step_attenuator") {
+        ImGui::TextWrapped("Measured states (optional): JSON list of {\"code\": 6, \"file\": "
+                           "\"state6.s2p\"} entries. Paths are relative to this part's JSON file.");
+        const auto resize = [](ImGuiInputTextCallbackData *data) {
+            auto &text = *static_cast<std::string *>(data->UserData);
+            text.resize(static_cast<size_t>(data->BufTextLen));
+            data->Buf = text.data();
+            return 0;
+        };
+        if (ImGui::InputTextMultiline("##Measured states", m_dsa_states_text.data(),
+                                      m_dsa_states_text.capacity() + 1, ImVec2(-FLT_MIN, 0),
+                                      ImGuiInputTextFlags_CallbackResize, resize,
+                                      &m_dsa_states_text)) {
+            if (m_dsa_states_text.empty()) {
+                m_model->clearParameter("sparam_states");
+            } else {
+                m_model->setParameter("sparam_states",
+                                      nlohmann::json::parse(m_dsa_states_text, nullptr, false));
+            }
+            issues = m_model->validate(library);
+        }
     }
 
     ImGui::Separator();

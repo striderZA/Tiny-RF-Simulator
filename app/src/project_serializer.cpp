@@ -4,6 +4,7 @@
 #include "component_params.h"
 #include "component_registry.h"
 #include "component_type_registry.h"
+#include "dsa_project_assets.h"
 #include "graph_editor_actions.h"
 #include "ideal_filter_engine.h"
 #include "imgui.h"
@@ -345,7 +346,7 @@ constexpr const char *kGraphStateKeys[] = {"components",       "links",  "probe_
 // The newest project format version this build writes. A load refuses a file
 // whose integer version is above it (older and absent versions load as
 // before); v2 detection uses the `graphs` key, not this value.
-constexpr int kProjectVersion = 2;
+constexpr int kProjectVersion = 3;
 
 namespace {
 
@@ -1022,6 +1023,9 @@ nlohmann::json ProjectDocument::toJson(const ProjectJsonOptions &options) {
     // never the version field.
     const bool v2 =
         m_collection.graphs.size() > 1 ||
+        std::ranges::any_of(
+            components().all(),
+            [](const auto *component) { return component->pinnedFileState() != nullptr; }) ||
         (m_collection.graphs.size() == 1 && m_collection.graphs[0].name != kDefaultGraphName);
     root["version"] = v2 ? 2 : 1;
     // Keep the id counter even without modes, so an id removed with the last mode is not reissued.
@@ -1053,6 +1057,27 @@ nlohmann::json ProjectDocument::toJson(const ProjectJsonOptions &options) {
         root["active_graph"] = m_collection.active;
     }
 
+    nlohmann::json measured_assets = nlohmann::json::object();
+    const auto collect = [&](const nlohmann::json &payload) {
+        dsa_project::visitStates(payload, [&](const nlohmann::json &params) {
+            for (const auto &row : params.at("measured_states")) {
+                const auto &id = row.at("asset").get_ref<const std::string &>();
+                if (!measured_assets.contains(id))
+                    measured_assets[id] = dsa_project::encode(m_dsa_assets.at(id)->bytes);
+            }
+        });
+    };
+    if (v2) {
+        for (const auto &record : m_collection.graphs)
+            collect(record.state);
+    } else {
+        collect(root);
+    }
+    if (!measured_assets.empty()) {
+        root["version"] = kProjectVersion;
+        root["dsa_assets"] = std::move(measured_assets);
+    }
+
     // Window flags are shared with fromJson's optional validation and restore.
     if (options.window_state) {
         for (const auto &[key, member] : windowFlags())
@@ -1078,6 +1103,12 @@ nlohmann::json ProjectDocument::graphToJson(const ProjectJsonOptions &options) {
         const auto *desc = ComponentTypeRegistry::instance().find(comp->type_name());
         cj["type"] = desc ? desc->project_type : "Unknown";
         cj["params"] = comp->serialize();
+        if (const auto state =
+                std::dynamic_pointer_cast<const DigitalStepAttenuatorEngine::StateTable>(
+                    comp->pinnedFileState())) {
+            for (const auto &[code, entry] : state->entries)
+                m_dsa_assets.try_emplace(entry.asset->data.fileSha256(), entry.asset);
+        }
         if (options.sparam_root)
             relativizeSparamParams(cj["params"], *options.sparam_root);
 
@@ -1404,6 +1435,29 @@ bool ProjectDocument::fromJson(nlohmann::json root, const ProjectJsonOptions &op
             }
         }
 
+        dsa_project::Assets resolved_assets;
+        if (const auto encoded = root.find("dsa_assets"); encoded != root.end()) {
+            const auto version = root.find("version");
+            if (version == root.end() || !version->is_number_integer() ||
+                *version != kProjectVersion)
+                throw std::runtime_error("Measured DSA assets require project document version 3");
+            resolved_assets =
+                dsa_project::load(*encoded, options.sparam_root ? nullptr : &m_dsa_assets);
+        }
+        const auto validate_assets = [&](const nlohmann::json &payload) {
+            dsa_project::visitStates(payload, [&](const nlohmann::json &params) {
+                (void)dsa_project::resolve(params, resolved_assets);
+            });
+        };
+        if (v2) {
+            for (const auto &entry : root["graphs"]) {
+                if (entry.contains("state"))
+                    validate_assets(entry["state"]);
+            }
+        } else {
+            validate_assets(root);
+        }
+
         // The graph payload a v1 file restores is the root itself.
         int active_index = 0;
         if (v2 && root.contains("active_graph") && !root["active_graph"].is_null())
@@ -1451,7 +1505,12 @@ bool ProjectDocument::fromJson(nlohmann::json root, const ProjectJsonOptions &op
         }
 
         m_last_load_reset = true;
+        dsa_project::Assets previous_dsa_assets;
+        if (!options.sparam_root)
+            previous_dsa_assets = std::move(m_dsa_assets);
         reset();
+        resolved_assets.merge(previous_dsa_assets);
+        m_dsa_assets = std::move(resolved_assets);
         // Build the collection after resetting any state: a v1 file reads as
         // one implicit "Main" record holding the whole graph payload; a v2 one
         // copies its records, with the payload coming from record state.
@@ -1606,6 +1665,8 @@ bool ProjectDocument::restoreGraphJson(const nlohmann::json &payload,
             if (options.sparam_root)
                 resolveSparamParams(params, *options.sparam_root);
             comp->deserialize(params);
+            if (params.contains("measured_states"))
+                comp->setPinnedFileState(dsa_project::resolve(params, m_dsa_assets));
 
             // Restore position. Malformed optional metadata must not abort
             // an otherwise valid component, so only read the numeric fields
@@ -1930,6 +1991,7 @@ bool ProjectDocument::restoreGraphJson(const nlohmann::json &payload,
 
 void ProjectDocument::reset() {
     resetLiveGraph();
+    m_dsa_assets.clear();
     m_receiver_requirements = {};
     m_rf_budget = {};
     // A fresh project starts with one empty "Main" record (the v1 implicit
@@ -2221,7 +2283,15 @@ fs::path containerPartsDir(const fs::path &container) {
 
 // Reads a project file's text under the 64 MiB cap. |what| names the file
 // in every diagnostic ("project file", "part 'document'", ...).
-std::optional<std::string> readProjectFileText(const fs::path &path, const std::string &what) {
+constexpr std::streamoff kMaxProjectPartBytes = 64LL * 1024 * 1024;
+constexpr std::streamoff kMaxDsaPartBytes = 512LL * 1024 * 1024;
+
+bool validDsaAssetId(std::string_view id) {
+    return id.size() == 64 && id.find_first_not_of("0123456789abcdef") == id.npos;
+}
+
+std::optional<std::string> readProjectFileText(const fs::path &path, const std::string &what,
+                                               std::streamoff limit = kMaxProjectPartBytes) {
     std::ifstream in(path);
     if (!in) {
         LOG_ERROR("Failed to open %s: %s", what.c_str(), path.string().c_str());
@@ -2231,7 +2301,7 @@ std::optional<std::string> readProjectFileText(const fs::path &path, const std::
     // file could otherwise balloon memory during parse).
     in.seekg(0, std::ios::end);
     const std::streamoff file_size = in.tellg();
-    if (file_size > 64 * 1024 * 1024) {
+    if (file_size > limit) {
         LOG_ERROR("%s too large to load (%lld bytes): %s", what.c_str(),
                   static_cast<long long>(file_size), path.string().c_str());
         return std::nullopt;
@@ -2345,7 +2415,7 @@ std::optional<std::string> readContainerProjectId(const fs::path &path) {
 // one meaning. Sets |created| when the target did not exist yet, so a failed
 // save can remove only what it created.
 bool writeContainerFile(const fs::path &dir, const std::string &name, const std::string &id,
-                        const std::string &bytes, bool &created) {
+                        const std::string &bytes, bool &created, bool immutable = false) {
     const fs::path target = dir / name;
     std::error_code exists_error;
     created = !fs::exists(target, exists_error);
@@ -2362,7 +2432,7 @@ bool writeContainerFile(const fs::path &dir, const std::string &name, const std:
     bool name_taken = false;
     CreatedTempIdentity temp_identity;
     FILE *out = openExclusiveProjectTemp(temp, name_taken, temp_error, temp_identity);
-    if (!out && name_taken) {
+    if (!out && name_taken && !immutable) {
         switch (removeStaleProjectTemp(temp, temp_error)) {
         case StaleTempOutcome::Removed:
         case StaleTempOutcome::Absent:
@@ -2399,7 +2469,19 @@ bool writeContainerFile(const fs::path &dir, const std::string &name, const std:
     // intact (or, if this attempt had already replaced it, the new bytes are
     // caught by the manifest's sha256 on the next load).
     std::error_code ec;
-    fs::rename(temp, target, ec);
+    if (!immutable) {
+        fs::rename(temp, target, ec);
+    } else {
+#ifdef _WIN32
+        if (!MoveFileW(temp.c_str(), target.c_str()))
+            ec = std::error_code(static_cast<int>(GetLastError()), std::system_category());
+#else
+        if (::link(temp.c_str(), target.c_str()) != 0)
+            ec = std::error_code(errno, std::generic_category());
+        else
+            discardCreatedTemp(temp, temp_identity);
+#endif
+    }
     if (ec) {
         LOG_ERROR("Failed to replace project %s file %s: %s", id.c_str(), target.string().c_str(),
                   ec.message().c_str());
@@ -2646,12 +2728,61 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         section_part.sha = simulator::sha256::hex(section_part.bytes);
         section_parts.push_back(std::move(section_part));
     }
+    const bool measured = root.contains("dsa_assets");
+    nlohmann::json prior_assets = nlohmann::json::object();
+    if (measured && parts_exist) {
+        const auto manifest_text = readProjectFileText(target, "previous project manifest");
+        const auto manifest = manifest_text ? nlohmann::json::parse(*manifest_text, nullptr, false)
+                                            : nlohmann::json{};
+        if (manifest.contains("document") && manifest["document"].is_object()) {
+            const auto digest = manifest["document"].find("sha256");
+            const auto document =
+                readProjectFileText(parts_dir / kDocumentFileName, "previous project document");
+            if (digest != manifest["document"].end() && digest->is_string() && document &&
+                simulator::sha256::hex(*document) == digest->get_ref<const std::string &>()) {
+                const auto previous = nlohmann::json::parse(*document, nullptr, false);
+                if (previous.contains("dsa_asset_parts") && previous["dsa_asset_parts"].is_object())
+                    prior_assets = previous["dsa_asset_parts"];
+            }
+        }
+    }
+    if (measured) {
+        nlohmann::json index = nlohmann::json::object();
+        for (auto &[id, encoded] : root["dsa_assets"].items()) {
+            if (!validDsaAssetId(id) || !encoded.is_string())
+                return false;
+            auto bytes = std::move(encoded.get_ref<std::string &>());
+            if (bytes.size() > static_cast<size_t>(kMaxDsaPartBytes))
+                return false;
+            auto sha = simulator::sha256::hex(bytes);
+            index[id] = sha;
+            section_parts.push_back({"dsa-" + id, std::move(bytes), std::move(sha)});
+            const auto &part = section_parts.back();
+            const auto target_part = parts_dir / (part.key + ".json");
+            std::error_code status_error;
+            const auto status = fs::symlink_status(target_part, status_error);
+            if (status.type() != fs::file_type::not_found &&
+                (status_error || !fs::is_regular_file(status) ||
+                 (!prior_assets.contains(id) && partNeedsWrite(target_part, part.bytes)))) {
+                LOG_ERROR("Refusing to overwrite measured DSA asset file %s",
+                          target_part.string().c_str());
+                return false;
+            }
+        }
+        root.erase("dsa_assets");
+        root["dsa_asset_parts"] = std::move(index);
+    }
 
     std::string document_bytes;
     try {
         document_bytes = root.dump(2);
     } catch (const std::exception &e) {
         LOG_ERROR("Could not serialize project %s: %s", path.c_str(), e.what());
+        return false;
+    }
+    if (document_bytes.size() > static_cast<size_t>(kMaxProjectPartBytes)) {
+        LOG_ERROR("Refusing to save %s: the document exceeds the 64 MiB project part limit",
+                  path.c_str());
         return false;
     }
     const std::string document_sha = simulator::sha256::hex(document_bytes);
@@ -2721,17 +2852,20 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     try {
         nlohmann::json manifest;
         manifest["format"] = kContainerFormat;
-        manifest["version"] = kContainerVersion;
+        const int container_version = measured ? kContainerVersion : kContainerFlowVersion;
+        manifest["version"] = container_version;
         manifest["project_id"] = project_id;
         manifest["name"] = target.stem().string();
         manifest["document"] = {
             {"file", target.filename().string() + kPartsSuffix + "/" + kDocumentFileName},
             {"sha256", document_sha}};
         for (const SectionPart &part : section_parts) {
+            declared_sections.insert(part.key);
+            if (part.key.starts_with("dsa-"))
+                continue;
             manifest[part.key] = {
                 {"file", target.filename().string() + kPartsSuffix + "/" + part.key + ".json"},
                 {"sha256", part.sha}};
-            declared_sections.insert(part.key);
         }
         if (split_graphs) {
             manifest["graphs"] = manifest_graphs;
@@ -2741,11 +2875,11 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             manifest["flows"] = *manifest_flows;
         nlohmann::json ownership;
         ownership["format"] = kPartsFormat;
-        ownership["version"] = kContainerVersion;
+        ownership["version"] = container_version;
         ownership["project_id"] = project_id;
         nlohmann::json journal;
         journal["format"] = kJournalFormat;
-        journal["version"] = kContainerVersion;
+        journal["version"] = container_version;
         journal["project_id"] = project_id;
         nlohmann::json journal_parts = nlohmann::json::array({kDocumentPartId});
         for (const SectionPart &part : section_parts)
@@ -2932,6 +3066,25 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         return fail_save();
     if (!writeContainerFile(parts_dir, kJournalFileName, "journal", journal_bytes, created_journal))
         return fail_save();
+    const auto write_section = [&](const SectionPart &part) {
+        const std::string file = part.key + ".json";
+        if (partNeedsWrite(parts_dir / file, part.bytes)) {
+            bool created = false;
+            if (!writeContainerFile(parts_dir, file, part.key, part.bytes, created,
+                                    part.key.starts_with("dsa-") &&
+                                        !prior_assets.contains(part.key.substr(4))))
+                return false;
+            if (created)
+                created_section_parts.push_back(part.key);
+        }
+        m_recorded_shas[part.key] = part.sha;
+        return true;
+    };
+    // An asset write can fail on an occupied temp name or an exclusive publish.
+    // Finish these writes before replacing any document that indexes them.
+    for (const SectionPart &part : section_parts)
+        if (part.key.starts_with("dsa-") && !write_section(part))
+            return fail_save();
     // Parts whose bytes already match on disk are skipped: a rename or a
     // switch then rewrites only the manifest, and an unchanged re-save
     // writes no part at all. Either outcome (written or byte-identical)
@@ -2946,17 +3099,9 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     m_recorded_shas[kDocumentPartId] = document_sha;
     // Section parts take the same content skip: an unchanged section
     // rewrites nothing, so only the file the edit touched moves on disk.
-    for (const SectionPart &part : section_parts) {
-        const std::string file = part.key + ".json";
-        if (partNeedsWrite(parts_dir / file, part.bytes)) {
-            bool created = false;
-            if (!writeContainerFile(parts_dir, file, part.key, part.bytes, created))
-                return fail_save();
-            if (created)
-                created_section_parts.push_back(part.key);
-        }
-        m_recorded_shas[part.key] = part.sha;
-    }
+    for (const SectionPart &part : section_parts)
+        if (!part.key.starts_with("dsa-") && !write_section(part))
+            return fail_save();
     if (!graph_parts.empty()) {
         const fs::path graphs_dir = parts_dir / kGraphsDirName;
         if (!fs::is_directory(graphs_dir, ec)) {
@@ -3052,6 +3197,8 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             LOG_WARN("Could not remove stale section part %s: %s", stale.string().c_str(),
                      remove_error.message().c_str());
     }
+
+    // An unindexed DSA-shaped file is not proof of ownership. Leave it untouched.
 
     // 6. Save As: release the load source's parts under the strict
     //    ownership rules in releasePreviousParts(). Only a restored (loaded)
@@ -3314,6 +3461,39 @@ std::optional<nlohmann::json> ContainerProjectStore::readImpl(const std::string 
         LOG_ERROR("Part 'document' of %s is not a JSON object", path.c_str());
         return structural();
     }
+    const auto document_version_field = part_root->find("version");
+    const int document_version =
+        document_version_field != part_root->end() && document_version_field->is_number_integer()
+            ? document_version_field->get<int>()
+            : 0;
+    if ((document_version == kProjectVersion || part_root->contains("dsa_assets")) &&
+        version < kContainerVersion) {
+        LOG_ERROR("Container %s: measured DSA assets require container version 6", path.c_str());
+        return std::nullopt;
+    }
+    if (const auto index = part_root->find("dsa_asset_parts"); index != part_root->end()) {
+        if (version < kContainerVersion || document_version != kProjectVersion ||
+            !index->is_object() || part_root->contains("dsa_assets"))
+            return structural();
+        nlohmann::json assets = nlohmann::json::object();
+        for (const auto &[id, sha] : index->items()) {
+            if (!validDsaAssetId(id) || !sha.is_string())
+                return structural();
+            const auto key = "dsa-" + id;
+            const auto asset_path = parts_dir / (key + ".json");
+            if (!pathWithinRoot(parts_dir, asset_path))
+                return structural();
+            auto bytes = readProjectFileText(asset_path, key, kMaxDsaPartBytes);
+            if (!bytes || simulator::sha256::hex(*bytes) != sha.get_ref<const std::string &>()) {
+                LOG_ERROR("Invalid measured DSA part '%s' in %s", key.c_str(), path.c_str());
+                return structural();
+            }
+            m_staged_recorded_shas[key] = sha.get<std::string>();
+            assets[id] = std::move(*bytes);
+        }
+        part_root->erase("dsa_asset_parts");
+        (*part_root)["dsa_assets"] = std::move(assets);
+    }
 
     // App-level section parts (TRS-99 follow-up 6). A declared section
     // travels in its own envelope part and wins over a copy left in the
@@ -3496,9 +3676,7 @@ std::optional<nlohmann::json> ContainerProjectStore::readImpl(const std::string 
     // top level; anything else was the v2 graphs array with an index-based
     // active_graph. fromJson() then sees the same root a legacy file has.
     nlohmann::json reassembled = *part_root;
-    const bool v1_document = reassembled.contains("version") &&
-                             reassembled["version"].is_number_integer() &&
-                             reassembled["version"].get<int>() == 1;
+    const bool v1_document = document_version == 1;
     if (v1_document) {
         if (loaded.size() != 1) {
             LOG_ERROR("Container %s: a version-1 document must declare exactly one graph, but "

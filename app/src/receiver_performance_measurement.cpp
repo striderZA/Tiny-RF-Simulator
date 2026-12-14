@@ -252,7 +252,8 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
         m_upper_im3.clear();
         m_in_progress = false;
 
-        if (!path)
+        m_measurements.unavailable_reason = path ? path->unavailableReason() : std::string{};
+        if (!path || !m_measurements.unavailable_reason.empty())
             return;
         auto runner = std::make_unique<IsolatedChainRunner>(m_host);
         if (!runner->prepare(*path))

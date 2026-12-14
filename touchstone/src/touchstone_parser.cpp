@@ -156,6 +156,26 @@ TouchstoneOrigin legacyOrigin(std::string_view line) {
 
 } // namespace
 
+namespace {
+constexpr std::streamoff kMaxTouchstoneBytes = 256LL * 1024 * 1024;
+
+std::streamoff boundedFileSize(std::ifstream &file) {
+    file.seekg(0, std::ios::end);
+    const auto size = file.tellg();
+    file.seekg(0, std::ios::beg);
+    return size < 0 || size > kMaxTouchstoneBytes ? -1 : static_cast<std::streamoff>(size);
+}
+
+class ByteInput : public std::streambuf {
+  public:
+    explicit ByteInput(const std::string &bytes) {
+        // std::streambuf's get area is read-only through this stream.
+        auto *begin = const_cast<char *>(bytes.data());
+        setg(begin, begin, begin + bytes.size());
+    }
+};
+} // namespace
+
 std::optional<TouchstoneData> TouchstoneParser::parse(const std::string &filepath) {
     return parseFile(filepath, nullptr);
 }
@@ -165,37 +185,44 @@ std::optional<TouchstoneData> TouchstoneParser::parseWithDigest(const std::strin
     return parseFile(filepath, &digest);
 }
 
+std::optional<std::string> TouchstoneParser::readBytes(const std::string &filepath) {
+    std::ifstream file(filepath, std::ios::binary);
+    const auto size = boundedFileSize(file);
+    if (size < 0)
+        return std::nullopt;
+    std::string bytes(static_cast<std::size_t>(size), '\0');
+    if (!file.read(bytes.data(), size) || file.peek() != std::char_traits<char>::eof() ||
+        file.bad())
+        return std::nullopt;
+    return bytes;
+}
+
+std::optional<TouchstoneData> TouchstoneParser::parseBytes(const std::string &bytes,
+                                                           const std::string &filename) {
+    if (bytes.size() > static_cast<std::size_t>(kMaxTouchstoneBytes))
+        return std::nullopt;
+    ByteInput buffer(bytes);
+    std::istream input(&buffer);
+    return parseStream(input, filename);
+}
+
 std::optional<TouchstoneData> TouchstoneParser::parseFile(const std::string &filepath,
                                                           std::string *digest) {
-    // R2: Cap the file size before reading anything. A legitimate Touchstone
-    // dataset at the frequency-point cap below (10M points x 9 values/point x
-    // ~10 bytes/value) stays far under 256 MiB, so anything larger cannot
-    // parse successfully and would otherwise be buffered whole into
-    // raw_values (up to ~960 MB at the point cap). Binary mode keeps tellg()
-    // exact; the read loop below already strips '\r' from line endings, so
-    // CRLF files parse identically to text mode.
-    constexpr std::streamoff MAX_FILE_BYTES = 256LL * 1024 * 1024; // 256 MiB
-    std::ifstream file(filepath, std::ios::binary);
-    if (!file.is_open())
-        return std::nullopt;
-
-    file.seekg(0, std::ios::end);
-    const std::streamoff file_size = file.tellg();
-    if (file_size < 0 || file_size > MAX_FILE_BYTES)
-        return std::nullopt;
-    file.seekg(0, std::ios::beg);
-
-    // Hash the same bytes the parser consumes, not a second open of the path.
-    std::istringstream buffered;
     if (digest) {
-        std::string bytes(static_cast<std::size_t>(file_size), '\0');
-        if (!file.read(bytes.data(), file_size) || file.peek() != std::char_traits<char>::eof() ||
-            file.bad())
+        auto bytes = readBytes(filepath);
+        if (!bytes)
             return std::nullopt;
-        *digest = simulator::sha256::hex(bytes);
-        buffered.str(std::move(bytes));
+        *digest = simulator::sha256::hex(*bytes);
+        return parseBytes(*bytes, filepath);
     }
-    std::istream &input = digest ? static_cast<std::istream &>(buffered) : file;
+    std::ifstream file(filepath, std::ios::binary);
+    if (boundedFileSize(file) < 0)
+        return std::nullopt;
+    return parseStream(file, filepath);
+}
+
+std::optional<TouchstoneData> TouchstoneParser::parseStream(std::istream &input,
+                                                            const std::string &filepath) {
 
     TouchstoneData data;
     bool option_line_found = false;
@@ -292,12 +319,24 @@ std::optional<TouchstoneData> TouchstoneParser::parseFile(const std::string &fil
             continue;
 
         // Detect version 2.0 keywords
-        if (stripped.size() > 10 && stripped[0] == '[') {
+        if (stripped[0] == '[') {
             std::string lower = stripped;
             for (char &c : lower)
                 c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (lower.find("[version] 2.0") != std::string::npos) {
+            if (lower.starts_with("[version]")) {
+                std::istringstream version_stream(lower.substr(9));
+                std::string version, extra;
+                if (!(version_stream >> version) || version != "2.0" || (version_stream >> extra))
+                    return std::nullopt;
                 has_version_keyword = true;
+            }
+            if (lower.starts_with("[number of ports]")) {
+                std::istringstream port_stream(stripped.substr(stripped.find(']') + 1));
+                int declared_ports = 0;
+                std::string extra;
+                if (!(port_stream >> declared_ports) || (port_stream >> extra) ||
+                    declared_ports != data.num_ports)
+                    return std::nullopt;
             }
             if (has_version_keyword && lower.find("[two-port data order]") != std::string::npos) {
                 const size_t value_start = stripped.find(']') + 1;

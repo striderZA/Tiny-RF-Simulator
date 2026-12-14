@@ -768,3 +768,66 @@ TEST_CASE("The built-in ZX76-31R5A-PN+ part loads and instantiates with datashee
     CHECK(dsa->code() == 0);
     CHECK(dsa->maxCode() == 63);
 }
+
+TEST_CASE("Measured DSA library placement keeps distinct responses and refuses broken recipes",
+          "[library][measured_dsa]") {
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / "measured-dsa-library";
+    fs::create_directories(root);
+    const auto s2p = [&](const char *name, const char *payload) {
+        std::ofstream(root / name, std::ios::binary) << payload;
+    };
+    s2p("six.s2p", "# GHz S MA R 75\n1 0 0 0.7 0 0 0 0 0\n2 0 0 0.7 0 0 0 0 0\n");
+    s2p("twelve.s2p", "# GHz S MA R 50\n1 0 0 0.4 0 0 0 0 0\n2 0 0 0.4 0 0 0 0 0\n");
+    ComponentLibrary library;
+    ComponentDefinition definition;
+    definition.type = "digital_step_attenuator";
+    definition.part_number = "Measured part";
+    definition.source_path = (root / "part.json").string();
+    definition.source = DefinitionSource::Project;
+    definition.parameters = {
+        {"bit_depth", 6},
+        {"step_dB", 0.5},
+        {"ref_loss_dB", 1.4},
+        {"sparam_states", nlohmann::json::array({{{"code", 6}, {"file", "six.s2p"}},
+                                                 {{"code", 12}, {"file", "twelve.s2p"}}})}};
+    REQUIRE(library.validateMeasuredDsaFiles(definition).empty());
+    std::ofstream(definition.source_path) << nlohmann::json{{"schema_version", 2},
+                                                            {"type", definition.type},
+                                                            {"part_number", definition.part_number},
+                                                            {"parameters", definition.parameters}};
+    library.upsert(definition);
+    CircuitRuntime runtime;
+    GraphEditorActions actions(runtime);
+    auto *engine = dynamic_cast<DigitalStepAttenuatorEngine *>(
+        library.instantiate(definition, runtime, actions));
+    REQUIRE(engine);
+    engine->setCode(6);
+    REQUIRE(engine->sparamDataPtr());
+    // Matched, unilateral 75-ohm network: renormalization scales S21 by 1 - 0.2².
+    CHECK(std::abs(engine->sparamDataPtr()->interpolate(1e9, 2)) == Catch::Approx(0.672));
+    engine->setCode(12);
+    REQUIRE(engine->sparamDataPtr());
+    CHECK(std::abs(engine->sparamDataPtr()->interpolate(1e9, 2)) == Catch::Approx(0.4));
+    engine->setBitDepth(3);
+    CHECK(engine->bitDepth() == 6);
+
+    auto invalid = definition;
+    for (const auto code : {6.0, 12.5, 64.0}) {
+        invalid.parameters["sparam_states"][1]["code"] = code;
+        CHECK_FALSE(library.validate(invalid.type, invalid.parameters).empty());
+        CHECK(library.instantiate(invalid, runtime, actions) == nullptr);
+    }
+    invalid = definition;
+    invalid.parameters["sparam_states"][1]["file"] = "../twelve.s2p";
+    CHECK(library.instantiate(invalid, runtime, actions) == nullptr);
+    s2p("twelve.s2p", "# GHz S MA R 50\n1 0 0\n");
+    CHECK(library.instantiate(definition, runtime, actions) == nullptr);
+    const auto removal = library.removeEntry(definition, {root});
+    REQUIRE(removal.status == ComponentLibraryDeleteStatus::Deleted);
+    CHECK_FALSE(fs::exists(definition.source_path));
+    CHECK(fs::exists(root / "six.s2p"));
+    CHECK(fs::exists(root / "twelve.s2p"));
+    REQUIRE(engine->sparamDataPtr());
+    CHECK(std::abs(engine->sparamDataPtr()->interpolate(1e9, 2)) == Catch::Approx(0.4));
+}

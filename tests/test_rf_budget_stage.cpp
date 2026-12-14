@@ -245,6 +245,26 @@ TEST_CASE("digital step attenuator stage applies ref loss plus code times step",
     }
 }
 
+TEST_CASE("Measured DSA budget stage refuses late-bound library data", "[rf_budget][stage]") {
+    ComponentLibrary library;
+    ComponentDefinition definition;
+    definition.type = "digital_step_attenuator";
+    definition.part_number = "Measured part";
+    definition.parameters = {
+        {"bit_depth", 6},
+        {"step_dB", 0.5},
+        {"ref_loss_dB", 1.4},
+        {"sparam_states", nlohmann::json::array({{{"code", 6}, {"file", "six.s2p"}}})}};
+    library.upsert(definition);
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto stage = libraryStage("Measured DSA", definition.type, definition.part_number);
+    const auto response = evaluator.evaluate(stage, nullptr, grid(1e9, 2e9, 2), 0);
+    REQUIRE(response.stage_reason != 0);
+    CHECK(reasons.at(response.stage_reason).find("pinned project asset binding") !=
+          std::string::npos);
+}
+
 TEST_CASE("splitter outputs read -3.0103 dB and NF 3.0103 dB on both ports", "[rf_budget][stage]") {
     ComponentLibrary library;
     RfBudgetReasonTable reasons;

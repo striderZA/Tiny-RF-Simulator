@@ -488,6 +488,7 @@ EditorSnapshot EditorCommands::capture() const {
         state.component_id = component->id();
         state.type_name = std::string(component->type_name());
         state.state = component->serialize();
+        state.pinned_file_state = component->pinnedFileState();
         if (const GraphNode *node = findGraphNode(m_runtime.graph(), node_id)) {
             state.input_pins = node->input_pin_ids;
             state.output_pins = node->output_pin_ids;
@@ -684,6 +685,7 @@ void EditorCommands::applyDeltas(const EditorDelta &forward, std::string &step) 
         }
         try {
             component->deserialize(state.state);
+            component->setPinnedFileState(state.pinned_file_state);
         } catch (const std::exception &error) {
             LOG_WARN("Undo could not restore component %d state: %s", node_id, error.what());
         } catch (...) {
@@ -709,7 +711,9 @@ void EditorCommands::applyDeltas(const EditorDelta &forward, std::string &step) 
         if (!component)
             continue;
         try {
+            component->setPinnedFileState(nullptr);
             component->deserialize(change.after->state);
+            component->setPinnedFileState(change.after->pinned_file_state);
         } catch (const std::exception &error) {
             LOG_WARN("Undo skipped component %d state: %s", node_id, error.what());
         } catch (...) {

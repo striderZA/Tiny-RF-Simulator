@@ -581,7 +581,9 @@ Json receiverMeasureSuccessSchema() {
              {"output_power_dBm", arraySchema(nullableSchema(
                                       numberSchema("Output power in dBm; null if unavailable.")))},
              {"iip3_dBm",
-              arraySchema(nullableSchema(numberSchema("IIP3 in dBm; null if unavailable.")))}}),
+              arraySchema(nullableSchema(numberSchema("IIP3 in dBm; null if unavailable.")))},
+             {"unavailable_reason",
+              stringSchema("Why the selected transfer is unavailable, when known.")}}),
         {"epoch", "in_progress", "frequencies_Hz", "output_power_dBm", "iip3_dBm"});
 }
 
@@ -994,7 +996,8 @@ nlohmann::json agentErrorSchema() {
                     enumSchema({"UNKNOWN_KEY", "TYPE_MISMATCH", "READ_ONLY", "ENGINE_ADJUSTED",
                                 "DESERIALIZE_FAILED", "RESTORE_FAILED", "INPUT_OCCUPIED", "CYCLE",
                                 "ADC_TO_PFB_ONLY", "POLICY", "NO_PATH", "NO_VALID_POINTS",
-                                "NOT_EVALUATED", "NOT_BUDGETED", "NOT_CONFIGURED", "NOT_REACHED"})},
+                                "UNAVAILABLE_TRANSFER", "NOT_EVALUATED", "NOT_BUDGETED",
+                                "NOT_CONFIGURED", "NOT_REACHED"})},
                    {"requested", errorDetailValueSchema()},
                    {"stored", errorDetailValueSchema()},
                    {"limit", integerSchema("Maximum allowed value.", 0)}}))}}),

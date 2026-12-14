@@ -153,5 +153,7 @@ AgentToolResult executeReceiverMeasureTool(const AgentApi &api, const AgentCall 
              {"frequencies_Hz", encodeSeries(grid, grid.size())},
              {"output_power_dBm", encodeSeries(measurements.output_power_dBm, grid.size())},
              {"iip3_dBm", encodeSeries(measurements.iip3_dBm, grid.size())}};
+    if (!measurements.unavailable_reason.empty())
+        result.structured["unavailable_reason"] = measurements.unavailable_reason;
     return result;
 }

@@ -38,6 +38,9 @@ class AttenuatorEngine : public ComponentEngineBase {
         return m_sparam_data.loaded() ? &m_sparam_data : nullptr;
     }
 
+  protected:
+    void updateWithS21(const SParameterData *response);
+
   private:
     double m_atten_dB = 0.0;
 

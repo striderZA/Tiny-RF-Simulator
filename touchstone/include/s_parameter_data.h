@@ -9,6 +9,7 @@
 class SParameterData {
   public:
     bool load(const std::string &filepath);
+    bool loadBytes(const std::string &bytes, const std::string &filename);
     // Installs an in-memory 2-port response without a file: S21 = the given
     // linear gains at the given frequencies, S11/S12/S22 = 0. Frequencies must
     // be finite and as many as the gains. Interpolation and out-of-band rules
@@ -42,6 +43,8 @@ class SParameterData {
     void markOutOfBand(const Spectrum *in, Spectrum &out) const;
 
   private:
+    bool install(std::optional<TouchstoneData> data, std::string digest,
+                 const std::string &filename);
     int m_num_ports = 0;
     TouchstoneOrigin m_origin = TouchstoneOrigin::Undeclared;
     std::string m_file_sha256;

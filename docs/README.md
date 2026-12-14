@@ -48,6 +48,7 @@ This documentation is for people who run the simulator. It covers the Windows an
 A project can hold several [graphs](node-editing.md#graphs) — named records, each with its own circuit. The bar at the top of the Node Editor picks the active graph and adds, duplicates, renames, or deletes records; switching clears the undo history and the editor selection.
 
 A saved project is a small container: the `.rfsim` file is a manifest (format version, project id, name, and the document part's digest) and the data lives in a `<name>.rfsim.parts/` folder beside it — copy or move the two together. Projects saved by older versions load as before and take the container shape at the next save.
+Projects with [measured digital step attenuators](component-library.md#measured-digital-step-attenuators) keep the original Touchstone payloads in the container. Builds without measured-state support refuse to open them.
 
 ## Project status
 

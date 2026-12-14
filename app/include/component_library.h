@@ -115,6 +115,8 @@ class ComponentLibrary {
                                              IComponentEngine &engine) const;
     std::vector<ValidationIssue> validate(const std::string &type,
                                           const nlohmann::json &parameters) const;
+    // Preflight measured files at the definition's final location; placement imports again.
+    std::string validateMeasuredDsaFiles(const ComponentDefinition &def) const;
     void upsert(const ComponentDefinition &def);
     // Validates and atomically creates a new JSON-only user-library entry, then indexes it live.
     ComponentLibraryCreateResult createUserEntry(ComponentDefinition definition,

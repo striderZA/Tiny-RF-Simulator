@@ -28,6 +28,17 @@ std::string MeasurementChainPath::signature() const {
     return result;
 }
 
+std::string MeasurementChainPath::unavailableReason() const {
+    // Point A supplies the synthetic stimulus, not its own transfer response.
+    for (std::size_t i = 1; i < components.size(); ++i) {
+        if (components[i]) {
+            if (auto reason = components[i]->unavailableTransferReason(); !reason.empty())
+                return reason;
+        }
+    }
+    return {};
+}
+
 std::optional<MeasurementChainPath> findMeasurementChainPath(const NodeGraphEngine &graph,
                                                              const IMeasurementChainHost &host,
                                                              int point_a_pin, int point_b_pin) {
@@ -223,7 +234,7 @@ bool IsolatedChainRunner::prepare(const MeasurementChainPath &path) {
         IComponentEngine *clone = scratch->createClone(live->type_name(), live->id());
         if (!clone)
             return false;
-        clone->deserialize(live->serialize());
+        clone->copyConfigurationFrom(*live);
         clones[i] = clone;
     }
 
