@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <functional>
 #include <limits>
 #include <map>
 #include <string>
@@ -739,20 +738,14 @@ RfBudgetPathHop *attachSingleMixerImage(RouteState &state, std::vector<RfBudgetP
     return &*mixer;
 }
 
-// Output SNR in dB at each point: the input level less kTB at the config's noise bandwidth, less
-// the cumulative NF. Gain cancels, since the signal and the output noise both carry it. Without an
-// input level the series is NaN; a path that passes no signal (infinite NF) gives -inf.
-std::vector<double> outputSnrSeries(const RfBudgetStageResult &last,
-                                    const ReceiverRequirementsConfig &config) {
-    std::vector<double> snr(last.cumulative_nf_dB.values.size(), kNaN);
+// Gain cancels from output SNR. Subtract cumulative NF from the input SNR at each point.
+double inputSnrDb(const ReceiverRequirementsConfig &config) {
     const auto input_level = config.measurement_conditions.input_level_dBm;
     if (!config.snr || !input_level)
-        return snr;
+        return kNaN;
     const double kTB_dBm =
         10.0 * std::log10(k * T) + 30.0 + 10.0 * std::log10(config.snr->bandwidth_Hz);
-    for (std::size_t i = 0; i < snr.size(); ++i)
-        snr[i] = *input_level - kTB_dBm - last.cumulative_nf_dB.values[i];
-    return snr;
+    return *input_level - kTB_dBm;
 }
 
 // The worst in-band value on a side, its frequency, and its grid index. NaN is no value.
@@ -785,17 +778,20 @@ bool breaksLimit(double value, RfBudgetLimitSide side, double limit) {
     return side == RfBudgetLimitSide::Minimum ? value < limit : value > limit;
 }
 
-using StageValues = std::function<std::vector<double>(const RfBudgetStageResult &)>;
+double pointValue(const RfBudgetSeries &series, std::size_t index) {
+    return index < series.values.size() ? series.values[index] : kNaN;
+}
 
 // Records a band metric's failure on one side. The output's worst in-band value breaks `limit`.
 // The setting stage is the first whose cumulative value at that same frequency breaks it, so the
 // stage value and the worst value describe one point.
-void explainBandLimit(std::vector<RfBudgetFailure> &failures, const RfBudgetCascade &cascade,
+template <typename PointValue>
+void explainBandLimit(const RfBudgetCascade &cascade, std::vector<RfBudgetFailure> &failures,
                       const ReceiverRequirementsConfig &config, const char *metric,
                       const char *unit, RfBudgetLimitSide side, double limit,
-                      const StageValues &valuesOf) {
-    const auto worst = bandWorst(cascade.frequencies_Hz, valuesOf(cascade.stages.back()),
-                                 config.band_start_Hz, config.band_stop_Hz, side);
+                      const std::vector<double> &final_values, PointValue valueAt) {
+    const auto worst = bandWorst(cascade.frequencies_Hz, final_values, config.band_start_Hz,
+                                 config.band_stop_Hz, side);
     if (!worst || !breaksLimit(worst->value, side, limit))
         return;
     RfBudgetFailure failure;
@@ -806,12 +802,11 @@ void explainBandLimit(std::vector<RfBudgetFailure> &failures, const RfBudgetCasc
     failure.worst_value = worst->value;
     failure.worst_frequency_Hz = worst->frequency_Hz;
     for (const RfBudgetStageResult &stage : cascade.stages) {
-        const std::vector<double> values = valuesOf(stage);
-        if (worst->index >= values.size() || std::isnan(values[worst->index]) ||
-            !breaksLimit(values[worst->index], side, limit))
+        const double value = valueAt(stage, worst->index);
+        if (!breaksLimit(value, side, limit))
             continue;
         failure.stage = stage.stage;
-        failure.stage_value = values[worst->index];
+        failure.stage_value = value;
         break;
     }
     failures.push_back(std::move(failure));
@@ -859,47 +854,42 @@ void explainOOBPoints(std::vector<RfBudgetFailure> &failures, const RfBudgetCasc
 }
 
 // Explains every failed limit of the cascade, judged on the unfloored cumulative values.
-void explainFailures(RfBudgetCascade &cascade, const ReceiverRequirementsConfig &config) {
-    cascade.failures.clear();
-    if (cascade.stages.empty() || cascade.frequencies_Hz.empty())
-        return;
-    const StageValues cumulativeGain = [](const RfBudgetStageResult &stage) {
-        return stage.cumulative_gain_dB.values;
-    };
-    const StageValues cumulativeNF = [](const RfBudgetStageResult &stage) {
-        return stage.cumulative_nf_dB.values;
-    };
-    const StageValues outputLevel = [](const RfBudgetStageResult &stage) {
-        return stage.level_dBm.values;
-    };
-    const StageValues cumulativeIIP3 = [](const RfBudgetStageResult &stage) {
-        return stage.cumulative_iip3_dBm.values;
-    };
-    const StageValues outputSnr = [&config](const RfBudgetStageResult &stage) {
-        return outputSnrSeries(stage, config);
-    };
+void explainFailures(RfBudgetCascade &cascade, const ReceiverRequirementsConfig &config,
+                     double input_snr_dB, const std::vector<double> &output_snr_dB) {
     auto &failures = cascade.failures;
+    failures.clear();
+    const auto explainStored = [&](const char *metric, const char *unit, RfBudgetLimitSide side,
+                                   double limit, RfBudgetSeries RfBudgetStageResult::*series) {
+        explainBandLimit(cascade, failures, config, metric, unit, side, limit,
+                         (cascade.stages.back().*series).values,
+                         [series](const RfBudgetStageResult &stage, std::size_t index) {
+                             return pointValue(stage.*series, index);
+                         });
+    };
     if (config.gain) {
-        explainBandLimit(failures, cascade, config, "Gain", "dB", RfBudgetLimitSide::Minimum,
-                         config.gain->minimum_dB, cumulativeGain);
-        explainBandLimit(failures, cascade, config, "Gain", "dB", RfBudgetLimitSide::Maximum,
-                         config.gain->maximum_dB, cumulativeGain);
+        explainStored("Gain", "dB", RfBudgetLimitSide::Minimum, config.gain->minimum_dB,
+                      &RfBudgetStageResult::cumulative_gain_dB);
+        explainStored("Gain", "dB", RfBudgetLimitSide::Maximum, config.gain->maximum_dB,
+                      &RfBudgetStageResult::cumulative_gain_dB);
     }
     if (config.nf_max_dB)
-        explainBandLimit(failures, cascade, config, "Noise figure", "dB",
-                         RfBudgetLimitSide::Maximum, *config.nf_max_dB, cumulativeNF);
+        explainStored("Noise figure", "dB", RfBudgetLimitSide::Maximum, *config.nf_max_dB,
+                      &RfBudgetStageResult::cumulative_nf_dB);
     if (config.output_power) {
-        explainBandLimit(failures, cascade, config, "Output power", "dBm",
-                         RfBudgetLimitSide::Minimum, config.output_power->minimum_dBm, outputLevel);
-        explainBandLimit(failures, cascade, config, "Output power", "dBm",
-                         RfBudgetLimitSide::Maximum, config.output_power->maximum_dBm, outputLevel);
+        explainStored("Output power", "dBm", RfBudgetLimitSide::Minimum,
+                      config.output_power->minimum_dBm, &RfBudgetStageResult::level_dBm);
+        explainStored("Output power", "dBm", RfBudgetLimitSide::Maximum,
+                      config.output_power->maximum_dBm, &RfBudgetStageResult::level_dBm);
     }
     if (config.iip3_min_dBm)
-        explainBandLimit(failures, cascade, config, "IIP3", "dBm", RfBudgetLimitSide::Minimum,
-                         *config.iip3_min_dBm, cumulativeIIP3);
+        explainStored("IIP3", "dBm", RfBudgetLimitSide::Minimum, *config.iip3_min_dBm,
+                      &RfBudgetStageResult::cumulative_iip3_dBm);
     if (config.snr)
-        explainBandLimit(failures, cascade, config, "SNR", "dB", RfBudgetLimitSide::Minimum,
-                         config.snr->minimum_dB, outputSnr);
+        explainBandLimit(cascade, failures, config, "SNR", "dB", RfBudgetLimitSide::Minimum,
+                         config.snr->minimum_dB, output_snr_dB,
+                         [input_snr_dB](const RfBudgetStageResult &stage, std::size_t index) {
+                             return input_snr_dB - pointValue(stage.cumulative_nf_dB, index);
+                         });
     explainOOBPoints(failures, cascade, config);
 }
 
@@ -908,7 +898,7 @@ void finalizeVerdict(RfBudgetCascade &cascade, const ReceiverRequirementsConfig 
     if (cascade.stages.empty() || cascade.frequencies_Hz.empty())
         return;
     RfBudgetStageResult &last = cascade.stages.back();
-    std::vector<double> iip3 = last.cumulative_iip3_dBm.values;
+    auto &iip3 = last.cumulative_iip3_dBm.values;
     bool any_infinite = false;
     for (const double value : iip3) {
         if (std::isinf(value) && value > 0.0) {
@@ -922,19 +912,26 @@ void finalizeVerdict(RfBudgetCascade &cascade, const ReceiverRequirementsConfig 
         for (std::size_t i = 0; i < iip3.size(); ++i) {
             if (std::isinf(iip3[i]) && iip3[i] > 0.0) {
                 iip3[i] = kNaN;
-                last.cumulative_iip3_dBm.values[i] = kNaN;
                 last.cumulative_iip3_dBm.reasons[i] = reason;
             }
         }
     }
 
+    const double input_snr_dB = inputSnrDb(config);
+    std::vector<double> output_snr_dB;
+    if (config.snr) {
+        const auto &nf = last.cumulative_nf_dB.values;
+        output_snr_dB.reserve(nf.size());
+        for (double value : nf)
+            output_snr_dB.push_back(input_snr_dB - value);
+    }
     ReceiverRequirementsState state;
     state.config = config;
     cascade.verdict = evaluateReceiverRequirements(
         state, cascade.frequencies_Hz.front(), cascade.frequencies_Hz.back(),
         cascade.frequencies_Hz, last.cumulative_gain_dB.values, last.cumulative_nf_dB.values,
-        last.level_dBm.values, iip3, true, outputSnrSeries(last, config));
-    explainFailures(cascade, config);
+        last.level_dBm.values, iip3, true, output_snr_dB);
+    explainFailures(cascade, config, input_snr_dB, output_snr_dB);
 }
 
 void walk(RouteState &state, std::size_t stage_index, int input_port,
