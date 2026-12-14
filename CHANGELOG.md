@@ -8,7 +8,7 @@
 
 ### Changed
 
-- **Receiver Requirements** — frequencies are edited in MHz without changing their stored Hz values. The editor aligns and wraps controls, shows sampled coverage, and checks path correspondence before treating a measured result as confirmation of a prediction. Verdicts apply to the available sweep samples, not every frequency between them.
+- **Receiver Requirements** — frequencies are edited in MHz without changing their stored Hz values. The editor aligns and wraps controls, shows sampled coverage, and lets you record that a live A/B path corresponds to a budget output without verifying either verdict. Measured verdicts require a Same Plane sweep; Single Conversion does not feed them. Verdicts apply to the available sweep samples, not every frequency between them.
 - **RF Budget mixer noise** — supported single-conversion cascades now evaluate the upstream response at the image frequency and apply the configured image rejection once. Noise figure and noise-dependent predictions can change; wanted gain can remain available when image noise cannot be evaluated. The LO-side selector is a label, not a conversion or image-rejection control. Switch-bank predictions still omit leakage noise from other wired throws and now warn when that assumption applies.
 
 ### Fixed
