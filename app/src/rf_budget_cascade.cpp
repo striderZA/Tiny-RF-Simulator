@@ -1060,6 +1060,19 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
                 RfBudgetCascade cascade;
                 cascade.output = output.name;
                 cascade.frequencies_Hz = state.grid;
+                for (std::size_t i = 0; i < on_path.size(); ++i) {
+                    if (!on_path[i])
+                        continue;
+                    const auto &path_stage = state.budget.stages[i];
+                    if (isSwitchType(path_stage.type) &&
+                        std::count_if(path_stage.inputs.begin(), path_stage.inputs.end(),
+                                      [](const auto &feed) { return feed.has_value(); }) > 1) {
+                        cascade.warnings.push_back(
+                            "Switch '" + path_stage.name +
+                            "': the active-path budget excludes noise from wired unselected "
+                            "branches. Compare noise figure against the full switched circuit.");
+                    }
+                }
                 const std::optional<double> bandwidth_Hz =
                     state.config.snr ? std::optional<double>(state.config.snr->bandwidth_Hz)
                                      : std::nullopt;

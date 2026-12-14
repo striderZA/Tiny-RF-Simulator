@@ -239,6 +239,20 @@ TEST_CASE("design report renders requirements, budget stages, failures and plots
           std::string::npos);
 }
 
+TEST_CASE("design report keeps model warnings under their predicted output", "[design_report]") {
+    Fixture fixture = budgetFixture();
+    fixture.evaluation.modes[0].cascades[0].warnings = {"Join <2:1>, unselected noise omitted"};
+    const auto inputs = inputsFor(fixture);
+    const std::string html = design_report::renderHtml(inputs);
+    CHECK(html.find("<h4>Output: IF out</h4>\n"
+                    "<p class=\"note\">Join &lt;2:1&gt;, unselected noise omitted</p>") !=
+          std::string::npos);
+    const std::string csv = design_report::renderCsv(inputs);
+    CHECK(csv.find("# Model warnings (budget prediction)\nMode,Output,Warning\n"
+                   "HF receive,IF out,\"Join <2:1>, unselected noise omitted\"") !=
+          std::string::npos);
+}
+
 TEST_CASE("design report escapes project and stage text", "[design_report]") {
     Fixture fixture = budgetFixture();
     fixture.evaluation.modes[0].mode_name = "<b>HF</b> & \"co\"";

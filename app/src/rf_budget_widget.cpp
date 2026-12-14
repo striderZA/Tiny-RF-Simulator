@@ -1319,6 +1319,11 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
     }
 
     const RfBudgetCascade &cascade = mode->cascades[m_cascade_output];
+    for (const auto &warning : cascade.warnings) {
+        ImGui::PushStyleColor(ImGuiCol_Text, rf_view_ui::warnColor());
+        ImGui::TextWrapped("%s", warning.c_str());
+        ImGui::PopStyleColor();
+    }
     const std::size_t count = cascade.frequencies_Hz.size();
     m_context_output = cascade.output;
     m_context_frequency.reset();

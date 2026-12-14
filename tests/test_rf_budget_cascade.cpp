@@ -11,6 +11,8 @@
 #include "rf_budget_cascade.h"
 #include "rf_budget_plot_metrics.h"
 #include "rf_budget_stage.h"
+#include "rf_switch_2to1_engine.h"
+#include "rf_switch_engine.h"
 #include "sweep_response.h"
 #include "test_temp_paths.h"
 
@@ -1054,6 +1056,94 @@ TEST_CASE("switched bank follows the selected 2:1 input", "[rf_budget][cascade]"
     CHECK(stageNames(evaluation.modes[1].cascades[0]) == std::vector<std::string>{"SW", "F2", "J"});
     CHECK(evaluation.modes[0].unreached.empty());
     CHECK(evaluation.modes[1].unreached.empty());
+}
+
+TEST_CASE("switched filter bank flags the difference between budget and circuit NF",
+          "[rf_budget][cascade][switched_bank]") {
+    const auto frequencies = grid(1e9, 2e9, 3);
+    const Spectrum source = sweepStimulus(frequencies, -30.0);
+    const nlohmann::ordered_json low_pass{{"filter_type", 0}, {"fc_low_Hz", 2.4e9}};
+    const nlohmann::ordered_json high_pass{{"filter_type", 1}, {"fc_low_Hz", 0.8e9}};
+    const nlohmann::ordered_json gain_stage{{"gain_dB", 10.0}, {"nf_dB", 0.0}};
+    auto requirements = requirementSet();
+    requirements.modes.front().config->nf_max_dB = 1.2;
+    ComponentLibrary library;
+    for (const double isolation : {12.0, 60.0}) {
+        CAPTURE(isolation);
+        const nlohmann::ordered_json settings{
+            {"active_throw", 0}, {"insertion_loss_dB", 0.5}, {"isolation_dB", isolation}};
+        RfBudget budget;
+        budget.point_count = 3;
+        budget.stages = {idealStage("Select", "rf_switch_spdt", settings, {fromInput()}),
+                         idealStage("LPF", "filter", low_pass, {fromStage("Select", 0)}),
+                         idealStage("HPF", "filter", high_pass, {fromStage("Select", 1)}),
+                         idealStage("HPF amp", "amplifier", gain_stage, {fromStage("HPF")}),
+                         idealStage("Join", "rf_switch_spdt_2to1", settings,
+                                    {fromStage("LPF"), fromStage("HPF amp")})};
+        budget.outputs = {{"Before join", "LPF", 0}, {"RX", "Join", 0}};
+        budget.modes.push_back(emptyRecord(1));
+        const auto evaluation = evaluateRfBudget(budget, requirements, library);
+        const auto &cascades = evaluation.modes.at(0).cascades;
+        CHECK(cascades.at(0).warnings.empty());
+        const auto &cascade = cascades.at(1);
+        REQUIRE(cascade.output == "RX");
+        CHECK(cascade.verdict.noise_figure.status == ReceiverRequirementStatus::Pass);
+
+        NodeGraphEngine graph;
+        RFSwitchEngine select(1, graph);
+        IdealFilterEngine lpf(2, graph);
+        IdealFilterEngine hpf(3, graph);
+        AmplifierEngine hpf_amp(4, graph);
+        RFSwitch2to1Engine join(5, graph);
+        select.deserialize(settings);
+        lpf.deserialize(low_pass);
+        hpf.deserialize(high_pass);
+        hpf_amp.deserialize(gain_stage);
+        join.deserialize(settings);
+        select.node().inputs[0] = &source;
+        lpf.node().inputs[0] = &select.node().outputs[0];
+        hpf.node().inputs[0] = &select.node().outputs[1];
+        join.node().inputs[0] = &lpf.node().outputs[0];
+        hpf_amp.node().inputs[0] = &hpf.node().outputs[0];
+        join.node().inputs[1] = &hpf_amp.node().outputs[0];
+        select.update(0.0);
+        lpf.update(0.0);
+        hpf.update(0.0);
+        hpf_amp.update(0.0);
+        join.update(0.0);
+
+        const auto &out = join.node().outputs[0];
+        const auto &prediction = cascade.stages.back();
+        const double leakage_gain = dbToLinear(-isolation);
+        const double insertion_gain = dbToLinear(-0.5);
+        REQUIRE(insertion_gain + leakage_gain < 1.0); // Thermal term stays unclamped.
+        // Both filters pass kT. The fan-in adds (1 - insertion_gain - leakage_gain)kT.
+        // Thus the budget delivers (1 - leakage_gain)kT; the full bank adds 10*leakage_gain*kT.
+        const double expected_budget_nf = 1.0 + 10.0 * std::log10(1.0 - leakage_gain);
+        const double expected_circuit_nf = 1.0 + 10.0 * std::log10(1.0 + 9.0 * leakage_gain);
+        for (std::size_t i = 0; i < frequencies.size(); ++i) {
+            const auto &tone = out.tones.at(i); // Selected tones precede leakage tones.
+            REQUIRE(tone.freq_Hz == frequencies[i]);
+            const double gain = tone.power_dBm + 30.0;
+            const double nf =
+                10.0 * std::log10(out.noise_total_W.at(i) / (k * T * dbToLinear(gain)));
+            const double predicted_nf = prediction.cumulative_nf_dB.values.at(i);
+            const double delta = nf - predicted_nf;
+            CAPTURE(gain, nf, predicted_nf, delta);
+            CHECK(gain == Approx(-1.0).margin(kMargin));
+            CHECK(prediction.cumulative_gain_dB.values.at(i) == Approx(gain).margin(kMargin));
+            CHECK(predicted_nf == Approx(expected_budget_nf).margin(kMargin));
+            CHECK(nf == Approx(expected_circuit_nf).margin(kMargin));
+            CHECK((nf > *requirements.modes.front().config->nf_max_dB) == (isolation == 12.0));
+        }
+        REQUIRE(cascade.warnings.size() == 1);
+        CHECK(cascade.warnings.front().find("Join") != std::string::npos);
+        CHECK(cascade.warnings.front().find("unselected") != std::string::npos);
+
+        budget.stages.back().inputs[1].reset();
+        const auto single_feed = evaluateRfBudget(budget, requirements, library);
+        CHECK(single_feed.modes.at(0).cascades.at(1).warnings.empty());
+    }
 }
 
 TEST_CASE("a blocked branch does not claim an output that a live branch reaches",
