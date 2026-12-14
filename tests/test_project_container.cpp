@@ -2620,7 +2620,7 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
         const fs::path parts = handed_off.string() + ".parts";
         const auto part_index = readJson(parts / "document.json").at("dsa_asset_parts");
         REQUIRE(part_index.size() == 2);
-        const auto asset = parts / ("dsa-" + part_index.begin().key() + ".json");
+        const auto asset = parts / ("dsa-" + original_twelve + ".json");
         const auto asset_bytes = readText(asset);
         REQUIRE_FALSE(asset_bytes.empty());
         writeText(asset, "damaged indexed asset");
@@ -2633,6 +2633,13 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
                 REQUIRE(fs::remove(asset));
             else
                 writeText(asset, "00");
+            std::string report_error;
+            REQUIRE(app.exportDesignReport((handoff / "damaged.html").string(), report_error));
+            const auto damaged = readJson(handoff / "damaged.dependencies.json");
+            const auto &saved_state = damaged.at("measured_dsa").at(0);
+            CHECK(saved_state.at("selected_code") == 12);
+            CHECK(saved_state.at("selected_asset") == original_twelve);
+            CHECK(saved_state.at("status") == "unavailable");
             const auto before_reload = app.testProjectEpoch();
             CHECK_FALSE(app.reloadFromDisk());
             CHECK(app.testProjectEpoch() == before_reload);
@@ -2648,6 +2655,7 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
         const auto dependencies = readJson(handoff / "inactive.dependencies.json");
         REQUIRE(dependencies.at("measured_dsa").size() == 1);
         CHECK(dependencies.at("measured_dsa").front().at("scope") == "saved");
+        CHECK(dependencies.at("measured_dsa").front().at("status") == "resolved");
         CHECK(dependencies.at("measured_dsa").front().at("states").size() == 2);
         const auto &states = dependencies.at("measured_dsa").front().at("states");
         CHECK(states[0].at("asset") == original_six);

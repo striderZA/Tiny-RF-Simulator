@@ -59,7 +59,7 @@ class Inventory {
 
     Json add(std::string_view role, const fs::path &path, const fs::path *read_root = nullptr,
              bool parse = false, std::string_view expected_hash = {},
-             const FlowSpec *loaded_flow = nullptr) {
+             const FlowSpec *loaded_flow = nullptr, bool *matches_expected_hash = nullptr) {
         std::error_code ec;
         const auto absolute = fs::absolute(path, ec);
         const auto canonical = ec ? path : fs::weakly_canonical(absolute, ec);
@@ -117,6 +117,8 @@ class Inventory {
         entry["status"] = "hashed";
         entry["sha256"] = simulator::sha256::hex(bytes);
         checkDigest(entry, expected_hash);
+        if (matches_expected_hash)
+            *matches_expected_hash = entry.at("sha256") == expected_hash;
         if (role == "test flow") {
             const auto loaded = LoadFlowFile(path.string());
             if (!loaded.ok)
@@ -195,8 +197,11 @@ class Inventory {
                 warn("Invalid measured DSA asset part reference.");
                 continue;
             }
+            bool verified = false;
             add("DSA asset part", parts / ("dsa-" + id + ".json"), &parts, false,
-                digest.get_ref<const std::string &>());
+                digest.get_ref<const std::string &>(), nullptr, &verified);
+            if (verified)
+                m_verified_dsa_parts.insert(id);
         }
     }
 
@@ -302,6 +307,12 @@ class Inventory {
     }
 
     Json finish(std::string_view version, std::string_view revision, std::string_view environment) {
+        for (auto &state : m_dsa) {
+            if (state.at("scope") == "saved" && state.at("status") == "resolved" &&
+                !m_verified_dsa_parts.contains(
+                    state.at("selected_asset").get_ref<const std::string &>()))
+                state["status"] = "unavailable";
+        }
         auto files = Json::array();
         for (auto &[key, entry] : m_files)
             files.push_back(std::move(entry));
@@ -320,6 +331,7 @@ class Inventory {
     std::map<std::pair<std::string, std::string>, Json> m_files;
     std::set<const ComponentDefinition *> m_seen_definitions;
     Json m_dsa = Json::array();
+    std::set<std::string> m_verified_dsa_parts;
     std::set<std::string> m_warnings;
 };
 } // namespace
