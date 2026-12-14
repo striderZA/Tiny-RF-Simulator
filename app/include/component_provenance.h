@@ -1,0 +1,20 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+class IComponentEngine;
+
+struct ComponentDataSource {
+    std::string status;
+    std::string file;
+    std::string detail;
+};
+
+struct ComponentProvenance {
+    std::string model;
+    std::vector<ComponentDataSource> sources;
+};
+
+// Uses the live mode and loaded tables, never the part label or a fresh disk read.
+ComponentProvenance componentProvenance(const IComponentEngine &engine);

@@ -108,6 +108,42 @@ std::complex<double> TouchstoneParser::parsePair(double a, double b, TouchstoneD
     return std::complex<double>(a, b);
 }
 
+namespace {
+
+TouchstoneOrigin declaredOrigin(std::string_view line) {
+    constexpr std::string_view prefix = "RF Simulator provenance: ";
+    const auto start = line.find_first_not_of(" \t");
+    if (start == std::string_view::npos || line[start] != '!')
+        return TouchstoneOrigin::Undeclared;
+    line.remove_prefix(start + 1);
+    const auto text = line.find_first_not_of(" \t");
+    if (text == std::string_view::npos)
+        return TouchstoneOrigin::Undeclared;
+    line.remove_prefix(text);
+    line = line.substr(0, line.find_last_not_of(" \t") + 1);
+    if (line.starts_with(prefix)) {
+        line.remove_prefix(prefix.size());
+        if (line == "synthetic placeholder")
+            return TouchstoneOrigin::SyntheticPlaceholder;
+        if (line == "measured")
+            return TouchstoneOrigin::Measured;
+        if (line == "sourced")
+            return TouchstoneOrigin::Sourced;
+        if (line == "calculated")
+            return TouchstoneOrigin::Calculated;
+    }
+    // Explicit declarations already present in distributed files.
+    if (line == "This is a minimal synthetic file for demonstration purposes only")
+        return TouchstoneOrigin::SyntheticPlaceholder;
+    if (line.starts_with("S2P File: Measurements:"))
+        return TouchstoneOrigin::Measured;
+    if (line.starts_with("Synthesized "))
+        return TouchstoneOrigin::Calculated;
+    return TouchstoneOrigin::Undeclared;
+}
+
+} // namespace
+
 std::optional<TouchstoneData> TouchstoneParser::parse(const std::string &filepath) {
     // R2: Cap the file size before reading anything. A legitimate Touchstone
     // dataset at the frequency-point cap below (10M points x 9 values/point x
@@ -189,6 +225,13 @@ std::optional<TouchstoneData> TouchstoneParser::parse(const std::string &filepat
         // Normalize line endings (CR, LF, CRLF)
         if (!line.empty() && line.back() == '\r')
             line.pop_back();
+
+        if (raw_values.empty() && data.origin != TouchstoneOrigin::SyntheticPlaceholder) {
+            const auto origin = declaredOrigin(line);
+            if (data.origin == TouchstoneOrigin::Undeclared ||
+                origin == TouchstoneOrigin::SyntheticPlaceholder)
+                data.origin = origin;
+        }
 
         std::string stripped = stripComment(line);
         // Trim whitespace

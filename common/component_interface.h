@@ -49,6 +49,8 @@ class IComponentEngine {
         return empty;
     }
     virtual const SParameterData *sparamDataPtr() const { return nullptr; }
+    // Mode setting only: a component may enable its picker before any data loads.
+    virtual bool sparamMode() const { return false; }
 
     // Serialization — default no-op
     virtual nlohmann::json serialize() const { return nlohmann::json::object(); }

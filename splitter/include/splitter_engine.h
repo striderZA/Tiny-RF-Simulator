@@ -22,7 +22,7 @@ class SplitterEngine : public ComponentEngineBase {
     void restoreFileBackedState(const FileBackedState &) override;
 
     void setSParamMode(bool enabled);
-    bool sparamMode() const { return m_sparam_mode; }
+    bool sparamMode() const override { return m_sparam_mode; }
     void setSParamFilepath(const std::string &path);
     bool sparamLoaded() const { return m_sparam_data.loaded(); }
     const std::string &sparamFilepath() const override { return m_sparam_filepath; }
