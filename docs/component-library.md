@@ -20,6 +20,14 @@ The combiner retains tone phase, so coincident tones combine coherently in power
 measurements. Both components accept a five-port `.s5p` file in S-parameter mode.
 If the file cannot be loaded or is not five-port, the component stays on its ideal model; the error and **Browse** remain visible so you can select another file.
 
+## Check a placed part's model
+
+Select the node and read **Model** and **Data** in the Inspector. The active model is shown separately from the file's origin. A loaded but disabled file does not drive the model. If the file is missing, unreadable or has the wrong number of ports, the Inspector shows the file and the model still in use.
+
+Neither a part number nor a readable Touchstone file establishes characterization. Files without an explicit origin read **Source not declared**. The bundled AM1143 file declares that it is synthetic; a VNA export that explicitly declares measurements reads **Measured data (file declaration)**. You can declare origin in a full-line Touchstone header comment, such as `! RF Simulator provenance: sourced`. The supported values are `measured`, `sourced`, `calculated`, and `synthetic placeholder`. These labels describe the data, not the validity of the device model or its other parameters.
+
+The [Design Review Report](design-report.md) records this same information for placed components in the active circuit.
+
 ## Built-in parts
 
 The download ships 62 built-in definitions under `component_data/library` beside the executable (`rf-simulator-windows/component_data/library` in the Windows zip): 18 filters, 11 amplifiers, 6 fixed attenuators, 2 digital step attenuators, 5 splitters, 4 combiners, 6 mixers, 4 equalizers, and 6 ADCs. A fresh download lists them in the browser; no source checkout is needed. `AM1143` is the only built-in part with a Touchstone file; it inserts in S-parameter mode, and its bundled file is a synthetic placeholder. Every other built-in part inserts on its ideal model.
