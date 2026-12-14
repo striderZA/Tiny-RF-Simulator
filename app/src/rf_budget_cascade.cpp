@@ -676,7 +676,9 @@ RfBudgetPathHop *attachSingleMixerImage(RouteState &state, std::vector<RfBudgetP
     std::uint16_t degenerate_reason = 0;
     for (std::size_t i = 0; i < wanted.size(); ++i) {
         const double image = imageAt(wanted[i]);
-        if (!std::isfinite(image) || wanted[i] <= 0.0 || image == 0.0 || image == wanted[i]) {
+        const double wanted_magnitude = std::abs(wanted[i]);
+        if (!std::isfinite(image) || wanted_magnitude == 0.0 || image == 0.0 ||
+            image == wanted_magnitude) {
             if (!degenerate_reason)
                 degenerate_reason =
                     state.reasons.add("Mixer '" + mixer->response->stage +

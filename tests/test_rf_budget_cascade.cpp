@@ -724,6 +724,53 @@ TEST_CASE("single conversion predicts matched circuit image noise", "[rf_budget]
     }
 }
 
+TEST_CASE("single conversion predicts distinct images for negative RF",
+          "[rf_budget][cascade][mixer]") {
+    const Spectrum source = sweepStimulus(grid(-500e6, 500e6, 1001), -30.0);
+    NodeGraphEngine graph;
+    MixerEngine mixer(0, graph);
+    mixer.setLoFreq_Hz(100e6);
+    mixer.setConversionGain_dB(-6.0);
+    mixer.setNF_dB(6.0);
+    mixer.node().inputs[0] = &source;
+    mixer.update(0.0);
+
+    auto config = bandConfig();
+    config.band_start_Hz = -160e6;
+    config.band_stop_Hz = -140e6;
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "Signed RF", config));
+    RfBudget budget;
+    budget.point_count = 3;
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 100e6},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 6.0},
+                                        {"image_rejection_dB", 0.0}},
+                                       {fromInput()}));
+    budget.outputs.push_back({"IF", "MIX", 0});
+    budget.modes.push_back(emptyRecord(1));
+    ComponentLibrary library;
+    const auto eval = evaluateRfBudget(budget, requirements, library);
+    const auto &result = modeById(eval, 1).cascades.at(0).stages.back();
+    for (std::size_t i = 0; i < 3; ++i) {
+        const double circuit_nf =
+            10.0 * std::log10(mixer.node().outputs[0].noise_total_W.at(240 + 10 * i) /
+                              (k * T * std::pow(10.0, -0.6)));
+        CHECK(circuit_nf == Approx(6.973227937).margin(1e-8));
+        CHECK(result.image_frequency_Hz.values[i] == (360.0 - 10.0 * i) * 1e6);
+        CHECK(result.cumulative_gain_dB.values[i] == Approx(-6.0));
+        CHECK(result.cumulative_nf_dB.values[i] == Approx(circuit_nf).margin(1e-8));
+    }
+
+    // At zero LO the folded image and wanted magnitudes coincide on either side of DC.
+    budget.modes[0].overrides["MIX"]["lo_freq_Hz"] = 0.0;
+    const auto zero_lo = evaluateRfBudget(budget, requirements, library);
+    const auto &degenerate = modeById(zero_lo, 1).cascades.at(0).stages.back();
+    CHECK(std::isnan(degenerate.cumulative_nf_dB.values[1]));
+    CHECK(degenerate.cumulative_nf_dB.reasons[1] != 0);
+}
+
 TEST_CASE("image noise includes passive thermal emission and requires coverage",
           "[rf_budget][cascade][mixer]") {
     LibraryDir_test_rf_budget_cascade dir;
