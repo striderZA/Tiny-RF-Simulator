@@ -820,7 +820,10 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
             }
             sample.value = measured;
             sample.valid = !std::isnan(measured);
-            if (!sample.valid && measurement.metric == "peak_to_noise_dB" && measurement.has_band) {
+            if (!sample.valid)
+                sample.unavailable_reason = component->unavailableTransferReason();
+            if (!sample.valid && sample.unavailable_reason.empty() &&
+                measurement.metric == "peak_to_noise_dB" && measurement.has_band) {
                 const rf_power::Band band{true, measurement.band_start_Hz,
                                           measurement.band_stop_Hz};
                 const rf_power::BandPower power = rf_power::bandPower(output, band);

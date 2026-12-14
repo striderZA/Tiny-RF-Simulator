@@ -319,14 +319,18 @@ std::optional<TouchstoneData> TouchstoneParser::parseStream(std::istream &input,
             continue;
 
         // Detect version 2.0 keywords
-        if (stripped.size() > 10 && stripped[0] == '[') {
+        if (stripped[0] == '[') {
             std::string lower = stripped;
             for (char &c : lower)
                 c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (lower.find("[version] 2.0") != std::string::npos) {
+            if (lower.starts_with("[version]")) {
+                std::istringstream version_stream(lower.substr(9));
+                std::string version, extra;
+                if (!(version_stream >> version) || version != "2.0" || (version_stream >> extra))
+                    return std::nullopt;
                 has_version_keyword = true;
             }
-            if (has_version_keyword && lower.starts_with("[number of ports]")) {
+            if (lower.starts_with("[number of ports]")) {
                 std::istringstream port_stream(stripped.substr(stripped.find(']') + 1));
                 int declared_ports = 0;
                 std::string extra;

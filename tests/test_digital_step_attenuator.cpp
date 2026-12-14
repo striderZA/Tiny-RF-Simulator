@@ -286,7 +286,7 @@ TEST_CASE("Measured DSA pins unselected codes and refuses a failed replacement",
     std::ofstream(twelve, std::ios::binary) << "# GHz S MA R 50\n";
     CHECK_FALSE(live.importMeasuredStates(recipe).empty());
     std::ofstream(twelve, std::ios::binary)
-        << "[Version] 2.0\n# GHz S MA R 50\n[Number of Ports] 3\n"
+        << "[Version]\t2.0\n# GHz S MA R 50\n[Number of Ports] 3\n"
            "[Two-Port Data Order] 21_12\n[Network Data]\n1 0 0 0.4 0 0 0 0 0\n[End]\n";
     CHECK_FALSE(live.importMeasuredStates(recipe).empty());
     REQUIRE(std::filesystem::remove(twelve));

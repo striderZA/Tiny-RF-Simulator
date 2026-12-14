@@ -2514,6 +2514,7 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
         CHECK(rows[0].metrics[0].value == Catch::Approx(-23.0980392));
         CHECK(rows[1].metrics[0].value == Catch::Approx(-27.9588002));
         CHECK_FALSE(rows[2].metrics[0].valid);
+        CHECK(rows[2].metrics[0].unavailable_reason.find("code 7") != std::string::npos);
         CHECK(rows[3].metrics[0].value == Catch::Approx(-23.0980392));
         CHECK(dsa->code() == 12);
 
@@ -2548,6 +2549,10 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
         check(app, -13.9794001);
         REQUIRE(app.saveProject(temp.file("single.rfsim").string()));
         REQUIRE(readJson(temp.file("single.rfsim"))["version"] == 6);
+        const auto single = project_file_test_support::readSavedDocument(temp.file("single.rfsim"));
+        REQUIRE(single["graphs"].size() == 1);
+        CHECK(single["graphs"][0]["name"] == "Main");
+        CHECK_FALSE(single.contains("components"));
         REQUIRE(app.addGraph("Empty"));
         CHECK(import_count() == 3);
         REQUIRE(app.switchGraph(1));
@@ -2617,4 +2622,37 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
                     .ok());
         check(app, -3.0980392);
     }
+}
+
+TEST_CASE("Measured DSA tables larger than the document part survive Save As",
+          "[container][measured_dsa]") {
+    ImGuiFixture_test_project_container imgui;
+    TempTree_test_project_container temp("large_dsa");
+    auto recipe = nlohmann::json::array();
+    const std::string padding(1024 * 1024, 'x');
+    for (int code = 0; code < 33; ++code) {
+        const auto path = temp.file(std::to_string(code) + ".s2p");
+        std::ofstream(path, std::ios::binary)
+            << "! " << padding << code << "\n# GHz S MA R 50\n1 0 0 0.7 0 0 0 0 0\n";
+        recipe.push_back({{"code", code}, {"file", path.string()}});
+    }
+    const auto path = temp.file("large.rfsim");
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+            app.testCreateComponent("digital_step_attenuator", 10002));
+        REQUIRE(dsa);
+        REQUIRE(dsa->importMeasuredStates(recipe).empty());
+        dsa->setCode(32);
+        for (const auto &row : recipe)
+            REQUIRE(fs::remove(row.at("file").get<std::string>()));
+        REQUIRE(app.saveProject(path.string()));
+    }
+    RfSimulatorApp reopened;
+    REQUIRE(reopened.loadProject(path.string()));
+    const auto states = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+    REQUIRE(states.size() == 1);
+    REQUIRE(states.front()->sparamDataPtr());
+    CHECK(std::abs(states.front()->sparamDataPtr()->interpolate(1e9, 2)) == Catch::Approx(0.7));
 }
