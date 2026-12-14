@@ -256,6 +256,12 @@ TEST_CASE("Measured requirements context explains incomplete coverage", "[receiv
     CHECK(check({0.5e9, 2.5e9}, {0, 0}, false).reason.find("sample") != std::string::npos);
     CHECK(check({1.0e9, 2.0e9}, {0, std::nan("")}, false).reason.find("unavailable") !=
           std::string::npos);
+    const std::vector<double> full_band{1.0e9, 2.0e9};
+    const std::vector<double> failed_gain{-101.0, std::nan("")};
+    const auto failed = evaluateReceiverRequirements(state, full_band.front(), full_band.back(),
+                                                     full_band, failed_gain, {}, {}, {});
+    CHECK(failed.overall == ReceiverRequirementStatus::Fail);
+    CHECK(check(full_band, failed_gain, false).reason.find("unavailable") != std::string::npos);
     settings.output_power = ReceiverOutputPowerLimits{-100.0, 100.0};
     settings.measurement_conditions.input_level_dBm = -30.0;
     state.config = settings;

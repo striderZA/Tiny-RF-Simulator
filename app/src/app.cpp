@@ -2514,6 +2514,39 @@ schematic_export::LabelStyle RfSimulatorApp::schematicLabelStyle() const {
     return style;
 }
 
+ReceiverMeasurementSnapshot RfSimulatorApp::measureReceiverRequirements() {
+    const auto state = selectedReceiverRequirementsState(m_receiver_requirements);
+    const ReceiverRequirementsConfig defaults;
+    const auto &config = state.config && state.invalid_reason.empty() ? *state.config : defaults;
+    const bool conversion =
+        m_na_engine.measurementMode() == NetworkAnalyzerEngine::MeasurementMode::SingleConversion;
+    const std::vector<double> empty;
+    const auto &frequencies = conversion ? empty : m_na_engine.sweepFrequencies();
+    const int a = m_na_engine.pointAPin();
+    const int b = m_na_engine.pointBPin();
+    m_receiver_performance_engine.update(config, a, b, frequencies);
+    const auto &measurements = m_receiver_performance_engine.measurements();
+    auto result = evaluateReceiverRequirements(
+        state, m_na_engine.startFrequency(), m_na_engine.stopFrequency(), frequencies,
+        conversion ? empty : m_na_engine.gainDb(), conversion ? empty : m_na_engine.noiseFigureDb(),
+        measurements.output_power_dBm, measurements.iip3_dBm);
+    auto context =
+        receiverMeasurementContext(m_circuit_runtime.graph(), m_na_host, a, b, frequencies, config,
+                                   result, m_receiver_performance_engine.isInProgress());
+    if (conversion)
+        context.reason = "Measured requirements need a Same Plane analyzer sweep.";
+    if (!conversion && context.supported_path && !m_receiver_requirements.modes.empty()) {
+        context.path_identity =
+            ReceiverPathIdentity{m_circuit_runtime.epoch(),
+                                 m_editor_commands.revision(),
+                                 m_library_revision,
+                                 m_receiver_requirements.modes[m_receiver_requirements.selected].id,
+                                 a,
+                                 b};
+    }
+    return {std::move(result), std::move(context)};
+}
+
 bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &error) {
     refreshRfBudgetEvaluation();
     design_report::Inputs inputs;
@@ -2528,6 +2561,23 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
     inputs.font_family = m_ui_font.appliedFamily();
     inputs.requirements = &m_receiver_requirements;
     inputs.evaluation = &m_rf_budget_evaluation;
+    std::optional<ReceiverMeasurementSnapshot> measured;
+    if (!m_receiver_requirements.modes.empty()) {
+        const auto &mode = m_receiver_requirements.modes[m_receiver_requirements.selected];
+        if (mode.config) {
+            if (m_na_engine.measurementMode() == NetworkAnalyzerEngine::MeasurementMode::SamePlane)
+                m_na_engine.update();
+            measured = measureReceiverRequirements();
+            inputs.measured = &*measured;
+            if (measured->context.sweep_points != 0)
+                inputs.measurement_stimulus_dBm = m_na_engine.stimulusPower();
+            inputs.measurement_correspondence = m_receiver_requirements_widget->correspondenceText(
+                &measured->context, findRfBudgetModeResult(m_rf_budget_evaluation, mode.id),
+                mode.id);
+            if (m_na_engine.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor)
+                inputs.measurement_y_factor_enr_dB = m_na_engine.sourceEnrDb();
+        }
+    }
     const std::optional<FlowResult> &flow = m_test_flow_widget->result();
     inputs.flow = flow ? &*flow : nullptr;
 
@@ -4076,36 +4126,7 @@ void RfSimulatorApp::draw_ui() {
                                  m_receiver_requirements, m_library, m_rf_budget_evaluation);
     }
     if (receiver_requirements_visible) {
-        const auto measurement_state = selectedReceiverRequirementsState(m_receiver_requirements);
-        ReceiverRequirementsConfig measurement_config;
-        if (measurement_state.config && measurement_state.invalid_reason.empty())
-            measurement_config = *measurement_state.config;
-        const bool conversion = conversionActive();
-        const std::vector<double> empty;
-        const auto &frequencies = conversion ? empty : m_na_engine.sweepFrequencies();
-        m_receiver_performance_engine.update(measurement_config, m_na_engine.pointAPin(),
-                                             m_na_engine.pointBPin(), frequencies);
-
-        const auto &measurements = m_receiver_performance_engine.measurements();
-        const auto result = evaluateReceiverRequirements(
-            measurement_state, m_na_engine.startFrequency(), m_na_engine.stopFrequency(),
-            frequencies, conversion ? empty : m_na_engine.gainDb(),
-            conversion ? empty : m_na_engine.noiseFigureDb(), measurements.output_power_dBm,
-            measurements.iip3_dBm);
-        auto context = receiverMeasurementContext(
-            m_circuit_runtime.graph(), m_na_host, m_na_engine.pointAPin(), m_na_engine.pointBPin(),
-            frequencies, measurement_config, result, m_receiver_performance_engine.isInProgress());
-        if (conversion)
-            context.reason = "Measured requirements need a Same Plane analyzer sweep.";
-        if (!conversion && context.supported_path && !m_receiver_requirements.modes.empty()) {
-            context.path_identity = ReceiverPathIdentity{
-                m_circuit_runtime.epoch(),
-                m_editor_commands.revision(),
-                m_library_revision,
-                m_receiver_requirements.modes[m_receiver_requirements.selected].id,
-                m_na_engine.pointAPin(),
-                m_na_engine.pointBPin()};
-        }
+        const auto [result, context] = measureReceiverRequirements();
         if (focus_requirements)
             ImGui::SetNextWindowFocus();
         m_receiver_requirements_widget->draw("Receiver Requirements", &m_show_receiver_requirements,
