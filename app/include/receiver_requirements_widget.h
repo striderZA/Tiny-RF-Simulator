@@ -12,6 +12,16 @@
 class NodeGraphEngine;
 class IMeasurementChainHost;
 
+struct ReceiverPathIdentity {
+    std::uint64_t epoch;
+    std::uint64_t revision;
+    std::uint64_t library_revision;
+    std::uint32_t mode;
+    int point_a;
+    int point_b;
+    bool operator==(const ReceiverPathIdentity &) const = default;
+};
+
 struct ReceiverMeasurementContext {
     std::string point_a;
     std::string point_b;
@@ -19,6 +29,8 @@ struct ReceiverMeasurementContext {
     std::optional<double> sweep_stop_Hz;
     std::size_t sweep_points = 0;
     std::string reason;
+    bool supported_path = false;
+    std::optional<ReceiverPathIdentity> path_identity;
 };
 
 ReceiverMeasurementContext
@@ -93,6 +105,10 @@ class ReceiverRequirementsWidget {
     void drawLimitsForm();
     void drawOobPoints();
     void drawApplyBar(ReceiverRequirementsSet &set);
+    void drawCorrespondence(const ReceiverMeasurementContext *measurement,
+                            const RfBudgetModeResult *budget, std::uint32_t mode);
+    std::optional<ReceiverPathIdentity> m_confirmed_path;
+    std::string m_confirmed_output;
     float m_budget_prediction_scroll_max_x = 0.0f;
     int m_budget_scroll_direction = 0;
     int m_budget_scroll_wait = 0;
