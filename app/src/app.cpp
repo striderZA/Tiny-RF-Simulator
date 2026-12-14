@@ -2574,6 +2574,12 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
     m_graph_widget->syncNodesFromEngine();
     auto snapshot = std::make_shared<schematic_export::GraphSnapshot>();
     snapshot->graph = m_circuit_runtime.graph();
+    inputs.placed_components.reserve(snapshot->graph.nodes().size());
+    for (const auto &node : snapshot->graph.nodes()) {
+        if (const auto *engine = m_circuit_runtime.components().find(node.node_id))
+            inputs.placed_components.push_back(
+                {node.label, node.part_number, componentProvenance(*engine)});
+    }
     for (const auto &node : snapshot->graph.nodes())
         snapshot->positions[node.node_id] = [this, id = node.node_id] {
             const ImVec2 p = m_graph_widget->gridPositionForSave(id);

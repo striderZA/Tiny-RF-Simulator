@@ -1790,6 +1790,152 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
     CHECK(app.testComponents().byType<SignalGeneratorEngine>()[0]->serialize() == generator_state);
 }
 
+TEST_CASE("placed model provenance distinguishes loaded data and actual fallback",
+          "[agent_app][provenance]") {
+    AppFixture_test_agent_app f;
+    auto &app = f.app;
+    auto *amp = dynamic_cast<AmplifierEngine *>(app.testAddLibraryPart("AM1143"));
+    REQUIRE(amp);
+    const auto report = f.makePath("provenance.html");
+    const auto exported = [&](const char *extension) {
+        std::string error;
+        REQUIRE(app.exportDesignReport(report.string(), error));
+        auto path = report;
+        path.replace_extension(extension);
+        std::ifstream in(path, std::ios::binary);
+        REQUIRE(in.good());
+        std::ostringstream content;
+        content << in.rdbuf();
+        return content.str();
+    };
+
+    REQUIRE(amp->sparamMode());
+    CHECK(exported(".html").find("Synthetic placeholder") != std::string::npos);
+    CHECK(exported(".csv").find("S-parameter model,Synthetic placeholder,AM1143.s2p") !=
+          std::string::npos);
+
+    amp->setSParamMode(false);
+    CHECK(exported(".csv").find("Idealized model,Synthetic placeholder,AM1143.s2p,"
+                                "Loaded but not used in the current mode.") != std::string::npos);
+
+    const auto replacement = f.makePath("AM1143.s2p");
+    std::ofstream(replacement) << "# GHz S RI R 50\n1 0 0 1 0 0 0 0 0\n";
+    amp->setSParamFilepath(replacement.string());
+    REQUIRE(amp->sparamMode());
+    CHECK(exported(".csv").find("S-parameter model,Source not declared,AM1143.s2p") !=
+          std::string::npos);
+
+    const auto explicit_source = f.makePath("=1+1.s1p");
+    std::ofstream(explicit_source)
+        << "! RF Simulator provenance: sourced\n# GHz S RI R 50\n1 0 0\n";
+    amp->setSParamFilepath(explicit_source.string());
+    REQUIRE_FALSE(amp->sparamMode());
+    CHECK(exported(".csv").find("Idealized model,Sourced data (file declaration),'=1+1.s1p,"
+                                "Incompatible port count") != std::string::npos);
+    CHECK(exported(".html").find("<td>=1+1.s1p</td>") != std::string::npos);
+
+    const auto *profile_type = ComponentTypeRegistry::instance().find("s21_profile");
+    REQUIRE(app.testEditorCommands().createComponent(profile_type->create));
+    CHECK(exported(".csv").find("Unity pass-through,No S21 gain points") != std::string::npos);
+
+    amp->setSParamFilepath(f.makePath("missing.s2p").string());
+    REQUIRE_FALSE(amp->sparamMode());
+    CHECK(exported(".csv").find("Idealized model,Missing or unreadable data,missing.s2p") !=
+          std::string::npos);
+    CHECK(exported(".html").find("<td>Idealized model</td><td>Missing or unreadable data</td>"
+                                 "<td>missing.s2p</td>") != std::string::npos);
+
+    const auto *filter_type = ComponentTypeRegistry::instance().find("filter");
+    auto *filter = app.testEditorCommands().createComponent(filter_type->create);
+    REQUIRE(filter);
+    const auto manufacturer_file = std::filesystem::path(PROJECT_SOURCE_DIR) /
+                                   "component_data/filters/mflp-00033/"
+                                   "MFLP-00033CSP1_SMA_25C_De.s2p";
+    REQUIRE(filter_type->load_sparam_file(*filter, manufacturer_file.string()));
+    CHECK(exported(".csv").find("S-parameter model,Measured data (file declaration),"
+                                "MFLP-00033CSP1_SMA_25C_De.s2p") != std::string::npos);
+
+    const auto calculated = f.makePath("calculated.s2p");
+    std::ofstream(calculated) << "! S2P File: Measurements: S11, S21, S12, S22:\n"
+                                 "! RF Simulator provenance: calculated\n"
+                                 "# GHz S RI R 50\n1 0 0 1 0 0 0 0 0\n";
+    auto *calculated_filter = app.testEditorCommands().createComponent(filter_type->create);
+    REQUIRE(calculated_filter);
+    REQUIRE(filter_type->load_sparam_file(*calculated_filter, calculated.string()));
+    CHECK(exported(".csv").find("Calculated data (file declaration),calculated.s2p") !=
+          std::string::npos);
+    CHECK(exported(".html").find("<td>Calculated data (file declaration)</td>"
+                                 "<td>calculated.s2p</td>") != std::string::npos);
+
+    const auto *attenuator_type = ComponentTypeRegistry::instance().find("attenuator");
+    auto *attenuator = app.testEditorCommands().createComponent(attenuator_type->create);
+    REQUIRE(attenuator);
+    const auto analog_devices = std::filesystem::path(PROJECT_SOURCE_DIR) /
+                                "component_data/step_attenuators/adrf5703/VDD3p3V_VSSM3p3_P25C/"
+                                "AttenuationState30_VDD3p3V_VSSM3p3_P25C.s2p";
+    REQUIRE(attenuator_type->load_sparam_file(*attenuator, analog_devices.string()));
+    CHECK(exported(".csv").find("Measured data (file declaration),"
+                                "AttenuationState30_VDD3p3V_VSSM3p3_P25C.s2p") !=
+          std::string::npos);
+    CHECK(exported(".html").find("<td>Measured data (file declaration)</td>"
+                                 "<td>AttenuationState30_VDD3p3V_VSSM3p3_P25C.s2p</td>") !=
+          std::string::npos);
+
+    app.testGraphWidget().syncNodesFromEngine();
+    runFrame([&]() { app.testGraphWidget().draw("test"); });
+    const auto inspector = [&](int graph_node_id) {
+        app.testGraphWidget().selectNode(graph_node_id);
+        std::string rendered;
+        runFrame([&]() {
+            ImGui::LogToBuffer();
+            app.testInspectorPanel().draw("test inspector");
+            const auto &log = ImGui::GetCurrentContext()->LogBuffer;
+            rendered.assign(log.begin(), log.end());
+            ImGui::LogFinish();
+        });
+        return rendered;
+    };
+    CHECK(inspector(filter->graphNodeId()).find("Measured data (file declaration)") !=
+          std::string::npos);
+    CHECK(inspector(calculated_filter->graphNodeId()).find("Calculated data (file declaration)") !=
+          std::string::npos);
+    CHECK(inspector(attenuator->graphNodeId()).find("Measured data (file declaration)") !=
+          std::string::npos);
+    const auto fallback = inspector(amp->graphNodeId());
+    CHECK(fallback.find("Model: Idealized model") != std::string::npos);
+    CHECK(fallback.find("Missing or unreadable data") != std::string::npos);
+}
+
+TEST_CASE("report distinguishes same-named datasets after project reload",
+          "[agent_app][provenance]") {
+    AppFixture_test_agent_app f;
+    auto &app = f.app;
+    const auto *type = ComponentTypeRegistry::instance().find("filter");
+    const auto project = f.makePath("variants.rfsim");
+    for (const auto &[folder, gain] : {std::pair{"variant-a", 0.5}, std::pair{"variant-b", 0.25}}) {
+        const auto path = f.makePath(folder) / "variant.s2p";
+        std::filesystem::create_directory(path.parent_path());
+        std::ofstream(path) << "! RF Simulator provenance: sourced\n# GHz S RI R 50\n1 0 0 " << gain
+                            << " 0 0 0 0 0\n";
+        auto *filter = app.testEditorCommands().createComponent(type->create);
+        REQUIRE(filter);
+        REQUIRE(type->load_sparam_file(*filter, path.string()));
+    }
+    REQUIRE(app.saveProject(project.string()));
+    REQUIRE(app.loadProject(project.string()));
+
+    std::string error;
+    REQUIRE(app.exportDesignReport(f.makePath("variants.html").string(), error));
+    for (const auto *filename : {"variants.html", "variants.csv"}) {
+        std::ifstream in(f.makePath(filename), std::ios::binary);
+        REQUIRE(in.good());
+        std::ostringstream content;
+        content << in.rdbuf();
+        CHECK(content.str().find("variant-a/variant.s2p") != std::string::npos);
+        CHECK(content.str().find("variant-b/variant.s2p") != std::string::npos);
+    }
+}
+
 // The schematic snapshot the design report embeds assembles from the widget's
 // save-path positions and the registry label rules, end to end.
 TEST_CASE("design report snapshot uses widget save positions and registry labels", "[agent_app]") {

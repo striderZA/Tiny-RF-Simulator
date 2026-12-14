@@ -29,6 +29,7 @@ add_library(editor_services STATIC
     src/process_capture.cpp
     src/update_check.cpp
     src/component_params.cpp
+    src/component_provenance.cpp
     src/graph_editor_actions.cpp
     src/component_type_registry.cpp
     src/component_library.cpp
