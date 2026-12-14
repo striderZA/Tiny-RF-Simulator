@@ -9,6 +9,7 @@
 #include "combiner_engine.h"
 #include "common.h"
 #include "component_library.h"
+#include "component_provenance.h"
 #include "digital_step_attenuator_engine.h"
 #include "equalizer_engine.h"
 #include "ideal_filter_engine.h"
@@ -384,6 +385,17 @@ void InspectorPanel::draw(const char *title, bool *p_open) {
     if (ui::dangerButton("Remove"))
         m_pending_remove_node = edit_engine->graphNodeId();
     ImGui::Separator();
+
+    const auto provenance = componentProvenance(*edit_engine);
+    ImGui::TextWrapped("Model: %s", provenance.model.c_str());
+    for (const auto &source : provenance.sources) {
+        if (source.file.empty())
+            ImGui::TextWrapped("Data: %s", source.status.c_str());
+        else
+            ImGui::TextWrapped("Data: %s — %s", source.status.c_str(), source.file.c_str());
+        if (!source.detail.empty())
+            ImGui::TextWrapped("%s", source.detail.c_str());
+    }
 
     drawPartPicker(*edit_engine);
 

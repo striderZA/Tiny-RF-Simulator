@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+enum class TouchstoneOrigin { Undeclared, SyntheticPlaceholder, Measured, Sourced, Calculated };
+
 struct TouchstoneData {
     int num_ports = 0;
     double reference_impedance = 50.0;
@@ -16,6 +18,7 @@ struct TouchstoneData {
     Format format = Format::MA;
     Parameter parameter = Parameter::S;
     FrequencyUnit freq_unit = FrequencyUnit::GHz;
+    TouchstoneOrigin origin = TouchstoneOrigin::Undeclared;
 
     // Frequencies in Hz
     std::vector<double> frequencies;

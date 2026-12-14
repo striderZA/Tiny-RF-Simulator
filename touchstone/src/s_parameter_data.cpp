@@ -1,6 +1,5 @@
 #include "s_parameter_data.h"
 #include "logging_core.h"
-#include "touchstone_parser.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -76,6 +75,7 @@ bool SParameterData::load(const std::string &filepath) {
     m_freqs.clear();
     m_params.clear();
     m_num_ports = 0;
+    m_origin = TouchstoneOrigin::Undeclared;
 
     auto data = TouchstoneParser::parse(filepath);
     if (!data.has_value()) {
@@ -96,6 +96,7 @@ bool SParameterData::load(const std::string &filepath) {
         }
     }
     m_num_ports = data->num_ports;
+    m_origin = data->origin;
     m_freqs = std::move(data->frequencies);
     m_params = std::move(data->parameters);
     LOG_INFO("Loaded S-parameter data from %s (%zu points, %d ports)", filepath.c_str(),
@@ -113,6 +114,7 @@ bool SParameterData::installGainProfile(const std::vector<double> &freqs_Hz,
     }
     // Keep the previous table on refusal.
     m_num_ports = 2;
+    m_origin = TouchstoneOrigin::Calculated;
     m_freqs = freqs_Hz;
     m_params.assign(freqs_Hz.size(), std::vector<std::complex<double>>(4, {0.0, 0.0}));
     for (size_t i = 0; i < freqs_Hz.size(); ++i)

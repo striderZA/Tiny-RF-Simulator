@@ -1,5 +1,6 @@
 #pragma once
 
+#include "component_provenance.h"
 #include "flow_result.h"
 #include "receiver_requirements.h"
 #include "rf_budget_cascade.h"
@@ -8,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 struct ReceiverMeasurementSnapshot;
 
@@ -15,6 +17,12 @@ struct ReceiverMeasurementSnapshot;
 // measurements, RF budget cascades, inline SVG plots, and the last test flow result.
 // UI-free so the writer is testable without a window.
 namespace design_report {
+
+struct PlacedComponent {
+    std::string label;
+    std::string part_number;
+    ComponentProvenance provenance;
+};
 
 // Everything the report renders, captured at export time. `generated_at` is
 // supplied by the caller so tests stay deterministic; an empty value omits the
@@ -41,6 +49,7 @@ struct Inputs {
     std::string measurement_correspondence;
     std::optional<double> measurement_y_factor_enr_dB;
     std::optional<double> measurement_stimulus_dBm;
+    std::vector<PlacedComponent> placed_components;
 };
 
 // The complete HTML document. Every text value is escaped; a NaN or +/-inf
