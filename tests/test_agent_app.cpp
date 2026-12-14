@@ -359,6 +359,15 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
     CHECK_FALSE(splitter->sparamMode());
     CHECK(app.testEditorCommands().undoCount() == initial_undo_count + 1);
 
+    const auto wrong_ports = makePath("wrong.s3p");
+    writeText(wrong_ports, "# Hz S RI R 50\n1000000 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n");
+    picker->chosen = {wrong_ports.string()};
+    clickBrowse();
+    complete();
+    CHECK(splitter->sparamFilepath() == wrong_ports.string());
+    CHECK_FALSE(splitter->sparamMode());
+    CHECK(app.testEditorCommands().undoCount() == initial_undo_count + 2);
+
     const auto valid = makePath("valid.s5p");
     std::string data = "# Hz S RI R 50\n1000000";
     for (int pair = 0; pair < 25; ++pair)
@@ -368,11 +377,11 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
     clickBrowse();
     complete();
     CHECK(splitter->sparamLoaded());
-    CHECK(app.testEditorCommands().undoCount() == initial_undo_count + 2);
+    CHECK(app.testEditorCommands().undoCount() == initial_undo_count + 3);
     REQUIRE(app.testEditorCommands().undo());
     splitter = dynamic_cast<Splitter4Engine *>(inspector.resolveEngine(node_id));
     REQUIRE(splitter);
-    CHECK(splitter->sparamFilepath() == missing);
+    CHECK(splitter->sparamFilepath() == wrong_ports.string());
 
     REQUIRE(app.duplicateGraph(0, "Copy"));
     clickBrowse();
@@ -381,8 +390,16 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
     complete();
     splitter = dynamic_cast<Splitter4Engine *>(inspector.resolveEngine(node_id));
     REQUIRE(splitter);
-    CHECK_FALSE(splitter->sparamLoaded());
+    CHECK(splitter->sparamFilepath() == wrong_ports.string());
+    CHECK_FALSE(splitter->sparamMode());
     CHECK(app.projectRevision() == switched_revision);
+
+    clickBrowse();
+    REQUIRE(app.testRemoveComponent(node_id));
+    const auto removed_revision = app.projectRevision();
+    complete();
+    CHECK(inspector.resolveEngine(node_id) == nullptr);
+    CHECK(app.projectRevision() == removed_revision);
 }
 
 TEST_CASE("AppAgentHost exposes only the existing component-library roots", "[agent_app]") {
