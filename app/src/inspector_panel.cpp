@@ -1358,138 +1358,60 @@ void InspectorPanel::drawCombiner4Properties(Combiner4Engine &engine, int index)
     }
 }
 
-void InspectorPanel::drawRFSwitchProperties(RFSwitchEngine &engine, int index) {
-    (void)index;
-
-    ImGui::TextDisabled("SPDT: 1 pole → 2 throws");
-
-    int active = engine.activeThrow();
-    if (ImGui::RadioButton("T1", active == 0)) {
-        engine.setActiveThrow(0);
-        m_param_edited = true;
+static void drawSwitchControls(auto &engine, const char *description, int throw_count,
+                               bool &edited) {
+    ImGui::TextDisabled("%s", description);
+    const int active = engine.activeThrow();
+    constexpr const char *labels[] = {"T1", "T2", "T3", "T4"};
+    for (int port = 0; port < throw_count; ++port) {
+        if (port != 0)
+            ImGui::SameLine();
+        if (ImGui::RadioButton(labels[port], active == port)) {
+            engine.setActiveThrow(port);
+            edited = true;
+        }
     }
-    ImGui::SameLine();
-    if (ImGui::RadioButton("T2", active == 1)) {
-        engine.setActiveThrow(1);
-        m_param_edited = true;
-    }
-
     double il = engine.insertionLoss_dB();
     if (utils::inputDouble("Insertion Loss (dB)", il, 0.1, 1.0, "%.2f", 0.0, 60.0)) {
         engine.setInsertionLoss_dB(il);
-        m_param_edited = true;
+        edited = true;
     }
-
     double iso = engine.isolation_dB();
     if (utils::inputDouble("Isolation (dB)", iso, 1.0, 10.0, "%.1f", 0.0, 120.0)) {
         engine.setIsolation_dB(iso);
-        m_param_edited = true;
+        edited = true;
     }
-
-    // Single source of truth for the throw/loss status line: the same string
-    // the node's hover tooltip shows.
     ImGui::TextUnformatted(engine.hoverSummary().c_str());
+}
+
+void InspectorPanel::drawRFSwitchProperties(RFSwitchEngine &engine, int index) {
+    (void)index;
+    drawSwitchControls(engine, "SPDT: 1 pole → 2 throws", 2, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch2to1Properties(RFSwitch2to1Engine &engine, int index) {
     (void)index;
-
-    ImGui::TextDisabled("SPDT: 2 throws → 1 pole");
-
-    int active = engine.activeThrow();
-    if (ImGui::RadioButton("T1", active == 0)) {
-        engine.setActiveThrow(0);
-        m_param_edited = true;
-    }
-    ImGui::SameLine();
-    if (ImGui::RadioButton("T2", active == 1)) {
-        engine.setActiveThrow(1);
-        m_param_edited = true;
-    }
-
-    double il = engine.insertionLoss_dB();
-    if (utils::inputDouble("Insertion Loss (dB)", il, 0.1, 1.0, "%.2f", 0.0, 60.0)) {
-        engine.setInsertionLoss_dB(il);
-        m_param_edited = true;
-    }
-
-    double iso = engine.isolation_dB();
-    if (utils::inputDouble("Isolation (dB)", iso, 1.0, 10.0, "%.1f", 0.0, 120.0)) {
-        engine.setIsolation_dB(iso);
-        m_param_edited = true;
-    }
-
-    // Single source of truth for the throw/loss status line: the same string
-    // the node's hover tooltip shows (mirrors drawRFSwitchProperties).
-    ImGui::TextUnformatted(engine.hoverSummary().c_str());
-}
-void drawSp3tProperties(auto &engine, const char *description, bool &edited) {
-    ImGui::TextDisabled("%s", description);
-    const int active = engine.activeThrow();
-    for (int port = 0; port < 3; ++port) {
-        if (port != 0)
-            ImGui::SameLine();
-        const char *label = port == 0 ? "T1" : port == 1 ? "T2" : "T3";
-        if (ImGui::RadioButton(label, active == port)) {
-            engine.setActiveThrow(port);
-            edited = true;
-        }
-    }
-    double il = engine.insertionLoss_dB();
-    if (utils::inputDouble("Insertion Loss (dB)", il, 0.1, 1.0, "%.2f", 0.0, 60.0)) {
-        engine.setInsertionLoss_dB(il);
-        edited = true;
-    }
-    double iso = engine.isolation_dB();
-    if (utils::inputDouble("Isolation (dB)", iso, 1.0, 10.0, "%.1f", 0.0, 120.0)) {
-        engine.setIsolation_dB(iso);
-        edited = true;
-    }
-    ImGui::TextUnformatted(engine.hoverSummary().c_str());
+    drawSwitchControls(engine, "SPDT: 2 throws → 1 pole", 2, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch1to3Properties(RFSwitch1to3Engine &engine, int index) {
     (void)index;
-    drawSp3tProperties(engine, "SP3T: 1 pole → 3 throws", m_param_edited);
+    drawSwitchControls(engine, "SP3T: 1 pole → 3 throws", 3, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch3to1Properties(RFSwitch3to1Engine &engine, int index) {
     (void)index;
-    drawSp3tProperties(engine, "SP3T: 3 throws → 1 pole", m_param_edited);
-}
-void drawSp4tProperties(auto &engine, const char *description, bool &edited) {
-    ImGui::TextDisabled("%s", description);
-    const int active = engine.activeThrow();
-    for (int port = 0; port < 4; ++port) {
-        if (port != 0)
-            ImGui::SameLine();
-        const char *label = port == 0 ? "T1" : port == 1 ? "T2" : port == 2 ? "T3" : "T4";
-        if (ImGui::RadioButton(label, active == port)) {
-            engine.setActiveThrow(port);
-            edited = true;
-        }
-    }
-    double il = engine.insertionLoss_dB();
-    if (utils::inputDouble("Insertion Loss (dB)", il, 0.1, 1.0, "%.2f", 0.0, 60.0)) {
-        engine.setInsertionLoss_dB(il);
-        edited = true;
-    }
-    double iso = engine.isolation_dB();
-    if (utils::inputDouble("Isolation (dB)", iso, 1.0, 10.0, "%.1f", 0.0, 120.0)) {
-        engine.setIsolation_dB(iso);
-        edited = true;
-    }
-    ImGui::TextUnformatted(engine.hoverSummary().c_str());
+    drawSwitchControls(engine, "SP3T: 3 throws → 1 pole", 3, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch1to4Properties(RFSwitch1to4Engine &engine, int index) {
     (void)index;
-    drawSp4tProperties(engine, "SP4T: 1 pole → 4 throws", m_param_edited);
+    drawSwitchControls(engine, "SP4T: 1 pole → 4 throws", 4, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch4to1Properties(RFSwitch4to1Engine &engine, int index) {
     (void)index;
-    drawSp4tProperties(engine, "SP4T: 4 throws → 1 pole", m_param_edited);
+    drawSwitchControls(engine, "SP4T: 4 throws → 1 pole", 4, m_param_edited);
 }
 
 void InspectorPanel::drawGroupPanel(int group_id) {
