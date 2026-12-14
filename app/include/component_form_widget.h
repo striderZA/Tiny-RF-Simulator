@@ -34,6 +34,7 @@ class ComponentFormWidget {
     char m_manufacturer_buf[128] = {};
     char m_description_buf[256] = {};
     char m_notes_buf[512] = {};
+    std::string m_dsa_states_text;
     bool m_buffers_initialized = false;
     void initBuffersOnce();
 };

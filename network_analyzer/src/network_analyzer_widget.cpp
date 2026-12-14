@@ -294,6 +294,8 @@ void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
         ImGui::Text("Avg NF: %.2f dB", nf_sum / nf_n);
     else
         ImGui::TextDisabled("Avg NF: no data");
+    if (!m_engine.sweepIssue().empty())
+        ImGui::TextWrapped("%s", m_engine.sweepIssue().c_str());
     if (conversion) {
         ImGui::TextWrapped("kT-referred NF includes modeled mixer image noise. Group delay is not "
                            "measured in Single Conversion mode.");

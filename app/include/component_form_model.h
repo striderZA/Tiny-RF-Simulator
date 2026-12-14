@@ -25,6 +25,7 @@ class ComponentFormModel {
     const std::string &notes() const { return m_notes; }
 
     void setParameter(const std::string &key, const nlohmann::json &value);
+    void clearParameter(const std::string &key) { m_parameters.erase(key); }
     nlohmann::json parameter(const std::string &key) const;
     // Label the form shows for `field` given the current parameters, or nullopt
     // when the field does not apply to them, so the form hides it. Only the

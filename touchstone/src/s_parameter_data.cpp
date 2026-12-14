@@ -1,5 +1,6 @@
 #include "s_parameter_data.h"
 #include "logging_core.h"
+#include "sha256.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -72,14 +73,24 @@ bool renormalizeTo50(std::vector<std::complex<double>> &s, int n, double ref) {
 } // namespace
 
 bool SParameterData::load(const std::string &filepath) {
+    std::string digest;
+    auto data = TouchstoneParser::parseWithDigest(filepath, digest);
+    return install(std::move(data), std::move(digest), filepath);
+}
+
+bool SParameterData::loadBytes(const std::string &bytes, const std::string &filename) {
+    return install(TouchstoneParser::parseBytes(bytes, filename), simulator::sha256::hex(bytes),
+                   filename);
+}
+
+bool SParameterData::install(std::optional<TouchstoneData> data, std::string digest,
+                             const std::string &filepath) {
     m_freqs.clear();
     m_params.clear();
     m_num_ports = 0;
     m_origin = TouchstoneOrigin::Undeclared;
     m_file_sha256.clear();
 
-    std::string digest;
-    auto data = TouchstoneParser::parseWithDigest(filepath, digest);
     if (!data.has_value()) {
         LOG_WARN("Failed to load S-parameter file: %s", filepath.c_str());
         return false;

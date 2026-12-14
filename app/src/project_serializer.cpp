@@ -4,6 +4,7 @@
 #include "component_params.h"
 #include "component_registry.h"
 #include "component_type_registry.h"
+#include "dsa_project_assets.h"
 #include "graph_editor_actions.h"
 #include "ideal_filter_engine.h"
 #include "imgui.h"
@@ -345,7 +346,7 @@ constexpr const char *kGraphStateKeys[] = {"components",       "links",  "probe_
 // The newest project format version this build writes. A load refuses a file
 // whose integer version is above it (older and absent versions load as
 // before); v2 detection uses the `graphs` key, not this value.
-constexpr int kProjectVersion = 2;
+constexpr int kProjectVersion = 3;
 
 namespace {
 
@@ -1053,6 +1054,27 @@ nlohmann::json ProjectDocument::toJson(const ProjectJsonOptions &options) {
         root["active_graph"] = m_collection.active;
     }
 
+    nlohmann::json measured_assets = nlohmann::json::object();
+    const auto collect = [&](const nlohmann::json &payload) {
+        dsa_project::visitStates(payload, [&](const nlohmann::json &params) {
+            for (const auto &row : params.at("measured_states")) {
+                const auto &id = row.at("asset").get_ref<const std::string &>();
+                if (!measured_assets.contains(id))
+                    measured_assets[id] = dsa_project::encode(m_dsa_assets.at(id)->bytes);
+            }
+        });
+    };
+    if (v2) {
+        for (const auto &record : m_collection.graphs)
+            collect(record.state);
+    } else {
+        collect(root);
+    }
+    if (!measured_assets.empty()) {
+        root["version"] = kProjectVersion;
+        root["dsa_assets"] = std::move(measured_assets);
+    }
+
     // Window flags are shared with fromJson's optional validation and restore.
     if (options.window_state) {
         for (const auto &[key, member] : windowFlags())
@@ -1078,6 +1100,12 @@ nlohmann::json ProjectDocument::graphToJson(const ProjectJsonOptions &options) {
         const auto *desc = ComponentTypeRegistry::instance().find(comp->type_name());
         cj["type"] = desc ? desc->project_type : "Unknown";
         cj["params"] = comp->serialize();
+        if (const auto state =
+                std::dynamic_pointer_cast<const DigitalStepAttenuatorEngine::StateTable>(
+                    comp->pinnedFileState())) {
+            for (const auto &[code, entry] : state->entries)
+                m_dsa_assets.try_emplace(entry.asset->data.fileSha256(), entry.asset);
+        }
         if (options.sparam_root)
             relativizeSparamParams(cj["params"], *options.sparam_root);
 
@@ -1404,6 +1432,29 @@ bool ProjectDocument::fromJson(nlohmann::json root, const ProjectJsonOptions &op
             }
         }
 
+        dsa_project::Assets resolved_assets;
+        if (const auto encoded = root.find("dsa_assets"); encoded != root.end()) {
+            const auto version = root.find("version");
+            if (version == root.end() || !version->is_number_integer() ||
+                *version != kProjectVersion)
+                throw std::runtime_error("Measured DSA assets require project document version 3");
+            resolved_assets =
+                dsa_project::load(*encoded, options.sparam_root ? nullptr : &m_dsa_assets);
+        }
+        const auto validate_assets = [&](const nlohmann::json &payload) {
+            dsa_project::visitStates(payload, [&](const nlohmann::json &params) {
+                (void)dsa_project::resolve(params, resolved_assets);
+            });
+        };
+        if (v2) {
+            for (const auto &entry : root["graphs"]) {
+                if (entry.contains("state"))
+                    validate_assets(entry["state"]);
+            }
+        } else {
+            validate_assets(root);
+        }
+
         // The graph payload a v1 file restores is the root itself.
         int active_index = 0;
         if (v2 && root.contains("active_graph") && !root["active_graph"].is_null())
@@ -1451,7 +1502,12 @@ bool ProjectDocument::fromJson(nlohmann::json root, const ProjectJsonOptions &op
         }
 
         m_last_load_reset = true;
+        dsa_project::Assets previous_dsa_assets;
+        if (!options.sparam_root)
+            previous_dsa_assets = std::move(m_dsa_assets);
         reset();
+        resolved_assets.merge(previous_dsa_assets);
+        m_dsa_assets = std::move(resolved_assets);
         // Build the collection after resetting any state: a v1 file reads as
         // one implicit "Main" record holding the whole graph payload; a v2 one
         // copies its records, with the payload coming from record state.
@@ -1606,6 +1662,8 @@ bool ProjectDocument::restoreGraphJson(const nlohmann::json &payload,
             if (options.sparam_root)
                 resolveSparamParams(params, *options.sparam_root);
             comp->deserialize(params);
+            if (params.contains("measured_states"))
+                comp->setPinnedFileState(dsa_project::resolve(params, m_dsa_assets));
 
             // Restore position. Malformed optional metadata must not abort
             // an otherwise valid component, so only read the numeric fields
@@ -1930,6 +1988,7 @@ bool ProjectDocument::restoreGraphJson(const nlohmann::json &payload,
 
 void ProjectDocument::reset() {
     resetLiveGraph();
+    m_dsa_assets.clear();
     m_receiver_requirements = {};
     m_rf_budget = {};
     // A fresh project starts with one empty "Main" record (the v1 implicit
@@ -2221,6 +2280,8 @@ fs::path containerPartsDir(const fs::path &container) {
 
 // Reads a project file's text under the 64 MiB cap. |what| names the file
 // in every diagnostic ("project file", "part 'document'", ...).
+constexpr std::streamoff kMaxProjectPartBytes = 64LL * 1024 * 1024;
+
 std::optional<std::string> readProjectFileText(const fs::path &path, const std::string &what) {
     std::ifstream in(path);
     if (!in) {
@@ -2231,7 +2292,7 @@ std::optional<std::string> readProjectFileText(const fs::path &path, const std::
     // file could otherwise balloon memory during parse).
     in.seekg(0, std::ios::end);
     const std::streamoff file_size = in.tellg();
-    if (file_size > 64 * 1024 * 1024) {
+    if (file_size > kMaxProjectPartBytes) {
         LOG_ERROR("%s too large to load (%lld bytes): %s", what.c_str(),
                   static_cast<long long>(file_size), path.string().c_str());
         return std::nullopt;
@@ -2654,6 +2715,11 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         LOG_ERROR("Could not serialize project %s: %s", path.c_str(), e.what());
         return false;
     }
+    if (document_bytes.size() > static_cast<size_t>(kMaxProjectPartBytes)) {
+        LOG_ERROR("Refusing to save %s: the document exceeds the 64 MiB project part limit",
+                  path.c_str());
+        return false;
+    }
     const std::string document_sha = simulator::sha256::hex(document_bytes);
 
     // Test-flow references (TRS-99 follow-up 7): the selection travels in
@@ -2721,7 +2787,9 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     try {
         nlohmann::json manifest;
         manifest["format"] = kContainerFormat;
-        manifest["version"] = kContainerVersion;
+        const int container_version =
+            root.contains("dsa_assets") ? kContainerVersion : kContainerFlowVersion;
+        manifest["version"] = container_version;
         manifest["project_id"] = project_id;
         manifest["name"] = target.stem().string();
         manifest["document"] = {
@@ -2741,11 +2809,11 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             manifest["flows"] = *manifest_flows;
         nlohmann::json ownership;
         ownership["format"] = kPartsFormat;
-        ownership["version"] = kContainerVersion;
+        ownership["version"] = container_version;
         ownership["project_id"] = project_id;
         nlohmann::json journal;
         journal["format"] = kJournalFormat;
-        journal["version"] = kContainerVersion;
+        journal["version"] = container_version;
         journal["project_id"] = project_id;
         nlohmann::json journal_parts = nlohmann::json::array({kDocumentPartId});
         for (const SectionPart &part : section_parts)
@@ -3314,6 +3382,16 @@ std::optional<nlohmann::json> ContainerProjectStore::readImpl(const std::string 
         LOG_ERROR("Part 'document' of %s is not a JSON object", path.c_str());
         return structural();
     }
+    const auto document_version_field = part_root->find("version");
+    const int document_version =
+        document_version_field != part_root->end() && document_version_field->is_number_integer()
+            ? document_version_field->get<int>()
+            : 0;
+    if ((document_version == kProjectVersion || part_root->contains("dsa_assets")) &&
+        version < kContainerVersion) {
+        LOG_ERROR("Container %s: measured DSA assets require container version 6", path.c_str());
+        return std::nullopt;
+    }
 
     // App-level section parts (TRS-99 follow-up 6). A declared section
     // travels in its own envelope part and wins over a copy left in the
@@ -3496,9 +3574,9 @@ std::optional<nlohmann::json> ContainerProjectStore::readImpl(const std::string 
     // top level; anything else was the v2 graphs array with an index-based
     // active_graph. fromJson() then sees the same root a legacy file has.
     nlohmann::json reassembled = *part_root;
-    const bool v1_document = reassembled.contains("version") &&
-                             reassembled["version"].is_number_integer() &&
-                             reassembled["version"].get<int>() == 1;
+    const bool v1_document =
+        document_version == 1 ||
+        (document_version == 3 && loaded.size() == 1 && loaded[0].name == kDefaultGraphName);
     if (v1_document) {
         if (loaded.size() != 1) {
             LOG_ERROR("Container %s: a version-1 document must declare exactly one graph, but "

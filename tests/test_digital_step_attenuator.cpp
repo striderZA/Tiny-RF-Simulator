@@ -1,10 +1,13 @@
 #include "digital_step_attenuator_engine.h"
 #include "node_graph_engine.h"
 #include "spectrum.h"
+#include "test_temp_paths.h"
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <nlohmann/json.hpp>
 
 namespace {
@@ -245,4 +248,59 @@ TEST_CASE("Benchmark: DigitalStepAttenuatorEngine update", "[bench][digital_step
         att.update(0.0); // prime
         BENCHMARK("Step attenuator update clean (dirty skip)") { att.update(0.0); };
     }
+}
+
+TEST_CASE("Measured DSA pins unselected codes and refuses a failed replacement",
+          "[digital_step_attenuator][measured_dsa]") {
+    const auto root = std::filesystem::temp_directory_path();
+    const auto six = root / "dsa-code-6.s2p";
+    const auto twelve = root / "dsa-code-12.s2p";
+    const auto write = [](const auto &path, double magnitude, double phase) {
+        std::ofstream file(path, std::ios::binary);
+        file << "# GHz S MA R 50\n1 0 0 " << magnitude << ' ' << phase << " 0 0 0 0\n2 0 0 "
+             << magnitude << ' ' << phase << " 0 0 0 0\n";
+    };
+    write(six, 0.7, 30);
+    write(twelve, 0.4, -30);
+    NodeGraphEngine graph;
+    DigitalStepAttenuatorEngine live(1, graph);
+    const auto recipe = nlohmann::json::array(
+        {{{"code", 6}, {"file", six.string()}}, {{"code", 12}, {"file", twelve.string()}}});
+    REQUIRE(live.importMeasuredStates(recipe).empty());
+    Spectrum input = buildTestSpectrum(1e9, 0.0);
+    live.node().inputs[0] = &input;
+    live.setCode(6);
+    live.update(0);
+    REQUIRE(live.node().outputs[0].tones.size() == 1);
+    CHECK(live.node().outputs[0].tones[0].power_dBm == Catch::Approx(-3.0980392));
+    CHECK(live.node().outputs[0].tones[0].phase_deg == Catch::Approx(30));
+    CHECK(live.node().outputs[0].noise_added_W[0] / (TEST_K * TEST_T) == Catch::Approx(0.51));
+    REQUIRE(live.node().outputs[0].out_of_band.size() == 3);
+    CHECK(live.node().outputs[0].out_of_band[2]);
+
+    write(twelve, 0.2, 0);
+    live.setCode(12);
+    live.update(0);
+    REQUIRE(live.node().outputs[0].tones.size() == 1);
+    CHECK(live.node().outputs[0].tones[0].power_dBm == Catch::Approx(-7.9588002));
+    std::ofstream(twelve, std::ios::binary) << "# GHz S MA R 50\n";
+    CHECK_FALSE(live.importMeasuredStates(recipe).empty());
+    std::ofstream(twelve, std::ios::binary)
+        << "[Version] 2.0\n# GHz S MA R 50\n[Number of Ports] 3\n"
+           "[Two-Port Data Order] 21_12\n[Network Data]\n1 0 0 0.4 0 0 0 0 0\n[End]\n";
+    CHECK_FALSE(live.importMeasuredStates(recipe).empty());
+    REQUIRE(std::filesystem::remove(twelve));
+    CHECK_FALSE(live.importMeasuredStates(recipe).empty());
+    live.setCode(7);
+    live.update(0);
+    CHECK(live.node().outputs[0].tones.empty());
+
+    DigitalStepAttenuatorEngine scratch(2, graph);
+    scratch.deserialize(live.serialize());
+    scratch.restoreFileBackedState(*live.captureFileBackedState());
+    scratch.node().inputs[0] = &input;
+    scratch.setCode(12);
+    scratch.update(0);
+    REQUIRE(scratch.node().outputs[0].tones.size() == 1);
+    CHECK(scratch.node().outputs[0].tones[0].power_dBm == Catch::Approx(-7.9588002));
 }

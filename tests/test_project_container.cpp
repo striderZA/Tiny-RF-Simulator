@@ -11,6 +11,7 @@
 // must actually run on every CI platform.
 #include "amplifier_engine.h"
 #include "app.h"
+#include "digital_step_attenuator_engine.h"
 #include "imgui.h"
 #include "imnodes.h"
 #include "implot.h"
@@ -20,9 +21,13 @@
 #include "rf_budget.h"
 #include "sha256.h"
 #include "signal_generator_engine.h"
+#include "test_flow_widget.h"
 #include "test_temp_paths.h"
+#include <algorithm>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -357,7 +362,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         check_refused("unknown.rfsim", R"({"format":"rf-simulator-thing","version":4})");
     }
     SECTION("newer container version") {
-        check_refused("newer.rfsim", R"({"format":"rf-simulator-project","version":6})");
+        check_refused("newer.rfsim", R"({"format":"rf-simulator-project","version":7})");
     }
     SECTION("absent container version") {
         check_refused("no_version.rfsim", R"({"format":"rf-simulator-project"})");
@@ -2410,4 +2415,206 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
     REQUIRE_FALSE(app.saveProject(e.string()));
     CHECK_FALSE(fs::exists(e));
     CHECK(fs::exists(foreign_flow));
+}
+
+TEST_CASE("Measured DSA analyzer and inactive graph retain original imported bytes",
+          "[container][measured_dsa]") {
+    ImGuiFixture_test_project_container imgui;
+    TempTree_test_project_container temp("measured_dsa");
+    const auto six = temp.file("state6.s2p");
+    const auto twelve = temp.file("state12.s2p");
+    const auto path = temp.file("measured.rfsim");
+    const auto write = [&](const fs::path &file, const std::string &gain) {
+        writeText(file,
+                  "# GHz S MA R 50\n1 0 0 " + gain + " 0 0 0 0 0\n2 0 0 " + gain + " 20 0 0 0 0\n");
+    };
+    // Unilateral 75-ohm raw S21 becomes exactly 0.7 after reference conversion.
+    writeText(six, "# GHz S MA R 75\n1 0 0 0.7291666666666666 0 0 0 0 0\n"
+                   "2 0 0 0.7291666666666666 20 0 0 0 0\n");
+    write(twelve, "0.4");
+    const auto check = [](RfSimulatorApp &app, double expected) {
+        const auto components = app.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(components.size() == 1);
+        const auto &dsa = *components.front();
+        REQUIRE(dsa.sparamDataPtr() != nullptr);
+        CHECK(20 * std::log10(std::abs(dsa.sparamDataPtr()->interpolate(1e9, 2))) ==
+              Catch::Approx(expected));
+        auto &analyzer = app.testNetworkAnalyzerEngine();
+        const auto generators = app.testComponents().byType<SignalGeneratorEngine>();
+        REQUIRE(generators.size() == 1);
+        analyzer.setPointA(generators.front()->outputPinId());
+        analyzer.setPointB(dsa.outputPinId());
+        analyzer.setStartFrequency(1e9);
+        analyzer.setStopFrequency(2e9);
+        analyzer.setPoints(2);
+        analyzer.update();
+        REQUIRE(analyzer.gainDb().size() == 2);
+        CHECK(analyzer.gainDb()[0] == Catch::Approx(expected));
+        app.update_dsp();
+        const auto &tones = dsa.node().outputs[0].tones;
+        REQUIRE(tones.size() == 1);
+        CHECK(tones[0].power_dBm == Catch::Approx(-20.0 + expected));
+        auto &receiver = app.testReceiverPerformanceMeasurementEngine();
+        ReceiverMeasurementRequest request;
+        request.output_power = true;
+        request.input_level_dBm = -20;
+        receiver.update(request, generators.front()->outputPinId(), dsa.outputPinId(), {1e9});
+        REQUIRE(receiver.measurements().output_power_dBm.size() == 1);
+        CHECK(receiver.measurements().output_power_dBm[0] == Catch::Approx(-20.0 + expected));
+    };
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        auto *src =
+            dynamic_cast<SignalGeneratorEngine *>(app.testCreateComponent("generator", 10001));
+        auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+            app.testCreateComponent("digital_step_attenuator", 10002));
+        REQUIRE(src);
+        REQUIRE(dsa);
+        src->addTone(1e9, -20.0);
+        REQUIRE(app.testConnectLink(src->outputPinId(), dsa->inputPinId()));
+        const auto recipe = nlohmann::json::array(
+            {{{"code", 6}, {"file", six.string()}}, {{"code", 12}, {"file", twelve.string()}}});
+        LoggerCore::instance().clear();
+        REQUIRE(dsa->importMeasuredStates(recipe).empty());
+        const auto import_count = [] {
+            const auto entries = LoggerCore::instance().entries();
+            return std::count_if(entries.begin(), entries.end(), [](const LogEntry &entry) {
+                return entry.message.find("Reading measured DSA code") != std::string::npos;
+            });
+        };
+        REQUIRE(import_count() == 2);
+        dsa->setCode(6);
+        check(app, -3.0980392);
+        write(twelve, "0.2");
+        dsa->setCode(12);
+        check(app, -7.9588002);
+        write(six, "0.2");
+        dsa->setCode(6);
+        check(app, -3.0980392);
+        REQUIRE(fs::remove(twelve));
+        REQUIRE(fs::remove(six));
+        dsa->setCode(12);
+        check(app, -7.9588002);
+        const auto flow = temp.file("codes.json");
+        writeJson(flow,
+                  {{"version", 1},
+                   {"name", "DSA sweep"},
+                   {"conditions",
+                    nlohmann::json::array(
+                        {{{"component", dsa->id()}, {"path", "code"}, {"values", {6, 12, 7, 6}}}})},
+                   {"measure",
+                    nlohmann::json::array(
+                        {{{"component", dsa->id()}, {"port", 0}, {"metric", "peak_power_dBm"}}})}});
+        auto &widget = app.testTestFlowWidget();
+        REQUIRE(widget.loadFlow(flow.string()));
+        REQUIRE(widget.run());
+        REQUIRE(widget.result()->rows.size() == 4);
+        const auto &rows = widget.result()->rows;
+        CHECK(rows[0].metrics[0].value == Catch::Approx(-23.0980392));
+        CHECK(rows[1].metrics[0].value == Catch::Approx(-27.9588002));
+        CHECK_FALSE(rows[2].metrics[0].valid);
+        CHECK(rows[3].metrics[0].value == Catch::Approx(-23.0980392));
+        CHECK(dsa->code() == 12);
+
+        dsa->setCode(7);
+        app.testNetworkAnalyzerEngine().update();
+        CHECK(app.testNetworkAnalyzerEngine().sweepIssue().find("code 7") != std::string::npos);
+        CHECK(std::isnan(app.testNetworkAnalyzerEngine().gainDb()[0]));
+        dsa->setCode(12);
+        check(app, -7.9588002);
+
+        auto &editor = app.testEditorCommands();
+        REQUIRE(editor.commitEdit("Import DSA"));
+        CHECK(import_count() == 2);
+        editor.beginEditGroup("Reload DSA");
+        write(twelve, "0.2");
+        REQUIRE(dsa->importMeasuredStates(
+                       nlohmann::json::array({{{"code", 12}, {"file", twelve.string()}}}), true)
+                    .empty());
+        REQUIRE(editor.endEditGroup());
+        REQUIRE(fs::remove(twelve));
+        check(app, -13.9794001);
+        REQUIRE(editor.undo());
+        check(app, -7.9588002);
+        REQUIRE(editor.redo());
+        check(app, -13.9794001);
+        auto *duplicate = dynamic_cast<DigitalStepAttenuatorEngine *>(
+            app.testDuplicateComponent(dsa->graphNodeId()));
+        REQUIRE(duplicate);
+        REQUIRE(duplicate->sparamDataPtr());
+        CHECK(std::abs(duplicate->sparamDataPtr()->interpolate(1e9, 2)) == Catch::Approx(0.2));
+        REQUIRE(app.testRemoveComponent(duplicate->graphNodeId()));
+        check(app, -13.9794001);
+        REQUIRE(app.saveProject(temp.file("single.rfsim").string()));
+        REQUIRE(readJson(temp.file("single.rfsim"))["version"] == 6);
+        REQUIRE(app.addGraph("Empty"));
+        CHECK(import_count() == 3);
+        REQUIRE(app.switchGraph(1));
+        REQUIRE(app.saveProject(path.string()));
+        CHECK(readJson(path)["version"] == 6);
+    }
+    {
+        const auto handoff = temp.file("handoff");
+        REQUIRE(fs::create_directory(handoff));
+        fs::copy_file(path, handoff / path.filename());
+        fs::copy(path.string() + ".parts", handoff / (path.filename().string() + ".parts"),
+                 fs::copy_options::recursive);
+        RfSimulatorApp app;
+        const auto handed_off = handoff / path.filename();
+        const auto manifest_bytes = readText(handed_off);
+        auto downgraded = readJson(handed_off);
+        downgraded["version"] = 5;
+        app.newProject();
+        const auto unrelated = temp.file("unrelated.rfsim");
+        REQUIRE(app.saveProject(unrelated.string()));
+        const auto unrelated_epoch = app.testProjectEpoch();
+        writeJson(handed_off, downgraded);
+        const auto refused_bytes = readText(handed_off);
+        CHECK_FALSE(app.loadProject(handed_off.string()));
+        CHECK(app.testProjectEpoch() == unrelated_epoch);
+        CHECK(app.m_current_project_path == unrelated.string());
+        CHECK(readText(handed_off) == refused_bytes);
+        writeText(handed_off, manifest_bytes);
+        REQUIRE(app.loadProject(handed_off.string()));
+        const auto measured_epoch = app.testProjectEpoch();
+        writeJson(handed_off, downgraded);
+        CHECK_FALSE(app.reloadFromDisk());
+        CHECK(app.testProjectEpoch() == measured_epoch);
+        CHECK(app.m_current_project_path == handed_off.string());
+        CHECK(readText(handed_off) == refused_bytes);
+        writeText(handed_off, manifest_bytes);
+        REQUIRE(app.testComponents().byType<DigitalStepAttenuatorEngine>().empty());
+        REQUIRE(app.switchGraph(0));
+        check(app, -13.9794001);
+        auto snapshot = app.testProjectSerializer().toJson({std::nullopt, false});
+        REQUIRE(snapshot["version"] == 3);
+        auto downgraded_document = snapshot;
+        downgraded_document["version"] = 2;
+        CHECK_FALSE(app.testProjectSerializer().fromJson(downgraded_document, {std::nullopt, false},
+                                                         "downgraded document"));
+        REQUIRE(snapshot["dsa_assets"].size() == 2);
+        const auto *before_restore =
+            app.testComponents().byType<DigitalStepAttenuatorEngine>().front();
+        const auto pinned = before_restore->pinnedFileState();
+        REQUIRE(pinned);
+        const auto *before_asset = before_restore->sparamDataPtr();
+        REQUIRE(
+            app.testProjectSerializer().fromJson(snapshot, {std::nullopt, false}, "checkpoint"));
+        REQUIRE(app.testComponents().byType<DigitalStepAttenuatorEngine>().size() == 1);
+        CHECK(app.testComponents().byType<DigitalStepAttenuatorEngine>().front()->sparamDataPtr() ==
+              before_asset);
+        check(app, -13.9794001);
+        snapshot["dsa_assets"].begin().value() = "61";
+        const auto epoch = app.testProjectEpoch();
+        CHECK_FALSE(
+            app.testProjectSerializer().fromJson(snapshot, {std::nullopt, false}, "corrupt asset"));
+        CHECK(app.testProjectEpoch() == epoch);
+        check(app, -13.9794001);
+        const auto *restored = app.testComponents().byType<DigitalStepAttenuatorEngine>().front();
+        REQUIRE(app.testEditorCommands()
+                    .setComponentParams(restored->graphNodeId(), {{"code", 6}})
+                    .ok());
+        check(app, -3.0980392);
+    }
 }

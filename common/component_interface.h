@@ -51,6 +51,8 @@ class IComponentEngine {
     virtual const SParameterData *sparamDataPtr() const { return nullptr; }
     // Mode setting only: a component may enable its picker before any data loads.
     virtual bool sparamMode() const { return false; }
+    // An explicitly unavailable configuration is different from a valid zero transfer.
+    virtual std::string unavailableTransferReason() const { return {}; }
 
     // Serialization — default no-op
     virtual nlohmann::json serialize() const { return nlohmann::json::object(); }
@@ -64,4 +66,13 @@ class IComponentEngine {
     }
     // Installs a state captured by captureFileBackedState() without reading any file.
     virtual void restoreFileBackedState(const FileBackedState &) {}
+
+    // Resolved configuration that has no path-based deserialize step.
+    virtual std::shared_ptr<const FileBackedState> pinnedFileState() const { return nullptr; }
+    virtual void setPinnedFileState(std::shared_ptr<const FileBackedState>) {}
+
+    void copyConfigurationFrom(const IComponentEngine &source) {
+        deserialize(source.serialize());
+        setPinnedFileState(source.pinnedFileState());
+    }
 };

@@ -2,6 +2,7 @@
 #include "amplifier_engine.h"
 #include "component_params.h"
 #include "component_type_registry.h"
+#include "digital_step_attenuator_engine.h"
 #include "logging_core.h"
 #include <algorithm>
 #include <atomic>
@@ -12,6 +13,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <system_error>
 
@@ -316,6 +318,32 @@ std::vector<ValidationIssue> ComponentLibrary::validate(const std::string &type,
     }
     if (type == "filter")
         appendFilterCutoffIssues(parameters, issues);
+    if (type == "digital_step_attenuator" && parameters.contains("sparam_states")) {
+        const auto &rows = parameters["sparam_states"];
+        const auto bits = parameters.find("bit_depth");
+        if (!rows.is_array() || rows.empty() || bits == parameters.end() || !bits->is_number() ||
+            bits->get<double>() < 1 || bits->get<double>() > 16 ||
+            std::trunc(bits->get<double>()) != bits->get<double>()) {
+            issues.push_back(
+                {"sparam_states", "Measured states need a nonempty list and integer bit depth"});
+        } else {
+            const int limit = 1 << bits->get<int>();
+            std::set<int> seen;
+            for (const auto &row : rows) {
+                if (!row.is_object() || !row.contains("code") || !row["code"].is_number() ||
+                    !row.contains("file") || !row["file"].is_string() || row["file"] == "") {
+                    issues.push_back(
+                        {"sparam_states", "Each measured state needs a code and .s2p file"});
+                    continue;
+                }
+                const auto code = row["code"].get<double>();
+                if (code < 0 || code >= limit || code != std::trunc(code) ||
+                    !seen.insert(static_cast<int>(code)).second)
+                    issues.push_back({"sparam_states", "Invalid or duplicate measured state code " +
+                                                           row["code"].dump()});
+            }
+        }
+    }
     return issues;
 }
 
@@ -870,6 +898,17 @@ ComponentLibrary::highestRankedMatches(const std::string &type,
     return matches;
 }
 
+std::string ComponentLibrary::validateMeasuredDsaFiles(const ComponentDefinition &def) const {
+    if (def.type != "digital_step_attenuator" || !def.parameters.contains("sparam_states"))
+        return {};
+    if (const auto issues = validate(def.type, def.parameters); !issues.empty())
+        return issues.front().message;
+    NodeGraphEngine graph;
+    DigitalStepAttenuatorEngine dsa(0, graph);
+    const auto issues = applyDefinition(def, dsa);
+    return issues.empty() ? std::string{} : issues.front();
+}
+
 std::vector<std::string> ComponentLibrary::applyDefinition(const ComponentDefinition &def,
                                                            IComponentEngine &engine) const {
     std::vector<std::string> not_applied;
@@ -917,6 +956,25 @@ std::vector<std::string> ComponentLibrary::applyDefinition(const ComponentDefini
         }
     }
     engine.deserialize(params);
+    if (def.type == "digital_step_attenuator" && params.contains("sparam_states")) {
+        auto recipe = params["sparam_states"];
+        if (!recipe.is_array())
+            return {"Measured DSA states must be a list"};
+        for (auto &row : recipe) {
+            if (!row.is_object() || !row.contains("file") || !row["file"].is_string())
+                return {"Measured DSA state must name a .s2p file"};
+            const auto file = row["file"].get<std::string>();
+            const auto path =
+                def.source_path.empty() ? std::nullopt : resolveDataFilePath(json_dir, file);
+            if (!path)
+                return {"Measured DSA code " + row.value("code", nlohmann::json()).dump() +
+                        ": file is missing or outside the library folder: " + file};
+            row["file"] = path->string();
+        }
+        auto &dsa = static_cast<DigitalStepAttenuatorEngine &>(engine);
+        if (auto error = dsa.importMeasuredStates(recipe); !error.empty())
+            return {std::move(error)};
+    }
 
     bool sparam_data_file_consumed = false;
     bool sparam_reported = false;
@@ -1033,7 +1091,10 @@ IComponentEngine *ComponentLibrary::instantiate(const ComponentDefinition &def,
     // any failure below rolls it back through runtime removal so no partial
     // component survives and no post-creation exception escapes to the caller.
     try {
-        applyDefinition(def, *result);
+        const auto failed = applyDefinition(def, *result);
+        if (def.type == "digital_step_attenuator" && def.parameters.contains("sparam_states") &&
+            !failed.empty())
+            throw std::runtime_error(failed.front());
 
         if (!def.part_number.empty() &&
             !editor_actions.setNodePartNumber(result->graphNodeId(), def.part_number))

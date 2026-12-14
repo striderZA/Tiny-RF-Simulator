@@ -5,11 +5,14 @@
 #include <cstddef>
 #include <deque>
 #include <map>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
+
+struct FileBackedState;
 
 // Captured state of one subcircuit group, used to recreate it under its
 // original id after an undo removes it.
@@ -34,6 +37,7 @@ struct ComponentState {
     int footprint_rotation_quarters = 0;
     // Stable per-component identity (TRS-69); read from the owning graph node.
     std::string guid;
+    std::shared_ptr<const FileBackedState> pinned_file_state;
     bool operator==(const ComponentState &) const = default;
 };
 

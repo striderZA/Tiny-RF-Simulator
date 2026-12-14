@@ -841,12 +841,11 @@ bool RfSimulatorApp::duplicateComponent(int graph_node_id) {
         m_test_throw_on_next_duplicate = false;
         throw std::runtime_error("test duplicate failure");
     }
-    const nlohmann::json params = src->serialize();
     IComponentEngine *copy = m_editor_commands.createComponent(
-        [desc, &params](ComponentRegistry &components, NodeGraphEngine &graph, int id) {
+        [desc, src](ComponentRegistry &components, NodeGraphEngine &graph, int id) {
             IComponentEngine *engine = desc->create(components, graph, id);
             if (engine)
-                engine->deserialize(params);
+                engine->copyConfigurationFrom(*src);
             return engine;
         });
     if (!copy)
@@ -2758,6 +2757,11 @@ bool RfSimulatorApp::saveComponentForm() {
             m_component_form_error = "Could not create directory: " + dir.string();
             return false;
         }
+    }
+
+    if (auto error = m_library.validateMeasuredDsaFiles(def); !error.empty()) {
+        m_component_form_error = std::move(error);
+        return false;
     }
 
     // Preflight the S-parameter destination before staging it beside the component JSON.

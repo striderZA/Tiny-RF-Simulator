@@ -685,7 +685,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
     std::filesystem::remove(path);
 }
 
-TEST_CASE_METHOD(ImGuiFixture_test_project_json, "a v2 file with a version above 2 is refused",
+TEST_CASE_METHOD(ImGuiFixture_test_project_json,
+                 "a multi-graph document with a future version is refused",
                  "[project_json][graphs][write]") {
     RfSimulatorApp app;
     app.newProject();
@@ -694,7 +695,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json, "a v2 file with a version above
     const auto epoch_before = app.testProjectEpoch();
 
     json root;
-    root["version"] = 3;
+    root["version"] = 4;
     root["graphs"] = json::array({{{"name", "Main"}, {"state", before}}});
     root["active_graph"] = 0;
     CHECK_FALSE(app.testProjectSerializer().fromJson(root, {std::nullopt, false}, "t"));
@@ -985,11 +986,12 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_project_json,
-                 "a v1-shaped file whose version is above 2 is refused", "[project_json][guid]") {
+                 "a single-graph document with a future version is refused",
+                 "[project_json][guid]") {
     RfSimulatorApp app;
     app.newProject();
     json root;
-    root["version"] = 3;
+    root["version"] = 4;
     root["components"] = json::array();
     root["links"] = json::array();
     root["probe_pins"] = json::array();

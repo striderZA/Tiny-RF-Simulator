@@ -264,6 +264,12 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
                       "the Component Library.";
             entry->stage_reason = m_reasons.add(reason);
         } else {
+            if (stage.type == "digital_step_attenuator" &&
+                matches.front()->parameters.contains("sparam_states")) {
+                entry->stage_reason = m_reasons.add(
+                    "Measured DSA budget stages require a pinned project asset binding.");
+                return entry;
+            }
             std::vector<std::string> issues;
             try {
                 issues = m_library.applyDefinition(*matches.front(), *engine);
@@ -278,6 +284,12 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
                 entry->stage_reason = m_reasons.add(join(issues));
         }
     } else {
+        if (stage.type == "digital_step_attenuator" &&
+            (stage.params.contains("measured_states") || stage.params.contains("sparam_states"))) {
+            entry->stage_reason =
+                m_reasons.add("Measured DSA budget stages require a pinned project asset binding.");
+            return entry;
+        }
         const nlohmann::ordered_json params =
             stage.type == "mixer" ? engineParamsOnly(stage.params) : stage.params;
         // A round-tripped budget can carry null params; that means "no parameters".

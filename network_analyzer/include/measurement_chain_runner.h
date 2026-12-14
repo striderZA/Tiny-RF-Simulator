@@ -50,6 +50,7 @@ struct MeasurementChainPath {
     int point_b_output_port = 0;
 
     std::string signature() const;
+    std::string unavailableReason() const;
 };
 
 // Returns nullopt when Point A is not the output feeding the path, Point B is

@@ -66,6 +66,7 @@ void NetworkAnalyzerEngine::computeMeasurement() {
         m_nf_dB.assign(N, nan);
         m_group_delay_s.assign(N, nan);
         m_cached_signature.clear();
+        m_sweep_issue.clear();
         clearConversionResult();
         if (conversion)
             m_conversion_path_issue = "No supported path from Point A to Point B.";
@@ -94,6 +95,9 @@ void NetworkAnalyzerEngine::computeMeasurement() {
     m_nf_dB.assign(N, std::numeric_limits<double>::quiet_NaN());
     m_group_delay_s.assign(N, nan);
     clearConversionResult();
+    m_sweep_issue = path->unavailableReason();
+    if (!m_sweep_issue.empty())
+        return;
     if (conversion) {
         m_cached_conversion_grid = source_grid->frequencies;
         computeConversion(*path, *source_grid);

@@ -86,6 +86,7 @@ class NetworkAnalyzerEngine {
     const std::vector<double> &sweepFrequencies() const { return m_stimulus_freqs; }
     const std::vector<double> &gainDb() const { return m_gain_dB; }
     const std::vector<double> &noiseFigureDb() const { return m_nf_dB; }
+    const std::string &sweepIssue() const { return m_sweep_issue; }
     const std::vector<double> &convertedFrequencies() const { return m_converted_freqs; }
     std::string_view conversionGainIssue(std::size_t i) const;
     std::string_view conversionNoiseIssue(std::size_t i) const;
@@ -127,6 +128,7 @@ class NetworkAnalyzerEngine {
     std::vector<std::string_view> m_conversion_gain_issues;
     std::vector<std::string_view> m_conversion_noise_issues;
     std::string_view m_conversion_path_issue;
+    std::string m_sweep_issue;
     std::string m_cached_signature; // see computeMeasurement()'s dirty-check
     Spectrum m_stimulus;            // private tone-comb stimulus, not attached to any node
 

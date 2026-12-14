@@ -7,12 +7,15 @@
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+struct DsaTouchstoneAsset;
 
 class CircuitRuntime;
 class GraphEditorActions;
@@ -161,6 +164,7 @@ class ProjectDocument {
     bool m_last_load_reset = false;
     bool m_guids_migrated = false;
     GraphCollection m_collection;
+    std::map<std::string, std::shared_ptr<const DsaTouchstoneAsset>> m_dsa_assets;
 };
 
 // App-facing project persistence: the logical ProjectDocument plus the

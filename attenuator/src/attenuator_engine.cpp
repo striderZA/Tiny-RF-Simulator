@@ -40,10 +40,14 @@ void AttenuatorEngine::setSParamFilepath(const std::string &path) {
 
 void AttenuatorEngine::update(double dt) {
     (void)dt;
+    updateWithS21(m_sparam_mode && m_sparam_data.loaded() ? &m_sparam_data : nullptr);
+}
+
+void AttenuatorEngine::updateWithS21(const SParameterData *response) {
     const Spectrum *in_ptr = m_node.inputs.empty() ? nullptr : m_node.inputs[0];
 
     // --- S-parameter mode ---
-    if (m_sparam_mode && m_sparam_data.loaded()) {
+    if (response) {
         if (!m_dirty && in_ptr == m_cached_input_ptr &&
             (!in_ptr || in_ptr->generation == m_cached_input_generation))
             return;
@@ -60,14 +64,14 @@ void AttenuatorEngine::update(double dt) {
             buildDefaultFrequencyGrid(out.frequencies);
 
         const size_t N = out.frequencies.size();
-        int idx = 1 * m_sparam_data.numPorts() + 0; // S21 index
+        const int idx = response->numPorts(); // S21 index
 
         out.tones = in_ptr ? in_ptr->tones : std::vector<Spectrum::Tone>{};
         out.is_complex_baseband = in_ptr ? in_ptr->is_complex_baseband : false;
         for (auto &t : out.tones)
-            m_sparam_data.applyToTone(t, idx);
-        m_sparam_data.markOutOfBand(in_ptr, out);
-        m_sparam_data.applyToBinPhase(in_ptr, out, idx);
+            response->applyToTone(t, idx);
+        response->markOutOfBand(in_ptr, out);
+        response->applyToBinPhase(in_ptr, out, idx);
 
         if (N < 2) {
             out.noise_W.assign(N, 0.0);
@@ -86,8 +90,7 @@ void AttenuatorEngine::update(double dt) {
         out.noise_total_W.resize(N);
 
         for (size_t i = 0; i < N; ++i) {
-            auto S = m_sparam_data.interpolate(out.frequencies[i], idx);
-            double mag_sq = std::norm(S); // |S21|^2
+            const double mag_sq = std::norm(response->interpolate(out.frequencies[i], idx));
             double noise_in =
                 (in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0);
 

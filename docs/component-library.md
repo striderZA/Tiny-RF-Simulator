@@ -10,7 +10,7 @@ When two roots define the same type and part number, the higher-precedence copy 
 
 The filter box narrows the tree by part number, manufacturer, or description — not by type or notes.
 
-Click a part to insert it into the circuit at the canvas origin. The new node takes the part's parameters and data files, shows the part number under its title, and is one undo step named `Add <part>`. A part with a valid Touchstone file starts in S-parameter mode; a part whose data file is missing still inserts and stays on its ideal model, with the load failure logged.
+Click a part to insert it into the circuit at the canvas origin. The new node takes the part's parameters and data files, shows the part number under its title, and is one undo step named `Add <part>`. Most parts with a missing data file still insert on their ideal model; measured digital step attenuators refuse placement if any declared state cannot be imported.
 
 When the catalog is empty, use **New Component...** to create and save a part to **Project** or **Global**. To add a definition file outside the app, put it in one of those writable roots and click **Refresh**. A shared, read-only **Team** root can be configured under **View > Preferences > UI Font...**; built-in parts ship with the app, and extension parts are managed under **Tools > Extensions...**.
 
@@ -19,6 +19,20 @@ The canvas also offers **Splitter 1:4** and **Combiner 4:1**. Each ideal path ha
 The combiner retains tone phase, so coincident tones combine coherently in power
 measurements. Both components accept a five-port `.s5p` file in S-parameter mode.
 If the file cannot be loaded or is not five-port, the component stays on its ideal model; the error and **Browse** remain visible so you can select another file.
+
+## Measured digital step attenuators
+
+Select the **Digital Code** on a placed attenuator, then use **Import / Replace Current Code** to select a two-port `.s2p` file. Repeat for each characterized code. **Reload Current Code** imports the file again explicitly; a failed import leaves the previous response intact. **Remove Current Mapping** removes the selected code's response. Remove mappings above the new code range before reducing **Bit Depth**.
+
+With no mappings, the attenuator uses the ideal step size and reference loss. With mappings, it uses the selected file's S21 and passive noise, without adding nominal loss. An unmapped code produces no signal and is reported as unavailable. Outside a file's band, output is marked out of band rather than treated as characterized.
+
+To author a measured library part, put the `.s2p` files next to the part's JSON or in a subfolder. Enter the mapping list in **Measured states** in the component form, or put it in `parameters.sparam_states` in the definition JSON:
+
+```json
+[{"code": 6, "file": "state6.s2p"}, {"code": 12, "file": "state12.s2p"}]
+```
+
+Files must stay inside the definition's folder. Placement imports every listed state immediately. Changing or deleting the library files does not affect placed parts. Save and hand off the `.rfsim` file and its `.parts/` folder together; the original Touchstone files are not needed to reopen. Older builds refuse measured projects rather than substituting ideal responses.
 
 ## Check a placed part's model
 

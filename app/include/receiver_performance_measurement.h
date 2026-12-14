@@ -18,6 +18,7 @@ class IsolatedChainRunner;
 struct ReceiverPerformanceMeasurements {
     std::vector<double> output_power_dBm;
     std::vector<double> iip3_dBm;
+    std::string unavailable_reason;
 };
 
 // What one sweep measures. update(config, ...) derives it from the requirements config; the agent

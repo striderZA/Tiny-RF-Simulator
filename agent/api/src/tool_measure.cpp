@@ -240,6 +240,8 @@ AgentToolResult executeMeasurePortTool(const AgentApi &api, const AgentCall &cal
         return errorResult(errorNoMeasurement(api, "NO_VALID_POINTS", "output has no measurement"));
     const Spectrum &spectrum = outputs[static_cast<std::size_t>(at.port)];
     const int max_tones = optionalBoundedInt(call.arguments, "max_tones", 8, 1, 32, "/max_tones");
+    if (auto reason = at.component->unavailableTransferReason(); !reason.empty())
+        return errorResult(errorNoMeasurement(api, "UNAVAILABLE_TRANSFER", std::move(reason)));
     Json tones = Json::array();
     std::vector<Spectrum::Tone> sorted_tones = spectrum.tones;
     std::stable_sort(sorted_tones.begin(), sorted_tones.end(),
@@ -445,6 +447,9 @@ AgentToolResult executeNetworkAnalyzerSweepTool(const AgentApi &api, const Agent
         if (std::isfinite(gain[i]) && std::isfinite(nf[i]))
             ++valid_points;
     if (valid_points == 0) {
+        if (!measurement.sweepIssue().empty())
+            return errorResult(
+                errorNoMeasurement(api, "UNAVAILABLE_TRANSFER", measurement.sweepIssue()));
         const auto path = findMeasurementChainPath(context.runtime.graph(), context.chain_host,
                                                    point_a.pin, point_b.pin);
         const std::string reason =

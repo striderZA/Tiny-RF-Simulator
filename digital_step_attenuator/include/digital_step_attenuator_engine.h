@@ -1,6 +1,14 @@
 #pragma once
 
 #include "attenuator_engine.h"
+#include <map>
+
+struct DsaTouchstoneAsset {
+    std::string bytes;
+    SParameterData data;
+    static std::shared_ptr<const DsaTouchstoneAsset> parse(std::string original_bytes,
+                                                           const std::string &label);
+};
 
 // Digital step attenuator, modeled on parts like the Mini-Circuits
 // ZX76-31R5A-PN+: an integer control code selects attenuation in fixed
@@ -22,6 +30,28 @@ class DigitalStepAttenuatorEngine : public AttenuatorEngine {
     std::string hoverSummary() const override;
     nlohmann::json serialize() const override;
     void deserialize(const nlohmann::json &j) override;
+    void update(double dt) override;
+    std::shared_ptr<const FileBackedState> captureFileBackedState() const override;
+    void restoreFileBackedState(const FileBackedState &) override;
+    std::shared_ptr<const FileBackedState> pinnedFileState() const override { return m_states; }
+    void setPinnedFileState(std::shared_ptr<const FileBackedState> state) override;
+    bool sparamMode() const override { return m_states && !m_states->entries.empty(); }
+    std::string unavailableTransferReason() const override;
+    const SParameterData *sparamDataPtr() const override;
+    const std::string &selectedSourcePath() const;
+
+    // Explicit import/reload only. A failure leaves the previous revision active.
+    std::string importMeasuredStates(const nlohmann::json &recipe, bool merge = false);
+    bool removeMeasuredState(int code);
+
+    using Asset = DsaTouchstoneAsset;
+    struct StateTable final : FileBackedState, std::enable_shared_from_this<StateTable> {
+        struct Entry {
+            std::shared_ptr<const Asset> asset;
+            std::string source;
+        };
+        std::map<int, Entry> entries;
+    };
 
     void setBitDepth(int bits);
     int bitDepth() const { return m_bit_depth; }
@@ -43,6 +73,8 @@ class DigitalStepAttenuatorEngine : public AttenuatorEngine {
     static constexpr double MAX_REF_LOSS_DB = 30.0;
 
   private:
+    const StateTable::Entry *selectedState() const;
+    std::shared_ptr<const StateTable> m_states;
     // Pushes totalAttenuation_dB() into the attenuator base, which clamps
     // it into [0, 200] dB and marks the engine dirty.
     void applyAttenuation();
