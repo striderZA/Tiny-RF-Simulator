@@ -136,6 +136,92 @@ class Inventory {
         }
     }
 
+    void graph(const Json &graph) {
+        if (const auto components = graph.find("components");
+            components != graph.end() && components->is_array()) {
+            for (const auto &component : *components) {
+                if (const auto params = component.find("params"); params != component.end())
+                    parameters(*params, &m_root);
+            }
+        }
+    }
+
+    void document(const Json &doc, const ComponentLibrary &library, bool include_graphs,
+                  bool include_budget) {
+        graph(doc);
+        if (include_graphs) {
+            if (const auto graphs = doc.find("graphs"); graphs != doc.end() && graphs->is_array())
+                for (const auto &entry : *graphs)
+                    if (const auto state = entry.find("state"); state != entry.end())
+                        graph(*state);
+        }
+        if (include_budget) {
+            if (const auto section = doc.find("rf_budget"); section != doc.end())
+                budget(rfBudgetFromJson(*section), library);
+        }
+    }
+
+    Json part(const Json &reference) {
+        const auto file = stringField(reference, "file");
+        if (file.empty()) {
+            warn("The saved project has an invalid part reference.");
+            return {};
+        }
+        const auto hash = stringField(reference, "sha256");
+        if (hash.empty())
+            warn("No project part hash is declared for " + file);
+        return add("project part", m_root / fs::path(file), &m_root, true, hash);
+    }
+
+    void budget(const RfBudget &budget, const ComponentLibrary &library) {
+        for (const auto &stage : budget.stages) {
+            if (stage.source != RfBudgetStageSource::Library)
+                continue;
+            const auto matches = library.highestRankedMatches(stage.type, stage.part_number);
+            if (matches.empty()) {
+                warn("Missing component definition: " + stage.part_number + " (" + stage.type +
+                     ")");
+                continue;
+            }
+            if (matches.size() > 1)
+                warn("Ambiguous component definition: " + stage.part_number + " (" + stage.type +
+                     ")");
+            for (const auto *definition : matches) {
+                if (!m_seen_definitions.insert(definition).second)
+                    continue;
+                const fs::path source(definition->source_path);
+                const auto disk = add("component definition", source, nullptr, true);
+                const auto base = source.parent_path();
+                parameters(definition->parameters, &base);
+                auto cached_files = Json::array();
+                for (const auto &file : definition->data_files) {
+                    cached_files.push_back({{"type", file.type}, {"path", file.path}});
+                    if (!file.path.empty())
+                        persistedPath("component data", base, file.path);
+                }
+                if (disk.is_null())
+                    continue;
+                const auto params = disk.find("parameters");
+                const auto files = disk.find("data_files");
+                if (stringField(disk, "type") != definition->type ||
+                    stringField(disk, "part_number") != definition->part_number ||
+                    params == disk.end() || *params != definition->parameters ||
+                    (files == disk.end() ? !cached_files.empty() : *files != cached_files))
+                    warn("Component definition changed on disk: " + source.filename().string() +
+                         ". Refresh the Component Library and reevaluate.");
+                if (params != disk.end())
+                    parameters(*params, &base);
+                if (files != disk.end() && files->is_array()) {
+                    for (const auto &file : *files) {
+                        const auto reference = stringField(file, "path");
+                        if (!reference.empty())
+                            persistedPath("component data", base, reference);
+                    }
+                }
+            }
+        }
+    }
+
     Json finish(std::string_view version, std::string_view revision, std::string_view environment) {
         auto files = Json::array();
         for (auto &[key, entry] : m_files)
@@ -155,4 +241,84 @@ class Inventory {
     std::set<std::string> m_warnings;
 };
 } // namespace
+
+nlohmann::json collectDependencies(const std::string &project_path, bool dirty,
+                                   const std::string &selected_flow, bool flow_draft,
+                                   const FlowSpec *loaded_flow,
+                                   const nlohmann::json &live_components,
+                                   const RfBudget &live_budget, const ComponentLibrary &library,
+                                   std::string_view version, std::string_view revision,
+                                   std::string_view environment) {
+    std::error_code ec;
+    const auto project = project_path.empty() ? fs::path{} : fs::absolute(project_path, ec);
+    auto root = project.empty() ? fs::path{} : fs::weakly_canonical(project.parent_path(), ec);
+    Inventory inventory(root);
+    if (!selected_flow.empty())
+        inventory.add("test flow", selected_flow, nullptr, false, {}, loaded_flow);
+    if (project.empty()) {
+        inventory.warn("No saved project. Save the project before handing off the design.");
+    } else {
+        const auto saved = inventory.add("project", project, nullptr, true);
+        if (stringField(saved, "format") == "rf-simulator-project") {
+            const fs::path parts = project.string() + ".parts";
+            const auto ownership =
+                inventory.add("project part", parts / "ownership.json", &root, true);
+            if (!ownership.is_null() &&
+                stringField(ownership, "project_id") != stringField(saved, "project_id"))
+                inventory.warn("The project and its parts directory declare different owners.");
+            if (fs::exists(parts / "journal.json", ec))
+                inventory.warn("The project has an interrupted save journal. Reopen and repair it "
+                               "before sharing.");
+            for (const auto *key : {"document", "receiver_requirements", "rf_budget"}) {
+                const auto part = saved.find(key);
+                if (part == saved.end()) {
+                    if (std::string_view(key) == "document")
+                        inventory.warn("The saved project has no document part.");
+                    continue;
+                }
+                const auto content = inventory.part(*part);
+                if (std::string_view(key) == "document")
+                    inventory.document(content, library, !saved.contains("graphs"),
+                                       !saved.contains("rf_budget"));
+                else if (std::string_view(key) == "rf_budget") {
+                    if (const auto payload = content.find("payload"); payload != content.end())
+                        inventory.budget(rfBudgetFromJson(*payload), library);
+                }
+            }
+            if (const auto graphs = saved.find("graphs"); graphs != saved.end())
+                for (const auto &graph : *graphs)
+                    inventory.graph(inventory.part(graph));
+        } else {
+            inventory.document(saved, library, true, true);
+        }
+        fs::path saved_flow;
+        if (const auto flows = saved.find("flows"); flows != saved.end()) {
+            for (const auto &flow : *flows) {
+                const auto file = stringField(flow, "file");
+                if (file.empty()) {
+                    inventory.warn("The saved project has an invalid flow reference.");
+                    continue;
+                }
+                const fs::path reference(file);
+                saved_flow = root / reference;
+                if (reference.is_absolute())
+                    inventory.warn("Absolute test flow reference will not relocate: " +
+                                   reference.generic_string());
+                if (!samePath(saved_flow, selected_flow))
+                    inventory.add("test flow", saved_flow, &root);
+            }
+        }
+        if (!selected_flow.empty() && !samePath(saved_flow, selected_flow))
+            inventory.warn(
+                "The selected flow is not the saved project reference. Save the project again.");
+    }
+    if (dirty && !project.empty())
+        inventory.warn("Unsaved project edits are not represented by the saved project hash.");
+    if (flow_draft)
+        inventory.warn("Unsaved flow edits are not represented by a flow file hash.");
+    for (const auto &params : live_components)
+        inventory.parameters(params);
+    inventory.budget(live_budget, library);
+    return inventory.finish(version, revision, environment);
+}
 } // namespace design_report
