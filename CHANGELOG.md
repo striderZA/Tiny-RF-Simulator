@@ -1,3 +1,14 @@
+## [0.36.1] - 2026-12-14
+
+### Changed
+
+- **Graph activation and storage** — share cleanup when switching graphs or deleting the active graph. Simplify project-store ownership and share parsed records between Git History and the graph overlay. (#622, #626)
+- **RF signal routing** — share multi-input change tracking and splitter and switch fanout logic. Unify the two-way combiner’s manual and Touchstone paths and share thermal-noise calculations with the four-way combiner while preserving each model’s arithmetic order. (#623, #629)
+- **Inspector** — share RF switch controls and passive-component Touchstone file pickers while retaining each component’s visibility and validation rules. (#625)
+- **RF Budget** — use existing cascade samples to attribute limit failures rather than copying the output series. (#624)
+- **Agent tools** — share input validation and checkpoint finalization while keeping each tool’s validation order and checkpoint policy. (#627)
+- **Spectrum Analyzer** — pass ordered probe records directly from the graph and remove redundant PFB pointer copies while retaining channel translation. (#628)
+
 ## [0.36.0] - 2026-12-14
 
 ### Added
