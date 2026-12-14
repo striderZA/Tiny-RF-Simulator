@@ -13,6 +13,8 @@ Own the header-only data model shared by all RF Simulator modules: `SignalNode`,
 - `common/sha256.h` — `simulator::sha256::hex()` (header-only FIPS 180-4 SHA-256, 64-char lowercase hex): the v3 project container's per-part digests, so the writer and reader can never drift to different hash code and external tools can verify a manifest
 - `common/component_interface.h` — `IComponentEngine` (DSP engine contract; pure-virtual `type_name()` is the registry dispatch key and default `antennaRole()` is -1; `AntennaEngine` reports TX=0 or RX=1)
 - `common/graph_link_policy.h` — shared physical link rule used by canvas creation, project restoration, the `agent` API, and `test_flow`: RX antenna inputs accept generator output only; RX outputs can feed ordinary stages; TX keeps the historic link behavior; PFB channelizers accept ADC outputs only. The DSP rewire pass that applies the same policy lives in `node_graph/src/rewire.cpp`.
+- `common/multi_input_invalidation.h` — fixed-size pointer/generation snapshots for the N:1 switches and combiners; parameter dirtiness remains engine-owned and snapshots are refreshed only when recomputing.
+- `common/switch_fanout_dsp.h` — shared 1:N switch DSP; SPDT alone zeros phase and noise on a one-bin grid. Switches do not propagate splitter-style out-of-band masks.
 - `common/view_manager.h` — `ViewManager` (registry of `SignalNode*`)
 - `common/include/group.h` — `Group` and `GroupBoundaryPin` (subcircuit grouping data)
 - `common/iq_stream.h` — `IQStream` (used by the digital chain)

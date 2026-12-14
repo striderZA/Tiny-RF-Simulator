@@ -1,5 +1,6 @@
 #include "rf_switch_1to3_engine.h"
 #include "common.h"
+#include "switch_fanout_dsp.h"
 #include <algorithm>
 #include <cstdio>
 #include <nlohmann/json.hpp>
@@ -40,36 +41,9 @@ void RFSwitch1to3Engine::setIsolation_dB(double dB) {
 void RFSwitch1to3Engine::update(double dt) {
     (void)dt;
     const Spectrum *in = m_node.inputs.empty() ? nullptr : m_node.inputs[0];
-    if (!beginUpdate(in))
-        return;
-    for (size_t port = 0; port < m_node.outputs.size(); ++port) {
-        auto &out = m_node.outputs[port];
-        const bool selected = static_cast<int>(port) == m_active_throw;
-        const double loss = selected ? m_insertion_loss_dB : m_isolation_dB;
-        const double gain = dbToLinear(-loss);
-        if (in && !in->frequencies.empty())
-            out.frequencies = in->frequencies;
-        else if (out.frequencies.size() < 2)
-            buildDefaultFrequencyGrid(out.frequencies);
-        const size_t n = out.frequencies.size();
-        out.tones = in ? in->tones : std::vector<Spectrum::Tone>{};
-        for (auto &tone : out.tones)
-            tone.power_dBm -= loss;
-        out.is_complex_baseband = in && in->is_complex_baseband;
-        out.fs_Hz = in ? in->fs_Hz : 0.0;
-        out.phase_deg = in && !in->phase_deg.empty() ? in->phase_deg : std::vector<double>(n, 0.0);
-        out.noise_W.resize(n);
-        out.noise_added_W.resize(n);
-        out.noise_total_W.resize(n);
-        for (size_t bin = 0; bin < n; ++bin) {
-            const double noise =
-                in && bin < in->noise_total_W.size() ? in->noise_total_W[bin] : 0.0;
-            out.noise_W[bin] = gain * noise;
-            out.noise_added_W[bin] = k * T * (1.0 - gain);
-            out.noise_total_W[bin] = out.noise_W[bin] + out.noise_added_W[bin];
-        }
-        out.bumpGeneration();
-    }
+    if (beginUpdate(in))
+        switch_fanout_detail::update(m_node, in, m_active_throw, m_insertion_loss_dB,
+                                     m_isolation_dB, false);
 }
 nlohmann::json RFSwitch1to3Engine::serialize() const {
     return {{"active_throw", m_active_throw},
