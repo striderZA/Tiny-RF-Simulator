@@ -186,17 +186,23 @@ const std::vector<std::string> kSparamFilters = {"S-parameter Files",
 // only when the engine still exists and the user picked a path.
 template <typename Apply>
 void browseFile(InspectorPanel &panel, FileDialogService *dialogs, IComponentEngine *engine,
-                const char *title, std::vector<std::string> filters, Apply apply) {
+                const char *title, std::vector<std::string> filters, Apply apply,
+                bool require_same_output = false) {
     if (!dialogs || !engine)
         return;
     const int graph_node_id = engine->graphNodeId();
+    const auto output_identity =
+        require_same_output ? engine->node().outputs.front().identity.value : 0;
     dialogs->requestOpenFile(
         title, std::move(filters),
-        [&panel, graph_node_id, apply = std::move(apply)](const std::vector<std::string> &result) {
+        [&panel, graph_node_id, output_identity, require_same_output,
+         apply = std::move(apply)](const std::vector<std::string> &result) {
             if (result.empty())
                 return;
             auto *current = panel.resolveEngine(graph_node_id);
-            if (!current)
+            if (!current || (require_same_output &&
+                             (current->node().outputs.empty() ||
+                              current->node().outputs.front().identity.value != output_identity)))
                 return;
             apply(*current, result[0]);
             // The completion runs between frames, so a
@@ -626,6 +632,28 @@ void InspectorPanel::drawMixerProperties(MixerEngine &engine, int index) {
     }
 }
 
+static void drawPassiveSparamFileRow(InspectorPanel &panel, FileDialogService *dialogs,
+                                     auto &engine, const char *browse_id, int ports,
+                                     const char *log_name = nullptr) {
+    ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
+    if (ImGui::Button(browse_id)) {
+        using Engine = std::remove_reference_t<decltype(engine)>;
+        browseFile(
+            panel, dialogs, &engine, "Select S-parameter file", kSparamFilters,
+            [log_name](IComponentEngine &current, const std::string &path) {
+                static_cast<Engine &>(current).setSParamFilepath(path);
+                if (log_name)
+                    LOG_INFO("%s S-param file: %s", log_name, path.c_str());
+            },
+            true);
+    }
+    if (engine.sparamLoaded() && engine.sparamData().numPorts() == ports)
+        ImGui::TextDisabled("Points: %zu | Ports: %d", engine.sparamData().freqs().size(), ports);
+    else if (!engine.sparamFilepath().empty())
+        ImGui::TextColored(ImVec4(1, 0, 0, 1), "Failed to load file (a %d-port .s%dp is required)",
+                           ports, ports);
+}
+
 void InspectorPanel::drawSplitterProperties(SplitterEngine &engine, int index) {
     (void)index;
     ImGui::TextDisabled("Splitter: 1 input, 2 outputs, -3 dB split loss");
@@ -637,21 +665,7 @@ void InspectorPanel::drawSplitterProperties(SplitterEngine &engine, int index) {
     }
 
     if (sparam_mode) {
-        ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
-        if (ImGui::Button("Browse##split_sparam")) {
-            browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
-                       [this](IComponentEngine &current, const std::string &path) {
-                           static_cast<SplitterEngine &>(current).setSParamFilepath(path);
-                           LOG_INFO("Splitter S-param file: %s", path.c_str());
-                       });
-        }
-        if (engine.sparamLoaded() && engine.sparamData().numPorts() == 3) {
-            ImGui::TextDisabled("Points: %zu | Ports: %d", engine.sparamData().freqs().size(),
-                                engine.sparamData().numPorts());
-        } else if (!engine.sparamFilepath().empty()) {
-            ImGui::TextColored(ImVec4(1, 0, 0, 1),
-                               "Failed to load file (a 3-port .s3p is required)");
-        }
+        drawPassiveSparamFileRow(*this, m_dialogs, engine, "Browse##split_sparam", 3, "Splitter");
     }
 }
 
@@ -665,17 +679,7 @@ void InspectorPanel::drawSplitter4Properties(Splitter4Engine &engine, int index)
     }
     if (mode || (!engine.sparamFilepath().empty() &&
                  (!engine.sparamLoaded() || engine.sparamData().numPorts() != 5))) {
-        ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
-        if (ImGui::Button("Browse##split4_sparam"))
-            browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
-                       [](IComponentEngine &current, const std::string &path) {
-                           static_cast<Splitter4Engine &>(current).setSParamFilepath(path);
-                       });
-        if (engine.sparamLoaded() && engine.sparamData().numPorts() == 5)
-            ImGui::TextDisabled("Points: %zu | Ports: 5", engine.sparamData().freqs().size());
-        else if (!engine.sparamFilepath().empty())
-            ImGui::TextColored(ImVec4(1, 0, 0, 1),
-                               "Failed to load file (a 5-port .s5p is required)");
+        drawPassiveSparamFileRow(*this, m_dialogs, engine, "Browse##split4_sparam", 5);
     }
 }
 
@@ -1314,21 +1318,7 @@ void InspectorPanel::drawCombinerProperties(CombinerEngine &engine, int index) {
     }
 
     if (sparam_mode) {
-        ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
-        if (ImGui::Button("Browse##comb_sparam")) {
-            browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
-                       [this](IComponentEngine &current, const std::string &path) {
-                           static_cast<CombinerEngine &>(current).setSParamFilepath(path);
-                           LOG_INFO("Combiner S-param file: %s", path.c_str());
-                       });
-        }
-        if (engine.sparamLoaded() && engine.sparamData().numPorts() == 3) {
-            ImGui::TextDisabled("Points: %zu | Ports: %d", engine.sparamData().freqs().size(),
-                                engine.sparamData().numPorts());
-        } else if (!engine.sparamFilepath().empty()) {
-            ImGui::TextColored(ImVec4(1, 0, 0, 1),
-                               "Failed to load file (a 3-port .s3p is required)");
-        }
+        drawPassiveSparamFileRow(*this, m_dialogs, engine, "Browse##comb_sparam", 3, "Combiner");
     }
 
     ImGui::Text("Loss: -3 dB per input");
@@ -1344,152 +1334,64 @@ void InspectorPanel::drawCombiner4Properties(Combiner4Engine &engine, int index)
     }
     if (mode || (!engine.sparamFilepath().empty() &&
                  (!engine.sparamLoaded() || engine.sparamData().numPorts() != 5))) {
-        ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
-        if (ImGui::Button("Browse##comb4_sparam"))
-            browseFile(*this, m_dialogs, &engine, "Select S-parameter file", kSparamFilters,
-                       [](IComponentEngine &current, const std::string &path) {
-                           static_cast<Combiner4Engine &>(current).setSParamFilepath(path);
-                       });
-        if (engine.sparamLoaded() && engine.sparamData().numPorts() == 5)
-            ImGui::TextDisabled("Points: %zu | Ports: 5", engine.sparamData().freqs().size());
-        else if (!engine.sparamFilepath().empty())
-            ImGui::TextColored(ImVec4(1, 0, 0, 1),
-                               "Failed to load file (a 5-port .s5p is required)");
+        drawPassiveSparamFileRow(*this, m_dialogs, engine, "Browse##comb4_sparam", 5);
     }
+}
+
+static void drawSwitchControls(auto &engine, const char *description, int throw_count,
+                               bool &edited) {
+    ImGui::TextDisabled("%s", description);
+    const int active = engine.activeThrow();
+    constexpr const char *labels[] = {"T1", "T2", "T3", "T4"};
+    for (int port = 0; port < throw_count; ++port) {
+        if (port != 0)
+            ImGui::SameLine();
+        if (ImGui::RadioButton(labels[port], active == port)) {
+            engine.setActiveThrow(port);
+            edited = true;
+        }
+    }
+    double il = engine.insertionLoss_dB();
+    if (utils::inputDouble("Insertion Loss (dB)", il, 0.1, 1.0, "%.2f", 0.0, 60.0)) {
+        engine.setInsertionLoss_dB(il);
+        edited = true;
+    }
+    double iso = engine.isolation_dB();
+    if (utils::inputDouble("Isolation (dB)", iso, 1.0, 10.0, "%.1f", 0.0, 120.0)) {
+        engine.setIsolation_dB(iso);
+        edited = true;
+    }
+    ImGui::TextUnformatted(engine.hoverSummary().c_str());
 }
 
 void InspectorPanel::drawRFSwitchProperties(RFSwitchEngine &engine, int index) {
     (void)index;
-
-    ImGui::TextDisabled("SPDT: 1 pole → 2 throws");
-
-    int active = engine.activeThrow();
-    if (ImGui::RadioButton("T1", active == 0)) {
-        engine.setActiveThrow(0);
-        m_param_edited = true;
-    }
-    ImGui::SameLine();
-    if (ImGui::RadioButton("T2", active == 1)) {
-        engine.setActiveThrow(1);
-        m_param_edited = true;
-    }
-
-    double il = engine.insertionLoss_dB();
-    if (utils::inputDouble("Insertion Loss (dB)", il, 0.1, 1.0, "%.2f", 0.0, 60.0)) {
-        engine.setInsertionLoss_dB(il);
-        m_param_edited = true;
-    }
-
-    double iso = engine.isolation_dB();
-    if (utils::inputDouble("Isolation (dB)", iso, 1.0, 10.0, "%.1f", 0.0, 120.0)) {
-        engine.setIsolation_dB(iso);
-        m_param_edited = true;
-    }
-
-    // Single source of truth for the throw/loss status line: the same string
-    // the node's hover tooltip shows.
-    ImGui::TextUnformatted(engine.hoverSummary().c_str());
+    drawSwitchControls(engine, "SPDT: 1 pole → 2 throws", 2, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch2to1Properties(RFSwitch2to1Engine &engine, int index) {
     (void)index;
-
-    ImGui::TextDisabled("SPDT: 2 throws → 1 pole");
-
-    int active = engine.activeThrow();
-    if (ImGui::RadioButton("T1", active == 0)) {
-        engine.setActiveThrow(0);
-        m_param_edited = true;
-    }
-    ImGui::SameLine();
-    if (ImGui::RadioButton("T2", active == 1)) {
-        engine.setActiveThrow(1);
-        m_param_edited = true;
-    }
-
-    double il = engine.insertionLoss_dB();
-    if (utils::inputDouble("Insertion Loss (dB)", il, 0.1, 1.0, "%.2f", 0.0, 60.0)) {
-        engine.setInsertionLoss_dB(il);
-        m_param_edited = true;
-    }
-
-    double iso = engine.isolation_dB();
-    if (utils::inputDouble("Isolation (dB)", iso, 1.0, 10.0, "%.1f", 0.0, 120.0)) {
-        engine.setIsolation_dB(iso);
-        m_param_edited = true;
-    }
-
-    // Single source of truth for the throw/loss status line: the same string
-    // the node's hover tooltip shows (mirrors drawRFSwitchProperties).
-    ImGui::TextUnformatted(engine.hoverSummary().c_str());
-}
-void drawSp3tProperties(auto &engine, const char *description, bool &edited) {
-    ImGui::TextDisabled("%s", description);
-    const int active = engine.activeThrow();
-    for (int port = 0; port < 3; ++port) {
-        if (port != 0)
-            ImGui::SameLine();
-        const char *label = port == 0 ? "T1" : port == 1 ? "T2" : "T3";
-        if (ImGui::RadioButton(label, active == port)) {
-            engine.setActiveThrow(port);
-            edited = true;
-        }
-    }
-    double il = engine.insertionLoss_dB();
-    if (utils::inputDouble("Insertion Loss (dB)", il, 0.1, 1.0, "%.2f", 0.0, 60.0)) {
-        engine.setInsertionLoss_dB(il);
-        edited = true;
-    }
-    double iso = engine.isolation_dB();
-    if (utils::inputDouble("Isolation (dB)", iso, 1.0, 10.0, "%.1f", 0.0, 120.0)) {
-        engine.setIsolation_dB(iso);
-        edited = true;
-    }
-    ImGui::TextUnformatted(engine.hoverSummary().c_str());
+    drawSwitchControls(engine, "SPDT: 2 throws → 1 pole", 2, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch1to3Properties(RFSwitch1to3Engine &engine, int index) {
     (void)index;
-    drawSp3tProperties(engine, "SP3T: 1 pole → 3 throws", m_param_edited);
+    drawSwitchControls(engine, "SP3T: 1 pole → 3 throws", 3, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch3to1Properties(RFSwitch3to1Engine &engine, int index) {
     (void)index;
-    drawSp3tProperties(engine, "SP3T: 3 throws → 1 pole", m_param_edited);
-}
-void drawSp4tProperties(auto &engine, const char *description, bool &edited) {
-    ImGui::TextDisabled("%s", description);
-    const int active = engine.activeThrow();
-    for (int port = 0; port < 4; ++port) {
-        if (port != 0)
-            ImGui::SameLine();
-        const char *label = port == 0 ? "T1" : port == 1 ? "T2" : port == 2 ? "T3" : "T4";
-        if (ImGui::RadioButton(label, active == port)) {
-            engine.setActiveThrow(port);
-            edited = true;
-        }
-    }
-    double il = engine.insertionLoss_dB();
-    if (utils::inputDouble("Insertion Loss (dB)", il, 0.1, 1.0, "%.2f", 0.0, 60.0)) {
-        engine.setInsertionLoss_dB(il);
-        edited = true;
-    }
-    double iso = engine.isolation_dB();
-    if (utils::inputDouble("Isolation (dB)", iso, 1.0, 10.0, "%.1f", 0.0, 120.0)) {
-        engine.setIsolation_dB(iso);
-        edited = true;
-    }
-    ImGui::TextUnformatted(engine.hoverSummary().c_str());
+    drawSwitchControls(engine, "SP3T: 3 throws → 1 pole", 3, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch1to4Properties(RFSwitch1to4Engine &engine, int index) {
     (void)index;
-    drawSp4tProperties(engine, "SP4T: 1 pole → 4 throws", m_param_edited);
+    drawSwitchControls(engine, "SP4T: 1 pole → 4 throws", 4, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch4to1Properties(RFSwitch4to1Engine &engine, int index) {
     (void)index;
-    drawSp4tProperties(engine, "SP4T: 4 throws → 1 pole", m_param_edited);
+    drawSwitchControls(engine, "SP4T: 4 throws → 1 pole", 4, m_param_edited);
 }
 
 void InspectorPanel::drawGroupPanel(int group_id) {

@@ -17,6 +17,7 @@
 #include "logging_core.h"
 #include "node_graph_widget.h"
 #include "signal_generator_engine.h"
+#include "splitter4_engine.h"
 #include "test_temp_paths.h"
 
 #include <algorithm>
@@ -198,9 +199,11 @@ bool waitFor(const std::function<bool()> &predicate,
 // the delivering pump() runs, all on this thread.
 class ImmediateFileDialogBackend : public FileDialogBackend {
   public:
+    std::vector<std::string> chosen{"picked.rfsim"};
+
     std::vector<std::string> openFile(const std::string &,
                                       const std::vector<std::string> &) override {
-        return {"picked.rfsim"};
+        return chosen;
     }
     std::vector<std::string> saveFile(const std::string &, const std::vector<std::string> &,
                                       const std::string &) override {
@@ -289,6 +292,114 @@ TEST_CASE("Inspector Browse completion applies the picked path to the right comp
         return !service.busy();
     }));
     CHECK(amp->sparamFilepath() == "picked.rfsim");
+}
+
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "Splitter4 Browse retries a bad file and ignores stale completions",
+                 "[agent_app][file_dialog][splitter4]") {
+    app.newProject();
+    app.m_show_tutorial_first_run_prompt = false;
+    auto backend = std::make_unique<ImmediateFileDialogBackend>();
+    auto *picker = backend.get();
+    FileDialogService service(std::move(backend));
+    auto &inspector = app.testInspectorPanel();
+    inspector.setFileDialogService(&service);
+    auto *splitter = dynamic_cast<Splitter4Engine *>(app.testCreateComponent("splitter_1to4", 100));
+    REQUIRE(splitter);
+    const int node_id = splitter->graphNodeId();
+    splitter->setSParamMode(true);
+
+    ImVec2 browse_position;
+    const auto draw = [&] {
+        runFrame([&] {
+            ImGui::SetNextWindowPos({0, 0});
+            ImGui::SetNextWindowSize({1100, 300});
+            ImGui::Begin("Passive Picker");
+            inspector.drawSplitter4Properties(*splitter, 0);
+            if (splitter->sparamFilepath().empty()) {
+                CHECK(ImGui::GetItemID() == ImGui::GetID("Browse##split4_sparam"));
+                browse_position = ImGui::GetItemRectMin();
+                browse_position.x += 3;
+                browse_position.y += 3;
+            }
+            ImGui::End();
+        });
+    };
+    const auto clickBrowse = [&] {
+        auto &io = ImGui::GetIO();
+        io.AddMousePosEvent(browse_position.x, browse_position.y);
+        draw();
+        io.AddMouseButtonEvent(0, true);
+        draw();
+        io.AddMouseButtonEvent(0, false);
+        draw();
+        REQUIRE(service.busy());
+    };
+    const auto complete = [&] {
+        REQUIRE(waitFor([&] {
+            service.pump();
+            return !service.busy();
+        }));
+        app.testFlushWidgetEdit();
+    };
+
+    draw();
+    const auto initial_undo_count = app.testEditorCommands().undoCount();
+    const auto initial_revision = app.projectRevision();
+    picker->chosen.clear();
+    clickBrowse();
+    complete();
+    CHECK(app.projectRevision() == initial_revision);
+
+    const auto missing = makePath("missing.s5p").string();
+    picker->chosen = {missing};
+    clickBrowse();
+    complete();
+    CHECK(splitter->sparamFilepath() == missing);
+    CHECK_FALSE(splitter->sparamMode());
+    CHECK(app.testEditorCommands().undoCount() == initial_undo_count + 1);
+
+    const auto wrong_ports = makePath("wrong.s3p");
+    writeText(wrong_ports, "# Hz S RI R 50\n1000000 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n");
+    picker->chosen = {wrong_ports.string()};
+    clickBrowse();
+    complete();
+    CHECK(splitter->sparamFilepath() == wrong_ports.string());
+    CHECK_FALSE(splitter->sparamMode());
+    CHECK(app.testEditorCommands().undoCount() == initial_undo_count + 2);
+
+    const auto valid = makePath("valid.s5p");
+    std::string data = "# Hz S RI R 50\n1000000";
+    for (int pair = 0; pair < 25; ++pair)
+        data += " 0 0";
+    writeText(valid, data + "\n");
+    picker->chosen = {valid.string()};
+    clickBrowse();
+    complete();
+    CHECK(splitter->sparamLoaded());
+    CHECK(app.testEditorCommands().undoCount() == initial_undo_count + 3);
+    REQUIRE(app.testEditorCommands().undo());
+    splitter = dynamic_cast<Splitter4Engine *>(inspector.resolveEngine(node_id));
+    REQUIRE(splitter);
+    CHECK(splitter->sparamFilepath() == wrong_ports.string());
+
+    REQUIRE(app.duplicateGraph(0, "Copy"));
+    clickBrowse();
+    REQUIRE(app.switchGraph(1));
+    const auto switched_revision = app.projectRevision();
+    complete();
+    splitter = dynamic_cast<Splitter4Engine *>(inspector.resolveEngine(node_id));
+    REQUIRE(splitter);
+    CHECK(splitter->sparamFilepath() == wrong_ports.string());
+    CHECK_FALSE(splitter->sparamMode());
+    CHECK(app.projectRevision() == switched_revision);
+
+    clickBrowse();
+    REQUIRE(app.testRemoveComponent(node_id));
+    const auto removed_revision = app.projectRevision();
+    complete();
+    CHECK(inspector.resolveEngine(node_id) == nullptr);
+    CHECK(app.projectRevision() == removed_revision);
 }
 
 TEST_CASE("AppAgentHost exposes only the existing component-library roots", "[agent_app]") {
