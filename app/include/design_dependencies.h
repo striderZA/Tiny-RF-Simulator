@@ -11,8 +11,8 @@ struct FlowSpec;
 struct ExtensionManifest;
 
 namespace design_report {
-// Hashes disk artifacts, not the simulator's in-memory copies. live_components
-// contains the serialized parameters of the active graph's engines.
+// Hashes disk artifacts and compares known loaded-file digests. Each live
+// component record contains serialized `params` and a path-to-digest `loaded_files` map.
 nlohmann::json collectDependencies(
     const std::string &project_path, bool dirty, const std::string &selected_flow, bool flow_draft,
     const FlowSpec *loaded_flow, const nlohmann::json &live_components, const RfBudget &live_budget,

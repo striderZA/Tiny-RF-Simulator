@@ -34,6 +34,7 @@
 #include <array>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -3409,6 +3410,63 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     CHECK(edited.find("Component definition changed on disk") != std::string::npos);
     CHECK(edited.find("Missing component data: " + replacement) != std::string::npos);
     CHECK(edited.find("Cannot load test flow") != std::string::npos);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Report identifies replaced amplifier intercept files used by cached flows",
+                 "[test_flow][handoff]") {
+    const bool ampf = GENERATE(true, false);
+    ScopedTempDir_test_test_flow_widget temp(ampf ? "ampf_drift" : "amp_drift");
+    const std::string model = ampf ? "gain.ampf" : "gain.amp";
+    const auto text = [ampf](const std::string &oip3) {
+        if (ampf)
+            return "# amp-f v1\nDEVICE TEST\n# COLUMNS: OIP3_dBm\nBEGIN\n1000 " + oip3 + "\n1300 " +
+                   oip3 + "\nEND\n";
+        return "S RI R 50\nFREQ GHZ\n1.0 0.5 0.0 2.0 0.0 0.0 0.0 0.3 0.0\n"
+               "OIP3 dBm\nFREQ GHZ\n" +
+               oip3 + "\n";
+    };
+    RfSimulatorApp app;
+    auto &gen = *app.testComponents().byType<SignalGeneratorEngine>().front();
+    auto &amp = *app.testComponents().byType<AmplifierEngine>().front();
+    while (gen.toneCount() > 1)
+        gen.removeTone(gen.toneCount() - 1);
+    gen.updateTone(0, 1e9, -30.0);
+    amp.setGain_dB(10.0);
+    amp.setEnableNonlinear(true);
+    writeText(temp.file(model), text("40"));
+    if (ampf)
+        amp.setAmpfFilepath(temp.file(model).string());
+    else
+        amp.setAmpFilepath(temp.file(model).string());
+    REQUIRE(app.testConnectLink(gen.outputPinId(), amp.inputPinId()).has_value());
+    writeText(temp.file("flow.json"), sweepFlowJson(gen.id(), amp.id()));
+    REQUIRE(app.testTestFlowWidget().loadFlow(temp.file("flow.json").string()));
+    REQUIRE(app.saveProject(temp.file("receiver.rfsim").string()));
+    REQUIRE(app.loadProject(temp.file("receiver.rfsim").string()));
+    auto &flow = app.testTestFlowWidget();
+    REQUIRE(flow.run());
+    const auto before = flow.result()->rows.back().metrics.front().value;
+    writeText(temp.file(model), text("3"));
+    std::string error;
+    REQUIRE(app.exportDesignReport(temp.file("review.html").string(), error));
+    std::ifstream stream(temp.file("review.dependencies.json"));
+    const auto manifest = nlohmann::json::parse(stream);
+    bool matched = false;
+    for (const auto &file : manifest.at("files")) {
+        if (file.at("path") == model && file.contains("loaded_sha256")) {
+            matched = true;
+            CHECK(file.at("loaded_sha256") == simulator::sha256::hex(text("40")));
+            CHECK(file.at("sha256") == simulator::sha256::hex(text("3")));
+        }
+    }
+    CHECK(matched);
+    std::ifstream html_file(temp.file("review.html"));
+    const std::string html(std::istreambuf_iterator<char>(html_file), {});
+    CHECK(html.find("Component data changed on disk: " + model) != std::string::npos);
+    REQUIRE(app.loadProject(temp.file("receiver.rfsim").string()));
+    REQUIRE(flow.run());
+    CHECK(std::abs(flow.result()->rows.back().metrics.front().value - before) > 2.0);
 }
 
 // ---------------------------------------------------------------------------

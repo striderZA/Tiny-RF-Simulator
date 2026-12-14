@@ -49,6 +49,7 @@ struct AmpIp3Curve {
 struct AmpFile {
     std::optional<AmpIp3Curve> oip3; // output-referred intercept
     std::optional<AmpIp3Curve> iip3; // input-referred intercept
+    std::string file_sha256;         // exact bytes parsed
 };
 
 struct AmpParseResult {

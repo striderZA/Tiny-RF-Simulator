@@ -153,11 +153,9 @@ class Inventory {
         }
     }
 
-    void loadedTouchstone(const Json &params) {
-        const auto digest = stringField(params, "loaded_touchstone_sha256");
-        const auto path = stringField(params, "loaded_touchstone_path");
-        if (!digest.empty() && !path.empty())
-            add("component data", path, nullptr, false, digest);
+    void loadedFiles(const Json &files) {
+        for (const auto &[path, digest] : files.items())
+            add("component data", path, nullptr, false, digest.get_ref<const std::string &>());
     }
 
     void graph(const Json &graph) {
@@ -349,9 +347,9 @@ nlohmann::json collectDependencies(
         inventory.warn("Unsaved project edits are not represented by the saved project hash.");
     if (flow_draft)
         inventory.warn("Unsaved flow edits are not represented by a flow file hash.");
-    for (const auto &params : live_components) {
-        inventory.parameters(params);
-        inventory.loadedTouchstone(params);
+    for (const auto &component : live_components) {
+        inventory.parameters(component.at("params"));
+        inventory.loadedFiles(component.at("loaded_files"));
     }
     inventory.budget(live_budget, library);
     return inventory.finish(version, revision, environment);

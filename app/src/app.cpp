@@ -2585,12 +2585,21 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
         if (const auto *engine = m_circuit_runtime.components().find(node.node_id)) {
             inputs.placed_components.push_back(
                 {node.label, node.part_number, componentProvenance(*engine)});
-            auto params = engine->serialize();
-            if (const auto *data = engine->sparamDataPtr(); data && !data->fileSha256().empty()) {
-                params["loaded_touchstone_path"] = engine->sparamFilepath();
-                params["loaded_touchstone_sha256"] = data->fileSha256();
+            auto loaded_files = nlohmann::json::object();
+            const auto record = [&](const std::string &path, const std::string &digest) {
+                if (!path.empty() && !digest.empty())
+                    loaded_files[path] = digest;
+            };
+            if (const auto *data = engine->sparamDataPtr())
+                record(engine->sparamFilepath(), data->fileSha256());
+            if (const auto *amp = dynamic_cast<const AmplifierEngine *>(engine)) {
+                if (const auto *data = amp->ampData())
+                    record(amp->ampFilepath(), data->file_sha256);
+                if (const auto *data = amp->ampfData())
+                    record(amp->ampfFilepath(), data->file_sha256);
             }
-            live_parameters.push_back(std::move(params));
+            live_parameters.push_back(
+                {{"params", engine->serialize()}, {"loaded_files", std::move(loaded_files)}});
         }
     }
     for (const auto &node : snapshot->graph.nodes())
