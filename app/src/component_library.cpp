@@ -846,6 +846,30 @@ const ComponentDefinition *ComponentLibrary::winner(const ComponentDefinition &d
     return best ? best : &def;
 }
 
+std::vector<const ComponentDefinition *>
+ComponentLibrary::highestRankedMatches(const std::string &type,
+                                       std::string_view part_number) const {
+    const auto equal = [](char lhs, char rhs) {
+        return std::tolower(static_cast<unsigned char>(lhs)) ==
+               std::tolower(static_cast<unsigned char>(rhs));
+    };
+    std::vector<const ComponentDefinition *> matches;
+    for (const auto &definition : m_definitions) {
+        if (definition.type != type ||
+            !std::equal(definition.part_number.begin(), definition.part_number.end(),
+                        part_number.begin(), part_number.end(), equal))
+            continue;
+        if (!matches.empty() && definition.source < matches.front()->source)
+            continue;
+        if (!matches.empty() && definition.source > matches.front()->source)
+            matches.clear();
+        matches.push_back(&definition);
+    }
+    std::sort(matches.begin(), matches.end(),
+              [](const auto *lhs, const auto *rhs) { return lhs->source_path < rhs->source_path; });
+    return matches;
+}
+
 std::vector<std::string> ComponentLibrary::applyDefinition(const ComponentDefinition &def,
                                                            IComponentEngine &engine) const {
     std::vector<std::string> not_applied;
