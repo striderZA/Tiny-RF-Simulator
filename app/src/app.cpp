@@ -2,11 +2,13 @@
 #include "agent_api.h"
 #include "agent_endpoint.h"
 #include "antenna_engine.h"
+#include "app_git_revision.h"
 #include "attenuator_engine.h"
 #include "coax_cable_engine.h"
 #include "combiner_engine.h"
 #include "component_params.h"
 #include "component_type_registry.h"
+#include "design_dependencies.h"
 #include "design_report.h"
 #include "file_dialog_service.h"
 #include "imgui.h"
@@ -16,6 +18,7 @@
 #include "logging_widget.h"
 #include "output_snr.h"
 #include "pfb_channelizer_engine.h"
+#include "s_parameter_data.h"
 #include "settings_store.h"
 #include "ui_theme.h"
 #include <algorithm>
@@ -2533,7 +2536,10 @@ ReceiverMeasurementSnapshot RfSimulatorApp::measureReceiverRequirements() {
 }
 
 bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &error) {
-    refreshRfBudgetEvaluation();
+    // Export fingerprints disk inputs. Evaluate the budget from those files rather than
+    // using the interactive cache, which is keyed by edits and library refreshes.
+    const auto budget_evaluation =
+        evaluateRfBudget(m_rf_budget, m_receiver_requirements, m_library);
     design_report::Inputs inputs;
     inputs.project_name = projectDisplayName(m_current_project_path);
     inputs.project_path = m_current_project_path;
@@ -2545,7 +2551,7 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
     inputs.generated_at = currentLocalTimestamp();
     inputs.font_family = m_ui_font.appliedFamily();
     inputs.requirements = &m_receiver_requirements;
-    inputs.evaluation = &m_rf_budget_evaluation;
+    inputs.evaluation = &budget_evaluation;
     std::optional<ReceiverMeasurementSnapshot> measured;
     if (!m_receiver_requirements.modes.empty()) {
         const auto &mode = m_receiver_requirements.modes[m_receiver_requirements.selected];
@@ -2557,8 +2563,7 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
             if (measured->context.sweep_points != 0)
                 inputs.measurement_stimulus_dBm = m_na_engine.stimulusPower();
             inputs.measurement_correspondence = m_receiver_requirements_widget->correspondenceText(
-                &measured->context, findRfBudgetModeResult(m_rf_budget_evaluation, mode.id),
-                mode.id);
+                &measured->context, findRfBudgetModeResult(budget_evaluation, mode.id), mode.id);
             if (m_na_engine.noiseFigureMode() == NetworkAnalyzerEngine::NoiseFigureMode::YFactor)
                 inputs.measurement_y_factor_enr_dB = m_na_engine.sourceEnrDb();
         }
@@ -2575,10 +2580,27 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
     auto snapshot = std::make_shared<schematic_export::GraphSnapshot>();
     snapshot->graph = m_circuit_runtime.graph();
     inputs.placed_components.reserve(snapshot->graph.nodes().size());
+    auto live_parameters = nlohmann::json::array();
     for (const auto &node : snapshot->graph.nodes()) {
-        if (const auto *engine = m_circuit_runtime.components().find(node.node_id))
+        if (const auto *engine = m_circuit_runtime.components().find(node.node_id)) {
             inputs.placed_components.push_back(
                 {node.label, node.part_number, componentProvenance(*engine)});
+            auto loaded_files = nlohmann::json::object();
+            const auto record = [&](const std::string &path, const std::string &digest) {
+                if (!path.empty() && !digest.empty())
+                    loaded_files[path] = digest;
+            };
+            if (const auto *data = engine->sparamDataPtr())
+                record(engine->sparamFilepath(), data->fileSha256());
+            if (const auto *amp = dynamic_cast<const AmplifierEngine *>(engine)) {
+                if (const auto *data = amp->ampData())
+                    record(amp->ampFilepath(), data->file_sha256);
+                if (const auto *data = amp->ampfData())
+                    record(amp->ampfFilepath(), data->file_sha256);
+            }
+            live_parameters.push_back(
+                {{"params", engine->serialize()}, {"loaded_files", std::move(loaded_files)}});
+        }
     }
     for (const auto &node : snapshot->graph.nodes())
         snapshot->positions[node.node_id] = [this, id = node.node_id] {
@@ -2587,6 +2609,12 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
         }();
     snapshot->style = schematicLabelStyle();
     inputs.schematic = std::move(snapshot);
+    const auto &loaded_flow = m_test_flow_widget->loadState();
+    inputs.dependencies = design_report::collectDependencies(
+        m_current_project_path, isDirty(), m_test_flow_widget->selectedPath(),
+        m_test_flow_widget->draftActive(), loaded_flow.ok ? &loaded_flow.spec : nullptr,
+        live_parameters, m_rf_budget, m_library, m_extension_manager.dataPacks(),
+        inputs.app_version, APP_GIT_HASH, issueEnvironmentSummary());
     return design_report::writeReport(path, inputs, error);
 }
 
@@ -2601,10 +2629,8 @@ void RfSimulatorApp::exportDesignReportDialog() {
                 LOG_ERROR("Design report export failed: %s", error.c_str());
                 return;
             }
-            std::filesystem::path csv = result[0];
-            csv.replace_extension(".csv");
-            LOG_INFO("Design report written to %s (CSV: %s)", result[0].c_str(),
-                     csv.string().c_str());
+            LOG_INFO("Design report written to %s with CSV and dependency manifest companions.",
+                     result[0].c_str());
         });
 }
 

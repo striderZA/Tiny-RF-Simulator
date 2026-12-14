@@ -34,8 +34,13 @@ struct TouchstoneData {
 class TouchstoneParser {
   public:
     static std::optional<TouchstoneData> parse(const std::string &filepath);
+    // On success, digest is the SHA-256 of the exact bytes parsed.
+    static std::optional<TouchstoneData> parseWithDigest(const std::string &filepath,
+                                                         std::string &digest);
 
   private:
+    static std::optional<TouchstoneData> parseFile(const std::string &filepath,
+                                                   std::string *digest);
     static std::string stripComment(const std::string &line);
     static bool parseOptionLine(const std::string &line, TouchstoneData &data);
     static std::complex<double> parsePair(double a, double b, TouchstoneData::Format fmt);

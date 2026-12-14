@@ -1,5 +1,6 @@
 #include "touchstone_parser.h"
 #include "logging_core.h"
+#include "sha256.h"
 #include <charconv>
 #include <cmath>
 #include <fstream>
@@ -7,6 +8,7 @@
 #include <sstream>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace {
 
@@ -155,6 +157,16 @@ TouchstoneOrigin legacyOrigin(std::string_view line) {
 } // namespace
 
 std::optional<TouchstoneData> TouchstoneParser::parse(const std::string &filepath) {
+    return parseFile(filepath, nullptr);
+}
+
+std::optional<TouchstoneData> TouchstoneParser::parseWithDigest(const std::string &filepath,
+                                                                std::string &digest) {
+    return parseFile(filepath, &digest);
+}
+
+std::optional<TouchstoneData> TouchstoneParser::parseFile(const std::string &filepath,
+                                                          std::string *digest) {
     // R2: Cap the file size before reading anything. A legitimate Touchstone
     // dataset at the frequency-point cap below (10M points x 9 values/point x
     // ~10 bytes/value) stays far under 256 MiB, so anything larger cannot
@@ -172,6 +184,18 @@ std::optional<TouchstoneData> TouchstoneParser::parse(const std::string &filepat
     if (file_size < 0 || file_size > MAX_FILE_BYTES)
         return std::nullopt;
     file.seekg(0, std::ios::beg);
+
+    // Hash the same bytes the parser consumes, not a second open of the path.
+    std::istringstream buffered;
+    if (digest) {
+        std::string bytes(static_cast<std::size_t>(file_size), '\0');
+        if (!file.read(bytes.data(), file_size) || file.peek() != std::char_traits<char>::eof() ||
+            file.bad())
+            return std::nullopt;
+        *digest = simulator::sha256::hex(bytes);
+        buffered.str(std::move(bytes));
+    }
+    std::istream &input = digest ? static_cast<std::istream &>(buffered) : file;
 
     TouchstoneData data;
     bool option_line_found = false;
@@ -233,7 +257,7 @@ std::optional<TouchstoneData> TouchstoneParser::parse(const std::string &filepat
 
     bool has_origin_tag = false;
 
-    while (std::getline(file, line)) {
+    while (std::getline(input, line)) {
         // Normalize line endings (CR, LF, CRLF)
         if (!line.empty() && line.back() == '\r')
             line.pop_back();

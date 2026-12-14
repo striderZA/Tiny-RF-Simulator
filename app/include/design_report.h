@@ -7,6 +7,7 @@
 #include "schematic_export.h"
 
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
 #include <vector>
@@ -50,6 +51,7 @@ struct Inputs {
     std::optional<double> measurement_y_factor_enr_dB;
     std::optional<double> measurement_stimulus_dBm;
     std::vector<PlacedComponent> placed_components;
+    std::optional<nlohmann::json> dependencies;
 };
 
 // The complete HTML document. Every text value is escaped; a NaN or +/-inf
@@ -67,9 +69,8 @@ std::string htmlEscape(const std::string &text);
 // and doubling embedded quotes.
 std::string csvField(const std::string &text);
 
-// Writes `path` (HTML) and its sibling `<stem>.csv`. On failure `error` names
-// the file that could not be written and why; an already written companion is
-// left in place.
+// Writes HTML and a sibling CSV, plus <stem>.dependencies.json when supplied.
+// On failure `error` names the file; already written companions stay in place.
 bool writeReport(const std::string &path, const Inputs &inputs, std::string &error);
 
 } // namespace design_report

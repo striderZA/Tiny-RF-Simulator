@@ -1,4 +1,5 @@
 #include "ampf_file.h"
+#include "sha256.h"
 
 #include <algorithm>
 #include <charconv>
@@ -9,9 +10,11 @@
 #include <numeric>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -514,11 +517,17 @@ AmpfParseResult AmpfParser::parse(const std::string &path) {
     if (size < 0 || size > kMaxFileBytes)
         return failure(path, {0, "file exceeds the 256 MiB amp-f size limit"});
     file.seekg(0, std::ios::beg);
+    std::string bytes(static_cast<std::size_t>(size), '\0');
+    if (!file.read(bytes.data(), size) || file.peek() != std::char_traits<char>::eof() ||
+        file.bad())
+        return failure(path, {0, "cannot read amp-f file"});
+    auto digest = simulator::sha256::hex(bytes);
+    std::istringstream input(std::move(bytes));
 
     ParseState state;
     std::string raw;
     int line = 0;
-    while (std::getline(file, raw)) {
+    while (std::getline(input, raw)) {
         ++line;
         if (!raw.empty() && raw.back() == '\r')
             raw.pop_back(); // CRLF line endings
@@ -535,6 +544,7 @@ AmpfParseResult AmpfParser::parse(const std::string &path) {
     if (auto error = finishFile(state))
         return failure(path, *error);
 
+    state.file.file_sha256 = std::move(digest);
     AmpfParseResult result;
     result.file = std::move(state.file);
     return result;

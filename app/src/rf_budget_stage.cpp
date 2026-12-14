@@ -38,17 +38,6 @@ struct StageScratch {
     }
 };
 
-bool equalsIgnoreCase(std::string_view lhs, std::string_view rhs) {
-    if (lhs.size() != rhs.size())
-        return false;
-    for (std::size_t i = 0; i < lhs.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(lhs[i])) !=
-            std::tolower(static_cast<unsigned char>(rhs[i])))
-            return false;
-    }
-    return true;
-}
-
 std::string join(const std::vector<std::string> &sentences) {
     std::string joined;
     for (const auto &sentence : sentences)
@@ -261,23 +250,11 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
     entry->engine = engine;
 
     if (stage.source == RfBudgetStageSource::Library) {
-        std::vector<const ComponentDefinition *> matches;
-        for (const ComponentDefinition *definition : m_library.byType(stage.type)) {
-            if (!equalsIgnoreCase(definition->part_number, stage.part_number))
-                continue;
-            if (!matches.empty() && definition->source < matches.front()->source)
-                continue;
-            if (!matches.empty() && definition->source > matches.front()->source)
-                matches.clear();
-            matches.push_back(definition);
-        }
+        const auto matches = m_library.highestRankedMatches(stage.type, stage.part_number);
         if (matches.empty()) {
             entry->stage_reason = m_reasons.add("Library part '" + stage.part_number + "' (" +
                                                 stage.type + ") is not in the component library.");
         } else if (matches.size() > 1) {
-            std::sort(matches.begin(), matches.end(), [](const auto *lhs, const auto *rhs) {
-                return lhs->source_path < rhs->source_path;
-            });
             std::string reason = "Library part '" + stage.part_number + "' (" + stage.type +
                                  ") is ambiguous in the " + sourceName(matches.front()->source) +
                                  " library:";

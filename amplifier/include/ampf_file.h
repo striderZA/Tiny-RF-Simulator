@@ -39,6 +39,7 @@ struct AmpfFile {
     AmpfValues device_defaults;       // DEVICE KEY=VALUE pairs; FREQ_UNITS is not included
     std::vector<std::string> columns; // COLUMNS names, in order
     std::vector<AmpfBlock> blocks;    // file order
+    std::string file_sha256;          // exact bytes parsed
 
     // Index of a COLUMNS name, or -1 when the file has no such column.
     int columnIndex(const std::string &name) const;

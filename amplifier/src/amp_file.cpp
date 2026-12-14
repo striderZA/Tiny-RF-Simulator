@@ -1,4 +1,5 @@
 #include "amp_file.h"
+#include "sha256.h"
 
 #include <algorithm>
 #include <cctype>
@@ -6,6 +7,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 namespace {
 
@@ -296,6 +298,12 @@ AmpParseResult AmpFileParser::parse(const std::string &path) {
     if (size < 0 || size > kMaxFileBytes)
         return failure(path, {0, "file exceeds the 256 MiB AMP size limit"});
     file.seekg(0, std::ios::beg);
+    std::string bytes(static_cast<std::size_t>(size), '\0');
+    if (!file.read(bytes.data(), size) || file.peek() != std::char_traits<char>::eof() ||
+        file.bad())
+        return failure(path, {0, "cannot read AMP file"});
+    auto digest = simulator::sha256::hex(bytes);
+    std::istringstream input(std::move(bytes));
 
     // BeforeSection: no header yet. AwaitFrequencyHeader: an IP3 header was read and
     // its FREQ line is due. Rows: IP3 data. AwaitSkippedHeader: an S/Y/Z/NOI/NF/POUT
@@ -341,7 +349,7 @@ AmpParseResult AmpFileParser::parse(const std::string &path) {
 
     std::string line;
     int line_no = 0;
-    while (std::getline(file, line)) {
+    while (std::getline(input, line)) {
         ++line_no;
         if (isCommentLine(line))
             continue;
@@ -437,6 +445,7 @@ AmpParseResult AmpFileParser::parse(const std::string &path) {
     if (!amp.iip3 && !amp.oip3)
         return failure(path, {0, "no IIP3 or OIP3 section"});
 
+    amp.file_sha256 = std::move(digest);
     AmpParseResult result;
     result.file = std::move(amp);
     return result;

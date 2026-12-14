@@ -94,6 +94,10 @@ class ComponentLibrary {
     std::vector<const ComponentDefinition *> all() const;
     void scan(const std::string &directory, DefinitionSource source = DefinitionSource::Global);
     std::vector<const ComponentDefinition *> byType(const std::string &type) const;
+    // Budget resolution: exact type, case-insensitive part, highest precedence only.
+    // A same-source tie is ambiguous; candidates are sorted by source path.
+    std::vector<const ComponentDefinition *>
+    highestRankedMatches(const std::string &type, std::string_view part_number) const;
     // The winning definition for this row: a shadowed definition resolves to
     // the higher-precedence copy with the same (type, normalized part
     // number); a non-shadowed definition resolves to itself. Returns nullptr
