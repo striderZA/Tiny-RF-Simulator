@@ -1,7 +1,10 @@
 // RF budget routes, cascade math, and per-mode verdicts (Plan 2, Task 7). Synthetic stage
 // responses pin the math; real idealized and library stages pin the routes and verdicts.
+#include "amplifier_engine.h"
 #include "common.h"
 #include "component_library.h"
+#include "ideal_filter_engine.h"
+#include "mixer_engine.h"
 #include "nonlinear_model.h"
 #include "receiver_requirements.h"
 #include "rf_budget.h"
@@ -620,7 +623,7 @@ TEST_CASE("a superheterodyne chain matches Friis at the IF", "[rf_budget][cascad
     budget.stages.push_back(
         idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
     budget.stages.push_back(idealStage(
-        "BPF", "filter", {{"filter_type", 2}, {"fc_low_Hz", 0.5e9}, {"fc_high_Hz", 3.0e9}},
+        "BPF", "filter", {{"filter_type", 2}, {"fc_low_Hz", 0.5e9}, {"fc_high_Hz", 2.9e9}},
         {fromStage("LNA")}));
     budget.stages.push_back(idealStage("MIX", "mixer",
                                        {{"lo_freq_Hz", 2.5e9},
@@ -665,8 +668,222 @@ TEST_CASE("a superheterodyne chain matches Friis at the IF", "[rf_budget][cascad
     REQUIRE(mix != nullptr);
     CHECK(mix->is_mixer);
     CHECK(mix->image_frequency_Hz.values[0] == Approx(4.0e9).margin(1.0));
-    CHECK(mix->image_noise_dB.values[0] == Approx(3.0 - 200.0).margin(kMargin));
+    CHECK(mix->image_noise_dB.values[0] == -kInf);
     CHECK(mix->sideband == 1);
+}
+
+TEST_CASE("single conversion predicts matched circuit image noise", "[rf_budget][cascade][mixer]") {
+    auto config = bandConfig();
+    config.band_start_Hz = 140e6;
+    config.band_stop_Hz = 160e6;
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "RF", config));
+    ComponentLibrary library;
+    const Spectrum source = sweepStimulus(grid(0, 500e6, 501), -30.0);
+    for (bool filtered : {false, true}) {
+        for (double nf : {0.0, 6.0}) {
+            CAPTURE(filtered, nf);
+            NodeGraphEngine graph;
+            IdealFilterEngine filter(0, graph);
+            filter.deserialize({{"filter_type", 2}, {"fc_low_Hz", 139e6}, {"fc_high_Hz", 161e6}});
+            filter.node().inputs[0] = &source;
+            filter.update(0.0);
+            MixerEngine mixer(1, graph);
+            mixer.setLoFreq_Hz(100e6);
+            mixer.setConversionGain_dB(-6.0);
+            mixer.setNF_dB(nf);
+            mixer.node().inputs[0] = filtered ? &filter.node().outputs[0] : &source;
+            mixer.update(0.0);
+
+            RfBudget budget;
+            budget.point_count = 3;
+            if (filtered)
+                budget.stages.push_back(
+                    idealStage("BPF", "filter",
+                               {{"filter_type", 2}, {"fc_low_Hz", 139e6}, {"fc_high_Hz", 161e6}},
+                               {fromInput()}));
+            budget.stages.push_back(idealStage("MIX", "mixer",
+                                               {{"lo_freq_Hz", 100e6},
+                                                {"conv_gain_dB", -6.0},
+                                                {"nf_dB", nf},
+                                                {"image_rejection_dB", 0.0}},
+                                               {filtered ? fromStage("BPF") : fromInput()}));
+            budget.outputs.push_back({"IF", "MIX", 0});
+            budget.modes.push_back(emptyRecord(1));
+            const auto evaluation = evaluateRfBudget(budget, requirements, library);
+            const auto &result = modeById(evaluation, 1).cascades.at(0).stages.back();
+            for (std::size_t i = 0; i < 3; ++i) {
+                const auto &out = mixer.node().outputs[0];
+                const double circuit_nf = 10.0 * std::log10(out.noise_total_W.at(40 + 10 * i) /
+                                                            (k * T * std::pow(10.0, -0.6)));
+                const double expected = filtered ? nf : (nf == 0.0 ? 3.010299957 : 6.973227937);
+                CHECK(circuit_nf == Approx(expected).margin(1e-8));
+                CHECK(result.cumulative_nf_dB.values[i] == Approx(circuit_nf).margin(1e-8));
+            }
+        }
+    }
+}
+
+TEST_CASE("single conversion predicts distinct images for negative RF",
+          "[rf_budget][cascade][mixer]") {
+    const Spectrum source = sweepStimulus(grid(-500e6, 500e6, 1001), -30.0);
+    NodeGraphEngine graph;
+    MixerEngine mixer(0, graph);
+    mixer.setLoFreq_Hz(100e6);
+    mixer.setConversionGain_dB(-6.0);
+    mixer.setNF_dB(6.0);
+    mixer.node().inputs[0] = &source;
+    mixer.update(0.0);
+
+    auto config = bandConfig();
+    config.band_start_Hz = -160e6;
+    config.band_stop_Hz = -140e6;
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "Signed RF", config));
+    RfBudget budget;
+    budget.point_count = 3;
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 100e6},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 6.0},
+                                        {"image_rejection_dB", 0.0}},
+                                       {fromInput()}));
+    budget.outputs.push_back({"IF", "MIX", 0});
+    budget.modes.push_back(emptyRecord(1));
+    ComponentLibrary library;
+    const auto eval = evaluateRfBudget(budget, requirements, library);
+    const auto &result = modeById(eval, 1).cascades.at(0).stages.back();
+    for (std::size_t i = 0; i < 3; ++i) {
+        const double circuit_nf =
+            10.0 * std::log10(mixer.node().outputs[0].noise_total_W.at(240 + 10 * i) /
+                              (k * T * std::pow(10.0, -0.6)));
+        CHECK(circuit_nf == Approx(6.973227937).margin(1e-8));
+        CHECK(result.image_frequency_Hz.values[i] == (360.0 - 10.0 * i) * 1e6);
+        CHECK(result.cumulative_gain_dB.values[i] == Approx(-6.0));
+        CHECK(result.cumulative_nf_dB.values[i] == Approx(circuit_nf).margin(1e-8));
+    }
+
+    // At zero LO the folded image and wanted magnitudes coincide on either side of DC.
+    budget.modes[0].overrides["MIX"]["lo_freq_Hz"] = 0.0;
+    const auto zero_lo = evaluateRfBudget(budget, requirements, library);
+    const auto &degenerate = modeById(zero_lo, 1).cascades.at(0).stages.back();
+    CHECK(std::isnan(degenerate.cumulative_nf_dB.values[1]));
+    CHECK(degenerate.cumulative_nf_dB.reasons[1] != 0);
+}
+
+TEST_CASE("image noise includes passive thermal emission and requires coverage",
+          "[rf_budget][cascade][mixer]") {
+    LibraryDir_test_rf_budget_cascade dir;
+    dir.writeFile("filter.s2p", "# MHz S DB R 50\n"
+                                "40 -200 0 0 0 0 0 -200 0\n"
+                                "50 -200 0 -10 0 -10 0 -200 0\n"
+                                "60 -200 0 -20 0 -20 0 -200 0\n"
+                                "140 -200 0 0 0 0 0 -200 0\n"
+                                "160 -200 0 0 0 0 0 -200 0\n");
+    auto definition = amplifierDefinition(
+        "IMAGE-FILTER", {{"filter_type", "BPF"}, {"fc_low_Hz", 139e6}, {"fc_high_Hz", 161e6}},
+        nlohmann::json::array({{{"type", "s_parameters"}, {"path", "filter.s2p"}}}));
+    definition["type"] = "filter";
+    dir.writeDefinition("filter.json", definition);
+    ComponentLibrary library;
+    library.scan(dir.root().string());
+
+    RfBudget budget;
+    budget.point_count = 3;
+    budget.stages.push_back(
+        idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+    budget.stages.push_back(libraryStage("BPF", "filter", "IMAGE-FILTER"));
+    budget.stages.back().inputs = {fromStage("LNA")};
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 100e6},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 6.0},
+                                        {"image_rejection_dB", 0.0}},
+                                       {fromStage("BPF")}));
+    budget.stages.push_back(
+        idealStage("IF gain", "amplifier", {{"gain_dB", 2.0}, {"nf_dB", 0.0}}, {fromStage("MIX")}));
+    budget.outputs = {{"IF", "MIX", 0}, {"Amplified IF", "IF gain", 0}};
+    budget.modes.push_back(emptyRecord(1));
+    auto config = bandConfig();
+    config.band_start_Hz = 140e6;
+    config.band_stop_Hz = 160e6;
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "RF", config));
+
+    const Spectrum source = sweepStimulus(grid(0, 500e6, 501), -30.0);
+    NodeGraphEngine graph;
+    AmplifierEngine amplifier(0, graph);
+    amplifier.setGain_dB(20.0);
+    amplifier.setNF_dB(3.0);
+    amplifier.node().inputs[0] = &source;
+    amplifier.update(0.0);
+    IdealFilterEngine filter(1, graph);
+    filter.setSParamFilepath((dir.root() / "filter.s2p").string());
+    filter.setSParamMode(true);
+    filter.node().inputs[0] = &amplifier.node().outputs[0];
+    filter.update(0.0);
+    MixerEngine mixer(2, graph);
+    mixer.setLoFreq_Hz(100e6);
+    mixer.setConversionGain_dB(-6.0);
+    mixer.setNF_dB(6.0);
+    mixer.node().inputs[0] = &filter.node().outputs[0];
+    mixer.update(0.0);
+
+    const auto eval = evaluateRfBudget(budget, requirements, library);
+    const auto &cascades = modeById(eval, 1).cascades;
+    REQUIRE(cascades.size() == 2);
+    const double expected[] = {3.127961, 3.490053, 6.042623};
+    for (std::size_t i = 0; i < 3; ++i) {
+        const double circuit_nf =
+            10.0 * std::log10(mixer.node().outputs[0].noise_total_W.at(40 + 10 * i) /
+                              (k * T * std::pow(10.0, 1.4)));
+        CHECK(circuit_nf == Approx(expected[i]).margin(1e-6));
+        for (const auto &cascade : cascades)
+            CHECK(cascade.stages.back().cumulative_nf_dB.values[i] ==
+                  Approx(circuit_nf).margin(1e-8));
+    }
+
+    budget.modes[0].overrides["MIX"]["lo_freq_Hz"] = 99.5e6; // 39 MHz image at the last point
+    const auto uncovered = evaluateRfBudget(budget, requirements, library);
+    const auto &uncovered_cascades = modeById(uncovered, 1).cascades;
+    REQUIRE(uncovered_cascades.size() == 2);
+    for (const auto &cascade : uncovered_cascades) {
+        const auto &out = cascade.stages.back();
+        CHECK(std::isfinite(out.cumulative_gain_dB.values[2]));
+        CHECK(std::isnan(out.cumulative_nf_dB.values[2]));
+        CHECK(uncovered.reasons.at(out.cumulative_nf_dB.reasons[2]).find("BPF") !=
+              std::string::npos);
+    }
+}
+
+TEST_CASE("degenerate images make NF unavailable without hiding gain",
+          "[rf_budget][cascade][mixer]") {
+    ComponentLibrary library;
+    for (double lo : {0.0, 1.0e9, 2.0e9}) {
+        CAPTURE(lo);
+        RfBudget budget;
+        budget.point_count = 3;
+        budget.stages.push_back(
+            idealStage("LPF", "filter", {{"filter_type", 0}, {"fc_low_Hz", 3.0e9}}, {fromInput()}));
+        budget.stages.push_back(idealStage("MIX", "mixer",
+                                           {{"lo_freq_Hz", lo},
+                                            {"conv_gain_dB", -6.0},
+                                            {"nf_dB", 0.0},
+                                            {"image_rejection_dB", 0.0}},
+                                           {fromStage("LPF")}));
+        budget.outputs.push_back({"IF", "MIX", 0});
+        budget.modes.push_back(emptyRecord(1));
+        const auto eval = evaluateRfBudget(budget, requirementSet(), library);
+        const auto &stage = modeById(eval, 1).cascades.at(0).stages.back();
+        const std::size_t point = lo == 1.0e9 ? 0 : 2;
+        CHECK(stage.cumulative_gain_dB.values[point] == Approx(-6.0));
+        CHECK(std::isnan(stage.cumulative_nf_dB.values[point]));
+        CHECK(stage.cumulative_nf_dB.reasons[point] != 0);
+        if (lo == 1.0e9) {
+            CHECK(stage.cumulative_nf_dB.values[1] == Approx(3.010299957).margin(1e-8));
+            CHECK(std::isnan(stage.cumulative_nf_dB.values[2])); // DC image
+        }
+    }
 }
 
 TEST_CASE("image rejection raises the image noise contribution by the IRR change",
@@ -1752,6 +1969,19 @@ TEST_CASE("two conversions produce two IF planes with the right totals",
     CHECK(mix2->input_frequency_Hz.values[0] == Approx(1.0e9).margin(1.0));
     CHECK(ifa2->input_frequency_Hz.values[0] == Approx(0.5e9).margin(1.0));
     CHECK(mix2->image_frequency_Hz.values[0] == Approx(2.0e9).margin(1.0));
+
+    // An IF1 readout at its LO crossing is unavailable, but must not affect the IF2 model.
+    budget.modes[0].overrides["MIX1"]["lo_freq_Hz"] = 10.0e9;
+    const auto without_if1 = evaluateRfBudget(budget, requirements, library);
+    budget.outputs.push_back({"IF1", "IFA1", 0});
+    const auto with_if1 = evaluateRfBudget(budget, requirements, library);
+    const auto &with_outputs = modeById(with_if1, 1).cascades;
+    REQUIRE(with_outputs.size() == 2);
+    REQUIRE(with_outputs[0].output == "IF1");
+    REQUIRE(with_outputs[1].output == "IF2");
+    CHECK(std::isnan(with_outputs[0].stages.back().cumulative_nf_dB.values.front()));
+    CHECK(with_outputs[1].stages.back().cumulative_nf_dB.values ==
+          modeById(without_if1, 1).cascades.at(0).stages.back().cumulative_nf_dB.values);
 }
 
 TEST_CASE("a stage after the mixer is evaluated on the converted plane",

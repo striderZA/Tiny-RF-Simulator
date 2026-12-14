@@ -353,24 +353,36 @@ RfBudgetStageEvaluator::RfBudgetStageEvaluator(const ComponentLibrary &library,
 
 RfBudgetStageEvaluator::~RfBudgetStageEvaluator() = default;
 
+RfBudgetStageEvaluator::CacheEntry &
+RfBudgetStageEvaluator::entryFor(const RfBudgetStage &stage,
+                                 const std::map<std::string, double> *overrides) {
+    static const std::map<std::string, double> kNoOverrides;
+    const std::map<std::string, double> &wanted = overrides ? *overrides : kNoOverrides;
+
+    for (auto &candidate : m_cache) {
+        if (candidate->stage == stage.name && candidate->overrides == wanted)
+            return *candidate;
+    }
+    m_cache.push_back(buildEntry(stage, wanted));
+    return *m_cache.back();
+}
+
+const Spectrum &RfBudgetStageEvaluator::propagateImageNoise(
+    const RfBudgetStage &stage, const std::map<std::string, double> *overrides,
+    const Spectrum &input, int input_port, int output_port) {
+    auto &engine = *entryFor(stage, overrides).engine;
+    auto &slot = engine.node().inputs[static_cast<std::size_t>(input_port)];
+    slot = &input;
+    engine.update(0.0);
+    slot = nullptr;
+    return engine.node().outputs[static_cast<std::size_t>(output_port)];
+}
+
 RfBudgetStageResponse
 RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
                                  const std::map<std::string, double> *overrides,
                                  const std::vector<double> &frequencies_Hz, int input_port) {
-    static const std::map<std::string, double> kNoOverrides;
-    const std::map<std::string, double> &wanted = overrides ? *overrides : kNoOverrides;
-
-    CacheEntry *entry = nullptr;
-    for (auto &candidate : m_cache) {
-        if (candidate->stage == stage.name && candidate->overrides == wanted) {
-            entry = candidate.get();
-            break;
-        }
-    }
-    if (!entry) {
-        m_cache.push_back(buildEntry(stage, wanted));
-        entry = m_cache.back().get();
-    }
+    auto *entry = &entryFor(stage, overrides);
 
     RfBudgetStageResponse response;
     response.stage = stage.name;
