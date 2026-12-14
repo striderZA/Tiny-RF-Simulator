@@ -25,6 +25,7 @@
 #include "implot.h"
 #include "node_graph_engine.h"
 #include "pfb_channelizer_engine.h"
+#include "sha256.h"
 #include "signal_generator_engine.h"
 #include "test_flow_widget.h"
 #include "test_temp_paths.h"
@@ -3203,10 +3204,177 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
         std::ifstream input(report);
         const std::string html((std::istreambuf_iterator<char>(input)), {});
         REQUIRE(html.find("No test-flow result is available") != std::string::npos);
+        REQUIRE(html.find("No saved project") != std::string::npos);
+        REQUIRE(html.find("Out of project root") != std::string::npos);
+        REQUIRE(fs::exists(temp.file("report.dependencies.json")));
     }
     REQUIRE(widget.run());
     REQUIRE_FALSE(widget.result()->rows[0].passed());
     REQUIRE(widget.exportResult(json.string()));
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
+                 "Design dependency handoff reopens and reruns using only inventoried files",
+                 "[test_flow][handoff]") {
+    ScopedTempDir_test_test_flow_widget source("handoff_source"), copy("handoff_copy");
+    const std::string project = "receiver.rfsim";
+    const std::string definition = "rf-sim-libraries/ReviewLna.json";
+    const std::string dataset = "rf-sim-libraries/gain.s2p";
+    const auto read = [](const fs::path &path) {
+        std::ifstream stream(path, std::ios::binary);
+        REQUIRE(stream.good());
+        return std::string(std::istreambuf_iterator<char>(stream), {});
+    };
+    fs::create_directories(source.file(definition).parent_path());
+    writeText(source.file(definition), R"({"schema_version":1,"type":"amplifier",
+      "part_number":"HandoffReviewLna","parameters":{"gain_dB":10,"nf_dB":2},
+      "data_files":[{"type":"s_parameters","path":"gain.s2p"}]})");
+    writeText(source.file(dataset), "! RF Simulator provenance: synthetic placeholder\n"
+                                    "# Hz S RI R 50\n1e9 0 0 3 0 0 0 0 0\n"
+                                    "2e9 0 0 3 0 0 0 0 0\n");
+    {
+        RfSimulatorApp app;
+        auto &generator = *app.testComponents().byType<SignalGeneratorEngine>().front();
+        auto &amplifier = *app.testComponents().byType<AmplifierEngine>().front();
+        while (generator.toneCount() > 1)
+            generator.removeTone(generator.toneCount() - 1);
+        generator.updateTone(0, 1e9, -30.0);
+        REQUIRE(app.testConnectLink(generator.outputPinId(), amplifier.inputPinId()).has_value());
+        amplifier.setSParamFilepath(source.file(dataset).string());
+        REQUIRE(amplifier.sparamMode());
+        ReceiverRequirementsConfig config;
+        config.band_start_Hz = 1e9;
+        config.band_stop_Hz = 1.001e9;
+        config.gain = ReceiverGainLimits{8.0, 12.0};
+        config.snr = ReceiverSNRLimit{10.0, 1e6};
+        config.measurement_conditions.input_level_dBm = -30.0;
+        app.testSetSingleModeRequirements(config);
+        auto &analyzer = app.testNetworkAnalyzerEngine();
+        analyzer.setStartFrequency(config.band_start_Hz);
+        analyzer.setStopFrequency(config.band_stop_Hz);
+        analyzer.setPointA(generator.outputPinId());
+        analyzer.setPointB(amplifier.outputPinId());
+        analyzer.setPoints(2);
+        auto &budget = app.testRfBudget();
+        budget.point_count = 2;
+        budget.stages = {{"LNA",
+                          "amplifier",
+                          RfBudgetStageSource::Library,
+                          "HandoffReviewLna",
+                          nlohmann::ordered_json::object(),
+                          {RfBudgetFeed{std::nullopt, 0}}}};
+        budget.outputs = {{"RX", "LNA", 0}};
+        budget.modes = {{1, {}}};
+        writeText(source.file("receiver-flow.json"), sweepFlowJson(generator.id(), amplifier.id()));
+        REQUIRE(app.testTestFlowWidget().loadFlow(source.file("receiver-flow.json").string()));
+        REQUIRE(app.saveProject(source.file(project).string()));
+        REQUIRE(app.loadProject(source.file(project).string()));
+        REQUIRE(app.testTestFlowWidget().run());
+        REQUIRE(app.testTestFlowWidget().exportResult(source.file("flow-result.json").string()));
+        std::string error;
+        REQUIRE(app.exportDesignReport(source.file("review.html").string(), error));
+    }
+    const auto manifest = nlohmann::json::parse(read(source.file("review.dependencies.json")));
+    INFO(manifest.dump(2));
+    REQUIRE(manifest.at("warnings").empty());
+    bool found_definition = false;
+    bool found_dataset = false;
+    for (const auto &file : manifest.at("files")) {
+        const auto path = file.at("path").get<std::string>();
+        REQUIRE_FALSE(file.at("out_of_root").get<bool>());
+        REQUIRE(file.at("status") == "hashed");
+        REQUIRE(file.at("sha256").get<std::string>().size() == 64);
+        found_definition |= path == definition;
+        if (path == dataset) {
+            found_dataset = true;
+            CHECK(file.at("sha256") ==
+                  "8b6cc27cd59b3851697ce70c61218ef6f1d0cf7b6606b03704aac905736be654");
+        }
+        fs::create_directories(copy.file(path).parent_path());
+        fs::copy_file(source.file(path), copy.file(path), fs::copy_options::overwrite_existing);
+    }
+    REQUIRE(found_definition);
+    REQUIRE(found_dataset);
+    const auto expected = read(source.file("flow-result.json"));
+    const auto rows = nlohmann::json::parse(expected).at("rows");
+    REQUIRE(rows.size() == 3);
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto &metrics = rows.at(i).at("metrics");
+        REQUIRE(metrics.size() == 1);
+        const auto &metric = metrics.begin().value();
+        REQUIRE(metric.at("valid") == true);
+        // Whole-grid band power also integrates the thermal floor.
+        CHECK(metric.at("value").get<double>() ==
+              Catch::Approx(-20.457575 + 10.0 * i).margin(0.002));
+    }
+    fs::remove_all(source.dir);
+    RfSimulatorApp reopened;
+    REQUIRE(reopened.loadProject(copy.file(project).string()));
+    REQUIRE(reopened.testTestFlowWidget().run());
+    REQUIRE(reopened.testTestFlowWidget().exportResult(copy.file("flow-result.json").string()));
+    CHECK(read(copy.file("flow-result.json")) == expected);
+    std::string error;
+    REQUIRE(reopened.exportDesignReport(copy.file("review.html").string(), error));
+    CHECK(nlohmann::json::parse(read(copy.file("review.dependencies.json"))) == manifest);
+    const auto csv = read(copy.file("review.csv"));
+    CHECK(csv.find(",Gain,Pass,") != std::string::npos);
+    CHECK(csv.find(",SNR,Pass,") != std::string::npos);
+    CHECK(csv.find(",SNR,Not measured,") != std::string::npos);
+    CHECK(csv.find(",Measured Overall,Pass,") != std::string::npos);
+
+    // Pre-split containers read graph states and budget from the document part.
+    auto disk_project = nlohmann::json::parse(read(copy.file(project)));
+    const auto document = copy.file(disk_project.at("document").at("file").get<std::string>());
+    const auto original_document = read(document);
+    auto inline_document = nlohmann::json::parse(original_document);
+    const auto budget_part = copy.file(disk_project.at("rf_budget").at("file").get<std::string>());
+    inline_document["rf_budget"] = nlohmann::json::parse(read(budget_part)).at("payload");
+    inline_document["graphs"][0]["state"]["components"][0]["params"]["sparam_filepath"] =
+        "inactive-only.s2p";
+    const auto bytes = inline_document.dump();
+    const auto original_project = read(copy.file(project));
+    disk_project.erase("rf_budget");
+    disk_project["document"]["sha256"] = simulator::sha256::hex(bytes);
+    writeText(document, bytes);
+    writeText(copy.file(project), disk_project.dump());
+    REQUIRE(reopened.exportDesignReport(copy.file("inline.html").string(), error));
+    CHECK(read(copy.file("inline.html")).find("Missing component data: inactive-only.s2p") !=
+          std::string::npos);
+    writeText(document, original_document);
+    writeText(copy.file(project), original_project);
+
+    // A hard-link alias is not the path the project will reopen.
+    fs::create_hard_link(copy.file("receiver-flow.json"), copy.file("alias-flow.json"));
+    REQUIRE(reopened.testTestFlowWidget().loadFlow(copy.file("alias-flow.json").string()));
+    REQUIRE(reopened.exportDesignReport(copy.file("alias.html").string(), error));
+    const auto alias = nlohmann::json::parse(read(copy.file("alias.dependencies.json")));
+    bool found_saved_flow = false, found_selected_flow = false;
+    for (const auto &file : alias.at("files")) {
+        if (file.at("role") != "test flow")
+            continue;
+        found_saved_flow |= file.at("path") == "receiver-flow.json";
+        found_selected_flow |= file.at("path") == "alias-flow.json";
+    }
+    CHECK(found_saved_flow);
+    CHECK(found_selected_flow);
+    REQUIRE(reopened.testTestFlowWidget().loadFlow(copy.file("receiver-flow.json").string()));
+
+    REQUIRE(fs::remove(copy.file(dataset)));
+    REQUIRE(reopened.exportDesignReport(copy.file("missing.html").string(), error));
+    CHECK(read(copy.file("missing.html")).find("Missing component data: " + dataset) !=
+          std::string::npos);
+
+    // The loaded definition and the edited disk definition can refer to different files.
+    const std::string replacement = "rf-sim-libraries/replacement.s2p";
+    auto edited_definition = nlohmann::json::parse(read(copy.file(definition)));
+    edited_definition["data_files"][0]["path"] = "replacement.s2p";
+    writeText(copy.file(definition), edited_definition.dump());
+    writeText(copy.file("receiver-flow.json"), "{\"version\":1}");
+    REQUIRE(reopened.exportDesignReport(copy.file("edited.html").string(), error));
+    const auto edited = read(copy.file("edited.html"));
+    CHECK(edited.find("Component definition changed on disk") != std::string::npos);
+    CHECK(edited.find("Missing component data: " + replacement) != std::string::npos);
+    CHECK(edited.find("Cannot load test flow") != std::string::npos);
 }
 
 // ---------------------------------------------------------------------------
