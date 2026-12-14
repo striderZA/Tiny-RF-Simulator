@@ -16,11 +16,13 @@
 #include "inspector_panel.h"
 #include "logging_core.h"
 #include "node_graph_engine.h"
+#include "test_temp_paths.h"
 #include "utils.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
+#include <fstream>
 #include <functional>
 #include <string>
 
@@ -246,4 +248,38 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue182_bounded_inputs,
     }
     // One warning for the value, where every frame used to log one.
     CHECK(warningsAbout("Gain (dB):") == warned + 1);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_issue182_bounded_inputs,
+                 "the Inspector shows a saved S-parameter amplifier NF without rewriting it",
+                 "[issue182][sparam]") {
+    const auto path = test_temp_paths::kProcessTempRoot.root() / "inspector-nf.s2p";
+    {
+        std::ofstream file(path);
+        REQUIRE(file.good());
+        file << "# Hz S RI R 50\n1e9 0 0 2 0 0 0 0 0\n";
+    }
+    CircuitRuntime runtime;
+    GraphEditorActions actions{runtime};
+    EditorCommands commands{runtime, actions};
+    InspectorPanel panel(runtime.graph(), runtime.components(), commands);
+    NodeGraphEngine graph;
+    AmplifierEngine amp(1, graph);
+    amp.setSParamFilepath(path.string());
+    REQUIRE(amp.sparamMode());
+    amp.setNF_dB(35.0);
+
+    // An out-of-range saved value generates a warning only if its field is drawn.
+    FieldRect rect;
+    const auto warned = warningsAbout("NF (dB):");
+    for (int frame = 0; frame < 2; ++frame) {
+        drawFrame(
+            [&] {
+                panel.drawAmplifierProperties(amp, 0);
+                return false;
+            },
+            rect);
+        CHECK(amp.nf_dB() == 35.0);
+    }
+    CHECK(warningsAbout("NF (dB):") == warned + 1);
 }

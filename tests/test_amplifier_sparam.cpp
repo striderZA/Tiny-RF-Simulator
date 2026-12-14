@@ -128,41 +128,6 @@ TEST_CASE("Amplifier S-param flags out-of-band tones and sweep points", "[amp][s
     CHECK(out.out_of_band[2]);
 }
 
-TEST_CASE("Amplifier S-param noise figure follows insertion loss per frequency",
-          "[amp][sparam][nf]") {
-    const auto path = test_temp_paths::kProcessTempRoot.root() / "passive-sparam-nf.s2p";
-    {
-        std::ofstream file(path);
-        REQUIRE(file.good());
-        file << "# Hz S RI R 50\n"
-                "1e9 0 0 1 0 0 0 0 0\n"
-                "2e9 0 0 0.5 0 0 0 0 0\n"
-                "3e9 0 0 0.25 0 0 0 0 0\n";
-    }
-
-    NodeGraphEngine graph;
-    AmplifierEngine amp(0, graph);
-    amp.setSParamFilepath(path.string());
-    amp.setNF_dB(10.0); // Ideal-mode NF must not override passive S-parameter noise.
-    REQUIRE(amp.sparamLoaded());
-
-    Spectrum input;
-    input.frequencies = {1e9, 2e9, 3e9};
-    input.noise_total_W.assign(3, 1.3806e-23 * 290.0);
-    amp.node().inputs[0] = &input;
-    amp.update(0.0);
-
-    const auto &out = amp.node().outputs[0];
-    REQUIRE(out.noise_total_W.size() == input.frequencies.size());
-    for (size_t i = 0; i < input.frequencies.size(); ++i) {
-        const double gain = std::norm(amp.sparamData().interpolate(input.frequencies[i], 2));
-        const double expected_nf_dB = -10.0 * std::log10(gain);
-        const double noise_factor = out.noise_total_W[i] / (gain * input.noise_total_W[i]);
-        CHECK(10.0 * std::log10(noise_factor) == Approx(expected_nf_dB).margin(1e-10));
-        CHECK(out.noise_added_W[i] == Approx(input.noise_total_W[i] * (1.0 - gain)).margin(1e-28));
-    }
-}
-
 TEST_CASE("Amplifier S-param nonlinear creates harmonics", "[amp][sparam][nonlinear]") {
     NodeGraphEngine graph;
     AmplifierEngine amp(0, graph);
@@ -243,65 +208,55 @@ TEST_CASE("Amplifier clamps OIP2 and OIP3 to >= -30 dBm", "[amp][nonlinear]") {
     REQUIRE(amp.oip3_dBm() == Approx(30.0));
 }
 
-TEST_CASE("Amplifier S-param uses per-bin passive noise over a wide sweep", "[amp][sparam][nf]") {
-    // Two-point steep device: S21 = +20 dB at 1 GHz, -20 dB at 10 GHz. The edge value is
-    // held above 10 GHz, so each bin must use its own S21 power gain, not a grid-wide mean.
+TEST_CASE("Amplifier S-param scales configured excess noise by each bin's gain",
+          "[amp][sparam][nf]") {
+    // Include gain, loss, complex interpolation and the held upper edge.
     const auto path = test_temp_paths::kProcessTempRoot.root() / "steep_amp_nf.s2p";
     {
         std::ofstream f(path);
         f << "# Hz S RI R 50\n"
           << "1000000000 0 0 10 0 0 0 0 0\n"
-          << "10000000000 0 0 0.1 0 0 0 0 0\n";
+          << "10000000000 0 0 0 0.1 0 0 0 0\n";
     }
 
     NodeGraphEngine graph;
     AmplifierEngine amp(0, graph);
     amp.setSParamFilepath(path.string());
     REQUIRE(amp.sparamMode());
-    std::filesystem::remove(path);
-    amp.setNF_dB(3.0);
+    amp.setNF_dB(10.0);
 
     Spectrum in;
-    in.frequencies = {1e9, 5e9, 10e9, 19.99e9};
-    in.noise_total_W.assign(in.frequencies.size(), k * T);
+    in.frequencies = {1e9, 5.5e9, 10e9, 19.99e9};
+    constexpr double reference_density = 1.3806e-23 * 290.0;
+    in.noise_total_W = {0.0, 2 * reference_density, reference_density, reference_density};
     amp.node().inputs[0] = &in;
     amp.update(0.0);
 
     const auto &out = amp.node().outputs[0];
-    REQUIRE(out.noise_added_W.size() == in.frequencies.size());
+    REQUIRE(out.noise_total_W.size() == in.frequencies.size());
+    constexpr double gains[] = {100.0, 25.0025, 0.01, 0.01};
     for (size_t i = 0; i < in.frequencies.size(); ++i) {
-        const double gain = std::norm(amp.sparamData().interpolate(in.frequencies[i], 2));
-        const double expected_W_per_Hz = k * T * (1.0 - gain);
-        const double noise_factor = out.noise_total_W[i] / (gain * k * T);
-        CHECK(10.0 * std::log10(noise_factor) == Approx(-10.0 * std::log10(gain)).margin(1e-10));
-        CHECK(out.noise_added_W[i] == Approx(expected_W_per_Hz).margin(1e-30));
+        const double propagated = gains[i] * in.noise_total_W[i];
+        const double added = gains[i] * reference_density * 9.0;
+        CHECK(out.noise_W[i] == Approx(propagated).margin(1e-30));
+        CHECK(out.noise_added_W[i] == Approx(added).margin(1e-30));
+        CHECK(out.noise_total_W[i] == Approx(propagated + added).margin(1e-30));
     }
-    Spectrum zero_input;
-    zero_input.frequencies = in.frequencies;
-    zero_input.noise_total_W.assign(zero_input.frequencies.size(), 0.0);
-    amp.node().inputs[0] = &zero_input;
+
+    amp.setNF_dB(0.0);
     amp.update(0.0);
-    for (size_t i = 0; i < zero_input.frequencies.size(); ++i) {
-        CHECK(out.noise_total_W[i] >= 0.0);
-        if (i < 2) {
-            CHECK(out.noise_W[i] == 0.0);
-            CHECK(out.noise_added_W[i] == 0.0);
-            CHECK(out.noise_total_W[i] == 0.0);
-        }
+    for (size_t i = 0; i < in.frequencies.size(); ++i) {
+        CHECK(out.noise_added_W[i] == 0.0);
+        CHECK(out.noise_total_W[i] == Approx(gains[i] * in.noise_total_W[i]).margin(1e-30));
     }
-    {
-        std::ofstream f(path);
-        f << "# Hz S RI R 50\n1e9 0 0 1e10 0 0 0 0 0\n";
-    }
-    amp.setSParamFilepath(path.string());
-    std::filesystem::remove(path);
-    Spectrum high_gain_input;
-    high_gain_input.frequencies = {1e9, 2e9};
-    high_gain_input.noise_total_W = {k * T, k * T};
-    amp.node().inputs[0] = &high_gain_input;
+
+    // Legacy project state can bypass the setter's lower bound. Preserve the value on save.
+    auto saved = amp.serialize();
+    saved["nf_dB"] = -3.0;
+    amp.deserialize(saved);
+    REQUIRE(amp.sparamMode());
     amp.update(0.0);
-    const double high_gain = std::norm(amp.sparamData().interpolate(1e9, 2));
-    const double high_gain_noise_factor = out.noise_total_W[0] / (high_gain * k * T);
-    CHECK(10.0 * std::log10(high_gain_noise_factor) == Approx(-200.0).margin(1e-8));
-    CHECK(out.noise_total_W[0] == Approx(k * T).margin(1e-30));
+    CHECK(out.noise_added_W[0] == 0.0);
+    CHECK(out.noise_total_W[0] == 0.0);
+    CHECK(amp.serialize().at("nf_dB").get<double>() == -3.0);
 }
