@@ -522,6 +522,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     first.stages.push_back(left);
     RfBudgetCascade second = first;
     second.output = "OUT2";
+    second.warnings = {"Join: budget excludes noise from unselected branches."};
     second.stages[1].stage = "Right";
     second.stages[1].gain_dB.values = {50.0, 53.0, 56.0};
     second.stages[1].cumulative_gain_dB.values = {60.0, 64.0, 68.0};
@@ -616,6 +617,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     ImGui::End();
     ImGui::LogFinish();
     ImGui::Render();
+    CHECK(rendered.find("Join: budget excludes noise from unselected branches.") !=
+          std::string::npos);
     const auto iip3_header = rendered.find("Cum IIP3 (dBm)");
     REQUIRE(iip3_header != std::string::npos);
     const auto header = rendered.rfind("Stage", iip3_header);
