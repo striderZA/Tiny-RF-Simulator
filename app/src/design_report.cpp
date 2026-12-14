@@ -1008,6 +1008,8 @@ void appendBudgetSection(std::ostringstream &out, const Inputs &inputs) {
             out << "<p class=\"empty\">No output is reached by this mode's budget.</p>\n";
         for (const RfBudgetCascade &cascade : mode.cascades) {
             out << "<h4>Output: " << htmlEscape(cascade.output) << "</h4>\n";
+            for (const auto &warning : cascade.warnings)
+                out << "<p class=\"note\">" << htmlEscape(warning) << "</p>\n";
             if (config) {
                 appendVerdictTable(out, *config, cascade.verdict);
                 appendFiguresTable(out, cascade, *config);
@@ -1665,6 +1667,15 @@ std::string renderCsv(const Inputs &inputs) {
                 }
             }
         }
+    }
+
+    out << "\n# Model warnings (budget prediction)\nMode,Output,Warning\n";
+    if (inputs.evaluation) {
+        for (const auto &mode : inputs.evaluation->modes)
+            for (const auto &cascade : mode.cascades)
+                for (const auto &warning : cascade.warnings)
+                    out << csvField(mode.mode_name) << "," << csvField(cascade.output) << ","
+                        << csvField(warning) << "\n";
     }
 
     out << "\n# Failures (budget prediction)\n";
