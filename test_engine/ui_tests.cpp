@@ -8152,6 +8152,56 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             IM_CHECK(table->Columns[6].ClipRect.GetWidth() >= ImGui::CalcTextSize("Pass").x);
             IM_CHECK(table->Columns[7].ClipRect.GetWidth() >= ImGui::CalcTextSize("Fail").x);
         }
+        // Font size changes how many columns a page can show. At 24 px,
+        // OOB need not appear on the first page, but must be readable at the end.
+        struct RestoreFont {
+            ~RestoreFont() {
+                s_app->m_ui_font.setSize(
+                    static_cast<int>(std::lround(s_app->m_ui_font.builtinSize())), false);
+            }
+        } restore_font;
+        s_app->m_ui_font.setSize(24, false);
+        ImGui::SetWindowSize(host, ImVec2(740, 800), ImGuiCond_Always);
+        ctx->Yield(5);
+        settlePanelScrollToBottom(ctx);
+        ctx->Yield(5);
+        IM_CHECK(std::fabs(s_app->m_ui_font.appliedSize() - 24.0f) < 1.0f);
+        IM_CHECK(dockedInUtilityGroup(panel));
+        ImGuiTable *large_table = nullptr;
+        for (int n = 0; n < GImGui->Tables.GetMapSize(); ++n) {
+            ImGuiTable *candidate = GImGui->Tables.GetByIndex(n);
+            if (candidate && candidate->LastFrameActive == ImGui::GetFrameCount() &&
+                candidate->OuterWindow == panel && candidate->ColumnsCount == 8 &&
+                candidate->InnerWindow != panel)
+                large_table = candidate;
+        }
+        IM_CHECK(large_table != nullptr);
+        if (large_table) {
+            ImGuiWindow *child = large_table->InnerWindow;
+            IM_CHECK(child->ScrollMax.x > 0.0f);
+            const auto tabTo = [&](const char *label) {
+                const ImGuiID id = ctx->ItemInfo(label).ID;
+                for (int step = 0; step < 80 && GImGui->NavId != id; ++step)
+                    ctx->KeyPress(ImGuiKey_Tab);
+                IM_CHECK(GImGui->NavId == id);
+            };
+            tabTo("Previous verdicts");
+            for (int page = 0; page < large_table->ColumnsCount && child->Scroll.x > 0.0f; ++page) {
+                ctx->KeyPress(ImGuiKey_Space);
+                ctx->Yield(5);
+            }
+            IM_CHECK_EQ(child->Scroll.x, 0.0f);
+            tabTo("Next verdicts");
+            for (int page = 0;
+                 page < large_table->ColumnsCount && child->Scroll.x < child->ScrollMax.x; ++page) {
+                ctx->KeyPress(ImGuiKey_Space);
+                ctx->Yield(5);
+            }
+            IM_CHECK(child->Scroll.x >= child->ScrollMax.x - 1.0f);
+            const auto &oob = large_table->Columns[7];
+            IM_CHECK(oob.ClipRect.Min.x <= oob.WorkMinX);
+            IM_CHECK(oob.ClipRect.Max.x >= oob.WorkMinX + 20.0f + ImGui::CalcTextSize("Fail").x);
+        }
         ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
         s_app->testRfBudget() = {};
         s_app->m_show_receiver_requirements = false;
