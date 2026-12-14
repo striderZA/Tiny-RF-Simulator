@@ -1064,10 +1064,11 @@ TEST_CASE("switched filter bank flags the difference between budget and circuit 
     const Spectrum source = sweepStimulus(frequencies, -30.0);
     const nlohmann::ordered_json low_pass{{"filter_type", 0}, {"fc_low_Hz", 2.4e9}};
     const nlohmann::ordered_json high_pass{{"filter_type", 1}, {"fc_low_Hz", 0.8e9}};
+    const nlohmann::ordered_json gain_stage{{"gain_dB", 10.0}, {"nf_dB", 0.0}};
     auto requirements = requirementSet();
     requirements.modes.front().config->nf_max_dB = 1.2;
     ComponentLibrary library;
-    for (const double isolation : {6.0, 60.0}) {
+    for (const double isolation : {12.0, 60.0}) {
         CAPTURE(isolation);
         const nlohmann::ordered_json settings{
             {"active_throw", 0}, {"insertion_loss_dB", 0.5}, {"isolation_dB", isolation}};
@@ -1076,8 +1077,9 @@ TEST_CASE("switched filter bank flags the difference between budget and circuit 
         budget.stages = {idealStage("Select", "rf_switch_spdt", settings, {fromInput()}),
                          idealStage("LPF", "filter", low_pass, {fromStage("Select", 0)}),
                          idealStage("HPF", "filter", high_pass, {fromStage("Select", 1)}),
+                         idealStage("HPF amp", "amplifier", gain_stage, {fromStage("HPF")}),
                          idealStage("Join", "rf_switch_spdt_2to1", settings,
-                                    {fromStage("LPF"), fromStage("HPF")})};
+                                    {fromStage("LPF"), fromStage("HPF amp")})};
         budget.outputs = {{"Before join", "LPF", 0}, {"RX", "Join", 0}};
         budget.modes.push_back(emptyRecord(1));
         const auto evaluation = evaluateRfBudget(budget, requirements, library);
@@ -1091,23 +1093,34 @@ TEST_CASE("switched filter bank flags the difference between budget and circuit 
         RFSwitchEngine select(1, graph);
         IdealFilterEngine lpf(2, graph);
         IdealFilterEngine hpf(3, graph);
-        RFSwitch2to1Engine join(4, graph);
+        AmplifierEngine hpf_amp(4, graph);
+        RFSwitch2to1Engine join(5, graph);
         select.deserialize(settings);
         lpf.deserialize(low_pass);
         hpf.deserialize(high_pass);
+        hpf_amp.deserialize(gain_stage);
         join.deserialize(settings);
         select.node().inputs[0] = &source;
         lpf.node().inputs[0] = &select.node().outputs[0];
         hpf.node().inputs[0] = &select.node().outputs[1];
         join.node().inputs[0] = &lpf.node().outputs[0];
-        join.node().inputs[1] = &hpf.node().outputs[0];
+        hpf_amp.node().inputs[0] = &hpf.node().outputs[0];
+        join.node().inputs[1] = &hpf_amp.node().outputs[0];
         select.update(0.0);
         lpf.update(0.0);
         hpf.update(0.0);
+        hpf_amp.update(0.0);
         join.update(0.0);
 
         const auto &out = join.node().outputs[0];
         const auto &prediction = cascade.stages.back();
+        const double leakage_gain = dbToLinear(-isolation);
+        const double insertion_gain = dbToLinear(-0.5);
+        REQUIRE(insertion_gain + leakage_gain < 1.0); // Thermal term stays unclamped.
+        // Both filters pass kT. The fan-in adds (1 - insertion_gain - leakage_gain)kT.
+        // Thus the budget delivers (1 - leakage_gain)kT; the full bank adds 10*leakage_gain*kT.
+        const double expected_budget_nf = 1.0 + 10.0 * std::log10(1.0 - leakage_gain);
+        const double expected_circuit_nf = 1.0 + 10.0 * std::log10(1.0 + 9.0 * leakage_gain);
         for (std::size_t i = 0; i < frequencies.size(); ++i) {
             const auto &tone = out.tones.at(i); // Selected tones precede leakage tones.
             REQUIRE(tone.freq_Hz == frequencies[i]);
@@ -1119,8 +1132,9 @@ TEST_CASE("switched filter bank flags the difference between budget and circuit 
             CAPTURE(gain, nf, predicted_nf, delta);
             CHECK(gain == Approx(-1.0).margin(kMargin));
             CHECK(prediction.cumulative_gain_dB.values.at(i) == Approx(gain).margin(kMargin));
-            CHECK(delta == Approx(isolation == 6.0 ? 1.078332414 : 0.000004342947).margin(1e-8));
-            CHECK((nf > *requirements.modes.front().config->nf_max_dB) == (isolation == 6.0));
+            CHECK(predicted_nf == Approx(expected_budget_nf).margin(kMargin));
+            CHECK(nf == Approx(expected_circuit_nf).margin(kMargin));
+            CHECK((nf > *requirements.modes.front().config->nf_max_dB) == (isolation == 12.0));
         }
         REQUIRE(cascade.warnings.size() == 1);
         CHECK(cascade.warnings.front().find("Join") != std::string::npos);
