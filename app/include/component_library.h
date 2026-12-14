@@ -40,7 +40,10 @@ std::optional<std::filesystem::path> dataFileCopyDestination(const std::string &
 // Where a definition was loaded from, recorded at scan/load time by
 // ComponentLibrary. Deletion and editing are allowed only for the
 // user-writable sources (Project, Global); Team and Built-in are read-only.
-enum class DefinitionSource { BuiltIn, Global, Team, Project };
+// Ordered from lowest to highest precedence.
+enum class DefinitionSource { Extension, BuiltIn, Global, Team, Project };
+
+const char *sourceName(DefinitionSource source);
 
 struct ComponentDefinition {
     int schema_version;
@@ -127,9 +130,8 @@ class ComponentLibrary {
   private:
     // Appends `def` to m_definitions. When a (type, normalized part number)
     // match already exists, the entry with the lower-precedence
-    // DefinitionSource is marked shadowed (enum order BuiltIn < Global <
-    // Team < Project); the earliest same-source copy stays the winner. Every
-    // insertion path routes through this.
+    // DefinitionSource is marked shadowed; the earliest same-source copy
+    // stays the browser winner. Every insertion path routes through this.
     void insertShadowAware(ComponentDefinition &&def);
     std::vector<ComponentDefinition> m_definitions;
 };

@@ -760,7 +760,7 @@ void RfBudgetWidget::drawStageBlock(RfBudget &budget, const ReceiverRequirements
             elidedPreviewTooltip(part_preview, part_full);
             if (part_open) {
                 for (const ComponentDefinition *part : parts) {
-                    if (!part)
+                    if (library.winner(*part) != part)
                         continue;
                     const bool selected = part->part_number == stage.part_number;
                     if (ImGui::Selectable(part->part_number.c_str(), selected) && !selected) {
