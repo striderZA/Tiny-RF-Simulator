@@ -238,9 +238,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_spectrum_analyzer_levels,
     view.registerNode(&node);
     SpectrumAnalyzerEngine engine;
     SpectrumAnalyzerWidget widget(engine, view);
-    widget.setProbeTargets({{&node, 0}});
-    widget.setProbeLabels({"Gen 1 OUT"});
-    widget.setProbeColorSlots({0});
+    widget.setProbes({{10, &node, 0, "Gen 1 OUT", 0, {}}});
     widget.markers().setEnabled(0, true);
     widget.markers().place(0, 1e9);
 

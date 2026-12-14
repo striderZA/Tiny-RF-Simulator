@@ -103,6 +103,22 @@ void SpectrumAnalyzerWidget::setPFBs(const std::vector<PFBChannelizerEngine *> &
     }
 }
 
+void SpectrumAnalyzerWidget::setProbes(std::vector<Probe> probes) {
+    m_probe_labels.clear();
+    m_probe_color_slots.clear();
+    m_antenna_readouts.clear();
+    std::vector<std::pair<SignalNode *, int>> targets;
+    for (auto &probe : probes) {
+        m_probe_labels.push_back(std::move(probe.label));
+        m_probe_color_slots.push_back(probe.color_slot);
+        if (probe.node) {
+            targets.emplace_back(probe.node, probe.output_index);
+            m_antenna_readouts.push_back(std::move(probe.antenna_readout));
+        }
+    }
+    setProbeTargets(targets);
+}
+
 void SpectrumAnalyzerWidget::setProbeTargets(
     const std::vector<std::pair<SignalNode *, int>> &targets) {
     m_probe_targets = targets;

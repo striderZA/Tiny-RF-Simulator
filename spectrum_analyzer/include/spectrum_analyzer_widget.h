@@ -34,6 +34,16 @@ class SpectrumAnalyzerWidget {
     SpectrumAnalyzerWidget(SpectrumAnalyzerEngine &engine, const ViewManager &vm);
 
     void draw(const char *title, bool *p_open = nullptr);
+    struct Probe {
+        int pin_id;
+        SignalNode *node;
+        int output_index;
+        std::string label;
+        int color_slot;
+        std::string antenna_readout;
+    };
+    // Pin order, including unresolved slots (node == nullptr).
+    void setProbes(std::vector<Probe> probes);
     void setProbeLabels(const std::vector<std::string> &labels) { m_probe_labels = labels; }
     // Colour slot per probe, parallel to setProbeTargets() and in the same order. The app
     // passes NodeGraphEngine::probeColorSlotForPin() values so a legend trace and its canvas
