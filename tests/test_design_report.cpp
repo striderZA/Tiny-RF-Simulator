@@ -182,6 +182,28 @@ TEST_CASE("design report quotes CSV fields only when required", "[design_report]
     CHECK(design_report::csvField("line\nbreak") == "\"line\nbreak\"");
 }
 
+TEST_CASE("design report explains an unavailable live configuration", "[design_report]") {
+    ReceiverRequirementsSet requirements;
+    design_report::Inputs inputs;
+    inputs.requirements = &requirements;
+    SECTION("the selected mode has no limits") {
+        requirements.modes.push_back({"Standby", std::nullopt, 1});
+        CHECK(design_report::renderHtml(inputs).find("Standby: No requirements configured") !=
+              std::string::npos);
+        CHECK(design_report::renderCsv(inputs).find(
+                  "Standby,Availability,No requirements configured") != std::string::npos);
+    }
+    SECTION("the stored configuration was rejected") {
+        requirements.invalid_reason = "Invalid receiver configuration: bad band";
+        const auto html = design_report::renderHtml(inputs);
+        const auto measured = html.find("id=\"measured-requirements\"");
+        REQUIRE(measured != std::string::npos);
+        CHECK(html.find(requirements.invalid_reason, measured) < html.find("</section>", measured));
+        CHECK(design_report::renderCsv(inputs).find(
+                  ",Availability," + requirements.invalid_reason) != std::string::npos);
+    }
+}
+
 TEST_CASE("design report still names its sections with no project data", "[design_report]") {
     design_report::Inputs inputs;
     const std::string html = design_report::renderHtml(inputs);

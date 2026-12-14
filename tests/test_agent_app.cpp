@@ -1847,6 +1847,95 @@ TEST_CASE("design report snapshot uses widget save positions and registry labels
     CHECK(html.find("#FB923C") != std::string::npos);
 }
 
+TEST_CASE_METHOD(AppFixture_test_agent_app, "design report separates live and predicted verdicts",
+                 "[agent_app]") {
+    app.newProject();
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 100e6;
+    config.band_stop_Hz = 101e6;
+    config.gain = ReceiverGainLimits{10.0, 20.0};
+    config.snr = ReceiverSNRLimit{10.0, 1e6};
+    config.oob_suppression = {{ReceiverOOBSuppressionAnchor::BandStop, 1e6, 0.0}};
+    config.measurement_conditions.input_level_dBm = -30.0;
+    app.testSetSingleModeRequirements(config);
+    RfBudget &budget = app.testRfBudget();
+    budget.point_count = 2;
+    RfBudgetStage stage;
+    stage.name = "LNA";
+    stage.type = "amplifier";
+    stage.params = {{"gain_dB", 10.0}, {"nf_dB", 2.0}};
+    stage.inputs = {RfBudgetFeed{std::nullopt, 0}};
+    budget.stages.push_back(std::move(stage));
+    budget.outputs = {{"RX", "LNA", 0}};
+    budget.modes = {{1, {}}};
+
+    const auto report = makePath("receiver-verdicts.html");
+    const auto read = [](const std::filesystem::path &path) {
+        std::ifstream file(path, std::ios::binary);
+        REQUIRE(file.good());
+        std::ostringstream text;
+        text << file.rdbuf();
+        return text.str();
+    };
+    std::string error;
+    const auto revision = app.projectRevision();
+    REQUIRE(app.exportDesignReport(report.string(), error));
+    CHECK(app.projectRevision() == revision);
+    auto csv_path = report;
+    csv_path.replace_extension(".csv");
+    CHECK(read(report).find("Select valid Point A and Point B.") != std::string::npos);
+    CHECK(read(csv_path).find("Select valid Point A and Point B.") != std::string::npos);
+
+    auto *gen = app.testAddComponentAtPosition("generator", ImVec2{0, 0});
+    auto *amp = app.testAddComponentAtPosition("amplifier", ImVec2{200, 0});
+    REQUIRE(gen);
+    REQUIRE(amp);
+    const auto &graph = app.testGraphEngine();
+    const int a = graph.outputPinId(gen->graphNodeId());
+    const int b = graph.outputPinId(amp->graphNodeId());
+    REQUIRE(app.testEditorCommands().connect(a, graph.inputPinId(amp->graphNodeId())));
+    auto &analyzer = app.testNetworkAnalyzerEngine();
+    analyzer.setStartFrequency(config.band_start_Hz);
+    analyzer.setStopFrequency(config.band_stop_Hz);
+    analyzer.setPoints(2);
+    analyzer.setPointA(a);
+    analyzer.setPointB(b);
+    REQUIRE(app.exportDesignReport(report.string(), error));
+    const auto html = read(report);
+    const auto csv = read(csv_path);
+    const auto measured = html.find("id=\"measured-requirements\"");
+    REQUIRE(measured != std::string::npos);
+    CHECK(html.substr(measured, html.find("</section>", measured) - measured)
+              .find("<span class=\"status fail\">Fail</span>") != std::string::npos);
+    const auto measured_csv = csv.find("# Live measured Receiver Requirements\n");
+    REQUIRE(measured_csv != std::string::npos);
+    INFO(csv.substr(0, measured_csv));
+    CHECK(csv.substr(0, measured_csv).find(",Gain,Pass,") != std::string::npos);
+    CHECK(csv.substr(measured_csv).find(",Gain,Fail,") != std::string::npos);
+    CHECK(csv.substr(0, measured_csv).find(",Overall,Pass,") != std::string::npos);
+    CHECK(csv.substr(measured_csv).find(",Measured Overall,Fail,") != std::string::npos);
+    CHECK(csv.substr(measured_csv).find(",SNR,Not measured,") != std::string::npos);
+    CHECK(csv.substr(measured_csv).find(",Out-of-band suppression,Not measured,") !=
+          std::string::npos);
+    CHECK(csv.find(",Point A,Generator ") != std::string::npos);
+    CHECK(csv.find(",Point B,Amplifier ") != std::string::npos);
+    CHECK(csv.find("(2 points)") != std::string::npos);
+    CHECK(csv.find("Path correspondence unknown") != std::string::npos);
+
+    analyzer.setStopFrequency(100.5e6);
+    REQUIRE(app.exportDesignReport(report.string(), error));
+    const auto partial = read(csv_path);
+    CHECK(partial.find("The sweep does not cover the requirements band.") != std::string::npos);
+    CHECK(partial.find(",Measured Overall,Fail,") != std::string::npos);
+
+    analyzer.setPointB(-1);
+    REQUIRE(app.exportDesignReport(report.string(), error));
+    const auto unavailable = read(csv_path);
+    CHECK(unavailable.find("Select valid Point A and Point B.") != std::string::npos);
+    CHECK(unavailable.find(",Measured Overall,Incomplete,") != std::string::npos);
+    CHECK(unavailable.find(",Gain,Fail,") == std::string::npos);
+}
+
 // The overlay's live side reads the same grid frame as the committed file pos,
 // so a pan since the last save cannot distort the pairing.
 TEST_CASE_METHOD(AppFixture_test_agent_app,
