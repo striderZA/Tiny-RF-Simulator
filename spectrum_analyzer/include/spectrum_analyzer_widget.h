@@ -44,19 +44,6 @@ class SpectrumAnalyzerWidget {
     };
     // Pin order, including unresolved slots (node == nullptr).
     void setProbes(std::vector<Probe> probes);
-    void setProbeLabels(const std::vector<std::string> &labels) { m_probe_labels = labels; }
-    // Colour slot per probe, parallel to setProbeTargets() and in the same order. The app
-    // passes NodeGraphEngine::probeColorSlotForPin() values so a legend trace and its canvas
-    // probe ring always share a colour.
-    void setProbeColorSlots(const std::vector<int> &slots) { m_probe_color_slots = slots; }
-    void setProbeTargets(const std::vector<std::pair<SignalNode *, int>> &targets);
-    // Per-probe antenna radiated readout (TRS-71 item 4), parallel to setProbeTargets():
-    // non-empty when the probed output comes from an AntennaEngine, naming P_in, EIRP, and
-    // the boresight density at the antenna's reference distance. The widget renders it as
-    // the probe-list suffix; the math lives in the engine, not here.
-    void setAntennaReadouts(const std::vector<std::string> &readouts) {
-        m_antenna_readouts = readouts;
-    }
     void setPFBs(const std::vector<PFBChannelizerEngine *> &pfbs);
 
     // The plot fills the window's remaining vertical space and never shrinks
@@ -165,11 +152,7 @@ class SpectrumAnalyzerWidget {
   private:
     SpectrumAnalyzerEngine &m_engine;
     const ViewManager &m_view_manager;
-    std::vector<std::string> m_probe_labels;
-    std::vector<int> m_probe_color_slots; // parallel to m_probe_targets; from the node graph
-    std::vector<std::pair<SignalNode *, int>> m_probe_targets; // probe-pin order
-    std::vector<std::string>
-        m_antenna_readouts; // parallel to m_probe_targets; "" when not an antenna
+    std::vector<Probe> m_probes;
     std::unordered_map<SignalNode *, int> m_probe_output_index; // node -> probed output port
     MarkerModel m_markers;
     PeakTableModel m_peaks;
@@ -212,7 +195,7 @@ class SpectrumAnalyzerWidget {
     const Spectrum &displaySpectrumFor(SignalNode *node);
     const Spectrum *displaySpectrumForProbeSlot(size_t slot);
     void prunePfbDisplaySpectra();
-    std::vector<MeasurementProbeId> measurementProbeIds() const;
+    static const Spectrum *spectrumForProbe(const Probe &probe);
     const Spectrum *spectrumForProbeSlot(size_t slot) const;
 
     // Stable trace identity helpers. A trace's identity is its probe (node and output), so
