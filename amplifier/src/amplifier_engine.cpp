@@ -385,10 +385,11 @@ void AmplifierEngine::update(double dt) {
             return;
         }
 
-        // The signed thermal term makes F=1/G in gain and loss bins. Use a direct sum for
-        // G<=1; for gain, fma preserves the kT residual when the terms nearly cancel.
-        out.noise_W.assign(N, 0.0);
-        out.noise_added_W.assign(N, 0.0);
+        // Refer the configured noise figure to a 290 K input, then apply each bin's gain.
+        // Legacy saved values may bypass the setter's nonnegative NF bound.
+        const double input_added_density = addedNoiseDensity_W_per_Hz(std::max(0.0, m_nf_dB), 1.0);
+        out.noise_W.resize(N);
+        out.noise_added_W.resize(N);
         out.noise_total_W.resize(N);
         for (size_t i = 0; i < N; ++i) {
             auto S = m_sparam_data.interpolate(out.frequencies[i], m_sparam_fwd_idx);
@@ -396,10 +397,8 @@ void AmplifierEngine::update(double dt) {
             const double nin =
                 (in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0);
             out.noise_W[i] = gain * nin;
-            const double added_noise = std::max(k * T * (1.0 - gain), -out.noise_W[i]);
-            out.noise_added_W[i] = added_noise == 0.0 ? 0.0 : added_noise;
-            out.noise_total_W[i] = gain <= 1.0 ? out.noise_W[i] + out.noise_added_W[i]
-                                               : std::max(0.0, std::fma(gain, nin - k * T, k * T));
+            out.noise_added_W[i] = gain * input_added_density;
+            out.noise_total_W[i] = out.noise_W[i] + out.noise_added_W[i];
         }
 
         out.fs_Hz = in_ptr ? in_ptr->fs_Hz : 0.0;
@@ -549,7 +548,7 @@ void AmplifierEngine::deserialize(const nlohmann::json &j) {
 
 std::string AmplifierEngine::hoverSummary() const {
     if (m_sparam_mode && m_sparam_data.loaded()) {
-        return std::string("S-Param Amp | NF follows insertion loss") +
+        return "S-Param Amp | NF: " + std::to_string(m_nf_dB) + " dB" +
                (m_nonlinear.enabled() ? " | NL On" : "");
     }
     return "Gain: " + std::to_string(m_gain_dB) + " dB | NF: " + std::to_string(m_nf_dB) + " dB";

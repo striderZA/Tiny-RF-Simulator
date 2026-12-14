@@ -430,15 +430,23 @@ TEST_CASE("override selects the switch throw", "[rf_budget][stage]") {
     }
 }
 
-TEST_CASE("library S-parameter part matches the Network Analyzer point for point",
+TEST_CASE("Configured S-parameter amplifier noise figure reaches circuit and RF Budget",
           "[rf_budget][stage]") {
+    LibraryDir_test_rf_budget_stage dir;
+    dir.writeFile("example-gain.s2p", "# MHz S DB R 50\n"
+                                      "40 -100 0 -6 0 -100 0 -100 0\n"
+                                      "50 -100 0 15.822936 0 -100 0 -100 0\n"
+                                      "60 -100 0 20 0 -100 0 -100 0\n");
+    dir.writeDefinition(
+        "amp.json", amplifierDefinition("AM1084-example", {{"gain_dB", 15.0}, {"nf_dB", 2.3}},
+                                        nlohmann::json::array({{{"type", "s_parameters"},
+                                                                {"path", "example-gain.s2p"}}})));
     ComponentLibrary library;
-    library.scan(std::string(PROJECT_SOURCE_DIR) + "/component_data/library");
-    const ComponentDefinition *definition = findPart(library, "AM1143");
+    library.scan(dir.root().string());
+    const ComponentDefinition *definition = findPart(library, "AM1084-example");
     REQUIRE(definition);
 
-    // 10% past the AM1143 file band (0.1-10 GHz) on each side.
-    const auto frequencies = grid(0.09e9, 11.0e9, 21);
+    const auto frequencies = grid(30e6, 70e6, 5);
 
     // Reference: a Network Analyzer sweep from a generator through the instantiated part.
     CircuitRuntime runtime;
@@ -469,15 +477,17 @@ TEST_CASE("library S-parameter part matches the Network Analyzer point for point
 
     RfBudgetReasonTable reasons;
     RfBudgetStageEvaluator evaluator(library, reasons);
-    const RfBudgetStageResponse response =
-        evaluator.evaluate(libraryStage("LNA", "amplifier", "AM1143"), nullptr, frequencies, 0);
+    const RfBudgetStageResponse response = evaluator.evaluate(
+        libraryStage("LNA", "amplifier", "AM1084-example"), nullptr, frequencies, 0);
     CHECK(response.stage_reason == 0);
     REQUIRE(response.gain_dB.size() == 1);
     REQUIRE(response.nf_dB.size() == 1);
 
-    std::size_t covered = 0;
+    constexpr double expected_gains[] = {-6.0, 15.822936, 20.0};
     for (std::size_t i = 0; i < frequencies.size(); ++i) {
-        if (std::isnan(analyzer.gainDb()[i])) {
+        CAPTURE(frequencies[i]);
+        if (i == 0 || i == 4) {
+            CHECK(std::isnan(analyzer.gainDb()[i]));
             CHECK(std::isnan(response.gain_dB[0].values[i]));
             CHECK(std::isnan(response.nf_dB[0].values[i]));
             CHECK(std::isnan(analyzer.noiseFigureDb()[i]));
@@ -485,14 +495,13 @@ TEST_CASE("library S-parameter part matches the Network Analyzer point for point
                   "Stage 'LNA': S-parameter data does not cover this frequency.");
             continue;
         }
-        ++covered;
-        CHECK(response.gain_dB[0].values[i] == Approx(analyzer.gainDb()[i]).margin(kMargin));
-        CHECK(response.nf_dB[0].values[i] == Approx(analyzer.noiseFigureDb()[i]).margin(kMargin));
+        CHECK(analyzer.gainDb()[i] == Approx(expected_gains[i - 1]).margin(kMargin));
+        CHECK(response.gain_dB[0].values[i] == Approx(expected_gains[i - 1]).margin(kMargin));
+        CHECK(analyzer.noiseFigureDb()[i] == Approx(2.3).margin(kMargin));
+        CHECK(response.nf_dB[0].values[i] == Approx(2.3).margin(kMargin));
         CHECK(response.gain_dB[0].reasons[i] == 0);
         CHECK(response.nf_dB[0].reasons[i] == 0);
     }
-    // The grid runs past both band edges, so the comparison covers flagged and unflagged points.
-    CHECK(covered + 3 == frequencies.size());
 }
 
 TEST_CASE("library part whose file does not load has no values", "[rf_budget][stage]") {

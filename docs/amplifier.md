@@ -1,12 +1,19 @@
 # Amplifier
 
-The Amplifier component adds gain, noise figure, and distortion to a signal. In **Ideal** mode, set gain and NF directly. In **S-Parameter** mode, for S21 power gain `G`, it uses the signed thermal term `max(kT·(1−G), −noise_W)` per frequency bin, keeping total noise nonnegative while producing `F = 1/G` and NF equal to insertion loss for a kT input in gain and loss bins. The NF control is not shown in this mode. Distortion stays off until you tick **Enable Nonlinearity** in the Inspector. Then the component makes harmonic and intermodulation products from its OIP2 and OIP3 intercept points. While OIP3 is still at its default of 100 dBm, setting P1dB sets OIP3 9.6 dB above it.
+The Amplifier component adds gain, noise figure, and distortion to a signal. Set **NF (dB)** in the Inspector in either mode. In **Ideal** mode, set **Gain (dB)** directly. In **S-Parameter** mode, the Touchstone response sets the small-signal power gain `G(f) = |S21(f)|²`.
+
+Amplifier noise figure is referred to a 290 K input. For configured noise factor `F = 10^(NF/10)`, each S-parameter bin passes input noise density times `G` and adds `G·k·290 K·(F−1)` W/Hz. With a 290 K input, output noise density is `G·F·k·290 K`, so the stage reads the configured NF wherever gain is nonzero and the file covers the frequency. This applies to both gain and loss bins; 0 dB NF adds no noise. The file supplies gain and phase, not noise parameters. RF Budget uses the same small-signal model.
+
+**Existing projects:** The previous S-parameter amplifier model reported NF equal to insertion loss for a 290 K source. Now it uses the saved **NF (dB)** without rewriting it. For example, S21 gain of +15.822936 dB with a configured NF of 2.3 dB now reports 2.3 dB instead of −15.822936 dB. Noise levels, SNR, and budget verdicts can change in either direction; recheck them after opening an existing project. Small-signal gain, Ideal mode, and passive components are unchanged.
+An out-of-range negative saved NF adds no noise, like 0 dB, but its saved value is preserved.
+
+Distortion stays off until you tick **Enable Nonlinearity** in the Inspector. Then the component makes harmonic and intermodulation products from its OIP2 and OIP3 intercept points. While OIP3 is still at its default of 100 dBm, setting P1dB sets OIP3 9.6 dB above it.
 
 Each intercept can be one value for the whole component. For intercepts that change with frequency, load an amp-f file instead.
 
 ## Set single values
 
-1. Select the Amplifier. In the Inspector, set **Gain (dB)** and **NF (dB)**.
+1. Select the Amplifier. In the Inspector, set **NF (dB)** and, in **Ideal** mode, **Gain (dB)**.
 2. Tick **Enable Nonlinearity**. The **OIP2 (dBm)**, **OIP3 (dBm)**, and **P1dB (dBm)** fields appear.
 
 ## Load an amp-f file
