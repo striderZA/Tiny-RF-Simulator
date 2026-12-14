@@ -1855,6 +1855,32 @@ TEST_CASE("placed model provenance distinguishes loaded data and actual fallback
     CHECK(exported(".csv").find("S-parameter model,Measured data (file declaration),"
                                 "MFLP-00033CSP1_SMA_25C_De.s2p") != std::string::npos);
 
+    const auto calculated = f.makePath("calculated.s2p");
+    std::ofstream(calculated) << "! S2P File: Measurements: S11, S21, S12, S22:\n"
+                                 "! RF Simulator provenance: calculated\n"
+                                 "# GHz S RI R 50\n1 0 0 1 0 0 0 0 0\n";
+    auto *calculated_filter = app.testEditorCommands().createComponent(filter_type->create);
+    REQUIRE(calculated_filter);
+    REQUIRE(filter_type->load_sparam_file(*calculated_filter, calculated.string()));
+    CHECK(exported(".csv").find("Calculated data (file declaration),calculated.s2p") !=
+          std::string::npos);
+    CHECK(exported(".html").find("<td>Calculated data (file declaration)</td>"
+                                 "<td>calculated.s2p</td>") != std::string::npos);
+
+    const auto *attenuator_type = ComponentTypeRegistry::instance().find("attenuator");
+    auto *attenuator = app.testEditorCommands().createComponent(attenuator_type->create);
+    REQUIRE(attenuator);
+    const auto analog_devices = std::filesystem::path(PROJECT_SOURCE_DIR) /
+                                "component_data/step_attenuators/adrf5703/VDD3p3V_VSSM3p3_P25C/"
+                                "AttenuationState30_VDD3p3V_VSSM3p3_P25C.s2p";
+    REQUIRE(attenuator_type->load_sparam_file(*attenuator, analog_devices.string()));
+    CHECK(exported(".csv").find("Measured data (file declaration),"
+                                "AttenuationState30_VDD3p3V_VSSM3p3_P25C.s2p") !=
+          std::string::npos);
+    CHECK(exported(".html").find("<td>Measured data (file declaration)</td>"
+                                 "<td>AttenuationState30_VDD3p3V_VSSM3p3_P25C.s2p</td>") !=
+          std::string::npos);
+
     app.testGraphWidget().syncNodesFromEngine();
     runFrame([&]() { app.testGraphWidget().draw("test"); });
     const auto inspector = [&](int graph_node_id) {
@@ -1871,9 +1897,43 @@ TEST_CASE("placed model provenance distinguishes loaded data and actual fallback
     };
     CHECK(inspector(filter->graphNodeId()).find("Measured data (file declaration)") !=
           std::string::npos);
+    CHECK(inspector(calculated_filter->graphNodeId()).find("Calculated data (file declaration)") !=
+          std::string::npos);
+    CHECK(inspector(attenuator->graphNodeId()).find("Measured data (file declaration)") !=
+          std::string::npos);
     const auto fallback = inspector(amp->graphNodeId());
     CHECK(fallback.find("Model: Idealized model") != std::string::npos);
     CHECK(fallback.find("Missing or unreadable data") != std::string::npos);
+}
+
+TEST_CASE("report distinguishes same-named datasets after project reload",
+          "[agent_app][provenance]") {
+    AppFixture_test_agent_app f;
+    auto &app = f.app;
+    const auto *type = ComponentTypeRegistry::instance().find("filter");
+    const auto project = f.makePath("variants.rfsim");
+    for (const auto &[folder, gain] : {std::pair{"variant-a", 0.5}, std::pair{"variant-b", 0.25}}) {
+        const auto path = f.makePath(folder) / "variant.s2p";
+        std::filesystem::create_directory(path.parent_path());
+        std::ofstream(path) << "! RF Simulator provenance: sourced\n# GHz S RI R 50\n1 0 0 " << gain
+                            << " 0 0 0 0 0\n";
+        auto *filter = app.testEditorCommands().createComponent(type->create);
+        REQUIRE(filter);
+        REQUIRE(type->load_sparam_file(*filter, path.string()));
+    }
+    REQUIRE(app.saveProject(project.string()));
+    REQUIRE(app.loadProject(project.string()));
+
+    std::string error;
+    REQUIRE(app.exportDesignReport(f.makePath("variants.html").string(), error));
+    for (const auto *filename : {"variants.html", "variants.csv"}) {
+        std::ifstream in(f.makePath(filename), std::ios::binary);
+        REQUIRE(in.good());
+        std::ostringstream content;
+        content << in.rdbuf();
+        CHECK(content.str().find("variant-a/variant.s2p") != std::string::npos);
+        CHECK(content.str().find("variant-b/variant.s2p") != std::string::npos);
+    }
 }
 
 // The schematic snapshot the design report embeds assembles from the widget's

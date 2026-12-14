@@ -9,6 +9,7 @@ struct ComponentDataSource {
     std::string status;
     std::string file;
     std::string detail;
+    std::string path;
 };
 
 struct ComponentProvenance {

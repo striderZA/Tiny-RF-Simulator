@@ -110,32 +110,42 @@ std::complex<double> TouchstoneParser::parsePair(double a, double b, TouchstoneD
 
 namespace {
 
-TouchstoneOrigin declaredOrigin(std::string_view line) {
-    constexpr std::string_view prefix = "RF Simulator provenance: ";
+constexpr std::string_view kOriginTag = "RF Simulator provenance:";
+
+std::string_view headerComment(std::string_view line) {
     const auto start = line.find_first_not_of(" \t");
     if (start == std::string_view::npos || line[start] != '!')
-        return TouchstoneOrigin::Undeclared;
+        return {};
     line.remove_prefix(start + 1);
     const auto text = line.find_first_not_of(" \t");
     if (text == std::string_view::npos)
-        return TouchstoneOrigin::Undeclared;
+        return {};
     line.remove_prefix(text);
-    line = line.substr(0, line.find_last_not_of(" \t") + 1);
-    if (line.starts_with(prefix)) {
-        line.remove_prefix(prefix.size());
-        if (line == "synthetic placeholder")
-            return TouchstoneOrigin::SyntheticPlaceholder;
-        if (line == "measured")
-            return TouchstoneOrigin::Measured;
-        if (line == "sourced")
-            return TouchstoneOrigin::Sourced;
-        if (line == "calculated")
-            return TouchstoneOrigin::Calculated;
-    }
+    return line.substr(0, line.find_last_not_of(" \t") + 1);
+}
+
+TouchstoneOrigin taggedOrigin(std::string_view value) {
+    const auto start = value.find_first_not_of(" \t");
+    if (start != std::string_view::npos)
+        value.remove_prefix(start);
+    if (value == "synthetic placeholder")
+        return TouchstoneOrigin::SyntheticPlaceholder;
+    if (value == "measured")
+        return TouchstoneOrigin::Measured;
+    if (value == "sourced")
+        return TouchstoneOrigin::Sourced;
+    if (value == "calculated")
+        return TouchstoneOrigin::Calculated;
+    return TouchstoneOrigin::Undeclared;
+}
+
+TouchstoneOrigin legacyOrigin(std::string_view line) {
     // Explicit declarations already present in distributed files.
     if (line == "This is a minimal synthetic file for demonstration purposes only")
         return TouchstoneOrigin::SyntheticPlaceholder;
-    if (line.starts_with("S2P File: Measurements:"))
+    if (line.starts_with("S2P File: Measurements:") ||
+        line == "Note: Analog Devices supplies this data as a sample of measured data for this "
+                "product.")
         return TouchstoneOrigin::Measured;
     if (line.starts_with("Synthesized "))
         return TouchstoneOrigin::Calculated;
@@ -221,16 +231,29 @@ std::optional<TouchstoneData> TouchstoneParser::parse(const std::string &filepat
     const size_t max_raw_values =
         static_cast<size_t>(MAX_FREQ_POINTS) * static_cast<size_t>(values_per_freq);
 
+    bool has_origin_tag = false;
+
     while (std::getline(file, line)) {
         // Normalize line endings (CR, LF, CRLF)
         if (!line.empty() && line.back() == '\r')
             line.pop_back();
 
-        if (raw_values.empty() && data.origin != TouchstoneOrigin::SyntheticPlaceholder) {
-            const auto origin = declaredOrigin(line);
-            if (data.origin == TouchstoneOrigin::Undeclared ||
-                origin == TouchstoneOrigin::SyntheticPlaceholder)
-                data.origin = origin;
+        if (raw_values.empty()) {
+            const auto comment = headerComment(line);
+            if (comment.starts_with(kOriginTag)) {
+                const auto origin = taggedOrigin(comment.substr(kOriginTag.size()));
+                // Explicit metadata outranks copied export headers; conflicting tags cannot
+                // establish an origin, even if a later tag repeats one of them.
+                data.origin = !has_origin_tag || data.origin == origin
+                                  ? origin
+                                  : TouchstoneOrigin::Undeclared;
+                has_origin_tag = true;
+            } else if (!has_origin_tag && data.origin != TouchstoneOrigin::SyntheticPlaceholder) {
+                const auto origin = legacyOrigin(comment);
+                if (data.origin == TouchstoneOrigin::Undeclared ||
+                    origin == TouchstoneOrigin::SyntheticPlaceholder)
+                    data.origin = origin;
+            }
         }
 
         std::string stripped = stripComment(line);

@@ -47,7 +47,7 @@ void appendInterceptSources(ComponentProvenance &result, const AmplifierEngine &
         result.sources.push_back({!legacy      ? "Missing or unreadable data"
                                   : legacy_ip3 ? "Source not declared"
                                                : "No IP3 data",
-                                  filename(amp.ampFilepath()), detail});
+                                  filename(amp.ampFilepath()), detail, amp.ampFilepath()});
     }
     if (!amp.ampfFilepath().empty()) {
         const char *detail = !amp.enableNonlinear() ? "Nonlinear model disabled."
@@ -58,7 +58,7 @@ void appendInterceptSources(ComponentProvenance &result, const AmplifierEngine &
         result.sources.push_back({block_selected     ? "Source not declared"
                                   : amp.ampfLoaded() ? "No matching amp-f block"
                                                      : "Missing or unreadable data",
-                                  filename(amp.ampfFilepath()), detail});
+                                  filename(amp.ampfFilepath()), detail, amp.ampfFilepath()});
     }
 }
 
@@ -72,25 +72,26 @@ ComponentProvenance componentProvenance(const IComponentEngine &engine) {
         if (!data) {
             result.sources.push_back(
                 {path.empty() ? "No data file selected" : "Missing or unreadable data",
-                 filename(path), "S-parameters are not used."});
+                 filename(path), "S-parameters are not used.", path});
         } else if (!compatiblePorts(engine.type_name(), data->numPorts())) {
             result.sources.push_back({originLabel(data->origin()), filename(path),
-                                      "Incompatible port count; S-parameters are not used."});
+                                      "Incompatible port count; S-parameters are not used.", path});
         } else {
             const bool active = engine.sparamMode();
             if (active)
                 result.model = "S-parameter model";
             result.sources.push_back({originLabel(data->origin()), filename(path),
                                       active ? "Uses this file for the S-parameter response."
-                                             : "Loaded but not used in the current mode."});
+                                             : "Loaded but not used in the current mode.",
+                                      path});
         }
     } else if (const auto *profile = dynamic_cast<const S21ProfileEngine *>(&engine)) {
         if (profile->hasTable()) {
             result.model = "S21 profile model";
-            result.sources.push_back({"User-defined gain profile", {}, {}});
+            result.sources.push_back({"User-defined gain profile", {}, {}, {}});
         } else {
             result.model = "Unity pass-through";
-            result.sources.push_back({"No S21 gain points", {}, {}});
+            result.sources.push_back({"No S21 gain points", {}, {}, {}});
         }
     }
     if (const auto *amp = dynamic_cast<const AmplifierEngine *>(&engine))

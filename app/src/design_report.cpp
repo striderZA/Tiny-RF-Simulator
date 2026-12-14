@@ -1552,6 +1552,17 @@ std::string csvField(const std::string &text) {
     return quoted;
 }
 
+static std::string dataFileLocation(const ComponentDataSource &source, const Inputs &inputs) {
+    const std::filesystem::path path(source.path);
+    if (!path.empty() && !inputs.project_path.empty()) {
+        const auto relative =
+            path.lexically_relative(std::filesystem::path(inputs.project_path).parent_path());
+        if (!relative.empty() && *relative.begin() != "..")
+            return relative.generic_string();
+    }
+    return path.generic_string();
+}
+
 static void appendPlacedComponents(std::ostringstream &out, const Inputs &inputs) {
     out << "<section id=\"placed-components\"><h2>Placed component models</h2>\n"
            "<p>Active circuit only, not RF Budget stages. Data origin is a declaration, not "
@@ -1561,17 +1572,19 @@ static void appendPlacedComponents(std::ostringstream &out, const Inputs &inputs
         return;
     }
     out << "<table><thead><tr><th>Component</th><th>Part number</th><th>Model</th>"
-           "<th>Data source</th><th>File</th><th>Use or fallback</th></tr></thead><tbody>\n";
+           "<th>Data source</th><th>File</th><th>Use or fallback</th><th>File location</th>"
+           "</tr></thead><tbody>\n";
     for (const auto &component : inputs.placed_components) {
         const auto write_row = [&](const ComponentDataSource &source) {
             out << "<tr><td>" << htmlEscape(component.label) << "</td><td>"
                 << htmlEscape(component.part_number) << "</td><td>"
                 << htmlEscape(component.provenance.model) << "</td><td>"
                 << htmlEscape(source.status) << "</td><td>" << htmlEscape(source.file)
-                << "</td><td>" << htmlEscape(source.detail) << "</td></tr>\n";
+                << "</td><td>" << htmlEscape(source.detail) << "</td><td>"
+                << htmlEscape(dataFileLocation(source, inputs)) << "</td></tr>\n";
         };
         if (component.provenance.sources.empty())
-            write_row({"No external data", {}, {}});
+            write_row({"No external data", {}, {}, {}});
         for (const auto &source : component.provenance.sources)
             write_row(source);
     }
@@ -1641,16 +1654,17 @@ std::string renderCsv(const Inputs &inputs) {
         return csvField(text);
     };
     out << "\n# Placed component models (active circuit)\n"
-           "Component,Part number,Model,Data source,File,Use or fallback\n";
+           "Component,Part number,Model,Data source,File,Use or fallback,File location\n";
     for (const auto &component : inputs.placed_components) {
         const auto write_row = [&](const ComponentDataSource &source) {
             out << identifier_field(component.label) << ','
                 << identifier_field(component.part_number) << ','
                 << csvField(component.provenance.model) << ',' << csvField(source.status) << ','
-                << identifier_field(source.file) << ',' << csvField(source.detail) << '\n';
+                << identifier_field(source.file) << ',' << csvField(source.detail) << ','
+                << identifier_field(dataFileLocation(source, inputs)) << '\n';
         };
         if (component.provenance.sources.empty())
-            write_row({"No external data", {}, {}});
+            write_row({"No external data", {}, {}, {}});
         for (const auto &source : component.provenance.sources)
             write_row(source);
     }

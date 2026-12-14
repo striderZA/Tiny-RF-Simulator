@@ -25,7 +25,7 @@ are not included, so the report reflects the evaluated project rather than the v
 | Stage table | Each stage's in and out ports and its band range for gain, noise figure, OIP3, cumulative gain and noise figure, input-referred IIP3, level, noise share, P1dB headroom, MDS, SFDR, DR2, DR3, output OIP3, and output P1dB. |
 | Plots | Inline SVG charts of the output's cumulative gain, noise figure, and output level against frequency. Each configured limit renders as a dashed red reference line labelled with its value (`Gain min 5 dB`), so a review can see a pass or fail margin directly on the chart. Axes use round major ticks (1/2/5 steps) with minor grid lines between them, tick labels use tabular numerals, and the series legend sits below the plot rather than over the data. The noise-figure series draws dashed to read apart from the gain line. |
 | Test flow | The most recent flow run, successful or failed: each row's conditions, metric readings, checks, and verdict, plus a passed and failed count. A failed run shows a Fail badge and its error line. The per-cell text reads as one item per line rather than a semicolon run. |
-| Placed component models | The active circuit's component labels and part numbers, the models in use, and each data file's declared origin and use or fallback. This is separate from the RF Budget stages. A source declaration is not independent verification or evidence about other model parameters. |
+| Placed component models | The active circuit's component labels and part numbers, the models in use, and each data file's declared origin, use or fallback, and location. Files inside the project folder show a project-relative location; other files show the linked path. This is separate from the RF Budget stages. A source declaration is not independent verification or evidence about other model parameters. |
 | Schematic | The active graph as evaluated: one overview SVG plus one figure per budgeted mode whose cascade reaches an output, with the mode's traversed stages highlighted (a wider accent outline) and everything else dimmed. Nodes carry their abbreviated titles, part numbers, pin labels, and probe badges (`P1`..`P4`); groups draw an outline around their members. Node positions come from the project file in grid space — the canvas pan never changes them — so the drawing matches the canvas; nodes without a saved position are laid out left-to-right by signal depth. The section is rendered from the evaluated project, not the view — zoom, pan, and selection are not included. |
 
 The report opens with a **cover block**: a brand-colour band carrying the title, the project
@@ -63,7 +63,7 @@ The CSV mirrors the report in sections introduced by `#` comment lines:
 | `# Failures (budget prediction)` | Mode, output, and the failure sentence. |
 | `# Figures of merit (budget prediction)` | Mode, output, metric, minimum, maximum, and unit. |
 | `# Flow` | Flow, row, verdict, conditions, metrics, and checks. |
-| `# Placed component models (active circuit)` | Component, part number, active model, data source, file name, and use or fallback. |
+| `# Placed component models (active circuit)` | Component, part number, active model, data source, file name, use or fallback, and file location. |
 
 Fields are quoted only when they contain a comma, quote, or line break, and embedded quotes are
 doubled, so the file opens cleanly in a spreadsheet.
