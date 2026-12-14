@@ -2677,3 +2677,20 @@ TEST_CASE("Measured DSA tables larger than the document part survive Save As",
     REQUIRE(states.front()->sparamDataPtr());
     CHECK(std::abs(states.front()->sparamDataPtr()->interpolate(1e9, 2)) == Catch::Approx(0.7));
 }
+
+TEST_CASE("Saving an ideal project preserves unindexed DSA-shaped backups", "[container]") {
+    ImGuiFixture_test_project_container imgui;
+    TempTree_test_project_container temp("asset_backup");
+    RfSimulatorApp app;
+    app.newProject();
+    const auto path = temp.file("ideal.rfsim");
+    REQUIRE(app.saveProject(path.string()));
+    const fs::path parts = path.string() + ".parts";
+    const auto backup = parts / ("dsa-" + std::string(64, 'a') + ".json");
+    const auto other = parts / "keep.json";
+    writeText(backup, "unindexed DSA-shaped backup");
+    writeText(other, "unindexed ordinary backup");
+    REQUIRE(app.saveProject(path.string()));
+    CHECK(readText(backup) == "unindexed DSA-shaped backup");
+    CHECK(readText(other) == "unindexed ordinary backup");
+}

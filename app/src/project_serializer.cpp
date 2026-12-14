@@ -3147,23 +3147,7 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
                      remove_error.message().c_str());
     }
 
-    // Asset names belong to this store only when they match the complete ID grammar.
-    std::error_code asset_dir_error;
-    for (fs::directory_iterator entry(parts_dir, asset_dir_error), end;
-         !asset_dir_error && entry != end; entry.increment(asset_dir_error)) {
-        const auto filename = entry->path().filename().string();
-        if (filename.size() != 73 || !filename.starts_with("dsa-") ||
-            !filename.ends_with(".json") ||
-            !validDsaAssetId(std::string_view(filename).substr(4, 64)) ||
-            declared_sections.contains(filename.substr(0, 68)))
-            continue;
-        std::error_code remove_error;
-        if (entry->is_regular_file(remove_error))
-            fs::remove(entry->path(), remove_error);
-        if (remove_error)
-            LOG_WARN("Could not remove stale DSA part %s: %s", filename.c_str(),
-                     remove_error.message().c_str());
-    }
+    // An unindexed DSA-shaped file is not proof of ownership. Leave it untouched.
 
     // 6. Save As: release the load source's parts under the strict
     //    ownership rules in releasePreviousParts(). Only a restored (loaded)
