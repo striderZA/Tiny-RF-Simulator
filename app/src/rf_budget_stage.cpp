@@ -186,7 +186,7 @@ const std::vector<ParameterField> &rfBudgetMixerSettingFields() {
                        {},
                        ""},
         ParameterField{"sideband",
-                       "Sideband",
+                       "LO side (label only)",
                        "",
                        FieldKind::Enum,
                        false,

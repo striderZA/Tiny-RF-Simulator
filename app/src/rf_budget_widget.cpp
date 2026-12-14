@@ -221,7 +221,7 @@ std::optional<double> stageParamNumber(const RfBudgetStage &stage, const char *k
     return it->get<double>();
 }
 
-// The mixer block's one-line settings summary, e.g. "LO 2.5 GHz | high side | IRR 20 dB".
+// The mixer block's one-line settings summary.
 std::string mixerSummary(const RfBudgetStage &stage) {
     std::string text;
     const auto append = [&text](const std::string &part) {
@@ -230,7 +230,7 @@ std::string mixerSummary(const RfBudgetStage &stage) {
     if (const auto lo = stageParamNumber(stage, "lo_freq_Hz"))
         append("LO " + formatFrequencyShort(*lo));
     if (const auto side = stageParamNumber(stage, "sideband"))
-        append(*side >= 0.5 ? "high side" : "low side");
+        append(*side >= 0.5 ? "LO label: high side" : "LO label: low side");
     if (const auto irr = stageParamNumber(stage, "image_rejection_dB"))
         append("IRR " + std::to_string(static_cast<int>(std::lround(*irr))) + " dB");
     if (const auto iip3 = stageParamNumber(stage, "iip3_dBm"))
@@ -1784,12 +1784,13 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
             std::snprintf(image_text, sizeof(image_text), "none");
         else
             std::snprintf(image_text, sizeof(image_text), "unavailable");
-        ImGui::TextDisabled("%s: LO %s, %s side, input %s, image %s, IRR %.1f dB, image noise %s",
-                            stage.stage.c_str(), formatFrequencyShort(stage.lo_freq_Hz).c_str(),
-                            stage.sideband == 0 ? "low" : "high",
-                            formatFrequencyShort(stage.input_frequency_Hz.values[point]).c_str(),
-                            formatFrequencyShort(stage.image_frequency_Hz.values[point]).c_str(),
-                            stage.image_rejection_dB, image_text);
+        ImGui::TextDisabled(
+            "%s: LO %s, LO label: %s side, input %s, image %s, IRR %.1f dB, image noise %s",
+            stage.stage.c_str(), formatFrequencyShort(stage.lo_freq_Hz).c_str(),
+            stage.sideband == 0 ? "low" : "high",
+            formatFrequencyShort(stage.input_frequency_Hz.values[point]).c_str(),
+            formatFrequencyShort(stage.image_frequency_Hz.values[point]).c_str(),
+            stage.image_rejection_dB, image_text);
     }
 }
 
