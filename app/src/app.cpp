@@ -7,6 +7,7 @@
 #include "combiner_engine.h"
 #include "component_params.h"
 #include "component_type_registry.h"
+#include "design_dependencies.h"
 #include "design_report.h"
 #include "file_dialog_service.h"
 #include "imgui.h"
@@ -2575,10 +2576,13 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
     auto snapshot = std::make_shared<schematic_export::GraphSnapshot>();
     snapshot->graph = m_circuit_runtime.graph();
     inputs.placed_components.reserve(snapshot->graph.nodes().size());
+    auto live_parameters = nlohmann::json::array();
     for (const auto &node : snapshot->graph.nodes()) {
-        if (const auto *engine = m_circuit_runtime.components().find(node.node_id))
+        if (const auto *engine = m_circuit_runtime.components().find(node.node_id)) {
             inputs.placed_components.push_back(
                 {node.label, node.part_number, componentProvenance(*engine)});
+            live_parameters.push_back(engine->serialize());
+        }
     }
     for (const auto &node : snapshot->graph.nodes())
         snapshot->positions[node.node_id] = [this, id = node.node_id] {
@@ -2587,6 +2591,12 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
         }();
     snapshot->style = schematicLabelStyle();
     inputs.schematic = std::move(snapshot);
+    const auto &loaded_flow = m_test_flow_widget->loadState();
+    inputs.dependencies = design_report::collectDependencies(
+        m_current_project_path, isDirty(), m_test_flow_widget->selectedPath(),
+        m_test_flow_widget->draftActive(), loaded_flow.ok ? &loaded_flow.spec : nullptr,
+        live_parameters, m_rf_budget, m_library, inputs.app_version, APP_GIT_HASH,
+        issueEnvironmentSummary());
     return design_report::writeReport(path, inputs, error);
 }
 
@@ -2601,10 +2611,8 @@ void RfSimulatorApp::exportDesignReportDialog() {
                 LOG_ERROR("Design report export failed: %s", error.c_str());
                 return;
             }
-            std::filesystem::path csv = result[0];
-            csv.replace_extension(".csv");
-            LOG_INFO("Design report written to %s (CSV: %s)", result[0].c_str(),
-                     csv.string().c_str());
+            LOG_INFO("Design report written to %s with CSV and dependency manifest companions.",
+                     result[0].c_str());
         });
 }
 

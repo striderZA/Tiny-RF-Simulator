@@ -1620,6 +1620,21 @@ std::string renderHtml(const Inputs &inputs) {
            "report reflects the evaluated project rather than the view.</p>\n";
 
     appendSummarySection(out, inputs);
+    if (inputs.dependencies) {
+        out << "<section id=\"dependencies\"><h2>Design dependency handoff</h2>"
+               "<p>The HTML contains results, not the design files. Share the companion "
+               "<code>.dependencies.json</code> and the listed files with the same app build. "
+               "Hashes describe disk bytes at export, not necessarily the inputs cached by "
+               "the simulator. Reopen and rerun the copied project to check reproducibility.</p>";
+        const auto &warnings = inputs.dependencies->at("warnings");
+        if (!warnings.empty()) {
+            out << "<ul>";
+            for (const auto &warning : warnings)
+                out << "<li>" << htmlEscape(warning.get<std::string>()) << "</li>";
+            out << "</ul>";
+        }
+        out << "</section>\n";
+    }
     appendRequirementsSection(out, inputs);
     appendMeasuredSection(out, inputs);
     appendBudgetSection(out, inputs);
@@ -1814,6 +1829,33 @@ bool writeReport(const std::string &path, const Inputs &inputs, std::string &err
         csv_path = html_path.parent_path() / (html_path.stem().string() + "-report.csv");
     }
 
+    auto manifest_path = html_path;
+    manifest_path.replace_extension(".dependencies.json");
+    const auto same_file = [](const auto &lhs, const auto &rhs) {
+        std::error_code ec;
+        return std::filesystem::equivalent(lhs, rhs, ec);
+    };
+    if (same_file(html_path, csv_path) ||
+        (inputs.dependencies &&
+         (same_file(manifest_path, html_path) || same_file(manifest_path, csv_path)))) {
+        error = "Report outputs must be distinct files.";
+        return false;
+    }
+    if (inputs.dependencies) {
+        const auto root = std::filesystem::path(inputs.project_path).parent_path();
+        for (const auto &file : inputs.dependencies->at("files")) {
+            const auto name = file.at("path").get<std::string>();
+            const auto dependency =
+                file.at("out_of_root").get<bool>() ? std::filesystem::path(name) : root / name;
+            for (const auto &output : {html_path, csv_path, manifest_path}) {
+                if (same_file(dependency, output)) {
+                    error = "Report output would overwrite a design dependency: " + output.string();
+                    return false;
+                }
+            }
+        }
+    }
+
     {
         std::ofstream html(html_path, std::ios::binary | std::ios::trunc);
         if (!html) {
@@ -1835,6 +1877,17 @@ bool writeReport(const std::string &path, const Inputs &inputs, std::string &err
         csv << renderCsv(inputs);
         if (!csv.good()) {
             error = "Could not write " + csv_path.string() + ".";
+            return false;
+        }
+    }
+    if (inputs.dependencies) {
+        std::ofstream manifest(manifest_path, std::ios::binary | std::ios::trunc);
+        manifest << inputs.dependencies->dump(2, ' ', false,
+                                              nlohmann::json::error_handler_t::replace)
+                 << '\n';
+        manifest.close();
+        if (!manifest) {
+            error = "Could not write " + manifest_path.string() + ".";
             return false;
         }
     }

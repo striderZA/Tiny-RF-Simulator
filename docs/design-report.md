@@ -10,6 +10,8 @@ same stem: saving `link-budget.html` also writes `link-budget.csv`. If the chose
 in `.csv`, the companion is written as `<stem>-report.csv` so neither file replaces the other.
 Both files are plain text and hold no external assets, so the HTML opens in any browser and
 prints as-is.
+Export also writes `<stem>.dependencies.json`, an inventory for handing off the runnable design.
+The report does **not** contain the project, flow, or model files themselves.
 
 The report is a snapshot of the project **as evaluated at export time**. It is not project data,
 does not mark the project dirty, and does not undo. Markers, hidden traces, and other view state
@@ -37,6 +39,50 @@ budget output, and even a user-confirmed path does not verify either verdict. Ex
 measurement available at that point; it does not wait for an in-progress receiver sweep to finish.
 The measured sweep and requirements-band endpoints are written in Hz without rounding, so
 nearly coincident endpoints remain distinguishable in both formats.
+
+## Reproduce a receiver review
+
+1. Save the flow inside the project folder, then save the project to record the flow reference.
+   Reopen the project and rerun the flow before exporting. Export the flow result JSON separately
+   if the recipient should compare every result row.
+2. Read the **Design dependency handoff** warnings in the HTML and check the manifest. Its app
+   version, source revision (when available), and build environment identify the build. Each file
+   row says what the file is, its location, and the SHA-256 of its exact disk bytes when readable.
+   The inventory covers the `.rfsim` file and its declared parts, the saved and selected flow,
+   placed component data, and the definitions and data referenced by the budget. Placed engine
+   settings themselves are stored in the project; their part labels aren't library references.
+   An on-disk flow that differs from the loaded flow, or a definition that now declares different
+   model inputs, also needs a reopen or library refresh before rerunning the review.
+3. Resolve missing or ambiguous dependencies before sending. Paths inside the project are relative
+   to the folder containing the `.rfsim`, **not** to the report. For an out-of-root dependency, move
+   the flow into the project, save placed data with the project, or install the same budget part in
+   the project `rf-sim-libraries` and refresh the library. Reopen, rerun, and export again after
+   making changes. Review paths before sharing: external entries can expose local folder names.
+4. Copy the `.rfsim`, its `.parts` directory, and the listed flow, library, and model files with
+   their relative layout intact. Share the report, manifest, and result separately. Under a clean
+   user profile with the same app build, check the copied hashes, open the copied project, and rerun
+   the referenced flow. Compare results and coverage, not report timestamps. Hashes describe disk
+   bytes, not necessarily the data already loaded in the app; a matching hash alone is not a rerun.
+
+### Worked example: single-stage, same-plane receiver
+
+Use a 1 GHz generator into an amplifier. Link a **synthetic placeholder** 50 Ω Touchstone file
+with linear S21 = 3 and S11/S12/S22 = 0 at both 1 and 2 GHz. Place the data and a definition for
+the amplifier in `rf-sim-libraries`; point the placed amplifier to the data, and build a separate
+budget with a stage using that definition and one `RX` output. Set Point A to the generator output
+and B to the amplifier output. Use two sweep points from 1000 to 1001 MHz, an 8–12 dB gain limit,
+and a 10 dB minimum SNR in 1 MHz at −30 dBm input.
+
+| Evidence | Scope |
+| --- | --- |
+| Live measured Requirements | The modelled A/B circuit should show about 9.54 dB gain at both points. Its Overall covers gain, not SNR. |
+| RF Budget prediction | The separately wired `RX` budget should give the same nominal gain. Its verdict also judges the configured SNR. This does not characterize device noise or establish hardware compliance. |
+| Flow rerun | Sweep the generator tone power at −30, −20 and −10 dBm and record `power_dBm` at amplifier output 0. Compare the three exported rows with the original flow result. This checks those conditions only, not full-band performance. |
+
+The handoff should list the saved project and parts, flow, amplifier definition JSON, and synthetic
+S2P. Removing the S2P should produce a missing dependency warning even if the authoring app still
+has the old model loaded. Matching simulations are evidence of reproducibility, not independent RF
+verification.
 
 ## Printing
 
