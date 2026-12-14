@@ -1837,18 +1837,24 @@ TEST_CASE("the setting stage is judged at the path's worst point, not each stage
     // 1.0 GHz. The back stage is -10 dB at 1.0 GHz, so the path's worst point (0 dB at 1.0 GHz)
     // is broken by the back stage, not the front one.
     LibraryDir_test_rf_budget_cascade dir;
+    bool tied = false;
+    SECTION("the later front-stage breach is not the worst point") {}
+    SECTION("a tie keeps the earlier grid index and its breaching stage") { tied = true; }
     dir.writeFile("front.s2p", "# GHz S RI R 50\n"
                                "1.0 0 0 3.1622777 0 0 0 0 0\n"
                                "1.25 0 0 3.1622777 0 0 0 0 0\n"
                                "1.5 0 0 3.1622777 0 0 0 0 0\n"
-                               "1.75 0 0 3.1622777 0 0 0 0 0\n"
-                               "2.0 0 0 1.9952623 0 0 0 0 0\n");
-    dir.writeFile("back.s2p", "# GHz S RI R 50\n"
-                              "1.0 0 0 0.31622777 0 0 0 0 0\n"
-                              "1.25 0 0 1.0 0 0 0 0 0\n"
-                              "1.5 0 0 1.0 0 0 0 0 0\n"
-                              "1.75 0 0 1.0 0 0 0 0 0\n"
-                              "2.0 0 0 1.0 0 0 0 0 0\n");
+                               "1.75 0 0 3.1622777 0 0 0 0 0\n" +
+                                   std::string(tied ? "2.0 0 0 0.5 0 0 0 0 0\n"
+                                                    : "2.0 0 0 1.9952623 0 0 0 0 0\n"));
+    dir.writeFile(
+        "back.s2p",
+        "# GHz S RI R 50\n" +
+            std::string(tied ? "1.0 0 0 0.5 0 0 0 0 0\n" : "1.0 0 0 0.31622777 0 0 0 0 0\n") +
+            "1.25 0 0 1.0 0 0 0 0 0\n"
+            "1.5 0 0 1.0 0 0 0 0 0\n"
+            "1.75 0 0 1.0 0 0 0 0 0\n" +
+            (tied ? "2.0 0 0 3.1622777 0 0 0 0 0\n" : "2.0 0 0 1.0 0 0 0 0 0\n"));
     dir.writeDefinition(
         "front.json",
         amplifierDefinition(
@@ -1881,10 +1887,20 @@ TEST_CASE("the setting stage is judged at the path's worst point, not each stage
 
     REQUIRE(cascade.failures.size() == 1);
     const RfBudgetFailure &failure = cascade.failures[0];
-    CHECK(failure.worst_value == Approx(0.0).margin(1e-3));
+    if (tied) {
+        const auto &front = cascade.stages.front().cumulative_gain_dB.values;
+        const auto &final = cascade.stages.back().cumulative_gain_dB.values;
+        REQUIRE(front.front() >= 8.0);
+        REQUIRE(front.back() < 8.0);
+        REQUIRE(final.front() == final.back());
+        CHECK(failure.worst_value == final.front());
+        CHECK(failure.stage_value == final.front());
+    } else {
+        CHECK(failure.worst_value == Approx(0.0).margin(1e-3));
+        CHECK(failure.stage_value == Approx(0.0).margin(1e-3));
+    }
     CHECK(failure.worst_frequency_Hz == Approx(1.0e9).margin(1.0));
     CHECK(failure.stage == "BACK");
-    CHECK(failure.stage_value == Approx(0.0).margin(1e-3));
 }
 
 TEST_CASE("cascade figures read MDS, SFDR, DR3, output IP3, and output P1dB",
