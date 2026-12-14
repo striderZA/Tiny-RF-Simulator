@@ -282,6 +282,26 @@ TEST_CASE("Structural diff keeps a moved component's links", "[git_history][diff
     CHECK(graphs[0].removed_links.empty());
 }
 
+TEST_CASE("Legacy amp reorder preserves links with omitted params", "[git_history][diff]") {
+    const std::string old_text = R"({
+  "version": 1,
+  "components": [
+    {"type": "SignalGenerator", "params": {}},
+    {"type": "Amplifier", "pos": {"x": 100, "y": 0}},
+    {"type": "Amplifier", "params": {}, "pos": {"x": 200, "y": 0}}
+  ],
+  "links": [{"from": 0, "from_port": 0, "to": 1, "to_port": 0}]
+})";
+    auto new_doc = nlohmann::json::parse(old_text);
+    std::swap(new_doc["components"][1], new_doc["components"][2]);
+    new_doc["links"][0]["to"] = 2;
+    const auto graphs = diffProjectJson(old_text, new_doc.dump());
+    REQUIRE(graphs.size() == 1);
+    CHECK(graphs[0].added_links.empty());
+    CHECK(graphs[0].removed_links.empty());
+    CHECK(graphs[0].moved_components.empty());
+}
+
 TEST_CASE("Structural diff handles v2 graph records", "[git_history][diff]") {
     const auto graphs = diffProjectJson(v2Project(12.0, true), v2Project(20.0, false));
     REQUIRE(graphs.size() == 2);

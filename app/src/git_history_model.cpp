@@ -73,8 +73,12 @@ ParsedGraphData parseGraph(const std::string &name, const json &payload) {
                 if (simulator::component_guid::isStable(file_guid))
                     component.guid = file_guid;
             }
+            // Exact-params matching distinguishes an absent or invalid field
+            // from an explicitly empty object in legacy GUID-less graphs.
             if (entry.contains("params") && entry["params"].is_object())
                 component.params = entry["params"];
+            else
+                component.params = nullptr;
             // The grid position is optional metadata: the serializer restores
             // it best effort, so the diff treats a missing or non-numeric
             // coordinate as "no position" rather than a move.
