@@ -2716,3 +2716,46 @@ TEST_CASE("Saving an ideal project preserves unindexed DSA-shaped backups", "[co
     CHECK(readText(path) == manifest);
     CHECK(readText(parts / "document.json") == document);
 }
+
+TEST_CASE("Blocked DSA asset temp leaves the previous save readable", "[container][measured_dsa]") {
+    ImGuiFixture_test_project_container imgui;
+    TempTree_test_project_container temp("asset_temp");
+    const auto path = temp.file("measured.rfsim");
+    const auto source = temp.file("state.s2p");
+    const auto recipe = nlohmann::json::array({{{"code", 0}, {"file", source.string()}}});
+    const std::string replacement = "# GHz S MA R 50\n1 0 0 0.2 0 0 0 0 0\n";
+    RfSimulatorApp app;
+    app.newProject();
+    auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+        app.testCreateComponent("digital_step_attenuator", 10002));
+    REQUIRE(dsa);
+    writeText(source, "# GHz S MA R 50\n1 0 0 0.7 0 0 0 0 0\n");
+    REQUIRE(dsa->importMeasuredStates(recipe).empty());
+    REQUIRE(app.saveProject(path.string()));
+    REQUIRE(app.loadProject(path.string()));
+    dsa = app.testComponents().byType<DigitalStepAttenuatorEngine>().front();
+    const fs::path parts = path.string() + ".parts";
+    const auto old_manifest = readText(path);
+    const auto old_document = readText(parts / "document.json");
+    const auto blocked = parts / ("dsa-" + simulator::sha256::hex(replacement) + ".json.tmp");
+    writeText(blocked, "unowned temporary file");
+    writeText(source, replacement);
+    REQUIRE(dsa->importMeasuredStates(recipe).empty());
+    CHECK_FALSE(app.saveProject(path.string()));
+    CHECK(readText(blocked) == "unowned temporary file");
+    CHECK(readText(path) == old_manifest);
+    CHECK(readText(parts / "document.json") == old_document);
+    const auto check_reopen = [&](double expected) {
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(path.string()));
+        const auto states = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(states.size() == 1);
+        REQUIRE(states.front()->sparamDataPtr());
+        CHECK(std::abs(states.front()->sparamDataPtr()->interpolate(1e9, 2)) ==
+              Catch::Approx(expected));
+    };
+    check_reopen(0.7);
+    REQUIRE(fs::remove(blocked));
+    REQUIRE(app.saveProject(path.string()));
+    check_reopen(0.2);
+}

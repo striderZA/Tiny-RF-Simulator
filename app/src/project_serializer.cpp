@@ -3066,6 +3066,25 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         return fail_save();
     if (!writeContainerFile(parts_dir, kJournalFileName, "journal", journal_bytes, created_journal))
         return fail_save();
+    const auto write_section = [&](const SectionPart &part) {
+        const std::string file = part.key + ".json";
+        if (partNeedsWrite(parts_dir / file, part.bytes)) {
+            bool created = false;
+            if (!writeContainerFile(parts_dir, file, part.key, part.bytes, created,
+                                    part.key.starts_with("dsa-") &&
+                                        !prior_assets.contains(part.key.substr(4))))
+                return false;
+            if (created)
+                created_section_parts.push_back(part.key);
+        }
+        m_recorded_shas[part.key] = part.sha;
+        return true;
+    };
+    // An asset write can fail on an occupied temp name or an exclusive publish.
+    // Finish these writes before replacing any document that indexes them.
+    for (const SectionPart &part : section_parts)
+        if (part.key.starts_with("dsa-") && !write_section(part))
+            return fail_save();
     // Parts whose bytes already match on disk are skipped: a rename or a
     // switch then rewrites only the manifest, and an unchanged re-save
     // writes no part at all. Either outcome (written or byte-identical)
@@ -3080,19 +3099,9 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     m_recorded_shas[kDocumentPartId] = document_sha;
     // Section parts take the same content skip: an unchanged section
     // rewrites nothing, so only the file the edit touched moves on disk.
-    for (const SectionPart &part : section_parts) {
-        const std::string file = part.key + ".json";
-        if (partNeedsWrite(parts_dir / file, part.bytes)) {
-            bool created = false;
-            if (!writeContainerFile(parts_dir, file, part.key, part.bytes, created,
-                                    part.key.starts_with("dsa-") &&
-                                        !prior_assets.contains(part.key.substr(4))))
-                return fail_save();
-            if (created)
-                created_section_parts.push_back(part.key);
-        }
-        m_recorded_shas[part.key] = part.sha;
-    }
+    for (const SectionPart &part : section_parts)
+        if (!part.key.starts_with("dsa-") && !write_section(part))
+            return fail_save();
     if (!graph_parts.empty()) {
         const fs::path graphs_dir = parts_dir / kGraphsDirName;
         if (!fs::is_directory(graphs_dir, ec)) {
