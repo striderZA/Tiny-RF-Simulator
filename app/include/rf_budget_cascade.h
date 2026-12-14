@@ -71,6 +71,7 @@ struct RfBudgetPathHop {
     // One entry per cascade point: the frequency at this stage's input, and its plane index.
     std::vector<double> input_frequencies_Hz;
     int plane = 0;
+    const RfBudgetSeries *image_density_W_per_Hz = nullptr;
 };
 
 // Friis, reciprocal IIP3, level, NF share, and headroom per point, in hop order. `mode_name`

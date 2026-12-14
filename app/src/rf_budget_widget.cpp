@@ -1773,6 +1773,8 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
         char image_text[48];
         if (std::isfinite(image_noise))
             std::snprintf(image_text, sizeof(image_text), "%.2f dB above kT", image_noise);
+        else if (std::isinf(image_noise) && image_noise < 0.0)
+            std::snprintf(image_text, sizeof(image_text), "none");
         else
             std::snprintf(image_text, sizeof(image_text), "unavailable");
         ImGui::TextDisabled("%s: LO %s, %s side, input %s, image %s, IRR %.1f dB, image noise %s",
