@@ -1,3 +1,24 @@
+## [0.36.0] - 2026-12-14
+
+### Added
+
+- **Network Analyzer RF-to-IF sweeps** — Single Conversion measures the selected sum or absolute-difference product through one mixer, one RF stimulus at a time. Bypass paths and multiple mixers are unsupported. Converted kT noise figure includes image noise and requires exact, covered RF and IF samples; converted Y-factor and group delay are unavailable. Same Plane retains its existing measurement method.
+- **Measured DSA states** — import a Touchstone response for each hardware code. Projects pin the imported bytes so circuit measurements and handoffs can be replayed without the original files. Unmapped codes have no measured response; RF Budget requires a pinned measured state. Projects saved with measured DSA assets require a reader supporting document v3 and container v6; ideal-only projects retain their existing format.
+- **Design handoffs** — design reports distinguish live circuit measurements from RF Budget predictions, show model and data provenance, and export a JSON dependency manifest with hashes and portability diagnostics. Measured DSA reports identify the selected hardware code and verify the saved asset before marking it available.
+
+### Changed
+
+- **Receiver Requirements** — frequencies are edited in MHz without changing their stored Hz values. The editor aligns and wraps controls, shows sampled coverage, and lets you record that a live A/B path corresponds to a budget output without verifying either verdict. Measured verdicts require a Same Plane sweep; Single Conversion does not feed them. Verdicts apply to the available sweep samples, not every frequency between them.
+- **RF Budget mixer noise** — supported single-conversion cascades now evaluate the upstream response at the image frequency and apply the configured image rejection once. Noise figure and noise-dependent predictions can change; wanted gain can remain available when image noise cannot be evaluated. The LO-side selector is a label, not a conversion or image-rejection control. Switch-bank predictions still omit leakage noise from other wired throws and now warn when that assumption applies.
+
+- **Release validation** — automatic build and test validation now runs on release tags rather than pushes to master. The Linux AddressSanitizer run must pass before GitHub drafts the release.
+
+### Fixed
+
+- **Receiver Requirements keyboard focus** — opening the panel by shortcut selects its dock tab and starts keyboard navigation even when sibling tabs reappear.
+- **S-parameter amplifier noise figure** — configured NF now contributes input-referred noise at 290 K using each bin’s S21 power gain. Existing projects keep their saved NF and gain, but noise floor, measured NF, and SNR can change when the stored NF is nonzero.
+- **RF Budget library resolution** — duplicate parts follow library precedence; conflicting definitions at the highest precedence are reported rather than chosen arbitrarily.
+
 ## [0.35.4] - 2026-12-13
 
 ### Changed
