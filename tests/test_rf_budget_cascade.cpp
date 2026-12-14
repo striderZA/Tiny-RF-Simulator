@@ -742,15 +742,22 @@ TEST_CASE("single conversion predicts matched circuit image noise", "[rf_budget]
                                                {filtered ? fromStage("BPF") : fromInput()}));
             budget.outputs.push_back({"IF", "MIX", 0});
             budget.modes.push_back(emptyRecord(1));
-            const auto evaluation = evaluateRfBudget(budget, requirements, library);
-            const auto &result = modeById(evaluation, 1).cascades.at(0).stages.back();
-            for (std::size_t i = 0; i < 3; ++i) {
-                const auto &out = mixer.node().outputs[0];
-                const double circuit_nf = 10.0 * std::log10(out.noise_total_W.at(40 + 10 * i) /
-                                                            (k * T * std::pow(10.0, -0.6)));
-                const double expected = filtered ? nf : (nf == 0.0 ? 3.010299957 : 6.973227937);
-                CHECK(circuit_nf == Approx(expected).margin(1e-8));
-                CHECK(result.cumulative_nf_dB.values[i] == Approx(circuit_nf).margin(1e-8));
+            for (int sideband : {0, 1}) {
+                CAPTURE(sideband);
+                budget.stages.back().params["sideband"] = sideband;
+                const auto evaluation = evaluateRfBudget(budget, requirements, library);
+                const auto &result = modeById(evaluation, 1).cascades.at(0).stages.back();
+                CHECK(result.sideband == sideband);
+                for (std::size_t i = 0; i < 3; ++i) {
+                    const auto &out = mixer.node().outputs[0];
+                    const double circuit_nf = 10.0 * std::log10(out.noise_total_W.at(40 + 10 * i) /
+                                                                (k * T * std::pow(10.0, -0.6)));
+                    const double expected = filtered ? nf : (nf == 0.0 ? 3.010299957 : 6.973227937);
+                    CHECK(circuit_nf == Approx(expected).margin(1e-8));
+                    CHECK(result.cumulative_nf_dB.values[i] == Approx(circuit_nf).margin(1e-8));
+                    CHECK(result.cumulative_gain_dB.values[i] == Approx(-6.0));
+                    CHECK(result.image_frequency_Hz.values[i] == Approx(60e6 - 10e6 * i));
+                }
             }
         }
     }

@@ -48,7 +48,7 @@ A **Mixer** stage converts the chain from one frequency plane to the next. Its *
 
 - **Input IP3** is the mixer's input-referred intercept; the cascade uses it as the output intercept plus the conversion gain. Leaving it unset makes the mixer linear.
 - **Image rejection** (dB) is additional rejection inside the mixer. Use 0 dB if the mixer has no independent rejection. If you previously used this setting to approximate a preselector already in a single-conversion budget, remove that correction so the filter is not counted twice.
-- **Sideband** picks **Low side** (the wanted RF is above the LO) or **High side** (the wanted RF is below the LO).
+- **LO side (label only)** records the intended LO placement: **Low side** means the LO is below the wanted input; **High side** means it is above. The budget does not enforce this label, even when a sweep crosses the LO. Changing it does not change the wanted IF, image frequency, image noise, or intrinsic image rejection. It does not select or suppress any circuit mixer product.
 
 A library mixer takes LO, conversion gain, and NF from the part, but still accepts the three settings above in its **Params...** editor and in mode overrides.
 
