@@ -3958,12 +3958,13 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         amp->setSParamFilepath(path);
         IM_CHECK(amp->sparamLoaded());
         ctx->Yield(2);
-        IM_CHECK(!ctx->ItemExists("NF (dB)"));
+        InspectorHelper::setInputDouble(ctx, "NF (dB)", 4.5);
+        IM_CHECK_EQ(amp->nf_dB(), 4.5);
 
         amp->setSParamMode(false);
         ctx->Yield(2);
         IM_CHECK(ctx->ItemExists("NF (dB)"));
-        IM_CHECK_EQ(amp->nf_dB(), 3.5);
+        IM_CHECK_EQ(amp->nf_dB(), 4.5);
     };
 
     // S21 Profile: a field edit commits only on deactivation, and the commit
