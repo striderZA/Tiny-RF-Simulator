@@ -2415,7 +2415,7 @@ std::optional<std::string> readContainerProjectId(const fs::path &path) {
 // one meaning. Sets |created| when the target did not exist yet, so a failed
 // save can remove only what it created.
 bool writeContainerFile(const fs::path &dir, const std::string &name, const std::string &id,
-                        const std::string &bytes, bool &created) {
+                        const std::string &bytes, bool &created, bool immutable = false) {
     const fs::path target = dir / name;
     std::error_code exists_error;
     created = !fs::exists(target, exists_error);
@@ -2432,7 +2432,7 @@ bool writeContainerFile(const fs::path &dir, const std::string &name, const std:
     bool name_taken = false;
     CreatedTempIdentity temp_identity;
     FILE *out = openExclusiveProjectTemp(temp, name_taken, temp_error, temp_identity);
-    if (!out && name_taken) {
+    if (!out && name_taken && !immutable) {
         switch (removeStaleProjectTemp(temp, temp_error)) {
         case StaleTempOutcome::Removed:
         case StaleTempOutcome::Absent:
@@ -2469,7 +2469,19 @@ bool writeContainerFile(const fs::path &dir, const std::string &name, const std:
     // intact (or, if this attempt had already replaced it, the new bytes are
     // caught by the manifest's sha256 on the next load).
     std::error_code ec;
-    fs::rename(temp, target, ec);
+    if (!immutable) {
+        fs::rename(temp, target, ec);
+    } else {
+#ifdef _WIN32
+        if (!MoveFileW(temp.c_str(), target.c_str()))
+            ec = std::error_code(static_cast<int>(GetLastError()), std::system_category());
+#else
+        if (::link(temp.c_str(), target.c_str()) != 0)
+            ec = std::error_code(errno, std::generic_category());
+        else
+            discardCreatedTemp(temp, temp_identity);
+#endif
+    }
     if (ec) {
         LOG_ERROR("Failed to replace project %s file %s: %s", id.c_str(), target.string().c_str(),
                   ec.message().c_str());
@@ -2717,6 +2729,23 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         section_parts.push_back(std::move(section_part));
     }
     const bool measured = root.contains("dsa_assets");
+    nlohmann::json prior_assets = nlohmann::json::object();
+    if (measured && parts_exist) {
+        const auto manifest_text = readProjectFileText(target, "previous project manifest");
+        const auto manifest = manifest_text ? nlohmann::json::parse(*manifest_text, nullptr, false)
+                                            : nlohmann::json{};
+        if (manifest.contains("document") && manifest["document"].is_object()) {
+            const auto digest = manifest["document"].find("sha256");
+            const auto document =
+                readProjectFileText(parts_dir / kDocumentFileName, "previous project document");
+            if (digest != manifest["document"].end() && digest->is_string() && document &&
+                simulator::sha256::hex(*document) == digest->get_ref<const std::string &>()) {
+                const auto previous = nlohmann::json::parse(*document, nullptr, false);
+                if (previous.contains("dsa_asset_parts") && previous["dsa_asset_parts"].is_object())
+                    prior_assets = previous["dsa_asset_parts"];
+            }
+        }
+    }
     if (measured) {
         nlohmann::json index = nlohmann::json::object();
         for (auto &[id, encoded] : root["dsa_assets"].items()) {
@@ -2728,6 +2757,17 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
             auto sha = simulator::sha256::hex(bytes);
             index[id] = sha;
             section_parts.push_back({"dsa-" + id, std::move(bytes), std::move(sha)});
+            const auto &part = section_parts.back();
+            const auto target_part = parts_dir / (part.key + ".json");
+            std::error_code status_error;
+            const auto status = fs::symlink_status(target_part, status_error);
+            if (status.type() != fs::file_type::not_found &&
+                (status_error || !fs::is_regular_file(status) ||
+                 (!prior_assets.contains(id) && partNeedsWrite(target_part, part.bytes)))) {
+                LOG_ERROR("Refusing to overwrite measured DSA asset file %s",
+                          target_part.string().c_str());
+                return false;
+            }
         }
         root.erase("dsa_assets");
         root["dsa_asset_parts"] = std::move(index);
@@ -3044,7 +3084,9 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
         const std::string file = part.key + ".json";
         if (partNeedsWrite(parts_dir / file, part.bytes)) {
             bool created = false;
-            if (!writeContainerFile(parts_dir, file, part.key, part.bytes, created))
+            if (!writeContainerFile(parts_dir, file, part.key, part.bytes, created,
+                                    part.key.starts_with("dsa-") &&
+                                        !prior_assets.contains(part.key.substr(4))))
                 return fail_save();
             if (created)
                 created_section_parts.push_back(part.key);

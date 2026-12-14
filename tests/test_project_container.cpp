@@ -2595,6 +2595,10 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
         const auto asset = parts / ("dsa-" + part_index.begin().key() + ".json");
         const auto asset_bytes = readText(asset);
         REQUIRE_FALSE(asset_bytes.empty());
+        writeText(asset, "damaged indexed asset");
+        REQUIRE(app.saveProject(handed_off.string()));
+        CHECK(readText(asset) == asset_bytes);
+        CHECK(readText(handed_off) == manifest_bytes);
         for (bool missing : {false, true}) {
             CAPTURE(missing);
             if (missing)
@@ -2693,4 +2697,22 @@ TEST_CASE("Saving an ideal project preserves unindexed DSA-shaped backups", "[co
     REQUIRE(app.saveProject(path.string()));
     CHECK(readText(backup) == "unindexed DSA-shaped backup");
     CHECK(readText(other) == "unindexed ordinary backup");
+
+    const std::string payload = "# GHz S MA R 50\n1 0 0 0.7 0 0 0 0 0\n";
+    const auto source = temp.file("state.s2p");
+    writeText(source, payload);
+    const auto collision = parts / ("dsa-" + simulator::sha256::hex(payload) + ".json");
+    writeText(collision, "unindexed backup at the actual asset name");
+    const auto manifest = readText(path);
+    const auto document = readText(parts / "document.json");
+    auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(
+        app.testCreateComponent("digital_step_attenuator", 10002));
+    REQUIRE(dsa);
+    REQUIRE(
+        dsa->importMeasuredStates(nlohmann::json::array({{{"code", 0}, {"file", source.string()}}}))
+            .empty());
+    REQUIRE_FALSE(app.saveProject(path.string()));
+    CHECK(readText(collision) == "unindexed backup at the actual asset name");
+    CHECK(readText(path) == manifest);
+    CHECK(readText(parts / "document.json") == document);
 }
