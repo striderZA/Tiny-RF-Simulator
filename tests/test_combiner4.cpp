@@ -31,21 +31,25 @@ Spectrum buildTone(double freq_Hz, double power_dBm, double phase_deg) {
     return s;
 }
 
-// 5-port file: flat, with S(out, in_i) = amplitude[i] on port 4 (row-major pair index 4*5 + i).
-std::filesystem::path write5PortS(const double amplitude[4]) {
+// Flat, non-reciprocal S51–S54: distinct magnitude and phase on each input path.
+std::filesystem::path write5PortS() {
     const auto path = std::filesystem::temp_directory_path() /
                       ("combiner4_" + test_temp_paths::processTag() + ".s5p");
     std::ofstream file(path);
     file << "# Hz S RI R 50\n";
-    for (const char *freq : {"5e8", "5e9"}) {
-        file << freq;
-        for (int pair = 0; pair < 25; ++pair) {
-            const bool drive = pair >= 20 && pair < 24;
-            file << (drive ? ' ' + std::to_string(amplitude[pair - 20]) : std::string(" 0"))
-                 << " 0";
-        }
+    constexpr const char *flat[] = {" 0 0.5", " -0.25 0", " 0 -0.125", " 0.0625 0"};
+    constexpr const char *near_unity[] = {" 0.8 0", " 0.5999999999999999 0", " 0 0", " 0 0"};
+    constexpr const char *above_unity[] = {" 0.8 0", " 0.61 0", " 0 0", " 0 0"};
+    const auto row = [&](const char *frequency, const char *const(&forward)[4]) {
+        file << frequency;
+        for (int pair = 0; pair < 25; ++pair)
+            file << (pair >= 20 && pair < 24 ? forward[pair - 20] : " 0 0");
         file << '\n';
-    }
+    };
+    row("5e8", flat);
+    row("5e9", flat);
+    row("6e9", near_unity);
+    row("7e9", above_unity);
     return path;
 }
 
@@ -143,6 +147,35 @@ TEST_CASE("Combiner4: missing inputs are passive terminations", "[combiner4][noi
         REQUIRE(density / kT == Catch::Approx(1.0).epsilon(1e-9));
 }
 
+TEST_CASE("Combiner4: an empty wired input is not a thermal termination", "[combiner4][noise]") {
+    NodeGraphEngine graph;
+    Combiner4Engine combiner(1, graph);
+    Spectrum source = buildTone(1e9, -10.0, 0.0);
+    source.noise_total_W.assign(3, kT);
+    Spectrum empty;
+    empty.is_complex_baseband = true;
+    combiner.node().inputs[0] = &empty;
+    combiner.node().inputs[3] = &source;
+    combiner.update(0.0);
+
+    const auto &out = combiner.node().outputs[0];
+    REQUIRE(out.tones.size() == 1);
+    CHECK(out.frequencies == source.frequencies);
+    CHECK_FALSE(out.is_complex_baseband);
+    CHECK(out.fs_Hz == source.fs_Hz);
+    CHECK_THAT(out.noise_total_W.at(0), WithinAbs(0.75 * kT, 1e-33));
+
+    const auto generation = out.generation;
+    source.noise_total_W[0] = 2.0 * kT;
+    source.bumpGeneration();
+    combiner.update(0.0);
+    const auto recomputed = out.generation;
+    CHECK(recomputed > generation);
+    CHECK_THAT(out.noise_total_W.at(0), WithinAbs(kT, 1e-33));
+    combiner.update(0.0);
+    CHECK(out.generation == recomputed);
+}
+
 TEST_CASE("Combiner4: all four inputs present leave no thermal add", "[combiner4][noise]") {
     NodeGraphEngine graph;
     Combiner4Engine combiner(1, graph);
@@ -201,25 +234,44 @@ TEST_CASE("Combiner4: refuses complex-baseband input combined with RF input", "[
 }
 
 TEST_CASE("Combiner4: S-param mode applies per-input 5-port gains", "[combiner4][sparam]") {
-    const double amplitude[4] = {0.5, 0.5, 0.5, 0.5};
-    const auto path = write5PortS(amplitude);
+    const auto path = write5PortS();
 
     NodeGraphEngine graph;
     Combiner4Engine combiner(1, graph);
     combiner.setSParamFilepath(path.string());
     REQUIRE(combiner.sparamMode());
 
-    Spectrum a = buildTone(1e9, -10.0, 0.0);
-    Spectrum b = buildTone(2e9, -20.0, 0.0);
-    combiner.node().inputs[0] = &a;
-    combiner.node().inputs[2] = &b;
+    Spectrum in[4];
+    for (int i = 0; i < 4; ++i) {
+        in[i] = buildTone(1e9, -10.0, 10.0);
+        in[i].frequencies.push_back(4e9);
+        in[i].noise_total_W.assign(4, 0.0);
+        in[i].noise_total_W[i] = 1e-21;
+        combiner.node().inputs[i] = &in[i];
+    }
+    in[0].phase_deg[0] = 30.0;
     combiner.update(0.0);
 
-    // |S|^2 = 0.25 per branch: the same 6.02 dB as the manual split.
     const auto &out = combiner.node().outputs[0];
-    REQUIRE(out.tones.size() == 2);
-    REQUIRE_THAT(out.tones[0].power_dBm, WithinAbs(-10.0 - kLossDb, 0.01));
-    REQUIRE_THAT(out.tones[1].power_dBm, WithinAbs(-20.0 - kLossDb, 0.01));
+    REQUIRE(out.tones.size() == 4);
+    constexpr double phases[] = {100.0, 190.0, -80.0, 10.0};
+    constexpr double gains[] = {0.25, 0.0625, 0.015625, 0.00390625};
+    for (int i = 0; i < 4; ++i) {
+        CAPTURE(i);
+        CHECK_THAT(out.tones[i].power_dBm, WithinAbs(-10.0 - (i + 1) * kLossDb, 1e-9));
+        CHECK_THAT(out.tones[i].phase_deg, WithinAbs(phases[i], 1e-9));
+        CHECK_THAT(out.noise_W.at(i), WithinAbs(gains[i] * 1e-21, 1e-33));
+        CHECK_THAT(out.noise_added_W.at(i), WithinAbs((171.0 / 256.0) * kT, 1e-33));
+    }
+    CHECK_THAT(out.phase_deg.at(0), WithinAbs(120.0, 1e-9));
+
+    for (auto &input : in) {
+        input.frequencies = {6e9, 7e9};
+        input.bumpGeneration();
+    }
+    combiner.update(0.0);
+    // Four-way sums gains first: the 6 GHz sum rounds to unity, and 7 GHz is above unity.
+    CHECK(out.noise_added_W == std::vector<double>{0.0, 0.0});
     std::filesystem::remove(path);
 }
 

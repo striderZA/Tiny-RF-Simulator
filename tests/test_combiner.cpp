@@ -137,7 +137,7 @@ TEST_CASE("Combiner: S-param mode", "[combiner][sparam]") {
     const auto &output = combiner.node().outputs[0];
     REQUIRE(output.tones.size() == 2);
 
-    // Verify S-parameters are applied (tones should be modified by S21/S31)
+    // Verify both forward paths modify the tones.
     REQUIRE(output.tones[0].power_dBm != -10.0);
     REQUIRE(output.tones[1].power_dBm != -20.0);
 }
@@ -161,7 +161,7 @@ TEST_CASE("Combiner: manual mode preserves IN0 per-bin phase", "[combiner][phase
     }
 }
 
-TEST_CASE("Combiner: S-param mode adds S21 phase to IN0 per-bin phase",
+TEST_CASE("Combiner: S-param mode adds S31 phase to IN0 per-bin phase",
           "[combiner][phase][sparam]") {
     NodeGraphEngine graph;
     CombinerEngine combiner(1, graph);
@@ -173,9 +173,7 @@ TEST_CASE("Combiner: S-param mode adds S21 phase to IN0 per-bin phase",
 
     SParameterData data;
     REQUIRE(data.load(path));
-    const int idx_S21 = 2 * data.numPorts() + 0;
-    const double expected_shift_deg =
-        std::arg(data.interpolate(1e9, idx_S21)) * 180.0 / std::numbers::pi;
+    const double expected_shift_deg = std::arg(data.interpolate(1e9, 6)) * 180.0 / std::numbers::pi;
     REQUIRE(std::abs(expected_shift_deg) > 1.0);
 
     Spectrum input0 = buildTestSpectrum(1e9, -10.0, 30.0);
@@ -191,17 +189,12 @@ TEST_CASE("Combiner: S-param mode adds S21 phase to IN0 per-bin phase",
     REQUIRE_THAT(output.phase_deg[0], WithinAbs(30.0 + expected_shift_deg, 1e-6));
 }
 
-TEST_CASE("Combiner: non-reciprocal 3-port S31 drives the first path", "[combiner][sparam]") {
+TEST_CASE("Combiner: non-reciprocal S31 and S32 drive their own inputs", "[combiner][sparam]") {
     const auto path = std::filesystem::temp_directory_path() /
                       ("non_reciprocal_" + test_temp_paths::processTag() + ".s3p");
     {
         std::ofstream file(path);
-        file << "# GHz S RI R 50\n1";
-        for (int pair = 0; pair < 9; ++pair) {
-            const double magnitude = pair == 2 ? 0.1 : (pair == 6 ? 0.5 : 1.0);
-            file << ' ' << magnitude << " 0";
-        }
-        file << '\n';
+        file << "# GHz S RI R 50\n1 0 0 0 0 0.1 0 0 0 0 0 0.2 0 0 0.5 -0.25 0 0 0\n";
     }
 
     NodeGraphEngine graph;
@@ -209,14 +202,86 @@ TEST_CASE("Combiner: non-reciprocal 3-port S31 drives the first path", "[combine
     combiner.setSParamFilepath(path.string());
     REQUIRE(combiner.sparamMode());
 
-    Spectrum input0 = buildTestSpectrum(1e9, -10.0, 0.0);
+    Spectrum input0 = buildTestSpectrum(1e9, -10.0, 10.0);
+    Spectrum input1 = buildTestSpectrum(2e9, -20.0, -20.0);
+    input0.phase_deg[0] = 30.0;
+    input0.tones[0].out_of_band = true;
+    input0.noise_total_W = {4e-21, 0.0, 0.0};
+    input1.noise_total_W = {0.0, 8e-21, 0.0};
     combiner.node().inputs[0] = &input0;
-    combiner.node().inputs[1] = nullptr;
+    combiner.node().inputs[1] = &input1;
     combiner.update(0.016);
 
     const auto &output = combiner.node().outputs[0];
-    REQUIRE(output.tones.size() == 1);
-    REQUIRE_THAT(output.tones[0].power_dBm, WithinAbs(-16.0206, 0.001));
+    REQUIRE(output.tones.size() == 2);
+    CHECK_THAT(output.tones[0].power_dBm, WithinAbs(-16.0206, 0.001));
+    CHECK_THAT(output.tones[1].power_dBm, WithinAbs(-32.0412, 0.001));
+    CHECK_THAT(output.tones[0].phase_deg, WithinAbs(100.0, 1e-9));
+    CHECK_THAT(output.tones[1].phase_deg, WithinAbs(160.0, 1e-9));
+    CHECK(output.tones[0].out_of_band);
+    CHECK_FALSE(output.tones[1].out_of_band);
+    CHECK_THAT(output.phase_deg.at(0), WithinAbs(120.0, 1e-9));
+    CHECK_THAT(output.noise_W.at(0), WithinAbs(1e-21, 1e-33));
+    CHECK_THAT(output.noise_W.at(1), WithinAbs(0.5e-21, 1e-33));
+    CHECK_THAT(output.noise_added_W.at(0), WithinAbs(0.6875 * (1.3806e-23 * 290.0), 1e-33));
+
+    const auto generation = output.generation;
+    input1.noise_total_W[1] *= 2.0;
+    input1.bumpGeneration();
+    combiner.update(0.016);
+    const auto recomputed = output.generation;
+    CHECK(recomputed > generation);
+    CHECK_THAT(output.noise_W.at(1), WithinAbs(1e-21, 1e-33));
+    combiner.update(0.016);
+    CHECK(output.generation == recomputed);
+}
+
+TEST_CASE("Combiner: thermal residual uses sequential gain subtraction", "[combiner][noise]") {
+    const auto path = std::filesystem::temp_directory_path() / "combiner_near_unity.s3p";
+    {
+        std::ofstream file(path);
+        file << "# GHz S RI R 50\n"
+             << "1 0 0 0 0 0 0 0 0 0 0 0 0 0.8 0 0.5999999999999999 0 0 0\n"
+             << "2 0 0 0 0 0 0 0 0 0 0 0 0 0.8 0 0.61 0 0 0\n";
+    }
+    NodeGraphEngine graph;
+    CombinerEngine combiner(1, graph);
+    combiner.setSParamFilepath(path.string());
+    REQUIRE(combiner.sparamMode());
+    Spectrum input;
+    input.frequencies = {1e9, 2e9};
+    combiner.node().inputs[0] = &input;
+    combiner.node().inputs[1] = &input;
+    combiner.update(0.0);
+
+    const auto &out = combiner.node().outputs[0];
+    // At 1 GHz the summed gain rounds to 1, but 1 - gain0 - gain1 leaves 2^-54.
+    CHECK(out.noise_added_W.at(0) == (1.3806e-23 * 290.0) * 0x1p-54);
+    CHECK(out.noise_added_W.at(1) == 0.0);
+}
+
+TEST_CASE("Combiner: empty wired input is checked before sub-two-bin metadata", "[combiner]") {
+    NodeGraphEngine graph;
+    CombinerEngine combiner(1, graph);
+    Spectrum input = buildTestSpectrum(1e9, -10.0, 0.0);
+    Spectrum empty;
+    combiner.node().inputs[1] = &input;
+    combiner.update(0.0);
+    const auto &out = combiner.node().outputs[0];
+    const auto generation = out.generation;
+    REQUIRE(out.fs_Hz == input.fs_Hz);
+
+    empty.is_complex_baseband = true;
+    input.frequencies.resize(1);
+    combiner.node().inputs[0] = &empty;
+    combiner.update(0.0);
+    CHECK(out.generation > generation);
+    CHECK(combiner.hoverSummary().find("complex-baseband") != std::string::npos);
+    CHECK(out.frequencies == input.frequencies);
+    CHECK(out.tones.empty());
+    CHECK(out.noise_total_W == std::vector<double>{0.0});
+    CHECK(out.fs_Hz == input.fs_Hz);
+    CHECK_FALSE(out.is_complex_baseband);
 }
 
 TEST_CASE("Combiner: matched grids sum noise per bin with -3 dB loss", "[combiner][issue278]") {
