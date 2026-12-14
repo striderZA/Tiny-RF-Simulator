@@ -263,16 +263,29 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
     if (stage.source == RfBudgetStageSource::Library) {
         std::vector<const ComponentDefinition *> matches;
         for (const ComponentDefinition *definition : m_library.byType(stage.type)) {
-            if (definition && equalsIgnoreCase(definition->part_number, stage.part_number))
-                matches.push_back(definition);
+            if (!equalsIgnoreCase(definition->part_number, stage.part_number))
+                continue;
+            if (!matches.empty() && definition->source < matches.front()->source)
+                continue;
+            if (!matches.empty() && definition->source > matches.front()->source)
+                matches.clear();
+            matches.push_back(definition);
         }
         if (matches.empty()) {
             entry->stage_reason = m_reasons.add("Library part '" + stage.part_number + "' (" +
                                                 stage.type + ") is not in the component library.");
         } else if (matches.size() > 1) {
-            entry->stage_reason =
-                m_reasons.add("Library part '" + stage.part_number + "' (" + stage.type +
-                              ") matches " + std::to_string(matches.size()) + " library entries.");
+            std::sort(matches.begin(), matches.end(), [](const auto *lhs, const auto *rhs) {
+                return lhs->source_path < rhs->source_path;
+            });
+            std::string reason = "Library part '" + stage.part_number + "' (" + stage.type +
+                                 ") is ambiguous in the " + sourceName(matches.front()->source) +
+                                 " library:";
+            for (const auto *match : matches)
+                reason += " '" + match->source_path + "'";
+            reason += ". Remove extra definitions or rename their part numbers, then refresh "
+                      "the Component Library.";
+            entry->stage_reason = m_reasons.add(reason);
         } else {
             std::vector<std::string> issues;
             try {

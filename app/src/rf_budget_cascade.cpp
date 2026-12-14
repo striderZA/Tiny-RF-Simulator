@@ -1000,9 +1000,7 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
     std::vector<int> selected;
     std::uint16_t dead_reason = 0;
     if (response.stage_reason != 0) {
-        dead_reason = isSwitchType(stage.type)
-                          ? state.reasons.add("Switch '" + stage.name + "' could not be evaluated.")
-                          : response.stage_reason;
+        dead_reason = response.stage_reason;
     } else if (isSwitchType(stage.type)) {
         const int throw_count = stage.type == "rf_switch_spdt" ||
                                         stage.type == "rf_switch_sp3t_1to3" ||

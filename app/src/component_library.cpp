@@ -319,13 +319,27 @@ std::vector<ValidationIssue> ComponentLibrary::validate(const std::string &type,
     return issues;
 }
 
+const char *sourceName(DefinitionSource source) {
+    switch (source) {
+    case DefinitionSource::Extension:
+        return "Extension data pack";
+    case DefinitionSource::BuiltIn:
+        return "Built-in";
+    case DefinitionSource::Global:
+        return "Global";
+    case DefinitionSource::Team:
+        return "Team";
+    case DefinitionSource::Project:
+        return "Project";
+    }
+    return "Unknown";
+}
+
 void ComponentLibrary::insertShadowAware(ComponentDefinition &&def) {
     const std::string wanted_part = normalizedPartNumber(def.part_number);
-    // The enum order BuiltIn < Global < Team < Project is the precedence
-    // order. Every colliding entry from a strictly lower-precedence source
-    // loses its winner status to the arriving copy (it is shadowed instead);
-    // any equal or higher-source match shadows the new
-    // entry, the earliest same-source copy staying the winner.
+    // The enum order is the precedence order. Lower-ranked entries lose to
+    // the arriving copy. An equal or higher rank shadows the new entry,
+    // with the earliest same-source copy staying the browser winner.
     bool lost = false;
     for (auto &existing : m_definitions) {
         if (existing.type != def.type || normalizedPartNumber(existing.part_number) != wanted_part)
@@ -818,11 +832,8 @@ std::vector<const ComponentDefinition *> ComponentLibrary::byType(const std::str
 }
 
 const ComponentDefinition *ComponentLibrary::winner(const ComponentDefinition &def) const {
-    // The enum order BuiltIn < Global < Team < Project is the precedence
-    // order, not the scan order: a copy saved into the Project root after a
-    // Global copy scanned outranks it. Among the (type, normalized part
-    // number) matches, the highest-precedence source wins; the earliest
-    // entry breaks a same-source tie. `def` itself is in the list.
+    // The highest-ranked source wins regardless of scan order. The browser
+    // breaks same-source ties in favor of the earliest entry.
     const std::string wanted_part = normalizedPartNumber(def.part_number);
     const ComponentDefinition *best = nullptr;
     for (const auto &existing : m_definitions) {

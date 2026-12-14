@@ -1565,7 +1565,7 @@ void RfSimulatorApp::refreshExtensions() {
 
     for (const auto *pack : m_extension_manager.dataPacks()) {
         for (const auto &root : pack->library_roots)
-            m_library.scan(root.string(), DefinitionSource::BuiltIn);
+            m_library.scan(root.string(), DefinitionSource::Extension);
     }
 }
 

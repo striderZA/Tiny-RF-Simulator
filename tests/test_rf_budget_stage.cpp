@@ -20,6 +20,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -502,6 +503,61 @@ TEST_CASE("Configured S-parameter amplifier noise figure reaches circuit and RF 
         CHECK(response.gain_dB[0].reasons[i] == 0);
         CHECK(response.nf_dB[0].reasons[i] == 0);
     }
+}
+
+TEST_CASE("AM1084 budget handoff keeps project Touchstone with a global copy",
+          "[rf_budget][stage][library_precedence]") {
+    LibraryDir_test_rf_budget_stage project;
+    LibraryDir_test_rf_budget_stage global;
+    project.writeFile("AM1084.s2p", "# MHz S DB R 50\n"
+                                    "40 -100 0 15 0 -100 0 -100 0\n"
+                                    "50 -100 0 15.822936 0 -100 0 -100 0\n");
+    project.writeDefinition("AM1084.json",
+                            amplifierDefinition("AM1084", {{"gain_dB", 15.0}, {"nf_dB", 2.3}},
+                                                nlohmann::json::array({{{"type", "s_parameters"},
+                                                                        {"path", "AM1084.s2p"}}})));
+    global.writeDefinition("AM1084.json", amplifierDefinition("AM1084", {{"gain_dB", 3.0}}));
+
+    const int global_position = GENERATE(-1, 0, 1); // absent, before project, after project
+    CAPTURE(global_position);
+    ComponentLibrary library;
+    if (global_position == 0)
+        library.scan(global.root().string(), DefinitionSource::Global);
+    library.scan(project.root().string(), DefinitionSource::Project);
+    if (global_position == 1)
+        library.scan(global.root().string(), DefinitionSource::Global);
+
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto response = evaluator.evaluate(libraryStage("LNA", "amplifier", "am1084"), nullptr,
+                                             grid(40e6, 50e6, 2), 0);
+    INFO(reasons.at(response.stage_reason));
+    REQUIRE(response.stage_reason == 0);
+    CHECK(response.gain_dB.at(0).values.at(1) == Approx(15.822936).margin(kMargin));
+    CHECK(response.nf_dB.at(0).values.at(1) == Approx(2.3).margin(kMargin));
+}
+
+TEST_CASE("Budget ambiguity identifies both top-priority definitions",
+          "[rf_budget][stage][library_precedence]") {
+    LibraryDir_test_rf_budget_stage dir;
+    dir.writeDefinition("first.json", amplifierDefinition("AM1084", {{"gain_dB", 12.0}}));
+    dir.writeDefinition("second.json", amplifierDefinition("am1084", {{"gain_dB", 15.0}}));
+    dir.writeDefinition("global.json", amplifierDefinition("AM1084", {{"gain_dB", 3.0}}));
+    ComponentLibrary library;
+    library.loadFile((dir.root() / "first.json").string(), DefinitionSource::Project);
+    library.loadFile((dir.root() / "second.json").string(), DefinitionSource::Project);
+    library.loadFile((dir.root() / "global.json").string(), DefinitionSource::Global);
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto response = evaluator.evaluate(libraryStage("LNA", "amplifier", "AM1084"), nullptr,
+                                             grid(40e6, 50e6, 2), 0);
+    REQUIRE(response.stage_reason != 0);
+    const auto reason = reasons.at(response.stage_reason);
+    CHECK(reason.find("Project") != std::string::npos);
+    CHECK(reason.find("first.json") != std::string::npos);
+    CHECK(reason.find("second.json") != std::string::npos);
+    CHECK(reason.find("global.json") == std::string::npos);
+    CHECK(reason.find("rename") != std::string::npos);
 }
 
 TEST_CASE("library part whose file does not load has no values", "[rf_budget][stage]") {
