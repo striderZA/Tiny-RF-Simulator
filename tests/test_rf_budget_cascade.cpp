@@ -620,7 +620,7 @@ TEST_CASE("a superheterodyne chain matches Friis at the IF", "[rf_budget][cascad
     budget.stages.push_back(
         idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
     budget.stages.push_back(idealStage(
-        "BPF", "filter", {{"filter_type", 2}, {"fc_low_Hz", 0.5e9}, {"fc_high_Hz", 3.0e9}},
+        "BPF", "filter", {{"filter_type", 2}, {"fc_low_Hz", 0.5e9}, {"fc_high_Hz", 2.9e9}},
         {fromStage("LNA")}));
     budget.stages.push_back(idealStage("MIX", "mixer",
                                        {{"lo_freq_Hz", 2.5e9},
@@ -665,7 +665,7 @@ TEST_CASE("a superheterodyne chain matches Friis at the IF", "[rf_budget][cascad
     REQUIRE(mix != nullptr);
     CHECK(mix->is_mixer);
     CHECK(mix->image_frequency_Hz.values[0] == Approx(4.0e9).margin(1.0));
-    CHECK(mix->image_noise_dB.values[0] == Approx(3.0 - 200.0).margin(kMargin));
+    CHECK(mix->image_noise_dB.values[0] == -kInf);
     CHECK(mix->sideband == 1);
 }
 

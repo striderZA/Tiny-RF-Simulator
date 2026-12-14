@@ -45,14 +45,16 @@ flowchart LR
 A **Mixer** stage converts the chain from one frequency plane to the next. Its **Params...** editor offers the engine settings — **LO Frequency**, **Conversion Gain**, **Noise Figure** — and three budget-only settings:
 
 - **Input IP3** is the mixer's input-referred intercept; the cascade uses it as the output intercept plus the conversion gain. Leaving it unset makes the mixer linear.
-- **Image rejection** (dB) is how much the mixer rejects the image. Lower it toward 0 for a mixer with no image filter.
+- **Image rejection** (dB) is additional rejection inside the mixer. Use 0 dB if the mixer has no independent rejection. If you previously used this setting to approximate a preselector already in a single-conversion budget, remove that correction so the filter is not counted twice.
 - **Sideband** picks **Low side** (the wanted RF is above the LO) or **High side** (the wanted RF is below the LO).
 
 A library mixer takes LO, conversion gain, and NF from the part, but still accepts the three settings above in its **Params...** editor and in mode overrides.
 
 The cascade maps each stage's input frequencies through the mixer: the IF stages are evaluated at `|f - LO|`, not at the RF grid. A second mixer maps the first IF to the second, so a two-conversion chain reports **RF -> IF1 -> IF2** with the cumulative gain and noise figure of the whole path.
 
-The image noise is added to the mixer's Friis term. Referred to the budget input it is the noise factor before the mixer times `10^(-IRR/10)`, which reads as `NF before the mixer - IRR` in dB above kT. This is an approximation: the budget reuses the pre-mixer factor at the wanted frequency; it does not evaluate the preceding stages at the image frequency. A filter that attenuates the image differently from the wanted signal is therefore not predicted by this term. Image rejection is a budget-only scalar; it does not filter the circuit mixer.
+For a single-conversion output, the budget evaluates the selected pre-mixer stages at the image frequency `|2·LO − f|`. It starts with 290 K thermal noise and includes both transmitted and stage-added noise. A noiseless ideal stopband can remove the image contribution entirely; a lossy passive filter still emits thermal noise. The result is referred to the budget input through the wanted pre-mixer gain and scaled once by `10^(-IRR/10)`. This budget-only setting does not change the circuit mixer or its configured NF.
+
+An image outside the requirements band is evaluated if the component data covers it. Missing data, coincident wanted/image frequencies, and DC wanted or image frequencies make cumulative NF unavailable at that point without changing the wanted gain. The model assumes distinct continuous-frequency contributions; it does not predict circuit grid clipping or bin redistribution. Multiple conversions and paths with an ADC before the mixer retain the previous approximation (`NF before the mixer − IRR` for the image term); ADC aliasing is not modeled.
 
 For a first-stage mixer with two equal 290 K images on a uniform grid, no image rejection, and configured factor `F`, the budget's input-referred factor is `F + 1`. It matches the circuit's single-signal kT calculation only under those same assumptions, with each image depositing one full product on the IF grid. For `NF = 0 dB` it reads 3.01 dB; for `NF = 6 dB` it reads about 6.97 dB. Image rejection changes the image term, not the configured mixer NF. See [Network Analyzer](network-analyzer.md#mixer-noise-and-frequency-conversion) for the circuit convention and measurement limits.
 

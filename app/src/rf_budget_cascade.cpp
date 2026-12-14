@@ -56,10 +56,10 @@ int declaredOutputCount(std::string_view type) {
 
 // Friis and the reciprocal intercept sum for each point. The state that survives from one stage
 // to the next carries the infinite no-transmission and the first missing-input reasons.
-void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
-               std::optional<double> input_level_dBm, std::uint16_t no_level_reason,
-               std::optional<double> bandwidth_Hz, std::uint16_t no_bandwidth_reason,
-               RfBudgetReasonTable &reasons) {
+void fillPoint(std::vector<RfBudgetStageResult> &results, const std::vector<RfBudgetPathHop> &hops,
+               std::size_t point, std::optional<double> input_level_dBm,
+               std::uint16_t no_level_reason, std::optional<double> bandwidth_Hz,
+               std::uint16_t no_bandwidth_reason, RfBudgetReasonTable &reasons) {
     double gain_before = 1.0; // product of the gains before the current stage
     double gain_sum_dB = 0.0;
     double f_previous = 1.0; // F_c of the previous stage
@@ -110,19 +110,21 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
             cumulative_gain = gain_sum_dB + g;
         }
 
-        // Image noise: the pre-mixer chain's noise at the image frequency converts too, attenuated
-        // by the mixer's image rejection. Referred to the budget input it is
-        // F_before * 10^(-IRR/10), so the readout is NF_before - IRR in dB above kT.
+        // Refer the delivered image density through the wanted pre-mixer gain.
+        double image_term = 0.0;
+        std::uint16_t image_reason = 0;
         double image_noise = kNaN;
         double image_frequency = kNaN;
         if (out.is_mixer) {
-            const double f_before = f_previous; // 1 at the first stage
-            if (!now_transmission && !gain_missing_before && std::isfinite(f_before) &&
-                f_before > 0.0) {
-                const double image_scale = std::pow(10.0, -out.image_rejection_dB / 10.0);
-                const double image_term = f_before * image_scale;
-                if (image_term > 0.0)
-                    image_noise = 10.0 * std::log10(image_term);
+            const auto *image = hops[index].image_density_W_per_Hz;
+            if (image)
+                image_reason = image->reasons[point];
+            if (!now_transmission && !gain_missing_before && std::isfinite(f_previous) &&
+                std::isfinite(gain_before) && !image_reason) {
+                const double scale = std::pow(10.0, -out.image_rejection_dB / 10.0);
+                image_term = image ? image->values[point] / (k * T) / gain_before * scale
+                                   : f_previous * scale;
+                image_noise = 10.0 * std::log10(image_term);
             }
             const double f_in = out.input_frequency_Hz.values[point];
             if (std::isfinite(f_in))
@@ -144,17 +146,13 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
         } else if (nf_missing) {
             cumulative_nf = kNaN;
             cumulative_nf_reason = nf_reason;
+        } else if (std::isnan(f_previous)) {
+            cumulative_nf_reason = results[index - 1].cumulative_nf_dB.reasons[point];
+        } else if (image_reason) {
+            cumulative_nf_reason = image_reason;
         } else {
-            double f_stage = std::pow(10.0, nf / 10.0);
-            if (out.is_mixer && std::isfinite(f_previous) && f_previous > 0.0 &&
-                std::isfinite(gain_before)) {
-                // F_eff = F_mixer + F_before*G_before*10^(-IRR/10), so the Friis update yields
-                // F_total = F_before*(1 + 10^(-IRR/10)) + (F_mixer - 1)/G_before.
-                f_stage +=
-                    f_previous * gain_before * std::pow(10.0, -out.image_rejection_dB / 10.0);
-            }
-            const double f_total =
-                index == 0 ? f_stage : f_previous + (f_stage - 1.0) / gain_before;
+            const double f_stage = std::pow(10.0, nf / 10.0);
+            const double f_total = f_previous + (f_stage - 1.0) / gain_before + image_term;
             if (f_total > 0.0 && !std::isnan(f_total)) {
                 f_through = f_total;
                 cumulative_nf = 10.0 * std::log10(f_total);
@@ -374,6 +372,7 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
         out.p1db_out_dBm.reasons[point] = p1db_out_reason;
         out.image_frequency_Hz.values[point] = image_frequency;
         out.image_noise_dB.values[point] = image_noise;
+        out.image_noise_dB.reasons[point] = image_reason;
 
         // Advance the cascade state.
         if (now_transmission) {
@@ -404,7 +403,6 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
     gain_missing_reason = 0;
     transmission = false;
     transmission_reason = 0;
-    double f_before = 1.0; // cumulative noise factor through the stages before the current one
     for (std::size_t index = 0; index < results.size(); ++index) {
         RfBudgetStageResult &out = results[index];
         const double g = out.gain_dB.values[point];
@@ -429,13 +427,11 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
         } else if (std::isnan(nf)) {
             share_reason = nf_reason;
         } else {
-            double f_stage = std::pow(10.0, nf / 10.0);
-            if (out.is_mixer && std::isfinite(f_before) && f_before > 0.0 &&
-                std::isfinite(gain_before)) {
-                f_stage += f_before * gain_before * std::pow(10.0, -out.image_rejection_dB / 10.0);
-            }
+            const double f_stage = std::pow(10.0, nf / 10.0);
+            const double image_dB = out.image_noise_dB.values[point];
+            const double image = std::isnan(image_dB) ? 0.0 : std::pow(10.0, image_dB / 10.0);
             const double denominator = std::pow(10.0, total_nf_dB / 10.0) - 1.0;
-            const double numerator = (f_stage - 1.0) / gain_before;
+            const double numerator = (f_stage - 1.0) / gain_before + image;
             if (denominator > 0.0 && std::isfinite(numerator))
                 share = 100.0 * numerator / denominator;
             else
@@ -450,21 +446,10 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, std::size_t point,
                 transmission_reason = g_reason;
             }
             gain_before = 0.0;
-            f_before = kNaN;
         } else {
             if (g_missing && !gain_missing_before) {
                 gain_missing_before = true;
                 gain_missing_reason = g_reason;
-            }
-            if (!gain_missing_before && !std::isnan(nf) && std::isfinite(f_before) &&
-                std::isfinite(gain_before) && gain_before > 0.0) {
-                double f_stage = std::pow(10.0, nf / 10.0);
-                if (out.is_mixer)
-                    f_stage +=
-                        f_before * gain_before * std::pow(10.0, -out.image_rejection_dB / 10.0);
-                f_before += (f_stage - 1.0) / gain_before;
-            } else {
-                f_before = kNaN;
             }
             gain_before = gain_missing_before ? kNaN : gain_before * std::pow(10.0, g / 10.0);
         }
@@ -554,7 +539,7 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
             : reasons.add("Mode '" + std::string(mode_name) +
                           "' has no SNR bandwidth; MDS and dynamic range are not predicted.");
     for (std::size_t point = 0; point < point_count; ++point)
-        fillPoint(results, point, input_level_dBm, no_level_reason, bandwidth_Hz,
+        fillPoint(results, hops, point, input_level_dBm, no_level_reason, bandwidth_Hz,
                   no_bandwidth_reason, reasons);
     return results;
 }
@@ -647,7 +632,110 @@ struct RouteState {
     std::vector<std::uint16_t> blocked_reason; // first blocked reason per output; 0 if none
     std::vector<RfBudgetCascade> cascades;
     std::vector<RfBudgetUnreachedOutput> unreached;
+    // Within a mode, a reached mixer has one selected input prefix; downstream outputs share it.
+    std::map<const RfBudgetStageResponse *, RfBudgetSeries> image_noise;
 };
+
+RfBudgetPathHop *attachSingleMixerImage(RouteState &state, std::vector<RfBudgetPathHop> &hops) {
+    auto mixer = hops.end();
+    for (auto hop = hops.begin(); hop != hops.end(); ++hop) {
+        if (!hop->response->is_mixer)
+            continue;
+        if (mixer != hops.end())
+            return nullptr; // Keep the legacy approximation for multi-conversion outputs.
+        mixer = hop;
+    }
+    if (mixer == hops.end())
+        return nullptr;
+
+    auto [cached, inserted] = state.image_noise.try_emplace(mixer->response);
+    auto &series = cached->second;
+    if (!inserted) {
+        if (series.values.empty())
+            return nullptr;
+        mixer->image_density_W_per_Hz = &series;
+        return &*mixer;
+    }
+
+    std::vector<const RfBudgetStage *> prefix;
+    for (auto hop = hops.begin(); hop != mixer; ++hop) {
+        auto stage =
+            std::find_if(state.budget.stages.begin(), state.budget.stages.end(),
+                         [&](const auto &stage) { return stage.name == hop->response->stage; });
+        if (stage->type == "adc" || stage->type == "pfb_channelizer")
+            return nullptr;
+        prefix.push_back(&*stage);
+    }
+
+    const auto &wanted = mixer->input_frequencies_Hz;
+    const double lo = mixer->response->lo_freq_Hz;
+    series = makeSeries(wanted.size());
+    mixer->image_density_W_per_Hz = &series;
+    Spectrum source;
+    const auto imageAt = [lo](double rf) { return std::abs(2.0 * lo - rf); };
+    std::uint16_t degenerate_reason = 0;
+    for (std::size_t i = 0; i < wanted.size(); ++i) {
+        const double image = imageAt(wanted[i]);
+        if (!std::isfinite(image) || wanted[i] <= 0.0 || image == 0.0 || image == wanted[i]) {
+            if (!degenerate_reason)
+                degenerate_reason =
+                    state.reasons.add("Mixer '" + mixer->response->stage +
+                                      "': image is not a distinct non-DC frequency.");
+            series.reasons[i] = degenerate_reason;
+        } else {
+            source.frequencies.push_back(image);
+        }
+    }
+    auto &grid = source.frequencies;
+    if (grid.empty())
+        return &*mixer;
+    std::sort(grid.begin(), grid.end());
+    grid.erase(std::unique(grid.begin(), grid.end()), grid.end());
+    // Some engines need two bins to process noise. Pad a singleton without sampling the pad.
+    if (grid.size() == 1 && !prefix.empty())
+        grid.insert(grid.begin(), std::nextafter(grid.front(), 0.0));
+    source.noise_W.assign(grid.size(), k * T);
+    source.noise_total_W = source.noise_W;
+    source.phase_deg.assign(grid.size(), 0.0);
+    source.bumpGeneration();
+
+    // Keep the first unavailable reason even if a downstream engine regenerates its own flags.
+    std::vector<std::uint16_t> unavailable(grid.size());
+    const Spectrum *noise = &source;
+    for (std::size_t p = 0; p < prefix.size(); ++p) {
+        const auto &stage = *prefix[p];
+        const auto overrides = state.overrides.find(stage.name);
+        noise = &state.evaluator.propagateImageNoise(
+            stage, overrides == state.overrides.end() ? nullptr : &overrides->second, *noise,
+            hops[p].input_port, hops[p].output_port);
+        const bool same_grid =
+            noise->frequencies == grid && noise->noise_total_W.size() == grid.size();
+        std::uint16_t reason = 0;
+        for (std::size_t i = 0; i < grid.size(); ++i) {
+            if (unavailable[i])
+                continue;
+            if (!same_grid || (i < noise->out_of_band.size() && noise->out_of_band[i]) ||
+                !std::isfinite(noise->noise_total_W[i]) || noise->noise_total_W[i] < 0.0) {
+                if (!reason)
+                    reason = state.reasons.add("Stage '" + stage.name +
+                                               "': image-frequency noise is unavailable.");
+                unavailable[i] = reason;
+            }
+        }
+        if (!same_grid)
+            break;
+    }
+    for (std::size_t i = 0; i < wanted.size(); ++i) {
+        if (series.reasons[i])
+            continue;
+        const auto bin = static_cast<std::size_t>(
+            std::lower_bound(grid.begin(), grid.end(), imageAt(wanted[i])) - grid.begin());
+        series.reasons[i] = unavailable[bin];
+        if (!series.reasons[i])
+            series.values[i] = noise->noise_total_W[bin];
+    }
+    return &*mixer;
+}
 
 // Output SNR in dB at each point: the input level less kTB at the config's noise bandwidth, less
 // the cumulative NF. Gain cancels, since the signal and the output noise both carry it. Without an
@@ -973,8 +1061,11 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
                 const std::optional<double> bandwidth_Hz =
                     state.config.snr ? std::optional<double>(state.config.snr->bandwidth_Hz)
                                      : std::nullopt;
+                auto *image_hop = attachSingleMixerImage(state, child_hops);
                 cascade.stages = cascadeRfBudgetPath(child_hops, state.input_level_dBm,
                                                      state.mode_name, state.reasons, bandwidth_Hz);
+                if (image_hop)
+                    image_hop->image_density_W_per_Hz = nullptr; // Do not pass it to descendants.
                 finalizeVerdict(cascade, state.config, state.reasons);
                 floorRfBudgetReadouts(cascade.stages, state.reasons);
                 state.cascades.push_back(std::move(cascade));
@@ -1073,6 +1164,7 @@ RfBudgetEvaluation evaluateRfBudget(const RfBudget &budget,
                          {},
                          std::vector<char>(budget.outputs.size(), 0),
                          std::vector<std::uint16_t>(budget.outputs.size(), 0),
+                         {},
                          {},
                          {}};
 
