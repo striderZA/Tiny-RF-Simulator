@@ -2589,6 +2589,27 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
         CHECK(app.m_current_project_path == handed_off.string());
         CHECK(readText(handed_off) == refused_bytes);
         writeText(handed_off, manifest_bytes);
+        const fs::path parts = handed_off.string() + ".parts";
+        const auto part_index = readJson(parts / "document.json").at("dsa_asset_parts");
+        REQUIRE(part_index.size() == 2);
+        const auto asset = parts / ("dsa-" + part_index.begin().key() + ".json");
+        const auto asset_bytes = readText(asset);
+        REQUIRE_FALSE(asset_bytes.empty());
+        for (bool missing : {false, true}) {
+            CAPTURE(missing);
+            if (missing)
+                REQUIRE(fs::remove(asset));
+            else
+                writeText(asset, "00");
+            const auto before_reload = app.testProjectEpoch();
+            CHECK_FALSE(app.reloadFromDisk());
+            CHECK(app.testProjectEpoch() == before_reload);
+            CHECK(app.m_current_project_path == handed_off.string());
+            CHECK_FALSE(app.loadProject(handed_off.string()));
+            CHECK(readText(handed_off) == manifest_bytes);
+            writeText(asset, asset_bytes);
+            REQUIRE(app.loadProject(handed_off.string()));
+        }
         REQUIRE(app.testComponents().byType<DigitalStepAttenuatorEngine>().empty());
         REQUIRE(app.switchGraph(0));
         check(app, -13.9794001);
