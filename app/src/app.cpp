@@ -963,45 +963,12 @@ bool RfSimulatorApp::switchGraph(const int target) {
     // mixes project-level keys with graph-coupled na_points). clearHistory()
     // recaptures the baseline only; the dirty state is untouched.
     m_editor_commands.clearHistory();
-
-    // A stale editor selection can re-target the new graph's same-id node, so
-    // the switch clears it (ImNodes quirk inherited from project loads).
-    ImNodes::EditorContextSet(m_graph_widget->context());
-    ImNodes::ClearNodeSelection();
-    ImNodes::ClearLinkSelection();
-
-    // Component-bound views follow the replacement, in newProject()'s order.
-    syncComponentViews();
-    m_power_meter_widget->clearSource();
-    m_spectrum_widget->setProbeLabels({});
-    m_spectrum_widget->setProbeColorSlots({});
-    m_na_widget->clearFailure();
-    m_test_flow_widget->resetAfterCircuitReload();
-
-    // The on-disk file held whichever record was active at save time, not the
-    // graph that is live now: keeping the path would let Ctrl+S overwrite that
-    // file with the switched record's state while the dirty check never fires
-    // (a switch leaves dirty untouched). Clearing it forces a Save As, like
-    // New, and refreshExtensions() re-roots discovery at the CWD.
-    m_current_project_path.clear();
-    refreshExtensions();
-    m_git_history_widget->setProjectPath({});
-
-    m_agent_host->clearCheckpoints();
-    m_agent_api->noteProjectReplaced(AgentReplacementCause::SwitchedGraph);
+    afterGraphActivation();
     return true;
 }
 
-// The app-level switch follow-ups, minus the capture a switch performs: a
-// removal abandons the live work instead of saving it into a record.
 void RfSimulatorApp::afterGraphActivation() {
-    m_editor_commands.clearHistory();
-    // The active record changed, so its stored viewport applies (the removed
-    // record's key is gone with it — no outgoing write).
-    restoreViewportPan();
-
-    // A stale editor selection can re-target the new graph's same-id node, so
-    // the switch clears it (ImNodes quirk inherited from project loads).
+    // Stale selection IDs can re-target nodes or links in the new graph.
     ImNodes::EditorContextSet(m_graph_widget->context());
     ImNodes::ClearNodeSelection();
     ImNodes::ClearLinkSelection();
@@ -1063,8 +1030,12 @@ bool RfSimulatorApp::deleteGraph(const int target) {
     // app-level follow-ups run here, like a switch. A switch also clears the
     // save path, and here that is correct: the on-disk file no longer matches
     // the collection this project holds, so a bare Ctrl+S must not write it.
-    if (was_active)
+    if (was_active) {
+        m_editor_commands.clearHistory();
+        // Restore the successor's viewport without saving the removed graph's pan.
+        restoreViewportPan();
         afterGraphActivation();
+    }
     markDirty();
     return true;
 }
