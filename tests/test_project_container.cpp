@@ -2424,6 +2424,7 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
     const auto six = temp.file("state6.s2p");
     const auto twelve = temp.file("state12.s2p");
     const auto path = temp.file("measured.rfsim");
+    const auto flow = temp.file("codes.json");
     const auto write = [&](const fs::path &file, const std::string &gain) {
         writeText(file,
                   "# GHz S MA R 50\n1 0 0 " + gain + " 0 0 0 0 0\n2 0 0 " + gain + " 20 0 0 0 0\n");
@@ -2432,6 +2433,8 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
     writeText(six, "# GHz S MA R 75\n1 0 0 0.7291666666666666 0 0 0 0 0\n"
                    "2 0 0 0.7291666666666666 20 0 0 0 0\n");
     write(twelve, "0.4");
+    const auto original_six = simulator::sha256::hex(readText(six));
+    const auto original_twelve = simulator::sha256::hex(readText(twelve));
     const auto check = [](RfSimulatorApp &app, double expected) {
         const auto components = app.testComponents().byType<DigitalStepAttenuatorEngine>();
         REQUIRE(components.size() == 1);
@@ -2496,7 +2499,6 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
         REQUIRE(fs::remove(six));
         dsa->setCode(12);
         check(app, -7.9588002);
-        const auto flow = temp.file("codes.json");
         writeJson(flow,
                   {{"version", 1},
                    {"name", "DSA sweep"},
@@ -2522,11 +2524,23 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
         app.testNetworkAnalyzerEngine().update();
         CHECK(app.testNetworkAnalyzerEngine().sweepIssue().find("code 7") != std::string::npos);
         CHECK(std::isnan(app.testNetworkAnalyzerEngine().gainDb()[0]));
+        std::string report_error;
+        const auto unavailable_report = temp.file("unavailable.html");
+        REQUIRE(app.exportDesignReport(unavailable_report.string(), report_error));
+        CHECK(readText(unavailable_report).find("Unmapped measured DSA code 7") !=
+              std::string::npos);
+        const auto unavailable = readJson(temp.file("unavailable.dependencies.json"));
+        const auto &unmapped = unavailable.at("measured_dsa").back();
+        CHECK(unmapped.at("selected_code") == 7);
+        CHECK(unmapped.at("status") == "unmapped");
+        CHECK(unmapped.at("selected_asset").is_null());
         dsa->setCode(12);
         check(app, -7.9588002);
 
         auto &editor = app.testEditorCommands();
         REQUIRE(editor.commitEdit("Import DSA"));
+        const auto original_project = temp.file("original.rfsim");
+        REQUIRE(app.saveProject(original_project.string()));
         CHECK(import_count() == 2);
         editor.beginEditGroup("Reload DSA");
         write(twelve, "0.2");
@@ -2553,6 +2567,19 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
         REQUIRE(single["graphs"].size() == 1);
         CHECK(single["graphs"][0]["name"] == "Main");
         CHECK_FALSE(single.contains("components"));
+        REQUIRE(app.loadProject(original_project.string()));
+        check(app, -7.9588002);
+        // Project restore assigns IDs in saved component order; bind the portable flow
+        // to the IDs a recipient will get, rather than the author's explicit fixture IDs.
+        const auto restored_id =
+            app.testComponents().byType<DigitalStepAttenuatorEngine>().front()->id();
+        auto portable_flow = readJson(flow);
+        portable_flow["conditions"][0]["component"] = restored_id;
+        portable_flow["measure"][0]["component"] = restored_id;
+        writeJson(flow, portable_flow);
+        REQUIRE(widget.loadFlow(flow.string()));
+        REQUIRE(widget.run());
+        CHECK(widget.result()->rows[1].metrics[0].value == Catch::Approx(-27.9588002));
         REQUIRE(app.addGraph("Empty"));
         CHECK(import_count() == 3);
         REQUIRE(app.switchGraph(1));
@@ -2563,6 +2590,7 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
         const auto handoff = temp.file("handoff");
         REQUIRE(fs::create_directory(handoff));
         fs::copy_file(path, handoff / path.filename());
+        fs::copy_file(flow, handoff / flow.filename());
         fs::copy(path.string() + ".parts", handoff / (path.filename().string() + ".parts"),
                  fs::copy_options::recursive);
         RfSimulatorApp app;
@@ -2615,8 +2643,48 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
             REQUIRE(app.loadProject(handed_off.string()));
         }
         REQUIRE(app.testComponents().byType<DigitalStepAttenuatorEngine>().empty());
+        std::string report_error;
+        REQUIRE(app.exportDesignReport((handoff / "inactive.html").string(), report_error));
+        const auto dependencies = readJson(handoff / "inactive.dependencies.json");
+        REQUIRE(dependencies.at("measured_dsa").size() == 1);
+        CHECK(dependencies.at("measured_dsa").front().at("scope") == "saved");
+        CHECK(dependencies.at("measured_dsa").front().at("states").size() == 2);
+        const auto &states = dependencies.at("measured_dsa").front().at("states");
+        CHECK(states[0].at("asset") == original_six);
+        CHECK(states[1].at("asset") == original_twelve);
+        CHECK(dependencies.at("warnings").empty());
+        for (const auto &[id, digest] : part_index.items()) {
+            const auto relative = handed_off.filename().string() + ".parts/dsa-" + id + ".json";
+            const auto &files = dependencies.at("files");
+            const auto entry = std::find_if(files.begin(), files.end(), [&](const auto &file) {
+                return file.at("path") == relative;
+            });
+            REQUIRE(entry != files.end());
+            CHECK(entry->at("sha256") == digest);
+            CHECK_FALSE(entry->at("out_of_root").template get<bool>());
+        }
         REQUIRE(app.switchGraph(0));
-        check(app, -13.9794001);
+        check(app, -7.9588002);
+        const auto *reopened = app.testComponents().byType<DigitalStepAttenuatorEngine>().front();
+        const auto &digest = reopened->sparamDataPtr()->fileSha256();
+        REQUIRE(app.exportDesignReport((handoff / "active.html").string(), report_error));
+        const auto html = readText(handoff / "active.html");
+        CHECK(html.find("Hardware code 12") != std::string::npos);
+        CHECK(html.find(digest) != std::string::npos);
+        const auto live = readJson(handoff / "active.dependencies.json").at("measured_dsa");
+        REQUIRE(live.size() == 1); // Switching graphs clears the save target.
+        CHECK(live.back().at("selected_code") == 12);
+        CHECK(live.back().at("selected_asset") == digest);
+        auto &widget = app.testTestFlowWidget();
+        REQUIRE(fs::path(widget.selectedPath()) == handoff / flow.filename());
+        REQUIRE(widget.run());
+        REQUIRE(widget.result()->rows.size() == 4);
+        const auto &rows = widget.result()->rows;
+        CHECK(rows[0].metrics[0].value == Catch::Approx(-23.0980392));
+        CHECK(rows[1].metrics[0].value == Catch::Approx(-27.9588002));
+        CHECK_FALSE(rows[2].metrics[0].valid);
+        CHECK(rows[2].metrics[0].unavailable_reason.find("code 7") != std::string::npos);
+        CHECK(rows[3].metrics[0].value == Catch::Approx(-23.0980392));
         auto snapshot = app.testProjectSerializer().toJson({std::nullopt, false});
         REQUIRE(snapshot["version"] == 3);
         auto downgraded_document = snapshot;
@@ -2634,13 +2702,13 @@ TEST_CASE("Measured DSA analyzer and inactive graph retain original imported byt
         REQUIRE(app.testComponents().byType<DigitalStepAttenuatorEngine>().size() == 1);
         CHECK(app.testComponents().byType<DigitalStepAttenuatorEngine>().front()->sparamDataPtr() ==
               before_asset);
-        check(app, -13.9794001);
+        check(app, -7.9588002);
         snapshot["dsa_assets"].begin().value() = "61";
         const auto epoch = app.testProjectEpoch();
         CHECK_FALSE(
             app.testProjectSerializer().fromJson(snapshot, {std::nullopt, false}, "corrupt asset"));
         CHECK(app.testProjectEpoch() == epoch);
-        check(app, -13.9794001);
+        check(app, -7.9588002);
         const auto *restored = app.testComponents().byType<DigitalStepAttenuatorEngine>().front();
         REQUIRE(app.testEditorCommands()
                     .setComponentParams(restored->graphNodeId(), {{"code", 6}})

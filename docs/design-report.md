@@ -40,6 +40,10 @@ measurement available at that point; it does not wait for an in-progress receive
 The measured sweep and requirements-band endpoints are written in Hz without rounding, so
 nearly coincident endpoints remain distinguishable in both formats.
 
+For a measured digital step attenuator, the placed-model table identifies the selected hardware
+code and imported Touchstone payload by SHA-256. An unmapped code reads **Unavailable**; it does
+not use ideal loss. The source filename is import provenance only.
+
 ## Reproduce a receiver review
 
 1. Save the flow inside the project folder, then save the project to record the flow reference.
@@ -65,6 +69,12 @@ nearly coincident endpoints remain distinguishable in both formats.
    user profile with the same app build, check the copied hashes, open the copied project, and rerun
    the referenced flow. Compare results and coverage, not report timestamps. Hashes describe disk
    bytes, not necessarily the data already loaded in the app; a matching hash alone is not a rerun.
+
+For measured DSA assets, the manifest's `measured_dsa` entries list the code-to-payload mappings
+and selected codes for saved graphs (including inactive graphs) and the live circuit. The payload
+SHA-256 identifies the original imported bytes; the file inventory hashes the encoded project
+parts separately. Copy the `.rfsim`, its `.parts` tree and the applicable flow. Do not copy the
+original DSA Touchstone files or the library used to import them: reopening uses the project parts.
 
 ### Worked example: single-stage, same-plane receiver
 
