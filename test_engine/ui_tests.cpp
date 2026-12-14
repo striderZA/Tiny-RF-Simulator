@@ -3958,12 +3958,14 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         amp->setSParamFilepath(path);
         IM_CHECK(amp->sparamLoaded());
         ctx->Yield(2);
-        IM_CHECK(!ctx->ItemExists("NF (dB)"));
+        IM_CHECK(amp->sparamMode());
+        InspectorHelper::setInputDouble(ctx, "NF (dB)", 4.5);
+        IM_CHECK_EQ(amp->nf_dB(), 4.5);
 
         amp->setSParamMode(false);
         ctx->Yield(2);
         IM_CHECK(ctx->ItemExists("NF (dB)"));
-        IM_CHECK_EQ(amp->nf_dB(), 3.5);
+        IM_CHECK_EQ(amp->nf_dB(), 4.5);
     };
 
     // S21 Profile: a field edit commits only on deactivation, and the commit
@@ -7249,6 +7251,23 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
     t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_keyboard_journey");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         const float builtin_size = s_app->m_ui_font.builtinSize();
+        struct RestoreJourney {
+            bool show_help;
+            int font_size;
+            ImGuiWindow *host = nullptr;
+            ImVec2 host_size{};
+            ~RestoreJourney() {
+                if (host)
+                    ImGui::SetWindowSize(host, host_size, ImGuiCond_Always);
+                s_app->testRfBudget() = {};
+                s_app->m_show_receiver_requirements = false;
+                s_app->m_show_help = show_help;
+                s_app->newProject();
+                s_app->m_ui_font.setSize(font_size, false);
+            }
+        } restore{s_app->m_show_help, static_cast<int>(std::lround(builtin_size))};
+        // A sibling utility tab also appears when the shortcut reopens the group.
+        s_app->m_show_help = true;
         const int font_size = std::strstr(ctx->Test->Name, "large")
                                   ? 24
                                   : static_cast<int>(std::lround(builtin_size));
@@ -7299,7 +7318,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(host != nullptr);
         if (!host)
             return;
-        const ImVec2 host_size = host->Size;
+        restore.host = host;
+        restore.host_size = host->Size;
         // Normal width is 440 px; the 24 px font case runs at 360 px, where labels wrap.
         const float host_width = font_size == 24 ? 360.0f : 440.0f;
         ImGui::SetWindowSize(host, ImVec2(host_width, 800), ImGuiCond_Always);
@@ -7412,13 +7432,6 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             IM_CHECK(seen_reverse[i]);
         }
         IM_CHECK(panel->ContentSize.x <= panel->InnerRect.GetWidth() + 2.0f);
-        ImGui::SetWindowSize(host, host_size, ImGuiCond_Always);
-        s_app->testRfBudget() = {};
-        ctx->SetInputMode(ImGuiInputSource_Mouse);
-        s_app->m_show_receiver_requirements = false;
-        s_app->newProject();
-        s_app->m_ui_font.setSize(static_cast<int>(std::lround(builtin_size)), false);
-        ctx->Yield(5);
     };
     const auto keyboard_journey = t->TestFunc;
     t = IM_REGISTER_TEST(e, "rf_simulator", "receiver_requirements_keyboard_journey_large");
@@ -7822,16 +7835,18 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->MenuClick("View/Receiver Requirements");
         ctx->SetRef("");
         ctx->Yield(3);
-        ImGui::DockBuilderDockWindow("Receiver Requirements", 0);
-        ctx->Yield(2);
-        ctx->WindowResize("Receiver Requirements", ImVec2(1040.0f, 620.0f));
-        ctx->Yield(2);
+        ImGuiWindow *host = ImGui::FindWindowByName("Utility Space");
+        IM_CHECK(host != nullptr);
+        if (!host)
+            return;
+        const ImGuiID utility_root = ImHashStr("UtilityDockSpace", 0, ImHashStr("Utility Space"));
+        ImGui::DockBuilderDockWindow("Receiver Requirements", utility_root);
         struct RestoreDocked {
             ImGuiTestContext *ctx;
+            ImGuiWindow *host;
+            ImVec2 host_size;
             ~RestoreDocked() {
-                const ImGuiID utility_root =
-                    ImHashStr("UtilityDockSpace", 0, ImHashStr("Utility Space"));
-                ImGui::DockBuilderDockWindow("Receiver Requirements", utility_root);
+                ImGui::SetWindowSize(host, host_size, ImGuiCond_Always);
                 if (s_app->m_show_receiver_requirements) {
                     ctx->SetRef("##MainMenuBar");
                     ctx->MenuClick("View/Receiver Requirements");
@@ -7839,7 +7854,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                     ctx->Yield(2);
                 }
             }
-        } restore{ctx};
+        } restore{ctx, host, host->Size};
+        ImGui::SetWindowSize(host, ImVec2(1040.0f, 620.0f), ImGuiCond_Always);
 
         ReceiverRequirementsConfig config;
         config.band_start_Hz = 1.0e6;
@@ -7851,7 +7867,10 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(panel != nullptr && panel->Active);
         if (!panel || !panel->Active)
             return;
+        IM_CHECK(dockedInUtilityGroup(panel));
         const ImRect panel_rect = panel->Rect();
+        ImGui::SetScrollY(panel, 0.0f);
+        ctx->Yield(2);
 
         ctx->SetRef("Receiver Requirements");
         // The measured verdict sits beside the form: the table header cell and a form control
@@ -7863,6 +7882,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(enable_gain.ID != 0);
         IM_CHECK(apply.ID != 0);
         IM_CHECK(metric.RectFull.Min.y < enable_gain.RectFull.Max.y + 40.0f);
+        IM_CHECK(metric.RectFull.Min.x >= enable_gain.RectFull.Max.x);
         IM_CHECK(metric.RectFull.Min.y < panel_rect.Max.y);
         ctx->ScrollToItem("Apply requirements", ImGuiAxis_Y);
         ctx->Yield(2);
@@ -7872,10 +7892,14 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         // The applied result stays visible while a draft is pending: it shows the applied
         // limits, and the note above it says so (table items are scoped by the layout table,
         // hence the deep search).
+        ImGui::SetScrollY(panel, 0.0f);
+        ctx->Yield(2);
         ctx->ItemInputValue("**/Band stop (MHz)", "9");
         ctx->Yield(2);
         IM_CHECK(ctx->ItemInfo("**/Metric").ID != 0);
+        IM_CHECK((ctx->ItemInfo("Mode").ItemFlags & ImGuiItemFlags_Disabled) != 0);
         ctx->ItemClick("Cancel");
+        ImGui::SetScrollY(panel, 0.0f);
         ctx->Yield(3);
         IM_CHECK(ctx->ItemInfo("**/Metric").ID != 0);
     };
@@ -8127,6 +8151,56 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             IM_CHECK(table->Columns[7].ClipRect.GetWidth() >= ImGui::CalcTextSize("OOB").x);
             IM_CHECK(table->Columns[6].ClipRect.GetWidth() >= ImGui::CalcTextSize("Pass").x);
             IM_CHECK(table->Columns[7].ClipRect.GetWidth() >= ImGui::CalcTextSize("Fail").x);
+        }
+        // Font size changes how many columns a page can show. At 24 px,
+        // OOB need not appear on the first page, but must be readable at the end.
+        struct RestoreFont {
+            ~RestoreFont() {
+                s_app->m_ui_font.setSize(
+                    static_cast<int>(std::lround(s_app->m_ui_font.builtinSize())), false);
+            }
+        } restore_font;
+        s_app->m_ui_font.setSize(24, false);
+        ImGui::SetWindowSize(host, ImVec2(740, 800), ImGuiCond_Always);
+        ctx->Yield(5);
+        settlePanelScrollToBottom(ctx);
+        ctx->Yield(5);
+        IM_CHECK(std::fabs(s_app->m_ui_font.appliedSize() - 24.0f) < 1.0f);
+        IM_CHECK(dockedInUtilityGroup(panel));
+        ImGuiTable *large_table = nullptr;
+        for (int n = 0; n < GImGui->Tables.GetMapSize(); ++n) {
+            ImGuiTable *candidate = GImGui->Tables.GetByIndex(n);
+            if (candidate && candidate->LastFrameActive == ImGui::GetFrameCount() &&
+                candidate->OuterWindow == panel && candidate->ColumnsCount == 8 &&
+                candidate->InnerWindow != panel)
+                large_table = candidate;
+        }
+        IM_CHECK(large_table != nullptr);
+        if (large_table) {
+            ImGuiWindow *child = large_table->InnerWindow;
+            IM_CHECK(child->ScrollMax.x > 0.0f);
+            const auto tabTo = [&](const char *label) {
+                const ImGuiID id = ctx->ItemInfo(label).ID;
+                for (int step = 0; step < 80 && GImGui->NavId != id; ++step)
+                    ctx->KeyPress(ImGuiKey_Tab);
+                IM_CHECK(GImGui->NavId == id);
+            };
+            tabTo("Previous verdicts");
+            for (int page = 0; page < large_table->ColumnsCount && child->Scroll.x > 0.0f; ++page) {
+                ctx->KeyPress(ImGuiKey_Space);
+                ctx->Yield(5);
+            }
+            IM_CHECK_EQ(child->Scroll.x, 0.0f);
+            tabTo("Next verdicts");
+            for (int page = 0;
+                 page < large_table->ColumnsCount && child->Scroll.x < child->ScrollMax.x; ++page) {
+                ctx->KeyPress(ImGuiKey_Space);
+                ctx->Yield(5);
+            }
+            IM_CHECK(child->Scroll.x >= child->ScrollMax.x - 1.0f);
+            const auto &oob = large_table->Columns[7];
+            IM_CHECK(oob.ClipRect.Min.x <= oob.WorkMinX);
+            IM_CHECK(oob.ClipRect.Max.x >= oob.WorkMinX + 20.0f + ImGui::CalcTextSize("Fail").x);
         }
         ImGui::SetWindowSize(host, old_size, ImGuiCond_Always);
         s_app->testRfBudget() = {};
