@@ -24,34 +24,6 @@ namespace {
 // bucket neighbours are all gone does not pair across the whole array.
 constexpr int kPositionalDistanceLimit = 2;
 
-struct ParsedComponent {
-    std::string type;      // project type string
-    nlohmann::json params; // serialized params object, already validated as an object
-    // The stable component identity the file carried (TRS-69), or empty.
-    std::string guid;
-    // Grid position ("pos": {x, y}); has_pos is false when either coordinate
-    // is absent or not a number, so a pos-less component never pairs as moved.
-    bool has_pos = false;
-    float pos_x = 0.0f;
-    float pos_y = 0.0f;
-};
-
-struct ParsedLink {
-    // Canonicalized: the smaller component index holds `from`, so a link drawn
-    // either way compares equal. `reversed` records the stored orientation.
-    int from = -1;
-    int from_port = -1;
-    int to = -1;
-    int to_port = -1;
-    bool reversed = false;
-};
-
-struct ParsedGraph {
-    std::string name;
-    std::vector<ParsedComponent> components;
-    std::vector<ParsedLink> links;
-};
-
 json parseJson(const std::string &text, bool &ok) {
     ok = false;
     try {
@@ -68,8 +40,8 @@ json parseJson(const std::string &text, bool &ok) {
 // Reads one graph payload. Accepts both shapes: v1 (components/links at the
 // root) and v2 (a records entry whose `state` carries them). A graph payload
 // with non-array components is skipped, not fatal.
-ParsedGraph parseGraph(const std::string &name, const json &payload) {
-    ParsedGraph graph;
+ParsedGraphData parseGraph(const std::string &name, const json &payload) {
+    ParsedGraphData graph;
     graph.name = name;
     if (!payload.is_object())
         return graph;
@@ -91,7 +63,7 @@ ParsedGraph parseGraph(const std::string &name, const json &payload) {
         for (const json &entry : *components) {
             if (!entry.is_object() || !entry.contains("type") || !entry["type"].is_string())
                 continue;
-            ParsedComponent component;
+            ParsedComponentData component;
             component.type = entry["type"].get<std::string>();
             // The stable identity only when the file carried a usable string
             // (TRS-69); anything else reads as GUID-less and the heuristic
@@ -101,8 +73,12 @@ ParsedGraph parseGraph(const std::string &name, const json &payload) {
                 if (simulator::component_guid::isStable(file_guid))
                     component.guid = file_guid;
             }
+            // Exact-params matching distinguishes an absent or invalid field
+            // from an explicitly empty object in legacy GUID-less graphs.
             if (entry.contains("params") && entry["params"].is_object())
                 component.params = entry["params"];
+            else
+                component.params = nullptr;
             // The grid position is optional metadata: the serializer restores
             // it best effort, so the diff treats a missing or non-numeric
             // coordinate as "no position" rather than a move.
@@ -122,7 +98,7 @@ ParsedGraph parseGraph(const std::string &name, const json &payload) {
         for (const json &entry : *links) {
             if (!entry.is_object())
                 continue;
-            ParsedLink link;
+            ParsedLinkData link;
             link.from = entry.value("from", -1);
             link.from_port = entry.value("from_port", -1);
             link.to = entry.value("to", -1);
@@ -140,8 +116,8 @@ ParsedGraph parseGraph(const std::string &name, const json &payload) {
 
 // Walks a parsed project root into graph payloads, in file order. v1 yields one
 // implicit "Main"; v2 yields every record's `state`.
-std::vector<ParsedGraph> parseGraphs(const json &root) {
-    std::vector<ParsedGraph> graphs;
+std::vector<ParsedGraphData> parseGraphs(const json &root) {
+    std::vector<ParsedGraphData> graphs;
     if (root.contains("graphs") && root["graphs"].is_array()) {
         for (const json &entry : root["graphs"]) {
             if (!entry.is_object() || !entry.contains("name") || !entry["name"].is_string())
@@ -177,15 +153,11 @@ std::string paramScalar(const json &value) {
 // Heuristic matching, in the order the UI documents: exact serialized
 // parameters first, then positional nearest-neighbour inside a same-type
 // bucket.
-struct MatchResult {
-    std::map<int, int> pairs; // old index -> new index
-    std::vector<bool> old_matched;
-    std::vector<bool> new_matched;
-};
+} // namespace
 
-MatchResult matchComponents(const std::vector<ParsedComponent> &old_components,
-                            const std::vector<ParsedComponent> &new_components) {
-    MatchResult result;
+MatchResultData matchParsedComponents(const std::vector<ParsedComponentData> &old_components,
+                                      const std::vector<ParsedComponentData> &new_components) {
+    MatchResultData result;
     result.old_matched.assign(old_components.size(), false);
     result.new_matched.assign(new_components.size(), false);
 
@@ -224,7 +196,8 @@ MatchResult matchComponents(const std::vector<ParsedComponent> &old_components,
         // different components by identity (TRS-69): the parameter and
         // position tiers must not pair them, so a removed-and-re-added twin
         // reads as a real removal and addition.
-        const auto identity_conflict = [&](const ParsedComponent &o, const ParsedComponent &n) {
+        const auto identity_conflict = [&](const ParsedComponentData &o,
+                                           const ParsedComponentData &n) {
             return !o.guid.empty() && !n.guid.empty() && o.guid != n.guid;
         };
 
@@ -281,47 +254,6 @@ MatchResult matchComponents(const std::vector<ParsedComponent> &old_components,
     return result;
 }
 
-} // namespace
-
-// Overlay-seam adapters (TRS-68): thin conversions between the internal parsed
-// shapes and the public Parsed*Data structures. They add no logic.
-namespace {
-
-ParsedComponentData toPublic(const ParsedComponent &c) {
-    ParsedComponentData out;
-    out.type = c.type;
-    out.params = c.params;
-    out.guid = c.guid;
-    out.has_pos = c.has_pos;
-    out.pos_x = c.pos_x;
-    out.pos_y = c.pos_y;
-    return out;
-}
-
-ParsedLinkData toPublic(const ParsedLink &l) {
-    ParsedLinkData out;
-    out.from = l.from;
-    out.from_port = l.from_port;
-    out.to = l.to;
-    out.to_port = l.to_port;
-    out.reversed = l.reversed;
-    return out;
-}
-
-ParsedGraphData toPublic(const ParsedGraph &g) {
-    ParsedGraphData out;
-    out.name = g.name;
-    out.components.reserve(g.components.size());
-    for (const ParsedComponent &c : g.components)
-        out.components.push_back(toPublic(c));
-    out.links.reserve(g.links.size());
-    for (const ParsedLink &l : g.links)
-        out.links.push_back(toPublic(l));
-    return out;
-}
-
-} // namespace
-
 // Key sets that changed in either direction, ordered.
 std::vector<std::string> changedParamKeys(const json &old_params, const json &new_params) {
     std::set<std::string> keys;
@@ -344,10 +276,7 @@ std::vector<ParsedGraphData> parseGraphsJson(const std::string &project_json) {
     const json root = parseJson(project_json, ok);
     if (!ok)
         return {};
-    std::vector<ParsedGraphData> out;
-    for (const ParsedGraph &graph : parseGraphs(root))
-        out.push_back(toPublic(graph));
-    return out;
+    return parseGraphs(root);
 }
 
 namespace {
@@ -504,43 +433,6 @@ ExpansionResult expandProjectText(const std::string &project_text, const PartFet
     json assembled = json::object();
     assembled["graphs"] = std::move(assembled_graphs);
     return {true, assembled.dump(2), DiffError::None, {}};
-}
-
-MatchResultData matchParsedComponents(const std::vector<ParsedComponentData> &old_components,
-                                      const std::vector<ParsedComponentData> &new_components) {
-    // Same layout: pairs map, two bool vectors. The internal matcher consumes
-    // the public data directly (it reads only type/params), so there is exactly
-    // one matching implementation.
-    std::vector<ParsedComponent> old_in;
-    old_in.reserve(old_components.size());
-    for (const ParsedComponentData &c : old_components) {
-        ParsedComponent p;
-        p.type = c.type;
-        p.params = c.params;
-        p.guid = c.guid;
-        p.has_pos = c.has_pos;
-        p.pos_x = c.pos_x;
-        p.pos_y = c.pos_y;
-        old_in.push_back(std::move(p));
-    }
-    std::vector<ParsedComponent> new_in;
-    new_in.reserve(new_components.size());
-    for (const ParsedComponentData &c : new_components) {
-        ParsedComponent p;
-        p.type = c.type;
-        p.params = c.params;
-        p.guid = c.guid;
-        p.has_pos = c.has_pos;
-        p.pos_x = c.pos_x;
-        p.pos_y = c.pos_y;
-        new_in.push_back(std::move(p));
-    }
-    const MatchResult internal = matchComponents(old_in, new_in);
-    MatchResultData out;
-    out.pairs = internal.pairs;
-    out.old_matched = internal.old_matched;
-    out.new_matched = internal.new_matched;
-    return out;
 }
 
 void GitHistoryModel::setProjectPath(const std::filesystem::path &project_path) {
@@ -792,15 +684,15 @@ std::vector<GraphDiff> diffProjectJson(const std::string &old_json, const std::s
     std::vector<GraphDiff> diffs;
     if (!old_ok || !new_ok)
         return diffs;
-    const std::vector<ParsedGraph> old_graphs = parseGraphs(old_root);
-    const std::vector<ParsedGraph> new_graphs = parseGraphs(new_root);
+    const std::vector<ParsedGraphData> old_graphs = parseGraphs(old_root);
+    const std::vector<ParsedGraphData> new_graphs = parseGraphs(new_root);
 
     // Graphs pair by name; a graph on one side only reports wholesale.
     std::map<std::string, std::size_t> new_by_name;
     for (std::size_t j = 0; j < new_graphs.size(); ++j)
         new_by_name[new_graphs[j].name] = j;
     std::set<std::string> seen;
-    for (const ParsedGraph &old_graph : old_graphs) {
+    for (const ParsedGraphData &old_graph : old_graphs) {
         seen.insert(old_graph.name);
         auto it = new_by_name.find(old_graph.name);
         if (it == new_by_name.end()) {
@@ -809,7 +701,7 @@ std::vector<GraphDiff> diffProjectJson(const std::string &old_json, const std::s
             for (std::size_t i = 0; i < old_graph.components.size(); ++i)
                 removed.removed_components.push_back(
                     {old_graph.components[i].type, static_cast<int>(i), {}});
-            for (const ParsedLink &link : old_graph.links) {
+            for (const ParsedLinkData &link : old_graph.links) {
                 LinkChange change;
                 change.from = {"", link.from, link.from_port};
                 change.to = {"", link.to, link.to_port};
@@ -819,8 +711,9 @@ std::vector<GraphDiff> diffProjectJson(const std::string &old_json, const std::s
             diffs.push_back(std::move(removed));
             continue;
         }
-        const ParsedGraph &new_graph = new_graphs[it->second];
-        const MatchResult match = matchComponents(old_graph.components, new_graph.components);
+        const ParsedGraphData &new_graph = new_graphs[it->second];
+        const MatchResultData match =
+            matchParsedComponents(old_graph.components, new_graph.components);
         GraphDiff diff;
         diff.name = old_graph.name;
         for (std::size_t j = 0; j < new_graph.components.size(); ++j) {
@@ -902,18 +795,18 @@ std::vector<GraphDiff> diffProjectJson(const std::string &old_json, const std::s
             const auto it = match.pairs.find(index);
             return it == match.pairs.end() ? kUnmatchedMarkerBase - index : it->second;
         };
-        auto endpoint_key = [&](const ParsedLink &link, bool old_side) {
+        auto endpoint_key = [&](const ParsedLinkData &link, bool old_side) {
             const int from = old_side ? remap_old(link.from) : link.from;
             const int to = old_side ? remap_old(link.to) : link.to;
             if (to < from || (to == from && link.to_port < link.from_port))
                 return Endpoint{to, link.to_port, from, link.from_port};
             return Endpoint{from, link.from_port, to, link.to_port};
         };
-        std::map<Endpoint, const ParsedLink *> old_links;
-        for (const ParsedLink &link : old_graph.links)
+        std::map<Endpoint, const ParsedLinkData *> old_links;
+        for (const ParsedLinkData &link : old_graph.links)
             old_links[endpoint_key(link, true)] = &link;
-        std::map<Endpoint, const ParsedLink *> new_links;
-        for (const ParsedLink &link : new_graph.links)
+        std::map<Endpoint, const ParsedLinkData *> new_links;
+        for (const ParsedLinkData &link : new_graph.links)
             new_links[endpoint_key(link, false)] = &link;
         for (const auto &[key, link] : new_links) {
             if (old_links.count(key) == 0) {
@@ -955,7 +848,7 @@ std::vector<GraphDiff> diffProjectJson(const std::string &old_json, const std::s
         for (std::size_t i = 0; i < new_graphs[j].components.size(); ++i)
             added.added_components.push_back(
                 {new_graphs[j].components[i].type, static_cast<int>(i), {}});
-        for (const ParsedLink &link : new_graphs[j].links) {
+        for (const ParsedLinkData &link : new_graphs[j].links) {
             LinkChange change;
             change.from = {"", link.from, link.from_port};
             change.to = {"", link.to, link.to_port};

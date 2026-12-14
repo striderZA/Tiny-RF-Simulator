@@ -1002,7 +1002,7 @@ bool ProjectSerializer::save(const std::string &path, std::vector<std::string> *
     // The store serializes the root (dump(2)) and publishes it through the
     // atomic temp+rename path (issue #113). A failure here still rolls back
     // the RF data packaged above, so only the previous file remains (issue #77).
-    if (!m_store->write(path, std::move(root)))
+    if (!m_store.write(path, std::move(root)))
         return failSave();
 
     if (copied_data_files)
@@ -1252,23 +1252,23 @@ bool ProjectSerializer::load(const std::string &path) {
     // S1: the project file's directory is the containment root for S-param
     // paths referenced from this project.
     const fs::path project_dir = fs::absolute(fs::path(path)).parent_path();
-    std::optional<nlohmann::json> root = m_store->read(path);
+    std::optional<nlohmann::json> root = m_store.read(path);
     if (!root) {
         // A container whose parts are missing, mismatched, or corrupt runs
         // the resetting fail-closed contract (issue #113): the file cannot
         // restore a coherent project, so the live one must not keep it as a
         // save target, and the destroyed project's identity goes with it. An
         // unreadable file or a refused format/version keeps both.
-        const bool structural = m_store->lastReadRequiresReset();
+        const bool structural = m_store.lastReadRequiresReset();
         if (structural)
             m_document.resetForFailedLoad();
-        m_store->finishLoad(structural ? StoreLoadOutcome::Reset : StoreLoadOutcome::Rejected);
+        m_store.finishLoad(structural ? StoreLoadOutcome::Reset : StoreLoadOutcome::Rejected);
         return false;
     }
     const bool restored = m_document.fromJson(std::move(*root), {project_dir, true}, path);
-    m_store->finishLoad(restored                     ? StoreLoadOutcome::Restored
-                        : m_document.lastLoadReset() ? StoreLoadOutcome::Reset
-                                                     : StoreLoadOutcome::Rejected);
+    m_store.finishLoad(restored                     ? StoreLoadOutcome::Restored
+                       : m_document.lastLoadReset() ? StoreLoadOutcome::Reset
+                                                    : StoreLoadOutcome::Rejected);
     return restored;
 }
 
@@ -1277,27 +1277,27 @@ bool ProjectSerializer::reload(const std::string &path) {
     // S1, as in load(): the project file's directory is the containment
     // root, so an adopted part's relative data-file paths resolve there.
     const fs::path project_dir = fs::absolute(fs::path(path)).parent_path();
-    std::optional<nlohmann::json> root = m_store->readForReload(path);
+    std::optional<nlohmann::json> root = m_store.readForReload(path);
     if (!root) {
         // A reload never resets (TRS-99 follow-up 8): a missing, torn, or
         // corrupt part, a refused format/version gate, or an unreadable
         // file leaves the live project and its save target untouched. The
         // read logged the offending part.
-        m_store->finishLoad(StoreLoadOutcome::Rejected);
+        m_store.finishLoad(StoreLoadOutcome::Rejected);
         return false;
     }
     if (!m_document.validateReloadRoot(*root, path)) {
         // The pre-validation gate refused a payload (the read's log named
         // the part): nothing was restored, nothing is reset.
-        m_store->finishLoad(StoreLoadOutcome::Rejected);
+        m_store.finishLoad(StoreLoadOutcome::Rejected);
         return false;
     }
     const bool restored = m_document.fromJson(std::move(*root), {project_dir, true}, path);
     // The adopted digests commit on Restored, so the next save does not
     // warn about content this reload deliberately took from disk.
-    m_store->finishLoad(restored                     ? StoreLoadOutcome::Restored
-                        : m_document.lastLoadReset() ? StoreLoadOutcome::Reset
-                                                     : StoreLoadOutcome::Rejected);
+    m_store.finishLoad(restored                     ? StoreLoadOutcome::Restored
+                       : m_document.lastLoadReset() ? StoreLoadOutcome::Reset
+                                                    : StoreLoadOutcome::Rejected);
     return restored;
 }
 

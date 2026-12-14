@@ -33,7 +33,7 @@ struct ProjectJsonOptions {
 // The logical project document: everything a project file records, held as
 // live app state, and its transformation to and from the JSON root
 // (toJson/fromJson). It performs no file I/O — persistence is a
-// ProjectStore's job (project_store.h), and ProjectSerializer::save()/load()
+// ContainerProjectStore's job (project_store.h), and ProjectSerializer::save()/load()
 // wire the two together. Agent checkpoints consume this same toJson/fromJson
 // pair without any file.
 class ProjectDocument {
@@ -168,7 +168,7 @@ class ProjectDocument {
 };
 
 // App-facing project persistence: the logical ProjectDocument plus the
-// ProjectStore that keeps it. save() and load() are the assemble/split layer
+// ContainerProjectStore that keeps it. save() and load() are the assemble/split layer
 // between them; every other call forwards to the document, so app code and
 // tests keep one stable handle.
 //
@@ -184,6 +184,10 @@ class ProjectSerializer {
         : m_document(runtime, editor_actions, graph_widget, pfb_views, receiver_requirements,
                      rf_budget, show_log, show_spectrum, show_properties, show_node_editor,
                      na_engine) {}
+
+    ProjectSerializer(const ProjectSerializer &) = delete;
+    ProjectSerializer &operator=(const ProjectSerializer &) = delete;
+    ProjectSerializer(ProjectSerializer &&) = default;
 
     nlohmann::json toJson(const ProjectJsonOptions &options) { return m_document.toJson(options); }
     bool fromJson(nlohmann::json root, const ProjectJsonOptions &options,
@@ -222,7 +226,7 @@ class ProjectSerializer {
         m_document.reset();
         // New is a different project: the next save mints a fresh identity,
         // so a later Save As can never release the previous project's parts.
-        m_store->forgetIdentity();
+        m_store.forgetIdentity();
     }
 
     // The test-flow selection the next save() records (an absolute path,
@@ -230,16 +234,14 @@ class ProjectSerializer {
     // derives the stored form against the save's folder. RfSimulatorApp
     // pushes the panel's selection before saveProject() and applies the
     // restored one to the panel after a successful loadProject().
-    void setFlowReference(std::string flow_path) {
-        m_store->setFlowReference(std::move(flow_path));
-    }
-    const std::optional<FlowReference> &flowReference() const { return m_store->flowReference(); }
+    void setFlowReference(std::string flow_path) { m_store.setFlowReference(std::move(flow_path)); }
+    const std::optional<FlowReference> &flowReference() const { return m_store.flowReference(); }
 
     // True when the last reload() adopted at least one externally edited
     // part: the manifest on disk still declares the pre-edit digests, so
     // the caller must persist with save() before the project is clean (see
     // reload()).
-    bool reloadAdoptedParts() const { return m_store->reloadAdoptedParts(); }
+    bool reloadAdoptedParts() const { return m_store.reloadAdoptedParts(); }
 
     // Test-only fault injection for the save path. Production code never sets
     // these; an empty function does nothing. Reset all with `testHooks() = {};`.
@@ -278,5 +280,5 @@ class ProjectSerializer {
     ProjectDocument m_document;
     // The store save()/load() write through; ContainerProjectStore is the
     // only implementation (TRS-99 follow-up 4: the container format).
-    std::unique_ptr<ProjectStore> m_store = std::make_unique<ContainerProjectStore>();
+    ContainerProjectStore m_store;
 };

@@ -306,6 +306,26 @@ TEST_CASE("GitOverlayModel survives a stored link written with the larger index 
     }
 }
 
+TEST_CASE("GitOverlayModel preserves wiring after a legacy amp reorder", "[git_overlay][model]") {
+    const std::string old_text = R"({
+  "version": 1,
+  "components": [
+    {"type": "SignalGenerator", "params": {}},
+    {"type": "Amplifier"},
+    {"type": "Amplifier", "params": {}}
+  ],
+  "links": [{"from": 0, "from_port": 0, "to": 1, "to_port": 0}]
+})";
+    auto live = liveChain();
+    live[2] = live[1];
+    live[2].node_id = 7;
+    // The explicitly empty amp comes first live; the other now has defaults.
+    live[1].params = nlohmann::json::object();
+    GitOverlayModel model;
+    REQUIRE(model.build(old_text, live, "Main", {{0, 0, 2, 0}}));
+    CHECK(model.graph().removed_links.empty());
+}
+
 TEST_CASE("GitOverlayModel refuses malformed or missing old revisions", "[git_overlay][model]") {
     GitOverlayModel model;
     CHECK_FALSE(model.build("not json", liveChain(), "Main"));

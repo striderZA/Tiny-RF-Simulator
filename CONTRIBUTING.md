@@ -299,10 +299,9 @@ A saved project is a container, not a single file:
 - **Sidecar** — `<name>.rfsim.parts/` beside it: `document.json` (the rest of the document), `graphs/<id>.json` (one file per graph record), `receiver_requirements.json` / `rf_budget.json` (envelope parts while non-empty), `ownership.json` (the `project_id` echo that protects a foreign sidecar), and `journal.json` (only while a save is in flight).
 - The document inside is the v1/v2 root `ProjectDocument::toJson()` produces; the store splits it on write and reassembles it on read. Legacy v1/v2 single files load unchanged and upgrade to the container on the next save, with the migration logged once.
 - A version outside the readable ladder (3 to 5 today) is refused **before anything is restored**; a declared part that is missing, digest-mismatched, or corrupt fails closed with the part named. Node positions in every part are grid space, so the canvas pan never changes saved bytes.
-- Do not read or write project bytes around `ProjectSerializer` / `ProjectStore`. A format change moves `kContainerVersion` and the read ladder (`app/include/project_format.h`), the DOX contracts ([AGENTS.md](AGENTS.md), [app/AGENTS.md](app/AGENTS.md)), this section, the CHANGELOG, and the container tests together.
+- Do not read or write project bytes around `ProjectSerializer` / `ContainerProjectStore`. A format change moves `kContainerVersion` and the read ladder (`app/include/project_format.h`), the DOX contracts ([AGENTS.md](AGENTS.md), [app/AGENTS.md](app/AGENTS.md)), this section, the CHANGELOG, and the container tests together.
 
 ## Code Style
-
 - **Format:** LLVM-based via [`.clang-format`](.clang-format) (4-space indent, 100 cols, `PointerAlignment: Right`); CI checks with clang-format 18, so use 18 for a clean check (see Clone & Build).
   Run `bash scripts/format.sh` to reformat changed files, or `bash scripts/format.sh --check` to dry-run (CI-equivalent). The checked directory set lives once in `scripts/format-dirs.sh` (shared with the pre-commit hook and the release workflow). CI will reject PRs with formatting violations.
   Enable `git config core.hooksPath .githooks` once per clone to catch this automatically on `git commit` — see Clone & Build above.
