@@ -159,17 +159,8 @@ void Combiner4Engine::update(double dt) {
                                  m_node.inputs.size() > 2 ? m_node.inputs[2] : nullptr,
                                  m_node.inputs.size() > 3 ? m_node.inputs[3] : nullptr};
 
-    bool changed = m_dirty;
-    for (int i = 0; i < NUM_INPUTS; ++i)
-        changed = changed || inputs[i] != m_cached_inputs[i] ||
-                  (inputs[i] && inputs[i]->generation != m_cached_generations[i]);
-    if (!changed)
+    if (!m_input_invalidation.beginUpdate(inputs, m_dirty))
         return;
-    m_dirty = false;
-    for (int i = 0; i < NUM_INPUTS; ++i) {
-        m_cached_inputs[i] = inputs[i];
-        m_cached_generations[i] = inputs[i] ? inputs[i]->generation : 0;
-    }
 
     // S-parameter mode needs a loaded 5-port file; the output is port 4 and input i is port i.
     const bool sparam =

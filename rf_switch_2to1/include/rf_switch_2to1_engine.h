@@ -1,6 +1,7 @@
 #pragma once
 
 #include "component_engine_base.h"
+#include "multi_input_invalidation.h"
 #include "node_graph_engine.h"
 #include "signal_node.h"
 #include "spectrum.h"
@@ -47,17 +48,9 @@ class RFSwitch2to1Engine : public ComponentEngineBase {
     static constexpr double MAX_ISOLATION_DB = 120.0;
 
   private:
-    // Two inputs, so ComponentEngineBase::beginUpdate() (single-input) does not
-    // apply. Mirrors the CombinerEngine prologue: recompute only when m_dirty is
-    // set or either input's pointer/generation changed.
-    bool beginUpdate2(const Spectrum *in0, const Spectrum *in1);
-
     int m_active_throw = 0; // 0 -> T1 in, 1 -> T2 in
     double m_insertion_loss_dB = DEFAULT_INSERTION_LOSS_DB;
     double m_isolation_dB = DEFAULT_ISOLATION_DB;
 
-    const Spectrum *m_cached_input0_ptr = nullptr;
-    const Spectrum *m_cached_input1_ptr = nullptr;
-    uint64_t m_cached_input0_generation = 0;
-    uint64_t m_cached_input1_generation = 0;
+    MultiInputInvalidation<2> m_input_invalidation;
 };

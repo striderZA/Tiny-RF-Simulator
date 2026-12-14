@@ -49,27 +49,14 @@ void RFSwitch4to1Engine::setIsolation_dB(double dB) {
     m_isolation_dB = std::clamp(dB, 0.0, MAX_ISOLATION_DB);
     m_dirty = true;
 }
-bool RFSwitch4to1Engine::beginUpdate4(const Spectrum *const inputs[4]) {
-    bool changed = m_dirty;
-    for (int i = 0; i < 4; ++i)
-        changed = changed || inputs[i] != m_cached_inputs[i] ||
-                  (inputs[i] && inputs[i]->generation != m_cached_generations[i]);
-    if (!changed)
-        return false;
-    m_dirty = false;
-    for (int i = 0; i < 4; ++i) {
-        m_cached_inputs[i] = inputs[i];
-        m_cached_generations[i] = inputs[i] ? inputs[i]->generation : 0;
-    }
-    return true;
-}
+
 void RFSwitch4to1Engine::update(double dt) {
     (void)dt;
     const Spectrum *inputs[4] = {m_node.inputs.size() > 0 ? m_node.inputs[0] : nullptr,
                                  m_node.inputs.size() > 1 ? m_node.inputs[1] : nullptr,
                                  m_node.inputs.size() > 2 ? m_node.inputs[2] : nullptr,
                                  m_node.inputs.size() > 3 ? m_node.inputs[3] : nullptr};
-    if (!beginUpdate4(inputs))
+    if (!m_input_invalidation.beginUpdate(inputs, m_dirty))
         return;
     const Spectrum *selected = inputs[m_active_throw];
     auto &out = m_node.outputs[0];

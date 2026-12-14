@@ -1,6 +1,7 @@
 #pragma once
 
 #include "component_engine_base.h"
+#include "multi_input_invalidation.h"
 #include "node_graph_engine.h"
 #include "s_parameter_file_state.h"
 #include "signal_node.h"
@@ -47,10 +48,7 @@ class CombinerEngine : public ComponentEngineBase {
     SParameterData m_sparam_data;
     std::string m_refusal_reason; // empty when the last combine was accepted
 
-    const Spectrum *m_cached_input0_ptr = nullptr;
-    const Spectrum *m_cached_input1_ptr = nullptr;
-    uint64_t m_cached_input0_generation = 0;
-    uint64_t m_cached_input1_generation = 0;
+    MultiInputInvalidation<2> m_input_invalidation;
 
     static constexpr double COMBINER_LOSS_DB = 3.010299956639812;
 };

@@ -135,24 +135,16 @@ void CombinerEngine::update(double dt) {
     const Spectrum *in0 = m_node.inputs.size() > 0 ? m_node.inputs[0] : nullptr;
     const Spectrum *in1 = m_node.inputs.size() > 1 ? m_node.inputs[1] : nullptr;
 
+    const Spectrum *inputs[2] = {in0, in1};
+    if (!m_input_invalidation.beginUpdate(inputs, m_dirty))
+        return;
+
     // --- S-parameter mode ---
     // A 2-port file must fall through to manual mode: SParameterData::interpolate
     // bounds-checks and returns identity S-params for out-of-range indices, so a
     // 2-port device would otherwise resolve S21/S31 to {1,0} and produce the
     // k*T*(1-1-1) added-noise artifact (issue #117/#137).
     if (m_sparam_mode && m_sparam_data.loaded() && m_sparam_data.numPorts() == 3) {
-        if (!m_dirty && in0 == m_cached_input0_ptr && in1 == m_cached_input1_ptr &&
-            (!in0 || in0->generation == m_cached_input0_generation) &&
-            (!in1 || in1->generation == m_cached_input1_generation))
-            return;
-
-        m_dirty = false;
-        m_cached_input0_ptr = in0;
-        m_cached_input1_ptr = in1;
-        if (in0)
-            m_cached_input0_generation = in0->generation;
-        if (in1)
-            m_cached_input1_generation = in1->generation;
 
         auto &out = m_node.outputs[0];
 
@@ -241,18 +233,6 @@ void CombinerEngine::update(double dt) {
     }
 
     // --- Manual mode ---
-    if (!m_dirty && in0 == m_cached_input0_ptr && in1 == m_cached_input1_ptr &&
-        (!in0 || in0->generation == m_cached_input0_generation) &&
-        (!in1 || in1->generation == m_cached_input1_generation))
-        return;
-
-    m_dirty = false;
-    m_cached_input0_ptr = in0;
-    m_cached_input1_ptr = in1;
-    if (in0)
-        m_cached_input0_generation = in0->generation;
-    if (in1)
-        m_cached_input1_generation = in1->generation;
 
     auto &out = m_node.outputs[0];
 

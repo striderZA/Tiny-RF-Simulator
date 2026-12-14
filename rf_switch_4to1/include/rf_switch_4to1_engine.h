@@ -1,6 +1,7 @@
 #pragma once
 
 #include "component_engine_base.h"
+#include "multi_input_invalidation.h"
 #include <string>
 
 class RFSwitch4to1Engine : public ComponentEngineBase {
@@ -28,10 +29,8 @@ class RFSwitch4to1Engine : public ComponentEngineBase {
     static constexpr double MAX_ISOLATION_DB = 120.0;
 
   private:
-    bool beginUpdate4(const Spectrum *const inputs[4]);
     int m_active_throw = 0;
     double m_insertion_loss_dB = DEFAULT_INSERTION_LOSS_DB;
     double m_isolation_dB = DEFAULT_ISOLATION_DB;
-    const Spectrum *m_cached_inputs[4] = {};
-    uint64_t m_cached_generations[4] = {};
+    MultiInputInvalidation<4> m_input_invalidation;
 };

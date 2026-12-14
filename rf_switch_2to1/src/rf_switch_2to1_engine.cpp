@@ -46,26 +46,12 @@ void RFSwitch2to1Engine::setIsolation_dB(double dB) {
     m_dirty = true;
 }
 
-bool RFSwitch2to1Engine::beginUpdate2(const Spectrum *in0, const Spectrum *in1) {
-    if (!m_dirty && in0 == m_cached_input0_ptr && in1 == m_cached_input1_ptr &&
-        (!in0 || in0->generation == m_cached_input0_generation) &&
-        (!in1 || in1->generation == m_cached_input1_generation))
-        return false;
-    m_dirty = false;
-    m_cached_input0_ptr = in0;
-    m_cached_input1_ptr = in1;
-    if (in0)
-        m_cached_input0_generation = in0->generation;
-    if (in1)
-        m_cached_input1_generation = in1->generation;
-    return true;
-}
-
 void RFSwitch2to1Engine::update(double dt) {
     (void)dt;
     const Spectrum *in0 = m_node.inputs.empty() ? nullptr : m_node.inputs[0];
     const Spectrum *in1 = m_node.inputs.size() < 2 ? nullptr : m_node.inputs[1];
-    if (!beginUpdate2(in0, in1))
+    const Spectrum *inputs[2] = {in0, in1};
+    if (!m_input_invalidation.beginUpdate(inputs, m_dirty))
         return;
 
     const Spectrum *in_sel = (m_active_throw == 0) ? in0 : in1;
