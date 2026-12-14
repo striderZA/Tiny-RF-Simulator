@@ -11,6 +11,7 @@
 #include <vector>
 
 class ComponentLibrary;
+struct Spectrum;
 
 // Interned refusal sentences for one budget evaluation. Index 0 is the empty string, which marks
 // an ordinary value in every series.
@@ -62,8 +63,15 @@ class RfBudgetStageEvaluator {
                                    const std::map<std::string, double> *overrides,
                                    const std::vector<double> &frequencies_Hz, int input_port);
 
+    // Replay a selected same-plane stage. The result is valid until its scratch engine updates.
+    const Spectrum &propagateImageNoise(const RfBudgetStage &stage,
+                                        const std::map<std::string, double> *overrides,
+                                        const Spectrum &input, int input_port, int output_port);
+
   private:
     struct CacheEntry;
+    CacheEntry &entryFor(const RfBudgetStage &stage,
+                         const std::map<std::string, double> *overrides);
     std::unique_ptr<CacheEntry> buildEntry(const RfBudgetStage &stage,
                                            const std::map<std::string, double> &overrides);
     const ComponentLibrary &m_library;
