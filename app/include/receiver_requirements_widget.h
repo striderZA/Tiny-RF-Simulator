@@ -33,6 +33,29 @@ struct ReceiverMeasurementContext {
     std::optional<ReceiverPathIdentity> path_identity;
 };
 
+struct ReceiverMeasurementSnapshot {
+    ReceiverRequirementsEvaluation result;
+    ReceiverMeasurementContext context;
+};
+
+inline std::string receiverMeasuredCoverage(const ReceiverRequirementsConfig &config) {
+    std::string metrics;
+    const auto append = [&](const char *name) {
+        if (!metrics.empty())
+            metrics += ", ";
+        metrics += name;
+    };
+    if (config.gain)
+        append("Gain");
+    if (config.nf_max_dB)
+        append("NF");
+    if (config.output_power)
+        append("Output power");
+    if (config.iip3_min_dBm)
+        append("IIP3");
+    return metrics;
+}
+
 ReceiverMeasurementContext
 receiverMeasurementContext(const NodeGraphEngine &graph, const IMeasurementChainHost &host,
                            int point_a, int point_b, const std::vector<double> &frequencies,
@@ -56,6 +79,8 @@ class ReceiverRequirementsWidget {
     std::function<void()> onChange;
     std::function<void()> onOpenNetworkAnalyzer;
     std::function<void(double, const char *)> onShowMeasuredFailure;
+    std::string correspondenceText(const ReceiverMeasurementContext *measurement,
+                                   const RfBudgetModeResult *budget, std::uint32_t mode) const;
     // The last Apply refusal; cleared when the draft changes.
     const std::string &error() const { return m_error; }
     // The budget prediction table's horizontal scroll range in the last draw(); 0 when the

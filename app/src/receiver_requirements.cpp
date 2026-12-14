@@ -84,9 +84,12 @@ ReceiverMetricEvaluation assess(const std::vector<double> &frequencies,
         failed ? ReceiverRequirementStatus::Fail
                : (!band_covered || !any || missing ? ReceiverRequirementStatus::Incomplete
                                                    : ReceiverRequirementStatus::Pass);
-    return {status, any ? std::optional<double>(observed_min) : std::nullopt,
-            any ? std::optional<double>(observed_max) : std::nullopt, lowest_violation_frequency,
-            highest_violation_frequency};
+    return {status,
+            any ? std::optional<double>(observed_min) : std::nullopt,
+            any ? std::optional<double>(observed_max) : std::nullopt,
+            lowest_violation_frequency,
+            highest_violation_frequency,
+            missing};
 }
 
 ReceiverRequirementStatus aggregate(const ReceiverRequirementsEvaluation &result) {

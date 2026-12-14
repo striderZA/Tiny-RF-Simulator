@@ -843,24 +843,22 @@ receiverMeasurementContext(const NodeGraphEngine &graph, const IMeasurementChain
         context.reason = "No analyzer sweep is available.";
     } else if (*context.sweep_start_Hz > *context.sweep_stop_Hz) {
         context.reason = "Analyzer sweep start is above its stop.";
-    } else if (result.overall == ReceiverRequirementStatus::Incomplete ||
-               result.gain.status == ReceiverRequirementStatus::Incomplete ||
-               result.noise_figure.status == ReceiverRequirementStatus::Incomplete ||
-               result.output_power.status == ReceiverRequirementStatus::Incomplete ||
-               result.iip3.status == ReceiverRequirementStatus::Incomplete) {
+    } else if (config.gain || config.nf_max_dB || config.output_power || config.iip3_min_dBm) {
         const bool in_band = std::any_of(frequencies.begin(), frequencies.end(), [&](double f) {
             return std::isfinite(f) && f >= config.band_start_Hz && f <= config.band_stop_Hz;
         });
+        const auto unavailable = [](const ReceiverMetricEvaluation &metric) {
+            return metric.missing_samples || metric.status == ReceiverRequirementStatus::Incomplete;
+        };
         if (!in_band)
             context.reason = "No sweep sample lies in the requirements band.";
         else if (*context.sweep_start_Hz > config.band_start_Hz ||
                  *context.sweep_stop_Hz < config.band_stop_Hz)
             context.reason = "The sweep does not cover the requirements band.";
-        else if (in_progress &&
-                 (result.output_power.status == ReceiverRequirementStatus::Incomplete ||
-                  result.iip3.status == ReceiverRequirementStatus::Incomplete))
+        else if (in_progress && (unavailable(result.output_power) || unavailable(result.iip3)))
             context.reason = "Receiver measurement is in progress.";
-        else
+        else if (unavailable(result.gain) || unavailable(result.noise_figure) ||
+                 unavailable(result.output_power) || unavailable(result.iip3))
             context.reason = "One or more enabled measurement samples are unavailable.";
     }
     return context;
@@ -1375,13 +1373,17 @@ void ReceiverRequirementsWidget::drawApplyBar(ReceiverRequirementsSet &set) {
     rf_view_ui::reservedLine(status);
 }
 
-void ReceiverRequirementsWidget::drawCorrespondence(const ReceiverMeasurementContext *measurement,
-                                                    const RfBudgetModeResult *budget,
-                                                    std::uint32_t mode) {
-    const auto converted = [](const RfBudgetCascade &cascade) {
-        return std::any_of(cascade.stages.begin(), cascade.stages.end(),
-                           [](const RfBudgetStageResult &stage) { return stage.is_mixer; });
-    };
+namespace {
+bool isConverted(const RfBudgetCascade &cascade) {
+    return std::any_of(cascade.stages.begin(), cascade.stages.end(),
+                       [](const RfBudgetStageResult &stage) { return stage.is_mixer; });
+}
+} // namespace
+
+std::string
+ReceiverRequirementsWidget::correspondenceText(const ReceiverMeasurementContext *measurement,
+                                               const RfBudgetModeResult *budget,
+                                               std::uint32_t mode) const {
     const auto *identity =
         measurement && measurement->path_identity && measurement->path_identity->mode == mode
             ? &*measurement->path_identity
@@ -1389,19 +1391,33 @@ void ReceiverRequirementsWidget::drawCorrespondence(const ReceiverMeasurementCon
     const bool reached = budget && std::any_of(budget->cascades.begin(), budget->cascades.end(),
                                                [&](const RfBudgetCascade &cascade) {
                                                    return cascade.output == m_confirmed_output &&
-                                                          !converted(cascade);
+                                                          !isConverted(cascade);
                                                });
-    if (identity && m_confirmed_path == *identity && reached) {
-        const std::string message = "User-confirmed A/B correspondence: " + m_confirmed_output;
-        rf_view_ui::hint(message.c_str());
-    } else {
-        validationLine(m_confirmed_path
-                           ? "Path correspondence stale; confirm again."
-                           : "Path correspondence unknown; mode alone does not match paths.");
-    }
+    if (identity && m_confirmed_path == *identity && reached)
+        return "User-confirmed A/B correspondence: " + m_confirmed_output;
+    if (m_confirmed_path)
+        return "Path correspondence stale; confirm again.";
+    if (budget && !budget->cascades.empty() &&
+        std::all_of(budget->cascades.begin(), budget->cascades.end(), isConverted))
+        return "Path correspondence unavailable: converted budget outputs use IF frequencies.";
+    return "Path correspondence unknown; mode alone does not match paths.";
+}
+
+void ReceiverRequirementsWidget::drawCorrespondence(const ReceiverMeasurementContext *measurement,
+                                                    const RfBudgetModeResult *budget,
+                                                    std::uint32_t mode) {
+    const std::string text = correspondenceText(measurement, budget, mode);
+    if (text.starts_with("User-confirmed"))
+        rf_view_ui::hint(text.c_str());
+    else
+        validationLine(text.c_str());
+    const auto *identity =
+        measurement && measurement->path_identity && measurement->path_identity->mode == mode
+            ? &*measurement->path_identity
+            : nullptr;
     if (!identity || !budget || budget->cascades.empty())
         return;
-    if (std::any_of(budget->cascades.begin(), budget->cascades.end(), converted))
+    if (std::any_of(budget->cascades.begin(), budget->cascades.end(), isConverted))
         validationLine("Frequency-plane mismatch: converted budget outputs use IF frequencies; "
                        "Same Plane measurements cannot be confirmed against them.");
     ImGui::TextUnformatted("Confirm A/B output");
@@ -1410,7 +1426,7 @@ void ReceiverRequirementsWidget::drawCorrespondence(const ReceiverMeasurementCon
         for (std::size_t i = 0; i < budget->cascades.size(); ++i) {
             const auto &cascade = budget->cascades[i];
             ImGui::PushID(static_cast<int>(i));
-            ImGui::BeginDisabled(converted(cascade));
+            ImGui::BeginDisabled(isConverted(cascade));
             if (ImGui::Selectable(cascade.output.c_str())) {
                 m_confirmed_path = *identity;
                 m_confirmed_output = cascade.output;
@@ -1481,20 +1497,12 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
     const auto drawCoverage = [&] {
         if (state.config && state.invalid_reason.empty()) {
             const auto &config = *state.config;
-            std::string measured;
+            const auto measured = receiverMeasuredCoverage(config);
             const auto append = [](std::string &list, const char *metric) {
                 if (!list.empty())
                     list += ", ";
                 list += metric;
             };
-            if (config.gain)
-                append(measured, "Gain");
-            if (config.nf_max_dB)
-                append(measured, "NF");
-            if (config.output_power)
-                append(measured, "Output power");
-            if (config.iip3_min_dBm)
-                append(measured, "IIP3");
             auto predicted = measured;
             if (config.snr)
                 append(predicted, "SNR");

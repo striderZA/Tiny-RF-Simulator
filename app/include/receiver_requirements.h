@@ -146,6 +146,8 @@ struct ReceiverMetricEvaluation {
     // frequency is unknown (mismatched frequency and value vectors) or the side has no violation.
     std::optional<double> minimum_failure_frequency_Hz;
     std::optional<double> maximum_failure_frequency_Hz;
+    // An observed failure can coexist with unavailable in-band samples.
+    bool missing_samples = false;
 };
 
 // One configured suppression point's result. observed_gain_dB and suppression_dB are captured
