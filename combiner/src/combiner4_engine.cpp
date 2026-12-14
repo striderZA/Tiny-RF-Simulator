@@ -1,7 +1,6 @@
 #include "combiner4_engine.h"
-#include "common.h"
+#include "combiner_bin_noise.h"
 #include "logging_core.h"
-#include <algorithm>
 #include <cmath>
 #include <nlohmann/json.hpp>
 
@@ -44,32 +43,6 @@ void refuseCombine(Spectrum &out, size_t N, const Spectrum *metadata) {
     out.is_complex_baseband = metadata && metadata->is_complex_baseband;
     out.fs_Hz = metadata ? metadata->fs_Hz : 0.0;
     out.bumpGeneration();
-}
-
-struct BinNoise {
-    double through_W; // connected inputs' noise density, scaled by each branch's power gain
-    double added_W;   // thermal term: absent-input termination plus the passive sum rule
-};
-
-// Passive combiner noise for one bin. A connected input passes gain*noise through. An absent
-// input is a 290 K termination and adds gain*kT. The passive sum rule adds
-// kT*max(0, 1 - sum of all gains). With one connected input of gain g this reduces to the
-// attenuator's g*noise + kT(1-g).
-BinNoise combinerBinNoise(const Spectrum *const inputs[4], size_t bin, const double gains[4]) {
-    const double kT = k * T;
-    BinNoise result{0.0, 0.0};
-    double sum_gain = 0.0;
-    for (int i = 0; i < 4; ++i) {
-        sum_gain += gains[i];
-        if (inputs[i]) {
-            const auto &noise = inputs[i]->noise_total_W;
-            result.through_W += bin < noise.size() ? gains[i] * noise[bin] : 0.0;
-        } else {
-            result.added_W += gains[i] * kT;
-        }
-    }
-    result.added_W += kT * std::max(0.0, 1.0 - sum_gain);
-    return result;
 }
 
 } // namespace
@@ -233,10 +206,7 @@ void Combiner4Engine::update(double dt) {
             gains[i] =
                 sparam ? std::norm(m_sparam_data.interpolate(out.frequencies[bin], idx_out_row + i))
                        : manual_gain;
-        const BinNoise noise = combinerBinNoise(inputs, bin, gains);
-        out.noise_W[bin] = noise.through_W;
-        out.noise_added_W[bin] = noise.added_W;
-        out.noise_total_W[bin] = noise.through_W + noise.added_W;
+        writeCombinerBinNoise(out, bin, inputs, gains);
     }
 
     // The output's bin phase follows input 0's path, as in the 2-input combiner.
