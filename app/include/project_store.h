@@ -42,74 +42,6 @@ struct FlowReference {
     bool non_portable = false;
 };
 
-class ProjectStore {
-  public:
-    virtual ~ProjectStore() = default;
-
-    // Persists |root| at |path|. False on serialization or write failure
-    // (logged); on any failure the previous manifest at |path| is left
-    // byte-identical. A failure after a part was rewritten leaves that part
-    // newer than the manifest — the sha256 gate fails the state closed on
-    // the next load (the torn-save contract).
-    virtual bool write(const std::string &path, nlohmann::json root) = 0;
-
-    // The document root stored at |path|, or nullopt on failure (logged).
-    // The result feeds fromJson() unchanged.
-    virtual std::optional<nlohmann::json> read(const std::string &path) = 0;
-
-    // The document root stored at |path| re-read for a reload: the same
-    // structure, containment, ownership, and torn-save validation as read(),
-    // but a declared part whose bytes no longer match the manifest digest is
-    // ADOPTED instead of refused — that mismatch is the external edit being
-    // reloaded — and its actual digest becomes the staged recorded one. A
-    // missing, torn, or corrupt part still fails. This path never reports
-    // lastReadRequiresReset(): a reload never resets the live project, so
-    // the facade keeps it on every failure (TRS-99 follow-up 8).
-    virtual std::optional<nlohmann::json> readForReload(const std::string &path) = 0;
-
-    // True when the last read() failed because a declared container part was
-    // missing, mismatched, or corrupt: the facade then runs the resetting
-    // fail-closed contract (the issue #113 section-shape semantics) instead
-    // of leaving the live project in place. Unreadable files and refused
-    // format/version gates keep the live project (the version-gate rule).
-    virtual bool lastReadRequiresReset() const { return false; }
-
-    // True when the last readForReload() adopted at least one part whose
-    // bytes no longer matched the manifest digest. The caller must persist
-    // that adoption (a save) before treating the project as clean: the
-    // manifest still declares the pre-edit digests, and a container whose
-    // manifest disagrees with its parts fails closed on its next open.
-    // Cleared by every read that does not commit an adoption.
-    virtual bool reloadAdoptedParts() const { return false; }
-
-    // The load attempt's outcome. Restored commits the identity read()
-    // staged (container: the manifest project_id; legacy: none, so the next
-    // save mints one); Reset forgets the current identity; Rejected keeps
-    // it. Called for every load() outcome, including a failed read.
-    virtual void finishLoad(StoreLoadOutcome) {}
-
-    // New project: forget the identity and the previous save path, so a later
-    // Save As can never remove another project's parts directory.
-    virtual void forgetIdentity() {}
-
-    // The test-flow selection the next write() records: an absolute path, or
-    // empty for none (the panel's own convention). write() derives the stored
-    // form against the target's folder; the input carries no flag.
-    virtual void setFlowReference(std::string flow_path) {
-        m_flow_reference_path = std::move(flow_path);
-    }
-    // The selection the last read() restored: resolved to an absolute path
-    // against the container's directory, or nullopt when the container
-    // declared none, the file was legacy, or the read failed.
-    virtual const std::optional<FlowReference> &flowReference() const { return m_flow_reference; }
-
-  protected:
-    // write() input (set through setFlowReference); read() output (staged
-    // into m_flow_reference, nullopt unless a container declared it).
-    std::string m_flow_reference_path;
-    std::optional<FlowReference> m_flow_reference;
-};
-
 // The container store (format version 5; reads versions 3 through 5).
 // Layout: the manifest at |path| carries format,
 // integer version 5 — a build that does not know a file's version refuses
@@ -140,17 +72,68 @@ class ProjectStore {
 // document.json — the pre-follow-up-6 layout — and the next save splits it
 // out). The manifest rename is the commit point; every read failure is
 // logged with the offending part or entry named.
-class ContainerProjectStore : public ProjectStore {
+class ContainerProjectStore {
   public:
-    bool write(const std::string &path, nlohmann::json root) override;
-    std::optional<nlohmann::json> read(const std::string &path) override;
-    std::optional<nlohmann::json> readForReload(const std::string &path) override;
-    bool lastReadRequiresReset() const override { return m_last_read_requires_reset; }
-    bool reloadAdoptedParts() const override { return m_adopted_edits; }
-    void finishLoad(StoreLoadOutcome outcome) override;
-    void forgetIdentity() override;
+    // Persists |root| at |path|. False on serialization or write failure
+    // (logged); on any failure the previous manifest at |path| is left
+    // byte-identical. A failure after a part was rewritten leaves that part
+    // newer than the manifest — the sha256 gate fails the state closed on
+    // the next load (the torn-save contract).
+    bool write(const std::string &path, nlohmann::json root);
+
+    // The document root stored at |path|, or nullopt on failure (logged).
+    // The result feeds fromJson() unchanged.
+    std::optional<nlohmann::json> read(const std::string &path);
+
+    // The document root stored at |path| re-read for a reload: the same
+    // structure, containment, ownership, and torn-save validation as read(),
+    // but a declared part whose bytes no longer match the manifest digest is
+    // ADOPTED instead of refused — that mismatch is the external edit being
+    // reloaded — and its actual digest becomes the staged recorded one. A
+    // missing, torn, or corrupt part still fails. This path never reports
+    // lastReadRequiresReset(): a reload never resets the live project, so
+    // the facade keeps it on every failure (TRS-99 follow-up 8).
+    std::optional<nlohmann::json> readForReload(const std::string &path);
+
+    // True when the last read() failed because a declared container part was
+    // missing, mismatched, or corrupt: the facade then runs the resetting
+    // fail-closed contract (the issue #113 section-shape semantics) instead
+    // of leaving the live project in place. Unreadable files and refused
+    // format/version gates keep the live project (the version-gate rule).
+    bool lastReadRequiresReset() const { return m_last_read_requires_reset; }
+
+    // True when the last readForReload() adopted at least one part whose
+    // bytes no longer matched the manifest digest. The caller must persist
+    // that adoption (a save) before treating the project as clean: the
+    // manifest still declares the pre-edit digests, and a container whose
+    // manifest disagrees with its parts fails closed on its next open.
+    // Cleared by every read that does not commit an adoption.
+    bool reloadAdoptedParts() const { return m_adopted_edits; }
+
+    // The load attempt's outcome. Restored commits the identity read()
+    // staged (container: the manifest project_id; legacy: none, so the next
+    // save mints one); Reset forgets the current identity; Rejected keeps
+    // it. Called for every load() outcome, including a failed read.
+    void finishLoad(StoreLoadOutcome outcome);
+
+    // New project: forget the identity and the previous save path, so a later
+    // Save As can never remove another project's parts directory.
+    void forgetIdentity();
+
+    // The test-flow selection the next write() records: an absolute path, or
+    // empty for none (the panel's own convention). write() derives the stored
+    // form against the target's folder; the input carries no flag.
+    void setFlowReference(std::string flow_path) { m_flow_reference_path = std::move(flow_path); }
+    // The selection the last read() restored: resolved to an absolute path
+    // against the container's directory, or nullopt when the container
+    // declared none, the file was legacy, or the read failed.
+    const std::optional<FlowReference> &flowReference() const { return m_flow_reference; }
 
   private:
+    // write() input (set through setFlowReference); read() output (staged
+    // into m_flow_reference, nullopt unless a container declared it).
+    std::string m_flow_reference_path;
+    std::optional<FlowReference> m_flow_reference;
     // read() and readForReload() share this body; |adopt_externally_edited|
     // turns a part-digest mismatch from a fail-closed refusal into an
     // adoption of the file's bytes (TRS-99 follow-up 8). Staging and the
@@ -184,6 +167,6 @@ class ContainerProjectStore : public ProjectStore {
     // Set when readImpl(adopt) took a digest mismatch for at least one part
     // and cleared on every read entry and every finishLoad() outcome but
     // Restored: only a committed adoption matters to the caller (see
-    // reloadAdoptedParts() on the base).
+    // reloadAdoptedParts()).
     bool m_adopted_edits = false;
 };
