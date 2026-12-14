@@ -170,7 +170,6 @@ class SpectrumAnalyzerWidget {
     bool m_channel_power_fields_fit = true;
     DragZoomState m_zoom;
     int m_drag_marker = -1;
-    std::vector<PFBChannelizerEngine *> m_pfb_ptrs;
     std::unordered_map<SignalNode *, PFBChannelizerEngine *> m_pfb_map;
     // The PFB channel output (output 0) is channel-relative. Translated copies
     // put it back on the absolute axis for plotting and readouts; keyed by the

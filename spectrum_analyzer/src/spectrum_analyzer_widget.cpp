@@ -93,10 +93,9 @@ SpectrumAnalyzerWidget::SpectrumAnalyzerWidget(SpectrumAnalyzerEngine &engine,
     : m_engine(engine), m_view_manager(vm) {}
 
 void SpectrumAnalyzerWidget::setPFBs(const std::vector<PFBChannelizerEngine *> &pfbs) {
-    m_pfb_ptrs = pfbs;
     m_pfb_map.clear();
     m_pfb_output0_map.clear();
-    for (auto *pfb : m_pfb_ptrs) {
+    for (auto *pfb : pfbs) {
         if (pfb) {
             m_pfb_map[&pfb->node()] = pfb;
             m_pfb_output0_map[&pfb->node().outputs[0]] = pfb;
