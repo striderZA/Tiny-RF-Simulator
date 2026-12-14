@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <exception>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -19,6 +20,11 @@ class AgentArgumentError final : public std::exception {
   private:
     AgentError m_error;
 };
+
+[[noreturn]] void invalidAgentArgument(std::string_view path, std::string message);
+void checkMemberKeys(const nlohmann::ordered_json &object, const std::string &path,
+                     std::initializer_list<std::string_view> allowed);
+std::optional<std::uint64_t> optionalRevision(const nlohmann::ordered_json &arguments);
 
 class AgentArgs final {
   public:
