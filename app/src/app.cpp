@@ -4102,8 +4102,6 @@ void RfSimulatorApp::draw_ui() {
     }
     if (receiver_requirements_visible) {
         const auto [result, context] = measureReceiverRequirements();
-        if (focus_requirements)
-            ImGui::SetNextWindowFocus();
         m_receiver_requirements_widget->draw("Receiver Requirements", &m_show_receiver_requirements,
                                              m_receiver_requirements, result,
                                              m_rf_budget_evaluation, &m_rf_budget, &context);
@@ -4214,6 +4212,21 @@ void RfSimulatorApp::draw_ui() {
 
     if (utility_views_visible && m_show_help)
         m_help_widget.draw("How to Use", &m_show_help);
+
+    // A sibling tab can take focus when it reappears with the Utility Space.
+    // Select Requirements after all utility tabs have been submitted.
+    if (focus_requirements) {
+        if (ImGuiWindow *requirements = ImGui::FindWindowByName("Receiver Requirements")) {
+            ImGui::FocusWindow(requirements);
+            if (requirements->DockNode && requirements->DockNode->TabBar)
+                requirements->DockNode->TabBar->NextSelectedTabId = requirements->TabId;
+            // The selected tab may not have submitted items yet. Let the first
+            // Tab initialize navigation rather than move from a stale item ID.
+            ImGui::NavInitWindow(requirements, false);
+            if (GImGui->NavId == 0)
+                ImGui::SetNavCursorVisible(false);
+        }
+    }
 
     if (m_show_tutorial) {
         m_tutorial_widget.draw(m_tutorial_state);
