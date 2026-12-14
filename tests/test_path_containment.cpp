@@ -2296,3 +2296,120 @@ TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
     }
     std::filesystem::remove_all(base);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Redo of a placed DSA retains loaded states when sources change",
+                 "[containment][project][states][loaded][undo]") {
+    const auto base = scratchDir("containment_dsa_redo_loaded_" + test_temp_paths::processTag());
+    const auto project = base / "project.rfsim";
+    const auto library = base / "rf-sim-libraries";
+    writeLibraryDsaPart(library);
+    const auto first = library / "dsa" / "code0.s2p";
+    const auto second = library / "dsa" / "code1.s2p";
+    writeS21(first, 0.7);
+    writeS21(second, 0.4);
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        REQUIRE(app.saveProject(project.string()));
+        REQUIRE(app.loadProject(project.string()));
+        auto *dsa =
+            dynamic_cast<DigitalStepAttenuatorEngine *>(app.testAddLibraryPart("TEST-DSA-PN"));
+        REQUIRE(dsa != nullptr);
+        const int node = dsa->graphNodeId();
+        REQUIRE(app.testEditorCommands().setComponentParams(node, {{"code", 1}}).ok());
+        SECTION("overwritten sources") {
+            writeS21(first, 0.2);
+            writeS21(second, 0.1);
+        }
+        SECTION("deleted sources") {
+            REQUIRE(std::filesystem::remove(first));
+            REQUIRE(std::filesystem::remove(second));
+        }
+        REQUIRE(app.testEditorCommands().undo());
+        REQUIRE(app.testEditorCommands().undo());
+        REQUIRE(app.testComponents().find(node) == nullptr);
+        REQUIRE(app.testEditorCommands().redo());
+        REQUIRE(app.testEditorCommands().redo());
+        dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(app.testComponents().find(node));
+        REQUIRE(dsa != nullptr);
+        CHECK(loadedS21Mag(dsa->sparamDataPtr()) == Catch::Approx(0.4));
+        CHECK(loadedS21Mag(dsa->sparamStateData(0)) == Catch::Approx(0.7));
+        REQUIRE(app.saveProject(project.string()));
+        REQUIRE(app.testEditorCommands().undo());
+        REQUIRE(app.testEditorCommands().undo());
+        REQUIRE(app.testEditorCommands().redo());
+        REQUIRE(app.testEditorCommands().redo());
+        dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(app.testComponents().find(node));
+        REQUIRE(dsa != nullptr);
+        CHECK(loadedS21Mag(dsa->sparamDataPtr()) == Catch::Approx(0.4));
+        CHECK(loadedS21Mag(dsa->sparamStateData(0)) == Catch::Approx(0.7));
+        REQUIRE(app.saveProject(project.string()));
+    }
+    {
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(project.string()));
+        auto dsas = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 1);
+        CHECK(loadedS21Mag(dsas[0]->sparamDataPtr()) == Catch::Approx(0.4));
+        CHECK(loadedS21Mag(dsas[0]->sparamStateData(0)) == Catch::Approx(0.7));
+    }
+    std::filesystem::remove_all(base);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_path_containment,
+                 "Duplicating a DSA retains its loaded states after source changes",
+                 "[containment][project][states][loaded][duplicate]") {
+    const auto base =
+        scratchDir("containment_dsa_duplicate_loaded_" + test_temp_paths::processTag());
+    const auto project = base / "project.rfsim";
+    const auto library = base / "rf-sim-libraries";
+    writeLibraryDsaPart(library);
+    const auto first = library / "dsa" / "code0.s2p";
+    const auto second = library / "dsa" / "code1.s2p";
+    writeS21(first, 0.7);
+    writeS21(second, 0.4);
+    {
+        RfSimulatorApp app;
+        app.newProject();
+        REQUIRE(app.saveProject(project.string()));
+        REQUIRE(app.loadProject(project.string()));
+        auto *source =
+            dynamic_cast<DigitalStepAttenuatorEngine *>(app.testAddLibraryPart("TEST-DSA-PN"));
+        REQUIRE(source != nullptr);
+        REQUIRE(
+            app.testEditorCommands().setComponentParams(source->graphNodeId(), {{"code", 1}}).ok());
+        SECTION("overwritten sources") {
+            writeS21(first, 0.2);
+            writeS21(second, 0.1);
+        }
+        SECTION("deleted sources") {
+            REQUIRE(std::filesystem::remove(first));
+            REQUIRE(std::filesystem::remove(second));
+        }
+        auto *copy = dynamic_cast<DigitalStepAttenuatorEngine *>(
+            app.testDuplicateComponent(source->graphNodeId()));
+        REQUIRE(copy != nullptr);
+        CHECK(loadedS21Mag(source->sparamDataPtr()) == Catch::Approx(0.4));
+        CHECK(loadedS21Mag(copy->sparamDataPtr()) == Catch::Approx(0.4));
+        CHECK(loadedS21Mag(copy->sparamStateData(0)) == Catch::Approx(0.7));
+        const int copy_node = copy->graphNodeId();
+        REQUIRE(app.testEditorCommands().undo());
+        REQUIRE(app.testEditorCommands().redo());
+        copy = dynamic_cast<DigitalStepAttenuatorEngine *>(app.testComponents().find(copy_node));
+        REQUIRE(copy != nullptr);
+        CHECK(loadedS21Mag(copy->sparamDataPtr()) == Catch::Approx(0.4));
+        REQUIRE(app.saveProject(project.string()));
+    }
+    {
+        RfSimulatorApp reopened;
+        REQUIRE(reopened.loadProject(project.string()));
+        auto dsas = reopened.testComponents().byType<DigitalStepAttenuatorEngine>();
+        REQUIRE(dsas.size() == 2);
+        for (auto *dsa : dsas) {
+            CHECK(loadedS21Mag(dsa->sparamDataPtr()) == Catch::Approx(0.4));
+            CHECK(loadedS21Mag(dsa->sparamStateData(0)) == Catch::Approx(0.7));
+        }
+    }
+    std::filesystem::remove_all(base);
+}

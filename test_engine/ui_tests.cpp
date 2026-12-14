@@ -4081,6 +4081,19 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                 const auto removed = library.removeEntry(*parts[0], {root / "rf-sim-libraries"});
                 IM_CHECK(removed.status == ComponentLibraryDeleteStatus::Deleted);
             }
+            IM_CHECK(fs::remove(part_dir / "state.s2p"));
+            ctx->SetRef("");
+            ctx->WindowFocus("Node Editor");
+            ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+            ctx->Yield(2);
+            IM_CHECK(s_app->testComponents().find(node) == nullptr);
+            ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Y);
+            ctx->Yield(2);
+            auto *restored =
+                dynamic_cast<DigitalStepAttenuatorEngine *>(s_app->testComponents().find(node));
+            IM_CHECK(restored != nullptr);
+            if (restored)
+                IM_CHECK(restored->sparamDataPtr() != nullptr);
             ctx->SetRef("");
             ctx->WindowFocus("Node Editor");
             ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_S);

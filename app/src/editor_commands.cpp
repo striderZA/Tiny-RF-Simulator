@@ -1,5 +1,6 @@
 #include "editor_commands.h"
 #include "component_library.h"
+#include "digital_step_attenuator_engine.h"
 #include "graph_editor_actions.h"
 #include "graph_link_policy.h"
 #include "logging_core.h"
@@ -17,6 +18,30 @@ ParamWriteResult applyParamsToNewComponent(IComponentEngine &component,
     const auto *descriptor = ComponentTypeRegistry::instance().find(component.type_name());
     const auto &state_fields = descriptor ? descriptor->state_fields : no_state_fields;
     return applyComponentParams(component, state_fields, params);
+}
+
+void restoreComponentState(IComponentEngine &component, const ComponentState &state) {
+    if (state.file_state) {
+        component.restoreFileBackedState(*state.file_state);
+        // A successful save retargets the serialized history paths to packaged files.
+        // Retarget the pinned response before deserializing, without rereading either path.
+        auto &dsa = static_cast<DigitalStepAttenuatorEngine &>(component);
+        const auto entries = state.state.find("sparam_states");
+        if (entries != state.state.end() && entries->is_array()) {
+            std::size_t index = 0;
+            dsa.retargetSParamStatePaths(
+                [&](int, const std::string &) -> std::optional<std::string> {
+                    if (index >= entries->size())
+                        return std::nullopt;
+                    const auto &entry = (*entries)[index++];
+                    if (!entry.is_object() || !entry.contains("sparam_filepath") ||
+                        !entry["sparam_filepath"].is_string())
+                        return std::nullopt;
+                    return entry["sparam_filepath"].get<std::string>();
+                });
+        }
+    }
+    component.deserialize(state.state);
 }
 
 const GraphNode *findGraphNode(const NodeGraphEngine &graph, int node_id) {
@@ -488,6 +513,8 @@ EditorSnapshot EditorCommands::capture() const {
         state.component_id = component->id();
         state.type_name = std::string(component->type_name());
         state.state = component->serialize();
+        if (state.type_name == "digital_step_attenuator")
+            state.file_state = component->captureFileBackedState();
         if (const GraphNode *node = findGraphNode(m_runtime.graph(), node_id)) {
             state.input_pins = node->input_pin_ids;
             state.output_pins = node->output_pin_ids;
@@ -707,7 +734,7 @@ void EditorCommands::applyDeltas(const EditorDelta &forward, std::string &step) 
             continue;
         }
         try {
-            component->deserialize(state.state);
+            restoreComponentState(*component, state);
         } catch (const std::exception &error) {
             LOG_WARN("Undo could not restore component %d state: %s", node_id, error.what());
         } catch (...) {
@@ -733,7 +760,7 @@ void EditorCommands::applyDeltas(const EditorDelta &forward, std::string &step) 
         if (!component)
             continue;
         try {
-            component->deserialize(change.after->state);
+            restoreComponentState(*component, *change.after);
         } catch (const std::exception &error) {
             LOG_WARN("Undo skipped component %d state: %s", node_id, error.what());
         } catch (...) {

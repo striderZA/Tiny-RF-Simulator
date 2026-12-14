@@ -844,11 +844,17 @@ bool RfSimulatorApp::duplicateComponent(int graph_node_id) {
         throw std::runtime_error("test duplicate failure");
     }
     const nlohmann::json params = src->serialize();
+    const auto file_state =
+        src->type_name() == "digital_step_attenuator" ? src->captureFileBackedState() : nullptr;
     IComponentEngine *copy = m_editor_commands.createComponent(
-        [desc, &params](ComponentRegistry &components, NodeGraphEngine &graph, int id) {
+        [desc, &params, &file_state](ComponentRegistry &components, NodeGraphEngine &graph,
+                                     int id) {
             IComponentEngine *engine = desc->create(components, graph, id);
-            if (engine)
+            if (engine) {
+                if (file_state)
+                    engine->restoreFileBackedState(*file_state);
                 engine->deserialize(params);
+            }
             return engine;
         });
     if (!copy)

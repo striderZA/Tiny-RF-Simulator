@@ -6,11 +6,14 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
+
+class FileBackedState;
 
 // Captured state of one subcircuit group, used to recreate it under its
 // original id after an undo removes it.
@@ -35,7 +38,16 @@ struct ComponentState {
     int footprint_rotation_quarters = 0;
     // Stable per-component identity (TRS-69); read from the owning graph node.
     std::string guid;
-    bool operator==(const ComponentState &) const = default;
+    // Not part of equality: serialized state defines whether an edit exists.
+    std::shared_ptr<const FileBackedState> file_state;
+    bool operator==(const ComponentState &other) const {
+        return component_id == other.component_id && type_name == other.type_name &&
+               input_pins == other.input_pins && output_pins == other.output_pins &&
+               state == other.state && part_number == other.part_number &&
+               rotation_quarters == other.rotation_quarters &&
+               footprint_rotation_quarters == other.footprint_rotation_quarters &&
+               guid == other.guid;
+    }
 };
 
 // A link identified by its pin pair rather than its link id, so a diff survives a re-link.
