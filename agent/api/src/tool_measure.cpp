@@ -153,9 +153,10 @@ AgentEndpoint resolveOutputEndpoint(const AgentApiContext &context, const Ordere
     return {component, port, pin};
 }
 
-AgentToolResult staleMeasurementEpochError(std::uint64_t epoch, const std::string &cause,
-                                           const std::vector<std::string> &undone) {
-    AgentError error{AgentErrorCode::StaleEpoch, "epoch is stale; call circuit_get"};
+static AgentToolResult staleAgentEpochError(std::uint64_t epoch, const std::string &cause,
+                                            const std::vector<std::string> &undone,
+                                            std::string message) {
+    AgentError error{AgentErrorCode::StaleEpoch, std::move(message)};
     error.details = {{"epoch", epoch}};
     if (!cause.empty()) {
         error.details["cause"] = cause;
@@ -163,6 +164,19 @@ AgentToolResult staleMeasurementEpochError(std::uint64_t epoch, const std::strin
             error.details["undone"] = undone;
     }
     return agentErrorResult(error, epoch);
+}
+
+AgentToolResult staleCircuitEpochError(std::uint64_t epoch, const std::string &cause,
+                                       const std::vector<std::string> &undone,
+                                       std::uint64_t sent_epoch) {
+    return staleAgentEpochError(epoch, cause, undone,
+                                "epoch " + std::to_string(sent_epoch) + " is stale; " +
+                                    (cause.empty() ? "" : cause + "; ") + "call circuit_get");
+}
+
+AgentToolResult staleMeasurementEpochError(std::uint64_t epoch, const std::string &cause,
+                                           const std::vector<std::string> &undone) {
+    return staleAgentEpochError(epoch, cause, undone, "epoch is stale; call circuit_get");
 }
 
 std::uint64_t requiredEpoch(const OrderedJson &arguments) {
@@ -402,6 +416,7 @@ AgentToolResult executeNetworkAnalyzerSweepTool(const AgentApi &api, const Agent
                          next_stop != engine.stopFrequency() || next_points != engine.points() ||
                          next_stimulus != engine.stimulusPower() ||
                          point_a.pin != engine.pointAPin() || point_b.pin != engine.pointBPin();
+    AgentCheckpoint checkpoint(context.host);
     if (changed)
         context.host.beginCheckpoint(call);
     try {
@@ -421,13 +436,13 @@ AgentToolResult executeNetworkAnalyzerSweepTool(const AgentApi &api, const Agent
         // fails. Applied-mode changes stay revertable through the committed snapshot.
         if (changed) {
             context.commands.markModified();
-            context.host.commitCheckpoint("interrupted: network analyzer settings");
+            checkpoint.interrupt("network analyzer settings");
         }
         throw;
     }
     if (changed) {
         context.commands.markModified();
-        context.host.commitCheckpoint("network analyzer settings");
+        checkpoint.commit("network analyzer settings");
     }
     // The existing tool contract is same-plane even when the GUI is measuring a conversion.
     std::optional<NetworkAnalyzerEngine> same_plane;

@@ -41,6 +41,14 @@ class CompletedAgentCallTask final : public IAgentCallTask {
     std::optional<AgentToolResult> m_result;
 };
 
+} // namespace
+
+std::unique_ptr<IAgentCallTask> completedAgentCallTask(AgentToolResult result) {
+    return std::make_unique<CompletedAgentCallTask>(std::move(result));
+}
+
+namespace {
+
 class ActivityAgentCallTask final : public IAgentCallTask {
   public:
     ActivityAgentCallTask(std::unique_ptr<IAgentCallTask> task,
@@ -101,7 +109,7 @@ class ActivityAgentCallTask final : public IAgentCallTask {
 } // namespace
 
 std::unique_ptr<IAgentCallTask> IAgentCallExecutor::beginCall(const AgentCall &call) {
-    return std::make_unique<CompletedAgentCallTask>(execute(call));
+    return completedAgentCallTask(execute(call));
 }
 
 AgentApi::AgentApi(AgentApiContext context)
@@ -162,7 +170,7 @@ std::unique_ptr<IAgentCallTask> AgentApi::beginCall(const AgentCall &call) {
     try {
         task = startTestFlowRunTask(*this, call);
     } catch (const AgentArgumentError &error) {
-        task = std::make_unique<CompletedAgentCallTask>(agentErrorResult(error.error(), epoch()));
+        task = completedAgentCallTask(agentErrorResult(error.error(), epoch()));
     } catch (const std::exception &error) {
         LOG_ERROR("Agent tool %s failed: %s", call.tool.c_str(), error.what());
         task = std::make_unique<CompletedAgentCallTask>(

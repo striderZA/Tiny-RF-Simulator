@@ -532,6 +532,44 @@ TEST_CASE("Checkpoints keep the newest 20 and removal returns the undone summari
     CHECK(f.host.findCheckpoint(15) == nullptr);
 }
 
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "An unmeasurable analyzer sweep commits changed settings once", "[agent_app]") {
+    app.newProject();
+    auto *source = app.testAddComponentAtPosition("generator", ImVec2{0, 0});
+    auto *sink = app.testAddComponentAtPosition("amplifier", ImVec2{200, 0});
+    REQUIRE(source);
+    REQUIRE(sink);
+    auto &analyzer = app.testNetworkAnalyzerEngine();
+    const auto baseline_points = analyzer.points();
+    const auto baseline_a = analyzer.pointAPin();
+    const auto baseline_b = analyzer.pointBPin();
+    const auto revision = app.projectRevision();
+    const auto epoch = app.testProjectEpoch();
+    const auto &checkpoints = app.testAgentHost().checkpoints();
+    const auto checkpoint_count = checkpoints.size();
+    const auto points = baseline_points == 13 ? 17 : 13;
+    const ordered_json args{{"epoch", epoch},
+                            {"point_a", {{"component", source->id()}, {"port", 0}}},
+                            {"point_b", {{"component", sink->id()}, {"port", 0}}},
+                            {"points", points}};
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const auto result = app.testAgentCall("network_analyzer_sweep", args);
+        REQUIRE(result.is_error);
+        CHECK(result.structured.at("error").at("code") == "NO_MEASUREMENT");
+        CHECK(result.structured.at("error").at("details").at("reason") == "NO_PATH");
+        CHECK(analyzer.points() == points);
+        CHECK(app.projectRevision() == revision + 1);
+        REQUIRE(checkpoints.size() == checkpoint_count + 1);
+        CHECK(checkpoints.back().summary == "network analyzer settings");
+    }
+    app.revertAgentCheckpoint(checkpoints.back().id);
+    CHECK(app.testProjectEpoch() == epoch + 1);
+    CHECK(analyzer.points() == baseline_points);
+    CHECK(analyzer.pointAPin() == baseline_a);
+    CHECK(analyzer.pointBPin() == baseline_b);
+    CHECK(checkpoints.size() == checkpoint_count);
+}
+
 TEST_CASE("A checkpoint begun over an open one commits the interrupted snapshot", "[agent_app]") {
     AgentFixture f;
     int captures = 0;
