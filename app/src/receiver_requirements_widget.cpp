@@ -1378,13 +1378,18 @@ void ReceiverRequirementsWidget::drawApplyBar(ReceiverRequirementsSet &set) {
 void ReceiverRequirementsWidget::drawCorrespondence(const ReceiverMeasurementContext *measurement,
                                                     const RfBudgetModeResult *budget,
                                                     std::uint32_t mode) {
+    const auto converted = [](const RfBudgetCascade &cascade) {
+        return std::any_of(cascade.stages.begin(), cascade.stages.end(),
+                           [](const RfBudgetStageResult &stage) { return stage.is_mixer; });
+    };
     const auto *identity =
         measurement && measurement->path_identity && measurement->path_identity->mode == mode
             ? &*measurement->path_identity
             : nullptr;
     const bool reached = budget && std::any_of(budget->cascades.begin(), budget->cascades.end(),
                                                [&](const RfBudgetCascade &cascade) {
-                                                   return cascade.output == m_confirmed_output;
+                                                   return cascade.output == m_confirmed_output &&
+                                                          !converted(cascade);
                                                });
     if (identity && m_confirmed_path == *identity && reached) {
         const std::string message = "User-confirmed A/B correspondence: " + m_confirmed_output;
@@ -1396,14 +1401,21 @@ void ReceiverRequirementsWidget::drawCorrespondence(const ReceiverMeasurementCon
     }
     if (!identity || !budget || budget->cascades.empty())
         return;
-    if (ImGui::BeginCombo("Confirm A/B output", "Select budget output")) {
+    if (std::any_of(budget->cascades.begin(), budget->cascades.end(), converted))
+        validationLine("Frequency-plane mismatch: converted budget outputs use IF frequencies; "
+                       "Same Plane measurements cannot be confirmed against them.");
+    ImGui::TextUnformatted("Confirm A/B output");
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::BeginCombo("##Confirm A/B output", "Select budget output")) {
         for (std::size_t i = 0; i < budget->cascades.size(); ++i) {
             const auto &cascade = budget->cascades[i];
             ImGui::PushID(static_cast<int>(i));
+            ImGui::BeginDisabled(converted(cascade));
             if (ImGui::Selectable(cascade.output.c_str())) {
                 m_confirmed_path = *identity;
                 m_confirmed_output = cascade.output;
             }
+            ImGui::EndDisabled();
             ImGui::PopID();
         }
         ImGui::EndCombo();
