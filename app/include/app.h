@@ -419,6 +419,8 @@ class RfSimulatorApp {
     schematic_export::LabelStyle schematicLabelStyle() const;
 
   private:
+    ReceiverMeasurementSnapshot measureReceiverRequirements();
+
     // Node-graph viewport persistence (TRS-102): SessionState [Viewport], one
     // entry per project path + graph name. m_viewport_project_path is the path
     // those keys are addressed under; unlike m_current_project_path it survives

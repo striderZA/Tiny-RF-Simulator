@@ -1,10 +1,12 @@
 #include "design_report.h"
 
+#include "receiver_requirements_widget.h"
 #include "schematic_export.h"
 #include "ui_tokens.h"
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -56,6 +58,14 @@ std::string formatFrequency(double hz) {
     else
         std::snprintf(text, sizeof(text), "%.4g Hz", hz);
     return text;
+}
+
+// Report provenance in Hz without unit scaling or rounding. Fixed to_chars uses
+// the shortest round-trip decimal; the buffer fits even subnormal IEEE doubles.
+std::string exactFrequency(double hz) {
+    char text[350];
+    const auto result = std::to_chars(text, text + sizeof(text), hz, std::chars_format::fixed);
+    return std::string(text, result.ptr) + " Hz";
 }
 
 std::string rangeText(double low, double high) {
@@ -221,53 +231,46 @@ void appendMetricRow(std::ostringstream &out, const char *name, const std::strin
         << htmlEscape(observed) << "</td><td>" << statusBadge(status) << "</td></tr>\n";
 }
 
-// The configured metric rows shared by the requirements matrix and a budget
-// cascade verdict. Returns false when the config asks for nothing.
-bool appendConfiguredMetricRows(std::ostringstream &out, const ReceiverRequirementsConfig &config,
-                                const ReceiverRequirementsEvaluation &evaluation) {
-    bool any = false;
-    if (config.gain) {
-        any = true;
-        appendMetricRow(out, "Gain",
-                        limitRange(config.gain->minimum_dB, config.gain->maximum_dB, "dB"),
-                        observedText(evaluation.gain, "dB"), evaluation.gain.status);
-    }
-    if (config.nf_max_dB) {
-        any = true;
-        appendMetricRow(out, "Noise figure", "max " + formatDb(*config.nf_max_dB) + " dB",
-                        observedText(evaluation.noise_figure, "dB"),
-                        evaluation.noise_figure.status);
-    }
-    if (config.output_power) {
-        any = true;
-        appendMetricRow(
-            out, "Output power",
+// Keep configured limits and metric names identical across both formats and evidence sources.
+template <typename Row>
+bool visitConfiguredMetrics(const ReceiverRequirementsConfig &config,
+                            const ReceiverRequirementsEvaluation &evaluation, Row row) {
+    if (config.gain)
+        row("Gain", limitRange(config.gain->minimum_dB, config.gain->maximum_dB, "dB"),
+            evaluation.gain, "dB", true);
+    if (config.nf_max_dB)
+        row("Noise figure", limitRange({}, config.nf_max_dB, "dB"), evaluation.noise_figure, "dB",
+            true);
+    if (config.output_power)
+        row("Output power",
             limitRange(config.output_power->minimum_dBm, config.output_power->maximum_dBm, "dBm"),
-            observedText(evaluation.output_power, "dBm"), evaluation.output_power.status);
-    }
-    if (config.iip3_min_dBm) {
-        any = true;
-        appendMetricRow(out, "IIP3", "min " + formatDb(*config.iip3_min_dBm) + " dBm",
-                        observedText(evaluation.iip3, "dBm"), evaluation.iip3.status);
-    }
-    if (config.snr) {
-        any = true;
-        appendMetricRow(out, "SNR",
-                        "min " + formatDb(config.snr->minimum_dB) + " dB at " +
-                            formatFrequency(config.snr->bandwidth_Hz),
-                        observedText(evaluation.snr, "dB"), evaluation.snr.status);
-    }
+            evaluation.output_power, "dBm", true);
+    if (config.iip3_min_dBm)
+        row("IIP3", limitRange(config.iip3_min_dBm, {}, "dBm"), evaluation.iip3, "dBm", true);
+    if (config.snr)
+        row("SNR",
+            "min " + formatDb(config.snr->minimum_dB) + " dB at " +
+                formatFrequency(config.snr->bandwidth_Hz),
+            evaluation.snr, "dB", false);
     if (!config.oob_suppression.empty()) {
-        any = true;
         std::string limit =
             "min " + formatDb(config.oob_suppression.front().min_dB) + " dB below the in-band gain";
         if (config.oob_suppression.size() > 1)
             limit += " (" + std::to_string(config.oob_suppression.size()) + " points)";
-        appendMetricRow(out, "Out-of-band suppression", limit,
-                        observedText(evaluation.oob_suppression, "dB"),
-                        evaluation.oob_suppression.status);
+        row("Out-of-band suppression", limit, evaluation.oob_suppression, "dB", false);
     }
-    return any;
+    return config.gain || config.nf_max_dB || config.output_power || config.iip3_min_dBm ||
+           config.snr || !config.oob_suppression.empty();
+}
+
+bool appendConfiguredMetricRows(std::ostringstream &out, const ReceiverRequirementsConfig &config,
+                                const ReceiverRequirementsEvaluation &evaluation) {
+    return visitConfiguredMetrics(config, evaluation,
+                                  [&](const char *name, const std::string &limit,
+                                      const auto &metric, const char *unit, bool) {
+                                      appendMetricRow(out, name, limit, observedText(metric, unit),
+                                                      metric.status);
+                                  });
 }
 
 void appendTableHead(std::ostringstream &out, const std::vector<std::string> &columns) {
@@ -344,7 +347,8 @@ ReceiverRequirementsEvaluation aggregateVerdict(const RfBudgetModeResult &mode) 
 }
 
 void appendRequirementsSection(std::ostringstream &out, const Inputs &inputs) {
-    out << "<section id=\"requirements\">\n<h2>Receiver requirements</h2>\n";
+    out << "<section id=\"requirements\">\n<h2>Receiver requirements — Budget prediction</h2>\n"
+           "<p>Predicted from RF budget cascades, not measured on the live circuit.</p>\n";
     if (!inputs.requirements || inputs.requirements->modes.empty()) {
         out << "<p class=\"empty\">No receiver requirements are configured.</p>\n</section>\n";
         return;
@@ -370,7 +374,7 @@ void appendRequirementsSection(std::ostringstream &out, const Inputs &inputs) {
         out << "<p class=\"config\">" << htmlEscape(modeConditions(*mode.config)) << "</p>\n";
 
         out << "<table>\n";
-        appendTableHead(out, {"Metric", "Limit", "Observed", "Verdict"});
+        appendTableHead(out, {"Metric", "Limit", "Predicted range", "Predicted verdict"});
         out << "<tbody>\n";
         const bool any = appendConfiguredMetricRows(out, *mode.config, evaluation);
         if (!any)
@@ -402,10 +406,130 @@ void appendRequirementsSection(std::ostringstream &out, const Inputs &inputs) {
     out << "</section>\n";
 }
 
+const ReceiverRequirementsMode *selectedMode(const Inputs &inputs) {
+    if (!inputs.requirements || inputs.requirements->selected >= inputs.requirements->modes.size())
+        return nullptr;
+    return &inputs.requirements->modes[inputs.requirements->selected];
+}
+
+std::string measurementUnavailableReason(const Inputs &inputs,
+                                         const ReceiverRequirementsMode *mode) {
+    if (inputs.requirements && !inputs.requirements->invalid_reason.empty())
+        return inputs.requirements->invalid_reason;
+    if (mode && !mode->config)
+        return "No requirements configured for the selected mode.";
+    return "No live Receiver Requirements result available.";
+}
+
+constexpr const char *kNotMeasuredHere = "SNR and out-of-band suppression are not measured here.";
+
+template <typename Row>
+void visitMeasurementContext(const Inputs &inputs, const ReceiverRequirementsMode &mode, Row row) {
+    const auto &context = inputs.measured->context;
+    const auto &config = *mode.config;
+    row("Point A", context.point_a);
+    row("Point B", context.point_b);
+    row("Sweep", context.sweep_start_Hz && context.sweep_stop_Hz
+                     ? "Same Plane, " + exactFrequency(*context.sweep_start_Hz) + " to " +
+                           exactFrequency(*context.sweep_stop_Hz) + " (" +
+                           std::to_string(context.sweep_points) + " points)"
+                     : "Unavailable");
+    row("Requirements band",
+        exactFrequency(config.band_start_Hz) + " to " + exactFrequency(config.band_stop_Hz));
+    if (inputs.measurement_stimulus_dBm)
+        row("Analyzer stimulus level", formatDb(*inputs.measurement_stimulus_dBm) + " dBm");
+    if (config.nf_max_dB && context.sweep_points != 0)
+        row("Noise figure method",
+            inputs.measurement_y_factor_enr_dB
+                ? "Y-factor, ENR " + formatDb(*inputs.measurement_y_factor_enr_dB) + " dB"
+                : "kT");
+    if (config.output_power)
+        row("Output power input level",
+            config.measurement_conditions.input_level_dBm
+                ? formatDb(*config.measurement_conditions.input_level_dBm) + " dBm"
+                : "Not set; output power cannot be measured");
+    if (config.iip3_min_dBm) {
+        if (const auto &iip3 = config.measurement_conditions.iip3) {
+            row("IIP3 tone spacing", formatFrequency(iip3->tone_spacing_Hz));
+            row("IIP3 input sweep", formatDb(iip3->input_start_dBm) + " to " +
+                                        formatDb(iip3->input_stop_dBm) + " dBm in " +
+                                        formatDb(iip3->input_step_dB) + " dB steps");
+        } else {
+            row("IIP3 conditions", "Not set; IIP3 cannot be measured");
+        }
+    }
+    if (!context.reason.empty())
+        row("Unavailable or incomplete reason", context.reason);
+    if (!inputs.measurement_correspondence.empty())
+        row("Path correspondence", inputs.measurement_correspondence);
+    const auto coverage = receiverMeasuredCoverage(config);
+    row("Coverage", "Measured Overall covers: " + (coverage.empty() ? "none" : coverage) + ". " +
+                        kNotMeasuredHere);
+}
+
+void appendMeasuredSection(std::ostringstream &out, const Inputs &inputs) {
+    out << "<section id=\"measured-requirements\">\n<h2>Live measured Receiver Requirements</h2>\n";
+    const auto *mode = selectedMode(inputs);
+    if (!mode || !mode->config || !inputs.measured) {
+        out << "<p class=\"empty\">";
+        if (mode)
+            out << htmlEscape(mode->name) << ": ";
+        out << htmlEscape(measurementUnavailableReason(inputs, mode)) << "</p>\n</section>\n";
+        return;
+    }
+    out << "<h3>" << htmlEscape(mode->name) << "</h3>\n<dl>\n";
+    visitMeasurementContext(inputs, *mode, [&](const char *label, const std::string &value) {
+        out << "<dt>" << htmlEscape(label) << "</dt><dd>" << htmlEscape(value) << "</dd>\n";
+    });
+    out << "</dl>\n<table>\n";
+    appendTableHead(out, {"Metric", "Limit", "Measured range", "Measured verdict"});
+    out << "<tbody>\n";
+    const auto &result = inputs.measured->result;
+    visitConfiguredMetrics(
+        *mode->config, result,
+        [&](const char *name, const std::string &limit, const auto &metric, const char *unit,
+            bool covered) {
+            if (covered)
+                appendMetricRow(out, name, limit, observedText(metric, unit), metric.status);
+            else
+                out << "<tr><td>" << htmlEscape(name) << "</td><td>" << htmlEscape(limit)
+                    << "</td><td>-</td><td>Not measured</td></tr>\n";
+        });
+    appendMetricRow(out, "Measured Overall", "-", "-", result.overall);
+    out << "</tbody>\n</table>\n</section>\n";
+}
+
+void appendMeasuredCsv(std::ostringstream &out, const Inputs &inputs) {
+    out << "\n# Live measured Receiver Requirements context\nMode,Field,Value\n";
+    const auto *mode = selectedMode(inputs);
+    if (!mode || !mode->config || !inputs.measured) {
+        out << (mode ? csvField(mode->name) : "") << ",Availability,"
+            << csvField(measurementUnavailableReason(inputs, mode)) << "\n";
+        return;
+    }
+    const std::string name = csvField(mode->name);
+    visitMeasurementContext(inputs, *mode, [&](const char *label, const std::string &value) {
+        out << name << ',' << csvField(label) << ',' << csvField(value) << '\n';
+    });
+    out << "\n# Live measured Receiver Requirements\nMode,Metric,Measured verdict,Limit,Measured "
+           "range\n";
+    const auto &result = inputs.measured->result;
+    visitConfiguredMetrics(*mode->config, result,
+                           [&](const char *metric_name, const std::string &limit,
+                               const auto &metric, const char *unit, bool covered) {
+                               out << name << ',' << csvField(metric_name) << ','
+                                   << (covered ? requirementStatusText(metric.status)
+                                               : "Not measured")
+                                   << ',' << csvField(limit) << ','
+                                   << (covered ? csvField(observedText(metric, unit)) : "") << '\n';
+                           });
+    out << name << ",Measured Overall," << requirementStatusText(result.overall) << ",,\n";
+}
+
 void appendVerdictTable(std::ostringstream &out, const ReceiverRequirementsConfig &config,
                         const ReceiverRequirementsEvaluation &evaluation) {
     out << "<table>\n";
-    appendTableHead(out, {"Metric", "Limit", "Observed", "Verdict"});
+    appendTableHead(out, {"Metric", "Limit", "Predicted range", "Predicted verdict"});
     out << "<tbody>\n";
     appendConfiguredMetricRows(out, config, evaluation);
     out << "<tr class=\"overall\"><td>Overall</td><td>-</td><td>-</td><td>"
@@ -1183,17 +1307,18 @@ void appendSummarySection(std::ostringstream &out, const Inputs &inputs) {
     }
 
     out << "<section id=\"summary\">\n<h2>Executive summary</h2>\n";
-    out << "<p>Overall verdict: " << statusBadge(overall) << "</p>\n";
+    out << "<p>Budget predictions and test flow checks only. Overall verdict: "
+        << statusBadge(overall) << "</p>\n";
 
     out << "<table class=\"verdicts\">\n";
     appendTableHead(out, {"Area", "Scope", "Verdict"});
     out << "<tbody>\n";
     if (inputs.requirements) {
         if (inputs.requirements->modes.empty()) {
-            out << "<tr><td>Receiver requirements</td><td>None configured</td><td>"
+            out << "<tr><td>Budget prediction</td><td>None configured</td><td>"
                 << statusBadge(ReceiverRequirementStatus::NotConfigured) << "</td></tr>\n";
         } else if (!inputs.requirements->invalid_reason.empty()) {
-            out << "<tr><td>Receiver requirements</td><td colspan=\"2\">"
+            out << "<tr><td>Budget prediction</td><td colspan=\"2\">"
                 << htmlEscape(inputs.requirements->invalid_reason) << "</td></tr>\n";
         } else {
             for (const ReceiverRequirementsMode &mode : inputs.requirements->modes) {
@@ -1202,12 +1327,12 @@ void appendSummarySection(std::ostringstream &out, const Inputs &inputs) {
                                       : nullptr;
                 const ReceiverRequirementsEvaluation evaluation =
                     budget ? aggregateVerdict(*budget) : ReceiverRequirementsEvaluation{};
-                out << "<tr><td>Receiver requirements</td><td>" << htmlEscape(mode.name)
-                    << "</td><td>" << statusBadge(evaluation.overall) << "</td></tr>\n";
+                out << "<tr><td>Budget prediction</td><td>" << htmlEscape(mode.name) << "</td><td>"
+                    << statusBadge(evaluation.overall) << "</td></tr>\n";
             }
         }
     } else {
-        out << "<tr><td>Receiver requirements</td><td>Not available</td><td>"
+        out << "<tr><td>Budget prediction</td><td>Not available</td><td>"
             << statusBadge(ReceiverRequirementStatus::NotConfigured) << "</td></tr>\n";
     }
     if (inputs.flow) {
@@ -1222,7 +1347,8 @@ void appendSummarySection(std::ostringstream &out, const Inputs &inputs) {
     out << "</tbody>\n</table>\n";
 
     out << "<nav class=\"toc\"><strong>Contents</strong><ul>\n"
-        << "<li><a href=\"#requirements\">Receiver requirements</a></li>\n"
+        << "<li><a href=\"#requirements\">Receiver requirements — Budget prediction</a></li>\n"
+        << "<li><a href=\"#measured-requirements\">Live measured Receiver Requirements</a></li>\n"
         << "<li><a href=\"#budget\">RF budget</a></li>\n"
         << "<li><a href=\"#flow\">Test flow</a></li>\n"
         << "<li><a href=\"#schematics\">Schematic</a></li>\n"
@@ -1453,6 +1579,7 @@ std::string renderHtml(const Inputs &inputs) {
 
     appendSummarySection(out, inputs);
     appendRequirementsSection(out, inputs);
+    appendMeasuredSection(out, inputs);
     appendBudgetSection(out, inputs);
     appendFlowSection(out, inputs);
     appendSchematicsSection(out, inputs);
@@ -1475,8 +1602,8 @@ std::string renderCsv(const Inputs &inputs) {
     if (!inputs.generated_at.empty())
         out << "# Generated: " << csvField(inputs.generated_at) << "\n";
 
-    out << "\n# Requirements\n";
-    out << "Mode,Metric,Status,Limit,Observed\n";
+    out << "\n# Requirements — Budget prediction\n";
+    out << "Mode,Metric,Predicted verdict,Limit,Predicted range\n";
     if (inputs.requirements) {
         for (const ReceiverRequirementsMode &mode : inputs.requirements->modes) {
             if (!mode.config) {
@@ -1487,52 +1614,21 @@ std::string renderCsv(const Inputs &inputs) {
                 inputs.evaluation ? findRfBudgetModeResult(*inputs.evaluation, mode.id) : nullptr;
             const ReceiverRequirementsEvaluation evaluation =
                 budget ? aggregateVerdict(*budget) : ReceiverRequirementsEvaluation{};
-            const ReceiverRequirementsConfig &config = *mode.config;
-            if (config.gain) {
-                out << csvField(mode.name) << ",Gain,"
-                    << requirementStatusText(evaluation.gain.status) << ","
-                    << csvField(limitRange(config.gain->minimum_dB, config.gain->maximum_dB, "dB"))
-                    << "," << csvField(observedText(evaluation.gain, "dB")) << "\n";
-            }
-            if (config.nf_max_dB) {
-                out << csvField(mode.name) << ",Noise figure,"
-                    << requirementStatusText(evaluation.noise_figure.status) << ","
-                    << csvField("max " + formatDb(*config.nf_max_dB) + " dB") << ","
-                    << csvField(observedText(evaluation.noise_figure, "dB")) << "\n";
-            }
-            if (config.output_power) {
-                out << csvField(mode.name) << ",Output power,"
-                    << requirementStatusText(evaluation.output_power.status) << ","
-                    << csvField(limitRange(config.output_power->minimum_dBm,
-                                           config.output_power->maximum_dBm, "dBm"))
-                    << "," << csvField(observedText(evaluation.output_power, "dBm")) << "\n";
-            }
-            if (config.iip3_min_dBm) {
-                out << csvField(mode.name) << ",IIP3,"
-                    << requirementStatusText(evaluation.iip3.status) << ","
-                    << csvField("min " + formatDb(*config.iip3_min_dBm) + " dBm") << ","
-                    << csvField(observedText(evaluation.iip3, "dBm")) << "\n";
-            }
-            if (config.snr) {
-                out << csvField(mode.name) << ",SNR,"
-                    << requirementStatusText(evaluation.snr.status) << ","
-                    << csvField("min " + formatDb(config.snr->minimum_dB) + " dB at " +
-                                formatFrequency(config.snr->bandwidth_Hz))
-                    << "," << csvField(observedText(evaluation.snr, "dB")) << "\n";
-            }
-            if (!config.oob_suppression.empty()) {
-                out << csvField(mode.name) << ",Out-of-band suppression,"
-                    << requirementStatusText(evaluation.oob_suppression.status) << ","
-                    << csvField("min " + formatDb(config.oob_suppression.front().min_dB) +
-                                " dB below the in-band gain")
-                    << "," << csvField(observedText(evaluation.oob_suppression, "dB")) << "\n";
-            }
+            visitConfiguredMetrics(*mode.config, evaluation,
+                                   [&](const char *name, const std::string &limit,
+                                       const auto &metric, const char *unit, bool) {
+                                       out << csvField(mode.name) << ',' << csvField(name) << ','
+                                           << requirementStatusText(metric.status) << ','
+                                           << csvField(limit) << ','
+                                           << csvField(observedText(metric, unit)) << '\n';
+                                   });
             out << csvField(mode.name) << ",Overall," << requirementStatusText(evaluation.overall)
                 << ",,\n";
         }
     }
+    appendMeasuredCsv(out, inputs);
 
-    out << "\n# Budget stages\n";
+    out << "\n# Budget stages (predicted)\n";
     out << "Mode,Output,Stage,In,Out,Gain (dB),NF (dB),OIP3 (dBm),Cumulative gain (dB),"
            "Cumulative NF (dB),IIP3 (dBm),Level (dBm),NF share (%),P1dB headroom (dB),"
            "MDS (dBm),SFDR (dB),DR2 (dB),DR3 (dB),OIP3 out (dBm),P1dB out (dBm)\n";
@@ -1571,7 +1667,7 @@ std::string renderCsv(const Inputs &inputs) {
         }
     }
 
-    out << "\n# Failures\n";
+    out << "\n# Failures (budget prediction)\n";
     out << "Mode,Output,Failure\n";
     if (inputs.evaluation) {
         for (const RfBudgetModeResult &mode : inputs.evaluation->modes) {
@@ -1584,7 +1680,7 @@ std::string renderCsv(const Inputs &inputs) {
         }
     }
 
-    out << "\n# Figures of merit\n";
+    out << "\n# Figures of merit (budget prediction)\n";
     out << "Mode,Output,Metric,Minimum,Maximum,Unit\n";
     if (inputs.evaluation) {
         for (const RfBudgetModeResult &mode : inputs.evaluation->modes) {
