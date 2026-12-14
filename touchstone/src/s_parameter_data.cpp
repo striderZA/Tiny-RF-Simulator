@@ -76,8 +76,10 @@ bool SParameterData::load(const std::string &filepath) {
     m_params.clear();
     m_num_ports = 0;
     m_origin = TouchstoneOrigin::Undeclared;
+    m_file_sha256.clear();
 
-    auto data = TouchstoneParser::parse(filepath);
+    std::string digest;
+    auto data = TouchstoneParser::parseWithDigest(filepath, digest);
     if (!data.has_value()) {
         LOG_WARN("Failed to load S-parameter file: %s", filepath.c_str());
         return false;
@@ -97,6 +99,7 @@ bool SParameterData::load(const std::string &filepath) {
     }
     m_num_ports = data->num_ports;
     m_origin = data->origin;
+    m_file_sha256 = std::move(digest);
     m_freqs = std::move(data->frequencies);
     m_params = std::move(data->parameters);
     LOG_INFO("Loaded S-parameter data from %s (%zu points, %d ports)", filepath.c_str(),
@@ -115,6 +118,7 @@ bool SParameterData::installGainProfile(const std::vector<double> &freqs_Hz,
     // Keep the previous table on refusal.
     m_num_ports = 2;
     m_origin = TouchstoneOrigin::Calculated;
+    m_file_sha256.clear();
     m_freqs = freqs_Hz;
     m_params.assign(freqs_Hz.size(), std::vector<std::complex<double>>(4, {0.0, 0.0}));
     for (size_t i = 0; i < freqs_Hz.size(); ++i)

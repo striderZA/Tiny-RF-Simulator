@@ -3218,14 +3218,18 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
                  "[test_flow][handoff]") {
     ScopedTempDir_test_test_flow_widget source("handoff_source"), copy("handoff_copy");
     const std::string project = "receiver.rfsim";
-    const std::string definition = "rf-sim-libraries/ReviewLna.json";
-    const std::string dataset = "rf-sim-libraries/gain.s2p";
+    const std::string pack = "rf-sim-extensions/handoff/";
+    const std::string definition = pack + "library/ReviewLna.json";
+    const std::string dataset = pack + "library/gain.s2p";
     const auto read = [](const fs::path &path) {
         std::ifstream stream(path, std::ios::binary);
         REQUIRE(stream.good());
         return std::string(std::istreambuf_iterator<char>(stream), {});
     };
     fs::create_directories(source.file(definition).parent_path());
+    writeText(
+        source.file(pack + "plugin.json"),
+        R"({"schema_version":1,"id":"handoff","name":"Review LNA","version":"1","kind":"data-pack","library_roots":["library"]})");
     writeText(source.file(definition), R"({"schema_version":1,"type":"amplifier",
       "part_number":"HandoffReviewLna","parameters":{"gain_dB":10,"nf_dB":2},
       "data_files":[{"type":"s_parameters","path":"gain.s2p"}]})");
@@ -3273,18 +3277,36 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
         REQUIRE(app.testTestFlowWidget().exportResult(source.file("flow-result.json").string()));
         std::string error;
         REQUIRE(app.exportDesignReport(source.file("review.html").string(), error));
+        const auto original = read(source.file(dataset));
+        writeText(source.file(dataset), "# Hz S RI R 50\n1e9 0 0 1 0 0 0 0 0\n");
+        REQUIRE(app.exportDesignReport(source.file("stale.html").string(), error));
+        CHECK(read(source.file("stale.html")).find("Component data changed on disk: " + dataset) !=
+              std::string::npos);
+        const auto stale = nlohmann::json::parse(read(source.file("stale.dependencies.json")));
+        bool found_mismatch = false;
+        for (const auto &file : stale.at("files")) {
+            if (file.at("path") == dataset && file.contains("loaded_sha256")) {
+                found_mismatch = true;
+                CHECK(file.at("loaded_sha256") == simulator::sha256::hex(original));
+                CHECK(file.at("loaded_sha256") != file.at("sha256"));
+            }
+        }
+        CHECK(found_mismatch);
+        writeText(source.file(dataset), original);
     }
     const auto manifest = nlohmann::json::parse(read(source.file("review.dependencies.json")));
     INFO(manifest.dump(2));
     REQUIRE(manifest.at("warnings").empty());
     bool found_definition = false;
     bool found_dataset = false;
+    bool found_pack = false;
     for (const auto &file : manifest.at("files")) {
         const auto path = file.at("path").get<std::string>();
         REQUIRE_FALSE(file.at("out_of_root").get<bool>());
         REQUIRE(file.at("status") == "hashed");
         REQUIRE(file.at("sha256").get<std::string>().size() == 64);
         found_definition |= path == definition;
+        found_pack |= path == pack + "plugin.json";
         if (path == dataset) {
             found_dataset = true;
             CHECK(file.at("sha256") ==
@@ -3295,6 +3317,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     }
     REQUIRE(found_definition);
     REQUIRE(found_dataset);
+    REQUIRE(found_pack);
     const auto expected = read(source.file("flow-result.json"));
     const auto rows = nlohmann::json::parse(expected).at("rows");
     REQUIRE(rows.size() == 3);
@@ -3365,7 +3388,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
           std::string::npos);
 
     // The loaded definition and the edited disk definition can refer to different files.
-    const std::string replacement = "rf-sim-libraries/replacement.s2p";
+    const std::string replacement = pack + "library/replacement.s2p";
     auto edited_definition = nlohmann::json::parse(read(copy.file(definition)));
     edited_definition["data_files"][0]["path"] = "replacement.s2p";
     writeText(copy.file(definition), edited_definition.dump());

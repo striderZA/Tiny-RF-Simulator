@@ -53,6 +53,8 @@ nearly coincident endpoints remain distinguishable in both formats.
    settings themselves are stored in the project; their part labels aren't library references.
    An on-disk flow that differs from the loaded flow, or a definition that now declares different
    model inputs, also needs a reopen or library refresh before rerunning the review.
+   For a placed Touchstone file that changed on disk, the manifest includes the loaded digest
+   as well as the disk digest. A data-pack part also requires the listed `plugin.json`.
 3. Resolve missing or ambiguous dependencies before sending. Paths inside the project are relative
    to the folder containing the `.rfsim`, **not** to the report. For an out-of-root dependency, move
    the flow into the project, save placed data with the project, or install the same budget part in

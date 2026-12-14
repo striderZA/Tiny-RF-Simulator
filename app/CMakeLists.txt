@@ -189,17 +189,20 @@ if(WIN32)
     target_link_libraries(app PRIVATE shell32)
 endif()
 
-# Capture git commit hash at configure time
-execute_process(COMMAND git log -1 --format=%h
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    OUTPUT_VARIABLE GIT_COMMIT_HASH
-    OUTPUT_STRIP_TRAILING_WHITESPACE
+set(app_git_revision_header "${CMAKE_CURRENT_BINARY_DIR}/app_git_revision.h")
+add_custom_target(app_git_revision
+    COMMAND ${CMAKE_COMMAND} "-DOUTPUT=${app_git_revision_header}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/WriteGitRevision.cmake"
+    BYPRODUCTS "${app_git_revision_header}"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    VERBATIM
 )
+add_dependencies(app app_git_revision)
+target_include_directories(app PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
 target_compile_definitions(app PRIVATE
     PROJECT_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     APP_VERSION="${RFSIM_APP_VERSION}"
-    APP_GIT_HASH="${GIT_COMMIT_HASH}"
     APP_BUILD_CONFIG="$<CONFIG>"
 )
 

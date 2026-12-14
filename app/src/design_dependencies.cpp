@@ -2,6 +2,7 @@
 
 #include "component_library.h"
 #include "component_params.h"
+#include "extension_manifest.h"
 #include "flow_author.h"
 #include "flow_runner.h"
 #include "rf_budget.h"
@@ -37,9 +38,24 @@ bool samePath(const fs::path &a, const fs::path &b) {
 
 class Inventory {
   public:
-    explicit Inventory(fs::path root) : m_root(std::move(root)) {}
+    Inventory(fs::path root, const std::vector<const ExtensionManifest *> &data_packs)
+        : m_root(std::move(root)), m_data_packs(data_packs) {}
 
     void warn(std::string text) { m_warnings.insert(std::move(text)); }
+
+    void checkDigest(Json &entry, std::string_view expected_hash) {
+        if (expected_hash.empty() || !entry.contains("sha256") ||
+            entry.at("sha256") == expected_hash)
+            return;
+        const auto path = entry.at("path").get<std::string>();
+        if (entry.at("role") == "component data") {
+            entry["loaded_sha256"] = expected_hash;
+            warn("Component data changed on disk: " + path +
+                 ". Reopen the project and rerun the flow.");
+        } else {
+            warn("Project part hash differs from the saved project: " + path);
+        }
+    }
 
     Json add(std::string_view role, const fs::path &path, const fs::path *read_root = nullptr,
              bool parse = false, std::string_view expected_hash = {},
@@ -59,8 +75,10 @@ class Inventory {
         const bool may_read =
             !read_root || (!read_root->empty() && !ec && pathWithinRoot(*read_root, canonical));
         if (!inserted && !parse &&
-            (!may_read || entry.value("status", "") != "outside_root_not_read"))
+            (!may_read || entry.value("status", "") != "outside_root_not_read")) {
+            checkDigest(entry, expected_hash);
             return {};
+        }
         entry = {{"role", role}, {"path", location}, {"out_of_root", !inside}};
         if (!inside)
             warn("Out of project root: " + location);
@@ -97,8 +115,7 @@ class Inventory {
         }
         entry["status"] = "hashed";
         entry["sha256"] = simulator::sha256::hex(bytes);
-        if (!expected_hash.empty() && entry.at("sha256") != expected_hash)
-            warn("Project part hash differs from the saved project: " + location);
+        checkDigest(entry, expected_hash);
         if (role == "test flow") {
             const auto loaded = LoadFlowFile(path.string());
             if (!loaded.ok)
@@ -134,6 +151,13 @@ class Inventory {
             else
                 add("component data", fs::path(value));
         }
+    }
+
+    void loadedTouchstone(const Json &params) {
+        const auto digest = stringField(params, "loaded_touchstone_sha256");
+        const auto path = stringField(params, "loaded_touchstone_path");
+        if (!digest.empty() && !path.empty())
+            add("component data", path, nullptr, false, digest);
     }
 
     void graph(const Json &graph) {
@@ -190,6 +214,16 @@ class Inventory {
                 if (!m_seen_definitions.insert(definition).second)
                     continue;
                 const fs::path source(definition->source_path);
+                if (definition->source == DefinitionSource::Extension) {
+                    for (const auto *pack : m_data_packs) {
+                        for (const auto &root : pack->library_roots) {
+                            if (pathWithinRoot(root, source)) {
+                                add("data pack manifest", pack->manifest_path);
+                                break;
+                            }
+                        }
+                    }
+                }
                 const auto disk = add("component definition", source, nullptr, true);
                 const auto base = source.parent_path();
                 parameters(definition->parameters, &base);
@@ -236,23 +270,22 @@ class Inventory {
 
   private:
     fs::path m_root;
+    const std::vector<const ExtensionManifest *> &m_data_packs;
     std::map<std::pair<std::string, std::string>, Json> m_files;
     std::set<const ComponentDefinition *> m_seen_definitions;
     std::set<std::string> m_warnings;
 };
 } // namespace
 
-nlohmann::json collectDependencies(const std::string &project_path, bool dirty,
-                                   const std::string &selected_flow, bool flow_draft,
-                                   const FlowSpec *loaded_flow,
-                                   const nlohmann::json &live_components,
-                                   const RfBudget &live_budget, const ComponentLibrary &library,
-                                   std::string_view version, std::string_view revision,
-                                   std::string_view environment) {
+nlohmann::json collectDependencies(
+    const std::string &project_path, bool dirty, const std::string &selected_flow, bool flow_draft,
+    const FlowSpec *loaded_flow, const nlohmann::json &live_components, const RfBudget &live_budget,
+    const ComponentLibrary &library, const std::vector<const ExtensionManifest *> &data_packs,
+    std::string_view version, std::string_view revision, std::string_view environment) {
     std::error_code ec;
     const auto project = project_path.empty() ? fs::path{} : fs::absolute(project_path, ec);
     auto root = project.empty() ? fs::path{} : fs::weakly_canonical(project.parent_path(), ec);
-    Inventory inventory(root);
+    Inventory inventory(root, data_packs);
     if (!selected_flow.empty())
         inventory.add("test flow", selected_flow, nullptr, false, {}, loaded_flow);
     if (project.empty()) {
@@ -316,8 +349,10 @@ nlohmann::json collectDependencies(const std::string &project_path, bool dirty,
         inventory.warn("Unsaved project edits are not represented by the saved project hash.");
     if (flow_draft)
         inventory.warn("Unsaved flow edits are not represented by a flow file hash.");
-    for (const auto &params : live_components)
+    for (const auto &params : live_components) {
         inventory.parameters(params);
+        inventory.loadedTouchstone(params);
+    }
     inventory.budget(live_budget, library);
     return inventory.finish(version, revision, environment);
 }

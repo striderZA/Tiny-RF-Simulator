@@ -2,6 +2,7 @@
 #include "agent_api.h"
 #include "agent_endpoint.h"
 #include "antenna_engine.h"
+#include "app_git_revision.h"
 #include "attenuator_engine.h"
 #include "coax_cable_engine.h"
 #include "combiner_engine.h"
@@ -17,6 +18,7 @@
 #include "logging_widget.h"
 #include "output_snr.h"
 #include "pfb_channelizer_engine.h"
+#include "s_parameter_data.h"
 #include "settings_store.h"
 #include "ui_theme.h"
 #include <algorithm>
@@ -2581,7 +2583,12 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
         if (const auto *engine = m_circuit_runtime.components().find(node.node_id)) {
             inputs.placed_components.push_back(
                 {node.label, node.part_number, componentProvenance(*engine)});
-            live_parameters.push_back(engine->serialize());
+            auto params = engine->serialize();
+            if (const auto *data = engine->sparamDataPtr(); data && !data->fileSha256().empty()) {
+                params["loaded_touchstone_path"] = engine->sparamFilepath();
+                params["loaded_touchstone_sha256"] = data->fileSha256();
+            }
+            live_parameters.push_back(std::move(params));
         }
     }
     for (const auto &node : snapshot->graph.nodes())
@@ -2595,8 +2602,8 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
     inputs.dependencies = design_report::collectDependencies(
         m_current_project_path, isDirty(), m_test_flow_widget->selectedPath(),
         m_test_flow_widget->draftActive(), loaded_flow.ok ? &loaded_flow.spec : nullptr,
-        live_parameters, m_rf_budget, m_library, inputs.app_version, APP_GIT_HASH,
-        issueEnvironmentSummary());
+        live_parameters, m_rf_budget, m_library, m_extension_manager.dataPacks(),
+        inputs.app_version, APP_GIT_HASH, issueEnvironmentSummary());
     return design_report::writeReport(path, inputs, error);
 }
 

@@ -17,6 +17,7 @@ class SParameterData {
                             const std::vector<double> &gains_linear);
     bool loaded() const { return !m_freqs.empty(); }
     TouchstoneOrigin origin() const { return m_origin; }
+    const std::string &fileSha256() const { return m_file_sha256; }
 
     int numPorts() const { return m_num_ports; }
     const std::vector<double> &freqs() const { return m_freqs; }
@@ -43,6 +44,7 @@ class SParameterData {
   private:
     int m_num_ports = 0;
     TouchstoneOrigin m_origin = TouchstoneOrigin::Undeclared;
+    std::string m_file_sha256;
     std::vector<double> m_freqs;
     std::vector<std::vector<std::complex<double>>> m_params;
 };
