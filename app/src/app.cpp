@@ -4036,6 +4036,15 @@ void RfSimulatorApp::draw_ui() {
             frequencies, measurement_config, result, m_receiver_performance_engine.isInProgress());
         if (conversion)
             context.reason = "Measured requirements need a Same Plane analyzer sweep.";
+        if (!conversion && context.supported_path && !m_receiver_requirements.modes.empty()) {
+            context.path_identity = ReceiverPathIdentity{
+                m_circuit_runtime.epoch(),
+                m_editor_commands.revision(),
+                m_library_revision,
+                m_receiver_requirements.modes[m_receiver_requirements.selected].id,
+                m_na_engine.pointAPin(),
+                m_na_engine.pointBPin()};
+        }
         if (focus_requirements)
             ImGui::SetNextWindowFocus();
         m_receiver_requirements_widget->draw("Receiver Requirements", &m_show_receiver_requirements,
