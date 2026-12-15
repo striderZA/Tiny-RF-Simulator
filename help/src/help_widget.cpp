@@ -52,7 +52,7 @@ const HelpSection sections[] = {
      {
          "Ctrl+click an output pin to probe it — the Spectrum Analyzer shows that node's signal",
          "Ctrl+click a node body to probe that node's first output (it also multi-selects)",
-         "Up to 4 probes supported, each with a distinct color (teal, orange, purple, blue)",
+         "Up to eight probes supported, each with a distinct color",
          "Toggle individual probe trace visibility in the Spectrum Analyzer legend",
          "PFB Channelizer nodes show a channel overview and the selected channel's spectrum",
          "Each widget can be resized, docked, or hidden via the View menu",

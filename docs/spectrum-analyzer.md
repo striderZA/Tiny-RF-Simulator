@@ -7,7 +7,7 @@ The signal travels from a source through the component chain, a probe picks the 
 ```mermaid
 flowchart LR
     SRC[Source] --> CHAIN["Component chain<br/>(amplifier, filter, ...)"]
-    CHAIN --> PIN["Probed output pin<br/>(Ctrl+click, up to four)"]
+    CHAIN --> PIN["Probed output pin<br/>(Ctrl+click, up to eight)"]
     PIN --> SA["Spectrum Analyzer<br/>one trace per probe, in its slot color"]
 ```
 
@@ -19,7 +19,7 @@ flowchart LR
 - Probing a connected **input pin** works too: the trace resolves to the upstream output.
 - A collapsed subcircuit block probes its first output boundary pin.
 
-The pin tooltip shows the gesture. Up to **four probes** can be active, in slot colors teal, orange, purple, and blue; a fifth probe, or a duplicate probe on the same pin, is silently refused. The panel's `Probes:` line lists the probes with their node labels, for example `[0] Amp1 OUT`.
+The pin tooltip shows the gesture. Up to **eight probes** can be active, each with its own color. A ninth probe or a duplicate on the same pin is refused. The panel shows the probe count and limit (for example, `Probes (8/8)`) and lists the node labels. Shift+click a probed pin to free a slot without changing the colors of the remaining probes.
 
 Probes are saved with the project, count as an unsaved change, and are covered by [undo](undo-redo.md).
 

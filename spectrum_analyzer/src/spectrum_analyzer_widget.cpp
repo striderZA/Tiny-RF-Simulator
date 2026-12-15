@@ -4,6 +4,8 @@
 #include "implot.h"
 #include "logging_core.h"
 #include "pfb_channelizer_engine.h"
+#include "spectrum_probe_slots.h"
+#include "ui_tokens.h"
 #include "utils.h"
 #include "view_manager.h"
 #include <algorithm>
@@ -21,8 +23,7 @@ namespace {
 // is left instead of sitting at ImPlot's fixed 300 px default (issue #88).
 constexpr float kPlotBottomReserve = 112.0f;
 
-// Marker colors stay distinct from the four probe trace colors (teal, orange,
-// purple, blue) so a marker is never mistaken for a trace.
+// Marker colors are independent of the probe palette.
 const ImVec4 kMarkerColors[MarkerModel::kMaxMarkers] = {
     ImVec4(1.00f, 0.85f, 0.20f, 1.0f), // M1 yellow (reference)
     ImVec4(0.95f, 0.35f, 0.85f, 1.0f), // M2 magenta
@@ -169,16 +170,16 @@ int SpectrumAnalyzerWidget::colorSlotForProbe(SignalNode *node, int output_index
     if (found != m_trace_color_slots.end())
         return found->second;
 
-    // First appearance: take the lowest colour not held by another live probe. With more
-    // than four probes the colours repeat, but each assignment stays fixed to its probe.
-    bool used[4] = {false, false, false, false};
+    // Standalone traces without graph probe metadata cycle through the same palette.
+    constexpr int capacity = spectrum_probe_slots::kCapacity;
+    bool used[capacity]{};
     for (const auto &[assigned, slot] : m_trace_color_slots)
-        used[slot % 4] = true;
+        used[slot] = true;
     int slot = 0;
-    while (slot < 4 && used[slot])
+    while (slot < capacity && used[slot])
         ++slot;
-    if (slot == 4)
-        slot = static_cast<int>(m_trace_color_slots.size());
+    if (slot == capacity)
+        slot = static_cast<int>(m_trace_color_slots.size() % capacity);
     m_trace_color_slots[key] = slot;
     return slot;
 }
@@ -1179,13 +1180,15 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
     }
     m_measurement_resolution = m_measurement.resolve(probe_ids, probe_visible);
 
+    std::string probes = "Probes (" + std::to_string(m_probes.size()) + "/" +
+                         std::to_string(spectrum_probe_slots::kCapacity) + "):";
     if (m_probes.empty()) {
-        ImGui::Text("No node probed");
+        probes += " No node probed";
+        ImGui::TextUnformatted(probes.c_str());
     } else {
-        std::string probes = "Probes:";
         for (size_t i = 0; i < m_probes.size(); ++i)
             probes += "  [" + std::to_string(i) + "] " + m_probes[i].label;
-        ImGui::TextUnformatted(probes.c_str());
+        ImGui::TextWrapped("%s", probes.c_str());
         // An antenna output's tones are EIRPs (isotropic-equiv.), not conducted watts.
         // Its readout line names P_in, EIRP, and the boresight density at R; the string is
         // built by the app from the engine, so the density stays out of the Spectrum bins.
@@ -1386,13 +1389,6 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
         return;
     }
 
-    static const ImVec4 trace_colors[4] = {
-        ImVec4(0.09f, 0.78f, 0.60f, 1.0f), // Teal
-        ImVec4(0.90f, 0.59f, 0.16f, 1.0f), // Orange
-        ImVec4(0.47f, 0.20f, 0.67f, 1.0f), // Purple
-        ImVec4(0.24f, 0.55f, 0.86f, 1.0f), // Blue
-    };
-    static const ImVec4 pfb_full_color(0.60f, 0.80f, 0.95f, 1.0f);      // Light sky blue
     static const ImVec4 pfb_highlight_color(1.00f, 0.50f, 0.00f, 1.0f); // Bright orange
 
     // Single-sided starts the plot at 0 Hz unless a complex-baseband trace keeps its negative half.
@@ -1443,7 +1439,8 @@ void SpectrumAnalyzerWidget::draw(const char *title, bool *p_open) {
             ImPlot::PlotLine(label.c_str(), display_freqs.data(), trace.data(),
                              static_cast<int>(trace.size()),
                              {ImPlotProp_LineColor,
-                              is_pfb ? pfb_full_color : trace_colors[legend.color_slot % 4],
+                              ImGui::ColorConvertU32ToFloat4(ui_tokens::imU32FromRgb(
+                                  spectrum_probe_slots::kColorsRgb[legend.color_slot])),
                               ImPlotProp_LineWeight, is_pfb ? 1.0f : 1.5f});
 
             // Detect legend click to toggle visibility

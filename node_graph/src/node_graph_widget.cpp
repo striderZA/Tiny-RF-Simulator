@@ -735,13 +735,7 @@ void NodeGraphWidget::drawNodes() {
         // Pin anchors and connector glyphs, after EndNode when the node rect is measured. Each
         // anchor is set on its pin before EndNodeEditor, so ImNodes' hover, link creation, and link
         // drawing use the same point the glyph is drawn at.
-        // Probe-slot colours are view-side legend colours, not canvas tokens; they stay here.
-        static const ImU32 probe_colors[4] = {
-            IM_COL32(22, 199, 154, 255), // Teal
-            IM_COL32(230, 150, 40, 255), // Orange
-            IM_COL32(120, 50, 170, 255), // Purple
-            IM_COL32(60, 140, 220, 255), // Blue
-        };
+
         const float pad = ImNodes::GetStyle().NodePadding.x;
         std::vector<PinSpot> pin_spots;
         placeConnectorSide(node.input_pin_ids, true, body_center, pad, footprint_q, pin_spots);
@@ -794,7 +788,8 @@ void NodeGraphWidget::drawNodes() {
         for (const PinSpot &spot : pin_spots) {
             const ConnectorPlacement &place = spot.place;
             const int color_slot = m_engine.probeColorSlotForPin(spot.pin_id);
-            const ImU32 glyph = color_slot >= 0 ? probe_colors[color_slot] : color;
+            const ImU32 glyph =
+                color_slot >= 0 ? rgbToImU32(spectrum_probe_slots::kColorsRgb[color_slot]) : color;
             dl->AddLine(place.point, place.body_edge, glyph, 1.5f);
             dl->AddCircleFilled(place.point, kConnectorRadius, kConnectorFill, 16);
             dl->AddCircle(place.point, kConnectorRadius, glyph, 16, 1.5f);
