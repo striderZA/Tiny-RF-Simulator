@@ -29,7 +29,7 @@ const std::vector<TutorialStep> steps = {
      TutorialTarget::Properties},
     {"View Results",
      "Ctrl+click an output pin to probe it — the Spectrum Analyzer plots that node's live signal. "
-     "Up to four probes can be active, each with its own trace color.",
+     "Up to eight probes can be active, each with its own trace color.",
      TutorialTarget::SpectrumAnalyzer},
     {"Navigate the Graph",
      "Pan the canvas by middle-click dragging. Rubber-band select, or Ctrl+click, to pick several "

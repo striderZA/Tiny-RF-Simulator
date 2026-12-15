@@ -5,10 +5,12 @@
 #include "common.h"
 #include "imgui.h"
 #include "implot.h"
+#include "node_graph_engine.h"
 #include "spectrum_analyzer_widget.h"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -178,4 +180,52 @@ TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
     CHECK(labelOf(after, &c) == "C OUT");
     CHECK(colorOf(after, &b) == 2);
     CHECK(colorOf(after, &c) == 0);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_spectrum_legend, "Eight probes plot and a removed slot can be reused",
+                 "[spectrum_analyzer][legend]") {
+    ViewManager view;
+    std::array<SignalNode, 9> nodes;
+    NodeGraphEngine graph;
+    std::array<int, 9> pins;
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        giveGrid(nodes[i]);
+        view.registerNode(&nodes[i]);
+        graph.addNode("Source", &nodes[i], false, true);
+        pins[i] = graph.nodes().back().output_pin_ids[0];
+    }
+    SpectrumAnalyzerEngine engine;
+    SpectrumAnalyzerWidget widget(engine, view);
+    const auto draw = [&] {
+        std::vector<SpectrumAnalyzerWidget::Probe> probes;
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+            const int slot = graph.probeColorSlotForPin(pins[i]);
+            nodes[i].view_enabled = slot >= 0;
+            if (slot >= 0)
+                probes.push_back({pins[i], &nodes[i], 0, std::to_string(i), slot, {}});
+        }
+        widget.setProbes(std::move(probes));
+        drawAnalyzerFrame(widget);
+    };
+    for (int i = 0; i < 8; ++i)
+        REQUIRE(graph.addProbePin(pins[i]));
+    REQUIRE_FALSE(graph.addProbePin(pins[8]));
+    draw();
+    REQUIRE(widget.legendEntries().size() == 8);
+    for (int i = 0; i < 8; ++i) {
+        CHECK(widget.legendEntries()[i].label == std::to_string(i));
+        CHECK(widget.legendEntries()[i].color_slot == i);
+    }
+
+    REQUIRE(graph.removeProbePin(pins[5]));
+    draw();
+    REQUIRE(widget.legendEntries().size() == 7);
+    CHECK(widget.legendEntries()[5].label == "6");
+    CHECK(widget.legendEntries()[5].color_slot == 6);
+    REQUIRE(graph.addProbePin(pins[8]));
+    draw();
+    REQUIRE(widget.legendEntries().size() == 8);
+    CHECK(widget.legendEntries().back().label == "8");
+    CHECK(widget.legendEntries().back().color_slot == 5);
+    REQUIRE_FALSE(graph.addProbePin(pins[5]));
 }

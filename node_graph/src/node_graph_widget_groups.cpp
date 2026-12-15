@@ -126,14 +126,9 @@ void NodeGraphWidget::drawGroupCollapsedBlocks() {
             for (const auto &bp : g.boundary_pins) {
                 int color_slot = m_engine.probeColorSlotForPin(bp.internal_pin_id);
                 if (color_slot >= 0) {
-                    static const ImU32 probe_colors[4] = {
-                        IM_COL32(22, 199, 154, 255),
-                        IM_COL32(230, 150, 40, 255),
-                        IM_COL32(120, 50, 170, 255),
-                        IM_COL32(60, 140, 220, 255),
-                    };
-                    ImNodes::PushColorStyle(ImNodesCol_Pin, probe_colors[color_slot]);
-                    ImNodes::PushColorStyle(ImNodesCol_PinHovered, probe_colors[color_slot]);
+                    const ImU32 color = rgbToImU32(spectrum_probe_slots::kColorsRgb[color_slot]);
+                    ImNodes::PushColorStyle(ImNodesCol_Pin, color);
+                    ImNodes::PushColorStyle(ImNodesCol_PinHovered, color);
                 }
                 if (bp.is_output) {
                     ImNodes::BeginOutputAttribute(bp.id);

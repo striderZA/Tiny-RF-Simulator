@@ -233,9 +233,9 @@ bool NodeGraphEngine::addProbePin(int pin_id) {
     m_probe_pins.push_back(pin_id);
     // The colour belongs to the probe, not its list position: take the lowest free slot and
     // keep it when another probe is removed.
-    bool used[MAX_PROBES] = {false, false, false, false};
+    bool used[MAX_PROBES]{};
     for (int slot : m_probe_color_slots)
-        used[slot % MAX_PROBES] = true;
+        used[slot] = true;
     int color_slot = 0;
     while (color_slot < MAX_PROBES && used[color_slot])
         ++color_slot;

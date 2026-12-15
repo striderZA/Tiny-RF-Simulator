@@ -785,28 +785,23 @@ TEST_CASE("circuit_edit classifies occupied inputs, cycles, and ADC-to-PFB polic
 TEST_CASE("circuit_edit probes enforce capacity and preserve probe revision semantics",
           "[agent_api][circuit_edit]") {
     ApiFixture fixture;
-    const auto added = editCall(
-        fixture,
-        nlohmann::ordered_json::array({{{"op", "add"}, {"ref", "a"}, {"type", "generator"}},
-                                       {{"op", "add"}, {"ref", "b"}, {"type", "generator"}},
-                                       {{"op", "add"}, {"ref", "c"}, {"type", "generator"}},
-                                       {{"op", "add"}, {"ref", "d"}, {"type", "generator"}},
-                                       {{"op", "add"}, {"ref", "e"}, {"type", "generator"}}}));
+    auto add = nlohmann::ordered_json::array();
+    for (char ref = 'a'; ref <= 'i'; ++ref)
+        add.push_back({{"op", "add"}, {"ref", std::string(1, ref)}, {"type", "generator"}});
+    const auto added = editCall(fixture, add);
     REQUIRE_FALSE(added.is_error);
     CHECK(added.structured.at("epoch") == fixture.api.epoch());
     const auto epoch = fixture.api.epoch();
     const auto ids = added.structured.at("refs");
     const auto revision = fixture.commands.revision();
-    const auto fill = editCall(
-        fixture, nlohmann::ordered_json::array(
-                     {{{"op", "probe_add"}, {"at", {{"component", ids.at("a")}, {"port", 0}}}},
-                      {{"op", "probe_add"}, {"at", {{"component", ids.at("b")}, {"port", 0}}}},
-                      {{"op", "probe_add"}, {"at", {{"component", ids.at("c")}, {"port", 0}}}},
-                      {{"op", "probe_add"}, {"at", {{"component", ids.at("d")}, {"port", 0}}}}}));
+    auto probes = nlohmann::ordered_json::array();
+    for (char ref = 'a'; ref <= 'h'; ++ref)
+        probes.push_back({{"op", "probe_add"},
+                          {"at", {{"component", ids.at(std::string(1, ref))}, {"port", 0}}}});
+    const auto fill = editCall(fixture, probes);
     REQUIRE_FALSE(fill.is_error);
     CHECK(fill.structured.at("epoch") == epoch);
-    // Each accepted probe_add is a project edit (issue #204), so four adds advance it four times.
-    CHECK(fixture.commands.revision() == revision + 4);
+    CHECK(fixture.commands.revision() == revision + 8);
     const auto revision_after_fill = fixture.commands.revision();
     CHECK(fixture.host.checkpoint_commits == 2);
     const auto commits_before_duplicate = fixture.host.checkpoint_commits;
@@ -820,18 +815,18 @@ TEST_CASE("circuit_edit probes enforce capacity and preserve probe revision sema
     CHECK(fixture.commands.revision() == revision_after_fill);
     CHECK(fixture.host.checkpoint_commits == commits_before_duplicate);
     CHECK(fixture.host.checkpoint_discards == discards_before_duplicate + 1);
-    const auto fifth = editCall(
+    const auto ninth = editCall(
         fixture, nlohmann::ordered_json::array(
-                     {{{"op", "probe_add"}, {"at", {{"component", ids.at("e")}, {"port", 0}}}}}));
-    REQUIRE(fifth.is_error);
-    CHECK(fifth.structured.at("epoch") == epoch);
-    REQUIRE(errorFor(fifth).at("code") == "INVALID_ARGUMENT");
-    REQUIRE(errorFor(fifth).contains("details"));
-    CHECK(errorFor(fifth).at("details").at("limit") == 4);
+                     {{{"op", "probe_add"}, {"at", {{"component", ids.at("i")}, {"port", 0}}}}}));
+    REQUIRE(ninth.is_error);
+    CHECK(ninth.structured.at("epoch") == epoch);
+    REQUIRE(errorFor(ninth).at("code") == "INVALID_ARGUMENT");
+    REQUIRE(errorFor(ninth).contains("details"));
+    CHECK(errorFor(ninth).at("details").at("limit") == 8);
     const auto missing = editCall(
         fixture,
         nlohmann::ordered_json::array(
-            {{{"op", "probe_remove"}, {"at", {{"component", ids.at("e")}, {"port", 0}}}}}));
+            {{{"op", "probe_remove"}, {"at", {{"component", ids.at("i")}, {"port", 0}}}}}));
     REQUIRE(missing.is_error);
     CHECK(missing.structured.at("epoch") == epoch);
     REQUIRE(errorFor(missing).at("code") == "NOT_FOUND");

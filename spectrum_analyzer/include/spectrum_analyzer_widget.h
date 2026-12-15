@@ -139,7 +139,7 @@ class SpectrumAnalyzerWidget {
     struct TraceLegendEntry {
         SignalNode *node = nullptr;
         std::string label;
-        int color_slot = 0; // index into the four trace colours
+        int color_slot = 0; // index into the shared probe palette
         bool visible = true;
     };
     const std::vector<TraceLegendEntry> &legendEntries() const { return m_legend_entries; }

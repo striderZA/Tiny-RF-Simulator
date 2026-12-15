@@ -2,6 +2,7 @@
 
 #include "group.h"
 #include "signal_node.h"
+#include "spectrum_probe_slots.h"
 #include "ui_tokens.h"
 #include <map>
 #include <optional>
@@ -102,7 +103,7 @@ class NodeGraphEngine {
     // link that would introduce a cycle.
     bool canAddLink(int start_pin, int end_pin) const;
 
-    static constexpr int MAX_PROBES = 4;
+    static constexpr int MAX_PROBES = spectrum_probe_slots::kCapacity;
 
     const std::vector<int> &probePins() const { return m_probe_pins; }
     bool addProbePin(int pin_id);
