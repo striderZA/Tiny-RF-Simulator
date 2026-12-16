@@ -126,9 +126,11 @@ class ComponentLibrary {
                                   std::vector<std::string> *diagnostics = nullptr);
     // Applies def's parameters and data files to `engine` exactly as instantiate() does, with the
     // same resolution, containment, and logging. It does not set the part number. Returns one
-    // sentence per declared file that was rejected or did not load.
-    std::vector<std::string> applyDefinition(const ComponentDefinition &def,
-                                             IComponentEngine &engine) const;
+    // sentence per declared file that was rejected or did not load. Unsupported attachments
+    // are ignored, not failed loads; their notices go only to `ignored_files` when requested.
+    std::vector<std::string>
+    applyDefinition(const ComponentDefinition &def, IComponentEngine &engine,
+                    std::vector<std::string> *ignored_files = nullptr) const;
     std::vector<ValidationIssue> validate(const std::string &type,
                                           const nlohmann::json &parameters) const;
     // Preflight measured files at the definition's final location; placement imports again.

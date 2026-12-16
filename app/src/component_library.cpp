@@ -946,8 +946,9 @@ std::string ComponentLibrary::validateMeasuredDsaFiles(const ComponentDefinition
     return issues.empty() ? std::string{} : issues.front();
 }
 
-std::vector<std::string> ComponentLibrary::applyDefinition(const ComponentDefinition &def,
-                                                           IComponentEngine &engine) const {
+std::vector<std::string>
+ComponentLibrary::applyDefinition(const ComponentDefinition &def, IComponentEngine &engine,
+                                  std::vector<std::string> *ignored_files) const {
     std::vector<std::string> not_applied;
     const auto *descriptor = ComponentTypeRegistry::instance().find(def.type);
     if (!descriptor)
@@ -1022,9 +1023,10 @@ std::vector<std::string> ComponentLibrary::applyDefinition(const ComponentDefini
             LOG_WARN("ComponentLibrary: ignoring S-param data file '%s' for unsupported "
                      "component type '%s' (%s)",
                      df.path.c_str(), def.type.c_str(), def.part_number.c_str());
-            if (def.type != "digital_step_attenuator" || !params.contains("sparam_states"))
-                not_applied.push_back("S-parameter file '" + df.path +
-                                      "' is not supported for this component type.");
+            if (ignored_files &&
+                (def.type != "digital_step_attenuator" || !params.contains("sparam_states")))
+                ignored_files->push_back("S-parameter file '" + df.path +
+                                         "' is not supported for this component type.");
             continue;
         }
         if (!descriptor->load_sparam_file) {
@@ -1135,7 +1137,9 @@ IComponentEngine *ComponentLibrary::instantiate(const ComponentDefinition &def,
     // any failure below rolls it back through runtime removal so no partial
     // component survives and no post-creation exception escapes to the caller.
     try {
-        auto failed = applyDefinition(def, *result);
+        if (diagnostics)
+            diagnostics->clear();
+        auto failed = applyDefinition(def, *result, diagnostics);
         if (def.type == "digital_step_attenuator" && def.parameters.contains("sparam_states") &&
             !failed.empty())
             throw std::runtime_error(failed.front());
@@ -1143,8 +1147,10 @@ IComponentEngine *ComponentLibrary::instantiate(const ComponentDefinition &def,
         if (!def.part_number.empty() &&
             !editor_actions.setNodePartNumber(result->graphNodeId(), def.part_number))
             throw std::logic_error("failed to set component part number");
-        if (diagnostics)
-            *diagnostics = std::move(failed);
+        if (diagnostics) {
+            for (auto &message : failed)
+                diagnostics->push_back(std::move(message));
+        }
     } catch (const std::exception &e) {
         // A definition that passes field validation can still trip an engine
         // deserialize() on an engine-state key the library schema does not

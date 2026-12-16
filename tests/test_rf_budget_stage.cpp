@@ -245,6 +245,26 @@ TEST_CASE("digital step attenuator stage applies ref loss plus code times step",
     }
 }
 
+TEST_CASE("Ideal DSA budget stage ignores unsupported Touchstone attachments",
+          "[rf_budget][stage]") {
+    ComponentLibrary library;
+    ComponentDefinition definition;
+    definition.type = "digital_step_attenuator";
+    definition.part_number = "Ideal DSA";
+    definition.parameters = {{"bit_depth", 6}, {"step_dB", 0.5}, {"ref_loss_dB", 1.4}};
+    definition.data_files.push_back({"s_parameters", "ignored.s2p"});
+    library.upsert(definition);
+
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto stage = libraryStage("DSA", definition.type, definition.part_number);
+    const auto response = evaluator.evaluate(stage, nullptr, grid(1e9, 2e9, 2), 0);
+    INFO(reasons.at(response.stage_reason));
+    REQUIRE(response.stage_reason == 0);
+    CHECK(response.gain_dB.at(0).values.at(0) == Approx(-1.4).margin(kMargin));
+    CHECK(response.gain_dB.at(0).values.at(1) == Approx(-1.4).margin(kMargin));
+}
+
 TEST_CASE("Measured DSA budget stage refuses late-bound library data", "[rf_budget][stage]") {
     ComponentLibrary library;
     ComponentDefinition definition;
