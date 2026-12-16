@@ -4,7 +4,7 @@ The Component Library lists reusable parts you can place on the canvas. Open it 
 
 ## Browse parts
 
-The panel groups parts by **type**, then **manufacturer**. It shows one row per type and part number, ignoring letter case in the part number. `[P]`, `[T]`, and `[G]` mark Project, Team, and Global parts. Hover a row to inspect its details and JSON path. Expand **Definitions** to inspect shadowed or conflicting files and edit or delete writable copies.
+The panel groups parts by **type**, then **manufacturer**. It shows one row per type and part number, ignoring letter case in the part number. `[P]`, `[T]`, and `[G]` mark Project, Team, and Global parts. Hover a row to inspect its details and JSON path. Expand **Definitions** to see shadowed or conflicting files. Open **Inspect** for a file's metadata and parameters, including read-only definitions. Only writable copies can be edited or deleted.
 
 The highest-precedence definition is used for placement: **Project** > **Team** > **Global** > **Built-in** > extension data packs. If multiple definitions tie at the highest scope, the row is marked **ambiguous** and cannot be placed. The diagnostic lists the conflicting files. Remove extra definitions or give them distinct part numbers, then click **Refresh**. The same part number on a different component type is a different part.
 

@@ -429,10 +429,11 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         {
             std::ofstream shadow(shadow_path);
             shadow << R"({"type":"attenuator","part_number":"issue170-att",
-                          "manufacturer":"Shadow vendor","parameters":{"attenuation_dB":95}})";
+                          "manufacturer":"Shadow vendor","description":"Team calibration default",
+                          "parameters":{"attenuation_dB":95}})";
         }
         auto &catalog = const_cast<ComponentLibrary &>(s_app->testComponentLibrary());
-        catalog.loadFile(shadow_path.string(), DefinitionSource::Global);
+        catalog.loadFile(shadow_path.string(), DefinitionSource::Team);
         const auto loaded_components = catalog.all();
         const auto fixture =
             std::find_if(loaded_components.begin(), loaded_components.end(),
@@ -501,16 +502,30 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const auto definitions_label =
             "Definitions (2)###definitions/" + libraryPartKey(definition);
         const ImGuiID definitions_id = ImHashStr(definitions_label.c_str(), 0, manufacturer_id);
-        const int shadow_scope = static_cast<int>(DefinitionSource::Global);
+        const int shadow_scope = static_cast<int>(DefinitionSource::Team);
         const ImGuiID shadow_scope_id = ImHashData(&shadow_scope, sizeof(int), definitions_id);
         const ImGuiID shadow_edit =
             ImHashStr(("Edit##" + shadow_path.string()).c_str(), 0, shadow_scope_id);
-        IM_CHECK(ctx->ItemInfo(shadow_edit, ImGuiTestOpFlags_NoError).ID == 0);
+        const ImGuiID shadow_inspect =
+            ImHashStr(("Inspect###" + shadow_path.string()).c_str(), 0, shadow_scope_id);
+        IM_CHECK(ctx->ItemInfo(shadow_inspect, ImGuiTestOpFlags_NoError).ID == 0);
         const auto definitions_item = ctx->ItemInfo(definitions_id);
         IM_CHECK(definitions_item.ID != 0);
         ctx->ItemClick(definitions_id);
         ctx->Yield(2);
-        IM_CHECK(ctx->ItemInfo(shadow_edit, ImGuiTestOpFlags_NoError).ID != 0);
+        IM_CHECK(ctx->ItemInfo(shadow_edit, ImGuiTestOpFlags_NoError).ID == 0);
+        IM_CHECK(ctx->ItemInfo(shadow_inspect, ImGuiTestOpFlags_NoError).ID != 0);
+        ctx->ItemClick(shadow_inspect);
+        IM_CHECK_EQ(window->StateStorage.GetInt(shadow_inspect, 0), 1);
+        ImGui::LogToBuffer(0);
+        GImGui->LogWindow = nullptr;
+        ctx->Yield(1);
+        const std::string inspected = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        IM_CHECK(inspected.find("Team calibration default") != std::string::npos);
+        IM_CHECK(inspected.find("attenuation_dB: 95") != std::string::npos);
+        ctx->ItemClick(shadow_inspect);
+        ctx->Yield(2);
         const ImGuiID edit_id = ImHashStr(edit_label.c_str(), 0, manufacturer_id);
         const auto edit_info = ctx->ItemInfo(edit_id);
         IM_CHECK(edit_info.ID != 0);

@@ -46,6 +46,21 @@ bool isUserOwned(const ComponentDefinition &def) {
     return def.source == DefinitionSource::Project || def.source == DefinitionSource::Global;
 }
 
+namespace {
+void drawDefinitionMetadata(const ComponentDefinition &def) {
+    if (!def.manufacturer.empty())
+        ImGui::TextWrapped("Manufacturer: %s", def.manufacturer.c_str());
+    if (!def.description.empty())
+        ImGui::TextWrapped("%s", def.description.c_str());
+    if (!def.notes.empty())
+        ImGui::TextWrapped("%s", def.notes.c_str());
+    for (const auto &file : def.data_files)
+        ImGui::TextWrapped("Data file: %s (%s)", file.path.c_str(), file.type.c_str());
+    for (const auto &issue : def.issues)
+        ImGui::TextWrapped("%s: %s", issue.field.c_str(), issue.message.c_str());
+}
+} // namespace
+
 void showLibraryPartTooltip(const LibraryPart &part) {
     const auto &def = *part.definitions.front();
     if (!ImGui::BeginTooltip())
@@ -53,16 +68,7 @@ void showLibraryPartTooltip(const LibraryPart &part) {
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
     ImGui::Text("%s (%s)", def.part_number.c_str(), def.type.c_str());
     if (part.effective()) {
-        if (!def.manufacturer.empty())
-            ImGui::TextUnformatted(def.manufacturer.c_str());
-        if (!def.description.empty())
-            ImGui::TextUnformatted(def.description.c_str());
-        if (!def.notes.empty())
-            ImGui::TextUnformatted(def.notes.c_str());
-        for (const auto &file : def.data_files)
-            ImGui::Text("Data file: %s (%s)", file.path.c_str(), file.type.c_str());
-        for (const auto &issue : def.issues)
-            ImGui::Text("%s: %s", issue.field.c_str(), issue.message.c_str());
+        drawDefinitionMetadata(def);
         ImGui::Text("Source: %s - %s", sourceName(def.source), def.source_path.c_str());
     } else {
         const auto error = part.diagnostic(def.type, def.part_number);
@@ -196,6 +202,15 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                                         if (variant != effective) {
                                             ImGui::TextDisabled("%s", variant->part_number.c_str());
                                             drawActions(*variant);
+                                        }
+                                        if (ImGui::TreeNode(
+                                                ("Inspect###" + variant->source_path).c_str())) {
+                                            drawDefinitionMetadata(*variant);
+                                            for (const auto &[key, value] :
+                                                 variant->parameters.items())
+                                                ImGui::TextWrapped("%s: %s", key.c_str(),
+                                                                   value.dump().c_str());
+                                            ImGui::TreePop();
                                         }
                                         ImGui::PopID();
                                     }
