@@ -294,11 +294,8 @@ void InspectorPanel::drawPartPicker(const IComponentEngine &engine) {
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Replaces this part in place. Its position, links, probes, and group "
                           "membership are kept; the new part starts from its library parameters.");
-    if (!m_part_swap_error.empty() && m_part_swap_error_node == node_id) {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
-        ImGui::TextWrapped("%s", m_part_swap_error.c_str());
-        ImGui::PopStyleColor();
-    }
+    if (!m_part_swap_feedback.empty() && m_part_swap_feedback_node == node_id)
+        ImGui::TextWrapped("%s", m_part_swap_feedback.c_str());
 }
 
 void InspectorPanel::applyPendingPartSwap() {
@@ -308,8 +305,9 @@ void InspectorPanel::applyPendingPartSwap() {
     const int node_id = m_pending_part_node;
     m_pending_part = nullptr;
     m_pending_part_node = -1;
-    m_part_swap_error = onSwapLibraryPart(node_id, *definition);
-    m_part_swap_error_node = node_id;
+    auto [feedback_node, feedback] = onSwapLibraryPart(node_id, *definition);
+    m_part_swap_feedback_node = feedback_node;
+    m_part_swap_feedback = std::move(feedback);
 }
 
 void InspectorPanel::applyPendingRemove() {

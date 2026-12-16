@@ -523,11 +523,11 @@ class RfSimulatorApp {
     // project-local external tool record in the Extensions panel.
     void drawExternalToolTrustControls(const ExtensionManifest &manifest, bool needs_trust);
     bool saveComponentForm();
-    IComponentEngine *addLibraryPart(const ComponentDefinition &requested);
+    IComponentEngine *addLibraryPart(const ComponentDefinition &requested,
+                                     std::string *feedback = nullptr);
     // Replaces a placed library component in place (EditorCommands::swapLibraryPart()) and carries
-    // the canvas position, selection, and instrument points over. Returns the refusal reason, or
-    // an empty string once the swap has happened.
-    std::string swapLibraryPart(int graph_node_id, const ComponentDefinition &definition);
+    // the canvas position, selection, and instrument points over.
+    ComponentSwapResult swapLibraryPart(int graph_node_id, const ComponentDefinition &definition);
 
     // --- Measurement-chain host adapter ------------------------------------
     // The reusable network-analyzer runner depends only on common and

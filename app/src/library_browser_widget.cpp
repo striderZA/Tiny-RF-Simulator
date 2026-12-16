@@ -113,6 +113,18 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
         if (onRefresh)
             onRefresh();
     }
+    if (!m_feedback.empty())
+        ImGui::TextWrapped("%s", m_feedback.c_str());
+    const auto &rejected = m_library->rejectedDefinitions();
+    if (!rejected.empty() &&
+        ImGui::TreeNode(("Rejected definitions (" + std::to_string(rejected.size()) +
+                         ")###rejected-definitions")
+                            .c_str())) {
+        for (const auto &entry : rejected)
+            ImGui::TextWrapped("%s - %s\n%s", sourceName(entry.source), entry.path.c_str(),
+                               entry.reason.c_str());
+        ImGui::TreePop();
+    }
     ImGui::Separator();
 
     ImGui::InputTextWithHint("##filter", "Filter by part number, manufacturer, or description",
@@ -136,10 +148,17 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
         if (ImGui::SmallButton(("Edit##" + def.source_path).c_str()) && onEditComponent)
             onEditComponent(def);
         ImGui::SameLine();
-        if (ImGui::SmallButton(("Delete##" + def.source_path).c_str())) {
-            m_delete_pending.emplace(def.source, def.source_path);
-            m_delete_open_requested = true;
+        ImGui::PushID(def.source_path.c_str());
+        if (ImGui::SmallButton("..."))
+            ImGui::OpenPopup("Part actions");
+        if (ImGui::BeginPopup("Part actions")) {
+            if (ImGui::MenuItem("Delete...")) {
+                m_delete_pending.emplace(def.source, def.source_path);
+                m_delete_open_requested = true;
+            }
+            ImGui::EndPopup();
         }
+        ImGui::PopID();
     };
 
     if (grouped.empty()) {
@@ -173,7 +192,7 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                             const bool clicked = ImGui::Selectable(
                                 item_label.c_str(), false, ImGuiSelectableFlags_AllowOverlap);
                             if (clicked && onInsert)
-                                onInsert(def);
+                                m_feedback = onInsert(def);
                             if (ImGui::IsItemHovered())
                                 showLibraryPartTooltip(*part);
                             if (effective)
@@ -226,12 +245,7 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
         }
     }
 
-    // Confirm popup for library-part deletion, shared by every Delete button:
-    // it names the part once, remembers which part was armed in
-    // m_delete_pending, and removes the part only on the confirmed click. The
-    // popup is opened here, at the same ID scope BeginPopupModal runs in — the
-    // Delete buttons sit inside open tree nodes, whose ID stack would hash a
-    // different popup ID.
+    // Open the shared confirmation outside the row's ID stack.
     if (m_delete_open_requested) {
         m_delete_open_requested = false;
         ImGui::OpenPopup("Delete part?");
@@ -249,12 +263,16 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
         }
         if (pending) {
             ImGui::Text("Delete %s?", pending->part_number.c_str());
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
+            ImGui::TextWrapped("Definition: %s - %s", sourceName(pending->source),
+                               pending->source_path.c_str());
+            ImGui::PopTextWrapPos();
             ImGui::Spacing();
             ImGui::Text("This removes the part's JSON and its data files from disk.");
             ImGui::Spacing();
             if (ui::dangerButton("Delete")) {
                 if (onDeleteComponent)
-                    onDeleteComponent(*pending);
+                    m_feedback = onDeleteComponent(*pending);
                 m_delete_pending.reset();
                 ImGui::CloseCurrentPopup();
             }
@@ -264,6 +282,11 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                 ImGui::CloseCurrentPopup();
             }
         } else {
+            if (m_delete_pending)
+                m_feedback =
+                    std::string(
+                        "Delete refused: definition is no longer in the library.\nDefinition: ") +
+                    sourceName(m_delete_pending->first) + " - " + m_delete_pending->second;
             m_delete_pending.reset();
             ImGui::CloseCurrentPopup();
         }
