@@ -119,15 +119,15 @@ Mixer NF entries are model inputs, not automatically converted datasheet figures
 
 **New Component...** opens the **Component Form**:
 
-1. Pick a **Type**. Changing type rebuilds the form, discarding typed values.
+1. Pick a **Type**. Changing type keeps the part number, manufacturer, description, notes, and compatible parameter values. A retained Touchstone pick is checked against the new type.
 2. Fill **Part Number** (required), and optionally **Manufacturer**, **Description**, and **Notes** — the description and notes show in the tooltip.
 3. Set the type's parameters, for example **Gain (dB)** for an amplifier, or the filter type and cutoffs for a filter. Each field shows its range; a field outside it is flagged in red, and **Save** stays disabled until every issue is fixed.
-4. Types that support it offer an **S-parameter File** picker (`.s2p` through `.s9p`). The file is copied beside the definition, so the part travels with its data.
-5. Pick **Save To**: **Project** (`rf-sim-libraries` in the project file's folder, or the working directory when no project is open) or **Global** (`~/.rf-sim/libraries` on Linux, `%USERPROFILE%\.rf-sim\libraries` on Windows).
+4. For types with **S-parameter File**, use **Browse...** to pick a Touchstone file. Preflight uses the same loader as placement and reports the port count and declared data origin when readable. Fix a refused file or **Clear** the attachment before saving. A new pick is copied beside the part's JSON.
+5. Pick **Save To**: **Project** or **Global**. The form shows the full JSON path before writing, including the actual manufacturer folder and filename.
 
-**Save** writes the definition as JSON — `<root>/<type>/<manufacturer>/<part number>.json` — and the browser immediately shows the part and the saved path and scope. No **Refresh** is needed. Saving marks the project dirty even though the circuit did not change, and [undo](undo-redo.md) does not remove the file.
+**Save** selects the part in the library immediately, even if the current search would hide it. The library shows the saved scope and path; if the saved copy is shadowed or ambiguous, it identifies that copy separately from the Add target. No **Refresh** is needed. Save does not place a node, change the circuit's dirty state, or add a circuit undo step. [Circuit undo](undo-redo.md) does not remove or restore library files.
 
-A part's **Edit** button (user-defined parts only) reopens it in the same scope and writes back to the same file. Editing a definition affects future placements and replacements; parts already on the canvas keep their copied parameters.
+A Project or Global part's **Edit** button shows its existing attachment and saves back to the same JSON. **Clear** removes the S-parameter reference on Save, not the file on disk. Parts already on the canvas keep their copied parameters.
 
 **Open** binds the Project library to the opened project's folder. **New** returns it to the working directory. **Save As** across folders binds to the destination's `rf-sim-libraries` without copying definitions from the previous folder. Switching graphs keeps the same Project library.
 
@@ -141,9 +141,9 @@ Click **Refresh** to rescan every library root — global, team, project, built-
 
 ## Team library root
 
-A team can share parts through a shared directory scanned in addition to the personal roots. Set it under **View > Preferences > UI Font...** in the Settings window, **Team library root**: **Browse...** picks the directory, **Clear** turns the feature off. The choice is saved in the user's cross-platform settings file (`settings.ini`, `[Library] TeamRoot`) — not in the Windows-only `app.ini` — and an empty value means the feature is off.
+Expand **Library roots** in the browser to see the resolved Project, Global, Team, and Built-in paths and the Team status. **Disabled** means no folder is configured; **Missing** means it cannot be found; **Empty** means it has no part definitions; **Invalid** means the folder cannot be scanned or at least one definition was rejected. Valid siblings remain usable. Expand **Rejected definitions** for file-specific reasons.
 
-When set, the root is scanned on every rescan between the project-local `rf-sim-libraries` (highest precedence) and the Global root (`~/.rf-sim/libraries`). Definitions there appear in the browser with the `[T]` marker; they cannot be edited or deleted from the app. **Refresh** re-scans the team root the same way.
+**Team settings...** opens the existing Settings window. Under **Team library root**, **Browse...** chooses the shared checkout and **Clear** disables it. Team parts have the `[T]` badge and are read-only in the app, like Built-in parts. Commit and publish definitions and their data through Git, update the local checkout, then click **Refresh**. The simulator does not sync or publish Team files.
 
 
 ## Swap a placed part

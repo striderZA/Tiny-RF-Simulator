@@ -102,6 +102,9 @@ struct ComponentLibraryCreateResult {
 std::optional<std::filesystem::path> componentDataFilePath(const ComponentDefinition &definition,
                                                            std::string_view data_type);
 
+// Result of a single root scan; rejected file details are kept separately.
+enum class LibraryScanStatus { Disabled, Missing, Empty, Invalid, Loaded };
+
 class ComponentLibrary {
   public:
     void loadFile(const std::string &filepath, DefinitionSource source = DefinitionSource::Global);
@@ -110,7 +113,8 @@ class ComponentLibrary {
     const std::vector<RejectedComponentDefinition> &rejectedDefinitions() const {
         return m_rejected_definitions;
     }
-    void scan(const std::string &directory, DefinitionSource source = DefinitionSource::Global);
+    LibraryScanStatus scan(const std::string &directory,
+                           DefinitionSource source = DefinitionSource::Global);
     std::vector<const ComponentDefinition *> byType(const std::string &type) const;
     std::vector<LibraryPart> parts() const;
     LibraryPart findPart(std::string_view type, std::string_view part_number) const;
