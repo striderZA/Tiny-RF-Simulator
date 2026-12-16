@@ -2721,7 +2721,9 @@ void RfSimulatorApp::openNewComponentForm(const std::string &type) {
     if (!descriptor)
         return;
     m_component_form_is_edit = false;
+    m_component_form_root_index = 0;
     m_component_form_destination_root.clear();
+    ++m_component_form_generation;
     m_component_form_model = std::make_unique<ComponentFormModel>(*descriptor);
     m_component_form_widget = std::make_unique<ComponentFormWidget>(*m_component_form_model);
     m_component_form_error.clear();
@@ -2729,10 +2731,14 @@ void RfSimulatorApp::openNewComponentForm(const std::string &type) {
 }
 
 void RfSimulatorApp::openEditComponentForm(const ComponentDefinition &def) {
+    if (def.source != DefinitionSource::Project && def.source != DefinitionSource::Global)
+        return;
     const auto *descriptor = ComponentTypeRegistry::instance().find(def.type);
     if (!descriptor)
         return;
     m_component_form_is_edit = true;
+    m_component_form_destination_root.clear();
+    ++m_component_form_generation;
     m_component_form_model = std::make_unique<ComponentFormModel>(*descriptor);
     m_component_form_model->loadFrom(def);
     m_component_form_widget = std::make_unique<ComponentFormWidget>(*m_component_form_model);
@@ -2759,33 +2765,29 @@ bool RfSimulatorApp::saveComponentForm() {
     auto &model = *m_component_form_model;
     auto def = model.buildDefinition();
 
-    std::string root;
-    if (m_component_form_is_edit) {
-        // Overwrite in place — no rename-on-identity-change.
-        def.source_path = model.sourcePath();
-    } else {
-        root = m_component_form_destination_root;
-        if (root.empty()) {
-            m_component_form_error = "Choose a destination (Project or Global) before saving.";
-            return false;
-        }
-        const auto destination_root = fs::absolute(root).lexically_normal();
-        def.source = destination_root == projectLibraryRoot() ? DefinitionSource::Project
-                                                              : DefinitionSource::Global;
-        std::string safe_man = sanitizePathSegment(def.manufacturer, "unknown");
-        std::string safe_pn = sanitizePathSegment(def.part_number, "component");
-        fs::path dir = destination_root / def.type / safe_man;
-        def.source_path = (dir / (safe_pn + ".json")).string();
-        if (fs::exists(def.source_path)) {
+    const auto destination = model.destinationPath(m_component_form_destination_root);
+    if (destination.empty()) {
+        m_component_form_error = "Choose a destination (Project or Global) before saving.";
+        return false;
+    }
+    if (!m_component_form_is_edit) {
+        def.source = fs::absolute(m_component_form_destination_root).lexically_normal() ==
+                             projectLibraryRoot()
+                         ? DefinitionSource::Project
+                         : DefinitionSource::Global;
+        def.source_path = destination.string();
+        if (fs::exists(destination)) {
             m_component_form_error = "A component already exists at " + def.source_path;
             return false;
         }
-        std::error_code ec;
-        fs::create_directories(dir, ec);
-        if (ec) {
-            m_component_form_error = "Could not create directory: " + dir.string();
-            return false;
-        }
+    }
+    if (auto issues = model.validate(m_library); !issues.empty()) {
+        m_component_form_error = issues.front().message;
+        return false;
+    }
+    if (auto attachment = model.checkSparamAttachment(); !attachment.error.empty()) {
+        m_component_form_error = std::move(attachment.error);
+        return false;
     }
 
     if (auto error = m_library.validateMeasuredDsaFiles(def); !error.empty()) {
@@ -2920,6 +2922,15 @@ bool RfSimulatorApp::saveComponentForm() {
                                          "'; it may be referenced by another component.";
                 return false;
             }
+        }
+    }
+
+    if (!m_component_form_is_edit) {
+        std::error_code ec;
+        fs::create_directories(destination.parent_path(), ec);
+        if (ec) {
+            m_component_form_error = "Could not create directory: " + ec.message();
+            return false;
         }
     }
 
@@ -3111,41 +3122,43 @@ void RfSimulatorApp::drawComponentFormModal() {
             for (auto *d : authorable)
                 type_names.push_back(d->type.c_str());
             if (ImGui::Combo("Type", &type_idx, type_names.data(),
-                             static_cast<int>(type_names.size())))
-                openNewComponentForm(authorable[type_idx]->type);
+                             static_cast<int>(type_names.size()))) {
+                auto next = std::make_unique<ComponentFormModel>(*authorable[type_idx]);
+                next->carryDraftFrom(*m_component_form_model);
+                m_component_form_model = std::move(next);
+                m_component_form_widget =
+                    std::make_unique<ComponentFormWidget>(*m_component_form_model);
+                ++m_component_form_generation;
+                m_component_form_error.clear();
+            }
 
             static const char *roots[] = {"Project (rf-sim-libraries)",
                                           "Global (~/.rf-sim/libraries)"};
-            static int root_idx = 0;
-            ImGui::Combo("Save To", &root_idx, roots, 2);
-            const char *home = std::getenv(
-#ifdef _WIN32
-                "USERPROFILE"
-#else
-                "HOME"
-#endif
-            );
+            ImGui::Combo("Save To", &m_component_form_root_index, roots, 2);
             m_component_form_destination_root =
-                root_idx == 0   ? projectLibraryRoot().string()
-                : home && *home ? (std::filesystem::path(home) / ".rf-sim" / "libraries").string()
-                                : std::string{};
+                (m_component_form_root_index == 0 ? projectLibraryRoot() : globalLibraryRoot())
+                    .string();
             ImGui::Separator();
         }
 
-        bool save_clicked = m_component_form_widget->draw(
-            m_library, [this](std::string title, std::vector<std::string> filters) {
-                if (!m_file_dialog_service || !m_component_form_model)
+        const bool save_clicked = m_component_form_widget->draw(
+            m_library, m_component_form_destination_root,
+            [this](std::string title, std::vector<std::string> filters) {
+                if (!m_file_dialog_service)
                     return false;
-                // The completion re-reads the then-current form model, so a
-                // form closed or reopened mid-dialog cannot dangle.
                 return m_file_dialog_service->requestOpenFile(
                     std::move(title), std::move(filters),
-                    [this](const std::vector<std::string> &result) {
-                        if (result.empty() || !m_component_form_model)
+                    [this, generation = m_component_form_generation](
+                        const std::vector<std::string> &result) {
+                        if (result.empty() || !m_show_component_form ||
+                            generation != m_component_form_generation)
                             return;
-                        m_component_form_model->setSparamSourcePath(result[0]);
+                        m_component_form_model->setSparamSourcePath(result.front());
+                        m_component_form_widget->invalidateAttachmentCheck();
+                        m_component_form_error.clear();
                     });
-            });
+            },
+            m_file_dialog_service && m_file_dialog_service->busy());
         if (!m_component_form_error.empty())
             ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s",
                                m_component_form_error.c_str());

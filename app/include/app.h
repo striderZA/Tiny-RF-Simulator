@@ -582,6 +582,8 @@ class RfSimulatorApp {
     bool m_show_calculator = false;
     bool m_show_component_form = false;
     bool m_component_form_is_edit = false;
+    int m_component_form_root_index = 0;
+    std::size_t m_component_form_generation = 0;
     std::string m_component_form_destination_root;
     std::unique_ptr<ComponentFormModel> m_component_form_model;
     std::unique_ptr<ComponentFormWidget> m_component_form_widget;
