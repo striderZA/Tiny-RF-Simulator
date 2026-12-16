@@ -48,12 +48,13 @@ def check(
         for i in range(n):
             im.seek(i)
             delays.append(im.info.get("duration", 0))
-            rgb = np.array(im.convert("RGB"))
+            pixels = im.convert("RGB")
+            rgb = np.array(pixels)
             if i == 0:
                 first = rgb
             if i == n - 1:
                 last = rgb
-            for _cnt, c in im.convert("RGB").getcolors(maxcolors=1_000_000) or []:
+            for _cnt, c in pixels.getcolors(maxcolors=1_000_000) or []:
                 colors.add(c)
     avg_ms = sum(delays) / len(delays)
     fps = 1000.0 / avg_ms if avg_ms else 0.0
