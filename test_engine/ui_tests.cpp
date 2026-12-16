@@ -555,6 +555,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
 
         ctx->SetRef("Component Library");
         ctx->ItemClick(part_id);
+        IM_CHECK_EQ(s_app->componentCount(), component_count_before);
+        ctx->ItemClick("**/Add");
         ctx->Yield(2);
         IM_CHECK_EQ(s_app->componentCount(), component_count_before + 1);
         std::vector<int> added_node_ids;
@@ -736,6 +738,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const auto invalid = find_row("digital_step_attenuator", "BAD-DSA-FEEDBACK");
         IM_CHECK(invalid != 0);
         ctx->ItemClick(invalid);
+        ctx->ItemClick("**/Add");
         const auto refused = rendered();
         IM_CHECK(refused.find("Add refused") != std::string::npos);
         IM_CHECK(refused.find("Measured DSA code 3") != std::string::npos);
@@ -745,6 +748,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         const auto missing = find_row("amplifier", "MISSING-FEEDBACK");
         IM_CHECK(missing != 0);
         ctx->ItemClick(missing);
+        ctx->ItemClick("**/Add");
         const auto fallback = rendered();
         IM_CHECK(fallback.find("Added MISSING-FEEDBACK") != std::string::npos);
         IM_CHECK(fallback.find("Idealized model") != std::string::npos);
@@ -757,6 +761,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->Yield(4);
         IM_CHECK(rendered().find("Data validation: Unvalidated") != std::string::npos);
         ctx->ItemClick(ready);
+        ctx->ItemClick("**/Add");
         const auto active = rendered();
         IM_CHECK(active.find("Added READY-FEEDBACK") != std::string::npos);
         IM_CHECK(active.find("Definition: Project") != std::string::npos);
@@ -771,6 +776,147 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         for (int node : added_nodes)
             s_app->testRemoveComponent(node);
         restore_library_visibility();
+        ctx->SetRef("");
+    };
+
+    t = IM_REGISTER_TEST(e, "rf_simulator", "component_library_search_and_place_panned");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        auto &widget = s_app->testGraphWidget();
+        auto &library = const_cast<ComponentLibrary &>(s_app->testComponentLibrary());
+        struct Restore {
+            ComponentLibrary &library;
+            ComponentLibrary original;
+            NodeGraphWidget &widget;
+            ImVec2 pan;
+            ~Restore() {
+                library = std::move(original);
+                widget.setPanning(pan);
+            }
+        } restore{library, library, widget, widget.cachedPanning()};
+        library = {};
+        library.scan("component_data/library", DefinitionSource::BuiltIn);
+        IM_CHECK(library.findPart("amplifier", "AM1143").effective() != nullptr);
+        ComponentDefinition decoy{};
+        decoy.schema_version = 1;
+        decoy.type = "amplifier";
+        decoy.part_number = "0-AM1143-extra";
+        decoy.parameters = {{"gain_dB", 3.0}};
+        library.upsert(decoy);
+        ctx->SetRef("");
+        widget.setPanning({-2200.0f, -1700.0f});
+        auto *library_window = ImGui::FindWindowByName("Component Library");
+        const bool opened = !library_window || !library_window->Active;
+        if (opened) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+            ctx->SetRef("");
+        }
+        ctx->WindowFocus("Component Library");
+        library_window = ImGui::FindWindowByName("Component Library");
+        struct RestoreWindow {
+            ImGuiWindow *window;
+            ImVec2 pos;
+            ImVec2 size;
+            ~RestoreWindow() {
+                ImGui::SetWindowPos(window, pos);
+                ImGui::SetWindowSize(window, size);
+            }
+        } restore_library_window{library_window, library_window->Pos, library_window->SizeFull};
+        auto *editor = ImGui::FindWindowByName("Node Editor");
+        IM_CHECK(editor != nullptr);
+        const RestoreWindow restore_editor{editor, editor->Pos, editor->SizeFull};
+        // Use direct setters: dragging a docked window would also change the shared dock tree.
+        ImGui::SetWindowPos(editor, ImVec2(15, 40));
+        ImGui::SetWindowSize(editor, ImVec2(700, 500));
+        ImGui::SetWindowPos(library_window, ImVec2(25, 55));
+        ImGui::SetWindowSize(library_window, ImVec2(380, 335));
+        ctx->Yield(2);
+        ctx->SetRef("Component Library");
+        const auto before = s_app->componentCount();
+        ctx->ItemInputValue("##filter", " am1143 ");
+        const auto exact = ctx->ItemInfo("**/###amplifier:part-am1143", ImGuiTestOpFlags_NoError);
+        const auto partial =
+            ctx->ItemInfo("**/###amplifier:part-0-am1143-extra", ImGuiTestOpFlags_NoError);
+        IM_CHECK(exact.ID != 0);
+        IM_CHECK(partial.ID != 0);
+        IM_CHECK(exact.RectFull.Min.y < partial.RectFull.Min.y);
+        ctx->ItemClick(exact.ID);
+        IM_CHECK_EQ(s_app->componentCount(), before);
+        ctx->ItemClick("Add");
+        ctx->Yield(2);
+        const auto added_node = [] {
+            for (const auto &node : s_app->testGraphEngine().nodes())
+                if (node.part_number == "AM1143")
+                    return node.node_id;
+            return -1;
+        }();
+        IM_CHECK(added_node >= 0);
+        const auto *placed = s_app->testComponents().find(added_node);
+        IM_CHECK(placed && placed->sparamMode());
+        IM_CHECK_EQ(widget.cachedPanning().x, -2200.0f);
+        IM_CHECK_EQ(widget.cachedPanning().y, -1700.0f);
+        IM_CHECK_EQ(ImNodes::NumSelectedNodes(), 1);
+        int selected = -1;
+        ImNodes::GetSelectedNodes(&selected);
+        IM_CHECK_EQ(selected, added_node);
+        const auto top_left = ImNodes::GetNodeScreenSpacePos(added_node);
+        const auto dimensions = ImNodes::GetNodeDimensions(added_node);
+        ImGuiWindow *canvas = nullptr;
+        for (ImGuiWindow *candidate : GImGui->Windows)
+            if (candidate->DrawList == widget.noticeDrawList())
+                canvas = candidate;
+        IM_CHECK(canvas != nullptr);
+        IM_CHECK(canvas->ClipRect.Contains(top_left));
+        IM_CHECK(canvas->ClipRect.Contains(top_left + dimensions));
+        library_window = ImGui::FindWindowByName("Component Library");
+        IM_CHECK(ImGui::IsWindowAbove(library_window, canvas));
+        IM_CHECK(library_window->OuterRectClipped.Overlaps(canvas->ClipRect));
+        IM_CHECK(
+            !library_window->OuterRectClipped.Overlaps(ImRect(top_left, top_left + dimensions)));
+        IM_CHECK(widget.noticeAt(ImGui::GetTime()).find("AM1143") != std::string_view::npos);
+        IM_CHECK(GImGui->NavWindow &&
+                 std::string_view(GImGui->NavWindow->Name) == "Component Library");
+        ctx->ItemClick("Add");
+        IM_CHECK_EQ(s_app->componentCount(), before + 2);
+        ImNodes::GetSelectedNodes(&selected);
+        IM_CHECK(selected != added_node);
+        const auto repeat_pos = ImNodes::GetNodeScreenSpacePos(selected);
+        IM_CHECK(canvas->ClipRect.Contains(repeat_pos));
+        IM_CHECK(!library_window->OuterRectClipped.Overlaps(
+            ImRect(repeat_pos, repeat_pos + ImNodes::GetNodeDimensions(selected))));
+        IM_CHECK(std::abs(repeat_pos.x - top_left.x) >= dimensions.x ||
+                 std::abs(repeat_pos.y - top_left.y) >= dimensions.y);
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+        IM_CHECK_EQ(s_app->componentCount(), before + 1);
+        IM_CHECK(s_app->testComponents().find(added_node) != nullptr);
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Y);
+        IM_CHECK_EQ(s_app->componentCount(), before + 2);
+        const auto redo_pos = ImNodes::GetNodeScreenSpacePos(selected);
+        IM_CHECK_EQ(redo_pos.x, repeat_pos.x);
+        IM_CHECK_EQ(redo_pos.y, repeat_pos.y);
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+        IM_CHECK_EQ(s_app->componentCount(), before);
+
+        ctx->ItemInputValue("##filter", "ZFSC-2-2-S+");
+        for (const char *type : {"splitter", "combiner"}) {
+            ctx->ItemClick((std::string("**/###") + type + ":part-zfsc-2-2-s~2b").c_str());
+            ctx->ItemClick("Add");
+            const auto actual = std::find_if(
+                s_app->testGraphEngine().nodes().begin(), s_app->testGraphEngine().nodes().end(),
+                [](const GraphNode &node) { return node.part_number == "ZFSC-2-2-S+"; });
+            IM_CHECK(actual != s_app->testGraphEngine().nodes().end());
+            const auto *engine = s_app->testComponents().find(actual->node_id);
+            IM_CHECK_EQ(std::string(engine->type_name()), type);
+            ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+            IM_CHECK_EQ(s_app->componentCount(), before);
+        }
+        ctx->ItemClick("Clear");
+        IM_CHECK(!ctx->ItemExists("**/###splitter:part-zfsc-2-2-s~2b"));
+        if (opened) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+        }
         ctx->SetRef("");
     };
 
@@ -4237,8 +4383,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         NodeHelper::deleteSelectedNode(ctx);
     };
 
-    // Issue #200: a library part gets a Part dropdown that swaps it in place. The seeded amplifier
-    // is a manual part, so its Properties panel has none. The two library parts are written to a
+    // A library part gets a searchable Replace picker. The seeded amplifier is manual, so its
+    // Properties panel has none. The two library parts are written to a
     // temporary project-local library, as the component-library case above does, because the
     // built-in library is not installed beside the test executable.
     t = IM_REGISTER_TEST(e, "rf_simulator", "inspector_part_swap_in_place");
@@ -4277,6 +4423,11 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         };
         write_part("UI-SWAP-A", "Swap source", 10.0);
         write_part("UI-SWAP-B", "Swap target", 20.0);
+        write_part("0-UI-SWAP-B-extra", "Partial match", 30.0);
+        const auto other_role = root / "rf-sim-libraries" / "attenuator" / "swap-b.json";
+        fs::create_directories(other_role.parent_path());
+        std::ofstream(other_role) << R"({"schema_version":1,"type":"attenuator",
+            "part_number":"UI-SWAP-B","parameters":{"attenuation_dB":3}})";
         fs::current_path(root);
         s_app->m_current_project_path = (root / "issue200.rfsim").string();
         s_app->refreshExtensions();
@@ -4300,7 +4451,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         NodeHelper::selectNode(ctx, *s_app, manual_node);
         InspectorHelper::waitForPopulated(ctx, manual_node);
         ctx->SetRef("Properties");
-        IM_CHECK(!ctx->ItemExists("Part"));
+        IM_CHECK(!ctx->ItemExists("Replace..."));
 
         IComponentEngine *placed = s_app->testAddLibraryPart("UI-SWAP-A");
         IM_CHECK(placed != nullptr);
@@ -4309,10 +4460,23 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         NodeHelper::selectNode(ctx, *s_app, old_node);
         InspectorHelper::waitForPopulated(ctx, old_node);
         ctx->SetRef("Properties");
-        IM_CHECK(ctx->ItemExists("Part"));
+        IM_CHECK(ctx->ItemExists("Replace..."));
         const ImVec2 old_position = s_app->testGraphWidget().editorPositionForSave(old_node);
-        InspectorHelper::selectComboItem(ctx, "Part",
-                                         "UI-SWAP-B (amplifier)###amplifier:part-ui-swap-b");
+        ctx->ItemClick("Replace...");
+        ctx->ItemInputValue("**/##filter", "ui-swap-b");
+        IM_CHECK(!ctx->ItemExists("**/###attenuator:part-ui-swap-b"));
+        ctx->ItemClick("**/Include other types");
+        const auto exact = ctx->ItemInfo("**/###amplifier:part-ui-swap-b");
+        const auto other_exact = ctx->ItemInfo("**/###attenuator:part-ui-swap-b");
+        const auto partial = ctx->ItemInfo("**/###amplifier:part-0-ui-swap-b-extra");
+        IM_CHECK(exact.ID != 0 && other_exact.ID != 0 && partial.ID != 0);
+        IM_CHECK(exact.RectFull.Min.y < other_exact.RectFull.Min.y);
+        IM_CHECK(other_exact.RectFull.Min.y < partial.RectFull.Min.y);
+        const auto revision = s_app->projectRevision();
+        ctx->ItemClick(exact.ID);
+        IM_CHECK_EQ(s_app->projectRevision(), revision);
+        IM_CHECK(s_app->testComponents().find(old_node) != nullptr);
+        ctx->ItemClick("**/Replace");
         ctx->Yield(4);
 
         // The successor keeps the component id, carries the new part and its own parameters, and

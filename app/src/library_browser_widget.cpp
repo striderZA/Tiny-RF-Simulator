@@ -1,10 +1,10 @@
 #include "library_browser_widget.h"
 #include "component_library.h"
 #include "component_params.h"
+#include "component_type_registry.h"
 #include "ui_theme.h"
 #include <algorithm>
 #include <cctype>
-#include <cstring>
 #include <imgui.h>
 #include <iterator>
 #include <map>
@@ -28,27 +28,21 @@ const char *sourceBadge(DefinitionSource source) {
     return "[?]";
 }
 
-} // namespace
-
-std::string libraryRowLabel(const ComponentDefinition &def) {
-    std::string label;
-    const char *badge = sourceBadge(def.source);
-    if (badge[0] != '\0') {
-        label += badge;
-        label += ' ';
-    }
-    label += def.part_number;
-    label += "###" + libraryPartKey(def);
-    return label;
+std::string partName(const ComponentDefinition &def) {
+    const std::string_view badge = sourceBadge(def.source);
+    return badge.empty() ? def.part_number : std::string(badge) + ' ' + def.part_number;
 }
 
-// A part is user-owned when its root is writable: Edit and Delete exist only
-// for Project and Global parts; Team and Built-in are read-only.
+const std::string &typeName(const ComponentDefinition &def) {
+    const auto *type = ComponentTypeRegistry::instance().find(def.type);
+    return type ? type->display_name : def.type;
+}
+
+// Edit and Delete exist only for user-writable definitions.
 bool isUserOwned(const ComponentDefinition &def) {
     return def.source == DefinitionSource::Project || def.source == DefinitionSource::Global;
 }
 
-namespace {
 void drawDefinitionMetadata(const ComponentDefinition &def) {
     if (!def.manufacturer.empty())
         ImGui::TextWrapped("Manufacturer: %s", def.manufacturer.c_str());
@@ -69,14 +63,50 @@ void drawDefinitionMetadata(const ComponentDefinition &def) {
     for (const auto &issue : def.issues)
         ImGui::TextWrapped("%s: %s", issue.field.c_str(), issue.message.c_str());
 }
-} // namespace
+
+void drawDefinitionDetails(const ComponentDefinition &def) {
+    drawDefinitionMetadata(def);
+    for (const auto &[field, value] : def.parameters.items())
+        ImGui::TextWrapped("%s: %s", field.c_str(), value.dump().c_str());
+}
+
+void drawDefinitions(const LibraryPart &part, const LibraryPartPicker::DefinitionTools &tools) {
+    if (part.definitions.size() < 2)
+        return;
+    const auto &def = *part.definitions.front();
+    const auto *effective = part.effective();
+    const auto label = "Definitions (" + std::to_string(part.definitions.size()) +
+                       ")###definitions/" + libraryPartKey(def);
+    if (!ImGui::TreeNode(label.c_str()))
+        return;
+    if (!effective)
+        ImGui::TextWrapped("%s", part.diagnostic(def.type, def.part_number).c_str());
+    for (const auto *variant : part.definitions) {
+        ImGui::PushID(static_cast<int>(variant->source));
+        ImGui::TextWrapped("%s: %s - %s",
+                           variant == effective           ? "Effective"
+                           : variant->source < def.source ? "Shadowed"
+                                                          : "Conflicting",
+                           sourceName(variant->source), variant->source_path.c_str());
+        if (variant != effective && tools) {
+            ImGui::TextDisabled("%s", variant->part_number.c_str());
+            tools(*variant);
+        }
+        if (ImGui::TreeNode(("Inspect###" + variant->source_path).c_str())) {
+            drawDefinitionDetails(*variant);
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+    ImGui::TreePop();
+}
 
 void showLibraryPartTooltip(const LibraryPart &part) {
     const auto &def = *part.definitions.front();
     if (!ImGui::BeginTooltip())
         return;
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
-    ImGui::Text("%s (%s)", def.part_number.c_str(), def.type.c_str());
+    ImGui::Text("%s (%s)", def.part_number.c_str(), typeName(def).c_str());
     if (part.effective()) {
         drawDefinitionMetadata(def);
         ImGui::Text("Source: %s - %s", sourceName(def.source), def.source_path.c_str());
@@ -92,22 +122,150 @@ void showLibraryPartTooltip(const LibraryPart &part) {
     ImGui::EndTooltip();
 }
 
-LibraryBrowserWidget::LibraryBrowserWidget(ComponentLibrary &library) : m_library(&library) {}
+} // namespace
 
-bool LibraryBrowserWidget::matchesFilter(const ComponentDefinition &def) const {
-    if (m_filter_buffer[0] == '\0')
-        return true;
-    std::string filter = m_filter_buffer;
-    std::transform(filter.begin(), filter.end(), filter.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    auto contains = [&](const std::string &s) {
-        std::string lower = s;
-        std::transform(lower.begin(), lower.end(), lower.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return lower.find(filter) != std::string::npos;
-    };
-    return contains(def.part_number) || contains(def.manufacturer) || contains(def.description);
+std::string libraryRowLabel(const ComponentDefinition &def) {
+    return partName(def) + "###" + libraryPartKey(def);
 }
+
+std::string_view LibraryPartPicker::query() const {
+    std::string_view query = m_query;
+    constexpr std::string_view whitespace = " \t\r\n";
+    const auto first = query.find_first_not_of(whitespace);
+    if (first == std::string_view::npos)
+        return {};
+    return query.substr(first, query.find_last_not_of(whitespace) - first + 1);
+}
+
+void LibraryPartPicker::drawSearch(bool focus) {
+    if (focus || std::exchange(m_focus_search, false))
+        ImGui::SetKeyboardFocusHere();
+    const auto &style = ImGui::GetStyle();
+    const float clear_width = ImGui::CalcTextSize("Clear").x + 2.0f * style.FramePadding.x;
+    ImGui::SetNextItemWidth(-clear_width - style.ItemSpacing.x);
+    if (ImGui::InputTextWithHint("##filter", "Search parts", m_query, sizeof(m_query))) {
+        m_selected.clear();
+        m_reset_scroll = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear")) {
+        m_query[0] = '\0';
+        m_selected.clear();
+        m_reset_scroll = true;
+        m_focus_search = true;
+    }
+    ImGui::TextWrapped("[P] Project  [T] Team  [G] Global  Unmarked: built-in or extension");
+}
+
+bool LibraryPartPicker::drawRow(const LibraryPart &part, const std::string &label) {
+    const auto key = libraryPartKey(*part.definitions.front());
+    if (ImGui::Selectable(label.c_str(), m_selected == key, ImGuiSelectableFlags_AllowOverlap))
+        m_selected = key;
+    if (ImGui::IsItemHovered())
+        showLibraryPartTooltip(part);
+    return m_selected == key;
+}
+
+bool LibraryPartPicker::drawBrowseRow(const LibraryPart &part) {
+    const auto &def = *part.definitions.front();
+    return drawRow(part, part.effective()
+                             ? libraryRowLabel(def)
+                             : partName(def) + " (ambiguous)###" + libraryPartKey(def));
+}
+
+const LibraryPart *LibraryPartPicker::drawResults(const std::vector<LibraryPart> &parts,
+                                                  std::string_view preferred_type,
+                                                  bool include_other_types) {
+    const auto text = query();
+    const auto contains = [text](std::string_view field) {
+        return text.empty() || std::search(field.begin(), field.end(), text.begin(), text.end(),
+                                           [](unsigned char a, unsigned char b) {
+                                               return std::tolower(a) == std::tolower(b);
+                                           }) != field.end();
+    };
+    struct Result {
+        std::size_t index;
+        int rank;
+    };
+    std::vector<Result> results;
+    results.reserve(parts.size());
+    const LibraryPart *selected = nullptr;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const auto &part = parts[i];
+        const auto &def = *part.definitions.front();
+        const bool preferred = def.type == preferred_type;
+        if (!include_other_types && !preferred)
+            continue;
+        const bool exact = partNumberMatches(def.part_number, text);
+        if (!exact && !contains(typeName(def)) &&
+            !std::any_of(part.definitions.begin(), part.definitions.end(), [&](const auto *entry) {
+                return contains(entry->part_number) || contains(entry->manufacturer) ||
+                       contains(entry->description);
+            }))
+            continue;
+        results.push_back({i, (exact ? 0 : 2) + (preferred ? 0 : 1)});
+        if (!m_selected.empty() && libraryPartKey(def) == m_selected)
+            selected = &part;
+    }
+    std::sort(results.begin(), results.end(), [](const Result &a, const Result &b) {
+        return a.rank < b.rank || (a.rank == b.rank && a.index < b.index);
+    });
+    ImGui::Text("%zu %s", results.size(), results.size() == 1 ? "result" : "results");
+    if (results.empty()) {
+        ImGui::TextDisabled("No components found.");
+        return nullptr;
+    }
+    if (std::exchange(m_reset_scroll, false))
+        ImGui::SetNextWindowScroll(ImVec2(-1.0f, 0.0f));
+    const float height = ImGui::GetTextLineHeightWithSpacing() *
+                         static_cast<float>(std::min<std::size_t>(results.size(), 7));
+    if (ImGui::BeginChild("results", ImVec2(0, height))) {
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(results.size()));
+        while (clipper.Step()) {
+            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                const auto &part = parts[results[row].index];
+                const auto &def = *part.definitions.front();
+                auto label = std::to_string(row + 1) + ". " + partName(def) + " | " +
+                             typeName(def) + " | " +
+                             (def.manufacturer.empty() ? "Unknown maker" : def.manufacturer);
+                if (!part.effective())
+                    label += " (ambiguous)";
+                label += "###" + libraryPartKey(def);
+                if (drawRow(part, label))
+                    selected = &part;
+            }
+        }
+    }
+    ImGui::EndChild();
+    return selected;
+}
+
+bool LibraryPartPicker::drawSelection(const LibraryPart &part, const char *action,
+                                      const DefinitionTools &tools, bool show_definitions) {
+    const auto &def = *part.definitions.front();
+    const auto *effective = part.effective();
+    const auto key = libraryPartKey(def);
+    ImGui::Separator();
+    ImGui::TextWrapped("%s (%s)", def.part_number.c_str(), typeName(def).c_str());
+    ImGui::BeginDisabled(!effective);
+    const bool activated = ImGui::Button(action);
+    ImGui::EndDisabled();
+    if (effective && tools)
+        tools(def);
+    if (!effective)
+        ImGui::TextWrapped("%s", part.diagnostic(def.type, def.part_number).c_str());
+    if (effective && ImGui::TreeNode(("Details###details/" + key).c_str())) {
+        ImGui::TextWrapped("Source: %s - %s", sourceName(def.source), def.source_path.c_str());
+        drawDefinitionDetails(def);
+        ImGui::TreePop();
+    }
+    if (show_definitions)
+        drawDefinitions(part, tools);
+    return activated;
+}
+
+LibraryBrowserWidget::LibraryBrowserWidget(ComponentLibrary &library) : m_library(&library) {}
 
 void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
     if (!ImGui::Begin(title, p_open)) {
@@ -125,8 +283,6 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                      " definitions loaded, " +
                      std::to_string(m_library->rejectedDefinitions().size()) + " rejected.";
     }
-    if (!m_feedback.empty())
-        ImGui::TextWrapped("%s", m_feedback.c_str());
     const auto &rejected = m_library->rejectedDefinitions();
     if (!rejected.empty() &&
         ImGui::TreeNode(("Rejected definitions (" + std::to_string(rejected.size()) +
@@ -139,21 +295,11 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
     }
     ImGui::Separator();
 
-    ImGui::InputTextWithHint("##filter", "Filter by part number, manufacturer, or description",
-                             m_filter_buffer, sizeof(m_filter_buffer));
+    m_picker.drawSearch();
     ImGui::Separator();
 
     const auto parts = m_library->parts();
-    std::map<std::string, std::map<std::string, std::vector<const LibraryPart *>>> grouped;
-    for (const auto &part : parts) {
-        if (!std::any_of(part.definitions.begin(), part.definitions.end(),
-                         [this](const auto *def) { return matchesFilter(*def); }))
-            continue;
-        const auto &def = *part.definitions.front();
-        grouped[def.type][part.effective() ? def.manufacturer : ""].push_back(&part);
-    }
-
-    const auto drawActions = [this](const ComponentDefinition &def) {
+    const LibraryPartPicker::DefinitionTools drawActions = [this](const ComponentDefinition &def) {
         if (!isUserOwned(def))
             return;
         ImGui::SameLine();
@@ -173,9 +319,21 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
         ImGui::PopID();
     };
 
-    if (grouped.empty()) {
-        ImGui::TextDisabled("No components found.");
+    const auto add = [this](const LibraryPart &part) {
+        if (onInsert)
+            m_feedback = onInsert(*part.effective());
+    };
+    if (m_picker.hasQuery()) {
+        if (const auto *part = m_picker.drawResults(parts))
+            if (LibraryPartPicker::drawSelection(*part, "Add", drawActions))
+                add(*part);
+        if (!m_feedback.empty())
+            ImGui::TextWrapped("%s", m_feedback.c_str());
+    } else {
+        if (!m_feedback.empty())
+            ImGui::TextWrapped("%s", m_feedback.c_str());
         if (parts.empty()) {
+            ImGui::TextDisabled("No components found.");
             ImGui::TextWrapped(
                 "Create a part with New Component... and save it to Project or Global. To add "
                 "JSON files instead, use a writable Project or Global library root. Configure "
@@ -187,7 +345,11 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                 "working directory when untitled). Global uses ~/.rf-sim/libraries on Linux "
                 "and macOS, or %%USERPROFILE%%\\.rf-sim\\libraries on Windows.");
         }
-    } else {
+        std::map<std::string, std::map<std::string, std::vector<const LibraryPart *>>> grouped;
+        for (const auto &part : parts) {
+            const auto &def = *part.definitions.front();
+            grouped[def.type][part.effective() ? def.manufacturer : ""].push_back(&part);
+        }
         for (auto &[type, manufacturers] : grouped) {
             if (ImGui::TreeNode(type.c_str())) {
                 for (auto &[manufacturer, defs] : manufacturers) {
@@ -195,59 +357,16 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                     mfg_label += " (" + std::to_string(defs.size()) + ")###" + manufacturer;
                     if (ImGui::TreeNode(mfg_label.c_str())) {
                         for (const auto *part : defs) {
-                            const auto &def = *part->definitions.front();
-                            const auto *effective = part->effective();
-                            const std::string item_label =
-                                effective
-                                    ? libraryRowLabel(def)
-                                    : def.part_number + " (ambiguous)###" + libraryPartKey(def);
-                            const bool clicked = ImGui::Selectable(
-                                item_label.c_str(), false, ImGuiSelectableFlags_AllowOverlap);
-                            if (clicked && onInsert)
-                                m_feedback = onInsert(def);
-                            if (ImGui::IsItemHovered())
-                                showLibraryPartTooltip(*part);
-                            if (effective)
-                                drawActions(def);
-                            if (part->definitions.size() > 1) {
-                                if (clicked && !effective)
-                                    ImGui::SetNextItemOpen(true);
-                                const auto details = "Definitions (" +
-                                                     std::to_string(part->definitions.size()) +
-                                                     ")###definitions/" + libraryPartKey(def);
-                                if (ImGui::TreeNode(details.c_str())) {
-                                    if (!effective) {
-                                        const auto error =
-                                            part->diagnostic(def.type, def.part_number);
-                                        ImGui::TextWrapped("%s", error.c_str());
-                                    }
-                                    for (const auto *variant : part->definitions) {
-                                        ImGui::PushID(static_cast<int>(variant->source));
-                                        ImGui::TextWrapped("%s: %s - %s",
-                                                           variant == effective ? "Effective"
-                                                           : variant->source < def.source
-                                                               ? "Shadowed"
-                                                               : "Conflicting",
-                                                           sourceName(variant->source),
-                                                           variant->source_path.c_str());
-                                        if (variant != effective) {
-                                            ImGui::TextDisabled("%s", variant->part_number.c_str());
-                                            drawActions(*variant);
-                                        }
-                                        if (ImGui::TreeNode(
-                                                ("Inspect###" + variant->source_path).c_str())) {
-                                            drawDefinitionMetadata(*variant);
-                                            for (const auto &[key, value] :
-                                                 variant->parameters.items())
-                                                ImGui::TextWrapped("%s: %s", key.c_str(),
-                                                                   value.dump().c_str());
-                                            ImGui::TreePop();
-                                        }
-                                        ImGui::PopID();
-                                    }
-                                    ImGui::TreePop();
-                                }
+                            const bool selected = m_picker.drawBrowseRow(*part);
+                            if (const auto *effective = part->effective())
+                                drawActions(*effective);
+                            if (selected) {
+                                ImGui::PushID(libraryPartKey(*part->definitions.front()).c_str());
+                                if (LibraryPartPicker::drawSelection(*part, "Add", {}, false))
+                                    add(*part);
+                                ImGui::PopID();
                             }
+                            drawDefinitions(*part, drawActions);
                         }
                         ImGui::TreePop();
                     }

@@ -79,6 +79,76 @@ void NodeGraphWidget::selectNode(int node_id) {
     ImNodes::SelectNode(node_id);
 }
 
+void NodeGraphWidget::placeInView(int node_id) {
+    constexpr ImVec2 footprint{128.0f, 128.0f};
+    constexpr ImVec2 padding{12.0f, 12.0f};
+    const ImVec2 start = m_canvas_bounds.min + padding;
+    const ImVec2 end = m_canvas_bounds.max - footprint;
+    const ImRect canvas(m_canvas_bounds.min, m_canvas_bounds.max);
+    std::vector<ImRect> blocked;
+    if (m_canvas_window) {
+        auto *canvas_root = m_canvas_window->RootWindowDockTree;
+        for (ImGuiWindow *window : GImGui->Windows) {
+            // Only independently stacked windows cover the canvas. Ignore transient tooltips;
+            // docked content is clipped to its own pane, and hidden tabs paint nothing.
+            if (window->RootWindowDockTree != window || window == canvas_root || window->Hidden ||
+                !(window->Active || window->WasActive) ||
+                (window->Flags & ImGuiWindowFlags_Tooltip) ||
+                !ImGui::IsWindowAbove(window, canvas_root))
+                continue;
+            ImRect bounds = window->OuterRectClipped;
+            bounds.Translate(-m_canvas_origin);
+            if (bounds.Overlaps(canvas)) {
+                bounds.Expand(padding);
+                blocked.push_back(bounds);
+            }
+        }
+    }
+    const auto window_count = blocked.size();
+    for (const auto &node : m_engine.nodes()) {
+        if (node.node_id != node_id && !m_hidden_last_frame.count(node.node_id)) {
+            const ImVec2 pos = editorPositionForSave(node.node_id);
+            const ImRect bounds(pos, pos + cachedNodeDimensions(node.node_id) + padding);
+            if (bounds.Overlaps(canvas))
+                blocked.push_back(bounds);
+        }
+    }
+    for (const auto &[group_id, bounds] : m_cached_collapsed_group_bounds) {
+        const ImRect rect(bounds.min, bounds.max);
+        if (m_rendered_collapsed_groups.count(group_id) && rect.Overlaps(canvas))
+            blocked.push_back(rect);
+    }
+
+    const auto find_slot = [&](std::size_t count) -> std::optional<ImVec2> {
+        // A fit can start at the inset or at the trailing edge of an obstruction.
+        float y = start.y;
+        while (y <= end.y) {
+            float x = start.x;
+            while (x <= end.x) {
+                float next_x = x;
+                const ImRect candidate(ImVec2(x, y), ImVec2(x, y) + footprint);
+                for (std::size_t i = 0; i < count; ++i)
+                    if (blocked[i].Overlaps(candidate))
+                        next_x = std::max(next_x, blocked[i].Max.x);
+                if (next_x == x)
+                    return ImVec2(x, y);
+                x = next_x;
+            }
+            float next_y = std::numeric_limits<float>::infinity();
+            for (std::size_t i = 0; i < count; ++i)
+                if (blocked[i].Max.y > y)
+                    next_y = std::min(next_y, blocked[i].Max.y);
+            y = next_y;
+        }
+        return std::nullopt;
+    };
+    auto slot = find_slot(blocked.size());
+    // On a packed canvas, overlap another node rather than hide behind a window.
+    if (!slot && blocked.size() != window_count)
+        slot = find_slot(window_count);
+    setNodeEditorSpacePosition(node_id, slot.value_or(canvas.Min));
+}
+
 ImVec2 NodeGraphWidget::cachedNodeDimensions(int node_id) const {
     const ImVec2 kFallbackNodeDimensions(260.0f, 160.0f);
     const auto it = m_cached_node_dimensions.find(node_id);
@@ -267,6 +337,10 @@ void NodeGraphWidget::draw(const char *title, bool *p_open) {
         // ImNodes hosts the canvas in a child window. ImGui submits a window's own draw list
         // before its children's, so the notice must go to the canvas list or the canvas covers it.
         ImDrawList *const canvas_draw_list = ImGui::GetWindowDrawList();
+        m_canvas_window = ImGui::GetCurrentWindow();
+        m_canvas_origin = ImGui::GetCursorScreenPos();
+        m_canvas_bounds = {canvas_draw_list->GetClipRectMin() - m_canvas_origin,
+                           canvas_draw_list->GetClipRectMax() - m_canvas_origin};
 
         drawNodes();
         drawGroupCollapsedBlocks();

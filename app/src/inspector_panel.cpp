@@ -15,7 +15,6 @@
 #include "ideal_filter_engine.h"
 #include "imgui.h"
 #include "imnodes.h"
-#include "library_browser_widget.h"
 #include "logging_core.h"
 #include "mixer_engine.h"
 #include "pfb_channelizer_engine.h"
@@ -270,30 +269,42 @@ void InspectorPanel::drawPartPicker(const IComponentEngine &engine) {
     if (current.empty() || !libraryParts || !onSwapLibraryPart)
         return;
 
-    if (ImGui::BeginCombo("Part", current.c_str())) {
-        for (const auto &part : libraryParts()) {
-            const auto *definition = part.definitions.front();
-            const bool is_current = definition->type == engine.type_name() &&
-                                    partNumberMatches(definition->part_number, current);
-            const std::string label = definition->part_number + " (" + definition->type + ")" +
-                                      (part.effective() ? "" : " (ambiguous)") + "###" +
-                                      libraryPartKey(*definition);
-            if (ImGui::Selectable(label.c_str(), is_current) && !is_current) {
-                m_pending_part = definition;
-                m_pending_part_node = node_id;
-            }
-            if (ImGui::IsItemHovered())
-                showLibraryPartTooltip(part);
-            if (is_current)
-                ImGui::SetItemDefaultFocus();
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::SameLine();
-    ImGui::TextDisabled("(?)");
+    ImGui::TextWrapped("Part: %s", current.c_str());
+    const bool open = ImGui::Button("Replace...");
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Replaces this part in place. Its position, links, probes, and group "
-                          "membership are kept; the new part starts from its library parameters.");
+        ImGui::SetTooltip("Replaces this part in place using the new part's library parameters.");
+    ImGui::PushID(node_id);
+    if (open) {
+        m_replacement_picker = {};
+        m_include_other_part_types = false;
+        ImGui::OpenPopup("Replace part");
+    }
+    if (ImGui::IsPopupOpen("Replace part")) {
+        const float width =
+            std::min(ImGui::GetFontSize() * 42.0f, ImGui::GetMainViewport()->WorkSize.x);
+        ImGui::SetNextWindowSize(ImVec2(width, 0), ImGuiCond_Appearing);
+    }
+    if (ImGui::BeginPopup("Replace part")) {
+        ImGui::TextWrapped("Replace %s", current.c_str());
+        m_replacement_picker.drawSearch(ImGui::IsWindowAppearing());
+        ImGui::Checkbox("Include other types", &m_include_other_part_types);
+        auto parts = libraryParts();
+        const std::string_view type = engine.type_name();
+        std::erase_if(parts, [&](const LibraryPart &part) {
+            const auto &definition = *part.definitions.front();
+            return definition.type == type && partNumberMatches(definition.part_number, current);
+        });
+        if (const auto *part =
+                m_replacement_picker.drawResults(parts, type, m_include_other_part_types)) {
+            if (LibraryPartPicker::drawSelection(*part, "Replace")) {
+                m_pending_part = part->effective();
+                m_pending_part_node = node_id;
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
     if (!m_part_swap_feedback.empty() && m_part_swap_feedback_node == node_id)
         ImGui::TextWrapped("%s", m_part_swap_feedback.c_str());
 }
