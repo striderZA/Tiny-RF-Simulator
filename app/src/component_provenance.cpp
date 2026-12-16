@@ -12,7 +12,9 @@ std::string filename(const std::string &path) {
     return std::filesystem::path(path).filename().string();
 }
 
-const char *originLabel(TouchstoneOrigin origin) {
+} // namespace
+
+const char *touchstoneOriginLabel(TouchstoneOrigin origin) {
     switch (origin) {
     case TouchstoneOrigin::SyntheticPlaceholder:
         return "Synthetic placeholder";
@@ -27,6 +29,8 @@ const char *originLabel(TouchstoneOrigin origin) {
     }
     return "Source not declared";
 }
+
+namespace {
 
 bool compatiblePorts(std::string_view type, int ports) {
     if (type == "splitter" || type == "combiner")
@@ -72,7 +76,7 @@ ComponentProvenance componentProvenance(const IComponentEngine &engine) {
         result.model = "Measured DSA state model";
         const auto code = std::to_string(dsa->code());
         if (const auto *data = dsa->sparamDataPtr()) {
-            result.sources.push_back({originLabel(data->origin()),
+            result.sources.push_back({touchstoneOriginLabel(data->origin()),
                                       filename(dsa->selectedSourcePath()),
                                       "Hardware code " + code +
                                           "; project asset SHA-256: " + data->fileSha256() +
@@ -92,13 +96,13 @@ ComponentProvenance componentProvenance(const IComponentEngine &engine) {
                 {path.empty() ? "No data file selected" : "Missing or unreadable data",
                  filename(path), "S-parameters are not used.", path});
         } else if (!compatiblePorts(engine.type_name(), data->numPorts())) {
-            result.sources.push_back({originLabel(data->origin()), filename(path),
+            result.sources.push_back({touchstoneOriginLabel(data->origin()), filename(path),
                                       "Incompatible port count; S-parameters are not used.", path});
         } else {
             const bool active = engine.sparamMode();
             if (active)
                 result.model = "S-parameter model";
-            result.sources.push_back({originLabel(data->origin()), filename(path),
+            result.sources.push_back({touchstoneOriginLabel(data->origin()), filename(path),
                                       active ? "Uses this file for the S-parameter response."
                                              : "Loaded but not used in the current mode.",
                                       path});
