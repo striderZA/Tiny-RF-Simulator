@@ -584,12 +584,13 @@ TEST_CASE("ComponentLibrary marks the lower-precedence duplicate shadowed", "[li
     lib.scan(dir_a.string(), DefinitionSource::Project);
     lib.scan(dir_b.string(), DefinitionSource::Global);
 
-    auto defs = lib.byType("amplifier");
-    REQUIRE(defs.size() == 2);
-    CHECK(defs[0]->source == DefinitionSource::Project);
-    CHECK(defs[0]->shadowed == false);
-    CHECK(defs[1]->source == DefinitionSource::Global);
-    CHECK(defs[1]->shadowed == true);
+    auto parts = lib.parts();
+    REQUIRE(parts.size() == 1);
+    REQUIRE(parts.front().definitions.size() == 2);
+    REQUIRE(parts.front().effective());
+    CHECK(parts.front().effective()->source == DefinitionSource::Project);
+    CHECK(parts.front().definitions[1]->source == DefinitionSource::Global);
+    CHECK(std::filesystem::path(parts.front().definitions[1]->source_path) == dir_b / "dup.json");
 
     std::filesystem::remove_all(dir_a);
     std::filesystem::remove_all(dir_b);
@@ -753,11 +754,8 @@ TEST_CASE("removeEntry keeps the entry and reports IoError when the JSON cannot 
     CHECK(std::filesystem::exists(json));
 }
 
-TEST_CASE("winner resolves shadowed rows to the highest-precedence source", "[library][source]") {
-    // The enum order BuiltIn < Global < Team < Project is the precedence
-    // order, independent of the order entries were indexed in: a Project
-    // copy saved (upserted) after Global and Built-in copies scanned is the
-    // winner, and the row inserted last can be the winner.
+TEST_CASE("Library groups exact types and resolves precedence independently of insertion order",
+          "[library][source]") {
     const auto make_def = [](DefinitionSource source, const char *root_name, const char *pn,
                              const char *gain) {
         ComponentDefinition def{};
@@ -776,34 +774,37 @@ TEST_CASE("winner resolves shadowed rows to the highest-precedence source", "[li
     lib.upsert(make_def(DefinitionSource::Global, "global", "WIN-AMP", "10"));
     lib.upsert(make_def(DefinitionSource::BuiltIn, "builtin", "WIN-AMP", "20"));
     lib.upsert(make_def(DefinitionSource::Project, "project", "WIN-AMP", "30"));
-    lib.upsert(make_def(DefinitionSource::Global, "global2", "WIN-AMP", "40"));
+    lib.upsert(make_def(DefinitionSource::Global, "global2", "win-amp", "40"));
+    lib.upsert(make_def(DefinitionSource::Team, "team", "win-amp", "50"));
+    lib.upsert(make_def(DefinitionSource::Extension, "extension", "win-amp", "60"));
+    auto other_type = make_def(DefinitionSource::Project, "other", "win-amp", "0");
+    other_type.type = "attenuator";
+    other_type.parameters = {{"attenuation_dB", 3.0}};
+    lib.upsert(other_type);
 
-    auto defs = lib.byType("amplifier");
-    REQUIRE(defs.size() == 4);
-    CHECK(defs[3]->source == DefinitionSource::Global);
-    CHECK(defs[3]->shadowed == true);
-    // Global and Built-in lost their winner status to the Project copy; the
-    // earliest same-source copy stays the winner within one source.
-    const ComponentDefinition *project_copy = nullptr;
-    for (const auto *def : defs)
-        if (def->source == DefinitionSource::Project)
-            project_copy = def;
-    REQUIRE(project_copy != nullptr);
-    CHECK(project_copy->shadowed == false);
-    CHECK(lib.winner(*project_copy) == project_copy);
-    for (const auto *def : defs) {
-        if (def == project_copy)
-            continue;
-        CHECK(def->shadowed == true);
-        CHECK(lib.winner(*def) == project_copy);
-        CHECK(def->parameters.at("gain_dB") != 30.0);
-    }
-    CHECK(lib.winner(*project_copy)->parameters.at("gain_dB") == 30.0);
+    const auto parts = lib.parts();
+    REQUIRE(parts.size() == 2);
+    const auto part = lib.findPart("amplifier", "WiN-AmP");
+    REQUIRE(part.effective());
+    CHECK(part.effective()->parameters.at("gain_dB") == 30.0);
+    REQUIRE(part.definitions.size() == 6);
+    CHECK(part.definitions[1]->source == DefinitionSource::Team);
+    CHECK(part.definitions[2]->source_path == "global/WIN-AMP.json");
+    CHECK(part.definitions[3]->source_path == "global2/WIN-AMP.json");
+    CHECK(part.definitions[4]->source == DefinitionSource::BuiltIn);
+    CHECK(part.definitions[5]->source == DefinitionSource::Extension);
+    CHECK(libraryPartKey(*part.definitions[0]) == libraryPartKey(*part.definitions[5]));
+    CHECK(libraryPartKey(*part.effective()) != libraryPartKey(other_type));
+
+    // Renaming the top file in place leaves the old identity with its Team default.
+    auto renamed = *part.effective();
+    renamed.part_number = "renamed";
+    lib.upsert(renamed);
+    REQUIRE(lib.findPart("amplifier", "win-amp").effective());
+    CHECK(lib.findPart("amplifier", "win-amp").effective()->source == DefinitionSource::Team);
 }
 
-TEST_CASE("earliest same-source copy wins a same-source duplicate tie", "[library][source]") {
-    // With no higher-precedence source present, two copies from the same
-    // source shadow the later one and the earliest copy is the winner.
+TEST_CASE("case-insensitive same-scope ties have no effective definition", "[library][source]") {
     const auto make_def = [](const char *root_name, const char *gain) {
         ComponentDefinition def{};
         def.schema_version = 2;
@@ -819,36 +820,38 @@ TEST_CASE("earliest same-source copy wins a same-source duplicate tie", "[librar
 
     ComponentLibrary lib;
     lib.upsert(make_def("g1", "10"));
-    lib.upsert(make_def("g2", "20"));
-
-    auto defs = lib.byType("amplifier");
-    REQUIRE(defs.size() == 2);
-    CHECK(defs[0]->shadowed == false);
-    CHECK(defs[1]->shadowed == true);
-    CHECK(lib.winner(*defs[0]) == defs[0]);
-    CHECK(lib.winner(*defs[1]) == defs[0]);
-    CHECK(lib.winner(*defs[0])->parameters.at("gain_dB") == 10.0);
+    auto duplicate = make_def("g2", "20");
+    duplicate.part_number = "tie-amp";
+    lib.upsert(duplicate);
+    const auto part = lib.findPart("amplifier", "Tie-Amp");
+    REQUIRE(part.definitions.size() == 2);
+    CHECK(part.effective() == nullptr);
+    const auto error = part.diagnostic("amplifier", "Tie-Amp");
+    CHECK(error.find("g1/TIE-AMP.json") != std::string::npos);
+    CHECK(error.find("g2/TIE-AMP.json") != std::string::npos);
+    CHECK(error.find("Global") != std::string::npos);
 }
 
 TEST_CASE("libraryRowLabel uses single-letter scope markers and no description",
           "[library][label]") {
     using DefinitionSource = ::DefinitionSource;
     ComponentDefinition def{};
+    def.type = "amplifier";
     def.part_number = "AM1143";
     def.description = "Low noise amplifier";
     def.source_path = "C:/lib/AM1143.json";
 
     SECTION("built-in carries no marker") {
         def.source = DefinitionSource::BuiltIn;
-        CHECK(libraryRowLabel(def) == "AM1143###C:/lib/AM1143.json");
+        CHECK(libraryRowLabel(def) == "AM1143###amplifier:part-am1143");
     }
     SECTION("project, team, and global markers") {
         def.source = DefinitionSource::Project;
-        CHECK(libraryRowLabel(def) == "[P] AM1143###C:/lib/AM1143.json");
+        CHECK(libraryRowLabel(def) == "[P] AM1143###amplifier:part-am1143");
         def.source = DefinitionSource::Team;
-        CHECK(libraryRowLabel(def) == "[T] AM1143###C:/lib/AM1143.json");
+        CHECK(libraryRowLabel(def) == "[T] AM1143###amplifier:part-am1143");
         def.source = DefinitionSource::Global;
-        CHECK(libraryRowLabel(def) == "[G] AM1143###C:/lib/AM1143.json");
+        CHECK(libraryRowLabel(def) == "[G] AM1143###amplifier:part-am1143");
     }
     SECTION("description is never in the label") {
         def.source = DefinitionSource::Project;
@@ -857,9 +860,8 @@ TEST_CASE("libraryRowLabel uses single-letter scope markers and no description",
     SECTION("state markers never enter the label") {
         def.source = DefinitionSource::Project;
         def.data_files.push_back({"s_parameters", "C:/lib/AM1143.s2p"});
-        def.shadowed = true;
         def.issues.push_back({"gain_dB", "out of range"});
-        CHECK(libraryRowLabel(def) == "[P] AM1143###C:/lib/AM1143.json");
+        CHECK(libraryRowLabel(def) == "[P] AM1143###amplifier:part-am1143");
         CHECK(libraryRowLabel(def).find("[DUP]") == std::string::npos);
         CHECK(libraryRowLabel(def).find("[DATA]") == std::string::npos);
         CHECK(libraryRowLabel(def).find("[!]") == std::string::npos);

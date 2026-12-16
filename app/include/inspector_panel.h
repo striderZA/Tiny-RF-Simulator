@@ -34,6 +34,7 @@ class RFSwitch4to1Engine;
 class RFSwitchEngine;
 class ComponentRegistry;
 struct ComponentDefinition;
+struct LibraryPart;
 class AntennaTxWidget;
 class AntennaRxWidget;
 
@@ -78,7 +79,7 @@ class InspectorPanel {
 
     std::function<void(int graph_node_id)> onRemoveNode;
     // Library parts the Part dropdown lists for a placed library component.
-    std::function<std::vector<const ComponentDefinition *>()> libraryParts;
+    std::function<std::vector<LibraryPart>()> libraryParts;
     // Replaces component `graph_node_id` with `definition` in place. Returns the refusal reason,
     // or an empty string once the swap has happened.
     std::function<std::string(int graph_node_id, const ComponentDefinition &definition)>

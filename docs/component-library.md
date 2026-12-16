@@ -4,9 +4,9 @@ The Component Library lists reusable parts you can place on the canvas. Open it 
 
 ## Browse parts
 
-The panel groups parts in a collapsible tree: **type**, then **manufacturer**, then the parts. A row shows the part number only. Each row carries a single-letter source marker — `[P]` for project, `[T]` for team, `[G]` for global; built-in parts carry no marker, and no other badge appears in the row label: hover a row for its description, manufacturer, type, notes, data files, validation issues, the precedence order, the shadowed (`[DUP]`) note, and the JSON file it came from (`Source: <root> — <path>`).
+The panel groups parts by **type**, then **manufacturer**. It shows one row per type and part number, ignoring letter case in the part number. `[P]`, `[T]`, and `[G]` mark Project, Team, and Global parts. Hover a row to inspect its details and JSON path. Expand **Definitions** to see shadowed or conflicting files. Open **Inspect** for a file's metadata and parameters, including read-only definitions. Only writable copies can be edited or deleted.
 
-When two roots define the same type and part number, the higher-precedence copy wins and the other row is shadowed, with a tooltip note. The precedence order, highest first: **Project** (`rf-sim-libraries` beside the project file — or beside the working directory when no project is open) > **Team** > **Global** > **Built-in** > extension data packs. Clicking a shadowed row inserts the winning copy.
+The highest-precedence definition is used for placement: **Project** > **Team** > **Global** > **Built-in** > extension data packs. If multiple definitions tie at the highest scope, the row is marked **ambiguous** and cannot be placed. The diagnostic lists the conflicting files. Remove extra definitions or give them distinct part numbers, then click **Refresh**. The same part number on a different component type is a different part.
 
 The filter box narrows the tree by part number, manufacturer, or description — not by type or notes.
 
@@ -127,7 +127,9 @@ Mixer NF entries are model inputs, not automatically converted datasheet figures
 
 **Save** writes the definition as JSON — `<root>/<type>/<manufacturer>/<part number>.json` — and the part appears in the browser immediately, no **Refresh** needed. Saving marks the project dirty even though the circuit did not change, and [undo](undo-redo.md) does not remove the file.
 
-A part's **Edit** button (user-defined parts only) reopens the same form pre-filled and writes back to the same file. Editing a definition affects future inserts; components already on the canvas keep their copied parameters until you swap them.
+A part's **Edit** button (user-defined parts only) reopens it in the same scope and writes back to the same file. Editing a definition affects future placements and replacements; parts already on the canvas keep their copied parameters.
+
+**Open** binds the Project library to the opened project's folder. **New** returns it to the working directory. **Save As** across folders binds to the destination's `rf-sim-libraries` without copying definitions from the previous folder. Switching graphs keeps the same Project library.
 
 ### Delete a part
 
@@ -146,7 +148,7 @@ When set, the root is scanned on every rescan between the project-local `rf-sim-
 
 ## Swap a placed part
 
-Select a node that was inserted from the library. The Properties panel shows a **Part** list under the component's name — every part in the library, not just the current type. Pick another part to replace it in place.
+Select a node that was inserted from the library. The Properties **Part** list shows one row per type and part number, with the same scope and ambiguity rules as placement. Hover a row to inspect its sources. Pick a different identity to replace the placed part in place; selecting its current identity does not reapply library defaults.
 
 The successor keeps:
 

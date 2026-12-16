@@ -36,9 +36,7 @@ std::string libraryRowLabel(const ComponentDefinition &def) {
         label += ' ';
     }
     label += def.part_number;
-    // "###" anchors the selectable's ID to the stable source path, so the
-    // label's scope marker never changes which item the test engine addresses.
-    label += "###" + def.source_path;
+    label += "###" + libraryPartKey(def);
     return label;
 }
 
@@ -46,6 +44,42 @@ std::string libraryRowLabel(const ComponentDefinition &def) {
 // for Project and Global parts; Team and Built-in are read-only.
 bool isUserOwned(const ComponentDefinition &def) {
     return def.source == DefinitionSource::Project || def.source == DefinitionSource::Global;
+}
+
+namespace {
+void drawDefinitionMetadata(const ComponentDefinition &def) {
+    if (!def.manufacturer.empty())
+        ImGui::TextWrapped("Manufacturer: %s", def.manufacturer.c_str());
+    if (!def.description.empty())
+        ImGui::TextWrapped("%s", def.description.c_str());
+    if (!def.notes.empty())
+        ImGui::TextWrapped("%s", def.notes.c_str());
+    for (const auto &file : def.data_files)
+        ImGui::TextWrapped("Data file: %s (%s)", file.path.c_str(), file.type.c_str());
+    for (const auto &issue : def.issues)
+        ImGui::TextWrapped("%s: %s", issue.field.c_str(), issue.message.c_str());
+}
+} // namespace
+
+void showLibraryPartTooltip(const LibraryPart &part) {
+    const auto &def = *part.definitions.front();
+    if (!ImGui::BeginTooltip())
+        return;
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
+    ImGui::Text("%s (%s)", def.part_number.c_str(), def.type.c_str());
+    if (part.effective()) {
+        drawDefinitionMetadata(def);
+        ImGui::Text("Source: %s - %s", sourceName(def.source), def.source_path.c_str());
+    } else {
+        const auto error = part.diagnostic(def.type, def.part_number);
+        ImGui::TextUnformatted(error.c_str());
+    }
+    for (const auto *other : part.definitions) {
+        if (other->source < def.source)
+            ImGui::Text("Shadowed: %s - %s", sourceName(other->source), other->source_path.c_str());
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
 }
 
 LibraryBrowserWidget::LibraryBrowserWidget(ComponentLibrary &library) : m_library(&library) {}
@@ -85,19 +119,32 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                              m_filter_buffer, sizeof(m_filter_buffer));
     ImGui::Separator();
 
-    auto all_defs = m_library->all();
-
-    // Group by type, then manufacturer
-    std::map<std::string, std::map<std::string, std::vector<const ComponentDefinition *>>> grouped;
-    for (auto *def : all_defs) {
-        if (!matchesFilter(*def))
+    const auto parts = m_library->parts();
+    std::map<std::string, std::map<std::string, std::vector<const LibraryPart *>>> grouped;
+    for (const auto &part : parts) {
+        if (!std::any_of(part.definitions.begin(), part.definitions.end(),
+                         [this](const auto *def) { return matchesFilter(*def); }))
             continue;
-        grouped[def->type][def->manufacturer].push_back(def);
+        const auto &def = *part.definitions.front();
+        grouped[def.type][part.effective() ? def.manufacturer : ""].push_back(&part);
     }
+
+    const auto drawActions = [this](const ComponentDefinition &def) {
+        if (!isUserOwned(def))
+            return;
+        ImGui::SameLine();
+        if (ImGui::SmallButton(("Edit##" + def.source_path).c_str()) && onEditComponent)
+            onEditComponent(def);
+        ImGui::SameLine();
+        if (ImGui::SmallButton(("Delete##" + def.source_path).c_str())) {
+            m_delete_pending.emplace(def.source, def.source_path);
+            m_delete_open_requested = true;
+        }
+    };
 
     if (grouped.empty()) {
         ImGui::TextDisabled("No components found.");
-        if (all_defs.empty()) {
+        if (parts.empty()) {
             ImGui::TextWrapped(
                 "Create a part with New Component... and save it to Project or Global. To add "
                 "JSON files instead, use a writable Project or Global library root. Configure "
@@ -114,61 +161,60 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
             if (ImGui::TreeNode(type.c_str())) {
                 for (auto &[manufacturer, defs] : manufacturers) {
                     std::string mfg_label = manufacturer.empty() ? "(Unknown)" : manufacturer;
-                    mfg_label += " (" + std::to_string(defs.size()) + ")";
+                    mfg_label += " (" + std::to_string(defs.size()) + ")###" + manufacturer;
                     if (ImGui::TreeNode(mfg_label.c_str())) {
-                        for (auto *def : defs) {
-                            const std::string item_label = libraryRowLabel(*def);
-                            if (ImGui::Selectable(item_label.c_str(), false,
-                                                  ImGuiSelectableFlags_AllowOverlap)) {
-                                if (onInsert)
-                                    onInsert(*def);
-                            }
-                            if (ImGui::IsItemHovered()) {
-                                std::string tooltip = "Part: " + def->part_number + "\n";
-                                if (!def->manufacturer.empty())
-                                    tooltip += "Manufacturer: " + def->manufacturer + "\n";
-                                tooltip += "Type: " + def->type + "\n";
-                                if (!def->description.empty())
-                                    tooltip += "Description: " + def->description + "\n";
-                                if (!def->notes.empty())
-                                    tooltip += "Notes: " + def->notes + "\n";
-                                // List data files if present
-                                if (!def->data_files.empty()) {
-                                    tooltip += "Data files:\n";
-                                    for (const auto &df : def->data_files) {
-                                        tooltip += "  - " + df.path + " (" + df.type + ")\n";
+                        for (const auto *part : defs) {
+                            const auto &def = *part->definitions.front();
+                            const auto *effective = part->effective();
+                            const std::string item_label =
+                                effective
+                                    ? libraryRowLabel(def)
+                                    : def.part_number + " (ambiguous)###" + libraryPartKey(def);
+                            const bool clicked = ImGui::Selectable(
+                                item_label.c_str(), false, ImGuiSelectableFlags_AllowOverlap);
+                            if (clicked && onInsert)
+                                onInsert(def);
+                            if (ImGui::IsItemHovered())
+                                showLibraryPartTooltip(*part);
+                            if (effective)
+                                drawActions(def);
+                            if (part->definitions.size() > 1) {
+                                if (clicked && !effective)
+                                    ImGui::SetNextItemOpen(true);
+                                const auto details = "Definitions (" +
+                                                     std::to_string(part->definitions.size()) +
+                                                     ")###definitions/" + libraryPartKey(def);
+                                if (ImGui::TreeNode(details.c_str())) {
+                                    if (!effective) {
+                                        const auto error =
+                                            part->diagnostic(def.type, def.part_number);
+                                        ImGui::TextWrapped("%s", error.c_str());
                                     }
-                                }
-                                if (!def->issues.empty()) {
-                                    tooltip += "Issues:\n";
-                                    for (const auto &issue : def->issues) {
-                                        tooltip += "  - ";
-                                        if (!issue.field.empty())
-                                            tooltip += issue.field + ": ";
-                                        tooltip += issue.message + "\n";
+                                    for (const auto *variant : part->definitions) {
+                                        ImGui::PushID(static_cast<int>(variant->source));
+                                        ImGui::TextWrapped("%s: %s - %s",
+                                                           variant == effective ? "Effective"
+                                                           : variant->source < def.source
+                                                               ? "Shadowed"
+                                                               : "Conflicting",
+                                                           sourceName(variant->source),
+                                                           variant->source_path.c_str());
+                                        if (variant != effective) {
+                                            ImGui::TextDisabled("%s", variant->part_number.c_str());
+                                            drawActions(*variant);
+                                        }
+                                        if (ImGui::TreeNode(
+                                                ("Inspect###" + variant->source_path).c_str())) {
+                                            drawDefinitionMetadata(*variant);
+                                            for (const auto &[key, value] :
+                                                 variant->parameters.items())
+                                                ImGui::TextWrapped("%s: %s", key.c_str(),
+                                                                   value.dump().c_str());
+                                            ImGui::TreePop();
+                                        }
+                                        ImGui::PopID();
                                     }
-                                }
-                                tooltip += "Precedence: Project > Team > Global > Built-in\n";
-                                if (def->shadowed)
-                                    tooltip += "Shadowed by an identical part from a "
-                                               "higher-precedence root.\n";
-                                tooltip += "Source: ";
-                                tooltip += sourceName(def->source);
-                                tooltip += " - " + def->source_path + "\n";
-                                ImGui::SetTooltip("%s", tooltip.c_str());
-                            }
-                            if (isUserOwned(*def)) {
-                                ImGui::SameLine();
-                                std::string edit_label = "Edit##" + def->source_path;
-                                if (ImGui::SmallButton(edit_label.c_str())) {
-                                    if (onEditComponent)
-                                        onEditComponent(*def);
-                                }
-                                ImGui::SameLine();
-                                std::string delete_label = "Delete##" + def->source_path;
-                                if (ImGui::SmallButton(delete_label.c_str())) {
-                                    m_delete_pending = def;
-                                    m_delete_open_requested = true;
+                                    ImGui::TreePop();
                                 }
                             }
                         }
@@ -191,22 +237,35 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
         ImGui::OpenPopup("Delete part?");
     }
     if (ImGui::BeginPopupModal("Delete part?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const ComponentDefinition *pending = nullptr;
         if (m_delete_pending) {
-            ImGui::Text("Delete %s?", m_delete_pending->part_number.c_str());
+            for (const auto *def : m_library->all()) {
+                if (def->source == m_delete_pending->first &&
+                    def->source_path == m_delete_pending->second) {
+                    pending = def;
+                    break;
+                }
+            }
+        }
+        if (pending) {
+            ImGui::Text("Delete %s?", pending->part_number.c_str());
             ImGui::Spacing();
             ImGui::Text("This removes the part's JSON and its data files from disk.");
             ImGui::Spacing();
             if (ui::dangerButton("Delete")) {
                 if (onDeleteComponent)
-                    onDeleteComponent(*m_delete_pending);
-                m_delete_pending = nullptr;
+                    onDeleteComponent(*pending);
+                m_delete_pending.reset();
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();
             if (ImGui::Button("Cancel")) {
-                m_delete_pending = nullptr;
+                m_delete_pending.reset();
                 ImGui::CloseCurrentPopup();
             }
+        } else {
+            m_delete_pending.reset();
+            ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
     }

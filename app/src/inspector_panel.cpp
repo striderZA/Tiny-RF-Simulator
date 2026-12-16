@@ -15,6 +15,7 @@
 #include "ideal_filter_engine.h"
 #include "imgui.h"
 #include "imnodes.h"
+#include "library_browser_widget.h"
 #include "logging_core.h"
 #include "mixer_engine.h"
 #include "pfb_channelizer_engine.h"
@@ -270,16 +271,19 @@ void InspectorPanel::drawPartPicker(const IComponentEngine &engine) {
         return;
 
     if (ImGui::BeginCombo("Part", current.c_str())) {
-        for (const ComponentDefinition *definition : libraryParts()) {
-            if (!definition)
-                continue;
-            const bool is_current =
-                definition->part_number == current && definition->type == engine.type_name();
-            std::string label = definition->part_number;
+        for (const auto &part : libraryParts()) {
+            const auto *definition = part.definitions.front();
+            const bool is_current = definition->type == engine.type_name() &&
+                                    partNumberMatches(definition->part_number, current);
+            const std::string label = definition->part_number + " (" + definition->type + ")" +
+                                      (part.effective() ? "" : " (ambiguous)") + "###" +
+                                      libraryPartKey(*definition);
             if (ImGui::Selectable(label.c_str(), is_current) && !is_current) {
                 m_pending_part = definition;
                 m_pending_part_node = node_id;
             }
+            if (ImGui::IsItemHovered())
+                showLibraryPartTooltip(part);
             if (is_current)
                 ImGui::SetItemDefaultFocus();
         }
@@ -290,8 +294,11 @@ void InspectorPanel::drawPartPicker(const IComponentEngine &engine) {
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Replaces this part in place. Its position, links, probes, and group "
                           "membership are kept; the new part starts from its library parameters.");
-    if (!m_part_swap_error.empty() && m_part_swap_error_node == node_id)
-        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", m_part_swap_error.c_str());
+    if (!m_part_swap_error.empty() && m_part_swap_error_node == node_id) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+        ImGui::TextWrapped("%s", m_part_swap_error.c_str());
+        ImGui::PopStyleColor();
+    }
 }
 
 void InspectorPanel::applyPendingPartSwap() {

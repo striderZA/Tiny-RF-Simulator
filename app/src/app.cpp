@@ -387,10 +387,13 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
         if (m_editor_commands.removeComponent(graph_node_id))
             showRemovalNotice(pushes);
     };
-    m_inspector_panel->libraryParts = [this]() { return m_library.all(); };
+    m_inspector_panel->libraryParts = [this]() { return m_library.parts(); };
     m_inspector_panel->onSwapLibraryPart = [this](int graph_node_id,
                                                   const ComponentDefinition &definition) {
-        return swapLibraryPart(graph_node_id, definition);
+        const auto part = m_library.findPart(definition.type, definition.part_number);
+        if (const auto *effective = part.effective())
+            return swapLibraryPart(graph_node_id, *effective);
+        return part.diagnostic(definition.type, definition.part_number);
     };
 
     m_inspector_panel->setViewToggles(
@@ -406,16 +409,7 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
     refreshExtensions();
 
     m_library_browser = std::make_unique<LibraryBrowserWidget>(m_library);
-    m_library_browser->onInsert = [this](const ComponentDefinition &def) {
-        // One record for the insert. A library part lands at the grid origin; the record carries
-        // that position so a redo puts it back there. A shadowed row inserts its
-        // winning copy: precedence decides, as everywhere else.
-        const ComponentDefinition &resolved = *m_library.winner(def);
-        m_editor_commands.beginEditGroup("Add " + resolved.part_number);
-        EditGroupGuard group(m_editor_commands);
-        (void)m_editor_commands.addLibraryPart(m_library, resolved);
-        group.close();
-    };
+    m_library_browser->onInsert = [this](const ComponentDefinition &def) { addLibraryPart(def); };
 
     m_library_browser->onNewComponent = [this]() { openNewComponentForm("amplifier"); };
     m_library_browser->onRefresh = [this]() { refreshExtensions(); };
@@ -424,14 +418,7 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
     };
     m_library_browser->onDeleteComponent = [this](const ComponentDefinition &def) {
         namespace fs = std::filesystem;
-        // The writable roots are the same ones refreshExtensions() scans:
-        // the Project root beside the project, and the personal Global root.
-        fs::path project_root = m_current_project_path.empty()
-                                    ? fs::current_path()
-                                    : fs::path(m_current_project_path).parent_path();
-        if (project_root.empty())
-            project_root = fs::current_path();
-        std::vector<fs::path> roots{project_root / "rf-sim-libraries"};
+        std::vector<fs::path> roots{projectLibraryRoot()};
 #ifdef _WIN32
         const char *home = std::getenv("USERPROFILE");
 #else
@@ -439,10 +426,10 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
 #endif
         if (home)
             roots.push_back(fs::path(home) / ".rf-sim" / "libraries");
+        const std::string deleted_path = def.source_path;
         const auto result = m_library.removeEntry(def, roots);
         if (result.status == ComponentLibraryDeleteStatus::Deleted) {
-            LOG_INFO("ComponentLibrary: deleted %s (%s)", def.part_number.c_str(),
-                     def.source_path.c_str());
+            LOG_INFO("ComponentLibrary: deleted %s", deleted_path.c_str());
             refreshExtensions();
         } else {
             LOG_WARN("ComponentLibrary: could not delete %s: %s", def.part_number.c_str(),
@@ -531,6 +518,7 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
             return std::nullopt;
         return m_current_project_path;
     };
+    agent_hooks.project_library_root = [this]() { return projectLibraryRoot().string(); };
     agent_hooks.save_project = [this](const std::string &path) { return saveProject(path); };
     agent_hooks.graph_list = [this]() -> AgentGraphList {
         AgentGraphList list;
@@ -866,6 +854,22 @@ bool RfSimulatorApp::duplicateComponent(int graph_node_id) {
     return true;
 }
 
+IComponentEngine *RfSimulatorApp::addLibraryPart(const ComponentDefinition &requested) {
+    const auto part = m_library.findPart(requested.type, requested.part_number);
+    const auto *effective = part.effective();
+    if (!effective) {
+        const auto error = part.diagnostic(requested.type, requested.part_number);
+        LOG_WARN("%s", error.c_str());
+        return nullptr;
+    }
+    // Keep placement and its position in one undo record.
+    m_editor_commands.beginEditGroup("Add " + effective->part_number);
+    EditGroupGuard group(m_editor_commands);
+    auto *component = m_editor_commands.addLibraryPart(m_library, *effective).component;
+    group.close();
+    return component;
+}
+
 std::string RfSimulatorApp::swapLibraryPart(int graph_node_id,
                                             const ComponentDefinition &definition) {
     if (!m_circuit_runtime.components().find(graph_node_id))
@@ -915,7 +919,7 @@ void RfSimulatorApp::newProject() {
     // collection resets; the fresh untitled project has no key until it gets a
     // path through Save As or a load.
     saveViewportPan();
-    m_viewport_project_path.clear();
+    m_bound_project_path.clear();
     m_power_meter_widget->clearSource();
     m_serializer->reset();
     syncComponentViews();
@@ -982,10 +986,9 @@ void RfSimulatorApp::afterGraphActivation() {
     // The on-disk file held whichever record was active at save time, not the
     // graph that is live now: keeping the path would let Ctrl+S overwrite that
     // file with the switched record's state while the dirty check never fires
-    // (a switch leaves dirty untouched). Clearing it forces a Save As, like
-    // New, and refreshExtensions() re-roots discovery at the CWD.
+    // (a switch leaves dirty untouched). Clearing it forces Save As without
+    // changing the collection's bound project directory or its catalog.
     m_current_project_path.clear();
-    refreshExtensions();
     m_git_history_widget->setProjectPath({});
 
     m_agent_host->clearCheckpoints();
@@ -1356,7 +1359,7 @@ IComponentEngine *RfSimulatorApp::testDuplicateComponent(int graph_node_id) {
 IComponentEngine *RfSimulatorApp::testAddLibraryPart(const std::string &part_number) {
     for (const ComponentDefinition *definition : m_library.all()) {
         if (definition && definition->part_number == part_number)
-            return m_editor_commands.addLibraryPart(m_library, *definition).component;
+            return addLibraryPart(*definition);
     }
     return nullptr;
 }
@@ -1478,25 +1481,28 @@ void RfSimulatorApp::refreshRfBudgetEvaluation() {
     m_rf_budget_library_revision = m_library_revision;
 }
 
+std::filesystem::path RfSimulatorApp::projectDirectory() const {
+    namespace fs = std::filesystem;
+    const auto &path =
+        m_current_project_path.empty() ? m_bound_project_path : m_current_project_path;
+    return path.empty() ? fs::current_path() : fs::absolute(path).parent_path().lexically_normal();
+}
+
+std::filesystem::path RfSimulatorApp::projectLibraryRoot() const {
+    return projectDirectory() / "rf-sim-libraries";
+}
+
 void RfSimulatorApp::refreshExtensions() {
     namespace fs = std::filesystem;
     ++m_library_revision;
     m_rf_budget_evaluation_dirty = true;
 
-    fs::path project_root = m_current_project_path.empty()
-                                ? fs::current_path()
-                                : fs::path(m_current_project_path).parent_path();
-    if (project_root.empty())
-        project_root = fs::current_path();
-
+    const auto project_root = projectDirectory();
     m_extension_manager.rescan(project_root);
     m_library = ComponentLibrary{};
 
     // Precedence (highest first): Project > Team > Global > Built-in >
-    // extension data packs. Each scan records its DefinitionSource; a later
-    // (lower-precedence) duplicate is marked shadowed by the library.
-    // The Project root is beside the project file (the CWD when no project
-    // is open) — the same root the Save-To picker and Delete use.
+    // extension data packs. Each scan records its DefinitionSource.
     const fs::path project_library_root = project_root / "rf-sim-libraries";
     if (fs::exists(project_library_root)) {
         m_library.scan(project_library_root.string(), DefinitionSource::Project);
@@ -1562,9 +1568,7 @@ void RfSimulatorApp::runExternalTool(const ExtensionManifest &manifest,
 
     const std::string effective_action_label =
         action_label.empty() ? manifest.name : std::string(action_label);
-    const fs::path project_root = m_current_project_path.empty()
-                                      ? fs::current_path()
-                                      : fs::path(m_current_project_path).parent_path();
+    const fs::path project_root = projectDirectory();
     const fs::path selected_path =
         m_current_project_path.empty() ? fs::path{} : fs::path(m_current_project_path);
 
@@ -1940,7 +1944,7 @@ void RfSimulatorApp::testResetRecentProjects() {
 }
 
 std::string RfSimulatorApp::currentViewportPanKey() const {
-    if (m_viewport_project_path.empty())
+    if (m_bound_project_path.empty())
         return {};
     const GraphCollection &collection = m_serializer->graphCollection();
     // An empty collection is the fresh app's implicit "Main" live graph — the
@@ -1949,7 +1953,7 @@ std::string RfSimulatorApp::currentViewportPanKey() const {
         collection.graphs.empty()
             ? std::string(kDefaultGraphName)
             : collection.graphs[static_cast<std::size_t>(collection.active)].name;
-    return viewportPanKey(m_viewport_project_path, graph_name);
+    return viewportPanKey(m_bound_project_path, graph_name);
 }
 
 void RfSimulatorApp::saveViewportPan() {
@@ -2104,22 +2108,25 @@ bool RfSimulatorApp::saveProject(const std::string &path) {
         return false;
     }
     m_last_saved_data_files = std::move(copied_data_files);
+    const auto previous_directory = projectDirectory();
     // Save As re-keys the viewport: the previous path keeps its entry under the
     // old key, the adopted path takes the live pan (a same-path Ctrl+S writes
     // the same key once). The whole collection moves with the file, so every
     // graph's stored entry migrates — not just the active one's, because
     // switchGraph clears the save path and forces this Save As.
-    if (m_viewport_project_path != path) {
+    if (m_bound_project_path != path) {
         for (const auto &record : m_serializer->graphCollection().graphs) {
             const auto pan =
-                m_state.loadPan(viewportPanKey(m_viewport_project_path, record.name).c_str());
+                m_state.loadPan(viewportPanKey(m_bound_project_path, record.name).c_str());
             if (pan)
                 m_state.savePan(viewportPanKey(path, record.name).c_str(), pan->first, pan->second);
         }
         saveViewportPan();
     }
     m_current_project_path = path;
-    m_viewport_project_path = path;
+    m_bound_project_path = path;
+    if (projectDirectory() != previous_directory)
+        refreshExtensions();
     saveViewportPan();
     m_git_history_widget->setProjectPath(path);
     m_editor_commands.markClean();
@@ -2155,7 +2162,7 @@ bool RfSimulatorApp::loadProject(const std::string &path) {
     }
     m_power_meter_widget->clearSource();
     m_current_project_path = path;
-    m_viewport_project_path = path;
+    m_bound_project_path = path;
     // The loaded collection's active graph now owns the key; a project or
     // graph with no stored entry keeps the live pan untouched.
     restoreViewportPan();
@@ -2198,7 +2205,7 @@ void RfSimulatorApp::afterFailedLoadReset() {
     m_current_project_path.clear();
     // The destroyed project's viewport keying goes with it; the outgoing pan
     // was already saved at the top of the load/reload attempt.
-    m_viewport_project_path.clear();
+    m_bound_project_path.clear();
     m_git_history_widget->setProjectPath({});
     m_editor_commands.markModified();
     m_editor_commands.clearHistory();
@@ -2240,7 +2247,7 @@ bool RfSimulatorApp::reloadFromDisk() {
     // The outgoing project's viewport goes under its own key before the
     // collection is replaced, exactly as loadProject() does.
     saveViewportPan();
-    m_viewport_project_path = m_current_project_path;
+    m_bound_project_path = m_current_project_path;
     bool reloaded = false;
     std::string reload_diagnostic;
     {
@@ -2410,19 +2417,12 @@ bool RfSimulatorApp::exportFilterDesignerToLibrary(const filter_synthesis::Desig
                                                    const std::string &manufacturer,
                                                    const std::string &description,
                                                    std::string &error) {
-    namespace fs = std::filesystem;
-    fs::path project_root = m_current_project_path.empty()
-                                ? fs::current_path()
-                                : fs::path(m_current_project_path).parent_path();
-    if (project_root.empty())
-        project_root = fs::current_path();
-
     filter_library_export::FilterLibraryExportRequest request;
     request.design = design;
     request.part_number = part_number;
     request.manufacturer = manufacturer;
     request.description = description;
-    request.library_root = project_root / "rf-sim-libraries";
+    request.library_root = projectLibraryRoot();
     const auto result = filter_library_export::exportFilterToLibrary(request);
     if (!result.ok) {
         error = result.error;
@@ -2712,9 +2712,12 @@ bool RfSimulatorApp::saveComponentForm() {
             m_component_form_error = "Choose a destination (Project or Global) before saving.";
             return false;
         }
+        const auto destination_root = fs::absolute(root).lexically_normal();
+        def.source = destination_root == projectLibraryRoot() ? DefinitionSource::Project
+                                                              : DefinitionSource::Global;
         std::string safe_man = sanitizePathSegment(def.manufacturer, "unknown");
         std::string safe_pn = sanitizePathSegment(def.part_number, "component");
-        fs::path dir = fs::path(root) / def.type / safe_man;
+        fs::path dir = destination_root / def.type / safe_man;
         def.source_path = (dir / (safe_pn + ".json")).string();
         if (fs::exists(def.source_path)) {
             m_component_form_error = "A component already exists at " + def.source_path;
@@ -3024,6 +3027,7 @@ bool RfSimulatorApp::saveComponentForm() {
 
     def.issues = m_library.validate(def.type, def.parameters);
     m_library.upsert(def);
+    ++m_library_revision;
     return true;
 }
 
@@ -3062,14 +3066,10 @@ void RfSimulatorApp::drawComponentFormModal() {
                 "HOME"
 #endif
             );
-            const std::filesystem::path project_root =
-                m_current_project_path.empty()
-                    ? std::filesystem::current_path()
-                    : std::filesystem::path(m_current_project_path).parent_path();
             m_component_form_destination_root =
-                root_idx == 0 ? (project_root / "rf-sim-libraries").string()
-                : home        ? (std::filesystem::path(home) / ".rf-sim" / "libraries").string()
-                              : (project_root / "rf-sim-libraries").string();
+                root_idx == 0   ? projectLibraryRoot().string()
+                : home && *home ? (std::filesystem::path(home) / ".rf-sim" / "libraries").string()
+                                : std::string{};
             ImGui::Separator();
         }
 

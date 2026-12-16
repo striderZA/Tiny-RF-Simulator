@@ -18,6 +18,7 @@
 #include "imgui_test_engine/imgui_te_engine.h"
 #include "implot.h"
 #include "implot_internal.h"
+#include "library_browser_widget.h"
 #include "mixer_engine.h"
 #include "s21_profile_engine.h"
 #include "signal_generator_engine.h"
@@ -424,7 +425,16 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         fs::current_path(root);
         s_app->m_current_project_path = (root / "issue170.rfsim").string();
         s_app->refreshExtensions();
-        const auto loaded_components = s_app->testComponentLibrary().all();
+        const fs::path shadow_path = root / "shadow.json";
+        {
+            std::ofstream shadow(shadow_path);
+            shadow << R"({"type":"attenuator","part_number":"issue170-att",
+                          "manufacturer":"Shadow vendor","description":"Team calibration default",
+                          "parameters":{"attenuation_dB":95}})";
+        }
+        auto &catalog = const_cast<ComponentLibrary &>(s_app->testComponentLibrary());
+        catalog.loadFile(shadow_path.string(), DefinitionSource::Team);
+        const auto loaded_components = catalog.all();
         const auto fixture =
             std::find_if(loaded_components.begin(), loaded_components.end(),
                          [](const auto *def) { return def->part_number == "ISSUE170-ATT"; });
@@ -461,8 +471,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             std::count_if(loaded_components.begin(), loaded_components.end(), [&](const auto *def) {
                 return def->type == definition.type && def->manufacturer == definition.manufacturer;
             });
-        const std::string manufacturer_label =
-            definition.manufacturer + " (" + std::to_string(manufacturer_count) + ")";
+        const std::string manufacturer_label = definition.manufacturer + " (" +
+                                               std::to_string(manufacturer_count) + ")###" +
+                                               definition.manufacturer;
         IM_CHECK_EQ(definition.manufacturer, "Issue 170");
         ctx->SetRef("Component Library");
         const auto type_item = ctx->ItemInfo(definition.type.c_str(), ImGuiTestOpFlags_NoError);
@@ -486,8 +497,35 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         }
         const std::string edit_label = "Edit##" + definition.source_path;
         ctx->SetRef((type_ref + "/" + manufacturer_label).c_str());
-        IM_CHECK(ctx->ItemInfo(ImHashStr(definition.source_path.c_str(), 0, manufacturer_id)).ID !=
-                 0);
+        const ImGuiID part_id = ImHashStr(libraryRowLabel(definition).c_str(), 0, manufacturer_id);
+        IM_CHECK(ctx->ItemInfo(part_id).ID != 0);
+        const auto definitions_label =
+            "Definitions (2)###definitions/" + libraryPartKey(definition);
+        const ImGuiID definitions_id = ImHashStr(definitions_label.c_str(), 0, manufacturer_id);
+        const int shadow_scope = static_cast<int>(DefinitionSource::Team);
+        const ImGuiID shadow_scope_id = ImHashData(&shadow_scope, sizeof(int), definitions_id);
+        const ImGuiID shadow_edit =
+            ImHashStr(("Edit##" + shadow_path.string()).c_str(), 0, shadow_scope_id);
+        const ImGuiID shadow_inspect =
+            ImHashStr(("Inspect###" + shadow_path.string()).c_str(), 0, shadow_scope_id);
+        IM_CHECK(ctx->ItemInfo(shadow_inspect, ImGuiTestOpFlags_NoError).ID == 0);
+        const auto definitions_item = ctx->ItemInfo(definitions_id);
+        IM_CHECK(definitions_item.ID != 0);
+        ctx->ItemClick(definitions_id);
+        ctx->Yield(2);
+        IM_CHECK(ctx->ItemInfo(shadow_edit, ImGuiTestOpFlags_NoError).ID == 0);
+        IM_CHECK(ctx->ItemInfo(shadow_inspect, ImGuiTestOpFlags_NoError).ID != 0);
+        ctx->ItemClick(shadow_inspect);
+        IM_CHECK_EQ(window->StateStorage.GetInt(shadow_inspect, 0), 1);
+        ImGui::LogToBuffer(0);
+        GImGui->LogWindow = nullptr;
+        ctx->Yield(1);
+        const std::string inspected = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        IM_CHECK(inspected.find("Team calibration default") != std::string::npos);
+        IM_CHECK(inspected.find("attenuation_dB: 95") != std::string::npos);
+        ctx->ItemClick(shadow_inspect);
+        ctx->Yield(2);
         const ImGuiID edit_id = ImHashStr(edit_label.c_str(), 0, manufacturer_id);
         const auto edit_info = ctx->ItemInfo(edit_id);
         IM_CHECK(edit_info.ID != 0);
@@ -507,11 +545,17 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             ctx->Yield(2);
         }
 
+        ctx->ItemClick(part_id);
+        ctx->Yield(2);
+        IM_CHECK_EQ(s_app->componentCount(), component_count_before + 1);
         std::vector<int> added_node_ids;
-        for (const auto *component : s_app->testComponents().all())
+        for (const auto *component : s_app->testComponents().all()) {
             if (std::find(original_node_ids.begin(), original_node_ids.end(),
-                          component->graphNodeId()) == original_node_ids.end())
+                          component->graphNodeId()) == original_node_ids.end()) {
+                IM_CHECK_EQ(component->serialize().at("atten_dB").get<double>(), 6.0);
                 added_node_ids.push_back(component->graphNodeId());
+            }
+        }
         for (int node_id : added_node_ids)
             s_app->testRemoveComponent(node_id);
 
@@ -751,7 +795,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             std::count_if(all_defs.begin(), all_defs.end(), [&](const auto *def) {
                 return def->type == type && def->manufacturer == manufacturer;
             });
-        const std::string mfg_label = manufacturer + " (" + std::to_string(mfg_count) + ")";
+        const std::string mfg_label =
+            manufacturer + " (" + std::to_string(mfg_count) + ")###" + manufacturer;
         ctx->SetRef("Component Library");
         const auto type_item = ctx->ItemInfo(type.c_str(), ImGuiTestOpFlags_NoError);
         IM_CHECK(type_item.ID != 0);
@@ -915,7 +960,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                 std::count_if(all_defs.begin(), all_defs.end(), [&](const auto *d) {
                     return d->type == def.type && d->manufacturer == def.manufacturer;
                 });
-            const std::string mfg_label = def.manufacturer + " (" + std::to_string(mfg_count) + ")";
+            const std::string mfg_label =
+                def.manufacturer + " (" + std::to_string(mfg_count) + ")###" + def.manufacturer;
             ctx->SetRef("Component Library");
             const auto type_item = ctx->ItemInfo(def.type.c_str(), ImGuiTestOpFlags_NoError);
             if (type_item.ID == 0)
@@ -947,8 +993,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             std::count_if(all_defs.begin(), all_defs.end(), [&](const auto *d) {
                 return d->type == writable->type && d->manufacturer == writable->manufacturer;
             });
-        const std::string mfg_label_w =
-            writable->manufacturer + " (" + std::to_string(mfg_count_w) + ")";
+        const std::string mfg_label_w = writable->manufacturer + " (" +
+                                        std::to_string(mfg_count_w) + ")###" +
+                                        writable->manufacturer;
         ctx->SetRef("Component Library");
         const auto type_item_w = ctx->ItemInfo(writable->type.c_str(), ImGuiTestOpFlags_NoError);
         IM_CHECK(type_item_w.ID != 0);
@@ -962,7 +1009,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->SetRef(("Component Library/" + writable->type + "/" + mfg_label_w).c_str());
         // The row itself must be submitted too: the Delete lookup below
         // otherwise proves nothing about a row that never rendered.
-        IM_CHECK(ctx->ItemInfo(ImHashStr(writable->source_path.c_str(), 0, mfg_id_w)).ID != 0);
+        IM_CHECK(ctx->ItemInfo(ImHashStr(libraryRowLabel(*writable).c_str(), 0, mfg_id_w)).ID != 0);
         const auto writable_delete =
             ctx->ItemInfo(ImHashStr(("Delete##" + writable->source_path).c_str(), 0, mfg_id_w),
                           ImGuiTestOpFlags_NoError);
@@ -992,8 +1039,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                 std::count_if(all_defs.begin(), all_defs.end(), [&](const auto *d) {
                     return d->type == builtin->type && d->manufacturer == builtin->manufacturer;
                 });
-            const std::string mfg_label_b =
-                builtin->manufacturer + " (" + std::to_string(mfg_count_b) + ")";
+            const std::string mfg_label_b = builtin->manufacturer + " (" +
+                                            std::to_string(mfg_count_b) + ")###" +
+                                            builtin->manufacturer;
             ctx->SetRef("Component Library");
             const auto type_item_b = ctx->ItemInfo(builtin->type.c_str(), ImGuiTestOpFlags_NoError);
             IM_CHECK(type_item_b.ID != 0);
@@ -4125,7 +4173,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->SetRef("Properties");
         IM_CHECK(ctx->ItemExists("Part"));
         const ImVec2 old_position = s_app->testGraphWidget().editorPositionForSave(old_node);
-        InspectorHelper::selectComboItem(ctx, "Part", "UI-SWAP-B");
+        InspectorHelper::selectComboItem(ctx, "Part",
+                                         "UI-SWAP-B (amplifier)###amplifier:part-ui-swap-b");
         ctx->Yield(4);
 
         // The successor keeps the component id, carries the new part and its own parameters, and

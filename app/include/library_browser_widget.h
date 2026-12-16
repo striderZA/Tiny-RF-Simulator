@@ -1,10 +1,14 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
+#include <utility>
 
 class ComponentLibrary;
 struct ComponentDefinition;
+struct LibraryPart;
+enum class DefinitionSource;
 
 class LibraryBrowserWidget {
   public:
@@ -20,13 +24,12 @@ class LibraryBrowserWidget {
   private:
     ComponentLibrary *m_library;
     char m_filter_buffer[256] = {};
-    const ComponentDefinition *m_delete_pending = nullptr;
+    std::optional<std::pair<DefinitionSource, std::string>> m_delete_pending;
     bool m_delete_open_requested = false;
     bool matchesFilter(const ComponentDefinition &def) const;
 };
 
 // The browser row's label: optional single-letter scope marker ([G]/[T]/[P];
-// built-in rows carry none), then the part number, then the "###" Selectable-ID
-// anchor. State ([!]/[DATA]/[DUP]) lives in the tooltip, never in the label.
-// UI-free so the unit tests can pin the label format.
+// built-in rows carry none), the part number and a stable logical part ID.
 std::string libraryRowLabel(const ComponentDefinition &def);
+void showLibraryPartTooltip(const LibraryPart &part);

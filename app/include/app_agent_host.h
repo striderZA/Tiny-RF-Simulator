@@ -37,6 +37,7 @@ class AppAgentHost final : public IAgentHost {
         std::function<nlohmann::json()> capture;
         std::function<std::optional<std::string>()> project_name;
         std::function<std::optional<std::string>()> project_path;
+        std::function<std::string()> project_library_root;
         std::function<bool(const std::string &)> save_project;
         // Graph records for the agent surface: names + active index, and the app-level switch.
         std::function<AgentGraphList()> graph_list;
