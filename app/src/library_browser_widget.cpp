@@ -305,6 +305,36 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                      " definitions loaded, " +
                      std::to_string(m_library->rejectedDefinitions().size()) + " rejected.";
     }
+    if (ImGui::TreeNode("Library roots")) {
+        ImGui::TextWrapped("Project: %s", m_roots.project.c_str());
+        ImGui::TextWrapped("Global: %s",
+                           m_roots.global.empty() ? "Unavailable" : m_roots.global.c_str());
+        ImGui::TextWrapped("Built-in (read-only): %s", m_roots.built_in.c_str());
+        const char *team_status = "Ready";
+        switch (m_roots.team_status) {
+        case LibraryScanStatus::Disabled:
+            team_status = "Disabled - no folder configured";
+            break;
+        case LibraryScanStatus::Missing:
+            team_status = "Missing - folder not found";
+            break;
+        case LibraryScanStatus::Empty:
+            team_status = "Empty - no part definitions found";
+            break;
+        case LibraryScanStatus::Invalid:
+            team_status = "Invalid - check the folder and Rejected definitions";
+            break;
+        case LibraryScanStatus::Loaded:
+            break;
+        }
+        ImGui::TextWrapped("Team (read-only): %s", team_status);
+        if (!m_roots.team.empty())
+            ImGui::TextWrapped("%s", m_roots.team.c_str());
+        ImGui::TextWrapped("Publish Team parts through Git, then Refresh the library.");
+        if (ImGui::Button("Team settings...") && onTeamSettings)
+            onTeamSettings();
+        ImGui::TreePop();
+    }
     const auto &rejected = m_library->rejectedDefinitions();
     if (!rejected.empty() &&
         ImGui::TreeNode(("Rejected definitions (" + std::to_string(rejected.size()) +
@@ -381,14 +411,10 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
             ImGui::TextDisabled("No components found.");
             ImGui::TextWrapped(
                 "Create a part with New Component... and save it to Project or Global. To add "
-                "JSON files instead, use a writable Project or Global library root. Configure "
-                "Team library root in View > Preferences > UI Font... for shared parts. Click "
+                "JSON files instead, use a writable Project or Global library root. Use Library "
+                "roots to find the folders or configure a shared Team library. Click "
                 "Refresh after adding files outside the app. Built-in parts ship with the app; "
                 "manage extension parts in Tools > Extensions...");
-            ImGui::TextWrapped(
-                "Writable roots: Project uses rf-sim-libraries beside the project file (or the "
-                "working directory when untitled). Global uses ~/.rf-sim/libraries on Linux "
-                "and macOS, or %%USERPROFILE%%\\.rf-sim\\libraries on Windows.");
         }
         std::map<std::string, std::map<std::string, std::vector<const LibraryPart *>>> grouped;
         for (const auto &part : parts) {

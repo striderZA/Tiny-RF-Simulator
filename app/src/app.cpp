@@ -53,6 +53,17 @@ namespace {
 constexpr char kIssueReportUrl[] =
     "https://github.com/striderZA/Tiny-RF-Simulator/issues/new?template=bug_report.md";
 
+std::filesystem::path globalLibraryRoot() {
+#ifdef _WIN32
+    const char *home = std::getenv("USERPROFILE");
+#else
+    const char *home = std::getenv("HOME");
+#endif
+    return home && *home
+               ? std::filesystem::absolute(home).lexically_normal() / ".rf-sim" / "libraries"
+               : std::filesystem::path{};
+}
+
 std::string libraryDefinitionLocation(const ComponentDefinition &definition) {
     return std::string(sourceName(definition.source)) + " - " + definition.source_path;
 }
@@ -216,12 +227,7 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
     // agent host parks the agent queue while one is open (see appModalOpen()).
     m_editor_commands.onComponentsChanged = [this]() { syncComponentViews(); };
 
-    // The Team library root: persisted in the cross-platform SettingsStore
-    // ([Library] TeamRoot), editable in the Settings panel, and scanned by
-    // refreshExtensions() between the Global and Project roots. Empty =
-    // feature off. The browse dialog is the service's async folder picker.
-    SettingsStore settings;
-    m_settings_panel.setTeamRoot(settings.load("Library", "TeamRoot", ""));
+    // The Team library root is persisted in SettingsStore and rescanned with the catalog.
     m_settings_panel.setFileDialogService(m_file_dialog_service.get());
     m_settings_panel.setOnTeamRootChanged([this](const std::string &root) {
         SettingsStore store;
@@ -440,9 +446,8 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
         noteWidgetEdit(selected.empty() ? "Edit properties" : "Edit " + selected);
     };
 
-    refreshExtensions();
-
     m_library_browser = std::make_unique<LibraryBrowserWidget>(m_library);
+    refreshExtensions();
     m_library_browser->onInsert = [this](const ComponentDefinition &def) {
         // Placement and its position are one undo record.
         m_editor_commands.beginEditGroup("Add " + def.part_number);
@@ -462,19 +467,18 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
 
     m_library_browser->onNewComponent = [this]() { openNewComponentForm("amplifier"); };
     m_library_browser->onRefresh = [this]() { refreshExtensions(); };
+    m_library_browser->onTeamSettings = [this]() {
+        m_show_settings = true;
+        m_focus_settings = true;
+    };
     m_library_browser->onEditComponent = [this](const ComponentDefinition &def) {
         openEditComponentForm(def);
     };
     m_library_browser->onDeleteComponent = [this](const ComponentDefinition &def) {
         namespace fs = std::filesystem;
         std::vector<fs::path> roots{projectLibraryRoot()};
-#ifdef _WIN32
-        const char *home = std::getenv("USERPROFILE");
-#else
-        const char *home = std::getenv("HOME");
-#endif
-        if (home)
-            roots.push_back(fs::path(home) / ".rf-sim" / "libraries");
+        if (auto global = globalLibraryRoot(); !global.empty())
+            roots.push_back(std::move(global));
         const auto location = libraryDefinitionLocation(def);
         const auto name = def.part_number;
         const auto result = m_library.removeEntry(def, roots);
@@ -1566,42 +1570,32 @@ void RfSimulatorApp::refreshExtensions() {
 
     // Precedence (highest first): Project > Team > Global > Built-in >
     // extension data packs. Each scan records its DefinitionSource.
-    const fs::path project_library_root = project_root / "rf-sim-libraries";
-    if (fs::exists(project_library_root)) {
-        m_library.scan(project_library_root.string(), DefinitionSource::Project);
+    LibraryRootsView roots;
+    roots.project = (project_root / "rf-sim-libraries").string();
+    m_library.scan(roots.project, DefinitionSource::Project);
+    auto team_setting = SettingsStore{}.load("Library", "TeamRoot", "");
+    if (!team_setting.empty()) {
+        std::error_code ec;
+        const auto path = fs::absolute(team_setting, ec);
+        roots.team = ec ? team_setting : path.string();
     }
-    // Team library root ([Library] TeamRoot in the SettingsStore): scanned
-    // after the Project root and before the Global root. Empty = feature off.
-    // A missing or unreadable directory is simply skipped, like the other
-    // roots. Refresh re-scans it through this same path.
-    {
-        SettingsStore settings;
-        const std::string team_root = settings.load("Library", "TeamRoot", "");
-        if (!team_root.empty()) {
-            m_library.scan(team_root, DefinitionSource::Team);
-        }
-    }
-#ifdef _WIN32
-    const char *home = std::getenv("USERPROFILE");
-#else
-    const char *home = std::getenv("HOME");
-#endif
-    if (home) {
-        m_library.scan((fs::path(home) / ".rf-sim" / "libraries").string(),
-                       DefinitionSource::Global);
-    }
+    roots.team_status = m_library.scan(roots.team, DefinitionSource::Team);
+    m_settings_panel.setTeamRoot(std::move(team_setting));
+    roots.global = globalLibraryRoot().string();
+    m_library.scan(roots.global, DefinitionSource::Global);
     // Built-in examples: prefer the exe-relative install location
     // (<exe_dir>/component_data/library) so installed binaries find their
     // shipped data; fall back to the source-tree-relative path (CWD == repo
     // root) when running from a build tree. Same exe-relative convention as
     // layout/ and SessionState.
-    const std::filesystem::path exe_builtin_library =
-        std::filesystem::path(appExeDir()) / "component_data" / "library";
-    if (std::filesystem::exists(exe_builtin_library)) {
-        m_library.scan(exe_builtin_library.string(), DefinitionSource::BuiltIn);
-    } else if (std::filesystem::exists("component_data/library")) {
-        m_library.scan("component_data/library", DefinitionSource::BuiltIn);
-    }
+    const auto exe_builtin_library = fs::path(appExeDir()) / "component_data" / "library";
+    const auto source_builtin_library = fs::absolute("component_data/library");
+    roots.built_in = (fs::exists(exe_builtin_library) || !fs::exists(source_builtin_library)
+                          ? exe_builtin_library
+                          : source_builtin_library)
+                         .string();
+    m_library.scan(roots.built_in, DefinitionSource::BuiltIn);
+    m_library_browser->setRoots(std::move(roots));
 
     for (const auto *pack : m_extension_manager.dataPacks()) {
         for (const auto &root : pack->library_roots)
@@ -4216,8 +4210,11 @@ void RfSimulatorApp::draw_ui() {
     if (utility_views_visible)
         drawExtensionsPanel();
 
-    if (m_show_settings)
+    if (m_show_settings) {
+        if (std::exchange(m_focus_settings, false))
+            ImGui::SetNextWindowFocus();
         m_settings_panel.draw(&m_show_settings, m_ui_font);
+    }
 
     drawUpdateCheck();
     drawAbout();

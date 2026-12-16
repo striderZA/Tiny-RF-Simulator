@@ -578,6 +578,7 @@ class RfSimulatorApp {
     std::unique_ptr<LibraryBrowserWidget> m_library_browser;
     std::unique_ptr<PfbCalculatorWidget> m_calculator_widget;
     bool m_show_library = false;
+    bool m_focus_settings = false;
     bool m_show_calculator = false;
     bool m_show_component_form = false;
     bool m_component_form_is_edit = false;
