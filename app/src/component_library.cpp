@@ -340,8 +340,10 @@ std::vector<ValidationIssue> ComponentLibrary::validate(const std::string &type,
                 const auto code = row["code"].get<double>();
                 if (code < 0 || code >= limit || code != std::trunc(code) ||
                     !seen.insert(static_cast<int>(code)).second)
-                    issues.push_back({"sparam_states", "Invalid or duplicate measured state code " +
-                                                           row["code"].dump()});
+                    issues.push_back(
+                        {"sparam_states", "Invalid or duplicate measured state code " +
+                                              row["code"].dump() + " for " +
+                                              row["file"].get_ref<const std::string &>()});
             }
         }
     }
@@ -490,28 +492,28 @@ ComponentLibrary::removeEntry(const ComponentDefinition &def,
     }
     targets.push_back(json_path);
 
+    ComponentLibraryDeleteResult result;
+    std::error_code ec;
     for (const auto &target : targets) {
-        std::error_code ec;
         fs::remove(target, ec);
-        if (ec)
-            LOG_WARN("ComponentLibrary: could not remove %s: %s", target.string().c_str(),
-                     ec.message().c_str());
+        if (ec) {
+            auto reason = "Could not remove " + target.string() + ": " + ec.message();
+            LOG_WARN("ComponentLibrary: %s", reason.c_str());
+            if (!result.message.empty())
+                result.message += '\n';
+            result.message += reason;
+        }
     }
 
-    // Drop the index entry only after the disk work. A failed JSON removal
-    // leaves the row in place so the user can retry; the data files may be
-    // gone but the JSON is the entry's identity on disk.
-    const std::string stored_path = json_path.string();
-    ComponentLibraryDeleteResult result;
-    if (!fs::exists(json_path)) {
-        std::erase_if(m_definitions,
-                      [&](const auto &entry) { return entry.source_path == stored_path; });
+    // The JSON is the final target and the entry's identity. Keep the row when
+    // that removal fails; a missing file already satisfies the removal.
+    if (!ec) {
+        const auto source = def.source;
+        const auto stored_path = def.source_path;
+        std::erase_if(m_definitions, [&](const auto &entry) {
+            return entry.source == source && entry.source_path == stored_path;
+        });
         result.status = ComponentLibraryDeleteStatus::Deleted;
-    } else {
-        LOG_WARN("ComponentLibrary: could not remove %s: entry kept for retry",
-                 stored_path.c_str());
-        result.status = ComponentLibraryDeleteStatus::IoError;
-        result.message = "could not remove " + stored_path;
     }
     return result;
 }
@@ -717,9 +719,13 @@ ComponentLibraryCreateResult ComponentLibrary::createUserEntry(ComponentDefiniti
 }
 
 void ComponentLibrary::loadFile(const std::string &filepath, DefinitionSource source) {
+    const auto reject = [&](std::string reason) {
+        LOG_WARN("ComponentLibrary: rejecting %s: %s", filepath.c_str(), reason.c_str());
+        m_rejected_definitions.push_back({source, filepath, std::move(reason)});
+    };
     std::ifstream ifs(filepath);
     if (!ifs.is_open()) {
-        LOG_WARN("ComponentLibrary: cannot open file: %s", filepath.c_str());
+        reject("Cannot open definition file.");
         return;
     }
 
@@ -732,7 +738,7 @@ void ComponentLibrary::loadFile(const std::string &filepath, DefinitionSource so
         if (!j.is_object() || !j.contains("type") || !j["type"].is_string() ||
             !j.contains("part_number") || !j["part_number"].is_string() ||
             !j.contains("parameters") || !j["parameters"].is_object()) {
-            LOG_WARN("ComponentLibrary: invalid required field types in %s", filepath.c_str());
+            reject("Expected a string type, a string part_number, and a parameters object.");
             return;
         }
 
@@ -807,13 +813,13 @@ void ComponentLibrary::loadFile(const std::string &filepath, DefinitionSource so
         // never reach the insertion UI or engine factory; the file is logged
         // and skipped so valid siblings still load.
         if (!def.issues.empty()) {
-            LOG_WARN("ComponentLibrary: rejecting definition '%s' in %s (%zu validation "
-                     "issue(s))",
-                     def.part_number.c_str(), filepath.c_str(), def.issues.size());
+            std::string reason;
             for (const auto &issue : def.issues) {
-                const std::string location = issue.field.empty() ? "definition" : issue.field;
-                LOG_WARN("ComponentLibrary:   - %s: %s", location.c_str(), issue.message.c_str());
+                if (!reason.empty())
+                    reason += "\n";
+                reason += (issue.field.empty() ? "definition" : issue.field) + ": " + issue.message;
             }
+            reject(std::move(reason));
             return;
         }
 
@@ -822,12 +828,12 @@ void ComponentLibrary::loadFile(const std::string &filepath, DefinitionSource so
     } catch (const nlohmann::json::exception &e) {
         // Covers parse_error AND type_error (e.g. a required field present but
         // wrong-typed). A malformed library entry is skipped, not fatal.
-        LOG_WARN("ComponentLibrary: invalid JSON in %s: %s", filepath.c_str(), e.what());
+        reject(std::string("Invalid JSON: ") + e.what());
         return;
     } catch (const std::exception &e) {
         // A non-JSON exception (e.g. from the parser or filesystem layer)
         // stays inside the file boundary so sibling files are still visited.
-        LOG_WARN("ComponentLibrary: failed to load %s: %s", filepath.c_str(), e.what());
+        reject(e.what());
         return;
     }
 }
@@ -940,8 +946,9 @@ std::string ComponentLibrary::validateMeasuredDsaFiles(const ComponentDefinition
     return issues.empty() ? std::string{} : issues.front();
 }
 
-std::vector<std::string> ComponentLibrary::applyDefinition(const ComponentDefinition &def,
-                                                           IComponentEngine &engine) const {
+std::vector<std::string>
+ComponentLibrary::applyDefinition(const ComponentDefinition &def, IComponentEngine &engine,
+                                  std::vector<std::string> *ignored_files) const {
     std::vector<std::string> not_applied;
     const auto *descriptor = ComponentTypeRegistry::instance().find(def.type);
     if (!descriptor)
@@ -1016,6 +1023,10 @@ std::vector<std::string> ComponentLibrary::applyDefinition(const ComponentDefini
             LOG_WARN("ComponentLibrary: ignoring S-param data file '%s' for unsupported "
                      "component type '%s' (%s)",
                      df.path.c_str(), def.type.c_str(), def.part_number.c_str());
+            if (ignored_files &&
+                (def.type != "digital_step_attenuator" || !params.contains("sparam_states")))
+                ignored_files->push_back("S-parameter file '" + df.path +
+                                         "' is not supported for this component type.");
             continue;
         }
         if (!descriptor->load_sparam_file) {
@@ -1093,36 +1104,42 @@ std::vector<std::string> ComponentLibrary::applyDefinition(const ComponentDefini
 IComponentEngine *ComponentLibrary::instantiate(const ComponentDefinition &def,
                                                 CircuitRuntime &runtime,
                                                 GraphEditorActions &editor_actions,
-                                                std::optional<int> component_id) {
-    const auto *descriptor = ComponentTypeRegistry::instance().find(def.type);
-    if (!descriptor) {
-        LOG_WARN("ComponentLibrary: unknown component type '%s'", def.type.c_str());
+                                                std::optional<int> component_id,
+                                                std::vector<std::string> *diagnostics) {
+    const auto refuse = [&](std::string reason) -> IComponentEngine * {
+        LOG_WARN("ComponentLibrary: failed to instantiate '%s' (%s): %s", def.part_number.c_str(),
+                 def.type.c_str(), reason.c_str());
+        if (diagnostics) {
+            diagnostics->clear();
+            diagnostics->push_back(std::move(reason));
+        }
         return nullptr;
-    }
+    };
+    const auto *descriptor = ComponentTypeRegistry::instance().find(def.type);
+    if (!descriptor)
+        return refuse("Unknown component type: " + def.type);
     // Issue #79: the library never stores issue-ful definitions (loadFile and
     // upsert reject them), so an invalid definition reaching the factory is a
     // direct-caller bug; refuse instead of creating a broken engine. Validation
     // is recomputed from type/parameters — never trust the caller-maintained
     // `issues` cache, which a hand-built definition can leave empty.
     const auto issues = validate(def.type, def.parameters);
-    if (!issues.empty()) {
-        LOG_WARN("ComponentLibrary: refusing to instantiate '%s' (%s): %zu validation "
-                 "issue(s)",
-                 def.part_number.c_str(), def.type.c_str(), issues.size());
-        return nullptr;
-    }
+    if (!issues.empty())
+        return refuse(issues.front().message);
 
     IComponentEngine *result =
         component_id ? runtime.createComponentWithId(descriptor->create, *component_id)
                      : runtime.createComponent(descriptor->create);
     if (!result)
-        return nullptr;
+        return refuse("The component factory could not create an engine.");
 
     // The runtime factory registers the engine in its owned registry and graph;
     // any failure below rolls it back through runtime removal so no partial
     // component survives and no post-creation exception escapes to the caller.
     try {
-        const auto failed = applyDefinition(def, *result);
+        if (diagnostics)
+            diagnostics->clear();
+        auto failed = applyDefinition(def, *result, diagnostics);
         if (def.type == "digital_step_attenuator" && def.parameters.contains("sparam_states") &&
             !failed.empty())
             throw std::runtime_error(failed.front());
@@ -1130,18 +1147,20 @@ IComponentEngine *ComponentLibrary::instantiate(const ComponentDefinition &def,
         if (!def.part_number.empty() &&
             !editor_actions.setNodePartNumber(result->graphNodeId(), def.part_number))
             throw std::logic_error("failed to set component part number");
+        if (diagnostics) {
+            for (auto &message : failed)
+                diagnostics->push_back(std::move(message));
+        }
     } catch (const std::exception &e) {
         // A definition that passes field validation can still trip an engine
         // deserialize() on an engine-state key the library schema does not
         // describe (e.g. "enable_nonlinear" as a string).
-        LOG_WARN("ComponentLibrary: failed to instantiate '%s' (%s): %s", def.part_number.c_str(),
-                 def.type.c_str(), e.what());
         try {
             runtime.removeComponent(result->graphNodeId());
         } catch (...) {
             // Removal failure must not mask the rollback outcome.
         }
-        return nullptr;
+        return refuse(e.what());
     }
     return result;
 }

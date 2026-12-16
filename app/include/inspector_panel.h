@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 class AdcEngine;
@@ -80,9 +81,9 @@ class InspectorPanel {
     std::function<void(int graph_node_id)> onRemoveNode;
     // Library parts the Part dropdown lists for a placed library component.
     std::function<std::vector<LibraryPart>()> libraryParts;
-    // Replaces component `graph_node_id` with `definition` in place. Returns the refusal reason,
-    // or an empty string once the swap has happened.
-    std::function<std::string(int graph_node_id, const ComponentDefinition &definition)>
+    // Returns the node to display the inline result on: the successor on success,
+    // or the unchanged predecessor on refusal.
+    std::function<std::pair<int, std::string>(int graph_node_id, const ComponentDefinition &)>
         onSwapLibraryPart;
     std::function<void()> onParamChange;
     // The label of what the panel currently edits: the selected component (the PFB the combo
@@ -177,7 +178,6 @@ class InspectorPanel {
     const ComponentDefinition *m_pending_part = nullptr;
     int m_pending_part_node = -1;
     int m_pending_remove_node = -1;
-    // Refusal from the last swap, shown under the dropdown while its component stays selected.
-    std::string m_part_swap_error;
-    int m_part_swap_error_node = -1;
+    std::string m_part_swap_feedback;
+    int m_part_swap_feedback_node = -1;
 };

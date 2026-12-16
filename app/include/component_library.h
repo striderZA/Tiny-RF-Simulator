@@ -69,7 +69,7 @@ enum class ComponentLibraryDeleteStatus { Deleted, NotDeletable, IoError };
 
 struct ComponentLibraryDeleteResult {
     ComponentLibraryDeleteStatus status = ComponentLibraryDeleteStatus::IoError;
-    std::string message; // refusal reason or IO error
+    std::string message; // refusal or file errors, including partial deletion
 };
 
 bool partNumberMatches(std::string_view lhs, std::string_view rhs);
@@ -81,6 +81,12 @@ struct LibraryPart {
     std::vector<const ComponentDefinition *> definitions;
     const ComponentDefinition *effective() const;
     std::string diagnostic(std::string_view type, std::string_view part_number) const;
+};
+
+struct RejectedComponentDefinition {
+    DefinitionSource source;
+    std::string path;
+    std::string reason;
 };
 
 struct ComponentLibraryCreateResult {
@@ -100,6 +106,10 @@ class ComponentLibrary {
   public:
     void loadFile(const std::string &filepath, DefinitionSource source = DefinitionSource::Global);
     std::vector<const ComponentDefinition *> all() const;
+    std::size_t definitionCount() const { return m_definitions.size(); }
+    const std::vector<RejectedComponentDefinition> &rejectedDefinitions() const {
+        return m_rejected_definitions;
+    }
     void scan(const std::string &directory, DefinitionSource source = DefinitionSource::Global);
     std::vector<const ComponentDefinition *> byType(const std::string &type) const;
     std::vector<LibraryPart> parts() const;
@@ -108,15 +118,19 @@ class ComponentLibrary {
     std::vector<const ComponentDefinition *>
     highestRankedMatches(const std::string &type, std::string_view part_number) const;
     // `component_id` reuses an existing component id (in-place replacement); nullopt reserves
-    // a fresh one from the runtime.
+    // a fresh one from the runtime. If requested, diagnostics contains the refusal reason
+    // on failure, or nonfatal file diagnostics on success.
     IComponentEngine *instantiate(const ComponentDefinition &def, CircuitRuntime &runtime,
                                   GraphEditorActions &editor_actions,
-                                  std::optional<int> component_id = std::nullopt);
+                                  std::optional<int> component_id = std::nullopt,
+                                  std::vector<std::string> *diagnostics = nullptr);
     // Applies def's parameters and data files to `engine` exactly as instantiate() does, with the
     // same resolution, containment, and logging. It does not set the part number. Returns one
-    // sentence per declared file that was rejected or did not load.
-    std::vector<std::string> applyDefinition(const ComponentDefinition &def,
-                                             IComponentEngine &engine) const;
+    // sentence per declared file that was rejected or did not load. Unsupported attachments
+    // are ignored, not failed loads; their notices go only to `ignored_files` when requested.
+    std::vector<std::string>
+    applyDefinition(const ComponentDefinition &def, IComponentEngine &engine,
+                    std::vector<std::string> *ignored_files = nullptr) const;
     std::vector<ValidationIssue> validate(const std::string &type,
                                           const nlohmann::json &parameters) const;
     // Preflight measured files at the definition's final location; placement imports again.
@@ -140,4 +154,5 @@ class ComponentLibrary {
   private:
     void indexDefinition(ComponentDefinition def);
     std::vector<ComponentDefinition> m_definitions;
+    std::vector<RejectedComponentDefinition> m_rejected_definitions;
 };

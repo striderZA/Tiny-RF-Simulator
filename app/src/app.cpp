@@ -7,6 +7,7 @@
 #include "coax_cable_engine.h"
 #include "combiner_engine.h"
 #include "component_params.h"
+#include "component_provenance.h"
 #include "component_type_registry.h"
 #include "design_dependencies.h"
 #include "design_report.h"
@@ -51,6 +52,29 @@ std::string appVersion() { return APP_VERSION; }
 namespace {
 constexpr char kIssueReportUrl[] =
     "https://github.com/striderZA/Tiny-RF-Simulator/issues/new?template=bug_report.md";
+
+std::string libraryDefinitionLocation(const ComponentDefinition &definition) {
+    return std::string(sourceName(definition.source)) + " - " + definition.source_path;
+}
+
+std::string libraryActionModel(const IComponentEngine &engine,
+                               const std::vector<std::string> &diagnostics) {
+    const auto provenance = componentProvenance(engine);
+    std::string text = "\nModel: " + provenance.model;
+    if (provenance.model == "Idealized model" &&
+        (!diagnostics.empty() || !engine.sparamFilepath().empty()))
+        text += " (fallback)";
+    for (const auto &source : provenance.sources) {
+        text += "\nData: " + source.status;
+        if (!source.file.empty())
+            text += " - " + source.file;
+        if (!source.detail.empty())
+            text += ". " + source.detail;
+    }
+    for (const auto &diagnostic : diagnostics)
+        text += "\n" + diagnostic;
+    return text;
+}
 
 std::string issueEnvironmentSummary() {
     std::ostringstream summary;
@@ -391,9 +415,19 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
     m_inspector_panel->onSwapLibraryPart = [this](int graph_node_id,
                                                   const ComponentDefinition &definition) {
         const auto part = m_library.findPart(definition.type, definition.part_number);
-        if (const auto *effective = part.effective())
-            return swapLibraryPart(graph_node_id, *effective);
-        return part.diagnostic(definition.type, definition.part_number);
+        const auto *effective = part.effective();
+        if (!effective)
+            return std::pair{graph_node_id,
+                             "Replace refused: " +
+                                 part.diagnostic(definition.type, definition.part_number)};
+        const auto swap = swapLibraryPart(graph_node_id, *effective);
+        const auto location = libraryDefinitionLocation(*effective);
+        if (!swap.component)
+            return std::pair{graph_node_id, "Replace refused: " + effective->part_number +
+                                                "\nDefinition: " + location + "\n" + swap.error};
+        return std::pair{swap.new_graph_node_id,
+                         "Replaced with " + effective->part_number + "\nDefinition: " + location +
+                             libraryActionModel(*swap.component, swap.library_diagnostics)};
     };
 
     m_inspector_panel->setViewToggles(
@@ -409,7 +443,11 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
     refreshExtensions();
 
     m_library_browser = std::make_unique<LibraryBrowserWidget>(m_library);
-    m_library_browser->onInsert = [this](const ComponentDefinition &def) { addLibraryPart(def); };
+    m_library_browser->onInsert = [this](const ComponentDefinition &def) {
+        std::string feedback;
+        addLibraryPart(def, &feedback);
+        return feedback;
+    };
 
     m_library_browser->onNewComponent = [this]() { openNewComponentForm("amplifier"); };
     m_library_browser->onRefresh = [this]() { refreshExtensions(); };
@@ -426,15 +464,18 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
 #endif
         if (home)
             roots.push_back(fs::path(home) / ".rf-sim" / "libraries");
-        const std::string deleted_path = def.source_path;
+        const auto location = libraryDefinitionLocation(def);
+        const auto name = def.part_number;
         const auto result = m_library.removeEntry(def, roots);
         if (result.status == ComponentLibraryDeleteStatus::Deleted) {
-            LOG_INFO("ComponentLibrary: deleted %s", deleted_path.c_str());
+            LOG_INFO("ComponentLibrary: deleted %s", location.c_str());
             refreshExtensions();
-        } else {
-            LOG_WARN("ComponentLibrary: could not delete %s: %s", def.part_number.c_str(),
-                     result.message.c_str());
+            if (result.message.empty())
+                return "Deleted " + name + "\nDefinition: " + location;
+            return "Deleted " + name + " with file errors\nDefinition: " + location + "\n" +
+                   result.message;
         }
+        return "Delete failed: " + name + "\nDefinition: " + location + "\n" + result.message;
     };
 
     m_spectrum_widget = std::make_unique<SpectrumAnalyzerWidget>(m_spectrum_engine,
@@ -854,26 +895,41 @@ bool RfSimulatorApp::duplicateComponent(int graph_node_id) {
     return true;
 }
 
-IComponentEngine *RfSimulatorApp::addLibraryPart(const ComponentDefinition &requested) {
+IComponentEngine *RfSimulatorApp::addLibraryPart(const ComponentDefinition &requested,
+                                                 std::string *feedback) {
     const auto part = m_library.findPart(requested.type, requested.part_number);
     const auto *effective = part.effective();
     if (!effective) {
         const auto error = part.diagnostic(requested.type, requested.part_number);
         LOG_WARN("%s", error.c_str());
+        if (feedback)
+            *feedback = "Add refused: " + error;
         return nullptr;
     }
     // Keep placement and its position in one undo record.
     m_editor_commands.beginEditGroup("Add " + effective->part_number);
     EditGroupGuard group(m_editor_commands);
-    auto *component = m_editor_commands.addLibraryPart(m_library, *effective).component;
+    const auto result = m_editor_commands.addLibraryPart(m_library, *effective);
     group.close();
-    return component;
+    if (feedback) {
+        const auto location = libraryDefinitionLocation(*effective);
+        if (result.component)
+            *feedback = "Added " + effective->part_number + "\nDefinition: " + location +
+                        libraryActionModel(*result.component, result.library_diagnostics);
+        else
+            *feedback = "Add refused: " + effective->part_number + "\nDefinition: " + location +
+                        "\n" + result.library_diagnostics.front();
+    }
+    return result.component;
 }
 
-std::string RfSimulatorApp::swapLibraryPart(int graph_node_id,
-                                            const ComponentDefinition &definition) {
-    if (!m_circuit_runtime.components().find(graph_node_id))
-        return "The component is no longer in the circuit.";
+ComponentSwapResult RfSimulatorApp::swapLibraryPart(int graph_node_id,
+                                                    const ComponentDefinition &definition) {
+    if (!m_circuit_runtime.components().find(graph_node_id)) {
+        ComponentSwapResult missing;
+        missing.error = "The component is no longer in the circuit.";
+        return missing;
+    }
     // The replacement takes the predecessor's canvas spot and keeps its instrument points. The
     // Network Analyzer Point A/B and the Power Meter source are app state the command cannot see.
     const ImVec2 position = m_graph_widget->editorPositionForSave(graph_node_id);
@@ -891,10 +947,10 @@ std::string RfSimulatorApp::swapLibraryPart(int graph_node_id,
     // One record: the swap and the canvas spot the successor inherits.
     m_editor_commands.beginEditGroup("Change component");
     EditGroupGuard group(m_editor_commands);
-    const ComponentSwapResult swap =
+    auto swap =
         m_editor_commands.swapLibraryPart(m_library, definition, graph_node_id, instrument_pins);
     if (!swap.component)
-        return swap.error;
+        return swap;
 
     if (visibility)
         m_pfb_views.setGridVisibilityFor(swap.new_graph_node_id, *visibility);
@@ -909,7 +965,7 @@ std::string RfSimulatorApp::swapLibraryPart(int graph_node_id,
     m_graph_widget->setNodeEditorSpacePosition(swap.new_graph_node_id, position);
     m_graph_widget->selectNode(swap.new_graph_node_id);
     group.close("Change " + old_label + " to " + definition.part_number);
-    return {};
+    return swap;
 }
 
 void RfSimulatorApp::closeProject() { newProject(); }
@@ -1366,7 +1422,7 @@ IComponentEngine *RfSimulatorApp::testAddLibraryPart(const std::string &part_num
 
 std::string RfSimulatorApp::testSwapLibraryPart(int graph_node_id,
                                                 const ComponentDefinition &definition) {
-    return swapLibraryPart(graph_node_id, definition);
+    return swapLibraryPart(graph_node_id, definition).error;
 }
 
 IComponentEngine *RfSimulatorApp::testCreateComponent(
@@ -3028,6 +3084,8 @@ bool RfSimulatorApp::saveComponentForm() {
     def.issues = m_library.validate(def.type, def.parameters);
     m_library.upsert(def);
     ++m_library_revision;
+    m_library_browser->setFeedback("Saved " + def.part_number +
+                                   "\nDefinition: " + libraryDefinitionLocation(def));
     return true;
 }
 

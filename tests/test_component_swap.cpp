@@ -314,6 +314,25 @@ TEST_CASE("library part swap applies the PFB link policy to the replacement",
     }
 }
 
+TEST_CASE("Library placement explains ignored Touchstone attachments on an ideal DSA",
+          "[component_swap][library]") {
+    CircuitRuntime runtime;
+    GraphEditorActions actions(runtime);
+    EditorCommands commands(runtime, actions);
+    ComponentLibrary library;
+    ComponentDefinition definition;
+    definition.type = "digital_step_attenuator";
+    definition.part_number = "Ideal DSA";
+    definition.parameters = {{"bit_depth", 6}, {"step_dB", 0.5}, {"ref_loss_dB", 1.4}};
+    definition.data_files.push_back({"s_parameters", "ignored.s2p"});
+
+    const auto added = commands.addLibraryPart(library, definition);
+    REQUIRE(added.component);
+    REQUIRE(added.library_diagnostics.size() == 1);
+    CHECK(added.library_diagnostics.front().find("ignored.s2p") != std::string::npos);
+    CHECK(added.library_diagnostics.front().find("not supported") != std::string::npos);
+}
+
 TEST_CASE("library part swap refuses an unbuildable part or a missing component",
           "[component_swap][issue200]") {
     SwapFixture f;
@@ -337,6 +356,7 @@ TEST_CASE("library part swap refuses an unbuildable part or a missing component"
         f.commands.swapLibraryPart(f.library, unknown, amp->graphNodeId());
     CHECK(refused.component == nullptr);
     CHECK(refused.error.find("BOGUS-1") != std::string::npos);
+    CHECK(refused.error.find("Unknown component type: not-a-type") != std::string::npos);
     CHECK(f.runtime.components().find(amp->graphNodeId()) == amp);
     CHECK(f.runtime.components().size() == component_count);
     CHECK(f.runtime.nextComponentId() == next_id);

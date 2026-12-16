@@ -1,10 +1,12 @@
 #include "library_browser_widget.h"
 #include "component_library.h"
+#include "component_params.h"
 #include "ui_theme.h"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <imgui.h>
+#include <iterator>
 #include <map>
 
 namespace {
@@ -54,6 +56,14 @@ void drawDefinitionMetadata(const ComponentDefinition &def) {
         ImGui::TextWrapped("%s", def.description.c_str());
     if (!def.notes.empty())
         ImGui::TextWrapped("%s", def.notes.c_str());
+    const auto has_path = [&](const char *key) {
+        const auto path = def.parameters.find(key);
+        return path != def.parameters.end() && path->is_string() &&
+               !path->get_ref<const std::string &>().empty();
+    };
+    if (!def.data_files.empty() || def.parameters.contains("sparam_states") ||
+        std::any_of(std::begin(kPathParameterKeys), std::end(kPathParameterKeys), has_path))
+        ImGui::TextWrapped("Data validation: Unvalidated (checked when used).");
     for (const auto &file : def.data_files)
         ImGui::TextWrapped("Data file: %s (%s)", file.path.c_str(), file.type.c_str());
     for (const auto &issue : def.issues)
@@ -109,9 +119,23 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
             onNewComponent();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Refresh")) {
-        if (onRefresh)
-            onRefresh();
+    if (ImGui::Button("Refresh") && onRefresh) {
+        onRefresh();
+        m_feedback = "Refresh: " + std::to_string(m_library->definitionCount()) +
+                     " definitions loaded, " +
+                     std::to_string(m_library->rejectedDefinitions().size()) + " rejected.";
+    }
+    if (!m_feedback.empty())
+        ImGui::TextWrapped("%s", m_feedback.c_str());
+    const auto &rejected = m_library->rejectedDefinitions();
+    if (!rejected.empty() &&
+        ImGui::TreeNode(("Rejected definitions (" + std::to_string(rejected.size()) +
+                         ")###rejected-definitions")
+                            .c_str())) {
+        for (const auto &entry : rejected)
+            ImGui::TextWrapped("%s - %s\n%s", sourceName(entry.source), entry.path.c_str(),
+                               entry.reason.c_str());
+        ImGui::TreePop();
     }
     ImGui::Separator();
 
@@ -136,10 +160,17 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
         if (ImGui::SmallButton(("Edit##" + def.source_path).c_str()) && onEditComponent)
             onEditComponent(def);
         ImGui::SameLine();
-        if (ImGui::SmallButton(("Delete##" + def.source_path).c_str())) {
-            m_delete_pending.emplace(def.source, def.source_path);
-            m_delete_open_requested = true;
+        ImGui::PushID(def.source_path.c_str());
+        if (ImGui::SmallButton("..."))
+            ImGui::OpenPopup("Part actions");
+        if (ImGui::BeginPopup("Part actions")) {
+            if (ImGui::MenuItem("Delete...")) {
+                m_delete_pending.emplace(def.source, def.source_path);
+                m_delete_open_requested = true;
+            }
+            ImGui::EndPopup();
         }
+        ImGui::PopID();
     };
 
     if (grouped.empty()) {
@@ -173,7 +204,7 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                             const bool clicked = ImGui::Selectable(
                                 item_label.c_str(), false, ImGuiSelectableFlags_AllowOverlap);
                             if (clicked && onInsert)
-                                onInsert(def);
+                                m_feedback = onInsert(def);
                             if (ImGui::IsItemHovered())
                                 showLibraryPartTooltip(*part);
                             if (effective)
@@ -226,12 +257,7 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
         }
     }
 
-    // Confirm popup for library-part deletion, shared by every Delete button:
-    // it names the part once, remembers which part was armed in
-    // m_delete_pending, and removes the part only on the confirmed click. The
-    // popup is opened here, at the same ID scope BeginPopupModal runs in — the
-    // Delete buttons sit inside open tree nodes, whose ID stack would hash a
-    // different popup ID.
+    // Open the shared confirmation outside the row's ID stack.
     if (m_delete_open_requested) {
         m_delete_open_requested = false;
         ImGui::OpenPopup("Delete part?");
@@ -249,12 +275,16 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
         }
         if (pending) {
             ImGui::Text("Delete %s?", pending->part_number.c_str());
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 40.0f);
+            ImGui::TextWrapped("Definition: %s - %s", sourceName(pending->source),
+                               pending->source_path.c_str());
+            ImGui::PopTextWrapPos();
             ImGui::Spacing();
             ImGui::Text("This removes the part's JSON and its data files from disk.");
             ImGui::Spacing();
             if (ui::dangerButton("Delete")) {
                 if (onDeleteComponent)
-                    onDeleteComponent(*pending);
+                    m_feedback = onDeleteComponent(*pending);
                 m_delete_pending.reset();
                 ImGui::CloseCurrentPopup();
             }
@@ -264,6 +294,11 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
                 ImGui::CloseCurrentPopup();
             }
         } else {
+            if (m_delete_pending)
+                m_feedback =
+                    std::string(
+                        "Delete refused: definition is no longer in the library.\nDefinition: ") +
+                    sourceName(m_delete_pending->first) + " - " + m_delete_pending->second;
             m_delete_pending.reset();
             ImGui::CloseCurrentPopup();
         }

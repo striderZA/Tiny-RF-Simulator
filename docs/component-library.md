@@ -10,7 +10,7 @@ The highest-precedence definition is used for placement: **Project** > **Team** 
 
 The filter box narrows the tree by part number, manufacturer, or description — not by type or notes.
 
-Click a part to insert it into the circuit at the canvas origin. The new node takes the part's parameters and data files, shows the part number under its title, and is one undo step named `Add <part>`. Most parts with a missing data file still insert on their ideal model; measured digital step attenuators refuse placement if any declared state cannot be imported.
+Click a part to insert it into the circuit at the canvas origin. The new node takes the part's parameters and data files, shows the part number under its title, and is one undo step named `Add <part>`. The panel reports the definition's scope and path, the model in use, and any reason for fallback or refusal. Data references in the tooltip are **Unvalidated** before use; the action checks them. Most parts with a missing data file still insert on their ideal model; measured digital step attenuators refuse placement if any declared state cannot be imported and name the failing code and file. The definition's scope is separate from the data's origin (such as measured or synthetic).
 
 When the catalog is empty, use **New Component...** to create and save a part to **Project** or **Global**. To add a definition file outside the app, put it in one of those writable roots and click **Refresh**. A shared, read-only **Team** root can be configured under **View > Preferences > UI Font...**; built-in parts ship with the app, and extension parts are managed under **Tools > Extensions...**.
 
@@ -125,7 +125,7 @@ Mixer NF entries are model inputs, not automatically converted datasheet figures
 4. Types that support it offer an **S-parameter File** picker (`.s2p` through `.s9p`). The file is copied beside the definition, so the part travels with its data.
 5. Pick **Save To**: **Project** (`rf-sim-libraries` in the project file's folder, or the working directory when no project is open) or **Global** (`~/.rf-sim/libraries` on Linux, `%USERPROFILE%\.rf-sim\libraries` on Windows).
 
-**Save** writes the definition as JSON — `<root>/<type>/<manufacturer>/<part number>.json` — and the part appears in the browser immediately, no **Refresh** needed. Saving marks the project dirty even though the circuit did not change, and [undo](undo-redo.md) does not remove the file.
+**Save** writes the definition as JSON — `<root>/<type>/<manufacturer>/<part number>.json` — and the browser immediately shows the part and the saved path and scope. No **Refresh** is needed. Saving marks the project dirty even though the circuit did not change, and [undo](undo-redo.md) does not remove the file.
 
 A part's **Edit** button (user-defined parts only) reopens it in the same scope and writes back to the same file. Editing a definition affects future placements and replacements; parts already on the canvas keep their copied parameters.
 
@@ -133,11 +133,11 @@ A part's **Edit** button (user-defined parts only) reopens it in the same scope 
 
 ### Delete a part
 
-Project and Global parts carry a **Delete** button; Team and Built-in parts are read-only and have neither **Edit** nor **Delete**. Delete asks first: a **Delete part?** popup names the part and states that its JSON and data files are removed from disk; **Cancel** keeps it, **Delete** removes the files and the row disappears. A deletion that is refused or fails (for example the definition's file lies outside the writable library roots, or the JSON cannot be removed) is logged and the row stays. Deleting a library part never touches placed components: they keep their copied parameters.
+Open the **...** menu on a Project or Global definition and choose **Delete...**. The **Delete part?** popup names the exact scope and JSON path and explains that it removes the JSON and its data files. **Cancel** keeps it. The library panel reports any failure; if the JSON could not be removed, the row stays for retry. Read-only definitions do not offer this action. Deleting a library part never touches placed components: they keep their copied parameters.
 
 ## Refresh
 
-Click **Refresh** to rescan every library root — global, team, project, built-in, and extension data packs. Use it after editing or deleting definition files outside the app, or after adding an extension data pack. Refresh never touches placed components or the project's dirty state.
+Click **Refresh** to rescan every library root — global, team, project, built-in, and extension data packs. The panel reports the number of definitions loaded and rejected. Expand **Rejected definitions** to find each rejected file's scope, path, and reason. Use Refresh after editing or deleting definition files outside the app, or after adding an extension data pack. Refresh never touches placed components or the project's dirty state.
 
 ## Team library root
 
@@ -157,7 +157,7 @@ The successor keeps:
 - its probes, group membership, and the [Network Analyzer](network-analyzer.md) and [Power Meter](power-meter.md) points that name it;
 - one undo step, named `Change <old part> to <new part>`.
 
-It starts from the new part's library parameters, not the old part's edited values. A swap is refused, with the reason shown under the list, when a connected, probed, or instrument-pointed port has no match on the new part — so a linked splitter output blocks a change to a one-output part — or when the new part cannot be built.
+It starts from the new part's library parameters, not the old part's edited values. Under **Part**, Properties reports the definition's scope and path and what model the replacement uses, or why it was refused. For example, a linked splitter output blocks a change to a one-output part, and invalid measured states block a change to a measured step attenuator.
 
 ## Extensions and agents
 

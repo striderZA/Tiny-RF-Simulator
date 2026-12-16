@@ -182,9 +182,13 @@ TEST_CASE_METHOD(SwapAppImGuiFixture, "Add and Replace agree on effective defini
     REQUIRE(app.testAddProbePin(output));
 
     const auto &swap = app.testInspectorPanel().onSwapLibraryPart;
-    REQUIRE(swap(node, lower).empty());
+    const auto [successor, feedback] = swap(node, lower);
     const auto *replaced = findByComponentId(app, 10002);
     REQUIRE(replaced);
+    CHECK(successor == replaced->graphNodeId());
+    CHECK(feedback.find("Replaced with TRS188-PART") != std::string::npos);
+    CHECK(feedback.find("Definition: Project") != std::string::npos);
+    CHECK(feedback.find((root / "a.json").string()) != std::string::npos);
     CHECK(replaced->serialize().at("atten_dB") == 9.0);
     REQUIRE(app.testGraphEngine().links().size() == 1);
     CHECK(app.testGraphEngine().links().front().end_pin_id == replaced->inputPinId());
@@ -200,7 +204,8 @@ TEST_CASE_METHOD(SwapAppImGuiFixture, "Add and Replace agree on effective defini
     library.upsert(tie);
     const auto revision = app.projectRevision();
     CHECK(app.testAddLibraryPart("TRS188-PART") == nullptr);
-    const std::string error = swap(node, lower);
+    const auto [unchanged, error] = swap(node, lower);
+    CHECK(unchanged == node);
     CHECK(error.find("ambiguous") != std::string::npos);
     CHECK(error.find("a.json") != std::string::npos);
     CHECK(error.find("b.json") != std::string::npos);

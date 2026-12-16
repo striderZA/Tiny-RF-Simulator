@@ -89,8 +89,12 @@ ComponentAddResult EditorCommands::addLibraryPart(ComponentLibrary &library,
                                                   const ComponentDefinition &definition,
                                                   const nlohmann::ordered_json &params) {
     refreshPositionBaseline();
-    return finishComponentAdd(library.instantiate(definition, m_runtime, m_editor_actions), params,
-                              "Add " + definition.part_number);
+    std::vector<std::string> diagnostics;
+    auto *engine =
+        library.instantiate(definition, m_runtime, m_editor_actions, std::nullopt, &diagnostics);
+    auto result = finishComponentAdd(engine, params, "Add " + definition.part_number);
+    result.library_diagnostics = std::move(diagnostics);
+    return result;
 }
 
 ComponentSwapResult EditorCommands::swapLibraryPart(ComponentLibrary &library,
@@ -133,11 +137,12 @@ ComponentSwapResult EditorCommands::swapLibraryPart(ComponentLibrary &library,
             old_links.push_back(link);
     }
 
-    IComponentEngine *successor =
-        library.instantiate(definition, m_runtime, m_editor_actions, component_id);
+    IComponentEngine *successor = library.instantiate(definition, m_runtime, m_editor_actions,
+                                                      component_id, &result.library_diagnostics);
     const std::string part = definition.part_number;
     if (!successor) {
-        result.error = "Could not create " + part + "; see the log for details.";
+        result.error = "Could not create " + part + ": " + result.library_diagnostics.front();
+        result.library_diagnostics.clear();
         return result;
     }
     const int successor_node_id = successor->graphNodeId();
