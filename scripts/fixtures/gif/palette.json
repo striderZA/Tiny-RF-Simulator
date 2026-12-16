@@ -1,0 +1,84 @@
+{
+  "capture_palette": [
+    {
+      "hex": "#050D1A",
+      "role": "shadow (navy ramp -2)",
+      "anchor": null
+    },
+    {
+      "hex": "#0A1A31",
+      "role": "anchor: deep_navy",
+      "anchor": "deep_navy"
+    },
+    {
+      "hex": "#122A47",
+      "role": "panel (navy ramp +1)",
+      "anchor": null
+    },
+    {
+      "hex": "#1B3350",
+      "role": "panel raised (navy ramp +2)",
+      "anchor": null
+    },
+    {
+      "hex": "#29445C",
+      "role": "anchor: grid_navy",
+      "anchor": "grid_navy"
+    },
+    {
+      "hex": "#3C6687",
+      "role": "blue ramp -2",
+      "anchor": null
+    },
+    {
+      "hex": "#5E93B5",
+      "role": "blue ramp -1",
+      "anchor": null
+    },
+    {
+      "hex": "#8AC1DF",
+      "role": "anchor: signal_blue",
+      "anchor": "signal_blue"
+    },
+    {
+      "hex": "#C2E2F2",
+      "role": "blue ramp +1",
+      "anchor": null
+    },
+    {
+      "hex": "#C47A2E",
+      "role": "amber ramp -1",
+      "anchor": null
+    },
+    {
+      "hex": "#FFBE56",
+      "role": "anchor: bar_amber",
+      "anchor": "bar_amber"
+    },
+    {
+      "hex": "#FFE0AD",
+      "role": "amber ramp +1",
+      "anchor": null
+    },
+    {
+      "hex": "#2E6A2F",
+      "role": "green ramp -1",
+      "anchor": null
+    },
+    {
+      "hex": "#57AA58",
+      "role": "anchor: led_green",
+      "anchor": "led_green"
+    },
+    {
+      "hex": "#A5DCA0",
+      "role": "green ramp +1",
+      "anchor": null
+    },
+    {
+      "hex": "#EAF4FA",
+      "role": "paper highlight",
+      "anchor": null
+    }
+  ]
+}
