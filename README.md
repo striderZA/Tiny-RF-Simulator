@@ -20,10 +20,13 @@
 ## 🎬 Demo
 
 <p align="center">
-  <em>Building a signal chain, probing nodes, and reading the spectrum in real time.</em>
+  <img src="assets/gifs/trs-00-whats-new.gif" alt="Tiny RF Simulator: folding the spectrum to single-sided, probing ADC 102 OUT, and comparing two traces" width="960">
 </p>
 
-https://github.com/user-attachments/assets/485a0066-385e-4c6b-bf4e-6d2ae6bc48cf
+<p align="center">
+  <em>Building a signal chain, probing nodes, and reading the spectrum in real time.
+  <a href="assets/gifs/README.md">More episode GIFs</a>.</em>
+</p>
 
 ## ✨ Features
 

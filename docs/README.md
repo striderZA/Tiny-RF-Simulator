@@ -10,6 +10,22 @@ This documentation is for people who run the simulator. It covers the Windows an
 - [Guided tutorial](tutorial.md) — build and probe your first signal chain, then meet the panels that check, budget, and automate a design.
 - [Utility Views](utility-views.md) — the second docking group beside the main window: which panels open there, how to move views between the groups, and how the layout persists.
 
+## Demo episodes
+
+Short GIFs captured from the real app show the main workflows. The [promo GIF index](../assets/gifs/README.md) records the palette, capture settings, encode command, and gate.
+
+| GIF | Shows | Read more |
+|---|---|---|
+| [Hero](../assets/gifs/trs-00-whats-new.gif) | Single-sided spectrum fold, ADC probe, two traces | [Single-sided spectrum](spectrum-analyzer.md#single-sided-spectrum) |
+| [Editing](../assets/gifs/trs-01-editing.gif) | Align, snap, remove, undo and redo | [Align and distribute](node-editing.md#align-and-distribute), [Undo and redo](undo-redo.md) |
+| [Markers](../assets/gifs/trs-02-markers.gif) | M1–M4, delta markers, Marker Table, Peak Table | [Markers](spectrum-analyzer.md#markers), [Peak table](spectrum-analyzer.md#peak-table) |
+| [Harmonics and IM3](../assets/gifs/trs-03-harmonics-im3.gif) | Harmonics, IM3 products, TOI estimate, marker tones | [Harmonics](spectrum-analyzer.md#harmonics), [IM3](spectrum-analyzer.md#im3) |
+| [Single-sided](../assets/gifs/trs-04-single-sided.gif) | Fold, complex ADC probe, Measure on, Ref 60 dBm | [Single-sided spectrum](spectrum-analyzer.md#single-sided-spectrum), [Measure on a probe](spectrum-analyzer.md#measure-on-a-probe) |
+| [RF Budget](../assets/gifs/trs-05-rf-budget.gif) | Mode budget, horizontal cascade, Pass badges, worst-case table | [RF Budget](rf-budget.md) |
+| [Component Library](../assets/gifs/trs-06-parts.gif) | Filter parts, insert a DSA, inspect it, Part picker | [Refresh](component-library.md#refresh), [Swap a placed part](component-library.md#swap-a-placed-part) |
+| [Agent (MCP)](../assets/gifs/trs-07-agent.gif) | Agent Server, recent calls, checkpoints and revert | [The Agent panel](agent-mcp.md#the-agent-panel), [Checkpoints and undo](agent-mcp.md#checkpoints-and-undo) |
+| [Settings](../assets/gifs/trs-08-settings.gif) | UI font family, style, size, live preview | [Choose a UI font](settings.md#choose-a-ui-font) |
+
 ## Editing the circuit
 
 - [Node editing](node-editing.md) — navigate the canvas, add and connect components, align, distribute, and snap to grid.
