@@ -108,10 +108,11 @@ Every GIF linked from the README or docs must exist in `assets/gifs/` and stay u
 
 ## Regenerate one episode
 
-Commands run from `../gif-series-pixel` (the workspace root): capture the band, pre-treat it, then author and render from the template; copy the result to `assets/gifs/` and run the docs gate:
+Commands run from `../gif-series-pixel` (the workspace root): capture the band, pre-treat it, then author and render from the template; copy the result to `assets/gifs/` and run the docs gate. `new-episode.mjs` applies the config's variables and assets only, so patch each beat's declarative `data-start` / `data-duration` and `alt` text in the copied `index.html` from the delivered `episodes/f5-*` project (or render that project directly) before rendering:
 
 ```bash
 node templates/new-episode.mjs 1x episodes/<name> episodes/configs/f5-01-editing.json
+# patch data-start / data-duration and alt attributes in episodes/<name>/index.html
 (cd episodes/<name> &&
  npx --yes hyperframes@0.9.63 check --no-cache &&
  npx --yes hyperframes@0.9.63 render --format png-sequence --fps 20 \
