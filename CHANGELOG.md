@@ -1,3 +1,21 @@
+## [0.36.2] - 2026-12-16
+
+### Added
+
+- **Eight Spectrum Analyzer probes** — plot up to eight traces with stable colours shared between the canvas and plot. The analyzer shows how many probe slots are in use. (#631)
+
+### Changed
+
+- **Component Library search and placement** — Add and Replace share exact-first search and part details. Add selects the new part in view without panning the canvas or placing it under the library window. (#634)
+- **Component Library feedback** — see the effective definition and the result of Add, Replace, Save, Delete, and Refresh. Delete confirms the scope and path; library-root status and rejected definitions help diagnose missing or invalid Team libraries. (#633, #636)
+- **Component Library authoring** — changing part type keeps metadata and compatible parameters. The form previews the save path and checks Touchstone attachments before saving, showing the port count and declared data origin when readable. Saved parts are revealed even when filtered out; saving a definition neither places a node nor changes circuit dirty or undo state. (#636)
+- **Documentation demos** — the README and docs feature the TRS Pixel Lab hero and eight pixel-art episodes, with reproducible GIF checks and font provenance. (#635, #637, #638)
+
+### Fixed
+
+- **Component Library scope and resolution** — the Project library stays bound when switching graphs and follows project location changes without moving library files. Add and Replace use the same effective definition and refuse ambiguous matches; shadowed copies can be inspected without changing the circuit. (#632)
+- **RF Budget library attachments** — an ignored Touchstone attachment no longer invalidates a stage whose model does not support it. (#633)
+
 ## [0.36.1] - 2026-12-14
 
 ### Changed
