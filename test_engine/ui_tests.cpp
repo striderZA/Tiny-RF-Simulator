@@ -803,9 +803,6 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         decoy.parameters = {{"gain_dB", 3.0}};
         library.upsert(decoy);
         ctx->SetRef("");
-        ctx->WindowFocus("Node Editor");
-        ctx->WindowMove("Node Editor", ImVec2(15, 40));
-        ctx->WindowResize("Node Editor", ImVec2(700, 500));
         widget.setPanning({-2200.0f, -1700.0f});
         auto *library_window = ImGui::FindWindowByName("Component Library");
         const bool opened = !library_window || !library_window->Active;
@@ -815,7 +812,25 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             ctx->SetRef("");
         }
         ctx->WindowFocus("Component Library");
-        ctx->WindowResize("Component Library", ImVec2(580, 480));
+        library_window = ImGui::FindWindowByName("Component Library");
+        struct RestoreWindow {
+            ImGuiWindow *window;
+            ImVec2 pos;
+            ImVec2 size;
+            ~RestoreWindow() {
+                ImGui::SetWindowPos(window, pos);
+                ImGui::SetWindowSize(window, size);
+            }
+        } restore_library_window{library_window, library_window->Pos, library_window->SizeFull};
+        auto *editor = ImGui::FindWindowByName("Node Editor");
+        IM_CHECK(editor != nullptr);
+        const RestoreWindow restore_editor{editor, editor->Pos, editor->SizeFull};
+        // Use direct setters: dragging a docked window would also change the shared dock tree.
+        ImGui::SetWindowPos(editor, ImVec2(15, 40));
+        ImGui::SetWindowSize(editor, ImVec2(700, 500));
+        ImGui::SetWindowPos(library_window, ImVec2(25, 55));
+        ImGui::SetWindowSize(library_window, ImVec2(380, 335));
+        ctx->Yield(2);
         ctx->SetRef("Component Library");
         const auto before = s_app->componentCount();
         ctx->ItemInputValue("##filter", " am1143 ");
@@ -853,6 +868,11 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(canvas != nullptr);
         IM_CHECK(canvas->ClipRect.Contains(top_left));
         IM_CHECK(canvas->ClipRect.Contains(top_left + dimensions));
+        library_window = ImGui::FindWindowByName("Component Library");
+        IM_CHECK(ImGui::IsWindowAbove(library_window, canvas));
+        IM_CHECK(library_window->OuterRectClipped.Overlaps(canvas->ClipRect));
+        IM_CHECK(
+            !library_window->OuterRectClipped.Overlaps(ImRect(top_left, top_left + dimensions)));
         IM_CHECK(widget.noticeAt(ImGui::GetTime()).find("AM1143") != std::string_view::npos);
         IM_CHECK(GImGui->NavWindow &&
                  std::string_view(GImGui->NavWindow->Name) == "Component Library");
@@ -862,6 +882,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(selected != added_node);
         const auto repeat_pos = ImNodes::GetNodeScreenSpacePos(selected);
         IM_CHECK(canvas->ClipRect.Contains(repeat_pos));
+        IM_CHECK(!library_window->OuterRectClipped.Overlaps(
+            ImRect(repeat_pos, repeat_pos + ImNodes::GetNodeDimensions(selected))));
         IM_CHECK(std::abs(repeat_pos.x - top_left.x) >= dimensions.x ||
                  std::abs(repeat_pos.y - top_left.y) >= dimensions.y);
         ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);

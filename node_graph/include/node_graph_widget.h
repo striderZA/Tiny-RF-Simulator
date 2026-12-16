@@ -305,6 +305,8 @@ class NodeGraphWidget {
     ImNodesEditorContext *m_context;
     ImVec2 m_cached_panning{0.0f, 0.0f};
     NodeGraphBounds m_canvas_bounds{}; // Last drawn, in editor space.
+    ImVec2 m_canvas_origin{};
+    struct ImGuiWindow *m_canvas_window = nullptr;
 
     // Interaction state tracking
     int m_clicked_pin = -1;
