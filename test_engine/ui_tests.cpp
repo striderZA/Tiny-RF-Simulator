@@ -21,6 +21,7 @@
 #include "library_browser_widget.h"
 #include "mixer_engine.h"
 #include "s21_profile_engine.h"
+#include "settings_store.h"
 #include "signal_generator_engine.h"
 #include "test_helpers.h"
 #include "tutorial_steps.h"
@@ -230,6 +231,7 @@ static bool faceNameStartsWith(const ImFont *font, const std::string &family) {
 }
 
 static RfSimulatorApp *s_app = nullptr;
+static std::function<void(std::string)> s_choose_dialog_path;
 
 // Stubbed release sources for the update-check cases. v99.0.0 stays above every shipped version;
 // the foreign page proves the notice refuses a link outside github.com.
@@ -341,8 +343,10 @@ void addOobRowForLayout(ImGuiTestContext *ctx, const char *offset_mhz) {
 
 } // namespace
 
-void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
+void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
+                     std::function<void(std::string)> choosePath) {
     s_app = &app;
+    s_choose_dialog_path = std::move(choosePath);
 
     // The suite drives Properties and Node Editor without opening them first, so open
     // them here rather than inherit whatever layout the shared app.ini holds.
