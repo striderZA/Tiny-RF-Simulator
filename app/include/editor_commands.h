@@ -20,6 +20,7 @@ struct ComponentDefinition;
 struct ComponentAddResult {
     IComponentEngine *component = nullptr;
     ParamWriteResult params;
+    std::vector<std::string> library_diagnostics;
 };
 
 // Outcome of EditorCommands::swapLibraryPart(). On refusal `component` is null, `error` says why,
@@ -27,6 +28,7 @@ struct ComponentAddResult {
 struct ComponentSwapResult {
     IComponentEngine *component = nullptr;
     std::string error;
+    std::vector<std::string> library_diagnostics;
     int old_graph_node_id = -1;
     int new_graph_node_id = -1;
     // Predecessor pin id -> successor pin id for each port index both parts have.

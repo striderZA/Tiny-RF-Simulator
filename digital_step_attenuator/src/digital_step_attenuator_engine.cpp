@@ -50,7 +50,7 @@ std::string DigitalStepAttenuatorEngine::importMeasuredStates(const nlohmann::js
         std::transform(extension.begin(), extension.end(), extension.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (extension != ".s2p")
-            return label + "expected a .s2p file";
+            return label + "expected a .s2p file, got " + source;
         auto &resolved = imported[source];
         if (!resolved) {
             LOG_INFO("Reading measured DSA code %d from %s", key, source.c_str());

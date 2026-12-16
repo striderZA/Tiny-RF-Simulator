@@ -337,6 +337,7 @@ TEST_CASE("library part swap refuses an unbuildable part or a missing component"
         f.commands.swapLibraryPart(f.library, unknown, amp->graphNodeId());
     CHECK(refused.component == nullptr);
     CHECK(refused.error.find("BOGUS-1") != std::string::npos);
+    CHECK(refused.error.find("Unknown component type: not-a-type") != std::string::npos);
     CHECK(f.runtime.components().find(amp->graphNodeId()) == amp);
     CHECK(f.runtime.components().size() == component_count);
     CHECK(f.runtime.nextComponentId() == next_id);
