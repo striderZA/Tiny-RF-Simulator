@@ -782,6 +782,205 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         ctx->SetRef("");
     };
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "component_library_author_attachment_and_reveal");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        namespace fs = std::filesystem;
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        auto root = fs::temp_directory_path() / ("rf_sim_author_" + std::to_string(stamp));
+        root.make_preferred();
+        fs::create_directories(root);
+        struct Restore {
+            fs::path root;
+            std::string project;
+            ~Restore() {
+                s_app->m_current_project_path = project;
+                s_app->refreshExtensions();
+                std::error_code ec;
+                fs::remove_all(root, ec);
+            }
+        } restore{root, s_app->m_current_project_path};
+        s_app->m_current_project_path = (root / "draft.rfsim").string();
+        s_app->refreshExtensions();
+        const auto readDrawnText = [ctx] {
+            ImGui::LogToBuffer(0);
+            GImGui->LogWindow = nullptr;
+            ctx->Yield();
+            std::string text = GImGui->LogBuffer.c_str();
+            ImGui::LogFinish();
+            return text;
+        };
+        ctx->SetRef("");
+        ctx->Yield(2);
+        const auto visible = [] {
+            auto *window = ImGui::FindWindowByName("Component Library");
+            return window && window->Active;
+        };
+        const bool open = visible();
+        if (!open) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+            ctx->SetRef("");
+            waitForUi(ctx, visible);
+        }
+        IM_CHECK(visible());
+        ctx->WindowFocus("Component Library");
+        ctx->SetRef("Component Library");
+        ctx->ItemInputValue("##filter", "unrelated query");
+        const auto revision = s_app->projectRevision();
+        const auto pushes = s_app->testEditorCommands().pushCount();
+        const auto nodes = s_app->componentCount();
+        const bool dirty = s_app->isDirty();
+        ctx->ItemClick("New Component...");
+        ctx->SetRef("//$FOCUSED");
+        ctx->ItemInputValue("Part Number", "TRS191-PART");
+        ctx->ItemInputValue("Manufacturer", "Test Maker");
+        ctx->ComboClick("Type/splitter");
+        IM_CHECK_EQ(s_app->testComponentFormModel().descriptor().type, "splitter");
+        IM_CHECK_EQ(s_app->testComponentFormModel().partNumber(), "TRS191-PART");
+        IM_CHECK_EQ(s_app->testComponentFormModel().manufacturer(), "Test Maker");
+        const auto file =
+            root / "rf-sim-libraries" / "splitter" / "Test Maker" / "TRS191-PART.json";
+        const auto preview_path = readDrawnText();
+        IM_CHECK(preview_path.find(file.string()) != std::string::npos);
+        IM_CHECK(!fs::exists(file));
+
+        const auto wrong = root / "wrong.s2p";
+        std::ofstream(wrong) << "# GHz S RI R 50\n1 0 0 1 0 0 0 0 0\n";
+        s_choose_dialog_path(wrong.string());
+        ctx->ItemClick("Browse...");
+        waitForUi(ctx, [&] {
+            return s_app->testComponentFormModel().sparamSourcePath() == wrong.string();
+        });
+        IM_CHECK((ctx->ItemInfo("Save").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+        IM_CHECK(readDrawnText().find("2 ports") != std::string::npos);
+
+        const auto picked = root / "picked.s3p";
+        std::ofstream(picked) << "! RF Simulator provenance: measured\n# GHz S RI R 50\n"
+                                 "1 0 0 0 0 0 0 0.5 0 0 0 0 0 0.5 0 0 0 0 0\n";
+        s_choose_dialog_path(picked.string());
+        ctx->ItemClick("Browse...");
+        waitForUi(ctx, [&] {
+            return s_app->testComponentFormModel().sparamSourcePath() == picked.string();
+        });
+        const auto preview = readDrawnText();
+        IM_CHECK(preview.find("Measured") != std::string::npos);
+        IM_CHECK(preview.find("3 ports") != std::string::npos);
+        ctx->ItemClick("Save");
+        ctx->SetRef("Component Library");
+        ctx->Yield(2);
+        IM_CHECK(fs::exists(file));
+        IM_CHECK(ctx->ItemExists("**/###splitter:part-trs191-part"));
+        IM_CHECK(ctx->ItemExists("Add"));
+        IM_CHECK_EQ(s_app->componentCount(), nodes);
+        IM_CHECK_EQ(s_app->projectRevision(), revision);
+        IM_CHECK_EQ(s_app->testEditorCommands().pushCount(), pushes);
+        IM_CHECK_EQ(s_app->isDirty(), dirty);
+        ctx->ItemClick("Refresh");
+        const auto *saved =
+            s_app->testComponentLibrary().findPart("splitter", "TRS191-PART").effective();
+        IM_CHECK(saved && saved->data_files.size() == 1);
+        const auto asset = file.parent_path() / "TRS191-PART.s3p";
+        IM_CHECK(fs::exists(asset));
+        auto *edit_window = ImGui::FindWindowByName("Component Library");
+        ctx->ItemClick(edit_window->GetID(("Edit##" + file.string()).c_str()));
+        ctx->SetRef("//$FOCUSED");
+        IM_CHECK(readDrawnText().find("Existing: TRS191-PART.s3p") != std::string::npos);
+        ctx->ItemInputValue("Description", "Edited with data attached");
+        ctx->ItemClick("Save");
+        ctx->SetRef("Component Library");
+        ctx->ItemClick("Refresh");
+        saved = s_app->testComponentLibrary().findPart("splitter", "TRS191-PART").effective();
+        IM_CHECK(saved && saved->data_files.size() == 1 &&
+                 saved->description == "Edited with data attached");
+        ctx->ItemClick(edit_window->GetID(("Edit##" + file.string()).c_str()));
+        ctx->SetRef("//$FOCUSED");
+        ctx->ItemClick("Clear");
+        ctx->ItemClick("Save");
+        ctx->SetRef("Component Library");
+        ctx->ItemClick("Refresh");
+        saved = s_app->testComponentLibrary().findPart("splitter", "TRS191-PART").effective();
+        IM_CHECK(saved && saved->data_files.empty());
+        IM_CHECK(fs::exists(asset));
+        IM_CHECK_EQ(s_app->projectRevision(), revision);
+        ctx->ItemClick("Clear");
+        if (!open) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+        }
+        ctx->SetRef("");
+    };
+
+    t = IM_REGISTER_TEST(e, "rf_simulator", "component_library_team_root_states");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        namespace fs = std::filesystem;
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto root = fs::temp_directory_path() / ("rf_sim_team_" + std::to_string(stamp));
+        struct Restore {
+            fs::path root;
+            std::string setting;
+            bool shown;
+            ~Restore() {
+                SettingsStore{}.save("Library", "TeamRoot", setting.c_str());
+                s_app->m_show_settings = shown;
+                s_app->refreshExtensions();
+                std::error_code ec;
+                fs::remove_all(root, ec);
+            }
+        } restore{root, SettingsStore{}.load("Library", "TeamRoot", ""), s_app->m_show_settings};
+        ctx->SetRef("");
+        ctx->Yield(2);
+        const auto visible = [] {
+            auto *window = ImGui::FindWindowByName("Component Library");
+            return window && window->Active;
+        };
+        const bool open = visible();
+        if (!open) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+            ctx->SetRef("");
+            waitForUi(ctx, visible);
+        }
+        IM_CHECK(visible());
+        ctx->WindowFocus("Component Library");
+        ctx->SetRef("Component Library");
+        auto *library_window = ImGui::FindWindowByName("Component Library");
+        if (!library_window->StateStorage.GetInt(library_window->GetID("Library roots")))
+            ctx->ItemClick("Library roots");
+        const auto check = [&](const char *path, const char *status) {
+            SettingsStore{}.save("Library", "TeamRoot", path);
+            ctx->ItemClick("Refresh");
+            ImGui::LogToBuffer(0);
+            GImGui->LogWindow = nullptr;
+            ctx->Yield();
+            const std::string text = GImGui->LogBuffer.c_str();
+            ImGui::LogFinish();
+            IM_CHECK(text.find(status) != std::string::npos);
+        };
+        check("", "Team (read-only): Disabled");
+        check(root.string().c_str(), "Team (read-only): Missing");
+        fs::create_directories(root);
+        check(root.string().c_str(), "Team (read-only): Empty");
+        std::ofstream(root / "bad.json") << "{ broken";
+        check(root.string().c_str(), "Team (read-only): Invalid");
+        check((root / "bad.json").string().c_str(), "Team (read-only): Invalid");
+        std::ofstream(root / "bad.json")
+            << R"({"type":"splitter","part_number":"TEAM191","parameters":{}})";
+        check(root.string().c_str(), "Team (read-only): Ready");
+        const auto *part =
+            s_app->testComponentLibrary().findPart("splitter", "TEAM191").effective();
+        IM_CHECK(part && part->source == DefinitionSource::Team);
+        ctx->ItemClick("Library roots/Team settings...");
+        IM_CHECK(s_app->m_show_settings);
+        s_app->m_show_settings = false;
+        ctx->Yield(2);
+        ctx->ItemClick("Library roots");
+        if (!open) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+        }
+        ctx->SetRef("");
+    };
+
     t = IM_REGISTER_TEST(e, "rf_simulator", "component_library_search_and_place_panned");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         auto &widget = s_app->testGraphWidget();
