@@ -421,11 +421,11 @@ class RfSimulatorApp {
   private:
     ReceiverMeasurementSnapshot measureReceiverRequirements();
 
-    // Node-graph viewport persistence (TRS-102): SessionState [Viewport], one
-    // entry per project path + graph name. m_viewport_project_path is the path
-    // those keys are addressed under; unlike m_current_project_path it survives
-    // a graph switch, whose records still belong to that project's collection.
-    std::string m_viewport_project_path;
+    // The loaded/saved collection's location. A graph switch clears the save target, not
+    // this binding: library discovery and viewport keys still belong to the same project.
+    std::string m_bound_project_path;
+    std::filesystem::path projectDirectory() const;
+    std::filesystem::path projectLibraryRoot() const;
     // Writes the live pan (from the widget's cache — never ImNodes; the exit
     // paths may run after the context is destroyed) under the current key.
     void saveViewportPan();
@@ -523,6 +523,7 @@ class RfSimulatorApp {
     // project-local external tool record in the Extensions panel.
     void drawExternalToolTrustControls(const ExtensionManifest &manifest, bool needs_trust);
     bool saveComponentForm();
+    IComponentEngine *addLibraryPart(const ComponentDefinition &requested);
     // Replaces a placed library component in place (EditorCommands::swapLibraryPart()) and carries
     // the canvas position, selection, and instrument points over. Returns the refusal reason, or
     // an empty string once the swap has happened.

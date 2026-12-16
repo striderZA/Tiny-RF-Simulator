@@ -177,6 +177,8 @@ std::optional<std::string> AppAgentHost::projectPath() const {
 std::optional<std::string> AppAgentHost::componentLibraryRoot(std::string_view scope) const {
     namespace fs = std::filesystem;
     if (scope == "project") {
+        if (m_hooks.project_library_root)
+            return m_hooks.project_library_root();
         std::error_code ec;
         // The Project root is beside the project file (the CWD when no
         // project is open) — the same rule refreshExtensions() scans by.

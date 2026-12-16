@@ -46,8 +46,12 @@ TEST_CASE("library_create persists a definition for search and circuit placement
     CHECK(saved_definition.at("part_number") == "MCP-ATT-10");
     CHECK(saved_definition.at("parameters") == nlohmann::json{{"attenuation_dB", 10.0}});
 
+    const auto indexed = fixture.library.highestRankedMatches("attenuator", "mcp-att-10");
+    REQUIRE(indexed.size() == 1);
+    CHECK(indexed.front()->source == DefinitionSource::Project);
+
     ComponentLibrary reloaded;
-    reloaded.scan(project_root.string());
+    reloaded.scan(project_root.string(), DefinitionSource::Project);
     REQUIRE(reloaded.all().size() == 1);
     CHECK(reloaded.all()[0]->part_number == "MCP-ATT-10");
     CHECK(reloaded.all()[0]->parameters.at("attenuation_dB") == 10.0);

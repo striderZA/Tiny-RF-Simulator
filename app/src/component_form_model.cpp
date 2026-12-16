@@ -16,6 +16,7 @@ void ComponentFormModel::loadFrom(const ComponentDefinition &def) {
     m_description = def.description;
     m_notes = def.notes;
     m_source_path = def.source_path;
+    m_source = def.source;
     m_original_data_files = def.data_files;
     m_parameters = def.parameters;
 }
@@ -64,6 +65,7 @@ ComponentDefinition ComponentFormModel::buildDefinition() const {
     def.notes = m_notes;
     def.parameters = m_parameters;
     def.source_path = m_source_path;
+    def.source = m_source;
     if (!m_sparam_source_path.empty()) {
         // The data file is copied next to the destination JSON, so its name
         // must be as traversal-proof as the JSON name itself (issue #120): the

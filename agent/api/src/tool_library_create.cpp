@@ -99,6 +99,7 @@ AgentToolResult executeLibraryCreateTool(const AgentApi &api, const AgentCall &c
     definition.description = args.optionalString("description", {});
     definition.notes = args.optionalString("notes", {});
     definition.parameters = *parameter_it;
+    definition.source = scope == "project" ? DefinitionSource::Project : DefinitionSource::Global;
 
     ComponentLibraryCreateResult created =
         api.m_context.library.createUserEntry(std::move(definition), *root);

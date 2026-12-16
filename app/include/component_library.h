@@ -54,11 +54,8 @@ struct ComponentDefinition {
     nlohmann::json parameters;
     nlohmann::json test_conditions;
     std::string notes;
-    std::string source_path;                            // filesystem path for diagnostics
-    DefinitionSource source = DefinitionSource::Global; // set by loadFile/scan
-    // True when an identical (type, part_number) definition was already
-    // indexed from a higher-precedence root. Display-only: not serialized.
-    bool shadowed = false;
+    std::string source_path; // filesystem path for diagnostics
+    DefinitionSource source = DefinitionSource::Global;
     std::vector<DataFileRef> data_files;
     std::vector<ValidationIssue> issues;
 };
@@ -73,6 +70,17 @@ enum class ComponentLibraryDeleteStatus { Deleted, NotDeletable, IoError };
 struct ComponentLibraryDeleteResult {
     ComponentLibraryDeleteStatus status = ComponentLibraryDeleteStatus::IoError;
     std::string message; // refusal reason or IO error
+};
+
+bool partNumberMatches(std::string_view lhs, std::string_view rhs);
+std::string libraryPartKey(const ComponentDefinition &definition);
+
+// One logical (type, case-insensitive part number) identity. Definitions are
+// sorted by descending scope, then path for display only. Pointers refer to the catalog.
+struct LibraryPart {
+    std::vector<const ComponentDefinition *> definitions;
+    const ComponentDefinition *effective() const;
+    std::string diagnostic(std::string_view type, std::string_view part_number) const;
 };
 
 struct ComponentLibraryCreateResult {
@@ -94,15 +102,11 @@ class ComponentLibrary {
     std::vector<const ComponentDefinition *> all() const;
     void scan(const std::string &directory, DefinitionSource source = DefinitionSource::Global);
     std::vector<const ComponentDefinition *> byType(const std::string &type) const;
-    // Budget resolution: exact type, case-insensitive part, highest precedence only.
-    // A same-source tie is ambiguous; candidates are sorted by source path.
+    std::vector<LibraryPart> parts() const;
+    LibraryPart findPart(std::string_view type, std::string_view part_number) const;
+    // Highest scope only, retaining every top-rank candidate on a tie.
     std::vector<const ComponentDefinition *>
     highestRankedMatches(const std::string &type, std::string_view part_number) const;
-    // The winning definition for this row: a shadowed definition resolves to
-    // the higher-precedence copy with the same (type, normalized part
-    // number); a non-shadowed definition resolves to itself. Returns nullptr
-    // only for a definition not in the index.
-    const ComponentDefinition *winner(const ComponentDefinition &def) const;
     // `component_id` reuses an existing component id (in-place replacement); nullopt reserves
     // a fresh one from the runtime.
     IComponentEngine *instantiate(const ComponentDefinition &def, CircuitRuntime &runtime,
@@ -134,10 +138,6 @@ class ComponentLibrary {
                 const std::vector<std::filesystem::path> &writable_roots);
 
   private:
-    // Appends `def` to m_definitions. When a (type, normalized part number)
-    // match already exists, the entry with the lower-precedence
-    // DefinitionSource is marked shadowed; the earliest same-source copy
-    // stays the browser winner. Every insertion path routes through this.
-    void insertShadowAware(ComponentDefinition &&def);
+    void indexDefinition(ComponentDefinition def);
     std::vector<ComponentDefinition> m_definitions;
 };

@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -363,22 +364,66 @@ const char *sourceName(DefinitionSource source) {
     return "Unknown";
 }
 
-void ComponentLibrary::insertShadowAware(ComponentDefinition &&def) {
-    const std::string wanted_part = normalizedPartNumber(def.part_number);
-    // The enum order is the precedence order. Lower-ranked entries lose to
-    // the arriving copy. An equal or higher rank shadows the new entry,
-    // with the earliest same-source copy staying the browser winner.
-    bool lost = false;
-    for (auto &existing : m_definitions) {
-        if (existing.type != def.type || normalizedPartNumber(existing.part_number) != wanted_part)
-            continue;
-        if (existing.source < def.source)
-            existing.shadowed = true;
-        else
-            lost = true;
+bool partNumberMatches(std::string_view lhs, std::string_view rhs) {
+    return std::equal(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), [](char a, char b) {
+        return std::tolower(static_cast<unsigned char>(a)) ==
+               std::tolower(static_cast<unsigned char>(b));
+    });
+}
+
+std::string libraryPartKey(const ComponentDefinition &definition) {
+    return definition.type + ":" +
+           partNumberFileSegment(normalizedPartNumber(definition.part_number));
+}
+
+namespace {
+void sortPartDefinitions(LibraryPart &part) {
+    std::sort(part.definitions.begin(), part.definitions.end(), [](const auto *a, const auto *b) {
+        if (a->source != b->source)
+            return a->source > b->source;
+        return a->source_path < b->source_path;
+    });
+}
+} // namespace
+
+const ComponentDefinition *LibraryPart::effective() const {
+    if (definitions.empty() ||
+        (definitions.size() > 1 && definitions[0]->source == definitions[1]->source))
+        return nullptr;
+    return definitions.front();
+}
+
+std::string LibraryPart::diagnostic(std::string_view type, std::string_view part_number) const {
+    if (effective())
+        return {};
+    std::string message = "Library part '";
+    message += part_number;
+    message += "' (";
+    message += type;
+    if (definitions.empty())
+        return message + ") is not in the Component Library.";
+    const auto top = definitions.front()->source;
+    message += std::string(") is ambiguous in the ") + sourceName(top) + " library:";
+    for (const auto *definition : definitions) {
+        if (definition->source != top)
+            break;
+        message += "\n" + definition->source_path;
     }
-    if (lost)
-        def.shadowed = true;
+    message += "\nRemove extra definitions or give them distinct part numbers, then refresh "
+               "the Component Library.";
+    return message;
+}
+
+void ComponentLibrary::indexDefinition(ComponentDefinition def) {
+    for (auto &existing : m_definitions) {
+        if (existing.source != def.source || existing.source_path != def.source_path)
+            continue;
+        if (def.source_path.empty() && (existing.type != def.type ||
+                                        !partNumberMatches(existing.part_number, def.part_number)))
+            continue;
+        existing = std::move(def);
+        return;
+    }
     m_definitions.push_back(std::move(def));
 }
 
@@ -395,13 +440,7 @@ void ComponentLibrary::upsert(const ComponentDefinition &def) {
                  def.part_number.c_str(), def.type.c_str(), issues.size());
         return;
     }
-    for (auto &existing : m_definitions) {
-        if (existing.source_path == def.source_path) {
-            existing = def;
-            return;
-        }
-    }
-    insertShadowAware(ComponentDefinition(def));
+    indexDefinition(def);
 }
 
 ComponentLibraryDeleteResult
@@ -465,12 +504,8 @@ ComponentLibrary::removeEntry(const ComponentDefinition &def,
     const std::string stored_path = json_path.string();
     ComponentLibraryDeleteResult result;
     if (!fs::exists(json_path)) {
-        for (auto it = m_definitions.begin(); it != m_definitions.end(); ++it) {
-            if (it->source_path == stored_path) {
-                m_definitions.erase(it);
-                break;
-            }
-        }
+        std::erase_if(m_definitions,
+                      [&](const auto &entry) { return entry.source_path == stored_path; });
         result.status = ComponentLibraryDeleteStatus::Deleted;
     } else {
         LOG_WARN("ComponentLibrary: could not remove %s: entry kept for retry",
@@ -542,7 +577,7 @@ ComponentLibraryCreateResult ComponentLibrary::createUserEntry(ComponentDefiniti
     const std::string wanted_part = normalizedPartNumber(definition.part_number);
     for (const auto &existing : m_definitions) {
         if (existing.type == definition.type &&
-            normalizedPartNumber(existing.part_number) == wanted_part) {
+            partNumberMatches(existing.part_number, definition.part_number)) {
             result.status = ComponentLibraryCreateStatus::AlreadyExists;
             result.message = "A component with this type and part number already exists";
             return result;
@@ -667,7 +702,7 @@ ComponentLibraryCreateResult ComponentLibrary::createUserEntry(ComponentDefiniti
     definition.source_path = destination.string();
     definition.issues.clear();
     try {
-        insertShadowAware(std::move(definition));
+        indexDefinition(std::move(definition));
     } catch (...) {
         std::error_code remove_error;
         fs::remove(destination, remove_error);
@@ -783,7 +818,7 @@ void ComponentLibrary::loadFile(const std::string &filepath, DefinitionSource so
         }
 
         def.source = source;
-        insertShadowAware(std::move(def));
+        indexDefinition(std::move(def));
     } catch (const nlohmann::json::exception &e) {
         // Covers parse_error AND type_error (e.g. a required field present but
         // wrong-typed). A malformed library entry is skipped, not fatal.
@@ -859,43 +894,39 @@ std::vector<const ComponentDefinition *> ComponentLibrary::byType(const std::str
     return result;
 }
 
-const ComponentDefinition *ComponentLibrary::winner(const ComponentDefinition &def) const {
-    // The highest-ranked source wins regardless of scan order. The browser
-    // breaks same-source ties in favor of the earliest entry.
-    const std::string wanted_part = normalizedPartNumber(def.part_number);
-    const ComponentDefinition *best = nullptr;
-    for (const auto &existing : m_definitions) {
-        if (&existing != &def && (existing.type != def.type ||
-                                  normalizedPartNumber(existing.part_number) != wanted_part))
-            continue;
-        if (!best || existing.source > best->source)
-            best = &existing;
+std::vector<LibraryPart> ComponentLibrary::parts() const {
+    std::map<std::string, LibraryPart> grouped;
+    for (const auto &definition : m_definitions)
+        grouped[libraryPartKey(definition)].definitions.push_back(&definition);
+    std::vector<LibraryPart> parts;
+    parts.reserve(grouped.size());
+    for (auto &[key, part] : grouped) {
+        sortPartDefinitions(part);
+        parts.push_back(std::move(part));
     }
-    return best ? best : &def;
+    return parts;
+}
+
+LibraryPart ComponentLibrary::findPart(std::string_view type, std::string_view part_number) const {
+    LibraryPart part;
+    for (const auto &definition : m_definitions) {
+        if (definition.type == type && partNumberMatches(definition.part_number, part_number))
+            part.definitions.push_back(&definition);
+    }
+    sortPartDefinitions(part);
+    return part;
 }
 
 std::vector<const ComponentDefinition *>
 ComponentLibrary::highestRankedMatches(const std::string &type,
                                        std::string_view part_number) const {
-    const auto equal = [](char lhs, char rhs) {
-        return std::tolower(static_cast<unsigned char>(lhs)) ==
-               std::tolower(static_cast<unsigned char>(rhs));
-    };
-    std::vector<const ComponentDefinition *> matches;
-    for (const auto &definition : m_definitions) {
-        if (definition.type != type ||
-            !std::equal(definition.part_number.begin(), definition.part_number.end(),
-                        part_number.begin(), part_number.end(), equal))
-            continue;
-        if (!matches.empty() && definition.source < matches.front()->source)
-            continue;
-        if (!matches.empty() && definition.source > matches.front()->source)
-            matches.clear();
-        matches.push_back(&definition);
+    auto part = findPart(type, part_number);
+    auto &matches = part.definitions;
+    if (!matches.empty()) {
+        const auto top = matches.front()->source;
+        std::erase_if(matches, [top](const auto *def) { return def->source != top; });
     }
-    std::sort(matches.begin(), matches.end(),
-              [](const auto *lhs, const auto *rhs) { return lhs->source_path < rhs->source_path; });
-    return matches;
+    return std::move(matches);
 }
 
 std::string ComponentLibrary::validateMeasuredDsaFiles(const ComponentDefinition &def) const {
