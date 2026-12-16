@@ -24,8 +24,54 @@
 </p>
 
 <p align="center">
-  <em>Building a signal chain, probing nodes, and reading the spectrum in real time.
-  <a href="assets/gifs/README.md">More episode GIFs</a>.</em>
+  <em>Building a signal chain, probing nodes, and reading the spectrum in real time.</em>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/gifs/trs-01-editing.gif" alt="Drag and align components, snap a drag, remove an amplifier, and undo and redo" width="100%"><br>
+      <sub><strong>Editing</strong> — drag, align, snap, remove, undo/redo</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/gifs/trs-02-markers.gif" alt="M1–M4 placed and dragged, delta markers, Marker Table, Peak Table, and Measure on Amplifier 101 OUT" width="100%"><br>
+      <sub><strong>Markers &amp; Peak Table</strong> — M1–M4, delta markers, Measure on a probe</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/gifs/trs-03-harmonics-im3.gif" alt="Two-tone comb with harmonics, IM3 products, TOI estimate, and marker tones" width="100%"><br>
+      <sub><strong>Harmonics &amp; IM3</strong> — 2nd/3rd harmonics, IM3 products, TOI estimate</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/gifs/trs-04-single-sided.gif" alt="Single-sided spectrum fold, complex ADC probe, Measure on, and Ref 60 dBm" width="100%"><br>
+      <sub><strong>Single-sided spectrum</strong> — fold, complex ADC probe, Measure on, Ref</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/gifs/trs-05-rf-budget.gif" alt="RX 2.4 GHz mode budget, horizontal cascade, Pass badges, and worst-case table" width="100%"><br>
+      <sub><strong>RF Budget</strong> — mode budget, cascade, Pass badges, worst-case table</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/gifs/trs-06-parts.gif" alt="Filter the component library, insert a Digital Step Attenuator, inspect it, and use the Part picker" width="100%"><br>
+      <sub><strong>Parts &amp; DSA</strong> — library filter, insert DSA, inspect, Part picker</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/gifs/trs-07-agent.gif" alt="Agent Server connected with recent MCP calls, checkpoints, and revert" width="100%"><br>
+      <sub><strong>Agent &amp; MCP</strong> — connect, recent calls, checkpoints, revert</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/gifs/trs-08-settings.gif" alt="Preferences dialog showing UI font family, style, size, live preview, and library root" width="100%"><br>
+      <sub><strong>Settings &amp; fonts</strong> — UI font, style, size, live preview, library root</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <a href="assets/gifs/README.md">More episode GIFs</a> — full Pixel Lab notes, encoding, and gates.
 </p>
 
 ## ✨ Features
