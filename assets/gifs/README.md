@@ -91,13 +91,33 @@ Do not use ffmpeg's default `palettegen` 256-colour + Bayer path: it adds non-pa
 
 ## Gate
 
-Encode acceptance is `pipeline/check_gif.py`:
+Encode acceptance is the ported `scripts/check-gif.py` gate (the same checks as the pixel workspace `pipeline/check_gif.py`):
 
 ```bash
-python pipeline/check_gif.py renders/trs-01-editing.gif pipeline/out/icon-palette.json 1080 1080 9.6 20
+python scripts/check-gif.py assets/gifs/trs-01-editing.gif ../gif-series-pixel/pipeline/out/icon-palette.json 1080 1080 9.6 20
 ```
 
-It requires `ok: true` for every check: exact width and height; 20 fps with one uniform **50 ms** frame delay and the expected duration; `loop == 0`; every pixel inside the 16-colour icon palette (`palette_exact: true`); identical first and last frames (`seam_max_diff: 0`); and size `≤ 5,000,000` bytes (5 MB hard cap). The docs gate rejects stale links and absolute machine paths in tracked Markdown:
+It requires `ok: true` for every check: exact width and height; 20 fps with one uniform **50 ms** frame delay (a mixed 60/70 ms delay fails `uniform_delay`) and the expected duration; `loop == 0`; every pixel inside the 16-colour icon palette (`palette_exact: true`); identical first and last frames (`seam_max_diff: 0`); and size `≤ 5,000,000` bytes (5 MB hard cap). The self-test proves the failure paths with committed fixtures in `scripts/fixtures/gif/`: `off-palette-frame.gif`, `mismatched-seam.gif`, and `mixed-60-70ms-delay.gif` (plus `valid-pass.gif`); run it with:
+
+```bash
+python scripts/test-check-gif.py
+```
+
+### Retired CapPx legibility gate
+
+The legacy connected-component `CapPx` measure from `../gif-series/scripts/check-gifs.ps1` is **not** a pass/fail authority for pixel art and must not gate these GIFs. Measured on the TRS-114 pilots it reports inverted results: **5 px FAIL** on the crisp 1× 1080×1080 GIF, **10 px PASS** on the 2× 1080×1080 GIF, and **540 px PASS** on the 960×540 hero. Its tall-stroke heuristic breaks on palette-quantised strokes and full-frame layouts; all three pilots pass the format/palette/seam gate and visual review. Legibility is now checked by the checklist below, not a pixel-height number.
+
+### Visual review checklist
+
+Review the rendered GIF at 1:1 and at ~81% display (the GitHub README column scale for a 1080 px GIF):
+
+- **Readouts:** signal, marker, and measurement readouts remain legible and unclipped.
+- **Tables:** peak/marker tables, RF Budget worst-case tables, library lists and preferences rows stay readable.
+- **Status text:** Pass badges, notices, callouts, dialogs and checkpoints are readable; verdicts are clear from labels and shapes, not colour alone.
+- **Text quality:** glyphs are crisp (no blur, soft scaling or dither noise); captions match the visible action.
+- **Framing:** the app band stays 1:1 (the hero uses its native 672×540 crop), with no app pixels downscaled.
+
+The docs gate rejects stale links and absolute machine paths in tracked Markdown:
 
 ```bash
 python scripts/check-docs-links.py docs
