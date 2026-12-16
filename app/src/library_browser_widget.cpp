@@ -1,10 +1,12 @@
 #include "library_browser_widget.h"
 #include "component_library.h"
+#include "component_params.h"
 #include "ui_theme.h"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <imgui.h>
+#include <iterator>
 #include <map>
 
 namespace {
@@ -54,6 +56,14 @@ void drawDefinitionMetadata(const ComponentDefinition &def) {
         ImGui::TextWrapped("%s", def.description.c_str());
     if (!def.notes.empty())
         ImGui::TextWrapped("%s", def.notes.c_str());
+    const auto has_path = [&](const char *key) {
+        const auto path = def.parameters.find(key);
+        return path != def.parameters.end() && path->is_string() &&
+               !path->get_ref<const std::string &>().empty();
+    };
+    if (!def.data_files.empty() || def.parameters.contains("sparam_states") ||
+        std::any_of(std::begin(kPathParameterKeys), std::end(kPathParameterKeys), has_path))
+        ImGui::TextWrapped("Data validation: Unvalidated (checked when used).");
     for (const auto &file : def.data_files)
         ImGui::TextWrapped("Data file: %s (%s)", file.path.c_str(), file.type.c_str());
     for (const auto &issue : def.issues)
@@ -109,9 +119,11 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
             onNewComponent();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Refresh")) {
-        if (onRefresh)
-            onRefresh();
+    if (ImGui::Button("Refresh") && onRefresh) {
+        onRefresh();
+        m_feedback = "Refresh: " + std::to_string(m_library->definitionCount()) +
+                     " definitions loaded, " +
+                     std::to_string(m_library->rejectedDefinitions().size()) + " rejected.";
     }
     if (!m_feedback.empty())
         ImGui::TextWrapped("%s", m_feedback.c_str());

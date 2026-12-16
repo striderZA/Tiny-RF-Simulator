@@ -540,11 +540,20 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         if (component_form && component_form->Active) {
             IM_CHECK(s_app->testComponentFormModel().partNumber() == definition.part_number);
             ctx->SetRef("//$FOCUSED");
-            ctx->ItemClick("Cancel");
+            ctx->ItemClick("Save");
             ctx->SetRef("");
             ctx->Yield(2);
+            ImGui::LogToBuffer(0);
+            GImGui->LogWindow = nullptr;
+            ctx->Yield(1);
+            const std::string saved = GImGui->LogBuffer.c_str();
+            ImGui::LogFinish();
+            IM_CHECK(saved.find("Saved " + definition.part_number) != std::string::npos);
+            IM_CHECK(saved.find("Definition: Project") != std::string::npos);
+            IM_CHECK(saved.find(definition.source_path) != std::string::npos);
         }
 
+        ctx->SetRef("Component Library");
         ctx->ItemClick(part_id);
         ctx->Yield(2);
         IM_CHECK_EQ(s_app->componentCount(), component_count_before + 1);
@@ -603,6 +612,34 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             return file.good();
         };
         IM_CHECK(write_definition("ISSUE256-OLD", 6.0));
+        const fs::path malformed = definition_path.parent_path() / "malformed-feedback.json";
+        std::ofstream(malformed) << "{ broken";
+        const auto write = [&](const char *name, const nlohmann::json &definition) {
+            std::ofstream(definition_path.parent_path() / name) << definition;
+        };
+        write("missing.json", {{"type", "amplifier"},
+                               {"part_number", "MISSING-FEEDBACK"},
+                               {"manufacturer", "Feedback fixtures"},
+                               {"parameters", {{"gain_dB", 10}, {"nf_dB", 2}}},
+                               {"data_files", {{{"type", "s_parameters"}, {"path", "gone.s2p"}}}}});
+        write("ready.json", {{"type", "amplifier"},
+                             {"part_number", "READY-FEEDBACK"},
+                             {"manufacturer", "Feedback fixtures"},
+                             {"parameters", {{"gain_dB", 10}, {"nf_dB", 2}}},
+                             {"data_files", {{{"type", "s_parameters"}, {"path", "ready.s2p"}}}}});
+        std::ofstream(definition_path.parent_path() / "ready.s2p")
+            << "! RF Simulator provenance: synthetic placeholder\n"
+            << "# Hz S RI R 50\n1000000000 0 0 2 0 0 0 0 0\n";
+        write("bad-dsa.json",
+              {{"type", "digital_step_attenuator"},
+               {"part_number", "BAD-DSA-FEEDBACK"},
+               {"manufacturer", "Feedback fixtures"},
+               {"parameters",
+                {{"bit_depth", 6},
+                 {"step_dB", 0.5},
+                 {"ref_loss_dB", 1.0},
+                 {"sparam_states", {{{"code", 3}, {"file", "broken-state.s2p"}}}}}}});
+        std::ofstream(definition_path.parent_path() / "broken-state.s2p") << "not Touchstone";
 
         fs::current_path(root);
         s_app->m_current_project_path = (root / "issue256.rfsim").string();
@@ -650,9 +687,27 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         }
         ctx->ItemClick("Refresh");
         ctx->Yield(2);
-        restore_library_visibility();
-        ctx->SetRef("");
-
+        const auto rendered = [&]() {
+            ImGui::LogToBuffer(0);
+            GImGui->LogWindow = nullptr;
+            ctx->Yield(1);
+            const std::string text = GImGui->LogBuffer.c_str();
+            ImGui::LogFinish();
+            return text;
+        };
+        const auto refresh = rendered();
+        IM_CHECK(refresh.find("Refresh:") != std::string::npos);
+        IM_CHECK(refresh.find("1 rejected.") != std::string::npos);
+        if (ctx->ItemExists("Rejected definitions (1)###rejected-definitions")) {
+            ctx->ItemClick("Rejected definitions (1)###rejected-definitions");
+            const auto rejected = rendered();
+            IM_CHECK(rejected.find("Project") != std::string::npos);
+            IM_CHECK(rejected.find(malformed.string()) != std::string::npos);
+            IM_CHECK(rejected.find("Invalid JSON") != std::string::npos);
+            ctx->ItemClick("Rejected definitions (1)###rejected-definitions");
+        } else {
+            IM_CHECK(false && "Refresh must show rejected definitions");
+        }
         const auto definitions = s_app->testComponentLibrary().all();
         IM_CHECK(!has_part(definitions, "ISSUE256-OLD"));
         IM_CHECK(has_part(definitions, "ISSUE256-NEW"));
@@ -661,6 +716,62 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
                          [](const auto *def) { return def->part_number == "ISSUE256-NEW"; });
         if (updated != definitions.end())
             IM_CHECK((*updated)->parameters.at("attenuation_dB").get<double>() == 8.0);
+
+        const auto find_row = [&](const char *type, const char *part_number) -> ImGuiID {
+            const auto part = s_app->testComponentLibrary().findPart(type, part_number);
+            if (!part.effective())
+                return false;
+            auto *window = ImGui::FindWindowByName("Component Library");
+            const ImGuiID type_id = window->GetID(type);
+            const ImGuiID mfg_id =
+                ImHashStr("Feedback fixtures (1)###Feedback fixtures", 0, type_id);
+            ctx->SetRef("Component Library");
+            if (!window->StateStorage.GetInt(type_id))
+                ctx->ItemClick(type_id);
+            if (!window->StateStorage.GetInt(mfg_id))
+                ctx->ItemClick(mfg_id);
+            return ImHashStr(libraryRowLabel(*part.effective()).c_str(), 0, mfg_id);
+        };
+        const auto before = s_app->componentCount();
+        const auto invalid = find_row("digital_step_attenuator", "BAD-DSA-FEEDBACK");
+        IM_CHECK(invalid != 0);
+        ctx->ItemClick(invalid);
+        const auto refused = rendered();
+        IM_CHECK(refused.find("Add refused") != std::string::npos);
+        IM_CHECK(refused.find("Measured DSA code 3") != std::string::npos);
+        IM_CHECK(refused.find("broken-state.s2p") != std::string::npos);
+        IM_CHECK_EQ(s_app->componentCount(), before);
+
+        const auto missing = find_row("amplifier", "MISSING-FEEDBACK");
+        IM_CHECK(missing != 0);
+        ctx->ItemClick(missing);
+        const auto fallback = rendered();
+        IM_CHECK(fallback.find("Added MISSING-FEEDBACK") != std::string::npos);
+        IM_CHECK(fallback.find("Idealized model") != std::string::npos);
+        IM_CHECK(fallback.find("Missing or unreadable data") != std::string::npos);
+        IM_CHECK(fallback.find("gone.s2p") != std::string::npos);
+        IM_CHECK_EQ(s_app->componentCount(), before + 1);
+        const auto ready = find_row("amplifier", "READY-FEEDBACK");
+        IM_CHECK(ready != 0);
+        ctx->MouseMoveToPos(ctx->ItemInfo(ready).RectFull.GetCenter());
+        ctx->Yield(4);
+        IM_CHECK(rendered().find("Data validation: Unvalidated") != std::string::npos);
+        ctx->ItemClick(ready);
+        const auto active = rendered();
+        IM_CHECK(active.find("Added READY-FEEDBACK") != std::string::npos);
+        IM_CHECK(active.find("Definition: Project") != std::string::npos);
+        IM_CHECK(active.find("Model: S-parameter model") != std::string::npos);
+        IM_CHECK(active.find("Synthetic placeholder") != std::string::npos);
+        IM_CHECK_EQ(s_app->componentCount(), before + 2);
+        std::vector<int> added_nodes;
+        for (const auto &node : s_app->testGraphEngine().nodes()) {
+            if (node.part_number == "MISSING-FEEDBACK" || node.part_number == "READY-FEEDBACK")
+                added_nodes.push_back(node.node_id);
+        }
+        for (int node : added_nodes)
+            s_app->testRemoveComponent(node);
+        restore_library_visibility();
+        ctx->SetRef("");
     };
 
     t = IM_REGISTER_TEST(e, "rf_simulator", "component_library_empty_and_filtered_states");
@@ -4135,7 +4246,10 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             file << "{\"schema_version\": 1, \"type\": \"amplifier\", \"part_number\": \""
                  << part_number << "\", \"manufacturer\": \"Issue 200\", \"description\": \""
                  << description << "\", \"parameters\": {\"gain_dB\": " << gain_dB
-                 << ", \"nf_dB\": 2.0}}";
+                 << ", \"nf_dB\": 2.0}";
+            if (std::string_view(part_number) == "UI-SWAP-B")
+                file << ", \"data_files\": [{\"type\": \"s_parameters\", \"path\": \"gone.s2p\"}]";
+            file << "}";
         };
         write_part("UI-SWAP-A", "Swap source", 10.0);
         write_part("UI-SWAP-B", "Swap target", 20.0);
@@ -4188,6 +4302,17 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(swapped->graphNodeId() != old_node);
         IM_CHECK(part_of(swapped->graphNodeId()) == "UI-SWAP-B");
         IM_CHECK_EQ(swapped->serialize().at("gain_dB").get<double>(), 20.0);
+        ImGui::LogToBuffer(0);
+        GImGui->LogWindow = nullptr;
+        ctx->Yield(1);
+        const std::string feedback = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        const auto replaced = feedback.find("Replaced with UI-SWAP-B");
+        IM_CHECK(replaced != std::string::npos);
+        IM_CHECK(feedback.find("Definition: Project", replaced) != std::string::npos);
+        IM_CHECK(feedback.find("Model: Idealized model (fallback)", replaced) != std::string::npos);
+        IM_CHECK(feedback.find("Data: Missing or unreadable data", replaced) != std::string::npos);
+        IM_CHECK(feedback.find("Data: Missing or unreadable data") < replaced);
         IM_CHECK_EQ(ImNodes::NumSelectedNodes(), 1);
         int selected = -1;
         ImNodes::GetSelectedNodes(&selected);
