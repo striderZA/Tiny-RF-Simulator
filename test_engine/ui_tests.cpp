@@ -869,7 +869,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(fixture != definitions.end());
         if (fixture == definitions.end())
             return;
-        const std::string delete_label = "Delete##" + (*fixture)->source_path;
+        const std::string path_id = (*fixture)->source_path;
 
         ImGuiWindow *library_window = ImGui::FindWindowByName("Component Library");
         const bool library_was_visible = library_window && library_window->Active;
@@ -929,23 +929,45 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         ctx->SetRef((type_ref + "/" + mfg_label).c_str());
         IM_CHECK_EQ(window->StateStorage.GetInt(mfg_id, -1), 1);
 
-        // The label embeds a path whose '/' characters are path separators in
-        // test-engine references, so look the row up by its hashed ID (the
-        // component_library_edit_does_not_insert approach).
-        const ImGuiID delete_id = ImHashStr(delete_label.c_str(), 0, mfg_id);
-        const auto delete_info = ctx->ItemInfo(delete_id, ImGuiTestOpFlags_NoError);
-        const bool delete_exists = delete_info.ID != 0;
-        IM_CHECK(delete_exists);
-        if (!delete_exists) {
-            restore_library_visibility();
-            return;
-        }
-        ctx->MouseMoveToPos(delete_info.RectFull.GetCenter());
-        ctx->MouseClick(ImGuiMouseButton_Left);
-        ctx->Yield(2);
+        const ImGuiID action_id = ImHashStr("...", 0, ImHashStr(path_id.c_str(), 0, mfg_id));
+        const auto open_confirmation = [&]() {
+            ctx->SetRef("Component Library");
+            ctx->ItemClick(action_id);
+            ctx->SetRef("");
+            ctx->ItemClick("**/Delete...");
+            ctx->Yield(2);
+        };
+        const auto rendered = [&]() {
+            ImGui::LogToBuffer(0);
+            GImGui->LogWindow = nullptr;
+            ctx->Yield(1);
+            const std::string text = GImGui->LogBuffer.c_str();
+            ImGui::LogFinish();
+            return text;
+        };
+        open_confirmation();
+        const auto confirmation = rendered();
+        IM_CHECK(confirmation.find("Definition: Project") != std::string::npos);
+        IM_CHECK(confirmation.find(path_id) != std::string::npos);
 
-        IM_CHECK(ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup));
-        ctx->SetRef("");
+        // Replace the file with a nonempty directory after discovery, so the
+        // filesystem rejects removal on every platform and the row stays.
+        fs::remove(definition_path);
+        fs::create_directory(definition_path);
+        const auto occupant = definition_path / "keep";
+        std::ofstream(occupant) << "keep";
+        ctx->ItemClick("**/Delete part?/Delete");
+        ctx->Yield(3);
+        const auto failure = rendered();
+        IM_CHECK(failure.find("Delete failed") != std::string::npos);
+        IM_CHECK(failure.find(path_id) != std::string::npos);
+        IM_CHECK(fs::exists(occupant));
+        IM_CHECK(s_app->testComponentLibrary().findPart("attenuator", "DEL43-ATT").effective());
+
+        fs::remove(occupant);
+        fs::remove(definition_path);
+        std::ofstream(definition_path) << "{}";
+        open_confirmation();
         ctx->ItemClick("**/Delete part?/Delete");
         ctx->Yield(3);
 
@@ -1121,9 +1143,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         // The row itself must be submitted too: the Delete lookup below
         // otherwise proves nothing about a row that never rendered.
         IM_CHECK(ctx->ItemInfo(ImHashStr(libraryRowLabel(*writable).c_str(), 0, mfg_id_w)).ID != 0);
-        const auto writable_delete =
-            ctx->ItemInfo(ImHashStr(("Delete##" + writable->source_path).c_str(), 0, mfg_id_w),
-                          ImGuiTestOpFlags_NoError);
+        const auto writable_delete = ctx->ItemInfo(
+            ImHashStr("...", 0, ImHashStr(writable->source_path.c_str(), 0, mfg_id_w)),
+            ImGuiTestOpFlags_NoError);
         IM_CHECK(writable_delete.ID != 0);
         if (writable_delete.ID == 0) {
             restore_library_visibility();
@@ -1135,8 +1157,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         // directly; otherwise expand the built-in row's own group first.
         if (in_group(writable, builtin)) {
             IM_CHECK_EQ(
-                ctx->ItemInfo(ImHashStr(("Delete##" + builtin->source_path).c_str(), 0, mfg_id_w),
-                              ImGuiTestOpFlags_NoError)
+                ctx->ItemInfo(
+                       ImHashStr("...", 0, ImHashStr(builtin->source_path.c_str(), 0, mfg_id_w)),
+                       ImGuiTestOpFlags_NoError)
                     .ID,
                 0u);
             IM_CHECK_EQ(
@@ -1165,8 +1188,9 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
             IM_CHECK(mfg_id_b != 0);
             ctx->SetRef(("Component Library/" + builtin->type + "/" + mfg_label_b).c_str());
             IM_CHECK_EQ(
-                ctx->ItemInfo(ImHashStr(("Delete##" + builtin->source_path).c_str(), 0, mfg_id_b),
-                              ImGuiTestOpFlags_NoError)
+                ctx->ItemInfo(
+                       ImHashStr("...", 0, ImHashStr(builtin->source_path.c_str(), 0, mfg_id_b)),
+                       ImGuiTestOpFlags_NoError)
                     .ID,
                 0u);
             IM_CHECK_EQ(
