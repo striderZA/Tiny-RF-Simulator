@@ -1,0 +1,143 @@
+{
+  "source": [
+    "assets/icons/spectrum-bars-16.png",
+    "assets/icons/spectrum-bars-32.png",
+    "assets/icons/spectrum-bars-48.png",
+    "assets/icons/spectrum-bars-256.png"
+  ],
+  "transparent": "#00000000",
+  "anchors": [
+    {
+      "name": "deep_navy",
+      "hex": "#0A1A31",
+      "rgb": [
+        10,
+        26,
+        49
+      ],
+      "share_pct": 51.73
+    },
+    {
+      "name": "signal_blue",
+      "hex": "#8AC1DF",
+      "rgb": [
+        138,
+        193,
+        223
+      ],
+      "share_pct": 34.24
+    },
+    {
+      "name": "bar_amber",
+      "hex": "#FFBE56",
+      "rgb": [
+        255,
+        190,
+        86
+      ],
+      "share_pct": 11.98
+    },
+    {
+      "name": "grid_navy",
+      "hex": "#29445C",
+      "rgb": [
+        41,
+        68,
+        92
+      ],
+      "share_pct": 1.79
+    },
+    {
+      "name": "led_green",
+      "hex": "#57AA58",
+      "rgb": [
+        87,
+        170,
+        88
+      ],
+      "share_pct": 0.26
+    }
+  ],
+  "capture_palette": [
+    {
+      "hex": "#050D1A",
+      "role": "shadow (navy ramp -2)",
+      "anchor": null
+    },
+    {
+      "hex": "#0A1A31",
+      "role": "anchor: deep_navy",
+      "anchor": "deep_navy"
+    },
+    {
+      "hex": "#122A47",
+      "role": "panel (navy ramp +1)",
+      "anchor": null
+    },
+    {
+      "hex": "#1B3350",
+      "role": "panel raised (navy ramp +2)",
+      "anchor": null
+    },
+    {
+      "hex": "#29445C",
+      "role": "anchor: grid_navy",
+      "anchor": "grid_navy"
+    },
+    {
+      "hex": "#3C6687",
+      "role": "blue ramp -2",
+      "anchor": null
+    },
+    {
+      "hex": "#5E93B5",
+      "role": "blue ramp -1",
+      "anchor": null
+    },
+    {
+      "hex": "#8AC1DF",
+      "role": "anchor: signal_blue",
+      "anchor": "signal_blue"
+    },
+    {
+      "hex": "#C2E2F2",
+      "role": "blue ramp +1",
+      "anchor": null
+    },
+    {
+      "hex": "#C47A2E",
+      "role": "amber ramp -1",
+      "anchor": null
+    },
+    {
+      "hex": "#FFBE56",
+      "role": "anchor: bar_amber",
+      "anchor": "bar_amber"
+    },
+    {
+      "hex": "#FFE0AD",
+      "role": "amber ramp +1",
+      "anchor": null
+    },
+    {
+      "hex": "#2E6A2F",
+      "role": "green ramp -1",
+      "anchor": null
+    },
+    {
+      "hex": "#57AA58",
+      "role": "anchor: led_green",
+      "anchor": "led_green"
+    },
+    {
+      "hex": "#A5DCA0",
+      "role": "green ramp +1",
+      "anchor": null
+    },
+    {
+      "hex": "#EAF4FA",
+      "role": "paper highlight",
+      "anchor": null
+    }
+  ]
+}

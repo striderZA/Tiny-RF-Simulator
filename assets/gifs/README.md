@@ -30,7 +30,7 @@ The series aim is ≤ 1 MB per clip; `trs-02` and `trs-03` exceed the aim becaus
 
 ### Palette anchors and 16-colour ramp
 
-The palette is extracted from the four Spectrum Bars icons (`assets/icons/spectrum-bars-{16,32,48,256}.png`) by `pipeline/extract_icon_palette.py`. Aggregate opaque anchors:
+The palette is extracted from the four Spectrum Bars icons (`assets/icons/spectrum-bars-{16,32,48,256}.png`) by `pipeline/extract_icon_palette.py`. The current extracted palette document is committed at `assets/gifs/icon-palette.json` for the repo gate. Aggregate opaque anchors:
 
 | Anchor | Hex | Role |
 |---|---|---|
@@ -94,7 +94,7 @@ Do not use ffmpeg's default `palettegen` 256-colour + Bayer path: it adds non-pa
 Encode acceptance is the ported `scripts/check-gif.py` gate (the same checks as the pixel workspace `pipeline/check_gif.py`):
 
 ```bash
-python scripts/check-gif.py assets/gifs/trs-01-editing.gif ../gif-series-pixel/pipeline/out/icon-palette.json 1080 1080 9.6 20
+python scripts/check-gif.py assets/gifs/trs-01-editing.gif assets/gifs/icon-palette.json 1080 1080 9.6 20
 ```
 
 It requires `ok: true` for every check: exact width and height; 20 fps with one uniform **50 ms** frame delay (a mixed 60/70 ms delay fails `uniform_delay`) and the expected duration; `loop == 0`; every pixel inside the 16-colour icon palette (`palette_exact: true`); identical first and last frames (`seam_max_diff: 0`); and size `≤ 5,000,000` bytes (5 MB hard cap). The self-test proves the failure paths with committed fixtures in `scripts/fixtures/gif/`: `off-palette-frame.gif`, `mismatched-seam.gif`, and `mixed-60-70ms-delay.gif` (plus `valid-pass.gif`); run it with:
