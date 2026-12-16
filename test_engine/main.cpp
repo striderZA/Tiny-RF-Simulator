@@ -1,5 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "app.h"
+#include "file_dialog_service.h"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl2.h"
@@ -8,10 +9,44 @@
 #include "imgui_test_engine/imgui_te_ui.h"
 #include <GLFW/glfw3.h>
 #include <cstdlib>
+#include <functional>
 #include <imnodes.h>
 #include <implot.h>
+#include <mutex>
+#include <utility>
 
-extern void RegisterUiTests(ImGuiTestEngine *engine, RfSimulatorApp &app);
+extern void RegisterUiTests(ImGuiTestEngine *engine, RfSimulatorApp &app,
+                            std::function<void(std::string)> choosePath);
+
+namespace {
+class UiDialogBackend final : public FileDialogBackend {
+  public:
+    void choosePath(std::string path) {
+        std::lock_guard lock(m_mutex);
+        m_next_path = std::move(path);
+    }
+    std::vector<std::string> openFile(const std::string &,
+                                      const std::vector<std::string> &) override {
+        return takePath();
+    }
+    std::vector<std::string> saveFile(const std::string &, const std::vector<std::string> &,
+                                      const std::string &) override {
+        return {};
+    }
+    std::vector<std::string> selectFolder(const std::string &, const std::string &) override {
+        return takePath();
+    }
+
+  private:
+    std::vector<std::string> takePath() {
+        std::lock_guard lock(m_mutex);
+        return m_next_path.empty() ? std::vector<std::string>{}
+                                   : std::vector<std::string>{std::exchange(m_next_path, {})};
+    }
+    std::mutex m_mutex;
+    std::string m_next_path;
+};
+} // namespace
 
 int main() {
     if (!glfwInit())
@@ -57,7 +92,9 @@ int main() {
         ui_font_state.save(UiFontController::kSection, key, "");
     }
 
-    RfSimulatorApp app;
+    auto backend = std::make_unique<UiDialogBackend>();
+    auto &dialog = *backend;
+    RfSimulatorApp app(std::make_unique<FileDialogService>(std::move(backend)));
 
     ImGuiTestEngine *engine = ImGuiTestEngine_CreateContext();
     ImGuiTestEngineIO &test_io = ImGuiTestEngine_GetIO(engine);
@@ -74,7 +111,8 @@ int main() {
     ImGuiTestEngine_Start(engine, ImGui::GetCurrentContext());
     ImGuiTestEngine_InstallDefaultCrashHandler();
 
-    RegisterUiTests(engine, app);
+    RegisterUiTests(engine, app,
+                    [&dialog](std::string path) { dialog.choosePath(std::move(path)); });
     // The CTest gate runs the whole suite; a developer (or an agent mid-change)
     // can narrow a local run with RF_SIM_UI_FILTER=<test-name substring>
     // without touching the queue default.

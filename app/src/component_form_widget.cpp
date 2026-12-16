@@ -1,7 +1,6 @@
 // app/src/component_form_widget.cpp
 #include "component_form_widget.h"
 #include "component_library.h"
-#include "file_dialog_service.h"
 #include <cfloat>
 #include <cstring>
 #include <imgui.h>
@@ -24,7 +23,8 @@ void ComponentFormWidget::initBuffersOnce() {
     m_buffers_initialized = true;
 }
 
-bool ComponentFormWidget::draw(const ComponentLibrary &library, const RequestOpenFile &dialogs) {
+bool ComponentFormWidget::draw(const ComponentLibrary &library, const std::filesystem::path &root,
+                               const RequestOpenFile &dialogs, bool dialog_busy) {
     initBuffersOnce();
     auto issues = m_model->validate(library);
     auto issue_for = [&](const std::string &key) -> const ValidationIssue * {
@@ -45,19 +45,49 @@ bool ComponentFormWidget::draw(const ComponentLibrary &library, const RequestOpe
     if (ImGui::InputTextMultiline("Notes", m_notes_buf, sizeof(m_notes_buf)))
         m_model->setNotes(m_notes_buf);
 
+    const auto destination = m_model->destinationPath(root);
+    if (destination.empty())
+        ImGui::TextWrapped("Save to: Destination unavailable.");
+    else
+        ImGui::TextWrapped("Save to: %s", destination.string().c_str());
+
     if (m_model->descriptor().supports_sparam_file) {
         ImGui::TextUnformatted("S-parameter File");
+        ImGui::BeginDisabled(dialog_busy || !dialogs);
+        if (ImGui::Button("Browse..."))
+            dialogs("Select S-parameter file",
+                    {"S-parameter Files", "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"});
+        ImGui::EndDisabled();
         ImGui::SameLine();
-        ImGui::TextDisabled("%s", m_model->sparamSourcePath().empty()
-                                      ? "(none)"
-                                      : m_model->sparamSourcePath().c_str());
-        ImGui::SameLine();
-        if (ImGui::Button("Browse...")) {
-            if (dialogs)
-                dialogs("Select S-parameter file",
-                        {"S-parameter Files", "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"});
+        auto existing = m_model->existingSparamPath();
+        const auto &picked = m_model->sparamSourcePath();
+        ImGui::BeginDisabled(dialog_busy || (existing.empty() && picked.empty()));
+        if (ImGui::Button("Clear")) {
+            m_model->clearSparamAttachment();
+            existing.clear();
         }
+        ImGui::EndDisabled();
+        if (!existing.empty())
+            ImGui::TextWrapped("Existing: %s", existing.c_str());
+        if (!picked.empty())
+            ImGui::TextWrapped("Copy on Save: %s", picked.c_str());
+        if (existing.empty() && picked.empty())
+            ImGui::TextDisabled("No S-parameter file attached.");
+
+        const auto &path = picked.empty() ? existing : picked;
+        if (path != m_checked_path) {
+            m_checked_path = path;
+            m_attachment_check = m_model->checkSparamAttachment();
+        }
+        if (m_attachment_check.ports)
+            ImGui::TextWrapped("%d ports - %s", m_attachment_check.ports,
+                               m_attachment_check.origin.c_str());
+        if (!m_attachment_check.error.empty())
+            ImGui::TextWrapped("%s", m_attachment_check.error.c_str());
     }
+    for (const auto &file : m_model->originalDataFiles())
+        if (!m_model->descriptor().supports_sparam_file || file.type != "s_parameters")
+            ImGui::TextWrapped("Existing: %s (%s)", file.path.c_str(), file.type.c_str());
 
     ImGui::Separator();
 
@@ -109,21 +139,8 @@ bool ComponentFormWidget::draw(const ComponentLibrary &library, const RequestOpe
             }
             break;
         }
-        case FieldKind::FilePath: {
-            ImGui::TextUnformatted(label.c_str());
-            ImGui::SameLine();
-            ImGui::TextDisabled("%s", m_model->sparamSourcePath().empty()
-                                          ? "(none)"
-                                          : m_model->sparamSourcePath().c_str());
-            ImGui::SameLine();
-            if (ImGui::Button("Browse...")) {
-                if (dialogs)
-                    dialogs(
-                        "Select S-parameter file",
-                        {"S-parameter Files", "*.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"});
-            }
-            break;
-        }
+        case FieldKind::FilePath:
+            break; // Authoring attachments use the dedicated picker above.
         }
 
         if (!field.help.empty() && ImGui::IsItemHovered())
@@ -160,11 +177,13 @@ bool ComponentFormWidget::draw(const ComponentLibrary &library, const RequestOpe
 
     ImGui::Separator();
 
-    bool valid = issues.empty();
-    ImGui::BeginDisabled(!valid);
+    ImGui::TextWrapped("Saving changes the library only, not the circuit. Circuit Undo does not "
+                       "remove or restore library files.");
+    const bool valid = issues.empty() && !destination.empty() && m_attachment_check.error.empty();
+    ImGui::BeginDisabled(!valid || dialog_busy);
     bool save_clicked = ImGui::Button("Save");
     ImGui::EndDisabled();
-    if (!valid) {
+    if (!issues.empty()) {
         ImGui::SameLine();
         ImGui::TextDisabled("(%zu issue%s)", issues.size(), issues.size() == 1 ? "" : "s");
     }

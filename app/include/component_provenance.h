@@ -4,6 +4,9 @@
 #include <vector>
 
 class IComponentEngine;
+enum class TouchstoneOrigin;
+
+const char *touchstoneOriginLabel(TouchstoneOrigin origin);
 
 struct ComponentDataSource {
     std::string status;

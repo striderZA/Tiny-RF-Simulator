@@ -847,48 +847,60 @@ std::vector<const ComponentDefinition *> ComponentLibrary::all() const {
     return result;
 }
 
-void ComponentLibrary::scan(const std::string &directory, DefinitionSource source) {
+LibraryScanStatus ComponentLibrary::scan(const std::string &directory, DefinitionSource source) {
+    if (directory.empty())
+        return LibraryScanStatus::Disabled;
     std::error_code ec;
-    if (!fs::exists(directory, ec) || ec) {
-        if (ec)
-            LOG_WARN("ComponentLibrary: cannot access scan root %s: %s", directory.c_str(),
-                     ec.message().c_str());
-        return;
+    const auto status = fs::status(directory, ec);
+    if (status.type() == fs::file_type::not_found)
+        return LibraryScanStatus::Missing;
+    if (ec || !fs::is_directory(status)) {
+        LOG_WARN("ComponentLibrary: invalid scan root %s: %s", directory.c_str(),
+                 ec ? ec.message().c_str() : "not a directory");
+        return LibraryScanStatus::Invalid;
     }
+    if (source == DefinitionSource::Team) {
+        // The recursive scan skips inaccessible subdirectories; don't let it mask an
+        // inaccessible Team root itself as an empty checkout.
+        fs::directory_iterator root(directory, ec);
+        if (ec) {
+            LOG_WARN("ComponentLibrary: cannot open Team root %s: %s", directory.c_str(),
+                     ec.message().c_str());
+            return LibraryScanStatus::Invalid;
+        }
+    }
+    const auto rejected_before = m_rejected_definitions.size();
+    bool loaded = false;
+    bool invalid = false;
     try {
         fs::recursive_directory_iterator it(directory,
                                             fs::directory_options::skip_permission_denied, ec);
-        fs::recursive_directory_iterator end;
-        if (ec) {
-            LOG_WARN("ComponentLibrary: cannot scan %s: %s", directory.c_str(),
-                     ec.message().c_str());
-            return;
-        }
-        for (; it != end; it.increment(ec)) {
-            if (ec) {
-                LOG_WARN("ComponentLibrary: scan error in %s: %s", it->path().string().c_str(),
-                         ec.message().c_str());
-                ec.clear();
-                continue;
-            }
+        const fs::recursive_directory_iterator end;
+        for (; it != end && !ec; it.increment(ec)) {
             std::error_code entry_ec;
             if (it->is_regular_file(entry_ec) && it->path().extension() == ".json") {
+                const auto rejected = m_rejected_definitions.size();
                 loadFile(it->path().string(), source);
+                loaded = loaded || rejected == m_rejected_definitions.size();
             }
             if (entry_ec) {
+                invalid = true;
                 LOG_WARN("ComponentLibrary: status error for %s: %s", it->path().string().c_str(),
                          entry_ec.message().c_str());
             }
         }
         if (ec) {
+            invalid = true;
             LOG_WARN("ComponentLibrary: scan ended with error in %s: %s", directory.c_str(),
                      ec.message().c_str());
         }
     } catch (const fs::filesystem_error &e) {
-        // An unreadable subtree (e.g. permission denied) must not abort the
-        // scan of the remaining roots.
+        invalid = true;
         LOG_WARN("ComponentLibrary: skipping unreadable directory in scan: %s", e.what());
     }
+    if (invalid || m_rejected_definitions.size() != rejected_before)
+        return LibraryScanStatus::Invalid;
+    return loaded ? LibraryScanStatus::Loaded : LibraryScanStatus::Empty;
 }
 
 std::vector<const ComponentDefinition *> ComponentLibrary::byType(const std::string &type) const {

@@ -12,10 +12,9 @@ class ComponentLibrary;
 class ComponentFormWidget {
   public:
     explicit ComponentFormWidget(ComponentFormModel &model);
+    void invalidateAttachmentCheck() { m_checked_path.reset(); }
 
-    // Requests an async open-file dialog. The app owns the dialog request and
-    // applies the chosen path to the then-current form model at delivery, so
-    // a form closed mid-dialog cannot dangle.
+    // The app owns the async request and applies a result only to the originating draft.
     using RequestOpenFile =
         std::function<bool(std::string title, std::vector<std::string> filters)>;
 
@@ -26,7 +25,8 @@ class ComponentFormWidget {
     // field render under Save. A shown field's further issues appear only in the
     // issue count beside Save. `dialogs` runs the Browse buttons' file dialogs
     // asynchronously; empty falls back to no dialog.
-    bool draw(const ComponentLibrary &library, const RequestOpenFile &dialogs);
+    bool draw(const ComponentLibrary &library, const std::filesystem::path &root,
+              const RequestOpenFile &dialogs, bool dialog_busy);
 
   private:
     ComponentFormModel *m_model;
@@ -36,5 +36,7 @@ class ComponentFormWidget {
     char m_notes_buf[512] = {};
     std::string m_dsa_states_text;
     bool m_buffers_initialized = false;
+    std::optional<std::string> m_checked_path;
+    SparamAttachmentCheck m_attachment_check;
     void initBuffersOnce();
 };

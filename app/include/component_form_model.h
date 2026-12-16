@@ -7,11 +7,19 @@
 #include <optional>
 #include <string>
 
+struct SparamAttachmentCheck {
+    int ports = 0;
+    std::string origin;
+    std::string error;
+};
+
 class ComponentFormModel {
   public:
     explicit ComponentFormModel(const ComponentTypeDescriptor &descriptor);
 
     void loadFrom(const ComponentDefinition &def);
+    void carryDraftFrom(const ComponentFormModel &previous);
+    std::filesystem::path destinationPath(const std::filesystem::path &root) const;
 
     const ComponentTypeDescriptor &descriptor() const { return m_descriptor; }
 
@@ -34,10 +42,13 @@ class ComponentFormModel {
     // filter type is chosen.
     std::optional<std::string> fieldLabel(const ParameterField &field) const;
 
-    // Staged absolute path to a picked S-param file; copy-into-place happens
-    // at save time (Task 6), not here.
-    void setSparamSourcePath(const std::string &path) { m_sparam_source_path = path; }
+    // A staged pick replaces the library reference on Save; Clear removes the reference,
+    // not the asset on disk. Keep the original references for collision checks.
+    void setSparamSourcePath(const std::string &path);
+    void clearSparamAttachment();
     const std::string &sparamSourcePath() const { return m_sparam_source_path; }
+    std::string existingSparamPath() const;
+    SparamAttachmentCheck checkSparamAttachment() const;
 
     // Original source_path when editing an existing entry; empty for a new entry.
     void setSourcePath(const std::string &path) { m_source_path = path; }
@@ -55,8 +66,10 @@ class ComponentFormModel {
     std::string m_description;
     std::string m_notes;
     std::string m_sparam_source_path;
+    bool m_sparam_cleared = false;
     std::string m_source_path;
     DefinitionSource m_source = DefinitionSource::Global;
     nlohmann::json m_parameters = nlohmann::json::object();
+    nlohmann::json m_test_conditions;
     std::vector<DataFileRef> m_original_data_files;
 };
