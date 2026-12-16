@@ -3,6 +3,7 @@
 #include "component_interface.h"
 #include "component_type_registry.h"
 #include "editor_commands.h"
+#include "library_browser_widget.h"
 #include "node_graph_engine.h"
 #include "signal_node.h"
 #include <functional>
@@ -79,7 +80,7 @@ class InspectorPanel {
     }
 
     std::function<void(int graph_node_id)> onRemoveNode;
-    // Library parts the Part dropdown lists for a placed library component.
+    // Library parts the Replace picker lists for a placed library component.
     std::function<std::vector<LibraryPart>()> libraryParts;
     // Returns the node to display the inline result on: the successor on success,
     // or the unchanged predecessor on refusal.
@@ -167,7 +168,7 @@ class InspectorPanel {
     };
     Hit findSelected() const;
     std::string labelForHit(const Hit &hit) const;
-    // Draws the Part dropdown for a placed library component; a manual component has no part.
+    // Draws Replace for a placed library component; a manual component has no part.
     void drawPartPicker(const IComponentEngine &engine);
     // Runs the part swap picked this frame. It runs after the drawers, because a swap deletes the
     // engine they draw.
@@ -175,6 +176,8 @@ class InspectorPanel {
     // Runs the header's Remove after the drawers, for the same reason: the drawers still use the
     // engine this frame.
     void applyPendingRemove();
+    LibraryPartPicker m_replacement_picker;
+    bool m_include_other_part_types = false;
     const ComponentDefinition *m_pending_part = nullptr;
     int m_pending_part_node = -1;
     int m_pending_remove_node = -1;

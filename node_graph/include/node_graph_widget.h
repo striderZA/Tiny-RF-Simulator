@@ -114,6 +114,7 @@ class NodeGraphWidget {
     // Makes `node_id` the only selected node, which is what the Properties panel reads. The node
     // must already be in the editor pool, as setNodeEditorSpacePosition() guarantees.
     void selectNode(int node_id);
+    void placeInView(int node_id);
     // Aligns or distributes the selected nodes by their editor-space positions and sizes. A
     // selection that includes a collapsed subcircuit or its members is refused, and the refusal
     // text is left in layoutMessage() until the user dismisses the message.
@@ -303,6 +304,7 @@ class NodeGraphWidget {
     NodeGraphWidgetActions m_actions;
     ImNodesEditorContext *m_context;
     ImVec2 m_cached_panning{0.0f, 0.0f};
+    NodeGraphBounds m_canvas_bounds{}; // Last drawn, in editor space.
 
     // Interaction state tracking
     int m_clicked_pin = -1;

@@ -79,6 +79,44 @@ void NodeGraphWidget::selectNode(int node_id) {
     ImNodes::SelectNode(node_id);
 }
 
+void NodeGraphWidget::placeInView(int node_id) {
+    constexpr ImVec2 footprint{128.0f, 128.0f};
+    constexpr ImVec2 padding{12.0f, 12.0f};
+    const ImVec2 start = m_canvas_bounds.min + padding;
+    const ImVec2 end = m_canvas_bounds.max - footprint;
+    const auto overlaps = [](const NodeGraphBounds &a, const NodeGraphBounds &b) {
+        return a.min.x < b.max.x && a.max.x > b.min.x && a.min.y < b.max.y && a.max.y > b.min.y;
+    };
+    std::vector<NodeGraphBounds> occupied;
+    for (const auto &node : m_engine.nodes()) {
+        if (node.node_id != node_id && !m_hidden_last_frame.count(node.node_id)) {
+            const ImVec2 pos = editorPositionForSave(node.node_id);
+            const NodeGraphBounds bounds{pos, pos + cachedNodeDimensions(node.node_id) + padding};
+            if (overlaps(bounds, m_canvas_bounds))
+                occupied.push_back(bounds);
+        }
+    }
+    for (const auto &[group_id, bounds] : m_cached_collapsed_group_bounds)
+        if (m_rendered_collapsed_groups.count(group_id) && overlaps(bounds, m_canvas_bounds))
+            occupied.push_back(bounds);
+
+    for (float y = start.y; y <= end.y; y += footprint.y) {
+        for (float x = start.x; x <= end.x; x += footprint.x) {
+            const ImVec2 pos{x, y};
+            const NodeGraphBounds candidate{pos, pos + footprint};
+            if (std::none_of(occupied.begin(), occupied.end(), [&](const NodeGraphBounds &bounds) {
+                    return overlaps(candidate, bounds);
+                })) {
+                setNodeEditorSpacePosition(node_id, pos);
+                return;
+            }
+        }
+    }
+    // Drop the inset on an axis that cannot fit it; leave the selection at the visible edge.
+    setNodeEditorSpacePosition(node_id, ImVec2(start.x <= end.x ? start.x : m_canvas_bounds.min.x,
+                                               start.y <= end.y ? start.y : m_canvas_bounds.min.y));
+}
+
 ImVec2 NodeGraphWidget::cachedNodeDimensions(int node_id) const {
     const ImVec2 kFallbackNodeDimensions(260.0f, 160.0f);
     const auto it = m_cached_node_dimensions.find(node_id);
@@ -267,6 +305,9 @@ void NodeGraphWidget::draw(const char *title, bool *p_open) {
         // ImNodes hosts the canvas in a child window. ImGui submits a window's own draw list
         // before its children's, so the notice must go to the canvas list or the canvas covers it.
         ImDrawList *const canvas_draw_list = ImGui::GetWindowDrawList();
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        m_canvas_bounds = {canvas_draw_list->GetClipRectMin() - origin,
+                           canvas_draw_list->GetClipRectMax() - origin};
 
         drawNodes();
         drawGroupCollapsedBlocks();

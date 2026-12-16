@@ -4,13 +4,13 @@ The Component Library lists reusable parts you can place on the canvas. Open it 
 
 ## Browse parts
 
-The panel groups parts by **type**, then **manufacturer**. It shows one row per type and part number, ignoring letter case in the part number. `[P]`, `[T]`, and `[G]` mark Project, Team, and Global parts. Hover a row to inspect its details and JSON path. Expand **Definitions** to see shadowed or conflicting files. Open **Inspect** for a file's metadata and parameters, including read-only definitions. Only writable copies can be edited or deleted.
+Browse by **type**, then **manufacturer**. Each row represents one type and part number, ignoring letter case in the part number. `[P]`, `[T]`, and `[G]` mark Project, Team, and Global parts; built-in and extension parts are unmarked. Select a row and open **Details** to see its JSON path, data references, and parameters. Expand **Definitions** and **Inspect** to examine shadowed or conflicting copies. Only Project and Global copies can be edited or deleted.
 
 The highest-precedence definition is used for placement: **Project** > **Team** > **Global** > **Built-in** > extension data packs. If multiple definitions tie at the highest scope, the row is marked **ambiguous** and cannot be placed. The diagnostic lists the conflicting files. Remove extra definitions or give them distinct part numbers, then click **Refresh**. The same part number on a different component type is a different part.
 
-The filter box narrows the tree by part number, manufacturer, or description — not by type or notes.
+**Search parts** shows a numbered list and result count instead of the tree. Search by part number, type, manufacturer, or description. Exact part numbers come first. If a number has multiple roles, such as the `ZFSC-2-2-S+` splitter and combiner, choose the row for the role you need. **Clear** returns to browsing.
 
-Click a part to insert it into the circuit at the canvas origin. The new node takes the part's parameters and data files, shows the part number under its title, and is one undo step named `Add <part>`. The panel reports the definition's scope and path, the model in use, and any reason for fallback or refusal. Data references in the tooltip are **Unvalidated** before use; the action checks them. Most parts with a missing data file still insert on their ideal model; measured digital step attenuators refuse placement if any declared state cannot be imported and name the failing code and file. The definition's scope is separate from the data's origin (such as measured or synthetic).
+Select a part, then click **Add**. The new node is selected in the visible canvas without resetting the view. The library keeps your search and selection so you can add the same part again. Each Add is one undo step, including placement. The panel reports the definition's scope and path, the model in use, and any reason for fallback or refusal. Data references are **Unvalidated** before use. Most parts with a missing data file still insert on their ideal model; measured digital step attenuators refuse placement if any declared state cannot be imported and name the failing code and file. The definition's scope is separate from the data's origin (such as measured or synthetic).
 
 When the catalog is empty, use **New Component...** to create and save a part to **Project** or **Global**. To add a definition file outside the app, put it in one of those writable roots and click **Refresh**. A shared, read-only **Team** root can be configured under **View > Preferences > UI Font...**; built-in parts ship with the app, and extension parts are managed under **Tools > Extensions...**.
 
@@ -148,11 +148,11 @@ When set, the root is scanned on every rescan between the project-local `rf-sim-
 
 ## Swap a placed part
 
-Select a node that was inserted from the library. The Properties **Part** list shows one row per type and part number, with the same scope and ambiguity rules as placement. Hover a row to inspect its sources. Pick a different identity to replace the placed part in place; selecting its current identity does not reapply library defaults.
+Select a node that was inserted from the library and click **Replace...** in Properties. The picker starts with alternatives of the same type. To look at other types, select **Include other types**. Search or browse the results, select a part, and inspect **Details**. Click **Replace** to apply; selecting a row does not edit the circuit. The current part is not offered as a replacement.
 
 The successor keeps:
 
-- the node's id, canvas position, and selection;
+- the component's id, canvas position, and selection;
 - its links, reattached by port index — input 1 to input 1, output 1 to output 1;
 - its probes, group membership, and the [Network Analyzer](network-analyzer.md) and [Power Meter](power-meter.md) points that name it;
 - one undo step, named `Change <old part> to <new part>`.
