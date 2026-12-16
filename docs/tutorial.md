@@ -10,7 +10,7 @@ This short walkthrough covers adding a component, connecting it, configuring it,
 
 ## Add a Component
 
-Click a component in the highlighted Component Library panel to insert it into the canvas. You can also right-click empty canvas in the Node Editor to pick from a context menu.
+Select a part in the highlighted Component Library panel, then click **Add**. You can also right-click empty canvas in the Node Editor to pick from a context menu.
 
 ## Connect Pins
 
@@ -43,7 +43,7 @@ With two or more selected nodes, right-click one of them and choose **Align** (L
 
 ## Swap a Placed Part
 
-Select a library part's node, open the **Part** list under the component's name in the Properties panel, and pick another part. The new part keeps the node's position, links, probes, and group membership, and starts from its own library parameters. If a connected port, probe, or instrument point has no matching port on the new part, the swap is refused and the reason appears under the list.
+Select a library part's node and click **Replace...** in Properties. Search for and select another part, then click **Replace**. The new part keeps the node's position, links, probes, and group membership, and starts from its own library parameters. If a connected port, probe, or instrument point has no matching port on the new part, Properties explains why the swap was refused.
 
 ## Set Receiver Requirements
 

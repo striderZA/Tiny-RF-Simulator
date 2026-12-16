@@ -12,7 +12,7 @@ const std::vector<TutorialStep> steps = {
      "to begin.",
      TutorialTarget::None},
     {"Add a Component",
-     "Click a component in the highlighted Component Library panel to insert it into the canvas. "
+     "Select a part in the highlighted Component Library panel, then click Add to place it. "
      "You can also right-click empty canvas in the Node Editor to pick from a context menu. Each "
      "node shows an abbreviated type title with its part number drawn below the box — hover a "
      "node to see the complete label.",
@@ -62,8 +62,8 @@ const std::vector<TutorialStep> steps = {
      "parts shown with a [T] marker between the Global and Project roots.",
      TutorialTarget::ComponentLibrary},
     {"Swap a Placed Part",
-     "Select a library component, open the Part dropdown in the Properties panel, and pick "
-     "another part to replace it in place — position, links, probes, and group membership are "
+     "Select a library component and click Replace... in Properties. Find and select another "
+     "part, then click Replace. Its position, links, probes, and group membership are "
      "kept, and the new part starts from its library parameters. A swap that would break a port "
      "is refused with the reason shown.",
      TutorialTarget::Properties},

@@ -34,7 +34,7 @@ const HelpSection sections[] = {
     {"Adding and Removing Components",
      {
          "Right-click the canvas and choose a component from the context menu",
-         "Or click a component in the Component Library panel to insert it",
+         "Or select a part in the Component Library and click Add",
          "Connect pins: click an output pin, drag to an input pin, release",
          "Disconnect: select the link and press Delete, or right-click and remove",
          "Remove a node: select it and press Delete",

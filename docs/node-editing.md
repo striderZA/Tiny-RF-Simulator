@@ -11,7 +11,7 @@ The Node Editor is the canvas where the signal chain lives. Place components, wi
 
 ## Add a component
 
-Right-click empty canvas and pick a component from the **Add** list, or click a part in the [Component Library](component-library.md) panel. The new component appears where you clicked (canvas menu) or at the canvas origin (library) — drag it from there.
+Right-click empty canvas and pick a component from the **Add** list to place it where you clicked. Or select a part in the [Component Library](component-library.md) and click **Add** to place and select it in the visible canvas.
 
 ## Connect pins
 

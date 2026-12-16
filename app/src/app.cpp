@@ -444,8 +444,19 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
 
     m_library_browser = std::make_unique<LibraryBrowserWidget>(m_library);
     m_library_browser->onInsert = [this](const ComponentDefinition &def) {
+        // Placement and its position are one undo record.
+        m_editor_commands.beginEditGroup("Add " + def.part_number);
+        EditGroupGuard group(m_editor_commands);
         std::string feedback;
-        addLibraryPart(def, &feedback);
+        if (const auto *component = addLibraryPart(def, &feedback)) {
+            const int node_id = component->graphNodeId();
+            m_graph_widget->placeInView(node_id);
+            m_graph_widget->selectNode(node_id);
+            m_show_node_editor = true;
+            m_graph_widget->showNotice("Added " + def.part_number + " · Ctrl+Z to undo",
+                                       ImGui::GetTime());
+        }
+        group.close();
         return feedback;
     };
 
@@ -906,11 +917,7 @@ IComponentEngine *RfSimulatorApp::addLibraryPart(const ComponentDefinition &requ
             *feedback = "Add refused: " + error;
         return nullptr;
     }
-    // Keep placement and its position in one undo record.
-    m_editor_commands.beginEditGroup("Add " + effective->part_number);
-    EditGroupGuard group(m_editor_commands);
     const auto result = m_editor_commands.addLibraryPart(m_library, *effective);
-    group.close();
     if (feedback) {
         const auto location = libraryDefinitionLocation(*effective);
         if (result.component)
