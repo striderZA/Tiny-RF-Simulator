@@ -3091,8 +3091,8 @@ bool RfSimulatorApp::saveComponentForm() {
     def.issues = m_library.validate(def.type, def.parameters);
     m_library.upsert(def);
     ++m_library_revision;
-    m_library_browser->setFeedback("Saved " + def.part_number +
-                                   "\nDefinition: " + libraryDefinitionLocation(def));
+    m_library_browser->revealSaved(def, "Saved " + def.part_number +
+                                            "\nDefinition: " + libraryDefinitionLocation(def));
     return true;
 }
 
@@ -3159,9 +3159,6 @@ void RfSimulatorApp::drawComponentFormModal() {
         if (save_clicked) {
             if (saveComponentForm()) {
                 m_show_component_form = false;
-                markDirty();
-                // The form writes a library entry, not the circuit: record it for undo too.
-                noteWidgetEdit("Edit component");
                 ImGui::CloseCurrentPopup();
             }
         }

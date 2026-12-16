@@ -137,6 +137,14 @@ std::string_view LibraryPartPicker::query() const {
     return query.substr(first, query.find_last_not_of(whitespace) - first + 1);
 }
 
+void LibraryPartPicker::reveal(const ComponentDefinition &def) {
+    m_revealed = libraryPartKey(def);
+    m_selected = m_revealed;
+    m_reset_scroll = true;
+}
+
+void LibraryPartPicker::clearReveal() { m_revealed.clear(); }
+
 void LibraryPartPicker::drawSearch(bool focus) {
     if (focus || std::exchange(m_focus_search, false))
         ImGui::SetKeyboardFocusHere();
@@ -144,11 +152,13 @@ void LibraryPartPicker::drawSearch(bool focus) {
     const float clear_width = ImGui::CalcTextSize("Clear").x + 2.0f * style.FramePadding.x;
     ImGui::SetNextItemWidth(-clear_width - style.ItemSpacing.x);
     if (ImGui::InputTextWithHint("##filter", "Search parts", m_query, sizeof(m_query))) {
+        clearReveal();
         m_selected.clear();
         m_reset_scroll = true;
     }
     ImGui::SameLine();
     if (ImGui::Button("Clear")) {
+        clearReveal();
         m_query[0] = '\0';
         m_selected.clear();
         m_reset_scroll = true;
@@ -196,14 +206,17 @@ const LibraryPart *LibraryPartPicker::drawResults(const std::vector<LibraryPart>
         const bool preferred = def.type == preferred_type;
         if (!include_other_types && !preferred)
             continue;
+        const bool revealed = hasReveal() && libraryPartKey(def) == m_revealed;
         const bool exact = partNumberMatches(def.part_number, text);
-        if (!exact && !contains(typeName(def)) &&
+        if (!revealed && hasReveal() && text.empty())
+            continue;
+        if (!revealed && !exact && !contains(typeName(def)) &&
             !std::any_of(part.definitions.begin(), part.definitions.end(), [&](const auto *entry) {
                 return contains(entry->part_number) || contains(entry->manufacturer) ||
                        contains(entry->description);
             }))
             continue;
-        results.push_back({i, (exact ? 0 : 2) + (preferred ? 0 : 1)});
+        results.push_back({i, revealed ? -1 : (exact ? 0 : 2) + (preferred ? 0 : 1)});
         if (!m_selected.empty() && libraryPartKey(def) == m_selected)
             selected = &part;
     }
@@ -231,6 +244,8 @@ const LibraryPart *LibraryPartPicker::drawResults(const std::vector<LibraryPart>
                              (def.manufacturer.empty() ? "Unknown maker" : def.manufacturer);
                 if (!part.effective())
                     label += " (ambiguous)";
+                if (results[row].rank == -1)
+                    label += " (just saved)";
                 label += "###" + libraryPartKey(def);
                 if (drawRow(part, label))
                     selected = &part;
@@ -266,6 +281,13 @@ bool LibraryPartPicker::drawSelection(const LibraryPart &part, const char *actio
 }
 
 LibraryBrowserWidget::LibraryBrowserWidget(ComponentLibrary &library) : m_library(&library) {}
+
+void LibraryBrowserWidget::revealSaved(const ComponentDefinition &def, std::string feedback) {
+    m_picker.reveal(def);
+    m_saved_path = def.source_path;
+    m_saved_source = def.source;
+    m_feedback = std::move(feedback);
+}
 
 void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
     if (!ImGui::Begin(title, p_open)) {
@@ -323,10 +345,33 @@ void LibraryBrowserWidget::draw(const char *title, bool *p_open) {
         if (onInsert)
             m_feedback = onInsert(*part.effective());
     };
-    if (m_picker.hasQuery()) {
-        if (const auto *part = m_picker.drawResults(parts))
+    if (m_picker.hasReveal() && std::none_of(parts.begin(), parts.end(), [this](const auto &part) {
+            return std::any_of(
+                part.definitions.begin(), part.definitions.end(), [this](const auto *def) {
+                    return def->source == m_saved_source && def->source_path == m_saved_path;
+                });
+        }))
+        m_picker.clearReveal();
+    if (m_picker.hasQuery() || m_picker.hasReveal()) {
+        if (const auto *part = m_picker.drawResults(parts)) {
+            if (m_picker.hasReveal()) {
+                for (const auto *def : part->definitions) {
+                    if (def == part->effective() || def->source != m_saved_source ||
+                        def->source_path != m_saved_path)
+                        continue;
+                    ImGui::Separator();
+                    ImGui::TextWrapped("Saved %s copy (not used by Add): %s",
+                                       sourceName(def->source), def->source_path.c_str());
+                    ImGui::PushID("saved copy");
+                    drawActions(*def);
+                    drawDefinitionDetails(*def);
+                    ImGui::PopID();
+                    break;
+                }
+            }
             if (LibraryPartPicker::drawSelection(*part, "Add", drawActions))
                 add(*part);
+        }
         if (!m_feedback.empty())
             ImGui::TextWrapped("%s", m_feedback.c_str());
     } else {

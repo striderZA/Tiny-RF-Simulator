@@ -441,7 +441,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         IM_CHECK(fixture != loaded_components.end());
         if (fixture == loaded_components.end())
             return;
-        const ComponentDefinition &definition = **fixture;
+        const ComponentDefinition definition = **fixture;
         IM_CHECK(fs::exists(definition_path));
 
         const size_t component_count_before = s_app->componentCount();
@@ -554,9 +554,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app) {
         }
 
         ctx->SetRef("Component Library");
-        ctx->ItemClick(part_id);
         IM_CHECK_EQ(s_app->componentCount(), component_count_before);
-        ctx->ItemClick("**/Add");
+        ctx->ItemClick("Add");
         ctx->Yield(2);
         IM_CHECK_EQ(s_app->componentCount(), component_count_before + 1);
         std::vector<int> added_node_ids;
