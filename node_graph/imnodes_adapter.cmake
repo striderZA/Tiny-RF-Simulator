@@ -71,53 +71,32 @@ rfsim_imnodes_replace(RFSIM_IMNODES_CPP
 
 inline CubicBezier GetCubicBezier(]=])
 
-# Default cubic: tangents follow each pin's outward normal, so a backwards-facing pin bends the wire
-# away from its body instead of into it.
-rfsim_imnodes_replace(RFSIM_IMNODES_CPP
-    [=[const float                line_segments_per_length)
-{
-    IM_ASSERT(]=]
-    [=[const float                line_segments_per_length, ImVec2 start_dir, ImVec2 end_dir)
-{
-    IM_ASSERT(]=])
-rfsim_imnodes_replace(RFSIM_IMNODES_CPP
-    [=[ImSwap(start, end);
-    }
-
-    const float  link_length]=]
-    [=[ImSwap(start, end);
-        ImSwap(start_dir, end_dir);
-    }
-
-    const float  link_length]=])
-rfsim_imnodes_replace(RFSIM_IMNODES_CPP
-    [=[const ImVec2 offset = ImVec2(0.25f * link_length, 0.f);]=]
-    [=[const float offset = 0.25f * link_length;]=])
-rfsim_imnodes_replace(RFSIM_IMNODES_CPP
-    [=[cubic_bezier.P1 = start + offset;
-    cubic_bezier.P2 = end - offset;]=]
-    [=[cubic_bezier.P1 = start + start_dir * offset;
-    cubic_bezier.P2 = end + end_dir * offset;]=])
-
 # Shared link route. Every consumer below calls it, so the wire drawn, hovered, box-selected,
-# previewed, and minimapped is the same polyline. The default cubic is used whenever it stays clear
-# of both endpoint bodies. Otherwise (a pin facing away from the other end, so the cubic loops
-# through its own body) the route leaves each pin along its normal, follows the shortest path of
-# straight legs around the blocking body's clearance outline, and enters the other pin from outside.
-# The obstacles are the two endpoint nodes only: a wire that crosses an unrelated node keeps its
-# cubic, as before. Each leg is a straight cubic, so it draws and hit-tests with the stock curve code.
+# previewed, and minimapped is the same polyline. Each leg is a straight segment with sharp
+# corners: the route leaves each pin along a stub of at least kLinkRouteMinBend graph-space units,
+# follows the shortest straight path around the endpoint bodies' clearance outlines when blocked,
+# and enters the other pin from outside. The obstacles are the two endpoint nodes only: a wire that
+# crosses an unrelated node keeps its direct route.
 rfsim_imnodes_replace(RFSIM_IMNODES_CPP
     [=[inline bool RectangleOverlapsBezier(const ImRect& rectangle, const CubicBezier& cubic_bezier)]=]
     [=[// [SECTION] rfsim link routing (node_graph/AGENTS.md, Connector anchors)
+// Every route is a polyline of straight segments with sharp corners. Both ends leave their pin
+// along a stub of at least kLinkRouteMinBend graph-space units before the first bend, so a wire
+// never turns at a component edge. Drawing, hover, box selection, body clearance, drag preview,
+// and the minimap all consume the same segment list; `unit` maps graph-space units into the target
+// space (1 on the canvas, MiniMapScaling on the minimap).
 constexpr int   kRfLinkMaxSegments = 12;
-constexpr float kRfLinkStub = 16.0f;      // px a detoured wire leaves a pin before turning
-constexpr float kRfLinkClearance = 12.0f; // px a detoured wire keeps from a body
-constexpr int   kRfLinkSamples = 64;      // samples per cubic when testing it against a body
+constexpr float kRfLinkClearance = 12.0f; // graph-space px a detoured wire keeps from a body
+
+struct RfLinkSegment
+{
+    ImVec2 A, B;
+};
 
 struct RfLinkRoute
 {
-    int         Count;
-    CubicBezier Seg[kRfLinkMaxSegments];
+    int           Count;
+    RfLinkSegment Seg[kRfLinkMaxSegments];
 };
 
 inline bool RfIsEmpty(const ImRect& r) { return r.Min.x >= r.Max.x || r.Min.y >= r.Max.y; }
@@ -151,49 +130,65 @@ inline bool RfSegmentCrossesBody(const ImVec2 a, const ImVec2 b, const ImRect& r
     return true;
 }
 
-inline bool RfCubicCrossesBody(const CubicBezier& cb, const ImRect& r)
+inline float RfDistanceToSegment(const ImVec2 p, const ImVec2 a, const ImVec2 b)
 {
-    if (RfIsEmpty(r))
-        return false;
-    // A Bézier stays within its control-point bounds; avoid sampling ordinary clear links.
-    ImRect bounds(cb.P0, cb.P0);
-    bounds.Add(cb.P1);
-    bounds.Add(cb.P2);
-    bounds.Add(cb.P3);
-    if (!bounds.Overlaps(r))
-        return false;
-    ImVec2 prev = cb.P0;
-    for (int k = 1; k <= kRfLinkSamples; ++k)
-    {
-        const ImVec2 cur = EvalCubicBezier(
-            static_cast<float>(k) / kRfLinkSamples, cb.P0, cb.P1, cb.P2, cb.P3);
-        if (RfSegmentCrossesBody(prev, cur, r))
-            return true;
-        prev = cur;
-    }
-    return false;
-}
-
-// Straight leg a->b as a cubic, so detoured wires use the same draw and hit-test code as curves.
-inline void RfAddLeg(RfLinkRoute& route, const ImVec2 a, const ImVec2 b, const float lsp)
-{
-    CubicBezier& cb = route.Seg[route.Count++];
     const ImVec2 d = b - a;
-    cb.P0 = a;
-    cb.P1 = a + d * (1.0f / 3.0f);
-    cb.P2 = a + d * (2.0f / 3.0f);
-    cb.P3 = b;
-    cb.NumSegments = ImMax(static_cast<int>(ImSqrt(ImLengthSqr(d)) * lsp), 1);
+    const float  len2 = ImLengthSqr(d);
+    if (len2 <= 0.0f)
+        return ImSqrt(ImLengthSqr(p - a));
+    float t = ((p.x - a.x) * d.x + (p.y - a.y) * d.y) / len2;
+    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    const ImVec2 closest = a + d * t;
+    return ImSqrt(ImLengthSqr(p - closest));
 }
 
-// Route between two pins. start_dir/end_dir are the pins' outward normals; `unit` scales the stub and
-// clearance into the space of the points (MiniMapScaling on the minimap, 1 on the canvas).
+inline void RfAddSegment(RfLinkRoute& route, const ImVec2 a, const ImVec2 b)
+{
+    if (ImLengthSqr(b - a) <= 1e-8f || route.Count >= kRfLinkMaxSegments)
+        return;
+    route.Seg[route.Count++] = RfLinkSegment{a, b};
+}
+
+// A stub point at least `stub` graph-space units from `pin` whose segment clears both endpoint
+// bodies. The pin's outward normal is preferred; close endpoints may block it, so perpendicular
+// directions are tried before the stub is shortened as a last resort.
+inline ImVec2 RfStubPoint(
+    const ImVec2  pin,
+    const ImVec2  normal,
+    const ImRect& start_body,
+    const ImRect& end_body,
+    const float   stub)
+{
+    auto clear = [&](const ImVec2 tip) {
+        return !RfSegmentCrossesBody(pin, tip, start_body) &&
+               !RfSegmentCrossesBody(pin, tip, end_body);
+    };
+    const ImVec2 directions[3] = {
+        normal, ImVec2(-normal.y, normal.x), ImVec2(normal.y, -normal.x)};
+    for (const ImVec2& direction : directions)
+    {
+        const ImVec2 tip = pin + direction * stub;
+        if (clear(tip))
+            return tip;
+    }
+    float length = stub * 0.5f;
+    for (int attempt = 0; attempt < 16; ++attempt)
+    {
+        const ImVec2 tip = pin + normal * length;
+        if (clear(tip))
+            return tip;
+        length *= 0.5f;
+    }
+    return pin;
+}
+
+// Route between two pins. start_dir/end_dir are the pins' outward normals; `unit` scales the stub
+// and clearance into the target space (MiniMapScaling on the minimap, 1 on the canvas).
 inline void BuildRfLinkRoute(
     RfLinkRoute&               route,
     ImVec2                     start,
     ImVec2                     end,
     const ImNodesAttributeType start_type,
-    const float                lsp,
     ImVec2                     start_dir,
     ImVec2                     end_dir,
     ImRect                     start_body,
@@ -208,33 +203,22 @@ inline void BuildRfLinkRoute(
     }
 
     route.Count = 0;
-    const CubicBezier direct =
-        GetCubicBezier(start, end, ImNodesAttributeType_Output, lsp, start_dir, end_dir);
-    if (!RfCubicCrossesBody(direct, start_body) && !RfCubicCrossesBody(direct, end_body))
+    const float  stub = kLinkRouteMinBend * unit;
+    const ImVec2 s = RfStubPoint(start, start_dir, start_body, end_body, stub);
+    const ImVec2 e = RfStubPoint(end, end_dir, start_body, end_body, stub);
+    auto legClear = [&](const ImVec2 a, const ImVec2 b) {
+        return !RfSegmentCrossesBody(a, b, start_body) && !RfSegmentCrossesBody(a, b, end_body);
+    };
+    if (legClear(s, e))
     {
-        route.Seg[route.Count++] = direct;
+        RfAddSegment(route, start, s);
+        RfAddSegment(route, s, e);
+        RfAddSegment(route, e, end);
         return;
     }
 
     // Detour: nodes are the two stub ends and the four clearance corners of each endpoint body.
-    const float stub = kRfLinkStub * unit;
-    const float clearance = kRfLinkClearance * unit;
-    auto legClear = [&](const ImVec2 a, const ImVec2 b) {
-        return !RfSegmentCrossesBody(a, b, start_body) && !RfSegmentCrossesBody(a, b, end_body);
-    };
-    // Close nodes may leave room for a port but not a full stub. Shorten it until it fits.
-    auto stubEnd = [&](const ImVec2 pin, const ImVec2 direction) {
-        float length = stub;
-        for (int attempt = 0; attempt < 16; ++attempt) {
-            const ImVec2 tip = pin + direction * length;
-            if (legClear(pin, tip))
-                return tip;
-            length *= 0.5f;
-        }
-        return pin;
-    };
-    const ImVec2 s = stubEnd(start, start_dir);
-    const ImVec2 e = stubEnd(end, end_dir);
+    const float  clearance = kRfLinkClearance * unit;
     const ImRect bodies[2] = {start_body, end_body};
     ImVec2       nodes[10];
     int          n = 0;
@@ -252,7 +236,6 @@ inline void BuildRfLinkRoute(
         nodes[n++] = hi;
         nodes[n++] = ImVec2(lo.x, hi.y);
     }
-
 
     // Shortest visible path from s to e over the nodes (dense Dijkstra; at most ten nodes).
     float dist[10];
@@ -290,7 +273,15 @@ inline void BuildRfLinkRoute(
     }
     if (dist[1] == FLT_MAX)
     {
-        route.Seg[route.Count++] = direct;
+        if (legClear(start, end))
+        {
+            RfAddSegment(route, start, end);
+            return;
+        }
+        // Overlapping bodies: keep both stubs attached even when no clear path exists.
+        RfAddSegment(route, start, s);
+        RfAddSegment(route, s, e);
+        RfAddSegment(route, e, end);
         return;
     }
 
@@ -305,7 +296,7 @@ inline void BuildRfLinkRoute(
         pts[np++] = nodes[path[k]];
     pts[np++] = end;
     for (int k = 0; k + 1 < np; ++k)
-        RfAddLeg(route, pts[k], pts[k + 1], lsp);
+        RfAddSegment(route, pts[k], pts[k + 1]);
 }
 
 // A pin's body for routing: the RF body it was anchored to, or its ImNodes node rect when unanchored.
@@ -325,7 +316,6 @@ inline void RfCanvasLinkRoute(RfLinkRoute& route, const ImLinkData& link)
         start_pin.Pos,
         end_pin.Pos,
         start_pin.Type,
-        GImNodes->Style.LinkLineSegmentsPerLength,
         PinDirection(start_pin),
         PinDirection(end_pin),
         RfPinBody(editor, start_pin),
@@ -333,17 +323,15 @@ inline void RfCanvasLinkRoute(RfLinkRoute& route, const ImLinkData& link)
         1.0f);
 }
 
-inline void RfAddRouteCurves(ImDrawList* dl, const RfLinkRoute& route, const ImU32 color, const float thickness)
+inline void RfAddRouteLines(ImDrawList* dl, const RfLinkRoute& route, const ImU32 color, const float thickness)
 {
+    if (route.Count <= 0)
+        return;
+    ImVec2 points[kRfLinkMaxSegments + 1];
+    points[0] = route.Seg[0].A;
     for (int s = 0; s < route.Count; ++s)
-    {
-        const CubicBezier& cb = route.Seg[s];
-#if IMGUI_VERSION_NUM < 18000
-        dl->AddBezierCurve(cb.P0, cb.P1, cb.P2, cb.P3, color, thickness, cb.NumSegments);
-#else
-        dl->AddBezierCubic(cb.P0, cb.P1, cb.P2, cb.P3, color, thickness, cb.NumSegments);
-#endif
-    }
+        points[s + 1] = route.Seg[s].B;
+    dl->AddPolyline(points, route.Count + 1, color, thickness);
 }
 
 inline bool RectangleOverlapsBezier(const ImRect& rectangle, const CubicBezier& cubic_bezier)]=])
@@ -366,33 +354,39 @@ rfsim_imnodes_replace_function(RFSIM_IMNODES_CPP
         start,
         end,
         start_type,
-        GImNodes->Style.LinkLineSegmentsPerLength,
         start_dir,
         end_dir,
         start_body,
         end_body,
         1.0f);
+    if (route.Count == 0)
+        return rectangle.Contains(start);
 
-    // First level: reject when the route's control points stay outside the rectangle.
-    ImRect bounds(route.Seg[0].P0, route.Seg[0].P0);
+    // First level: reject when the whole polyline stays outside the rectangle.
+    ImVec2 lo = route.Seg[0].A;
+    ImVec2 hi = route.Seg[0].A;
     for (int s = 0; s < route.Count; ++s)
     {
-        bounds.Add(route.Seg[s].P0);
-        bounds.Add(route.Seg[s].P1);
-        bounds.Add(route.Seg[s].P2);
-        bounds.Add(route.Seg[s].P3);
+        const ImVec2 points[2] = {route.Seg[s].A, route.Seg[s].B};
+        for (const ImVec2& p : points)
+        {
+            lo.x = ImMin(lo.x, p.x);
+            lo.y = ImMin(lo.y, p.y);
+            hi.x = ImMax(hi.x, p.x);
+            hi.y = ImMax(hi.y, p.y);
+        }
     }
-    if (!rectangle.Overlaps(bounds))
+    if (!rectangle.Overlaps(ImRect(lo, hi)))
         return false;
 
     // Either endpoint trivially inside the rectangle.
-    if (rectangle.Contains(route.Seg[0].P0) || rectangle.Contains(route.Seg[route.Count - 1].P3))
+    if (rectangle.Contains(route.Seg[0].A) || rectangle.Contains(route.Seg[route.Count - 1].B))
         return true;
 
-    // Second level: test each segment of the route.
+    // Second level: test each straight segment of the route.
     for (int s = 0; s < route.Count; ++s)
     {
-        if (RectangleOverlapsBezier(rectangle, route.Seg[s]))
+        if (RectangleOverlapsLineSegment(rectangle, route.Seg[s].A, route.Seg[s].B))
             return true;
     }
     return false;
@@ -431,7 +425,6 @@ rfsim_imnodes_replace(RFSIM_IMNODES_CPP
             start_pos,
             end_pos,
             start_pin.Type,
-            GImNodes->Style.LinkLineSegmentsPerLength,
             PinDirection(start_pin),
             snap_pin ? PinDirection(*snap_pin)
                      : ImVec2(-PinDirection(start_pin).x, -PinDirection(start_pin).y),
@@ -451,7 +444,7 @@ rfsim_imnodes_replace(RFSIM_IMNODES_CPP
             GImNodes->Style.Colors[ImNodesCol_Link],
             GImNodes->Style.LinkThickness,
             cubic_bezier.NumSegments);]=]
-    [=[        RfAddRouteCurves(
+    [=[        RfAddRouteLines(
             GImNodes->CanvasDrawList,
             route,
             GImNodes->Style.Colors[ImNodesCol_Link],
@@ -512,19 +505,19 @@ rfsim_imnodes_replace_function(RFSIM_IMNODES_CPP
 
         RfLinkRoute route;
         RfCanvasLinkRoute(route, link);
+        const float hover_distance = GImNodes->Style.LinkHoverDistance;
         for (int s = 0; s < route.Count; ++s)
         {
-            const CubicBezier& cubic_bezier = route.Seg[s];
-            // First, a bounding box test against the segment to see whether the distance is worth
-            // calculating.
-            const ImRect link_rect = GetContainingRectForCubicBezier(cubic_bezier);
-            if (!link_rect.Contains(GImNodes->MousePos))
-            {
+            const RfLinkSegment& seg = route.Seg[s];
+            const ImVec2 lo(
+                ImMin(seg.A.x, seg.B.x) - hover_distance, ImMin(seg.A.y, seg.B.y) - hover_distance);
+            const ImVec2 hi(
+                ImMax(seg.A.x, seg.B.x) + hover_distance, ImMax(seg.A.y, seg.B.y) + hover_distance);
+            if (GImNodes->MousePos.x < lo.x || GImNodes->MousePos.x > hi.x ||
+                GImNodes->MousePos.y < lo.y || GImNodes->MousePos.y > hi.y)
                 continue;
-            }
-            const float distance = GetDistanceToCubicBezier(
-                GImNodes->MousePos, cubic_bezier, cubic_bezier.NumSegments);
-            if (distance < GImNodes->Style.LinkHoverDistance && distance < smallest_distance)
+            const float distance = RfDistanceToSegment(GImNodes->MousePos, seg.A, seg.B);
+            if (distance < hover_distance && distance < smallest_distance)
             {
                 smallest_distance = distance;
                 link_idx_with_smallest_distance = idx;
@@ -584,7 +577,7 @@ rfsim_imnodes_replace_function(RFSIM_IMNODES_CPP
         link_color = link.ColorStyle.Hovered;
     }
 
-    RfAddRouteCurves(GImNodes->CanvasDrawList, route, link_color, GImNodes->Style.LinkThickness);
+    RfAddRouteLines(GImNodes->CanvasDrawList, route, link_color, GImNodes->Style.LinkThickness);
 }
 ]=])
 
@@ -610,7 +603,6 @@ rfsim_imnodes_replace_function(RFSIM_IMNODES_CPP
         ScreenSpaceToMiniMapSpace(editor, start_pin.Pos),
         ScreenSpaceToMiniMapSpace(editor, end_pin.Pos),
         start_pin.Type,
-        GImNodes->Style.LinkLineSegmentsPerLength / editor.MiniMapScaling,
         PinDirection(start_pin),
         PinDirection(end_pin),
         ScreenSpaceToMiniMapSpace(editor, RfPinBody(editor, start_pin)),
@@ -632,7 +624,7 @@ rfsim_imnodes_replace_function(RFSIM_IMNODES_CPP
             [editor.SelectedLinkIndices.contains(link_idx) ? ImNodesCol_MiniMapLinkSelected
                                                            : ImNodesCol_MiniMapLink];
 
-    RfAddRouteCurves(
+    RfAddRouteLines(
         GImNodes->CanvasDrawList,
         route,
         link_color,
@@ -648,14 +640,21 @@ namespace IMNODES_NAMESPACE {
 void SetPinAnchor(int id, ImVec2 screen_pos, ImVec2 direction, ImVec2 body_min, ImVec2 body_max);
 } // namespace IMNODES_NAMESPACE
 
-// rfsim adapter (node_graph/AGENTS.md, Local Contracts): one cubic segment of a link's drawn route.
+// rfsim adapter (node_graph/AGENTS.md, Local Contracts): minimum graph-space stub from a pin to
+// the first bend point of its link route (scaled only when a consumer renders in another space).
+namespace IMNODES_NAMESPACE {
+inline constexpr float kLinkRouteMinBend = 16.0f;
+} // namespace IMNODES_NAMESPACE
+
+// rfsim adapter (node_graph/AGENTS.md, Local Contracts): one straight segment of a link's drawn
+// route. p1 and p2 divide p0->p3 evenly, so the segment is straight; num_segments is 1.
 namespace IMNODES_NAMESPACE {
 struct LinkRouteSegment {
     ImVec2 p0, p1, p2, p3;
     int    num_segments;
 };
-// The route link `link_id` is drawn, hovered, and box-selected along, as cubic segments. Returns the
-// segment count; fills at most `max_segments` entries.
+// The route link `link_id` is drawn, hovered, and box-selected along, as straight segments. Returns
+// the segment count; fills at most `max_segments` entries.
 int GetLinkRouteSegments(int link_id, LinkRouteSegment* out, int max_segments);
 } // namespace IMNODES_NAMESPACE
 ]=])
@@ -686,8 +685,10 @@ int GetLinkRouteSegments(const int link_id, LinkRouteSegment* const out, const i
     RfCanvasLinkRoute(route, editor.Links.Pool[link_idx]);
     for (int s = 0; s < route.Count && s < max_segments; ++s)
     {
-        const CubicBezier& cb = route.Seg[s];
-        out[s] = LinkRouteSegment{cb.P0, cb.P1, cb.P2, cb.P3, cb.NumSegments};
+        const RfLinkSegment& seg = route.Seg[s];
+        const ImVec2 d = seg.B - seg.A;
+        out[s] = LinkRouteSegment{
+            seg.A, seg.A + d * (1.0f / 3.0f), seg.A + d * (2.0f / 3.0f), seg.B, 1};
     }
     return route.Count;
 }

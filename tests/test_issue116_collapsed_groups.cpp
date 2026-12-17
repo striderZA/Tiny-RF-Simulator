@@ -22,6 +22,7 @@
 #include "test_temp_paths.h"
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -130,9 +131,10 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue116_collapsed_groups,
     // The groups start expanded, so the widget can snapshot member positions.
 
     // Cross-group link plus an internal link in each group.
-    REQUIRE(runtime.connect(graph.nodes()[0].output_pin_ids[0],
-                            graph.nodes()[2].input_pin_ids[0])
-                .has_value()); // A.out -> C.in
+    const auto cross_group_link =
+        runtime.connect(graph.nodes()[0].output_pin_ids[0], graph.nodes()[2].input_pin_ids[0]);
+    REQUIRE(cross_group_link.has_value()); // A.out -> C.in
+    const int cross_group_link_id = *cross_group_link;
     REQUIRE(runtime.connect(graph.nodes()[0].output_pin_ids[0],
                             graph.nodes()[1].input_pin_ids[0])
                 .has_value()); // A.out -> B.in (internal)
@@ -198,6 +200,25 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue116_collapsed_groups,
     REQUIRE(widget.collapsedGroupBlockRendered(group_a));
     REQUIRE(widget.collapsedGroupBlockRendered(group_b));
     REQUIRE(widget.crossGroupLinksDrawn() == 1);
+
+    // The redirected link uses the same straight, minimum-stub route as any other link.
+    ImNodes::LinkRouteSegment segments[16];
+    const int segment_count = ImNodes::GetLinkRouteSegments(cross_group_link_id, segments, 16);
+    REQUIRE(segment_count >= 2);
+    const auto segment_length = [](const ImNodes::LinkRouteSegment &s) {
+        return std::hypot(s.p3.x - s.p0.x, s.p3.y - s.p0.y);
+    };
+    CHECK(segment_length(segments[0]) >= ImNodes::kLinkRouteMinBend - 0.5f);
+    CHECK(segment_length(segments[segment_count - 1]) >= ImNodes::kLinkRouteMinBend - 0.5f);
+    for (int s = 0; s < segment_count; ++s) {
+        const auto &seg = segments[s];
+        const float dx = seg.p3.x - seg.p0.x;
+        const float dy = seg.p3.y - seg.p0.y;
+        const float len = std::hypot(dx, dy);
+        REQUIRE(len > 1e-4f);
+        CHECK(std::abs(dx * (seg.p1.y - seg.p0.y) - dy * (seg.p1.x - seg.p0.x)) / len <= 1e-3f);
+        CHECK(seg.num_segments == 1);
+    }
 
     // The boundary pins the block renders are the engine's cross-boundary pins.
     REQUIRE(graph.groupById(group_a)->boundary_pins.size() == 1);
