@@ -264,6 +264,21 @@ TEST_CASE("digital step attenuator stage applies ref loss plus code times step",
     }
 }
 
+TEST_CASE("Nonlinear DSA budget uses linear loss and the derived OIP3", "[rf_budget][stage]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto stage = idealStage("DSA", "digital_step_attenuator",
+                                  {{"enable_nonlinear", true}, {"p1db_dBm", -30.0}});
+    const auto response = evaluator.evaluate(stage, nullptr, grid(1e9, 2e9, 2), 0);
+    INFO(reasons.at(response.stage_reason));
+    REQUIRE(response.stage_reason == 0);
+    CHECK(response.gain_dB.at(0).values.at(0) == Approx(-1.4).margin(kMargin));
+    CHECK(response.nf_dB.at(0).values.at(0) == Approx(1.4).margin(kMargin));
+    CHECK(response.oip3_dBm.values.at(0) == Approx(-20.4));
+    CHECK(response.oip2_dBm.values.at(0) == kInf);
+}
+
 TEST_CASE("Ideal DSA budget stage ignores unsupported Touchstone attachments",
           "[rf_budget][stage]") {
     ComponentLibrary library;
