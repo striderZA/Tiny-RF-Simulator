@@ -4663,6 +4663,11 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK(canvas != nullptr);
         const ImRect bounds = canvas->InnerClipRect;
         const auto popup = componentPropertiesPopup;
+        // Raw screen moves keep the last simulated viewport, even after WindowFocus.
+        const auto moveOnCanvas = [&](ImVec2 pos) {
+            ctx->MouseSetViewport(canvas);
+            ctx->MouseMoveToPos(pos);
+        };
 
         auto *selected = static_cast<AmplifierEngine *>(
             s_app->testAddComponentAtPosition("amplifier", ImVec2(140, 195)));
@@ -4675,14 +4680,15 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         NodeHelper::selectNode(ctx, *s_app, cleanup.selected);
         const ImVec2 edge_pos = ImNodes::GetNodeScreenSpacePos(cleanup.hovered);
         const ImVec2 edge_size = ImNodes::GetNodeDimensions(cleanup.hovered);
-        ctx->MouseMoveToPos(edge_pos + edge_size * 0.5f);
+        const ImVec2 hovered_center = edge_pos + edge_size * 0.5f;
+        moveOnCanvas(hovered_center);
         ctx->Yield(2);
         int hit = -1;
         IM_CHECK(ImNodes::IsNodeHovered(&hit));
         IM_CHECK_EQ(hit, cleanup.hovered);
         IM_CHECK(popup() == nullptr);
 
-        const auto records = s_app->testEditorCommands().undoCount();
+        const auto pushes = s_app->testEditorCommands().pushCount();
         const double selected_gain = selected->gain_dB();
         const double hovered_gain = hovered->gain_dB();
         ctx->KeyPress(ImGuiMod_Shift | ImGuiKey_E);
@@ -4696,14 +4702,14 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
                  window->Rect().Max.y <= bounds.Max.y + 1);
         IM_CHECK(window->Rect().Max.x <= edge_pos.x);
         IM_CHECK(ImNodes::IsNodeSelected(cleanup.selected));
-        IM_CHECK_EQ(s_app->testEditorCommands().undoCount(), records);
+        IM_CHECK_EQ(s_app->testEditorCommands().pushCount(), pushes);
 
         ctx->SetRef(window->Name);
         ctx->ItemInputValue("##Gain (dB)", "80");
         ctx->Yield(3);
         IM_CHECK_EQ(hovered->gain_dB(), 40.0);
         IM_CHECK_EQ(selected->gain_dB(), selected_gain);
-        IM_CHECK_EQ(s_app->testEditorCommands().undoCount(), records + 1);
+        IM_CHECK_EQ(s_app->testEditorCommands().pushCount(), pushes + 1);
         ctx->KeyPress(ImGuiKey_Escape);
         ctx->Yield(2);
         IM_CHECK(popup() == nullptr);
@@ -4714,7 +4720,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         ctx->Yield(2);
         IM_CHECK(ImGui::GetIO().WantTextInput);
         IM_CHECK(std::strncmp(GImGui->InputTextState.TextA.Data, "40", 2) == 0);
-        ctx->MouseMoveToPos(edge_pos + edge_size * 0.5f);
+        moveOnCanvas(hovered_center);
         ctx->KeyPress(ImGuiKey_E);
         IM_CHECK(popup() == nullptr);
         ctx->KeyPress(ImGuiKey_Escape);
@@ -4722,7 +4728,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
         ctx->Yield(2);
         IM_CHECK_EQ(hovered->gain_dB(), hovered_gain);
-        IM_CHECK_EQ(s_app->testEditorCommands().undoCount(), records);
+        IM_CHECK_EQ(s_app->testEditorCommands().redoCount(), 1);
+        IM_CHECK_EQ(s_app->testEditorCommands().pushCount(), pushes + 1);
 
         const auto library_visible = [] {
             const auto *library = ImGui::FindWindowByName("Component Library");
@@ -4740,7 +4747,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         ctx->ItemInput("##filter");
         ctx->Yield(2);
         IM_CHECK(ImGui::GetIO().WantTextInput);
-        ctx->MouseMoveToPos(edge_pos + edge_size * 0.5f);
+        moveOnCanvas(hovered_center);
         ctx->KeyPress(ImGuiKey_E);
         IM_CHECK(popup() == nullptr);
         IM_CHECK(ImGui::GetIO().WantTextInput);
@@ -4754,7 +4761,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         ctx->Yield(2);
         ctx->SetRef("Unsaved Changes");
         IM_CHECK(ctx->ItemExists("Cancel"));
-        ctx->MouseMoveToPos(edge_pos + edge_size * 0.5f);
+        moveOnCanvas(hovered_center);
         ctx->KeyPress(ImGuiKey_E);
         IM_CHECK(popup() == nullptr);
         ctx->ItemClick("Cancel");
@@ -4771,7 +4778,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         }
         IM_CHECK(empty_x < bounds.Max.x - 20);
         const ImVec2 empty(empty_x, empty_y);
-        ctx->MouseMoveToPos(empty);
+        moveOnCanvas(empty);
         ctx->Yield(2);
         IM_CHECK(!ImNodes::IsNodeHovered(&hit));
         ImNodes::ClearNodeSelection();
@@ -4793,12 +4800,12 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK_EQ(selected->gain_dB(), 17.0);
         IM_CHECK_EQ(hovered->gain_dB(), hovered_gain);
         ctx->SetRef("");
-        ctx->MouseMoveToPos(empty);
+        moveOnCanvas(empty);
         ctx->MouseClick();
         ctx->Yield(2);
         IM_CHECK(popup() == nullptr);
 
-        ctx->MouseMoveToPos(edge_pos + edge_size * 0.5f);
+        moveOnCanvas(hovered_center);
         ctx->KeyPress(ImGuiKey_E);
         ctx->Yield(3);
         IM_CHECK(popup() != nullptr);
