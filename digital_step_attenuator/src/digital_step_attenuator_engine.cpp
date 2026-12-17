@@ -121,17 +121,23 @@ void DigitalStepAttenuatorEngine::setPinnedFileState(std::shared_ptr<const FileB
 }
 
 void DigitalStepAttenuatorEngine::update(double dt) {
+    auto &out = m_node.outputs[0];
+    const auto generation = out.generation;
     if (!sparamMode()) {
         AttenuatorEngine::update(dt);
     } else if (const auto *data = sparamDataPtr()) {
         updateWithS21(data);
-    } else if (beginUpdate(m_node.inputs[0])) {
-        auto &out = m_node.outputs[0];
-        const auto generation = out.generation;
-        out = {};
-        out.generation = generation;
-        out.bumpGeneration();
+    } else {
+        if (beginUpdate(m_node.inputs[0])) {
+            out = {};
+            out.generation = generation;
+            out.bumpGeneration();
+        }
+        return;
     }
+    // The base engine skips clean updates. Only freshly transferred tones drive the cubic model.
+    if (out.generation != generation)
+        m_nonlinear.apply(out.tones, out.tones.size());
 }
 
 DigitalStepAttenuatorEngine::DigitalStepAttenuatorEngine(int id, NodeGraphEngine &graph)
@@ -174,11 +180,29 @@ void DigitalStepAttenuatorEngine::setCode(int code) {
     applyAttenuation();
 }
 
+void DigitalStepAttenuatorEngine::setEnableNonlinear(bool enabled) {
+    m_nonlinear.setEnabled(enabled);
+    m_dirty = true;
+}
+
+void DigitalStepAttenuatorEngine::setOIP3_dBm(double dBm) {
+    m_nonlinear.setOIP3_dBm(dBm);
+    m_dirty = true;
+}
+
+void DigitalStepAttenuatorEngine::setP1dB_dBm(double dBm) {
+    m_nonlinear.setP1dB_dBm(dBm);
+    m_dirty = true;
+}
+
 nlohmann::json DigitalStepAttenuatorEngine::serialize() const {
     nlohmann::json params = {{"bit_depth", m_bit_depth},
                              {"step_dB", m_step_dB},
                              {"ref_loss_dB", m_ref_loss_dB},
-                             {"code", m_code}};
+                             {"code", m_code},
+                             {"enable_nonlinear", enableNonlinear()},
+                             {"oip3_dBm", oip3_dBm()},
+                             {"p1db_dBm", p1db_dBm()}};
     if (m_states) {
         auto &rows = params["measured_states"] = nlohmann::json::array();
         for (const auto &[code, state] : m_states->entries)
@@ -221,6 +245,9 @@ void DigitalStepAttenuatorEngine::deserialize(const nlohmann::json &j) {
         m_code = std::clamp(static_cast<int>(std::llround(j["code"].get<double>())), 0, maxCode());
     else
         m_code = std::clamp(m_code, 0, maxCode());
+    setOIP3_dBm(j.value("oip3_dBm", oip3_dBm()));
+    setP1dB_dBm(j.value("p1db_dBm", p1db_dBm()));
+    setEnableNonlinear(j.value("enable_nonlinear", enableNonlinear()));
     applyAttenuation();
 }
 

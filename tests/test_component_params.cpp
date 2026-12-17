@@ -61,7 +61,10 @@ const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
          {{"bit_depth", {FieldKind::Number, ""}},
           {"step_dB", {FieldKind::Number, "dB"}},
           {"ref_loss_dB", {FieldKind::Number, "dB"}},
-          {"code", {FieldKind::Number, ""}}}},
+          {"code", {FieldKind::Number, ""}},
+          {"enable_nonlinear", {FieldKind::Bool, ""}},
+          {"oip3_dBm", {FieldKind::Number, "dBm"}},
+          {"p1db_dBm", {FieldKind::Number, "dBm"}}}},
         {"splitter",
          {{"sparam_mode", {FieldKind::Bool, ""}}, {"sparam_filepath", {FieldKind::FilePath, ""}}}},
         {"splitter_1to4",
@@ -311,7 +314,8 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
             } else if (descriptor->type == "digital_step_attenuator" && field.key == "code") {
                 CHECK(field.min == 0.0);
                 CHECK(field.max == 65535.0);
-            } else if (descriptor->type.starts_with("rf_switch_") &&
+            } else if ((descriptor->type.starts_with("rf_switch_") ||
+                        descriptor->type == "digital_step_attenuator") &&
                        (field.key == "oip3_dBm" || field.key == "p1db_dBm")) {
                 CHECK(field.min == -30.0);
                 CHECK(field.max == 200.0);

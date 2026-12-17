@@ -57,6 +57,56 @@ ParameterField bounded(ParameterField field, double min, double max) {
     field.max = max;
     return field;
 }
+
+void addPassiveNonlinearityFields(ComponentTypeDescriptor &descriptor) {
+    constexpr double min = PassiveNonlinearity::MIN_NONLINEAR_DBM;
+    constexpr double max = PassiveNonlinearity::MAX_NONLINEAR_DBM;
+    descriptor.fields.insert(descriptor.fields.end(),
+                             {
+                                 {"enable_nonlinear",
+                                  "Enable Nonlinearity",
+                                  "",
+                                  FieldKind::Bool,
+                                  false,
+                                  0,
+                                  0,
+                                  {},
+                                  false,
+                                  ""},
+                                 {"oip3_dBm",
+                                  "OIP3",
+                                  "dBm",
+                                  FieldKind::Number,
+                                  false,
+                                  min,
+                                  max,
+                                  {},
+                                  {},
+                                  "Output-referred third-order intercept."},
+                                 {"p1db_dBm",
+                                  "P1dB",
+                                  "dBm",
+                                  FieldKind::Number,
+                                  false,
+                                  min,
+                                  max,
+                                  {},
+                                  {},
+                                  "Output-referred 1 dB compression point."},
+                             });
+    descriptor.state_fields.push_back(
+        stateField("enable_nonlinear", "Enable Nonlinearity", "", FieldKind::Bool,
+                   "Enables third-order distortion and compression on the selected path."));
+    descriptor.state_fields.push_back(
+        bounded(stateField("oip3_dBm", "OIP3", "dBm", FieldKind::Number,
+                           "Sets the output-referred third-order intercept."),
+                min, max));
+    descriptor.state_fields.push_back(
+        bounded(stateField("p1db_dBm", "P1dB", "dBm", FieldKind::Number,
+                           "Sets the output-referred 1 dB compression point used to derive "
+                           "OIP3 when OIP3 is at its default."),
+                min, max));
+}
 } // namespace
 
 ComponentTypeRegistry &ComponentTypeRegistry::instance() {
@@ -237,6 +287,7 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
                            "1."),
                 0.0, 65535.0),
     };
+    addPassiveNonlinearityFields(dsa);
     dsa.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
         return static_cast<IComponentEngine *>(
             &registry.add<DigitalStepAttenuatorEngine>(id, graph));
@@ -503,36 +554,6 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
              0.5,
              ""},
             {"isolation_dB", "Isolation", "dB", FieldKind::Number, false, 0.0, 120.0, {}, 40.0, ""},
-            {"enable_nonlinear",
-             "Enable Nonlinearity",
-             "",
-             FieldKind::Bool,
-             false,
-             0,
-             0,
-             {},
-             false,
-             ""},
-            {"oip3_dBm",
-             "OIP3",
-             "dBm",
-             FieldKind::Number,
-             false,
-             Engine::MIN_NONLINEAR_DBM,
-             Engine::MAX_NONLINEAR_DBM,
-             {},
-             {},
-             "Output-referred third-order intercept."},
-            {"p1db_dBm",
-             "P1dB",
-             "dBm",
-             FieldKind::Number,
-             false,
-             Engine::MIN_NONLINEAR_DBM,
-             Engine::MAX_NONLINEAR_DBM,
-             {},
-             {},
-             "Output-referred 1 dB compression point."},
         };
         descriptor.state_fields = {
             stateField("active_throw", "Active Throw", "", FieldKind::Enum,
@@ -541,22 +562,15 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
                        "Sets the selected throw's insertion loss."),
             stateField("isolation_dB", "Isolation", "dB", FieldKind::Number,
                        "Sets the isolation between switch throws."),
-            stateField("enable_nonlinear", "Enable Nonlinearity", "", FieldKind::Bool,
-                       "Enables third-order distortion and compression on the selected path."),
-            bounded(stateField("oip3_dBm", "OIP3", "dBm", FieldKind::Number,
-                               "Sets the output-referred third-order intercept."),
-                    Engine::MIN_NONLINEAR_DBM, Engine::MAX_NONLINEAR_DBM),
-            bounded(stateField("p1db_dBm", "P1dB", "dBm", FieldKind::Number,
-                               "Sets the output-referred 1 dB compression point used to derive "
-                               "OIP3 when OIP3 is at its default."),
-                    Engine::MIN_NONLINEAR_DBM, Engine::MAX_NONLINEAR_DBM),
-            stateField(
-                "sparam_mode", "S-Parameter Mode", "", FieldKind::Bool,
-                "Uses Touchstone data instead of fixed insertion loss on the selected path."),
+        };
+        addPassiveNonlinearityFields(descriptor);
+        descriptor.state_fields.push_back(stateField(
+            "sparam_mode", "S-Parameter Mode", "", FieldKind::Bool,
+            "Uses Touchstone data instead of fixed insertion loss on the selected path."));
+        descriptor.state_fields.push_back(
             stateField("sparam_filepath", "S-Parameter File", "", FieldKind::FilePath,
                        "Identifies the Touchstone file, with ports ordered COM, T1, T2, and so on.",
-                       {}, true),
-        };
+                       {}, true));
         descriptor.create = [](ComponentRegistry &registry, NodeGraphEngine &graph,
                                int id) -> IComponentEngine * {
             return &registry.add<Engine>(id, graph);
