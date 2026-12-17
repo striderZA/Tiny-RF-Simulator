@@ -1,7 +1,7 @@
 #pragma once
 
-#include "component_engine_base.h"
 #include "node_graph_engine.h"
+#include "rf_switch_engine_base.h"
 #include "signal_node.h"
 #include "spectrum.h"
 #include <string>
@@ -12,7 +12,7 @@
 // the isolation floor. Each throw is treated as an independent passive two-port
 // with the same model the Attenuator/Combiner engines use:
 // noise_total = G*noise_in + k*T*(1 - G).
-class RFSwitchEngine : public ComponentEngineBase {
+class RFSwitchEngine : public RFSwitchEngineBase {
   public:
     RFSwitchEngine(int id, NodeGraphEngine &graph);
 
@@ -30,25 +30,4 @@ class RFSwitchEngine : public ComponentEngineBase {
     int numOutputPins() const override { return 2; }
 
     void update(double dt) override;
-    nlohmann::json serialize() const override;
-    void deserialize(const nlohmann::json &) override;
-
-    void setActiveThrow(int throw_index);
-    int activeThrow() const { return m_active_throw; }
-
-    void setInsertionLoss_dB(double dB);
-    double insertionLoss_dB() const { return m_insertion_loss_dB; }
-
-    void setIsolation_dB(double dB);
-    double isolation_dB() const { return m_isolation_dB; }
-
-    static constexpr double DEFAULT_INSERTION_LOSS_DB = 0.5;
-    static constexpr double DEFAULT_ISOLATION_DB = 40.0;
-    static constexpr double MAX_INSERTION_LOSS_DB = 60.0;
-    static constexpr double MAX_ISOLATION_DB = 120.0;
-
-  private:
-    int m_active_throw = 0; // 0 -> T1, 1 -> T2
-    double m_insertion_loss_dB = DEFAULT_INSERTION_LOSS_DB;
-    double m_isolation_dB = DEFAULT_ISOLATION_DB;
 };

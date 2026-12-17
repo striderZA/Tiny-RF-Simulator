@@ -488,7 +488,8 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
         descriptor.abbrev = abbrev;
         descriptor.kind = kind;
         descriptor.authorable = true;
-        descriptor.supports_sparam_file = false;
+        descriptor.supports_sparam_file = true;
+        descriptor.load_sparam_file = &loadSparamFile<Engine>;
         descriptor.fields = {
             {"active_throw", "Active Throw", "", FieldKind::Enum, false, 0, 0, throws, "T1", ""},
             {"insertion_loss_dB",
@@ -502,6 +503,36 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
              0.5,
              ""},
             {"isolation_dB", "Isolation", "dB", FieldKind::Number, false, 0.0, 120.0, {}, 40.0, ""},
+            {"enable_nonlinear",
+             "Enable Nonlinearity",
+             "",
+             FieldKind::Bool,
+             false,
+             0,
+             0,
+             {},
+             false,
+             ""},
+            {"oip3_dBm",
+             "OIP3",
+             "dBm",
+             FieldKind::Number,
+             false,
+             Engine::MIN_NONLINEAR_DBM,
+             Engine::MAX_NONLINEAR_DBM,
+             {},
+             {},
+             "Output-referred third-order intercept."},
+            {"p1db_dBm",
+             "P1dB",
+             "dBm",
+             FieldKind::Number,
+             false,
+             Engine::MIN_NONLINEAR_DBM,
+             Engine::MAX_NONLINEAR_DBM,
+             {},
+             {},
+             "Output-referred 1 dB compression point."},
         };
         descriptor.state_fields = {
             stateField("active_throw", "Active Throw", "", FieldKind::Enum,
@@ -510,6 +541,21 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
                        "Sets the selected throw's insertion loss."),
             stateField("isolation_dB", "Isolation", "dB", FieldKind::Number,
                        "Sets the isolation between switch throws."),
+            stateField("enable_nonlinear", "Enable Nonlinearity", "", FieldKind::Bool,
+                       "Enables third-order distortion and compression on the selected path."),
+            bounded(stateField("oip3_dBm", "OIP3", "dBm", FieldKind::Number,
+                               "Sets the output-referred third-order intercept."),
+                    Engine::MIN_NONLINEAR_DBM, Engine::MAX_NONLINEAR_DBM),
+            bounded(stateField("p1db_dBm", "P1dB", "dBm", FieldKind::Number,
+                               "Sets the output-referred 1 dB compression point used to derive "
+                               "OIP3 when OIP3 is at its default."),
+                    Engine::MIN_NONLINEAR_DBM, Engine::MAX_NONLINEAR_DBM),
+            stateField(
+                "sparam_mode", "S-Parameter Mode", "", FieldKind::Bool,
+                "Uses Touchstone data instead of fixed insertion loss on the selected path."),
+            stateField("sparam_filepath", "S-Parameter File", "", FieldKind::FilePath,
+                       "Identifies the Touchstone file, with ports ordered COM, T1, T2, and so on.",
+                       {}, true),
         };
         descriptor.create = [](ComponentRegistry &registry, NodeGraphEngine &graph,
                                int id) -> IComponentEngine * {

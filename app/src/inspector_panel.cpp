@@ -1354,7 +1354,8 @@ void InspectorPanel::drawCombiner4Properties(Combiner4Engine &engine, int index)
     }
 }
 
-static void drawSwitchControls(auto &engine, const char *description, int throw_count,
+static void drawSwitchControls(InspectorPanel &panel, FileDialogService *dialogs,
+                               RFSwitchEngineBase &engine, const char *description, int throw_count,
                                bool &edited) {
     ImGui::TextDisabled("%s", description);
     const int active = engine.activeThrow();
@@ -1367,47 +1368,82 @@ static void drawSwitchControls(auto &engine, const char *description, int throw_
             edited = true;
         }
     }
+    bool measured = engine.sparamMode();
+    if (ImGui::Checkbox("S-parameter mode", &measured)) {
+        engine.setSParamMode(measured);
+        edited = true;
+    }
+    if (engine.sparamMode() || (!engine.sparamFilepath().empty() && !engine.sparamLoaded())) {
+        drawPassiveSparamFileRow(panel, dialogs, engine, "Browse##switch_sparam", throw_count + 1);
+        ImGui::TextDisabled("Port order: COM, T1, T2%s", throw_count == 2   ? ""
+                                                         : throw_count == 3 ? ", T3"
+                                                                            : ", T3, T4");
+    }
+    ImGui::BeginDisabled(engine.sparamMode() && engine.sparamLoaded());
     double il = engine.insertionLoss_dB();
     if (utils::inputDouble("Insertion Loss (dB)", il, 0.1, 1.0, "%.2f", 0.0, 60.0)) {
         engine.setInsertionLoss_dB(il);
         edited = true;
     }
+    ImGui::EndDisabled();
     double iso = engine.isolation_dB();
     if (utils::inputDouble("Isolation (dB)", iso, 1.0, 10.0, "%.1f", 0.0, 120.0)) {
         engine.setIsolation_dB(iso);
         edited = true;
     }
-    ImGui::TextUnformatted(engine.hoverSummary().c_str());
+    bool nonlinear = engine.enableNonlinear();
+    if (ImGui::Checkbox("Enable Nonlinearity", &nonlinear)) {
+        engine.setEnableNonlinear(nonlinear);
+        edited = true;
+    }
+    if (nonlinear) {
+        double oip3 = engine.oip3_dBm();
+        if (utils::inputDouble("OIP3 (dBm)", oip3, 1.0, 10.0, "%.1f",
+                               RFSwitchEngineBase::MIN_NONLINEAR_DBM,
+                               RFSwitchEngineBase::MAX_NONLINEAR_DBM)) {
+            engine.setOIP3_dBm(oip3);
+            edited = true;
+        }
+        double p1db = engine.p1db_dBm();
+        if (utils::inputDouble("P1dB (dBm)", p1db, 1.0, 10.0, "%.1f",
+                               RFSwitchEngineBase::MIN_NONLINEAR_DBM,
+                               RFSwitchEngineBase::MAX_NONLINEAR_DBM)) {
+            engine.setP1dB_dBm(p1db);
+            edited = true;
+        }
+        if (engine.effectiveOip3_dBm() != engine.oip3_dBm())
+            ImGui::TextDisabled("OIP3 from P1dB: %.1f dBm", engine.effectiveOip3_dBm());
+    }
 }
 
 void InspectorPanel::drawRFSwitchProperties(RFSwitchEngine &engine, int index) {
     (void)index;
-    drawSwitchControls(engine, "SPDT: 1 pole → 2 throws", 2, m_param_edited);
+    drawSwitchControls(*this, m_dialogs, engine, "SPDT: 1 pole → 2 throws", 2, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch2to1Properties(RFSwitch2to1Engine &engine, int index) {
     (void)index;
-    drawSwitchControls(engine, "SPDT: 2 throws → 1 pole", 2, m_param_edited);
+    drawSwitchControls(*this, m_dialogs, engine, "SPDT: 2 throws → 1 pole", 2, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch1to3Properties(RFSwitch1to3Engine &engine, int index) {
     (void)index;
-    drawSwitchControls(engine, "SP3T: 1 pole → 3 throws", 3, m_param_edited);
+    drawSwitchControls(*this, m_dialogs, engine, "SP3T: 1 pole → 3 throws", 3, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch3to1Properties(RFSwitch3to1Engine &engine, int index) {
     (void)index;
-    drawSwitchControls(engine, "SP3T: 3 throws → 1 pole", 3, m_param_edited);
+    drawSwitchControls(*this, m_dialogs, engine, "SP3T: 3 throws → 1 pole", 3, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch1to4Properties(RFSwitch1to4Engine &engine, int index) {
     (void)index;
-    drawSwitchControls(engine, "SP4T: 1 pole → 4 throws", 4, m_param_edited);
+    drawSwitchControls(*this, m_dialogs, engine, "SP4T: 1 pole → 4 throws", 4, m_param_edited);
 }
 
 void InspectorPanel::drawRFSwitch4to1Properties(RFSwitch4to1Engine &engine, int index) {
     (void)index;
-    drawSwitchControls(engine, "SP4T: 4 throws → 1 pole", 4, m_param_edited);
+    drawSwitchControls(*this, m_dialogs, engine, "SP4T: 4 throws → 1 pole", 4, m_param_edited);
 }
 
 void InspectorPanel::drawGroupPanel(int group_id) {

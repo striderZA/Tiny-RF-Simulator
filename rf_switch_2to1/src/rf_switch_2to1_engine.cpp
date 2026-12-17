@@ -1,11 +1,9 @@
 #include "rf_switch_2to1_engine.h"
 #include "common.h"
-#include <algorithm>
 #include <cstdio>
-#include <nlohmann/json.hpp>
 
 RFSwitch2to1Engine::RFSwitch2to1Engine(int id, NodeGraphEngine &graph)
-    : ComponentEngineBase(id, graph, "SPDT Switch (2:1)", 2, 1) {
+    : RFSwitchEngineBase(id, graph, "SPDT Switch (2:1)", 2, 1) {
     if (m_graph)
         m_graph->setNodePinLabels(m_graph_node_id, {"T1", "T2"}, {"COM"});
 }
@@ -31,21 +29,6 @@ int RFSwitch2to1Engine::outputPinId(int index) const {
     return m_graph->outputPinId(m_graph_node_id);
 }
 
-void RFSwitch2to1Engine::setActiveThrow(int throw_index) {
-    m_active_throw = std::clamp(throw_index, 0, 1);
-    m_dirty = true;
-}
-
-void RFSwitch2to1Engine::setInsertionLoss_dB(double dB) {
-    m_insertion_loss_dB = std::clamp(dB, 0.0, MAX_INSERTION_LOSS_DB);
-    m_dirty = true;
-}
-
-void RFSwitch2to1Engine::setIsolation_dB(double dB) {
-    m_isolation_dB = std::clamp(dB, 0.0, MAX_ISOLATION_DB);
-    m_dirty = true;
-}
-
 void RFSwitch2to1Engine::update(double dt) {
     (void)dt;
     const Spectrum *in0 = m_node.inputs.empty() ? nullptr : m_node.inputs[0];
@@ -67,39 +50,32 @@ void RFSwitch2to1Engine::update(double dt) {
         buildDefaultFrequencyGrid(out.frequencies);
 
     const size_t N = out.frequencies.size();
-    const double G_IL = dbToLinear(-m_insertion_loss_dB);
+    const int param = selectedSparamIndex();
+    const double ideal_gain = param < 0 ? dbToLinear(-m_insertion_loss_dB) : 0.0;
     const double G_ISO = dbToLinear(-m_isolation_dB);
 
     // Superpose the two throw paths: the selected throw at insertion loss
     // first, then the unselected throw's leakage at the isolation floor
     // (the Combiner manual-mode convention: per-tone power adjustment, tones
     // concatenated rather than vector-summed).
-    std::vector<Spectrum::Tone> tones;
+    out.tones.clear();
     if (in_sel) {
-        for (const auto &t : in_sel->tones) {
-            Spectrum::Tone t_out = t;
-            t_out.power_dBm -= m_insertion_loss_dB;
-            tones.push_back(t_out);
-        }
+        for (const auto &tone : in_sel->tones)
+            transferSelectedTone(out.tones.emplace_back(tone), param);
     }
+    const size_t selected_count = out.tones.size();
     if (in_unsel) {
-        for (const auto &t : in_unsel->tones) {
-            Spectrum::Tone t_out = t;
-            t_out.power_dBm -= m_isolation_dB;
-            tones.push_back(t_out);
-        }
+        for (const auto &tone : in_unsel->tones)
+            out.tones.emplace_back(tone).power_dBm -= m_isolation_dB;
     }
-    out.tones = std::move(tones);
+    applyNonlinearity(out, selected_count);
 
     out.is_complex_baseband =
         (in_sel && in_sel->is_complex_baseband) || (in_unsel && in_unsel->is_complex_baseband);
     out.fs_Hz = in_sel ? in_sel->fs_Hz : (in_unsel ? in_unsel->fs_Hz : 0.0);
 
     // The selected path is the signal path, so its phase is the output's.
-    if (in_sel && !in_sel->phase_deg.empty())
-        out.phase_deg = in_sel->phase_deg;
-    else
-        out.phase_deg.assign(N, 0.0);
+    transferSelectedPhase(in_sel, out, param);
 
     if (N < 2) {
         out.noise_W.assign(N, 0.0);
@@ -114,6 +90,7 @@ void RFSwitch2to1Engine::update(double dt) {
     out.noise_added_W.assign(N, 0.0);
     out.noise_total_W.resize(N);
     for (size_t i = 0; i < N; ++i) {
+        const double G_IL = selectedPowerGain(param, out.frequencies[i], ideal_gain);
         const double n_sel =
             (in_sel && i < in_sel->noise_total_W.size() ? in_sel->noise_total_W[i] : 0.0);
         const double n_unsel =
@@ -124,33 +101,6 @@ void RFSwitch2to1Engine::update(double dt) {
     }
 
     out.bumpGeneration();
-}
-
-nlohmann::json RFSwitch2to1Engine::serialize() const {
-    return {{"active_throw", m_active_throw},
-            {"insertion_loss_dB", m_insertion_loss_dB},
-            {"isolation_dB", m_isolation_dB}};
-}
-
-void RFSwitch2to1Engine::deserialize(const nlohmann::json &j) {
-    // active_throw arrives either as the authored name ("T1"/"T2", the
-    // component-library form / descriptor enum) or as the integer the project
-    // serializer writes. An unrecognized name leaves the current throw alone,
-    // mirroring IdealFilterEngine's filter_type handling.
-    if (j.contains("active_throw")) {
-        if (j["active_throw"].is_string()) {
-            const std::string named = j["active_throw"].get<std::string>();
-            if (named == "T1")
-                setActiveThrow(0);
-            else if (named == "T2")
-                setActiveThrow(1);
-        } else {
-            setActiveThrow(j.value("active_throw", 0));
-        }
-    }
-    setInsertionLoss_dB(j.value("insertion_loss_dB", DEFAULT_INSERTION_LOSS_DB));
-    setIsolation_dB(j.value("isolation_dB", DEFAULT_ISOLATION_DB));
-    m_dirty = true;
 }
 
 std::string RFSwitch2to1Engine::hoverSummary() const {

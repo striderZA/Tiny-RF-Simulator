@@ -14,11 +14,10 @@ Own the header-only data model shared by all RF Simulator modules: `SignalNode`,
 - `common/component_interface.h` — `IComponentEngine` (DSP engine contract; pure-virtual `type_name()` is the registry dispatch key and default `antennaRole()` is -1; `AntennaEngine` reports TX=0 or RX=1)
 - `common/graph_link_policy.h` — shared physical link rule used by canvas creation, project restoration, the `agent` API, and `test_flow`: RX antenna inputs accept generator output only; RX outputs can feed ordinary stages; TX keeps the historic link behavior; PFB channelizers accept ADC outputs only. The DSP rewire pass that applies the same policy lives in `node_graph/src/rewire.cpp`.
 - `common/multi_input_invalidation.h` — fixed-size pointer/generation snapshots for the N:1 switches and combiners; parameter dirtiness remains engine-owned and snapshots are refreshed only when recomputing.
-- `common/switch_fanout_dsp.h` — shared 1:N switch DSP; SPDT alone zeros phase and noise on a one-bin grid. Switches do not propagate splitter-style out-of-band masks.
 - `common/view_manager.h` — `ViewManager` (registry of `SignalNode*`)
 - `common/include/group.h` — `Group` and `GroupBoundaryPin` (subcircuit grouping data)
 - `common/iq_stream.h` — `IQStream` (used by the digital chain)
-- `common/nonlinear_model.h` — Amplifier nonlinear model helpers: compression, harmonics, IMD, and the optional per-frequency OIP3 and OIP2 functions on `process()`
+- `common/nonlinear_model.h` — amplifier compression, harmonics, IMD, and optional per-frequency OIP3/OIP2; `processThirdOrder()` applies the same cubic model to already-transferred switch tones without generating second-order products.
 - `common/group_delay.h` — `rf_dsp::unwrapPhaseDeg()`, `groupDelaySeconds()` (`-(1/360)·dφ/df`, centred interior and one-sided edges), and `bandRippleDb()`; shared by the S-parameter viewer, Network Analyzer, and RF budget
 - `common/band_power.h` — `rf_power::Band`, `rf_power::BandPower` (with `Error` naming an invalid reason), `validFrequencyGrid()`, and `bandPower()`: one spectrum's true power inside a band from coherent tone groups plus `noise_total_W × bin width`; shared by the analyzer channel-power/OBW measurements, the test-flow band metrics, and the Power Meter's whole-grid total
 - `common/session_state.h` — Windows `app.ini` persistence

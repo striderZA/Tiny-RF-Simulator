@@ -1,9 +1,9 @@
 #pragma once
 
-#include "component_engine_base.h"
+#include "rf_switch_engine_base.h"
 #include <string>
 
-class RFSwitch1to4Engine : public ComponentEngineBase {
+class RFSwitch1to4Engine : public RFSwitchEngineBase {
   public:
     RFSwitch1to4Engine(int id, NodeGraphEngine &graph);
     std::string_view type_name() const override { return "rf_switch_sp4t_1to4"; }
@@ -14,21 +14,4 @@ class RFSwitch1to4Engine : public ComponentEngineBase {
     int outputPinId(int index) const override;
     int numOutputPins() const override { return 4; }
     void update(double dt) override;
-    nlohmann::json serialize() const override;
-    void deserialize(const nlohmann::json &j) override;
-    void setActiveThrow(int index);
-    int activeThrow() const { return m_active_throw; }
-    void setInsertionLoss_dB(double dB);
-    double insertionLoss_dB() const { return m_insertion_loss_dB; }
-    void setIsolation_dB(double dB);
-    double isolation_dB() const { return m_isolation_dB; }
-    static constexpr double DEFAULT_INSERTION_LOSS_DB = 0.5;
-    static constexpr double DEFAULT_ISOLATION_DB = 40.0;
-    static constexpr double MAX_INSERTION_LOSS_DB = 60.0;
-    static constexpr double MAX_ISOLATION_DB = 120.0;
-
-  private:
-    int m_active_throw = 0;
-    double m_insertion_loss_dB = DEFAULT_INSERTION_LOSS_DB;
-    double m_isolation_dB = DEFAULT_ISOLATION_DB;
 };

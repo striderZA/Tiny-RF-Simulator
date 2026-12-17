@@ -5,6 +5,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <span>
 #include <vector>
 
 namespace detail {
@@ -91,6 +92,18 @@ class NonlinearModel {
     // closed-form cubic at that tone's own output power, so the amplifier applies it to that tone.
     Result process(const std::vector<Spectrum::Tone> &input_tones, GainFn gain_at_freq,
                    const Oip3Fn &oip3_at_freq = {}, const Oip2Fn &oip2_at_freq = {}) const {
+        return processTones(input_tones, gain_at_freq, oip3_at_freq, oip2_at_freq, true);
+    }
+
+    // The switch has no second-order intercept. Its selected tones are already transferred.
+    Result processThirdOrder(std::span<const Spectrum::Tone> output_tones) const {
+        return processTones(output_tones, {}, {}, {}, false);
+    }
+
+  private:
+    Result processTones(std::span<const Spectrum::Tone> input_tones, const GainFn &gain_at_freq,
+                        const Oip3Fn &oip3_at_freq, const Oip2Fn &oip2_at_freq,
+                        bool include_second_order) const {
         using detail::dbmToV;
         using detail::dbmToW;
         using detail::vToDbm;
@@ -128,17 +141,23 @@ class NonlinearModel {
             return std::isfinite(k) ? k : m_k2;
         };
 
+        const auto outputPower = [&](const Spectrum::Tone &tone) {
+            return gain_at_freq ? tone.power_dBm + 20.0 * std::log10(gain_at_freq(tone.freq_Hz))
+                                : tone.power_dBm;
+        };
+
         // Harmonics (from each input tone)
         for (const auto &tone : input_tones) {
-            double g_linear = gain_at_freq(tone.freq_Hz);
-            double Pout_dBm = tone.power_dBm + 20.0 * std::log10(g_linear);
+            double Pout_dBm = outputPower(tone);
             double Vp1 = dbmToV(Pout_dBm);
 
-            // H2: v_in^2 term -> RMS k1*A^2/(2*sqrt(2)) = k1*Vp1^2/sqrt(2), A = sqrt(2)*Vp1
-            double V_h2 = k1_at(tone.freq_Hz) * Vp1 * Vp1 / std::sqrt(2.0);
-            double H2_dBm = vToDbm(V_h2);
-            addProduct(tone.freq_Hz * 2.0, H2_dBm);
-            total_distortion_mW += dbmToW(H2_dBm);
+            if (include_second_order) {
+                // H2: v_in^2 term -> RMS k1*A^2/(2*sqrt(2)) = k1*Vp1^2/sqrt(2).
+                double V_h2 = k1_at(tone.freq_Hz) * Vp1 * Vp1 / std::sqrt(2.0);
+                double H2_dBm = vToDbm(V_h2);
+                addProduct(tone.freq_Hz * 2.0, H2_dBm);
+                total_distortion_mW += dbmToW(H2_dBm);
+            }
 
             // H3: one third the amplitude of equal-power IM3 for a cubic term.
             double V_h3 = k2_at(tone.freq_Hz) * Vp1 * Vp1 * Vp1 / 4.0;
@@ -151,23 +170,22 @@ class NonlinearModel {
         int n_tones = std::min(static_cast<int>(input_tones.size()), 3);
         for (int i = 0; i < n_tones; ++i) {
             for (int j = i + 1; j < n_tones; ++j) {
-                double g1 = gain_at_freq(input_tones[i].freq_Hz);
-                double g2 = gain_at_freq(input_tones[j].freq_Hz);
-                double P1 = input_tones[i].power_dBm + 20.0 * std::log10(g1);
-                double P2 = input_tones[j].power_dBm + 20.0 * std::log10(g2);
+                double P1 = outputPower(input_tones[i]);
+                double P2 = outputPower(input_tones[j]);
                 double f1 = input_tones[i].freq_Hz;
                 double f2 = input_tones[j].freq_Hz;
                 double Vp1 = dbmToV(P1);
                 double Vp2 = dbmToV(P2);
 
-                // IM2 uses the larger of the two second-order coefficients (lower intercept).
-                // Worst case by design: the cross term is not derived from the model.
-                const double k1_im2 = std::max(k1_at(f1), k1_at(f2));
-                double V_im2 = k1_im2 * Vp1 * Vp2;
-                double IM2_dBm = vToDbm(V_im2);
-                addProduct(std::abs(f1 - f2), IM2_dBm);
-                addProduct(f1 + f2, IM2_dBm);
-                total_distortion_mW += 2.0 * dbmToW(IM2_dBm);
+                if (include_second_order) {
+                    // Use the larger second-order coefficient (lower intercept).
+                    const double k1_im2 = std::max(k1_at(f1), k1_at(f2));
+                    double V_im2 = k1_im2 * Vp1 * Vp2;
+                    double IM2_dBm = vToDbm(V_im2);
+                    addProduct(std::abs(f1 - f2), IM2_dBm);
+                    addProduct(f1 + f2, IM2_dBm);
+                    total_distortion_mW += 2.0 * dbmToW(IM2_dBm);
+                }
 
                 double V_im3_12 = (3.0 / 4.0) * k2_at(f1) * Vp1 * Vp1 * Vp2;
                 double IM3_12_dBm = vToDbm(V_im3_12);
@@ -189,8 +207,7 @@ class NonlinearModel {
         std::vector<double> Pout_dBm(input_tones.size());
         double Pfund_mW = 0.0;
         for (size_t i = 0; i < input_tones.size(); ++i) {
-            Pout_dBm[i] =
-                input_tones[i].power_dBm + 20.0 * std::log10(gain_at_freq(input_tones[i].freq_Hz));
+            Pout_dBm[i] = outputPower(input_tones[i]);
             Pfund_mW += dbmToW(Pout_dBm[i]);
         }
 
@@ -215,7 +232,6 @@ class NonlinearModel {
         return r;
     }
 
-  private:
     bool m_enabled = false;
     double m_oip2_dBm = 100.0;
     double m_oip3_dBm = 100.0;
