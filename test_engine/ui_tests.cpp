@@ -4855,6 +4855,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
 
     t = IM_REGISTER_TEST(e, "rf_simulator", "component_properties_popup_s21_profile");
     t->TestFunc = [](ImGuiTestContext *ctx) {
+        ctx->WindowFocus("Node Editor");
+        ctx->WindowResize("Node Editor", ImVec2(900, 700));
         auto *profile = static_cast<S21ProfileEngine *>(
             s_app->testAddComponentAtPosition("s21_profile", ImVec2(360, 190)));
         IM_CHECK(profile != nullptr);
@@ -4867,7 +4869,11 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK_EQ(profile->pointsGain_dB().size(), 1);
         ctx->SetRef("");
         ctx->WindowFocus("Node Editor");
-        ctx->MouseMoveToPos(ImGui::FindWindowByName("Node Editor")->Pos + ImVec2(12, 12));
+        auto *editor = ImGui::FindWindowByName("Node Editor");
+        IM_CHECK(editor != nullptr);
+        ctx->MouseSetViewport(editor);
+        ctx->MouseMoveToPos(editor->Pos + ImVec2(12, 12));
+        const auto pushes = s_app->testEditorCommands().pushCount();
         ctx->KeyPress(ImGuiKey_E);
         ctx->Yield(3);
         const auto *window = componentPropertiesPopup();
@@ -4876,6 +4882,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         ctx->ItemInputValue("**/##Gain (dB)", "-12.5");
         ctx->Yield(2);
         IM_CHECK_EQ(profile->pointsGain_dB().front(), -12.5);
+        IM_CHECK_EQ(s_app->testEditorCommands().pushCount(), pushes + 1);
         ctx->KeyPress(ImGuiKey_Escape);
         ctx->Yield(2);
         ctx->SetRef("Properties");
@@ -4884,7 +4891,11 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK(ImGui::GetIO().WantTextInput);
         IM_CHECK(std::strncmp(GImGui->InputTextState.TextA.Data, "-12.500", 7) == 0);
         ctx->KeyPress(ImGuiKey_Escape);
-        ctx->Yield(2);
+        const auto undo_available = [] {
+            return !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive();
+        };
+        waitForUi(ctx, undo_available);
+        IM_CHECK(undo_available());
         ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
         ctx->Yield(2);
         IM_CHECK_EQ(profile->pointsGain_dB().size(), 1);
