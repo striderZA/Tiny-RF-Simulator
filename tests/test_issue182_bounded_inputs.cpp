@@ -10,6 +10,7 @@
 // properties exactly as the Properties panel does.
 #include "amplifier_engine.h"
 #include "circuit_runtime.h"
+#include "digital_step_attenuator_engine.h"
 #include "editor_commands.h"
 #include "graph_editor_actions.h"
 #include "imgui.h"
@@ -284,6 +285,41 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue182_bounded_inputs,
     ImGui::GetIO().AddMouseButtonEvent(0, false);
     drawFrame(draw, rect);
     sw.update(0.0);
+    REQUIRE(tones.size() == 2);
+    CHECK(tones[0].power_dBm == Catch::Approx(-1.0).margin(0.03));
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_issue182_bounded_inputs, "The DSA Inspector enables compression",
+                 "[dsa_nonlinear]") {
+    CircuitRuntime runtime;
+    GraphEditorActions actions{runtime};
+    EditorCommands commands{runtime, actions};
+    InspectorPanel panel(runtime.graph(), runtime.components(), commands);
+    NodeGraphEngine graph;
+    DigitalStepAttenuatorEngine dsa(1, graph);
+    dsa.deserialize({{"p1db_dBm", 0.0}});
+    Spectrum source;
+    source.frequencies = {100e6, 110e6};
+    source.tones = {{100e6, 1.4}};
+    dsa.node().inputs[0] = &source;
+    dsa.update(0);
+    const auto &tones = dsa.node().outputs[0].tones;
+    REQUIRE(tones.size() == 1);
+    CHECK(tones[0].power_dBm == 0.0);
+
+    FieldRect rect;
+    const auto draw = [&] {
+        panel.drawDigitalStepAttenuatorProperties(dsa, 0);
+        return false;
+    };
+    drawFrame(draw, rect);
+    ImGui::GetIO().AddMousePosEvent(rect.min.x + rect.button * 0.5f,
+                                    rect.min.y + rect.button * 0.5f);
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    drawFrame(draw, rect);
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    drawFrame(draw, rect);
+    dsa.update(0);
     REQUIRE(tones.size() == 2);
     CHECK(tones[0].power_dBm == Catch::Approx(-1.0).margin(0.03));
 }

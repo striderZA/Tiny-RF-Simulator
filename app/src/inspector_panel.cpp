@@ -1242,13 +1242,37 @@ void InspectorPanel::drawAttenuatorProperties(AttenuatorEngine &engine, int inde
     ImGui::Text("NF = %.2f dB", engine.attenuation());
 }
 
+template <typename Engine>
+static void drawPassiveNonlinearityControls(Engine &engine, bool &edited) {
+    bool nonlinear = engine.enableNonlinear();
+    if (ImGui::Checkbox("Enable Nonlinearity", &nonlinear)) {
+        engine.setEnableNonlinear(nonlinear);
+        edited = true;
+    }
+    if (!nonlinear)
+        return;
+
+    constexpr double min = PassiveNonlinearity::MIN_NONLINEAR_DBM;
+    constexpr double max = PassiveNonlinearity::MAX_NONLINEAR_DBM;
+    double oip3 = engine.oip3_dBm();
+    if (utils::inputDouble("OIP3 (dBm)", oip3, 1.0, 10.0, "%.1f", min, max)) {
+        engine.setOIP3_dBm(oip3);
+        edited = true;
+    }
+    double p1db = engine.p1db_dBm();
+    if (utils::inputDouble("P1dB (dBm)", p1db, 1.0, 10.0, "%.1f", min, max)) {
+        engine.setP1dB_dBm(p1db);
+        edited = true;
+    }
+    if (engine.effectiveOip3_dBm() != engine.oip3_dBm())
+        ImGui::TextDisabled("OIP3 from P1dB: %.1f dBm", engine.effectiveOip3_dBm());
+}
+
 void InspectorPanel::drawDigitalStepAttenuatorProperties(DigitalStepAttenuatorEngine &engine,
                                                          int index) {
     (void)index;
 
-    // Bit depth, step size, reference insertion loss, and the digital code
-    // are the four configurable values. Integer steppers suit the code: the
-    // bit depth is configurable, so per-bit toggles would be ZX76-specific.
+    // The configurable bit depth makes an integer stepper preferable to per-bit toggles.
     int bits = engine.bitDepth();
     if (ImGui::InputInt("Bit Depth", &bits, 1, 1)) {
         const int previous = engine.bitDepth();
@@ -1320,6 +1344,7 @@ void InspectorPanel::drawDigitalStepAttenuatorProperties(DigitalStepAttenuatorEn
         if (ImGui::Button("Remove Current Mapping"))
             m_param_edited |= engine.removeMeasuredState(engine.code());
     }
+    drawPassiveNonlinearityControls(engine, m_param_edited);
 }
 
 void InspectorPanel::drawCombinerProperties(CombinerEngine &engine, int index) {
@@ -1391,29 +1416,7 @@ static void drawSwitchControls(InspectorPanel &panel, FileDialogService *dialogs
         engine.setIsolation_dB(iso);
         edited = true;
     }
-    bool nonlinear = engine.enableNonlinear();
-    if (ImGui::Checkbox("Enable Nonlinearity", &nonlinear)) {
-        engine.setEnableNonlinear(nonlinear);
-        edited = true;
-    }
-    if (nonlinear) {
-        double oip3 = engine.oip3_dBm();
-        if (utils::inputDouble("OIP3 (dBm)", oip3, 1.0, 10.0, "%.1f",
-                               RFSwitchEngineBase::MIN_NONLINEAR_DBM,
-                               RFSwitchEngineBase::MAX_NONLINEAR_DBM)) {
-            engine.setOIP3_dBm(oip3);
-            edited = true;
-        }
-        double p1db = engine.p1db_dBm();
-        if (utils::inputDouble("P1dB (dBm)", p1db, 1.0, 10.0, "%.1f",
-                               RFSwitchEngineBase::MIN_NONLINEAR_DBM,
-                               RFSwitchEngineBase::MAX_NONLINEAR_DBM)) {
-            engine.setP1dB_dBm(p1db);
-            edited = true;
-        }
-        if (engine.effectiveOip3_dBm() != engine.oip3_dBm())
-            ImGui::TextDisabled("OIP3 from P1dB: %.1f dBm", engine.effectiveOip3_dBm());
-    }
+    drawPassiveNonlinearityControls(engine, edited);
 }
 
 void InspectorPanel::drawRFSwitchProperties(RFSwitchEngine &engine, int index) {

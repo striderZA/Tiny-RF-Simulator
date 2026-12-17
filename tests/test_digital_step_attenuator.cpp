@@ -2,6 +2,7 @@
 #include "node_graph_engine.h"
 #include "spectrum.h"
 #include "test_temp_paths.h"
+#include <algorithm>
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -223,6 +224,97 @@ TEST_CASE("Digital step attenuator: hover summary names the code and attenuation
     const std::string summary(att.hoverSummary());
     CHECK(summary.find("11.9") != std::string::npos); // 1.4 + 21*0.5
     CHECK(summary.find("21") != std::string::npos);
+}
+
+TEST_CASE("DSA nonlinearity uses the active step's output power",
+          "[digital_step_attenuator][dsa_nonlinear]") {
+    NodeGraphEngine graph;
+    DigitalStepAttenuatorEngine att(1, graph);
+    Spectrum input = buildTestSpectrum(1e9, 4.0);
+    input.tones.push_back({1.2e9, 4.0, 0.0});
+    att.node().inputs[0] = &input;
+
+    const auto &out = att.node().outputs[0];
+    const auto check_im3 = [&](double frequency, double power) {
+        const auto product =
+            std::find_if(out.tones.begin(), out.tones.end(), [&](const auto &tone) {
+                return tone.is_distortion && std::abs(tone.freq_Hz - frequency) < 1.0;
+            });
+        REQUIRE(product != out.tones.end());
+        CHECK(product->power_dBm == Catch::Approx(power).margin(1e-8));
+    };
+
+    SECTION("Ideal code loss precedes P1dB compression and IM3") {
+        att.deserialize({{"ref_loss_dB", 2.0}, {"code", 4}});
+        att.update(0);
+        REQUIRE(out.tones.size() == 2);
+        CHECK(out.tones[0].power_dBm == Catch::Approx(0.0));
+        const auto noise = out.noise_total_W;
+
+        att.deserialize({{"enable_nonlinear", true}, {"p1db_dBm", 0.0}});
+        att.update(0);
+        REQUIRE(out.tones.size() == 8);
+        CHECK(out.tones[0].power_dBm == Catch::Approx(-1.0).margin(0.03));
+        CHECK(out.noise_total_W == noise);
+        check_im3(0.8e9, -19.2);
+        check_im3(1.4e9, -19.2);
+
+        const auto generation = out.generation;
+        att.update(0);
+        CHECK(out.generation == generation);
+        CHECK(out.tones[0].power_dBm == Catch::Approx(-1.0).margin(0.03));
+        REQUIRE(out.tones.size() == 8);
+
+        att.setCode(12);
+        att.update(0);
+        REQUIRE(out.tones.size() == 8);
+        CHECK(out.tones[0].power_dBm == Catch::Approx(-4.39).margin(0.02));
+        check_im3(0.8e9, -31.2);
+    }
+
+    SECTION("Measured code uses each fundamental's S21, not nominal loss") {
+        const auto six = test_temp_paths::kProcessTempRoot.root() / "nonlinear-code-6.s2p";
+        const auto twelve = test_temp_paths::kProcessTempRoot.root() / "nonlinear-code-12.s2p";
+        std::ofstream(six) << "# GHz S DB R 50\n1 -100 0 -3 30 -100 0 -100 0\n"
+                              "1.2 -100 0 -6 45 -100 0 -100 0\n";
+        std::ofstream(twelve) << "# GHz S DB R 50\n1 -100 0 -8 -30 -100 0 -100 0\n"
+                                 "1.2 -100 0 -10 -45 -100 0 -100 0\n";
+        const auto recipe = nlohmann::json::array(
+            {{{"code", 6}, {"file", six.string()}}, {{"code", 12}, {"file", twelve.string()}}});
+        REQUIRE(att.importMeasuredStates(recipe).empty());
+        input.tones[0].power_dBm = 3.0;
+        input.tones[1].power_dBm = 6.0;
+        att.deserialize(
+            {{"code", 6}, {"enable_nonlinear", true}, {"oip3_dBm", 10.0}, {"p1db_dBm", -10.0}});
+        att.update(0);
+        REQUIRE(out.tones.size() == 8);
+        CHECK(out.tones[0].power_dBm == Catch::Approx(-0.91515));
+        CHECK(out.tones[1].power_dBm == Catch::Approx(-0.91515));
+        CHECK(out.tones[0].phase_deg == Catch::Approx(30.0));
+        check_im3(0.8e9, -20.0);
+        check_im3(1.4e9, -20.0);
+
+        att.setCode(12);
+        att.update(0);
+        REQUIRE(out.tones.size() == 8);
+        CHECK(out.tones[0].power_dBm == Catch::Approx(-5.279).margin(0.002));
+        CHECK(out.tones[1].power_dBm == Catch::Approx(-4.353).margin(0.002));
+        CHECK(out.tones[0].phase_deg == Catch::Approx(-30.0));
+        check_im3(0.8e9, -34.0);
+        check_im3(1.4e9, -33.0);
+
+        DigitalStepAttenuatorEngine restored(2, graph);
+        restored.copyConfigurationFrom(att);
+        restored.node().inputs[0] = &input;
+        restored.update(0);
+        REQUIRE(restored.node().outputs[0].tones.size() == 8);
+        CHECK(restored.node().outputs[0].tones[0].power_dBm == Catch::Approx(-5.279).margin(0.002));
+        CHECK(restored.serialize().at("p1db_dBm") == -10.0);
+
+        att.setCode(7);
+        att.update(0);
+        CHECK(out.tones.empty());
+    }
 }
 
 // Per tests/AGENTS.md Work Guidance: a dirty/clean benchmark, kept in this

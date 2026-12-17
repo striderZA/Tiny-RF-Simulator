@@ -26,6 +26,8 @@ Select the **Digital Code** on a placed attenuator, then use **Import / Replace 
 
 With no mappings, the attenuator uses the ideal step size and reference loss. With mappings, it uses the selected file's S21 and passive noise, without adding nominal loss. An unmapped code produces no signal and is reported as unavailable. Outside a file's band, output is marked out of band rather than treated as characterized.
 
+Select **Enable Nonlinearity** to model compression and third-order intermodulation in either mode. Enter output-referred **P1dB (dBm)** or **OIP3 (dBm)**. If OIP3 is left at 100 dBm, a configured P1dB sets the intercept to P1dB + 9.6 dB. Otherwise the entered OIP3 controls the model. These settings apply to all codes, after the selected code's loss, and are off by default.
+
 To author a measured library part, put the `.s2p` files next to the part's JSON or in a subfolder. Enter the mapping list in **Measured states** in the component form, or put it in `parameters.sparam_states` in the definition JSON:
 
 ```json
