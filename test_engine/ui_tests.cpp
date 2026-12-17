@@ -4519,7 +4519,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         // field, enters the value, and deactivates it - the commit point.
         // The gain columns share one label per row, so resolve the first row's
         // gain field across the panel from the root.
-        ctx->ItemInputValue("**/Gain (dB)", "-1.5");
+        ctx->ItemInputValue("**/##Gain (dB)", "-1.5");
         ctx->Yield(3);
         // The write-back sorted the table; the -1.5 dB point is the low one.
         const auto &gains = profile->pointsGain_dB();

@@ -688,9 +688,6 @@ void InspectorPanel::drawSplitter4Properties(Splitter4Engine &engine, int index)
 }
 
 void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
-    ImGui::Text("S21 Profile");
-    ImGui::Separator();
-
     bool view = engine.node().view_enabled;
     if (ImGui::Checkbox("Measure", &view)) {
         engine.node().view_enabled = view;
@@ -699,6 +696,7 @@ void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
 
     const auto &freqs = engine.pointsFreqs_Hz();
     const auto &gains = engine.pointsGain_dB();
+    ImGui::SeparatorText("Gain profile");
 
     if (freqs.empty()) {
         ImGui::TextDisabled("No table: pass-through (0 dB)");
@@ -728,31 +726,28 @@ void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
 
         bool changed = false;
         int remove_index = -1;
-        ImGui::Columns(3, "##s21_points");
-        ImGui::SetColumnWidth(0, 130.0f);
-        ImGui::SetColumnWidth(1, 100.0f);
-        ImGui::SetColumnWidth(2, 24.0f);
-        ImGui::Separator();
         for (size_t i = 0; i < freqs.size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
-            if (utils::inputFrequency("Freq (MHz)", m_s21_pending_f[i], 1.0, 100.0, "%.3f", 1.0,
-                                      1e12) &&
-                ImGui::IsItemDeactivatedAfterEdit())
-                changed = true;
-            ImGui::NextColumn();
-            if (utils::inputDouble("Gain (dB)", m_s21_pending_g[i], 0.1, 1.0, "%.3f", -100.0,
-                                   100.0) &&
-                ImGui::IsItemDeactivatedAfterEdit())
-                changed = true;
-            ImGui::NextColumn();
-            if (ImGui::Button("-")) {
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Point %zu", i + 1);
+            property_fields::sameLineIfFits(property_fields::buttonWidth("Remove"));
+            if (ImGui::Button("Remove##point")) {
                 remove_index = static_cast<int>(i);
                 changed = true;
             }
-            ImGui::NextColumn();
+            property_fields::RecordFields fields(2, "Frequency (MHz)");
+            changed |= fields.draw("##Freq (MHz)", "Frequency (MHz)", [&](const char *id) {
+                return utils::inputFrequency(id, m_s21_pending_f[i], 1.0, 100.0, "%.3f", 1.0,
+                                             1e12) &&
+                       ImGui::IsItemDeactivatedAfterEdit();
+            });
+            changed |= fields.draw("##Gain (dB)", "Gain (dB)", [&](const char *id) {
+                return utils::inputDouble(id, m_s21_pending_g[i], 0.1, 1.0, "%.3f", -100.0,
+                                          100.0) &&
+                       ImGui::IsItemDeactivatedAfterEdit();
+            });
             ImGui::PopID();
         }
-        ImGui::Columns(1);
         if (changed)
             m_param_edited = true;
         if (remove_index >= 0) {
@@ -797,7 +792,8 @@ void InspectorPanel::drawAntennaProperties(AntennaEngine &engine, int index) {
     (void)index;
     int role = static_cast<int>(engine.role());
     static const char *role_choices[] = {"TX", "RX"};
-    if (ImGui::Combo("Role", &role, role_choices, IM_ARRAYSIZE(role_choices))) {
+    property_fields::field("##Role");
+    if (ImGui::Combo("##Role", &role, role_choices, IM_ARRAYSIZE(role_choices))) {
         nlohmann::ordered_json params = nlohmann::ordered_json::object();
         params["role"] = role;
         const ParamWriteResult result =
@@ -814,32 +810,35 @@ void InspectorPanel::drawAntennaProperties(AntennaEngine &engine, int index) {
 
 void InspectorPanel::drawAdcProperties(AdcEngine &engine, int index) {
     (void)index;
+    ImGui::SeparatorText("Sampling");
     double fs = engine.fs_Hz();
-    if (utils::inputFrequency("Fs (MHz)", fs, 1.0, 100.0, "%.0f", 1e3, 1e12)) {
+    if (property_fields::inputFrequency("##Fs (MHz)", fs, 1.0, 100.0, "%.0f", 1e3, 1e12)) {
         engine.setFs_Hz(fs);
         m_param_edited = true;
     }
 
     double nsd = engine.nsd_dBm_per_Hz();
-    if (utils::inputDouble("NSD (dBm/Hz)", nsd, 1, 10, "%.1f", -250.0, -30.0)) {
+    if (property_fields::inputDouble("##NSD (dBm/Hz)", nsd, 1, 10, "%.1f", -250.0, -30.0)) {
         engine.setNsd_dBm_per_Hz(nsd);
         m_param_edited = true;
     }
 
+    ImGui::SeparatorText("Downconversion");
     static const char *decimation_choices[] = {"1", "2", "4", "8"};
     int decimation_idx = 0;
     for (int i = 0; i < IM_ARRAYSIZE(decimation_choices); ++i) {
         if (engine.decimation() == (1 << i))
             decimation_idx = i;
     }
-    if (ImGui::Combo("Decimation", &decimation_idx, decimation_choices,
+    property_fields::field("##Decimation");
+    if (ImGui::Combo("##Decimation", &decimation_idx, decimation_choices,
                      IM_ARRAYSIZE(decimation_choices))) {
         engine.setDecimation(1 << decimation_idx);
         m_param_edited = true;
     }
 
     double nco = engine.ncoFsFraction();
-    if (utils::inputDouble("NCO (×Fs)", nco, 0.01, 0.1, "%.3f", -0.5, 0.5)) {
+    if (property_fields::inputDouble("##NCO (×Fs)", nco, 0.01, 0.1, "%.3f", -0.5, 0.5)) {
         engine.setNcoFsFraction(nco);
         m_param_edited = true;
     }
@@ -853,41 +852,44 @@ void InspectorPanel::drawAdcProperties(AdcEngine &engine, int index) {
     }
 
     double full_scale = engine.fullScale_dBm();
-    if (utils::inputDouble("Full Scale (dBm)", full_scale, 1, 10, "%.1f", -30.0, 60.0)) {
+    if (property_fields::inputDouble("##Full Scale (dBm)", full_scale, 1, 10, "%.1f", -30.0,
+                                     60.0)) {
         engine.setFullScale_dBm(full_scale);
         m_param_edited = true;
     }
 
     double bits = engine.bits();
-    if (utils::inputDouble("Resolution (bits)", bits, 1, 1, "%.0f", 0.0, 32.0)) {
+    if (property_fields::inputDouble("##Resolution (bits)", bits, 1, 1, "%.0f", 0.0, 32.0)) {
         engine.setBits(static_cast<int>(std::lround(bits)));
         m_param_edited = true;
     }
 
     double enob = engine.enob();
-    if (utils::inputDouble("ENOB (0 = bits)", enob, 0.1, 1.0, "%.1f", 0.0, 32.0)) {
+    if (property_fields::inputDouble("##ENOB (0 = bits)", enob, 0.1, 1.0, "%.1f", 0.0, 32.0)) {
         engine.setEnob(enob);
         m_param_edited = true;
     }
 
     double jitter_fs = engine.apertureJitter_fs();
-    if (utils::inputDouble("Aperture Jitter (fs)", jitter_fs, 1, 10, "%.1f", 0.0, 1e6)) {
+    if (property_fields::inputDouble("##Aperture Jitter (fs)", jitter_fs, 1, 10, "%.1f", 0.0,
+                                     1e6)) {
         engine.setApertureJitter_fs(jitter_fs);
         m_param_edited = true;
     }
 
     double sfdr = engine.sfdr_dBc();
-    if (utils::inputDouble("SFDR (dBc, 0 = off)", sfdr, 1, 10, "%.1f", 0.0, 200.0)) {
+    if (property_fields::inputDouble("##SFDR (dBc, 0 = off)", sfdr, 1, 10, "%.1f", 0.0, 200.0)) {
         engine.setSfdr_dBc(sfdr);
         m_param_edited = true;
     }
 
     double spur_order = engine.spurOrder();
-    if (utils::inputDouble("Spur Order", spur_order, 1, 1, "%.0f", 2.0, 5.0)) {
+    if (property_fields::inputDouble("##Spur Order", spur_order, 1, 1, "%.0f", 2.0, 5.0)) {
         engine.setSpurOrder(static_cast<int>(std::lround(spur_order)));
         m_param_edited = true;
     }
 
+    ImGui::SeparatorText("Readout");
     if (engine.effectiveBits() > 0.0)
         ImGui::Text("Ideal SNR: %.1f dB (%.2g bits)", engine.idealSnr_dB(), engine.effectiveBits());
     else
@@ -915,16 +917,49 @@ void InspectorPanel::drawGeneratorProperties(SignalGeneratorEngine &engine, int 
         m_param_edited = true;
     }
 
-    ImGui::TextDisabled("Output Sample Rate (for PFB chain):");
-    double fs = engine.fs_Hz();
-    if (utils::inputFrequency("Fs (MHz)", fs, 1.0, 100.0, "%.0f", 0.0, 100e9)) {
-        engine.setFs_Hz(fs);
+    ImGui::SeparatorText("Tones");
+    if (ImGui::Button("+ Add Tone")) {
+        engine.addTone(100e6, -60.0);
+        m_param_edited = true;
+    }
+    int to_delete = -1;
+    for (int i = 0; i < static_cast<int>(engine.toneCount()); ++i) {
+        ImGui::PushID(i);
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Tone %d", i + 1);
+        property_fields::sameLineIfFits(property_fields::buttonWidth("Remove"));
+        if (ImGui::Button("Remove##tone"))
+            to_delete = i;
+
+        const auto &tone = engine.tones()[i];
+        double freq = tone.freq_Hz;
+        double amp = tone.power_dBm;
+        double phase = tone.phase_deg;
+        property_fields::RecordFields fields(3, "Amplitude (dBm)");
+        const bool f_ch = fields.draw("##freq", "Frequency (MHz)", [&](const char *id) {
+            return utils::inputFrequency(id, freq, 1.0, 100.0, "%.0f", MIN_FREQ, MAX_FREQ);
+        });
+        const bool a_ch = fields.draw("##amp", "Amplitude (dBm)", [&](const char *id) {
+            return utils::inputDouble(id, amp, 1, 5, "%.0f", MIN_POWER, MAX_POWER);
+        });
+        const bool p_ch = fields.draw("##phase", "Phase (deg)", [&](const char *id) {
+            return utils::inputDouble(id, phase, 1, 10, "%.0f", -180.0, 180.0);
+        });
+        if (f_ch || a_ch || p_ch) {
+            engine.updateTone(i, freq, amp, phase);
+            m_param_edited = true;
+        }
+        ImGui::PopID();
+    }
+    if (to_delete >= 0) {
+        engine.removeTone(to_delete);
         m_param_edited = true;
     }
 
     ImGui::SeparatorText("Noise");
     double noise_temperature = engine.noiseTemperatureK();
-    if (utils::inputDouble("Noise Temp (K)", noise_temperature, 10.0, 100.0, "%.0f", 0.0, 1e6)) {
+    if (property_fields::inputDouble("##Noise Temp (K)", noise_temperature, 10.0, 100.0, "%.0f",
+                                     0.0, 1e6)) {
         engine.setNoiseTemperatureK(noise_temperature);
         m_param_edited = true;
     }
@@ -934,55 +969,13 @@ void InspectorPanel::drawGeneratorProperties(SignalGeneratorEngine &engine, int 
     else
         ImGui::TextDisabled("ENR over 290 K: none (source at or below 290 K)");
 
-    if (ImGui::BeginTable("gen_tones", 5, ImGuiTableFlags_Borders)) {
-        ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, 30.0f);
-        ImGui::TableSetupColumn("Frequency (MHz)");
-        ImGui::TableSetupColumn("Amplitude (dBm)");
-        ImGui::TableSetupColumn("Phase (deg)");
-        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 40.0f);
-        ImGui::TableHeadersRow();
-
-        int to_delete = -1;
-        for (int i = 0; i < static_cast<int>(engine.toneCount()); ++i) {
-            ImGui::PushID(i);
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::Text("%d", i + 1);
-
-            double freq = engine.tones()[i].freq_Hz;
-            ImGui::TableNextColumn();
-            bool f_ch =
-                utils::inputFrequency("##freq", freq, 1.0, 100.0, "%.0f", MIN_FREQ, MAX_FREQ);
-
-            double amp = engine.tones()[i].power_dBm;
-            ImGui::TableNextColumn();
-            bool a_ch = utils::inputDouble("##amp", amp, 1, 5, "%.0f", MIN_POWER, MAX_POWER);
-
-            double phase = engine.tones()[i].phase_deg;
-            ImGui::TableNextColumn();
-            bool p_ch = utils::inputDouble("##phase", phase, 1, 10, "%.0f", -180.0, 180.0);
-
-            if (f_ch || a_ch || p_ch) {
-                engine.updateTone(i, freq, amp, phase);
-                m_param_edited = true;
-            }
-
-            ImGui::TableNextColumn();
-            if (ImGui::SmallButton("X"))
-                to_delete = i;
-            ImGui::PopID();
-        }
-        ImGui::EndTable();
-        if (to_delete >= 0) {
-            engine.removeTone(to_delete);
-            m_param_edited = true;
-        }
-    }
-
-    if (ImGui::Button("+ Add Tone")) {
-        engine.addTone(100e6, -60.0);
+    ImGui::SeparatorText("Output sample rate");
+    double fs = engine.fs_Hz();
+    if (property_fields::inputFrequency("##Fs (MHz)", fs, 1.0, 100.0, "%.0f", 0.0, 100e9)) {
+        engine.setFs_Hz(fs);
         m_param_edited = true;
     }
+    ImGui::TextDisabled("Used for the PFB chain.");
 }
 
 void InspectorPanel::drawCoaxCableProperties(CoaxCableEngine &engine, int index) {
