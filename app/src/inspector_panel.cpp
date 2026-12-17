@@ -210,8 +210,8 @@ void browseFile(InspectorPanel &panel, FileDialogService *dialogs, IComponentEng
             // per-draw flag would be lost: commit the
             // edit right here, through the same path a
             // drawer's parameter edit takes.
-            if (auto on_change = panel.onParamChange)
-                on_change();
+            if (panel.onParamChange)
+                panel.onParamChange(*current);
         });
 }
 
@@ -230,33 +230,23 @@ InspectorPanel::Hit InspectorPanel::findSelected() const {
     return {ComponentTypeRegistry::instance().find(engine->type_name()), engine};
 }
 
-std::string InspectorPanel::labelForHit(const Hit &hit) const {
-    if (!hit.desc || !hit.engine)
-        return "";
-    return hit.desc->display_name + " " + std::to_string(hit.engine->id());
+std::string InspectorPanel::componentLabel(const IComponentEngine &engine) {
+    const auto *desc = ComponentTypeRegistry::instance().find(engine.type_name());
+    return (desc ? desc->display_name : std::string(engine.type_name())) + " " +
+           std::to_string(engine.id());
 }
 
-std::string InspectorPanel::selectionLabel() const {
-    const int group_id = m_graph.selectedGroupId();
-    if (group_id >= 0) {
-        const Group *group = m_graph.groupById(group_id);
-        return group ? group->name : std::string();
-    }
-    const Hit hit = findSelected();
-    if (!hit.desc || !hit.engine)
-        return "";
-    // draw() may point the property controls at another PFB through the combo; the label names
-    // the engine they edit, not the graph selection. The anchor is valid only while it refers to
-    // this graph-selected PFB.
-    IComponentEngine *edit_engine = hit.engine;
-    if (hit.desc->type == "pfb") {
-        const auto *pfb = static_cast<const PFBChannelizerEngine *>(hit.engine);
-        if (m_pfb_combo_graph_id == pfb->id() && m_selected_pfb_index >= 0 &&
-            m_selected_pfb_index < static_cast<int>(m_pfb_ptrs.size()) &&
-            m_pfb_ptrs[m_selected_pfb_index])
-            edit_engine = m_pfb_ptrs[m_selected_pfb_index];
-    }
-    return labelForHit(Hit{hit.desc, edit_engine});
+void InspectorPanel::drawComponentParameters(IComponentEngine &engine) {
+    const auto *desc = ComponentTypeRegistry::instance().find(engine.type_name());
+    if (!desc || !desc->draw_inspector)
+        return;
+
+    m_param_edited = false;
+    ImGui::PushTextWrapPos(0);
+    desc->draw_inspector(*this, engine);
+    ImGui::PopTextWrapPos();
+    if (m_param_edited && onParamChange)
+        onParamChange(engine);
 }
 
 void InspectorPanel::drawPartPicker(const IComponentEngine &engine) {
@@ -336,20 +326,16 @@ void InspectorPanel::draw(const char *title, bool *p_open) {
         ImGui::End();
         return;
     }
-    m_param_edited = false;
-
     const int gid = m_graph.selectedGroupId();
     if (gid >= 0) {
         drawGroupPanel(gid);
-        if (m_param_edited && onParamChange)
-            onParamChange();
         ImGui::End();
         return;
     }
 
     auto hit = findSelected();
     if (!hit.desc || !hit.engine) {
-        ImGui::TextDisabled("Select a component in the Node Editor");
+        ImGui::TextWrapped("Select a component in the Node Editor");
 
         ImGui::SeparatorText("View");
         if (m_viewToggles.log)
@@ -364,8 +350,6 @@ void InspectorPanel::draw(const char *title, bool *p_open) {
         ImGui::End();
         return;
     }
-
-    m_param_edited = false;
 
     // The PFB multi-instance combo decides which PFB the panel edits. Keeping
     // a single "edited engine" means the header, the property controls, and the
@@ -392,40 +376,28 @@ void InspectorPanel::draw(const char *title, bool *p_open) {
             edit_engine = m_pfb_ptrs[m_selected_pfb_index];
     }
 
-    // One destructive control for the whole panel, in the header: the per-drawer Delete buttons
-    // are gone. R2: the label comes from selectionLabel(), the same text the undo record uses.
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(selectionLabel().c_str());
-    const ImGuiStyle &style = ImGui::GetStyle();
-    const float remove_width = ImGui::CalcTextSize("Remove").x + 2.0f * style.FramePadding.x;
-    // The clamp only prevents a negative SameLine argument: at 0.0f SameLine takes its no-offset
-    // path, so the button follows the label. A panel narrower than the label plus the button
-    // still extends the button past the content edge, where it may be clipped.
-    const float raw_offset = ImGui::GetContentRegionMax().x - remove_width;
-    ImGui::SameLine(raw_offset > 0.0f ? raw_offset : 0.0f);
-    // The drawers still use edit_engine this frame, so the click records the node and
-    // applyPendingRemove() takes it away after them.
+    // Keep the action on the title row only while both fit.
+    const auto label = componentLabel(*edit_engine);
+    const auto &style = ImGui::GetStyle();
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float remove_width = property_fields::buttonWidth("Remove");
+    if (ImGui::CalcTextSize(label.c_str()).x + style.ItemSpacing.x + remove_width <= width) {
+        const float start = ImGui::GetCursorPosX();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label.c_str());
+        ImGui::SameLine(start + width - remove_width);
+    } else {
+        ImGui::TextWrapped("%s", label.c_str());
+    }
+    // Remove runs after the drawers, which still use this engine in this frame.
     if (ui::dangerButton("Remove"))
         m_pending_remove_node = edit_engine->graphNodeId();
     ImGui::Separator();
 
-    const auto provenance = componentProvenance(*edit_engine);
-    ImGui::TextWrapped("Model: %s", provenance.model.c_str());
-    for (const auto &source : provenance.sources) {
-        if (source.file.empty())
-            ImGui::TextWrapped("Data: %s", source.status.c_str());
-        else
-            ImGui::TextWrapped("Data: %s — %s", source.status.c_str(), source.file.c_str());
-        if (!source.detail.empty())
-            ImGui::TextWrapped("%s", source.detail.c_str());
-    }
-
-    drawPartPicker(*edit_engine);
-
     if (hit.desc->type == "pfb" && !m_pfb_ptrs.empty()) {
-        std::string combo_label = "PFB##selector";
-        std::string preview = "PFB " + std::to_string(edit_engine->id());
-        if (ImGui::BeginCombo(combo_label.c_str(), preview.c_str())) {
+        const std::string preview = "PFB " + std::to_string(edit_engine->id());
+        property_fields::field("##pfb_selector", "PFB");
+        if (ImGui::BeginCombo("##pfb_selector", preview.c_str())) {
             for (int i = 0; i < static_cast<int>(m_pfb_ptrs.size()); ++i) {
                 if (!m_pfb_ptrs[i])
                     continue;
@@ -440,11 +412,26 @@ void InspectorPanel::draw(const char *title, bool *p_open) {
         }
     }
 
-    if (hit.desc->draw_inspector)
-        hit.desc->draw_inspector(*this, *edit_engine);
+    drawComponentParameters(*edit_engine);
+    if (hit.desc->type == "pfb" && m_pfb_grid_visible && m_selected_pfb_index >= 0 &&
+        m_selected_pfb_index < static_cast<int>(m_pfb_grid_visible->size())) {
+        bool show = (*m_pfb_grid_visible)[m_selected_pfb_index];
+        if (ImGui::Checkbox("Show PFB Channels", &show))
+            (*m_pfb_grid_visible)[m_selected_pfb_index] = show;
+    }
 
-    if (m_param_edited && onParamChange)
-        onParamChange();
+    ImGui::SeparatorText("Model and data");
+    const auto provenance = componentProvenance(*edit_engine);
+    ImGui::TextWrapped("Model: %s", provenance.model.c_str());
+    for (const auto &source : provenance.sources) {
+        if (source.file.empty())
+            ImGui::TextWrapped("Data: %s", source.status.c_str());
+        else
+            ImGui::TextWrapped("Data: %s — %s", source.status.c_str(), source.file.c_str());
+        if (!source.detail.empty())
+            ImGui::TextWrapped("%s", source.detail.c_str());
+    }
+    drawPartPicker(*edit_engine);
 
     applyPendingPartSwap();
     applyPendingRemove();
@@ -1335,7 +1322,7 @@ void InspectorPanel::drawDigitalStepAttenuatorProperties(DigitalStepAttenuatorEn
                 auto *target = dynamic_cast<DigitalStepAttenuatorEngine *>(resolveEngine(node_id));
                 if (target && target->node().outputs.front().identity.value == identity &&
                     import(*target, selected_code, paths.front()) && onParamChange)
-                    onParamChange();
+                    onParamChange(*target);
             });
     }
     if (engine.sparamDataPtr()) {
@@ -1570,11 +1557,4 @@ void InspectorPanel::drawPFBProperties(PFBChannelizerEngine &engine) {
         ImGui::TextDisabled("SNR: strongest passband tone / integrated noise");
     }
     ImGui::TextDisabled("Output 2 (full band): channelized reconstruction; tones at input level.");
-
-    if (m_pfb_grid_visible && m_selected_pfb_index >= 0 &&
-        m_selected_pfb_index < static_cast<int>(m_pfb_grid_visible->size())) {
-        bool show = (*m_pfb_grid_visible)[m_selected_pfb_index];
-        if (ImGui::Checkbox("Show PFB Channels", &show))
-            (*m_pfb_grid_visible)[m_selected_pfb_index] = show;
-    }
 }
