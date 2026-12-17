@@ -95,7 +95,7 @@ class NonlinearModel {
         return processTones(input_tones, gain_at_freq, oip3_at_freq, oip2_at_freq, true);
     }
 
-    // The switch has no second-order intercept. Its selected tones are already transferred.
+    // Passive stages have no second-order intercept. Their selected tones are already transferred.
     Result processThirdOrder(std::span<const Spectrum::Tone> output_tones) const {
         return processTones(output_tones, {}, {}, {}, false);
     }
@@ -252,4 +252,50 @@ class NonlinearModel {
         m_k1 = k1ForOip2(m_oip2_dBm);
         m_k2 = k2ForOip3(m_oip3_dBm);
     }
+};
+
+// Shared output-referred settings for switches and digital step attenuators.
+class PassiveNonlinearity {
+  public:
+    static constexpr double MIN_NONLINEAR_DBM = -30.0;
+    static constexpr double MAX_NONLINEAR_DBM = 200.0;
+    static constexpr double DEFAULT_NONLINEAR_DBM = 100.0;
+
+    bool enabled() const { return m_model.enabled(); }
+    void setEnabled(bool enabled) { m_model.setEnabled(enabled); }
+    double oip3_dBm() const { return m_oip3_dBm; }
+    double p1db_dBm() const { return m_p1db_dBm; }
+    double effectiveOip3_dBm() const { return m_model.oip3_dBm(); }
+
+    void setOIP3_dBm(double dBm) {
+        m_oip3_dBm = std::clamp(dBm, MIN_NONLINEAR_DBM, MAX_NONLINEAR_DBM);
+        updateIntercept();
+    }
+    void setP1dB_dBm(double dBm) {
+        m_p1db_dBm = std::clamp(dBm, MIN_NONLINEAR_DBM, MAX_NONLINEAR_DBM);
+        updateIntercept();
+    }
+
+    // Compress the already-transferred fundamentals and append products after all routed tones.
+    // Tones beyond selected_count (switch leakage) neither drive the model nor get compressed.
+    void apply(std::vector<Spectrum::Tone> &tones, size_t selected_count) const {
+        if (!enabled() || selected_count == 0)
+            return;
+        const auto result = m_model.processThirdOrder(std::span(tones).first(selected_count));
+        for (size_t i = 0; i < selected_count; ++i)
+            tones[i].power_dBm += result.tone_compression_dB[i];
+        tones.insert(tones.end(), result.extra_tones.begin(), result.extra_tones.end());
+    }
+
+  private:
+    void updateIntercept() {
+        m_model.setOIP3_dBm(m_oip3_dBm == DEFAULT_NONLINEAR_DBM &&
+                                    m_p1db_dBm != DEFAULT_NONLINEAR_DBM
+                                ? m_p1db_dBm + NonlinearModel::kOip3OverP1dB_dB
+                                : m_oip3_dBm);
+    }
+
+    NonlinearModel m_model;
+    double m_oip3_dBm = DEFAULT_NONLINEAR_DBM;
+    double m_p1db_dBm = DEFAULT_NONLINEAR_DBM;
 };

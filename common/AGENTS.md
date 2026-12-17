@@ -17,7 +17,7 @@ Own the header-only data model shared by all RF Simulator modules: `SignalNode`,
 - `common/view_manager.h` — `ViewManager` (registry of `SignalNode*`)
 - `common/include/group.h` — `Group` and `GroupBoundaryPin` (subcircuit grouping data)
 - `common/iq_stream.h` — `IQStream` (used by the digital chain)
-- `common/nonlinear_model.h` — amplifier compression, harmonics, IMD, and optional per-frequency OIP3/OIP2; `processThirdOrder()` applies the same cubic model to already-transferred switch tones without generating second-order products.
+- `common/nonlinear_model.h` — amplifier compression, harmonics, IMD, and optional per-frequency OIP3/OIP2; `PassiveNonlinearity` shares output-referred settings and third-order processing of already-transferred tones between switches and digital step attenuators.
 - `common/group_delay.h` — `rf_dsp::unwrapPhaseDeg()`, `groupDelaySeconds()` (`-(1/360)·dφ/df`, centred interior and one-sided edges), and `bandRippleDb()`; shared by the S-parameter viewer, Network Analyzer, and RF budget
 - `common/band_power.h` — `rf_power::Band`, `rf_power::BandPower` (with `Error` naming an invalid reason), `validFrequencyGrid()`, and `bandPower()`: one spectrum's true power inside a band from coherent tone groups plus `noise_total_W × bin width`; shared by the analyzer channel-power/OBW measurements, the test-flow band metrics, and the Power Meter's whole-grid total
 - `common/session_state.h` — Windows `app.ini` persistence

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "attenuator_engine.h"
+#include "nonlinear_model.h"
 #include <map>
 
 struct DsaTouchstoneAsset {
@@ -15,9 +16,11 @@ struct DsaTouchstoneAsset {
 // steps on top of a zero-code reference insertion loss. The applied
 // attenuation is
 //   atten_dB = ref_loss_dB + code * step_dB,  code in [0, 2^bit_depth - 1].
-// The DSP is the attenuator's own passive model, inherited unchanged:
+// The attenuator's passive transfer is inherited:
 // tones drop by atten_dB and each bin's noise is
 //   noise_total = G*noise_in + k*T*(1 - G),  G = 10^(-atten_dB/10).
+// A measured code replaces this nominal transfer with its own S21. Optional
+// output-referred nonlinearity follows either transfer without changing noise.
 //
 // Defaults are the ZX76-31R5A-PN+ datasheet values: 6 bits, 0.5 dB step,
 // 1.4 dB typ insertion loss at zero code (DC-1 GHz; 2.0 dB max, 1.9 dB typ
@@ -68,6 +71,14 @@ class DigitalStepAttenuatorEngine : public AttenuatorEngine {
 
     double totalAttenuation_dB() const;
 
+    void setEnableNonlinear(bool enabled);
+    bool enableNonlinear() const { return m_nonlinear.enabled(); }
+    void setOIP3_dBm(double dBm);
+    double oip3_dBm() const { return m_nonlinear.oip3_dBm(); }
+    double effectiveOip3_dBm() const { return m_nonlinear.effectiveOip3_dBm(); }
+    void setP1dB_dBm(double dBm);
+    double p1db_dBm() const { return m_nonlinear.p1db_dBm(); }
+
     static constexpr int MAX_BIT_DEPTH = 16;
     static constexpr double MAX_STEP_DB = 20.0;
     static constexpr double MAX_REF_LOSS_DB = 30.0;
@@ -83,4 +94,5 @@ class DigitalStepAttenuatorEngine : public AttenuatorEngine {
     double m_step_dB = 0.5;
     double m_ref_loss_dB = 1.4;
     int m_code = 0;
+    PassiveNonlinearity m_nonlinear;
 };

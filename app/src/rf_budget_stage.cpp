@@ -6,6 +6,7 @@
 #include "component_library.h"
 #include "component_registry.h"
 #include "component_type_registry.h"
+#include "digital_step_attenuator_engine.h"
 #include "mixer_engine.h"
 #include "node_graph_engine.h"
 #include "rf_switch_engine_base.h"
@@ -214,7 +215,7 @@ struct RfBudgetStageEvaluator::CacheEntry {
     std::unique_ptr<StageScratch> scratch;
     IComponentEngine *engine = nullptr;
     AmplifierEngine *amplifier = nullptr;
-    RFSwitchEngineBase *rf_switch = nullptr;
+    std::optional<double> passive_oip3_dBm;
     MixerEngine *mixer_engine = nullptr;
     AdcEngine *adc_engine = nullptr;
     AntennaEngine *antenna_engine = nullptr;
@@ -327,11 +328,15 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
         }
     }
 
-    entry->rf_switch = dynamic_cast<RFSwitchEngineBase *>(engine);
-    if (entry->rf_switch) {
-        entry->active_throw = entry->rf_switch->activeThrow();
-        entry->nonlinear = entry->rf_switch->enableNonlinear();
-        entry->rf_switch->setEnableNonlinear(false);
+    const auto linearizePassive = [&](auto &passive) {
+        entry->passive_oip3_dBm = passive.enableNonlinear() ? passive.effectiveOip3_dBm() : kInf;
+        passive.setEnableNonlinear(false);
+    };
+    if (auto *rf_switch = dynamic_cast<RFSwitchEngineBase *>(engine)) {
+        entry->active_throw = rf_switch->activeThrow();
+        linearizePassive(*rf_switch);
+    } else if (auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(engine)) {
+        linearizePassive(*dsa);
     }
 
     entry->amplifier = dynamic_cast<AmplifierEngine *>(engine);
@@ -498,13 +503,15 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
                     m_reasons.add("Stage '" + stage.name + "': " + at2.reason);
             }
         }
-    } else if (entry->rf_switch && entry->nonlinear) {
-        response.oip3_dBm = makeSeries(point_count, entry->rf_switch->effectiveOip3_dBm(), 0);
+    } else if (entry->passive_oip3_dBm && *entry->passive_oip3_dBm != kInf) {
+        response.oip3_dBm = makeSeries(point_count, *entry->passive_oip3_dBm, 0);
         response.oip2_dBm =
-            makeSeries(point_count, kInf, m_reasons.add("Switch OIP2 is not modelled."));
+            makeSeries(point_count, kInf,
+                       m_reasons.add(entry->active_throw >= 0 ? "Switch OIP2 is not modelled."
+                                                              : "DSA OIP2 is not modelled."));
     } else {
         const std::uint16_t reason =
-            m_reasons.add(entry->amplifier || entry->rf_switch
+            m_reasons.add(entry->amplifier || entry->passive_oip3_dBm
                               ? "Stage '" + stage.name + "' is linear (nonlinearity off)."
                               : "Stage '" + stage.name + "' is linear.");
         response.oip3_dBm = makeSeries(point_count, kInf, reason);
