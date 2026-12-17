@@ -4467,7 +4467,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         auto *gen =
             dynamic_cast<SignalGeneratorEngine *>(s_app->testCreateComponent("generator", 9962));
         auto *amp = dynamic_cast<AmplifierEngine *>(s_app->testCreateComponent("amplifier", 9963));
-        IM_CHECK(adc && gen && amp);
+        auto *mixer = s_app->testCreateComponent("mixer", 9966);
+        IM_CHECK(adc && gen && amp && mixer);
         amp->setSParamFilepath(
             "component_data/amplifiers/adm-3844psm/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p");
         IM_CHECK(amp->sparamMode() && amp->sparamLoaded());
@@ -4542,6 +4543,13 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
             ctx->Yield(2);
             IM_CHECK_EQ(gen->tones().front().freq_Hz, width > 300 ? 120e6 : 140e6);
 
+            inspect(*mixer);
+            const auto conversion_gain = ctx->ItemInfo("##Conv. Gain (dB)");
+            const auto mixer_nf = ctx->ItemInfo("##NF (dB)");
+            IM_CHECK(conversion_gain.ID && mixer_nf.ID);
+            IM_CHECK_EQ(mixer_nf.RectFull.Min.x, conversion_gain.RectFull.Min.x);
+            IM_CHECK_EQ(mixer_nf.RectFull.Max.x, conversion_gain.RectFull.Max.x);
+
             inspect(*amp);
             IM_CHECK(panelFits());
             IM_CHECK(ctx->ItemExists("Browse##amp_sparam"));
@@ -4559,8 +4567,8 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK_EQ(amp->nf_dB(), previous_nf);
 
         ctx->SetRef("");
-        for (auto *component :
-             {adc, static_cast<IComponentEngine *>(gen), static_cast<IComponentEngine *>(amp)})
+        for (auto *component : {adc, mixer, static_cast<IComponentEngine *>(gen),
+                                static_cast<IComponentEngine *>(amp)})
             IM_CHECK(s_app->testRemoveComponent(component->graphNodeId()));
     };
 

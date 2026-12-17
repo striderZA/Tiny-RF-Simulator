@@ -631,7 +631,7 @@ void InspectorPanel::drawMixerProperties(MixerEngine &engine, int index) {
     }
 
     double nf = engine.nf_dB();
-    if (utils::inputDouble("NF (dB)", nf, 0.1, 10, "%.1f", 0.0, 30.0)) {
+    if (property_fields::inputDouble("##NF (dB)", nf, 0.1, 10, "%.1f", 0.0, 30.0)) {
         engine.setNF_dB(nf);
         m_param_edited = true;
     }
