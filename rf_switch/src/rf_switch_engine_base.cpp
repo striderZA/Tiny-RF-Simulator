@@ -4,7 +4,6 @@
 #include "s_parameter_file_state.h"
 #include <algorithm>
 #include <nlohmann/json.hpp>
-#include <span>
 
 int RFSwitchEngineBase::throwCount() const {
     return static_cast<int>(std::max(m_node.inputs.size(), m_node.outputs.size()));
@@ -30,23 +29,14 @@ void RFSwitchEngineBase::setEnableNonlinear(bool enabled) {
     m_dirty = true;
 }
 
-void RFSwitchEngineBase::updateIntercept() {
-    // As on the amplifier, a default OIP3 lets P1dB seed the cubic intercept.
-    m_nonlinear.setOIP3_dBm(m_oip3_dBm == DEFAULT_NONLINEAR_DBM &&
-                                    m_p1db_dBm != DEFAULT_NONLINEAR_DBM
-                                ? m_p1db_dBm + NonlinearModel::kOip3OverP1dB_dB
-                                : m_oip3_dBm);
+void RFSwitchEngineBase::setOIP3_dBm(double dBm) {
+    m_nonlinear.setOIP3_dBm(dBm);
     m_dirty = true;
 }
 
-void RFSwitchEngineBase::setOIP3_dBm(double dBm) {
-    m_oip3_dBm = std::clamp(dBm, MIN_NONLINEAR_DBM, MAX_NONLINEAR_DBM);
-    updateIntercept();
-}
-
 void RFSwitchEngineBase::setP1dB_dBm(double dBm) {
-    m_p1db_dBm = std::clamp(dBm, MIN_NONLINEAR_DBM, MAX_NONLINEAR_DBM);
-    updateIntercept();
+    m_nonlinear.setP1dB_dBm(dBm);
+    m_dirty = true;
 }
 
 void RFSwitchEngineBase::setSParamMode(bool enabled) {
@@ -76,7 +66,7 @@ void RFSwitchEngineBase::restoreFileBackedState(const FileBackedState &state) {
 nlohmann::json RFSwitchEngineBase::serialize() const {
     return {{"active_throw", m_active_throw}, {"insertion_loss_dB", m_insertion_loss_dB},
             {"isolation_dB", m_isolation_dB}, {"enable_nonlinear", enableNonlinear()},
-            {"oip3_dBm", m_oip3_dBm},         {"p1db_dBm", m_p1db_dBm},
+            {"oip3_dBm", oip3_dBm()},         {"p1db_dBm", p1db_dBm()},
             {"sparam_mode", m_sparam_mode},   {"sparam_filepath", m_sparam_filepath}};
 }
 
@@ -145,14 +135,7 @@ void RFSwitchEngineBase::transferSelectedPhase(const Spectrum *input, Spectrum &
 }
 
 void RFSwitchEngineBase::applyNonlinearity(Spectrum &out, size_t selected_count) const {
-    if (!enableNonlinear() || selected_count == 0)
-        return;
-    // Selected fundamentals already have their linear gain. Leave leakage out of the cubic
-    // model and append distortion after every routed tone so lookup order stays unchanged.
-    const auto result = m_nonlinear.processThirdOrder(std::span(out.tones).first(selected_count));
-    for (size_t i = 0; i < selected_count; ++i)
-        out.tones[i].power_dBm += result.tone_compression_dB[i];
-    out.tones.insert(out.tones.end(), result.extra_tones.begin(), result.extra_tones.end());
+    m_nonlinear.apply(out.tones, selected_count);
 }
 
 void RFSwitchEngineBase::updateFanout(const Spectrum *input, bool zero_tiny_grid) {

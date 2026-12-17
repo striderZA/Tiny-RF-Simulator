@@ -17,10 +17,10 @@ class RFSwitchEngineBase : public ComponentEngineBase {
     void setEnableNonlinear(bool enabled);
     bool enableNonlinear() const { return m_nonlinear.enabled(); }
     void setOIP3_dBm(double dBm);
-    double oip3_dBm() const { return m_oip3_dBm; }
-    double effectiveOip3_dBm() const { return m_nonlinear.oip3_dBm(); }
+    double oip3_dBm() const { return m_nonlinear.oip3_dBm(); }
+    double effectiveOip3_dBm() const { return m_nonlinear.effectiveOip3_dBm(); }
     void setP1dB_dBm(double dBm);
-    double p1db_dBm() const { return m_p1db_dBm; }
+    double p1db_dBm() const { return m_nonlinear.p1db_dBm(); }
 
     void setSParamMode(bool enabled);
     void setSParamFilepath(const std::string &path);
@@ -41,9 +41,9 @@ class RFSwitchEngineBase : public ComponentEngineBase {
     static constexpr double DEFAULT_ISOLATION_DB = 40.0;
     static constexpr double MAX_INSERTION_LOSS_DB = 60.0;
     static constexpr double MAX_ISOLATION_DB = 120.0;
-    static constexpr double MIN_NONLINEAR_DBM = -30.0;
-    static constexpr double MAX_NONLINEAR_DBM = 200.0;
-    static constexpr double DEFAULT_NONLINEAR_DBM = 100.0;
+    static constexpr double MIN_NONLINEAR_DBM = PassiveNonlinearity::MIN_NONLINEAR_DBM;
+    static constexpr double MAX_NONLINEAR_DBM = PassiveNonlinearity::MAX_NONLINEAR_DBM;
+    static constexpr double DEFAULT_NONLINEAR_DBM = PassiveNonlinearity::DEFAULT_NONLINEAR_DBM;
 
   protected:
     using ComponentEngineBase::ComponentEngineBase;
@@ -62,11 +62,8 @@ class RFSwitchEngineBase : public ComponentEngineBase {
 
   private:
     int throwCount() const;
-    void updateIntercept();
 
-    NonlinearModel m_nonlinear;
-    double m_oip3_dBm = DEFAULT_NONLINEAR_DBM;
-    double m_p1db_dBm = DEFAULT_NONLINEAR_DBM;
+    PassiveNonlinearity m_nonlinear;
     std::string m_sparam_filepath;
     SParameterData m_sparam_data;
     bool m_sparam_mode = false;
