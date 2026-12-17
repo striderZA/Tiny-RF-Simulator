@@ -6,6 +6,7 @@
 #include "library_browser_widget.h"
 #include "node_graph_engine.h"
 #include "signal_node.h"
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -155,6 +156,14 @@ class InspectorPanel {
     std::vector<bool> *m_pfb_grid_visible = nullptr;
     std::unique_ptr<AntennaTxWidget> m_tx_antenna_widget;
     std::unique_ptr<AntennaRxWidget> m_rx_antenna_widget;
+
+    struct S21FrequencyGesture {
+        unsigned int field_id = 0;
+        uint64_t output_id = 0;
+        int frame = -1;
+        double original_Hz = 0.0;
+        double pending_Hz = 0.0;
+    } m_s21_frequency_gesture;
 
     struct Hit {
         const ComponentTypeDescriptor *desc = nullptr;

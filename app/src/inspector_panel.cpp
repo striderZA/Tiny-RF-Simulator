@@ -712,8 +712,13 @@ void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
                 ImGui::TextDisabled("Gain @ %.4g GHz: %+.2f dB", std::abs(t.freq_Hz) / 1e9,
                                     engine.gainAt_Hz(t.freq_Hz));
         }
-        // ImGui keeps uncommitted numeric text in the active field. Draw from the live
-        // table so another host or Undo cannot leave these rows showing stale values.
+        // Read from the live table in both hosts. Only the active frequency field
+        // overlays its pending value: repeat events must not sort rows under a held button.
+        auto &gesture = m_s21_frequency_gesture;
+        const int frame = ImGui::GetFrameCount();
+        if (gesture.frame < frame - 1)
+            gesture = {};
+        const auto output_id = engine.node().outputs.front().identity.value;
         // Apply changes after drawing all rows: setPoints() sorts and deduplicates.
         std::vector<double> next_f, next_g;
         const auto copy_on_edit = [&] {
@@ -734,15 +739,30 @@ void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
             property_fields::RecordFields fields(2, "Frequency (MHz)");
             const bool frequency_changed =
                 fields.draw("##Freq (MHz)", "Frequency (MHz)", [&](const char *id) {
-                    return utils::inputFrequency(id, f, 1.0, 100.0, "%.3f", 1.0, 1e12);
+                    const ImGuiID field_id = ImGui::GetID(id);
+                    const bool pending = gesture.field_id == field_id &&
+                                         gesture.output_id == output_id &&
+                                         gesture.original_Hz == freqs[i];
+                    if (pending)
+                        f = gesture.pending_Hz;
+                    const bool edited = utils::inputFrequency(id, f, 1.0, 100.0, "%.3f", 1.0, 1e12);
+                    if ((edited || pending) && ImGui::IsItemActive()) {
+                        gesture = {field_id, output_id, frame, freqs[i], f};
+                        return false;
+                    }
+                    if (pending)
+                        gesture = {};
+                    return (edited || (pending && ImGui::IsItemDeactivated())) && f != freqs[i];
                 });
             const bool gain_changed = fields.draw("##Gain (dB)", "Gain (dB)", [&](const char *id) {
                 return utils::inputDouble(id, g, 0.1, 1.0, "%.3f", -100.0, 100.0);
             });
             if (frequency_changed || gain_changed) {
                 copy_on_edit();
-                next_f[i] = f;
-                next_g[i] = g;
+                if (frequency_changed)
+                    next_f[i] = f;
+                if (gain_changed)
+                    next_g[i] = g;
             }
             ImGui::PopID();
         }

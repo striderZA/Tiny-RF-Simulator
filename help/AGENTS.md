@@ -9,7 +9,7 @@ Help window module providing a modeless, dockable ImGui panel with data-driven q
 ## Local Contracts
 - `draw(title, p_open)` — standard ImGui panel draw signature matching other widgets
 - Content is defined as a static array of `HelpSection` structs in `help_widget.cpp`
-- Each section has a title and up to 8 bullet points
+- Each section has a title and up to 12 bullet points. Configuring Parameters documents both the docked Properties panel and the canvas E shortcut.
 
 ## Work Guidance
 - To add new help topics: append a new `HelpSection` entry to the `sections[]` array in `help_widget.cpp`

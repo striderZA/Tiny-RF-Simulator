@@ -5,6 +5,7 @@
 #include "editor_commands.h"
 #include "graph_editor_actions.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "inspector_panel.h"
 #include "node_graph_engine.h"
 #include "s21_profile_engine.h"
@@ -12,6 +13,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <functional>
 
 namespace {
@@ -28,13 +30,20 @@ struct ImGuiFixture_test_s21_profile {
     }
     ~ImGuiFixture_test_s21_profile() { ImGui::DestroyContext(); }
 
-    void frame(const std::function<void()> &drawn) {
+    void frame(const std::function<void()> &drawn, const std::function<void()> &second_host = {}) {
         ImGui::NewFrame();
         ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_Always);
         ImGui::SetNextWindowSize(ImVec2(480.0f, 640.0f), ImGuiCond_Always);
         ImGui::Begin("S21 Profile");
         drawn();
         ImGui::End();
+        if (second_host) {
+            ImGui::SetNextWindowPos(ImVec2(540.0f, 20.0f), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(480.0f, 640.0f), ImGuiCond_Always);
+            ImGui::Begin("Second S21 Profile host");
+            second_host();
+            ImGui::End();
+        }
         ImGui::Render();
     }
 };
@@ -132,4 +141,66 @@ TEST_CASE_METHOD(ImGuiFixture_test_s21_profile,
     CHECK(profile.pointsFreqs_Hz()[0] == Catch::Approx(1e9));
     CHECK(profile.pointsGain_dB()[0] == Catch::Approx(0.0));
     CHECK(profile.hasTable());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_s21_profile,
+                 "holding an S21 frequency step edits only the original point",
+                 "[s21_profile][ui]") {
+    CircuitRuntime runtime;
+    GraphEditorActions actions{runtime};
+    EditorCommands commands{runtime, actions};
+    InspectorPanel panel(runtime.graph(), runtime.components(), commands);
+    auto &profile = static_cast<S21ProfileEngine &>(
+        *runtime.createComponent([](ComponentRegistry &, NodeGraphEngine &g, int id) {
+            return static_cast<IComponentEngine *>(new S21ProfileEngine(id, g));
+        }));
+    profile.setPoints({100.5e6, 101e6, 300e6}, {-1.0, -2.0, -3.0});
+    auto &io = ImGui::GetIO();
+    io.DeltaTime = 1.0f / 60.0f;
+    bool edit_second = false;
+    SECTION("first host") {}
+    SECTION("second host") { edit_second = true; }
+
+    ImGuiID plus = 0;
+    float x = 0.0f;
+    int edits = 0;
+    const auto draw = [&](bool second) {
+        if (second == edit_second) {
+            ImGui::PushID(0);
+            ImGui::PushID("##Freq (MHz)");
+            plus = ImGui::GetID("+");
+            ImGui::PopID();
+            ImGui::PopID();
+            x = ImGui::GetCursorScreenPos().x +
+                std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) /
+                           2) -
+                ImGui::GetFrameHeight() / 2;
+        }
+        panel.m_param_edited = false;
+        panel.drawS21ProfileProperties(profile);
+        edits += panel.m_param_edited;
+    };
+    const auto redraw = [&] { frame([&] { draw(false); }, [&] { draw(true); }); };
+    redraw();
+    // Locate the actual step button by its hover ID, not hard-coded row heights.
+    for (int y = 40; y < 220 && GImGui->HoveredId != plus; y += 2) {
+        io.AddMousePosEvent(x, static_cast<float>(y));
+        redraw();
+    }
+    REQUIRE(GImGui->HoveredId == plus);
+    io.AddMouseButtonEvent(0, true);
+    for (int i = 0; i < 120; ++i)
+        redraw();
+    CHECK(profile.pointsFreqs_Hz() == std::vector<double>{100.5e6, 101e6, 300e6});
+    io.AddMouseButtonEvent(0, false);
+    redraw();
+    redraw();
+
+    const auto &freqs = profile.pointsFreqs_Hz();
+    REQUIRE(freqs.size() == 3);
+    CHECK(freqs[0] == 101e6);
+    CHECK(freqs[1] > 101.5e6);
+    CHECK(freqs[2] == 300e6);
+    CHECK(profile.pointsGain_dB() == std::vector<double>{-2.0, -1.0, -3.0});
+    CHECK(edits == 1);
 }

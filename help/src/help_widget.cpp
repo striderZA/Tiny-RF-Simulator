@@ -42,12 +42,14 @@ const HelpSection sections[] = {
      5},
     {"Configuring Parameters",
      {
-         "Select a node to load its properties in the Inspector panel",
+         "Select a node to load its properties in the docked Properties panel",
+         "Press E over a component (or with one selected on the focused canvas) to open its "
+         "Properties popup; press Esc or click outside to close it",
          "Use sliders, text fields, and dropdowns to adjust parameters",
          "Changes take effect immediately in the signal chain",
          "Use the Component Library to browse available parts with data files",
      },
-     4},
+     5},
     {"Viewing Signal Chain Results",
      {
          "Ctrl+click an output pin to probe it — the Spectrum Analyzer shows that node's signal",
