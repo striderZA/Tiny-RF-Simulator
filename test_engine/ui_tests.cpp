@@ -2448,7 +2448,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK(records > 0);
 
         ctx->SetRef("Properties");
-        ctx->ItemInput("Gain (dB)");
+        ctx->ItemInput("##Gain (dB)");
         ctx->Yield(2);
         IM_CHECK(ImGui::GetIO().WantTextInput);
         ctx->KeyChars("5");
@@ -3892,7 +3892,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
 
         // Activate the amplifier gain field, so the text input owns the keyboard.
         ctx->SetRef("Properties");
-        ctx->ItemInput("Gain (dB)");
+        ctx->ItemInput("##Gain (dB)");
         ctx->Yield(2);
         IM_CHECK(ImGui::GetIO().WantTextInput);
         // The canvas still holds the selection; only the text field owns the keyboard.
@@ -4467,7 +4467,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK(node >= 0);
         NodeHelper::selectNode(ctx, *s_app, node);
         InspectorHelper::waitForPopulated(ctx, node);
-        InspectorHelper::setInputDouble(ctx, "Gain (dB)", 15.0);
+        InspectorHelper::setInputDouble(ctx, "##Gain (dB)", 15.0);
         auto *amp = dynamic_cast<AmplifierEngine *>(s_app->testComponents().find(node));
         IM_CHECK(amp != nullptr);
         IM_CHECK_EQ(amp->gain_dB(), 15.0);
@@ -4479,7 +4479,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK(node >= 0);
         NodeHelper::selectNode(ctx, *s_app, node);
         InspectorHelper::waitForPopulated(ctx, node);
-        InspectorHelper::setInputDouble(ctx, "NF (dB)", 3.5);
+        InspectorHelper::setInputDouble(ctx, "##NF (dB)", 3.5);
         auto *amp = dynamic_cast<AmplifierEngine *>(s_app->testComponents().find(node));
         IM_CHECK(amp != nullptr);
         IM_CHECK_EQ(amp->nf_dB(), 3.5);
@@ -4490,12 +4490,12 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK(amp->sparamLoaded());
         ctx->Yield(2);
         IM_CHECK(amp->sparamMode());
-        InspectorHelper::setInputDouble(ctx, "NF (dB)", 4.5);
+        InspectorHelper::setInputDouble(ctx, "##NF (dB)", 4.5);
         IM_CHECK_EQ(amp->nf_dB(), 4.5);
 
         amp->setSParamMode(false);
         ctx->Yield(2);
-        IM_CHECK(ctx->ItemExists("NF (dB)"));
+        IM_CHECK(ctx->ItemExists("##NF (dB)"));
         IM_CHECK_EQ(amp->nf_dB(), 4.5);
     };
 
@@ -4567,14 +4567,14 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
 
         // Code 21 at the 6-bit ZX76 default: 1.4 + 21 * 0.5 = 11.9 dB.
         ctx->SetRef("Properties");
-        ctx->ItemInputValue("Digital Code", "21");
+        ctx->ItemInputValue("##Digital Code", "21");
         ctx->Yield(2);
         IM_CHECK_EQ(dsa->code(), 21);
         IM_CHECK(std::fabs(dsa->totalAttenuation_dB() - 11.9) < 1e-9);
 
         // Shrinking the bit depth re-clamps the stored code (21 -> 7).
         ctx->SetRef("Properties");
-        ctx->ItemInputValue("Bit Depth", "3");
+        ctx->ItemInputValue("##Bit Depth", "3");
         ctx->Yield(2);
         IM_CHECK_EQ(dsa->bitDepth(), 3);
         IM_CHECK_EQ(dsa->code(), 7);
@@ -9355,25 +9355,25 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
 
         // LPF 50 MHz, then Type BPF: the band is 50/50 MHz.
         ctx->SetRef("Properties");
-        ctx->ItemInputValue("Cutoff", "50");
+        ctx->ItemInputValue("##Cutoff", "50");
         ctx->Yield(2);
         IM_CHECK_EQ(filter->fcLow_Hz(), 50e6);
-        InspectorHelper::selectComboItem(ctx, "Type", "BPF");
+        InspectorHelper::selectComboItem(ctx, "##Type", "BPF");
         IM_CHECK(filter->filterType() == FilterType::BPF);
 
         // Low 100 MHz over High 50 MHz would invert the band: refused, nothing written.
         ctx->SetRef("Properties");
-        ctx->ItemInputValue("Low Cutoff", "100");
+        ctx->ItemInputValue("##Low Cutoff", "100");
         ctx->Yield(2);
         IM_CHECK_EQ(filter->fcLow_Hz(), 50e6);
         IM_CHECK_EQ(filter->fcHigh_Hz(), 50e6);
 
         // Raising High first makes the same Low edit valid.
         ctx->SetRef("Properties");
-        ctx->ItemInputValue("High Cutoff", "200");
+        ctx->ItemInputValue("##High Cutoff", "200");
         ctx->Yield(2);
         ctx->SetRef("Properties");
-        ctx->ItemInputValue("Low Cutoff", "100");
+        ctx->ItemInputValue("##Low Cutoff", "100");
         ctx->Yield(2);
         IM_CHECK_EQ(filter->fcLow_Hz(), 100e6);
         IM_CHECK_EQ(filter->fcHigh_Hz(), 200e6);

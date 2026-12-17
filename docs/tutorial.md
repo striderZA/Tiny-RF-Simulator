@@ -18,7 +18,9 @@ In the Node Editor, click an output pin and drag to an input pin, then release t
 
 ## Configure Parameters
 
-Left-click a node to load it into the Properties panel, then adjust a parameter such as gain or frequency. Changes take effect immediately. To remove the selected component, click **Remove** in the Properties header; Ctrl+Z restores it.
+Left-click a node to open its **Properties**, then adjust a parameter such as gain or frequency. Units appear in the field labels. In a narrow dock, labels move above the fields. Scroll down to **Model and data** to see which response and data sources the component uses.
+
+Changes take effect immediately. To remove the selected component, click **Remove** in the Properties header; Ctrl+Z restores it.
 
 ## View Results
 

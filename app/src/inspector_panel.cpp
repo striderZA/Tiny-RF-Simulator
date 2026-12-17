@@ -465,15 +465,30 @@ void InspectorPanel::browseSparamFile(AmplifierEngine &engine) {
 void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index) {
     (void)index;
 
-    ImGui::SeparatorText("Mode");
     const char *amp_modes[] = {"Ideal", "S-Parameter"};
     int amp_mode_idx = engine.sparamMode() ? 1 : 0;
+    property_fields::field("##amp_mode", "Response");
     if (ImGui::Combo("##amp_mode", &amp_mode_idx, amp_modes, IM_ARRAYSIZE(amp_modes))) {
         engine.setSParamMode(amp_mode_idx == 1);
         m_param_edited = true;
     }
 
+    ImGui::BeginDisabled(engine.sparamMode());
+    double gain = engine.gain_dB();
+    if (property_fields::inputDouble("##Gain (dB)", gain, 1, 10, "%.1f", -10.0, 40.0)) {
+        engine.setGain_dB(gain);
+        m_param_edited = true;
+    }
+    ImGui::EndDisabled();
+
+    double nf = engine.nf_dB();
+    if (property_fields::inputDouble("##NF (dB)", nf, 0.1, 10, "%.1f", 0.0, 30.0)) {
+        engine.setNF_dB(nf);
+        m_param_edited = true;
+    }
+
     if (amp_mode_idx == 1) {
+        ImGui::SeparatorText("S-parameter file");
         ImGui::TextWrapped("File: %s", engine.sparamFilepath().c_str());
         if (ImGui::Button("Browse##amp_sparam")) {
             browseSparamFile(engine);
@@ -489,34 +504,16 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
         }
     }
 
-    if (engine.sparamMode()) {
-        ImGui::BeginDisabled();
-        double g = engine.gain_dB();
-        utils::inputDouble("Gain (dB)", g, 1, 10, "%.1f", -10.0, 40.0);
-        ImGui::EndDisabled();
-    } else {
-        double gain = engine.gain_dB();
-        if (utils::inputDouble("Gain (dB)", gain, 1, 10, "%.1f", -10.0, 40.0)) {
-            engine.setGain_dB(gain);
-            m_param_edited = true;
-        }
-    }
-
-    double nf = engine.nf_dB();
-    if (utils::inputDouble("NF (dB)", nf, 0.1, 10, "%.1f", 0.0, 30.0)) {
-        engine.setNF_dB(nf);
-        m_param_edited = true;
-    }
-
+    ImGui::SeparatorText("Nonlinearity");
     bool nonlin = engine.enableNonlinear();
-    if (ImGui::Checkbox("Enable Nonlinearity", &nonlin)) {
+    if (ImGui::Checkbox("Enable##amp_nonlinearity", &nonlin)) {
         engine.setEnableNonlinear(nonlin);
         m_param_edited = true;
     }
 
     if (nonlin) {
         double oip2 = engine.oip2_dBm();
-        if (utils::inputDouble("OIP2 (dBm)", oip2, 1, 10, "%.1f", -100.0, 200.0)) {
+        if (property_fields::inputDouble("##OIP2 (dBm)", oip2, 1, 10, "%.1f", -100.0, 200.0)) {
             engine.setOIP2_dBm(oip2);
             m_param_edited = true;
         }
@@ -525,14 +522,14 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
         // An active amp-f block replaces the AMP file; the scalar fills any gap in its values.
         ImGui::BeginDisabled(engine.ampLoaded() && !engine.ampfBlockSelected());
         double oip3 = engine.oip3_dBm();
-        if (utils::inputDouble("OIP3 (dBm)", oip3, 1, 10, "%.1f", -100.0, 200.0)) {
+        if (property_fields::inputDouble("##OIP3 (dBm)", oip3, 1, 10, "%.1f", -100.0, 200.0)) {
             engine.setOIP3_dBm(oip3);
             m_param_edited = true;
         }
         ImGui::EndDisabled();
 
         double p1db = engine.p1db_dBm();
-        if (utils::inputDouble("P1dB (dBm)", p1db, 1, 10, "%.1f", -100.0, 200.0)) {
+        if (property_fields::inputDouble("##P1dB (dBm)", p1db, 1, 10, "%.1f", -100.0, 200.0)) {
             engine.setP1dB_dBm(p1db);
             m_param_edited = true;
         }
@@ -548,7 +545,7 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
                        });
         }
         if (!engine.ampFilepath().empty()) {
-            ImGui::SameLine();
+            property_fields::sameLineIfFits(property_fields::buttonWidth("Clear"));
             if (ImGui::Button("Clear##amp_intercepts")) {
                 engine.setAmpFilepath("");
                 m_param_edited = true;
@@ -575,7 +572,7 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
                        });
         }
         if (!engine.ampfFilepath().empty()) {
-            ImGui::SameLine();
+            property_fields::sameLineIfFits(property_fields::buttonWidth("Clear"));
             if (ImGui::Button("Clear##ampf_intercepts")) {
                 engine.setAmpfFilepath("");
                 m_param_edited = true;
@@ -586,7 +583,8 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
             const std::string preview = selection.match == AmpfMatch::One
                                             ? ampfBlockLabel(*selection.block)
                                             : std::string("(none selected)");
-            if (ImGui::BeginCombo("Block##ampf_block", preview.c_str())) {
+            property_fields::field("##Block##ampf_block");
+            if (ImGui::BeginCombo("##Block##ampf_block", preview.c_str())) {
                 const bool automatic = engine.ampfSelection().empty();
                 if (ImGui::Selectable("(automatic)##ampf_block", automatic)) {
                     engine.setAmpfSelection({});
@@ -604,6 +602,8 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
                     }
                 }
                 ImGui::EndCombo();
+            } else {
+                ImGui::SetItemTooltip("%s", preview.c_str());
             }
         }
         if (engine.ampfBlockSelected()) {
@@ -618,13 +618,14 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
 void InspectorPanel::drawMixerProperties(MixerEngine &engine, int index) {
     (void)index;
     double lo = engine.loFreq_Hz();
-    if (utils::inputFrequency("LO Frequency (MHz)", lo, 1.0, 100.0, "%.0f", 0.0, 100e9)) {
+    if (property_fields::inputFrequency("##LO Frequency (MHz)", lo, 1.0, 100.0, "%.0f", 0.0,
+                                        100e9)) {
         engine.setLoFreq_Hz(lo);
         m_param_edited = true;
     }
 
     double gain = engine.conversionGain_dB();
-    if (utils::inputDouble("Conv. Gain (dB)", gain, 1, 10, "%.1f", -30.0, 30.0)) {
+    if (property_fields::inputDouble("##Conv. Gain (dB)", gain, 1, 10, "%.1f", -30.0, 30.0)) {
         engine.setConversionGain_dB(gain);
         m_param_edited = true;
     }
@@ -985,7 +986,8 @@ void InspectorPanel::drawCoaxCableProperties(CoaxCableEngine &engine, int index)
     // Preset combo
     {
         const char *preview = p.name;
-        if (ImGui::BeginCombo("Model", preview)) {
+        property_fields::field("##Model");
+        if (ImGui::BeginCombo("##Model", preview)) {
             for (int i = 0; i < static_cast<int>(kCoaxCablePresets.size()); ++i) {
                 bool selected = (i == engine.presetIndex());
                 const bool calibrated = kCoaxCablePresets[i].calibrated;
@@ -1019,14 +1021,15 @@ void InspectorPanel::drawCoaxCableProperties(CoaxCableEngine &engine, int index)
 
     // Length
     double L = engine.lengthM();
-    if (utils::inputDouble("Length (m)", L, 0.01, 1.0, "%.3f", 0.0, 1000.0)) {
+    if (property_fields::inputDouble("##Length (m)", L, 0.01, 1.0, "%.3f", 0.0, 1000.0)) {
         engine.setLengthM(L);
         m_param_edited = true;
     }
 
     // Connector loss
     double conn = engine.connectorsLossDB();
-    if (utils::inputDouble("Connector Loss (dB)", conn, 0.1, 1.0, "%.2f", -100.0, 100.0)) {
+    if (property_fields::inputDouble("##Connector Loss (dB)", conn, 0.1, 1.0, "%.2f", -100.0,
+                                     100.0)) {
         engine.setConnectorsLossDB(conn);
         m_param_edited = true;
     }
@@ -1060,6 +1063,7 @@ void InspectorPanel::drawEqualizerProperties(EqualizerEngine &engine, int index)
     ImGui::SeparatorText("Mode");
     const char *eq_modes[] = {"Ideal", "S-Parameter"};
     int eq_mode_idx = engine.sparamMode() ? 1 : 0;
+    property_fields::field("##eq_mode", "Response");
     if (ImGui::Combo("##eq_mode", &eq_mode_idx, eq_modes, IM_ARRAYSIZE(eq_modes))) {
         engine.setSParamMode(eq_mode_idx == 1);
         m_param_edited = true;
@@ -1086,19 +1090,20 @@ void InspectorPanel::drawEqualizerProperties(EqualizerEngine &engine, int index)
     }
 
     double ref_gain = engine.refGain_dB();
-    if (utils::inputDouble("Ref Gain (dB)", ref_gain, 1, 10, "%.1f", -40.0, 40.0)) {
+    if (property_fields::inputDouble("##Ref Gain (dB)", ref_gain, 1, 10, "%.1f", -40.0, 40.0)) {
         engine.setRefGain_dB(ref_gain);
         m_param_edited = true;
     }
 
     double ref_freq = engine.refFreq_Hz();
-    if (utils::inputFrequency("Ref Freq (MHz)", ref_freq, 1.0, 100.0, "%.0f", 1.0, 100e9)) {
+    if (property_fields::inputFrequency("##Ref Freq (MHz)", ref_freq, 1.0, 100.0, "%.0f", 1.0,
+                                        100e9)) {
         engine.setRefFreq_Hz(ref_freq);
         m_param_edited = true;
     }
 
     double slope = engine.slope_dBPerDecade();
-    if (utils::inputDouble("Slope (dB/dec)", slope, 0.1, 1.0, "%.1f", -100.0, 100.0)) {
+    if (property_fields::inputDouble("##Slope (dB/dec)", slope, 0.1, 1.0, "%.1f", -100.0, 100.0)) {
         engine.setSlope_dBPerDecade(slope);
         m_param_edited = true;
     }
@@ -1109,9 +1114,6 @@ void InspectorPanel::drawEqualizerProperties(EqualizerEngine &engine, int index)
 
 void InspectorPanel::drawIdealFilterProperties(IdealFilterEngine &engine, int index) {
     (void)index;
-    ImGui::Text("Ideal Filter");
-    ImGui::Separator();
-
     bool view = engine.node().view_enabled;
     if (ImGui::Checkbox("Measure", &view)) {
         engine.node().view_enabled = view;
@@ -1121,6 +1123,7 @@ void InspectorPanel::drawIdealFilterProperties(IdealFilterEngine &engine, int in
     ImGui::SeparatorText("Mode");
     const char *filter_modes[] = {"Ideal", "S-Parameter"};
     int f_mode_idx = engine.sparamMode() ? 1 : 0;
+    property_fields::field("##filter_mode", "Response");
     if (ImGui::Combo("##filter_mode", &f_mode_idx, filter_modes, IM_ARRAYSIZE(filter_modes))) {
         engine.setSParamMode(f_mode_idx == 1);
         m_param_edited = true;
@@ -1147,7 +1150,8 @@ void InspectorPanel::drawIdealFilterProperties(IdealFilterEngine &engine, int in
 
     const char *type_names[] = {"LPF", "HPF", "BPF", "BSF"};
     int current = static_cast<int>(engine.filterType());
-    if (ImGui::Combo("Type", &current, type_names, IM_ARRAYSIZE(type_names))) {
+    property_fields::field("##Type");
+    if (ImGui::Combo("##Type", &current, type_names, IM_ARRAYSIZE(type_names))) {
         // setFilterType() refuses a band type over an inverted stored pair (reachable from an
         // LPF with a stray fc_high); the stored type is then left as it was.
         try {
@@ -1161,7 +1165,8 @@ void InspectorPanel::drawIdealFilterProperties(IdealFilterEngine &engine, int in
     FilterType ft = engine.filterType();
     if (ft == FilterType::LPF || ft == FilterType::HPF) {
         double fc = engine.fcLow_Hz();
-        if (utils::inputFrequency("Cutoff", fc, 0.0, 2000.0, "%.0f", MIN_FREQ, MAX_FREQ)) {
+        property_fields::field("##Cutoff", "Cutoff (MHz)");
+        if (utils::inputFrequency("##Cutoff", fc, 0.0, 2000.0, "%.0f", MIN_FREQ, MAX_FREQ)) {
             engine.setCutoff_Hz(fc);
             m_param_edited = true;
         }
@@ -1169,10 +1174,12 @@ void InspectorPanel::drawIdealFilterProperties(IdealFilterEngine &engine, int in
         double low = engine.fcLow_Hz();
         double high = engine.fcHigh_Hz();
         bool changed = false;
-        if (utils::inputFrequency("Low Cutoff", low, 0.0, 2000.0, "%.0f", MIN_FREQ, MAX_FREQ)) {
+        property_fields::field("##Low Cutoff", "Low Cutoff (MHz)");
+        if (utils::inputFrequency("##Low Cutoff", low, 0.0, 2000.0, "%.0f", MIN_FREQ, MAX_FREQ)) {
             changed = true;
         }
-        if (utils::inputFrequency("High Cutoff", high, 0.0, 2000.0, "%.0f", MIN_FREQ, MAX_FREQ)) {
+        property_fields::field("##High Cutoff", "High Cutoff (MHz)");
+        if (utils::inputFrequency("##High Cutoff", high, 0.0, 2000.0, "%.0f", MIN_FREQ, MAX_FREQ)) {
             changed = true;
         }
         if (changed) {
@@ -1193,7 +1200,8 @@ void InspectorPanel::drawAttenuatorProperties(AttenuatorEngine &engine, int inde
     (void)index;
 
     float atten_f = static_cast<float>(engine.attenuation());
-    if (ImGui::DragFloat("Atten (dB)", &atten_f, 0.1f, 0.0f, 200.0f)) {
+    property_fields::field("##Atten (dB)");
+    if (ImGui::DragFloat("##Atten (dB)", &atten_f, 0.1f, 0.0f, 200.0f)) {
         engine.setAttenuation(static_cast<double>(atten_f));
         m_param_edited = true;
     }
@@ -1209,7 +1217,8 @@ void InspectorPanel::drawAttenuatorProperties(AttenuatorEngine &engine, int inde
         char path_buf[512];
         strncpy(path_buf, path.c_str(), sizeof(path_buf) - 1);
         path_buf[sizeof(path_buf) - 1] = '\0';
-        if (ImGui::InputText("S-param file", path_buf, sizeof(path_buf))) {
+        property_fields::field("##S-param file");
+        if (ImGui::InputText("##S-param file", path_buf, sizeof(path_buf))) {
             engine.setSParamFilepath(path_buf);
             m_param_edited = true;
         }
@@ -1225,8 +1234,9 @@ void InspectorPanel::drawAttenuatorProperties(AttenuatorEngine &engine, int inde
 
 template <typename Engine>
 static void drawPassiveNonlinearityControls(Engine &engine, bool &edited) {
+    ImGui::SeparatorText("Nonlinearity");
     bool nonlinear = engine.enableNonlinear();
-    if (ImGui::Checkbox("Enable Nonlinearity", &nonlinear)) {
+    if (ImGui::Checkbox("Enable##nonlinearity", &nonlinear)) {
         engine.setEnableNonlinear(nonlinear);
         edited = true;
     }
@@ -1236,12 +1246,12 @@ static void drawPassiveNonlinearityControls(Engine &engine, bool &edited) {
     constexpr double min = PassiveNonlinearity::MIN_NONLINEAR_DBM;
     constexpr double max = PassiveNonlinearity::MAX_NONLINEAR_DBM;
     double oip3 = engine.oip3_dBm();
-    if (utils::inputDouble("OIP3 (dBm)", oip3, 1.0, 10.0, "%.1f", min, max)) {
+    if (property_fields::inputDouble("##OIP3 (dBm)", oip3, 1.0, 10.0, "%.1f", min, max)) {
         engine.setOIP3_dBm(oip3);
         edited = true;
     }
     double p1db = engine.p1db_dBm();
-    if (utils::inputDouble("P1dB (dBm)", p1db, 1.0, 10.0, "%.1f", min, max)) {
+    if (property_fields::inputDouble("##P1dB (dBm)", p1db, 1.0, 10.0, "%.1f", min, max)) {
         engine.setP1dB_dBm(p1db);
         edited = true;
     }
@@ -1255,7 +1265,8 @@ void InspectorPanel::drawDigitalStepAttenuatorProperties(DigitalStepAttenuatorEn
 
     // The configurable bit depth makes an integer stepper preferable to per-bit toggles.
     int bits = engine.bitDepth();
-    if (ImGui::InputInt("Bit Depth", &bits, 1, 1)) {
+    property_fields::field("##Bit Depth");
+    if (ImGui::InputInt("##Bit Depth", &bits, 1, 1)) {
         const int previous = engine.bitDepth();
         engine.setBitDepth(bits);
         if (engine.bitDepth() == previous && bits < previous && engine.sparamMode())
@@ -1264,21 +1275,23 @@ void InspectorPanel::drawDigitalStepAttenuatorProperties(DigitalStepAttenuatorEn
     }
 
     double step = engine.stepSize_dB();
-    if (utils::inputDouble("Step Size (dB)", step, 0.1, 0.25, "%.2f", 0.0,
-                           DigitalStepAttenuatorEngine::MAX_STEP_DB)) {
+    if (property_fields::inputDouble("##Step Size (dB)", step, 0.1, 0.25, "%.2f", 0.0,
+                                     DigitalStepAttenuatorEngine::MAX_STEP_DB)) {
         engine.setStepSize(step);
         m_param_edited = true;
     }
 
     double ref_loss = engine.refInsertionLoss_dB();
-    if (utils::inputDouble("Ref Insertion Loss (dB)", ref_loss, 0.1, 0.5, "%.2f", 0.0,
-                           DigitalStepAttenuatorEngine::MAX_REF_LOSS_DB)) {
+    if (property_fields::inputDouble("##Ref Insertion Loss (dB)", ref_loss, 0.1, 0.5, "%.2f", 0.0,
+                                     DigitalStepAttenuatorEngine::MAX_REF_LOSS_DB)) {
         engine.setRefInsertionLoss(ref_loss);
         m_param_edited = true;
     }
 
+    ImGui::SeparatorText("Current code");
     int code = engine.code();
-    if (ImGui::InputInt("Digital Code", &code, 1, 8)) {
+    property_fields::field("##Digital Code");
+    if (ImGui::InputInt("##Digital Code", &code, 1, 8)) {
         engine.setCode(code);
         m_param_edited = true;
     }
@@ -1302,7 +1315,7 @@ void InspectorPanel::drawDigitalStepAttenuatorProperties(DigitalStepAttenuatorEn
             LOG_WARN("%s", error.c_str());
         return error.empty();
     };
-    if (ImGui::Button("Import / Replace Current Code") && m_dialogs) {
+    if (ImGui::Button("Import / Replace") && m_dialogs) {
         const int node_id = engine.graphNodeId();
         const int selected_code = engine.code();
         const auto identity = engine.node().outputs.front().identity.value;
@@ -1319,10 +1332,10 @@ void InspectorPanel::drawDigitalStepAttenuatorProperties(DigitalStepAttenuatorEn
             });
     }
     if (engine.sparamDataPtr()) {
-        if (ImGui::Button("Reload Current Code"))
+        if (ImGui::Button("Reload"))
             m_param_edited |= import(engine, engine.code(), engine.selectedSourcePath());
-        ImGui::SameLine();
-        if (ImGui::Button("Remove Current Mapping"))
+        property_fields::sameLineIfFits(property_fields::buttonWidth("Remove mapping"));
+        if (ImGui::Button("Remove mapping"))
             m_param_edited |= engine.removeMeasuredState(engine.code());
     }
     drawPassiveNonlinearityControls(engine, m_param_edited);
@@ -1368,7 +1381,9 @@ static void drawSwitchControls(InspectorPanel &panel, FileDialogService *dialogs
     constexpr const char *labels[] = {"T1", "T2", "T3", "T4"};
     for (int port = 0; port < throw_count; ++port) {
         if (port != 0)
-            ImGui::SameLine();
+            property_fields::sameLineIfFits(ImGui::GetFrameHeight() +
+                                            ImGui::GetStyle().ItemInnerSpacing.x +
+                                            ImGui::CalcTextSize(labels[port]).x);
         if (ImGui::RadioButton(labels[port], active == port)) {
             engine.setActiveThrow(port);
             edited = true;
@@ -1387,13 +1402,13 @@ static void drawSwitchControls(InspectorPanel &panel, FileDialogService *dialogs
     }
     ImGui::BeginDisabled(engine.sparamMode() && engine.sparamLoaded());
     double il = engine.insertionLoss_dB();
-    if (utils::inputDouble("Insertion Loss (dB)", il, 0.1, 1.0, "%.2f", 0.0, 60.0)) {
+    if (property_fields::inputDouble("##Insertion Loss (dB)", il, 0.1, 1.0, "%.2f", 0.0, 60.0)) {
         engine.setInsertionLoss_dB(il);
         edited = true;
     }
     ImGui::EndDisabled();
     double iso = engine.isolation_dB();
-    if (utils::inputDouble("Isolation (dB)", iso, 1.0, 10.0, "%.1f", 0.0, 120.0)) {
+    if (property_fields::inputDouble("##Isolation (dB)", iso, 1.0, 10.0, "%.1f", 0.0, 120.0)) {
         engine.setIsolation_dB(iso);
         edited = true;
     }
@@ -1480,12 +1495,14 @@ void InspectorPanel::drawGroupPanel(int group_id) {
     }
 }
 void InspectorPanel::drawPFBProperties(PFBChannelizerEngine &engine) {
+    ImGui::SeparatorText("Channelizer");
     int M = engine.channelCount();
     int K = engine.tapsPerBranch();
     float beta = static_cast<float>(engine.kaiserBeta());
     int ch = engine.activeChannel();
 
-    if (ImGui::InputInt("Channels (M)", &M)) {
+    property_fields::field("##Channels (M)");
+    if (ImGui::InputInt("##Channels (M)", &M)) {
         if (M < 2)
             M = 2;
         if (M > 2048)
@@ -1494,7 +1511,8 @@ void InspectorPanel::drawPFBProperties(PFBChannelizerEngine &engine) {
         m_param_edited = true;
     }
 
-    if (ImGui::InputInt("Taps/Branch (K)", &K)) {
+    property_fields::field("##Taps/Branch (K)");
+    if (ImGui::InputInt("##Taps/Branch (K)", &K)) {
         if (K < 1)
             K = 1;
         if (K > 64)
@@ -1503,13 +1521,15 @@ void InspectorPanel::drawPFBProperties(PFBChannelizerEngine &engine) {
         m_param_edited = true;
     }
 
-    if (ImGui::SliderFloat("Kaiser Beta", &beta, 0.0f, 20.0f, "%.1f")) {
+    property_fields::field("##Kaiser Beta");
+    if (ImGui::SliderFloat("##Kaiser Beta", &beta, 0.0f, 20.0f, "%.1f")) {
         engine.setKaiserBeta(beta);
         m_param_edited = true;
     }
     const char *sampling_labels[] = {"1x (critical)", "2x (oversampled)"};
     int sampling_ratio = engine.samplingRatio() - 1;
-    if (ImGui::Combo("Sampling Ratio", &sampling_ratio, sampling_labels, 2)) {
+    property_fields::field("##Sampling Ratio");
+    if (ImGui::Combo("##Sampling Ratio", &sampling_ratio, sampling_labels, 2)) {
         engine.setSamplingRatio(sampling_ratio + 1);
         m_param_edited = true;
     }
@@ -1519,7 +1539,9 @@ void InspectorPanel::drawPFBProperties(PFBChannelizerEngine &engine) {
         ImGui::TextDisabled("Channel output Fs: waiting for ADC input");
     }
 
-    if (ImGui::SliderInt("Active Channel", &ch, 0, engine.channelCount() - 1)) {
+    ImGui::SeparatorText("Channel readout");
+    property_fields::field("##Active Channel");
+    if (ImGui::SliderInt("##Active Channel", &ch, 0, engine.channelCount() - 1)) {
         engine.setActiveChannel(ch);
         m_param_edited = true;
     }

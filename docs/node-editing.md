@@ -68,7 +68,7 @@ In **Properties**, select **T1**, **T2**, or another available throw. In a 1:N s
 
 To use frequency-dependent insertion loss, enable **S-parameter mode** and **Browse** for a Touchstone file: `.s3p` for SPDT, `.s4p` for SP3T, or `.s5p` for SP4T. Order the ports COM, T1, T2, then the remaining throws. The selected path uses the file's transfer in the switch's direction instead of the fixed insertion loss. The isolation setting still applies to the other paths. If the file cannot be used, the switch uses the fixed insertion loss.
 
-Select **Enable Nonlinearity** to model compression and third-order intermodulation on the selected path in either mode. Enter output-referred **P1dB (dBm)** or **OIP3 (dBm)**, as for an [amplifier](amplifier.md). If OIP3 is left at its default of 100 dBm, a configured P1dB sets the intercept to P1dB + 9.6 dB. Otherwise the entered OIP3 controls the model. Nonlinearity is off by default and does not affect isolation.
+Select **Enable** under **Nonlinearity** to model compression and third-order intermodulation on the selected path in either mode. Enter output-referred **P1dB (dBm)** or **OIP3 (dBm)**, as for an [amplifier](amplifier.md). If OIP3 is left at its default of 100 dBm, a configured P1dB sets the intercept to P1dB + 9.6 dB. Otherwise the entered OIP3 controls the model. Nonlinearity is off by default and does not affect isolation.
 
 The SP4T 4:1 output is refused when nonempty inputs use different frequency grids or mix RF and complex-baseband domains. An empty inactive throw, such as an ADC with a disconnected input, does not suppress the selected signal.
 
