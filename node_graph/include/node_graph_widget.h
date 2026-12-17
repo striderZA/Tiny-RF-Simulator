@@ -183,6 +183,7 @@ class NodeGraphWidget {
     void setPanning(const ImVec2 &pan);
     void syncNodesFromEngine();
     void clearPositionCache() {
+        m_properties_node = -1;
         m_last_node_editor_positions.clear();
         m_cached_node_dimensions.clear();
         m_cached_collapsed_group_bounds.clear();
@@ -212,6 +213,10 @@ class NodeGraphWidget {
     // EndNodeEditor, on the canvas draw list so it paints above nodes and
     // links. Receives the canvas draw list; empty by default.
     std::function<void(ImDrawList *)> drawOverlay;
+
+    // Draw the app's parameter controls for this node inside the canvas popup.
+    // Return false if the component no longer exists.
+    std::function<bool(int)> drawComponentProperties;
 
     // Number of links drawn last frame whose two endpoints sat in different
     // collapsed groups (issue #116).
@@ -313,6 +318,7 @@ class NodeGraphWidget {
     int m_clicked_node = -1;
     int m_context_menu_node = -1;
     int m_context_menu_link_id = -1;
+    int m_properties_node = -1;
     bool m_link_created = false;
     float m_click_mouse_x = 0.0f;
     float m_click_mouse_y = 0.0f;
@@ -323,6 +329,7 @@ class NodeGraphWidget {
     void showLinkTooltips();
     void drawLinks();
     void handleContextMenu(bool editor_hovered);
+    void drawPropertiesPopup(bool canvas_hovered);
     void handleLinkCreation();
     void handleLinkDeletion();
     void handleNodeDeletion();

@@ -274,6 +274,8 @@ void NodeGraphWidget::showNodeHoverTooltips() {
         ImGui::TextDisabled("Ctrl+click an output pin to probe that port");
     ImGui::TextDisabled("Right-click: duplicate / remove");
     ImGui::TextDisabled("R: rotate component and ports 90°");
+    if (drawComponentProperties)
+        ImGui::TextDisabled("E: open Properties");
     ImGui::EndTooltip();
 }
 

@@ -348,6 +348,7 @@ void NodeGraphWidget::draw(const char *title, bool *p_open) {
 
         // Cache editor hover state before EndNodeEditor (IsEditorHovered only works inside scope)
         bool editor_hovered = ImNodes::IsEditorHovered();
+        const bool canvas_hovered = editor_hovered && ImGui::IsWindowHovered();
 
         ImNodes::EndNodeEditor();
 
@@ -440,8 +441,70 @@ void NodeGraphWidget::draw(const char *title, bool *p_open) {
         ImNodes::PopColorStyle(); // GridLine
         ImNodes::PopColorStyle(); // GridBackground
         ImGui::PopStyleColor();   // WindowBg
+        if (drawComponentProperties)
+            drawPropertiesPopup(canvas_hovered);
     }
     ImGui::End();
+}
+
+void NodeGraphWidget::drawPropertiesPopup(bool canvas_hovered) {
+    constexpr const char *popup = "Component Properties";
+    const auto find_node = [this](int id) {
+        return std::ranges::find(m_observed_node_rects, id, &DrawnNodeRect::node_id);
+    };
+    // Use the actual canvas clip, not the enclosing editor window or graph bar.
+    ImRect bounds(m_canvas_bounds.min + m_canvas_origin, m_canvas_bounds.max + m_canvas_origin);
+    const ImGuiViewport &viewport = *ImGui::GetWindowViewport();
+    bounds.ClipWith(ImRect(viewport.WorkPos, viewport.WorkPos + viewport.WorkSize));
+    const bool has_room = bounds.GetWidth() > 0.0f && bounds.GetHeight() > 0.0f;
+    const ImGuiIO &io = ImGui::GetIO();
+    if (has_room && (canvas_hovered || m_focused_last_frame) && io.KeyMods == 0 &&
+        !io.WantTextInput && !ImGui::IsAnyItemActive() &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) &&
+        ImGui::IsKeyPressed(ImGuiKey_E, false)) {
+        int target = -1;
+        if (!canvas_hovered || !ImNodes::IsNodeHovered(&target) ||
+            find_node(target) == m_observed_node_rects.end()) {
+            target = -1;
+            if (m_focused_last_frame && ImNodes::NumSelectedNodes() == 1 &&
+                ImNodes::NumSelectedLinks() == 0)
+                ImNodes::GetSelectedNodes(&target);
+        }
+        if (find_node(target) != m_observed_node_rects.end()) {
+            m_properties_node = target;
+            ImGui::OpenPopup(popup);
+        }
+    }
+
+    if (!ImGui::IsPopupOpen(popup)) {
+        m_properties_node = -1;
+        return;
+    }
+
+    const auto node = find_node(m_properties_node);
+    if (has_room && node != m_observed_node_rects.end()) {
+        const float em = ImGui::GetFontSize();
+        const float width = std::min(26.0f * em, bounds.GetWidth());
+        const float right = node->max.x + em * 0.5f;
+        const float left = node->min.x - em * 0.5f - width;
+        const float x = right + width <= bounds.Max.x ? right : left;
+        // Use the node's vertical fraction as the pivot: auto-height content stays within
+        // the bounds at both edges, including when a control expands or collapses.
+        const float fraction =
+            std::clamp((node->min.y - bounds.Min.y) / bounds.GetHeight(), 0.0f, 1.0f);
+        ImGui::SetNextWindowPos(ImVec2(std::clamp(x, bounds.Min.x, bounds.Max.x - width),
+                                       bounds.Min.y + fraction * bounds.GetHeight()),
+                                ImGuiCond_Always, ImVec2(0.0f, fraction));
+        ImGui::SetNextWindowSizeConstraints(
+            ImVec2(width, 0.0f), ImVec2(width, std::min(28.0f * em, bounds.GetHeight())));
+    }
+
+    if (ImGui::BeginPopup(popup)) {
+        if (!has_room || node == m_observed_node_rects.end() ||
+            !drawComponentProperties(m_properties_node))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
 }
 
 namespace {

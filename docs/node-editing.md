@@ -13,6 +13,12 @@ The Node Editor is the canvas where the signal chain lives. Place components, wi
 
 Right-click empty canvas and pick a component from the **Add** list to place it where you clicked. Or select a part in the [Component Library](component-library.md) and click **Add** to place and select it in the visible canvas.
 
+## Edit component properties
+
+Press **E** over a component to open **Properties** beside it. The hovered component takes precedence without changing the selection. With no component under the pointer, focus the Node Editor and select just one component before pressing **E**. The shortcut does not run while you are editing a field or another popup is open.
+
+The popup uses the same parameter controls and undo history as the docked **Properties** panel. Press **Esc** or click outside to dismiss it. The docked panel remains available under **View > Properties**.
+
 ## Connect pins
 
 Click an output pin, drag to an input pin, and release to create a link. Each input takes one link, and links cannot close a cycle. A refused drag leaves the graph unchanged and shows a short canvas notice; the notice identifies an occupied input or a would-be cycle. To disconnect, right-click the link and choose **Remove**, or select the link and press **Delete**.

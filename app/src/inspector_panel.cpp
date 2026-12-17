@@ -712,59 +712,48 @@ void InspectorPanel::drawS21ProfileProperties(S21ProfileEngine &engine) {
                 ImGui::TextDisabled("Gain @ %.4g GHz: %+.2f dB", std::abs(t.freq_Hz) / 1e9,
                                     engine.gainAt_Hz(t.freq_Hz));
         }
-        // Per-point table: one frequency and one gain field per row, plus a
-        // remove button. setPoints() sorts and dedups, so a per-keystroke
-        // write-back would reorder rows under the still-active field. The
-        // drawer therefore edits its own pending copy and calls setPoints()
-        // only on a commit: the field is deactivated (enter or focus loss)
-        // or a `-` button removes a row. The pending copy is a member keyed
-        // by the engine's id, reset when the table changes shape.
-        if (m_s21_pending_id != engine.id() || m_s21_pending_f.size() != freqs.size()) {
-            m_s21_pending_id = engine.id();
-            m_s21_pending_f.assign(freqs.begin(), freqs.end());
-            m_s21_pending_g.assign(gains.begin(), gains.end());
-        }
-
-        bool changed = false;
+        // ImGui keeps uncommitted numeric text in the active field. Draw from the live
+        // table so another host or Undo cannot leave these rows showing stale values.
+        // Apply changes after drawing all rows: setPoints() sorts and deduplicates.
+        std::vector<double> next_f, next_g;
+        const auto copy_on_edit = [&] {
+            if (next_f.empty()) {
+                next_f.assign(freqs.begin(), freqs.end());
+                next_g.assign(gains.begin(), gains.end());
+            }
+        };
         int remove_index = -1;
         for (size_t i = 0; i < freqs.size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
             ImGui::AlignTextToFramePadding();
             ImGui::Text("Point %zu", i + 1);
             property_fields::sameLineIfFits(property_fields::buttonWidth("Remove"));
-            if (ImGui::Button("Remove##point")) {
+            if (ImGui::Button("Remove##point"))
                 remove_index = static_cast<int>(i);
-                changed = true;
-            }
+            double f = freqs[i], g = gains[i];
             property_fields::RecordFields fields(2, "Frequency (MHz)");
-            changed |= fields.draw("##Freq (MHz)", "Frequency (MHz)", [&](const char *id) {
-                return utils::inputFrequency(id, m_s21_pending_f[i], 1.0, 100.0, "%.3f", 1.0,
-                                             1e12) &&
-                       ImGui::IsItemDeactivatedAfterEdit();
+            const bool frequency_changed =
+                fields.draw("##Freq (MHz)", "Frequency (MHz)", [&](const char *id) {
+                    return utils::inputFrequency(id, f, 1.0, 100.0, "%.3f", 1.0, 1e12);
+                });
+            const bool gain_changed = fields.draw("##Gain (dB)", "Gain (dB)", [&](const char *id) {
+                return utils::inputDouble(id, g, 0.1, 1.0, "%.3f", -100.0, 100.0);
             });
-            changed |= fields.draw("##Gain (dB)", "Gain (dB)", [&](const char *id) {
-                return utils::inputDouble(id, m_s21_pending_g[i], 0.1, 1.0, "%.3f", -100.0,
-                                          100.0) &&
-                       ImGui::IsItemDeactivatedAfterEdit();
-            });
+            if (frequency_changed || gain_changed) {
+                copy_on_edit();
+                next_f[i] = f;
+                next_g[i] = g;
+            }
             ImGui::PopID();
         }
-        if (changed)
-            m_param_edited = true;
         if (remove_index >= 0) {
-            m_s21_pending_f.erase(m_s21_pending_f.begin() + remove_index);
-            m_s21_pending_g.erase(m_s21_pending_g.begin() + remove_index);
+            copy_on_edit();
+            next_f.erase(next_f.begin() + remove_index);
+            next_g.erase(next_g.begin() + remove_index);
         }
-        if (changed)
-            engine.setPoints(m_s21_pending_f, m_s21_pending_g);
-        if (changed || remove_index >= 0) {
-            // setPoints() sorted the stored table; re-sync the pending copy so
-            // the fields show the table the engine actually holds next frame.
-            const auto &stored_f = engine.pointsFreqs_Hz();
-            const auto &stored_g = engine.pointsGain_dB();
-            m_s21_pending_id = engine.id();
-            m_s21_pending_f.assign(stored_f.begin(), stored_f.end());
-            m_s21_pending_g.assign(stored_g.begin(), stored_g.end());
+        if (!next_f.empty() || remove_index >= 0) {
+            engine.setPoints(next_f, next_g);
+            m_param_edited = true;
         }
     }
 

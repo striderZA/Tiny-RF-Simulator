@@ -442,6 +442,15 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
         markDirty();
         noteWidgetEdit("Edit " + InspectorPanel::componentLabel(engine));
     };
+    m_graph_widget->drawComponentProperties = [this](int node_id) {
+        auto *engine = m_circuit_runtime.components().find(node_id);
+        if (!engine)
+            return false;
+        ImGui::TextWrapped("Properties: %s", InspectorPanel::componentLabel(*engine).c_str());
+        ImGui::Separator();
+        m_inspector_panel->drawComponentParameters(*engine);
+        return true;
+    };
 
     m_library_browser = std::make_unique<LibraryBrowserWidget>(m_library);
     refreshExtensions();
