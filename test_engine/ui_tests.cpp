@@ -47,6 +47,17 @@
 #endif
 #undef Yield
 namespace {
+ImGuiWindow *componentPropertiesPopup() {
+    const auto *editor = ImGui::FindWindowByName("Node Editor");
+    if (!editor)
+        return nullptr;
+    const ImGuiID id = ImHashStr("Component Properties", 0, editor->ID);
+    for (const auto &entry : GImGui->OpenPopupStack)
+        if (entry.PopupId == id && entry.Window && !entry.Window->Hidden)
+            return entry.Window;
+    return nullptr;
+}
+
 bool agentPanelVisible() {
     ImGuiWindow *window = ImGui::FindWindowByName("Agent");
     return window && window->Active;
@@ -4620,6 +4631,181 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         ctx->SetRef("");
         IM_CHECK(s_app->testRemoveComponent(target_node));
         IM_CHECK(s_app->testRemoveComponent(selected_node));
+    };
+
+    t = IM_REGISTER_TEST(e, "rf_simulator", "component_properties_popup");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        ctx->WindowFocus("Node Editor");
+        ctx->WindowResize("Node Editor", ImVec2(900, 700));
+        auto &widget = s_app->testGraphWidget();
+        struct Cleanup {
+            NodeGraphWidget &widget;
+            ImVec2 pan;
+            int selected = -1;
+            int hovered = -1;
+            ~Cleanup() {
+                if (hovered >= 0)
+                    s_app->testRemoveComponent(hovered);
+                if (selected >= 0)
+                    s_app->testRemoveComponent(selected);
+                widget.setPanning(pan);
+            }
+        } cleanup{widget, widget.cachedPanning()};
+        widget.setPanning(ImVec2(0, 0));
+        ctx->Yield(2);
+
+        const auto *editor = ImGui::FindWindowByName("Node Editor");
+        IM_CHECK(editor != nullptr);
+        ImGuiWindow *canvas = nullptr;
+        for (ImGuiWindow *child : editor->DC.ChildWindows)
+            if (std::strstr(child->Name, "scrolling_region"))
+                canvas = child;
+        IM_CHECK(canvas != nullptr);
+        const ImRect bounds = canvas->InnerClipRect;
+        const auto popup = componentPropertiesPopup;
+
+        auto *selected = static_cast<AmplifierEngine *>(
+            s_app->testAddComponentAtPosition("amplifier", ImVec2(140, 195)));
+        IM_CHECK(selected != nullptr);
+        cleanup.selected = selected->graphNodeId();
+        auto *hovered = static_cast<AmplifierEngine *>(
+            s_app->testAddComponentAtPosition("amplifier", bounds.GetSize() - ImVec2(115, 95)));
+        IM_CHECK(hovered != nullptr);
+        cleanup.hovered = hovered->graphNodeId();
+        NodeHelper::selectNode(ctx, *s_app, cleanup.selected);
+        const ImVec2 edge_pos = ImNodes::GetNodeScreenSpacePos(cleanup.hovered);
+        const ImVec2 edge_size = ImNodes::GetNodeDimensions(cleanup.hovered);
+        ctx->MouseMoveToPos(edge_pos + edge_size * 0.5f);
+        ctx->Yield(2);
+        int hit = -1;
+        IM_CHECK(ImNodes::IsNodeHovered(&hit));
+        IM_CHECK_EQ(hit, cleanup.hovered);
+        IM_CHECK(popup() == nullptr);
+
+        const auto records = s_app->testEditorCommands().undoCount();
+        const double selected_gain = selected->gain_dB();
+        const double hovered_gain = hovered->gain_dB();
+        ctx->KeyPress(ImGuiMod_Shift | ImGuiKey_E);
+        IM_CHECK(popup() == nullptr);
+        ctx->KeyPress(ImGuiKey_E);
+        ctx->Yield(3);
+        const auto *window = popup();
+        IM_CHECK(window != nullptr);
+        IM_CHECK(window->Pos.x >= bounds.Min.x - 1 && window->Pos.y >= bounds.Min.y - 1);
+        IM_CHECK(window->Rect().Max.x <= bounds.Max.x + 1 &&
+                 window->Rect().Max.y <= bounds.Max.y + 1);
+        IM_CHECK(window->Rect().Max.x <= edge_pos.x);
+        IM_CHECK(ImNodes::IsNodeSelected(cleanup.selected));
+        IM_CHECK_EQ(s_app->testEditorCommands().undoCount(), records);
+
+        ctx->SetRef(window->Name);
+        ctx->ItemInputValue("##Gain (dB)", "80");
+        ctx->Yield(3);
+        IM_CHECK_EQ(hovered->gain_dB(), 40.0);
+        IM_CHECK_EQ(selected->gain_dB(), selected_gain);
+        IM_CHECK_EQ(s_app->testEditorCommands().undoCount(), records + 1);
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->Yield(2);
+        IM_CHECK(popup() == nullptr);
+
+        NodeHelper::selectNode(ctx, *s_app, cleanup.hovered);
+        ctx->SetRef("Properties");
+        ctx->ItemInput("##Gain (dB)");
+        ctx->Yield(2);
+        IM_CHECK(ImGui::GetIO().WantTextInput);
+        IM_CHECK(std::strncmp(GImGui->InputTextState.TextA.Data, "40", 2) == 0);
+        ctx->MouseMoveToPos(edge_pos + edge_size * 0.5f);
+        ctx->KeyPress(ImGuiKey_E);
+        IM_CHECK(popup() == nullptr);
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->Yield(2);
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+        ctx->Yield(2);
+        IM_CHECK_EQ(hovered->gain_dB(), hovered_gain);
+        IM_CHECK_EQ(s_app->testEditorCommands().undoCount(), records);
+
+        const auto library_visible = [] {
+            const auto *library = ImGui::FindWindowByName("Component Library");
+            return library && library->Active;
+        };
+        const bool library_was_open = library_visible();
+        if (!library_was_open) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+            waitForUi(ctx, library_visible);
+        }
+        ctx->SetRef("");
+        ctx->WindowFocus("Component Library");
+        ctx->SetRef("Component Library");
+        ctx->ItemInput("##filter");
+        ctx->Yield(2);
+        IM_CHECK(ImGui::GetIO().WantTextInput);
+        ctx->MouseMoveToPos(edge_pos + edge_size * 0.5f);
+        ctx->KeyPress(ImGuiKey_E);
+        IM_CHECK(popup() == nullptr);
+        IM_CHECK(ImGui::GetIO().WantTextInput);
+        ctx->KeyPress(ImGuiKey_Escape);
+        if (!library_was_open) {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("View/Component Library");
+        }
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("File/New");
+        ctx->Yield(2);
+        ctx->SetRef("Unsaved Changes");
+        IM_CHECK(ctx->ItemExists("Cancel"));
+        ctx->MouseMoveToPos(edge_pos + edge_size * 0.5f);
+        ctx->KeyPress(ImGuiKey_E);
+        IM_CHECK(popup() == nullptr);
+        ctx->ItemClick("Cancel");
+
+        ctx->SetRef("");
+        ctx->WindowFocus("Node Editor");
+        const auto empty_y = bounds.Min.y + 20;
+        float empty_x = bounds.Min.x + 20;
+        for (; empty_x < bounds.Max.x - 20; empty_x += 24) {
+            if (std::ranges::none_of(widget.observedNodeRects(), [&](const auto &rect) {
+                    return ImRect(rect.min, rect.max).Contains(ImVec2(empty_x, empty_y));
+                }))
+                break;
+        }
+        IM_CHECK(empty_x < bounds.Max.x - 20);
+        const ImVec2 empty(empty_x, empty_y);
+        ctx->MouseMoveToPos(empty);
+        ctx->Yield(2);
+        IM_CHECK(!ImNodes::IsNodeHovered(&hit));
+        ImNodes::ClearNodeSelection();
+        ctx->KeyPress(ImGuiKey_E);
+        IM_CHECK(popup() == nullptr);
+        ImNodes::SelectNode(cleanup.selected);
+        ImNodes::SelectNode(cleanup.hovered);
+        ctx->KeyPress(ImGuiKey_E);
+        IM_CHECK(popup() == nullptr);
+        ImNodes::ClearNodeSelection();
+        ImNodes::SelectNode(cleanup.selected);
+        ctx->KeyPress(ImGuiKey_E);
+        ctx->Yield(3);
+        window = popup();
+        IM_CHECK(window != nullptr);
+        ctx->SetRef(window->Name);
+        ctx->ItemInputValue("##Gain (dB)", "17");
+        ctx->Yield(2);
+        IM_CHECK_EQ(selected->gain_dB(), 17.0);
+        IM_CHECK_EQ(hovered->gain_dB(), hovered_gain);
+        ctx->SetRef("");
+        ctx->MouseMoveToPos(empty);
+        ctx->MouseClick();
+        ctx->Yield(2);
+        IM_CHECK(popup() == nullptr);
+
+        ctx->MouseMoveToPos(edge_pos + edge_size * 0.5f);
+        ctx->KeyPress(ImGuiKey_E);
+        ctx->Yield(3);
+        IM_CHECK(popup() != nullptr);
+        IM_CHECK(s_app->testRemoveComponent(cleanup.hovered));
+        cleanup.hovered = -1;
+        ctx->Yield(2);
+        IM_CHECK(popup() == nullptr);
     };
 
     t = IM_REGISTER_TEST(e, "rf_simulator", "inspector_amplifier_gain");
