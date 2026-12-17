@@ -4,7 +4,7 @@ The S21 Profile component applies a user-defined S21 gain to a signal from a tab
 
 ## Enter a table
 
-Select the component. In the Inspector, add points with **Add point** and edit each row's **Freq (MHz)** and **Gain (dB)**. Remove a row with its **-** button.
+Select the component. Under **Gain profile** in Properties, click **Add point** and edit each point's **Frequency (MHz)** and **Gain (dB)**. To delete a point, click **Remove** next to its number.
 
 - Each point is one (frequency, S21 gain) pair. The engine sorts points by frequency; writing two points at the same frequency keeps the last gain you entered for it.
 - The gain is an S21 magnitude in dB. A negative gain is loss; a positive gain amplifies.

@@ -2448,7 +2448,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK(records > 0);
 
         ctx->SetRef("Properties");
-        ctx->ItemInput("Gain (dB)");
+        ctx->ItemInput("##Gain (dB)");
         ctx->Yield(2);
         IM_CHECK(ImGui::GetIO().WantTextInput);
         ctx->KeyChars("5");
@@ -3892,7 +3892,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
 
         // Activate the amplifier gain field, so the text input owns the keyboard.
         ctx->SetRef("Properties");
-        ctx->ItemInput("Gain (dB)");
+        ctx->ItemInput("##Gain (dB)");
         ctx->Yield(2);
         IM_CHECK(ImGui::GetIO().WantTextInput);
         // The canvas still holds the selection; only the text field owns the keyboard.
@@ -4461,13 +4461,174 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
     // Amplifier Inspector Tests
     // =========================================================================
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "inspector_responsive_properties");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        auto *adc = s_app->testCreateComponent("adc", 9961);
+        auto *gen =
+            dynamic_cast<SignalGeneratorEngine *>(s_app->testCreateComponent("generator", 9962));
+        auto *amp = dynamic_cast<AmplifierEngine *>(s_app->testCreateComponent("amplifier", 9963));
+        auto *mixer = s_app->testCreateComponent("mixer", 9966);
+        IM_CHECK(adc && gen && amp && mixer);
+        amp->setSParamFilepath(
+            "component_data/amplifiers/adm-3844psm/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p");
+        IM_CHECK(amp->sparamMode() && amp->sparamLoaded());
+        amp->setEnableNonlinear(true);
+
+        ctx->Yield(2);
+        const auto *panel = ImGui::FindWindowByName("Properties");
+        IM_CHECK(panel != nullptr);
+        const ImGuiID original_dock = panel->DockId;
+        // A single-window floating dock otherwise suppresses its host and takes the window size.
+        const bool original_tab_bar = ImGui::GetIO().ConfigDockingAlwaysTabBar;
+        ImGui::GetIO().ConfigDockingAlwaysTabBar = true;
+        const ImGuiID test_dock = ImGui::DockBuilderAddNode();
+        ImGui::DockBuilderSetNodePos(test_dock, panel->Pos);
+        ImGui::DockBuilderSetNodeSize(test_dock, ImVec2(460, 700));
+        ImGui::DockBuilderDockWindow("Properties", test_dock);
+        ImGui::DockBuilderFinish(test_dock);
+        struct RestoreDock {
+            ImGuiID test_dock;
+            ImGuiID original_dock;
+            ImVec2 original_size;
+            bool original_tab_bar;
+            ~RestoreDock() {
+                ImGui::GetIO().ConfigDockingAlwaysTabBar = original_tab_bar;
+                ImGui::DockBuilderRemoveNode(test_dock);
+                if (original_dock && ImGui::DockBuilderGetNode(original_dock))
+                    ImGui::DockBuilderDockWindow("Properties", original_dock);
+                else
+                    ImGui::SetWindowSize("Properties", original_size);
+            }
+        } restore{test_dock, original_dock, panel->Size, original_tab_bar};
+        ctx->Yield(3);
+        const auto inspect = [&](IComponentEngine &component) {
+            ctx->SetRef("");
+            NodeHelper::selectNode(ctx, *s_app, component.graphNodeId());
+            ctx->WindowFocus("Properties");
+            ctx->Yield(6);
+            ctx->SetRef("Properties");
+        };
+        const auto panelFits = [&] {
+            const auto *panel = ImGui::FindWindowByName("Properties");
+            return panel && panel->ContentSize.x <=
+                                panel->InnerRect.GetWidth() - 2 * panel->WindowPadding.x + 1;
+        };
+        for (float width : {460.0f, 225.0f}) {
+            ImGui::DockBuilderSetNodeSize(test_dock, ImVec2(width, 700));
+            inspect(*adc);
+            IM_CHECK_EQ(panel->DockId, test_dock);
+            IM_CHECK(std::abs(panel->Size.x - width) <= 2);
+            const auto fs = ctx->ItemInfo("##Fs (MHz)");
+            const auto sfdr = ctx->ItemInfo("##SFDR (dBc, 0 = off)");
+            IM_CHECK(fs.ID && sfdr.ID);
+            IM_CHECK_EQ(fs.RectFull.Min.x, sfdr.RectFull.Min.x);
+            IM_CHECK(panelFits());
+
+            inspect(*gen);
+            const auto tone_count = gen->toneCount();
+            ctx->ItemClick("+ Add Tone");
+            ctx->Yield(3);
+            IM_CHECK_EQ(gen->toneCount(), tone_count + 1);
+            const auto frequency = ctx->ItemInfo("**/##freq");
+            const auto phase = ctx->ItemInfo("**/##phase");
+            if (width > 300) {
+                IM_CHECK_EQ(frequency.RectFull.Min.y, phase.RectFull.Min.y);
+                IM_CHECK(phase.RectFull.Min.x > frequency.RectFull.Max.x);
+            } else {
+                IM_CHECK_EQ(frequency.RectFull.Min.x, phase.RectFull.Min.x);
+                IM_CHECK(phase.RectFull.Min.y > frequency.RectFull.Max.y);
+            }
+            IM_CHECK(panelFits());
+            ctx->ItemInputValue(frequency.ID, width > 300 ? "120" : "140");
+            ctx->Yield(2);
+            IM_CHECK_EQ(gen->tones().front().freq_Hz, width > 300 ? 120e6 : 140e6);
+
+            inspect(*mixer);
+            const auto conversion_gain = ctx->ItemInfo("##Conv. Gain (dB)");
+            const auto mixer_nf = ctx->ItemInfo("##NF (dB)");
+            IM_CHECK(conversion_gain.ID && mixer_nf.ID);
+            IM_CHECK_EQ(mixer_nf.RectFull.Min.x, conversion_gain.RectFull.Min.x);
+            IM_CHECK_EQ(mixer_nf.RectFull.Max.x, conversion_gain.RectFull.Max.x);
+
+            inspect(*amp);
+            IM_CHECK(panelFits());
+            IM_CHECK(ctx->ItemExists("Browse##amp_sparam"));
+            IM_CHECK((ctx->ItemInfo("##Gain (dB)").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+        }
+
+        const double previous_nf = amp->nf_dB();
+        const auto records = s_app->testEditorCommands().undoCount();
+        ctx->ItemInputValue("##NF (dB)", "4.5");
+        ctx->Yield(3);
+        IM_CHECK_EQ(amp->nf_dB(), 4.5);
+        IM_CHECK_EQ(s_app->testEditorCommands().undoCount(), records + 1);
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+        ctx->Yield(3);
+        IM_CHECK_EQ(amp->nf_dB(), previous_nf);
+
+        ctx->SetRef("");
+        for (auto *component : {adc, mixer, static_cast<IComponentEngine *>(gen),
+                                static_cast<IComponentEngine *>(amp)})
+            IM_CHECK(s_app->testRemoveComponent(component->graphNodeId()));
+    };
+
+    struct ParameterHost {
+        int target_node = -1;
+    };
+    t = IM_REGISTER_TEST(e, "rf_simulator", "inspector_explicit_target_host");
+    t->SetVarsDataType<ParameterHost>();
+    t->GuiFunc = [](ImGuiTestContext *ctx) {
+        auto *target = s_app->testComponents().find(ctx->GetVars<ParameterHost>().target_node);
+        if (!target)
+            return;
+        ImGui::SetNextWindowSize(ImVec2(225, 400), ImGuiCond_Always);
+        if (ImGui::Begin("Component parameter test host"))
+            s_app->testInspectorPanel().drawComponentParameters(*target);
+        ImGui::End();
+    };
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        auto *selected =
+            dynamic_cast<AmplifierEngine *>(s_app->testCreateComponent("amplifier", 9964));
+        auto *target =
+            dynamic_cast<AmplifierEngine *>(s_app->testCreateComponent("amplifier", 9965));
+        IM_CHECK(selected && target);
+        const int selected_node = selected->graphNodeId();
+        const int target_node = target->graphNodeId();
+        NodeHelper::selectNode(ctx, *s_app, selected_node);
+        ctx->GetVars<ParameterHost>().target_node = target_node;
+        ctx->Yield(3);
+        ctx->WindowFocus("Component parameter test host");
+        ctx->SetRef("Component parameter test host");
+
+        const auto records = s_app->testEditorCommands().undoCount();
+        const double selected_gain = selected->gain_dB();
+        const double target_gain = target->gain_dB();
+        ctx->ItemInputValue("##Gain (dB)", "80");
+        ctx->Yield(3);
+        IM_CHECK_EQ(target->gain_dB(), 40.0);
+        IM_CHECK_EQ(selected->gain_dB(), selected_gain);
+        IM_CHECK_EQ(s_app->testEditorCommands().undoCount(), records + 1);
+        IM_CHECK_EQ(s_app->testEditorCommands().undoLabel(), "Edit Amplifier 9965");
+
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+        ctx->Yield(3);
+        IM_CHECK_EQ(target->gain_dB(), target_gain);
+        IM_CHECK_EQ(selected->gain_dB(), selected_gain);
+        IM_CHECK_EQ(s_app->testEditorCommands().undoCount(), records);
+
+        ctx->GetVars<ParameterHost>().target_node = -1;
+        ctx->SetRef("");
+        IM_CHECK(s_app->testRemoveComponent(target_node));
+        IM_CHECK(s_app->testRemoveComponent(selected_node));
+    };
+
     t = IM_REGISTER_TEST(e, "rf_simulator", "inspector_amplifier_gain");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         int node = NodeHelper::findComponentNodeId<AmplifierEngine>(*s_app);
         IM_CHECK(node >= 0);
         NodeHelper::selectNode(ctx, *s_app, node);
         InspectorHelper::waitForPopulated(ctx, node);
-        InspectorHelper::setInputDouble(ctx, "Gain (dB)", 15.0);
+        InspectorHelper::setInputDouble(ctx, "##Gain (dB)", 15.0);
         auto *amp = dynamic_cast<AmplifierEngine *>(s_app->testComponents().find(node));
         IM_CHECK(amp != nullptr);
         IM_CHECK_EQ(amp->gain_dB(), 15.0);
@@ -4479,7 +4640,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK(node >= 0);
         NodeHelper::selectNode(ctx, *s_app, node);
         InspectorHelper::waitForPopulated(ctx, node);
-        InspectorHelper::setInputDouble(ctx, "NF (dB)", 3.5);
+        InspectorHelper::setInputDouble(ctx, "##NF (dB)", 3.5);
         auto *amp = dynamic_cast<AmplifierEngine *>(s_app->testComponents().find(node));
         IM_CHECK(amp != nullptr);
         IM_CHECK_EQ(amp->nf_dB(), 3.5);
@@ -4490,12 +4651,12 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK(amp->sparamLoaded());
         ctx->Yield(2);
         IM_CHECK(amp->sparamMode());
-        InspectorHelper::setInputDouble(ctx, "NF (dB)", 4.5);
+        InspectorHelper::setInputDouble(ctx, "##NF (dB)", 4.5);
         IM_CHECK_EQ(amp->nf_dB(), 4.5);
 
         amp->setSParamMode(false);
         ctx->Yield(2);
-        IM_CHECK(ctx->ItemExists("NF (dB)"));
+        IM_CHECK(ctx->ItemExists("##NF (dB)"));
         IM_CHECK_EQ(amp->nf_dB(), 4.5);
     };
 
@@ -4519,7 +4680,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         // field, enters the value, and deactivates it - the commit point.
         // The gain columns share one label per row, so resolve the first row's
         // gain field across the panel from the root.
-        ctx->ItemInputValue("**/Gain (dB)", "-1.5");
+        ctx->ItemInputValue("**/##Gain (dB)", "-1.5");
         ctx->Yield(3);
         // The write-back sorted the table; the -1.5 dB point is the low one.
         const auto &gains = profile->pointsGain_dB();
@@ -4567,14 +4728,14 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
 
         // Code 21 at the 6-bit ZX76 default: 1.4 + 21 * 0.5 = 11.9 dB.
         ctx->SetRef("Properties");
-        ctx->ItemInputValue("Digital Code", "21");
+        ctx->ItemInputValue("##Digital Code", "21");
         ctx->Yield(2);
         IM_CHECK_EQ(dsa->code(), 21);
         IM_CHECK(std::fabs(dsa->totalAttenuation_dB() - 11.9) < 1e-9);
 
         // Shrinking the bit depth re-clamps the stored code (21 -> 7).
         ctx->SetRef("Properties");
-        ctx->ItemInputValue("Bit Depth", "3");
+        ctx->ItemInputValue("##Bit Depth", "3");
         ctx->Yield(2);
         IM_CHECK_EQ(dsa->bitDepth(), 3);
         IM_CHECK_EQ(dsa->code(), 7);
@@ -9355,25 +9516,25 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
 
         // LPF 50 MHz, then Type BPF: the band is 50/50 MHz.
         ctx->SetRef("Properties");
-        ctx->ItemInputValue("Cutoff", "50");
+        ctx->ItemInputValue("##Cutoff", "50");
         ctx->Yield(2);
         IM_CHECK_EQ(filter->fcLow_Hz(), 50e6);
-        InspectorHelper::selectComboItem(ctx, "Type", "BPF");
+        InspectorHelper::selectComboItem(ctx, "##Type", "BPF");
         IM_CHECK(filter->filterType() == FilterType::BPF);
 
         // Low 100 MHz over High 50 MHz would invert the band: refused, nothing written.
         ctx->SetRef("Properties");
-        ctx->ItemInputValue("Low Cutoff", "100");
+        ctx->ItemInputValue("##Low Cutoff", "100");
         ctx->Yield(2);
         IM_CHECK_EQ(filter->fcLow_Hz(), 50e6);
         IM_CHECK_EQ(filter->fcHigh_Hz(), 50e6);
 
         // Raising High first makes the same Low edit valid.
         ctx->SetRef("Properties");
-        ctx->ItemInputValue("High Cutoff", "200");
+        ctx->ItemInputValue("##High Cutoff", "200");
         ctx->Yield(2);
         ctx->SetRef("Properties");
-        ctx->ItemInputValue("Low Cutoff", "100");
+        ctx->ItemInputValue("##Low Cutoff", "100");
         ctx->Yield(2);
         IM_CHECK_EQ(filter->fcLow_Hz(), 100e6);
         IM_CHECK_EQ(filter->fcHigh_Hz(), 200e6);

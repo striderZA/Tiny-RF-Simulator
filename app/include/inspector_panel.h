@@ -57,6 +57,10 @@ class InspectorPanel {
                    EditorCommands &editor_commands);
 
     void draw(const char *title, bool *p_open = nullptr);
+    // Draws and reports edits for an explicit target in the current ImGui host.
+    // No selection, dock header, part replacement, or window lifetime is required.
+    void drawComponentParameters(IComponentEngine &engine);
+    static std::string componentLabel(const IComponentEngine &engine);
     // Out of line: the role-specific antenna widgets are forward-declared here.
     ~InspectorPanel();
     void setPFBs(const std::vector<PFBChannelizerEngine *> &pfbs) {
@@ -86,10 +90,7 @@ class InspectorPanel {
     // or the unchanged predecessor on refusal.
     std::function<std::pair<int, std::string>(int graph_node_id, const ComponentDefinition &)>
         onSwapLibraryPart;
-    std::function<void()> onParamChange;
-    // The label of what the panel currently edits: the selected component (the PFB the combo
-    // edits, when one is picked), the selected group's name, or "" when nothing is selected.
-    std::string selectionLabel() const;
+    std::function<void(const IComponentEngine &)> onParamChange;
     void setViewToggles(const ViewToggles &t) { m_viewToggles = t; }
     bool m_param_edited = false;
 
@@ -167,7 +168,6 @@ class InspectorPanel {
         IComponentEngine *engine = nullptr;
     };
     Hit findSelected() const;
-    std::string labelForHit(const Hit &hit) const;
     // Draws Replace for a placed library component; a manual component has no part.
     void drawPartPicker(const IComponentEngine &engine);
     // Runs the part swap picked this frame. It runs after the drawers, because a swap deletes the

@@ -438,12 +438,9 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
 
     m_inspector_panel->setViewToggles(
         {&m_show_log, &m_show_spectrum, &m_show_properties, &m_show_node_editor});
-    m_inspector_panel->onParamChange = [this]() {
+    m_inspector_panel->onParamChange = [this](const IComponentEngine &engine) {
         markDirty();
-        // A drawer can write while nothing it can name is selected (the group was just ungrouped,
-        // or the PFB anchor moved): the record still needs a label that reads as a sentence.
-        const std::string selected = m_inspector_panel->selectionLabel();
-        noteWidgetEdit(selected.empty() ? "Edit properties" : "Edit " + selected);
+        noteWidgetEdit("Edit " + InspectorPanel::componentLabel(engine));
     };
 
     m_library_browser = std::make_unique<LibraryBrowserWidget>(m_library);

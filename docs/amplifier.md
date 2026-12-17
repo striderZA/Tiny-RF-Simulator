@@ -7,20 +7,20 @@ Amplifier noise figure is referred to a 290 K input. For configured noise factor
 **Existing projects:** The previous S-parameter amplifier model reported NF equal to insertion loss for a 290 K source. Now it uses the saved **NF (dB)** without rewriting it. For example, S21 gain of +15.822936 dB with a configured NF of 2.3 dB now reports 2.3 dB instead of −15.822936 dB. Noise levels, SNR, and budget verdicts can change in either direction; recheck them after opening an existing project. Small-signal gain, Ideal mode, and passive components are unchanged.
 An out-of-range negative saved NF adds no noise, like 0 dB, but its saved value is preserved.
 
-Distortion stays off until you tick **Enable Nonlinearity** in the Inspector. Then the component makes harmonic and intermodulation products from its OIP2 and OIP3 intercept points. While OIP3 is still at its default of 100 dBm, setting P1dB sets OIP3 9.6 dB above it.
+Distortion stays off until you tick **Enable** under **Nonlinearity** in Properties. Then the component makes harmonic and intermodulation products from its OIP2 and OIP3 intercept points. While OIP3 is still at its default of 100 dBm, setting P1dB sets OIP3 9.6 dB above it.
 
 Each intercept can be one value for the whole component. For intercepts that change with frequency, load an amp-f file instead.
 
 ## Set single values
 
 1. Select the Amplifier. In the Inspector, set **NF (dB)** and, in **Ideal** mode, **Gain (dB)**.
-2. Tick **Enable Nonlinearity**. The **OIP2 (dBm)**, **OIP3 (dBm)**, and **P1dB (dBm)** fields appear.
+2. Under **Nonlinearity**, tick **Enable**. The **OIP2 (dBm)**, **OIP3 (dBm)**, and **P1dB (dBm)** fields appear.
 
 ## Load an amp-f file
 
 An amp-f file (`.ampf`) is a text table of intercepts against frequency. A file can hold several blocks, one for each operating condition, such as a gate voltage or temperature. The format is described in the [amp-f v1 specification](resources/ampf_v1_spec.md).
 
-The **amp-f File** section appears only while **Enable Nonlinearity** is on.
+The **amp-f File** section appears only while **Enable** under **Nonlinearity** is on.
 
 1. Click **Browse** and choose a `.ampf` or `.txt` file. The path appears after **File:**.
 2. Pick a block in the **Block** list. Each entry lists the block's identity in key order, such as `TEMP=-40 VG=2.5`. The identity holds the block's VAR and COND values and any DEVICE defaults it inherits. A block with no identity values reads `(no VAR or COND)`.
