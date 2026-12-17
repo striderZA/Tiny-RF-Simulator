@@ -6,6 +6,7 @@
 #include "library_browser_widget.h"
 #include "node_graph_engine.h"
 #include "signal_node.h"
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -94,13 +95,6 @@ class InspectorPanel {
     void setViewToggles(const ViewToggles &t) { m_viewToggles = t; }
     bool m_param_edited = false;
 
-    // S21 Profile pending table: values while a row field is active, keyed by
-    // the engine's id and reset on a commit (setPoints re-sorts) or a row
-    // count change. See drawS21ProfileProperties().
-    int m_s21_pending_id = -1;
-    std::vector<double> m_s21_pending_f;
-    std::vector<double> m_s21_pending_g;
-
     // Called once at startup; wires ComponentTypeRegistry draw_inspector
     // callbacks to this panel's property drawers.
     void registerDrawers(ComponentTypeRegistry &registry);
@@ -162,6 +156,14 @@ class InspectorPanel {
     std::vector<bool> *m_pfb_grid_visible = nullptr;
     std::unique_ptr<AntennaTxWidget> m_tx_antenna_widget;
     std::unique_ptr<AntennaRxWidget> m_rx_antenna_widget;
+
+    struct S21FrequencyGesture {
+        unsigned int field_id = 0;
+        uint64_t output_id = 0;
+        int frame = -1;
+        double original_Hz = 0.0;
+        double pending_Hz = 0.0;
+    } m_s21_frequency_gesture;
 
     struct Hit {
         const ComponentTypeDescriptor *desc = nullptr;
