@@ -3,5 +3,5 @@ project(rf_switch_1to3 LANGUAGES CXX)
 
 add_library(rf_switch_1to3_engine STATIC src/rf_switch_1to3_engine.cpp)
 target_include_directories(rf_switch_1to3_engine PUBLIC ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(rf_switch_1to3_engine PUBLIC common simulator::node_graph_engine)
+target_link_libraries(rf_switch_1to3_engine PUBLIC simulator::rf_switch_engine)
 add_library(simulator::rf_switch_1to3_engine ALIAS rf_switch_1to3_engine)

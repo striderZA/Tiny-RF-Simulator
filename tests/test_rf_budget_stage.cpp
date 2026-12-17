@@ -201,6 +201,25 @@ TEST_CASE("idealized amplifier gives its typed gain, NF, and OIP3", "[rf_budget]
     }
 }
 
+TEST_CASE("Switch budget uses its intercept without compressing the small-signal comb",
+          "[rf_budget][stage]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto stage = idealStage("SW", "rf_switch_spdt",
+                                  {{"active_throw", 1},
+                                   {"insertion_loss_dB", 3.0},
+                                   {"enable_nonlinear", true},
+                                   {"oip3_dBm", -25.0}});
+    const auto response = evaluator.evaluate(stage, nullptr, {100e6, 110e6}, 0);
+    CAPTURE(reasons.at(response.stage_reason));
+    REQUIRE(response.stage_reason == 0);
+    CHECK(response.active_throw == 1);
+    CHECK(response.gain_dB.at(1).values.at(0) == Approx(-3.0));
+    CHECK(response.oip3_dBm.values.at(0) == Approx(-25.0));
+    CHECK(response.oip2_dBm.values.at(0) == kInf);
+}
+
 TEST_CASE("attenuator NF equals its loss", "[rf_budget][stage]") {
     ComponentLibrary library;
     RfBudgetReasonTable reasons;

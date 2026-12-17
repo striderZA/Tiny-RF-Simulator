@@ -30,6 +30,16 @@ using ExpectedField = std::pair<FieldKind, std::string>;
 using ExpectedTypeFields = std::map<std::string, ExpectedField>;
 
 const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
+    static const ExpectedTypeFields switch_fields = {
+        {"active_throw", {FieldKind::Enum, ""}},
+        {"insertion_loss_dB", {FieldKind::Number, "dB"}},
+        {"isolation_dB", {FieldKind::Number, "dB"}},
+        {"enable_nonlinear", {FieldKind::Bool, ""}},
+        {"oip3_dBm", {FieldKind::Number, "dBm"}},
+        {"p1db_dBm", {FieldKind::Number, "dBm"}},
+        {"sparam_mode", {FieldKind::Bool, ""}},
+        {"sparam_filepath", {FieldKind::FilePath, ""}},
+    };
     static const std::map<std::string, ExpectedTypeFields> fields = {
         {"amplifier",
          {{"gain_dB", {FieldKind::Number, "dB"}},
@@ -82,30 +92,12 @@ const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
          {{"manual_mode", {FieldKind::Bool, ""}},
           {"sparam_mode", {FieldKind::Bool, ""}},
           {"sparam_filepath", {FieldKind::FilePath, ""}}}},
-        {"rf_switch_spdt",
-         {{"active_throw", {FieldKind::Enum, ""}},
-          {"insertion_loss_dB", {FieldKind::Number, "dB"}},
-          {"isolation_dB", {FieldKind::Number, "dB"}}}},
-        {"rf_switch_spdt_2to1",
-         {{"active_throw", {FieldKind::Enum, ""}},
-          {"insertion_loss_dB", {FieldKind::Number, "dB"}},
-          {"isolation_dB", {FieldKind::Number, "dB"}}}},
-        {"rf_switch_sp3t_1to3",
-         {{"active_throw", {FieldKind::Enum, ""}},
-          {"insertion_loss_dB", {FieldKind::Number, "dB"}},
-          {"isolation_dB", {FieldKind::Number, "dB"}}}},
-        {"rf_switch_sp3t_3to1",
-         {{"active_throw", {FieldKind::Enum, ""}},
-          {"insertion_loss_dB", {FieldKind::Number, "dB"}},
-          {"isolation_dB", {FieldKind::Number, "dB"}}}},
-        {"rf_switch_sp4t_1to4",
-         {{"active_throw", {FieldKind::Enum, ""}},
-          {"insertion_loss_dB", {FieldKind::Number, "dB"}},
-          {"isolation_dB", {FieldKind::Number, "dB"}}}},
-        {"rf_switch_sp4t_4to1",
-         {{"active_throw", {FieldKind::Enum, ""}},
-          {"insertion_loss_dB", {FieldKind::Number, "dB"}},
-          {"isolation_dB", {FieldKind::Number, "dB"}}}},
+        {"rf_switch_spdt", switch_fields},
+        {"rf_switch_spdt_2to1", switch_fields},
+        {"rf_switch_sp3t_1to3", switch_fields},
+        {"rf_switch_sp3t_3to1", switch_fields},
+        {"rf_switch_sp4t_1to4", switch_fields},
+        {"rf_switch_sp4t_4to1", switch_fields},
         {"adc",
          {{"sample_rate_Hz", {FieldKind::Number, "Hz"}},
           {"nsd_dBm_per_Hz", {FieldKind::Number, "dBm/Hz"}},
@@ -319,6 +311,10 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
             } else if (descriptor->type == "digital_step_attenuator" && field.key == "code") {
                 CHECK(field.min == 0.0);
                 CHECK(field.max == 65535.0);
+            } else if (descriptor->type.starts_with("rf_switch_") &&
+                       (field.key == "oip3_dBm" || field.key == "p1db_dBm")) {
+                CHECK(field.min == -30.0);
+                CHECK(field.max == 200.0);
             } else if (descriptor->type == "generator" && field.key == "noise_temperature_K") {
                 CHECK(field.min == 0.0);
                 CHECK(field.max == 1e6);

@@ -8,6 +8,7 @@
 #include "component_type_registry.h"
 #include "mixer_engine.h"
 #include "node_graph_engine.h"
+#include "rf_switch_engine_base.h"
 #include "sweep_response.h"
 
 #include <algorithm>
@@ -51,12 +52,6 @@ int stageOutputCount(std::string_view type) {
             return entry.outputs;
     }
     return 1;
-}
-
-bool isSwitchType(std::string_view type) {
-    return type == "rf_switch_spdt" || type == "rf_switch_spdt_2to1" ||
-           type == "rf_switch_sp3t_1to3" || type == "rf_switch_sp3t_3to1" ||
-           type == "rf_switch_sp4t_1to4" || type == "rf_switch_sp4t_4to1";
 }
 
 // Budget-only mixer settings, merged from the stage's params and the mode's overrides.
@@ -219,6 +214,7 @@ struct RfBudgetStageEvaluator::CacheEntry {
     std::unique_ptr<StageScratch> scratch;
     IComponentEngine *engine = nullptr;
     AmplifierEngine *amplifier = nullptr;
+    RFSwitchEngineBase *rf_switch = nullptr;
     MixerEngine *mixer_engine = nullptr;
     AdcEngine *adc_engine = nullptr;
     AntennaEngine *antenna_engine = nullptr;
@@ -331,10 +327,11 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
         }
     }
 
-    if (entry->stage_reason == 0 && isSwitchType(stage.type)) {
-        const nlohmann::json serialized = engine->serialize();
-        if (serialized.is_object())
-            entry->active_throw = serialized.value("active_throw", -1);
+    entry->rf_switch = dynamic_cast<RFSwitchEngineBase *>(engine);
+    if (entry->rf_switch) {
+        entry->active_throw = entry->rf_switch->activeThrow();
+        entry->nonlinear = entry->rf_switch->enableNonlinear();
+        entry->rf_switch->setEnableNonlinear(false);
     }
 
     entry->amplifier = dynamic_cast<AmplifierEngine *>(engine);
@@ -473,8 +470,7 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
         return response;
     }
 
-    // OIP2 and OIP3 come from the amplifier's own intercept chains; passives are linear by
-    // contract. Both intercepts share the same linearity reason.
+    // Use the intercepts configured on the engine even though the budget comb runs linearly.
     if (entry->antenna_engine)
         response.is_antenna = entry->antenna_engine->role() == AntennaEngine::Role::Tx;
     if (entry->amplifier && entry->nonlinear) {
@@ -502,10 +498,15 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
                     m_reasons.add("Stage '" + stage.name + "': " + at2.reason);
             }
         }
+    } else if (entry->rf_switch && entry->nonlinear) {
+        response.oip3_dBm = makeSeries(point_count, entry->rf_switch->effectiveOip3_dBm(), 0);
+        response.oip2_dBm =
+            makeSeries(point_count, kInf, m_reasons.add("Switch OIP2 is not modelled."));
     } else {
-        const std::uint16_t reason = m_reasons.add(
-            entry->amplifier ? "Stage '" + stage.name + "' is linear (nonlinearity off)."
-                             : "Stage '" + stage.name + "' is linear.");
+        const std::uint16_t reason =
+            m_reasons.add(entry->amplifier || entry->rf_switch
+                              ? "Stage '" + stage.name + "' is linear (nonlinearity off)."
+                              : "Stage '" + stage.name + "' is linear.");
         response.oip3_dBm = makeSeries(point_count, kInf, reason);
         response.oip2_dBm = makeSeries(point_count, kInf, reason);
     }

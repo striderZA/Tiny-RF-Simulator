@@ -1,9 +1,7 @@
 #include "rf_switch_4to1_engine.h"
 #include "common.h"
 #include "logging_core.h"
-#include <algorithm>
 #include <cstdio>
-#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -17,7 +15,7 @@ bool hasSpectrumContent(const Spectrum &spectrum) {
 } // namespace
 
 RFSwitch4to1Engine::RFSwitch4to1Engine(int id, NodeGraphEngine &graph)
-    : ComponentEngineBase(id, graph, "SP4T Switch (4:1)", 4, 1) {
+    : RFSwitchEngineBase(id, graph, "SP4T Switch (4:1)", 4, 1) {
     if (m_graph)
         m_graph->setNodePinLabels(m_graph_node_id, {"T1", "T2", "T3", "T4"}, {"COM"});
 }
@@ -37,19 +35,6 @@ int RFSwitch4to1Engine::outputPinId(int index) const {
     return !m_graph || m_graph_node_id < 0 || index != 0 ? -1
                                                          : m_graph->outputPinId(m_graph_node_id);
 }
-void RFSwitch4to1Engine::setActiveThrow(int index) {
-    m_active_throw = std::clamp(index, 0, 3);
-    m_dirty = true;
-}
-void RFSwitch4to1Engine::setInsertionLoss_dB(double dB) {
-    m_insertion_loss_dB = std::clamp(dB, 0.0, MAX_INSERTION_LOSS_DB);
-    m_dirty = true;
-}
-void RFSwitch4to1Engine::setIsolation_dB(double dB) {
-    m_isolation_dB = std::clamp(dB, 0.0, MAX_ISOLATION_DB);
-    m_dirty = true;
-}
-
 void RFSwitch4to1Engine::update(double dt) {
     (void)dt;
     const Spectrum *inputs[4] = {m_node.inputs.size() > 0 ? m_node.inputs[0] : nullptr,
@@ -73,7 +58,8 @@ void RFSwitch4to1Engine::update(double dt) {
     }
     const size_t n = out.frequencies.size();
     const double isolation_gain = dbToLinear(-m_isolation_dB);
-    const double insertion_gain = dbToLinear(-m_insertion_loss_dB);
+    const int param = selectedSparamIndex();
+    const double ideal_gain = param < 0 ? dbToLinear(-m_insertion_loss_dB) : 0.0;
     const Spectrum *reference_input = nullptr;
     const char *refusal = nullptr;
     for (const Spectrum *input : inputs) {
@@ -99,6 +85,7 @@ void RFSwitch4to1Engine::update(double dt) {
     out.tones.clear();
     if (refusal) {
         LOG_WARN("SP4T 4:1: %s; output refused.", refusal);
+        out.out_of_band.clear();
         out.phase_deg.assign(n, 0.0);
         out.noise_W.assign(n, 0.0);
         out.noise_added_W.assign(n, 0.0);
@@ -115,21 +102,23 @@ void RFSwitch4to1Engine::update(double dt) {
             if (!input || !hasSpectrumContent(*input))
                 continue;
             for (const auto &tone : input->tones) {
-                auto routed = tone;
-                routed.power_dBm -= port == m_active_throw ? m_insertion_loss_dB : m_isolation_dB;
-                out.tones.push_back(routed);
+                auto &routed = out.tones.emplace_back(tone);
+                if (port == m_active_throw)
+                    transferSelectedTone(routed, param);
+                else
+                    routed.power_dBm -= m_isolation_dB;
             }
         }
     }
-    out.phase_deg = metadata_input && !metadata_input->phase_deg.empty()
-                        ? metadata_input->phase_deg
-                        : std::vector<double>(n, 0.0);
+    applyNonlinearity(out, selected ? selected->tones.size() : 0);
+    transferSelectedPhase(metadata_input, out, metadata_input == selected ? param : -1);
     out.noise_W.assign(n, 0.0);
     out.noise_added_W.assign(n, 0.0);
     out.noise_total_W.resize(n);
     for (size_t bin = 0; bin < n; ++bin) {
         double propagated = 0.0;
         double sum_gain = 0.0;
+        const double insertion_gain = selectedPowerGain(param, out.frequencies[bin], ideal_gain);
         for (int port = 0; port < 4; ++port) {
             const Spectrum *input = inputs[port];
             const double gain = port == m_active_throw ? insertion_gain : isolation_gain;
@@ -142,31 +131,6 @@ void RFSwitch4to1Engine::update(double dt) {
         out.noise_total_W[bin] = out.noise_W[bin] + out.noise_added_W[bin];
     }
     out.bumpGeneration();
-}
-nlohmann::json RFSwitch4to1Engine::serialize() const {
-    return {{"active_throw", m_active_throw},
-            {"insertion_loss_dB", m_insertion_loss_dB},
-            {"isolation_dB", m_isolation_dB}};
-}
-void RFSwitch4to1Engine::deserialize(const nlohmann::json &j) {
-    if (j.contains("active_throw")) {
-        if (j["active_throw"].is_number_integer())
-            setActiveThrow(j["active_throw"].get<int>());
-        else if (j["active_throw"].is_string()) {
-            const auto name = j["active_throw"].get<std::string>();
-            if (name == "T1")
-                setActiveThrow(0);
-            else if (name == "T2")
-                setActiveThrow(1);
-            else if (name == "T3")
-                setActiveThrow(2);
-            else if (name == "T4")
-                setActiveThrow(3);
-        }
-    }
-    setInsertionLoss_dB(j.value("insertion_loss_dB", DEFAULT_INSERTION_LOSS_DB));
-    setIsolation_dB(j.value("isolation_dB", DEFAULT_ISOLATION_DB));
-    m_dirty = true;
 }
 std::string RFSwitch4to1Engine::hoverSummary() const {
     char text[128];

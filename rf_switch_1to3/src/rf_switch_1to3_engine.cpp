@@ -1,12 +1,8 @@
 #include "rf_switch_1to3_engine.h"
-#include "common.h"
-#include "switch_fanout_dsp.h"
-#include <algorithm>
 #include <cstdio>
-#include <nlohmann/json.hpp>
 
 RFSwitch1to3Engine::RFSwitch1to3Engine(int id, NodeGraphEngine &graph)
-    : ComponentEngineBase(id, graph, "SP3T Switch (1:3)", 1, 3) {
+    : RFSwitchEngineBase(id, graph, "SP3T Switch (1:3)", 1, 3) {
     if (m_graph)
         m_graph->setNodePinLabels(m_graph_node_id, {"COM"}, {"T1", "T2", "T3"});
 }
@@ -26,47 +22,11 @@ int RFSwitch1to3Engine::outputPinId(int index) const {
     }
     return -1;
 }
-void RFSwitch1to3Engine::setActiveThrow(int index) {
-    m_active_throw = std::clamp(index, 0, 2);
-    m_dirty = true;
-}
-void RFSwitch1to3Engine::setInsertionLoss_dB(double dB) {
-    m_insertion_loss_dB = std::clamp(dB, 0.0, MAX_INSERTION_LOSS_DB);
-    m_dirty = true;
-}
-void RFSwitch1to3Engine::setIsolation_dB(double dB) {
-    m_isolation_dB = std::clamp(dB, 0.0, MAX_ISOLATION_DB);
-    m_dirty = true;
-}
 void RFSwitch1to3Engine::update(double dt) {
     (void)dt;
     const Spectrum *in = m_node.inputs.empty() ? nullptr : m_node.inputs[0];
     if (beginUpdate(in))
-        switch_fanout_detail::update(m_node, in, m_active_throw, m_insertion_loss_dB,
-                                     m_isolation_dB, false);
-}
-nlohmann::json RFSwitch1to3Engine::serialize() const {
-    return {{"active_throw", m_active_throw},
-            {"insertion_loss_dB", m_insertion_loss_dB},
-            {"isolation_dB", m_isolation_dB}};
-}
-void RFSwitch1to3Engine::deserialize(const nlohmann::json &j) {
-    if (j.contains("active_throw")) {
-        if (j["active_throw"].is_number_integer())
-            setActiveThrow(j["active_throw"].get<int>());
-        else if (j["active_throw"].is_string()) {
-            const auto name = j["active_throw"].get<std::string>();
-            if (name == "T1")
-                setActiveThrow(0);
-            else if (name == "T2")
-                setActiveThrow(1);
-            else if (name == "T3")
-                setActiveThrow(2);
-        }
-    }
-    setInsertionLoss_dB(j.value("insertion_loss_dB", DEFAULT_INSERTION_LOSS_DB));
-    setIsolation_dB(j.value("isolation_dB", DEFAULT_ISOLATION_DB));
-    m_dirty = true;
+        updateFanout(in, false);
 }
 std::string RFSwitch1to3Engine::hoverSummary() const {
     char text[128];

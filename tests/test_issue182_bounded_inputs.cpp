@@ -16,6 +16,7 @@
 #include "inspector_panel.h"
 #include "logging_core.h"
 #include "node_graph_engine.h"
+#include "rf_switch_engine.h"
 #include "test_temp_paths.h"
 #include "utils.h"
 
@@ -248,6 +249,43 @@ TEST_CASE_METHOD(ImGuiFixture_test_issue182_bounded_inputs,
     }
     // One warning for the value, where every frame used to log one.
     CHECK(warningsAbout("Gain (dB):") == warned + 1);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_issue182_bounded_inputs,
+                 "The switch Inspector enables compression on the selected path",
+                 "[switch_nonlinear]") {
+    CircuitRuntime runtime;
+    GraphEditorActions actions{runtime};
+    EditorCommands commands{runtime, actions};
+    InspectorPanel panel(runtime.graph(), runtime.components(), commands);
+    NodeGraphEngine graph;
+    RFSwitchEngine sw(1, graph);
+    sw.setP1dB_dBm(0.0);
+    Spectrum source;
+    source.frequencies = {100e6, 110e6};
+    source.tones = {{100e6, 0.5}};
+    sw.node().inputs[0] = &source;
+    sw.update(0.0);
+    const auto &tones = sw.node().outputs[0].tones;
+    REQUIRE(tones.size() == 1);
+    CHECK(tones[0].power_dBm == 0.0);
+
+    FieldRect rect;
+    const auto draw = [&] {
+        panel.drawRFSwitchProperties(sw, 0);
+        return false;
+    };
+    drawFrame(draw, rect);
+    const float x = rect.min.x + rect.button * 0.5f;
+    const float y = rect.min.y + rect.button * 0.5f;
+    ImGui::GetIO().AddMousePosEvent(x, y);
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    drawFrame(draw, rect);
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    drawFrame(draw, rect);
+    sw.update(0.0);
+    REQUIRE(tones.size() == 2);
+    CHECK(tones[0].power_dBm == Catch::Approx(-1.0).margin(0.03));
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_issue182_bounded_inputs,

@@ -179,7 +179,7 @@ Link to the owning document instead of restating its rules or commands on anothe
 ## S-parameter Contract
 
 - `SParameterData::interpolate()` evaluates negative frequencies at `|f|` and returns the conjugate response, matching a real-valued network's frequency symmetry.
-- `SParameterData::applyToTone()` and `SParameterData::applyToBinPhase()` are the single application path for a forward coefficient: tone power and phase, and the per-bin phase `input phase + arg(S)`. All six S-parameter engines (amplifier, attenuator, ideal filter, equalizer, splitter, combiner) use them, and `applyToSpectrum()` does too; do not inline `arg(S)`/`10*log10` math in an engine again.
+- `SParameterData::applyToTone()` and `SParameterData::applyToBinPhase()` are the single application path for a forward coefficient: tone power and phase, and the per-bin phase `input phase + arg(S)`. File-backed engines, including the RF switches, use them; do not inline `arg(S)`/`10*log10` math in an engine.
 
 ## Group Delay and Flatness Contract
 
@@ -206,6 +206,11 @@ Link to the owning document instead of restating its rules or commands on anothe
 - Splitter outputs pass `gain·noise_in` and add `kT(1−gain)` per bin, the attenuator model at the split gain (0.5, −3.01 dB). A kT input reads NF 3.01 dB. S-parameter mode uses per-output `|S2,1|²` / `|S3,1|²` as the gain (row-major 3-port, output row, input column 0); only a loaded 3-port file enables the mode, any other file or a failed load falls back to manual mode. A flat −3 dB 3-port file reproduces manual mode exactly.
 - Combiner noise per bin is `Σ gain_i·noise_i` over connected inputs, plus `kT·max(0, 1 − Σ gain_i)`, plus `gain_i·kT` for each absent input (a 290 K termination). Manual mode uses nominal gain 0.5 per input; S-parameter mode uses `|S31|²` and `|S32|²`, and bin phase follows input 0 through S31. Both combiner sizes use the private `writeCombinerBinNoise()` helper but retain their arithmetic order: 2:1 subtracts each gain from unity before adding terminations; 4:1 sums gains first and adds the passive term last. A wired empty input is never a thermal termination; 2:1 includes it in compatibility checks, while 4:1 skips it in those checks.
 - The 1:4 splitter uses gain 0.25 per output; the 4:1 combiner uses gain 0.25 per input with the same termination and passive-noise rule. Both accept only five-port S-parameter files: splitter outputs use matrix row 1–4, column 0; combiner inputs use row 4, columns 0–3, matching the corresponding two-way engines. Combiner tones retain phase for coherent power measurements and incompatible nonempty input grids or domains are refused.
+
+## RF Switch Selected-Path Contract
+
+- `RFSwitchEngineBase` owns configuration and selected-path transfer for all SPDT, SP3T and SP4T variants in both directions. Ideal mode uses `insertion_loss_dB`. S-parameter mode takes a Touchstone matrix with ports ordered COM, T1 through Tn and uses the selected output row and input column. Its amplitude, phase and passive noise gain replace fixed insertion loss; it holds edge values and marks uncovered selected samples. Invalid data falls back to ideal. The configured isolation path is always linear and independent of the file.
+- `enable_nonlinear` defaults off. `p1db_dBm` and `oip3_dBm` are output-referred; default OIP3 (100 dBm) uses a configured P1dB plus 9.6 dB. The shared cubic model compresses already-transferred selected tones and appends third-order products after all routed fundamentals. Leakage tones neither drive the model nor receive compression. SPDT keeps its one-bin noise/phase rule.
 
 ## SP3T Switch Contract
 

@@ -1,12 +1,8 @@
 #include "rf_switch_engine.h"
-#include "common.h"
-#include "switch_fanout_dsp.h"
-#include <algorithm>
 #include <cstdio>
-#include <nlohmann/json.hpp>
 
 RFSwitchEngine::RFSwitchEngine(int id, NodeGraphEngine &graph)
-    : ComponentEngineBase(id, graph, "SPDT Switch", 1, 2) {
+    : RFSwitchEngineBase(id, graph, "SPDT Switch", 1, 2) {
     if (m_graph)
         m_graph->setNodePinLabels(m_graph_node_id, {"COM"}, {"T1", "T2"});
 }
@@ -32,54 +28,11 @@ int RFSwitchEngine::outputPinId(int index) const {
     return -1;
 }
 
-void RFSwitchEngine::setActiveThrow(int throw_index) {
-    m_active_throw = std::clamp(throw_index, 0, 1);
-    m_dirty = true;
-}
-
-void RFSwitchEngine::setInsertionLoss_dB(double dB) {
-    m_insertion_loss_dB = std::clamp(dB, 0.0, MAX_INSERTION_LOSS_DB);
-    m_dirty = true;
-}
-
-void RFSwitchEngine::setIsolation_dB(double dB) {
-    m_isolation_dB = std::clamp(dB, 0.0, MAX_ISOLATION_DB);
-    m_dirty = true;
-}
-
 void RFSwitchEngine::update(double dt) {
     (void)dt;
     const Spectrum *in_ptr = m_node.inputs.empty() ? nullptr : m_node.inputs[0];
     if (beginUpdate(in_ptr))
-        switch_fanout_detail::update(m_node, in_ptr, m_active_throw, m_insertion_loss_dB,
-                                     m_isolation_dB, true);
-}
-
-nlohmann::json RFSwitchEngine::serialize() const {
-    return {{"active_throw", m_active_throw},
-            {"insertion_loss_dB", m_insertion_loss_dB},
-            {"isolation_dB", m_isolation_dB}};
-}
-
-void RFSwitchEngine::deserialize(const nlohmann::json &j) {
-    // active_throw arrives either as the authored name ("T1"/"T2", the
-    // component-library form / descriptor enum) or as the integer the project
-    // serializer writes. An unrecognized name leaves the current throw alone,
-    // mirroring IdealFilterEngine's filter_type handling.
-    if (j.contains("active_throw")) {
-        if (j["active_throw"].is_string()) {
-            const std::string named = j["active_throw"].get<std::string>();
-            if (named == "T1")
-                setActiveThrow(0);
-            else if (named == "T2")
-                setActiveThrow(1);
-        } else {
-            setActiveThrow(j.value("active_throw", 0));
-        }
-    }
-    setInsertionLoss_dB(j.value("insertion_loss_dB", DEFAULT_INSERTION_LOSS_DB));
-    setIsolation_dB(j.value("isolation_dB", DEFAULT_ISOLATION_DB));
-    m_dirty = true;
+        updateFanout(in_ptr, true);
 }
 
 std::string RFSwitchEngine::hoverSummary() const {

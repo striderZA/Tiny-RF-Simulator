@@ -27,6 +27,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 using Catch::Approx;
@@ -53,7 +54,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_switch_project,
         (std::filesystem::temp_directory_path() /
          ("test_rf_switch_project_" + test_temp_paths::processTag() + ".rfsim"))
             .string();
-    std::remove(path.c_str());
+    const auto data = std::filesystem::path(path).replace_extension(".s3p");
+    {
+        std::ofstream file(data);
+        file << "# MHz S DB R 50\n"
+             << "90 -80 0 -80 0 -80 0 -2 0 -80 0 -80 0 -4 0 -80 0 -80 0\n"
+             << "110 -80 0 -80 0 -80 0 -2 0 -80 0 -80 0 -4 0 -80 0 -80 0\n";
+    }
     {
         RfSimulatorApp app;
         app.newProject();
@@ -66,16 +73,21 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_switch_project,
         sw.setActiveThrow(1); // T2 active
         sw.setInsertionLoss_dB(1.25);
         sw.setIsolation_dB(55.0);
+        sw.setSParamFilepath(data.string());
+        REQUIRE(sw.sparamMode());
+        sw.setEnableNonlinear(true);
+        sw.setP1dB_dBm(-15.0);
+        sw.setOIP3_dBm(-10.0);
         gen.addTone(100e6, -20.0);
 
         REQUIRE(app.testConnectLink(gen.outputPinId(), sw.inputPinId()).has_value());
         REQUIRE(app.testConnectLink(sw.outputPinId(1), att.inputPinId()).has_value());
 
-        app.saveProject(path);
+        REQUIRE(app.saveProject(path));
     }
     {
         RfSimulatorApp app;
-        app.loadProject(path);
+        REQUIRE(app.loadProject(path));
 
         auto switches = app.testComponents().byType<RFSwitchEngine>();
         REQUIRE(switches.size() == 1);
@@ -84,6 +96,10 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_switch_project,
         CHECK(sw->insertionLoss_dB() == Approx(1.25));
         CHECK(sw->isolation_dB() == Approx(55.0));
         CHECK(sw->numOutputPins() == 2);
+        CHECK(sw->enableNonlinear());
+        CHECK(sw->sparamMode());
+        CHECK(sw->p1db_dBm() == -15.0);
+        CHECK(sw->oip3_dBm() == -10.0);
 
         auto attens = app.testComponents().byType<AttenuatorEngine>();
         REQUIRE(attens.size() == 1);
@@ -95,13 +111,12 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_switch_project,
         REQUIRE(sw->node().inputs[0] != nullptr);
         REQUIRE(att->node().inputs[0] == &sw->node().outputs[1]);
 
-        // And the two ends carry the configured throw: T2 is active, so the
-        // attenuator sees the insertion loss (1.25 dB), not the isolation
-        // floor its other output sits at.
-        REQUIRE(sw->node().outputs[1].tones.size() == 1);
-        CHECK(att->node().outputs[0].tones.size() == 1);
-        CHECK(sw->node().outputs[1].tones[0].power_dBm == Approx(-20.0 - 1.25));
-        CHECK(att->node().outputs[0].tones[0].power_dBm == Approx(-20.0 - 1.25));
+        // T2 uses its measured 4 dB insertion loss, then the cubic compression at -24 dBm.
+        REQUIRE(sw->node().outputs[1].tones.size() == 2);
+        REQUIRE(att->node().outputs[0].tones.size() == 2);
+        CHECK(sw->node().outputs[1].tones[0].power_dBm == Approx(-24.353).margin(0.001));
+        CHECK(att->node().outputs[0].tones[0].power_dBm == Approx(-24.353).margin(0.001));
+        CHECK(sw->node().outputs[0].tones[0].power_dBm == Approx(-75.0));
     }
     std::remove(path.c_str());
 }

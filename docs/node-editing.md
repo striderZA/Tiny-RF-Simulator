@@ -62,7 +62,13 @@ Every node's title bar and outline use its component type's colour, so the kinds
 
 Node titles show the component type's abbreviation in place of the type name — **AMP 103** for an Amplifier with id 103, **ATT** for Attenuator, **SW 2:1** for an SPDT Switch (2:1), **SW 1:3** and **SW 3:1** for SP3T Switches, **SW 1:4** and **SW 4:1** for SP4T Switches, and so on. The number is the component id used everywhere else. Hovering the node body shows the full label (for example **Amplifier 103**) on the first line of its tooltip.
 
-SP3T and SP4T switch inspectors select **T1**, **T2**, **T3**, and (for SP4T) **T4**. In the 1:N direction the selected output uses insertion loss and the other outputs use isolation; in the N:1 direction the selected input uses insertion loss and the other inputs leak at the isolation level.
+## RF switches
+
+In **Properties**, select **T1**, **T2**, or another available throw. In a 1:N switch, the selected output uses **Insertion Loss (dB)** and the other outputs use **Isolation (dB)**. In an N:1 switch, the selected input uses insertion loss and the other inputs leak at the isolation level.
+
+To use frequency-dependent insertion loss, enable **S-parameter mode** and **Browse** for a Touchstone file: `.s3p` for SPDT, `.s4p` for SP3T, or `.s5p` for SP4T. Order the ports COM, T1, T2, then the remaining throws. The selected path uses the file's transfer in the switch's direction instead of the fixed insertion loss. The isolation setting still applies to the other paths. If the file cannot be used, the switch uses the fixed insertion loss.
+
+Select **Enable Nonlinearity** to model compression and third-order intermodulation on the selected path in either mode. Enter output-referred **P1dB (dBm)** or **OIP3 (dBm)**, as for an [amplifier](amplifier.md). If OIP3 is left at its default of 100 dBm, a configured P1dB sets the intercept to P1dB + 9.6 dB. Otherwise the entered OIP3 controls the model. Nonlinearity is off by default and does not affect isolation.
 
 The SP4T 4:1 output is refused when nonempty inputs use different frequency grids or mix RF and complex-baseband domains. An empty inactive throw, such as an ADC with a disconnected input, does not suppress the selected signal.
 
