@@ -421,13 +421,42 @@ Route routeOf(int link_id) {
 }
 
 ImVec2 evalSegment(const ImNodes::LinkRouteSegment &s, float t) {
-    const float u = 1.0f - t;
-    const float b0 = u * u * u;
-    const float b1 = 3.0f * u * u * t;
-    const float b2 = 3.0f * u * t * t;
-    const float b3 = t * t * t;
-    return ImVec2(b0 * s.p0.x + b1 * s.p1.x + b2 * s.p2.x + b3 * s.p3.x,
-                  b0 * s.p0.y + b1 * s.p1.y + b2 * s.p2.y + b3 * s.p3.y);
+    return ImVec2(s.p0.x + (s.p3.x - s.p0.x) * t, s.p0.y + (s.p3.y - s.p0.y) * t);
+}
+
+// A route segment is straight: its control points divide p0->p3 evenly and lie on that line, so
+// the drawn wire is a line, not a curve.
+bool segmentIsStraight(const ImNodes::LinkRouteSegment &s) {
+    const float dx = s.p3.x - s.p0.x;
+    const float dy = s.p3.y - s.p0.y;
+    const float len = std::hypot(dx, dy);
+    if (len < 1e-4f)
+        return near(s.p0.x, s.p3.x, 1e-3f) && near(s.p0.y, s.p3.y, 1e-3f);
+    const auto offset = [&](ImVec2 p) {
+        return std::abs(dx * (p.y - s.p0.y) - dy * (p.x - s.p0.x)) / len;
+    };
+    const float along1 = ((s.p1.x - s.p0.x) * dx + (s.p1.y - s.p0.y) * dy) / (len * len);
+    const float along2 = ((s.p2.x - s.p0.x) * dx + (s.p2.y - s.p0.y) * dy) / (len * len);
+    return offset(s.p1) <= 1e-3f && offset(s.p2) <= 1e-3f && near(along1, 1.0f / 3.0f, 1e-3f) &&
+           near(along2, 2.0f / 3.0f, 1e-3f) && s.num_segments == 1;
+}
+
+float segmentLength(const ImNodes::LinkRouteSegment &s) {
+    return std::hypot(s.p3.x - s.p0.x, s.p3.y - s.p0.y);
+}
+
+// Angle between consecutive segment directions in degrees; 0 is a straight continuation.
+float bendAngleDeg(const ImNodes::LinkRouteSegment &a, const ImNodes::LinkRouteSegment &b) {
+    const float ax = a.p3.x - a.p0.x;
+    const float ay = a.p3.y - a.p0.y;
+    const float bx = b.p3.x - b.p0.x;
+    const float by = b.p3.y - b.p0.y;
+    const float la = std::hypot(ax, ay);
+    const float lb = std::hypot(bx, by);
+    if (la < 1e-4f || lb < 1e-4f)
+        return 0.0f;
+    const float c = std::max(-1.0f, std::min(1.0f, (ax * bx + ay * by) / (la * lb)));
+    return std::acos(c) * 180.0f / 3.14159265358979323846f;
 }
 
 // Points along the drawn route, kRouteSamples per segment, in drawing order.
@@ -528,6 +557,12 @@ TEST_CASE_METHOD(
                 CHECK(samePoint(route.seg[0].p0, anchorFor(anchors, link.start_pin_id).point));
                 CHECK(samePoint(route.seg[route.count - 1].p3,
                                 anchorFor(anchors, link.end_pin_id).point));
+                for (int s = 0; s < route.count; ++s)
+                    CHECK(segmentIsStraight(route.seg[s]));
+                REQUIRE(route.count >= 2);
+                CHECK(segmentLength(route.seg[0]) >= ImNodes::kLinkRouteMinBend - kPointTolerance);
+                CHECK(segmentLength(route.seg[route.count - 1]) >=
+                      ImNodes::kLinkRouteMinBend - kPointTolerance);
                 int inside = 0;
                 for (const ImVec2 p : sampleRoute(route)) {
                     for (const Body &b : bodies)
@@ -601,7 +636,7 @@ TEST_CASE_METHOD(
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
-                 "Forward links keep the single cubic that leaves along each pin's normal",
+                 "Forward links use straight sharp-corner segments with a minimum stub at each pin",
                  "[node_graph][rf_node][connectors][route]") {
     NodeGraphEngine engine;
     const int a = engine.addNode("Amplifier", nullptr, 1, 1);
@@ -612,7 +647,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
     NodeGraphWidget widget(engine, NodeGraphWidgetActions{});
     ImNodes::EditorContextSet(widget.context());
     ImNodes::SetNodeEditorSpacePos(a, ImVec2(100.0f, 150.0f));
-    ImNodes::SetNodeEditorSpacePos(b, ImVec2(400.0f, 150.0f));
+    ImNodes::SetNodeEditorSpacePos(b, ImVec2(400.0f, 230.0f));
     hoveredPinAt(widget, ImVec2(-1000.0f, -1000.0f));
 
     const auto anchors = widget.observedConnectors();
@@ -620,10 +655,33 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
     const ImVec2 p0 = anchorFor(anchors, link.start_pin_id).point;
     const ImVec2 p3 = anchorFor(anchors, link.end_pin_id).point;
     const Route route = routeOf(link_id);
-    REQUIRE(route.count == 1);
-    const float len = std::hypot(p3.x - p0.x, p3.y - p0.y);
-    CHECK(samePoint(route.seg[0].p1, ImVec2(p0.x + 0.25f * len, p0.y)));
-    CHECK(samePoint(route.seg[0].p2, ImVec2(p3.x - 0.25f * len, p3.y)));
+    REQUIRE(route.count >= 3);
+    for (int s = 0; s < route.count; ++s) {
+        CAPTURE(s);
+        CHECK(segmentIsStraight(route.seg[s]));
+        if (s + 1 < route.count)
+            CHECK(samePoint(route.seg[s].p3, route.seg[s + 1].p0));
+    }
+    CHECK(samePoint(route.seg[0].p0, p0));
+    CHECK(samePoint(route.seg[route.count - 1].p3, p3));
+
+    const float min_stub = ImNodes::kLinkRouteMinBend;
+    CHECK(segmentLength(route.seg[0]) >= min_stub - kPointTolerance);
+    CHECK(segmentLength(route.seg[route.count - 1]) >= min_stub - kPointTolerance);
+    // The stub leaves the output pin to the right and enters the input pin from the left.
+    CHECK(route.seg[0].p3.x > route.seg[0].p0.x);
+    CHECK(route.seg[route.count - 1].p0.x < route.seg[route.count - 1].p3.x);
+    // Offset nodes bend sharply at both stub ends instead of drawing a smooth curve.
+    CHECK(bendAngleDeg(route.seg[0], route.seg[1]) > 5.0f);
+    CHECK(bendAngleDeg(route.seg[route.count - 2], route.seg[route.count - 1]) > 5.0f);
+
+    // Hit-testing follows the straight segments, not the old curve.
+    for (int s = 0; s < route.count; ++s) {
+        CAPTURE(s);
+        const ImVec2 mid((route.seg[s].p0.x + route.seg[s].p3.x) * 0.5f,
+                         (route.seg[s].p0.y + route.seg[s].p3.y) * 0.5f);
+        CHECK(probeFrame(widget, mid, false).link == link_id);
+    }
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
