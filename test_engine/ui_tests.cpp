@@ -4846,6 +4846,49 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK_EQ(amp->nf_dB(), 4.5);
     };
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "component_properties_popup_s21_profile");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        auto *profile = static_cast<S21ProfileEngine *>(
+            s_app->testAddComponentAtPosition("s21_profile", ImVec2(360, 190)));
+        IM_CHECK(profile != nullptr);
+        struct Cleanup {
+            int node;
+            ~Cleanup() { s_app->testRemoveComponent(node); }
+        } cleanup{profile->graphNodeId()};
+        NodeHelper::selectNode(ctx, *s_app, cleanup.node);
+        InspectorHelper::clickButton(ctx, "Add point");
+        IM_CHECK_EQ(profile->pointsGain_dB().size(), 1);
+        ctx->SetRef("");
+        ctx->WindowFocus("Node Editor");
+        ctx->MouseMoveToPos(ImGui::FindWindowByName("Node Editor")->Pos + ImVec2(12, 12));
+        ctx->KeyPress(ImGuiKey_E);
+        ctx->Yield(3);
+        const auto *window = componentPropertiesPopup();
+        IM_CHECK(window != nullptr);
+        ctx->SetRef(window->Name);
+        ctx->ItemInputValue("**/##Gain (dB)", "-12.5");
+        ctx->Yield(2);
+        IM_CHECK_EQ(profile->pointsGain_dB().front(), -12.5);
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->Yield(2);
+        ctx->SetRef("Properties");
+        ctx->ItemInput("**/##Gain (dB)");
+        ctx->Yield(2);
+        IM_CHECK(ImGui::GetIO().WantTextInput);
+        IM_CHECK(std::strncmp(GImGui->InputTextState.TextA.Data, "-12.500", 7) == 0);
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->Yield(2);
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+        ctx->Yield(2);
+        IM_CHECK_EQ(profile->pointsGain_dB().size(), 1);
+        IM_CHECK_EQ(profile->pointsGain_dB().front(), 0.0);
+        ctx->ItemInput("**/##Gain (dB)");
+        ctx->Yield(2);
+        IM_CHECK(ImGui::GetIO().WantTextInput);
+        IM_CHECK(std::strncmp(GImGui->InputTextState.TextA.Data, "0.000", 5) == 0);
+        ctx->KeyPress(ImGuiKey_Escape);
+    };
+
     // S21 Profile: a field edit commits only on deactivation, and the commit
     // sorts into the stored table (the pending-edit reorder hazard).
     t = IM_REGISTER_TEST(e, "rf_simulator", "inspector_s21_profile_commit_on_deactivate");
