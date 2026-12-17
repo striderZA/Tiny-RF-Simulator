@@ -4461,6 +4461,109 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
     // Amplifier Inspector Tests
     // =========================================================================
 
+    t = IM_REGISTER_TEST(e, "rf_simulator", "inspector_responsive_properties");
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        auto *adc = s_app->testCreateComponent("adc", 9961);
+        auto *gen =
+            dynamic_cast<SignalGeneratorEngine *>(s_app->testCreateComponent("generator", 9962));
+        auto *amp = dynamic_cast<AmplifierEngine *>(s_app->testCreateComponent("amplifier", 9963));
+        IM_CHECK(adc && gen && amp);
+        amp->setSParamFilepath(
+            "component_data/amplifiers/adm-3844psm/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p");
+        IM_CHECK(amp->sparamMode() && amp->sparamLoaded());
+        amp->setEnableNonlinear(true);
+
+        ctx->Yield(2);
+        const auto *panel = ImGui::FindWindowByName("Properties");
+        IM_CHECK(panel != nullptr);
+        const ImGuiID original_dock = panel->DockId;
+        // A single-window floating dock otherwise suppresses its host and takes the window size.
+        const bool original_tab_bar = ImGui::GetIO().ConfigDockingAlwaysTabBar;
+        ImGui::GetIO().ConfigDockingAlwaysTabBar = true;
+        const ImGuiID test_dock = ImGui::DockBuilderAddNode();
+        ImGui::DockBuilderSetNodePos(test_dock, panel->Pos);
+        ImGui::DockBuilderSetNodeSize(test_dock, ImVec2(460, 700));
+        ImGui::DockBuilderDockWindow("Properties", test_dock);
+        ImGui::DockBuilderFinish(test_dock);
+        struct RestoreDock {
+            ImGuiID test_dock;
+            ImGuiID original_dock;
+            ImVec2 original_size;
+            bool original_tab_bar;
+            ~RestoreDock() {
+                ImGui::GetIO().ConfigDockingAlwaysTabBar = original_tab_bar;
+                ImGui::DockBuilderRemoveNode(test_dock);
+                if (original_dock && ImGui::DockBuilderGetNode(original_dock))
+                    ImGui::DockBuilderDockWindow("Properties", original_dock);
+                else
+                    ImGui::SetWindowSize("Properties", original_size);
+            }
+        } restore{test_dock, original_dock, panel->Size, original_tab_bar};
+        ctx->Yield(3);
+        const auto inspect = [&](IComponentEngine &component) {
+            ctx->SetRef("");
+            NodeHelper::selectNode(ctx, *s_app, component.graphNodeId());
+            ctx->WindowFocus("Properties");
+            ctx->Yield(6);
+            ctx->SetRef("Properties");
+        };
+        const auto panelFits = [&] {
+            const auto *panel = ImGui::FindWindowByName("Properties");
+            return panel && panel->ContentSize.x <=
+                                panel->InnerRect.GetWidth() - 2 * panel->WindowPadding.x + 1;
+        };
+        for (float width : {460.0f, 225.0f}) {
+            ImGui::DockBuilderSetNodeSize(test_dock, ImVec2(width, 700));
+            inspect(*adc);
+            IM_CHECK_EQ(panel->DockId, test_dock);
+            IM_CHECK(std::abs(panel->Size.x - width) <= 2);
+            const auto fs = ctx->ItemInfo("##Fs (MHz)");
+            const auto sfdr = ctx->ItemInfo("##SFDR (dBc, 0 = off)");
+            IM_CHECK(fs.ID && sfdr.ID);
+            IM_CHECK_EQ(fs.RectFull.Min.x, sfdr.RectFull.Min.x);
+            IM_CHECK(panelFits());
+
+            inspect(*gen);
+            const auto tone_count = gen->toneCount();
+            ctx->ItemClick("+ Add Tone");
+            ctx->Yield(3);
+            IM_CHECK_EQ(gen->toneCount(), tone_count + 1);
+            const auto frequency = ctx->ItemInfo("**/##freq");
+            const auto phase = ctx->ItemInfo("**/##phase");
+            if (width > 300) {
+                IM_CHECK_EQ(frequency.RectFull.Min.y, phase.RectFull.Min.y);
+                IM_CHECK(phase.RectFull.Min.x > frequency.RectFull.Max.x);
+            } else {
+                IM_CHECK_EQ(frequency.RectFull.Min.x, phase.RectFull.Min.x);
+                IM_CHECK(phase.RectFull.Min.y > frequency.RectFull.Max.y);
+            }
+            IM_CHECK(panelFits());
+            ctx->ItemInputValue(frequency.ID, width > 300 ? "120" : "140");
+            ctx->Yield(2);
+            IM_CHECK_EQ(gen->tones().front().freq_Hz, width > 300 ? 120e6 : 140e6);
+
+            inspect(*amp);
+            IM_CHECK(panelFits());
+            IM_CHECK(ctx->ItemExists("Browse##amp_sparam"));
+            IM_CHECK((ctx->ItemInfo("##Gain (dB)").ItemFlags & ImGuiItemFlags_Disabled) != 0);
+        }
+
+        const double previous_nf = amp->nf_dB();
+        const auto records = s_app->testEditorCommands().undoCount();
+        ctx->ItemInputValue("##NF (dB)", "4.5");
+        ctx->Yield(3);
+        IM_CHECK_EQ(amp->nf_dB(), 4.5);
+        IM_CHECK_EQ(s_app->testEditorCommands().undoCount(), records + 1);
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+        ctx->Yield(3);
+        IM_CHECK_EQ(amp->nf_dB(), previous_nf);
+
+        ctx->SetRef("");
+        for (auto *component :
+             {adc, static_cast<IComponentEngine *>(gen), static_cast<IComponentEngine *>(amp)})
+            IM_CHECK(s_app->testRemoveComponent(component->graphNodeId()));
+    };
+
     t = IM_REGISTER_TEST(e, "rf_simulator", "inspector_amplifier_gain");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         int node = NodeHelper::findComponentNodeId<AmplifierEngine>(*s_app);
