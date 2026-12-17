@@ -280,6 +280,7 @@ Application orchestration and UI for the simulator, including the app-bound proj
 - `tests/test_component_authoring.cpp` — component authoring and ideal-filter cutoff validation.
 - `tests/test_issue182_bounded_inputs.cpp` — bounded numeric input display and edit behavior.
 - `inspector_responsive_properties` in `test_engine/ui_tests.cpp` — real Properties frames at normal and narrow widths, ADC field alignment, generator tone controls, a Touchstone amplifier with disabled scalar gain, and an NF edit and undo.
+- `inspector_explicit_target_host` in `test_engine/ui_tests.cpp` — a second ImGui host edits an unselected amplifier with the same validator and undo path; the selected amplifier remains unchanged.
 - `tests/test_test_flow_widget.cpp` — Test Flow panel snapshot/restore, validation, row-limit behavior, and the project's flow-selection persistence (restore on reopen in a fresh app, relocation, replacement of a panel-made selection, a missing flow file, and the no-dirty/no-checkpoint isolation), plus `flowPortabilityNote()`.
 - `tests/test_issue87_flow.cpp` — UI-free flow helper and flow-file behavior.
 - `tests/test_sparam_legacy_key.cpp` — legacy S-parameter key fallback and precedence.

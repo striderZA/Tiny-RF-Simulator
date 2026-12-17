@@ -4564,6 +4564,56 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
             IM_CHECK(s_app->testRemoveComponent(component->graphNodeId()));
     };
 
+    struct ParameterHost {
+        int target_node = -1;
+    };
+    t = IM_REGISTER_TEST(e, "rf_simulator", "inspector_explicit_target_host");
+    t->SetVarsDataType<ParameterHost>();
+    t->GuiFunc = [](ImGuiTestContext *ctx) {
+        auto *target = s_app->testComponents().find(ctx->GetVars<ParameterHost>().target_node);
+        if (!target)
+            return;
+        ImGui::SetNextWindowSize(ImVec2(225, 400), ImGuiCond_Always);
+        if (ImGui::Begin("Component parameter test host"))
+            s_app->testInspectorPanel().drawComponentParameters(*target);
+        ImGui::End();
+    };
+    t->TestFunc = [](ImGuiTestContext *ctx) {
+        auto *selected =
+            dynamic_cast<AmplifierEngine *>(s_app->testCreateComponent("amplifier", 9964));
+        auto *target =
+            dynamic_cast<AmplifierEngine *>(s_app->testCreateComponent("amplifier", 9965));
+        IM_CHECK(selected && target);
+        const int selected_node = selected->graphNodeId();
+        const int target_node = target->graphNodeId();
+        NodeHelper::selectNode(ctx, *s_app, selected_node);
+        ctx->GetVars<ParameterHost>().target_node = target_node;
+        ctx->Yield(3);
+        ctx->WindowFocus("Component parameter test host");
+        ctx->SetRef("Component parameter test host");
+
+        const auto records = s_app->testEditorCommands().undoCount();
+        const double selected_gain = selected->gain_dB();
+        const double target_gain = target->gain_dB();
+        ctx->ItemInputValue("##Gain (dB)", "80");
+        ctx->Yield(3);
+        IM_CHECK_EQ(target->gain_dB(), 40.0);
+        IM_CHECK_EQ(selected->gain_dB(), selected_gain);
+        IM_CHECK_EQ(s_app->testEditorCommands().undoCount(), records + 1);
+        IM_CHECK_EQ(s_app->testEditorCommands().undoLabel(), "Edit Amplifier 9965");
+
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+        ctx->Yield(3);
+        IM_CHECK_EQ(target->gain_dB(), target_gain);
+        IM_CHECK_EQ(selected->gain_dB(), selected_gain);
+        IM_CHECK_EQ(s_app->testEditorCommands().undoCount(), records);
+
+        ctx->GetVars<ParameterHost>().target_node = -1;
+        ctx->SetRef("");
+        IM_CHECK(s_app->testRemoveComponent(target_node));
+        IM_CHECK(s_app->testRemoveComponent(selected_node));
+    };
+
     t = IM_REGISTER_TEST(e, "rf_simulator", "inspector_amplifier_gain");
     t->TestFunc = [](ImGuiTestContext *ctx) {
         int node = NodeHelper::findComponentNodeId<AmplifierEngine>(*s_app);
