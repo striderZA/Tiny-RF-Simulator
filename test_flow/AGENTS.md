@@ -38,6 +38,7 @@ component output ports.
   (`atten_dB`, not `attenuation_dB`).
 - Condition `path`s are dot-separated keys with optional zero-based array indices, e.g. `gain_dB` or
   `tones[0].power_dBm`. Array indices must not have leading zeros.
+- Slot kinds come from `conditionSnapshot()`, not `serialize()`: runner baselines, slot kinds, and the pre-flight read it. A slot that takes fractional values (ADC `decimation`) is therefore a float slot even while its value is integral. Boundary capture (`flow_boundary.cpp`) still pins `serialize()`; the runner's baselines and rollback use the same widened snapshot, which the engine reads back unchanged.
 - Patches are type-preserving: a signed integer slot requires an integral value; an unsigned slot
   requires a finite, non-negative, integral value and stays unsigned; a float slot requires a finite
   value. Boolean, string, null, object and array slots are rejected. `conditionSlotAccepts()` is
