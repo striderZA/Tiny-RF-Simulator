@@ -37,7 +37,6 @@ class SParameterData {
     // Sets out.phase_deg[bin] = in->phase_deg[bin] + arg(S(out.frequencies[bin])) in degrees.
     // A missing or short input phase starts from zero. out.frequencies must already be set.
     void applyToBinPhase(const Spectrum *in, Spectrum &out, int param_idx) const;
-    void applyToSpectrum(const Spectrum &in, Spectrum &out, int param_idx) const;
     // Sets out.out_of_band (per bin) and Tone::out_of_band (per tone) for every frequency outside
     // the file band. Flags already on in carry into out. Uses out.frequencies and out.tones.
     void markOutOfBand(const Spectrum *in, Spectrum &out) const;

@@ -33,12 +33,6 @@ TEST_CASE("Added noise density", "[common]") {
     REQUIRE(added2 == Approx(expected2).epsilon(0.001));
 }
 
-TEST_CASE("Added noise per bin (deprecated helper)", "[common]") {
-    double density = addedNoiseDensity_W_per_Hz(10.0, dbToLinear(10.0));
-    double per_bin = addedNoisePerBin_W(10.0, dbToLinear(10.0), 1e6);
-    REQUIRE(per_bin == Approx(density * 1e6).epsilon(0.001));
-}
-
 TEST_CASE("Spectrum computeTotalNoise", "[common]") {
     Spectrum spec;
     const int N = 5;

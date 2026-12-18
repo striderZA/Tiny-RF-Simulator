@@ -215,7 +215,6 @@ std::optional<MeasurementChainPath> findMeasurementChainPath(const NodeGraphEngi
 IsolatedChainRunner::IsolatedChainRunner(const IMeasurementChainHost &host) : m_host(host) {}
 
 bool IsolatedChainRunner::prepare(const MeasurementChainPath &path) {
-    m_last_result = nullptr;
     m_scratch.reset();
     m_clones.clear();
     m_stimulus_inputs.clear();
@@ -276,7 +275,6 @@ bool IsolatedChainRunner::prepare(const MeasurementChainPath &path) {
 }
 
 const Spectrum *IsolatedChainRunner::run(const Spectrum &stimulus) {
-    m_last_result = nullptr;
     if (!m_scratch || m_clones.size() < 2)
         return nullptr;
     for (const auto &[clone, input_port] : m_stimulus_inputs)
@@ -288,6 +286,5 @@ const Spectrum *IsolatedChainRunner::run(const Spectrum &stimulus) {
     auto &outputs = m_clones.back()->node().outputs;
     if (static_cast<size_t>(m_point_b_output_port) >= outputs.size())
         return nullptr;
-    m_last_result = &outputs[static_cast<size_t>(m_point_b_output_port)];
-    return m_last_result;
+    return &outputs[static_cast<size_t>(m_point_b_output_port)];
 }
