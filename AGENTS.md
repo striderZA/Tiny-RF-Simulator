@@ -112,12 +112,19 @@ Link to the owning document instead of restating its rules or commands on anothe
 - [scripts/AGENTS.md](scripts/AGENTS.md) — Release, changelog, format, docs-link, release-archive verification, and pixel-art GIF gate scripts and the rules that bind them
 - [tools/AGENTS.md](tools/AGENTS.md) — rf-component-library migration/generation tooling (`gen_library_json.py`, `migrate_layout.py`): per-part JSON definitions, filename normalisation, per-category staging
 - [spectrum_analyzer/AGENTS.md](spectrum_analyzer/AGENTS.md) — Spectrum analyzer engine and panel: display, measurement selection, markers, peak table, harmonics, IM3, channel power, occupied bandwidth
-- [network_analyzer/AGENTS.md](network_analyzer/AGENTS.md) — Network Analyzer noise-figure modes (kT, Y-factor) and the generator noise floor they use
+- [network_analyzer/AGENTS.md](network_analyzer/AGENTS.md) — Network Analyzer noise-figure modes (kT, Y-factor)
 - [touchstone/AGENTS.md](touchstone/AGENTS.md) — Touchstone parser and `SParameterData`: file-format rules, reference renormalisation, S-parameter application
 - [coax/AGENTS.md](coax/AGENTS.md) — Coax cable passive lossy stage and its noise
-- [splitter/AGENTS.md](splitter/AGENTS.md) — Two-way and four-way splitter and combiner passive noise
+- [splitter/AGENTS.md](splitter/AGENTS.md) — Two-way and four-way splitter passive noise and the five-port splitter rule
 - [digital_step_attenuator/AGENTS.md](digital_step_attenuator/AGENTS.md) — Digital step attenuator nonlinearity
-- [rf_switch/AGENTS.md](rf_switch/AGENTS.md) — RF switch selected-path transfer for SPDT, SP3T, and SP4T in both directions
+- [rf_switch/AGENTS.md](rf_switch/AGENTS.md) — RF switch selected-path base for SPDT, SP3T, SP4T in both directions
+- [rf_switch_1to3/AGENTS.md](rf_switch_1to3/AGENTS.md) — SP3T 1:3 switch contract
+- [rf_switch_3to1/AGENTS.md](rf_switch_3to1/AGENTS.md) — SP3T 3:1 switch engine (contract in rf_switch_1to3)
+- [rf_switch_1to4/AGENTS.md](rf_switch_1to4/AGENTS.md) — SP4T 1:4 switch contract
+- [rf_switch_4to1/AGENTS.md](rf_switch_4to1/AGENTS.md) — SP4T 4:1 switch engine (contract in rf_switch_1to4)
+- [rf_switch_2to1/AGENTS.md](rf_switch_2to1/AGENTS.md) — SPDT 2:1 reverse engine (contract in rf_switch)
+- [combiner/AGENTS.md](combiner/AGENTS.md) — Two-way and four-way combiner passive noise
+- [signal_generator/AGENTS.md](signal_generator/AGENTS.md) — Signal generator thermal noise floor and ENR
 - [equalizer/AGENTS.md](equalizer/AGENTS.md) — Ideal equalizer gain profile
 - [mixer/AGENTS.md](mixer/AGENTS.md) — Mixer conversion gain, sideband deposition, and noise figure
 - [adc/AGENTS.md](adc/AGENTS.md) — ADC output grid and non-idealities (quantization, jitter, spurs, clipping)
