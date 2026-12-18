@@ -13,7 +13,7 @@
 
 ### Fixed
 
-- **S21 Profile frequency stepping** — holding a frequency step across a neighboring point edits only the original point. Releasing the button commits one undoable edit and re-sorts the table. (#644)
+- **S21 Profile step buttons** — clicking the `+` or `−` buttons for frequency or gain now updates the component. Previously, these clicks changed the field without applying the change to the profile. (#644)
 
 ## [0.36.2] - 2026-12-16
 
