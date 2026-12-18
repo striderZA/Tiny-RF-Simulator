@@ -7,6 +7,7 @@
 
 #include "node_graph_engine.h"
 #include "pfb_channelizer_engine.h"
+#include "pfb_coefficient_export.h"
 #include "pfb_filter_design.h"
 #include "power_meter_engine.h"
 
@@ -679,4 +680,48 @@ TEST_CASE("PFB shipped filter: displayed channel bandwidth is -3 dB, and ENBW is
     REQUIRE(ch.bw3dB_Hz < ch.bandwidth_Hz);
     REQUIRE(ch.enbw_Hz >= ch.bw3dB_Hz);
     REQUIRE(ch.enbw_Hz / ch.bw3dB_Hz == Approx(1.0002).epsilon(1e-3));
+}
+
+TEST_CASE("PFB quantized design keeps the float design and its metrics unchanged",
+          "[pfb_filter_design]") {
+    const PfbFilterDesign base(32, 8, 8.0);
+    const auto before = computePfbMetrics(base);
+    std::string error;
+    const auto quantized = quantizePfbCoefficients(base.taps(), PfbCoefficientFormat::Int16, error);
+    REQUIRE(error.empty());
+    const auto design = base.withTaps(quantized);
+    REQUIRE(design.has_value());
+    REQUIRE(design->taps() != base.taps());
+    REQUIRE(design->channelCount() == base.channelCount());
+    REQUIRE(design->tapsPerBranch() == base.tapsPerBranch());
+    REQUIRE(base.taps() == PfbFilterDesign(32, 8, 8.0).taps());
+    const auto after = computePfbMetrics(base);
+    REQUIRE(after.far_floor_db == before.far_floor_db);
+    REQUIRE(after.adjacent_rejection_db == before.adjacent_rejection_db);
+    REQUIRE(after.enbw_channels == before.enbw_channels);
+    REQUIRE(after.dc_gain_db == before.dc_gain_db);
+}
+
+TEST_CASE("PFB withTaps refuses a tap count that does not match the design",
+          "[pfb_filter_design]") {
+    const PfbFilterDesign base(8, 2, 4.0);
+    REQUIRE_FALSE(base.withTaps(std::vector<double>(15, 0.0)).has_value());
+    REQUIRE(base.withTaps(base.taps()).has_value());
+}
+
+TEST_CASE("PFB metrics expose ENBW in channel units and the DC gain", "[pfb_filter_design]") {
+    const PfbFilterDesign d(32, 8, 8.0);
+    const auto m = computePfbMetrics(d);
+    REQUIRE(m.enbw_channels == Approx(d.normalizedNoiseBandwidth()).margin(1e-12));
+    REQUIRE(m.dc_gain_db == Approx(0.0).margin(1e-9));
+}
+
+TEST_CASE("PFB withTaps refuses taps that are not mirrored about the centre",
+          "[pfb_filter_design]") {
+    // responseAt folds the taps about their centre, so only mirrored taps give the response
+    // of the taps themselves.
+    const PfbFilterDesign base(8, 2, 4.0);
+    auto asymmetric = base.taps();
+    asymmetric.front() += 1e-3;
+    REQUIRE_FALSE(base.withTaps(asymmetric).has_value());
 }

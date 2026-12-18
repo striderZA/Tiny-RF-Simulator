@@ -213,3 +213,92 @@ TEST_CASE_METHOD(PfbCalculatorImGuiFixture,
     REQUIRE(exported_K == 4);
     REQUIRE(exported_taps == expected.taps());
 }
+
+TEST_CASE_METHOD(PfbCalculatorImGuiFixture,
+                 "PFB calculator quantized readout keeps the float baseline and recomputes only "
+                 "on design or format change",
+                 "[pfb_calculator]") {
+    NodeGraphEngine graph;
+    ViewManager views;
+    ComponentRegistry components(graph, views);
+    PfbCalculatorWidget calculator(components);
+    calculator.m_export_format = PfbCoefficientFormat::Int16;
+
+    const auto drawFrame = [&calculator]() {
+        ImGui::NewFrame();
+        calculator.draw("Filter Calculator");
+        ImGui::Render();
+    };
+    drawFrame();
+
+    const PfbFilterDesign base(32, 8, 8.0);
+    const auto float_metrics = computePfbMetrics(base);
+    REQUIRE(calculator.m_cached_metrics.far_floor_db == float_metrics.far_floor_db);
+    REQUIRE(calculator.m_cached_metrics.adjacent_rejection_db ==
+            float_metrics.adjacent_rejection_db);
+    REQUIRE(calculator.m_cached_metrics.enbw_channels == float_metrics.enbw_channels);
+    REQUIRE(calculator.m_quant_refresh_count == 1);
+
+    std::string error;
+    const auto taps = quantizePfbCoefficients(base.taps(), PfbCoefficientFormat::Int16, error);
+    REQUIRE(error.empty());
+    const auto quantized = computePfbMetrics(*base.withTaps(taps));
+    REQUIRE(calculator.m_quant_metrics.far_floor_db == quantized.far_floor_db);
+    REQUIRE(calculator.m_quant_metrics.adjacent_rejection_db == quantized.adjacent_rejection_db);
+    REQUIRE(calculator.m_quant_metrics.enbw_channels == quantized.enbw_channels);
+
+    drawFrame();
+    REQUIRE(calculator.m_quant_refresh_count == 1);
+
+    calculator.m_export_format = PfbCoefficientFormat::UInt32;
+    drawFrame();
+    REQUIRE(calculator.m_quant_refresh_count == 2);
+
+    calculator.m_M = 64;
+    drawFrame();
+    REQUIRE(calculator.m_quant_refresh_count == 3);
+}
+
+TEST_CASE_METHOD(
+    PfbCalculatorImGuiFixture,
+    "PFB calculator quantized readout leaves channel centres, spacing and taps unchanged",
+    "[pfb_calculator]") {
+    NodeGraphEngine graph;
+    ViewManager views;
+    ComponentRegistry components(graph, views);
+    auto &pfb = components.add<PFBChannelizerEngine>(100, graph);
+    pfb.setChannelCount(32);
+    pfb.setTapsPerBranch(8);
+    pfb.setKaiserBeta(8.0);
+
+    Spectrum in;
+    in.frequencies.resize(401);
+    for (int i = 0; i < 401; ++i)
+        in.frequencies[i] = -200e6 + static_cast<double>(i) * 1e6;
+    in.noise_total_W.assign(in.frequencies.size(), 1e-20);
+    in.fs_Hz = 400e6;
+    pfb.node().inputs[0] = &in;
+    pfb.update(0.0);
+
+    std::vector<double> centres_before;
+    for (const auto &channel : pfb.channels())
+        centres_before.push_back(channel.center_freq_Hz);
+    const std::vector<double> taps_before = pfb.prototype().taps();
+    REQUIRE(centres_before.size() == 32);
+
+    PfbCalculatorWidget calculator(components);
+    calculator.m_export_format = PfbCoefficientFormat::Int16;
+    ImGui::NewFrame();
+    calculator.draw("Filter Calculator");
+    ImGui::Render();
+    REQUIRE(calculator.m_quant_refresh_count == 1);
+
+    std::vector<double> centres_after;
+    for (const auto &channel : pfb.channels())
+        centres_after.push_back(channel.center_freq_Hz);
+    REQUIRE(centres_after == centres_before);
+    for (std::size_t k = 1; k < centres_after.size(); ++k)
+        REQUIRE(centres_after[k] - centres_after[k - 1] ==
+                Catch::Approx(centres_before[1] - centres_before[0]));
+    REQUIRE(pfb.prototype().taps() == taps_before);
+}

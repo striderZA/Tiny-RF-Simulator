@@ -31,6 +31,7 @@ class PfbCalculatorWidget {
     PFBChannelizerEngine *resolveTarget(const std::vector<PFBChannelizerEngine *> &pfbs);
     void pullFrom(PFBChannelizerEngine &pfb);
     void refreshDesignCache();
+    void refreshQuantizedCache();
     void drawPlot(ImDrawList *dl, const ImVec2 &origin, float w, float h,
                   const std::vector<float> &db, double y_min, double y_max);
 
@@ -54,4 +55,13 @@ class PfbCalculatorWidget {
     double m_plot_ymin_raw = 0.0; // raw sampled-data floor; target clamps run per frame in draw()
     double m_plot_ymax = 0.0;
     RejectionStatus m_verdict = RejectionStatus::Misses;
+    // Quantized-taps sensitivity for m_export_format, keyed on the design it was computed from.
+    // Recomputed only when M/K/beta or the format changes; the float baseline is never touched.
+    PfbFilterMetrics m_quant_metrics;
+    std::string m_quant_error; // non-empty when the format cannot represent the taps
+    PfbCoefficientFormat m_quant_format = PfbCoefficientFormat::Float64;
+    int m_quant_M = 0;
+    int m_quant_K = 0;
+    double m_quant_beta = -1.0;
+    int m_quant_refresh_count = 0; // number of quantized recomputes; tests check the cache
 };

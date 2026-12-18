@@ -104,6 +104,19 @@ void PfbFilterDesign::synthesize() {
     }
 }
 
+std::optional<PfbFilterDesign> PfbFilterDesign::withTaps(std::vector<double> taps) const {
+    if (taps.size() != m_taps.size())
+        return std::nullopt;
+    // responseAt folds the taps about their centre, so only mirrored taps give their true response.
+    constexpr double kMirrorTolerance = 1e-12;
+    for (std::size_t n = 0; n < taps.size() / 2; ++n)
+        if (std::abs(taps[n] - taps[taps.size() - 1 - n]) > kMirrorTolerance)
+            return std::nullopt;
+    PfbFilterDesign design(*this);
+    design.m_taps = std::move(taps);
+    return design;
+}
+
 double PfbFilterDesign::responseAt(double x) const {
     // DTFT magnitude of the real taps: H(x) = sum_n h[n] * exp(-j*2*pi*(x/M)*n).
     // The taps are symmetric about (N-1)/2 (linear phase), so the mirrored
@@ -174,7 +187,9 @@ PfbFilterMetrics computePfbMetrics(const PfbFilterDesign &design) {
     }
 
     // Flat-noise tilt: normalized noise bandwidth in dB (~ -0.6 dB for the corrected model).
-    m.flat_noise_tilt_db = 10.0 * std::log10(std::max(design.normalizedNoiseBandwidth(), 1e-300));
+    m.enbw_channels = design.normalizedNoiseBandwidth();
+    m.flat_noise_tilt_db = 10.0 * std::log10(std::max(m.enbw_channels, 1e-300));
+    m.dc_gain_db = toDb(design.responseAt(0.0));
     return m;
 }
 
