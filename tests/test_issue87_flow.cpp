@@ -1632,6 +1632,36 @@ TEST_CASE("issue87 runner: every sweep value is validated before the first row",
     }
 }
 
+TEST_CASE("issue87 runner: fractional decimation sweeps a default ADC", "[issue87][runner][adc]") {
+    NodeGraphEngine graph;
+    AdcEngine adc(kAdcId, graph);
+    std::vector<IComponentEngine *> comps{&adc};
+    const double fs = adc.fs_Hz();
+    REQUIRE(adc.serialize().at("decimation").is_number_integer());
+
+    const auto loaded = LoadFlowFile(writeTempFlow("issue87_fractional_decimation.flow.json",
+                                                   R"({"version": 1,
+            "conditions": [{"component": 200, "path": "decimation", "values": [1.5, 2, 3]}],
+            "measure": [{"component": 200, "metric": "power_dBm"}]})"));
+    REQUIRE(loaded.ok);
+    REQUIRE(ValidateFlow(loaded.spec, comps).empty());
+
+    const FlowResult result = RunFlow(loaded.spec, comps, graph);
+    REQUIRE(result.ok);
+    REQUIRE(result.rows.size() == 3);
+    const double expected[] = {1.5, 2.0, 3.0};
+    for (std::size_t i = 0; i < 3; ++i) {
+        REQUIRE(result.rows[i].conditions.size() == 1);
+        CHECK(result.rows[i].conditions[0].path == "decimation");
+        CHECK(result.rows[i].conditions[0].value == Approx(expected[i]));
+        CHECK(result.rows[i].metrics.size() == 1);
+    }
+    // Rows carry no sample rate, so the output rate is read from the engine. A successful run
+    // leaves the engine at its last row (baseline restore is for failures only), so D = 3.
+    CHECK(adc.decimation() == Approx(3.0));
+    CHECK(adc.outputSampleRate_Hz() == Approx(fs / 3.0));
+}
+
 TEST_CASE("issue183 runner: rows and JSON report normalized condition values",
           "[issue183][runner]") {
     NodeGraphEngine graph;
