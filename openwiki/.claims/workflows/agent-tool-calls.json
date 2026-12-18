@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:965d30e01f09c7885cb57013270e0a0371570ba5aae4c1ed575b50da48007450",
+  "pageVersion": "sha256:8b6c6d1ccdd21a1451e03a99f9f4763e75d9b6d064f921daa819d750d78f20c9",
   "claims": [
     {
       "id": "claim_a5d34dc063a74201bb8985c468f82861",
@@ -431,10 +431,28 @@
           "version": "repo-lines-v1:sha256:652464dff14f8e9d86b51205ad40de087b76ee15d5c87c4b7122dd83ef1367b6:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjUyNDY0ZGZmMTRmOGU5ZDg2YjUxMjA1YWQ0MGRlMDg3Yjc2ZWUxNWQ1Yzg3YzRiNzEyMmRkODNlZjEzNjdiNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjUyNDY0ZGZmMTRmOGU5ZDg2YjUxMjA1YWQ0MGRlMDg3Yjc2ZWUxNWQ1Yzg3YzRiNzEyMmRkODNlZjEzNjdiNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjA4NjRkMGYzZWUxOGFhMTJjYzAyZmQ0ZDA3MDgzYmNjNjkzYTBlN2FjMDZjMzA2ZTZlMTMyMDE2YjZhN2MxMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTMyYTcyMGMxNWI1NTUwZWQwZGNiMjAxZmI3ZGMwYmVjZDQwZWQ5MmNiN2RkMWYxYTVhNzA4ZWJjNTVkNzdiZSJ9"
         }
       ]
+    },
+    {
+      "id": "claim_f51d586f25d24a3189e47dd95a0e9f33",
+      "statement": "circuit_get reports each component's inputs and outputs port arrays; each entry's label comes from the graph node's pin labels, falling back to IN or OUT plus the one-based index for ports past the first (IN2, OUT2).",
+      "evidence": [
+        {
+          "resource": "repo://agent/api/src/tool_circuit_read.cpp#L106-L106",
+          "version": "repo-lines-v1:sha256:2ae6246e1e755acb89c16f326f8bf7e0fb93ac3bb637811e5b17ca01193fd21e:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmFlNjI0NmUxZTc1NWFjYjg5YzE2ZjMyNmY4YmY3ZTBmYjkzYWMzYmI2Mzc4MTFlNWIxN2NhMDExOTNmZDIxZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMmFlNjI0NmUxZTc1NWFjYjg5YzE2ZjMyNmY4YmY3ZTBmYjkzYWMzYmI2Mzc4MTFlNWIxN2NhMDExOTNmZDIxZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjg4YjJiMjQ5ZGE0NDlmMjJlZTJlYmFmZTczY2Q5Njk4YTE0ZDRjYjgzMDRjNmI3YjE5YzI2Y2NkMzI1YjlkNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGMxNjA4NzUyODgzNGFhYTI3Mzg0NTlhOTljZTRiYmI2MzhlMTM4M2NjZDRkYWJiMjMwYjYyNDE4MmYwNWVjNiJ9"
+        },
+        {
+          "resource": "repo://agent/api/src/tool_circuit_read.cpp#L41-L48",
+          "version": "repo-lines-v1:sha256:59cab460ddb437e2b5648b8932b9f41094995a4b348a819e5b94e3057a094ad8:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTAzNDdjMjk4OGFlZDJmMmEzZDZiMmFjMzJjNmJiZjMyN2FmMjYyYTI1NjA4MWU0ZDY3ZDdkZjY0NzBhNWVhZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGViZGIzNjViYzBiNTc5YTc3MjY4YTZhNjdiNjBlNDBjMDBhZjEwMzc4MGVjMWU3NTYyM2ExNGVkZjM3ZmZhYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDViNzMzODg0OTZlOTA1MTY1YjA0ZTg5ZjM0NmIxMmIwMzk5N2M3OTNmMDNkYTNlYTZhMDIzMzQ1NjY1YTQ4ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDE5YWI3YTlmYTkxMzA1ZTM4MmJkN2M1OTQyOTliMDRmYmVhNDIwYzhhOWFkODdkNGEwNDViMzRiMTY2MTViYyJ9"
+        },
+        {
+          "resource": "repo://agent/api/src/tool_circuit_read.cpp#L85-L85",
+          "version": "repo-lines-v1:sha256:58bb801dbf71f77233973422f087a0beaae9246ab6853b6bd8443aa4ee377e74:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNThiYjgwMWRiZjcxZjc3MjMzOTczNDIyZjA4N2EwYmVhYWU5MjQ2YWI2ODUzYjZiZDg0NDNhYTRlZTM3N2U3NCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNThiYjgwMWRiZjcxZjc3MjMzOTczNDIyZjA4N2EwYmVhYWU5MjQ2YWI2ODUzYjZiZDg0NDNhYTRlZTM3N2U3NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjBmOWY4NThkY2IwNTg2MTVkMzIxMDNlZTk0NDE1ZmE3YThkZmFhY2MwYjdkYjUyNzUwNjI2NGI5MmM3YmEzYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODk4M2NjZDI0YzRjZGE2MTQ5Y2Q1ZjZkZTczNGFmMWNlYzZiMGJmODk3MzcwNTFlNmExODkwNDE2MDYzODI1MSJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-18T11:15:26.321Z"
+    "at": "2026-12-18T11:44:03.610Z"
   }
 }
