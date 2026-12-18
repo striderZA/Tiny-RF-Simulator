@@ -33,7 +33,7 @@ class ComponentEngineBase : public IComponentEngine {
   public:
     ComponentEngineBase(int id, NodeGraphEngine &graph, std::string_view label, int num_inputs,
                         int num_outputs)
-        : m_id(id), m_graph(&graph) {
+        : m_id(id), m_graph(&graph), m_num_inputs(num_inputs), m_num_outputs(num_outputs) {
         m_graph_node_id = graph.addNode(std::string(label) + " " + std::to_string(id), &m_node,
                                         num_inputs, num_outputs);
         m_node.inputs.resize(num_inputs);
@@ -42,6 +42,11 @@ class ComponentEngineBase : public IComponentEngine {
 
     int id() const override { return m_id; }
     int graphNodeId() const override { return m_graph_node_id; }
+
+    // The counts the graph node was created with, so a declared port count cannot drift from the
+    // pins the agent API and the rewire pass read. A subclass may still override them.
+    int numInputPins() const override { return m_num_inputs; }
+    int numOutputPins() const override { return m_num_outputs; }
 
     int inputPinId() const override { return m_graph ? m_graph->inputPinId(m_graph_node_id) : -1; }
     int outputPinId() const override {
@@ -72,6 +77,8 @@ class ComponentEngineBase : public IComponentEngine {
     int m_id;
     int m_graph_node_id = -1;
     NodeGraphEngine *m_graph = nullptr;
+    int m_num_inputs = 1;
+    int m_num_outputs = 1;
     bool m_dirty = true;
     const Spectrum *m_cached_input_ptr = nullptr;
     uint64_t m_cached_input_generation = 0;
