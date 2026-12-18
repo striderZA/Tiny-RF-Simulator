@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <limits>
 
+#include "band_power.h"
 #include "common.h"
 #include "component_engine_base.h"
 #include "node_graph_engine.h"
@@ -188,6 +189,24 @@ class AdcEngine : public ComponentEngineBase {
             return std::numeric_limits<double>::quiet_NaN();
         return m_full_scale_dBm - m_last_input_dBm;
     }
+
+    // ---- Band readouts ----
+    // The default readout band is the ADC's output band ±Fs/(2D), the band the output spectrum
+    // occupies after decimation.
+    rf_power::Band outputBand() const {
+        const double edge_Hz = outputSampleRate_Hz() / 2.0;
+        return {true, -edge_Hz, edge_Hz};
+    }
+    // True band power of the output spectrum inside `band` (coherent tones plus
+    // noise_total_W × bin width), from the shared path in common/band_power.h.
+    rf_power::BandPower outputBandPower(const rf_power::Band &band) const;
+    // Full-scale dynamic range over `band`: full-scale sine power minus the integrated output
+    // noise (quantization, NSD, aperture jitter, and any upstream noise folded through the
+    // decimator), in dB. NaN when the band is invalid; +infinity when the band holds no noise.
+    double dynamicRange_dB(const rf_power::Band &band) const;
+    // Measured signal SNR over `band`: in-band coherent tone power over in-band noise, in dB.
+    // NaN when no tone lies in the band; +infinity when the band holds no noise.
+    double measuredSnr_dB(const rf_power::Band &band) const;
 
   private:
     double m_fs_Hz = 1e9;

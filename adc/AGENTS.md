@@ -25,6 +25,14 @@ Own the ADC engine: the output frequency grid and its non-ideal behaviour (quant
 - An SFDR spur is one real harmonic tone per input tone at `spur_order · f_in`, at `sfdr_dBc` below the fundamental; it follows the same conjugate expansion, alias, NCO, and decimation path as the tone.
 - Clipping is opt-in. With `enable_clipping` false (the default, including every legacy file) tones pass unchanged and the clip flag stays clear. When enabled, each input tone above `full_scale_dBm` is clamped to full scale before mapping and sets the last-update clip flag. `inputLevel_dBm()` reports the strongest pre-clamp tone, `inputFrequency_Hz()` its frequency, and `inputBackoff_dB()` the full-scale backoff (negative when over range). The readouts are view state, not serialized project data.
 
+### ADC Band Readout Contract
+
+- `AdcEngine::outputBandPower(band)` is `rf_power::bandPower()` on the output spectrum: coherent tones plus `noise_total_W × bin width` over a stated band. It never reads the RBW-normalized analyzer trace. The default readout band is `outputBand()` = ±Fs/(2D), the output band.
+- `dynamicRange_dB(band)` = full-scale sine power (`full_scale_dBm`) minus the integrated output noise in dBm. That noise includes quantization, NSD, aperture jitter, and any upstream noise folded through the decimator. It is a full-scale reference, not a measurement: NaN for an invalid band, +inf for a band with no noise.
+- `measuredSnr_dB(band)` = in-band coherent tone over in-band noise. It is NaN with no tone in the band. For a tone at backoff B, measured SNR = dynamic range − B.
+- At D = 1 with quantization only, dynamic range is `6.02·ENOB + 1.76` dB. For an ideal filter, D = 2 halves each flat in-band density and the band, so the quantization-limited SNR of an in-band tone gains 10·log10(2) = 3.01 dB. `tests/test_adc_dynamic_range.cpp` `[adc][dynamic_range]` covers this controlled case, an independent integral to 1e-3, and the backoff relation. The gain is not a general guarantee: it assumes ideal decimation and an in-band tone.
+- The inspector shows band, full-scale DR, and measured SNR beside the existing ENOB and jitter readouts. Receiver requirement verdicts are unchanged.
+
 ### ADC Decimation Contract
 
 - Decimation `D` is a real ratio in [1, 8] (`setDecimation`); integers 1, 2, 4, 8 keep their meaning. The output rate is `outputSampleRate_Hz() = Fs/D`, the output band is `±Fs/(2D)`, and `fs_Hz` of the output is `Fs/D`.
@@ -41,6 +49,7 @@ Own the ADC engine: the output frequency grid and its non-ideal behaviour (quant
 
 - `tests/test_adc.cpp` (Catch2 `[adc]`, in the `tests` target; see [tests/AGENTS.md](../tests/AGENTS.md)): the DDC output grid and lower-edge analyzer binning.
 - `ctest --test-dir build -R '^test_signal_domain$' --output-on-failure`: the ADC configuration, quantization, and spur/clipping tests.
+- `tests/test_adc_dynamic_range.cpp` (`[adc][dynamic_range]`): band-noise integral, DR closed form, the D=1→D=2 3.01 dB case, and the backoff relation.
 - `tests/test_adc_decimation_filter.cpp` (`[adc][decimation]`): fractional and integer D tone mapping, RF fold, transition and stopband blockers (complex and real input), the LPF-ahead-of-ADC alias removal, and fractional k = 1 folds. `tests/test_adc_decimation_noise.cpp` (`[adc][decimation]`): integrated noise against an independent integral and persistence. `tests/test_bench_adc.cpp` (`[bench][adc]`): ideal and finite fold-cost benchmark at D = 2, 4, 8. The default band-edge case (`+Fs/(2D)` dropped) is in the decimation-filter file; the agent-write case is in `test_component_params.cpp` (test_editor_services), and the flow typing case is in `test_issue87_flow.cpp`.
 
 ## Child DOX Index

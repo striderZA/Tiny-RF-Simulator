@@ -301,6 +301,29 @@ void AdcEngine::update(double /*dt*/) {
     out.bumpGeneration();
 }
 
+rf_power::BandPower AdcEngine::outputBandPower(const rf_power::Band &band) const {
+    return rf_power::bandPower(m_node.outputs[0], band);
+}
+
+double AdcEngine::dynamicRange_dB(const rf_power::Band &band) const {
+    const rf_power::BandPower power = outputBandPower(band);
+    if (!power.valid)
+        return std::numeric_limits<double>::quiet_NaN();
+    if (!(power.noise_W > 0.0))
+        return std::numeric_limits<double>::infinity();
+    const double noise_dBm = 10.0 * std::log10(power.noise_W / 0.001);
+    return m_full_scale_dBm - noise_dBm;
+}
+
+double AdcEngine::measuredSnr_dB(const rf_power::Band &band) const {
+    const rf_power::BandPower power = outputBandPower(band);
+    if (!power.valid || !power.has_tone)
+        return std::numeric_limits<double>::quiet_NaN();
+    if (!(power.noise_W > 0.0))
+        return std::numeric_limits<double>::infinity();
+    return 10.0 * std::log10(power.tone_W / power.noise_W);
+}
+
 nlohmann::json AdcEngine::conditionSnapshot() const {
     nlohmann::json state = serialize();
     // Fractional D is a real slot, so it is a float even at an integral value.

@@ -923,6 +923,24 @@ void InspectorPanel::drawAdcProperties(AdcEngine &engine, int index) {
         ImGui::Text("Jitter SNR limit @ %.3g MHz: %.1f dB", engine.inputFrequency_Hz() / 1e6,
                     engine.jitterLimitedSnr_dB(engine.inputFrequency_Hz()));
 
+    // Band readouts integrate the output spectrum (shared band-power path), not the RBW trace.
+    const rf_power::Band band = engine.outputBand();
+    ImGui::Text("Noise band: +/-%.3f MHz (output, Fs/(2D))", band.stop_Hz / 1e6);
+    const double dynamic_range = engine.dynamicRange_dB(band);
+    if (std::isnan(dynamic_range))
+        ImGui::TextDisabled("Full-scale DR: no valid output band");
+    else if (std::isinf(dynamic_range))
+        ImGui::TextDisabled("Full-scale DR: no noise in band");
+    else
+        ImGui::Text("Full-scale DR (FS - band noise): %.1f dB", dynamic_range);
+    const double measured_snr = engine.measuredSnr_dB(band);
+    if (std::isfinite(measured_snr))
+        ImGui::Text("Measured SNR (in-band tone / band noise): %.1f dB", measured_snr);
+    else if (std::isinf(measured_snr))
+        ImGui::TextDisabled("Measured SNR: no noise in band");
+    else
+        ImGui::TextDisabled("Measured SNR: no tone in band");
+
     if (engine.clipped())
         ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f),
                            "Over-range: input clipped to full scale");
