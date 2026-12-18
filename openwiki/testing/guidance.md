@@ -6,8 +6,6 @@ tags: [testing, catch2, ui-testing, integration-testing, regression-testing, tes
 sources:
   - id: openwiki-source-17e3636a8122b268d25b0c21
     resource: repo://.github/actions/build-and-test/action.yml
-  - id: openwiki-source-a9fbf800cf57655025df2695
-    resource: repo://.github/workflows/master-push.yml
   - id: openwiki-source-4d1d392666be6dfdd7a91a2e
     resource: repo://.github/workflows/release.yml
   - id: openwiki-source-4dd766881eeb1848d297e025
@@ -26,12 +24,18 @@ sources:
     resource: repo://tests/CMakeLists.txt
   - id: openwiki-source-86949a298d24dfef3de6fc0c
     resource: repo://tests/test_agent_position_read.cpp
+  - id: openwiki-source-798feeba9e1cc5b47be50e7a
+    resource: repo://tests/test_flow_boundary.cpp
+  - id: openwiki-source-4dfd7f9c1762ef4b4babacaf
+    resource: repo://tests/test_issue78_multi_output.cpp
+  - id: openwiki-source-8568eb9d2755f18e4ab13407
+    resource: repo://tests/test_path_containment.cpp
   - id: openwiki-source-86241b4bc592c332461c936b
     resource: repo://tests/test_temp_paths.h
-generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
+generated: { by: "omp", at: "2026-12-18T11:15:26.321Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T05:53:10.705Z
+    at: 2026-12-18T11:15:26.321Z
 ---
 
 # Testing Guide
@@ -45,7 +49,7 @@ CTest discovers the main Catch2 cases and standalone targets from `tests/CMakeLi
 
 ## Test-flow ownership
 
-`test_flow` is a GUI-free library for schema, validation, metrics, and sweeps. `TestFlowWidget` validates and runs synchronously through `RunFlowWithinBoundary()`, which snapshots all engines, restores them independently, and rewires. Agent-server calls use the resumable `FlowRunSession`, restoring state and wiring after each row before yielding; direct API calls use the one-shot boundary. A restoration failure suppresses results and latches the caller until project replacement.
+`test_flow` is a GUI-free library for schema, validation, metrics, and sweeps. `TestFlowWidget` validates through `ValidateFlow()`, starts a resumable `FlowRunSession` from its Run button (`startRun()`), and advances it in bounded UI slices. Agent-server calls use the same resumable session, restoring state and wiring after each row before yielding. Synchronous callers, `AgentApi::execute()` and `TestFlowWidget::run()`, use the one-shot `RunFlowWithinBoundary()`, which snapshots all engines, restores them independently, and rewires. A restoration failure suppresses results and latches the caller until project replacement.
 
 ```mermaid
 flowchart TD
@@ -53,7 +57,7 @@ flowchart TD
     loader --> validate["ValidateFlow"]
     validate -->|valid| panel["TestFlowWidget preview and Run"]
     validate -->|errors| displayError["Panel shows harness wording"]
-    panel --> boundary["RunFlowWithinBoundary"]
+    panel --> boundary["FlowRunSession slices"]
     boundary --> snapshot["Snapshot every live engine"]
     snapshot --> runner["RunFlow"]
     runner --> restore["Restore each snapshot and rewire inputs"]
@@ -127,7 +131,7 @@ Do not put ImGui/GLFW dependencies into pure engine tests. Do not duplicate harn
 
 ## CI and local verification
 
-Pull requests run no automated CI. Code-changing master pushes run Linux Debug AddressSanitizer. Release tags test Linux GCC 14 and Windows CLANG64 Release builds; minor/major tags also run Linux Clang 18 and Windows CLANG64 Debug. Every release leg excludes benchmarks and UI tests and Windows verifies registration floors. See [Build & Operations](../operations/build-runbook.md).
+Pull requests run no automated CI. Release tags and manual dispatch run the Linux Debug AddressSanitizer job. Release tags test Linux GCC 14 and Windows CLANG64 Release builds; minor/major tags also run Linux Clang 18 and Windows CLANG64 Debug. Every release leg excludes benchmarks and UI tests and Windows verifies registration floors. See [Build & Operations](../operations/build-runbook.md).
 
 Before submitting a change:
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:d2fdb50d72a061a70d2454b89fe2755e5332491f96b5df0cc9d14ee0fabc0f8b",
+  "pageVersion": "sha256:9c3f46f4a5a97abd27a514bf4de0ad0bef3ffa6ed2d0ab7af770b4e2a196a283",
   "claims": [
     {
       "id": "claim_54b76283270d4c22a85f126a0875a2c5",
@@ -18,19 +18,19 @@
     },
     {
       "id": "claim_b1744b02a52345e48820ec850b140863",
-      "statement": "The panel uses RunFlowWithinBoundary for synchronous snapshots and restoration; AgentServer uses FlowRunSession to restore all engine state and wiring after each row before yielding.",
+      "statement": "The Test Flow panel advances a FlowRunSession in bounded UI slices; AgentServer also uses FlowRunSession to restore all engine state and wiring after each row before yielding; RunFlowWithinBoundary is the one-shot form for synchronous callers.",
       "evidence": [
         {
-          "resource": "repo://app/src/test_flow_widget.cpp#L286-L295",
-          "version": "repo-lines-v1:sha256:0b7b6b44a0a77af9cbd31418965b8654b651993bc454f37591c2a05581bc4e3f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwM2MwNDQxMmViZWIyZjIwZGVjNzM4YWRkODk1N2UyMTRkZmVkYWQzODcwMzU3N2FkZTExMmZiYThiOTE1YzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhMmE0ODRjNTViZGRjNjU5YTQ1NmViODZjMDUxNjBlNWQ1Yjg5Yzg4ODY1ZmIyMDI2ZjE5ZGY5YTY3MTdmODIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY0MjNmYTRkYWY5MmI5ZGExYTMwZDRlZDgyM2MwY2UyMDYzYzE3NWRhNGYxYThlYzYyMGE5YTg1YmZlMThjOGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJiZDdjMGJmZGUwNjcwMjk0OTgwODUzOTQwNzIzODYxY2JiYWU1MjhiZGIzMmYwOGQ0NjJmZWMwZDNlMGU0YTMifQ"
+          "resource": "repo://agent/AGENTS.md#L18-L18",
+          "version": "repo-lines-v1:sha256:db0b1b07756235987dd0d09fdb2b25c6ae7c480cb1a642cccef716f2e831eebf:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGIwYjFiMDc3NTYyMzU5ODdkZDBkMDlmZGIyYjI1YzZhZTdjNDgwY2IxYTY0MmNjY2VmNzE2ZjJlODMxZWViZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGIwYjFiMDc3NTYyMzU5ODdkZDBkMDlmZGIyYjI1YzZhZTdjNDgwY2IxYTY0MmNjY2VmNzE2ZjJlODMxZWViZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjJkZTZjOWM0MTZlZDFmZDhlOGVkOGY2NzIyN2U3ZTI2MTJmYjViNjY0MzgyOTg5MzdkYmFlMzllYmQwM2JiOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDRhNWRjOGExZjY2MmQ0ZDYwYTY4MzFmNjRmNmRjNGRkMjA2OGY4ZTZjY2JjMjIwNDQzMWZhM2UyNDg1NWEyYiJ9"
         },
         {
-          "resource": "repo://test_flow/AGENTS.md#L110-L111",
-          "version": "repo-lines-v1:sha256:216cf82feb3299b017495e0499bd6a39cd6e76fe5a6f6e8ea2eadf60cdfb1998:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjQ2N2Q5MWZmNTQ4ODBmMTIyNWRjZjBhYmEzMDY5MmE2ZjY2MDY1Yjg5MjczOThiMGUwYzdlOWIxMDQ1ZDlmZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjVlZWEyYjA4ZWU3ZDI2NjBkYzQ5MmUyMzU1OWU2NWQ3NmU5NzU2YjJiNTNiNjg0NDFiN2VjNmJhN2JhMWU3YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2JkMDE1NGIyZTQ4MDM2ODQ0ZjFhODM5OTNhYjhhOWFmZjBiOGYwOTM5ZTA4OWZlMGY3YmY2NDMxNDkxODk2ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWVjMGU1NmIzZjgzOTg2Zjg5NTRlODlmOTE4MjVkN2NlODJjNTdjN2E3ZWNiOWVmMTkwZmM1NDNjMTQyNTBmZCJ9"
+          "resource": "repo://app/src/test_flow_widget.cpp#L233-L262",
+          "version": "repo-lines-v1:sha256:b1fdc1a6135e10eb4e359b6ca6bd221f14e1749abc99cb8dbb1e1549ad03b4e1:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE5OGQ2ZDRhZWU0ZmY0Y2FiMDc1ODQ4YjVkMGM3NjBjNThiYzhhODMxMTBlOTRhODI1MzM5MzM2M2Y1MmYyOWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyYjQwNWJhMWE0ZGQyMmNiZDc3OTBjMDczNzJlNDI3YThhMzk0OTJiZmU3NDIyMGQ4MWFiYTIxOWQ3MTZmNGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwNjNlYTA4ODk5MzlkZTU4Zjc3NTg5ZTE2NzYyNzlkOTAzOTc1MzEyNDAwZmMzMTQxNmY2MTRhNmUzMDc4ODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwYzc0YTQ2ODQ5OTdlMTk5MTcyOTM2YTcxNWNhMzc5OGNhNDQ5MjlkN2UwMWIxODNkMjEyYzQ0ZWFiNjU1MWEifQ"
         },
         {
-          "resource": "repo://test_flow/AGENTS.md#L23-L24",
-          "version": "repo-lines-v1:sha256:5b86acd8fda76c59f8bcae4939b8af060ba49d8291637d78f6f327851c830226:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNmEwZTBmZGQ0YjFjMmIyOWRiOGI4M2Y1NzM3MmUwYzcyMTRiYzU5MjE2ZDkwZWUyMzFhODIwNjMxNmExYmNhNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzRkYWI4ZTg3NTM0NzhiNzIzNDcyOWRlNjk3N2JmNzFiMTU1ZmEyZTViMmRiMmM0NjdiNDkwZDRkZGJkNjVjZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGU1MjAwODcyNjNmNzM3Mzc0NGJjYjM0ZTVkNTA0NzQ5OTRhMDdmZjUyOTc0ZjMyMmM3ZGRkMmQ5MDEyM2M4ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjYzOTI2OWZjZDliNjVmMTQyNDJiZjA0NmE4MTczNjEzOTcwMTJhYWZhZTY5NjkxODk1NDZkYjQyMzAyOGRmNyJ9"
+          "resource": "repo://test_flow/AGENTS.md#L106-L107",
+          "version": "repo-lines-v1:sha256:8c3876e432fdddb8e8a1da664c3b8eb8215e7bdb872e744a01efbf044577971a:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjQ2N2Q5MWZmNTQ4ODBmMTIyNWRjZjBhYmEzMDY5MmE2ZjY2MDY1Yjg5MjczOThiMGUwYzdlOWIxMDQ1ZDlmZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMmFiNzRjZDY1YzQ2NGI2YWYzYzM1NTFmNjY1Njk1N2MxYWRmZGRiZTgxYjhjYjJkYmMxODIwMTU3MWFiMzQ2MiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2JkMDE1NGIyZTQ4MDM2ODQ0ZjFhODM5OTNhYjhhOWFmZjBiOGYwOTM5ZTA4OWZlMGY3YmY2NDMxNDkxODk2ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWVjMGU1NmIzZjgzOTg2Zjg5NTRlODlmOTE4MjVkN2NlODJjNTdjN2E3ZWNiOWVmMTkwZmM1NDNjMTQyNTBmZCJ9"
         }
       ]
     },
@@ -39,26 +39,26 @@
       "statement": "Flow conditions address serialized engine state and every value is validated before execution; the panel applies its row limit.",
       "evidence": [
         {
-          "resource": "repo://app/src/test_flow_widget.cpp#L286-L295",
-          "version": "repo-lines-v1:sha256:0b7b6b44a0a77af9cbd31418965b8654b651993bc454f37591c2a05581bc4e3f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwM2MwNDQxMmViZWIyZjIwZGVjNzM4YWRkODk1N2UyMTRkZmVkYWQzODcwMzU3N2FkZTExMmZiYThiOTE1YzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhMmE0ODRjNTViZGRjNjU5YTQ1NmViODZjMDUxNjBlNWQ1Yjg5Yzg4ODY1ZmIyMDI2ZjE5ZGY5YTY3MTdmODIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY0MjNmYTRkYWY5MmI5ZGExYTMwZDRlZDgyM2MwY2UyMDYzYzE3NWRhNGYxYThlYzYyMGE5YTg1YmZlMThjOGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJiZDdjMGJmZGUwNjcwMjk0OTgwODUzOTQwNzIzODYxY2JiYWU1MjhiZGIzMmYwOGQ0NjJmZWMwZDNlMGU0YTMifQ"
+          "resource": "repo://app/src/test_flow_widget.cpp#L233-L236",
+          "version": "repo-lines-v1:sha256:2b4b19e66c094a278ae3d7bad4b42e5e10f6b102ae894c2242d726cfca7efb42:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTk4ZDZkNGFlZTRmZjRjYWIwNzU4NDhiNWQwYzc2MGM1OGJjOGE4MzExMGU5NGE4MjUzMzkzMzYzZjUyZjI5ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWMyMTgzZmM2MjUwYWU5YWRiYzhmMjc2MTNhMzNlMDI4NmRiMzcwZjZhZDU4MjlmYjU2NTdlZDBiODkwZDhkNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODA2M2VhMDg4OTkzOWRlNThmNzc1ODllMTY3NjI3OWQ5MDM5NzUzMTI0MDBmYzMxNDE2ZjYxNGE2ZTMwNzg4OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjExNWRmNmNjNTA3ZDZmNGI4NWRiZjg5NDQyNjU3MjA2YWQyY2JjMzM2YzcxZjA0MjcwZTUwMDlkNTI3MjI1NyJ9"
         },
         {
-          "resource": "repo://test_flow/AGENTS.md#L29-L33",
-          "version": "repo-lines-v1:sha256:7277d3ed80540450a8f69afefb7eb16d4af134912f0b979f2e9662f00068ad46:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzdjNDE1OTkyYWJkZTc3NTg0NGM5NTY0Yzk3MDdkZWMyZThmMzM3NDUwMWRkMmU1MTYxZWFhZjM0YjEwZWY4MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjhjM2JhYmU5ZGIwNWZhMTNjODFlZTg2MTIwNGJiNGFiYTAwYjJlOTNiZGIzNDQ5Y2FkODk1ZDczY2ZmMTllYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2FhNDQ2YTJjY2M2MDI5YmY5OTAxZWIxY2UyMjRlMDJiNTJhMjNhMjU4OTExZTNmYmZiYzgwYjk5ZTNmNzU1YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMTU4M2IxZmMzZDc3YmY4MWJkNmQ0NGM5NGVhYTVjZTFkODc3NmY0MTBlY2IzNWZmZWVmMmMwMzQ5YjQzZmY5NyJ9"
+          "resource": "repo://test_flow/AGENTS.md#L33-L33",
+          "version": "repo-lines-v1:sha256:624b45eca1527c41e8b7313cb64fe7c7cb72cae27336867fa9545d7e434f0350:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjI0YjQ1ZWNhMTUyN2M0MWU4YjczMTNjYjY0ZmU3YzdjYjcyY2FlMjczMzY4NjdmYTk1NDVkN2U0MzRmMDM1MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjI0YjQ1ZWNhMTUyN2M0MWU4YjczMTNjYjY0ZmU3YzdjYjcyY2FlMjczMzY4NjdmYTk1NDVkN2U0MzRmMDM1MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTY3YjBiODUxMDNhNjU2OTZiZTE3MTYwMmJiNDdhZjk4NDA2YTlkOWNhYjFjYjg5ZjU1NmYyZTYxYWI1YzBjMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMGYzMzNiNGNlMWUzZjQ0OGE0YTkyYzVlMTdiZWQwMDkwMWUzNzExY2U5YmZiYjdiZTFjNzFmMDAxOWUyMTA2NSJ9"
         }
       ]
     },
     {
       "id": "claim_a3459b9ec19641c89c9b5465f0f1342d",
-      "statement": "The Test Flow panel uses the one-shot boundary, refuses excessive row counts and latches restore failure until reload.",
+      "statement": "The Test Flow panel starts a resumable run, refuses sweeps above its row limit, and latches restore failure until reload.",
       "evidence": [
         {
-          "resource": "repo://app/AGENTS.md#L80-L80",
-          "version": "repo-lines-v1:sha256:7e13dbd7d09fe6a2b165b5eda140828fe543825491f9e4b1f8684a99e818101b:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2UxM2RiZDdkMDlmZTZhMmIxNjViNWVkYTE0MDgyOGZlNTQzODI1NDkxZjllNGIxZjg2ODRhOTllODE4MTAxYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2UxM2RiZDdkMDlmZTZhMmIxNjViNWVkYTE0MDgyOGZlNTQzODI1NDkxZjllNGIxZjg2ODRhOTllODE4MTAxYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTI3MWU0YTRiY2M4ZDFhN2E3NGM2NTUzNjVlNGRlYTNiZDNjMmEyM2NjNmU3Y2ExZTI0ZWJjN2JmNTA0MDA1MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTA3MWViNzFiMTMwMzVjNDRhNDJjYjc5OTgzMDQzMTRjM2IyNmExZmQ2NzJkMzZhMzBiNjg3MjUyM2VmN2YwNSJ9"
+          "resource": "repo://app/AGENTS.md#L29-L29",
+          "version": "repo-lines-v1:sha256:d8f3975482ae8927e17285b16970657c956ea31edb2af6979eb31f130c85b24d:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDhmMzk3NTQ4MmFlODkyN2UxNzI4NWIxNjk3MDY1N2M5NTZlYTMxZWRiMmFmNjk3OWViMzFmMTMwYzg1YjI0ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDhmMzk3NTQ4MmFlODkyN2UxNzI4NWIxNjk3MDY1N2M5NTZlYTMxZWRiMmFmNjk3OWViMzFmMTMwYzg1YjI0ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmRjNTY5N2M5OTNjZWIzZjEyNWUwODM4NjI3NDZmZjA3NzdlMGNmMzYzMDZkMWNmOTc3Y2Y0YjBkYmM1MmQyNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmU2ODIyYzdkMDdiZTNlZWFhMTJhYWRkY2IwZjcxYzdhMzIxOWRkMzMyYjc1MjBlOGZhNmVlYzk5MmI5MWUzMSJ9"
         },
         {
-          "resource": "repo://app/src/test_flow_widget.cpp#L286-L295",
-          "version": "repo-lines-v1:sha256:0b7b6b44a0a77af9cbd31418965b8654b651993bc454f37591c2a05581bc4e3f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwM2MwNDQxMmViZWIyZjIwZGVjNzM4YWRkODk1N2UyMTRkZmVkYWQzODcwMzU3N2FkZTExMmZiYThiOTE1YzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhMmE0ODRjNTViZGRjNjU5YTQ1NmViODZjMDUxNjBlNWQ1Yjg5Yzg4ODY1ZmIyMDI2ZjE5ZGY5YTY3MTdmODIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY0MjNmYTRkYWY5MmI5ZGExYTMwZDRlZDgyM2MwY2UyMDYzYzE3NWRhNGYxYThlYzYyMGE5YTg1YmZlMThjOGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJiZDdjMGJmZGUwNjcwMjk0OTgwODUzOTQwNzIzODYxY2JiYWU1MjhiZGIzMmYwOGQ0NjJmZWMwZDNlMGU0YTMifQ"
+          "resource": "repo://app/src/test_flow_widget.cpp#L233-L236",
+          "version": "repo-lines-v1:sha256:2b4b19e66c094a278ae3d7bad4b42e5e10f6b102ae894c2242d726cfca7efb42:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTk4ZDZkNGFlZTRmZjRjYWIwNzU4NDhiNWQwYzc2MGM1OGJjOGE4MzExMGU5NGE4MjUzMzkzMzYzZjUyZjI5ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWMyMTgzZmM2MjUwYWU5YWRiYzhmMjc2MTNhMzNlMDI4NmRiMzcwZjZhZDU4MjlmYjU2NTdlZDBiODkwZDhkNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODA2M2VhMDg4OTkzOWRlNThmNzc1ODllMTY3NjI3OWQ5MDM5NzUzMTI0MDBmYzMxNDE2ZjYxNGE2ZTMwNzg4OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjExNWRmNmNjNTA3ZDZmNGI4NWRiZjg5NDQyNjU3MjA2YWQyY2JjMzM2YzcxZjA0MjcwZTUwMDlkNTI3MjI1NyJ9"
         }
       ]
     },
@@ -67,12 +67,12 @@
       "statement": "CTest registers a main Catch2 target and subsystem-group executables from tests/CMakeLists.txt.",
       "evidence": [
         {
-          "resource": "repo://tests/AGENTS.md#L5-L17",
-          "version": "repo-lines-v1:sha256:3df501545e19f7fbb6a2c2caec8240142ac37022bacf65c3b0550e0bbe4cc760:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM2NWJkYmY1M2ZlMDlkOGQ5NTFjMTc0M2MxZGQwNDFhZmUzZGExNGUwOTY5OTY0MWZkZTQyZGI5OGIwNDE5NzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhYzEwOWM5N2M0ZmRjMjg5MTNjMDRjNmRiZDIwODI3MTBkMDkxN2FhMDY2MDkwODgzNGQ3YzllOWU1MjcxNzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyZmYxMjA5MmViNDc1OGQ2YmI5N2NkZWMwZjRkYmM5ZjU2YzUwZDY3NjQzYWNiNGU3ODc2ZTZmYWViNDI4YTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ1YWEwN2ZlZTRmZDMxMmFkMjFjMzdmMDNkZDQ5MjEyZTljZTZiMzlkYTkxZDVmYTMxZjQ2ZmU1MjVkODI4YmQifQ"
+          "resource": "repo://tests/CMakeLists.txt#L56-L68",
+          "version": "repo-lines-v1:sha256:df91e3329efda2af33e28dc64df9cf60820f7432c1953f157cce13c4313de939:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmNGMzMTE4MGRlM2VmZGUxOTBmNzZjNWZkYmUyM2FmYzMwNWMwMWFiNmU0MDFiMjFkODQyMzA2ODk5M2YxYzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYzMzhmNmQ5Zjk5MGI0ZmZlYzc0ODQwMTRkNTBlYmI5Y2U1NWI5ZTQ3NGRkYTZkYzJiNTJkNjYzNjk0ZDNiNWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRiODE5ZjlmNTAwNmMzNzcyMDQ3OGMzOTQ5OGY5NjAzMmRjZjc4M2RmNmRiNzhjNjhjNDk1YzkwYzczZmVlZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJlNTNlYjczODg1ZWZlM2E2MDY0Y2QxNjU1ZGY2ZDM1OWZkMDBkMjUxMzg1NTNiNDVkMTUyNjgxZDU4NjY4YjgifQ"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt",
-          "version": "repo-file-v1:sha256:afe4c7ce8d73234d04e0cff7d132b1b6a4ebbe19ea55de0d5c6de6de923b3050"
+          "resource": "repo://tests/CMakeLists.txt#L70-L80",
+          "version": "repo-lines-v1:sha256:950a87cc92e53c71ae78e3d06b8454c96e12918bfd57b9f68601e844984bc170:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhYTdjMzQ0NjA4ZTdjMDE3ZDZmM2U5ZGQzNGFhOGQ4YTIyYjg1ZjU1ZDAwYTY2NTg4MGQ1MDdmYzdhOTc3NmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjljNjExZDQ2MGJhZTIzMjRkOWUwMjc1OTk1OGE0Y2YxMTcwMzVjMGNjNGU4ZWUxZmFmOGZhMDU4NzQ2MjJkZjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQwMjE5ZGIyNmRlMzZlNjdhZTk5MzQyNmEwZWQ4YWQwNGVmNmU2M2Y2Y2Y4NGFiOWVhMDgwYzdkN2I4ZTdiNTIifQ"
         }
       ]
     },
@@ -102,19 +102,19 @@
     },
     {
       "id": "claim_101ce1ceb3974069bada3b8b278d2a83",
-      "statement": "Pull requests have no CI pipeline; code-changing master pushes run ASan, release legs exclude benchmarks and UI tests, and Windows release builds check main and aggregate registration floors.",
+      "statement": "Pull requests run no automated CI; release tags and manual dispatch run the AddressSanitizer job and build legs that exclude benchmarks and UI tests, and Windows release builds check main and aggregate registration floors.",
       "evidence": [
         {
-          "resource": "repo://.github/actions/build-and-test/action.yml#L153-L175",
-          "version": "repo-lines-v1:sha256:d6c071d288bf2c681f53d43dbaf096d99c61be6d1d19d0c3003f210c0e5caa33:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1MGQ3Y2IxMzYxYTVlMmM3NTZjNTUwMTAwOTI0NTEzMmJlMWZkZTY2NzFjMTIwYjlmZmFjODNlODA1NWJlZTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRiOTY1M2Q1ZjFhODliMzYyOWI2NmJjNDhlODcwNmMzOTE3MWNhOTEyMTdkMjk2NTUzNWNjMGFkNTM3NTRhMzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg4MzM3MmExNTVlYTA1NjZkMmM4MTc5ODFiZTg4OWM3ZDZlNWUyOGQzZTNhNmUxMGZiYTg0OWE4OTdlMzc5MjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA0ZTM1Y2QxM2VkYjViZGI2ZTNhY2M2NDUzZjM2NTE1ZmVkYmE4Mzc2ZDdmZmEyYjNmN2IxNDNkZDNlMjE2OTkifQ"
+          "resource": "repo://.github/actions/build-and-test/action.yml#L155-L160",
+          "version": "repo-lines-v1:sha256:f2518c8ecac202848c66cd3805132e91dc12612dd1c8489f9f90246658de2105:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWExMWQ1YjUzMzhjZTE2MWJmMzEyMWRjMTZjNWYzMTE0ZTZhNzI5NjI4YTE3Y2FiNGRhOWRmZDcwMWY2ZWRmZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmVhNDA3ZTgzYjQ3ZjNmYTE1MWJhZjRmYjE0ZTM0OTdhNmE0ODEwOTA0ZDhmMjdkN2VkMmFhZWZhNTRiNmZlMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTQ1NzdlYjI3NjI3ZmVhMTI1ZjQzODY0MjQ5NjI1YTZjNzkxMWE2Yzk5Y2M0NGI4YzQ4ZDhkMmEzZjY2NWI1YyJ9"
         },
         {
-          "resource": "repo://.github/workflows/master-push.yml",
-          "version": "repo-file-v1:sha256:e9b53e68aa4db48eb87b29a40e1ceb955973cd009398aac0e95bbac710aed18d"
+          "resource": "repo://.github/workflows/release.yml#L111-L137",
+          "version": "repo-lines-v1:sha256:cb46f6c0a31446750f9d81d8e912fcf1fdd2c1289484266302998320356122e6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1YzJhYTVmMDA3MmZlYTYzMTA3NjQ0ZmVkMWZhNDZhYWJiZDZjM2IwNDg0M2FmNjUyMTQ0MWM2OGVkYWUzZTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM5ODg4ODkwOThkMzYwNGU1MGJhMzRkNDI4ZjdkYzRhZWZiOTA3ZmE1NzY5NjcxNjNlNjdjMDM4MTAwY2E2ZWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlYTFjYzBiNTgzZjIxZWUzNmNmYzJmODg0YWQ0NzJkYTM1MDBjNjEzMTYyNWQwNDY4YjcwZjY3MjVmZmU3N2MifQ"
         },
         {
           "resource": "repo://.github/workflows/release.yml#L22-L34",
-          "version": "repo-lines-v1:sha256:2be13f126d117759e263c86de7b5379ee01fd22e5b8b4b5eef16e60f76b661cf:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwYTU5NGYzNGI3ZjBlYTU3M2RhNzg3MDNlMjc0OTMwZGI3MThjOTQyY2FmM2MwNDI1MTc1NWY2MjNjNjBkNWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczYjI0YjM0M2EzODZhZGQ0NmI2ZmE2Njk5NDk1ZjA5ZmI1YzQ4NzI2MWYwYjg1YWMxOWEzOGU3OGJjYzkyYWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg5Yjc3OThhYmYwNTMzNWM2MjZkY2RlM2NlOTIxOGQwMTYxYzcwZDk0ZjViOTY5MjMwMDc5YmU3ZGYyYzA5ZjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdlMjc0MjI0ZTk4Mjg4MWQ5ODFiOGFkZGZkZGM5ODgwYjJmMWQwNzgwMzE1ZDcwZDVkNTE5MWM3NWY5NWE1YjIifQ"
+          "version": "repo-lines-v1:sha256:61c4de2ad9334b405d922d346497d6ac773474ad8649c8428be9731f6cdc6ef7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwYTU5NGYzNGI3ZjBlYTU3M2RhNzg3MDNlMjc0OTMwZGI3MThjOTQyY2FmM2MwNDI1MTc1NWY2MjNjNjBkNWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YWMzMDM4MDZhOGZjNmM0ZGJiMjI1MmRiMTY1NTE3NzNhMDkzZDZkYjlkNTY4YTdlMWEwNmMwODk4NzA2MzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg5Yjc3OThhYmYwNTMzNWM2MjZkY2RlM2NlOTIxOGQwMTYxYzcwZDk0ZjViOTY5MjMwMDc5YmU3ZGYyYzA5ZjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdlMjc0MjI0ZTk4Mjg4MWQ5ODFiOGFkZGZkZGM5ODgwYjJmMWQwNzgwMzE1ZDcwZDVkNTE5MWM3NWY5NWE1YjIifQ"
         }
       ]
     },
@@ -123,12 +123,16 @@
       "statement": "Regression coverage includes topology, multi-output routing, JSON error isolation, project save/load and containment, extension trust and numeric correctness.",
       "evidence": [
         {
-          "resource": "repo://tests/AGENTS.md#L53-L69",
-          "version": "repo-lines-v1:sha256:9b5c899c8ffec42974907407a04efe9cdb3d5b8539a56bb0f0b73e9e32ecbb1f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ5Mjk3Y2M0MzAyOTljMWY5MzA3OGM0OGQ4MDRhMTI4NGJhNzAxNWY3ODYyYTBmY2NiMzVkODdmY2M0ZTFmY2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyZGY4NDZiNjg1NTMyZTg5NDQ5MDljOWJmZDEwYzIxODU3M2FkNDdlOGE0NWFlNzNkMDFjYmFkNTFhMWYwODIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwMTgwN2NmOTZkNzJhYzcyYzJjNWM1MGRjOGJiMTk1OGQwMmVlZjFlMDYxYjQzODIyZTVlMTIyMTViODY3OGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyMGVhNjVjZDY0MDM3Mzc5NDYwZDE1NTY0ZWQ5OTQ1YmU4NjcwZWI4MDAwYzIyNzk2YTNmNmUxMGZlNzAwNWMifQ"
+          "resource": "repo://tests/CMakeLists.txt#L92-L100",
+          "version": "repo-lines-v1:sha256:296686d135906f9fc381da656b062702ba5682318f5d5fa55366f7591ae66f52:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZWEwZjc2MGVkYmEzMzA2MzVhMzY2NTgyYTRjOGE0Y2YyOTU1NDJiM2NkMTk5NDFiMGUxN2EyNTQ2MTA3ZmY5ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjVlYjQ4ZmJhNzQ3ZWU1MDJlMmZiYTA3ZmRmMzQ5ZDYwNDcyNTA4ODkzMmFkNzBkNTYwOGQ4ZjcyNTdmNDBhYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGZkOGExNTFlOTk4ZjMzNTg2OGI1MWVkNzcwNDdhMWRiODNkMzM4OWRlMjNiNjBkMTBiNGE1ZGMyMDA4NzJlOSJ9"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt",
-          "version": "repo-file-v1:sha256:afe4c7ce8d73234d04e0cff7d132b1b6a4ebbe19ea55de0d5c6de6de923b3050"
+          "resource": "repo://tests/test_issue78_multi_output.cpp",
+          "version": "repo-file-v1:sha256:ebbbb48d49ab32c70df96059582765febfa41449bb69f60919e1b9b18664ff9e"
+        },
+        {
+          "resource": "repo://tests/test_path_containment.cpp",
+          "version": "repo-file-v1:sha256:b476d6f5a31ac65bca72c8f5f1e2b341f5f6560d0a4efcae94bdc6f5cc3d6e09"
         }
       ]
     },
@@ -137,12 +141,12 @@
       "statement": "The test_flow_harness group covers flow parsing, metrics and one-shot and resumable boundaries; the app group covers panel behavior.",
       "evidence": [
         {
-          "resource": "repo://tests/AGENTS.md#L53-L55",
-          "version": "repo-lines-v1:sha256:065303e778982821793b52f076bc228ccaca757f04cfe286460403d32dde2103:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDkyOTdjYzQzMDI5OWMxZjkzMDc4YzQ4ZDgwNGExMjg0YmE3MDE1Zjc4NjJhMGZjY2IzNWQ4N2ZjYzRlMWZjYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYzI2ZmFkMThmMGRkOTM5OGE2YjQ2MTkyNTFkMWUxZWI2N2RhM2E0YmNmN2U1NzJhM2Q5NmExNjA0YmJlNTdlYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjAxODA3Y2Y5NmQ3MmFjNzJjMmM1YzUwZGM4YmIxOTU4ZDAyZWVmMWUwNjFiNDM4MjJlNWUxMjIxNWI4Njc4YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODc1ZTZkMzE1YTdhOWMyNTEwNmE0YmQzMzlhYWY1NDc2MTA5MGMwMTNmY2FkOTdlYjY3NzdjNWVhOWNmMmIwOSJ9"
+          "resource": "repo://tests/CMakeLists.txt#L230-L240",
+          "version": "repo-lines-v1:sha256:d975544ff2f90423ca115088e219141d6697456eabf68ae2b06fd1b2e4b650b0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE4ZjM1YWM4MGUxN2Q5YThlZWVlZjJiZmU5N2JlNDY4NTM1NmJmZmE1Mzg2ODUzNjA4YjYzMzI1ZTM1YjM0YTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YmIwOTgxMTFhODE1YzliMDg5YmUzZjEzNWUyYWIzZWVjNTZiZmI4ZDIyNDRjYTg2NGUyYTY3NDk5ZWQ3MTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFmZGJmNDFmOTg4MjMwYjQxNGNhMGFjMWVmMzRmNzgwMDIxMTNhZjlmNWE1ODQxOWE1ZjUxMTRhYTQwYzg2OWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE5MWJjODBmZjExNTY1ZTk1MjQxN2E5ZWVhY2U4MWQ2N2QwMzIwZDNjNGIwN2Q4NDhmNGM0MDUzZmU1NDdmYzQifQ"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt",
-          "version": "repo-file-v1:sha256:afe4c7ce8d73234d04e0cff7d132b1b6a4ebbe19ea55de0d5c6de6de923b3050"
+          "resource": "repo://tests/test_flow_boundary.cpp",
+          "version": "repo-file-v1:sha256:95d3a6fb163a4eba0b4346a1567f0bc2613f8b3a1bfea130595d4e3600360674"
         }
       ]
     },
@@ -155,8 +159,8 @@
           "version": "repo-lines-v1:sha256:db0b1b07756235987dd0d09fdb2b25c6ae7c480cb1a642cccef716f2e831eebf:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGIwYjFiMDc3NTYyMzU5ODdkZDBkMDlmZGIyYjI1YzZhZTdjNDgwY2IxYTY0MmNjY2VmNzE2ZjJlODMxZWViZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGIwYjFiMDc3NTYyMzU5ODdkZDBkMDlmZGIyYjI1YzZhZTdjNDgwY2IxYTY0MmNjY2VmNzE2ZjJlODMxZWViZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjJkZTZjOWM0MTZlZDFmZDhlOGVkOGY2NzIyN2U3ZTI2MTJmYjViNjY0MzgyOTg5MzdkYmFlMzllYmQwM2JiOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDRhNWRjOGExZjY2MmQ0ZDYwYTY4MzFmNjRmNmRjNGRkMjA2OGY4ZTZjY2JjMjIwNDQzMWZhM2UyNDg1NWEyYiJ9"
         },
         {
-          "resource": "repo://test_flow/AGENTS.md#L110-L111",
-          "version": "repo-lines-v1:sha256:216cf82feb3299b017495e0499bd6a39cd6e76fe5a6f6e8ea2eadf60cdfb1998:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjQ2N2Q5MWZmNTQ4ODBmMTIyNWRjZjBhYmEzMDY5MmE2ZjY2MDY1Yjg5MjczOThiMGUwYzdlOWIxMDQ1ZDlmZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjVlZWEyYjA4ZWU3ZDI2NjBkYzQ5MmUyMzU1OWU2NWQ3NmU5NzU2YjJiNTNiNjg0NDFiN2VjNmJhN2JhMWU3YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2JkMDE1NGIyZTQ4MDM2ODQ0ZjFhODM5OTNhYjhhOWFmZjBiOGYwOTM5ZTA4OWZlMGY3YmY2NDMxNDkxODk2ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWVjMGU1NmIzZjgzOTg2Zjg5NTRlODlmOTE4MjVkN2NlODJjNTdjN2E3ZWNiOWVmMTkwZmM1NDNjMTQyNTBmZCJ9"
+          "resource": "repo://test_flow/AGENTS.md#L106-L109",
+          "version": "repo-lines-v1:sha256:c7c6f8e3fe0c6427a95f79fd0b516d4801507440fa3c1d95c6343b5f40ae02dc:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjQ2N2Q5MWZmNTQ4ODBmMTIyNWRjZjBhYmEzMDY5MmE2ZjY2MDY1Yjg5MjczOThiMGUwYzdlOWIxMDQ1ZDlmZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjRmOGJmZDFiZWE0NDdhNzYyNWI3NzQ2MjlhYWEzNWYyYWYyOGQ2MTdlMDFjZGU4OWY2ZmJlYTU5NjA2YWU4MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2JkMDE1NGIyZTQ4MDM2ODQ0ZjFhODM5OTNhYjhhOWFmZjBiOGYwOTM5ZTA4OWZlMGY3YmY2NDMxNDkxODk2ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiY2VkOWQ5Y2MxMTJiMGJmMjZlY2YwMWE1YjhjMGY1OTU4NTdiNjI3ZjRjNzMzMTZhNmVjNjU1NGU4ZDAyNDA5ZSJ9"
         }
       ]
     },
@@ -165,8 +169,8 @@
       "statement": "Agent app tests include position and project persistence cases in an app-linked group.",
       "evidence": [
         {
-          "resource": "repo://tests/CMakeLists.txt",
-          "version": "repo-file-v1:sha256:afe4c7ce8d73234d04e0cff7d132b1b6a4ebbe19ea55de0d5c6de6de923b3050"
+          "resource": "repo://tests/CMakeLists.txt#L520-L530",
+          "version": "repo-lines-v1:sha256:eacbc2e66e13857fb4b591bb8b5b3334d7f6bfcc3f18470ce01741e09cda1307:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4MjUzZmY4MTFhMzZhNjMxNzc4MmViOGFlMzkxMWQ4NjRhYWQzZGQzYWM2MGIzZWU0YTI4M2U2ZGRjOTFkZTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhNTE2YzkxZWEzZmMwYTQ0YjliNDYxZWEyMWVjM2FjMDkyYzRlMjFlZjc3YjlhOGM1ZjkwOWJlYThlMjk5ODgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZhNDJjZmI0YzBlNmJkN2NjNmI1YWUxZWYxOTdjY2ZkNjMyNzBjYzA5MzljMjI4ZTkyMTE1NzhhMTRmMTYwNWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBiZWMwNTRhMWM1YTFlMThhYzYzMTYzMmE2ZTg1OTU3N2Q2ZDk5ZWNiMjY5ZDE5OTM3NzgzYjhlMjQ2M2IzZGYifQ"
         },
         {
           "resource": "repo://tests/test_agent_position_read.cpp",
@@ -179,18 +183,22 @@
       "statement": "Subsystem groups cover editor history, RF budget evaluation and persistence, and agent requirements, budget, project and library tools.",
       "evidence": [
         {
-          "resource": "repo://tests/AGENTS.md#L69-L73",
-          "version": "repo-lines-v1:sha256:d8bd1565643476a0648bc9effcf7c64ca0d4ac0afdded7bc2b98f6246992f2f8:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTJkZjg0NmI2ODU1MzJlODk0NDkwOWM5YmZkMTBjMjE4NTczYWQ0N2U4YTQ1YWU3M2QwMWNiYWQ1MWExZjA4MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOGFiMjlhMTRlZjAxYjM3NzI5YTRmMTFjNWE1NmQxOTg4NWVjNzA1NzRmODExNzQ2OWRlN2FjYTg0NjUwOGE5YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDZhNTk0Njk3ZjIwNTViZjEzMzNmNjlkOTY2N2NmMDIwYmVmMjlmN2NiZjk4MGMwMzNkYzE4Njc3M2QwOTcyZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODVjZjIxNTg5NDExOGJiZTdlMmVlZWQ1ZGMyMWQ4MjE2ZmJiOTQ3ZTAzMjc5YTI1Yzc0MjBmODAxMTY4YjlhZSJ9"
+          "resource": "repo://tests/CMakeLists.txt#L222-L226",
+          "version": "repo-lines-v1:sha256:304411eb09ca0ce54ffa4ce8ef454761f7be5d9025c4be3701f6a3b5f10b7e02:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzJhZmFlZTUzYTIwZWVlYjAzYjQxOTEyNTMyMzA0ODJkNmM4NDMwZWRmNjk4MmZiNGNkMzNjNDlkMjRjNjYxZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMmVmZDk4YjY1MjhjZjMzY2MxMmQ1N2Q4ZDRkODZlZTE5NTVkN2JmNTQyYWYzYjhhNDQ3ZDA4Mjg2YjE0NzBhNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2JkMGY4MDRlOGQwNzlhZjFlNTM0Zjg1NDg5MDMxMDBiMzIzNzBkYjlhN2YwMDUyZGExMWRjMDU0YzVhMWUwYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMWZkYmY0MWY5ODgyMzBiNDE0Y2EwYWMxZWYzNGY3ODAwMjExM2FmOWY1YTU4NDE5YTVmNTExNGFhNDBjODY5ZCJ9"
         },
         {
-          "resource": "repo://tests/CMakeLists.txt",
-          "version": "repo-file-v1:sha256:afe4c7ce8d73234d04e0cff7d132b1b6a4ebbe19ea55de0d5c6de6de923b3050"
+          "resource": "repo://tests/CMakeLists.txt#L308-L312",
+          "version": "repo-lines-v1:sha256:8eae7d8f488dff17f966231756022fc76c08a21dadb9fe93bcccdec869a97df1:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzc1Zjk1YjY4NzgzMWUwMmM5NjVlOGM0NGRlOTYyNTBhNDIwZDk0NWZhMDM3NGNhZWY5OGYzM2UyZWNhYWYwNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTJkOTA4ZTc0OWFlMDFkZWFkMThjZjc5ZGU3NzhlOWYxMTcxOGRhNjg5OTNmMjhlNzVhYWY3NzUwZDYyZGU1ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDQ2YWMxYzFjYzI5MTJjODkwMDE1MGRhZjQ3N2ZiNDlhZmI4NTZhYjc1Y2UxNGMyNzgyZTYyMmYxOTZlMWUyMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2M3YjQxOTlmMjI1MWE3Y2E3MGI3Mzc5MTFlOTBhMWYyODFhMDcxMDQ3NzU3MzQ3MWMzMjM1YTcxNGM2MjQ3NCJ9"
+        },
+        {
+          "resource": "repo://tests/CMakeLists.txt#L472-L476",
+          "version": "repo-lines-v1:sha256:d5757cfdce2417e94d358de97481b08dc9fccc92c46361b89aabfef6a12df9ee:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGI0NDBkMzA4NmI5MmIzNmQ2NjQ3OGEzNDVlZWFkMjNjOGQ4NDZlMjZlODM0NjUzYzI3N2E0ODM0NjA5NGRiNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDcwMzc1YTIyMmM1MzEwYjgyYjllZjRlYjcyMmEzZmY2ZmZlODcxYjgwNjI5MWVhMzg4MjAyMDkwZTI4ZmExYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDJiMDhhZmYwNGU4ZWE5YmZmZDZjMWYzNGQyOTc4ZGJmYzgxNGJiYjhlNTI0ZDRjYTRmN2JlMWVkMTNmMWUzMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjM2MTFlYWRjZDA4Y2JhYTM3NWFlYjgxMTUwMGYyYmI0MzA1NDNlMzQ1ZDc1ZTU2MDY1YjQ3ZTkxYjU2MWYxYSJ9"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T05:53:10.705Z"
+    "at": "2026-12-18T11:15:26.321Z"
   }
 }
