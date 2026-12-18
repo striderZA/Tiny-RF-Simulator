@@ -8,12 +8,12 @@ sources:
     resource: repo://agent/api/src/tool_data_file.cpp
   - id: openwiki-source-ea4d2883fe61311539ee1809
     resource: repo://agent/protocol/src/agent_catalog.cpp
-  - id: openwiki-source-8037e2358a2c4f9b2c722a11
-    resource: repo://AGENTS.md
   - id: openwiki-source-3b7269741963097c808f1c17
     resource: repo://amplifier/src/amplifier_engine.cpp
   - id: openwiki-source-566e993351b4fc9de152907f
     resource: repo://app/AGENTS.md
+  - id: openwiki-source-dd29d6e744f22f6d471f2ef9
+    resource: repo://app/include/component_params.h
   - id: openwiki-source-5f1fbd4979e8254a53e79f25
     resource: repo://app/src/app.cpp
   - id: openwiki-source-7521912f4cd608ba12b28d9b
@@ -22,8 +22,8 @@ sources:
     resource: repo://app/src/component_form_widget.cpp
   - id: openwiki-source-dd0234525c20fcc7f7d85a35
     resource: repo://app/src/component_library.cpp
-  - id: openwiki-source-baedf8f3f47fa931244e3545
-    resource: repo://app/src/project_serializer.cpp
+  - id: openwiki-source-12d90ca6eb6eefd9b169f36a
+    resource: repo://app/src/component_type_registry.cpp
   - id: openwiki-source-223db2b4571547f4d13aacdc
     resource: repo://attenuator/src/attenuator_engine.cpp
   - id: openwiki-source-534c675a5e29838359b89ced
@@ -42,10 +42,10 @@ sources:
     resource: repo://touchstone/src/s_parameter_data.cpp
   - id: openwiki-source-13f3b5d657436db7924cde15
     resource: repo://touchstone/src/touchstone_parser.cpp
-generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
+generated: { by: "omp", at: "2026-12-18T11:15:26.321Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T05:53:10.705Z
+    at: 2026-12-18T11:15:26.321Z
 ---
 
 # S-Parameter System
@@ -58,9 +58,9 @@ TouchstoneParser supports DB, MA, and RI encodings, converts supported frequency
 
 ## SParameterData and engine application
 
-SParameterData clears prior state before parsing, reports load failure without becoming loaded, linearly interpolates complex parameters with endpoint clamping, and applies magnitude/phase and |S|² noise scaling to spectrum data. `interpolate()` evaluates negative frequencies at `|f|` and returns the conjugate response, matching a real-valued network's frequency symmetry.
+SParameterData clears prior state before parsing, reports load failure without becoming loaded, linearly interpolates complex parameters with endpoint clamping, and applies forward coefficients to tones (power by |S|² in dB, phase by arg(S)) and to per-bin phase via `applyToTone()` and `applyToBinPhase()`. It does not scale noise; each engine applies |S|² to its own noise. `interpolate()` evaluates negative frequencies at `|f|` and returns the conjugate response, matching a real-valued network's frequency symmetry.
 
-Engines use `SParameterData::applyToTone()` and `applyToBinPhase()` for forward-coefficient application. The amplifier derives noise figure from gain in S-parameter mode and retains nonlinear processing; the attenuator adds passive thermal noise. Splitters and combiners require three-port or five-port files matching their port count, and use per-path gains for their passive noise models.
+Engines use `SParameterData::applyToTone()` and `applyToBinPhase()` for forward-coefficient application. The amplifier uses its configured `nf_dB` as the noise figure at every frequency in S-parameter mode and retains nonlinear processing; the attenuator adds passive thermal noise. Splitters and combiners require three-port or five-port files matching their port count, and use per-path gains for their passive noise models.
 
 ## Activation and persisted keys
 
