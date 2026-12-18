@@ -18,6 +18,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -321,4 +322,135 @@ TEST_CASE("A one-shot run keeps Touchstone data when the file is gone afterwards
     CHECK(atten.sparamMode());
     REQUIRE(atten.sparamLoaded());
     CHECK(std::abs(atten.sparamData().interpolate(1.5e9, kS21Index)) == Catch::Approx(0.5));
+}
+
+namespace {
+
+// Accepts every value except one it rejects while it is being swept. Its baseline is
+// accepted, so only the row that writes `rejected_value` fails.
+class RejectsSweptValueEngine_test_flow_boundary final : public ComponentEngineBase {
+  public:
+    RejectsSweptValueEngine_test_flow_boundary(int id, NodeGraphEngine &graph, double initial,
+                                               double rejected_value)
+        : ComponentEngineBase(id, graph, "RejectsSweptValue", 0, 1), m_value(initial),
+          m_rejected(rejected_value) {}
+
+    std::string_view type_name() const override { return "rejects_swept_value"; }
+    std::string hoverSummary() const override { return "RejectsSweptValue"; }
+    void update(double) override {}
+
+    nlohmann::json serialize() const override { return {{"value", m_value}}; }
+    void deserialize(const nlohmann::json &snapshot) override {
+        const double value = snapshot.at("value").get<double>();
+        if (value == m_rejected)
+            throw std::runtime_error("intentional swept-value rejection");
+        m_value = value;
+    }
+
+    double value() const { return m_value; }
+
+  private:
+    double m_value;
+    double m_rejected;
+};
+
+// Drives a session one row per slice to completion, as the Test Flow panel does
+// across frames, and returns its final outcome.
+BoundaryOutcome runSessionOneRowAtATime(const FlowSpec &spec,
+                                        std::span<IComponentEngine *const> components,
+                                        const NodeGraphEngine &graph) {
+    FlowRunSession session(spec, components, graph);
+    for (int slice = 0; slice < 10000 && !session.complete(); ++slice)
+        session.advance(1, std::chrono::seconds(1));
+    REQUIRE(session.complete());
+    return session.takeOutcome();
+}
+
+void requireSameOutcome(const BoundaryOutcome &incremental, const BoundaryOutcome &direct) {
+    CHECK(incremental.status == direct.status);
+    CHECK(incremental.message == direct.message);
+    CHECK(incremental.result.toJson() == direct.result.toJson());
+}
+
+} // namespace
+
+TEST_CASE("An incremental session matches a one-shot run row for row across two components",
+          "[test_flow][boundary][parity]") {
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components{graph, view};
+    auto &first = components.add<TrackingEngine_test_flow_boundary>(1, graph, 5.0);
+    auto &second = components.add<TrackingEngine_test_flow_boundary>(2, graph, 7.0);
+    const auto first_before = first.serialize();
+    const auto second_before = second.serialize();
+    const std::size_t links_before = graph.links().size();
+
+    FlowSpec spec;
+    spec.name = "parity";
+    spec.conditions = {Condition{1, "value", {1.0, 2.0, 3.0}}, Condition{2, "value", {4.0, 8.0}}};
+    spec.measure = {Measurement{1, 0, "power_dBm"}, Measurement{2, 0, "power_dBm"}};
+    spec.checks = {Check{metricRef(2, 0, "power_dBm"), true, -1000.0, false, 0.0}};
+
+    const auto direct = RunFlowWithinBoundary(spec, components.all(), graph);
+    const auto incremental = runSessionOneRowAtATime(spec, components.all(), graph);
+
+    REQUIRE(direct.status == BoundaryStatus::Completed);
+    REQUIRE(direct.result.ok);
+    REQUIRE(direct.result.rows.size() == 6);
+    requireSameOutcome(incremental, direct);
+    CHECK(first.serialize() == first_before);
+    CHECK(second.serialize() == second_before);
+    CHECK(graph.links().size() == links_before);
+}
+
+TEST_CASE("An incremental session matches a one-shot run for a Monte Carlo sweep",
+          "[test_flow][boundary][parity]") {
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components{graph, view};
+    auto &tracking = components.add<TrackingEngine_test_flow_boundary>(1, graph, 5.0);
+    const auto before = tracking.serialize();
+
+    FlowSpec spec = probeSpec({}, 1);
+    Condition sampled;
+    sampled.component = 1;
+    sampled.path = "value";
+    sampled.distribution = Distribution{DistributionKind::Uniform, 0.0, 0.0, true, 0.0, true, 10.0};
+    spec.conditions = {sampled};
+    spec.monte_carlo = MonteCarloConfig{true, 5, 7, MonteCarloSampling::Random};
+
+    const auto direct = RunFlowWithinBoundary(spec, components.all(), graph);
+    const auto incremental = runSessionOneRowAtATime(spec, components.all(), graph);
+
+    REQUIRE(direct.status == BoundaryStatus::Completed);
+    REQUIRE(direct.result.rows.size() == 5);
+    for (std::size_t row = 0; row < direct.result.rows.size(); ++row)
+        CHECK(direct.result.rows[row].sample == row);
+    requireSameOutcome(incremental, direct);
+    CHECK(tracking.serialize() == before);
+}
+
+TEST_CASE("An incremental session reports the same mid-sweep failure as a one-shot run",
+          "[test_flow][boundary][parity]") {
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components{graph, view};
+    auto &rejecting =
+        components.add<RejectsSweptValueEngine_test_flow_boundary>(1, graph, 5.0, 3.0);
+    auto &tracking = components.add<TrackingEngine_test_flow_boundary>(2, graph, 5.0);
+    const auto rejecting_before = rejecting.serialize();
+    const auto tracking_before = tracking.serialize();
+
+    FlowSpec spec = probeSpec({Condition{1, "value", {1.0, 2.0, 3.0, 4.0}}}, 2);
+
+    const auto direct = RunFlowWithinBoundary(spec, components.all(), graph);
+    const auto incremental = runSessionOneRowAtATime(spec, components.all(), graph);
+
+    REQUIRE(direct.status == BoundaryStatus::Completed);
+    CHECK_FALSE(direct.result.ok);
+    CHECK(direct.result.error.code == FlowErrorCode::DeserializeFailed);
+    CHECK(direct.result.rows.empty());
+    requireSameOutcome(incremental, direct);
+    CHECK(rejecting.serialize() == rejecting_before);
+    CHECK(tracking.serialize() == tracking_before);
 }
