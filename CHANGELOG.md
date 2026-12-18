@@ -1,3 +1,20 @@
+## [0.36.3] - 2026-12-18
+
+### Added
+
+- **Properties popup** — press **E** over a component, or with one component selected on the focused canvas, to edit its parameters without changing the selection. The popup shares validation and undo with the docked panel. Press **Esc** or click outside to dismiss it. (#644)
+- **RF switch models** — SPDT, SP3T, and SP4T switches can use a Touchstone response instead of fixed loss on the selected path. Optional output-referred P1dB and OIP3 model compression and third-order intermodulation on that path without changing isolation. (#641)
+- **Digital step attenuator nonlinearity** — optional output-referred P1dB and OIP3 model compression and third-order intermodulation after the active code’s ideal loss or measured S21. RF Budget uses the effective intercept for ideal-stage intercept and headroom predictions while retaining nominal loss for gain and noise figure. (#642)
+
+### Changed
+
+- **Docked Properties** — common parameters lead, model and file controls are grouped, and labels and repeated fields stack when the dock is too narrow for columns. (#643)
+- **Node Editor links** — links now use straight segments with sharp bends and a short straight run out of each pin. Hover, box selection, drag previews, and the minimap follow the same route. (#645)
+
+### Fixed
+
+- **S21 Profile frequency stepping** — holding a frequency step across a neighboring point edits only the original point. Releasing the button commits one undoable edit and re-sorts the table. (#644)
+
 ## [0.36.2] - 2026-12-16
 
 ### Added
