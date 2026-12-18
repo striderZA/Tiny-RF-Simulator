@@ -102,10 +102,10 @@ TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
                       {12, &node, 1, "Splitter OUT2", 2, {}}});
     drawAnalyzerFrame(widget);
     REQUIRE(widget.legendEntries().size() == 1);
-    // OUT2 is the last resolved probe. Its legacy resolved ordinal is 1, so the
-    // legend reads full-list slot 1 until the unresolved slot is removed.
-    CHECK(widget.legendEntries()[0].label == "Splitter OUT");
-    CHECK(widget.legendEntries()[0].color_slot == 1);
+    // OUT2 is the last resolved probe, so the node plots output 1 and its legend names OUT2
+    // with OUT2's colour, whatever the unresolved pin's position in the pin list.
+    CHECK(widget.legendEntries()[0].label == "Splitter OUT2");
+    CHECK(widget.legendEntries()[0].color_slot == 2);
 
     widget.setProbes(
         {{11, &node, 0, "Splitter OUT", 1, {}}, {12, &node, 1, "Splitter OUT2", 2, {}}});
@@ -113,6 +113,46 @@ TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
     REQUIRE(widget.legendEntries().size() == 1);
     CHECK(widget.legendEntries()[0].label == "Splitter OUT2");
     CHECK(widget.legendEntries()[0].color_slot == 2);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
+                 "an unresolved input ahead of a resolved probe keeps the plotted signal's label "
+                 "and colour",
+                 "[spectrum_analyzer][legend][regression]") {
+    ViewManager view;
+    SignalNode node;
+    giveGrid(node);
+    // Output 0 is 30 dB louder than output 1, so the plotted output is identifiable by level.
+    node.outputs[0].noise_W.assign(3, 1e-9);
+    node.outputs[0].computeTotalNoise();
+    Spectrum &second = node.outputs.emplace_back();
+    second.frequencies = {0.0, 10e6, 20e6};
+    second.noise_W.assign(3, 1e-12);
+    second.computeTotalNoise();
+    view.registerNode(&node);
+
+    // Reference: the same node probed at output 1 alone, which is what the plot must show.
+    SpectrumAnalyzerEngine reference_engine;
+    SpectrumAnalyzerWidget reference(reference_engine, view);
+    reference.setProbes({{12, &node, 1, "Loud OUT2", 2, {}}});
+    drawAnalyzerFrame(reference);
+    REQUIRE_FALSE(reference.readoutTrace().empty());
+
+    // An unresolved input (pin 10, no node) sits ahead of both resolved probes of the node.
+    SpectrumAnalyzerEngine engine;
+    SpectrumAnalyzerWidget widget(engine, view);
+    widget.setProbes({{10, nullptr, 0, {}, 0, {}},
+                      {11, &node, 0, "Loud OUT", 1, {}},
+                      {12, &node, 1, "Loud OUT2", 2, {}}});
+    drawAnalyzerFrame(widget);
+
+    // Output 1 is the last resolved probe, so it is plotted: the legend names OUT2 and its
+    // colour, not the output 0 probe that the unresolved pin's position would have picked.
+    REQUIRE(widget.legendEntries().size() == 1);
+    CHECK(widget.legendEntries()[0].label == "Loud OUT2");
+    CHECK(widget.legendEntries()[0].color_slot == 2);
+    // The readout is the reference's (output 1) readout, not output 0's 30 dB higher one.
+    CHECK(widget.readoutTrace() == reference.readoutTrace());
 }
 
 } // namespace
