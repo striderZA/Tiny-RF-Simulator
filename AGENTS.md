@@ -111,6 +111,17 @@ Link to the owning document instead of restating its rules or commands on anothe
 - [docs/AGENTS.md](docs/AGENTS.md) — User documentation base: plain-Markdown page contract, vanilla-syntax rule, README index, broken-link gate
 - [scripts/AGENTS.md](scripts/AGENTS.md) — Release, changelog, format, docs-link, release-archive verification, and pixel-art GIF gate scripts and the rules that bind them
 - [tools/AGENTS.md](tools/AGENTS.md) — rf-component-library migration/generation tooling (`gen_library_json.py`, `migrate_layout.py`): per-part JSON definitions, filename normalisation, per-category staging
+- [spectrum_analyzer/AGENTS.md](spectrum_analyzer/AGENTS.md) — Spectrum analyzer engine and panel: display, measurement selection, markers, peak table, harmonics, IM3, channel power, occupied bandwidth
+- [network_analyzer/AGENTS.md](network_analyzer/AGENTS.md) — Network Analyzer noise-figure modes (kT, Y-factor) and the generator noise floor they use
+- [touchstone/AGENTS.md](touchstone/AGENTS.md) — Touchstone parser and `SParameterData`: file-format rules, reference renormalisation, S-parameter application
+- [coax/AGENTS.md](coax/AGENTS.md) — Coax cable passive lossy stage and its noise
+- [splitter/AGENTS.md](splitter/AGENTS.md) — Two-way and four-way splitter and combiner passive noise
+- [digital_step_attenuator/AGENTS.md](digital_step_attenuator/AGENTS.md) — Digital step attenuator nonlinearity
+- [rf_switch/AGENTS.md](rf_switch/AGENTS.md) — RF switch selected-path transfer for SPDT, SP3T, and SP4T in both directions
+- [equalizer/AGENTS.md](equalizer/AGENTS.md) — Ideal equalizer gain profile
+- [mixer/AGENTS.md](mixer/AGENTS.md) — Mixer conversion gain, sideband deposition, and noise figure
+- [adc/AGENTS.md](adc/AGENTS.md) — ADC output grid and non-idealities (quantization, jitter, spurs, clipping)
+- [agent/mcp/AGENTS.md](agent/mcp/AGENTS.md) — MCP adapter: JSON-RPC session, protocol negotiation, and GUI link transport
 
 <!-- OPENWIKI:START -->
 
