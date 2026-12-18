@@ -926,6 +926,13 @@ void InspectorPanel::drawAdcProperties(AdcEngine &engine, int index) {
     // Band readouts integrate the output spectrum (shared band-power path), not the RBW trace.
     const rf_power::Band band = engine.outputBand();
     ImGui::Text("Noise band: +/-%.3f MHz (output, Fs/(2D))", band.stop_Hz / 1e6);
+    const double band_noise_dBm = engine.bandNoise_dBm(band);
+    if (std::isnan(band_noise_dBm))
+        ImGui::TextDisabled("Band noise: no output spectrum");
+    else if (std::isinf(band_noise_dBm))
+        ImGui::TextDisabled("Band noise: none (zero power)");
+    else
+        ImGui::Text("Band noise (integrated over band): %.1f dBm", band_noise_dBm);
     const double dynamic_range = engine.dynamicRange_dB(band);
     if (std::isnan(dynamic_range))
         ImGui::TextDisabled("Full-scale DR: no output spectrum");

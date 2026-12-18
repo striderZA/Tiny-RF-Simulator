@@ -253,3 +253,72 @@ TEST_CASE("ADC measured SNR is undefined for a band with no tone", "[adc][dynami
     REQUIRE(std::isnan(adc.measuredSnr_dB(empty_of_tones)));
     REQUIRE(std::isfinite(adc.dynamicRange_dB(empty_of_tones)));
 }
+
+namespace {
+
+struct NcoReadout {
+    double snr_dB;
+    double dr_dB;
+};
+
+// Quantization-only ADC; one real tone at `tone_Hz`, `tone_dBm`. Reads the output band.
+NcoReadout readAt(double decimation, double nco_fraction, double tone_Hz, double tone_dBm) {
+    NodeGraphEngine graph;
+    AdcEngine adc(76, graph);
+    adc.setFs_Hz(kFs);
+    adc.setDecimation(decimation);
+    adc.setNcoFsFraction(nco_fraction);
+    adc.setFullScale_dBm(10.0);
+    adc.setEnob(10.0);
+    adc.setNsd_dBm_per_Hz(-300.0);
+    adc.setApertureJitter_fs(0.0);
+    adc.setSfdr_dBc(0.0);
+
+    Spectrum in = makeQuietRealInput(1001);
+    in.tones.push_back({tone_Hz, tone_dBm, 0.0});
+    adc.node().inputs[0] = &in;
+    adc.update(0.0);
+    const rf_power::Band band = adc.outputBand();
+    return {adc.measuredSnr_dB(band), adc.dynamicRange_dB(band)};
+}
+
+} // namespace
+
+TEST_CASE("ADC D=1 readouts do not depend on NCO (every alias stays in band)",
+          "[adc][dynamic_range][nco]") {
+    const NcoReadout reference = readAt(1.0, 0.0, 100e6, 0.0);
+    for (double nco : {0.25, -0.3}) {
+        const NcoReadout shifted = readAt(1.0, nco, 100e6, 0.0);
+        REQUIRE(shifted.snr_dB == Approx(reference.snr_dB).margin(1e-6));
+        REQUIRE(shifted.dr_dB == Approx(reference.dr_dB).margin(1e-6));
+    }
+}
+
+TEST_CASE("ADC DR - measured SNR equals the tone backoff at the default NCO (Fs/4)",
+          "[adc][dynamic_range][nco]") {
+    constexpr double default_nco = 0.25;
+    // Backoff 0 dB: one image of the real tone lands in band, so SNR is the in-band value.
+    const NcoReadout full_scale = readAt(2.0, default_nco, 100e6, 10.0);
+    REQUIRE(full_scale.dr_dB - full_scale.snr_dB == Approx(0.0).margin(1e-6));
+    // Backoff 6 dB.
+    const NcoReadout backed_off = readAt(2.0, default_nco, 100e6, 4.0);
+    REQUIRE(backed_off.dr_dB - backed_off.snr_dB == Approx(6.0).margin(1e-6));
+}
+
+TEST_CASE("ADC at D=2 with default NCO has no 3.01 dB gain over D=1 (one image in band)",
+          "[adc][dynamic_range][nco]") {
+    // A real tone at 100 MHz with NCO = Fs/4 keeps one image in the complex output band. The noise
+    // halves with the band, and so does the tone, so the in-band SNR matches D = 1.
+    const NcoReadout d1 = readAt(1.0, 0.0, 100e6, 10.0);
+    const NcoReadout d2 = readAt(2.0, 0.25, 100e6, 10.0);
+    REQUIRE(d2.snr_dB == Approx(d1.snr_dB).margin(1e-6));
+    REQUIRE(d2.snr_dB == Approx(6.02 * 10.0 + 1.76).margin(1e-6));
+}
+
+TEST_CASE("ADC D=4 at default NCO: one image in band, DR - SNR is zero at full scale",
+          "[adc][dynamic_range][nco]") {
+    // 260 MHz with NCO = Fs/4 aliases to 10 MHz (in the ±125 MHz band); its other image is out.
+    const NcoReadout r = readAt(4.0, 0.25, 260e6, 10.0);
+    REQUIRE(r.snr_dB == Approx(6.02 * 10.0 + 1.76 + 10.0 * std::log10(2.0)).margin(1e-6));
+    REQUIRE(r.dr_dB - r.snr_dB == Approx(0.0).margin(1e-6));
+}

@@ -200,13 +200,21 @@ class AdcEngine : public ComponentEngineBase {
     // True band power of the output spectrum inside `band` (coherent tones plus
     // noise_total_W × bin width), from the shared path in common/band_power.h.
     rf_power::BandPower outputBandPower(const rf_power::Band &band) const;
-    // Full-scale dynamic range over `band`: full-scale sine power minus the integrated output
-    // noise (quantization, NSD, aperture jitter, and any upstream noise folded through the
-    // decimator), in dB. NaN when the band is invalid; +infinity when the band holds no noise.
+    // Full-scale dynamic range over `band`: the full-scale output power minus the integrated
+    // output noise (quantization, NSD, aperture jitter, and any upstream noise folded through the
+    // decimator), in dB. The full-scale power is the strongest in-band fundamental's output scaled
+    // to full scale (so DR - SNR is that fundamental's backoff); with no in-band fundamental it is
+    // the ideal full-scale sine power. NaN when the band is invalid; +infinity when the band holds
+    // no noise.
     double dynamicRange_dB(const rf_power::Band &band) const;
-    // Measured signal SNR over `band`: strongest in-band tone (conjugate images summed) over
-    // in-band noise, in dB. Spurs and blockers are not signal. NaN when no tone lies in the band;
-    // +infinity when the band holds no noise.
+    // Integrated output noise over `band` in dBm; NaN for an invalid band, -infinity for zero
+    // noise.
+    double bandNoise_dBm(const rf_power::Band &band) const;
+    // Measured signal SNR over `band`: the strongest in-band input fundamental's output power over
+    // the in-band noise, in dB. Its output power comes from the same mapping as the output (NCO and
+    // decimation included), so a real tone whose second image falls outside the band reads its
+    // true in-band SNR. Spurs and blockers are not signal. NaN when no fundamental lands in the
+    // band; +infinity when the band holds no noise.
     double measuredSnr_dB(const rf_power::Band &band) const;
 
   private:
@@ -230,4 +238,16 @@ class AdcEngine : public ComponentEngineBase {
     bool m_last_clipped = false;
     double m_last_input_dBm = std::numeric_limits<double>::quiet_NaN();
     double m_last_input_Hz = std::numeric_limits<double>::quiet_NaN();
+
+    // One input fundamental (SFDR spurs excluded): its input power and the tones it maps to at the
+    // output. Filled by update(); the band readouts pick the strongest in-band fundamental.
+    struct FundamentalOutput {
+        double input_dBm;
+        std::vector<Spectrum::Tone> output;
+    };
+    std::vector<FundamentalOutput> m_fundamentals;
+    // Strongest fundamental with in-band output power: its signal power S (W) and the same tone's
+    // output power at full scale (W), S scaled by 10^((full scale - input)/10). False when none.
+    bool strongestFundamental(const rf_power::Band &band, double &signal_W,
+                              double &fullscale_W) const;
 };
