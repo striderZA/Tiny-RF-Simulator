@@ -6,7 +6,9 @@
 #include <numbers>
 
 #include "adc_engine.h"
+#include "ideal_filter_engine.h"
 #include "node_graph_engine.h"
+#include "signal_generator_engine.h"
 #include "spectrum.h"
 
 using Catch::Approx;
@@ -179,19 +181,108 @@ TEST_CASE("ADC decimation: stopband blocker respects the stopband attenuation",
     REQUIRE(level == Approx(-10.0 - A).margin(0.1));
 }
 
-TEST_CASE("ADC decimation: pre-ADC attenuation of the zone-1 alias is kept within 0.1 dB",
-          "[adc][decimation]") {
+// Generator -> optional ideal LPF -> ADC (D = 2, NCO 0). Returns the ADC output tones.
+static std::vector<Spectrum::Tone> chainTones(const std::vector<double> &rf_Hz, bool lpf) {
     NodeGraphEngine graph;
-    AdcEngine adc(6, graph);
+    SignalGeneratorEngine gen(0, graph);
+    for (double f_Hz : rf_Hz)
+        gen.addTone(f_Hz, -20.0);
+    gen.update(0.0);
+    IdealFilterEngine filt(0, graph);
+    filt.setFilterType(FilterType::LPF);
+    filt.setCutoff_Hz(600e6); // passes fx = 100 MHz, blocks Fs + fx = 1.1 GHz
+    AdcEngine adc(0, graph);
     adc.setFs_Hz(kFs);
     adc.setNcoFsFraction(0.0);
     adc.setDecimation(2.0);
-    Spectrum in = makeComplexInput(3.5 * kFs, 1401, 1e-25);
-    in.tones.push_back({kFs + 0.1 * kFs, -40.0, 0.0}); // as left by a 30 dB RF-side filter
-    adc.node().inputs[0] = &in;
+    if (lpf) {
+        filt.node().inputs[0] = &gen.node().outputs[0];
+        filt.update(0.0);
+        adc.node().inputs[0] = &filt.node().outputs[0];
+    } else {
+        adc.node().inputs[0] = &gen.node().outputs[0];
+    }
     adc.update(0.0);
+    return adc.node().outputs[0].tones;
+}
 
-    REQUIRE(toneLevelAt(adc.node().outputs[0].tones, 0.1 * kFs, 1.0) == Approx(-40.0).margin(0.1));
+TEST_CASE("ADC decimation: LPF ahead of the ADC removes the zone-1 alias, keeps the fx tone",
+          "[adc][decimation]") {
+    constexpr double fx_Hz = 100e6;
+    // A real tone gives an fx output and its conjugate image at -fx; both are checked.
+    const auto reference = chainTones({fx_Hz}, false);
+    REQUIRE(reference.size() == 2);
+    const double level_pos_dBm = toneLevelAt(reference, fx_Hz, 1.0);
+    const double level_neg_dBm = toneLevelAt(reference, -fx_Hz, 1.0);
+    REQUIRE(std::isfinite(level_pos_dBm));
+    REQUIRE(std::isfinite(level_neg_dBm));
+
+    // Positive control: without the filter the alias at fx adds coherently and the level moves.
+    const auto unfiltered = chainTones({fx_Hz, kFs + fx_Hz}, false);
+    REQUIRE(std::abs(toneLevelAt(unfiltered, fx_Hz, 1.0) - level_pos_dBm) > 1.0);
+
+    // With the LPF the Fs + fx tone (and its image) is removed before the sampler, so both fx
+    // images keep their reference level.
+    const auto filtered = chainTones({fx_Hz, kFs + fx_Hz}, true);
+    REQUIRE(filtered.size() == 2);
+    REQUIRE(toneLevelAt(filtered, fx_Hz, 1.0) == Approx(level_pos_dBm).margin(0.1));
+    REQUIRE(toneLevelAt(filtered, -fx_Hz, 1.0) == Approx(level_neg_dBm).margin(0.1));
+}
+
+TEST_CASE("ADC decimation: real-input finite fold at D = 1.5 lands both images on the response",
+          "[adc][decimation]") {
+    constexpr double D = 1.5;
+    constexpr double A = 60.0;
+    constexpr double W = 50e6;
+    const double fold_Hz = kFs / D;
+    const double fp = kFs / (2.0 * D);
+
+    auto realOutput = [&](double f_Hz, bool finite) {
+        Spectrum in;
+        in.is_complex_baseband = false;
+        const std::size_t n = 1401;
+        const double span = 3.5 * kFs;
+        in.frequencies.resize(n);
+        for (std::size_t i = 0; i < n; ++i)
+            in.frequencies[i] = -span + 2.0 * span * static_cast<double>(i) / (n - 1);
+        in.noise_W.assign(n, 1e-25);
+        in.noise_added_W.assign(n, 0.0);
+        in.noise_total_W.assign(n, 1e-25);
+        in.tones.push_back({f_Hz, -10.0, 0.0});
+        NodeGraphEngine graph;
+        AdcEngine adc(0, graph);
+        adc.setFs_Hz(kFs);
+        adc.setNcoFsFraction(0.0);
+        adc.setDecimation(D);
+        adc.setDecimationFilterEnabled(finite);
+        adc.setDecimationStopband_dB(A);
+        adc.setDecimationTransition_Hz(W);
+        adc.node().inputs[0] = &in;
+        adc.update(0.0);
+        return adc.node().outputs[0].tones;
+    };
+
+    // In-band reference: the +0.1 Fs tone and its conjugate image both pass at unity.
+    const auto reference = realOutput(0.1 * kFs, false);
+    REQUIRE(reference.size() == 2);
+    const double level_ref_dBm = reference[0].power_dBm;
+    REQUIRE(reference[1].power_dBm == Approx(level_ref_dBm).margin(0.1));
+
+    // +0.4 Fs and its image -0.4 Fs: each folds independently. The fold is taken by wrapping
+    // into the output band, independent of the engine's k loop.
+    const double g_Hz = 0.4 * kFs;
+    auto wrapped = [&](double f) { return f - std::round(f / fold_Hz) * fold_Hz; };
+    const double gain_dB = 10.0 * std::log10(referencePowerGain(g_Hz, fp, W, A));
+    const double expected_neg_Hz = wrapped(g_Hz);  // -266.7 MHz
+    const double expected_pos_Hz = wrapped(-g_Hz); // +266.7 MHz
+    REQUIRE(std::abs(expected_neg_Hz) < fp);
+    REQUIRE(std::abs(expected_pos_Hz) < fp);
+
+    const auto folded = realOutput(g_Hz, true);
+    REQUIRE(folded.size() == 2);
+    const double level_dBm = level_ref_dBm + gain_dB;
+    REQUIRE(toneLevelAt(folded, expected_neg_Hz, 1e3) == Approx(level_dBm).margin(0.1));
+    REQUIRE(toneLevelAt(folded, expected_pos_Hz, 1e3) == Approx(level_dBm).margin(0.1));
 }
 
 TEST_CASE("ADC decimation: fractional D folds blockers through k = 1 at the predicted level",
