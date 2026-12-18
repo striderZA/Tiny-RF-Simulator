@@ -42,7 +42,8 @@ class SpectrumAnalyzerWidget {
         int color_slot;
         std::string antenna_readout;
     };
-    // Pin order, including unresolved slots (node == nullptr).
+    // Pin order. Unresolved pins (node == nullptr) count toward the pin limit but carry no
+    // trace, label, or measurement identity, so they are dropped from the resolved list.
     void setProbes(std::vector<Probe> probes);
     void setPFBs(const std::vector<PFBChannelizerEngine *> &pfbs);
 
@@ -152,7 +153,8 @@ class SpectrumAnalyzerWidget {
   private:
     SpectrumAnalyzerEngine &m_engine;
     const ViewManager &m_view_manager;
-    std::vector<Probe> m_probes;
+    std::vector<Probe> m_probes;                                // resolved probes, pin order
+    size_t m_pin_count = 0;                                     // all pins, resolved or not
     std::unordered_map<SignalNode *, int> m_probe_output_index; // node -> probed output port
     MarkerModel m_markers;
     PeakTableModel m_peaks;
@@ -201,7 +203,7 @@ class SpectrumAnalyzerWidget {
     // Stable trace identity helpers. A trace's identity is its probe (node and output), so
     // lookup never depends on the probe-list slot, which shifts when a probe is removed.
     int displayedOutputIndex(SignalNode *node) const;
-    int probeSlotForNode(SignalNode *node) const;
+    const Probe *probeForNode(SignalNode *node) const;
     int colorSlotForProbe(SignalNode *node, int output_index);
     bool traceVisible(SignalNode *node) const;
     void rebuildLegendEntries(const std::vector<SignalNode *> &active_nodes);
