@@ -95,6 +95,28 @@ TEST_CASE("IdealFilter S-param mode loads file and applies S21", "[filter][spara
     REQUIRE(out.tones[0].power_dBm == Approx(-20.0 + expected_gain).margin(0.5));
 }
 
+TEST_CASE("IdealFilter S-param mode carries the input signal domain", "[filter][sparam][domain]") {
+    NodeGraphEngine graph;
+    IdealFilterEngine flt(0, graph);
+    flt.setSParamFilepath(s2p_path());
+    REQUIRE(flt.sparamMode());
+
+    Spectrum input;
+    input.frequencies = {1e9, 2e9};
+    input.tones = {{1e9, -10.0, 0.0}};
+    input.noise_total_W.assign(2, 1e-21);
+    input.is_complex_baseband = true;
+
+    flt.node().inputs[0] = &input;
+    flt.update(0.0);
+    REQUIRE(flt.node().outputs[0].is_complex_baseband == true);
+
+    input.is_complex_baseband = false;
+    input.bumpGeneration();
+    flt.update(0.0);
+    REQUIRE(flt.node().outputs[0].is_complex_baseband == false);
+}
+
 // Flat -3 dB through path: S21 = S12 = 10^(-3/20), S11 = S22 = 0.
 static std::filesystem::path writeFlatMinus3dBS2p() {
     const auto path = std::filesystem::temp_directory_path() /

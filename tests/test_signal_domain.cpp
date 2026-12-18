@@ -308,35 +308,6 @@ TEST_CASE("PFBChannelizer: propagates is_complex_baseband", "[domain][pfb]") {
     REQUIRE(pfb.node().outputs[0].is_complex_baseband == true);
 }
 
-TEST_CASE("SParameterData::applyToSpectrum propagates is_complex_baseband", "[domain][sparam]") {
-    SParameterData sparam;
-    bool loaded =
-        sparam.load(std::string(PROJECT_SOURCE_DIR) + "/component_data/amplifiers/adm-3844psm/"
-                                                      "ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p");
-    REQUIRE(loaded);
-
-    Spectrum in;
-    in.frequencies = {1e9, 2e9};
-    in.tones = {{1e9, -10.0, 0.0}};
-    in.noise_total_W.assign(2, 1e-21);
-    in.is_complex_baseband = true;
-
-    Spectrum out;
-    sparam.applyToSpectrum(in, out, 0); // loaded() == true -> reaches the propagation line
-
-    REQUIRE(out.is_complex_baseband == true);
-}
-
-TEST_CASE("SParameterData::applyToSpectrum defaults is_complex_baseband when not loaded",
-          "[domain][sparam]") {
-    SParameterData sparam; // not loaded()
-    Spectrum in;
-    in.is_complex_baseband = true;
-    Spectrum out;
-    sparam.applyToSpectrum(in, out, 0); // early-return path, never reaches the propagation line
-    REQUIRE(out.is_complex_baseband == false);
-}
-
 TEST_CASE("AdcEngine: output is_complex_baseband is true (populated input)", "[domain][adc]") {
     NodeGraphEngine graph;
     AdcEngine adc(0, graph);

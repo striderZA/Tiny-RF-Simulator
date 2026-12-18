@@ -1485,7 +1485,8 @@ void NodeGraphWidget::runCanvasEditCommand(CanvasEditCommand command, int contex
         snapSelectionToGrid();
         break;
     case CanvasEditCommand::Rotate90: {
-        // Glyph-only rotation (TRS-90): one undo record for the whole selection.
+        // Rotation (TRS-90) steps the glyph and footprint together: one undo record for the whole
+        // selection.
         std::vector<int> targets;
         if (context_node_id >= 0)
             targets.push_back(context_node_id);

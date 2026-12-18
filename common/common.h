@@ -51,11 +51,6 @@ inline double apertureJitterSnr_dB(double input_Hz, double rms_jitter_s) {
     return -20.0 * std::log10(2.0 * std::numbers::pi * input_Hz * rms_jitter_s);
 }
 
-// DEPRECATED: use addedNoiseDensity_W_per_Hz for density (W/Hz) model
-inline double addedNoisePerBin_W(double nf_dB, double g, double bin_width) {
-    return addedNoiseDensity_W_per_Hz(nf_dB, g) * bin_width;
-}
-
 inline void buildDefaultFrequencyGrid(std::vector<double> &freqs) {
     constexpr double start_Hz = MIN_FREQ;
     constexpr double stop_Hz = MAX_FREQ;

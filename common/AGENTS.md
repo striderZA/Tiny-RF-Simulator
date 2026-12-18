@@ -6,7 +6,7 @@ Own the header-only data model shared by all RF Simulator modules: `SignalNode`,
 
 ## Ownership
 
-- `common/common.h` — `MIN_FREQ`, `MAX_FREQ`, `MIN_POWER`, `MAX_POWER`, `DEFAULT_VBW`, `DEFAULT_RBW`, physical constants (`k`, `T`, `R`), `dbToLinear`, `calculateNoiseTemp`, `addedNoiseDensity_W_per_Hz`, `addedNoisePerBin_W`, `buildDefaultFrequencyGrid`
+- `common/common.h` — `MIN_FREQ`, `MAX_FREQ`, `MIN_POWER`, `MAX_POWER`, `DEFAULT_VBW`, `DEFAULT_RBW`, physical constants (`k`, `T`, `R`), `dbToLinear`, `calculateNoiseTemp`, `addedNoiseDensity_W_per_Hz`, `buildDefaultFrequencyGrid`
 - `common/signal_node.h` — `SignalNode` (input + output spectra + view_enabled)
 - `common/spectrum.h` — `Spectrum` (frequencies, tones, noise vectors, phase, generation counter, per-object `identity`, `fs_Hz`, `is_complex_baseband`) and `Peak`; also the free helpers `conjugateSymmetricExpand()` for expanding real-domain tones into +-fc conjugate-symmetric pairs and `coherentToneWatts()`, which combines tone copies within 4 ulps of the largest tone frequency in the list as phasors (used by the analyzer and power meter; the receiver's `tonePower` keeps its own `closeFrequency` tolerance and phasor sum)
 - `common/component_guid.h` — `simulator::component_guid`: `generate()` (random RFC 4122 version-4 GUID), `isStable()` (the one sanitation gate the matcher and the serializer validate with), and `fallbackFor()` (the in-memory live-circuit identity; never written to a file)

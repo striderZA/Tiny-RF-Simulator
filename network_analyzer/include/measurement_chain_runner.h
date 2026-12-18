@@ -96,5 +96,4 @@ class IsolatedChainRunner {
     // (clone index, input port) of every input the stimulus feeds.
     std::vector<std::pair<std::size_t, std::size_t>> m_stimulus_inputs;
     int m_point_b_output_port = 0;
-    const Spectrum *m_last_result = nullptr;
 };
