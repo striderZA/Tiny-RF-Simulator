@@ -99,6 +99,30 @@ const MetricDefinition *metric(const std::string &name) {
 }
 } // namespace
 
+TEST_CASE("ADC conditionSnapshot types decimation as real without changing its saved form",
+          "[adc][flow][issue87]") {
+    NodeGraphEngine graph;
+    AdcEngine adc(17, graph);
+    const nlohmann::json snapshot = adc.conditionSnapshot();
+    REQUIRE(snapshot.at("decimation").is_number_float());
+    REQUIRE(snapshot.at("decimation").get<double>() == Catch::Approx(2.0));
+    REQUIRE(adc.serialize().at("decimation").is_number_integer());
+
+    // The integer form of the same value is what made a fractional sweep unrepresentable:
+    // the flow layer typed the slot from it and refused 1.5.
+    std::string error;
+    ConditionSlotKind integer_kind = ConditionSlotKind::Float;
+    REQUIRE(resolveConditionSlot(adc.serialize(), "decimation", &integer_kind, &error));
+    CHECK(integer_kind == ConditionSlotKind::Signed);
+    CHECK_FALSE(conditionSlotAccepts(integer_kind, 1.5, &error));
+
+    ConditionSlotKind kind = ConditionSlotKind::Signed;
+    REQUIRE(resolveConditionSlot(snapshot, "decimation", &kind, &error));
+    CHECK(kind == ConditionSlotKind::Float);
+    CHECK(conditionSlotAccepts(kind, 1.5, &error));
+    CHECK(conditionSlotAccepts(kind, 3.0, &error));
+}
+
 TEST_CASE("issue87 metrics: power_dBm integrates noise density over the bin width",
           "[issue87][metrics]") {
     // No tones: the noise term is the only contribution, so this constrains

@@ -917,6 +917,51 @@ TEST_CASE("Agent digital step attenuator writes respect the valid ranges", "[com
     CHECK(shrunk.also_changed[0].path == "code");
 }
 
+TEST_CASE("Real-valued decimation takes fractions and returns to an integer on a default ADC",
+          "[component_params][adc]") {
+    ParamsEngineFixture fixture;
+    auto *engine = fixture.create("adc");
+    REQUIRE(engine != nullptr);
+    REQUIRE(engine->serialize().at("decimation").is_number_integer());
+
+    const auto fractional =
+        applyComponentParams(*engine, paramsDescriptor("adc").state_fields, {{"decimation", 1.5}});
+    CHECK(fractional.status == ParamWriteStatus::Applied);
+    CHECK(std::abs(engine->serialize().at("decimation").get<double>() - 1.5) < 1e-12);
+
+    // Fractional back to an integer: the stored 1.5 is replaced by integer 2, which must
+    // apply. It previously read back as EngineAdjusted because the comparison wanted a float.
+    const auto to_integer =
+        applyComponentParams(*engine, paramsDescriptor("adc").state_fields, {{"decimation", 2}});
+    CHECK(to_integer.status == ParamWriteStatus::Applied);
+    CHECK(engine->serialize().at("decimation").is_number_integer());
+    CHECK(engine->serialize().at("decimation").get<int>() == 2);
+
+    const auto three =
+        applyComponentParams(*engine, paramsDescriptor("adc").state_fields, {{"decimation", 3}});
+    CHECK(three.status == ParamWriteStatus::Applied);
+    CHECK(engine->serialize().at("decimation").get<int>() == 3);
+
+    // Integer slots still refuse fractions.
+    const auto bits =
+        applyComponentParams(*engine, paramsDescriptor("adc").state_fields, {{"bits", 2.5}});
+    CHECK(bits.status == ParamWriteStatus::TypeMismatch);
+}
+
+TEST_CASE("Unrelated writes on a default ADC report no engine-induced decimation change",
+          "[component_params][adc]") {
+    ParamsEngineFixture fixture;
+    auto *engine = fixture.create("adc");
+    REQUIRE(engine != nullptr);
+    REQUIRE(engine->serialize().at("decimation").is_number_integer());
+
+    const auto result = applyComponentParams(*engine, paramsDescriptor("adc").state_fields,
+                                             {{"nsd_dBm_per_Hz", -150.0}});
+    CHECK(result.status == ParamWriteStatus::Applied);
+    CHECK(result.also_changed.empty());
+    CHECK(engine->serialize().at("decimation").is_number_integer());
+}
+
 TEST_CASE("s21_profile point table writes apply and serialize", "[component_params][s21_profile]") {
     const auto *descriptor = ComponentTypeRegistry::instance().find("s21_profile");
     REQUIRE(descriptor != nullptr);

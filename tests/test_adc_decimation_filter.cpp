@@ -181,6 +181,27 @@ TEST_CASE("ADC decimation: stopband blocker respects the stopband attenuation",
     REQUIRE(level == Approx(-10.0 - A).margin(0.1));
 }
 
+TEST_CASE("ADC decimation: ideal default drops a real tone exactly at +Fs/(2D)",
+          "[adc][decimation]") {
+    // The base alias window is half-open, [-Fs/(2D), +Fs/(2D)). A real tone at +250 MHz (D=2)
+    // has its conjugate image at -250 MHz; only the image survives, at half power.
+    NodeGraphEngine graph;
+    AdcEngine adc(6, graph);
+    adc.setFs_Hz(kFs);
+    adc.setNcoFsFraction(0.0);
+    adc.setDecimation(2.0);
+    Spectrum in = makeComplexInput(kFs, 2001, 1e-25);
+    in.is_complex_baseband = false;
+    in.tones.push_back({250e6, -10.0, 0.0});
+    adc.node().inputs[0] = &in;
+    adc.update(0.0);
+
+    const auto &tones = adc.node().outputs[0].tones;
+    REQUIRE(tones.size() == 1);
+    CHECK(tones[0].freq_Hz == Approx(-250e6).margin(1.0));
+    CHECK(tones[0].power_dBm == Approx(-13.0103).margin(0.01));
+}
+
 // Generator -> optional ideal LPF -> ADC (D = 2, NCO 0). Returns the ADC output tones.
 static std::vector<Spectrum::Tone> chainTones(const std::vector<double> &rf_Hz, bool lpf) {
     NodeGraphEngine graph;

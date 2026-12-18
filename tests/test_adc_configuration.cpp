@@ -1,5 +1,5 @@
 // ADC DDC configuration contract:
-// decimation snaps to {1, 2, 4, 8} (nearest, ties downward) and sets
+// decimation is a real ratio in [1, 8] (fractional allowed, stored as given) and sets
 // fs_out = Fs/D; the NCO fraction clamps to [-0.5, +0.5] and tunes tones to
 // alias(f_in - f_NCO) inside the +/-Fs/(2D) complex passband; input noise is
 // sampled from the single-sided [0, Fs/2) grid with negative aliases mirrored.
