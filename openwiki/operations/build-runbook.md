@@ -10,8 +10,6 @@ sources:
     resource: repo://.githooks/pre-push
   - id: openwiki-source-17e3636a8122b268d25b0c21
     resource: repo://.github/actions/build-and-test/action.yml
-  - id: openwiki-source-a9fbf800cf57655025df2695
-    resource: repo://.github/workflows/master-push.yml
   - id: openwiki-source-4d1d392666be6dfdd7a91a2e
     resource: repo://.github/workflows/release.yml
   - id: openwiki-source-5f1fbd4979e8254a53e79f25
@@ -40,10 +38,10 @@ sources:
     resource: repo://tests/CMakeLists.txt
   - id: openwiki-source-08f846c8582718824d718b09
     resource: repo://tutorial/src/tutorial_state.cpp
-generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
+generated: { by: "omp", at: "2026-12-18T11:15:26.321Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T05:53:10.705Z
+    at: 2026-12-18T11:15:26.321Z
 ---
 
 # Build & Operations
@@ -216,7 +214,7 @@ A package must retain `component_data/` and `extensions/` beside the executable 
 
 ## CI and release operations
 
-Pull requests run no automated CI. Code-changing pushes to master run Linux Debug AddressSanitizer; the docs workflow runs its link gate for documentation changes. The release workflow also supports manual dispatch without publication.
+Pull requests run no automated CI. Release tags and manual release dispatch run the format check, the Linux Debug AddressSanitizer job, and the package matrix; only tag runs create a draft release, so dispatch validates without publication. The docs workflow (`.github/workflows/docs.yml`) runs its link gate on pushes to master that touch documentation. The former `master-push.yml` workflow was removed in `33f05f90`.
 
 Each release tag runs version/changelog validation and the clang-format check, then builds and tests the Linux GCC 14 and Windows CLANG64 Release packages. Minor/major tags additionally run Linux Clang 18 Debug and Windows CLANG64 Debug legs. Every leg excludes benchmarks and UI tests. Windows legs verify registration floors. Once required jobs succeed, the release job creates a draft; publishing the draft is a separate step. See [CONTRIBUTING.md](../../CONTRIBUTING.md) for the complete release procedure.
 
