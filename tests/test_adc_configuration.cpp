@@ -271,3 +271,19 @@ TEST_CASE("ADC DDC negative alias mirrors single-sided noise lookup", "[adc][con
     }
     REQUIRE(out.noise_W[bin_150] == Approx(0.5e-9));
 }
+
+TEST_CASE("ADC decimation keeps integer encoding for integral ratios", "[adc][config]") {
+    NodeGraphEngine graph;
+    AdcEngine legacy(15, graph);
+    legacy.deserialize(nlohmann::json{{"sample_rate_Hz", Fs}, {"decimation", 4}});
+    REQUIRE(legacy.decimation() == 4.0);
+    const nlohmann::json legacy_out = legacy.serialize();
+    REQUIRE(legacy_out.at("decimation").is_number_integer());
+    REQUIRE(legacy_out.at("decimation").get<int>() == 4);
+
+    AdcEngine fractional(16, graph);
+    fractional.setDecimation(1.5);
+    const nlohmann::json fractional_out = fractional.serialize();
+    REQUIRE(fractional_out.at("decimation").is_number_float());
+    REQUIRE(fractional_out.at("decimation").get<double>() == Approx(1.5));
+}

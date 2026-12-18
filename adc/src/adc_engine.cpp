@@ -299,9 +299,13 @@ void AdcEngine::update(double /*dt*/) {
 }
 
 nlohmann::json AdcEngine::serialize() const {
+    // Integral ratios keep the integer encoding of earlier projects; only fractional D is a float.
+    const nlohmann::json decimation = (m_decimation == std::floor(m_decimation))
+                                          ? nlohmann::json(static_cast<int>(m_decimation))
+                                          : nlohmann::json(m_decimation);
     return {{"sample_rate_Hz", m_fs_Hz},
             {"nsd_dBm_per_Hz", m_nsd_dBm_per_Hz},
-            {"decimation", m_decimation},
+            {"decimation", decimation},
             {"decimation_filter", m_decimation_filter},
             {"decimation_stopband_dB", m_decimation_stopband_dB},
             {"decimation_transition_Hz", m_decimation_transition_Hz},
