@@ -96,10 +96,10 @@ sources:
     resource: repo://tests/test_rf_switch.cpp
   - id: openwiki-source-e2bb8f29e378f71c1aa407c0
     resource: repo://tests/test_spectrum_jitter.cpp
-generated: { by: "omp", at: "2026-12-18T11:15:26.321Z" }
+generated: { by: "omp", at: "2026-12-18T11:44:03.610Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-18T11:15:26.321Z
+    at: 2026-12-18T11:44:03.610Z
 ---
 
 # RF Components — DSP Engines, Channelizers, and Instruments
@@ -179,7 +179,7 @@ The passive one-input/one-output attenuator applies `Pout = Pin - attenuation_dB
 
 ### RF switches (`rf_switch/`, `rf_switch_2to1/`)
 
-Both orientations persist `active_throw`, `insertion_loss_dB`, and `isolation_dB`; component-library authoring uses `T1`/`T2` names, while engine/project serialization stores the integer throw index and deserialization accepts either form. Defaults are 0.5 dB insertion loss and 40 dB isolation; insertion loss is bounded to 0–60 dB and isolation to 0–120 dB. Both orientations share `RFSwitchEngineBase`, which also provides the optional S-parameter mode (`sparam_filepath`, directional Touchstone transfer that replaces the fixed loss figures) and the P1dB and OIP3 nonlinear controls.
+Both orientations persist `active_throw`, `insertion_loss_dB`, and `isolation_dB`; component-library authoring uses `T1`/`T2` names, while engine/project serialization stores the integer throw index and deserialization accepts either form. Defaults are 0.5 dB insertion loss and 40 dB isolation; insertion loss is bounded to 0–60 dB and isolation to 0–120 dB. Both orientations share `RFSwitchEngineBase`, which also provides the optional S-parameter mode (`sparam_filepath`, directional Touchstone transfer that replaces only the selected-path insertion loss; the fixed isolation (`G_ISO`) still applies to unselected throws) and the P1dB and OIP3 nonlinear controls.
 
 - `rf_switch/` is COM input to T1/T2 outputs. The selected throw uses insertion loss; the other output carries leakage at the isolation loss. The outputs have independent spectra and generations.
 - `rf_switch_2to1/` is T1/T2 inputs to COM. It routes the selected input through insertion loss and the other through isolation. It concatenates tones, combines noise from both paths plus bounded passive thermal noise, and tracks both input generations.

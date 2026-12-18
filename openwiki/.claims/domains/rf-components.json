@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:ab4fd2de51a58f09603265dc3b43b7cde7fe4fdc81e30ae406519eef0bf42d4b",
+  "pageVersion": "sha256:3996acdea9110042c6c653be35f5a7250c6e351fe4cc044516e11beae43ed43f",
   "claims": [
     {
       "id": "claim_eeb03f8e355c4632b150721068dfaed8",
@@ -375,10 +375,28 @@
           "version": "repo-lines-v1:sha256:1b259abc4d120cdd55f6ae28e2ae9abde0e7f8cd50eecb89b2be79bdca20381c:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWQzYjJiNzdiMjBjMjk0YTQ5YzE3NzE2M2NhNjdkOTNhYWQyMGZjNjgwZmI3MjhmOGRhODJlNjUxYjBkODU1YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMGQ5ZDE0ZDg3ZWNmMjcxOWY3NjllNzI4MWYxYjViZGM4MzE3MTgxMTI1YzQ1NGI3NWEzYWZlMGFiNDg4MjRiMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZGE5Zjg2ZDI4ZTc4NGY5ZmQzMWZiNzJkMTVmNjBjYmNlYWFmZGQ2NjljYmQ1YjZkYTc4ODhhMDIzMzIxZWJiOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTRmNGNkMjI3YmMzMjM2N2ZjYTY2ZGIxZWU1NGIxZWZhZmZiNGU0NTdjYTkwZDkzNjVkZTViNThlMWE0NmY5NSJ9"
         }
       ]
+    },
+    {
+      "id": "claim_24be988905774c9a8145e2a0d714a83d",
+      "statement": "In RF switch S-parameter mode the selected throw takes its response from the loaded Touchstone transfer in place of its fixed insertion loss, while unselected throws still attenuate by the fixed isolation gain G_ISO.",
+      "evidence": [
+        {
+          "resource": "repo://rf_switch/src/rf_switch_engine_base.cpp#L143-L143",
+          "version": "repo-lines-v1:sha256:98bd731db63067d8af99de2d092e9098d3a42b48b4228c893878f0e0f31b36cd:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOThiZDczMWRiNjMwNjdkOGFmOTlkZTJkMDkyZTkwOThkM2E0MmI0OGI0MjI4Yzg5Mzg3OGYwZTBmMzFiMzZjZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOThiZDczMWRiNjMwNjdkOGFmOTlkZTJkMDkyZTkwOThkM2E0MmI0OGI0MjI4Yzg5Mzg3OGYwZTBmMzFiMzZjZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMWU3NTE0OGE0ODdlYjYxN2NkZDBhNDNhZTQ0OTQ1NWM2OGEzNzBiMjg5MDZhZDNlYWVmODczZDk4OWVlZGQ4MCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2YwNWQ2ZjU2YjA2YzBjODAwOGM4NGE3NDdlZmVlYzY4ZTg1MWU3MDk2MmVhMGFlMDNlY2ExZTgzZDk3NTExYyJ9"
+        },
+        {
+          "resource": "repo://rf_switch/src/rf_switch_engine_base.cpp#L178-L181",
+          "version": "repo-lines-v1:sha256:ecad2bceee9a1465b80b81d55efca76389079df972a4ee69b97f27df6f56510c:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOWZiNDgwMzU0NDFiYWIzMjM2NDAyNDFiMGNhMjEyNDk3MTE2ZWExNmQ5YTBiODZmYWJhOGJiYzcwZDM4OGJkZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYmJkZDcxMWFhOGI1YTE0OWM5OWU0ZGRiMTZmYjk4MWI4NjE3Zjc2YTJiZTdmMTg4NzZlNWRmZWVlYzA1ZDgxZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzQ3YjVmZjc0YTE5ODRmZTVkYmE3MjZjYTNlZjQ4YmE2NTA5Nzg2Y2Q2NmFjZWU1MWUxZTk3M2Y5Y2IyZjA2MCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTk3ZTI3NWI3MmUyYTFjODAyMDYwMmJlODRlMzRjMzc1ZjJkYzg2NTg0MzY3NTA2MGZiMDgxNjA0ZmYxZjQ3NyJ9"
+        },
+        {
+          "resource": "repo://rf_switch_2to1/src/rf_switch_2to1_engine.cpp#L54-L55",
+          "version": "repo-lines-v1:sha256:36574fe0a2ef59cf356ca268774f2b65c402606213356526dd47929e85aa7c57:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDM2OTdjZTM0YTNhMjgxMTcyM2Q3MTE1NjM4NDZjYzUzZmU5Y2MwM2RjYjlmYmRmZTBjMDEyMTUzZDU1ZjExZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmI1MTY4Njk5ODZjODgzYmE1YWJhZDI4YmZmNzBlYjExNzA5OTMxNTA0NmQxZjg3NWRhY2E2YjEzOTQ1MGU2YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2E5YjdhNzc4ODk0ODM0Njc4MThlM2ZlMGQzYmI1ODI5MDQ0NmJmM2UyYWU1NjM2OWQ3OGIxOTg5YWY3N2M3YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTQ3MDI1MzIwYzk2N2RhYWRkYzkyODk0YjVlZTM4Yzg2ZTEzMWRmMjRlN2M2NzgyM2YwMzQ2MjJjNjA4OTQ0MiJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-18T11:15:26.321Z"
+    "at": "2026-12-18T11:44:03.610Z"
   }
 }
