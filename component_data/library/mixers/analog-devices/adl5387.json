@@ -3,16 +3,19 @@
   "type": "mixer",
   "part_number": "ADL5387",
   "manufacturer": "Analog Devices",
-  "description": "Quadrature demodulator / I/Q mixer, 400 MHz - 2.7 GHz",
+  "description": "Quadrature demodulator / I/Q mixer, 30 MHz - 2 GHz RF",
   "parameters": {
-    "lo_freq_Hz": 900e6,
+    "lo_freq_Hz": 895.5e6,
     "conversion_gain_dB": -3.0,
-    "nf_dB": 11.0
+    "nf_dB": 14.7
   },
   "test_conditions": {
-    "frequency_range_Hz": [400e6, 2.7e9],
+    "frequency_range_Hz": [30e6, 2e9],
     "temperature_C": 25,
-    "vdd_V": 5.0
+    "vdd_V": 5.0,
+    "lo_power_dBm": 0,
+    "nf_rf_frequency_Hz": 900e6,
+    "nf_if_frequency_Hz": 4.5e6
   },
-  "notes": "Typical values at 900 MHz LO. I/Q demodulator."
+  "notes": "Noise figure 14.7 dB at fRF = 900 MHz, fIF = 4.5 MHz (LO 895.5 MHz low side, implied by fIF; the datasheet external LO input is 2 x fLO), PLO = 0 dBm, 5 V, 25 C, Rev. C Table 1 and Features. Table 1 also gives 12.0 dB at 140 MHz and 16.5 dB at 1900 MHz. The datasheet does not state SSB or DSB, so the figure is entered as published and the simulator adds image noise on top. The conversion gain (-3.0 dB) is not a datasheet figure: Table 1 gives 4.3 dB (450 ohm load) and 3.2 dB (200 ohm load) voltage gain at 900 MHz."
 }

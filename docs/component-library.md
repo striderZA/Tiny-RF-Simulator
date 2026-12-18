@@ -96,12 +96,12 @@ The download ships 62 built-in definitions under `component_data/library` beside
 | Combiner | `ZFSC-2-2500-S+` | Mini-Circuits | 2-way, 10-2500 MHz |
 | Combiner | `ZFSC-2-2-S+` | Mini-Circuits | 2-way, 10-1000 MHz |
 | Combiner | `ZN2PD2-63-S+` | Mini-Circuits | 2-way, 350-6000 MHz |
-| Mixer | `ADL5387` | Analog Devices | I/Q demodulator, 400-2700 MHz |
+| Mixer | `ADL5387` | Analog Devices | I/Q demodulator, 30 MHz-2 GHz |
 | Mixer | `ZAD-1-1+` | Mini-Circuits | Double-balanced, 0.1-500 MHz |
 | Mixer | `M1-0218` | Marki Microwave | Double-balanced, 2-18 GHz |
 | Mixer | `ZEM-4300+` | Mini-Circuits | Double-balanced, 300-4300 MHz |
 | Mixer | `ZX05-73L+` | Mini-Circuits | Wideband, 2400-7000 MHz |
-| Mixer | `ADL5801` | Analog Devices | Active, 100-6000 MHz |
+| Mixer | `ADL5801` | Analog Devices | Active, 10 MHz-6 GHz |
 | Equalizer | `EQY-15-24+` | Mini-Circuits | 15.7 dB fixed slope, 6-20 GHz |
 | Equalizer | `MEQ0-20ASM` | Marki Microwave | 0-20 GHz, negative slope |
 | Equalizer | `EQY-4-123+` | Mini-Circuits | 4 dB fixed slope, DC-12 GHz |
@@ -115,7 +115,7 @@ The download ships 62 built-in definitions under `component_data/library` beside
 
 Built-in definitions have no **Edit** button; they cannot be changed in place.
 
-Mixer NF entries are model inputs, not automatically converted datasheet figures. In particular, the [ADL5801 data sheet](https://www.analog.com/media/en/technical-documentation/data-sheets/ADL5801.pdf) labels its 9.75 dB figure SSB, whereas the simulator also adds retained image noise separately. Its 9.75 dB specification is at 900 MHz RF, not the 2 GHz stated in the built-in note. The [ADL5387 data sheet](https://www.analog.com/media/en/technical-documentation/data-sheets/ADL5387.pdf) specifies 14.7 dB at 900 MHz, not the built-in 11 dB; it does not label that figure SSB or DSB. The four passive mixer entries do not identify an NF sideband convention in their cited manufacturer data. Check the original conditions and conventions before using any part as a prediction; no stored values are silently changed. See [mixer noise conventions](network-analyzer.md#mixer-noise-and-frequency-conversion).
+Mixer NF entries are model inputs, not automatically converted datasheet figures. A datasheet NF varies with RF frequency, so each built-in entry is one stated point of that curve: its `test_conditions` (`nf_rf_frequency_Hz`, `nf_if_frequency_Hz`, and for the ADL5801 `nf_vset_V` and `nf_sideband`) and `notes` give the RF frequency, IF, bias, and sideband label. The [ADL5801 data sheet, Rev. F](https://www.analog.com/media/en/technical-documentation/data-sheets/ADL5801.pdf) gives an SSB noise figure of 9.75 dB at fRF = 900 MHz, fLO = fRF − 153 MHz, and VSET = 2.0 V (Table 1; 11.5 dB at 1900 MHz). The simulator adds retained image noise separately from that figure. The [ADL5387 data sheet, Rev. C](https://www.analog.com/media/en/technical-documentation/data-sheets/ADL5387.pdf) gives 14.7 dB at fRF = 900 MHz and fIF = 4.5 MHz (Table 1 and Features; 12.0 dB at 140 MHz, 16.5 dB at 1900 MHz); it does not label the figure SSB or DSB, so the entry carries it unchanged. The four passive mixer entries do not identify an NF sideband convention in their cited manufacturer data. Check the original conditions and conventions before using any part as a prediction. See [mixer noise conventions](network-analyzer.md#mixer-noise-and-frequency-conversion).
 
 ## Author a part
 
