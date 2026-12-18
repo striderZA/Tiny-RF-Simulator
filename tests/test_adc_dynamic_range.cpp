@@ -98,19 +98,60 @@ TEST_CASE("ADC band noise equals an independent integral of the output noise den
         REQUIRE(adc.dynamicRange_dB(adc.outputBand()) == Approx(expected_DR_dB).margin(1e-6));
     }
 
-    SECTION("sub-band counts only the output bins whose centres lie inside it") {
-        const rf_power::Band sub{true, -kFs / 8.0, kFs / 8.0};
+    SECTION("sub-band with edges on bin boundaries integrates to width times density") {
+        // Output grid: bin k spans [-Fs/4 + k·df, -Fs/4 + (k+1)·df). With edges on bin
+        // boundaries the integral is the analytic width times the flat density, and no
+        // bin-centre counting is needed.
         const double df = out.fs_Hz / static_cast<double>(out.frequencies.size());
-        std::size_t bins_in_band = 0;
-        for (double f : out.frequencies)
-            if (f >= sub.start_Hz && f <= sub.stop_Hz)
-                ++bins_in_band;
-        REQUIRE(bins_in_band > 0);
-        const double expected_W = static_cast<double>(bins_in_band) * df * density;
+        const double lower_edge_Hz = -kFs / 4.0;
+        const rf_power::Band sub{true, -kFs / 8.0, kFs / 8.0};
+        REQUIRE(std::abs((sub.start_Hz - lower_edge_Hz) / df -
+                         std::round((sub.start_Hz - lower_edge_Hz) / df)) < 1e-9);
+        REQUIRE(std::abs((sub.stop_Hz - lower_edge_Hz) / df -
+                         std::round((sub.stop_Hz - lower_edge_Hz) / df)) < 1e-9);
+        const double expected_W = (sub.stop_Hz - sub.start_Hz) * density;
         const auto power = adc.outputBandPower(sub);
         REQUIRE(power.valid);
         REQUIRE(power.noise_W == Approx(expected_W).epsilon(1e-3));
     }
+}
+
+TEST_CASE("ADC measured SNR uses the strongest tone; in-band SFDR spurs are not signal",
+          "[adc][dynamic_range]") {
+    struct Readout {
+        double tone_W;
+        double snr_dB;
+        double dr_dB;
+    };
+    auto run = [](double sfdr_dBc) {
+        NodeGraphEngine graph;
+        AdcEngine adc(75, graph);
+        adc.setFs_Hz(kFs);
+        adc.setDecimation(2);
+        adc.setNcoFsFraction(0.0);
+        adc.setFullScale_dBm(10.0);
+        adc.setEnob(10.0);
+        adc.setNsd_dBm_per_Hz(-300.0);
+        adc.setApertureJitter_fs(0.0);
+        adc.setSfdr_dBc(sfdr_dBc);
+
+        Spectrum in = makeQuietRealInput(1001);
+        in.tones.push_back({60e6, 0.0, 0.0}); // 2nd harmonic at 120 MHz is in band at D = 2
+        adc.node().inputs[0] = &in;
+        adc.update(0.0);
+        const rf_power::Band band = adc.outputBand();
+        return Readout{adc.outputBandPower(band).tone_W, adc.measuredSnr_dB(band),
+                       adc.dynamicRange_dB(band)};
+    };
+
+    const Readout clean = run(0.0);
+    const Readout spurred = run(20.0); // spur at 1% of the fundamental's power
+
+    // The spur is in band and adds tone power, so a sum-of-tones SNR would read high.
+    REQUIRE(spurred.tone_W > 1.005 * clean.tone_W);
+    // The signal is still the fundamental: measured SNR is unchanged by the spur.
+    REQUIRE(spurred.snr_dB == Approx(clean.snr_dB).margin(1e-6));
+    REQUIRE(spurred.dr_dB == Approx(clean.dr_dB).margin(1e-6));
 }
 
 TEST_CASE("ADC quantization-only full-scale DR equals the ideal 6.02N + 1.76 dB",

@@ -204,8 +204,9 @@ class AdcEngine : public ComponentEngineBase {
     // noise (quantization, NSD, aperture jitter, and any upstream noise folded through the
     // decimator), in dB. NaN when the band is invalid; +infinity when the band holds no noise.
     double dynamicRange_dB(const rf_power::Band &band) const;
-    // Measured signal SNR over `band`: in-band coherent tone power over in-band noise, in dB.
-    // NaN when no tone lies in the band; +infinity when the band holds no noise.
+    // Measured signal SNR over `band`: strongest in-band tone (conjugate images summed) over
+    // in-band noise, in dB. Spurs and blockers are not signal. NaN when no tone lies in the band;
+    // +infinity when the band holds no noise.
     double measuredSnr_dB(const rf_power::Band &band) const;
 
   private:

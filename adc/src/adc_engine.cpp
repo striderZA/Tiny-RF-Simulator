@@ -317,11 +317,23 @@ double AdcEngine::dynamicRange_dB(const rf_power::Band &band) const {
 
 double AdcEngine::measuredSnr_dB(const rf_power::Band &band) const {
     const rf_power::BandPower power = outputBandPower(band);
-    if (!power.valid || !power.has_tone)
+    if (!power.valid)
         return std::numeric_limits<double>::quiet_NaN();
+    // Signal is the strongest tone. A real tone's conjugate images (+f and -f) are one tone, so
+    // their watts are summed per |f| before taking the maximum. In-band spurs and blockers do
+    // not count as signal.
+    std::map<double, double> watts_by_magnitude;
+    for (const auto &[frequency_Hz, watts] : coherentToneWatts(m_node.outputs[0].tones))
+        if (band.contains(frequency_Hz))
+            watts_by_magnitude[std::abs(frequency_Hz)] += watts;
+    if (watts_by_magnitude.empty())
+        return std::numeric_limits<double>::quiet_NaN();
+    double strongest_W = 0.0;
+    for (const auto &[magnitude_Hz, watts] : watts_by_magnitude)
+        strongest_W = std::max(strongest_W, watts);
     if (!(power.noise_W > 0.0))
         return std::numeric_limits<double>::infinity();
-    return 10.0 * std::log10(power.tone_W / power.noise_W);
+    return 10.0 * std::log10(strongest_W / power.noise_W);
 }
 
 nlohmann::json AdcEngine::conditionSnapshot() const {
