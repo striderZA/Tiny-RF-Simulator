@@ -23,7 +23,7 @@ Own the mixer engine: conversion gain, sideband deposition, and noise figure.
 
 ## Verification
 
-- Exercised by `ctest --test-dir build -R '^test_network_analyzer$' --output-on-failure` and `-R '^test_spectrum_analyzer$'`, which link `mixer_engine`.
+- `ctest --test-dir build -R '^test_signal_domain$' --output-on-failure`: the mixer cases (`[mixer]`) in `tests/test_signal_domain.cpp`.
 
 ## Child DOX Index
 

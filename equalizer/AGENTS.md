@@ -18,7 +18,7 @@ Own the ideal equalizer's gain profile.
 
 ## Verification
 
-- `tests/test_equalizer.cpp`, in the `tests` Catch2 target (see [tests/AGENTS.md](../tests/AGENTS.md)).
+- `tests/test_equalizer.cpp` (Catch2 `[equalizer]`, in the `tests` target; see [tests/AGENTS.md](../tests/AGENTS.md)).
 
 ## Child DOX Index
 

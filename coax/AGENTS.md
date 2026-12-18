@@ -18,7 +18,7 @@ Own the passive coax cable engine: a lossy 290 K stage whose output noise follow
 
 ## Verification
 
-- `tests/test_coax_cable_engine.cpp` and `tests/test_coax_cable_presets.cpp`, in the `tests` Catch2 target (see [tests/AGENTS.md](../tests/AGENTS.md)).
+- `tests/test_coax_cable_engine.cpp` (`[coax]`) and `tests/test_coax_cable_presets.cpp` (`[presets]`, `[coax]`), in the `tests` target (see [tests/AGENTS.md](../tests/AGENTS.md)).
 
 ## Child DOX Index
 

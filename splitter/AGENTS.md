@@ -7,7 +7,7 @@ Own the passive splitter and combiner noise: the two-way and four-way splitters 
 ## Ownership
 
 - `splitter/`: `SplitterEngine` (1:2) and `Splitter4Engine` (1:4).
-- `combiner/`: `CombinerEngine` (2:1) and `Combiner4Engine` (4:1). The combiner rules below are owned here.
+- `combiner/`: `CombinerEngine` (2:1) and `Combiner4Engine` (4:1). The combiner contract below is owned by this doc.
 
 ## Local Contracts
 

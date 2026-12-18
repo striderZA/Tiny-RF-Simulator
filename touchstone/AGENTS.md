@@ -30,7 +30,7 @@ Own Touchstone file parsing and the `SParameterData` model that every S-paramete
 
 ## Verification
 
-- `tests/test_touchstone.cpp`: Touchstone parser tests, in the `tests` Catch2 target (see [tests/AGENTS.md](../tests/AGENTS.md)).
+- `tests/test_touchstone.cpp`: Catch2 cases tagged `[touchstone]`, in the `tests` target (see [tests/AGENTS.md](../tests/AGENTS.md)).
 
 ## Child DOX Index
 
