@@ -1,0 +1,214 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <cstddef>
+#include <numbers>
+
+#include "adc_engine.h"
+#include "node_graph_engine.h"
+#include "spectrum.h"
+
+using Catch::Approx;
+
+namespace {
+
+constexpr double kFs = 1e9;
+
+// Real-valued input on [0, Fs/2] with no noise of its own, so every noise watt at the output
+// comes from the ADC non-idealities (and nothing else).
+Spectrum makeQuietRealInput(std::size_t n) {
+    Spectrum s;
+    s.frequencies.resize(n);
+    const double df = (kFs / 2.0) / static_cast<double>(n - 1);
+    for (std::size_t i = 0; i < n; ++i)
+        s.frequencies[i] = static_cast<double>(i) * df;
+    s.noise_W.assign(n, 0.0);
+    s.noise_added_W.assign(n, 0.0);
+    s.noise_total_W.assign(n, 0.0);
+    return s;
+}
+
+// Independent reference: flat per-Hz density of the ADC's own noise at the output, written
+// from the adc/AGENTS.md contract (not from the engine's helpers).
+//   quantization: P_FS * 10^(-(6.02*ENOB+1.76)/10) spread over Fs/2, half per complex bin
+//   NSD:          real input, NSD scaled by 1/2 per complex bin
+//   jitter:       sum over tones of P_tone (2*pi*f*t_j)^2, spread over Fs/2, half per bin
+double referenceDensity_W_per_Hz(double full_scale_dBm, double enob, double nsd_dBm_per_Hz,
+                                 double jitter_fs, const double (*tones)[2], int n_tones) {
+    const double p_fs_W = 0.001 * std::pow(10.0, full_scale_dBm / 10.0);
+    const double quant_total_W = p_fs_W * std::pow(10.0, -(6.02 * enob + 1.76) / 10.0);
+    const double quant = 0.5 * quant_total_W / (kFs / 2.0);
+
+    const double nsd = 0.5 * 0.001 * std::pow(10.0, nsd_dBm_per_Hz / 10.0);
+
+    double jitter_total_W = 0.0;
+    const double t_j = jitter_fs * 1e-15;
+    for (int i = 0; i < n_tones; ++i) {
+        const double f = tones[i][0];
+        const double p_W = 0.001 * std::pow(10.0, tones[i][1] / 10.0);
+        const double wt = 2.0 * std::numbers::pi * f * t_j;
+        jitter_total_W += p_W * wt * wt;
+    }
+    const double jitter = 0.5 * jitter_total_W / (kFs / 2.0);
+    return quant + nsd + jitter;
+}
+
+} // namespace
+
+TEST_CASE("ADC band noise equals an independent integral of the output noise density",
+          "[adc][dynamic_range]") {
+    // D = 2, ideal filter: the output band is ±Fs/4 and each output bin carries the ADC's own
+    // flat density (quantization + NSD + jitter) with no fold. Both tones lie in band.
+    constexpr double full_scale_dBm = 10.0;
+    constexpr double enob = 10.0;
+    constexpr double nsd_dBm_per_Hz = -200.0;
+    constexpr double jitter_fs = 100.0;
+    const double tones[2][2] = {{50e6, -10.0}, {120e6, 0.0}};
+
+    NodeGraphEngine graph;
+    AdcEngine adc(70, graph);
+    adc.setFs_Hz(kFs);
+    adc.setDecimation(2);
+    adc.setNcoFsFraction(0.0);
+    adc.setFullScale_dBm(full_scale_dBm);
+    adc.setEnob(enob);
+    adc.setNsd_dBm_per_Hz(nsd_dBm_per_Hz);
+    adc.setApertureJitter_fs(jitter_fs);
+    adc.setSfdr_dBc(0.0);
+
+    Spectrum in = makeQuietRealInput(1001);
+    in.tones.push_back({tones[0][0], tones[0][1], 0.0});
+    in.tones.push_back({tones[1][0], tones[1][1], 0.0});
+    adc.node().inputs[0] = &in;
+    adc.update(0.0);
+
+    const auto &out = adc.node().outputs[0];
+    const double density =
+        referenceDensity_W_per_Hz(full_scale_dBm, enob, nsd_dBm_per_Hz, jitter_fs, tones, 2);
+
+    SECTION("full output band") {
+        const double band_width_Hz = kFs / 2.0; // ±Fs/4
+        const double expected_W = band_width_Hz * density;
+        const auto power = adc.outputBandPower(adc.outputBand());
+        REQUIRE(power.valid);
+        REQUIRE(power.noise_W == Approx(expected_W).epsilon(1e-3));
+
+        const double expected_DR_dB = full_scale_dBm - 10.0 * std::log10(expected_W / 0.001);
+        REQUIRE(adc.dynamicRange_dB(adc.outputBand()) == Approx(expected_DR_dB).margin(1e-6));
+    }
+
+    SECTION("sub-band counts only the output bins whose centres lie inside it") {
+        const rf_power::Band sub{true, -kFs / 8.0, kFs / 8.0};
+        const double df = out.fs_Hz / static_cast<double>(out.frequencies.size());
+        std::size_t bins_in_band = 0;
+        for (double f : out.frequencies)
+            if (f >= sub.start_Hz && f <= sub.stop_Hz)
+                ++bins_in_band;
+        REQUIRE(bins_in_band > 0);
+        const double expected_W = static_cast<double>(bins_in_band) * df * density;
+        const auto power = adc.outputBandPower(sub);
+        REQUIRE(power.valid);
+        REQUIRE(power.noise_W == Approx(expected_W).epsilon(1e-3));
+    }
+}
+
+TEST_CASE("ADC quantization-only full-scale DR equals the ideal 6.02N + 1.76 dB",
+          "[adc][dynamic_range]") {
+    NodeGraphEngine graph;
+    AdcEngine adc(71, graph);
+    adc.setFs_Hz(kFs);
+    adc.setDecimation(1);
+    adc.setNcoFsFraction(0.0);
+    adc.setFullScale_dBm(10.0);
+    adc.setEnob(12.0);
+    adc.setNsd_dBm_per_Hz(-300.0);
+    adc.setApertureJitter_fs(0.0);
+    adc.setSfdr_dBc(0.0);
+
+    Spectrum in = makeQuietRealInput(501);
+    in.tones.push_back({100e6, 0.0, 0.0});
+    adc.node().inputs[0] = &in;
+    adc.update(0.0);
+
+    REQUIRE(adc.dynamicRange_dB(adc.outputBand()) == Approx(6.02 * 12.0 + 1.76).margin(1e-6));
+}
+
+TEST_CASE("ADC quantization-limited SNR improves by 10log10(2) = 3.01 dB from D=1 to D=2",
+          "[adc][dynamic_range]") {
+    // Controlled case: quantization only, ideal decimation filter, one real tone that lies
+    // inside both output bands. The tone power is identical at both D; the flat in-band noise
+    // halves because the band halves.
+    auto measure = [](double decimation) {
+        NodeGraphEngine graph;
+        AdcEngine adc(72, graph);
+        adc.setFs_Hz(kFs);
+        adc.setDecimation(decimation);
+        adc.setNcoFsFraction(0.0);
+        adc.setFullScale_dBm(10.0);
+        adc.setEnob(10.0);
+        adc.setNsd_dBm_per_Hz(-300.0);
+        adc.setApertureJitter_fs(0.0);
+        adc.setSfdr_dBc(0.0);
+        adc.setDecimationFilterEnabled(false);
+
+        Spectrum in = makeQuietRealInput(1001);
+        in.tones.push_back({100e6, 0.0, 0.0});
+        adc.node().inputs[0] = &in;
+        adc.update(0.0);
+        return adc.measuredSnr_dB(adc.outputBand());
+    };
+
+    const double snr_d1 = measure(1.0);
+    const double snr_d2 = measure(2.0);
+    REQUIRE(snr_d2 - snr_d1 == Approx(10.0 * std::log10(2.0)).margin(1e-6));
+}
+
+TEST_CASE("ADC measured SNR of a tone is full-scale DR minus the tone backoff",
+          "[adc][dynamic_range]") {
+    NodeGraphEngine graph;
+    AdcEngine adc(73, graph);
+    adc.setFs_Hz(kFs);
+    adc.setDecimation(2);
+    adc.setNcoFsFraction(0.0);
+    adc.setFullScale_dBm(10.0);
+    adc.setEnob(10.0);
+    adc.setNsd_dBm_per_Hz(-300.0);
+    adc.setApertureJitter_fs(0.0);
+    adc.setSfdr_dBc(0.0);
+
+    constexpr double tone_dBm = 0.0; // 10 dB below full scale
+    Spectrum in = makeQuietRealInput(1001);
+    in.tones.push_back({60e6, tone_dBm, 0.0});
+    adc.node().inputs[0] = &in;
+    adc.update(0.0);
+
+    const rf_power::Band band = adc.outputBand();
+    const double backoff_dB = 10.0;
+    REQUIRE(adc.measuredSnr_dB(band) ==
+            Approx(adc.dynamicRange_dB(band) - backoff_dB).margin(1e-6));
+    // D = 2 halves the in-band quantization noise, so full-scale DR is the D = 1 ideal + 3.01 dB.
+    REQUIRE(adc.measuredSnr_dB(band) ==
+            Approx(6.02 * 10.0 + 1.76 + 10.0 * std::log10(2.0) - backoff_dB).margin(1e-6));
+}
+
+TEST_CASE("ADC measured SNR is undefined for a band with no tone", "[adc][dynamic_range]") {
+    NodeGraphEngine graph;
+    AdcEngine adc(74, graph);
+    adc.setFs_Hz(kFs);
+    adc.setDecimation(2);
+    adc.setNcoFsFraction(0.0);
+    adc.setEnob(10.0);
+    adc.setNsd_dBm_per_Hz(-300.0);
+    adc.setApertureJitter_fs(0.0);
+    adc.setSfdr_dBc(0.0);
+
+    Spectrum in = makeQuietRealInput(1001);
+    in.tones.push_back({50e6, 0.0, 0.0});
+    adc.node().inputs[0] = &in;
+    adc.update(0.0);
+
+    const rf_power::Band empty_of_tones{true, 200e6, 240e6};
+    REQUIRE(std::isnan(adc.measuredSnr_dB(empty_of_tones)));
+    REQUIRE(std::isfinite(adc.dynamicRange_dB(empty_of_tones)));
+}
