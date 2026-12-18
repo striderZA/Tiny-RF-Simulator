@@ -22,26 +22,66 @@ static double alias_frequency(double f_RF, double Fs) {
     return f;
 }
 
+// Decimation filter power response |H(g)|^2 on the pre-decimation axis (sampled band ±Fs/2).
+// The passband is |g| <= fp, fp = Fs/(2D). Ideal: unity inside, zero outside. Finite: unity to
+// fp, a raised-cosine amplitude transition over `transition_Hz` down to the stopband floor
+// a = 10^(-A/20), held beyond fp + transition. Zero-phase magnitude only.
+struct DecimatorResponse {
+    double passband_edge_Hz = 0.0;
+    double transition_Hz = 0.0;
+    double stop_amplitude = 0.0;
+    bool finite = false;
+
+    double powerGain(double abs_g_Hz) const {
+        if (abs_g_Hz <= passband_edge_Hz)
+            return 1.0;
+        if (!finite)
+            return 0.0;
+        if (abs_g_Hz >= passband_edge_Hz + transition_Hz)
+            return stop_amplitude * stop_amplitude;
+        const double x =
+            0.5 *
+            (1.0 + std::cos(std::numbers::pi * (abs_g_Hz - passband_edge_Hz) / transition_Hz));
+        const double amp = stop_amplitude + (1.0 - stop_amplitude) * x;
+        return amp * amp;
+    }
+};
+
+// Maps tones to the output grid. Each tone is aliased to the sampled band g in ±Fs/2, weighted
+// by the decimator power response at g, then placed at every fold f = g - k·Fs/D inside the
+// output band ±Fs/(2D). For an ideal filter only k = 0 survives, so the default path is
+// unchanged. A fractional D gives a fold count that varies with g.
 static std::vector<Spectrum::Tone>
 map_tone_components_to_complex(const std::vector<Spectrum::Tone> &source_tones, double Fs,
-                               int decimation, double nco_fs_fraction) {
+                               double decimation, double nco_fs_fraction,
+                               const DecimatorResponse &response) {
     std::map<double, std::complex<double>> accumulated;
     const double nco_Hz = nco_fs_fraction * Fs;
     const double output_edge = Fs / (2.0 * decimation);
+    const double fold_Hz = Fs / decimation;
     // nco_Hz and each alias are rounded separately, so coincident images can differ by a few
     // ulps. Merge keys within a tolerance far below any tone spacing the simulator resolves.
     const double merge_tol_Hz = Fs * 1e-12;
     for (const auto &tone : source_tones) {
-        const double f_alias = alias_frequency(tone.freq_Hz - nco_Hz, Fs);
-        if (f_alias < -output_edge || f_alias >= output_edge)
+        const double g_Hz = alias_frequency(tone.freq_Hz - nco_Hz, Fs);
+        const double gain = response.powerGain(std::abs(g_Hz));
+        if (!(gain > 0.0))
             continue;
 
-        const double power_W = 0.001 * std::pow(10.0, tone.power_dBm / 10.0);
+        const double power_W = 0.001 * std::pow(10.0, tone.power_dBm / 10.0) * gain;
         const double phase_rad = tone.phase_deg * std::numbers::pi / 180.0;
-        auto it = accumulated.lower_bound(f_alias - merge_tol_Hz);
-        const double f_complex =
-            (it != accumulated.end() && it->first <= f_alias + merge_tol_Hz) ? it->first : f_alias;
-        accumulated[f_complex] += std::polar(std::sqrt(power_W), phase_rad);
+        const std::complex<double> amplitude = std::polar(std::sqrt(power_W), phase_rad);
+        const int k_lo = static_cast<int>(std::floor((g_Hz - output_edge) / fold_Hz));
+        const int k_hi = static_cast<int>(std::ceil((g_Hz + output_edge) / fold_Hz));
+        for (int k = k_lo; k <= k_hi; ++k) {
+            const double f_out = g_Hz - k * fold_Hz;
+            if (f_out < -output_edge || f_out >= output_edge)
+                continue;
+            auto it = accumulated.lower_bound(f_out - merge_tol_Hz);
+            const double f_complex =
+                (it != accumulated.end() && it->first <= f_out + merge_tol_Hz) ? it->first : f_out;
+            accumulated[f_complex] += amplitude;
+        }
     }
 
     std::vector<Spectrum::Tone> result;
@@ -74,9 +114,9 @@ static double nearest_noise_psd(const Spectrum &input, size_t n, double f_Hz) {
     return input.noise_total_W[j];
 }
 
-// Output noise PSD at complex frequency f_base_Hz (= f_out + f_NCO). Noise folds from every
-// Nyquist zone exactly as tones do: each integer zone m contributes the input PSD at
-// f_base + m*Fs, and zero beyond the input grid span.
+// Pre-decimation input noise PSD at the sampled-band frequency g, where f_base = g + NCO.
+// Noise folds from every Nyquist zone exactly as tones do: each integer zone m contributes the
+// input PSD at f_base + m*Fs, and zero beyond the input grid span.
 static double folded_noise_psd(const Spectrum &input, double f_base_Hz, double Fs) {
     const size_t n = std::min(input.frequencies.size(), input.noise_total_W.size());
     if (n == 0)
@@ -106,7 +146,7 @@ void AdcEngine::update(double /*dt*/) {
 
     auto &out = m_node.outputs[0];
 
-    const double output_fs = m_fs_Hz / static_cast<double>(m_decimation);
+    const double output_fs = outputSampleRate_Hz();
     const double output_edge = output_fs / 2.0;
 
     // Empty input -> empty output
@@ -194,6 +234,13 @@ void AdcEngine::update(double /*dt*/) {
     const std::vector<Spectrum::Tone> &source_tones =
         real_input ? conjugateSymmetricExpand(with_spurs) : with_spurs;
 
+    // -- Decimator response, shared by the tone and noise folds --
+    DecimatorResponse response;
+    response.passband_edge_Hz = output_edge;
+    response.transition_Hz = m_decimation_transition_Hz;
+    response.stop_amplitude = std::pow(10.0, -m_decimation_stopband_dB / 20.0);
+    response.finite = m_decimation_filter;
+
     // -- Noise mapping + NSD + quantization + jitter --
     const double nsd_W_per_Hz = 0.001 * dbToLinear(m_nsd_dBm_per_Hz);
     const double real_input_noise_scale = real_input ? 0.5 : 1.0;
@@ -205,23 +252,48 @@ void AdcEngine::update(double /*dt*/) {
     // their one-sided density is halved into each complex output bin regardless of the
     // input domain. Only input-referred noise and the configured NSD follow the domain.
     constexpr double sampler_noise_scale = 0.5;
+    // Flat pre-decimation density of the ADC's own noise over the sampled band. It is weighted
+    // by the decimator's fold sum per output bin, so the ideal filter reproduces the flat density.
+    const double added_density_W_per_Hz =
+        nsd_W_per_Hz * real_input_noise_scale +
+        (quantization_nsd_W_per_Hz + jitter_nsd_W_per_Hz) * sampler_noise_scale;
+
     out.noise_W.assign(N, 0.0);
-    out.noise_added_W.assign(N, nsd_W_per_Hz * real_input_noise_scale +
-                                    (quantization_nsd_W_per_Hz + jitter_nsd_W_per_Hz) *
-                                        sampler_noise_scale);
+    out.noise_added_W.assign(N, 0.0);
     out.noise_total_W.resize(N, 0.0);
     out.phase_deg.assign(N, 0.0);
 
+    // Each output bin sums the pre-decimation band at g = f + k·Fs/D for every integer fold k
+    // that lands inside the sampled band (-Fs/2, Fs/2). This is the decimation fold; for an
+    // ideal filter only k = 0 contributes.
     const double nco_Hz = m_nco_fs_fraction * m_fs_Hz;
-    for (int i = 0; i < N; ++i)
-        out.noise_W[i] =
-            folded_noise_psd(*input, out.frequencies[i] + nco_Hz, m_fs_Hz) * real_input_noise_scale;
+    const double fold_Hz = m_fs_Hz / m_decimation;
+    const double half_fs_Hz = m_fs_Hz / 2.0;
+    for (int i = 0; i < N; ++i) {
+        const double f_out = out.frequencies[i];
+        const int k_lo = static_cast<int>(std::floor((-half_fs_Hz - f_out) / fold_Hz));
+        const int k_hi = static_cast<int>(std::ceil((half_fs_Hz - f_out) / fold_Hz));
+        double input_sum_W = 0.0;
+        double weight_sum = 0.0;
+        for (int k = k_lo; k <= k_hi; ++k) {
+            const double g_Hz = f_out + k * fold_Hz;
+            if (std::abs(g_Hz) >= half_fs_Hz)
+                continue;
+            const double gain = response.powerGain(std::abs(g_Hz));
+            if (!(gain > 0.0))
+                continue;
+            input_sum_W += folded_noise_psd(*input, g_Hz + nco_Hz, m_fs_Hz) * gain;
+            weight_sum += gain;
+        }
+        out.noise_W[i] = input_sum_W * real_input_noise_scale;
+        out.noise_added_W[i] = added_density_W_per_Hz * weight_sum;
+    }
 
     out.computeTotalNoise();
 
-    // -- Tone mapping: real-domain conjugate expansion -> signed alias -> DDC -> LPF --
-    out.tones =
-        map_tone_components_to_complex(source_tones, m_fs_Hz, m_decimation, m_nco_fs_fraction);
+    // -- Tone mapping: real-domain conjugate expansion -> signed alias -> DDC -> filter fold --
+    out.tones = map_tone_components_to_complex(source_tones, m_fs_Hz, m_decimation,
+                                               m_nco_fs_fraction, response);
 
     out.bumpGeneration();
 }
@@ -230,6 +302,9 @@ nlohmann::json AdcEngine::serialize() const {
     return {{"sample_rate_Hz", m_fs_Hz},
             {"nsd_dBm_per_Hz", m_nsd_dBm_per_Hz},
             {"decimation", m_decimation},
+            {"decimation_filter", m_decimation_filter},
+            {"decimation_stopband_dB", m_decimation_stopband_dB},
+            {"decimation_transition_Hz", m_decimation_transition_Hz},
             {"nco_fs_fraction", m_nco_fs_fraction},
             {"full_scale_dBm", m_full_scale_dBm},
             {"enable_clipping", m_enable_clipping},
@@ -245,7 +320,10 @@ void AdcEngine::deserialize(const nlohmann::json &j) {
         j.contains("sample_rate_Hz") ? j["sample_rate_Hz"].get<double>() : j.value("fs_Hz", 1e9);
     setFs_Hz(fs);
     m_nsd_dBm_per_Hz = j.value("nsd_dBm_per_Hz", -155.0);
-    setDecimation(j.value("decimation", 2));
+    setDecimation(j.value("decimation", 2.0));
+    setDecimationFilterEnabled(j.value("decimation_filter", false));
+    setDecimationStopband_dB(j.value("decimation_stopband_dB", 60.0));
+    setDecimationTransition_Hz(j.value("decimation_transition_Hz", 50e6));
     setNcoFsFraction(j.value("nco_fs_fraction", 0.25));
     setFullScale_dBm(j.value("full_scale_dBm", 10.0));
     setClippingEnabled(j.value("enable_clipping", false));
@@ -259,7 +337,9 @@ void AdcEngine::deserialize(const nlohmann::json &j) {
 
 std::string AdcEngine::hoverSummary() const {
     std::string summary = "Fs: " + std::to_string(m_fs_Hz / 1e6) +
-                          " MHz | NSD: " + std::to_string(m_nsd_dBm_per_Hz) + " dBm/Hz" +
+                          " MHz | D: " + std::to_string(m_decimation) +
+                          " | Fs/D: " + std::to_string(outputSampleRate_Hz() / 1e6) + " MHz" +
+                          " | NSD: " + std::to_string(m_nsd_dBm_per_Hz) + " dBm/Hz" +
                           " | FS: " + std::to_string(m_full_scale_dBm) + " dBm";
     if (m_last_clipped)
         summary += " | CLIP";

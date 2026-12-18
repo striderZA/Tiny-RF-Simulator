@@ -111,14 +111,18 @@ TEST_CASE("ADC DDC empty input reports decimated fs", "[adc][config]") {
     REQUIRE(out.fs_Hz == Approx(Fs / 8.0));
 }
 
-TEST_CASE("ADC decimation setter accepts only supported values", "[adc][config]") {
+TEST_CASE("ADC decimation setter keeps fractional and integer ratios in [1, 8]", "[adc][config]") {
     NodeGraphEngine graph;
     AdcEngine adc(5, graph);
 
-    for (int d : {1, 2, 4, 8}) {
+    for (double d : {1.0, 1.5, 2.0, 3.0, 4.0, 8.0}) {
         adc.setDecimation(d);
         REQUIRE(adc.decimation() == d);
     }
+    adc.setDecimation(0.2);
+    REQUIRE(adc.decimation() == 1.0);
+    adc.setDecimation(12.0);
+    REQUIRE(adc.decimation() == 8.0);
 }
 
 TEST_CASE("ADC NCO fraction setter accepts normalized bounds", "[adc][config]") {
@@ -192,8 +196,8 @@ TEST_CASE("ADC DDC invalid JSON values normalize", "[adc][config]") {
                                    {"decimation", 6},
                                    {"nco_fs_fraction", 0.7}});
 
-    // Documented normalization: D=6 -> 4 (nearest, tie toward lower), NCO=0.7 -> 0.5.
-    REQUIRE(adc.decimation() == 4);
+    // D=6 is a valid real ratio in [1, 8] and is kept; NCO=0.7 is clamped to 0.5.
+    REQUIRE(adc.decimation() == 6.0);
     REQUIRE(adc.ncoFsFraction() == Approx(0.5));
 }
 
