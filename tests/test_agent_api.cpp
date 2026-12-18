@@ -484,6 +484,38 @@ TEST_CASE("component_types lists every registered type with its ports", "[agent_
     CHECK(sw->at("outputs")[1].at("label") == "T2");
 }
 
+TEST_CASE("component_types ports match the ports circuit_get reports for every built-in kind",
+          "[agent_api][parity]") {
+    const auto &descriptors = ComponentTypeRegistry::instance().all();
+    REQUIRE_FALSE(descriptors.empty());
+    for (const auto *descriptor : descriptors) {
+        CAPTURE(descriptor->type);
+        ApiFixture fixture;
+        REQUIRE(fixture.commands.createComponent(descriptor->create) != nullptr);
+
+        const auto types = fixture.call("component_types", {{"type", descriptor->type}});
+        REQUIRE_FALSE(types.is_error);
+        const auto &type = types.structured.at("types").at(0);
+
+        const auto circuit = fixture.call("circuit_get");
+        REQUIRE_FALSE(circuit.is_error);
+        REQUIRE(circuit.structured.at("components").size() == 1);
+        const auto &placed = circuit.structured.at("components").at(0);
+
+        for (const char *direction : {"inputs", "outputs"}) {
+            CAPTURE(direction);
+            const auto &declared = type.at(direction);
+            const auto &reported = placed.at(direction);
+            CHECK(declared.size() == reported.size());
+            const std::size_t shared = std::min(declared.size(), reported.size());
+            for (std::size_t port = 0; port < shared; ++port) {
+                CHECK(declared[port].at("port") == reported[port].at("port"));
+                CHECK(declared[port].at("label") == reported[port].at("label"));
+            }
+        }
+    }
+}
+
 TEST_CASE("component_types with a type returns defaults and parameter info", "[agent_api]") {
     ApiFixture fixture;
 
