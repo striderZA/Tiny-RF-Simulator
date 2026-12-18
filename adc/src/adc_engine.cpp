@@ -22,21 +22,24 @@ static double alias_frequency(double f_RF, double Fs) {
     return f;
 }
 
-// Decimation filter power response |H(g)|^2 on the pre-decimation axis (sampled band ±Fs/2).
-// The passband is |g| <= fp, fp = Fs/(2D). Ideal: unity inside, zero outside. Finite: unity to
-// fp, a raised-cosine amplitude transition over `transition_Hz` down to the stopband floor
-// a = 10^(-A/20), held beyond fp + transition. Zero-phase magnitude only.
+// Decimation filter power response |H(g)|^2 on the pre-decimation axis (sampled band ±Fs/2),
+// taken at signed g. The passband edge fp = Fs/(2D). Ideal: the half-open band [-fp, fp), the
+// same band the base alias window kept, so a tone at +fp is dropped and cannot fold through
+// k = 1 onto -fp. Finite: unity to |g| = fp, a raised-cosine amplitude transition over
+// `transition_Hz` down to the stopband floor a = 10^(-A/20), held beyond fp + transition.
+// Zero-phase magnitude only.
 struct DecimatorResponse {
     double passband_edge_Hz = 0.0;
     double transition_Hz = 0.0;
     double stop_amplitude = 0.0;
     bool finite = false;
 
-    double powerGain(double abs_g_Hz) const {
+    double powerGain(double g_Hz) const {
+        const double abs_g_Hz = std::abs(g_Hz);
+        if (!finite)
+            return (g_Hz >= -passband_edge_Hz && g_Hz < passband_edge_Hz) ? 1.0 : 0.0;
         if (abs_g_Hz <= passband_edge_Hz)
             return 1.0;
-        if (!finite)
-            return 0.0;
         if (abs_g_Hz >= passband_edge_Hz + transition_Hz)
             return stop_amplitude * stop_amplitude;
         const double x =
@@ -64,7 +67,7 @@ map_tone_components_to_complex(const std::vector<Spectrum::Tone> &source_tones, 
     const double merge_tol_Hz = Fs * 1e-12;
     for (const auto &tone : source_tones) {
         const double g_Hz = alias_frequency(tone.freq_Hz - nco_Hz, Fs);
-        const double gain = response.powerGain(std::abs(g_Hz));
+        const double gain = response.powerGain(g_Hz);
         if (!(gain > 0.0))
             continue;
 
@@ -279,7 +282,7 @@ void AdcEngine::update(double /*dt*/) {
             const double g_Hz = f_out + k * fold_Hz;
             if (std::abs(g_Hz) >= half_fs_Hz)
                 continue;
-            const double gain = response.powerGain(std::abs(g_Hz));
+            const double gain = response.powerGain(g_Hz);
             if (!(gain > 0.0))
                 continue;
             input_sum_W += folded_noise_psd(*input, g_Hz + nco_Hz, m_fs_Hz) * gain;
@@ -296,6 +299,13 @@ void AdcEngine::update(double /*dt*/) {
                                                m_nco_fs_fraction, response);
 
     out.bumpGeneration();
+}
+
+nlohmann::json AdcEngine::conditionSnapshot() const {
+    nlohmann::json state = serialize();
+    // Fractional D is a real slot, so it is a float even at an integral value.
+    state["decimation"] = m_decimation;
+    return state;
 }
 
 nlohmann::json AdcEngine::serialize() const {

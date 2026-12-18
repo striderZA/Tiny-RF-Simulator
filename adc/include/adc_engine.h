@@ -19,6 +19,7 @@ class AdcEngine : public ComponentEngineBase {
 
     void update(double dt) override;
     nlohmann::json serialize() const override;
+    nlohmann::json conditionSnapshot() const override;
     void deserialize(const nlohmann::json &) override;
 
     double fs_Hz() const { return m_fs_Hz; }
