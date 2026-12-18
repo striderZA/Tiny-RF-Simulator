@@ -6,8 +6,6 @@ tags: [test-flow, harness, authoring, measurements, execution, validation, resto
 sources:
   - id: openwiki-source-4dd766881eeb1848d297e025
     resource: repo://agent/AGENTS.md
-  - id: openwiki-source-09cfc1b32d53a6a762f8fcf1
-    resource: repo://agent/api/src/agent_api.cpp
   - id: openwiki-source-51a2566382a8dd93c7ef78ca
     resource: repo://agent/api/src/tool_test_flow.cpp
   - id: openwiki-source-566e993351b4fc9de152907f
@@ -18,8 +16,6 @@ sources:
     resource: repo://app/include/test_flow_widget.h
   - id: openwiki-source-bc033392c5f8ce0dd75226a2
     resource: repo://app/src/circuit_runtime.cpp
-  - id: openwiki-source-baedf8f3f47fa931244e3545
-    resource: repo://app/src/project_serializer.cpp
   - id: openwiki-source-e7932f8366579c2ce8c1865d
     resource: repo://app/src/test_flow_widget.cpp
   - id: openwiki-source-d421666d5c747b865626a28b
@@ -28,8 +24,12 @@ sources:
     resource: repo://test_flow/include/flow_author.h
   - id: openwiki-source-1f397e27ef8b0dc1f4f49d51
     resource: repo://test_flow/include/flow_boundary.h
+  - id: openwiki-source-4309cca7faa26c3fce41efdc
+    resource: repo://test_flow/include/flow_monte_carlo.h
   - id: openwiki-source-31da9fc309aaca20fabd0f25
     resource: repo://test_flow/include/flow_types.h
+  - id: openwiki-source-0b871276854459cc769ba16e
+    resource: repo://test_flow/src/flow_author.cpp
   - id: openwiki-source-7cf82ec60f61d2c0858950cf
     resource: repo://test_flow/src/flow_boundary.cpp
   - id: openwiki-source-b918e4bebe36761e0a691a4b
@@ -38,10 +38,10 @@ sources:
     resource: repo://test_flow/src/flow_params.cpp
   - id: openwiki-source-1425d7c9bb71c8e6d4145122
     resource: repo://test_flow/src/flow_runner.cpp
-generated: { by: "omp", at: "2026-12-11T06:14:14.119Z" }
+generated: { by: "omp", at: "2026-12-18T11:15:26.321Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T06:14:14.119Z
+    at: 2026-12-18T11:15:26.321Z
 ---
 
 # Test Flow Workflow
@@ -103,7 +103,7 @@ Fatal validation, cycle, or deserialization errors produce `ok == false` and zer
 
 ## Run boundary and restoration
 
-The panel and direct `AgentApi::execute()` use the one-shot `RunFlowWithinBoundary()` in `test_flow/src/flow_boundary.cpp`. The server instead uses `FlowRunSession`, which restores and rewires after every completed row before yielding. The one-shot boundary performs these steps:
+Synchronous callers, `AgentApi::execute()` and `TestFlowWidget::run()`, use the one-shot `RunFlowWithinBoundary()` in `test_flow/src/flow_boundary.cpp`. The panel's Run button and the agent server instead use `FlowRunSession`, which restores and rewires after every completed row before yielding; the panel advances it in UI slices through `TestFlowWidget::startRun()`. The one-shot boundary performs these steps:
 
 1. Snapshot every non-null live engine with `serialize()`, keyed by component ID. If a snapshot throws, it returns `SnapshotFailed` before anything runs.
 2. Run `RunFlow()` once. An exception is recorded as `ExecutionFailed`, and restoration still runs.
@@ -111,9 +111,9 @@ The panel and direct `AgentApi::execute()` use the one-shot `RunFlowWithinBounda
 4. Rewire inputs through `rewireComponentInputs()` in every case.
 5. If any restore failed, return `RestoreFailed` and discard the run's result, even when the run itself succeeded. Otherwise return `Completed`, which carries the run's `FlowResult` (an ordinary validation error is kept there), or `ExecutionFailed`.
 
-The one-shot boundary restores once per run; the resumable server session restores after each row so the circuit is at baseline between frames.
+The one-shot boundary restores once per run; the resumable sessions (panel and server) restore after each row so the circuit is at baseline between frames.
 
-Panel behavior lives in `TestFlowWidget::run()`. A Cartesian sweep above `TestFlowWidget::kMaxRunRows` (10,000) is refused before any snapshot, because the sweep runs synchronously on the UI thread; the reusable `RunFlow()` harness has no cap. A snapshot failure refuses the run and does not latch. A restore failure clears the result, stores the failure notice in the status, and latches the panel: later runs are refused with the same notice until `resetAfterCircuitReload()` runs after a circuit reload. That reset clears the latch, result, and status but retains the selected flow and draft, and preview revalidates those references against the new circuit instead of silently discarding author work. An ordinary flow error stays as the result diagnostic when restoration succeeded. The panel never marks the project dirty.
+Panel behavior lives in `TestFlowWidget::startRun()`. A Cartesian sweep above `TestFlowWidget::kMaxRunRows` (10,000) is refused before any snapshot; the panel then advances the sweep in bounded UI slices. `TestFlowWidget::run()` keeps the same cap for its synchronous one-shot path, and the reusable `RunFlow()` harness has no cap. A snapshot failure refuses the run and does not latch. A restore failure clears the result, stores the failure notice in the status, and latches the panel: later runs are refused with the same notice until `resetAfterCircuitReload()` runs after a circuit reload. That reset clears the latch, result, and status but retains the selected flow and draft, and preview revalidates those references against the new circuit instead of silently discarding author work. An ordinary flow error stays as the result diagnostic when restoration succeeded. The panel never marks the project dirty.
 
 ## Agent tool: `test_flow_run`
 
