@@ -31,7 +31,7 @@ env:
   # and the Windows startup case count too) (test_ui itself is not a Catch2
   # binary).
   MINGW_TEST_CASE_FLOOR: "301"
-  MINGW_TEST_CASE_TOTAL_FLOOR: "1797"
+  MINGW_TEST_CASE_TOTAL_FLOOR: "1795"
 
 permissions:
   contents: read

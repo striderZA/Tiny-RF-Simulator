@@ -227,8 +227,8 @@ const LibraryPart *LibraryPartPicker::drawResults(const std::vector<LibraryPart>
     if (results.empty()) {
         ImGui::TextDisabled("No components found.");
         if (!text.empty())
-            ImGui::TextWrapped("Check the spelling, or search by part number, manufacturer, or "
-                               "description. Clear the search to browse all parts.");
+            ImGui::TextWrapped("Check the spelling, or search by part number, manufacturer, type, "
+                               "or description. Clear the search to browse all parts.");
         if (!include_other_types)
             ImGui::TextWrapped("Other part types are hidden: tick Include other types to search "
                                "them.");
