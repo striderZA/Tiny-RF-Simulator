@@ -1490,9 +1490,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     const nlohmann::json flow = {
         {"version", 1},
         {"name", "fractional middle"},
-        {"conditions",
-         nlohmann::json::array({nlohmann::json{
-             {"component", kAdcId}, {"path", "decimation"}, {"values", {1.0, 2.5, 2.0}}}})},
+        {"conditions", nlohmann::json::array({nlohmann::json{
+                           {"component", kAdcId}, {"path", "bits"}, {"values", {1.0, 2.5, 2.0}}}})},
         {"measure", nlohmann::json::array({measureJson(kProbeId, 0, "power_dBm")})}};
     const fs::path path = uniqueTempPath("preflight_middle");
     writeText(path, flow.dump(2));
@@ -1505,7 +1504,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     REQUIRE(preview.conditions[0].value_count == 3);
     REQUIRE_FALSE(preview.runnable);
     REQUIRE(preview.issues.size() == 1);
-    REQUIRE(preview.issues[0].find("decimation") != std::string::npos);
+    REQUIRE(preview.issues[0].find("bits") != std::string::npos);
     REQUIRE(preview.issues[0].find("not integral") != std::string::npos);
 
     // Nothing was swept to find that out: the pre-flight only reads.

@@ -56,6 +56,11 @@ class IComponentEngine {
 
     // Serialization — default no-op
     virtual nlohmann::json serialize() const { return nlohmann::json::object(); }
+    // serialize() as the parameter and Test Flow layers type slots from. A slot that takes
+    // fractional values is widened to a JSON float here even while it holds an integral
+    // value, so its type comes from the engine, not from the value it happens to hold.
+    // Persisted state is unchanged: only serialize() writes, and it keeps the integer form.
+    virtual nlohmann::json conditionSnapshot() const { return serialize(); }
     virtual void deserialize(const nlohmann::json &) {}
 
     // In-memory copy of file-backed data that deserialize() reloads from disk. serialize() keeps

@@ -19,6 +19,7 @@ class AdcEngine : public ComponentEngineBase {
 
     void update(double dt) override;
     nlohmann::json serialize() const override;
+    nlohmann::json conditionSnapshot() const override;
     void deserialize(const nlohmann::json &) override;
 
     double fs_Hz() const { return m_fs_Hz; }
@@ -36,21 +37,41 @@ class AdcEngine : public ComponentEngineBase {
             m_dirty = true;
         }
     }
-    int decimation() const { return m_decimation; }
-    void setDecimation(int decimation) {
-        static const int supported[] = {1, 2, 4, 8};
-        decimation = std::clamp(decimation, 1, 8); // INT_MIN/INT_MAX-safe distance math below
-        int nearest = supported[0];
-        int best_dist = std::abs(decimation - supported[0]);
-        for (int s : supported) {
-            int dist = std::abs(decimation - s);
-            if (dist < best_dist) { // strict < keeps the lower value on ties
-                nearest = s;
-                best_dist = dist;
-            }
+    // Decimation ratio D, any real value in [1, 8]. The output rate is Fs/D and the output band
+    // is ±Fs/(2D). Integers 1, 2, 4, 8 keep their previous meaning.
+    double decimation() const { return m_decimation; }
+    void setDecimation(double decimation) {
+        const double clamped = std::clamp(decimation, 1.0, 8.0);
+        if (clamped != m_decimation) {
+            m_decimation = clamped;
+            m_dirty = true;
         }
-        if (nearest != m_decimation) {
-            m_decimation = nearest;
+    }
+    // Actual output sample rate Fs/D.
+    double outputSampleRate_Hz() const { return m_fs_Hz / m_decimation; }
+    // Opt-in finite decimation filter. Off (default) keeps the ideal brick-wall at ±Fs/(2D).
+    bool decimationFilterEnabled() const { return m_decimation_filter; }
+    void setDecimationFilterEnabled(bool enabled) {
+        if (enabled != m_decimation_filter) {
+            m_decimation_filter = enabled;
+            m_dirty = true;
+        }
+    }
+    // Stopband attenuation of the finite filter in dB (amplitude 20·log10 of the stopband floor).
+    double decimationStopband_dB() const { return m_decimation_stopband_dB; }
+    void setDecimationStopband_dB(double attenuation_dB) {
+        const double clamped = std::clamp(attenuation_dB, 1.0, 200.0);
+        if (clamped != m_decimation_stopband_dB) {
+            m_decimation_stopband_dB = clamped;
+            m_dirty = true;
+        }
+    }
+    // Transition band width in Hz above the output band edge Fs/(2D).
+    double decimationTransition_Hz() const { return m_decimation_transition_Hz; }
+    void setDecimationTransition_Hz(double width_Hz) {
+        const double clamped = std::clamp(width_Hz, 1.0, 1e12);
+        if (clamped != m_decimation_transition_Hz) {
+            m_decimation_transition_Hz = clamped;
             m_dirty = true;
         }
     }
@@ -171,8 +192,12 @@ class AdcEngine : public ComponentEngineBase {
   private:
     double m_fs_Hz = 1e9;
     double m_nsd_dBm_per_Hz = -155.0;
-    int m_decimation = 2;
+    double m_decimation = 2.0;
     double m_nco_fs_fraction = 0.25;
+
+    bool m_decimation_filter = false;
+    double m_decimation_stopband_dB = 60.0;
+    double m_decimation_transition_Hz = 50e6;
 
     double m_full_scale_dBm = 10.0;
     bool m_enable_clipping = false;

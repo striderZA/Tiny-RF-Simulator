@@ -1,5 +1,5 @@
 // ADC DDC configuration contract:
-// decimation snaps to {1, 2, 4, 8} (nearest, ties downward) and sets
+// decimation is a real ratio in [1, 8] (fractional allowed, stored as given) and sets
 // fs_out = Fs/D; the NCO fraction clamps to [-0.5, +0.5] and tunes tones to
 // alias(f_in - f_NCO) inside the +/-Fs/(2D) complex passband; input noise is
 // sampled from the single-sided [0, Fs/2) grid with negative aliases mirrored.
@@ -111,14 +111,18 @@ TEST_CASE("ADC DDC empty input reports decimated fs", "[adc][config]") {
     REQUIRE(out.fs_Hz == Approx(Fs / 8.0));
 }
 
-TEST_CASE("ADC decimation setter accepts only supported values", "[adc][config]") {
+TEST_CASE("ADC decimation setter keeps fractional and integer ratios in [1, 8]", "[adc][config]") {
     NodeGraphEngine graph;
     AdcEngine adc(5, graph);
 
-    for (int d : {1, 2, 4, 8}) {
+    for (double d : {1.0, 1.5, 2.0, 3.0, 4.0, 8.0}) {
         adc.setDecimation(d);
         REQUIRE(adc.decimation() == d);
     }
+    adc.setDecimation(0.2);
+    REQUIRE(adc.decimation() == 1.0);
+    adc.setDecimation(12.0);
+    REQUIRE(adc.decimation() == 8.0);
 }
 
 TEST_CASE("ADC NCO fraction setter accepts normalized bounds", "[adc][config]") {
@@ -192,8 +196,8 @@ TEST_CASE("ADC DDC invalid JSON values normalize", "[adc][config]") {
                                    {"decimation", 6},
                                    {"nco_fs_fraction", 0.7}});
 
-    // Documented normalization: D=6 -> 4 (nearest, tie toward lower), NCO=0.7 -> 0.5.
-    REQUIRE(adc.decimation() == 4);
+    // D=6 is a valid real ratio in [1, 8] and is kept; NCO=0.7 is clamped to 0.5.
+    REQUIRE(adc.decimation() == 6.0);
     REQUIRE(adc.ncoFsFraction() == Approx(0.5));
 }
 
@@ -266,4 +270,20 @@ TEST_CASE("ADC DDC negative alias mirrors single-sided noise lookup", "[adc][con
         }
     }
     REQUIRE(out.noise_W[bin_150] == Approx(0.5e-9));
+}
+
+TEST_CASE("ADC decimation keeps integer encoding for integral ratios", "[adc][config]") {
+    NodeGraphEngine graph;
+    AdcEngine legacy(15, graph);
+    legacy.deserialize(nlohmann::json{{"sample_rate_Hz", Fs}, {"decimation", 4}});
+    REQUIRE(legacy.decimation() == 4.0);
+    const nlohmann::json legacy_out = legacy.serialize();
+    REQUIRE(legacy_out.at("decimation").is_number_integer());
+    REQUIRE(legacy_out.at("decimation").get<int>() == 4);
+
+    AdcEngine fractional(16, graph);
+    fractional.setDecimation(1.5);
+    const nlohmann::json fractional_out = fractional.serialize();
+    REQUIRE(fractional_out.at("decimation").is_number_float());
+    REQUIRE(fractional_out.at("decimation").get<double>() == Approx(1.5));
 }

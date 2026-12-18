@@ -609,7 +609,8 @@ std::vector<TestFlowWidget::AuthoringComponent> TestFlowWidget::authoringCompone
         // The id is what a flow file stores; the type name is what makes it
         // recognisable, because two attenuators differ only by their id.
         entry.label = std::to_string(entry.component) + " " + std::string(component->type_name());
-        for (const ConditionPathInfo &path : describeConditionPaths(component->serialize())) {
+        for (const ConditionPathInfo &path :
+             describeConditionPaths(component->conditionSnapshot())) {
             AuthoringPath offer;
             offer.path = path.path;
             offer.type_name = path.type_name;
@@ -654,7 +655,8 @@ bool TestFlowWidget::newFlowFromCircuit() {
     for (IComponentEngine *component : m_components.all()) {
         if (!component)
             continue;
-        for (const ConditionPathInfo &path : describeConditionPaths(component->serialize())) {
+        for (const ConditionPathInfo &path :
+             describeConditionPaths(component->conditionSnapshot())) {
             if (!path.numeric)
                 continue;
             form_component = component->id();
@@ -725,12 +727,13 @@ bool TestFlowWidget::setAuthoringPath(const std::string &path) {
     // cannot take and yields the current value to seed the field with.
     ConditionSlotKind kind = ConditionSlotKind::Float;
     std::string error;
-    if (!resolveConditionSlot(component->serialize(), path, &kind, &error)) {
+    if (!resolveConditionSlot(component->conditionSnapshot(), path, &kind, &error)) {
         m_form_error = error;
         return false;
     }
     double current = 0.0;
-    for (const ConditionPathInfo &candidate : describeConditionPaths(component->serialize())) {
+    for (const ConditionPathInfo &candidate :
+         describeConditionPaths(component->conditionSnapshot())) {
         if (candidate.path == path && candidate.numeric) {
             current = candidate.value;
             break;
@@ -1567,7 +1570,7 @@ TestFlowWidget::FlowPreview TestFlowWidget::preview() const {
             // table cannot show a path as fine that Run is about to refuse — and
             // a path that does not resolve can be answered with the keys the
             // engine does expose instead of only "it failed".
-            const nlohmann::json snapshot = component->serialize();
+            const nlohmann::json snapshot = component->conditionSnapshot();
             ConditionSlotKind kind = ConditionSlotKind::Float;
             std::string error;
             entry.path_resolved = resolveConditionSlot(snapshot, condition.path, &kind, &error);

@@ -337,7 +337,9 @@ bool convertValue(const ParameterField &field, const Json &input, const Json *cu
 bool requestedMatchesStored(const RequestedScalar &requested, const Json &stored) {
     if (!requested.floating)
         return equalJson(requested.value, stored);
-    if (!requested.value.is_number_float() || !stored.is_number_float())
+    // A real-valued slot is written as a float and may read back in integer form when the
+    // value is integral (see IComponentEngine::conditionSnapshot), so compare numerically.
+    if (!requested.value.is_number() || !stored.is_number())
         return false;
     const double expected = requested.value.get<double>();
     const double actual = stored.get<double>();
@@ -481,7 +483,7 @@ ParamWriteResult applyComponentParams(IComponentEngine &engine,
     if (!params.is_object())
         return failure(ParamWriteStatus::TypeMismatch, {}, "object");
 
-    const Json before = engine.serialize();
+    const Json before = engine.conditionSnapshot();
     if (!before.is_object())
         return failure(ParamWriteStatus::TypeMismatch, {}, "object");
 
@@ -582,7 +584,7 @@ ParamWriteResult applyComponentParams(IComponentEngine &engine,
         return result;
     }
 
-    const Json after = engine.serialize();
+    const Json after = engine.conditionSnapshot();
     for (const auto &requested : requested_scalars) {
         const Json *stored = valueAtPath(after, requested.path);
         if (stored && requestedMatchesStored(requested, *stored))

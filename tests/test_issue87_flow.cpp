@@ -99,6 +99,30 @@ const MetricDefinition *metric(const std::string &name) {
 }
 } // namespace
 
+TEST_CASE("ADC conditionSnapshot types decimation as real without changing its saved form",
+          "[adc][flow][issue87]") {
+    NodeGraphEngine graph;
+    AdcEngine adc(17, graph);
+    const nlohmann::json snapshot = adc.conditionSnapshot();
+    REQUIRE(snapshot.at("decimation").is_number_float());
+    REQUIRE(snapshot.at("decimation").get<double>() == Catch::Approx(2.0));
+    REQUIRE(adc.serialize().at("decimation").is_number_integer());
+
+    // The integer form of the same value is what made a fractional sweep unrepresentable:
+    // the flow layer typed the slot from it and refused 1.5.
+    std::string error;
+    ConditionSlotKind integer_kind = ConditionSlotKind::Float;
+    REQUIRE(resolveConditionSlot(adc.serialize(), "decimation", &integer_kind, &error));
+    CHECK(integer_kind == ConditionSlotKind::Signed);
+    CHECK_FALSE(conditionSlotAccepts(integer_kind, 1.5, &error));
+
+    ConditionSlotKind kind = ConditionSlotKind::Signed;
+    REQUIRE(resolveConditionSlot(snapshot, "decimation", &kind, &error));
+    CHECK(kind == ConditionSlotKind::Float);
+    CHECK(conditionSlotAccepts(kind, 1.5, &error));
+    CHECK(conditionSlotAccepts(kind, 3.0, &error));
+}
+
 TEST_CASE("issue87 metrics: power_dBm integrates noise density over the bin width",
           "[issue87][metrics]") {
     // No tones: the noise term is the only contribution, so this constrains
@@ -1572,18 +1596,18 @@ TEST_CASE("issue87 runner: every sweep value is validated before the first row",
     std::vector<IComponentEngine *> comps{&adc};
 
     SECTION("a later invalid value rejects the whole flow without touching the engine") {
-        // 8 is a valid integral decimation, 4.5 is not: the whole flow must be
+        // 4 is a valid integral bits value, 4.5 is not: the whole flow must be
         // rejected before any row is computed, not half-way through the sweep.
         const auto loaded = LoadFlowFile(writeTempFlow("issue87_late_bad_value.flow.json",
                                                        R"({"version": 1,
-            "conditions": [{"component": 200, "path": "decimation", "values": [8, 4.5]}],
+            "conditions": [{"component": 200, "path": "bits", "values": [4, 4.5]}],
             "measure": [{"component": 200, "metric": "power_dBm"}]})"));
         REQUIRE(loaded.ok);
 
         // Pre-run validation only ever patches COPIES of each serialize() snapshot
         // and never calls deserialize(), so a rejected flow must leave the engine
         // byte-identical. A runner that validated only values[0] and failed mid-sweep
-        // would have deserialized 8.0 into the ADC before reaching 4.5.
+        // would have deserialized 4 into the ADC before reaching 4.5.
         const nlohmann::json before = adc.serialize();
 
         const FlowResult result = RunFlow(loaded.spec, comps, graph);
@@ -1594,18 +1618,51 @@ TEST_CASE("issue87 runner: every sweep value is validated before the first row",
     }
 
     SECTION("the same flow with only the valid value runs one row") {
-        // Positive control: the rejection above must be caused by 4.5, not by 8.
+        // Positive control: the rejection above must be caused by 4.5, not by the bits slot.
         const auto loaded = LoadFlowFile(writeTempFlow("issue87_single_good_value.flow.json",
                                                        R"({"version": 1,
-            "conditions": [{"component": 200, "path": "decimation", "values": [8]}],
+            "conditions": [{"component": 200, "path": "bits", "values": [4]}],
             "measure": [{"component": 200, "metric": "power_dBm"}]})"));
         REQUIRE(loaded.ok);
 
         const FlowResult result = RunFlow(loaded.spec, comps, graph);
         REQUIRE(result.ok);
         REQUIRE(result.rows.size() == 1);
-        REQUIRE(result.rows[0].conditions[0].value == Approx(8.0));
+        REQUIRE(result.rows[0].conditions[0].path == "bits");
+        REQUIRE(result.rows[0].conditions[0].value == Approx(4.0));
     }
+}
+
+TEST_CASE("issue87 runner: fractional decimation sweeps a default ADC", "[issue87][runner][adc]") {
+    NodeGraphEngine graph;
+    AdcEngine adc(kAdcId, graph);
+    std::vector<IComponentEngine *> comps{&adc};
+    const double fs = adc.fs_Hz();
+    REQUIRE(adc.serialize().at("decimation").is_number_integer());
+
+    const auto loaded = LoadFlowFile(writeTempFlow("issue87_fractional_decimation.flow.json",
+                                                   R"({"version": 1,
+            "conditions": [{"component": 200, "path": "decimation", "values": [1.5, 2, 3]}],
+            "measure": [{"component": 200, "metric": "power_dBm"}]})"));
+    REQUIRE(loaded.ok);
+    REQUIRE(ValidateFlow(loaded.spec, comps).empty());
+
+    const FlowResult result = RunFlow(loaded.spec, comps, graph);
+    REQUIRE(result.ok);
+    REQUIRE(result.rows.size() == 3);
+    const double expected[] = {1.5, 2.0, 3.0};
+    for (std::size_t i = 0; i < 3; ++i) {
+        REQUIRE(result.rows[i].conditions.size() == 1);
+        CHECK(result.rows[i].conditions[0].path == "decimation");
+        CHECK(result.rows[i].conditions[0].value == Approx(expected[i]));
+        CHECK(result.rows[i].metrics.size() == 1);
+    }
+    // Rows carry no sample rate, so the final state is read from the engine. A successful run
+    // leaves the engine at its last row (baseline restore is for failures only): D = 3 must
+    // serialize as an integer (the integer-after-fractional write landed) and output at Fs/3.
+    CHECK(adc.serialize().at("decimation").is_number_integer());
+    CHECK(adc.serialize().at("decimation").get<int>() == 3);
+    CHECK(adc.outputSampleRate_Hz() == Approx(fs / 3.0));
 }
 
 TEST_CASE("issue183 runner: rows and JSON report normalized condition values",
@@ -1624,11 +1681,11 @@ TEST_CASE("issue183 runner: rows and JSON report normalized condition values",
     const FlowResult result = RunFlow(loaded.spec, comps, graph);
     REQUIRE(result.ok);
     REQUIRE(result.rows.size() == 2);
-    REQUIRE(result.rows[0].conditions[0].value == Approx(2.0));
+    REQUIRE(result.rows[0].conditions[0].value == Approx(3.0));
     REQUIRE(result.rows[1].conditions[0].value == Approx(8.0));
 
     const nlohmann::json exported = result.toJson();
-    REQUIRE(exported["rows"][0]["conditions"]["200:decimation"].get<double>() == Approx(2.0));
+    REQUIRE(exported["rows"][0]["conditions"]["200:decimation"].get<double>() == Approx(3.0));
     REQUIRE(exported["rows"][1]["conditions"]["200:decimation"].get<double>() == Approx(8.0));
 }
 
@@ -1734,11 +1791,11 @@ TEST_CASE("issue87 validate: every value is checked, wherever the mismatch sits"
     AdcEngine adc(kAdcId, graph);
     const std::vector<IComponentEngine *> comps{&adc};
 
-    // `decimation` is the ADC's integer (signed) slot, so 2.5 cannot be written
-    // there whatever the values in front of it are.
+    // `bits` is an integer slot, so 2.5 cannot be written there whatever the values
+    // in front of it are.
     FlowSpec spec;
     spec.name = "fractional middle";
-    spec.conditions.push_back(Condition{kAdcId, "decimation", {1.0, 2.5, 2.0}});
+    spec.conditions.push_back(Condition{kAdcId, "bits", {1.0, 2.5, 2.0}});
     spec.measure.push_back(Measurement{kAdcId, 0, "power_dBm"});
 
     // The mismatch sits between two acceptable values: a pre-flight that only
@@ -1747,7 +1804,7 @@ TEST_CASE("issue87 validate: every value is checked, wherever the mismatch sits"
     const std::vector<FlowError> issues = ValidateFlow(spec, comps);
     REQUIRE(issues.size() == 1);
     REQUIRE(issues[0].code == FlowErrorCode::PathNotApplicable);
-    REQUIRE(issues[0].message.find("decimation") != std::string::npos);
+    REQUIRE(issues[0].message.find("bits") != std::string::npos);
     REQUIRE(issues[0].message.find("not integral") != std::string::npos);
 
     // The same verdict RunFlow() reaches, and no rows from it.
