@@ -99,6 +99,7 @@ Own the spectrum analyzer: `SpectrumAnalyzerEngine` (the per-spectrum display, r
 
 ## Verification
 
+- `ctest --test-dir build -R '^test_spectrum_analyzer_app$' --output-on-failure`: the Ref/Min level and Legend contracts (`test_spectrum_analyzer_levels.cpp`, `test_spectrum_analyzer_legend.cpp`).
 - `ctest --test-dir build -R '^test_spectrum_analyzer$' --output-on-failure` and `-R '^test_spectrum_analyzer_models$'`: the analyzer engine and the UI-free analyzer models.
 
 ## Child DOX Index

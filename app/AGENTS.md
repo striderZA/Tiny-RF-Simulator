@@ -267,9 +267,9 @@ Application orchestration and UI for the simulator, including the app-bound proj
 - **Component rotation:** `CanvasEditCommand::Rotate90` (context menu, Edit menu, bare `R`) rotates the footprint and ports with the glyph. The optional `footprint_rot` component key stores the footprint angle; legacy `rot` stores glyph rotation and never moves legacy ports by itself. Duplicate and undo carry both fields; topology, pin IDs, and DSP remain unchanged. The design report's SVG schematic export does not rotate glyphs or ports.
 
 - Menu shortcut strings and the global key handler in `RfSimulatorApp::draw_ui()` share one source of truth: the `kShortcut*` table in `app/src/app.cpp`, consumed via `shortcutPressed()`. Never hard-code a shortcut string or a bare `IsKeyPressed` binding for a global shortcut in a second place; add a `kShortcut*` row instead. Window-scoped keys handled inside a widget stay with that widget.
-- The shortcut table is `Shortcut` + the `kShortcut*` constants in `app/src/app.cpp`, beside `shortcutPressed()`: each menu item prints `kShortcutX.display` and the `draw_ui()` key handler binds through `shortcutPressed(kShortcutX, gate)` (TRS-11 item 8). Modifiers compare against `io` exactly, so a Shift variant of the same key is a distinct binding.
+- The shortcut table is `Shortcut` + the `kShortcut*` constants in `app/src/app.cpp`, beside `shortcutPressed()`: each menu item prints `kShortcutX.display` and the `draw_ui()` key handler binds through `shortcutPressed(kShortcutX, gate)` (TRS-11 item 8). Window-scoped keys handled inside a widget, such as the canvas Delete, stay with that widget. Modifiers compare against `io` exactly, so a Shift variant of the same key is a distinct binding.
 - `How to Use` and the F1 key share `RfSimulatorApp::toggleHelpWindow()`: with the Utility Space group closed it opens the group with the Help window on; with the group open it flips the Help window and leaves the group alone.
-- `toggleHelpWindow()` preserves the reopen guarantee in docs/utility-views.md.
+- `toggleHelpWindow()` opens the closed group with the Help window on (a bare toggle inside a hidden group would read as a no-op), preserving the reopen guarantee in docs/utility-views.md.
 
 ### Multiple Graphs Contract
 

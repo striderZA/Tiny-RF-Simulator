@@ -29,6 +29,7 @@ Own the ADC engine: the output frequency grid and its non-ideal behaviour (quant
 
 ## Verification
 
+- `tests/test_adc.cpp` (Catch2 `[adc]`, in the `tests` target; see [tests/AGENTS.md](../tests/AGENTS.md)): the DDC output grid and lower-edge analyzer binning.
 - `ctest --test-dir build -R '^test_signal_domain$' --output-on-failure`: the ADC configuration, quantization, and spur/clipping tests.
 
 ## Child DOX Index
