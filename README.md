@@ -116,7 +116,7 @@ curl -fsSL https://github.com/striderZA/Tiny-RF-Simulator/releases/latest/downlo
 powershell -ExecutionPolicy ByPass -c "irm https://github.com/striderZA/Tiny-RF-Simulator/releases/latest/download/install.ps1 | iex"
 ```
 
-The scripts download the release archive, verify it against the release's `SHA256SUMS`, install into `~/.local/share/rf-simulator` (Linux, with `~/.local/bin` symlinks) or `%LOCALAPPDATA%\rf-simulator` (Windows, with a user-`PATH` entry and a Start Menu shortcut), and set up the agent skills. Or download the archive for your system from the [Releases page](https://github.com/striderZA/Tiny-RF-Simulator/releases) — `rf-simulator-linux-x86_64.tar.gz` on Linux or `rf-simulator-windows-x86_64.zip` on Windows. The [user documentation](docs/README.md) covers installing, the first run, and the guided tutorial.
+The scripts download the release archive, verify it against the release's `SHA256SUMS`, install into `~/.local/share/rf-simulator` (Linux, with `~/.local/bin` symlinks) or `%LOCALAPPDATA%\rf-simulator` (Windows, with a user-`PATH` entry and a Start Menu shortcut), and set up the agent skills. Or download the archive for your system from the [Releases page](https://github.com/striderZA/Tiny-RF-Simulator/releases) — `rf-simulator-linux-x86_64.tar.gz` on Linux or `rf-simulator-windows-x86_64.zip` on Windows. The [user documentation](https://striderza.github.io/Tiny-RF-Simulator/) covers installing, the first run, and the guided tutorial.
 
 ### Build from source (developers)
 
@@ -168,7 +168,7 @@ The local bridge protects the GUI endpoint against access from other local accou
 
 | Topic | Link |
 | :--- | :--- |
-| User documentation | [Install, tutorial, and reference](docs/README.md) |
+| User documentation | [Install, tutorial, and reference](https://striderza.github.io/Tiny-RF-Simulator/) |
 | 🚀 Quickstart & Build | [Quickstart Guide](openwiki/quickstart.md) |
 | 🏛️ Architecture | [Architecture Overview](openwiki/architecture/overview.md) |
 | 📡 RF Components | [Components Reference](openwiki/domains/rf-components.md) |

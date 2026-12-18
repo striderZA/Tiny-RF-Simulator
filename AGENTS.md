@@ -63,7 +63,7 @@ A change that alters no behavior or contract may leave docs unchanged, but the D
 | `.agents/skills/` and `.githooks/` | Not DOX. Skill rules: Agent Rules here. Hook rules: CONTRIBUTING.md | Humans and agents, under those rules |
 | CONTRIBUTING.md | Human conventions: setup, testing, style, git, CI, release | Humans |
 | `openwiki/` and the OPENWIKI block below | Generated, optional, non-binding evidence index | Humans, by manual OpenWiki regeneration after changing `openwiki/INSTRUCTIONS.md` |
-| `docs/` | User documentation (plain Markdown, GitHub-browsed) plus engineering references under `docs/resources/` | Humans, per [docs/AGENTS.md](docs/AGENTS.md) |
+| `docs/` | User documentation (plain Markdown, GitHub-browsed, published as a MkDocs Material site on GitHub Pages) plus engineering references under `docs/resources/` | Humans, per [docs/AGENTS.md](docs/AGENTS.md) |
 | `WATCHDOG.yml` | Review-advisor config for tooling; not a DOX file | Tooling owner |
 
 Link to the owning document instead of restating its rules or commands on another surface.
@@ -108,7 +108,7 @@ Link to the owning document instead of restating its rules or commands on anothe
 - [s_parameter_viewer/AGENTS.md](s_parameter_viewer/AGENTS.md) — S-Parameter Viewer model and panel: linked-component sources, per-trace visibility, stable colour identity
 - [s21_profile/AGENTS.md](s21_profile/AGENTS.md) — S21ProfileEngine: user-defined S21 gain table applied through the S-parameter pipeline (linear-magnitude interpolation, edge-held band)
 - [agent/AGENTS.md](agent/AGENTS.md) — Agent protocol framing, shared errors, and agent-domain boundaries
-- [docs/AGENTS.md](docs/AGENTS.md) — User documentation base: plain-Markdown page contract, vanilla-syntax rule, README index, broken-link gate
+- [docs/AGENTS.md](docs/AGENTS.md) — User documentation base: plain-Markdown page contract, MkDocs Material GitHub Pages site, README index, broken-link gate
 - [scripts/AGENTS.md](scripts/AGENTS.md) — Release, changelog, format, docs-link, release-archive verification, and pixel-art GIF gate scripts and the rules that bind them
 - [tools/AGENTS.md](tools/AGENTS.md) — rf-component-library migration/generation tooling (`gen_library_json.py`, `migrate_layout.py`): per-part JSON definitions, filename normalisation, per-category staging
 - [spectrum_analyzer/AGENTS.md](spectrum_analyzer/AGENTS.md) — Spectrum analyzer engine and panel: display, measurement selection, markers, peak table, harmonics, IM3, channel power, occupied bandwidth
