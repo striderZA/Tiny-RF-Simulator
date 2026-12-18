@@ -21,7 +21,7 @@ component output ports.
 - `include/flow_result.h` — `ConditionValue`, `CheckResult`, `FlowRow` (with `passed()` and
   `firstFailedCheck()`), `FlowResult`, `evaluateCheck()`, `toJson()`
 - `include/flow_runner.h` — `LoadFlowFile()`, `ValidateFlow()`, `RunFlow()`
-- `include/flow_boundary.h` — `RunFlowWithinBoundary()` for one-shot callers and `FlowRunSession` for bounded resumable callers; both own all-engine snapshot/restore and rewiring in `src/flow_boundary.cpp`
+- `include/flow_boundary.h` — `RunFlowWithinBoundary()` for one-shot callers and `FlowRunSession` for bounded resumable callers; both own all-engine snapshot/restore and rewiring in `src/flow_boundary.cpp`. The session prepares once (`PreparedFlow`) and runs each row through `PreparedFlow::runRow()`, never through `RunFlow()`.
 - `include/flow_prepared_run.h` — `PreparedFlow`, the once-per-run half of `RunFlow()` (cycle check, baselines, slot kinds, topological order) and `runRow()`, implemented in `src/flow_runner.cpp` beside `RunFlow()`
 - `CMakeLists.txt` — `simulator::test_flow` STATIC target
 
