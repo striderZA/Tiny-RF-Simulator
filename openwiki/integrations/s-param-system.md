@@ -45,7 +45,7 @@ sources:
 generated: { by: "omp", at: "2026-12-18T11:15:26.321Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-18T11:15:26.321Z
+    at: 2026-12-18T11:44:03.610Z
 ---
 
 # S-Parameter System

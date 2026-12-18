@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:88fd111a349fbd607984f96638655f2ace5763706da432f1a96703235695c791",
+  "pageVersion": "sha256:f61708a65e8a65d844090a279b798fa0887e75b889d3c991775db0d22702635b",
   "claims": [
     {
       "id": "claim_7397556fac31430dae119a82392ef4fd",
@@ -22,11 +22,15 @@
     },
     {
       "id": "claim_c5fe6b016a6c44fbbbf365333cc79b10",
-      "statement": "SParameterData clears prior state before parsing, reports load failure without becoming loaded, linearly interpolates complex parameters with endpoint clamping (negative frequencies evaluated at |f| with conjugate response), and applies magnitude/phase and |S|² noise scaling to spectrum data. SParameterData::load() renormalises a uniform reference R to 50 ohm and refuses a non-positive R; TouchstoneParser::parse() returns file values and the file reference unchanged.",
+      "statement": "SParameterData clears prior state before parsing, reports load failure without becoming loaded, and linearly interpolates complex parameters with endpoint clamping (negative frequencies evaluated at |f| with conjugate response). Its applyToTone and applyToBinPhase apply forward coefficients to tone power (|S|² in dB) and phase (arg S); SParameterData does not scale noise, and each engine applies |S|² to its own noise. SParameterData::load() renormalises a uniform reference R to 50 ohm and refuses a non-positive R; TouchstoneParser::parse() returns file values and the file reference unchanged.",
       "evidence": [
         {
           "resource": "repo://touchstone/src/s_parameter_data.cpp#L140-L166",
           "version": "repo-lines-v1:sha256:bfb33521a4e0173600eed73bb401fee503aac45f2c69ab811591b453c2308ccf:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY2NzVlMTZhZDYxZjI5M2M1MzRkN2ViNjFhNTZmYjJiOTA0NmVmZDVhNjgxNGYzOGU2ZTFlYjhjYmQwZWFjZmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjExYmQwODA0NDhlMzU4NGE5ODM2OWQ2YzE5M2JlYjUxM2VkNThkMWM4MTZkYmE4OWNkZmViMmQ5NmFjYmRmYzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFiNTFiZGVhNTdjZWQxZjEwMTQxZGYwMDI5YmFjMjBiYjg3MGNhOWE5YmQ0Yzc2NjQ5YTVlMTA5NjA3NGMzOWEifQ"
+        },
+        {
+          "resource": "repo://touchstone/src/s_parameter_data.cpp#L168-L179",
+          "version": "repo-lines-v1:sha256:f3eadb9e5f7d4761ed6a02ee235e7b295606ac654e6fcff5e072c7d835725c86:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2ZTE1MDU4MjY1ZmVjMDJmYzI2MzFhYzc5NzAyMzM5ZTkxMzA1Nzg4MWUxZjljM2FjMjllNmUzNTE2ODJjNjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyNWY0NGE0N2MyYmEwYzdhNjBlMjE1ZTFkMmE3YjM3MjhlNDNhMjRmZGE4MTFhYTA2ZjYwOWE4ZTdiZGJkMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA3YmFhMjk2NDgzMWE2NzQ4NGY0M2U1NTQxMjUxMTdkOGM5YmU1N2Q1MjZkYzUyNWI5YjkyNjhlODRiMzY4NjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZiMjIxOWVmNGNjMmZhY2Q0YzQ5OWM1MzA1ZDcyYjJmZDhkMjJjN2FkNDJjOTZiMTI1MjczMzM2NjI0OTg2OTAifQ"
         },
         {
           "resource": "repo://touchstone/src/s_parameter_data.cpp#L96-L110",
@@ -291,6 +295,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-18T11:15:26.321Z"
+    "at": "2026-12-18T11:44:03.610Z"
   }
 }
