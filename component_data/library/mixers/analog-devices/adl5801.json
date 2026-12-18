@@ -3,17 +3,21 @@
   "type": "mixer",
   "part_number": "ADL5801",
   "manufacturer": "Analog Devices",
-  "description": "Active double-balanced mixer, 100-6000 MHz",
+  "description": "Active double-balanced mixer, 10 MHz - 6 GHz RF",
   "parameters": {
-    "lo_freq_Hz": 2e9,
+    "lo_freq_Hz": 747e6,
     "conversion_gain_dB": 1.5,
     "nf_dB": 9.75
   },
   "test_conditions": {
-    "frequency_range_Hz": [100e6, 6e9],
+    "frequency_range_Hz": [10e6, 6e9],
     "temperature_C": 25,
     "vdd_V": 5.0,
-    "lo_power_dBm": 0
+    "lo_power_dBm": 0,
+    "nf_rf_frequency_Hz": 900e6,
+    "nf_if_frequency_Hz": 153e6,
+    "nf_vset_V": 2.0,
+    "nf_sideband": "SSB"
   },
-  "notes": "Active mixer with integrated LO buffer. Datasheet conversion gain 1.5 dB typical and SSB noise figure 9.75 dB typical at 2 GHz."
+  "notes": "SSB noise figure 9.75 dB at fRF = 900 MHz, fLO = fRF - 153 MHz (747 MHz, low side, IF 153 MHz), VSET = 2.0 V centre, LO 0 dBm, 5 V, 25 C (Rev. F Table 1). One point of a frequency-dependent curve: the datasheet gives 11.5 dB at 1900 MHz and 10.6 dB at 2500 MHz (VSET 2.0 V), and plots NF against RF frequency (Figures 17 and 34). The simulator adds retained image noise separately; that noise is not part of this SSB figure. Conversion gain 1.5 dB is not a datasheet figure: Table 1 gives 1.8 dB power conversion gain at 900 MHz and 1900 MHz."
 }
