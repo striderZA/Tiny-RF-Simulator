@@ -4,16 +4,14 @@ title: Measurement Chains
 description: How the Network Analyzer, the Receiver Requirements output-power and IIP3 measurements, and the agent network_analyzer_sweep and receiver_measure tools discover the circuit between two output ports, which topologies are accepted or refused, and how that circuit runs on isolated clones.
 tags: [network-analyzer, receiver, measurement, topology, agent, rf-simulator]
 sources:
+  - id: openwiki-source-1454af02d14e5ae4dcfb7df4
+    resource: repo://agent/api/src/tool_budget.cpp
   - id: openwiki-source-d37ecc0aeb17155d7b54881a
     resource: repo://agent/api/src/tool_measure.cpp
   - id: openwiki-source-594ad266217b9f37cd806391
     resource: repo://agent/api/src/tool_receiver.cpp
-  - id: openwiki-source-366e68d7a66cf48dcaeccf52
-    resource: repo://agent/api/src/tool_requirements.cpp
   - id: openwiki-source-ea4d2883fe61311539ee1809
     resource: repo://agent/protocol/src/agent_catalog.cpp
-  - id: openwiki-source-566e993351b4fc9de152907f
-    resource: repo://app/AGENTS.md
   - id: openwiki-source-8e028f5320373887a239daa1
     resource: repo://app/include/app.h
   - id: openwiki-source-656625537681529c035f392d
@@ -36,15 +34,15 @@ sources:
     resource: repo://tests/test_network_analyzer.cpp
   - id: openwiki-source-82e3ad99f40a09c6e07d781b
     resource: repo://tests/test_receiver_performance_measurements.cpp
-generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
+generated: { by: "omp", at: "2026-12-18T11:15:26.321Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T05:53:10.705Z
+    at: 2026-12-18T11:15:26.321Z
 ---
 
 # Measurement Chains
 
-Three consumers measure the circuit between two output ports: the Network Analyzer panel, the Receiver Requirements output-power and IIP3 measurements, and the agent `network_analyzer_sweep` and `receiver_measure` tools. They share one discovery function, `findMeasurementChainPath()`, and one execution primitive, `IsolatedChainRunner`, so the panel and the agent describe the same circuit. The agent's `measure_port` tool does not use this path; it reads a live output port after recomputing the runtime.
+Three consumers measure the circuit between two output ports: the Network Analyzer panel, the Receiver Requirements output-power and IIP3 measurements, and the agent `network_analyzer_sweep` and `receiver_measure` tools. They share one discovery function, `findMeasurementChainPath()`, and one execution primitive, `IsolatedChainRunner`, so the panel and the agent describe the same circuit. The agent's `measure_port` tool does not use this path; it reads the requested output port's `Spectrum` from the live runtime and computes that port's output SNR.
 
 ## Vocabulary
 
@@ -67,7 +65,7 @@ Branches that cannot reach Point B are pruned, and duplicate links between the s
 
 ## Isolated execution
 
-`IsolatedChainRunner::prepare()` asks the host for a scratch pass, creates a clone of every component after Point A by type and ID, copies each live component's state into its clone, and wires each edge by pointing the clone's input at the source clone's output. Preparation fails unless at least one edge carries the stimulus and Point B's output port exists. `run()` points the stimulus inputs at the supplied spectrum, updates the clones in topological order, and returns Point B's output from the last clone. That returned spectrum belongs to a scratch clone, so it is invalidated by the next `run()` call or by destroying the runner.
+`IsolatedChainRunner::prepare()` asks the host for a scratch pass, creates a clone of every component after Point A by type and ID, copies each live component's configuration (`copyConfigurationFrom`) into its clone, and wires each edge by pointing the clone's input at the source clone's output. Preparation fails unless at least one edge carries the stimulus and Point B's output port exists. `run()` points the stimulus inputs at the supplied spectrum, updates the clones in topological order, and returns Point B's output from the last clone. That returned spectrum belongs to a scratch clone, so it is invalidated by the next `run()` call or by destroying the runner.
 
 The application supplies the scratch host. `RfSimulatorApp::NaHost` starts each pass with an `NaScratch` that owns its own `NodeGraphEngine` and creates clones by registry type. A measurement never reads the live simulation for signal purposes and never writes to it.
 
