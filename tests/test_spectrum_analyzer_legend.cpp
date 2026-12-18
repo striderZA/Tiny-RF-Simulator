@@ -131,12 +131,19 @@ TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
     second.computeTotalNoise();
     view.registerNode(&node);
 
-    // Reference: the same node probed at output 1 alone, which is what the plot must show.
+    // References: the node probed at output 1 alone (the plotted output) and at output 0 alone
+    // (the 30 dB louder one). The readout must follow output 1, not output 0.
     SpectrumAnalyzerEngine reference_engine;
     SpectrumAnalyzerWidget reference(reference_engine, view);
     reference.setProbes({{12, &node, 1, "Loud OUT2", 2, {}}});
     drawAnalyzerFrame(reference);
     REQUIRE_FALSE(reference.readoutTrace().empty());
+    SpectrumAnalyzerEngine louder_engine;
+    SpectrumAnalyzerWidget louder(louder_engine, view);
+    louder.setProbes({{11, &node, 0, "Loud OUT", 1, {}}});
+    drawAnalyzerFrame(louder);
+    REQUIRE(louder.readoutTrace().size() == reference.readoutTrace().size());
+    REQUIRE(louder.readoutTrace() != reference.readoutTrace());
 
     // An unresolved input (pin 10, no node) sits ahead of both resolved probes of the node.
     SpectrumAnalyzerEngine engine;
@@ -151,8 +158,11 @@ TEST_CASE_METHOD(ImGuiFixture_spectrum_legend,
     REQUIRE(widget.legendEntries().size() == 1);
     CHECK(widget.legendEntries()[0].label == "Loud OUT2");
     CHECK(widget.legendEntries()[0].color_slot == 2);
-    // The readout is the reference's (output 1) readout, not output 0's 30 dB higher one.
+    // The plotted data is output 1's: the readout equals the output-1 reference and differs
+    // from the output-0 reference. The old code passed the label check but plotted the same
+    // data, so the label and colour checks above are what catch the mislabel.
     CHECK(widget.readoutTrace() == reference.readoutTrace());
+    CHECK(widget.readoutTrace() != louder.readoutTrace());
 }
 
 } // namespace
