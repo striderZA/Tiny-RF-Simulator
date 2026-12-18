@@ -609,7 +609,8 @@ std::vector<TestFlowWidget::AuthoringComponent> TestFlowWidget::authoringCompone
         // The id is what a flow file stores; the type name is what makes it
         // recognisable, because two attenuators differ only by their id.
         entry.label = std::to_string(entry.component) + " " + std::string(component->type_name());
-        for (const ConditionPathInfo &path : describeConditionPaths(component->serialize())) {
+        for (const ConditionPathInfo &path :
+             describeConditionPaths(component->conditionSnapshot())) {
             AuthoringPath offer;
             offer.path = path.path;
             offer.type_name = path.type_name;
@@ -654,7 +655,8 @@ bool TestFlowWidget::newFlowFromCircuit() {
     for (IComponentEngine *component : m_components.all()) {
         if (!component)
             continue;
-        for (const ConditionPathInfo &path : describeConditionPaths(component->serialize())) {
+        for (const ConditionPathInfo &path :
+             describeConditionPaths(component->conditionSnapshot())) {
             if (!path.numeric)
                 continue;
             form_component = component->id();
@@ -730,7 +732,8 @@ bool TestFlowWidget::setAuthoringPath(const std::string &path) {
         return false;
     }
     double current = 0.0;
-    for (const ConditionPathInfo &candidate : describeConditionPaths(component->serialize())) {
+    for (const ConditionPathInfo &candidate :
+         describeConditionPaths(component->conditionSnapshot())) {
         if (candidate.path == path && candidate.numeric) {
             current = candidate.value;
             break;
