@@ -5,7 +5,7 @@ description: Layers, dependency rules, trust boundaries, and security contracts 
 tags: [agent, mcp, architecture, protocol, security, rf-simulator]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T05:53:10.705Z
+    at: 2026-12-18T11:15:26.321Z
 sources:
   - id: openwiki-source-4dd766881eeb1848d297e025
     resource: repo://agent/AGENTS.md

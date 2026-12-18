@@ -4,10 +4,10 @@ title: RF Components — DSP Engines, Channelizers, and Instruments
 description: Reference for the RF simulator's graph-attached component engines, ADC/PFB signal path, port/noise behavior, spectrum analysis, and network-analyzer measurements.
 tags: [rf-components, dsp-engine, adc, pfb, signal-chain, instruments]
 sources:
+  - id: openwiki-source-1ca8709b7fe126ed6c1c336c
+    resource: repo://adc/AGENTS.md
   - id: openwiki-source-e0fd99a5ab1663ac9509bb7f
     resource: repo://adc/include/adc_engine.h
-  - id: openwiki-source-8037e2358a2c4f9b2c722a11
-    resource: repo://AGENTS.md
   - id: openwiki-source-3b7269741963097c808f1c17
     resource: repo://amplifier/src/amplifier_engine.cpp
   - id: openwiki-source-566e993351b4fc9de152907f
@@ -30,12 +30,14 @@ sources:
     resource: repo://coax/include/coax_cable_engine.h
   - id: openwiki-source-6e88c62d1cda3b5f0227e31f
     resource: repo://combiner/include/combiner_engine.h
-  - id: openwiki-source-534c675a5e29838359b89ced
-    resource: repo://combiner/src/combiner_engine.cpp
+  - id: openwiki-source-7b823169e7d9d2e1c569101e
+    resource: repo://combiner/src/combiner_bin_noise.h
   - id: openwiki-source-e83e99f47c11c31e339b7c5d
     resource: repo://common/component_engine_base.h
   - id: openwiki-source-d7839e83f1db8019b777d76e
     resource: repo://common/graph_link_policy.h
+  - id: openwiki-source-c6d983453df6753f7e0bf928
+    resource: repo://common/nonlinear_model.h
   - id: openwiki-source-06fabb405d59fd0718569cdc
     resource: repo://common/spectrum.h
   - id: openwiki-source-96e834ec392460eeb8420f37
@@ -62,6 +64,8 @@ sources:
     resource: repo://rf_switch_2to1/include/rf_switch_2to1_engine.h
   - id: openwiki-source-64c6f93d218530e040a0cfb5
     resource: repo://rf_switch_2to1/src/rf_switch_2to1_engine.cpp
+  - id: openwiki-source-e71632abeee075d666c4535f
+    resource: repo://rf_switch/src/rf_switch_engine_base.cpp
   - id: openwiki-source-123f11149508e1339bd8b89f
     resource: repo://rf_switch/src/rf_switch_engine.cpp
   - id: openwiki-source-84fbdbdffa4a2a9345d30e13
@@ -70,8 +74,10 @@ sources:
     resource: repo://spectrum_analyzer/src/spectrum_analyzer_engine.cpp
   - id: openwiki-source-e9e03e69fc798aa353d98b03
     resource: repo://spectrum_analyzer/src/spectrum_analyzer_widget.cpp
-  - id: openwiki-source-ff1a4cf5d084ead7139b2f59
-    resource: repo://splitter/src/splitter_engine.cpp
+  - id: openwiki-source-c063649ec628c2c23017fa79
+    resource: repo://splitter/include/splitter_engine.h
+  - id: openwiki-source-ecb15a7eb4f3649a39cc8699
+    resource: repo://splitter/src/splitter_dsp.h
   - id: openwiki-source-2394c03133ac41a39b442be4
     resource: repo://tests/test_circuit_runtime.cpp
   - id: openwiki-source-569a2ee434d4f95a6ce49c33
@@ -90,10 +96,10 @@ sources:
     resource: repo://tests/test_rf_switch.cpp
   - id: openwiki-source-e2bb8f29e378f71c1aa407c0
     resource: repo://tests/test_spectrum_jitter.cpp
-generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
+generated: { by: "omp", at: "2026-12-18T11:44:03.610Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T05:53:10.705Z
+    at: 2026-12-18T11:44:03.610Z
 ---
 
 # RF Components — DSP Engines, Channelizers, and Instruments
@@ -141,7 +147,7 @@ The PFB channelizer is physically downstream of an RF ADC only. The runtime link
 
 ### Amplifier (`amplifier/`)
 
-`AmplifierEngine` applies `gain_dB` and `nf_dB`, optionally loads Touchstone data, and can enable the reusable nonlinear model with `oip2_dBm`, `oip3_dBm`, and `p1db_dBm`. Ideal mode uses flat gain; S-parameter mode applies complex S21 to tones and derives its noise figure from gain. Nonlinear processing adds harmonic/intermodulation tones and compression, with compression distortion capped at half the fundamental power. Missing or invalid RF data falls back to the ordinary parameter model.
+`AmplifierEngine` applies `gain_dB` and `nf_dB`, optionally loads Touchstone data, and can enable the reusable nonlinear model with `oip2_dBm`, `oip3_dBm`, and `p1db_dBm`. Ideal mode uses flat gain; S-parameter mode applies complex S21 to tones and uses the configured `nf_dB` as the noise figure at every frequency. Nonlinear processing adds harmonic/intermodulation tones and compression, with compression distortion capped at half the fundamental power. Missing or invalid RF data falls back to the ordinary parameter model.
 
 ### Mixer (`mixer/`)
 
@@ -173,7 +179,7 @@ The passive one-input/one-output attenuator applies `Pout = Pin - attenuation_dB
 
 ### RF switches (`rf_switch/`, `rf_switch_2to1/`)
 
-Both orientations persist `active_throw`, `insertion_loss_dB`, and `isolation_dB`; component-library authoring uses `T1`/`T2` names, while engine/project serialization stores the integer throw index and deserialization accepts either form. Defaults are 0.5 dB insertion loss and 40 dB isolation; insertion loss is bounded to 0–60 dB and isolation to 0–120 dB. Neither switch supports S-parameter mode.
+Both orientations persist `active_throw`, `insertion_loss_dB`, and `isolation_dB`; component-library authoring uses `T1`/`T2` names, while engine/project serialization stores the integer throw index and deserialization accepts either form. Defaults are 0.5 dB insertion loss and 40 dB isolation; insertion loss is bounded to 0–60 dB and isolation to 0–120 dB. Both orientations share `RFSwitchEngineBase`, which also provides the optional S-parameter mode (`sparam_filepath`, directional Touchstone transfer that replaces only the selected-path insertion loss; the fixed isolation (`G_ISO`) still applies to unselected throws) and the P1dB and OIP3 nonlinear controls.
 
 - `rf_switch/` is COM input to T1/T2 outputs. The selected throw uses insertion loss; the other output carries leakage at the isolation loss. The outputs have independent spectra and generations.
 - `rf_switch_2to1/` is T1/T2 inputs to COM. It routes the selected input through insertion loss and the other through isolation. It concatenates tones, combines noise from both paths plus bounded passive thermal noise, and tracks both input generations.

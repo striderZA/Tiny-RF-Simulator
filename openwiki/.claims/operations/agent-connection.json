@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:36867210722aaa16a6d755b067532f1091cdb03f79f5b776ca52e13b7cb3c90c",
+  "pageVersion": "sha256:3afbd9fa9f95510c061ff4adebbb45491593b61177bcbeeaa6a9f7f1affd98d5",
   "claims": [
     {
       "id": "claim_37a844b57ae3467ab60170a9a3ce2403",
@@ -11,11 +11,11 @@
           "version": "repo-lines-v1:sha256:6bfbba15b23d2ffebcb068899b4fcc962cf5e2a984267166bcb55f799aea5768:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmIxYmMzZjAzZGFmZWE5MWFmMjVlYjU1MGFkMzFkZThmYzcyZGIzZWUyYmI2Y2I3Y2JkZDMxNDhkOGJlZmMxZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWMxZWJhYzdmY2EwM2MwZTZjMTZhZTI5YWZiN2U3MzRmMjE4ZmFlMzUwNWIzYjhlMmQ1YmIzNjM5NTFhODRhYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmE0ODYxMzVmOTJhMTkwODIwMGRmN2JmNmM0NWJkZDU0OTAzZjFkZDQ3NmZiNGY0Y2ZiNDM1NTkyMWQ3MjlmMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTA2YTBkZjgwZjM1OGZiODYwYzA2OThmNDc3M2E0YjIwMWIzOWNmYjE0ODdkNDliMDVhZGNmODIxYmJhOTc0MSJ9"
         },
         {
-          "resource": "repo://app/src/app.cpp#L559-L583",
+          "resource": "repo://app/src/app.cpp#L633-L657",
           "version": "repo-lines-v1:sha256:6e6aa6d571b83639f7a8a8ecdd4d81357e41bd1ea5e553907e1734eb59f5d78c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxNTU3ZGRlMjFjMjNkYmY4MjZiMjQ0YmI5NGFhMTJjMWJmODhjM2Y1NzRkYzQ5NjBmMjJjZjdkYmQ5ZTQxMDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM5YjNiNjQyMTljZjU0Mzg4NjBmMjliYzVjNThmMmQ5Y2U1OGU4ZThiMjVlNGM4NDI3MzMwODNjY2NjZjY2YTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRhOTAwMDk0ZWEzODdiZWNmNjk1NTU3ZTAzNTRjMzdkMGQ2ZDA2NGE2OTYxYTM0N2EzYzkzMjIzYWM2MzgyODciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRhNTIwMjY5ZDU0MjIyMTg3ODk5MDI2ZmEyYTFmYzZkODRjZjkyN2JhZDY1YzA1OTlkYjY1ODA2NTFkY2RhMDAifQ"
         },
         {
-          "resource": "repo://app/src/app.cpp#L620-L622",
+          "resource": "repo://app/src/app.cpp#L694-L696",
           "version": "repo-lines-v1:sha256:5f2c5b6903e1d86f811322b48ae277c7a0c682d1fb705b92f2fe9f43531d9aed:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjI2NzU4Y2IwOWJjZWQ2NGUzZTc2ZjdhOTZjNzJiODQyOTYyNGJiNTE1NWQxM2M4NmRiNzU3MjBjYzU2MDQ3NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDJiNDA1YmExYTRkZDIyY2JkNzc5MGMwNzM3MmU0MjdhOGEzOTQ5MmJmZTc0MjIwZDgxYWJhMjE5ZDcxNmY0YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTllNzYzNTVjZjExOTk0ODBjM2Y5OTgzNmIxNDg2Yzg0MWQ4OTFmYWFkOTA0YzYwOGUwOTMwMjJkMzc1N2FlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2U4YzlkZTNlNDI3NzM5YWZlN2VmYTg3YzgyZWMyYWFlYTZiZDcyYTlkNTEzOWYwODEwODNmYTAwZDMzODkxNiJ9"
         },
         {
@@ -29,7 +29,7 @@
       "statement": "On Windows the Agent opt-in persists in app.ini beside the executable through SessionState; off Windows session-state persistence is a no-op.",
       "evidence": [
         {
-          "resource": "repo://app/AGENTS.md#L78-L78",
+          "resource": "repo://app/AGENTS.md#L93-L93",
           "version": "repo-lines-v1:sha256:6b13ebd47a318c2c824d4d4ea2b8a2a602e829eab9ecaea7a27c21a315897acf:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNmIxM2ViZDQ3YTMxOGMyYzgyNGQ0ZDRlYTJiOGEyYTYwMmU4MjllYWI5ZWNhZWE3YTI3YzIxYTMxNTg5N2FjZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmIxM2ViZDQ3YTMxOGMyYzgyNGQ0ZDRlYTJiOGEyYTYwMmU4MjllYWI5ZWNhZWE3YTI3YzIxYTMxNTg5N2FjZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWY5YWI5MzIyMTViNTAxM2Q4ODcwM2FhMDBkNzkyMzk0MGI5NTYwODc2OGU2MDAwYjU3ZGMwODhjOTMzMWQzNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmZkYjI4NTUzNjg5Y2MyNDA0MmFlMzdlODVlN2ViYTUwODUwNjIzYjlhNzYwMTg3YWYzM2MyYTIxMWI1NDUyOCJ9"
         },
         {
@@ -47,7 +47,7 @@
       "statement": "An MCP client launches the rf-sim-mcp bridge over stdio; project_save and project_load accept validated absolute .rfsim paths without dialogs, while library authoring does not accept arbitrary paths or .rflib import/export.",
       "evidence": [
         {
-          "resource": "repo://README.md#L87-L111",
+          "resource": "repo://README.md#L136-L160",
           "version": "repo-lines-v1:sha256:b228d1de86ec7a9d557ed145666a649d06763d6c477349b9cddc0f875fe3ef0f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlYjYwZGM2NjE3Y2Q1ZjFiZThiZDJiYmMxNTlhZGYyMjM2NzM5MzZjNjIwZDBlYzk3ODQ1NzM0ZDc0MmIzZmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0NmE2YTYzZWVjOGNhMDVhMjg5ODgyNmYxMGYwYjVjZDZlOTlkYTM0MjI1NzgyM2NmMjk5MzIwYzY2NTM3ODIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJjZmNiYzc2MDY5MDQ1YmRjYTI5NzAyZGIyOGFiMGE5N2Y3NjZiMDVkN2M3NzU2MzljOGI0OTdjY2IyMDQ3MDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUyMWQxYjUwZTU2NGU5YmUwMjEzMWRjZGNkMGNiNTgyNTA0YTliMWRjNTFjMTU4ZjMwMjI0NThiZjQ2ZjZhZmMifQ"
         },
         {
@@ -55,8 +55,8 @@
           "version": "repo-lines-v1:sha256:c2546746415a6eba12e8cf793220cdd8951057ce211788607a472a37aabc1f2f:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTMzZjRiYzliOGY3OGQ2YjEzMDJiNDcwZWRhOWUyOTA2NjdmYWFkMzI1ZDQyZGIyOTU5MWQ0M2M0Y2MxMmE3NSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODE3YzRlMmNiOGU3ZTcxYjQ3MGViYWMwMzg2ZDE2ZTdlNWZjNDQzNjM3ZGE5YmEwYTBiZjA1NzdkNTUyMGU3YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZGQ2NzAwYmIyZTcyYjlmYzNhNGMwMmE5ZGUwN2YyY2RiYTg2Nzc5NmZhYWM4YzQzYWIyOTYzNjY4MmYzNDM2ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTFlYTJmYzcxZjllODFkYzQwODYxNDIzNmVmNjAyMTE5ZTJiYjRmNjExYTY3YzBjMGJhMjMwYTRiMjI2M2I2YiJ9"
         },
         {
-          "resource": "repo://agent/AGENTS.md#L73-L73",
-          "version": "repo-lines-v1:sha256:d2cd37e67fc88c4a1c134c51d566900a197f227b398de27865106065b5b982a8:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDJjZDM3ZTY3ZmM4OGM0YTFjMTM0YzUxZDU2NjkwMGExOTdmMjI3YjM5OGRlMjc4NjUxMDYwNjViNWI5ODJhOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDJjZDM3ZTY3ZmM4OGM0YTFjMTM0YzUxZDU2NjkwMGExOTdmMjI3YjM5OGRlMjc4NjUxMDYwNjViNWI5ODJhOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmVmZDI2YzM3ODI4YjIyNDA0ZDk1YTY5ODM5MWM3MDZiOWVlZmUwMWEwMmY2OGFhZDcwMDBhMjc5YmRjZjMzYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2MzNTYxZDJhMTNkYWM4NDliOTUxNmIyMGU1Nzk4Y2U2MTI5YmVmYjA4OTE3ZjQ3YmRkZWZiN2Q2ZjE2ZWU2NSJ9"
+          "resource": "repo://agent/AGENTS.md#L75-L75",
+          "version": "repo-lines-v1:sha256:cde67b36f596636b4629eb9206104d3b65445bd4cb46f4698f1223ed73185afa:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2RlNjdiMzZmNTk2NjM2YjQ2MjllYjkyMDYxMDRkM2I2NTQ0NWJkNGNiNDZmNDY5OGYxMjIzZWQ3MzE4NWFmYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiY2RlNjdiMzZmNTk2NjM2YjQ2MjllYjkyMDYxMDRkM2I2NTQ0NWJkNGNiNDZmNDY5OGYxMjIzZWQ3MzE4NWFmYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmVmZDI2YzM3ODI4YjIyNDA0ZDk1YTY5ODM5MWM3MDZiOWVlZmUwMWEwMmY2OGFhZDcwMDBhMjc5YmRjZjMzYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2MzNTYxZDJhMTNkYWM4NDliOTUxNmIyMGU1Nzk4Y2U2MTI5YmVmYjA4OTE3ZjQ3YmRkZWZiN2Q2ZjE2ZWU2NSJ9"
         }
       ]
     },
@@ -205,7 +205,7 @@
           "version": "repo-lines-v1:sha256:a7376fbd8c05160e72a08d0b18b427c31ccea8873e716da1eeb01019a8b6e122:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhOGJiZGE5ZjMzMDdmYTZmMmNiNTc1NTA4NmYzZjliNWIyZDRlMjFhZTc3Nzc1MDM0Y2NiOGEzMjAyNjkxZTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIyYTYwNTljODQ0NjJjMDQ4MWRiZWZmZDExYWI2ZWYwM2IzMWExZWQ5YzQzZDM1ODI3NDQ1NzNmZmQ3NzI0MmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIzYmNkZGQzMWIzZWRjN2MyYzZhNDM5ZWU3YTYxYzQxMWFlNzkwM2QyNDVmYmMxYjZiOGY2MWJlOTgwMTdkZDcifQ"
         },
         {
-          "resource": "repo://app/src/app.cpp#L4060-L4067",
+          "resource": "repo://app/src/app.cpp#L4212-L4219",
           "version": "repo-lines-v1:sha256:e8cb57a0ef449b24185e9f487a60d3323c08b8e3f533d87337279e1e35084a16:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTQ0YmU3ZTgwNjE2ZDNhNjkwNjMxYTkwZDkzNDY5MTdkYWFjZWFiN2U3OTY1NDE3MDVlNDRhMzhhOGFjYjhmNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTZiMDQ0OTE0Njk3MjJlODM2M2E5NGU0MDQ0NTM4ZTAxM2EyYTIxN2UzNmIxZTU2OGJhNjBhY2I3YjRjOGYyZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNWM1YjQ1MWFmOTk2YTczOGFkZjM4N2E3ZWQzZDkwMzgwYjE1NDQwMTcyNGQxOTQ3NTM5ZjljMDczMjY5NzAxNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjNkMjM3MTFkYmU3NGQ3Y2MzMTg4YjdiYTYyYTEyMWNiYzFkMjlmNTdjY2Y1MTcxZmZkMTFlOTc0MmQ5MzhjMCJ9"
         }
       ]
@@ -273,7 +273,7 @@
       "statement": "Automated agent tests cover protocol, loopback, app fixtures and packaged reconnect after restart; real-client interoperability, minimized-window and OS-specific GUI behavior remain manual acceptance.",
       "evidence": [
         {
-          "resource": "repo://agent/AGENTS.md#L81-L84",
+          "resource": "repo://agent/AGENTS.md#L83-L86",
           "version": "repo-lines-v1:sha256:606cb629181d123f911fc7e36850484af123aff4e27cc664b0042e92da1eba6f:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTY3YTA4NDcyNTJlM2QxY2JhOTFjNTgzMjA0ZDFjOTkxZDBkNjJjMzc4YjEwNjI4ZDM1NGRhYTMyZjk5ZjEzOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDExYWI2NDRmY2RiNDE2MzY1ZDIxMjFmYjg2ZTM2ZmY1ZjkzYmJlMTFkYTE3NmQ0YjUwM2I3YjM3OGM5NGNiYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzVjNzJlMDA3NWE1ZTA5ZjMwZjljOTVjNDRkZDczNGI2NTc2ZmZlNmM5MDE0NjFjMzZjYTdjMDU2NmQ0Yjg3ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTJjMzYyYThmODM4NjNlZWYyZTA3YTU3OTVkNTFiYjc1NGZiZDUwNGM2YWZlYzc3ZjBkZjY3NTgxZWU4YzIxMiJ9"
         }
       ]
@@ -283,7 +283,7 @@
       "statement": "The README states that the local bridge protects the GUI endpoint against other local accounts and web pages but not against software running as the same user or administrators.",
       "evidence": [
         {
-          "resource": "repo://README.md#L113-L113",
+          "resource": "repo://README.md#L162-L162",
           "version": "repo-lines-v1:sha256:f115db66aaf62c32b223aec926005310717b477fd6c6145741e3c58b68d516d5:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjExNWRiNjZhYWY2MmMzMmIyMjNhZWM5MjYwMDUzMTA3MTdiNDc3ZmQ2YzYxNDU3NDFlM2M1OGI2OGQ1MTZkNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjExNWRiNjZhYWY2MmMzMmIyMjNhZWM5MjYwMDUzMTA3MTdiNDc3ZmQ2YzYxNDU3NDFlM2M1OGI2OGQ1MTZkNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjExNzJkZGI4MmFiYmYyNjMwY2M3MDFkNjUzMjVjNzMyNTAxYzgxNGM3NTMzYzE2NzBjODE2NjAxNWUzMWI0NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDAxZjJlYzE3NTkzYzEwNTRlYjQ2MzY3ZDg0NTNlZjI0YTE3M2NlOTZiNzExN2Q5MWY5YTY4ZDQ0ZmVmOGIwMSJ9"
         },
         {
@@ -313,6 +313,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T05:53:10.705Z"
+    "at": "2026-12-18T11:15:26.321Z"
   }
 }

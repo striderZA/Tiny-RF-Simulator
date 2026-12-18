@@ -10,14 +10,14 @@ sources:
     resource: repo://adc/src/adc_engine.cpp
   - id: openwiki-source-4dd766881eeb1848d297e025
     resource: repo://agent/AGENTS.md
-  - id: openwiki-source-09cfc1b32d53a6a762f8fcf1
-    resource: repo://agent/api/src/agent_api.cpp
   - id: openwiki-source-efe3f6f9c5f723b0b2c7d63f
     resource: repo://agent/api/src/tool_circuit_edit.cpp
   - id: openwiki-source-594ad266217b9f37cd806391
     resource: repo://agent/api/src/tool_receiver.cpp
   - id: openwiki-source-566e993351b4fc9de152907f
     resource: repo://app/AGENTS.md
+  - id: openwiki-source-8e028f5320373887a239daa1
+    resource: repo://app/include/app.h
   - id: openwiki-source-8c3f2a1fe9422d9010bcc799
     resource: repo://app/include/circuit_runtime.h
   - id: openwiki-source-e81f2756b009d1486dba9b74
@@ -62,8 +62,6 @@ sources:
     resource: repo://pfb_channelizer/src/pfb_channelizer_engine.cpp
   - id: openwiki-source-d364d949938a433276255c32
     resource: repo://src/main.cpp
-  - id: openwiki-source-2394c03133ac41a39b442be4
-    resource: repo://tests/test_circuit_runtime.cpp
   - id: openwiki-source-db3b11270b3af5e21d87157d
     resource: repo://tests/test_issue113_project_load.cpp
   - id: openwiki-source-5fd889a40ac7997f236a4479
@@ -83,7 +81,7 @@ sources:
 generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T05:53:10.705Z
+    at: 2026-12-18T11:15:26.321Z
 ---
 
 # DSP Pipeline & Runtime Workflows

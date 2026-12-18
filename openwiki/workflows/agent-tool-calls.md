@@ -48,10 +48,10 @@ sources:
     resource: repo://tests/CMakeLists.txt
   - id: openwiki-source-86949a298d24dfef3de6fc0c
     resource: repo://tests/test_agent_position_read.cpp
-generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
+generated: { by: "omp", at: "2026-12-18T11:44:03.610Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T05:53:10.705Z
+    at: 2026-12-18T11:44:03.610Z
 ---
 
 # Agent Tool-Call Lifecycle
@@ -126,6 +126,7 @@ sequenceDiagram
 
 ### Editor-space positions
 
+`circuit_get` also returns each component's `inputs` and `outputs` port arrays (added with the MCP port metadata alignment, #651). Each entry carries its `port` index and a `label` taken from the graph node's pin labels, falling back to `IN` or `OUT` followed by the one-based index for ports past the first (`IN2`, `OUT2`). Input entries carry their `source`, and output entries carry their `destinations`.
 `circuit_get` returns each component's position as an `x`/`y` object in editor-space coordinates. The v1 catalog marks `position` optional so clients can accept older producers that omit it. The current GUI returns the field.
 
 ```json

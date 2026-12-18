@@ -1,62 +1,66 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:96adae238403cfd5957f3fe65b95ec1d6ad2435a9a4f72a4a6a6012cf2561d01",
+  "pageVersion": "sha256:f61708a65e8a65d844090a279b798fa0887e75b889d3c991775db0d22702635b",
   "claims": [
     {
       "id": "claim_7397556fac31430dae119a82392ef4fd",
       "statement": "TouchstoneParser supports DB, MA, and RI encodings, converts supported frequency units to Hz, infers port count from .sNp filenames, reorders Touchstone column-major parameters into row-major storage, validates strictly increasing finite nonnegative frequencies, and enforces 256 MiB and 10,000,000-point limits while reading. Two-port v2.0 files require [Two-Port Data Order] (12_21 or 21_12); three or more ports use row-major order.",
       "evidence": [
         {
-          "resource": "repo://touchstone/src/touchstone_parser.cpp#L134-L138",
+          "resource": "repo://touchstone/src/touchstone_parser.cpp#L231-L235",
           "version": "repo-lines-v1:sha256:c8ce2800d2a9963bfa925981ade0c176a0893f7c9a968dc4dbca25ae02a54b57:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzQ2YWQ0MjA2ZTllN2RlYzBhZDIwNjYxOTRjMWYzNzMyZGM5Yjg5OWIyZjk1MDFlZjExNWEzODM4Yzk3MTYwZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjVmZWJkZGZlNjM2MWJiNGExZDgxODEyYmVkYTFjYzcwOGQ0MzNmYzRjNjYzOGRhYmJiMGQwNWUzYmE0OTcxNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTBhODEzYjNkN2U2YjM4ZWM4YTFkODIwOTk3MTkwMjNiNDM4MDJjMmVlZjUwNmQ3ZTQwNDMxOWY0NzMxNGEwZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDM1NDg3YTZlN2RkMGE2NDhjNThkNGJkMTc1NjQxNDNlMjFhOTJhYTAwOWI4ZmNjNzNhMWNmYzhhNDM2NDAyYiJ9"
         },
         {
-          "resource": "repo://touchstone/src/touchstone_parser.cpp#L14-L61",
+          "resource": "repo://touchstone/src/touchstone_parser.cpp#L16-L63",
           "version": "repo-lines-v1:sha256:7ab62d6accecb83e3346b43bb41cb5f564fc074cf9c44f7e70bc0771d3e035c8:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2Y2UwMDA2MDE2MTg3OTE0ZjczMTFkZjJjN2E2YzE0ZTM1ODk5MmQxZDIxYjViZjYyZDcwMmY1YTg3MmJmYjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFlOTBhMDg5YTJiOTc2MGJjZGY5MTIyMGNmYjQ0ZjY4NWQxODhkMWVmOGExYzc1YzY1MzE1NGQ4YzQwNzFhMDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk3Y2QyM2FkZDUxYTQ3NTQ5Njg5NDQwZDJiMzU0YWMyNjFhYTY2NDczZTg1MDBhYWY0OGIxMzU2OWZiNGMyMDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjExOTQxMmZjZjBjZWJlNGUwZWQzMjM0NTNlZmNmMDY0ODA4ZTZlMzFhYTc0YjE0ODAzNjQ1N2ZhOWVlYjJlZDcifQ"
         },
         {
-          "resource": "repo://touchstone/src/touchstone_parser.cpp#L220-L227",
+          "resource": "repo://touchstone/src/touchstone_parser.cpp#L349-L356",
           "version": "repo-lines-v1:sha256:c0d36bdbdf5b0818504eb0eb361686e66556c026a2a194b9b8ee6186a76f461a:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDBhZGVhYjdhY2EyYTZjOGQ4Njg3OTRhNWNjMDVlZDI1NjY0M2ZkYWI1N2FhMTE3MTI1YTlmMWM3ZjZmZmU2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzlhYjgxM2I0YzQ0M2JiNzJkOWU0ZjhlZWZkMDAyYjUzYTAwZjNiYTAzYjcxZGYzYTUyNzdmOTYyMjhhY2VhMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjMyZDk4MjNkOGM4NDk3MDM1MzNmM2E2ZjA3NjllOTA3NWZhMWNlYWU0MzIyN2EzNGIyM2U4NjMyNWIwYTdiNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMTI0ZDFmMmRjZmFiYzIwMDdiNjFhYTU2YmM0ZjNmNzIyMWQxYWUzYzgzNTY2OTI5YTc4YjQyYjQzYjhmN2I5YiJ9"
         }
       ]
     },
     {
       "id": "claim_c5fe6b016a6c44fbbbf365333cc79b10",
-      "statement": "SParameterData clears prior state before parsing, reports load failure without becoming loaded, linearly interpolates complex parameters with endpoint clamping (negative frequencies evaluated at |f| with conjugate response), and applies magnitude/phase and |S|² noise scaling to spectrum data. SParameterData::load() renormalises a uniform reference R to 50 ohm and refuses a non-positive R; TouchstoneParser::parse() returns file values and the file reference unchanged.",
+      "statement": "SParameterData clears prior state before parsing, reports load failure without becoming loaded, and linearly interpolates complex parameters with endpoint clamping (negative frequencies evaluated at |f| with conjugate response). Its applyToTone and applyToBinPhase apply forward coefficients to tone power (|S|² in dB) and phase (arg S); SParameterData does not scale noise, and each engine applies |S|² to its own noise. SParameterData::load() renormalises a uniform reference R to 50 ohm and refuses a non-positive R; TouchstoneParser::parse() returns file values and the file reference unchanged.",
       "evidence": [
         {
-          "resource": "repo://touchstone/src/s_parameter_data.cpp#L129-L148",
-          "version": "repo-lines-v1:sha256:8ef9d8a2fa628142eff7caa2a4506e729f83bbb21866c9df156b897de85d8979:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0MDlkNWFlMGRlNjM3M2I1MTI2NTBlMTg5YWUwYzllM2Q4OTc3MTY4OWFjZTI4YzQzNzc4MDc5NjA4NDhiMjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk5NjVmOTFiZDg2MzhmYTE0MTE5YjY0YzcxMzZhM2JkMzY5ZmI4NTZhNjE0OTM3NjM0ZDFhZDYxNDRmNThmOGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFkMmZlOWE5NWIxYzU1YzFkNjM3MDdiYjVkZTRhYzQ4YmYzODY2ZjYzY2NmZDU5OTYxNzY4NDRkZjk5YTkxZGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA3YjM4NmNmNjliMjQzOWFmYmVjNGEwNGRmNGRjMTc2OWI0NjAwNTM0OTFiYWE2NGYwMzUyZjcyNTJhN2U2MTYifQ"
+          "resource": "repo://touchstone/src/s_parameter_data.cpp#L140-L166",
+          "version": "repo-lines-v1:sha256:bfb33521a4e0173600eed73bb401fee503aac45f2c69ab811591b453c2308ccf:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY2NzVlMTZhZDYxZjI5M2M1MzRkN2ViNjFhNTZmYjJiOTA0NmVmZDVhNjgxNGYzOGU2ZTFlYjhjYmQwZWFjZmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjExYmQwODA0NDhlMzU4NGE5ODM2OWQ2YzE5M2JlYjUxM2VkNThkMWM4MTZkYmE4OWNkZmViMmQ5NmFjYmRmYzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFiNTFiZGVhNTdjZWQxZjEwMTQxZGYwMDI5YmFjMjBiYjg3MGNhOWE5YmQ0Yzc2NjQ5YTVlMTA5NjA3NGMzOWEifQ"
         },
         {
-          "resource": "repo://touchstone/src/s_parameter_data.cpp#L75-L127",
-          "version": "repo-lines-v1:sha256:1c072f69a840adf7b7a32ec8b551ef3090c2b01a6205341cf56489c82371770a:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyNGI0MzU2YjBiYzE2YjhkMGFlZDlkNzA5Zjg3NjkwMGE0ZGE2M2RmNzE3NDEyZWU2N2Q5MjlkOGM2MDQxODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY2MzViYjQxNjQyYjhhNTkyY2YyY2JiODI5MTMwOWY5MjZlOGM4ODNjMmE4NDllZjg0NzRlYzVlMDhhOWYxZDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNhNTc3Y2JjNmE4ZDY3MzE2ZmVmOWEwZDdmNTVkMzMxNzliOGY2ODg5ZDQxYWRlNzk5YmFjOGFjNzg0NjllZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRiMGI3Y2UzMDZlODNmODZiNWM2ZTNjZmU5ODEyZjlhYzQwYjhlNWQxYTFkMTk4MzlhYTJmZTRiYTkzNDY0MGEifQ"
+          "resource": "repo://touchstone/src/s_parameter_data.cpp#L168-L179",
+          "version": "repo-lines-v1:sha256:f3eadb9e5f7d4761ed6a02ee235e7b295606ac654e6fcff5e072c7d835725c86:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2ZTE1MDU4MjY1ZmVjMDJmYzI2MzFhYzc5NzAyMzM5ZTkxMzA1Nzg4MWUxZjljM2FjMjllNmUzNTE2ODJjNjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyNWY0NGE0N2MyYmEwYzdhNjBlMjE1ZTFkMmE3YjM3MjhlNDNhMjRmZGE4MTFhYTA2ZjYwOWE4ZTdiZGJkMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA3YmFhMjk2NDgzMWE2NzQ4NGY0M2U1NTQxMjUxMTdkOGM5YmU1N2Q1MjZkYzUyNWI5YjkyNjhlODRiMzY4NjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZiMjIxOWVmNGNjMmZhY2Q0YzQ5OWM1MzA1ZDcyYjJmZDhkMjJjN2FkNDJjOTZiMTI1MjczMzM2NjI0OTg2OTAifQ"
+        },
+        {
+          "resource": "repo://touchstone/src/s_parameter_data.cpp#L96-L110",
+          "version": "repo-lines-v1:sha256:04e7236ff57b611bda368d6216309f531839485be3bd1584719750bb91bde7c3:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg2ODliMWFkMjExMzU3MzRjNzIwNGFiYTUwYWRhMTg4ZmZmMWExZWRlOGMwNDk5MmY0Y2NkNWVjOTc5YmI1MzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdlNmYyZmYxYjA3YmFkMjdkMzMxM2U1MDA2MzE5MWEwNzAwZDZhYWE1MGU0MDJlOThlZTRjNGZhYTgwYTg0MTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE0NTJkNGE2YjZkNWNlNWM2ZDFhMTFhNDZhNzI5NGM4OGNmODYwZDk5OWM3OTY2OGVlOTk0OWQ3NjMxNmY0MmUifQ"
         },
         {
           "resource": "repo://touchstone/src/touchstone_parser.cpp#L270-L280",
-          "version": "repo-lines-v1:sha256:31e96c004f034badb158d44cbf19911148bdd40a49adb56747b481f6ab8f916d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEwNzNiMTY3ODNmMmFmYmMyMzJkNmNkNDlhM2EwMTk3MTVhOTU4MmZjYzdhYjg3NTMxOTUyZjY5OTUzNDZmYzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3YmIxMDU5NDlhNWE0ZDgyOTQ3ODBhZTBmZjk2NTdjZDFlNWMyYjQ0ODNkMjg1NTM1ZTg4N2Y2MWQ5ODAxN2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlmYTExOTMwMzJlNzQ1ODQxYzY2NGI1MDFkY2Y4MDVkMjAyMTgyNGZhMWVlZGVkYjExNzgxMmJmM2NkMGJkZTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU4OTU3ZWQ1ZDQ3OGRjNjExZDM2MmRjYjA2ZGU4NjgzOWY1Zjk5ZmNhZTdkNjRiMzVjZGY5YjRiN2Y0Mzg0MzQifQ"
+          "version": "repo-lines-v1:sha256:4df7da6c40e17ed711e8b4be1cbc8b62c4914e2e3a76bee7a10bdb9c15f67ea0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3NDFmZmVlOWZhNzc5YWQ1MTA1NjVlNWMyOGVmMWNhYjI4MDMyZjMwOTI1MDYwYzU0MDE1ZjIxZGYyM2RmNjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxZmY5ZTAwYTNiOWRmNThkNjdjNmRlYTU2Njk1NmQ5MGQxOWVkNTBiZDk5OWEzOTBjNDUwY2UwMWRkMjgxYTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA1MmM2YjIyYWQzNTdiMmUxZjFiN2IwNjc2YTkyNzhjOTI1ZjcwNGY3OTE0ZmQ0M2NiMmNlMDFjMWU5ZWFhYTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU0Y2JkZmRmZmMzNDk4YTBjMzIxMGVhMGU2MThhYjVlYjg2OGRhN2EyMzI2N2M0ZDgwYjA3NDAxNDE2YTM3MmEifQ"
         }
       ]
     },
     {
       "id": "claim_cc09a46caf254e0f949dfd20535f027c",
-      "statement": "S-parameter engines share applyToTone and applyToBinPhase for forward coefficients. Amplifier S-parameter mode derives noise figure from gain; attenuators and multiport splitters and combiners use passive noise rules.",
+      "statement": "S-parameter engines share applyToTone and applyToBinPhase for forward coefficients. Amplifier S-parameter mode uses the configured nf_dB as the noise figure at every frequency; attenuators and multiport splitters and combiners use passive noise rules.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md",
-          "version": "repo-file-v1:sha256:9aecccb798e63de7bda87efa356192d92d5f38e8c502901374cd663a2a1b450b"
+          "resource": "repo://amplifier/src/amplifier_engine.cpp#L360-L380",
+          "version": "repo-lines-v1:sha256:1195a0e3f98f2f8f3c20730fd95d6c9cbeb42d806b4eaeaa76651e421e143d79:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdlYjcwMjU3NTkzZGEwNmY2ODJhM2RkZGE1NGE5ZDI2MGQ0ZmM1MTRmNjQ1MjM3ZjVjYTc0YjA4ZjhkYTYxYTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxY2JjYjlmZTUxMTc5OWM0NWZkMDZmMmRkYTc5MWFmNTc4ODZjZGRhNGE1M2FkZGI4NzM1NDI3ZTI5MDk5ODUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBkNzgyNTRiY2VjNzgyNzJhZGQzZDRjYmRlNDIyMTQxZGI3MTJkZDkyNzFjNTI5MDY2MGFjMzlmNmMwODcwNjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBiM2U0YmNlMGQxZDE5NTAwYWEzNzVjODllZGRiNWQ2ZjcxZTc3MzQ1MGQwZmJkZDk1OWI5Y2MzMjQ5OWM0MmEifQ"
         },
         {
-          "resource": "repo://amplifier/src/amplifier_engine.cpp",
-          "version": "repo-file-v1:sha256:a843e0c7869d1f671d3a42e3d300409c9a9756707d98aaf131c6fa32b83c44d2"
+          "resource": "repo://app/AGENTS.md#L79-L79",
+          "version": "repo-lines-v1:sha256:07c9cc3c1872128a370bfe91b62fa758f33972c856df3573a633b84cff78bcc3:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDdjOWNjM2MxODcyMTI4YTM3MGJmZTkxYjYyZmE3NThmMzM5NzJjODU2ZGYzNTczYTYzM2I4NGNmZjc4YmNjMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDdjOWNjM2MxODcyMTI4YTM3MGJmZTkxYjYyZmE3NThmMzM5NzJjODU2ZGYzNTczYTYzM2I4NGNmZjc4YmNjMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjc3NTEwZWM3NDhiOWRlZDYyYjQ0NDFiZjE3ODAxYTE2OGY0ZmExNDE5Y2YxOWM5YzJiZDZjMTY3ZTRkMjdhOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2YxMGNhM2ZkOWM2MTRhMDRiM2I1YzZlMzI2ZTVhYjhlYzczMWE0YmJiZTIxN2MxYWJhNjE0NjgwYzE2MjEyMyJ9"
         },
         {
-          "resource": "repo://attenuator/src/attenuator_engine.cpp",
-          "version": "repo-file-v1:sha256:bb83127cf4a73af4b8b57787593e0113933d2013b1600e8d4f5b65b0c071fb51"
+          "resource": "repo://attenuator/src/attenuator_engine.cpp#L70-L75",
+          "version": "repo-lines-v1:sha256:a7fd3452cee9e78a5303c041c807fa9278102ba97ad1937aff5e1f4baefabc60:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmY0NzNiMjU2NDU3YWE2NWNkMzJjY2UxNGNhNDY2NzE4ZTE1ZWVmMWEwMmQyY2Q2YjY2MDcyZDE4NzA0YTVhYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmUwMWVlMThlMTJlZTc3ZDI1OGU1ZjI1NTU5OWNhNWE3ZDg5NGYzMmIwMjdmNmE3NTMyNzQwZTZhNDg4YzQ0YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTQ2OTEyOGQyOTI0NjQzMmRiMjJhNmM2YzJhZTAxYzExMDBiMTJjNjBjZTAxMGM1ZGM0MTViMTEyNjVhYTM3ZiJ9"
         },
         {
-          "resource": "repo://touchstone/src/s_parameter_data.cpp#L151-L166",
-          "version": "repo-lines-v1:sha256:a9fea833124386c1137733652ad4fee241324efc2916bf5c22469ceb9668209c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2ZTE1MDU4MjY1ZmVjMDJmYzI2MzFhYzc5NzAyMzM5ZTkxMzA1Nzg4MWUxZjljM2FjMjllNmUzNTE2ODJjNjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA3YmFhMjk2NDgzMWE2NzQ4NGY0M2U1NTQxMjUxMTdkOGM5YmU1N2Q1MjZkYzUyNWI5YjkyNjhlODRiMzY4NjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjZjAzODhlZmE1OTUzMDBkNjYzODcxNWMxOTA4OGIxZTkyMTQ0OTJkMDZiOTlkOGZiZWQxMDlkZjljN2Q5NmMifQ"
+          "resource": "repo://touchstone/src/s_parameter_data.cpp#L168-L179",
+          "version": "repo-lines-v1:sha256:f3eadb9e5f7d4761ed6a02ee235e7b295606ac654e6fcff5e072c7d835725c86:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2ZTE1MDU4MjY1ZmVjMDJmYzI2MzFhYzc5NzAyMzM5ZTkxMzA1Nzg4MWUxZjljM2FjMjllNmUzNTE2ODJjNjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyNWY0NGE0N2MyYmEwYzdhNjBlMjE1ZTFkMmE3YjM3MjhlNDNhMjRmZGE4MTFhYTA2ZjYwOWE4ZTdiZGJkMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA3YmFhMjk2NDgzMWE2NzQ4NGY0M2U1NTQxMjUxMTdkOGM5YmU1N2Q1MjZkYzUyNWI5YjkyNjhlODRiMzY4NjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZiMjIxOWVmNGNjMmZhY2Q0YzQ5OWM1MzA1ZDcyYjJmZDhkMjJjN2FkNDJjOTZiMTI1MjczMzM2NjI0OTg2OTAifQ"
         }
       ]
     },
@@ -65,12 +69,12 @@
       "statement": "Project load contains persisted data paths under the project directory; save relativizes in-project files and packages eligible external files in rf_data with size limits.",
       "evidence": [
         {
-          "resource": "repo://app/AGENTS.md#L65-L69",
-          "version": "repo-lines-v1:sha256:2b0246acd64f9ff4203045d7dc987ee61c74a7922bee466a74ca8d7ff152c09d:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTg3NjE2ZDI2NDk5MjMxYTlhY2Q1MzMxN2M0MDY0NzM5ZjYxOGNkMDAzNzY2Y2NlYzY1YzMyY2MyNDdlNzI3OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTRiNmY0OGY2YzIzZGRlOGM3YjFhMTU5MTEwMWEyOGM4MWViNTBiYzM3YjU0NDQyZjYyNTcwYjk4ZTZiYjQ4MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjdlZjIzZDUyMWY1MmYwYzFiMzVlMGFhZWMxNGMwNDZiZWZmNzZkODY1M2Y1N2NhMzQwYjllMTIzNDA4MjUwZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWUzNzI4NTM5ZDNjZGVhMjVmNWYwZDcwZTUzNDU5YTUwYzJjYzlmMTFiMzlmMjFiOTZkOTU0NzgzZGIxZGM3MSJ9"
+          "resource": "repo://app/AGENTS.md#L80-L80",
+          "version": "repo-lines-v1:sha256:987616d26499231a9acd53317c4064739f618cd003766ccec65c32cc247e7279:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTg3NjE2ZDI2NDk5MjMxYTlhY2Q1MzMxN2M0MDY0NzM5ZjYxOGNkMDAzNzY2Y2NlYzY1YzMyY2MyNDdlNzI3OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTg3NjE2ZDI2NDk5MjMxYTlhY2Q1MzMxN2M0MDY0NzM5ZjYxOGNkMDAzNzY2Y2NlYzY1YzMyY2MyNDdlNzI3OSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzc3OGVhYjU3N2ViOGM3MTQzMmZiYzQ2MmE1M2RlZTFkMDJmNGU3NzIwMjQzNjJkNjAxZDEwM2E1ZDJkOGJjZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjE4YTNjOTBmZTc4NGJkNjAwZTcyMDYxYjZkMWE1MTRhOWRjN2FlODI2MTgwMWY2NDM0MzdmMGRhMDYzNzJjZCJ9"
         },
         {
-          "resource": "repo://app/src/project_serializer.cpp",
-          "version": "repo-file-v1:sha256:7ac6601d0ed9eed5c3c396c9134d5668f9fbe2a05dc31dba6de5bacb42d3bbe0"
+          "resource": "repo://app/include/component_params.h",
+          "version": "repo-file-v1:sha256:7f0dd30686d8647adb1b5c207857356317eb6d4fbce2f5e86a84f43b34bb7713"
         }
       ]
     },
@@ -79,11 +83,11 @@
       "statement": "ComponentLibrary validates definitions at loadFile, upsert, and instantiate boundaries and drops or refuses any definition that carries validation issues; instantiate resolves path-bearing S-parameter parameters and s_parameters data files under the library JSON's directory, skips escaping or unresolvable entries, and rolls back a newly created engine when deserialization or part-number assignment throws.",
       "evidence": [
         {
-          "resource": "repo://app/src/component_library.cpp#L144-L217",
+          "resource": "repo://app/src/component_library.cpp#L147-L220",
           "version": "repo-lines-v1:sha256:b0d5938724936c6daf818ab4990311393129721881749af15a1f4bc7229734cd:eyJzZWxlY3RlZExpbmVDb3VudCI6NzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyNTc1MjBmMTFkM2M2MGU4NGY1ZjhlMWFhZTFjODExNjY3N2NiYmExNjEwMDg5NmM3MzE1ODkxNDkzMTQyZGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFmMTUwZjk2MzFmOGEwZThjN2RhZDBiZjM3YzZjOTNiYmU0Y2EzOGUyYmU3ZTNmYWZkOTBiNTZjY2M0MTg4YjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc4ZmFiOWZmNDM1ZjM5NDYyY2E0YTM2MmU3NjhkN2FiZmRkNGYwN2EyZjU0ZDdhZmEyMGU5ODViMTM0MGUyMWUifQ"
         },
         {
-          "resource": "repo://app/src/component_library.cpp#L511-L612",
+          "resource": "repo://app/src/component_library.cpp#L590-L691",
           "version": "repo-lines-v1:sha256:dbdcf67b148a8b43df2953794e845d7958cca1cc38683163aabca0f7a435395b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMmI5OTUxNThiN2QxYTBlODMxZDNiOWY1NmRlNjYzM2YzZDY3NzVmNzcxZWM1ZTgwOTQyOGI4ZmMyNTY5YzFmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI3ZjNmYmZmY2QzODc0ZTc1OTc3YWQ1MWRhNWQwNDM0N2ZmZDM1NTNiNzAwNDVkZTEwMWNlZTkwNDU5MTBhY2ViIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI4ODBkZTM2MDFiMDExNGQxOWRjMDUxYjEyZWJiZTFhNGQyMzYyOTA3MWRiZWYxYmEwYjc4NDhkZDdjNmE3Nzg3IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI2NjJlNWFiZThhMWRhZTNjM2NhMWE3NDJjZjQ3ZWMxZjE4ZTlmNTU3YjNhNjRlMmU0OTVmMGNiMzE0Yjk5ZTdjIn0"
         },
         {
@@ -97,28 +101,20 @@
       "statement": "Component authoring builds the manufacturer directory, the JSON name, and the copied S-parameter file name from sanitizePathSegment(), which keeps only letters, digits, hyphen, underscore, and space; the copy destination comes from dataFileCopyDestination(), which refuses any name that is not a bare file name, and a failed staging copy removes the staged temporaries and aborts the save.",
       "evidence": [
         {
-          "resource": "repo://app/src/app.cpp#L2849-L2856",
-          "version": "repo-lines-v1:sha256:1b1f40d3a6e065018dd9cda7988e29833b7390d6db31ec024d935639f66d7c6b:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTZjM2Q1NjM2YjRiZDUwMjBhODk3NjNkZDAyOWRjYzM1NWQ0NDEwYmNlNjZjYmYwNTVjMGZiYmQ0MWE1ZWZiYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTZiMDQ0OTE0Njk3MjJlODM2M2E5NGU0MDQ0NTM4ZTAxM2EyYTIxN2UzNmIxZTU2OGJhNjBhY2I3YjRjOGYyZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjc4Nzg3YmMzNTE4NGMyZDgyY2E1NjEyNDIzMzFlYWIyYjg2N2U4NmZjNGVkYzU1MTIxOWQ0ODNiYzczMjEyOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjk5ODkyNGY3NDlhYTA5MDg4OWQyYWU4NDYzODgyN2M0ZWZiMjQ4MjExOGI5MmJhZWRmY2RhY2MzMDIzOTZhNSJ9"
+          "resource": "repo://app/src/app.cpp#L2814-L2820",
+          "version": "repo-lines-v1:sha256:f526f5eb93a4974594e2dbbd98675677273047f93be4c88b66e3b7dabbb1f387:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjkwODU1YmNhNTE2N2U0NGE4OWM5NGEzNmQ0OWM5NjZhN2I4OTQxMGRmNjA3MmViZWJjZTVjYzZlZmZkOWY2ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmFmNDM1MGY2NjEwZmU5MGMzMzZiYmJjNmVhZTI3ZjE3NmMyMzE5ZGE4YTliYWJjY2RiMDg3YTgyNzgxMmZiNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTMwZjY3YmJiMTZhZmM5NDczZDFmZjc4NWQ2YWQ0YzZkMWJmNzhlZWQ3NWFlM2E4Y2IwMDcxMTM1ZDNjNWJiMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzk3YjZkZDc4YzMxZGJjYTQ4MmJmMjRmZjY3NTRkNjhhMTg1MThiZGU3ZGRmM2Y0MzkwNDMxMTE4YTY3ZmY0MCJ9"
         },
         {
-          "resource": "repo://app/src/app.cpp#L2630-L2635",
-          "version": "repo-lines-v1:sha256:3cb06222a7f1e1589520d0a66f85c5bd7b494f7c5e3936a52f2ef68c07f99990:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTZiMDQ0OTE0Njk3MjJlODM2M2E5NGU0MDQ0NTM4ZTAxM2EyYTIxN2UzNmIxZTU2OGJhNjBhY2I3YjRjOGYyZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYmY4ZDY4OTg1YmNkY2I4OTYyOWE0YzA2MGJjZjFhNGU3NWE0OTE1MTI1M2JkZGQ4ZDMzNmJkZTQ3NjRhZTRjZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzNiN2YxNDNjMmJjNWNiMzc4MGI3ODQ3ODY0ZjNiNDkxODg3MzY5NDNlYTU4NDNmNWY5MzQ2MjVhYjJiZWFlNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjQ0MGJiNjFjZDVhMzBhOTA0ZmRhMGI1N2FmMTU3NjUwMDdlZDY0MmMzZjQ0ZWE0OWY5MzM2MTZmYTZlNzFkYSJ9"
+          "resource": "repo://app/src/component_form_model.cpp#L201-L201",
+          "version": "repo-lines-v1:sha256:bc77661943ce094acb765759986638778f3f83a18bddf7192782f91092a47f76:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmM3NzY2MTk0M2NlMDk0YWNiNzY1NzU5OTg2NjM4Nzc4ZjNmODNhMThiZGRmNzE5Mjc4MmY5MTA5MmE0N2Y3NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYmM3NzY2MTk0M2NlMDk0YWNiNzY1NzU5OTg2NjM4Nzc4ZjNmODNhMThiZGRmNzE5Mjc4MmY5MTA5MmE0N2Y3NiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTY0MWNlZTY2OGI5Yzc2Y2ZmNzY0MmU1NTY3Y2VhOTZiZjAxNzk1NDE3YjBkMDUzYzMxMmZjZTEyZmIwMjYyMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiY2U1MTgyMzM3MzgzNjZiNGJjMjJjY2Q5ZTdjNTMzNGFhMTk2MTMxYWRmYjUwODlmNTJlYmRhZGNkNzM2NjhkOCJ9"
         },
         {
-          "resource": "repo://app/src/app.cpp#L2647-L2668",
-          "version": "repo-lines-v1:sha256:a3c6b12c9098a5c2b104c59f957998da3ee4b603cd617be3d0dd1623d1e0e4c8:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYyMGVhNmEyZmZjNzgxZDdjOTA4NTQ5MGEyN2ViNmM4N2IwNmNhOWUwNDAwYWVhNjZmZTU4MzhmMGVlN2IyOGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM0NThlN2RhZmRiZWMyNmE5MjA5OTQ5ZmY1NWY0OGE1YWU1ODU3ZjQyZGUwYTI5MWE0NzE4MWIyOWVlZjE4OGEifQ"
+          "resource": "repo://app/src/component_form_model.cpp#L79-L80",
+          "version": "repo-lines-v1:sha256:12d2917665658f5c034e2cd17b18c9561c505c1bcdd8b605e06b8279a785f994:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjY2YTA1YzM0MTNmNTU0ZDk1MTA2NDhjMDI1NWZlYjNlMjk4YTEwNTQzMjU5MmM5YjBiZGJhYjZhNDBhOGQ3OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWQ1YWVhOGM5NWMxYjhhOGQ4YTg0ZWRlYTgwNjM1ZDk1Mjk4MzRhMzdkYTA1ZWZjMWYzNTgxNTlmN2M5N2IyZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjZmYjU4NWZkYzBjMDMxMTg0ZTQ1ODFiYjgyNTMwYTVhNTE2YjJjM2QwYmQzZjYzYWIyZTQzYzdhYjM5MmZlZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDJjN2IwNDk3ZDM3YTA1NjU4NmY3OTc5MWVlYzk3YmZjYWY5YTY2YzY4ODJjYjhjNWU4YTNkY2NlNzJhOWFjZSJ9"
         },
         {
-          "resource": "repo://app/src/component_form_model.cpp#L66-L75",
-          "version": "repo-lines-v1:sha256:ba962cfdd4d8ae884e32a41b23cbb03a40bebc2b48502b3c5859acab0db0c355:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYzNDZjYjM3NDZkNTU2MzdhZmViNmYyZTU0M2Q3ODg0YjU4MGNjZTcxYzA4OTQyZWZjMGYzZGEzYWJjMmVkN2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzZjU3MzhlNTcxMWNiYjBhZTcxYzQyZjc4NzM2MWJmYTk5ZWMyOTNjMjQyZjZjNDYwY2RiYTAxYzlhYjdjNGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY4MTQwYjkyZmY0MGI4ZDMzMTI5ZTllM2U1Yjg0ZDM0NzA4NjRmNWYzNjA2MDYxMDc4Y2MxOGRmZTE2OGJjOGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRmMzBhMzQ3MTFhZDJkMGM2NDlmMTJiNTlmOTU5NDAxNmVjZjYyZjRiZTRiMGUzMDBiNzU4ZGM3MzAyMmMyNDEifQ"
-        },
-        {
-          "resource": "repo://app/src/component_library.cpp#L239-L259",
-          "version": "repo-lines-v1:sha256:26f2558fe0f04f29eb0fe7f4710e9c5a773eb52d4966a2594f7aa20ef02450b0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRlNTUwMDc3YmJkNDE5NTFkODI1ZGZmNzRhMzRkYjllZTAyNTUyNzhiYTg2MWFkZWM3MGM1YTg3NTQ5MjY4ZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiZTc5ZTFiNzkxNjI3ZjAyNWY2ZDYyNWFmNTc1ZmVkZDU5MGQ0NTNmZmRiNjBjYTE3NGYwOWI0ODExZTAyZTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImViMTRiMWQxNTRmZjYyZWE5NDVjNzhmOTIxMzNjMWUzMmQ0OGViYjc4ZTg2OGIzM2YzYWExYzNiODE4MTBiYTQifQ"
-        },
-        {
-          "resource": "repo://app/src/component_library.cpp#L79-L92",
-          "version": "repo-lines-v1:sha256:c48ad6694aa34a72ae45c129f2e7e5a00cea5246a65d48287c3c4e56c9729ccb:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0N2QwNDE1ZGQ0MDljZmExNDI3MzkwOTA1ZjFhZWIwMWNlMTM2N2E1YzFlYjIxZjVhNDI4YTBhYjA3NjY3MzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUxNjM4YTJiNTZmZGY5M2I1NDM2ZTNjODVhNWY1MDMxN2VhYzNlNWI1MGJlODFlZTA4YWUzNjAyM2JmNTFhZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkNzFmOTVmODgwMjdkNDNlZjhmMjhlNzg0N2E0ZjMwMGIxMDhlMWExNTA2Mzg3MTU5ZTM1NDk2YzMyNjk3N2QifQ"
+          "resource": "repo://app/src/component_library.cpp#L242-L259",
+          "version": "repo-lines-v1:sha256:d84f070cd5ae2fb067811d37ecebe86d1a7e959f2fa094e816c4a59af9af0ad6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRlNTUwMDc3YmJkNDE5NTFkODI1ZGZmNzRhMzRkYjllZTAyNTUyNzhiYTg2MWFkZWM3MGM1YTg3NTQ5MjY4ZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4MGYxYjEzMWNhMTA3ZWVmY2Y1YTQ2NjRkODc0YTFjMmZjYzE4MGFmZDU5M2U5YjQ3OGU0MmM2NTIyMGIxNDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiZTc5ZTFiNzkxNjI3ZjAyNWY2ZDYyNWFmNTc1ZmVkZDU5MGQ0NTNmZmRiNjBjYTE3NGYwOWI0ODExZTAyZTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBkYjNiZDI4ZmM3ZmU0NDNhOTYxOGE2OTBkZTQ5OTBlMDUwODhiNzlmNzg5MzJkNzdjNWY5ZDBkZDdiNmExMWMifQ"
         }
       ]
     },
@@ -127,8 +123,8 @@
       "statement": "Built-in component libraries prefer the executable-relative component_data/library location for installed binaries and fall back to the source-tree-relative component_data/library path, separately from user and project library roots.",
       "evidence": [
         {
-          "resource": "repo://app/src/app.cpp#L1524-L1544",
-          "version": "repo-lines-v1:sha256:e81f84c86bf22660e29aa234fea3437dbaece903c8ecce256e6cde7fa10eaa94:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY2MWE5OWFjYzY2NzQwY2YxM2JiOWExMjk0YzUwYjM3M2M0ZDhkMzkwMGRhZDBkYjlmNGZhMjkxOTExMzNjMzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUyYTkwNDRjNGNhNjQ0MmQ2MjZmYzM5OTRkZGU5NzlmY2YxNWU5NmFlNzg0OTk4ZmFkN2Y4NTYxOTY1MGFhODkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY4NGZhMzQ0ZDUwMGE1Y2ZmNDQ1ZTIyNjkwNWVkOGJlODYwNWVjZDQ5NmJlMjEwZGIwZWIwYTAzMjE5ZTFlNDgifQ"
+          "resource": "repo://app/src/app.cpp#L1593-L1598",
+          "version": "repo-lines-v1:sha256:f2b7acaecb802b87717fc2a9d4b41da989f29593fbf45a6b5f3fb5f181e9edec:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjEwYjY2NGQwNGIyZjE1MDIxMzQyMGI5NGIyNjkxZTBlOTc2NGUyNjBlMWUxMmIyMDdkMmY2YTM1NGE4OTNmNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTA2NmI1MjczNGJjMmNiNjE5Y2Y3NGJmODk5OWM1MTYyZDU4NmMyMmM4YzUxZDc3YzQyNGVlODU4NGQwZDQ3NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWJhZmEzMjZjMGFkNjg4YWJmNzdmMjljNGQ5ZTdhMDY1NTM5YjA0NmZmMGZjMjgzMzhkOWE5MTQ1ZDI1ZDVkZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMGE5ZTkyNWUzMzAxZDc5ZTA3N2Q4MWI4N2NkMmYzZDMwNzcwZjc4ZDhjYjYyNzc3MTJiOTk5MTRjYWQwYmFjNCJ9"
         }
       ]
     },
@@ -138,23 +134,23 @@
       "evidence": [
         {
           "resource": "repo://amplifier/src/amplifier_engine.cpp#L238-L261",
-          "version": "repo-lines-v1:sha256:40720349b616e356e68ef80a7184ad41af28224fc7fdc781ece6dcc0eb2f5fed:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhZmM1MGI4OTkxNTcxZGE5Mjg2YWUwNTYxYTYyMjM1NGFmZjE4YzQyYzVjNjI3NDU2MTFjODU1MjMzNjdjMTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwMzc0Y2UzOGU3MTRjODkwYTRjYTAyMzk1NzgyYjkwZjg5MGQwNzFkNDYwNjhlNjE1NDYxMGU4YWM4MmYxYmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0MWE4OTVmMjBlNzdhODcxYzQ1NDE0NzBjYWMxNmFlYmFmM2QyZDNiMDE0Njg0MWQxZWIwYTRkOGJjOGU5ZTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNkYmEwMjBhNDA2NjI1MDdlM2I5NzY1MWM5MzFiYjc5YWJjMjg1M2VmMzIyYTIzZjNlZTYxYWUyZWRjZjMzODQifQ"
+          "version": "repo-lines-v1:sha256:2b7c06126a8022ad07e98540e43bbba4c25281e0a78587168131617329eed8ca:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg4OThjNTQ4ZWZlMGI2OWQ4YzQ5YmE5NWNhM2MxNzQ3OWY4M2MzMzNkMjJhOWQzZTdkNjU1MzBjZTY4ZWMzOTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBiMDE0ZDJkNTBiNTlhYzdlMTY2NDMxZDJjNDBmODA4OGZkMzQ4MmI3N2ExMDNhMjAzOTI0YmJkY2Q4OWI2YWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRlNTJjNTc4ZjVlMWIxODZmMTlmNzc1ZjFiZmQzNTkzZmUxZTYzMDc4YWY4MTc0MTY3NDYzNTgwNmM3MTMzN2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJiY2JkMjQzMTM4Y2NlYjk1ZGYzZDMyNTQ0Y2M3NzNiN2ZiOTA1ZDY1Njg4Mjk0NDkxMzRlYTMxN2UyYzNmNTgifQ"
         },
         {
           "resource": "repo://attenuator/src/attenuator_engine.cpp#L160-L169",
-          "version": "repo-lines-v1:sha256:d39bb148f4cbe844399d51d032c287a4fc216d11e3bdc4a79e7830773daac44b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNiOTYyNjVmYTYxMDRiYmY3ZjdkOTMwOWM3ZWRjOTlmYjViMWQ3MDY5NjU2YzEyNWFkNGIxZmJjYTQzMmZmOGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiYWRhNTIzOTA4ZDEwYjQzOWUwNTA1NjU2YTdmOTUzYWE3OGMwOGY5NzFhZWUwZDllNjM2OWNhZDhmZmFlYTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM1ZTU3MzU3NTNmNTZhMWYxNzY4MTRiMzJmNTFkZjgzNjk0N2I1Y2QyODhkYTE5N2ZiZGQyYWVlNTlhYTVjMmQifQ"
+          "version": "repo-lines-v1:sha256:58a5bca220c2cfc86bce38a6b210cef32bb5e27b3d1a1ce26b81a7333dc04df8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjYTJkMDliNzM4YzQ0Y2RkNjZkNjVjMjU0YzNiZDhiYTg4OTAxMjY1ZWFmZTVmNzM5YmI2ODk1MzhjODcxYWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExYmQ4YjI0MDMwMTVkYWQ2OGQyNTJiNTAzMmJmNGMyNWMyOGYxZDc0ZmQ0MmYzYmY1ODIzNTY0YzgxYTMwMTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJhNjkyMzkxOTFmM2EyMDA0OWY3ZmYzYmJlZDEzNzk0Y2JiZmRmYjkxZTY2MjU5NGFjNzIyNzU4N2Q1NzliNGYifQ"
         },
         {
           "resource": "repo://combiner/src/combiner_engine.cpp#L62-L70",
-          "version": "repo-lines-v1:sha256:f254280f7cbe0d31a46c177f74046c2bb9d026f4c25db43c9f8f370c7bb459d4:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmZkYWUyNTAxOWMyODQ5NjVjOWVkNDkwNDI2MmI3YzFhMzg4MjlhMWQ1MjZmMTBhZWQwMzhkNjExNjc3YjVkYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZGVjYjQ0YWI3YTY1M2ZjYTgxMzZkNjczMGEzMDNhNzBhZmQ1YWI2NmQwNDM4YjdkNzQ2N2JjMGJmMzk1YTM1MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMTIwMjAzNjkwMzFkMjA3OTRiMDY2NmYzYTMwN2ExYmJmZTYyMjlhMzk1ODI1ODA3MGQ4ZDg2YmEyMzNkNDVlOCJ9"
+          "version": "repo-lines-v1:sha256:3504a3ba4599ae10bfc8c13d73d1d6fd831594c93584e17f204718f146cc7601:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTE3ZTRlYmRmOGM5ZGM5ZDIwZTI4ZjYzYjg3N2VlMWY1MjU4MDVmNDBlMjhhMTcwNDJmY2U5YjhjNGUyN2Q1ZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWFiMDJmMWJjOTY1YjNkZGY5Y2Q3MmRkNmE2OGU0OTA2NWQ0NDNmNTNmMjQyYTBhMDVjMjkwYTQxZGU2ZjE3ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGE4NTMzNDFkM2MyMTc4MGM1NmZlZjZlZGViYWZjMWQ2MmMxZjc2YTVmY2FmYzRjNTRjYmUwYmE2ZDcyOTBiZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDc4ODZlMTYwMWFmYzUxYzAxYWY0YjA2YmYyZjA3NTdjMjA4MTE0ODliZjY0YmI5NmI4NWQyNzVkOTJhZjdhNCJ9"
         },
         {
-          "resource": "repo://equalizer/src/equalizer_engine.cpp#L146-L159",
-          "version": "repo-lines-v1:sha256:e3db3f76ae5cbeb9e1efc1a4e86bc97a53439a1f7c5bf5a37a4e8e3894b5f03a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE2ODI1ZjVjNTBiZTkzYjVkNTNmZDliNWNkNzU4OTlmZDYzNjFmZmM5NmJlY2U3ZjVhZWM4NzYyODUyNTFhZmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMxNTg2MDNiYjg2ZTgxNDNkYjNlZGUyNWY4YzQ1N2QwMzUxYmI2NGQ2YTM1MTkzNjY5MWEyMjQ1YWVmNGVhOGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZhMTk4ZTkwZDU2ODBmNmRjMTgxMjI0NDI2M2Q1YzZlMWZmNjI5YzQ5NGEyNTZkMmY5NDJhZDQzNzYxYThiN2QifQ"
+          "resource": "repo://equalizer/src/equalizer_engine.cpp#L8-L20",
+          "version": "repo-lines-v1:sha256:87f7b5d75b106cbbc7f4462db42fa662d968456c54e6931519789161e212427b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUxNDQwMmM0N2ZkNTYxMDlhYjgxZjE4MDQ0ZWNjYTE3YzMyOTA4ZDA2YWJkMGQ1NmRmZGQ5NTc0M2I3ZWJmM2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUyMWQ2YTk3YzBiMGEzNTNlNzIxOTg3ZTgwYzA4MWU2MDExODE1NDUyMDIxZTJjMGM2MmY4NTBmM2U2N2M2ZGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyMWU1OTFmYmVjZjM2OTQ0YTUyYTI0Y2VmNjY1ZjdmZmQyZDc2ODc3MDIxZWI1OTYxYTUwOThlMGNkNzJhYmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE2ZGU4ZTQwZjYwM2VhZDQwYTc1NzVlZWEzNDJjZTAwMmIzNTliNWJiZTM5MzVjMzlhOTY5ZWEwODkzZmQzZDcifQ"
         },
         {
           "resource": "repo://ideal_filter/src/ideal_filter_engine.cpp#L165-L203",
-          "version": "repo-lines-v1:sha256:714cc7409bc8ab0f2cd899b7f51f14630a202dc454fedbdb8622d397bc50f3af:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE5ZjkwY2ZlN2Q4ZTE0M2VjYzMxMzQ2NTI2Zjc3MjRmMzQxZjQwZTEyZjdlNWE1ZDg0MzVkMzY4ZjBmYjRlNzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzMWMzYzQzYTYzNjBhMzYyODk3OGFjZjJhNzZlYmM3NTk5ZmJkNzI1MWRkMjE3NTA3Y2RkYTY2NTk2ODhkZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQzMTBlYTIwNzc3NmRhOTAwNjAxNThkOWE5ZGNhYmQ2ZjM0ZjNlOTc2M2ZiOWEzZGNjZDE5ZjZmMTFjYTIyYjIifQ"
+          "version": "repo-lines-v1:sha256:06169e2b3ea93f384422e8cfbd8e1bc6bd455941a2dd45cb3ac79881ccc07262:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0YmJjODQ0OTJiZmJkNWJjMmJkNjE0YzczODhhZDY5NjgzZWFlZTBhZmExZTQzZTFhNmY0YzZhYTM1MzExMTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzMWMzYzQzYTYzNjBhMzYyODk3OGFjZjJhNzZlYmM3NTk5ZmJkNzI1MWRkMjE3NTA3Y2RkYTY2NTk2ODhkZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc4NjAzZjBlYmIxNzhmNjllZTYzZTJkMDc4ZjkxZThmMDUyYmFmMTZiYmUwMGIxZDFkNWQ2ZDI2ZDkwOWVjNjgifQ"
         }
       ]
     },
@@ -175,7 +171,7 @@
           "version": "repo-lines-v1:sha256:6383c079055f5529c7ed09f11df5e0f81644ef4aa357a63a6060009815379b90:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmY2NjMTk3YmNmOWMzY2I0MDU1YmZhZjAwNjU2NGRiZGUyNmZiNmI2YTBiZjZiMjk4OGU3Nzk1NzdkNWQ2ZjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNhNTc3Y2JjNmE4ZDY3MzE2ZmVmOWEwZDdmNTVkMzMxNzliOGY2ODg5ZDQxYWRlNzk5YmFjOGFjNzg0NjllZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFmY2E0ZTVjZGMwODg4NmU5ZmNiODlmZTI0NDkwMmJiMjE4Zjk5NDc4OWUxNzFlYTUzMzQwODExMjQxYjA0NTMifQ"
         },
         {
-          "resource": "repo://agent/protocol/src/agent_catalog.cpp#L1192-L1211",
+          "resource": "repo://agent/protocol/src/agent_catalog.cpp#L1195-L1214",
           "version": "repo-lines-v1:sha256:4cb5220afae9c99ce764417dfc506c5c6e14e69be9717b1ca8e97a253363d0b5:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4Y2QxZGY4YTkzZDAyOTNjOTgwNjEyODI2MTFiNjY2NmRjYzEzNTJlZjMxMjVjMjY1NWU4NDY3OGEyNDkyNTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjMDg0ZDgzMDQxYzViMDMxNmVkMmFjY2Y5ZmMyNDA5NTMyNjJkZjNkZWZjYjUzZDVhYmNhZDI1Y2U4ZTVmYTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFkMzhjYjJhNWFiNzNmNDQ0ZDYxZjUzNzQxYmFlMTQ5NGU0NDY2YTMxNjJiM2ZmODk3NDYxNzQyNGE1MjZmZTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI4MjQ5MjlmZGE1MmQ2YmYwNGFiZjVjMDFiMjExMjY4ZGQ2N2IwZjEyOWQ3MWMzZDIxY2M3YWFkNzQ1YWRmY2EifQ"
         }
       ]
@@ -185,16 +181,12 @@
       "statement": "The component form offers a file picker for S-parameter-capable descriptors, and authoring copies the selected file next to the library JSON under a sanitized name.",
       "evidence": [
         {
-          "resource": "repo://app/src/component_form_model.cpp",
-          "version": "repo-file-v1:sha256:2ff79a1cdbf368eba16a304d267187c5a7cfa77cab8b06b31c843fe54174f2fe"
+          "resource": "repo://app/src/component_form_model.cpp#L201-L201",
+          "version": "repo-lines-v1:sha256:bc77661943ce094acb765759986638778f3f83a18bddf7192782f91092a47f76:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmM3NzY2MTk0M2NlMDk0YWNiNzY1NzU5OTg2NjM4Nzc4ZjNmODNhMThiZGRmNzE5Mjc4MmY5MTA5MmE0N2Y3NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYmM3NzY2MTk0M2NlMDk0YWNiNzY1NzU5OTg2NjM4Nzc4ZjNmODNhMThiZGRmNzE5Mjc4MmY5MTA5MmE0N2Y3NiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTY0MWNlZTY2OGI5Yzc2Y2ZmNzY0MmU1NTY3Y2VhOTZiZjAxNzk1NDE3YjBkMDUzYzMxMmZjZTEyZmIwMjYyMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiY2U1MTgyMzM3MzgzNjZiNGJjMjJjY2Q5ZTdjNTMzNGFhMTk2MTMxYWRmYjUwODlmNTJlYmRhZGNkNzM2NjhkOCJ9"
         },
         {
-          "resource": "repo://app/src/component_form_widget.cpp",
-          "version": "repo-file-v1:sha256:6d3dbcad59f1ccc634180f6f8986d3e8b629ebb8bf8d8d88d3831630fe8a0304"
-        },
-        {
-          "resource": "repo://app/src/component_library.cpp",
-          "version": "repo-file-v1:sha256:2016dae1975f24208ace66025057f8b8f031ea3586954feabda43e1edd43954c"
+          "resource": "repo://app/src/component_form_widget.cpp#L54-L63",
+          "version": "repo-lines-v1:sha256:1ec9d4a23dc80a2e1230aa77c99013174b9a60abe693270a5965a824ae7cbbd1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI2MDdlYzRjMmM3MjU1N2NhMzc3NWUxNWY5YjM2M2ViYjZkNjIyYzYwNDY0YTIxMDcwMTg2NGU0MDE5YmJhMjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlMjgxZjE1ZjFjNDUwZjMzMDgxYzU4YTA2MjlmOTVlZjBhY2FiZjAzM2I0YzJjNTAzNzA3ZjQ2MGYzYWM3YTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI1NTg3MDhjZjBkZjBhNmI1ZGMxOTJkMmI2N2MyZTJlMWFhNzFkYzI1ODJmMDljNmI3MDY2YmIwOWU3YWViZWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhmNzZmZGM0MDVjMDUzYmIwNmM3MWJiZjIxMjYwZDU1NmE2ZDJlMmI0ZjJiNzA3MWFjMDUxMDVlN2U2MTM3M2IifQ"
         }
       ]
     },
@@ -203,20 +195,20 @@
       "statement": "The amplifier, equalizer, and ideal filter persist their forward entry as sparam_fwd_idx, labelled Forward S-Parameter Index in the component type registry; loading a file through setSParamFilepath selects the S21 entry, deserialize selects that same entry when sparam_fwd_idx is missing and a file is loaded (index 0, S11, when no file is loaded), an explicit in-range index is kept, and an index outside the loaded matrix [0, N^2) falls back to S21 with a warning so an agent write returns ENGINE_ADJUSTED and rolls back.",
       "evidence": [
         {
-          "resource": "repo://amplifier/src/amplifier_engine.cpp#L506-L508",
-          "version": "repo-lines-v1:sha256:03775953403d3e890ae65491164776c022f6daa1d352f55c1abc6abb423e97dc:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDI0YzBiOGZlYmZiYWEwYmM1NDQxNGE2OGZjZDRiNjYwZWNlNzljMzU5OTk0OGUyMzcwYzE3NzU2OTc0NzVmNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDg1Zjc3MzViNDkyYzE5NWNiN2JmZDllOWQ0MTg2NzI0MDMyNDk3ZmE3Y2Q3ZWM0ZDgyNDBhOTQ3YWMwZmI5NyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzIzYTcxYzQwNDNkZGU2YTc0OGRjYmFiYzIxZjU3ZWJjZjY4MjM4MTRhYjhkMGQ3OWMyZGI3YTZjNDlmYmJjNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDk2YTQ4OGI4ZTZiZjZkNjZlMzBhMGVjNzEzMTcwNTVkYzVlOGZkOGFkNGI3ZTA4ZDViYjE5ODUzZmNjZDNmNSJ9"
+          "resource": "repo://amplifier/src/amplifier_engine.cpp#L21-L25",
+          "version": "repo-lines-v1:sha256:18b98ba873ecf2086dbaeab8c2a3e97e1ef0d29ced97c9f8139160183d731ddb:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2YyOGMwZWM1MjkyNGRjZjFlYmJjMjk1NGU1ODYzYTFkNDdiMzIzZmRkY2JlZGI5YzBlZTU0ZTk0ZDQxODM4MSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGVmNzFkZTljMTI4YzMxZjc0YTg2OWI3ODdjNGNjM2YwYjI1ZGI5ODA5OWU2MGMwOWI2YmY2M2RlODAxMGRmMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTRjZDVmNjc1ZTJlNDg5NDE4ZDI0ZWQ2OTJmY2FlMTJkNWNjYTJjYTViMzRiODZkZDM4NzFkMGQ0MzliMDEwNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmI0YzRhMzM3ZmM0NmE2YmU5ZGYxNDNhNmUxOTM4Y2JhOWQyNDgwZTdmMDQyNzc2ODBmNGRkMjBmMzhkZGNkNCJ9"
         },
         {
-          "resource": "repo://amplifier/src/amplifier_engine.cpp#L8-L14",
-          "version": "repo-lines-v1:sha256:d9c2ccfb5bbd6d69004aaddaca7796e3ebfcedb833327567ba52a76954f9781b:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2ViNzAyNTc1OTNkYTA2ZjY4MmEzZGRkYTU0YTlkMjYwZDRmYzUxNGY2NDUyMzdmNWNhNzRiMDhmOGRhNjFhNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTAwMDYxMzViYWJjNTE1YWE2NTRjZWMwNTMwZWNmZjlmM2M4YThlOGFkYTJjOGY3ZjZjNjZmN2Y4NWY1OTFmNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjdiNzYyYjVmNDZjYjc4NzBmNTEzN2M4NTkzNmY1OWY0YWQ1Njg4NDllOThmNTQyNGNjNTJhY2QxMGQyNGFhYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjJlZjMyYTcxMTgyZjFlZjI2YTVkNjAwYWM1Y2NhN2Y1ZDI3Mzk5YjNjZTdmOTg5MmI2ZWE3ZTUzNjczNzkzZSJ9"
+          "resource": "repo://amplifier/src/amplifier_engine.cpp#L538-L545",
+          "version": "repo-lines-v1:sha256:f861eae87c28bfcc5a9259f29ccdb18c0f9930f90eaac41b9b02b2893e1b2a92:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDBiM2Q0MzM0YjAyNDRhYzMwMjgxOGFiYzk4OTMxMGIzMzQ4M2Y2YWNiMDc4NzViZTk4M2ZmN2UzMzY5M2JhNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTAwODMzZTRmYTEwNWJlMThjZDM0NTUwZTIzNTZiMTVlODFlMjgzMDhiMzI1MGJhNDM0MTFlODg2NWMzY2U2MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDYxMDA0ZGU5MjY2ODU2YjM0OGJjZDJjYmE2ZGY5ODIxNmMyMWU1NmU5MzRmMzUyY2M3ODY4YzI2NDgyZDQ4NCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmI0YzRhMzM3ZmM0NmE2YmU5ZGYxNDNhNmUxOTM4Y2JhOWQyNDgwZTdmMDQyNzc2ODBmNGRkMjBmMzhkZGNkNCJ9"
         },
         {
-          "resource": "repo://app/AGENTS.md#L63-L63",
-          "version": "repo-lines-v1:sha256:7f0945dbf1ba52f4f944fabe8b370e262c77dd9bb38cb6d85e3a2cf2ebfcedb8:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2YwOTQ1ZGJmMWJhNTJmNGY5NDRmYWJlOGIzNzBlMjYyYzc3ZGQ5YmIzOGNiNmQ4NWUzYTJjZjJlYmZjZWRiOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2YwOTQ1ZGJmMWJhNTJmNGY5NDRmYWJlOGIzNzBlMjYyYzc3ZGQ5YmIzOGNiNmQ4NWUzYTJjZjJlYmZjZWRiOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmYyZGZkMDgyYjMwNmUyYzhjODk5NzAyNDY2ODlmYjkyYjk3MGM4NWYzNTdhNTU0MmY3N2UyNjdjYzA0MTlkZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNGU2NDUzZTc4ZTI0NGE1N2ZkOTU5ZDU0NDJhOWVkNTM3MTA0ZGUyMzU1NDcwMTQ4YzdjNjc3ZmI3YTcxY2I2MyJ9"
+          "resource": "repo://app/src/component_type_registry.cpp#L207-L207",
+          "version": "repo-lines-v1:sha256:60791848f78da469b55e06b359a4df59570ad658f7dfe7209dcf9190827d5733:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjA3OTE4NDhmNzhkYTQ2OWI1NWUwNmIzNTlhNGRmNTk1NzBhZDY1OGY3ZGZlNzIwOWRjZjkxOTA4MjdkNTczMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjA3OTE4NDhmNzhkYTQ2OWI1NWUwNmIzNTlhNGRmNTk1NzBhZDY1OGY3ZGZlNzIwOWRjZjkxOTA4MjdkNTczMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzg5M2Y1YTgxZmM5NTQyMWEzZDBjZTM3N2Q5NWY2NmU0NTM0MzBmZjhlZGMxMjAxZjg1Njk2ZjRmODIyM2JjMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzM0MzdiMTYyMTY1MmMyZmMwYzkxNWM0MzM0NDk3YTg2MjA1MWM4YjU1MWYwYmMzYTUyM2E4ZGEzOTBlNzgzYSJ9"
         },
         {
-          "resource": "repo://tests/test_sparam_legacy_key.cpp",
-          "version": "repo-file-v1:sha256:65960693254ffb03e76731426afdb866e2b88e23cff6e4bb7a6de0e1814ab89e"
+          "resource": "repo://tests/test_sparam_legacy_key.cpp#L117-L122",
+          "version": "repo-lines-v1:sha256:d24e2e36bce1b4787f68c8fb5ee5c81ab537e1afeeb3b128d9fef19f58390c9e:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTA1N2E4NmJjODUyYjBhZTEzNTI5ZDBmMjgxNjU4NTFlM2M4MzQ0ZGNjMDkxZmViMTU1NjNmZTcwMDRkMjhjOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNThhNGFhNjMxYzM3MTRmOTkyOWY0MzNmMjIxZTE4MzA4MWFhODNlNTg3MTBjYmYwYjgwNGFkMjUyOTg0MGZmYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDQ2M2FjNGM4NTY5MTczOWUwNDcwZmY1YzNiMTFiMDQ3NGFjMTc4NWFmMTgyNGFjZjg4ZDRmMDQ0YTg4ZjVjZiJ9"
         }
       ]
     },
@@ -225,19 +217,19 @@
       "statement": "All five S-parameter-capable engines (attenuator, combiner, amplifier, equalizer, and ideal filter) read the legacy sparam_path key when sparam_filepath is absent, so a contained legacy-only path loads its file, and a present sparam_filepath takes precedence.",
       "evidence": [
         {
-          "resource": "repo://amplifier/src/amplifier_engine.cpp#L252-L252",
+          "resource": "repo://amplifier/src/amplifier_engine.cpp#L264-L264",
           "version": "repo-lines-v1:sha256:a60785e75da0d9015cf3e25d0d91daf7796e53885e2d76a64e37e1db43200c0f:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTYwNzg1ZTc1ZGEwZDkwMTVjZjNlMjVkMGQ5MWRhZjc3OTZlNTM4ODVlMmQ3NmE2NGUzN2UxZGI0MzIwMGMwZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTYwNzg1ZTc1ZGEwZDkwMTVjZjNlMjVkMGQ5MWRhZjc3OTZlNTM4ODVlMmQ3NmE2NGUzN2UxZGI0MzIwMGMwZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2RiYTAyMGE0MDY2MjUwN2UzYjk3NjUxYzkzMWJiNzlhYmMyODUzZWYzMjJhMjNmM2VlNjFhZTJlZGNmMzM4NCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWE1YWYxYjY2MjU2NjllYWE2OWM2ZmNmMmYxYjBmNjQ0OTMyNGRmZjVkYzZmMDhmZmZiMWFlNTJhMzg0Y2NjNyJ9"
         },
         {
-          "resource": "repo://app/src/component_library.cpp#L538-L551",
+          "resource": "repo://app/src/component_library.cpp#L617-L630",
           "version": "repo-lines-v1:sha256:79dda93088e1c28b3b6a6a55ca1cf3a75a0a9a9fed0689044820830cc065e425:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYwYzEzNDhmNDU0ZDY4M2NjYTQzNTZmNTUyMDU4OTgxZDMyMGMxN2MyYjc0NDY5ZjlhN2ZlMWQxNjg5NDJjNmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjljMGU1NmIwMDcxNmM2OTQ3NDVlZDc2MGVhMDIyMDc1ZTQzN2M3NTk5ZDEzNWI3ZmE0Y2IzNWMyMmUyMjU3MTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQwMjg0YzI1NDIzYjViNmIyNjBmMDE0NDY2NTNkOTQ1ZDY2MjUyMzI5YzY0OWY4YjljMmUxODRmZWQ4MTFkNTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhiZjMxYTBkYmM1YjlkYzM2MWVkY2I3MDJmMzY2MTVmMTM2YzRjZmU5NmUyZDc1MWZkZmZjMzYyYTExZTU1N2YifQ"
         },
         {
-          "resource": "repo://attenuator/src/attenuator_engine.cpp#L163-L163",
+          "resource": "repo://attenuator/src/attenuator_engine.cpp#L175-L175",
           "version": "repo-lines-v1:sha256:1407590161f2931ac10f56f873a3756627000eec95e6340c3d63bb3422516386:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTQwNzU5MDE2MWYyOTMxYWMxMGY1NmY4NzNhMzc1NjYyNzAwMGVlYzk1ZTYzNDBjM2Q2M2JiMzQyMjUxNjM4NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTQwNzU5MDE2MWYyOTMxYWMxMGY1NmY4NzNhMzc1NjYyNzAwMGVlYzk1ZTYzNDBjM2Q2M2JiMzQyMjUxNjM4NiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzg0M2QxMjczZGY1OTNmNDMyZGI5OWZiNjgzZmY0ZGQ0ODQwMDdjOTQ1OGVlOTFlYjBjZmQ5ZTNjNzJkNzlmZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMGI0Nzk3ZTk2OTNmYmExOGZkNDVjOGI1YWJkODBiNDMyOWRiZTI3NTg5MzQ5ZTE0OGRiZDBlNjI4Y2FiOTUzZSJ9"
         },
         {
-          "resource": "repo://combiner/src/combiner_engine.cpp#L64-L64",
+          "resource": "repo://combiner/src/combiner_engine.cpp#L45-L45",
           "version": "repo-lines-v1:sha256:043446ec538ed2b32ad5509aa6bcfc3865a7fbdb5700199df3724f37d6803383:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDQzNDQ2ZWM1MzhlZDJiMzJhZDU1MDlhYTZiY2ZjMzg2NWE3ZmJkYjU3MDAxOTlkZjM3MjRmMzdkNjgwMzM4MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDQzNDQ2ZWM1MzhlZDJiMzJhZDU1MDlhYTZiY2ZjMzg2NWE3ZmJkYjU3MDAxOTlkZjM3MjRmMzdkNjgwMzM4MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWQxYjJkNWM5ZWM0ZDIzZTBiMzVlYjhmNmM4MGIwYWFlM2Q2NDRkZjUzNjAzM2ZmN2MyYmYyODM2MzU5Y2U2MiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzczYmM2NTc0ZjMwMzMyNjg4MDVlMjhhYjZkMjkzMjQzZmE2YTk1MmFmYzI0YmYwODUwMDNkMTJmYzk5YjNjOSJ9"
         },
         {
@@ -245,7 +237,7 @@
           "version": "repo-lines-v1:sha256:412ca345ccf75bf9c0806bce695be8de808b79984251a7a54d202cf6101dd451:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDg2YjM4ODBlODY5MjUzODRmMjZiNGQ3NTc5Y2Y2Yzk5MTg4OTQ0NjFlNjRhYmUxMDIyZTFlYTNhNDc0YTcwOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjk5YTI0N2ZmNDQ2YTBhNjBhODY1MjA3NTQ2NmY5ZGMzZDVhOGJkYTJjNjZjODMyZjQ0ZGUzMGEzNzc3YjNmYiJ9"
         },
         {
-          "resource": "repo://ideal_filter/src/ideal_filter_engine.cpp#L194-L194",
+          "resource": "repo://ideal_filter/src/ideal_filter_engine.cpp#L208-L208",
           "version": "repo-lines-v1:sha256:e44b8df506f7a73e065a83dca1c05156493c53943be7cbb1d15f2f1b2a088568:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTQ0YjhkZjUwNmY3YTczZTA2NWE4M2RjYTFjMDUxNTY0OTNjNTM5NDNiZTdjYmIxZDE1ZjJmMWIyYTA4ODU2OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTQ0YjhkZjUwNmY3YTczZTA2NWE4M2RjYTFjMDUxNTY0OTNjNTM5NDNiZTdjYmIxZDE1ZjJmMWIyYTA4ODU2OCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGNmOTI5ODhiZWFlNWU1ZTc2OGQxZTc1NTg1NzQwYWU2OTc5MWIxZTY0ZDMxYTQ4ZjVjOGIyNzQ0Nzc4ZDRiOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNGZjZWNiOTU0ZGY4NDg3ZmI3ZTY4ZWM0YzBhOGJiYWY0NzRiNmMzZjVkNzRlNGVkYTQ2YjhmNDBhOGE5ZmE1ZCJ9"
         }
       ]
@@ -255,11 +247,11 @@
       "statement": "componentDataFilePath decides by the first s_parameters entry alone and returns nullopt when that entry escapes the JSON directory, whereas library instantiate skips an escaping s_parameters entry and loads the next contained one, so the two disagree for a library whose first entry escapes and a later entry is contained.",
       "evidence": [
         {
-          "resource": "repo://app/src/component_library.cpp#L110-L120",
+          "resource": "repo://app/src/component_library.cpp#L113-L123",
           "version": "repo-lines-v1:sha256:1cee42c5dc5ca09718874e2a1410e2b31516885da675dbd96465075266400e96:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyYjQwNWJhMWE0ZGQyMmNiZDc3OTBjMDczNzJlNDI3YThhMzk0OTJiZmU3NDIyMGQ4MWFiYTIxOWQ3MTZmNGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1N2I0NTUzNzRkZDYzMGZlMGI1YWQ3M2FjMWQxMTJmZGIyODJjMzk1NTIxZmNiZDM0NWRmMGU1NjU4NjU2YzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM4NzE2NmM4NGM2ODM1Yjg5YzFkZjk3MzdiMmY2ZWVhYmNlZmZiZTk0MWZkZmQ3NWI1ZjZiYzM2ZTgxNWYzNTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNlMWU1N2JkMDIyZDNhOTE3ODhlYzc5ZGZiOGM3NzRkNjg4YzRmYjlhN2I0NjZhZDljZGY1ZDdmOWVhMzYxMDQifQ"
         },
         {
-          "resource": "repo://app/src/component_library.cpp#L578-L587",
+          "resource": "repo://app/src/component_library.cpp#L657-L666",
           "version": "repo-lines-v1:sha256:d991542feb2e2115d36b4c83afae499ea33a4821a9fa061cbe49444b3a393153:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdiZjY4Zjk5ZGIxYWFjNzZjNTcyMzMzZDBmNmIyNGZjMjBkOTkyN2NhODE0OTIyNzhlZDFjOTkyMWQwMTY3NmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFiMWU2YzE1YzRjYmUzZjA3NDdjOTQ4MGQyNDQ5MTU4YmM5MzYxMzkwZmE4NzFkOWMxNGM1NzNkOTAwZmI3OTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcyNDFjNGJjM2IxM2Q3YWY4Y2U2NTk3MDk3N2E2MWU5ZDRhNzdiNWI3ZDY5NjZkZTZkODg5MWVlZDE3MDY5ZWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNkMDc1YmY0MjI1MjZmNjlhODdlMjc1OGZjY2JiMWFiZGE3ODMwNTdiMTJjODUxNDdjMzc0MmJjODQ3ZTAyMWMifQ"
         },
         {
@@ -273,15 +265,15 @@
       "statement": "An explicit sparam_fwd_idx in engine JSON overrides the loaded-file default in deserialize; the default applies only when the key is missing.",
       "evidence": [
         {
-          "resource": "repo://amplifier/src/amplifier_engine.cpp#L506-L508",
+          "resource": "repo://amplifier/src/amplifier_engine.cpp#L540-L542",
           "version": "repo-lines-v1:sha256:03775953403d3e890ae65491164776c022f6daa1d352f55c1abc6abb423e97dc:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDI0YzBiOGZlYmZiYWEwYmM1NDQxNGE2OGZjZDRiNjYwZWNlNzljMzU5OTk0OGUyMzcwYzE3NzU2OTc0NzVmNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDg1Zjc3MzViNDkyYzE5NWNiN2JmZDllOWQ0MTg2NzI0MDMyNDk3ZmE3Y2Q3ZWM0ZDgyNDBhOTQ3YWMwZmI5NyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzIzYTcxYzQwNDNkZGU2YTc0OGRjYmFiYzIxZjU3ZWJjZjY4MjM4MTRhYjhkMGQ3OWMyZGI3YTZjNDlmYmJjNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmI0YzRhMzM3ZmM0NmE2YmU5ZGYxNDNhNmUxOTM4Y2JhOWQyNDgwZTdmMDQyNzc2ODBmNGRkMjBmMzhkZGNkNCJ9"
         },
         {
-          "resource": "repo://equalizer/src/equalizer_engine.cpp#L170-L172",
+          "resource": "repo://equalizer/src/equalizer_engine.cpp#L184-L186",
           "version": "repo-lines-v1:sha256:15317904a85cc39763ae4452c26c3e0277e86469185311f82cf687c5215eb94b:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmNkNWJkM2YyMjg5YjlhZDU3ZGMxYWMwYjI4OTQxMzExOWEyNzAxMzlkNjU3YjEyNTczNWNkYWQwMWI1ZmEzMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWFiY2I5OGNiNDZjZWQyNmU0NGQyYTQ2YjBkODQxOTY4Y2U3NTM4OTI1ZTgxNzViNjE5NjhiYmI1ZTYxNWVlNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmI1NjIwYmVhMGIzNGNmOGNjYjMxYjUzMWI2YjJlZDA1MjNhMzY2YjI1NjNiMjUwZGM3ODlkYzIzMzU5OGNlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjIsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjZmMmVlNjhiNTMxYTA4MTBhNzVmOTZlNWU2Y2VmZGQxNDI3ZGVhNGU0YjFmNDUxMDUyNDNmOTk4OWEwM2JmMiJ9"
         },
         {
-          "resource": "repo://ideal_filter/src/ideal_filter_engine.cpp#L220-L222",
+          "resource": "repo://ideal_filter/src/ideal_filter_engine.cpp#L234-L236",
           "version": "repo-lines-v1:sha256:15317904a85cc39763ae4452c26c3e0277e86469185311f82cf687c5215eb94b:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmNkNWJkM2YyMjg5YjlhZDU3ZGMxYWMwYjI4OTQxMzExOWEyNzAxMzlkNjU3YjEyNTczNWNkYWQwMWI1ZmEzMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWFiY2I5OGNiNDZjZWQyNmU0NGQyYTQ2YjBkODQxOTY4Y2U3NTM4OTI1ZTgxNzViNjE5NjhiYmI1ZTYxNWVlNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmI1NjIwYmVhMGIzNGNmOGNjYjMxYjUzMWI2YjJlZDA1MjNhMzY2YjI1NjNiMjUwZGM3ODlkYzIzMzU5OGNlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDk5MzU2YmZkMzFlNWI0NjdkNTFjMDYwYTkwZDQwM2RhZDg1MmM4MDIxNmRhOTJjYWNjMTFiOTgzY2JjZGM2YiJ9"
         }
       ]
@@ -295,7 +287,7 @@
           "version": "repo-lines-v1:sha256:8935a3d41dd9eb4828175a01fbd3486ffc91ddea3af1678295a13d327af2324f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzY2YwYmU0Y2Y5YjhiNDg1NDVhZjk5YWMxNjcxODRiNmRjZTgyNzgyYzVjZTU5OTY5MjM2MWEwMjVhMDkxNGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjOGEyZDMwMDVmZDJiYmNkN2Y2NmRhODcxZTZjOWZiOTc4NzM4MDcyMTRlYjE5YTc1NGQyYzNmNjgyNTVlMTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ2ZGEzNDRlNzlhYzRlMmUzM2FlZTI2MjdhZTRhM2IzZDc0YzFmOWQwOTUzZmFlNjI3MWFmNWIwMGViMjVlZjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY5OGFmMzE0ZTgxMDk0ODQzYzU2NTYzZjJjN2M5Mzk0NDEwZDA3M2Y4ZTY1NDBjZmFmOTM5MGQ1NDk1MmJmNTgifQ"
         },
         {
-          "resource": "repo://touchstone/src/touchstone_parser.cpp#L270-L280",
+          "resource": "repo://touchstone/src/touchstone_parser.cpp#L399-L409",
           "version": "repo-lines-v1:sha256:31e96c004f034badb158d44cbf19911148bdd40a49adb56747b481f6ab8f916d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEwNzNiMTY3ODNmMmFmYmMyMzJkNmNkNDlhM2EwMTk3MTVhOTU4MmZjYzdhYjg3NTMxOTUyZjY5OTUzNDZmYzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3YmIxMDU5NDlhNWE0ZDgyOTQ3ODBhZTBmZjk2NTdjZDFlNWMyYjQ0ODNkMjg1NTM1ZTg4N2Y2MWQ5ODAxN2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlmYTExOTMwMzJlNzQ1ODQxYzY2NGI1MDFkY2Y4MDVkMjAyMTgyNGZhMWVlZGVkYjExNzgxMmJmM2NkMGJkZTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU4OTU3ZWQ1ZDQ3OGRjNjExZDM2MmRjYjA2ZGU4NjgzOWY1Zjk5ZmNhZTdkNjRiMzVjZGY5YjRiN2Y0Mzg0MzQifQ"
         }
       ]
@@ -303,6 +295,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-11T05:53:10.705Z"
+    "at": "2026-12-18T11:44:03.610Z"
   }
 }
