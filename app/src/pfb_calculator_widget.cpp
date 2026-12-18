@@ -11,6 +11,18 @@
 #include <vector>
 
 namespace {
+const char *coefficientFormatName(PfbCoefficientFormat format) {
+    switch (format) {
+    case PfbCoefficientFormat::Int16:
+        return "int16";
+    case PfbCoefficientFormat::UInt32:
+        return "uint32";
+    case PfbCoefficientFormat::Float64:
+    default:
+        return "float64";
+    }
+}
+
 ImVec4 statusColor(RejectionStatus s) {
     switch (s) {
     case RejectionStatus::Meets:
@@ -92,6 +104,32 @@ void PfbCalculatorWidget::refreshDesignCache() {
     m_cached_beta = m_beta;
 }
 
+// Metrics of the taps the selected export format writes, using the export's own rounding and
+// scaling. Keyed on the float design and the format, so a repeat frame recomputes nothing.
+void PfbCalculatorWidget::refreshQuantizedCache() {
+    if (m_quant_M == m_cached_M && m_quant_K == m_cached_K && m_quant_beta == m_cached_beta &&
+        m_quant_format == m_export_format)
+        return;
+
+    ++m_quant_refresh_count;
+    m_quant_M = m_cached_M;
+    m_quant_K = m_cached_K;
+    m_quant_beta = m_cached_beta;
+    m_quant_format = m_export_format;
+    m_quant_error.clear();
+
+    std::string error;
+    const std::vector<double> taps =
+        quantizePfbCoefficients(m_cached_design.taps(), m_export_format, error);
+    if (!error.empty()) {
+        m_quant_error = error;
+        return;
+    }
+    const auto design = m_cached_design.withTaps(taps);
+    if (design)
+        m_quant_metrics = computePfbMetrics(*design);
+}
+
 void PfbCalculatorWidget::draw(const char *title, bool *p_open) {
     ImGui::SetNextWindowSize(ImVec2(880, 760), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(title, p_open)) {
@@ -122,8 +160,10 @@ void PfbCalculatorWidget::draw(const char *title, bool *p_open) {
     // typed — its value changes every frame and a refresh would re-synthesize
     // the prototype per step (hundreds of ms at worst-case M/K). Defer to the
     // frame after release so only the settled value pays the cost.
-    if (!ImGui::IsAnyItemActive())
+    if (!ImGui::IsAnyItemActive()) {
         refreshDesignCache();
+        refreshQuantizedCache();
+    }
     const RejectionStatus st = compareRejection(m_cached_metrics.far_floor_db, m_target_db);
     m_verdict = st;
     const std::string hint =
@@ -242,6 +282,27 @@ void PfbCalculatorWidget::draw(const char *title, bool *p_open) {
     ImGui::Text("Taps N = M*K: %d", m_cached_metrics.total_taps);
 
     ImGui::Text("Flat-noise tilt: %.2f dB", m_cached_metrics.flat_noise_tilt_db);
+
+    // Coefficient quantization sensitivity: the float baseline above, against the taps the
+    // selected export format writes. This is rounding of the coefficients only, not accumulator
+    // noise or fixed-point execution.
+    ImGui::Separator();
+    ImGui::TextUnformatted("Coefficient quantization (taps as exported):");
+    if (!m_quant_error.empty()) {
+        ImGui::TextColored(statusColor(RejectionStatus::Misses), "%s: %s",
+                           coefficientFormatName(m_quant_format), m_quant_error.c_str());
+    } else {
+        const PfbFilterMetrics &q = m_quant_metrics;
+        const PfbFilterMetrics &f = m_cached_metrics;
+        ImGui::Text("Format: %s", coefficientFormatName(m_quant_format));
+        ImGui::Text("Far-band rejection: %.1f dB (delta %+.3f dB)", -q.far_floor_db,
+                    f.far_floor_db - q.far_floor_db);
+        ImGui::Text("Adjacent rejection (x=1.0): %.1f dB (delta %+.3f dB)",
+                    -q.adjacent_rejection_db, f.adjacent_rejection_db - q.adjacent_rejection_db);
+        ImGui::Text("ENBW: %.5f Fs/M (delta %+.2e)", q.enbw_channels,
+                    q.enbw_channels - f.enbw_channels);
+        ImGui::Text("DC gain: %+.4f dB", q.dc_gain_db);
+    }
 
     if (hint.empty())
         ImGui::TextColored(statusColor(st), "Rejection target met.");
