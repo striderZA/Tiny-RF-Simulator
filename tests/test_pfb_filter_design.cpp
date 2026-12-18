@@ -715,3 +715,13 @@ TEST_CASE("PFB metrics expose ENBW in channel units and the DC gain", "[pfb_filt
     REQUIRE(m.enbw_channels == Approx(d.normalizedNoiseBandwidth()).margin(1e-12));
     REQUIRE(m.dc_gain_db == Approx(0.0).margin(1e-9));
 }
+
+TEST_CASE("PFB withTaps refuses taps that are not mirrored about the centre",
+          "[pfb_filter_design]") {
+    // responseAt folds the taps about their centre, so only mirrored taps give the response
+    // of the taps themselves.
+    const PfbFilterDesign base(8, 2, 4.0);
+    auto asymmetric = base.taps();
+    asymmetric.front() += 1e-3;
+    REQUIRE_FALSE(base.withTaps(asymmetric).has_value());
+}

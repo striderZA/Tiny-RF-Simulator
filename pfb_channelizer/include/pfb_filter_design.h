@@ -24,7 +24,8 @@ class PfbFilterDesign {
     double minus3dBWidth() const;
     const std::vector<double> &taps() const { return m_taps; }
     // Same M, K and beta with the given taps in place of this design's. The taps must match the
-    // tap count; otherwise returns nullopt. Used to analyse rounded coefficients without
+    // tap count and be mirrored about their centre (within 1e-12), because responseAt folds the
+    // taps; otherwise returns nullopt. Used to analyse rounded coefficients without
     // touching this design.
     std::optional<PfbFilterDesign> withTaps(std::vector<double> taps) const;
     int tapCount() const { return static_cast<int>(m_taps.size()); }

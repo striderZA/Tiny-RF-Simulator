@@ -107,6 +107,11 @@ void PfbFilterDesign::synthesize() {
 std::optional<PfbFilterDesign> PfbFilterDesign::withTaps(std::vector<double> taps) const {
     if (taps.size() != m_taps.size())
         return std::nullopt;
+    // responseAt folds the taps about their centre, so only mirrored taps give their true response.
+    constexpr double kMirrorTolerance = 1e-12;
+    for (std::size_t n = 0; n < taps.size() / 2; ++n)
+        if (std::abs(taps[n] - taps[taps.size() - 1 - n]) > kMirrorTolerance)
+            return std::nullopt;
     PfbFilterDesign design(*this);
     design.m_taps = std::move(taps);
     return design;
