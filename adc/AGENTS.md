@@ -32,7 +32,7 @@ Own the ADC engine: the output frequency grid and its non-ideal behaviour (quant
 - Default is the ideal brick-wall: `|H| = 1` for `|g| ≤ Fs/(2D)`, zero beyond. Only `k = 0` survives, so default output matches the earlier integer path.
 - Opt-in finite filter (`decimation_filter`, default false): `|H| = 1` to `fp = Fs/(2D)`; a raised-cosine amplitude transition over `decimation_transition_Hz` (default 50 MHz, Hz above `fp`) down to `a = 10^(-decimation_stopband_dB/20)` (default 60 dB); `|H| = a` beyond. Zero-phase magnitude only. Tones are weighted by `|H(g)|` at their pre-decimation frequency; input and ADC-added noise are weighted by `|H(g)|²` and summed over folds.
 - Integrated output noise over the output band equals `∫` of the input noise PSD times `|H|²` over the full pre-decimation band (no `1/D`).
-- `decimation`, `decimation_filter`, `decimation_stopband_dB`, `decimation_transition_Hz` are serialized; legacy files without them keep decimation 2 and the ideal filter. Tests: `tests/test_adc_decimation_filter.cpp`, `tests/test_bench_adc.cpp` (`[bench][adc]`, fold-cost baseline).
+- `decimation`, `decimation_filter`, `decimation_stopband_dB`, `decimation_transition_Hz` are serialized; legacy files without them keep decimation 2 and the ideal filter. An integral D serializes as a JSON integer, as earlier projects did; only fractional D is a float. Tests: `tests/test_adc_decimation_filter.cpp` (response, folds, blockers, filter-chain), `tests/test_adc_decimation_noise.cpp` (integrated noise, persistence), `tests/test_bench_adc.cpp` (`[bench][adc]`, fold-cost baseline).
 
 ## Work Guidance
 
@@ -41,7 +41,7 @@ Own the ADC engine: the output frequency grid and its non-ideal behaviour (quant
 
 - `tests/test_adc.cpp` (Catch2 `[adc]`, in the `tests` target; see [tests/AGENTS.md](../tests/AGENTS.md)): the DDC output grid and lower-edge analyzer binning.
 - `ctest --test-dir build -R '^test_signal_domain$' --output-on-failure`: the ADC configuration, quantization, and spur/clipping tests.
-- `tests/test_adc_decimation_filter.cpp` (`[adc][decimation]`): fractional and integer D tone mapping, RF fold, transition and stopband blockers, integrated noise against an independent integral, and persistence. `tests/test_bench_adc.cpp` (`[bench][adc]`): ideal and finite fold-cost benchmark at D = 2, 4, 8.
+- `tests/test_adc_decimation_filter.cpp` (`[adc][decimation]`): fractional and integer D tone mapping, RF fold, transition and stopband blockers (complex and real input), the LPF-ahead-of-ADC alias removal, and fractional k = 1 folds. `tests/test_adc_decimation_noise.cpp` (`[adc][decimation]`): integrated noise against an independent integral and persistence. `tests/test_bench_adc.cpp` (`[bench][adc]`): ideal and finite fold-cost benchmark at D = 2, 4, 8.
 
 ## Child DOX Index
 
