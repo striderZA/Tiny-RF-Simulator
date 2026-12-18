@@ -1,6 +1,7 @@
 #include "flow_boundary.h"
 
 #include "flow_monte_carlo.h"
+#include "flow_prepared_run.h"
 #include "flow_runner.h"
 #include "rewire.h"
 
@@ -135,6 +136,11 @@ struct FlowRunSession::Impl {
                 completeWithRestore();
                 return;
             }
+
+            // The cycle check, baselines and slot kinds are captured once here, not per
+            // row. The sample plan is prepared incrementally by advance() under the same
+            // deadline as row execution.
+            prepared = std::make_unique<PreparedFlow>(spec, componentView(), *graph);
         } catch (const std::exception &error) {
             failWithRestore(BoundaryStatus::ExecutionFailed, error.what());
             return;
@@ -142,24 +148,18 @@ struct FlowRunSession::Impl {
             failWithRestore(BoundaryStatus::ExecutionFailed, "unknown exception");
             return;
         }
-
-        // Resolve slot kinds now; the potentially large sample plan is prepared
-        // incrementally by advance() under the same deadline as row execution.
-        std::vector<ConditionSlotKind> slot_kinds(spec.conditions.size(), ConditionSlotKind::Float);
-        for (std::size_t c = 0; c < spec.conditions.size(); ++c) {
-            const Condition &condition = spec.conditions[c];
-            for (const auto &snapshot : snapshots) {
-                if (snapshot.id != condition.component)
-                    continue;
-                std::string error;
-                if (!resolveConditionSlot(snapshot.state, condition.path, &slot_kinds[c], &error)) {
-                    failWithRestore(BoundaryStatus::ExecutionFailed, error);
-                    return;
-                }
-                break;
+        if (!prepared->ok()) {
+            if (prepared->error().code == FlowErrorCode::PathNotApplicable) {
+                failWithRestore(BoundaryStatus::ExecutionFailed, prepared->error().message);
+            } else {
+                outcome.result.name = spec.name;
+                outcome.result.monte_carlo = spec.monte_carlo;
+                outcome.result.error = prepared->error();
+                completeWithRestore();
             }
+            return;
         }
-        planner = std::make_unique<FlowRowPlanner>(spec, slot_kinds);
+        planner = std::make_unique<FlowRowPlanner>(spec, prepared->slotKinds());
         if (!planner->valid()) {
             outcome.result.name = spec.name;
             outcome.result.error.code = FlowErrorCode::InvalidMonteCarlo;
@@ -199,18 +199,6 @@ struct FlowRunSession::Impl {
         is_complete = true;
     }
 
-    FlowSpec rowSpec(std::size_t row_index) const {
-        FlowSpec row{spec.version, spec.name, {}, spec.measure, spec.checks};
-        row.conditions.reserve(spec.conditions.size());
-        for (std::size_t index = 0; index < spec.conditions.size(); ++index) {
-            Condition condition = spec.conditions[index];
-            condition.distribution = Distribution{};
-            condition.values = {row_plan[row_index].values[index]};
-            row.conditions.push_back(std::move(condition));
-        }
-        return row;
-    }
-
     bool advance(std::size_t max_rows, std::chrono::steady_clock::duration budget) {
         if (is_complete || max_rows == 0)
             return is_complete;
@@ -231,9 +219,13 @@ struct FlowRunSession::Impl {
         std::optional<FlowError> flow_error;
         std::string execution_error;
         while (rows_completed < row_count && processed < max_rows) {
-            FlowResult row_result;
+            FlowRow row;
+            FlowError row_error;
             try {
-                row_result = RunFlow(rowSpec(rows_completed), componentView(), *graph);
+                if (!prepared->runRow(row_plan[rows_completed], &row, &row_error)) {
+                    flow_error = row_error;
+                    break;
+                }
             } catch (const std::exception &error) {
                 execution_error = error.what();
                 break;
@@ -241,16 +233,7 @@ struct FlowRunSession::Impl {
                 execution_error = "unknown exception";
                 break;
             }
-            if (!row_result.ok) {
-                flow_error = row_result.error;
-                break;
-            }
-            if (row_result.rows.empty()) {
-                execution_error = "flow produced no row";
-                break;
-            }
-            row_result.rows.front().sample = row_plan[rows_completed].sample;
-            outcome.result.rows.push_back(std::move(row_result.rows.front()));
+            outcome.result.rows.push_back(std::move(row));
             const std::string row_restore_error =
                 restoreSnapshots(snapshots, componentView(), *graph);
             if (!row_restore_error.empty()) {
@@ -294,6 +277,7 @@ struct FlowRunSession::Impl {
     }
 
     void abandon() noexcept {
+        prepared.reset();
         snapshots.clear();
         components.clear();
         graph = nullptr;
@@ -306,6 +290,7 @@ struct FlowRunSession::Impl {
     const NodeGraphEngine *graph;
     std::vector<Snapshot> snapshots;
     BoundaryOutcome outcome;
+    std::unique_ptr<PreparedFlow> prepared;
     std::unique_ptr<FlowRowPlanner> planner;
     std::vector<FlowRowPlan> row_plan;
     std::uint64_t row_count = 1;

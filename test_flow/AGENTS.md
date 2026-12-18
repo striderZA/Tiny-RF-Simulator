@@ -21,7 +21,8 @@ component output ports.
 - `include/flow_result.h` — `ConditionValue`, `CheckResult`, `FlowRow` (with `passed()` and
   `firstFailedCheck()`), `FlowResult`, `evaluateCheck()`, `toJson()`
 - `include/flow_runner.h` — `LoadFlowFile()`, `ValidateFlow()`, `RunFlow()`
-- `include/flow_boundary.h` — `RunFlowWithinBoundary()` for one-shot callers and `FlowRunSession` for bounded resumable callers; both own all-engine snapshot/restore and rewiring in `src/flow_boundary.cpp`
+- `include/flow_boundary.h` — `RunFlowWithinBoundary()` for one-shot callers and `FlowRunSession` for bounded resumable callers; both own all-engine snapshot/restore and rewiring in `src/flow_boundary.cpp`. The session prepares once (`PreparedFlow`) and runs each row through `PreparedFlow::runRow()`, never through `RunFlow()`.
+- `include/flow_prepared_run.h` — `PreparedFlow`, the once-per-run half of `RunFlow()` (cycle check, baselines, slot kinds, topological order) and `runRow()`, implemented in `src/flow_runner.cpp` beside `RunFlow()`
 - `CMakeLists.txt` — `simulator::test_flow` STATIC target
 
 ## Local Contracts
@@ -103,7 +104,7 @@ component output ports.
 - `RunFlow()` converts component `deserialize()` exceptions into `DeserializeFailed`, attempts to restore
   targeted baseline snapshots, reports rollback failure details, and returns no rows.
 - `RunFlowWithinBoundary()` is the one-shot boundary for synchronous callers. It snapshots every engine before execution (snapshot failure refuses the run), runs `RunFlow()` (exceptions become `ExecutionFailed`), restores snapshots independently by id (including missing-id diagnostics), and always rewires. `RestoreFailed` outranks the run outcome and discards rows; the caller owns the latch.
-- `FlowRunSession` is the resumable form: it prevalidates the complete spec, prepares the sample plan in bounded slices, runs each row from the captured baseline, and restores every engine plus wiring before returning from an advance. Loaded file-backed data is pinned at snapshot and reinstated after deserialization, even when the file changes or disappears. Advances obey the caller's row/time budget; a single row is indivisible. A caller must cancel while the captured circuit is still current, or abandon after an epoch/revision change without touching stale state.
+- `FlowRunSession` is the resumable form: it prevalidates the complete spec once, builds one `PreparedFlow` (cycle check, baselines, slot kinds, order), prepares the sample plan in bounded slices, runs each row through `PreparedFlow::runRow()` from that captured baseline, and restores every engine plus wiring before returning from an advance. Rows never re-run the pre-flight, cycle check or baseline capture; `RunFlow()` is the same two steps in one call, so both paths produce identical rows. Loaded file-backed data is pinned at snapshot and reinstated after deserialization, even when the file changes or disappears. Advances obey the caller's row/time budget; a single row is indivisible. A caller must cancel while the captured circuit is still current, or abandon after an epoch/revision change without touching stale state.
 - `test_flow` is one of the mirrored format-check directory lists in `scripts/format.sh`,
   `.githooks/pre-commit`, and `.github/workflows/release.yml`; keep all three in lockstep when
   directories are added or removed.
