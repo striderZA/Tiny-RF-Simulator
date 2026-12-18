@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <limits>
 
+#include "band_power.h"
 #include "common.h"
 #include "component_engine_base.h"
 #include "node_graph_engine.h"
@@ -189,6 +190,38 @@ class AdcEngine : public ComponentEngineBase {
         return m_full_scale_dBm - m_last_input_dBm;
     }
 
+    // ---- Band readouts ----
+    // The default readout band is the ADC's output band ±Fs/(2D), the band the output spectrum
+    // occupies after decimation.
+    rf_power::Band outputBand() const {
+        const double edge_Hz = outputSampleRate_Hz() / 2.0;
+        return {true, -edge_Hz, edge_Hz};
+    }
+    // True band power of the output spectrum inside `band` (coherent tones plus
+    // noise_total_W × bin width), from the shared path in common/band_power.h.
+    rf_power::BandPower outputBandPower(const rf_power::Band &band) const;
+    // Full-scale dynamic range over `band`: the full-scale output power minus the integrated
+    // output noise (quantization, NSD, aperture jitter, and any upstream noise folded through the
+    // decimator), in dB. The full-scale power is the strongest in-band fundamental's output scaled
+    // to full scale (so DR - SNR is that fundamental's backoff). With no in-band fundamental it is
+    // the real full-scale sine reference, both images in band (see hasFundamentalInBand()); that
+    // reference reads 3.01 dB above a full-scale tone's SNR whenever one image is outside the band
+    // (e.g. D = 2 at NCO = Fs/4). NaN when the band is invalid; +infinity when the band holds no
+    // noise.
+    double dynamicRange_dB(const rf_power::Band &band) const;
+    // True when a fundamental with in-band output power lies in `band`, i.e. dynamicRange_dB()
+    // is tone-referenced rather than the real-sine reference.
+    bool hasFundamentalInBand(const rf_power::Band &band) const;
+    // Integrated output noise over `band` in dBm; NaN for an invalid band, -infinity for zero
+    // noise.
+    double bandNoise_dBm(const rf_power::Band &band) const;
+    // Measured signal SNR over `band`: the strongest in-band input fundamental's output power over
+    // the in-band noise, in dB. Its output power comes from the same mapping as the output (NCO and
+    // decimation included), so a real tone whose second image falls outside the band reads its
+    // true in-band SNR. Spurs and blockers are not signal. NaN when no fundamental lands in the
+    // band; +infinity when the band holds no noise.
+    double measuredSnr_dB(const rf_power::Band &band) const;
+
   private:
     double m_fs_Hz = 1e9;
     double m_nsd_dBm_per_Hz = -155.0;
@@ -210,4 +243,16 @@ class AdcEngine : public ComponentEngineBase {
     bool m_last_clipped = false;
     double m_last_input_dBm = std::numeric_limits<double>::quiet_NaN();
     double m_last_input_Hz = std::numeric_limits<double>::quiet_NaN();
+
+    // One input fundamental (SFDR spurs excluded): its input power and the tones it maps to at the
+    // output. Filled by update(); the band readouts pick the strongest in-band fundamental.
+    struct FundamentalOutput {
+        double input_dBm;
+        std::vector<Spectrum::Tone> output;
+    };
+    std::vector<FundamentalOutput> m_fundamentals;
+    // Strongest fundamental with in-band output power: its signal power S (W) and the same tone's
+    // output power at full scale (W), S scaled by 10^((full scale - input)/10). False when none.
+    bool strongestFundamental(const rf_power::Band &band, double &signal_W,
+                              double &fullscale_W) const;
 };

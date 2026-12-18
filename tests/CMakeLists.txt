@@ -13,6 +13,7 @@ set(TEST_SOURCES
     test_bench_adc.cpp
     test_adc_decimation_filter.cpp
     test_adc_decimation_noise.cpp
+    test_adc_dynamic_range.cpp
     test_bench_groups.cpp
     test_ideal_filter.cpp
     test_component_registry.cpp

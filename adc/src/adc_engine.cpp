@@ -165,6 +165,7 @@ void AdcEngine::update(double /*dt*/) {
         m_last_clipped = false;
         m_last_input_dBm = std::numeric_limits<double>::quiet_NaN();
         m_last_input_Hz = std::numeric_limits<double>::quiet_NaN();
+        m_fundamentals.clear();
         out.bumpGeneration();
         return;
     }
@@ -244,6 +245,22 @@ void AdcEngine::update(double /*dt*/) {
     response.stop_amplitude = std::pow(10.0, -m_decimation_stopband_dB / 20.0);
     response.finite = m_decimation_filter;
 
+    // -- Per-fundamental output for the band readouts (SFDR spurs excluded). Each fundamental is
+    // mapped alone through the output path, so its in-band power carries the same NCO and
+    // decimation as the output. --
+    m_fundamentals.clear();
+    m_fundamentals.reserve(physical.size());
+    for (const auto &tone : physical) {
+        if (!std::isfinite(tone.power_dBm))
+            continue;
+        const std::vector<Spectrum::Tone> single{tone};
+        const std::vector<Spectrum::Tone> expanded =
+            real_input ? conjugateSymmetricExpand(single) : single;
+        m_fundamentals.push_back(
+            {tone.power_dBm, map_tone_components_to_complex(expanded, m_fs_Hz, m_decimation,
+                                                            m_nco_fs_fraction, response)});
+    }
+
     // -- Noise mapping + NSD + quantization + jitter --
     const double nsd_W_per_Hz = 0.001 * dbToLinear(m_nsd_dBm_per_Hz);
     const double real_input_noise_scale = real_input ? 0.5 : 1.0;
@@ -299,6 +316,77 @@ void AdcEngine::update(double /*dt*/) {
                                                m_nco_fs_fraction, response);
 
     out.bumpGeneration();
+}
+
+rf_power::BandPower AdcEngine::outputBandPower(const rf_power::Band &band) const {
+    return rf_power::bandPower(m_node.outputs[0], band);
+}
+
+bool AdcEngine::strongestFundamental(const rf_power::Band &band, double &signal_W,
+                                     double &fullscale_W) const {
+    bool found = false;
+    signal_W = 0.0;
+    fullscale_W = 0.0;
+    for (const auto &fundamental : m_fundamentals) {
+        // A real fundamental's two images are one tone; both in band are summed here.
+        double in_band_W = 0.0;
+        for (const auto &tone : fundamental.output)
+            if (band.contains(tone.freq_Hz))
+                in_band_W += 0.001 * std::pow(10.0, tone.power_dBm / 10.0);
+        if (!(in_band_W > 0.0))
+            continue;
+        if (!found || in_band_W > signal_W) {
+            found = true;
+            signal_W = in_band_W;
+            // Same tone at full scale: the output power scales with input power, so this is the
+            // reference that makes DR - SNR equal the tone's backoff.
+            fullscale_W =
+                in_band_W * std::pow(10.0, (m_full_scale_dBm - fundamental.input_dBm) / 10.0);
+        }
+    }
+    return found;
+}
+
+bool AdcEngine::hasFundamentalInBand(const rf_power::Band &band) const {
+    double signal_W = 0.0;
+    double fullscale_W = 0.0;
+    return strongestFundamental(band, signal_W, fullscale_W);
+}
+
+double AdcEngine::dynamicRange_dB(const rf_power::Band &band) const {
+    const rf_power::BandPower power = outputBandPower(band);
+    if (!power.valid)
+        return std::numeric_limits<double>::quiet_NaN();
+    if (!(power.noise_W > 0.0))
+        return std::numeric_limits<double>::infinity();
+    double signal_W = 0.0;
+    double fullscale_W = 0.0;
+    // No in-band fundamental: the real full-scale sine reference, P_FS, with both images counted.
+    if (!strongestFundamental(band, signal_W, fullscale_W))
+        fullscale_W = 0.001 * std::pow(10.0, m_full_scale_dBm / 10.0);
+    return 10.0 * std::log10(fullscale_W / power.noise_W);
+}
+
+double AdcEngine::bandNoise_dBm(const rf_power::Band &band) const {
+    const rf_power::BandPower power = outputBandPower(band);
+    if (!power.valid)
+        return std::numeric_limits<double>::quiet_NaN();
+    if (!(power.noise_W > 0.0))
+        return -std::numeric_limits<double>::infinity();
+    return 10.0 * std::log10(power.noise_W / 0.001);
+}
+
+double AdcEngine::measuredSnr_dB(const rf_power::Band &band) const {
+    const rf_power::BandPower power = outputBandPower(band);
+    if (!power.valid)
+        return std::numeric_limits<double>::quiet_NaN();
+    double signal_W = 0.0;
+    double fullscale_W = 0.0;
+    if (!strongestFundamental(band, signal_W, fullscale_W))
+        return std::numeric_limits<double>::quiet_NaN();
+    if (!(power.noise_W > 0.0))
+        return std::numeric_limits<double>::infinity();
+    return 10.0 * std::log10(signal_W / power.noise_W);
 }
 
 nlohmann::json AdcEngine::conditionSnapshot() const {

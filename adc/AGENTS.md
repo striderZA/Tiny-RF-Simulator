@@ -25,6 +25,16 @@ Own the ADC engine: the output frequency grid and its non-ideal behaviour (quant
 - An SFDR spur is one real harmonic tone per input tone at `spur_order · f_in`, at `sfdr_dBc` below the fundamental; it follows the same conjugate expansion, alias, NCO, and decimation path as the tone.
 - Clipping is opt-in. With `enable_clipping` false (the default, including every legacy file) tones pass unchanged and the clip flag stays clear. When enabled, each input tone above `full_scale_dBm` is clamped to full scale before mapping and sets the last-update clip flag. `inputLevel_dBm()` reports the strongest pre-clamp tone, `inputFrequency_Hz()` its frequency, and `inputBackoff_dB()` the full-scale backoff (negative when over range). The readouts are view state, not serialized project data.
 
+### ADC Band Readout Contract
+
+- `AdcEngine::outputBandPower(band)` is `rf_power::bandPower()` on the output spectrum: coherent tones plus `noise_total_W × bin width` over a stated band. It never reads the RBW-normalized analyzer trace. The default readout band is `outputBand()` = ±Fs/(2D), the output band. `bandNoise_dBm(band)` is that integrated noise in dBm; the inspector shows it.
+- Fundamentals are mapped one at a time (`m_fundamentals`, SFDR spurs excluded) through the same alias, NCO, and decimation path as the output. A fundamental's in-band output power is the sum of its own in-band images, so a real tone whose second image falls outside the band counts only what is in the band. Readouts never pair images by frequency.
+- `measuredSnr_dB(band)` = strongest in-band fundamental's output power over in-band noise. It is NaN when no fundamental lands in the band. Spurs and blockers are not signal, so the value is not SINAD.
+- `dynamicRange_dB(band)` = full-scale output power over in-band noise. The full-scale power is the strongest fundamental's output power scaled by 10^((full_scale − input)/10), so `dynamicRange_dB − measuredSnr_dB` equals that fundamental's backoff (clamped power when clipping is on). With no in-band fundamental (`hasFundamentalInBand()` false) it is the real full-scale sine reference with both images counted (P_FS). That reference reads 3.01 dB above a full-scale tone's SNR whenever one image is outside the band (D = 2 at the default NCO), so the inspector labels it "DR vs full-scale real sine (both images)" and labels the tone-referenced case "tone-referenced".
+- At D = 1 with quantization only, dynamic range is `6.02·ENOB + 1.76` dB, at any NCO (every alias stays in band at D = 1).
+- For an ideal filter, the per-bin density is unchanged (it divides by Fs/2, not the output span) and the band halves, so in-band noise halves. The quantization-limited SNR of an in-band tone gains 10·log10(2) = 3.01 dB only when both real-tone images land in the output band (e.g. NCO = 0, D = 2). At the default NCO = Fs/4 with D = 2, one image of a 100 MHz tone leaves the band, so there is no gain over D = 1. `tests/test_adc_dynamic_range.cpp` `[adc][dynamic_range]` covers the controlled case, an independent integral to 1e-3, NCO invariance at D = 1, and DR − SNR = backoff at the default NCO.
+- The inspector shows band, band noise (dBm), full-scale DR, and measured SNR beside the existing ENOB and jitter readouts. Receiver requirement verdicts are unchanged.
+
 ### ADC Decimation Contract
 
 - Decimation `D` is a real ratio in [1, 8] (`setDecimation`); integers 1, 2, 4, 8 keep their meaning. The output rate is `outputSampleRate_Hz() = Fs/D`, the output band is `±Fs/(2D)`, and `fs_Hz` of the output is `Fs/D`.
@@ -41,6 +51,7 @@ Own the ADC engine: the output frequency grid and its non-ideal behaviour (quant
 
 - `tests/test_adc.cpp` (Catch2 `[adc]`, in the `tests` target; see [tests/AGENTS.md](../tests/AGENTS.md)): the DDC output grid and lower-edge analyzer binning.
 - `ctest --test-dir build -R '^test_signal_domain$' --output-on-failure`: the ADC configuration, quantization, and spur/clipping tests.
+- `tests/test_adc_dynamic_range.cpp` (`[adc][dynamic_range]`): band-noise integral, DR closed form, the D=1→D=2 3.01 dB case, NCO invariance at D = 1, and DR − SNR = backoff at the default NCO.
 - `tests/test_adc_decimation_filter.cpp` (`[adc][decimation]`): fractional and integer D tone mapping, RF fold, transition and stopband blockers (complex and real input), the LPF-ahead-of-ADC alias removal, and fractional k = 1 folds. `tests/test_adc_decimation_noise.cpp` (`[adc][decimation]`): integrated noise against an independent integral and persistence. `tests/test_bench_adc.cpp` (`[bench][adc]`): ideal and finite fold-cost benchmark at D = 2, 4, 8. The default band-edge case (`+Fs/(2D)` dropped) is in the decimation-filter file; the agent-write case is in `test_component_params.cpp` (test_editor_services), and the flow typing case is in `test_issue87_flow.cpp`.
 
 ## Child DOX Index
