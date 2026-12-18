@@ -4,8 +4,8 @@ title: RF Simulator — Quickstart
 description: Practical entry point for building, testing, running, and navigating the current C++20 RF Simulator repository. Includes the authoritative project version, runtime-data locations, the agent subsystem landmark, and routes to focused architecture, workflow, domain, operations, and testing guidance.
 tags: [quickstart, entrypoint, build, testing, agent, rf-simulator]
 sources:
-  - id: openwiki-source-a9fbf800cf57655025df2695
-    resource: repo://.github/workflows/master-push.yml
+  - id: openwiki-source-d558e38ccd1b08e055e4f3f5
+    resource: repo://.github/workflows/docs.yml
   - id: openwiki-source-4d1d392666be6dfdd7a91a2e
     resource: repo://.github/workflows/release.yml
   - id: openwiki-source-39e4bbac2a1d3ca7cc95bd2b
@@ -14,8 +14,6 @@ sources:
     resource: repo://agent/mcp/CMakeLists.txt
   - id: openwiki-source-671643534997226ff2506cf3
     resource: repo://agent/protocol/CMakeLists.txt
-  - id: openwiki-source-566e993351b4fc9de152907f
-    resource: repo://app/AGENTS.md
   - id: openwiki-source-5f1fbd4979e8254a53e79f25
     resource: repo://app/src/app.cpp
   - id: openwiki-source-d44494ef3e497fea81240ef8
@@ -36,18 +34,16 @@ sources:
     resource: repo://test_flow/AGENTS.md
   - id: openwiki-source-1f397e27ef8b0dc1f4f49d51
     resource: repo://test_flow/include/flow_boundary.h
-  - id: openwiki-source-5063b6aa8934c32dd8a94ee1
-    resource: repo://tests/AGENTS.md
   - id: openwiki-source-fa68239bf614d837d7e5522c
     resource: repo://tests/CMakeLists.txt
   - id: openwiki-source-42ef0db762a7ffb82713cae7
     resource: repo://tests/test_issue48_json_loader.cpp
   - id: openwiki-source-8568eb9d2755f18e4ab13407
     resource: repo://tests/test_path_containment.cpp
-generated: { by: "omp", at: "2026-12-11T05:53:10.705Z" }
+generated: { by: "omp", at: "2026-12-18T11:15:26.321Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T05:53:10.705Z
+    at: 2026-12-18T11:15:26.321Z
 ---
 
 # RF Simulator — Quickstart
@@ -81,7 +77,7 @@ ctest --test-dir build --output-on-failure
 build/bin/tests [bench]
 ```
 
-Pull requests run no automated CI. Before opening one, run local checks per [CONTRIBUTING.md](../CONTRIBUTING.md). Code-changing master pushes run ASan; release tags run the version-dependent validation and packaging gates.
+Pull requests run no automated CI. Before opening one, run local checks per [CONTRIBUTING.md](../CONTRIBUTING.md). Release tags and manual dispatch run the version validation, format, AddressSanitizer, and packaging gates; pushes to master that touch documentation run the docs link gate.
 
 ## Runtime data and state
 
