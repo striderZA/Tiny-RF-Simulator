@@ -1,3 +1,16 @@
+## [0.36.4] - 2026-12-18
+
+### Changed
+
+- **Test Flow runs** — a flow is validated and prepared once per session instead of once per row. Sweeps run about 2.5 times faster in the GUI-free harness. Every row starts from the state captured at session start, not from the previous row's restored state; results match unless a component's serialize-deserialize round trip is not exact. (#653)
+- **Component Library search** — a search with no match explains how to refine it (spelling, part number, manufacturer, type, or description) and offers to clear the search. The replacement picker suggests **Include other types** when that filter is off. (#654)
+
+### Fixed
+
+- **Mixer models** — **ADL5387** noise figure is now 14.7 dB at 900 MHz (datasheet Rev. C), with RF range 30 MHz–2 GHz and LO 895.5 MHz. **ADL5801** is recorded as SSB at 900 MHz with LO 747 MHz (datasheet Rev. F) and RF range 10 MHz–6 GHz. Noise results that use these built-in parts change. Conversion gain is not yet corrected to the datasheet. (#649)
+- **Spectrum Analyzer probe labels** — an unresolved input ahead of a connected probe no longer gives the plotted trace the wrong label or colour. With no connected probe, the Probes line reads `no connected probe`. (#650)
+- **Agent port metadata** — `component_types` reports the same input and output ports as `circuit_get` for every built-in part. The Generator no longer advertises a nonexistent IN port. (#651)
+
 ## [0.36.3] - 2026-12-18
 
 ### Added
