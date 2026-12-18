@@ -48,6 +48,8 @@ sources:
     resource: repo://app/src/project_serializer.cpp
   - id: openwiki-source-76cf00e5eb6f86db297b4153
     resource: repo://app/src/receiver_performance_measurement.cpp
+  - id: openwiki-source-e7932f8366579c2ce8c1865d
+    resource: repo://app/src/test_flow_widget.cpp
   - id: openwiki-source-ca6cb4b1a14fd7969dfae3ec
     resource: repo://CHANGELOG.md
   - id: openwiki-source-d7839e83f1db8019b777d76e
@@ -80,10 +82,10 @@ sources:
     resource: repo://tests/test_path_containment.cpp
   - id: openwiki-source-176b6b1095bfaf01d84f5034
     resource: repo://tutorial/include/tutorial_state.h
-generated: { by: "omp", at: "2026-12-11T06:14:14.119Z" }
+generated: { by: "omp", at: "2026-12-18T11:15:26.321Z" }
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-11T06:14:14.119Z
+    at: 2026-12-18T11:15:26.321Z
 ---
 
 # Architecture Overview
@@ -232,7 +234,7 @@ For persistence changes, use save and load round trips and malformed-project tes
 
 Agent changes belong with the `test_agent_*` and `test_mcp_bridge` suites. Run `ctest --test-dir build -R 'test_agent_|test_mcp_bridge' --output-on-failure`, and see the [Testing Guide](../testing/guidance.md).
 
-The Test Flow panel uses `RunFlowWithinBoundary()` to snapshot engines, run the sweep, restore each snapshot independently, and rewire. Agent-server `test_flow_run` uses `FlowRunSession` to run bounded slices, restoring engine state and wiring after each row before yielding; direct API execution uses the one-shot boundary. Restore failures suppress results and latch the relevant caller.
+The Test Flow panel starts a `FlowRunSession` (`TestFlowWidget::startRun()`) and advances it in bounded slices from its UI update, restoring engine state and wiring after each row before yielding. Agent-server `test_flow_run` uses the same resumable session. Synchronous callers, `AgentApi::execute()` and `TestFlowWidget::run()`, use the one-shot `RunFlowWithinBoundary()`, which snapshots engines, runs the sweep, restores each snapshot independently, and rewires. Restore failures suppress results and latch the relevant caller.
 
 ## Source map
 
