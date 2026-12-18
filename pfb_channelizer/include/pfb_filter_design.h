@@ -23,6 +23,10 @@ class PfbFilterDesign {
     // displayed bandwidth is this width times Fs/M; ENBW is compared with it.
     double minus3dBWidth() const;
     const std::vector<double> &taps() const { return m_taps; }
+    // Same M, K and beta with the given taps in place of this design's. The taps must match the
+    // tap count; otherwise returns nullopt. Used to analyse rounded coefficients without
+    // touching this design.
+    std::optional<PfbFilterDesign> withTaps(std::vector<double> taps) const;
     int tapCount() const { return static_cast<int>(m_taps.size()); }
     int channelCount() const { return m_M; }
     int tapsPerBranch() const { return m_K; }
@@ -44,6 +48,8 @@ struct PfbFilterMetrics {
     double far_floor_db = 0.0;          // max |H(x)| over x in [1.0, 1.5], dB; the verdict basis
     int total_taps = 0;                 // N = M*K
     double flat_noise_tilt_db = 0.0;    // 10*log10( int_{-1..1} H(x)^2 dx )
+    double enbw_channels = 0.0;         // int_{-1..1} H(x)^2 dx, in channel-width units
+    double dc_gain_db = 0.0; // |H(0)| in dB: 0 for the float design, shifts with rounded taps
 };
 
 PfbFilterMetrics computePfbMetrics(const PfbFilterDesign &design);
