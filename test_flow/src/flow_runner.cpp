@@ -5,6 +5,7 @@
 #include "flow_metrics.h"
 #include "flow_monte_carlo.h"
 #include "flow_params.h"
+#include "flow_prepared_run.h"
 #include "node_graph_engine.h"
 #include "rewire.h"
 #include "signal_node.h"
@@ -588,6 +589,259 @@ std::vector<FlowError> ValidateFlow(const FlowSpec &spec,
     return issues;
 }
 
+PreparedFlow::PreparedFlow(const FlowSpec &spec, std::span<IComponentEngine *const> components,
+                           const NodeGraphEngine &graph)
+    : m_spec(spec), m_components(components), m_graph(graph) {
+    // 1. Reject a cyclic circuit. topologicalOrder() appends the nodes it could
+    //    not order and still returns a full-length vector, so the cycle has to be
+    //    detected from the link order itself; otherwise a flow would silently
+    //    produce order-dependent numbers. The order is kept for every row.
+    m_order = graph.topologicalOrder();
+    {
+        std::unordered_map<int, size_t> position;
+        position.reserve(m_order.size());
+        for (size_t i = 0; i < m_order.size(); ++i)
+            position[m_order[i]] = i;
+
+        for (const GraphLink &link : graph.links()) {
+            const int from = graph.nodeIdForPin(link.start_pin_id);
+            const int to = graph.nodeIdForPin(link.end_pin_id);
+            const auto from_it = position.find(from);
+            const auto to_it = position.find(to);
+            if (from_it == position.end() || to_it == position.end())
+                continue;
+            if (from_it->second >= to_it->second) {
+                m_failed = true;
+                m_error = {FlowErrorCode::CyclicGraph,
+                           "circuit has a cycle: node " + std::to_string(from) +
+                               " is not ordered before node " + std::to_string(to)};
+                return;
+            }
+        }
+    }
+
+    // 2. Freeze one baseline snapshot per targeted component. Every row patches a
+    //    clone of it, so a row never depends on the previous row's state.
+    for (const auto &condition : spec.conditions) {
+        bool seen = false;
+        for (const auto &baseline : m_baselines) {
+            if (baseline.first == condition.component) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen)
+            continue;
+        IComponentEngine *engine = engineById(components, condition.component);
+        m_baselines.emplace_back(condition.component, engine->serialize());
+        // In-memory file data per baseline, parallel to `m_baselines`. deserialize() reloads
+        // files from disk, so every row and rollback reinstates this instead.
+        m_pinned_files.push_back(engine->captureFileBackedState());
+    }
+
+    // 3. Resolve each condition's slot once so a sampled value can be rounded into
+    //    an integer or unsigned field before applyConditionValue() sees it.
+    m_slot_kinds.assign(spec.conditions.size(), ConditionSlotKind::Float);
+    for (size_t c = 0; c < spec.conditions.size(); ++c) {
+        const Condition &condition = spec.conditions[c];
+        for (const auto &baseline : m_baselines) {
+            if (baseline.first != condition.component)
+                continue;
+            std::string error;
+            if (!resolveConditionSlot(baseline.second, condition.path, &m_slot_kinds[c], &error)) {
+                m_failed = true;
+                m_error = {FlowErrorCode::PathNotApplicable, error};
+                return;
+            }
+            break;
+        }
+    }
+}
+
+std::string PreparedFlow::restoreBaselines() {
+    std::string rollback_error;
+    for (size_t b = 0; b < m_baselines.size(); ++b) {
+        const auto &baseline = m_baselines[b];
+        try {
+            IComponentEngine *engine = engineById(m_components, baseline.first);
+            engine->deserialize(baseline.second);
+            if (m_pinned_files[b])
+                engine->restoreFileBackedState(*m_pinned_files[b]);
+        } catch (const std::exception &e) {
+            if (!rollback_error.empty())
+                rollback_error += "; ";
+            rollback_error += "component " + std::to_string(baseline.first) + ": " + e.what();
+        } catch (...) {
+            if (!rollback_error.empty())
+                rollback_error += "; ";
+            rollback_error += "component " + std::to_string(baseline.first) + ": unknown exception";
+        }
+    }
+    rewireComponentInputs(m_components, m_graph);
+    return rollback_error;
+}
+
+bool PreparedFlow::runRow(const FlowRowPlan &planned, FlowRow *out, FlowError *error) {
+    const FlowSpec &spec = m_spec;
+    FlowRow row;
+    row.sample = planned.sample;
+    const size_t n_conditions = spec.conditions.size();
+    row.conditions.reserve(n_conditions);
+    row.metrics.reserve(spec.measure.size());
+
+    const auto rowFailure = [&](FlowErrorCode code, std::string message) {
+        *error = {code, std::move(message)};
+        return false;
+    };
+
+    std::vector<nlohmann::json> working;
+    working.reserve(m_baselines.size());
+    for (const auto &baseline : m_baselines)
+        working.push_back(baseline.second);
+
+    for (size_t c = 0; c < n_conditions; ++c) {
+        const Condition &condition = spec.conditions[c];
+        const double value = planned.values[c];
+        for (size_t b = 0; b < m_baselines.size(); ++b) {
+            if (m_baselines[b].first != condition.component)
+                continue;
+            std::string apply_error;
+            if (!applyConditionValue(working[b], condition.path, value, &apply_error))
+                return rowFailure(FlowErrorCode::PathNotApplicable, apply_error);
+        }
+        row.conditions.push_back({condition.component, condition.path, value});
+    }
+    for (size_t b = 0; b < m_baselines.size(); ++b) {
+        IComponentEngine *engine = engineById(m_components, m_baselines[b].first);
+        try {
+            engine->deserialize(working[b]);
+            if (m_pinned_files[b])
+                engine->restoreFileBackedState(*m_pinned_files[b]);
+        } catch (const std::exception &e) {
+            const std::string rollback_error = restoreBaselines();
+            std::string message = "failed to deserialize component " +
+                                  std::to_string(m_baselines[b].first) + ": " + e.what();
+            if (!rollback_error.empty())
+                message += " (rollback failed: " + rollback_error + ")";
+            return rowFailure(FlowErrorCode::DeserializeFailed, message);
+        } catch (...) {
+            const std::string rollback_error = restoreBaselines();
+            std::string message = "failed to deserialize component " +
+                                  std::to_string(m_baselines[b].first) + ": unknown exception";
+            if (!rollback_error.empty())
+                message += " (rollback failed: " + rollback_error + ")";
+            return rowFailure(FlowErrorCode::DeserializeFailed, message);
+        }
+
+        // Deserialization can clamp or quantize a requested value. Read the
+        // canonical state back so the row and its exports describe what ran.
+        nlohmann::json applied;
+        try {
+            applied = engine->serialize();
+        } catch (const std::exception &e) {
+            const std::string rollback_error = restoreBaselines();
+            std::string message = "failed to serialize applied state for component " +
+                                  std::to_string(m_baselines[b].first) + ": " + e.what();
+            if (!rollback_error.empty())
+                message += " (rollback failed: " + rollback_error + ")";
+            return rowFailure(FlowErrorCode::SerializeFailed, message);
+        } catch (...) {
+            const std::string rollback_error = restoreBaselines();
+            std::string message = "failed to serialize applied state for component " +
+                                  std::to_string(m_baselines[b].first) + ": unknown exception";
+            if (!rollback_error.empty())
+                message += " (rollback failed: " + rollback_error + ")";
+            return rowFailure(FlowErrorCode::SerializeFailed, message);
+        }
+        for (size_t c = 0; c < n_conditions; ++c) {
+            const Condition &condition = spec.conditions[c];
+            if (condition.component != m_baselines[b].first)
+                continue;
+
+            double applied_value = 0.0;
+            std::string error_text;
+            if (!readConditionValue(applied, condition.path, applied_value, &error_text)) {
+                const std::string rollback_error = restoreBaselines();
+                std::string message = "failed to read applied condition for component " +
+                                      std::to_string(m_baselines[b].first) + ": " + error_text;
+                if (!rollback_error.empty())
+                    message += " (rollback failed: " + rollback_error + ")";
+                return rowFailure(FlowErrorCode::PathNotApplicable, message);
+            }
+            row.conditions[c].value = applied_value;
+        }
+    }
+
+    // Mirrors RfSimulatorApp::rewireInputs() by calling the very same
+    // function, so the harness and the GUI can never disagree about a
+    // circuit's wiring.
+    rewireComponentInputs(m_components, m_graph);
+
+    for (int node_id : m_order) {
+        for (auto *component : m_components) {
+            if (component && component->graphNodeId() == node_id) {
+                component->update(0.0);
+                break;
+            }
+        }
+    }
+
+    for (const auto &measurement : spec.measure) {
+        IComponentEngine *component = engineById(m_components, measurement.component);
+        const Spectrum &output = component->node().outputs[static_cast<size_t>(measurement.port)];
+        const MetricDefinition *definition = MetricRegistry::instance().find(measurement.metric);
+        const double measured =
+            measurement.has_snr_bandwidth
+                ? definition->compute_snr_bandwidth(output, measurement.snr_bandwidth_Hz)
+                : (measurement.has_band
+                       ? definition->compute_band(output, measurement.band_start_Hz,
+                                                  measurement.band_stop_Hz)
+                       : definition->compute(output));
+
+        MetricSample sample;
+        sample.name = measurement.metric;
+        sample.component = measurement.component;
+        sample.port = measurement.port;
+        sample.unit = definition->unit;
+        if (measurement.has_snr_bandwidth) {
+            sample.snr_bandwidth_Hz = measurement.snr_bandwidth_Hz;
+            sample.snr_basis = "peak_tone_centered_band";
+        }
+        sample.value = measured;
+        sample.valid = !std::isnan(measured);
+        if (!sample.valid)
+            sample.unavailable_reason = component->unavailableTransferReason();
+        if (!sample.valid && sample.unavailable_reason.empty() &&
+            measurement.metric == "peak_to_noise_dB" && measurement.has_band) {
+            const rf_power::Band band{true, measurement.band_start_Hz, measurement.band_stop_Hz};
+            const rf_power::BandPower power = rf_power::bandPower(output, band);
+            if (power.valid && !power.has_tone)
+                sample.unavailable_reason =
+                    "No tone in the selected band; peak-to-noise requires an in-band tone.";
+        }
+        row.metrics.push_back(std::move(sample));
+    }
+
+    // Checks read the row's own samples, so a check and the exported metric
+    // can never disagree about the value they judge.
+    for (const Check &check : spec.checks) {
+        const MetricSample *sample = nullptr;
+        for (const MetricSample &candidate : row.metrics) {
+            if (metricRef(candidate.component, candidate.port, candidate.name) ==
+                check.metric_ref) {
+                sample = &candidate;
+                break;
+            }
+        }
+        if (!sample)
+            continue; // ValidateFlow() already refused an unknown target
+        row.checks.push_back(evaluateCheck(check, *sample));
+    }
+
+    *out = std::move(row);
+    return true;
+}
+
 FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> components,
                    const NodeGraphEngine &graph) {
     // 1. Resolve every reference before the first run, so a fatal error still
@@ -601,255 +855,24 @@ FlowResult RunFlow(const FlowSpec &spec, std::span<IComponentEngine *const> comp
             return fail(spec, issues.front().code, issues.front().message);
     }
 
-    // 2. Reject a cyclic circuit. topologicalOrder() appends the nodes it could
-    //    not order and still returns a full-length vector, so the cycle has to be
-    //    detected from the link order itself; otherwise a flow would silently
-    //    produce order-dependent numbers.
-    {
-        const std::vector<int> order = graph.topologicalOrder();
-        std::unordered_map<int, size_t> position;
-        position.reserve(order.size());
-        for (size_t i = 0; i < order.size(); ++i)
-            position[order[i]] = i;
+    // 2. Cycle check, baselines and slot kinds are captured once for the whole run.
+    PreparedFlow prepared(spec, components, graph);
+    if (!prepared.ok())
+        return fail(spec, prepared.error().code, prepared.error().message);
 
-        for (const GraphLink &link : graph.links()) {
-            const int from = graph.nodeIdForPin(link.start_pin_id);
-            const int to = graph.nodeIdForPin(link.end_pin_id);
-            const auto from_it = position.find(from);
-            const auto to_it = position.find(to);
-            if (from_it == position.end() || to_it == position.end())
-                continue;
-            if (from_it->second >= to_it->second)
-                return fail(spec, FlowErrorCode::CyclicGraph,
-                            "circuit has a cycle: node " + std::to_string(from) +
-                                " is not ordered before node " + std::to_string(to));
-        }
-    }
-
-    // 3. Freeze one baseline snapshot per targeted component. Every row patches a
-    //    clone of it, so a row never depends on the previous row's state.
-    std::vector<std::pair<int, nlohmann::json>> baselines;
-    // In-memory file data per baseline, parallel to `baselines`. deserialize() reloads files from
-    // disk, so every row and rollback reinstates this instead of whatever the files hold now.
-    std::vector<std::shared_ptr<const FileBackedState>> pinned_files;
-    for (const auto &condition : spec.conditions) {
-        bool seen = false;
-        for (const auto &baseline : baselines) {
-            if (baseline.first == condition.component) {
-                seen = true;
-                break;
-            }
-        }
-        if (seen)
-            continue;
-        IComponentEngine *engine = engineById(components, condition.component);
-        baselines.emplace_back(condition.component, engine->serialize());
-        pinned_files.push_back(engine->captureFileBackedState());
-    }
-
-    const auto restoreBaselines = [&]() -> std::string {
-        std::string rollback_error;
-        for (size_t b = 0; b < baselines.size(); ++b) {
-            const auto &baseline = baselines[b];
-            try {
-                IComponentEngine *engine = engineById(components, baseline.first);
-                engine->deserialize(baseline.second);
-                if (pinned_files[b])
-                    engine->restoreFileBackedState(*pinned_files[b]);
-            } catch (const std::exception &e) {
-                if (!rollback_error.empty())
-                    rollback_error += "; ";
-                rollback_error += "component " + std::to_string(baseline.first) + ": " + e.what();
-            } catch (...) {
-                if (!rollback_error.empty())
-                    rollback_error += "; ";
-                rollback_error +=
-                    "component " + std::to_string(baseline.first) + ": unknown exception";
-            }
-        }
-        rewireComponentInputs(components, graph);
-        return rollback_error;
-    };
+    std::vector<FlowRowPlan> plan;
+    std::string plan_error;
+    if (!buildFlowRows(spec, prepared.slotKinds(), &plan, &plan_error))
+        return fail(spec, FlowErrorCode::InvalidMonteCarlo, plan_error);
 
     FlowResult result;
     result.name = spec.name;
     result.monte_carlo = spec.monte_carlo;
-
-    // Resolve each condition's slot once so a sampled value can be rounded into
-    // an integer or unsigned field before applyConditionValue() sees it. The
-    // pre-flight already resolved every path; this is the value-shape pass.
-    std::vector<ConditionSlotKind> slot_kinds(spec.conditions.size(), ConditionSlotKind::Float);
-    for (size_t c = 0; c < spec.conditions.size(); ++c) {
-        const Condition &condition = spec.conditions[c];
-        for (const auto &baseline : baselines) {
-            if (baseline.first != condition.component)
-                continue;
-            std::string error;
-            if (!resolveConditionSlot(baseline.second, condition.path, &slot_kinds[c], &error))
-                return fail(spec, FlowErrorCode::PathNotApplicable, error);
-            break;
-        }
-    }
-
-    std::vector<FlowRowPlan> plan;
-    std::string plan_error;
-    if (!buildFlowRows(spec, slot_kinds, &plan, &plan_error))
-        return fail(spec, FlowErrorCode::InvalidMonteCarlo, plan_error);
-
-    const size_t n_conditions = spec.conditions.size();
     for (const FlowRowPlan &planned : plan) {
         FlowRow row;
-        row.sample = planned.sample;
-        row.conditions.reserve(n_conditions);
-        row.metrics.reserve(spec.measure.size());
-
-        std::vector<nlohmann::json> working;
-        working.reserve(baselines.size());
-        for (const auto &baseline : baselines)
-            working.push_back(baseline.second);
-
-        for (size_t c = 0; c < n_conditions; ++c) {
-            const Condition &condition = spec.conditions[c];
-            const double value = planned.values[c];
-            for (size_t b = 0; b < baselines.size(); ++b) {
-                if (baselines[b].first != condition.component)
-                    continue;
-                std::string error;
-                if (!applyConditionValue(working[b], condition.path, value, &error))
-                    return fail(spec, FlowErrorCode::PathNotApplicable, error);
-            }
-            row.conditions.push_back({condition.component, condition.path, value});
-        }
-        for (size_t b = 0; b < baselines.size(); ++b) {
-            IComponentEngine *engine = engineById(components, baselines[b].first);
-            try {
-                engine->deserialize(working[b]);
-                if (pinned_files[b])
-                    engine->restoreFileBackedState(*pinned_files[b]);
-            } catch (const std::exception &e) {
-                const std::string rollback_error = restoreBaselines();
-                std::string message = "failed to deserialize component " +
-                                      std::to_string(baselines[b].first) + ": " + e.what();
-                if (!rollback_error.empty())
-                    message += " (rollback failed: " + rollback_error + ")";
-                return fail(spec, FlowErrorCode::DeserializeFailed, message);
-            } catch (...) {
-                const std::string rollback_error = restoreBaselines();
-                std::string message = "failed to deserialize component " +
-                                      std::to_string(baselines[b].first) + ": unknown exception";
-                if (!rollback_error.empty())
-                    message += " (rollback failed: " + rollback_error + ")";
-                return fail(spec, FlowErrorCode::DeserializeFailed, message);
-            }
-
-            // Deserialization can clamp or quantize a requested value. Read the
-            // canonical state back so the row and its exports describe what ran.
-            nlohmann::json applied;
-            try {
-                applied = engine->serialize();
-            } catch (const std::exception &e) {
-                const std::string rollback_error = restoreBaselines();
-                std::string message = "failed to serialize applied state for component " +
-                                      std::to_string(baselines[b].first) + ": " + e.what();
-                if (!rollback_error.empty())
-                    message += " (rollback failed: " + rollback_error + ")";
-                return fail(spec, FlowErrorCode::SerializeFailed, message);
-            } catch (...) {
-                const std::string rollback_error = restoreBaselines();
-                std::string message = "failed to serialize applied state for component " +
-                                      std::to_string(baselines[b].first) + ": unknown exception";
-                if (!rollback_error.empty())
-                    message += " (rollback failed: " + rollback_error + ")";
-                return fail(spec, FlowErrorCode::SerializeFailed, message);
-            }
-            for (size_t c = 0; c < n_conditions; ++c) {
-                const Condition &condition = spec.conditions[c];
-                if (condition.component != baselines[b].first)
-                    continue;
-
-                double applied_value = 0.0;
-                std::string error;
-                if (!readConditionValue(applied, condition.path, applied_value, &error)) {
-                    const std::string rollback_error = restoreBaselines();
-                    std::string message = "failed to read applied condition for component " +
-                                          std::to_string(baselines[b].first) + ": " + error;
-                    if (!rollback_error.empty())
-                        message += " (rollback failed: " + rollback_error + ")";
-                    return fail(spec, FlowErrorCode::PathNotApplicable, message);
-                }
-                row.conditions[c].value = applied_value;
-            }
-        }
-
-        // Mirrors RfSimulatorApp::rewireInputs() by calling the very same
-        // function, so the harness and the GUI can never disagree about a
-        // circuit's wiring.
-        rewireComponentInputs(components, graph);
-
-        for (int node_id : graph.topologicalOrder()) {
-            for (auto *component : components) {
-                if (component && component->graphNodeId() == node_id) {
-                    component->update(0.0);
-                    break;
-                }
-            }
-        }
-
-        for (const auto &measurement : spec.measure) {
-            IComponentEngine *component = engineById(components, measurement.component);
-            const Spectrum &output =
-                component->node().outputs[static_cast<size_t>(measurement.port)];
-            const MetricDefinition *definition =
-                MetricRegistry::instance().find(measurement.metric);
-            const double measured =
-                measurement.has_snr_bandwidth
-                    ? definition->compute_snr_bandwidth(output, measurement.snr_bandwidth_Hz)
-                    : (measurement.has_band
-                           ? definition->compute_band(output, measurement.band_start_Hz,
-                                                      measurement.band_stop_Hz)
-                           : definition->compute(output));
-
-            MetricSample sample;
-            sample.name = measurement.metric;
-            sample.component = measurement.component;
-            sample.port = measurement.port;
-            sample.unit = definition->unit;
-            if (measurement.has_snr_bandwidth) {
-                sample.snr_bandwidth_Hz = measurement.snr_bandwidth_Hz;
-                sample.snr_basis = "peak_tone_centered_band";
-            }
-            sample.value = measured;
-            sample.valid = !std::isnan(measured);
-            if (!sample.valid)
-                sample.unavailable_reason = component->unavailableTransferReason();
-            if (!sample.valid && sample.unavailable_reason.empty() &&
-                measurement.metric == "peak_to_noise_dB" && measurement.has_band) {
-                const rf_power::Band band{true, measurement.band_start_Hz,
-                                          measurement.band_stop_Hz};
-                const rf_power::BandPower power = rf_power::bandPower(output, band);
-                if (power.valid && !power.has_tone)
-                    sample.unavailable_reason =
-                        "No tone in the selected band; peak-to-noise requires an in-band tone.";
-            }
-            row.metrics.push_back(std::move(sample));
-        }
-
-        // Checks read the row's own samples, so a check and the exported metric
-        // can never disagree about the value they judge.
-        for (const Check &check : spec.checks) {
-            const MetricSample *sample = nullptr;
-            for (const MetricSample &candidate : row.metrics) {
-                if (metricRef(candidate.component, candidate.port, candidate.name) ==
-                    check.metric_ref) {
-                    sample = &candidate;
-                    break;
-                }
-            }
-            if (!sample)
-                continue; // ValidateFlow() already refused an unknown target
-            row.checks.push_back(evaluateCheck(check, *sample));
-        }
-
+        FlowError row_error;
+        if (!prepared.runRow(planned, &row, &row_error))
+            return fail(spec, row_error.code, row_error.message);
         result.rows.push_back(std::move(row));
     }
 
