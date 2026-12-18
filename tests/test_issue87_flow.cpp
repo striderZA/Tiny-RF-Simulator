@@ -1572,11 +1572,11 @@ TEST_CASE("issue87 runner: every sweep value is validated before the first row",
     std::vector<IComponentEngine *> comps{&adc};
 
     SECTION("a later invalid value rejects the whole flow without touching the engine") {
-        // 8 is a valid integral decimation, 4.5 is not: the whole flow must be
+        // 4 is a valid integral bits value, 4.5 is not: the whole flow must be
         // rejected before any row is computed, not half-way through the sweep.
         const auto loaded = LoadFlowFile(writeTempFlow("issue87_late_bad_value.flow.json",
                                                        R"({"version": 1,
-            "conditions": [{"component": 200, "path": "decimation", "values": [8, 4.5]}],
+            "conditions": [{"component": 200, "path": "bits", "values": [4, 4.5]}],
             "measure": [{"component": 200, "metric": "power_dBm"}]})"));
         REQUIRE(loaded.ok);
 
@@ -1624,11 +1624,11 @@ TEST_CASE("issue183 runner: rows and JSON report normalized condition values",
     const FlowResult result = RunFlow(loaded.spec, comps, graph);
     REQUIRE(result.ok);
     REQUIRE(result.rows.size() == 2);
-    REQUIRE(result.rows[0].conditions[0].value == Approx(2.0));
+    REQUIRE(result.rows[0].conditions[0].value == Approx(3.0));
     REQUIRE(result.rows[1].conditions[0].value == Approx(8.0));
 
     const nlohmann::json exported = result.toJson();
-    REQUIRE(exported["rows"][0]["conditions"]["200:decimation"].get<double>() == Approx(2.0));
+    REQUIRE(exported["rows"][0]["conditions"]["200:decimation"].get<double>() == Approx(3.0));
     REQUIRE(exported["rows"][1]["conditions"]["200:decimation"].get<double>() == Approx(8.0));
 }
 
@@ -1734,11 +1734,11 @@ TEST_CASE("issue87 validate: every value is checked, wherever the mismatch sits"
     AdcEngine adc(kAdcId, graph);
     const std::vector<IComponentEngine *> comps{&adc};
 
-    // `decimation` is the ADC's integer (signed) slot, so 2.5 cannot be written
-    // there whatever the values in front of it are.
+    // `bits` is an integer slot, so 2.5 cannot be written there whatever the values
+    // in front of it are.
     FlowSpec spec;
     spec.name = "fractional middle";
-    spec.conditions.push_back(Condition{kAdcId, "decimation", {1.0, 2.5, 2.0}});
+    spec.conditions.push_back(Condition{kAdcId, "bits", {1.0, 2.5, 2.0}});
     spec.measure.push_back(Measurement{kAdcId, 0, "power_dBm"});
 
     // The mismatch sits between two acceptable values: a pre-flight that only
@@ -1747,7 +1747,7 @@ TEST_CASE("issue87 validate: every value is checked, wherever the mismatch sits"
     const std::vector<FlowError> issues = ValidateFlow(spec, comps);
     REQUIRE(issues.size() == 1);
     REQUIRE(issues[0].code == FlowErrorCode::PathNotApplicable);
-    REQUIRE(issues[0].message.find("decimation") != std::string::npos);
+    REQUIRE(issues[0].message.find("bits") != std::string::npos);
     REQUIRE(issues[0].message.find("not integral") != std::string::npos);
 
     // The same verdict RunFlow() reaches, and no rows from it.

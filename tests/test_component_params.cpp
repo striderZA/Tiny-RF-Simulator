@@ -105,6 +105,9 @@ const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
          {{"sample_rate_Hz", {FieldKind::Number, "Hz"}},
           {"nsd_dBm_per_Hz", {FieldKind::Number, "dBm/Hz"}},
           {"decimation", {FieldKind::Number, ""}},
+          {"decimation_filter", {FieldKind::Bool, ""}},
+          {"decimation_stopband_dB", {FieldKind::Number, "dB"}},
+          {"decimation_transition_Hz", {FieldKind::Number, "Hz"}},
           {"nco_fs_fraction", {FieldKind::Number, "×Fs"}},
           {"full_scale_dBm", {FieldKind::Number, "dBm"}},
           {"enable_clipping", {FieldKind::Bool, ""}},
@@ -340,6 +343,15 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
             } else if (descriptor->type == "adc" && field.key == "spur_order") {
                 CHECK(field.min == 2.0);
                 CHECK(field.max == 5.0);
+            } else if (descriptor->type == "adc" && field.key == "decimation") {
+                CHECK(field.min == 1.0);
+                CHECK(field.max == 8.0);
+            } else if (descriptor->type == "adc" && field.key == "decimation_stopband_dB") {
+                CHECK(field.min == 1.0);
+                CHECK(field.max == 200.0);
+            } else if (descriptor->type == "adc" && field.key == "decimation_transition_Hz") {
+                CHECK(field.min == 1.0);
+                CHECK(field.max == 1e12);
             } else if (descriptor->type == "antenna" && field.key == "path_loss_dB") {
                 CHECK(field.min == 0.0);
                 CHECK(field.max == 600.0);

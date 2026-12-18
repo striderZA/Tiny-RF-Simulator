@@ -25,12 +25,23 @@ Own the ADC engine: the output frequency grid and its non-ideal behaviour (quant
 - An SFDR spur is one real harmonic tone per input tone at `spur_order · f_in`, at `sfdr_dBc` below the fundamental; it follows the same conjugate expansion, alias, NCO, and decimation path as the tone.
 - Clipping is opt-in. With `enable_clipping` false (the default, including every legacy file) tones pass unchanged and the clip flag stays clear. When enabled, each input tone above `full_scale_dBm` is clamped to full scale before mapping and sets the last-update clip flag. `inputLevel_dBm()` reports the strongest pre-clamp tone, `inputFrequency_Hz()` its frequency, and `inputBackoff_dB()` the full-scale backoff (negative when over range). The readouts are view state, not serialized project data.
 
+### ADC Decimation Contract
+
+- Decimation `D` is a real ratio in [1, 8] (`setDecimation`); integers 1, 2, 4, 8 keep their meaning. The output rate is `outputSampleRate_Hz() = Fs/D`, the output band is `±Fs/(2D)`, and `fs_Hz` of the output is `Fs/D`.
+- The pre-decimation band is the sampled band `g ∈ [-Fs/2, Fs/2)` after the RF alias and NCO. Each output frequency `f` folds from every `g = f + k·Fs/D` that lies in that band; a fractional `D` gives a fold count that changes with `f`. The RF pre-sampling alias fold is separate and unchanged.
+- Default is the ideal brick-wall: `|H| = 1` for `|g| ≤ Fs/(2D)`, zero beyond. Only `k = 0` survives, so default output matches the earlier integer path.
+- Opt-in finite filter (`decimation_filter`, default false): `|H| = 1` to `fp = Fs/(2D)`; a raised-cosine amplitude transition over `decimation_transition_Hz` (default 50 MHz, Hz above `fp`) down to `a = 10^(-decimation_stopband_dB/20)` (default 60 dB); `|H| = a` beyond. Zero-phase magnitude only. Tones are weighted by `|H(g)|` at their pre-decimation frequency; input and ADC-added noise are weighted by `|H(g)|²` and summed over folds.
+- Integrated output noise over the output band equals `∫` of the input noise PSD times `|H|²` over the full pre-decimation band (no `1/D`).
+- `decimation`, `decimation_filter`, `decimation_stopband_dB`, `decimation_transition_Hz` are serialized; legacy files without them keep decimation 2 and the ideal filter. Tests: `tests/test_adc_decimation_filter.cpp`, `tests/test_bench_adc.cpp` (`[bench][adc]`, fold-cost baseline).
+
 ## Work Guidance
+
 
 ## Verification
 
 - `tests/test_adc.cpp` (Catch2 `[adc]`, in the `tests` target; see [tests/AGENTS.md](../tests/AGENTS.md)): the DDC output grid and lower-edge analyzer binning.
 - `ctest --test-dir build -R '^test_signal_domain$' --output-on-failure`: the ADC configuration, quantization, and spur/clipping tests.
+- `tests/test_adc_decimation_filter.cpp` (`[adc][decimation]`): fractional and integer D tone mapping, RF fold, transition and stopband blockers, integrated noise against an independent integral, and persistence. `tests/test_bench_adc.cpp` (`[bench][adc]`): ideal and finite fold-cost benchmark at D = 2, 4, 8.
 
 ## Child DOX Index
 

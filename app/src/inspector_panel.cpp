@@ -834,17 +834,28 @@ void InspectorPanel::drawAdcProperties(AdcEngine &engine, int index) {
     }
 
     ImGui::SeparatorText("Downconversion");
-    static const char *decimation_choices[] = {"1", "2", "4", "8"};
-    int decimation_idx = 0;
-    for (int i = 0; i < IM_ARRAYSIZE(decimation_choices); ++i) {
-        if (engine.decimation() == (1 << i))
-            decimation_idx = i;
-    }
-    property_fields::field("##Decimation");
-    if (ImGui::Combo("##Decimation", &decimation_idx, decimation_choices,
-                     IM_ARRAYSIZE(decimation_choices))) {
-        engine.setDecimation(1 << decimation_idx);
+    double decimation = engine.decimation();
+    if (property_fields::inputDouble("##Decimation (D)", decimation, 0.1, 1.0, "%.3f", 1.0, 8.0)) {
+        engine.setDecimation(decimation);
         m_param_edited = true;
+    }
+    bool decimation_filter = engine.decimationFilterEnabled();
+    if (ImGui::Checkbox("Finite decimation filter", &decimation_filter)) {
+        engine.setDecimationFilterEnabled(decimation_filter);
+        m_param_edited = true;
+    }
+    if (engine.decimationFilterEnabled()) {
+        double stopband = engine.decimationStopband_dB();
+        if (property_fields::inputDouble("##Stopband (dB)", stopband, 1, 10, "%.1f", 1.0, 200.0)) {
+            engine.setDecimationStopband_dB(stopband);
+            m_param_edited = true;
+        }
+        double transition = engine.decimationTransition_Hz() / 1e6;
+        if (property_fields::inputDouble("##Transition (MHz)", transition, 1, 10, "%.3f", 1e-6,
+                                         1e6)) {
+            engine.setDecimationTransition_Hz(transition * 1e6);
+            m_param_edited = true;
+        }
     }
 
     double nco = engine.ncoFsFraction();
@@ -900,6 +911,7 @@ void InspectorPanel::drawAdcProperties(AdcEngine &engine, int index) {
     }
 
     ImGui::SeparatorText("Readout");
+    ImGui::Text("Output rate Fs/D: %.3f MHz", engine.outputSampleRate_Hz() / 1e6);
     if (engine.effectiveBits() > 0.0)
         ImGui::Text("Ideal SNR: %.1f dB (%.2g bits)", engine.idealSnr_dB(), engine.effectiveBits());
     else
