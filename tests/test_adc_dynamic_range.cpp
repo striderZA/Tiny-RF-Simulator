@@ -322,3 +322,32 @@ TEST_CASE("ADC D=4 at default NCO: one image in band, DR - SNR is zero at full s
     REQUIRE(r.snr_dB == Approx(6.02 * 10.0 + 1.76 + 10.0 * std::log10(2.0)).margin(1e-6));
     REQUIRE(r.dr_dB - r.snr_dB == Approx(0.0).margin(1e-6));
 }
+
+TEST_CASE(
+    "ADC no-tone DR is the real-sine reference, 3.01 dB above a one-image tone at default NCO",
+    "[adc][dynamic_range][nco]") {
+    // D = 2 at NCO = Fs/4: a full-scale real tone at 100 MHz keeps one image in band, so its SNR
+    // is 6.02·ENOB + 1.76 dB. With no tone, DR uses the real-sine reference (both images), which
+    // reads 3.01 dB higher. The engine reports which reference applies.
+    NodeGraphEngine graph;
+    AdcEngine adc(77, graph);
+    adc.setFs_Hz(kFs);
+    adc.setDecimation(2);
+    adc.setNcoFsFraction(0.25);
+    adc.setFullScale_dBm(10.0);
+    adc.setEnob(10.0);
+    adc.setNsd_dBm_per_Hz(-300.0);
+    adc.setApertureJitter_fs(0.0);
+    adc.setSfdr_dBc(0.0);
+
+    Spectrum silent = makeQuietRealInput(1001);
+    adc.node().inputs[0] = &silent;
+    adc.update(0.0);
+    const rf_power::Band band = adc.outputBand();
+    REQUIRE_FALSE(adc.hasFundamentalInBand(band));
+    REQUIRE(adc.dynamicRange_dB(band) ==
+            Approx(6.02 * 10.0 + 1.76 + 10.0 * std::log10(2.0)).margin(1e-6));
+
+    const NcoReadout tone = readAt(2.0, 0.25, 100e6, 10.0);
+    REQUIRE(adc.dynamicRange_dB(band) - tone.snr_dB == Approx(10.0 * std::log10(2.0)).margin(1e-6));
+}

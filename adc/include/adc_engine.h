@@ -203,10 +203,15 @@ class AdcEngine : public ComponentEngineBase {
     // Full-scale dynamic range over `band`: the full-scale output power minus the integrated
     // output noise (quantization, NSD, aperture jitter, and any upstream noise folded through the
     // decimator), in dB. The full-scale power is the strongest in-band fundamental's output scaled
-    // to full scale (so DR - SNR is that fundamental's backoff); with no in-band fundamental it is
-    // the ideal full-scale sine power. NaN when the band is invalid; +infinity when the band holds
-    // no noise.
+    // to full scale (so DR - SNR is that fundamental's backoff). With no in-band fundamental it is
+    // the real full-scale sine reference, both images in band (see hasFundamentalInBand()); that
+    // reference reads 3.01 dB above a full-scale tone's SNR whenever one image is outside the band
+    // (e.g. D = 2 at NCO = Fs/4). NaN when the band is invalid; +infinity when the band holds no
+    // noise.
     double dynamicRange_dB(const rf_power::Band &band) const;
+    // True when a fundamental with in-band output power lies in `band`, i.e. dynamicRange_dB()
+    // is tone-referenced rather than the real-sine reference.
+    bool hasFundamentalInBand(const rf_power::Band &band) const;
     // Integrated output noise over `band` in dBm; NaN for an invalid band, -infinity for zero
     // noise.
     double bandNoise_dBm(const rf_power::Band &band) const;

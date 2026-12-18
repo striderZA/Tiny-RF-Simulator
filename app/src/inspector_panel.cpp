@@ -938,8 +938,10 @@ void InspectorPanel::drawAdcProperties(AdcEngine &engine, int index) {
         ImGui::TextDisabled("Full-scale DR: no output spectrum");
     else if (std::isinf(dynamic_range))
         ImGui::TextDisabled("Full-scale DR: no noise in band");
+    else if (engine.hasFundamentalInBand(band))
+        ImGui::Text("Full-scale DR (tone-referenced): %.1f dB", dynamic_range);
     else
-        ImGui::Text("Full-scale DR (FS - band noise): %.1f dB", dynamic_range);
+        ImGui::Text("DR vs full-scale real sine (both images): %.1f dB", dynamic_range);
     const double measured_snr = engine.measuredSnr_dB(band);
     if (std::isfinite(measured_snr))
         ImGui::Text("Measured SNR (strongest tone / band noise): %.1f dB", measured_snr);

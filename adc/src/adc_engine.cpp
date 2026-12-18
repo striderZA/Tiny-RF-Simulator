@@ -347,6 +347,12 @@ bool AdcEngine::strongestFundamental(const rf_power::Band &band, double &signal_
     return found;
 }
 
+bool AdcEngine::hasFundamentalInBand(const rf_power::Band &band) const {
+    double signal_W = 0.0;
+    double fullscale_W = 0.0;
+    return strongestFundamental(band, signal_W, fullscale_W);
+}
+
 double AdcEngine::dynamicRange_dB(const rf_power::Band &band) const {
     const rf_power::BandPower power = outputBandPower(band);
     if (!power.valid)
@@ -355,7 +361,7 @@ double AdcEngine::dynamicRange_dB(const rf_power::Band &band) const {
         return std::numeric_limits<double>::infinity();
     double signal_W = 0.0;
     double fullscale_W = 0.0;
-    // No in-band fundamental: the ideal full-scale sine reference, P_FS.
+    // No in-band fundamental: the real full-scale sine reference, P_FS, with both images counted.
     if (!strongestFundamental(band, signal_W, fullscale_W))
         fullscale_W = 0.001 * std::pow(10.0, m_full_scale_dBm / 10.0);
     return 10.0 * std::log10(fullscale_W / power.noise_W);
