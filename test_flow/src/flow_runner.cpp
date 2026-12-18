@@ -454,7 +454,7 @@ std::vector<FlowError> ValidateFlow(const FlowSpec &spec,
         // for a panel that uses it as its Run-button pre-flight.
         auto found = snapshots.find(component);
         if (found == snapshots.end())
-            found = snapshots.emplace(component, component->serialize()).first;
+            found = snapshots.emplace(component, component->conditionSnapshot()).first;
         const nlohmann::json &snapshot = found->second;
         ConditionSlotKind kind = ConditionSlotKind::Float;
         std::string error;
@@ -633,7 +633,7 @@ PreparedFlow::PreparedFlow(const FlowSpec &spec, std::span<IComponentEngine *con
         if (seen)
             continue;
         IComponentEngine *engine = engineById(components, condition.component);
-        m_baselines.emplace_back(condition.component, engine->serialize());
+        m_baselines.emplace_back(condition.component, engine->conditionSnapshot());
         // In-memory file data per baseline, parallel to `m_baselines`. deserialize() reloads
         // files from disk, so every row and rollback reinstates this instead.
         m_pinned_files.push_back(engine->captureFileBackedState());

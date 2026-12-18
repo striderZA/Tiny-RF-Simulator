@@ -725,7 +725,7 @@ bool TestFlowWidget::setAuthoringPath(const std::string &path) {
     // cannot take and yields the current value to seed the field with.
     ConditionSlotKind kind = ConditionSlotKind::Float;
     std::string error;
-    if (!resolveConditionSlot(component->serialize(), path, &kind, &error)) {
+    if (!resolveConditionSlot(component->conditionSnapshot(), path, &kind, &error)) {
         m_form_error = error;
         return false;
     }
@@ -1567,7 +1567,7 @@ TestFlowWidget::FlowPreview TestFlowWidget::preview() const {
             // table cannot show a path as fine that Run is about to refuse — and
             // a path that does not resolve can be answered with the keys the
             // engine does expose instead of only "it failed".
-            const nlohmann::json snapshot = component->serialize();
+            const nlohmann::json snapshot = component->conditionSnapshot();
             ConditionSlotKind kind = ConditionSlotKind::Float;
             std::string error;
             entry.path_resolved = resolveConditionSlot(snapshot, condition.path, &kind, &error);
