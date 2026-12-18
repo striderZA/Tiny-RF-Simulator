@@ -507,6 +507,8 @@ TEST_CASE("component_types ports match the ports circuit_get reports for every b
             const auto &declared = type.at(direction);
             const auto &reported = placed.at(direction);
             CHECK(declared.size() == reported.size());
+            if (descriptor->type == "generator" && std::string(direction) == "inputs")
+                CHECK(declared.empty());
             const std::size_t shared = std::min(declared.size(), reported.size());
             for (std::size_t port = 0; port < shared; ++port) {
                 CHECK(declared[port].at("port") == reported[port].at("port"));
