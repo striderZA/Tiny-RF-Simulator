@@ -5,6 +5,7 @@
 #include "component_engine_base.h"
 #include "component_registry.h"
 #include "flow_boundary.h"
+#include "flow_runner.h"
 #include "flow_types.h"
 #include "node_graph_engine.h"
 #include "rewire.h"
@@ -465,9 +466,9 @@ namespace {
 class LinkedResetEngine_test_flow_boundary final : public ComponentEngineBase {
   public:
     LinkedResetEngine_test_flow_boundary(int id, NodeGraphEngine &graph, double initial,
-                                         double throw_on = -1e300)
+                                         double throw_on = -1e300, double reject_on = -1e300)
         : ComponentEngineBase(id, graph, "LinkedReset", 1, 1), m_value(initial),
-          m_throw_on(throw_on) {}
+          m_throw_on(throw_on), m_reject_on(reject_on) {}
 
     std::string_view type_name() const override { return "linked_reset"; }
     std::string hoverSummary() const override { return "LinkedReset"; }
@@ -478,8 +479,11 @@ class LinkedResetEngine_test_flow_boundary final : public ComponentEngineBase {
 
     nlohmann::json serialize() const override { return {{"value", m_value}}; }
     void deserialize(const nlohmann::json &snapshot) override {
-        m_value = snapshot.at("value").get<double>();
         std::fill(node().inputs.begin(), node().inputs.end(), nullptr);
+        const double value = snapshot.at("value").get<double>();
+        if (value == m_reject_on)
+            throw std::runtime_error("intentional deserialize rejection");
+        m_value = value;
     }
 
     double value() const { return m_value; }
@@ -487,6 +491,7 @@ class LinkedResetEngine_test_flow_boundary final : public ComponentEngineBase {
   private:
     double m_value;
     double m_throw_on;
+    double m_reject_on;
 };
 
 // Not swept, so no row touches it. Its state is the poison value, which its
@@ -539,6 +544,26 @@ TEST_CASE("Incremental and direct runs restore input wiring of a linked componen
     CHECK(engine.node().inputs[0] == &external_source.outputs[0]);
     CHECK(engine.serialize() == state_before);
     CHECK(graph.links().size() == links_before);
+}
+
+TEST_CASE("A one-shot run rewires a linked component after a failed row's rollback",
+          "[test_flow][runner][parity]") {
+    NodeGraphEngine graph;
+    SignalNode external_source;
+    external_source.outputs.resize(1);
+    graph.addNode("External source", &external_source, 0, 1);
+    LinkedResetEngine_test_flow_boundary engine(1, graph, 5.0, -1e300, 2.0);
+    graph.addLink(graph.nodes()[0].output_pin_ids[0], engine.inputPinId());
+    IComponentEngine *components[] = {&engine};
+    rewireComponentInputs(components, graph);
+    const auto state_before = engine.serialize();
+    const FlowSpec spec = probeSpec({Condition{1, "value", {1.0, 2.0, 3.0}}}, 1);
+
+    const FlowResult result = RunFlow(spec, components, graph);
+    REQUIRE_FALSE(result.ok);
+    CHECK(result.error.code == FlowErrorCode::DeserializeFailed);
+    CHECK(engine.serialize() == state_before);
+    CHECK(engine.node().inputs[0] == &external_source.outputs[0]);
 }
 
 TEST_CASE("A mid-sweep update failure gives the same outcome and state as a one-shot run",
