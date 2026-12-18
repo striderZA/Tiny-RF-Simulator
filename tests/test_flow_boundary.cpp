@@ -7,6 +7,7 @@
 #include "flow_boundary.h"
 #include "flow_types.h"
 #include "node_graph_engine.h"
+#include "rewire.h"
 #include "test_temp_paths.h"
 #include "view_manager.h"
 
@@ -453,4 +454,173 @@ TEST_CASE("An incremental session reports the same mid-sweep failure as a one-sh
     requireSameOutcome(incremental, direct);
     CHECK(rejecting.serialize() == rejecting_before);
     CHECK(tracking.serialize() == tracking_before);
+}
+
+namespace {
+
+// One input, one output, value state. deserialize() clears the input pointers
+// the way an engine that rebuilds its node would, so only the rewire pass that
+// restoration runs can bring them back to the graph's wiring. update() throws
+// when the swept value equals `throw_on`.
+class LinkedResetEngine_test_flow_boundary final : public ComponentEngineBase {
+  public:
+    LinkedResetEngine_test_flow_boundary(int id, NodeGraphEngine &graph, double initial,
+                                         double throw_on = -1e300)
+        : ComponentEngineBase(id, graph, "LinkedReset", 1, 1), m_value(initial),
+          m_throw_on(throw_on) {}
+
+    std::string_view type_name() const override { return "linked_reset"; }
+    std::string hoverSummary() const override { return "LinkedReset"; }
+    void update(double) override {
+        if (m_value == m_throw_on)
+            throw std::runtime_error("intentional mid-sweep update failure");
+    }
+
+    nlohmann::json serialize() const override { return {{"value", m_value}}; }
+    void deserialize(const nlohmann::json &snapshot) override {
+        m_value = snapshot.at("value").get<double>();
+        std::fill(node().inputs.begin(), node().inputs.end(), nullptr);
+    }
+
+    double value() const { return m_value; }
+
+  private:
+    double m_value;
+    double m_throw_on;
+};
+
+// Not swept, so no row touches it. Its state is the poison value, which its
+// deserialize() rejects, so only restoration can fail.
+class RestoreOnlyRejectsEngine_test_flow_boundary final : public ComponentEngineBase {
+  public:
+    RestoreOnlyRejectsEngine_test_flow_boundary(int id, NodeGraphEngine &graph)
+        : ComponentEngineBase(id, graph, "RestoreOnlyRejects", 0, 1) {}
+
+    std::string_view type_name() const override { return "restore_only_rejects"; }
+    std::string hoverSummary() const override { return "RestoreOnlyRejects"; }
+    void update(double) override {}
+
+    nlohmann::json serialize() const override { return {{"value", kPoison}}; }
+    void deserialize(const nlohmann::json &snapshot) override {
+        if (snapshot.at("value").get<double>() == kPoison)
+            throw std::runtime_error("intentional restore-only failure");
+    }
+
+  private:
+    static constexpr double kPoison = 424242.0;
+};
+
+} // namespace
+
+TEST_CASE("Incremental and direct runs restore input wiring of a linked component",
+          "[test_flow][boundary][parity]") {
+    NodeGraphEngine graph;
+    SignalNode external_source;
+    external_source.outputs.resize(1);
+    graph.addNode("External source", &external_source, 0, 1);
+    LinkedResetEngine_test_flow_boundary engine(1, graph, 5.0);
+    graph.addLink(graph.nodes()[0].output_pin_ids[0], engine.inputPinId());
+    IComponentEngine *components[] = {&engine};
+    const std::size_t links_before = graph.links().size();
+    rewireComponentInputs(components, graph);
+    const auto state_before = engine.serialize();
+    REQUIRE(engine.node().inputs[0] == &external_source.outputs[0]);
+
+    const FlowSpec spec = probeSpec({Condition{1, "value", {1.0, 2.0, 3.0}}}, 1);
+
+    const auto direct = RunFlowWithinBoundary(spec, components, graph);
+    REQUIRE(direct.status == BoundaryStatus::Completed);
+    CHECK(engine.node().inputs[0] == &external_source.outputs[0]);
+    CHECK(engine.serialize() == state_before);
+    CHECK(graph.links().size() == links_before);
+
+    const auto incremental = runSessionOneRowAtATime(spec, components, graph);
+    requireSameOutcome(incremental, direct);
+    CHECK(engine.node().inputs[0] == &external_source.outputs[0]);
+    CHECK(engine.serialize() == state_before);
+    CHECK(graph.links().size() == links_before);
+}
+
+TEST_CASE("A mid-sweep update failure gives the same outcome and state as a one-shot run",
+          "[test_flow][boundary][parity]") {
+    NodeGraphEngine graph;
+    LinkedResetEngine_test_flow_boundary engine(1, graph, 5.0, 2.0);
+    IComponentEngine *components[] = {&engine};
+    const auto state_before = engine.serialize();
+    const FlowSpec spec = probeSpec({Condition{1, "value", {1.0, 2.0, 3.0}}}, 1);
+
+    const auto direct = RunFlowWithinBoundary(spec, components, graph);
+    REQUIRE(direct.status == BoundaryStatus::ExecutionFailed);
+    CHECK(direct.message.find("intentional mid-sweep update failure") != std::string::npos);
+    CHECK(engine.serialize() == state_before);
+
+    const auto incremental = runSessionOneRowAtATime(spec, components, graph);
+    requireSameOutcome(incremental, direct);
+    CHECK(engine.serialize() == state_before);
+}
+
+TEST_CASE("A cancelled session restores every component and the wiring",
+          "[test_flow][boundary][parity]") {
+    NodeGraphEngine graph;
+    SignalNode external_source;
+    external_source.outputs.resize(1);
+    graph.addNode("External source", &external_source, 0, 1);
+    LinkedResetEngine_test_flow_boundary engine(1, graph, 5.0);
+    graph.addLink(graph.nodes()[0].output_pin_ids[0], engine.inputPinId());
+    IComponentEngine *components[] = {&engine};
+    const auto state_before = engine.serialize();
+    const std::size_t links_before = graph.links().size();
+    const FlowSpec spec = probeSpec({Condition{1, "value", {1.0, 2.0, 3.0, 4.0}}}, 1);
+
+    FlowRunSession session(spec, components, graph);
+    session.advance(2, std::chrono::seconds(1));
+    REQUIRE_FALSE(session.complete());
+    session.cancel();
+
+    REQUIRE(session.complete());
+    CHECK(session.outcome().status == BoundaryStatus::ExecutionFailed);
+    CHECK(session.outcome().message == "flow run cancelled");
+    CHECK(engine.serialize() == state_before);
+    CHECK(engine.node().inputs[0] == &external_source.outputs[0]);
+    CHECK(graph.links().size() == links_before);
+}
+
+TEST_CASE("A restore failure gives the same outcome for a one-shot run and a session",
+          "[test_flow][boundary][parity]") {
+    NodeGraphEngine graph;
+    LinkedResetEngine_test_flow_boundary swept(1, graph, 5.0);
+    RestoreOnlyRejectsEngine_test_flow_boundary rejecting(2, graph);
+    IComponentEngine *components[] = {&swept, &rejecting};
+    const FlowSpec spec = probeSpec({Condition{1, "value", {1.0, 2.0}}}, 1);
+
+    const auto direct = RunFlowWithinBoundary(spec, components, graph);
+    REQUIRE(direct.status == BoundaryStatus::RestoreFailed);
+    CHECK(direct.result.rows.empty());
+    CHECK(direct.message.find("intentional restore-only failure") != std::string::npos);
+
+    const auto incremental = runSessionOneRowAtATime(spec, components, graph);
+    requireSameOutcome(incremental, direct);
+}
+
+TEST_CASE("A cyclic Monte Carlo session still exports its monte_carlo block",
+          "[test_flow][boundary][parity]") {
+    NodeGraphEngine graph;
+    LinkedResetEngine_test_flow_boundary first(1, graph, 5.0);
+    LinkedResetEngine_test_flow_boundary second(2, graph, 7.0);
+    graph.addLink(first.outputPinId(), second.inputPinId());
+    graph.addLink(second.outputPinId(), first.inputPinId());
+    REQUIRE(graph.links().size() == 2);
+    IComponentEngine *components[] = {&first, &second};
+
+    FlowSpec spec = probeSpec({Condition{1, "value", {1.0, 2.0}}}, 2);
+    spec.monte_carlo = MonteCarloConfig{true, 4, 7, MonteCarloSampling::Random};
+
+    FlowRunSession session(spec, components, graph);
+    session.advance(10, std::chrono::seconds(1));
+    REQUIRE(session.complete());
+    const auto &result = session.outcome().result;
+    CHECK_FALSE(result.ok);
+    CHECK(result.error.code == FlowErrorCode::CyclicGraph);
+    REQUIRE(result.toJson().contains("monte_carlo"));
+    CHECK(result.toJson()["monte_carlo"]["samples"] == 4);
 }

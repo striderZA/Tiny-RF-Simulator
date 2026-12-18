@@ -153,6 +153,7 @@ struct FlowRunSession::Impl {
                 failWithRestore(BoundaryStatus::ExecutionFailed, prepared->error().message);
             } else {
                 outcome.result.name = spec.name;
+                outcome.result.monte_carlo = spec.monte_carlo;
                 outcome.result.error = prepared->error();
                 completeWithRestore();
             }
