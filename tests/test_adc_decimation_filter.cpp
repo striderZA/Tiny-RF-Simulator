@@ -193,3 +193,41 @@ TEST_CASE("ADC decimation: pre-ADC attenuation of the zone-1 alias is kept withi
 
     REQUIRE(toneLevelAt(adc.node().outputs[0].tones, 0.1 * kFs, 1.0) == Approx(-40.0).margin(0.1));
 }
+
+TEST_CASE("ADC decimation: fractional D folds blockers through k = 1 at the predicted level",
+          "[adc][decimation]") {
+    constexpr double A = 60.0;
+    constexpr double W = 50e6;
+    const double D = 1.5;
+    const double fold_Hz = kFs / D;    // 666.7 MHz
+    const double fp = kFs / (2.0 * D); // 333.3 MHz
+
+    NodeGraphEngine graph;
+    AdcEngine adc(11, graph);
+    adc.setFs_Hz(kFs);
+    adc.setNcoFsFraction(0.0);
+    adc.setDecimation(D);
+    adc.setDecimationFilterEnabled(true);
+    adc.setDecimationStopband_dB(A);
+    adc.setDecimationTransition_Hz(W);
+    Spectrum in = makeComplexInput(3.5 * kFs, 1401, 1e-25);
+    const double transition_Hz = 360e6; // inside (fp, fp + W] = (333.3, 383.3] MHz
+    const double stopband_Hz = 450e6;   // beyond fp + W
+    in.tones.push_back({transition_Hz, -10.0, 0.0});
+    in.tones.push_back({stopband_Hz, -20.0, 0.0});
+    adc.node().inputs[0] = &in;
+    adc.update(0.0);
+
+    const auto &tones = adc.node().outputs[0].tones;
+    const double transition_out_Hz = transition_Hz - fold_Hz; // -306.7 MHz
+    const double stopband_out_Hz = stopband_Hz - fold_Hz;     // -216.7 MHz
+    REQUIRE(std::abs(transition_out_Hz) < fp);
+    REQUIRE(std::abs(stopband_out_Hz) < fp);
+
+    const double transition_pred_dBm =
+        -10.0 + 10.0 * std::log10(referencePowerGain(transition_Hz, fp, W, A));
+    const double stopband_pred_dBm =
+        -20.0 + 10.0 * std::log10(referencePowerGain(stopband_Hz, fp, W, A));
+    REQUIRE(toneLevelAt(tones, transition_out_Hz, 1e3) == Approx(transition_pred_dBm).margin(0.1));
+    REQUIRE(toneLevelAt(tones, stopband_out_Hz, 1e3) == Approx(stopband_pred_dBm).margin(0.1));
+}
