@@ -929,8 +929,14 @@ TEST_CASE("Real-valued decimation takes fractions and returns to an integer on a
     CHECK(fractional.status == ParamWriteStatus::Applied);
     CHECK(std::abs(engine->serialize().at("decimation").get<double>() - 1.5) < 1e-12);
 
-    // Fractional back to an integer: the stored 1.5 is replaced by integer 2, which must
-    // apply. It previously read back as EngineAdjusted because the comparison wanted a float.
+    // Reviewer probe: 2.5 -> 2. The stored 2.5 is replaced by integer 2, which must apply. It
+    // previously read back as EngineAdjusted because the comparison wanted a float.
+    const auto to_fractional =
+        applyComponentParams(*engine, paramsDescriptor("adc").state_fields, {{"decimation", 2.5}});
+    CHECK(to_fractional.status == ParamWriteStatus::Applied);
+    CHECK(std::abs(engine->serialize().at("decimation").get<double>() - 2.5) < 1e-12);
+
+    // Stored 2.5 is replaced by integer 2 (the probe above).
     const auto to_integer =
         applyComponentParams(*engine, paramsDescriptor("adc").state_fields, {{"decimation", 2}});
     CHECK(to_integer.status == ParamWriteStatus::Applied);

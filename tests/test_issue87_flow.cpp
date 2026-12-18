@@ -1607,7 +1607,7 @@ TEST_CASE("issue87 runner: every sweep value is validated before the first row",
         // Pre-run validation only ever patches COPIES of each serialize() snapshot
         // and never calls deserialize(), so a rejected flow must leave the engine
         // byte-identical. A runner that validated only values[0] and failed mid-sweep
-        // would have deserialized 8.0 into the ADC before reaching 4.5.
+        // would have deserialized 4 into the ADC before reaching 4.5.
         const nlohmann::json before = adc.serialize();
 
         const FlowResult result = RunFlow(loaded.spec, comps, graph);
@@ -1618,17 +1618,18 @@ TEST_CASE("issue87 runner: every sweep value is validated before the first row",
     }
 
     SECTION("the same flow with only the valid value runs one row") {
-        // Positive control: the rejection above must be caused by 4.5, not by 8.
+        // Positive control: the rejection above must be caused by 4.5, not by the bits slot.
         const auto loaded = LoadFlowFile(writeTempFlow("issue87_single_good_value.flow.json",
                                                        R"({"version": 1,
-            "conditions": [{"component": 200, "path": "decimation", "values": [8]}],
+            "conditions": [{"component": 200, "path": "bits", "values": [4]}],
             "measure": [{"component": 200, "metric": "power_dBm"}]})"));
         REQUIRE(loaded.ok);
 
         const FlowResult result = RunFlow(loaded.spec, comps, graph);
         REQUIRE(result.ok);
         REQUIRE(result.rows.size() == 1);
-        REQUIRE(result.rows[0].conditions[0].value == Approx(8.0));
+        REQUIRE(result.rows[0].conditions[0].path == "bits");
+        REQUIRE(result.rows[0].conditions[0].value == Approx(4.0));
     }
 }
 
@@ -1656,9 +1657,11 @@ TEST_CASE("issue87 runner: fractional decimation sweeps a default ADC", "[issue8
         CHECK(result.rows[i].conditions[0].value == Approx(expected[i]));
         CHECK(result.rows[i].metrics.size() == 1);
     }
-    // Rows carry no sample rate, so the output rate is read from the engine. A successful run
-    // leaves the engine at its last row (baseline restore is for failures only), so D = 3.
-    CHECK(adc.decimation() == Approx(3.0));
+    // Rows carry no sample rate, so the final state is read from the engine. A successful run
+    // leaves the engine at its last row (baseline restore is for failures only): D = 3 must
+    // serialize as an integer (the integer-after-fractional write landed) and output at Fs/3.
+    CHECK(adc.serialize().at("decimation").is_number_integer());
+    CHECK(adc.serialize().at("decimation").get<int>() == 3);
     CHECK(adc.outputSampleRate_Hz() == Approx(fs / 3.0));
 }
 

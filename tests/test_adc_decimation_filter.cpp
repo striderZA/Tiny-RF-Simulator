@@ -202,6 +202,24 @@ TEST_CASE("ADC decimation: ideal default drops a real tone exactly at +Fs/(2D)",
     CHECK(tones[0].power_dBm == Approx(-13.0103).margin(0.01));
 }
 
+TEST_CASE("ADC decimation: default NCO path drops both images landing on +Fs/(2D)",
+          "[adc][decimation]") {
+    // Real 500 MHz tone, D = 2, NCO +0.25 Fs. Both conjugate images alias to +250 MHz through
+    // the NCO. The half-open band drops +fp, so neither image survives.
+    NodeGraphEngine graph;
+    AdcEngine adc(7, graph);
+    adc.setFs_Hz(kFs);
+    adc.setNcoFsFraction(0.25);
+    adc.setDecimation(2.0);
+    Spectrum in = makeComplexInput(kFs, 2001, 1e-25);
+    in.is_complex_baseband = false;
+    in.tones.push_back({500e6, -10.0, 0.0});
+    adc.node().inputs[0] = &in;
+    adc.update(0.0);
+
+    CHECK(adc.node().outputs[0].tones.empty());
+}
+
 // Generator -> optional ideal LPF -> ADC (D = 2, NCO 0). Returns the ADC output tones.
 static std::vector<Spectrum::Tone> chainTones(const std::vector<double> &rf_Hz, bool lpf) {
     NodeGraphEngine graph;
