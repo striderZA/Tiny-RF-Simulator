@@ -25,8 +25,8 @@ REPO_BRANCH = "master"
 DOCS_DIR = "docs"
 STAGED_DIR = "assets/gifs"
 STAGED_SUFFIXES = {".gif", ".png", ".svg", ".jpg", ".jpeg"}
-# Theme images from the app icon set: the header logo and the favicon.
-STAGED_ICONS = ("assets/icons/spectrum-bars-32.png", "assets/icons/spectrum-bars-48.png")
+# Theme images from the app icon set: the header logo and the favicon (both 32 px).
+STAGED_ICONS = ("assets/icons/spectrum-bars-32.png",)
 
 # Inline link or image target: ](target) or ](target "title"). Group 1 is the target.
 LINK_RE = re.compile(r"\]\(([^)\s]+)((?:\s+\"[^\"]*\")?)\)")

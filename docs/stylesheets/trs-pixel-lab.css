@@ -73,11 +73,11 @@
   color: #eaf4fa;
 }
 
+/* The 32 px icon is shown at its native size, so no pixel rows are resampled. */
 [data-md-color-scheme="slate"] .md-header__button.md-logo img,
 [data-md-color-scheme="slate"] .md-header__button.md-logo svg {
-  height: 1.6rem;
-  width: 1.6rem;
-  image-rendering: pixelated;
+  height: 32px;
+  width: 32px;
 }
 
 [data-md-color-scheme="slate"] .md-search__form {
@@ -192,10 +192,23 @@
 }
 
 /* Links: signal blue, underlined, amber on hover. */
+/* Body links are underlined so they are not told apart by colour alone. */
 [data-md-color-scheme="slate"] .md-typeset a {
   color: #8ac1df;
+  text-decoration-line: underline;
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
+}
+
+/* Heading anchor links are icons, not text links. */
+[data-md-color-scheme="slate"] .md-typeset a.headerlink {
+  text-decoration-line: none;
+}
+
+/* Search-highlighted words: dark text on the amber mark, not inherited paper text. */
+[data-md-color-scheme="slate"] .md-typeset mark {
+  color: #050d1a;
+  background-color: #ffbe56;
 }
 
 [data-md-color-scheme="slate"] .md-typeset a:hover {
@@ -262,16 +275,6 @@
 }
 
 /* The GIF pause control below each animated image. */
-.trs-gif-figure {
-  margin: 1.2em 0;
-}
-
-.trs-gif-figure figcaption {
-  color: #c2e2f2;
-  font-size: 0.85rem;
-  margin-top: 0.5em;
-}
-
 .trs-gif-toggle {
   margin-top: 0.5em;
   font: inherit;

@@ -8,7 +8,7 @@ exclude_docs: |
 
 theme:
   name: material
-  logo: assets/icons/spectrum-bars-48.png
+  logo: assets/icons/spectrum-bars-32.png
   favicon: assets/icons/spectrum-bars-32.png
   palette:
     scheme: slate
