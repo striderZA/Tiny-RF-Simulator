@@ -8,6 +8,12 @@ exclude_docs: |
 
 theme:
   name: material
+  logo: assets/icons/spectrum-bars-48.png
+  favicon: assets/icons/spectrum-bars-32.png
+  palette:
+    scheme: slate
+    primary: indigo
+    accent: amber
   features:
     - navigation.sections
     - navigation.top
@@ -63,8 +69,12 @@ markdown_extensions:
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
 
+extra_css:
+  - stylesheets/trs-pixel-lab.css
+
 extra_javascript:
   - https://unpkg.com/mermaid@11.17.2/dist/mermaid.min.js
+  - javascripts/trs-pixel-lab.js
 
 plugins:
   - search

@@ -9,6 +9,7 @@ User-facing documentation: a folder of plain-Markdown pages. The same pages are 
 - `docs/*.md`: user pages, one topic per file, listed in the `nav:` of `mkdocs.yml` and linked from `docs/README.md`.
 - `docs/README.md`: the home page and index. Every top-level page must be linked from it.
 - `docs/resources/`: engineering references and design specs. Linked from the index and listed in the site nav under Engineering references.
+- `docs/stylesheets/trs-pixel-lab.css` and `docs/javascripts/trs-pixel-lab.js`: the site theme (TRS Pixel Lab palette, Mermaid dark theme, GIF pause control). Plain CSS and JS, loaded by `extra_css` and `extra_javascript` in `mkdocs.yml`. They are not pages: keep them free of page content, and take colours from the palette in `assets/gifs/README.md`.
 - `docs/AGENTS.md`: this contract. It is excluded from the site (`exclude_docs` in `mkdocs.yml`).
 - Site build owned outside this folder: `mkdocs.yml` (config, nav, redirects), `requirements-docs.txt` (pinned toolchain), `scripts/mkdocs_hooks.py` (stages GIFs, rewrites repo-level links), `scripts/check-docs-site.py` (built-site check). Their rules are in [scripts/AGENTS.md](../scripts/AGENTS.md). The source gate `scripts/check-docs-links.py` and `.github/workflows/docs.yml` are owned there too.
 
