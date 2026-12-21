@@ -149,3 +149,182 @@
   background-color: #050d1a;
 }
 
+/* Headings: Silkscreen for the page title, a signal-blue rule under it; amber
+   marker on section headings. Long-form body stays in the text font. */
+[data-md-color-scheme="slate"] .md-typeset h1 {
+  font-family: "Silkscreen", sans-serif;
+  font-weight: 400;
+  font-size: 1.7rem;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  color: #eaf4fa;
+  border-bottom: 4px solid #8ac1df;
+  padding-bottom: 0.45em;
+  margin-bottom: 1em;
+}
+
+[data-md-color-scheme="slate"] .md-typeset h2 {
+  font-weight: 600;
+  color: #eaf4fa;
+  border-left: 4px solid #ffbe56;
+  padding-left: 0.6em;
+  margin-top: 2em;
+}
+
+[data-md-color-scheme="slate"] .md-typeset h3 {
+  color: #c2e2f2;
+  font-weight: 600;
+}
+
+[data-md-color-scheme="slate"] .md-typeset h4,
+[data-md-color-scheme="slate"] .md-typeset h5,
+[data-md-color-scheme="slate"] .md-typeset h6 {
+  color: #8ac1df;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .headerlink {
+  color: #8ac1df;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .headerlink:hover,
+[data-md-color-scheme="slate"] .md-typeset .headerlink:focus-visible {
+  color: #ffbe56;
+}
+
+/* Links: signal blue, underlined, amber on hover. */
+[data-md-color-scheme="slate"] .md-typeset a {
+  color: #8ac1df;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+[data-md-color-scheme="slate"] .md-typeset a:hover {
+  color: #ffe0ad;
+}
+
+[data-md-color-scheme="slate"] .md-typeset strong {
+  color: #eaf4fa;
+}
+
+/* Code: square, deep-navy panels with a signal-blue edge. */
+[data-md-color-scheme="slate"] .md-typeset code {
+  background-color: #050d1a;
+  color: #c2e2f2;
+  border: 1px solid #29445c;
+  border-radius: 0;
+}
+
+[data-md-color-scheme="slate"] .md-typeset pre {
+  background-color: #050d1a;
+  border-left: 4px solid #8ac1df;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+[data-md-color-scheme="slate"] .md-typeset pre > code {
+  border: 0;
+}
+
+/* Tables: 2 px grid lines, navy header row, readable body rows. */
+[data-md-color-scheme="slate"] .md-typeset table:not([class]) {
+  border: 2px solid #29445c;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+[data-md-color-scheme="slate"] .md-typeset table:not([class]) th {
+  background-color: #122a47;
+  color: #8ac1df;
+  border-bottom: 2px solid #29445c;
+}
+
+[data-md-color-scheme="slate"] .md-typeset table:not([class]) td {
+  border-top: 1px solid #29445c;
+}
+
+[data-md-color-scheme="slate"] .md-typeset table:not([class]) tbody tr:nth-child(even) {
+  background-color: rgba(18, 42, 71, 0.45);
+}
+
+/* Blockquotes and inline notes: signal-blue rule on a surface. */
+[data-md-color-scheme="slate"] .md-typeset blockquote {
+  color: #c2e2f2;
+  border-left: 4px solid #8ac1df;
+  background-color: #122a47;
+  border-radius: 0;
+}
+
+/* Images, including promo GIFs: a square frame so the pixel art reads as framed. */
+[data-md-color-scheme="slate"] .md-typeset img {
+  border: 2px solid #29445c;
+  background-color: #050d1a;
+  border-radius: 0;
+}
+
+/* The GIF pause control below each animated image. */
+.trs-gif-figure {
+  margin: 1.2em 0;
+}
+
+.trs-gif-figure figcaption {
+  color: #c2e2f2;
+  font-size: 0.85rem;
+  margin-top: 0.5em;
+}
+
+.trs-gif-toggle {
+  margin-top: 0.5em;
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1;
+  padding: 0.5em 0.8em;
+  color: #eaf4fa;
+  background-color: #122a47;
+  border: 2px solid #8ac1df;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.trs-gif-toggle:hover {
+  border-color: #ffbe56;
+  color: #ffe0ad;
+}
+
+/* Footer and secondary text stay legible on navy. */
+[data-md-color-scheme="slate"] .md-footer-meta {
+  background-color: #050d1a;
+}
+
+[data-md-color-scheme="slate"] .md-footer-meta__inner {
+  border-top: 1px solid #29445c;
+}
+
+/* Smaller screens: keep the header and drawer on the same palette. */
+@media screen and (max-width: 76.1875em) {
+  [data-md-color-scheme="slate"] .md-nav--primary .md-nav__title {
+    background-color: #050d1a;
+    border-bottom: 4px solid #8ac1df;
+  }
+
+  [data-md-color-scheme="slate"] .md-nav--primary .md-nav__link--active {
+    box-shadow: inset 4px 0 0 #ffbe56;
+  }
+}
+
+@media screen and (max-width: 44.9375em) {
+  [data-md-color-scheme="slate"] .md-typeset h1 {
+    font-size: 1.3rem;
+  }
+
+  [data-md-color-scheme="slate"] .md-typeset table:not([class]) {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
