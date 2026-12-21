@@ -1,7 +1,7 @@
 # Scripts
 
 ## Purpose
-- Own release packaging, changelog, format, docs-link, release-archive verification, and pixel-art GIF gate scripts and their operational contracts.
+- Own release packaging, changelog, format, docs-link and hosted-docs-site check, release-archive verification, and pixel-art GIF gate scripts and their operational contracts.
 
 ## Ownership
 - `scripts/release.sh`
@@ -12,6 +12,9 @@
 - `scripts/test-format-version.sh`
 - `scripts/check-docs-links.py`
 - `scripts/test-check-docs-links.py`
+- `scripts/mkdocs_hooks.py`
+- `scripts/check-docs-site.py`
+- `scripts/test-check-docs-site.py`
 - `scripts/check-gif.py`
 - `scripts/test-check-gif.py`
 - `scripts/fixtures/gif/`
@@ -66,8 +69,10 @@
 - The package job builds with `CMAKE_BUILD_TYPE=Release` and runs CTest against that configuration. Debug builds are validation-only and are never shipped.
 - The Windows package job fails when `libc++.dll` or `libwinpthread-1.dll` is missing from `/clang64/bin`.
 - `release.yml` also runs on `workflow_dispatch`: `version` (X.Y.Z, must match `CMakeLists.txt` and `CHANGELOG.md`) and `matrix` (`patch`: ASan and both Release package legs; `minor`: plus Linux Clang 18 Debug and Windows CLANG64 Debug). For dispatch, `matrix` alone picks the legs, regardless of the version's patch number. A dispatch run validates and packages the same artifacts and skips only the draft release step, so workflow changes can be tested on a branch without publishing.
-- There is no pull-request CI trigger. `docs.yml` runs the gate and its self-test for pushes to `master` touching any Markdown file, the gate, its self-test, or the workflow. It is a lint only; nothing is published.
-- Formatting check: `bash scripts/format.sh --check --all`. Resolver tests: `bash scripts/test-format-version.sh`. Docs link gate: `python scripts/check-docs-links.py docs`. Gate self-test: `python scripts/test-check-docs-links.py`. GIF gate self-test: `python scripts/test-check-gif.py`. GIF gate on the delivered set: `python scripts/check-gif.py assets/gifs/trs-01-editing.gif assets/gifs/icon-palette.json 1080 1080 9.6 20`. Archive verifier: `bash scripts/test-verify-release-archive.sh` (no network; fixture archives; honors a preset `PYTHON`, needed on Windows checkouts where only the Store `python3` alias is on PATH). Update script: `sh scripts/test-update.sh` (no network; fixture archives). Installers: `sh scripts/install/test-install.sh` (Linux/WSL, no network) and `powershell -ExecutionPolicy ByPass -File scripts/install/test-install.ps1` plus `pwsh -NoProfile -ExecutionPolicy ByPass -File scripts/install/test-install.ps1` (no network; both engines, on any machine).
+- `docs.yml` runs on pull requests and pushes to `master` that touch `docs/**`, `assets/gifs/**`, `CONTRIBUTING.md`, `CHANGELOG.md`, `mkdocs.yml`, `requirements-docs.txt`, the docs scripts, or the workflow, plus `workflow_dispatch`. Its build job runs the source gate and its self-test, `mkdocs build --strict`, and the built-site check. Only pushes to `master` and dispatches on `master` upload the Pages artifact and deploy it through the `github-pages` environment; pull requests never deploy. Its permissions are `contents: read` for the build and `pages: write` plus `id-token: write` for the deploy job only. Do not add app builds to this workflow.
+- `scripts/mkdocs_hooks.py` is the MkDocs hook in `mkdocs.yml`. It adds `assets/gifs/*.gif|png|svg|jpg|jpeg` to the site and rewrites links that leave `docs/` to GitHub `blob`/`tree` URLs on `master`. Its emitted GIF links are page-URL-relative because MkDocs cannot resolve links that climb out of `docs/`; `mkdocs.yml` therefore sets `unrecognized_links: info`, and `check-docs-site.py` is the check that those links resolve.
+- `scripts/check-docs-site.py <site-dir>` validates the built HTML under the project base path `Tiny-RF-Simulator/`: root-absolute references must start with the base, internal targets and directory URLs must resolve, `#fragments` must exist on their target page, meta-refresh and canonical targets are checked, and `search/search_index.json` must exist. External links are not fetched. `scripts/test-check-docs-site.py` is its offline self-test with fixture sites.
+- Formatting check: `bash scripts/format.sh --check --all`. Resolver tests: `bash scripts/test-format-version.sh`. Docs link gate: `python scripts/check-docs-links.py docs`. Gate self-test: `python scripts/test-check-docs-links.py`. Hosted docs site: `mkdocs build --strict`, then `python scripts/check-docs-site.py site`. Site check self-test: `python scripts/test-check-docs-site.py`. GIF gate self-test: `python scripts/test-check-gif.py`. GIF gate on the delivered set: `python scripts/check-gif.py assets/gifs/trs-01-editing.gif assets/gifs/icon-palette.json 1080 1080 9.6 20`. Archive verifier: `bash scripts/test-verify-release-archive.sh` (no network; fixture archives; honors a preset `PYTHON`, needed on Windows checkouts where only the Store `python3` alias is on PATH). Update script: `sh scripts/test-update.sh` (no network; fixture archives). Installers: `sh scripts/install/test-install.sh` (Linux/WSL, no network) and `powershell -ExecutionPolicy ByPass -File scripts/install/test-install.ps1` plus `pwsh -NoProfile -ExecutionPolicy ByPass -File scripts/install/test-install.ps1` (no network; both engines, on any machine).
 - Release tag selection: `bash scripts/test-release-tag.sh` (fixture repositories in a temporary folder, bare origin, no network). Covers the tag on the release commit rather than HEAD, an older version tagged after a newer bump, the changelog bullet check, `--dry-run`, `--at` retag, and the refusals (release branch only, existing tag, unpushed commit). No workflow runs it yet; run it by hand after editing `release.sh`, `release-notes.sh`, or the test.
 
 ## Child DOX Index
