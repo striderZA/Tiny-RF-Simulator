@@ -1,0 +1,151 @@
+/*
+ * TRS Pixel Lab styling for the hosted user docs.
+ *
+ * Palette: the Spectrum Bars icon and the promo GIFs in assets/gifs/
+ * (icon-palette.json anchors). Navy surfaces, signal-blue rules, amber
+ * accents, green reserved for status (no status colour is used on these
+ * pages). Square corners and 4 px rules throughout. No fonts are copied
+ * into the repo: Silkscreen (SIL OFL 1.1) loads from Google Fonts.
+ */
+
+@import url("https://fonts.googleapis.com/css2?family=Silkscreen&display=swap");
+
+[data-md-color-scheme="slate"] {
+  /* Surfaces and text */
+  --md-default-bg-color: #0a1a31;
+  --md-default-bg-color--light: #122a47;
+  --md-default-bg-color--lighter: #1b3350;
+  --md-default-fg-color: #eaf4fa;
+  --md-default-fg-color--light: #c2e2f2;
+  --md-default-fg-color--lighter: #8ac1df;
+  --md-code-bg-color: #050d1a;
+  --md-code-fg-color: #eaf4fa;
+  --md-typeset-color: #eaf4fa;
+  --md-typeset-a-color: #8ac1df;
+  --md-typeset-table-color: #29445c;
+  --md-typeset-table-color--light: #122a47;
+  --md-typeset-mark-color: #ffbe56;
+  --md-accent-fg-color: #ffbe56;
+  --md-accent-fg-color--transparent: rgba(255, 190, 86, 0.16);
+  --md-accent-bg-color: #0a1a31;
+  --md-accent-bg-color--light: #122a47;
+  --md-primary-fg-color: #050d1a;
+  --md-primary-bg-color: #eaf4fa;
+  --md-primary-bg-color--light: #c2e2f2;
+  --md-footer-bg-color: #050d1a;
+  --md-footer-bg-color--dark: #050d1a;
+  --md-footer-fg-color: #c2e2f2;
+  --md-footer-fg-color--light: #8ac1df;
+  --md-footer-fg-color--lighter: #8ac1df;
+  --md-mermaid-font-family: inherit;
+  --md-mermaid-node-bg-color: #122a47;
+  --md-mermaid-node-fg-color: #eaf4fa;
+  --md-mermaid-edge-color: #8ac1df;
+  --md-mermaid-label-bg-color: #0a1a31;
+  --md-mermaid-label-fg-color: #eaf4fa;
+  --md-shadow-z1: none;
+  --md-shadow-z2: none;
+  --md-shadow-z3: none;
+}
+
+/* Keyboard focus: amber ring on every interactive element, never colour alone. */
+:where(a, button, input, select, summary, [tabindex]):focus-visible {
+  outline: 3px solid #ffbe56;
+  outline-offset: 2px;
+}
+
+/* Header and footer: navy bar, signal-blue rule. */
+[data-md-color-scheme="slate"] .md-header {
+  background-color: #050d1a;
+  border-bottom: 4px solid #8ac1df;
+  box-shadow: none;
+}
+
+[data-md-color-scheme="slate"] .md-footer {
+  background-color: #050d1a;
+  border-top: 4px solid #8ac1df;
+}
+
+[data-md-color-scheme="slate"] .md-header__title {
+  font-family: "Silkscreen", var(--md-text-font-family), sans-serif;
+  font-size: 0.95rem;
+  letter-spacing: 0.04em;
+  color: #eaf4fa;
+}
+
+[data-md-color-scheme="slate"] .md-header__button.md-logo img,
+[data-md-color-scheme="slate"] .md-header__button.md-logo svg {
+  height: 1.6rem;
+  width: 1.6rem;
+  image-rendering: pixelated;
+}
+
+[data-md-color-scheme="slate"] .md-search__form {
+  background-color: #122a47;
+  border: 2px solid #29445c;
+  border-radius: 0;
+}
+
+[data-md-color-scheme="slate"] .md-search__input {
+  color: #eaf4fa;
+}
+
+[data-md-color-scheme="slate"] .md-search__input::placeholder {
+  color: #c2e2f2;
+}
+
+[data-md-color-scheme="slate"] .md-search__form:focus-within {
+  outline: 3px solid #ffbe56;
+  outline-offset: 2px;
+}
+
+[data-md-color-scheme="slate"] .md-search__output {
+  background-color: #0a1a31;
+}
+
+[data-md-color-scheme="slate"] .md-search-result__link:hover,
+[data-md-color-scheme="slate"] .md-search-result__link:focus-visible {
+  background-color: #122a47;
+}
+
+[data-md-color-scheme="slate"] .md-search-result__teaser mark {
+  color: #ffbe56;
+  background-color: transparent;
+}
+
+/* Navigation: section titles in pixel face, active item in amber with a rule. */
+[data-md-color-scheme="slate"] .md-nav__title {
+  font-family: "Silkscreen", sans-serif;
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8ac1df;
+}
+
+[data-md-color-scheme="slate"] .md-nav__link {
+  color: #c2e2f2;
+}
+
+[data-md-color-scheme="slate"] .md-nav__link:hover {
+  color: #ffe0ad;
+}
+
+[data-md-color-scheme="slate"] .md-nav__link--active,
+[data-md-color-scheme="slate"] .md-nav__item .md-nav__link--active {
+  color: #ffbe56;
+  font-weight: 700;
+  box-shadow: inset 4px 0 0 #ffbe56;
+}
+
+[data-md-color-scheme="slate"] .md-nav__item--section > .md-nav__link {
+  color: #8ac1df;
+}
+
+[data-md-color-scheme="slate"] .md-sidebar--primary .md-nav__link {
+  padding-left: 0.6rem;
+}
+
+[data-md-color-scheme="slate"] .md-nav__source {
+  background-color: #050d1a;
+}
+
