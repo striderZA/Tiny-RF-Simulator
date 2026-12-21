@@ -1,0 +1,333 @@
+/*
+ * TRS Pixel Lab styling for the hosted user docs.
+ *
+ * Palette: the Spectrum Bars icon and the promo GIFs in assets/gifs/
+ * (icon-palette.json anchors). Navy surfaces, signal-blue rules, amber
+ * accents, green reserved for status (no status colour is used on these
+ * pages). Square corners and 4 px rules throughout. No fonts are copied
+ * into the repo: Silkscreen (SIL OFL 1.1) loads from Google Fonts.
+ */
+
+@import url("https://fonts.googleapis.com/css2?family=Silkscreen&display=swap");
+
+[data-md-color-scheme="slate"] {
+  /* Surfaces and text */
+  --md-default-bg-color: #0a1a31;
+  --md-default-bg-color--light: #122a47;
+  --md-default-bg-color--lighter: #1b3350;
+  --md-default-fg-color: #eaf4fa;
+  --md-default-fg-color--light: #c2e2f2;
+  --md-default-fg-color--lighter: #8ac1df;
+  --md-code-bg-color: #050d1a;
+  --md-code-fg-color: #eaf4fa;
+  --md-typeset-color: #eaf4fa;
+  --md-typeset-a-color: #8ac1df;
+  --md-typeset-table-color: #29445c;
+  --md-typeset-table-color--light: #122a47;
+  --md-typeset-mark-color: #ffbe56;
+  --md-accent-fg-color: #ffbe56;
+  --md-accent-fg-color--transparent: rgba(255, 190, 86, 0.16);
+  --md-accent-bg-color: #0a1a31;
+  --md-accent-bg-color--light: #122a47;
+  --md-primary-fg-color: #050d1a;
+  --md-primary-bg-color: #eaf4fa;
+  --md-primary-bg-color--light: #c2e2f2;
+  --md-footer-bg-color: #050d1a;
+  --md-footer-bg-color--dark: #050d1a;
+  --md-footer-fg-color: #c2e2f2;
+  --md-footer-fg-color--light: #8ac1df;
+  --md-footer-fg-color--lighter: #8ac1df;
+  --md-mermaid-font-family: inherit;
+  --md-mermaid-node-bg-color: #122a47;
+  --md-mermaid-node-fg-color: #eaf4fa;
+  --md-mermaid-edge-color: #8ac1df;
+  --md-mermaid-label-bg-color: #0a1a31;
+  --md-mermaid-label-fg-color: #eaf4fa;
+  --md-shadow-z1: none;
+  --md-shadow-z2: none;
+  --md-shadow-z3: none;
+}
+
+/* Keyboard focus: amber ring on every interactive element, never colour alone. */
+:where(a, button, input, select, summary, [tabindex]):focus-visible {
+  outline: 3px solid #ffbe56;
+  outline-offset: 2px;
+}
+
+/* Header and footer: navy bar, signal-blue rule. */
+[data-md-color-scheme="slate"] .md-header {
+  background-color: #050d1a;
+  border-bottom: 4px solid #8ac1df;
+  box-shadow: none;
+}
+
+[data-md-color-scheme="slate"] .md-footer {
+  background-color: #050d1a;
+  border-top: 4px solid #8ac1df;
+}
+
+[data-md-color-scheme="slate"] .md-header__title {
+  font-family: "Silkscreen", var(--md-text-font-family), sans-serif;
+  font-size: 0.95rem;
+  letter-spacing: 0.04em;
+  color: #eaf4fa;
+}
+
+/* The 32 px icon is shown at its native size, so no pixel rows are resampled. */
+[data-md-color-scheme="slate"] .md-header__button.md-logo img,
+[data-md-color-scheme="slate"] .md-header__button.md-logo svg {
+  height: 32px;
+  width: 32px;
+}
+
+[data-md-color-scheme="slate"] .md-search__form {
+  background-color: #122a47;
+  border: 2px solid #29445c;
+  border-radius: 0;
+}
+
+[data-md-color-scheme="slate"] .md-search__input {
+  color: #eaf4fa;
+}
+
+[data-md-color-scheme="slate"] .md-search__input::placeholder {
+  color: #c2e2f2;
+}
+
+[data-md-color-scheme="slate"] .md-search__form:focus-within {
+  outline: 3px solid #ffbe56;
+  outline-offset: 2px;
+}
+
+[data-md-color-scheme="slate"] .md-search__output {
+  background-color: #0a1a31;
+}
+
+[data-md-color-scheme="slate"] .md-search-result__link:hover,
+[data-md-color-scheme="slate"] .md-search-result__link:focus-visible {
+  background-color: #122a47;
+}
+
+[data-md-color-scheme="slate"] .md-search-result__teaser mark {
+  color: #ffbe56;
+  background-color: transparent;
+}
+
+/* Navigation: section titles in pixel face, active item in amber with a rule. */
+[data-md-color-scheme="slate"] .md-nav__title {
+  font-family: "Silkscreen", sans-serif;
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8ac1df;
+}
+
+[data-md-color-scheme="slate"] .md-nav__link {
+  color: #c2e2f2;
+}
+
+[data-md-color-scheme="slate"] .md-nav__link:hover {
+  color: #ffe0ad;
+}
+
+[data-md-color-scheme="slate"] .md-nav__link--active,
+[data-md-color-scheme="slate"] .md-nav__item .md-nav__link--active {
+  color: #ffbe56;
+  font-weight: 700;
+  box-shadow: inset 4px 0 0 #ffbe56;
+}
+
+[data-md-color-scheme="slate"] .md-nav__item--section > .md-nav__link {
+  color: #8ac1df;
+}
+
+[data-md-color-scheme="slate"] .md-sidebar--primary .md-nav__link {
+  padding-left: 0.6rem;
+}
+
+[data-md-color-scheme="slate"] .md-nav__source {
+  background-color: #050d1a;
+}
+
+/* Headings: Silkscreen for the page title, a signal-blue rule under it; amber
+   marker on section headings. Long-form body stays in the text font. */
+[data-md-color-scheme="slate"] .md-typeset h1 {
+  font-family: "Silkscreen", sans-serif;
+  font-weight: 400;
+  font-size: 1.7rem;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  color: #eaf4fa;
+  border-bottom: 4px solid #8ac1df;
+  padding-bottom: 0.45em;
+  margin-bottom: 1em;
+}
+
+[data-md-color-scheme="slate"] .md-typeset h2 {
+  font-weight: 600;
+  color: #eaf4fa;
+  border-left: 4px solid #ffbe56;
+  padding-left: 0.6em;
+  margin-top: 2em;
+}
+
+[data-md-color-scheme="slate"] .md-typeset h3 {
+  color: #c2e2f2;
+  font-weight: 600;
+}
+
+[data-md-color-scheme="slate"] .md-typeset h4,
+[data-md-color-scheme="slate"] .md-typeset h5,
+[data-md-color-scheme="slate"] .md-typeset h6 {
+  color: #8ac1df;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .headerlink {
+  color: #8ac1df;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .headerlink:hover,
+[data-md-color-scheme="slate"] .md-typeset .headerlink:focus-visible {
+  color: #ffbe56;
+}
+
+/* Links: signal blue, underlined, amber on hover. */
+/* Body links are underlined so they are not told apart by colour alone. */
+[data-md-color-scheme="slate"] .md-typeset a {
+  color: #8ac1df;
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+/* Heading anchor links are icons, not text links. */
+[data-md-color-scheme="slate"] .md-typeset a.headerlink {
+  text-decoration-line: none;
+}
+
+/* Search-highlighted words: dark text on the amber mark, not inherited paper text. */
+[data-md-color-scheme="slate"] .md-typeset mark {
+  color: #050d1a;
+  background-color: #ffbe56;
+}
+
+[data-md-color-scheme="slate"] .md-typeset a:hover {
+  color: #ffe0ad;
+}
+
+[data-md-color-scheme="slate"] .md-typeset strong {
+  color: #eaf4fa;
+}
+
+/* Code: square, deep-navy panels with a signal-blue edge. */
+[data-md-color-scheme="slate"] .md-typeset code {
+  background-color: #050d1a;
+  color: #c2e2f2;
+  border: 1px solid #29445c;
+  border-radius: 0;
+}
+
+[data-md-color-scheme="slate"] .md-typeset pre {
+  background-color: #050d1a;
+  border-left: 4px solid #8ac1df;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+[data-md-color-scheme="slate"] .md-typeset pre > code {
+  border: 0;
+}
+
+/* Tables: 2 px grid lines, navy header row, readable body rows. */
+[data-md-color-scheme="slate"] .md-typeset table:not([class]) {
+  border: 2px solid #29445c;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+[data-md-color-scheme="slate"] .md-typeset table:not([class]) th {
+  background-color: #122a47;
+  color: #8ac1df;
+  border-bottom: 2px solid #29445c;
+}
+
+[data-md-color-scheme="slate"] .md-typeset table:not([class]) td {
+  border-top: 1px solid #29445c;
+}
+
+[data-md-color-scheme="slate"] .md-typeset table:not([class]) tbody tr:nth-child(even) {
+  background-color: rgba(18, 42, 71, 0.45);
+}
+
+/* Blockquotes and inline notes: signal-blue rule on a surface. */
+[data-md-color-scheme="slate"] .md-typeset blockquote {
+  color: #c2e2f2;
+  border-left: 4px solid #8ac1df;
+  background-color: #122a47;
+  border-radius: 0;
+}
+
+/* Images, including promo GIFs: a square frame so the pixel art reads as framed. */
+[data-md-color-scheme="slate"] .md-typeset img {
+  border: 2px solid #29445c;
+  background-color: #050d1a;
+  border-radius: 0;
+}
+
+/* The GIF pause control below each animated image. */
+.trs-gif-toggle {
+  margin-top: 0.5em;
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1;
+  padding: 0.5em 0.8em;
+  color: #eaf4fa;
+  background-color: #122a47;
+  border: 2px solid #8ac1df;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.trs-gif-toggle:hover {
+  border-color: #ffbe56;
+  color: #ffe0ad;
+}
+
+/* Footer and secondary text stay legible on navy. */
+[data-md-color-scheme="slate"] .md-footer-meta {
+  background-color: #050d1a;
+}
+
+[data-md-color-scheme="slate"] .md-footer-meta__inner {
+  border-top: 1px solid #29445c;
+}
+
+/* Smaller screens: keep the header and drawer on the same palette. */
+@media screen and (max-width: 76.1875em) {
+  [data-md-color-scheme="slate"] .md-nav--primary .md-nav__title {
+    background-color: #050d1a;
+    border-bottom: 4px solid #8ac1df;
+  }
+
+  [data-md-color-scheme="slate"] .md-nav--primary .md-nav__link--active {
+    box-shadow: inset 4px 0 0 #ffbe56;
+  }
+}
+
+@media screen and (max-width: 44.9375em) {
+  [data-md-color-scheme="slate"] .md-typeset h1 {
+    font-size: 1.3rem;
+  }
+
+  [data-md-color-scheme="slate"] .md-typeset table:not([class]) {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

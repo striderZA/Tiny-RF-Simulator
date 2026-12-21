@@ -9,6 +9,7 @@ User-facing documentation: a folder of plain-Markdown pages. The same pages are 
 - `docs/*.md`: user pages, one topic per file, listed in the `nav:` of `mkdocs.yml` and linked from `docs/README.md`.
 - `docs/README.md`: the home page and index. Every top-level page must be linked from it.
 - `docs/resources/`: engineering references and design specs. Linked from the index and listed in the site nav under Engineering references.
+- `docs/stylesheets/trs-pixel-lab.css` and `docs/javascripts/trs-pixel-lab.js`: the site theme (TRS Pixel Lab palette, Mermaid dark theme, GIF pause control). Plain CSS and JS, loaded by `extra_css` and `extra_javascript` in `mkdocs.yml`. They are not pages: keep them free of page content, and take colours from the palette in `assets/gifs/README.md`.
 - `docs/AGENTS.md`: this contract. It is excluded from the site (`exclude_docs` in `mkdocs.yml`).
 - Site build owned outside this folder: `mkdocs.yml` (config, nav, redirects), `requirements-docs.txt` (pinned toolchain), `scripts/mkdocs_hooks.py` (stages GIFs, rewrites repo-level links), `scripts/check-docs-site.py` (built-site check). Their rules are in [scripts/AGENTS.md](../scripts/AGENTS.md). The source gate `scripts/check-docs-links.py` and `.github/workflows/docs.yml` are owned there too.
 
@@ -21,6 +22,7 @@ User-facing documentation: a folder of plain-Markdown pages. The same pages are 
 - Public URLs are contracts. Preserved: `/`, `install/`, `tutorial/`, `amplifier/`. The old `agent/` page is now `agent-mcp.md` and redirects through `redirect_maps` in `mkdocs.yml`. Moving or renaming a page requires a `redirect_maps` entry.
 - Heading anchors use GitHub slugs on both GitHub and the site (`toc` `slugify` in `mkdocs.yml` is `pymdownx.slugs.slugify(case: lower)`). The source gate checks the same slugs.
 - No tracked Markdown file, page or otherwise, may name a path on a person's machine. Write a path relative to the repository (for example `../gif-series`) or a `<placeholder>`. The gate rejects any drive-letter path, any POSIX root path at the start of a line or after whitespace, and any UNC path. Its allowlist of machine-wide locations lives in `scripts/check-docs-links.py`; extend it only for a machine-wide location, never a person's folder.
+- Mermaid is rendered by Material, not by the site scripts. Theme diagrams only through the `--md-mermaid-*` variables in `docs/stylesheets/trs-pixel-lab.css`. `docs/javascripts/trs-pixel-lab.js` must not call `mermaid.initialize` or `mermaid.run`: Material draws each diagram in a closed shadow root, and overriding `startOnLoad` stops it rendering. Verify diagrams with an element screenshot of `div.mermaid`.
 - Pages state behavior verified against the source, tests, or `CHANGELOG.md`. Check labels, menu paths, and behavior against the running app before merging, and cross-check the latest `CHANGELOG.md` section.
 
 ## Work Guidance

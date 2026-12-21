@@ -4,6 +4,10 @@ Tiny RF Simulator is a desktop tool for building RF signal chains and reading th
 
 This documentation is for people who run the simulator. It covers the Windows and Linux release archives. Developer material, such as building from source and the contribution rules, is in the [repository's CONTRIBUTING.md](../CONTRIBUTING.md).
 
+![Hero demo: single-sided spectrum fold, a Ctrl+click ADC probe, and two traces](../assets/gifs/trs-00-whats-new.gif)
+
+*Hero demo, captured from the app: the single-sided spectrum fold, an ADC probe, and two traces.*
+
 ## Start here
 
 - [Install](install.md) — download the release archive, run the simulator, and know which files the app writes.
