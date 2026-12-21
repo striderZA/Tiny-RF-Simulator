@@ -109,7 +109,7 @@ Link to the owning document instead of restating its rules or commands on anothe
 - [s21_profile/AGENTS.md](s21_profile/AGENTS.md) — S21ProfileEngine: user-defined S21 gain table applied through the S-parameter pipeline (linear-magnitude interpolation, edge-held band)
 - [agent/AGENTS.md](agent/AGENTS.md) — Agent protocol framing, shared errors, and agent-domain boundaries
 - [docs/AGENTS.md](docs/AGENTS.md) — User documentation base: plain-Markdown page contract, vanilla-syntax rule, nav and README index, source link gate, and the hosted site build
-- [scripts/AGENTS.md](scripts/AGENTS.md) — Release, changelog, format, docs-link, release-archive verification, and pixel-art GIF gate scripts and the rules that bind them
+- [scripts/AGENTS.md](scripts/AGENTS.md) — Release, changelog, format, docs-link and hosted-docs-site check, release-archive verification, and pixel-art GIF gate scripts and the rules that bind them
 - [tools/AGENTS.md](tools/AGENTS.md) — rf-component-library migration/generation tooling (`gen_library_json.py`, `migrate_layout.py`): per-part JSON definitions, filename normalisation, per-category staging
 - [spectrum_analyzer/AGENTS.md](spectrum_analyzer/AGENTS.md) — Spectrum analyzer engine and panel: display, measurement selection, markers, peak table, harmonics, IM3, channel power, occupied bandwidth
 - [network_analyzer/AGENTS.md](network_analyzer/AGENTS.md) — Network Analyzer noise-figure modes (kT, Y-factor)
