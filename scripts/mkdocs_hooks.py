@@ -3,8 +3,9 @@
 The Markdown under docs/ is the single source. Two things in it point outside
 docs/ and MkDocs does not see them by itself:
 
-- Demo GIFs under assets/gifs/. on_files adds them to the site so they serve
-  from the project base path.
+- Demo GIFs under assets/gifs/ and the header logo and favicon from
+  assets/icons/. on_files adds them to the site so they serve from the project
+  base path.
 - Repo files such as ../CONTRIBUTING.md or ../scripts/AGENTS.md. on_page_markdown
   rewrites those links to their GitHub blob (or tree) URL on the default branch.
 
@@ -24,6 +25,8 @@ REPO_BRANCH = "master"
 DOCS_DIR = "docs"
 STAGED_DIR = "assets/gifs"
 STAGED_SUFFIXES = {".gif", ".png", ".svg", ".jpg", ".jpeg"}
+# Theme images from the app icon set: the header logo and the favicon.
+STAGED_ICONS = ("assets/icons/spectrum-bars-32.png", "assets/icons/spectrum-bars-48.png")
 
 # Inline link or image target: ](target) or ](target "title"). Group 1 is the target.
 LINK_RE = re.compile(r"\]\(([^)\s]+)((?:\s+\"[^\"]*\")?)\)")
@@ -37,10 +40,10 @@ def _repo_root(config) -> Path:
 
 def on_files(files, config, **kwargs):
     repo = _repo_root(config)
-    for path in sorted((repo / STAGED_DIR).iterdir()):
-        if path.suffix.lower() in STAGED_SUFFIXES:
-            rel = path.relative_to(repo).as_posix()
-            files.append(File(rel, str(repo), config["site_dir"], config["use_directory_urls"]))
+    staged = [path.relative_to(repo).as_posix() for path in sorted((repo / STAGED_DIR).iterdir())
+              if path.suffix.lower() in STAGED_SUFFIXES]
+    for rel in (*staged, *STAGED_ICONS):
+        files.append(File(rel, str(repo), config["site_dir"], config["use_directory_urls"]))
     return files
 
 
