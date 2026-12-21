@@ -1,17 +1,50 @@
 name: Docs
 
+# Builds the user docs site (mkdocs.yml, docs/) and validates it on every docs change.
+# Only pushes to master or a manual run on master publish to GitHub Pages.
+# Build/test CI for the app lives in release.yml and is not part of this workflow.
+
 on:
+  pull_request:
+    paths:
+      - "**/*.md"
+      - docs/**
+      - assets/gifs/**
+      - CONTRIBUTING.md
+      - CHANGELOG.md
+      - mkdocs.yml
+      - requirements-docs.txt
+      - scripts/mkdocs_hooks.py
+      - scripts/check-docs-links.py
+      - scripts/test-check-docs-links.py
+      - scripts/check-docs-site.py
+      - scripts/test-check-docs-site.py
+      - .github/workflows/docs.yml
   push:
     branches: [master]
-    paths: [docs/**, "**/*.md", scripts/check-docs-links.py, scripts/test-check-docs-links.py, .github/workflows/docs.yml]
+    paths:
+      - "**/*.md"
+      - docs/**
+      - assets/gifs/**
+      - CONTRIBUTING.md
+      - CHANGELOG.md
+      - mkdocs.yml
+      - requirements-docs.txt
+      - scripts/mkdocs_hooks.py
+      - scripts/check-docs-links.py
+      - scripts/test-check-docs-links.py
+      - scripts/check-docs-site.py
+      - scripts/test-check-docs-site.py
+      - .github/workflows/docs.yml
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
-  lint:
+  build:
+    name: Build and validate site
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -19,7 +52,43 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Broken-link gate
-        run: python scripts/check-docs-links.py docs
-      - name: Gate self-test
-        run: python scripts/test-check-docs-links.py
+          cache: pip
+          cache-dependency-path: requirements-docs.txt
+      - name: Install docs toolchain
+        run: pip install -r requirements-docs.txt
+      - name: Source link gate
+        run: |
+          python scripts/check-docs-links.py docs
+          python scripts/test-check-docs-links.py
+      - name: Build site (strict)
+        env:
+          DISABLE_MKDOCS_2_WARNING: "true"
+        run: mkdocs build --strict
+      - name: Built-site check
+        run: |
+          python scripts/test-check-docs-site.py
+          python scripts/check-docs-site.py site
+      - name: Upload Pages artifact
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    name: Publish to GitHub Pages
+    needs: build
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,84 @@
+site_name: Tiny RF Simulator
+site_description: User documentation for the Tiny RF Simulator desktop app.
+site_url: https://striderza.github.io/Tiny-RF-Simulator/
+repo_url: https://github.com/striderZA/Tiny-RF-Simulator
+docs_dir: docs
+exclude_docs: |
+  AGENTS.md
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+nav:
+  - Home: README.md
+  - Start here:
+      - Install: install.md
+      - Guided tutorial: tutorial.md
+      - Utility Views: utility-views.md
+  - Editing the circuit:
+      - Node editing: node-editing.md
+      - Undo and redo: undo-redo.md
+  - Instruments:
+      - Spectrum Analyzer: spectrum-analyzer.md
+      - Network Analyzer: network-analyzer.md
+      - Power Meter: power-meter.md
+      - S-Parameter Viewer: s-parameter-viewer.md
+  - Receiver design:
+      - Receiver Requirements: receiver-requirements.md
+      - RF Budget: rf-budget.md
+      - Frequency Planner: frequency-planner.md
+      - Filter Designer: filter-designer.md
+      - PFB Coefficient Export: pfb-coefficient-export.md
+      - Design Review Report: design-report.md
+  - Parts and automation:
+      - Component Library: component-library.md
+      - Amplifier: amplifier.md
+      - S21 Profile: s21-profile.md
+      - Test Flows: test-flows.md
+      - Agent (MCP): agent-mcp.md
+  - Settings: settings.md
+  - Engineering references:
+      - AMP-F v1 spec: resources/ampf_v1_spec.md
+      - Amplifier nonlinear model: resources/amplifier_nonlinear_model.md
+      - PFB channelizer: resources/pfb_channelizer_info.md
+      - RF ADC model: resources/rf_adc_info.md
+      - Touchstone v2 parser spec: resources/touchstone_v2_parser_spec.md
+
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+extra_javascript:
+  - https://unpkg.com/mermaid@11.17.2/dist/mermaid.min.js
+
+plugins:
+  - search
+  - redirects:
+      redirect_maps:
+        agent.md: agent-mcp.md
+
+hooks:
+  - scripts/mkdocs_hooks.py
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+  nav:
+    omitted_files: warn

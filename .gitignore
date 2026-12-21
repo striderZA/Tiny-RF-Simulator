@@ -546,3 +546,7 @@ graphify-out/
 *.pem
 secrets.json
 credentials.json
+
+# Hosted docs site build output and its local virtualenv
+site/
+.venv-docs/

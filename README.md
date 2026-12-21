@@ -168,7 +168,7 @@ The local bridge protects the GUI endpoint against access from other local accou
 
 | Topic | Link |
 | :--- | :--- |
-| User documentation | [Install, tutorial, and reference](docs/README.md) |
+| User documentation | [Install, tutorial, and reference](docs/README.md) · [hosted site](https://striderza.github.io/Tiny-RF-Simulator/) |
 | 🚀 Quickstart & Build | [Quickstart Guide](openwiki/quickstart.md) |
 | 🏛️ Architecture | [Architecture Overview](openwiki/architecture/overview.md) |
 | 📡 RF Components | [Components Reference](openwiki/domains/rf-components.md) |

@@ -142,14 +142,33 @@ build/bin/tests.exe [bench]   # Windows
 
 ## User documentation
 
-User documentation is a flat folder of plain Markdown pages under `docs/`, browsed directly on GitHub from [`docs/README.md`](docs/README.md). There is no site generator and nothing is published: no MkDocs, no GitHub Pages. Its contract is in [docs/AGENTS.md](docs/AGENTS.md).
+User documentation is a folder of plain Markdown pages under `docs/`. The same pages are browsed on GitHub from [`docs/README.md`](docs/README.md) and built into the hosted site at <https://striderza.github.io/Tiny-RF-Simulator/> with MkDocs Material. The site configuration is [`mkdocs.yml`](mkdocs.yml); the page contract is in [docs/AGENTS.md](docs/AGENTS.md).
 
 - **When to update:** any user-visible change: menus, panels, parameters, behavior, file formats, or what the release archives contain. Update the matching page in the same PR. A new page needs a link from `docs/README.md`; the gate fails until it has one.
-- **Style:** strictly vanilla Markdown — no YAML frontmatter, no generator-specific syntax such as admonitions or attribute lists — so a generator can be wrapped around the folder later without touching content. Relative `.md` links only.
+- **Style:** strictly vanilla Markdown — no YAML frontmatter and no generator syntax such as admonitions, attribute lists, or tabs. The generator is configured only in `mkdocs.yml`. Link with relative paths: `.md` pages within `docs/`, and `../` paths to repo files (the site rewrites those to GitHub URLs).
+- **Navigation:** a new page needs a `nav:` entry in `mkdocs.yml` and a link from `docs/README.md`. Renaming or moving a page needs a `redirect_maps` entry in `mkdocs.yml`, so the old URL keeps working.
 - **Gate:** `python scripts/check-docs-links.py docs` must exit 0. It resolves every relative link target, checks `#anchor` fragments against GitHub heading slugs, requires every top-level page to be linked from `docs/README.md`, and fails on an absolute path to a person's machine in any tracked Markdown file (drive-letter, POSIX root, or UNC path). Write a relative path or a `<placeholder>` instead; its self-test is `python scripts/test-check-docs-links.py`.
-- **CI:** pushes to `master` that change the docs run the same gate in `.github/workflows/docs.yml` as a lint. Nothing is ever published from the repo.
+- **CI:** `.github/workflows/docs.yml` runs on pull requests and pushes that change the docs. It runs the source link gate, `mkdocs build --strict`, and the built-site check. A pull request builds and validates only; it never deploys.
 - README demo videos must be GitHub `user-attachments` URLs in a raw `<video src="…" controls></video>` tag: GitHub renders no player for a repository-hosted `.mp4` (the tag is stripped from the rendered page) or for a Markdown `![](attachment-url)` reference (it renders as a broken image). Video sources such as `assets/*.mkv` stay local and are gitignored; GitHub accepts `.mp4`/`.mov`/`.webm` attachments only, capped at 10 MB for videos on a free-plan repository.
 - **Commit subjects:** `docs: ...` for pages, `ci(docs): ...` for the workflow.
+
+**Preview locally** (the server serves under the project base path `Tiny-RF-Simulator/`, as on Pages):
+
+```bash
+python -m venv .venv-docs
+source .venv-docs/bin/activate          # Windows: .venv-docs\Scripts\activate
+pip install -r requirements-docs.txt
+mkdocs serve                            # http://127.0.0.1:8000/Tiny-RF-Simulator/
+```
+
+**Build and check the site as CI does:**
+
+```bash
+mkdocs build --strict                   # writes site/ (git-ignored)
+python scripts/check-docs-site.py site  # links, anchors, and assets under the project base path
+```
+
+**Publish:** a push to `master` that changes the docs, or a manual `workflow_dispatch` run on `master`, deploys `site/` to GitHub Pages from the `github-pages` environment. A manual run on any other branch builds and validates only. The Pages source is the GitHub Actions workflow; nothing is committed to a `gh-pages` branch.
 
 ## CI Pipeline
 
@@ -171,7 +190,7 @@ The Windows matrix legs enforce the `MINGW_TEST_CASE_FLOOR` values set in `relea
 
 UI tests never run in CI — every leg excludes them (see [Testing](#testing)).
 
-Pushes to master that change the docs pages or the link gate run the broken-link check in `.github/workflows/docs.yml`. That run is a lint only; nothing is published (see [User documentation](#user-documentation)).
+Pull requests and pushes to master that change the docs run `.github/workflows/docs.yml`: the source link gate, the strict site build, and the built-site check. Only master publishes (see [User documentation](#user-documentation)).
 
 Run the local gates on every branch before opening a PR:
 
@@ -181,6 +200,9 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 python scripts/check-docs-links.py docs          # user docs broken-link gate
 python scripts/test-check-docs-links.py          # gate self-test (offline)
+mkdocs build --strict                            # hosted docs site (requirements-docs.txt)
+python scripts/check-docs-site.py site           # built-site check, after mkdocs build
+python scripts/test-check-docs-site.py           # built-site check self-test (offline)
 ```
 
 ### Release Process
