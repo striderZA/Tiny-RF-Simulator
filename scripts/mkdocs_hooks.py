@@ -49,12 +49,6 @@ def _github_url(repo: Path, repo_rel: str, fragment: str) -> str:
     return f"{REPO_URL}/{kind}/{REPO_BRANCH}/{repo_rel}{fragment}"
 
 
-def _site_root_prefix(page_url: str) -> str:
-    """Relative path from a page's output URL back to the site root."""
-    base = page_url if page_url.endswith("/") else posixpath.dirname(page_url)
-    return posixpath.relpath(".", base or ".")
-
-
 def _rewrite_target(target: str, page, repo: Path) -> str | None:
     """Return the replacement target, or None to leave it as written."""
     if target.startswith(("#", "/")) or EXTERNAL_RE.match(target):
@@ -67,9 +61,11 @@ def _rewrite_target(target: str, page, repo: Path) -> str | None:
     if repo_rel.startswith(".."):
         raise ValueError(f"{page_src_uri}: link escapes the repository: {target}")
     if posixpath.dirname(repo_rel) == STAGED_DIR and posixpath.splitext(repo_rel)[1].lower() in STAGED_SUFFIXES:
-        # MkDocs cannot resolve a link that climbs out of docs/, so emit the
-        # output-relative path directly; the built-site validator checks it.
-        return f"{_site_root_prefix(page.url)}/{repo_rel}{hash_sign}{fragment}"
+        # Express the staged file relative to the page's docs/ folder. It
+        # normalises inside docs_dir, so MkDocs resolves it to the File that
+        # on_files added and writes the correct output URL itself.
+        page_dir = posixpath.dirname(page_src_uri) or "."
+        return f"{posixpath.relpath(repo_rel, page_dir)}{hash_sign}{fragment}"
     return _github_url(repo, repo_rel, hash_sign + fragment)
 
 

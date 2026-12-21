@@ -78,9 +78,7 @@ hooks:
 validation:
   omitted_files: warn
   absolute_links: warn
-  # Staged GIF links climb out of docs/, which MkDocs cannot resolve. They
-  # are checked on the built site by scripts/check-docs-site.py instead.
-  unrecognized_links: info
+  unrecognized_links: warn
   anchors: warn
   nav:
     omitted_files: warn
