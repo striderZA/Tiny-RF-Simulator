@@ -2442,11 +2442,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
 
     RfBudgetWidget widget;
     const ImVec2 size(1200.0f, 900.0f);
+    const ComponentLibrary *draw_library = &library;
+    const RfBudgetEvaluation *draw_evaluation = &evaluation;
     const auto drawFrame = [&] {
         ImGui::NewFrame();
         ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_Always);
         ImGui::SetNextWindowSize(size, ImGuiCond_Always);
-        widget.draw("RF Budget", nullptr, budget, requirements, library, evaluation);
+        widget.draw("RF Budget", nullptr, budget, requirements, *draw_library, *draw_evaluation);
         ImGui::Render();
     };
     for (int i = 0; i < 6; ++i)
@@ -2495,4 +2497,68 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     // The existing power-budget evaluation is untouched by the separate mismatch analysis.
     CHECK(evaluation.modes[0].cascades[0].stages.back().cumulative_gain_dB.values.front() ==
           power_budget_gain);
+
+    // A rescan that changes only the noise table invalidates the mismatch cache even though
+    // the evaluated power-budget gain is unchanged.
+    const double initial_gain = mismatch.cascade.points[0].transducer_gain_dB;
+    const double initial_nf = mismatch.cascade.points[0].noise_figure_dB;
+    dir.write("amp.json", R"({
+      "schema_version": 2,
+      "type": "amplifier",
+      "part_number": "MISMATCH-AMP",
+      "parameters": {"gain_dB": 20.0, "nf_dB": 1.0},
+      "data_files": [{"type": "s_parameters", "path": "amp.s2p"}],
+      "noise_parameters": [
+        {"frequency_Hz": 1e9, "fmin_dB": 3.0, "gamma_opt_mag": 0.2, "gamma_opt_angle_deg": 0, "rn_ohm": 10},
+        {"frequency_Hz": 2e9, "fmin_dB": 3.0, "gamma_opt_mag": 0.2, "gamma_opt_angle_deg": 0, "rn_ohm": 10}
+      ]
+    })");
+    ComponentLibrary noise_library;
+    REQUIRE(noise_library.scan(dir.root.string(), DefinitionSource::BuiltIn) ==
+            LibraryScanStatus::Loaded);
+    const RfBudgetEvaluation noise_evaluation =
+        evaluateRfBudget(budget, requirements, noise_library);
+    REQUIRE(noise_evaluation.modes.size() == 1);
+    REQUIRE(noise_evaluation.modes[0].cascades.size() == 1);
+    CHECK(noise_evaluation.modes[0].cascades[0].stages.back().cumulative_gain_dB.values.front() ==
+          Approx(power_budget_gain).margin(1e-12));
+    draw_library = &noise_library;
+    draw_evaluation = &noise_evaluation;
+    drawFrame();
+    drawFrame();
+    const auto &noise_mismatch = widget.mismatchAnalysis();
+    REQUIRE(noise_mismatch.available);
+    REQUIRE(noise_mismatch.cascade.points.size() == 3);
+    CHECK(noise_mismatch.cascade.points[0].noise_figure_dB == Approx(3.048102).margin(1e-3));
+    CHECK(noise_mismatch.cascade.points[0].noise_figure_dB > initial_nf + 1.9);
+    CHECK(noise_mismatch.cascade.points[0].transducer_gain_dB == Approx(initial_gain).margin(1e-9));
+
+    // A rescan that changes complex S-parameters (S11) while keeping evaluated gain also
+    // invalidates the cache and updates the match readout.
+    {
+        std::ostringstream out;
+        out << "# Hz S RI R 50\n" << std::fixed << std::setprecision(12);
+        for (const double frequency : {1.0e9, 2.0e9}) {
+            out << frequency << " 0.5 0 0.5 0 0 0 0.1 0\n";
+        }
+        dir.write("amp.s2p", out.str());
+    }
+    ComponentLibrary match_library;
+    REQUIRE(match_library.scan(dir.root.string(), DefinitionSource::BuiltIn) ==
+            LibraryScanStatus::Loaded);
+    const RfBudgetEvaluation match_evaluation =
+        evaluateRfBudget(budget, requirements, match_library);
+    REQUIRE(match_evaluation.modes.size() == 1);
+    REQUIRE(match_evaluation.modes[0].cascades.size() == 1);
+    CHECK(match_evaluation.modes[0].cascades[0].stages.back().cumulative_gain_dB.values.front() ==
+          Approx(power_budget_gain).margin(1e-12));
+    draw_library = &match_library;
+    draw_evaluation = &match_evaluation;
+    drawFrame();
+    drawFrame();
+    const auto &match_mismatch = widget.mismatchAnalysis();
+    REQUIRE(match_mismatch.available);
+    REQUIRE(match_mismatch.cascade.points.size() == 3);
+    CHECK(match_mismatch.cascade.points[0].input_vswr == Approx(3.0).margin(1e-3));
+    CHECK(match_mismatch.cascade.points[0].noise_figure_dB == Approx(3.048102).margin(1e-3));
 }

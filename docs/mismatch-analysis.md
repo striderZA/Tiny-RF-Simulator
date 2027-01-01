@@ -53,7 +53,7 @@ A part definition may carry a top-level `noise_parameters` table:
 ]
 ```
 
-`Fmin` is the minimum noise figure in dB, `Rn` is the equivalent noise resistance in ohms, and `Gamma_opt` is the optimum source reflection coefficient in the same 50-ohm reference plane as the part's S-parameters. Rows are sorted by frequency; linear interpolation is applied to `Fmin` (dB), `Rn`, and the real and imaginary parts of `Gamma_opt`, with edge values held outside the table band. Malformed rows are skipped with a warning and a valid S-parameter file is still used.
+`Fmin` is the minimum noise figure in dB, `Rn` is the equivalent noise resistance in ohms, and `Gamma_opt` is the optimum source reflection coefficient in the same 50-ohm reference plane as the part's S-parameters. Rows are sorted by frequency; linear interpolation is applied to `Fmin` (dB), `Rn`, and the real and imaginary parts of `Gamma_opt`, with edge values held outside the table band. Malformed rows are skipped with a warning on the analysis result, and a valid S-parameter file is still used.
 
 For one stage at source reflection `Gamma_S`:
 

@@ -2,6 +2,7 @@
 
 #include "touchstone_parser.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -123,6 +124,11 @@ enum class LibraryScanStatus { Disabled, Missing, Empty, Invalid, Loaded };
 
 class ComponentLibrary {
   public:
+    ComponentLibrary();
+    // Monotonic content generation shared by every library instance. It changes on construction
+    // and whenever indexed definitions change, so caches that read library files (for example
+    // the RF Budget mismatch analysis) can detect a rescan or edit without re-reading them.
+    std::uint64_t revision() const { return m_revision; }
     void loadFile(const std::string &filepath, DefinitionSource source = DefinitionSource::Global);
     std::vector<const ComponentDefinition *> all() const;
     std::size_t definitionCount() const { return m_definitions.size(); }
@@ -173,6 +179,8 @@ class ComponentLibrary {
 
   private:
     void indexDefinition(ComponentDefinition def);
+    void touchRevision();
     std::vector<ComponentDefinition> m_definitions;
     std::vector<RejectedComponentDefinition> m_rejected_definitions;
+    std::uint64_t m_revision = 0;
 };

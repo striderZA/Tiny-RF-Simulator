@@ -160,7 +160,7 @@ An amplifier or other two-port definition may carry a top-level `noise_parameter
 ]
 ```
 
-Each row needs finite `frequency_Hz` (> 0), `fmin_dB` (>= 0), `gamma_opt_mag` in `[0, 1)`, `gamma_opt_angle_deg`, and `rn_ohm` (>= 0). `Gamma_opt` uses the same 50-ohm reference plane as the part's S-parameters. Rows are sorted by frequency; a malformed row is skipped with a log warning without discarding the part or its S-parameter file. The component library form does not edit this table; author it in the part JSON.
+Each row needs finite `frequency_Hz` (> 0), `fmin_dB` (>= 0), `gamma_opt_mag` in `[0, 1)`, `gamma_opt_angle_deg`, and `rn_ohm` (>= 0). `Gamma_opt` uses the same 50-ohm reference plane as the part's S-parameters. Rows are sorted by frequency; a malformed row is skipped and recorded as a warning on the mismatch analysis result without discarding the part or its S-parameter file. The component library scanner does not parse this table, no separate log line is emitted, and the component library form does not edit it; author it in the part JSON.
 
 ## Author a part
 

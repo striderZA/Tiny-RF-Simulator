@@ -40,6 +40,11 @@ namespace {
 
 namespace fs = std::filesystem;
 
+std::atomic<std::uint64_t> g_libraryRevision{0};
+std::uint64_t nextLibraryRevision() {
+    return g_libraryRevision.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
 // --- Data-file path containment (S1) ----------------------------------------
 // Mirrors extension_manifest.cpp's resolveWithinRoot discipline: a library
 // data-file path is only honored if its canonical form stays inside the
@@ -550,7 +555,12 @@ std::string LibraryPart::diagnostic(std::string_view type, std::string_view part
     return message;
 }
 
+ComponentLibrary::ComponentLibrary() : m_revision(nextLibraryRevision()) {}
+
+void ComponentLibrary::touchRevision() { m_revision = nextLibraryRevision(); }
+
 void ComponentLibrary::indexDefinition(ComponentDefinition def) {
+    touchRevision();
     for (auto &existing : m_definitions) {
         if (existing.source != def.source || existing.source_path != def.source_path)
             continue;
@@ -665,6 +675,7 @@ ComponentLibrary::removeEntry(const ComponentDefinition &def,
         std::erase_if(m_definitions, [&](const auto &entry) {
             return entry.source == source && entry.source_path == stored_path;
         });
+        touchRevision();
         result.status = ComponentLibraryDeleteStatus::Deleted;
     }
     return result;

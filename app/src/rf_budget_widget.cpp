@@ -1858,7 +1858,9 @@ void RfBudgetWidget::drawMismatchAnalysis(const RfBudget &budget,
     recordRect(m_item_rects.mismatch_source_x);
 
     // Cheap content hash: recompute only when the selected path, evaluation gains, library
-    // definitions, or source impedance changed, never every frame.
+    // content revision, or source impedance changed, never every frame. The revision changes on
+    // any library construction, rescan, or indexed-definition edit, covering complex S-parameter
+    // and noise-table changes that leave the evaluated gains unchanged.
     std::uint64_t hash = 1469598103934665603ull;
     const auto mix64 = [&hash](std::uint64_t value) {
         hash ^= value;
@@ -1874,6 +1876,7 @@ void RfBudgetWidget::drawMismatchAnalysis(const RfBudget &budget,
     mixString(cascade.output);
     mixDouble(m_mismatch_options.source_resistance_ohm);
     mixDouble(m_mismatch_options.source_reactance_ohm);
+    mix64(library.revision());
     for (double frequency : cascade.frequencies_Hz)
         mixDouble(frequency);
     for (const RfBudgetStageResult &stage_result : cascade.stages) {
