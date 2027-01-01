@@ -1156,6 +1156,86 @@ TEST_CASE("RX antenna budget applies received path loss without EIRP output",
         CHECK(gain == Approx(6.5).margin(kMargin));
 }
 
+TEST_CASE("RX antenna budget includes noise temperature and polarization mismatch",
+          "[rf_budget][antenna]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto frequencies = grid(1.0e9, 2.0e9, 2);
+    const RfBudgetStage ant = idealStage("RX ANT", "antenna",
+                                         {{"role", "RX"},
+                                          {"gain_dBi", 12.0},
+                                          {"feed_loss_dB", 2.0},
+                                          {"path_loss_mode", "Explicit dB loss"},
+                                          {"path_loss_dB", 3.0},
+                                          {"polarization_mismatch_dB", 4.0},
+                                          {"noise_temperature_K", 290.0}});
+    const RfBudgetStageResponse response = evaluator.evaluate(ant, nullptr, frequencies, 0);
+    REQUIRE(response.stage_reason == 0);
+    CHECK_FALSE(response.is_antenna);
+    const double gain_dB = 12.0 - 2.0 - 3.0 - 4.0;
+    const double transfer = std::pow(10.0, gain_dB / 10.0);
+    // Stage stimulus is 290 K, so its output carries G*k*290 plus k*T_ant.
+    const double expected_nf_dB = 10.0 * std::log10(1.0 + 1.0 / transfer);
+    for (std::size_t i = 0; i < frequencies.size(); ++i) {
+        CHECK(response.gain_dB[0].values[i] == Approx(gain_dB).margin(kMargin));
+        CHECK(response.nf_dB[0].values[i] == Approx(expected_nf_dB).margin(kMargin));
+    }
+
+    const std::map<std::string, double> no_noise{{"noise_temperature_K", 0.0}};
+    const RfBudgetStageResponse cold = evaluator.evaluate(ant, &no_noise, frequencies, 0);
+    REQUIRE(cold.stage_reason == 0);
+    for (double nf : cold.nf_dB[0].values)
+        CHECK(nf == Approx(0.0).margin(1e-6));
+
+    const auto cascade =
+        cascadeRfBudgetPath({{&response, 0, 0, frequencies, 0}}, -20.0, "RX mode", reasons);
+    REQUIRE(cascade.size() == 1);
+    REQUIRE_FALSE(cascade[0].is_antenna);
+    for (std::size_t i = 0; i < frequencies.size(); ++i) {
+        CHECK(cascade[0].level_dBm.values[i] == Approx(-20.0 + gain_dB).margin(kMargin));
+        CHECK(std::isnan(cascade[0].eirp_dBm.values[i]));
+    }
+}
+
+TEST_CASE("TX antenna budget stage feeds an RX antenna stage with path loss",
+          "[rf_budget][antenna]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto frequencies = grid(1.0e9, 2.0e9, 2);
+    const RfBudgetStage tx =
+        idealStage("TX ANT", "antenna", {{"gain_dBi", 12.0}, {"feed_loss_dB", 2.0}});
+    const RfBudgetStage rx = idealStage("RX ANT", "antenna",
+                                        {{"role", "RX"},
+                                         {"gain_dBi", 30.0},
+                                         {"feed_loss_dB", 0.0},
+                                         {"path_loss_mode", "Explicit dB loss"},
+                                         {"path_loss_dB", 20.0},
+                                         {"polarization_mismatch_dB", 2.0}});
+    const RfBudgetStageResponse tx_response = evaluator.evaluate(tx, nullptr, frequencies, 0);
+    const RfBudgetStageResponse rx_response = evaluator.evaluate(rx, nullptr, frequencies, 0);
+    REQUIRE(tx_response.stage_reason == 0);
+    REQUIRE(rx_response.stage_reason == 0);
+    CHECK(tx_response.is_antenna);
+    CHECK_FALSE(rx_response.is_antenna);
+    for (double gain : rx_response.gain_dB[0].values)
+        CHECK(gain == Approx(8.0).margin(kMargin));
+
+    const auto stages = cascadeRfBudgetPath(
+        {{&tx_response, 0, 0, frequencies, 0}, {&rx_response, 0, 0, frequencies, 0}}, -20.0, "link",
+        reasons);
+    REQUIRE(stages.size() == 2);
+    CHECK(stages[0].is_antenna);
+    CHECK_FALSE(stages[1].is_antenna);
+    for (std::size_t i = 0; i < frequencies.size(); ++i) {
+        // -20 dBm + 10 dB TX EIRP gain = -10 dBm EIRP; RX adds 30 - 20 - 2 = +8 dB.
+        CHECK(stages[0].eirp_dBm.values[i] == Approx(-10.0).margin(kMargin));
+        CHECK(stages[1].level_dBm.values[i] == Approx(-2.0).margin(kMargin));
+        CHECK(std::isnan(stages[1].eirp_dBm.values[i]));
+    }
+}
+
 TEST_CASE("mixer spur, leakage, and LO-side settings reach the engine",
           "[rf_budget][stage][mixer]") {
     ComponentLibrary library;

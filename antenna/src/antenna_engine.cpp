@@ -79,7 +79,8 @@ double AntennaEngine::pathLoss_dB(double frequency_Hz) const {
 }
 
 double AntennaEngine::transferGain_dB(double frequency_Hz) const {
-    const double loss = m_role == Role::Rx ? pathLoss_dB(frequency_Hz) : 0.0;
+    const double loss =
+        m_role == Role::Rx ? pathLoss_dB(frequency_Hz) + m_polarization_mismatch_dB : 0.0;
     return effectiveGain_dB() - loss;
 }
 
@@ -96,6 +97,33 @@ void AntennaEngine::setFeedLoss_dB(double loss_dB) {
 void AntennaEngine::setPolarization(const std::string &polarization) {
     m_polarization = polarization;
     m_dirty = true;
+}
+
+bool AntennaEngine::setPolarizationMismatch_dB(double loss_dB) {
+    if (!std::isfinite(loss_dB) || loss_dB < 0.0)
+        return false;
+    if (m_polarization_mismatch_dB != loss_dB) {
+        m_polarization_mismatch_dB = loss_dB;
+        m_dirty = true;
+    }
+    return true;
+}
+
+bool AntennaEngine::setNoiseTemperatureK(double kelvin) {
+    if (!std::isfinite(kelvin) || kelvin < 0.0)
+        return false;
+    if (m_noise_temperature_K != kelvin) {
+        m_noise_temperature_K = kelvin;
+        m_dirty = true;
+    }
+    return true;
+}
+
+double AntennaEngine::gOverT_dB_per_K() const {
+    if (m_role != Role::Rx || !std::isfinite(m_noise_temperature_K) || m_noise_temperature_K <= 0.0)
+        return std::numeric_limits<double>::quiet_NaN();
+    const double receive_gain_dB = effectiveGain_dB() - m_polarization_mismatch_dB;
+    return receive_gain_dB - 10.0 * std::log10(m_noise_temperature_K);
 }
 
 void AntennaEngine::setReferenceDistance_m(double r_m) {
@@ -162,9 +190,19 @@ double AntennaEngine::boresightDensityAtReference() const {
 std::string AntennaEngine::hoverSummary() const {
     char buf[256];
     if (m_role == Role::Rx) {
-        std::snprintf(buf, sizeof(buf), "Antenna RX: Effective gain %.2f dB | polarisation %s",
-                      effectiveGain_dB(), m_polarization.c_str());
+        std::snprintf(buf, sizeof(buf),
+                      "Antenna RX: Effective gain %.2f dB | polarisation %s | Polarization "
+                      "mismatch %.2f dB | Noise temperature %.1f K",
+                      effectiveGain_dB(), m_polarization.c_str(), m_polarization_mismatch_dB,
+                      m_noise_temperature_K);
         std::string summary = buf;
+        const double g_over_t = gOverT_dB_per_K();
+        if (std::isfinite(g_over_t)) {
+            std::snprintf(buf, sizeof(buf), " | G/T %.2f dB/K", g_over_t);
+            summary += buf;
+        } else {
+            summary += " | G/T --";
+        }
         const double frequency_Hz = strongestToneFrequency_Hz();
         const double path_loss = pathLoss_dB(frequency_Hz);
         if (std::isfinite(frequency_Hz) && std::isfinite(path_loss)) {
@@ -234,12 +272,19 @@ void AntennaEngine::update(double dt) {
     out.noise_W.assign(N, 0.0);
     out.noise_added_W.assign(N, 0.0);
     out.noise_total_W.resize(N);
+    const bool adds_antenna_noise =
+        m_role == Role::Rx && std::isfinite(m_noise_temperature_K) && m_noise_temperature_K > 0.0;
     for (size_t i = 0; i < N; ++i) {
         const double noise_in =
             in_ptr && i < in_ptr->noise_total_W.size() ? in_ptr->noise_total_W[i] : 0.0;
-        const double gain = dbToLinear(transferGain_dB(out.frequencies[i]));
+        const double transfer_dB = transferGain_dB(out.frequencies[i]);
+        const double gain = dbToLinear(transfer_dB);
         out.noise_W[i] = gain * noise_in;
-        out.noise_total_W[i] = out.noise_W[i];
+        // An unavailable free-space frequency bin stays silent; every available
+        // RX bin carries the same k*T_ant density.
+        if (adds_antenna_noise && std::isfinite(transfer_dB))
+            out.noise_added_W[i] = k * m_noise_temperature_K;
+        out.noise_total_W[i] = out.noise_W[i] + out.noise_added_W[i];
     }
     out.bumpGeneration();
 }
@@ -248,6 +293,8 @@ nlohmann::json AntennaEngine::serialize() const {
     return {{"gain_dBi", m_gain_dBi},
             {"feed_loss_dB", m_feed_loss_dB},
             {"polarization", m_polarization},
+            {"polarization_mismatch_dB", m_polarization_mismatch_dB},
+            {"noise_temperature_K", m_noise_temperature_K},
             {"reference_distance_m", m_reference_distance_m},
             {"role", static_cast<int>(m_role)},
             {"path_loss_mode", static_cast<int>(m_path_loss_mode)},
@@ -259,6 +306,12 @@ void AntennaEngine::deserialize(const nlohmann::json &j) {
     m_gain_dBi = j.value("gain_dBi", 0.0);
     m_feed_loss_dB = j.value("feed_loss_dB", 0.0);
     m_polarization = j.value("polarization", std::string());
+    m_polarization_mismatch_dB = 0.0;
+    if (j.contains("polarization_mismatch_dB") && j["polarization_mismatch_dB"].is_number())
+        setPolarizationMismatch_dB(j["polarization_mismatch_dB"].get<double>());
+    m_noise_temperature_K = 0.0;
+    if (j.contains("noise_temperature_K") && j["noise_temperature_K"].is_number())
+        setNoiseTemperatureK(j["noise_temperature_K"].get<double>());
     m_reference_distance_m = j.value("reference_distance_m", kDefaultReferenceDistance_m);
 
     m_role = Role::Tx;

@@ -313,3 +313,37 @@ TEST_CASE("CircuitRuntime enforces RX antenna source and received-output roles",
     REQUIRE(antenna->node().outputs[0].tones.size() == 1);
     CHECK(antenna->node().outputs[0].tones[0].power_dBm == Catch::Approx(-3.0));
 }
+
+TEST_CASE("CircuitRuntime feeds a TX antenna's EIRP into an RX antenna",
+          "[circuit_runtime][antenna]") {
+    CircuitRuntime runtime;
+    auto *generator = static_cast<SignalGeneratorEngine *>(
+        runtime.createComponent(createEngine<SignalGeneratorEngine>));
+    auto *tx =
+        static_cast<AntennaEngine *>(runtime.createComponent(createEngine<AntennaEngine>));
+    auto *rx =
+        static_cast<AntennaEngine *>(runtime.createComponent(createEngine<AntennaEngine>));
+    REQUIRE(generator);
+    REQUIRE(tx);
+    REQUIRE(rx);
+    tx->setGain_dBi(10.0);
+    REQUIRE(rx->setRole(AntennaEngine::Role::Rx));
+    rx->setGain_dBi(5.0);
+    REQUIRE(rx->setPathLossMode(AntennaEngine::PathLossMode::ExplicitDb));
+    REQUIRE(rx->setPathLoss_dB(3.0));
+    REQUIRE(rx->setPolarizationMismatch_dB(2.0));
+    REQUIRE(rx->setNoiseTemperatureK(145.0));
+    generator->addTone(1e9, -10.0);
+
+    REQUIRE(runtime.connect(generator->outputPinId(), tx->inputPinId()).has_value());
+    REQUIRE(runtime.connect(tx->outputPinId(), rx->inputPinId()).has_value());
+    runtime.update(0.0);
+
+    REQUIRE(rx->node().inputs[0] == &tx->node().outputs[0]);
+    REQUIRE(rx->node().outputs[0].tones.size() == 1);
+    // -10 dBm + 10 dBi TX gain = 0 dBm EIRP; RX transfer 5 - 3 - 2 = 0 dB.
+    CHECK(rx->node().outputs[0].tones[0].power_dBm == Catch::Approx(0.0).margin(1e-9));
+    REQUIRE(!rx->node().outputs[0].noise_added_W.empty());
+    for (double added : rx->node().outputs[0].noise_added_W)
+        CHECK(added == Catch::Approx(1.3806e-23 * 145.0).margin(1e-40));
+}

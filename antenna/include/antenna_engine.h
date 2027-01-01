@@ -8,9 +8,9 @@
 #include <string_view>
 
 // AntennaEngine models a one-way RF path through an antenna.
-// TX converts conducted input power to isotropic-equivalent radiated power;
-// RX treats its input tones as EIRP and applies receive gain and path loss.
-// Neither role adds antenna noise.
+// TX converts conducted input power to isotropic-equivalent radiated power.
+// RX treats its input tones as EIRP and applies receive gain, polarization
+// mismatch, and path loss, and adds a white k*T_ant noise density.
 class AntennaEngine : public ComponentEngineBase {
   public:
     enum class Role { Tx = 0, Rx = 1 };
@@ -47,6 +47,14 @@ class AntennaEngine : public ComponentEngineBase {
     double feedLoss_dB() const { return m_feed_loss_dB; }
     void setPolarization(const std::string &polarization);
     const std::string &polarization() const { return m_polarization; }
+    bool setPolarizationMismatch_dB(double loss_dB);
+    double polarizationMismatch_dB() const { return m_polarization_mismatch_dB; }
+    // RX antenna noise temperature; 0 K adds no noise and leaves G/T unavailable.
+    bool setNoiseTemperatureK(double kelvin);
+    double noiseTemperatureK() const { return m_noise_temperature_K; }
+    // RX receive figure of merit: effective gain less polarization mismatch over
+    // noise temperature, in dB/K. NaN outside RX or with no positive temperature.
+    double gOverT_dB_per_K() const;
     double effectiveGain_dB() const { return m_gain_dBi - m_feed_loss_dB; }
 
     // Reference distance affects the TX density readout only; it never changes Spectrum.
@@ -66,6 +74,8 @@ class AntennaEngine : public ComponentEngineBase {
     double m_distance_m = 1.0;
     double m_gain_dBi = 0.0;
     double m_feed_loss_dB = 0.0;
+    double m_polarization_mismatch_dB = 0.0;
+    double m_noise_temperature_K = 0.0;
     double m_reference_distance_m = kDefaultReferenceDistance_m;
     std::string m_polarization;
 

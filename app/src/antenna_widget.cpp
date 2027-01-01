@@ -55,6 +55,16 @@ void AntennaWidget::draw(AntennaEngine &engine, bool rx_surface, bool &param_edi
                 engine.setDistance_m(distance))
                 param_edited = true;
         }
+        double noise_temperature = engine.noiseTemperatureK();
+        if (property_fields::inputDouble("##Noise Temperature (K)", noise_temperature, 10.0, 100.0,
+                                         "%.1f", 0.0, 1e6) &&
+            engine.setNoiseTemperatureK(noise_temperature))
+            param_edited = true;
+        double mismatch = engine.polarizationMismatch_dB();
+        if (property_fields::inputDouble("##Polarization Mismatch (dB)", mismatch, 0.1, 1.0, "%.2f",
+                                         0.0, 60.0) &&
+            engine.setPolarizationMismatch_dB(mismatch))
+            param_edited = true;
     } else {
         double ref_m = engine.referenceDistance_m();
         if (property_fields::inputDouble("##S_boresight at R (m)", ref_m, 1, 10, "%.1f", 0.1,
@@ -65,7 +75,23 @@ void AntennaWidget::draw(AntennaEngine &engine, bool rx_surface, bool &param_edi
     }
 
     ImGui::SeparatorText("Readout");
-    ImGui::TextDisabled("Effective gain: %.1f dB (no added noise)", engine.effectiveGain_dB());
+    char header[192];
+    if (rx) {
+        const double g_over_t = engine.gOverT_dB_per_K();
+        if (std::isfinite(g_over_t))
+            std::snprintf(header, sizeof(header),
+                          "Effective gain: %.1f dB | Noise temp: %.1f K | G/T: %.2f dB/K",
+                          engine.effectiveGain_dB(), engine.noiseTemperatureK(), g_over_t);
+        else
+            std::snprintf(header, sizeof(header),
+                          "Effective gain: %.1f dB | Noise temp: %.1f K | G/T: --",
+                          engine.effectiveGain_dB(), engine.noiseTemperatureK());
+    } else {
+        std::snprintf(header, sizeof(header), "Effective gain: %.1f dB (no added noise)",
+                      engine.effectiveGain_dB());
+    }
+    m_drawn.header_line = header;
+    ImGui::TextDisabled("%s", header);
     const double p_in = engine.portPower_dBm();
     if (!std::isnan(p_in)) {
         if (!rx) {

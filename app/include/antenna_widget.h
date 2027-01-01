@@ -13,6 +13,7 @@ class AntennaWidget {
     struct Drawn {
         bool tx_badge = false;
         bool rx_badge = false;
+        std::string header_line;
         std::vector<std::string> readout_lines;
     };
     const Drawn &lastDrawn() const { return m_drawn; }

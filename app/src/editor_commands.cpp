@@ -270,25 +270,34 @@ ParamWriteResult EditorCommands::setComponentParams(int graph_node_id,
     if (requests_rx && (result.status == ParamWriteStatus::Applied ||
                         result.status == ParamWriteStatus::Unchanged)) {
         const int input_pin = engine->inputPinId(0);
+        const int output_pin = engine->outputPinId(0);
         bool invalid_source = false;
+        bool invalid_target = false;
         for (const GraphLink &link : m_runtime.graph().links()) {
-            if (link.end_pin_id != input_pin)
-                continue;
-            const int source_node = m_runtime.graph().nodeIdForPin(link.start_pin_id);
-            const IComponentEngine *source = m_runtime.components().find(source_node);
-            if (!source || source->type_name() != "generator" ||
-                source->outputPinId(0) != link.start_pin_id) {
-                invalid_source = true;
-                break;
+            if (link.end_pin_id == input_pin) {
+                const IComponentEngine *source =
+                    m_runtime.components().find(m_runtime.graph().nodeIdForPin(link.start_pin_id));
+                if (!graphLinkAllowed(source, engine, link.start_pin_id, link.end_pin_id))
+                    invalid_source = true;
+            }
+            if (link.start_pin_id == output_pin) {
+                const IComponentEngine *target =
+                    m_runtime.components().find(m_runtime.graph().nodeIdForPin(link.end_pin_id));
+                if (!graphLinkAllowed(engine, target, link.start_pin_id, link.end_pin_id))
+                    invalid_target = true;
             }
         }
-        if (invalid_source) {
+        if (invalid_source || invalid_target) {
             if (result.status == ParamWriteStatus::Applied)
                 engine->deserialize(before);
             result.status = ParamWriteStatus::TypeMismatch;
             result.path = "role";
-            result.expected = "an unconnected input or generator source for RX; disconnect the "
-                              "non-generator source first";
+            result.expected =
+                invalid_source
+                    ? "an unconnected input, generator, or TX antenna source for RX; disconnect "
+                      "the incompatible source first"
+                    : "an RX antenna cannot feed another RX antenna; disconnect the linked RX "
+                      "antenna first";
             return result;
         }
     }

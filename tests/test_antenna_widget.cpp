@@ -148,6 +148,21 @@ TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
         CHECK_THAT(rx_widget.lastDrawn().readout_lines[1],
                    ContainsSubstring("Received at input peak: -27.45 dBm"));
         CHECK_THAT(rx_widget.lastDrawn().readout_lines[1], !ContainsSubstring("S_boresight"));
+        CHECK_THAT(rx_widget.lastDrawn().header_line,
+                   ContainsSubstring("Noise temp: 0.0 K | G/T: --"));
+    }
+    SECTION("RX reports noise temperature, polarization mismatch, and G/T") {
+        REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+        REQUIRE(antenna.setPolarizationMismatch_dB(3.0));
+        REQUIRE(antenna.setNoiseTemperatureK(300.0));
+        feedTone(antenna, -10.0);
+        frame([&] { rx_widget.draw(antenna, edited); });
+        CHECK_THAT(rx_widget.lastDrawn().header_line,
+                   ContainsSubstring("Effective gain: 10.0 dB"));
+        CHECK_THAT(rx_widget.lastDrawn().header_line,
+                   ContainsSubstring("Noise temp: 300.0 K"));
+        CHECK_THAT(rx_widget.lastDrawn().header_line,
+                   ContainsSubstring("G/T: -17.77 dB/K"));
     }
 }
 TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,

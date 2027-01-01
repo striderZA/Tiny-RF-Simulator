@@ -3308,7 +3308,13 @@ void RfSimulatorApp::update_dsp() {
                             readout << "unavailable";
                         if (std::isfinite(frequency_Hz))
                             readout << " at " << frequency_Hz << " Hz";
-                        readout << ", P_received at input peak " << received << " dBm";
+                        readout << ", P_received at input peak " << received << " dBm, T_ant "
+                                << antenna->noiseTemperatureK() << " K, G/T ";
+                        const double g_over_t = antenna->gOverT_dB_per_K();
+                        if (std::isfinite(g_over_t))
+                            readout << g_over_t << " dB/K";
+                        else
+                            readout << "unavailable";
                     } else {
                         const double s_wm2 = antenna->boresightDensityAtReference();
                         readout << output_label << ": P_in " << p_in << " dBm, EIRP "
