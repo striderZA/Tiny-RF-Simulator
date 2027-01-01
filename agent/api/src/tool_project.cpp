@@ -33,10 +33,13 @@ fs::path projectFile(const std::string &text, const std::string &hint) {
                     [](char c) { return static_cast<unsigned char>(c) < 0x20; }))
         invalid("/path", "the path contains a byte below 0x20", hint);
     const fs::path path(text);
-    if (text.empty() || !path.is_absolute())
+    if (text.empty() || !isAbsoluteAgentPath(path))
         invalid("/path", "expected an absolute path to a .rfsim file", hint);
 #ifdef _WIN32
     if (path.relative_path().string().find(':') != std::string::npos)
+        invalid("/path", "the path must not contain ':' after its root name", hint);
+#elif defined(__ftl_windows__)
+    if (path.string().find(':', 2) != std::string::npos)
         invalid("/path", "the path must not contain ':' after its root name", hint);
 #endif
     std::string extension = path.extension().string();

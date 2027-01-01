@@ -10,7 +10,7 @@
 #include <windows.h>
 
 #include <bcrypt.h>
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__ftl_windows__)
 #include <sys/random.h>
 #include <sys/types.h>
 #endif
@@ -27,7 +27,7 @@ std::optional<std::string> generateAgentToken() {
     if (status != 0) {
         return std::nullopt;
     }
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__ftl_windows__)
     std::size_t bytes_read = 0;
     while (bytes_read < random_bytes.size()) {
         const ssize_t result =

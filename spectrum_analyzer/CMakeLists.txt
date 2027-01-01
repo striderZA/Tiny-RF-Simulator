@@ -121,29 +121,31 @@ target_link_libraries(spectrum_analyzer_occupied_bandwidth
 
 add_library(simulator::spectrum_analyzer_occupied_bandwidth ALIAS spectrum_analyzer_occupied_bandwidth)
 
-# ---- UI Widget ----
-add_library(spectrum_analyzer_widget 
-    STATIC
-        src/spectrum_analyzer_widget.cpp
-)
+if(NOT RFSIM_FTLC)
+    # ---- UI Widget ----
+    add_library(spectrum_analyzer_widget 
+        STATIC
+            src/spectrum_analyzer_widget.cpp
+    )
 
-target_include_directories(spectrum_analyzer_widget
-    PUBLIC ${PROJECT_SOURCE_DIR}/include
-)
+    target_include_directories(spectrum_analyzer_widget
+        PUBLIC ${PROJECT_SOURCE_DIR}/include
+    )
 
-target_link_libraries(spectrum_analyzer_widget
-    PUBLIC 
-        simulator::spectrum_analyzer_channel_power
-        simulator::spectrum_analyzer_harmonics
-        simulator::spectrum_analyzer_im3
-        simulator::spectrum_analyzer_markers
-        simulator::spectrum_analyzer_measurement
-        simulator::spectrum_analyzer_occupied_bandwidth
-        simulator::spectrum_analyzer_peak_table
-        simulator::spectrum_analyzer_engine 
-        simulator::core 
-        simulator::pfb_channelizer_engine
-        implot
-)
+    target_link_libraries(spectrum_analyzer_widget
+        PUBLIC 
+            simulator::spectrum_analyzer_channel_power
+            simulator::spectrum_analyzer_harmonics
+            simulator::spectrum_analyzer_im3
+            simulator::spectrum_analyzer_markers
+            simulator::spectrum_analyzer_measurement
+            simulator::spectrum_analyzer_occupied_bandwidth
+            simulator::spectrum_analyzer_peak_table
+            simulator::spectrum_analyzer_engine 
+            simulator::core 
+            simulator::pfb_channelizer_engine
+            implot
+    )
 
-add_library(simulator::spectrum_analyzer_widget ALIAS spectrum_analyzer_widget)
+    add_library(simulator::spectrum_analyzer_widget ALIAS spectrum_analyzer_widget)
+endif()

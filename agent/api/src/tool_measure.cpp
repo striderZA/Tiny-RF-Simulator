@@ -122,8 +122,9 @@ AgentToolResult errorResult(Json value) {
 
 } // namespace
 
-AgentEndpoint resolveOutputEndpoint(const AgentApiContext &context, const OrderedJson &value,
-                                    std::string_view path) {
+AgentOutputEndpoint resolveOutputEndpoint(const AgentApiContext &context,
+                                          const nlohmann::ordered_json &value,
+                                          std::string_view path) {
     checkKeys(value, {"component", "port"}, path);
     const int component_id =
         optionalBoundedInt(value, "component", -1, 0, std::numeric_limits<int>::max(),
@@ -179,7 +180,7 @@ AgentToolResult staleMeasurementEpochError(std::uint64_t epoch, const std::strin
     return staleAgentEpochError(epoch, cause, undone, "epoch is stale; call circuit_get");
 }
 
-std::uint64_t requiredEpoch(const OrderedJson &arguments) {
+std::uint64_t requiredEpoch(const nlohmann::ordered_json &arguments) {
     if (!arguments.is_object())
         invalid("/", "expected an object");
     const auto found = arguments.find("epoch");
@@ -245,7 +246,7 @@ AgentToolResult executeMeasurePortTool(const AgentApi &api, const AgentCall &cal
                                           api.m_undone_summaries);
     }
     const auto &at_json = requiredObject(call.arguments, "at", "/at");
-    const AgentEndpoint at = resolveOutputEndpoint(context, at_json, "/at");
+    const AgentOutputEndpoint at = resolveOutputEndpoint(context, at_json, "/at");
 
     // Recompute synchronously so parameter edits are visible even before the next UI/DSP frame.
     context.runtime.update(0.0);
@@ -368,9 +369,9 @@ AgentToolResult executeNetworkAnalyzerSweepTool(const AgentApi &api, const Agent
         return staleMeasurementEpochError(epoch, api.m_last_replacement_cause,
                                           api.m_undone_summaries);
     }
-    const AgentEndpoint point_a = resolveOutputEndpoint(
+    const AgentOutputEndpoint point_a = resolveOutputEndpoint(
         context, requiredObject(call.arguments, "point_a", "/point_a"), "/point_a");
-    const AgentEndpoint point_b = resolveOutputEndpoint(
+    const AgentOutputEndpoint point_b = resolveOutputEndpoint(
         context, requiredObject(call.arguments, "point_b", "/point_b"), "/point_b");
     std::optional<double> start;
     std::optional<double> stop;

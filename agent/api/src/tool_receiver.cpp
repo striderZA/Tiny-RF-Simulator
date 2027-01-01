@@ -119,9 +119,9 @@ AgentToolResult executeReceiverMeasureTool(const AgentApi &api, const AgentCall 
     const std::optional<ReceiverIIP3TestSettings> iip3 = parseIip3(call.arguments);
 
     const auto &context = api.m_context;
-    const AgentEndpoint point_a =
+    const AgentOutputEndpoint point_a =
         resolveOutputEndpoint(context, requiredObject(call.arguments, "point_a"), "/point_a");
-    const AgentEndpoint point_b =
+    const AgentOutputEndpoint point_b =
         resolveOutputEndpoint(context, requiredObject(call.arguments, "point_b"), "/point_b");
     const auto chain = findMeasurementChainPath(context.runtime.graph(), context.chain_host,
                                                 point_a.pin, point_b.pin);

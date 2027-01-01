@@ -338,8 +338,15 @@ std::string posixError(const char *operation, int code) {
 }
 
 bool isPrivateDirectoryStatus(const struct stat &status) {
+#if defined(__ftl_windows__)
+    // FTLC's Windows runtime does not persist POSIX permission bits: stat()
+    // reports directories as 0755 and chmod()/fchmod() do not change st_mode.
+    // Keep the type and owner checks; the 0700 mode check is unavailable here.
+    return S_ISDIR(status.st_mode) && status.st_uid == geteuid();
+#else
     return S_ISDIR(status.st_mode) && status.st_uid == geteuid() && (status.st_mode & 077) == 0 &&
            (status.st_mode & 0700) == 0700 && (status.st_mode & 07000) == 0;
+#endif
 }
 
 class PosixEndpointDirectoryLock {
@@ -366,6 +373,11 @@ class PosixEndpointDirectoryLock {
             return;
         }
 
+#if defined(__ftl_windows__)
+        // FTLC's Windows runtime rejects flock() on a directory descriptor
+        // with EINVAL (file descriptors lock normally). The endpoint directory
+        // lock is unavailable on this target; see CONTRIBUTING.md.
+#else
         while (flock(m_fd, LOCK_EX) != 0) {
             if (errno == EINTR)
                 continue;
@@ -375,11 +387,14 @@ class PosixEndpointDirectoryLock {
             setError(error, posixError("lock endpoint directory", code));
             return;
         }
+#endif
     }
 
     ~PosixEndpointDirectoryLock() {
         if (m_fd >= 0) {
+#if !defined(__ftl_windows__)
             (void)flock(m_fd, LOCK_UN);
+#endif
             (void)close(m_fd);
         }
     }
@@ -392,8 +407,14 @@ class PosixEndpointDirectoryLock {
 };
 
 bool isSafeEndpointStatus(const struct stat &status) {
+#if defined(__ftl_windows__)
+    // See isPrivateDirectoryStatus: FTLC's Windows runtime reports 0644 files
+    // and ignores chmod()/fchmod(), so only type and ownership are checked.
+    return S_ISREG(status.st_mode) && status.st_uid == geteuid();
+#else
     return S_ISREG(status.st_mode) && status.st_uid == geteuid() && (status.st_mode & 077) == 0 &&
            (status.st_mode & 07000) == 0 && (status.st_mode & S_IRUSR) != 0;
+#endif
 }
 
 bool readPosixContents(int fd, const struct stat &status, std::string &contents,

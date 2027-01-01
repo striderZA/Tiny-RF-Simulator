@@ -3,6 +3,26 @@
 #include "agent_api.h"
 #include "component_params.h"
 
+#include <cctype>
+#include <filesystem>
+#include <string>
+
+// Windows drive and UNC paths are absolute on the normal Windows build. FTLC's
+// Windows target has a POSIX-shaped std::filesystem::path and reports
+// is_absolute() false for them, so recognize the native spellings explicitly.
+inline bool isAbsoluteAgentPath(const std::filesystem::path &path) {
+#if defined(__ftl_windows__)
+    const std::string text = path.string();
+    if (text.size() >= 3 && std::isalpha(static_cast<unsigned char>(text[0])) && text[1] == ':' &&
+        (text[2] == '/' || text[2] == '\\'))
+        return true;
+    if (text.size() >= 2 && (text[0] == '/' || text[0] == '\\') &&
+        (text[1] == '/' || text[1] == '\\'))
+        return true;
+#endif
+    return path.is_absolute();
+}
+
 // Callers own checkpoint policy and the host owns snapshots.
 class AgentCheckpointFinalizer {
   public:
@@ -53,10 +73,12 @@ AgentToolResult staleMeasurementEpochError(std::uint64_t epoch, const std::strin
 std::uint64_t requiredEpoch(const nlohmann::ordered_json &arguments);
 
 // A measured output endpoint: a live component, its output port index, and its graph pin.
-struct AgentEndpoint {
+// Named AgentOutputEndpoint to avoid clashing with the protocol's AgentEndpoint record.
+struct AgentOutputEndpoint {
     IComponentEngine *component = nullptr;
     int port = -1;
     int pin = -1;
 };
-AgentEndpoint resolveOutputEndpoint(const AgentApiContext &context,
-                                    const nlohmann::ordered_json &value, std::string_view path);
+AgentOutputEndpoint resolveOutputEndpoint(const AgentApiContext &context,
+                                          const nlohmann::ordered_json &value,
+                                          std::string_view path);

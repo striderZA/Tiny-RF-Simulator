@@ -74,6 +74,7 @@ target_link_libraries(editor_services
 )
 set_target_properties(editor_services PROPERTIES FOLDER "Library")
 
+if(NOT RFSIM_FTLC)
 # --------------------------------------------------
 # UI-free font picker rules and platform font enumeration (no ImGui)
 # --------------------------------------------------
@@ -208,3 +209,4 @@ target_compile_definitions(app PRIVATE
 
 # IDE organization
 set_target_properties(app PROPERTIES FOLDER "Application")
+endif()

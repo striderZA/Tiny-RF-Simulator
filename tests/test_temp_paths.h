@@ -54,10 +54,17 @@ class ProcessTempRoot {
   public:
     ProcessTempRoot() {
         std::error_code ec;
-        const std::filesystem::path real_temp = std::filesystem::temp_directory_path(ec);
+        std::filesystem::path real_temp = std::filesystem::temp_directory_path(ec);
         if (ec) {
             return;
         }
+#if defined(__ftl_windows__)
+        // FTLC's Windows target treats POSIX-style paths as absolute, while its
+        // temp_directory_path() returns a drive path that is_absolute() rejects.
+        // "/tmp" maps to the same temp directory when TEMP/TMP/TMPDIR are set.
+        if (!real_temp.is_absolute())
+            real_temp = "/tmp";
+#endif
         const std::filesystem::path dir = real_temp / ("rfsim_test_" + processTag());
         std::filesystem::create_directories(dir, ec);
         if (ec) {
@@ -70,6 +77,10 @@ class ProcessTempRoot {
         SetEnvironmentVariableW(L"TEMP", wide.c_str());
 #else
         setenv("TMPDIR", dir.c_str(), 1);
+#if defined(__ftl_windows__)
+        setenv("TMP", dir.c_str(), 1);
+        setenv("TEMP", dir.c_str(), 1);
+#endif
 #endif
     }
     ~ProcessTempRoot() {
