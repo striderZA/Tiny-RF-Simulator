@@ -146,13 +146,6 @@ std::optional<MeasurementChainPath> findMeasurementChainPath(const NodeGraphEngi
         auto *component = host.componentForNode(node_id);
         if (!component)
             return std::nullopt;
-        // Multi-input SPDT/SP3T/SP4T switches route the active input to the output; other
-        // multi-input components such as combiners remain unsupported.
-        const auto type = component->type_name();
-        const bool switch_input = type == "rf_switch_spdt_2to1" || type == "rf_switch_sp3t_3to1" ||
-                                  type == "rf_switch_sp4t_4to1";
-        if (component->numInputPins() > 1 && !switch_input)
-            return std::nullopt;
         component_of.emplace(node_id, component);
     }
     auto *start_component = host.componentForNode(start_node);

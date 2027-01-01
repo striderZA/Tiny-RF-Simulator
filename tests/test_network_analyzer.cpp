@@ -9,6 +9,8 @@
 // test-local IMeasurementChainHost, and verify runner and analyzer measurement semantics.
 #include "amplifier_engine.h"
 #include "attenuator_engine.h"
+#include "circulator_engine.h"
+#include "combiner4_engine.h"
 #include "combiner_engine.h"
 #include "common.h"
 #include "ideal_filter_engine.h"
@@ -68,6 +70,10 @@ class TestNaScratch final : public IMeasurementChainScratch {
             return make<SplitterEngine>(id);
         if (type == "combiner")
             return make<CombinerEngine>(id);
+        if (type == "combiner_4to1")
+            return make<Combiner4Engine>(id);
+        if (type == "circulator")
+            return make<CirculatorEngine>(id);
         if (type == "filter")
             return make<IdealFilterEngine>(id);
         if (type == "rf_switch_spdt_2to1")
@@ -298,9 +304,9 @@ TEST_CASE("MeasurementChainRunner: selected 3:1 throw wins coincident tone leaka
         CHECK_THAT(*points[0].tone_dBm, WithinAbs(-20.5, 0.05));
     }
 }
-TEST_CASE("MeasurementChainRunner: unsupported circuits are rejected",
+TEST_CASE("MeasurementChainRunner: combiners resolve when every input traces to Point A",
           "[network_analyzer][runner]") {
-    SECTION("combiner") {
+    SECTION("single fed combiner input") {
         NodeGraphEngine graph;
         SignalGeneratorEngine gen(1, graph);
         CombinerEngine combiner(2, graph);
@@ -308,9 +314,19 @@ TEST_CASE("MeasurementChainRunner: unsupported circuits are rejected",
         graph.addLink(gen.outputPinId(), combiner.inputPinId(0));
         graph.addLink(combiner.outputPinId(), end.inputPinId());
         TestNaHost host({&gen, &combiner, &end});
-        REQUIRE_FALSE(findMeasurementChainPath(graph, host, gen.outputPinId(), end.outputPinId()));
+        auto path = findMeasurementChainPath(graph, host, gen.outputPinId(), end.outputPinId());
+        REQUIRE(path.has_value());
+        REQUIRE(path->components == std::vector<IComponentEngine *>{&gen, &combiner, &end});
+        IsolatedChainRunner runner(host);
+        REQUIRE(runner.prepare(*path));
+        Spectrum stimulus;
+        stimulus.tones.push_back({1e9, -20.0, 0.0});
+        const Spectrum *result = runner.run(stimulus);
+        REQUIRE(result != nullptr);
+        REQUIRE(result->tones.size() == 1);
+        REQUIRE_THAT(result->tones[0].power_dBm, WithinAbs(-23.0103, 0.01));
     }
-    SECTION("combiner rejoining a fan-out") {
+    SECTION("fan-out rejoining at a combiner keeps both branches") {
         NodeGraphEngine graph;
         SignalGeneratorEngine gen(1, graph);
         SplitterEngine splitter(2, graph);
@@ -323,9 +339,80 @@ TEST_CASE("MeasurementChainRunner: unsupported circuits are rejected",
         graph.addLink(branch_a.outputPinId(), combiner.inputPinId(0));
         graph.addLink(branch_b.outputPinId(), combiner.inputPinId(1));
         TestNaHost host({&gen, &splitter, &branch_a, &branch_b, &combiner});
-        REQUIRE_FALSE(
-            findMeasurementChainPath(graph, host, gen.outputPinId(), combiner.outputPinId()));
+        auto path =
+            findMeasurementChainPath(graph, host, gen.outputPinId(), combiner.outputPinId());
+        REQUIRE(path.has_value());
+        REQUIRE(path->components ==
+                std::vector<IComponentEngine *>{&gen, &splitter, &branch_a, &branch_b, &combiner});
+        REQUIRE(path->edges.size() == 5);
+        IsolatedChainRunner runner(host);
+        REQUIRE(runner.prepare(*path));
+        Spectrum stimulus;
+        stimulus.tones.push_back({1e9, -20.0, 0.0});
+        const Spectrum *result = runner.run(stimulus);
+        REQUIRE(result != nullptr);
+        REQUIRE(result->tones.size() == 2);
+        for (const auto &tone : result->tones)
+            REQUIRE_THAT(tone.power_dBm, WithinAbs(-20.0 - 3.0103 - 3.0103, 0.01));
     }
+    SECTION("four-way combiner fed from one input") {
+        NodeGraphEngine graph;
+        SignalGeneratorEngine gen(1, graph);
+        Combiner4Engine combiner(2, graph);
+        AttenuatorEngine end(3, graph);
+        graph.addLink(gen.outputPinId(), combiner.inputPinId(2));
+        graph.addLink(combiner.outputPinId(), end.inputPinId());
+        TestNaHost host({&gen, &combiner, &end});
+        auto path = findMeasurementChainPath(graph, host, gen.outputPinId(), end.outputPinId());
+        REQUIRE(path.has_value());
+        IsolatedChainRunner runner(host);
+        REQUIRE(runner.prepare(*path));
+        Spectrum stimulus;
+        stimulus.tones.push_back({1e9, -20.0, 0.0});
+        const Spectrum *result = runner.run(stimulus);
+        REQUIRE(result != nullptr);
+        REQUIRE(result->tones.size() == 1);
+        REQUIRE_THAT(result->tones[0].power_dBm, WithinAbs(-20.0 - 6.0206, 0.01));
+    }
+    SECTION("combiner input fed by a second live source is rejected") {
+        NodeGraphEngine graph;
+        SignalGeneratorEngine gen_a(1, graph);
+        SignalGeneratorEngine gen_b(2, graph);
+        CombinerEngine combiner(3, graph);
+        AttenuatorEngine end(4, graph);
+        graph.addLink(gen_a.outputPinId(), combiner.inputPinId(0));
+        graph.addLink(gen_b.outputPinId(), combiner.inputPinId(1));
+        graph.addLink(combiner.outputPinId(), end.inputPinId());
+        TestNaHost host({&gen_a, &gen_b, &combiner, &end});
+        REQUIRE_FALSE(
+            findMeasurementChainPath(graph, host, gen_a.outputPinId(), end.outputPinId()));
+    }
+    SECTION("multi-port passive path uses the wired input and output ports") {
+        NodeGraphEngine graph;
+        SignalGeneratorEngine gen(1, graph);
+        CirculatorEngine circulator(2, graph);
+        AttenuatorEngine end(3, graph);
+        graph.addLink(gen.outputPinId(), circulator.inputPinId(0));
+        graph.addLink(circulator.outputPinId(1), end.inputPinId());
+        TestNaHost host({&gen, &circulator, &end});
+        auto path = findMeasurementChainPath(graph, host, gen.outputPinId(), end.outputPinId());
+        REQUIRE(path.has_value());
+        REQUIRE(path->edges.size() == 2);
+        REQUIRE(path->edges[0].input_port == 0);
+        REQUIRE(path->edges[1].output_port == 1);
+        IsolatedChainRunner runner(host);
+        REQUIRE(runner.prepare(*path));
+        Spectrum stimulus;
+        stimulus.tones.push_back({1e9, -20.0, 0.0});
+        const Spectrum *result = runner.run(stimulus);
+        REQUIRE(result != nullptr);
+        REQUIRE(result->tones.size() == 1);
+        REQUIRE_THAT(result->tones[0].power_dBm, WithinAbs(-20.5, 0.01));
+    }
+}
+
+TEST_CASE("MeasurementChainRunner: unsupported circuits are rejected",
+          "[network_analyzer][runner]") {
     SECTION("switch throw fed from outside the circuit") {
         NodeGraphEngine graph;
         SignalGeneratorEngine gen_a(1, graph);
@@ -982,10 +1069,12 @@ TEST_CASE("NetworkAnalyzer: splitter branches rejoining on one input pin yield a
 }
 
 // ---------------------------------------------------------------------------
-// 7. Combiner in path — the only route from A to B crosses a Combiner's
-//    combined signal output -> all-NaN.
+// 7. Combiner in path — the route from A to B crosses a Combiner fed by one
+//    source path, so the chain measures its -3.01 dB split loss and the
+//    absent input's 290 K termination noise.
 // ---------------------------------------------------------------------------
-TEST_CASE("NetworkAnalyzer: path through a Combiner yields all-NaN", "[network_analyzer]") {
+TEST_CASE("NetworkAnalyzer: path through a single-input Combiner reads its loss",
+          "[network_analyzer]") {
     NodeGraphEngine graph;
     SignalGeneratorEngine gen(1, graph);
     AttenuatorEngine atten(2, graph);
@@ -1003,14 +1092,13 @@ TEST_CASE("NetworkAnalyzer: path through a Combiner yields all-NaN", "[network_a
     na.setPointB(end.outputPinId());
     na.update();
 
-    // Sanity: the graph really does connect A to B (via the combiner) — so
-    // the all-NaN result is the combiner rejection, not a missing link.
     REQUIRE(graph.nodeIdForPin(combiner.outputPinId()) == combiner.graphNodeId());
     REQUIRE(graph.nodeIdForPin(end.inputPinId()) == end.graphNodeId());
+    REQUIRE(na.gainDb().size() == 11);
     for (double g : na.gainDb())
-        REQUIRE(std::isnan(g));
+        REQUIRE_THAT(g, WithinAbs(-3.0103, 0.05));
     for (double nf : na.noiseFigureDb())
-        REQUIRE(std::isnan(nf));
+        REQUIRE_THAT(nf, WithinAbs(3.0103, 0.05));
 }
 
 // ---------------------------------------------------------------------------
@@ -1537,22 +1625,275 @@ TEST_CASE("NetworkAnalyzer: isolated conversion separates RF images at the same 
     REQUIRE_FALSE(na.conversionGainIssue(0).empty());
 }
 
-TEST_CASE("NetworkAnalyzer: single conversion refuses two mixers",
+TEST_CASE("NetworkAnalyzer: single conversion follows the plane map through two mixers",
           "[network_analyzer][conversion]") {
     NodeGraphEngine graph;
     SignalGeneratorEngine gen(1, graph);
     MixerEngine first(2, graph);
     MixerEngine second(3, graph);
+    first.setLoFreq_Hz(100e6);
+    first.setConversionGain_dB(-6.0);
+    first.setNF_dB(3.0);
+    second.setLoFreq_Hz(200e6);
+    second.setConversionGain_dB(-6.0);
+    second.setNF_dB(3.0);
     graph.addLink(gen.outputPinId(), first.inputPinId());
     graph.addLink(first.outputPinId(), second.inputPinId());
     TestNaHost host({&gen, &first, &second});
     NetworkAnalyzerEngine na(graph, host);
     na.setPointA(gen.outputPinId());
     na.setPointB(second.outputPinId());
+    na.setStartFrequency(1.0e9);
+    na.setStopFrequency(1.2e9);
+    na.setPoints(3);
+    using Mode = NetworkAnalyzerEngine::MeasurementMode;
+    using Product = NetworkAnalyzerEngine::ConversionProduct;
+    na.setMeasurementMode(Mode::SingleConversion);
+    na.update();
+
+    REQUIRE(na.convertedFrequencies() == std::vector<double>{700e6, 800e6, 900e6});
+    REQUIRE(na.gainDb().size() == 3);
+    for (double gain : na.gainDb())
+        REQUIRE_THAT(gain, WithinAbs(-12.0, 1e-9));
+
+    // Reference: drive the live two-mixer chain with the same source grid and kT noise.
+    Spectrum grid;
+    grid.frequencies = gen.node().outputs[0].frequencies;
+    grid.noise_W.assign(grid.frequencies.size(), k * T);
+    grid.noise_added_W.assign(grid.frequencies.size(), 0.0);
+    grid.computeTotalNoise();
+    first.node().inputs[0] = &grid;
+    second.node().inputs[0] = &first.node().outputs[0];
+    first.update(0.0);
+    second.update(0.0);
+    const auto &output = second.node().outputs[0];
+    const double total_gain = std::pow(10.0, -12.0 / 10.0);
+    for (std::size_t i = 0; i < na.convertedFrequencies().size(); ++i) {
+        const double if_Hz = na.convertedFrequencies()[i];
+        const auto it =
+            std::lower_bound(output.frequencies.begin(), output.frequencies.end(), if_Hz);
+        REQUIRE(it != output.frequencies.end());
+        REQUIRE(*it == if_Hz);
+        const std::size_t bin = static_cast<std::size_t>(it - output.frequencies.begin());
+        REQUIRE_THAT(
+            na.noiseFigureDb()[i],
+            WithinAbs(10.0 * std::log10(output.noise_total_W[bin] / (total_gain * k * T)), 1e-9));
+    }
+    first.node().inputs[0] = nullptr;
+    second.node().inputs[0] = nullptr;
+
+    na.setConversionProduct(Product::Sum);
+    na.update();
+    REQUIRE(na.convertedFrequencies() == std::vector<double>{1300e6, 1400e6, 1500e6});
+    for (double gain : na.gainDb())
+        REQUIRE_THAT(gain, WithinAbs(-12.0, 1e-9));
+}
+
+TEST_CASE("NetworkAnalyzer: single conversion refuses a branch that bypasses a mixer",
+          "[network_analyzer][conversion]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    SplitterEngine split(2, graph);
+    MixerEngine mixer(3, graph);
+    AttenuatorEngine bypass(4, graph);
+    CombinerEngine combiner(5, graph);
+    mixer.setLoFreq_Hz(100e6);
+    graph.addLink(gen.outputPinId(), split.inputPinId());
+    graph.addLink(split.outputPinId(0), mixer.inputPinId());
+    graph.addLink(split.outputPinId(1), bypass.inputPinId());
+    graph.addLink(mixer.outputPinId(), combiner.inputPinId(0));
+    graph.addLink(bypass.outputPinId(), combiner.inputPinId(1));
+    TestNaHost host({&gen, &split, &mixer, &bypass, &combiner});
+    NetworkAnalyzerEngine na(graph, host);
+    na.setPointA(gen.outputPinId());
+    na.setPointB(combiner.outputPinId());
+    na.setMeasurementMode(NetworkAnalyzerEngine::MeasurementMode::SingleConversion);
+    na.setPoints(2);
+    na.update();
+    REQUIRE(na.gainDb().size() == 2);
+    REQUIRE(std::isnan(na.gainDb()[0]));
+    REQUIRE(na.conversionGainIssue(0).find("bypasses") != std::string_view::npos);
+}
+
+TEST_CASE("NetworkAnalyzer: single conversion sums combiner branches coherently",
+          "[network_analyzer][conversion]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    MixerEngine mixer(2, graph);
+    SplitterEngine split(3, graph);
+    AttenuatorEngine branch_a(4, graph);
+    AttenuatorEngine branch_b(5, graph);
+    CombinerEngine combiner(6, graph);
+    mixer.setLoFreq_Hz(100e6);
+    mixer.setConversionGain_dB(-6.0);
+    mixer.setNF_dB(3.0);
+    branch_a.setAttenuation(0.0);
+    branch_b.setAttenuation(6.0);
+    graph.addLink(gen.outputPinId(), mixer.inputPinId());
+    graph.addLink(mixer.outputPinId(), split.inputPinId());
+    graph.addLink(split.outputPinId(0), branch_a.inputPinId());
+    graph.addLink(split.outputPinId(1), branch_b.inputPinId());
+    graph.addLink(branch_a.outputPinId(), combiner.inputPinId(0));
+    graph.addLink(branch_b.outputPinId(), combiner.inputPinId(1));
+    TestNaHost host({&gen, &mixer, &split, &branch_a, &branch_b, &combiner});
+    NetworkAnalyzerEngine na(graph, host);
+    na.setPointA(gen.outputPinId());
+    na.setPointB(combiner.outputPinId());
+    na.setStartFrequency(1.0e9);
+    na.setStopFrequency(1.01e9);
+    na.setPoints(2);
     na.setMeasurementMode(NetworkAnalyzerEngine::MeasurementMode::SingleConversion);
     na.update();
-    REQUIRE(std::isnan(na.gainDb().front()));
-    REQUIRE(na.conversionGainIssue(0).find("more than one mixer") != std::string_view::npos);
+
+    const double expected =
+        20.0 *
+        std::log10(std::pow(10.0, (-6.0 - 3.010299956639812 - 3.010299956639812) / 20.0) +
+                   std::pow(10.0, (-6.0 - 3.010299956639812 - 6.0 - 3.010299956639812) / 20.0));
+    REQUIRE(na.gainDb().size() == 2);
+    for (double gain : na.gainDb())
+        REQUIRE_THAT(gain, WithinAbs(expected, 1e-9));
+    for (double nf : na.noiseFigureDb())
+        REQUIRE(std::isfinite(nf));
+}
+
+TEST_CASE("NetworkAnalyzer: converted group delay reads a delay line through conversion",
+          "[network_analyzer][conversion][group_delay]") {
+    const auto path = writeAnalyzerDelayLineS2p(1e-9);
+    using Mode = NetworkAnalyzerEngine::MeasurementMode;
+    const auto measure = [&](double lo_Hz, bool two_mixers) {
+        NodeGraphEngine graph;
+        SignalGeneratorEngine gen(1, graph);
+        AmplifierEngine delay(2, graph);
+        MixerEngine first(3, graph);
+        MixerEngine second(4, graph);
+        delay.setSParamFilepath(path.string());
+        REQUIRE(delay.sparamLoaded());
+        first.setLoFreq_Hz(lo_Hz);
+        first.setConversionGain_dB(0.0);
+        first.setNF_dB(0.0);
+        graph.addLink(gen.outputPinId(), delay.inputPinId());
+        graph.addLink(delay.outputPinId(), first.inputPinId());
+        MixerEngine *last = &first;
+        if (two_mixers) {
+            second.setLoFreq_Hz(100e6);
+            second.setConversionGain_dB(0.0);
+            second.setNF_dB(0.0);
+            graph.addLink(first.outputPinId(), second.inputPinId());
+            last = &second;
+        }
+        TestNaHost host({&gen, &delay, &first, &second});
+        NetworkAnalyzerEngine na(graph, host);
+        na.setStartFrequency(0.8e9);
+        na.setStopFrequency(2.2e9);
+        na.setPoints(29);
+        na.setStimulusPower(-30.0);
+        na.setPointA(gen.outputPinId());
+        na.setPointB(last->outputPinId());
+        na.setMeasurementMode(Mode::SingleConversion);
+        na.update();
+        REQUIRE(na.groupDelayS().size() == 29);
+        for (double delay_s : na.groupDelayS()) {
+            REQUIRE(std::isfinite(delay_s));
+            REQUIRE_THAT(delay_s, WithinAbs(1e-9, 1e-12));
+        }
+        return na.convertedFrequencies();
+    };
+    SECTION("difference product above the LO") { REQUIRE(measure(100e6, false).front() == 0.7e9); }
+    SECTION("conjugating difference product below the LO") {
+        REQUIRE(measure(4.0e9, false).front() == 3.2e9);
+    }
+    SECTION("two mixers in series") { REQUIRE(measure(100e6, true).front() == 0.6e9); }
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("NetworkAnalyzer: converted group delay masks a difference LO fold",
+          "[network_analyzer][conversion][group_delay]") {
+    const auto path = writeAnalyzerDelayLineS2p(1e-9);
+    using Mode = NetworkAnalyzerEngine::MeasurementMode;
+    const auto measure = [&](double lo_Hz, double start_Hz, double stop_Hz, int points) {
+        NodeGraphEngine graph;
+        SignalGeneratorEngine gen(1, graph);
+        AmplifierEngine delay(2, graph);
+        MixerEngine mixer(3, graph);
+        delay.setSParamFilepath(path.string());
+        REQUIRE(delay.sparamLoaded());
+        mixer.setLoFreq_Hz(lo_Hz);
+        mixer.setConversionGain_dB(0.0);
+        mixer.setNF_dB(0.0);
+        graph.addLink(gen.outputPinId(), delay.inputPinId());
+        graph.addLink(delay.outputPinId(), mixer.inputPinId());
+        TestNaHost host({&gen, &delay, &mixer});
+        NetworkAnalyzerEngine na(graph, host);
+        na.setStartFrequency(start_Hz);
+        na.setStopFrequency(stop_Hz);
+        na.setPoints(points);
+        na.setStimulusPower(-30.0);
+        na.setPointA(gen.outputPinId());
+        na.setPointB(mixer.outputPinId());
+        na.setMeasurementMode(Mode::SingleConversion);
+        na.update();
+        return std::pair{na.convertedFrequencies(), na.groupDelayS()};
+    };
+    SECTION("sweep ends exactly at the LO") {
+        const auto [frequencies, delays] = measure(1.05e9, 0.8e9, 1.05e9, 5);
+        REQUIRE(frequencies.size() == 5);
+        REQUIRE(frequencies.back() == 0.0);
+        for (std::size_t i = 0; i + 1 < delays.size(); ++i) {
+            REQUIRE(std::isfinite(delays[i]));
+            REQUIRE_THAT(delays[i], WithinAbs(1e-9, 1e-11));
+        }
+        REQUIRE(std::isnan(delays.back()));
+    }
+    SECTION("sweep starts exactly at the LO") {
+        const auto [frequencies, delays] = measure(1.05e9, 1.05e9, 1.3e9, 5);
+        REQUIRE(frequencies.size() == 5);
+        REQUIRE(frequencies.front() == 0.0);
+        REQUIRE(std::isnan(delays.front()));
+        for (std::size_t i = 1; i < delays.size(); ++i) {
+            REQUIRE(std::isfinite(delays[i]));
+            REQUIRE_THAT(delays[i], WithinAbs(1e-9, 1e-11));
+        }
+    }
+    SECTION("sweep crosses the LO at a sample") {
+        const auto [frequencies, delays] = measure(1.05e9, 0.8e9, 1.3e9, 11);
+        REQUIRE(frequencies.size() == 11);
+        REQUIRE(frequencies[5] == 0.0);
+        for (std::size_t i = 0; i < delays.size(); ++i) {
+            if (i == 5) {
+                REQUIRE(std::isnan(delays[i]));
+                continue;
+            }
+            REQUIRE(std::isfinite(delays[i]));
+            REQUIRE_THAT(delays[i], WithinAbs(1e-9, 1e-11));
+        }
+    }
+    SECTION("sweep crosses the LO between samples") {
+        const auto [frequencies, delays] = measure(1.025e9, 0.8e9, 1.3e9, 11);
+        REQUIRE(frequencies.size() == 11);
+        for (double delay_s : delays) {
+            REQUIRE(std::isfinite(delay_s));
+            REQUIRE_THAT(delay_s, WithinAbs(1e-9, 1e-11));
+        }
+    }
+    SECTION("fold lies between the last two samples") {
+        const auto [frequencies, delays] = measure(0.98e9, 0.8e9, 1.0e9, 6);
+        REQUIRE(frequencies.size() == 6);
+        for (std::size_t i = 0; i + 1 < delays.size(); ++i) {
+            REQUIRE(std::isfinite(delays[i]));
+            REQUIRE_THAT(delays[i], WithinAbs(1e-9, 1e-11));
+        }
+        REQUIRE(std::isnan(delays.back()));
+    }
+    SECTION("fold lies between the first two samples") {
+        const auto [frequencies, delays] = measure(1.02e9, 1.0e9, 1.3e9, 7);
+        REQUIRE(frequencies.size() == 7);
+        REQUIRE(std::isnan(delays.front()));
+        for (std::size_t i = 1; i < delays.size(); ++i) {
+            REQUIRE(std::isfinite(delays[i]));
+            REQUIRE_THAT(delays[i], WithinAbs(1e-9, 1e-11));
+        }
+    }
+    std::filesystem::remove(path);
 }
 
 TEST_CASE("NetworkAnalyzer: switch copies of one RF stimulus add coherently",
