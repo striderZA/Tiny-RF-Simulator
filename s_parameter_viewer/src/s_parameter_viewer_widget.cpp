@@ -407,8 +407,13 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
 
     if (ImPlot::BeginPlot("S-Parameters", plot_size)) {
         if (smith_chart) {
-            ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoDecorations,
-                              ImPlotAxisFlags_NoDecorations);
+            // ImPlot fits the axes to the data on a left double-click by default; lock both
+            // axes on that frame so the square complex-plane view (and the unit circle) holds.
+            const bool fit_double_click = ImGui::IsMouseDoubleClicked(input.Fit);
+            const ImPlotAxisFlags smith_axis_flags =
+                ImPlotAxisFlags_NoDecorations |
+                (fit_double_click ? ImPlotAxisFlags_Lock : ImPlotAxisFlags_None);
+            ImPlot::SetupAxes(nullptr, nullptr, smith_axis_flags, smith_axis_flags);
             if (m_smith_view_pending) {
                 ImPlot::SetupAxisLimits(ImAxis_X1, m_smith_x_min, m_smith_x_max, ImPlotCond_Always);
                 ImPlot::SetupAxisLimits(ImAxis_Y1, m_smith_y_min, m_smith_y_max, ImPlotCond_Always);
@@ -416,6 +421,12 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
             }
             ImPlot::SetupLegend(ImPlotLocation_NorthEast);
             ImPlot::SetupFinish();
+            const ImPlotRect limits = ImPlot::GetPlotLimits();
+            m_last_smith_view = {limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max};
+            const ImVec2 plot_pos = ImPlot::GetPlotPos();
+            const ImVec2 plot_area = ImPlot::GetPlotSize();
+            m_smith_plot_center_x = plot_pos.x + 0.5f * plot_area.x;
+            m_smith_plot_center_y = plot_pos.y + 0.5f * plot_area.y;
             drawSmithGrid();
 
             const SParameterViewerModel::Trace *first_trace = nullptr;
@@ -444,8 +455,9 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
             if (first_trace != nullptr && m_markers.anyEnabled())
                 drawSmithMarkersOnPlot(*first_trace);
 
-            // Drag-to-zoom on the complex plane: the selection snaps to a square in data
-            // units; middle-button pan and wheel zoom remain ImPlot's.
+            // Drag-to-zoom on the complex plane: the applied zoom is a square in data units
+            // centered on the drag box, using the larger side; the highlight draws that same
+            // square. Middle-button pan and wheel zoom remain ImPlot's.
             if (ImPlot::IsPlotHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                 const ImPlotPoint p = ImPlot::GetPlotMousePos();
                 m_smith_zoom.active = true;
@@ -458,16 +470,22 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
                 m_smith_zoom.end_imag = p.y;
             }
             if (m_smith_zoom.active) {
-                const ImVec2 p1 =
-                    ImPlot::PlotToPixels(m_smith_zoom.start_real, m_smith_zoom.start_imag);
-                const ImVec2 p2 =
-                    ImPlot::PlotToPixels(m_smith_zoom.end_real, m_smith_zoom.end_imag);
+                const double span =
+                    std::max(std::abs(m_smith_zoom.end_real - m_smith_zoom.start_real),
+                             std::abs(m_smith_zoom.end_imag - m_smith_zoom.start_imag));
+                const double center_real = 0.5 * (m_smith_zoom.start_real + m_smith_zoom.end_real);
+                const double center_imag = 0.5 * (m_smith_zoom.start_imag + m_smith_zoom.end_imag);
+                const double half = 0.5 * span;
+                const ImVec2 p1 = ImPlot::PlotToPixels(center_real - half, center_imag - half);
+                const ImVec2 p2 = ImPlot::PlotToPixels(center_real + half, center_imag + half);
                 m_smith_zoom.box_px = std::max(std::abs(p2.x - p1.x), std::abs(p2.y - p1.y));
                 if (m_smith_zoom.box_px > 5.0) {
+                    ImPlot::PushPlotClipRect();
                     ImPlot::GetPlotDrawList()->AddRectFilled(
                         ImVec2(std::min(p1.x, p2.x), std::min(p1.y, p2.y)),
                         ImVec2(std::max(p1.x, p2.x), std::max(p1.y, p2.y)),
                         IM_COL32(100, 150, 255, 40));
+                    ImPlot::PopPlotClipRect();
                 }
             }
         } else {

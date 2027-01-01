@@ -44,6 +44,15 @@ struct SParameterSmithDragZoomState {
     double box_px = 0.0;
 };
 
+// The Smith chart's effective complex-plane limits from the last draw. Test seam: verifies the
+// default ImPlot double-click fit does not rescale the chart.
+struct SParameterSmithViewLimits {
+    double x_min = -1.05;
+    double x_max = 1.05;
+    double y_min = -1.05;
+    double y_max = 1.05;
+};
+
 // Floating/utility panel for comparing S-parameter files linked to components or chosen
 // directly as files. The app feeds the available linked sources each frame and opens the file
 // dialog; the model owns the added components and their visibility. The widget only reads the
@@ -120,10 +129,14 @@ class SParameterViewerWidget {
     const ComponentListLayout &lastComponentListLayout() const {
         return m_last_component_list_layout;
     }
-    // Test seams for the Smith chart's drag zoom and drawn trace count.
+    // Test seams for the Smith chart's drag zoom, view limits, plot centre, and drawn trace
+    // count.
     const SParameterSmithDragZoomState &lastSmithZoom() const { return m_smith_zoom; }
+    const SParameterSmithViewLimits &lastSmithView() const { return m_last_smith_view; }
     bool smithZoomed() const { return m_smith_zoomed; }
     int lastSmithTraceCount() const { return m_last_smith_trace_count; }
+    float lastSmithPlotCenterX() const { return m_smith_plot_center_x; }
+    float lastSmithPlotCenterY() const { return m_smith_plot_center_y; }
     // Test seam: the Add File button's centre in screen coordinates from the last draw().
     float lastAddFileButtonCx() const { return m_add_file_button_cx; }
     float lastAddFileButtonCy() const { return m_add_file_button_cy; }
@@ -150,6 +163,9 @@ class SParameterViewerWidget {
     double m_smith_x_max = 1.05;
     double m_smith_y_min = -1.05;
     double m_smith_y_max = 1.05;
+    SParameterSmithViewLimits m_last_smith_view;
+    float m_smith_plot_center_x = 0.0f;
+    float m_smith_plot_center_y = 0.0f;
     int m_last_smith_trace_count = 0;
     SParameterMarkerModel m_markers;
     // The first plotted trace's axis and values, re-resolved every frame; the markers read it.

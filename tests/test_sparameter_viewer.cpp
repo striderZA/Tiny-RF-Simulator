@@ -414,6 +414,41 @@ TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer, "the Smith chart draws a 1-port
 }
 
 TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
+                 "double-clicking the Smith chart keeps the unit-circle view",
+                 "[sparameter_viewer][reflection][smith]") {
+    SParameterViewerModel model;
+    REQUIRE(model.addComponent("am", "AM1143 (library)", am1143Path()) ==
+            SParameterViewerModel::AddResult::Added);
+    SParameterViewerWidget widget(model);
+    widget.setPlotMode(SParameterViewerWidget::PlotMode::SmithChart);
+    drawViewerFrame(widget);
+    REQUIRE(widget.lastSmithView().x_min == Catch::Approx(-1.05));
+    REQUIRE(widget.lastSmithView().x_max == Catch::Approx(1.05));
+    REQUIRE(widget.lastSmithView().y_min == Catch::Approx(-1.05));
+    REQUIRE(widget.lastSmithView().y_max == Catch::Approx(1.05));
+
+    ImGuiIO &io = ImGui::GetIO();
+    io.AddMousePosEvent(widget.lastSmithPlotCenterX(), widget.lastSmithPlotCenterY());
+    drawViewerFrame(widget);
+    io.AddMouseButtonEvent(0, true);
+    drawViewerFrame(widget);
+    io.AddMouseButtonEvent(0, false);
+    drawViewerFrame(widget);
+    io.AddMouseButtonEvent(0, true);
+    drawViewerFrame(widget);
+    io.AddMouseButtonEvent(0, false);
+    drawViewerFrame(widget);
+    drawViewerFrame(widget);
+    io.AddMousePosEvent(-1.0f, -1.0f);
+
+    CHECK(widget.lastSmithView().x_min == Catch::Approx(-1.05));
+    CHECK(widget.lastSmithView().x_max == Catch::Approx(1.05));
+    CHECK(widget.lastSmithView().y_min == Catch::Approx(-1.05));
+    CHECK(widget.lastSmithView().y_max == Catch::Approx(1.05));
+    CHECK_FALSE(widget.smithZoomed());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
                  "the Add File button calls its handler and addSource loads or refuses a file",
                  "[sparameter_viewer][file]") {
     const auto path = writeReflectionS2p();

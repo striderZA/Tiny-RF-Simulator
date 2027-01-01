@@ -55,9 +55,10 @@ Every mode keeps each trace's existing legend label and colour.
 The plot carries four markers, **M1** to **M4**, each with its own checkbox and an analyzer-style vertical line. Drag a marker to the frequency of interest and the readout strip shows its frequency, magnitude in dB, and phase in degrees.
 
 - **Drag across the plot** to zoom the frequency axis; **Reset Zoom** returns to the full span. The magnitude axis stays auto-fitted.
-- On the **Smith chart**, dragging a box zooms the complex plane (the box snaps to a square, so
-  the chart keeps one scale on both axes); **Reset Zoom** returns to the full unit circle.
-  Middle-button pan and scroll zoom also work on the Smith chart.
+- On the **Smith chart**, dragging a box zooms the complex plane to a square centered on the
+  drag (the larger side sets the square, and the highlight shows that same square), so the chart
+  keeps one scale on both axes; **Reset Zoom** returns to the full unit circle. Middle-button pan
+  and scroll zoom also work on the Smith chart, and double-clicking leaves the view unchanged.
 - **Middle mouse button** pans the plot.
 - Markers stay on the magnitude plot as draggable vertical lines, because they are placed and
   read in dB. On the Smith chart an enabled marker also marks its frequency point on the first
