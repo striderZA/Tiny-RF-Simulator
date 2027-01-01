@@ -872,23 +872,47 @@ TEST_CASE("antenna RX budget applies free-space loss per frequency", "[rf_budget
     }
 }
 
-TEST_CASE("idealized ADC gives flat gain and its internal noise figure", "[rf_budget][adc]") {
+TEST_CASE("idealized ADC maps Nyquist zones, spectral inversion, and decimated output",
+          "[rf_budget][adc]") {
     ComponentLibrary library;
     RfBudgetReasonTable reasons;
     RfBudgetStageEvaluator evaluator(library, reasons);
-    const auto frequencies = grid(1.0e9, 1.1e9, 3);
 
-    // Default ADC: NSD -155 dBm/Hz is the only internal noise. F = 1 + nsd_lin/kT.
-    const RfBudgetStage adc = idealStage("ADC", "adc", {});
+    // D = 1 and no NCO keep the ±Fs/2 output band, so zones 1, 2, and 3 all reach it.
+    const RfBudgetStage adc = idealStage("ADC", "adc",
+                                         {{"sample_rate_Hz", 1.0e9},
+                                          {"decimation", 1.0},
+                                          {"nco_fs_fraction", 0.0},
+                                          {"nsd_dBm_per_Hz", -200.0}});
+    const std::vector<double> frequencies{0.1e9, 0.6e9, 1.1e9};
     const RfBudgetStageResponse response = evaluator.evaluate(adc, nullptr, frequencies, 0);
     REQUIRE(response.stage_reason == 0);
     REQUIRE(response.gain_dB.size() == 1);
     REQUIRE(response.nf_dB.size() == 1);
-    const double nsd_lin = 0.001 * std::pow(10.0, -155.0 / 10.0);
+    REQUIRE(response.nyquist_zone.values.size() == 3);
+    CHECK(response.is_adc);
+    CHECK(response.nyquist_zone.values[0] == Approx(1.0));
+    CHECK(response.nyquist_zone.values[1] == Approx(2.0));
+    CHECK(response.nyquist_zone.values[2] == Approx(3.0));
+    CHECK(response.spectral_inversion.values[0] == 0.0);
+    CHECK(response.spectral_inversion.values[1] == 1.0);
+    CHECK(response.spectral_inversion.values[2] == 0.0);
+    // Both real images survive at D = 1: 0 dB power gain and the zone-2 mirror at -0.4 GHz.
+    CHECK(response.gain_dB[0].values[0] == Approx(0.0).margin(kMargin));
+    CHECK(response.gain_dB[0].values[1] == Approx(0.0).margin(kMargin));
+    CHECK(response.gain_dB[0].values[2] == Approx(0.0).margin(kMargin));
+    CHECK(response.adc_output_frequency_Hz.values[0] == Approx(0.1e9).margin(1.0));
+    CHECK(response.adc_output_frequency_Hz.values[1] == Approx(-0.4e9).margin(1.0));
+    CHECK(response.adc_output_frequency_Hz.values[2] == Approx(0.1e9).margin(1.0));
+    // 0.1 GHz and 1.1 GHz alias to the same output pair; 0.6 GHz is distinct.
+    CHECK(response.alias_collision.values[0] == 1.0);
+    CHECK(response.alias_collision.values[1] == 0.0);
+    CHECK(response.alias_collision.values[2] == 1.0);
+
+    // Internal noise: two surviving images each carry half the tone, so F = 1 + N_add/kT.
+    const double nsd_lin = 0.001 * std::pow(10.0, -200.0 / 10.0);
     const double expected_nf = 10.0 * std::log10(1.0 + nsd_lin / (k * T));
     for (std::size_t i = 0; i < frequencies.size(); ++i) {
-        CHECK(response.gain_dB[0].values[i] == Approx(0.0).margin(kMargin));
-        CHECK(response.gain_dB[0].reasons[i] == 0);
         CHECK(response.nf_dB[0].values[i] == Approx(expected_nf).margin(1e-6));
         CHECK(response.nf_dB[0].reasons[i] == 0);
     }
@@ -899,11 +923,60 @@ TEST_CASE("idealized ADC gives flat gain and its internal noise figure", "[rf_bu
     CHECK(response.oip2_dBm.values[0] > 0.0);
 }
 
+TEST_CASE("ADC decimation filter rejects out-of-band zones and attenuates its transition",
+          "[rf_budget][adc]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const std::vector<double> frequencies{0.1e9, 0.3e9};
+
+    // D = 2, no NCO, ideal filter: output band ±0.25 GHz. 0.1 GHz keeps both images; 0.3 GHz
+    // has both images outside the ideal passband and is rejected.
+    const RfBudgetStage ideal = idealStage("IDEAL", "adc",
+                                           {{"sample_rate_Hz", 1.0e9},
+                                            {"decimation", 2.0},
+                                            {"nco_fs_fraction", 0.0},
+                                            {"nsd_dBm_per_Hz", -200.0}});
+    const RfBudgetStageResponse rejected = evaluator.evaluate(ideal, nullptr, frequencies, 0);
+    REQUIRE(rejected.stage_reason == 0);
+    CHECK(rejected.gain_dB[0].values[0] == Approx(0.0).margin(kMargin));
+    CHECK(rejected.adc_output_frequency_Hz.values[0] == Approx(0.1e9).margin(1.0));
+    CHECK(rejected.gain_dB[0].values[1] == -kInf);
+    CHECK(rejected.nf_dB[0].values[1] == kInf);
+    CHECK(std::isnan(rejected.adc_output_frequency_Hz.values[1]));
+    CHECK(rejected.gain_dB[0].reasons[1] != 0);
+
+    // Default NCO = Fs/4 at D = 2: one image of 0.1 GHz survives, so gain is half power.
+    const RfBudgetStage default_adc = idealStage("DEFAULT", "adc", {{"nsd_dBm_per_Hz", -200.0}});
+    const RfBudgetStageResponse single = evaluator.evaluate(default_adc, nullptr, {0.1e9}, 0);
+    REQUIRE(single.stage_reason == 0);
+    CHECK(single.gain_dB[0].values[0] == Approx(10.0 * std::log10(0.5)).margin(1e-6));
+    CHECK(single.adc_output_frequency_Hz.values[0] == Approx(-0.15e9).margin(1.0));
+    const double nsd_lin = 0.001 * std::pow(10.0, -200.0 / 10.0);
+    CHECK(single.nf_dB[0].values[0] ==
+          Approx(10.0 * std::log10(1.0 + nsd_lin / (k * T))).margin(1e-6));
+
+    // Finite filter: 0.3 GHz sits at fp + transition = 0.3 GHz, the stopband floor 60 dB down;
+    // its sampled tone folds through k = 1 to -0.2 GHz at that attenuated level.
+    const RfBudgetStage finite = idealStage("FINITE", "adc",
+                                            {{"sample_rate_Hz", 1.0e9},
+                                             {"decimation", 2.0},
+                                             {"nco_fs_fraction", 0.0},
+                                             {"decimation_filter", true},
+                                             {"decimation_stopband_dB", 60.0},
+                                             {"decimation_transition_Hz", 50e6},
+                                             {"nsd_dBm_per_Hz", -200.0}});
+    const RfBudgetStageResponse folded = evaluator.evaluate(finite, nullptr, {0.3e9}, 0);
+    REQUIRE(folded.stage_reason == 0);
+    CHECK(folded.gain_dB[0].values[0] == Approx(-60.0).margin(1e-6));
+    CHECK(folded.adc_output_frequency_Hz.values[0] == Approx(-0.2e9).margin(1.0));
+}
+
 TEST_CASE("ADC quantization noise follows the full-scale and ENOB convention", "[rf_budget][adc]") {
     ComponentLibrary library;
     RfBudgetReasonTable reasons;
     RfBudgetStageEvaluator evaluator(library, reasons);
-    const auto frequencies = grid(1.0e9, 1.1e9, 2);
+    const auto frequencies = grid(0.1e9, 0.2e9, 2);
 
     // +10 dBm full scale, 14-bit ENOB, no NSD noise. Total quantization noise over Fs/2 is
     // P_FS * 10^(-(6.02*ENOB+1.76)/10); the one-sided density is that over Fs/2.
@@ -925,7 +998,7 @@ TEST_CASE("ADC aperture jitter noise rises with frequency, referred to full scal
     ComponentLibrary library;
     RfBudgetReasonTable reasons;
     RfBudgetStageEvaluator evaluator(library, reasons);
-    const auto frequencies = grid(0.0, 1.0e9, 3);
+    const auto frequencies = grid(0.1e9, 0.2e9, 3);
 
     // 100 fs jitter at +10 dBm full scale: the stage density at f is P_FS*(2*pi*f*tj)^2/(Fs/2).
     const RfBudgetStage adc = idealStage(
@@ -938,23 +1011,69 @@ TEST_CASE("ADC aperture jitter noise rises with frequency, referred to full scal
     for (std::size_t i = 0; i < frequencies.size(); ++i) {
         const double f_Hz = frequencies[i];
         const double jitter_nsd =
-            f_Hz > 0.0
-                ? 0.01 * std::pow(2.0 * std::numbers::pi * f_Hz * jitter_s, 2.0) / (1.0e9 / 2.0)
-                : 0.0;
+            0.01 * std::pow(2.0 * std::numbers::pi * f_Hz * jitter_s, 2.0) / (1.0e9 / 2.0);
         const double expected_nf = 10.0 * std::log10(1.0 + (nsd_lin + jitter_nsd) / (k * T));
         CHECK(response.nf_dB[0].values[i] == Approx(expected_nf).margin(1e-6));
     }
-    // The 0 Hz point carries no jitter noise, only the NSD floor; the 1 GHz point dominates.
-    CHECK(response.nf_dB[0].values[0] ==
-          Approx(10.0 * std::log10(1.0 + nsd_lin / (k * T))).margin(1e-6));
-    CHECK(response.nf_dB[0].values.back() > 30.0);
+    CHECK(response.nf_dB[0].values.back() > response.nf_dB[0].values.front());
+}
+
+TEST_CASE("combiner stages report passive loss and termination noise",
+          "[rf_budget][stage][combiner]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto frequencies = grid(1.0e9, 1.1e9, 2);
+
+    for (int port : {0, 1}) {
+        const RfBudgetStage comb = idealStage("COMB", "combiner", {});
+        const RfBudgetStageResponse response = evaluator.evaluate(comb, nullptr, frequencies, port);
+        REQUIRE(response.stage_reason == 0);
+        for (std::size_t i = 0; i < frequencies.size(); ++i) {
+            CHECK(response.gain_dB[0].values[i] == Approx(-3.0102999566).margin(1e-6));
+            // One input terminated at 290 K: output noise kT across half-power gain.
+            CHECK(response.nf_dB[0].values[i] == Approx(3.0102999566).margin(1e-6));
+        }
+    }
+
+    for (int port : {0, 3}) {
+        const RfBudgetStage comb = idealStage("COMB4", "combiner_4to1", {});
+        const RfBudgetStageResponse response = evaluator.evaluate(comb, nullptr, frequencies, port);
+        REQUIRE(response.stage_reason == 0);
+        for (std::size_t i = 0; i < frequencies.size(); ++i) {
+            CHECK(response.gain_dB[0].values[i] == Approx(-6.020599913).margin(1e-6));
+            CHECK(response.nf_dB[0].values[i] == Approx(6.020599913).margin(1e-6));
+        }
+    }
+}
+
+TEST_CASE("s21_profile budget stage interpolates its gain table in linear magnitude",
+          "[rf_budget][stage][s21]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+    const auto frequencies = grid(1.0e9, 2.0e9, 3);
+    const nlohmann::ordered_json points = nlohmann::ordered_json::array(
+        {{{"freq_Hz", 1.0e9}, {"gain_dB", 0.0}}, {{"freq_Hz", 2.0e9}, {"gain_dB", -6.0}}});
+    const RfBudgetStage profile = idealStage("S21", "s21_profile", {{"points", points}});
+    const RfBudgetStageResponse response = evaluator.evaluate(profile, nullptr, frequencies, 0);
+    REQUIRE(response.stage_reason == 0);
+    const double mid_amplitude = 0.5 * (1.0 + std::pow(10.0, -6.0 / 20.0));
+    const double mid_gain_dB = 20.0 * std::log10(mid_amplitude);
+    CHECK(response.gain_dB[0].values[0] == Approx(0.0).margin(1e-6));
+    CHECK(response.gain_dB[0].values[1] == Approx(mid_gain_dB).margin(1e-6));
+    CHECK(response.gain_dB[0].values[2] == Approx(-6.0).margin(1e-6));
+    // A passive profile's noise figure equals its loss at the attenuated end.
+    CHECK(response.nf_dB[0].values[0] == Approx(0.0).margin(1e-6));
+    CHECK(response.nf_dB[0].values[1] == Approx(-mid_gain_dB).margin(1e-5));
+    CHECK(response.nf_dB[0].values[2] == Approx(6.0).margin(1e-5));
 }
 
 TEST_CASE("a mode override sets the ADC parameters", "[rf_budget][adc]") {
     ComponentLibrary library;
     RfBudgetReasonTable reasons;
     RfBudgetStageEvaluator evaluator(library, reasons);
-    const auto frequencies = grid(1.0e9, 1.1e9, 2);
+    const auto frequencies = grid(0.1e9, 0.2e9, 2);
 
     const RfBudgetStage adc = idealStage("ADC", "adc", {{"nsd_dBm_per_Hz", -155.0}});
     const std::map<std::string, double> overrides{{"nsd_dBm_per_Hz", -174.0}};

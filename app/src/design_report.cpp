@@ -630,6 +630,11 @@ void appendStageTable(std::ostringstream &out, const RfBudgetCascade &cascade,
         {"DR3 (dB)", &RfBudgetStageResult::dr3_dB},
         {"OIP3 out (dBm)", &RfBudgetStageResult::oip3_out_dBm},
         {"P1dB out (dBm)", &RfBudgetStageResult::p1db_out_dBm},
+        {"ADC Nyquist zone", &RfBudgetStageResult::nyquist_zone},
+        {"ADC output (Hz)", &RfBudgetStageResult::adc_output_frequency_Hz},
+        {"Spectral inversion", &RfBudgetStageResult::spectral_inversion},
+        {"Alias collision", &RfBudgetStageResult::alias_collision},
+        {"Fold noise (dB)", &RfBudgetStageResult::fold_noise_dB},
     };
     out << "<div class=\"stage\">\n";
     std::map<std::string, int> note_index;
@@ -1749,7 +1754,8 @@ std::string renderCsv(const Inputs &inputs) {
     out << "\n# Budget stages (predicted)\n";
     out << "Mode,Output,Stage,In,Out,Gain (dB),NF (dB),OIP3 (dBm),Cumulative gain (dB),"
            "Cumulative NF (dB),IIP3 (dBm),Level (dBm),NF share (%),P1dB headroom (dB),"
-           "MDS (dBm),SFDR (dB),DR2 (dB),DR3 (dB),OIP3 out (dBm),P1dB out (dBm)\n";
+           "MDS (dBm),SFDR (dB),DR2 (dB),DR3 (dB),OIP3 out (dBm),P1dB out (dBm),"
+           "ADC zone,ADC output (Hz),Spectral inversion,Alias collision,Fold noise (dB)\n";
     if (inputs.evaluation) {
         for (const RfBudgetModeResult &mode : inputs.evaluation->modes) {
             const ReceiverRequirementsConfig *config = configForMode(inputs, mode.mode_id);
@@ -1765,15 +1771,26 @@ std::string renderCsv(const Inputs &inputs) {
                     out << csvField(mode.mode_name) << "," << csvField(cascade.output) << ","
                         << csvField(stage.stage) << "," << stage.input_port << ","
                         << stage.output_port << ",";
-                    const RfBudgetSeries *series[] = {
-                        &stage.gain_dB,          &stage.nf_dB,
-                        &stage.oip3_dBm,         &stage.cumulative_gain_dB,
-                        &stage.cumulative_nf_dB, &stage.cumulative_iip3_dBm,
-                        &stage.level_dBm,        &stage.nf_share_percent,
-                        &stage.p1db_headroom_dB, &stage.mds_dBm,
-                        &stage.sfdr_dB,          &stage.dr2_dB,
-                        &stage.dr3_dB,           &stage.oip3_out_dBm,
-                        &stage.p1db_out_dBm};
+                    const RfBudgetSeries *series[] = {&stage.gain_dB,
+                                                      &stage.nf_dB,
+                                                      &stage.oip3_dBm,
+                                                      &stage.cumulative_gain_dB,
+                                                      &stage.cumulative_nf_dB,
+                                                      &stage.cumulative_iip3_dBm,
+                                                      &stage.level_dBm,
+                                                      &stage.nf_share_percent,
+                                                      &stage.p1db_headroom_dB,
+                                                      &stage.mds_dBm,
+                                                      &stage.sfdr_dB,
+                                                      &stage.dr2_dB,
+                                                      &stage.dr3_dB,
+                                                      &stage.oip3_out_dBm,
+                                                      &stage.p1db_out_dBm,
+                                                      &stage.nyquist_zone,
+                                                      &stage.adc_output_frequency_Hz,
+                                                      &stage.spectral_inversion,
+                                                      &stage.alias_collision,
+                                                      &stage.fold_noise_dB};
                     for (std::size_t index = 0; index < std::size(series); ++index) {
                         if (index != 0)
                             out << ",";

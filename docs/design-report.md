@@ -117,7 +117,7 @@ The CSV mirrors the report in sections introduced by `#` comment lines:
 | `# Requirements — Budget prediction` | Mode, metric, predicted verdict, limit, and predicted range. |
 | `# Live measured Receiver Requirements context` | Mode and measurement context, or why no result is available. |
 | `# Live measured Receiver Requirements` | When present, mode, metric, measured verdict, limit, and measured range. |
-| `# Budget stages (predicted)` | Mode, output, stage, ports, and each stage metric's band range. |
+| `# Budget stages (predicted)` | Mode, output, stage, ports, ADC zone/inversion/collision/output/fold noise, and each stage metric's band range. |
 | `# Failures (budget prediction)` | Mode, output, and the failure sentence. |
 | `# Figures of merit (budget prediction)` | Mode, output, metric, minimum, maximum, and unit. |
 | `# Flow` | Flow, row, verdict, conditions, metrics, and checks. |

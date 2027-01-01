@@ -802,7 +802,12 @@ Json budgetStageResultSchema() {
                                         "p1db_out_dbm",
                                         "input_frequency_hz",
                                         "image_frequency_hz",
-                                        "image_noise_db"}) {
+                                        "image_noise_db",
+                                        "nyquist_zone",
+                                        "adc_output_frequency_hz",
+                                        "spectral_inversion",
+                                        "alias_collision",
+                                        "fold_noise_db"}) {
         fields[std::string(name)] = budgetSeriesSchema();
     }
     fields["stage"] = stringSchema("Stage name.");
@@ -814,6 +819,7 @@ Json budgetStageResultSchema() {
     fields["lo_freq_hz"] = numberSchema("Mixer LO frequency; 0 for a non-mixer.");
     fields["image_rejection_db"] = numberSchema("Mixer image rejection in dB; 0 for a non-mixer.");
     fields["sideband"] = enumSchema({"low", "high"});
+    fields["is_adc"] = booleanSchema("True for an ADC stage.");
     return objectSchema(std::move(fields), {"stage",
                                             "input_port",
                                             "output_port",
@@ -822,6 +828,7 @@ Json budgetStageResultSchema() {
                                             "lo_freq_hz",
                                             "image_rejection_db",
                                             "sideband",
+                                            "is_adc",
                                             "gain_db",
                                             "nf_db",
                                             "oip3_dbm",
@@ -842,7 +849,12 @@ Json budgetStageResultSchema() {
                                             "p1db_out_dbm",
                                             "input_frequency_hz",
                                             "image_frequency_hz",
-                                            "image_noise_db"});
+                                            "image_noise_db",
+                                            "nyquist_zone",
+                                            "adc_output_frequency_hz",
+                                            "spectral_inversion",
+                                            "alias_collision",
+                                            "fold_noise_db"});
 }
 
 Json budgetFeedSchema() {
@@ -858,7 +870,8 @@ Json budgetStageSchema() {
         properties(
             {{"name", stringSchema("Unique stage name.")},
              {"type", stringSchema("Supported budget stage type: amplifier, attenuator, filter, "
-                                   "coax, equalizer, splitter, splitter_1to4, rf_switch_spdt, "
+                                   "coax, equalizer, splitter, splitter_1to4, combiner, "
+                                   "combiner_4to1, s21_profile, rf_switch_spdt, "
                                    "rf_switch_spdt_2to1, rf_switch_sp3t_1to3, "
                                    "rf_switch_sp3t_3to1, rf_switch_sp4t_1to4, "
                                    "rf_switch_sp4t_4to1, digital_step_attenuator, mixer, adc, "
@@ -937,9 +950,10 @@ Json budgetCascadeSuccessSchema() {
              {"frequencies_Hz", arraySchema(numberSchema("Sweep frequency in Hz."))},
              {"reasons", arraySchema(stringSchema("Interned refusal sentence; index 0 is empty."))},
              {"stages", arraySchema(budgetStageResultSchema())},
+             {"warnings", arraySchema(stringSchema("Model warning for this reached path."))},
              {"verdict", budgetVerdictSchema()}}),
         {"epoch", "mode_id", "mode_name", "output", "point_count", "start_index", "next_index",
-         "frequencies_Hz", "reasons", "stages", "verdict"});
+         "frequencies_Hz", "reasons", "stages", "warnings", "verdict"});
 }
 
 Json projectFileSuccessSchema(bool include_copied_data_files = false) {

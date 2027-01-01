@@ -1,5 +1,6 @@
 // RF budget routes, cascade math, and per-mode verdicts (Plan 2, Task 7). Synthetic stage
 // responses pin the math; real idealized and library stages pin the routes and verdicts.
+#include "adc_engine.h"
 #include "amplifier_engine.h"
 #include "common.h"
 #include "component_library.h"
@@ -2133,7 +2134,16 @@ TEST_CASE("two conversions produce two IF planes with the right totals",
     const double expected_nf = friisNoiseFigure_dB(gains, nfs);
     for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
         CHECK(cascade.stages.back().cumulative_gain_dB.values[i] == Approx(48.0).margin(kMargin));
-        CHECK(cascade.stages.back().cumulative_nf_dB.values[i] == Approx(expected_nf).margin(1e-9));
+        // At 10.5 GHz the first IF is 1.5 GHz, exactly MIX2's LO: wanted and image coincide, so
+        // MIX2's image noise is unavailable instead of holding a fallback approximation.
+        const double if1_Hz = std::abs(cascade.frequencies_Hz[i] - 9.0e9);
+        if (std::abs(if1_Hz - 1.5e9) < 1.0) {
+            CHECK(std::isnan(cascade.stages.back().cumulative_nf_dB.values[i]));
+            CHECK(cascade.stages.back().cumulative_nf_dB.reasons[i] != 0);
+        } else {
+            CHECK(cascade.stages.back().cumulative_nf_dB.values[i] ==
+                  Approx(expected_nf).margin(1e-9));
+        }
     }
 
     // Plane frequencies trace the two conversions.
@@ -2148,7 +2158,8 @@ TEST_CASE("two conversions produce two IF planes with the right totals",
     CHECK(ifa2->input_frequency_Hz.values[0] == Approx(0.5e9).margin(1.0));
     CHECK(mix2->image_frequency_Hz.values[0] == Approx(2.0e9).margin(1.0));
 
-    // An IF1 readout at its LO crossing is unavailable, but must not affect the IF2 model.
+    // An IF1 readout at its LO crossing is unavailable; adding the IF1 output must not change
+    // the IF2 model (both have the same unavailable LO-crossing point and the same other points).
     budget.modes[0].overrides["MIX1"]["lo_freq_Hz"] = 10.0e9;
     const auto without_if1 = evaluateRfBudget(budget, requirements, library);
     budget.outputs.push_back({"IF1", "IFA1", 0});
@@ -2158,8 +2169,17 @@ TEST_CASE("two conversions produce two IF planes with the right totals",
     REQUIRE(with_outputs[0].output == "IF1");
     REQUIRE(with_outputs[1].output == "IF2");
     CHECK(std::isnan(with_outputs[0].stages.back().cumulative_nf_dB.values.front()));
-    CHECK(with_outputs[1].stages.back().cumulative_nf_dB.values ==
-          modeById(without_if1, 1).cascades.at(0).stages.back().cumulative_nf_dB.values);
+    const auto &with_nf = with_outputs[1].stages.back().cumulative_nf_dB.values;
+    const auto &without_nf =
+        modeById(without_if1, 1).cascades.at(0).stages.back().cumulative_nf_dB.values;
+    REQUIRE(with_nf.size() == without_nf.size());
+    for (std::size_t i = 0; i < with_nf.size(); ++i) {
+        if (std::isnan(without_nf[i])) {
+            CHECK(std::isnan(with_nf[i]));
+        } else {
+            CHECK(with_nf[i] == Approx(without_nf[i]).margin(kMargin));
+        }
+    }
 }
 
 TEST_CASE("a stage after the mixer is evaluated on the converted plane",
@@ -2227,9 +2247,11 @@ TEST_CASE("a same-frequency chain keeps the RF plane and no image term",
 
 TEST_CASE("an ADC stage contributes its internal noise and caps the cascade SNR",
           "[rf_budget][cascade][adc]") {
-    // A 20 dB / NF 3 dB amplifier into an ADC with only NSD noise (-155 dBm/Hz by default).
-    // The ADC is the last stage: gain 0 dB, so the final cumulative gain stays 20 dB, and its
-    // own factor enters Friis with G_before = 100.
+    // A 20 dB / NF 3 dB amplifier into an ADC with NSD noise (-155 dBm/Hz by default). The band
+    // sits inside the first Nyquist zone; the D = 2 ideal decimation filter keeps one real
+    // image and rejects the conjugate, so the ADC stage gain is half power (-3.01 dB). Its own
+    // factor enters Friis with G_before = 100, and the other 39 preimages across the source's
+    // ±20 GHz default span fold into the surviving output bin.
     RfBudget budget;
     budget.point_count = 3;
     budget.stages.push_back(
@@ -2238,8 +2260,11 @@ TEST_CASE("an ADC stage contributes its internal noise and caps the cascade SNR"
     budget.outputs.push_back({"IF", "ADC", 0});
     budget.modes.push_back(emptyRecord(1));
 
-    ReceiverRequirementsSet requirements = requirementSet();
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "Low band", bandConfigAt(0.1e9, 0.2e9)));
+    requirements.modes[0].config->measurement_conditions.input_level_dBm = -30.0;
     requirements.modes[0].config->snr = ReceiverSNRLimit{90.0, 1.0e6};
+    requirements.next_mode_id = 2;
     ComponentLibrary library;
     const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
     REQUIRE(evaluation.modes.size() == 1);
@@ -2248,18 +2273,28 @@ TEST_CASE("an ADC stage contributes its internal noise and caps the cascade SNR"
     REQUIRE(cascade.stages.size() == 2);
     CHECK(cascade.stages.back().stage == "ADC");
 
-    // ADC NF: F = 1 + nsd_lin/kT with nsd = -155 dBm/Hz.
+    // ADC NF: F = 1 + nsd_lin/kT with nsd = -155 dBm/Hz; gain is half power. The folded
+    // preimage term through the LNA is 39 * F_lna (one surviving image, offset weights).
     const double nsd_lin = 0.001 * std::pow(10.0, -155.0 / 10.0);
     const double adc_nf = 10.0 * std::log10(1.0 + nsd_lin / (k * T));
-    // Friis with the ADC last: F_total = F_lna + (F_adc - 1)/100.
-    const double total_nf = 10.0 * std::log10(std::pow(10.0, 3.0 / 10.0) +
-                                              (std::pow(10.0, adc_nf / 10.0) - 1.0) / 100.0);
+    const double adc_gain = 10.0 * std::log10(0.5);
+    const double f_lna = std::pow(10.0, 3.0 / 10.0);
+    const double fold_term = 39.0 * f_lna;
+    const double total_nf =
+        10.0 * std::log10(f_lna + (std::pow(10.0, adc_nf / 10.0) - 1.0) / 100.0 + fold_term);
     for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
-        CHECK(cascade.stages.back().nf_dB.values[i] == Approx(adc_nf).margin(1e-6));
-        CHECK(cascade.stages.back().cumulative_nf_dB.values[i] == Approx(total_nf).margin(1e-6));
-        CHECK(cascade.stages.back().cumulative_gain_dB.values[i] == Approx(20.0).margin(1e-6));
+        const RfBudgetStageResult &adc = cascade.stages.back();
+        CHECK(adc.gain_dB.values[i] == Approx(adc_gain).margin(1e-6));
+        CHECK(adc.nf_dB.values[i] == Approx(adc_nf).margin(1e-6));
+        CHECK(adc.nyquist_zone.values[i] == 1.0);
+        CHECK(adc.spectral_inversion.values[i] == 0.0);
+        CHECK(adc.alias_collision.values[i] == 0.0);
+        CHECK(adc.adc_output_frequency_Hz.values[i] == Approx(cascade.frequencies_Hz[i] - 0.25e9));
+        CHECK(adc.fold_noise_dB.values[i] == Approx(10.0 * std::log10(fold_term)).margin(1e-6));
+        CHECK(adc.cumulative_nf_dB.values[i] == Approx(total_nf).margin(1e-6));
+        CHECK(adc.cumulative_gain_dB.values[i] == Approx(20.0 + adc_gain).margin(1e-6));
         // Without the ADC the cascade NF would be 3 dB; the ADC must degrade it.
-        CHECK(cascade.stages.back().cumulative_nf_dB.values[i] > 3.0);
+        CHECK(adc.cumulative_nf_dB.values[i] > 3.0);
     }
 
     // The SNR verdict carries the ADC-limited NF: -30 dBm input, kTB at 1 MHz.
@@ -2407,4 +2442,554 @@ TEST_CASE("RF budget prediction judges input P1dB from predicted output compress
         evaluateRfBudget(linear, linear_requirements, library);
     CHECK(linear_evaluation.modes[0].cascades[0].verdict.p1db.status ==
           ReceiverRequirementStatus::Incomplete);
+}
+
+TEST_CASE("two conversions propagate each mixer's image noise through the prefix",
+          "[rf_budget][cascade][mixer]") {
+    RfBudget budget;
+    budget.point_count = 3;
+    budget.stages.push_back(
+        idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+    budget.stages.push_back(idealStage("MIX1", "mixer",
+                                       {{"lo_freq_Hz", 9.0e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 10.0},
+                                        {"iip3_dBm", 15.0},
+                                        {"image_rejection_dB", 0.0},
+                                        {"sideband", 1}},
+                                       {fromStage("LNA")}));
+    budget.stages.push_back(
+        idealStage("IFA1", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromStage("MIX1")}));
+    budget.stages.push_back(idealStage("MIX2", "mixer",
+                                       {{"lo_freq_Hz", 1.5e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 10.0},
+                                        {"iip3_dBm", 15.0},
+                                        {"image_rejection_dB", 0.0},
+                                        {"sideband", 1}},
+                                       {fromStage("IFA1")}));
+    budget.stages.push_back(
+        idealStage("IFA2", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromStage("MIX2")}));
+    budget.outputs.push_back({"IF2", "IFA2", 0});
+    budget.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "X", bandConfigAt(10.0e9, 10.8e9)));
+    requirements.modes[0].config->measurement_conditions.input_level_dBm = -30.0;
+    requirements.next_mode_id = 2;
+
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    const RfBudgetCascade &cascade = modeById(evaluation, 1).cascades[0];
+    const double f_lna = std::pow(10.0, 3.0 / 10.0);
+    const double f_mix = std::pow(10.0, 10.0 / 10.0);
+    const double g_lna = 100.0;
+    const double g_mix = std::pow(10.0, -6.0 / 10.0);
+    const double g_ifa = 100.0;
+    // MIX1 sees the LNA's output noise at its image (2*9 - 10 = 8 GHz), referred through the
+    // wanted pre-mixer gain: f_lna.
+    const double f_before_mix1 = f_lna;
+    const double f_after_mix1 = f_before_mix1 + (f_mix - 1.0) / g_lna + f_lna;
+    const double f_after_ifa1 = f_after_mix1 + (f_lna - 1.0) / (g_lna * g_mix);
+    // MIX2's image on the IF1 plane is 2*1.5 - 1 = 2 GHz. Two RF preimages (9 ± 2 GHz) pass the
+    // LNA into MIX1 at that IF1 frequency; MIX1 adds its own noise, IFA1 amplifies both.
+    double density_if1_image =
+        g_mix * (2.0 * g_lna * f_lna * k * T) + g_mix * k * T * (f_mix - 1.0);
+    density_if1_image = g_ifa * density_if1_image + g_ifa * k * T * (f_lna - 1.0);
+    const double gain_before_mix2 = g_lna * g_mix * g_ifa;
+    const double image_term2 = (density_if1_image / (k * T)) / gain_before_mix2;
+    const double f_after_mix2 = f_after_ifa1 + (f_mix - 1.0) / gain_before_mix2 + image_term2;
+    const double f_total = f_after_mix2 + (f_lna - 1.0) / (gain_before_mix2 * g_mix);
+
+    const RfBudgetStageResult *mix1 = findStage(cascade, "MIX1");
+    const RfBudgetStageResult *mix2 = findStage(cascade, "MIX2");
+    const RfBudgetStageResult *ifa2 = findStage(cascade, "IFA2");
+    REQUIRE(mix1 != nullptr);
+    REQUIRE(mix2 != nullptr);
+    REQUIRE(ifa2 != nullptr);
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+        CHECK(mix1->image_noise_dB.values[i] == Approx(10.0 * std::log10(f_lna)).margin(1e-6));
+        CHECK(mix2->image_noise_dB.values[i] ==
+              Approx(10.0 * std::log10(image_term2)).margin(1e-6));
+        CHECK(ifa2->cumulative_nf_dB.values[i] == Approx(10.0 * std::log10(f_total)).margin(1e-6));
+    }
+}
+
+TEST_CASE("multi-conversion image above an earlier LO includes the sum preimage",
+          "[rf_budget][cascade][mixer]") {
+    RfBudget budget;
+    budget.point_count = 2;
+    budget.stages.push_back(
+        idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+    budget.stages.push_back(idealStage("MIX1", "mixer",
+                                       {{"lo_freq_Hz", 1.0e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 10.0},
+                                        {"iip3_dBm", 15.0},
+                                        {"image_rejection_dB", 0.0},
+                                        {"sideband", 1}},
+                                       {fromStage("LNA")}));
+    budget.stages.push_back(
+        idealStage("IFA1", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromStage("MIX1")}));
+    budget.stages.push_back(idealStage("MIX2", "mixer",
+                                       {{"lo_freq_Hz", 3.0e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 10.0},
+                                        {"iip3_dBm", 15.0},
+                                        {"image_rejection_dB", 0.0},
+                                        {"sideband", 1}},
+                                       {fromStage("IFA1")}));
+    budget.stages.push_back(
+        idealStage("IFA2", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromStage("MIX2")}));
+    budget.outputs.push_back({"IF2", "IFA2", 0});
+    budget.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "X", bandConfigAt(5.0e9, 5.1e9)));
+    requirements.modes[0].config->measurement_conditions.input_level_dBm = -30.0;
+    requirements.next_mode_id = 2;
+
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    const RfBudgetCascade &cascade = modeById(evaluation, 1).cascades[0];
+    const RfBudgetStageResult *mix2 = findStage(cascade, "MIX2");
+    const RfBudgetStageResult *ifa2 = findStage(cascade, "IFA2");
+    REQUIRE(mix2 != nullptr);
+    REQUIRE(ifa2 != nullptr);
+    const double f_lna = std::pow(10.0, 0.3);
+    const double f_mix = std::pow(10.0, 1.0);
+    const double g_lna = 100.0;
+    const double g_mix = std::pow(10.0, -0.6);
+    const double g_ifa = 100.0;
+    // MIX1 input is 5 GHz, LO is 1 GHz: wanted IF1 is 4 GHz and IFA1/MIX2 see MIX2's image at
+    // 2 GHz on IF1. That image is above MIX1's LO, so MIX1 produces it from both RF preimages:
+    // 3 GHz (difference) and 1 GHz (sum). Both carry the LNA's output noise.
+    const double f_before_mix1 = f_lna;
+    const double f_after_mix1 = f_before_mix1 + (f_mix - 1.0) / g_lna + f_lna;
+    const double f_after_ifa1 = f_after_mix1 + (f_lna - 1.0) / (g_lna * g_mix);
+    double density_if1_image =
+        g_mix * (2.0 * g_lna * f_lna * k * T) + g_mix * k * T * (f_mix - 1.0);
+    density_if1_image = g_ifa * density_if1_image + g_ifa * k * T * (f_lna - 1.0);
+    const double gain_before_mix2 = g_lna * g_mix * g_ifa;
+    const double image_term2 = (density_if1_image / (k * T)) / gain_before_mix2;
+    const double f_after_mix2 = f_after_ifa1 + (f_mix - 1.0) / gain_before_mix2 + image_term2;
+    const double f_total = f_after_mix2 + (f_lna - 1.0) / (gain_before_mix2 * g_mix);
+
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+        CHECK(mix2->image_noise_dB.values[i] ==
+              Approx(10.0 * std::log10(image_term2)).margin(1e-6));
+        CHECK(mix2->image_noise_dB.values[i] > 6.1);
+        CHECK(ifa2->cumulative_nf_dB.values[i] == Approx(10.0 * std::log10(f_total)).margin(1e-6));
+    }
+}
+
+TEST_CASE("a combiner follows its lowest wired input port and warns about the rest",
+          "[rf_budget][cascade][combiner]") {
+    RfBudget budget;
+    budget.point_count = 2;
+    budget.stages.push_back(idealStage("SPLIT", "splitter", {}, {fromInput()}));
+    // Stage order and splitter port order both reach A1 (COMB input 1) first, but COMB input 0
+    // (A2) is the lowest wired input and must win regardless of traversal order.
+    budget.stages.push_back(idealStage("A1", "amplifier", {{"gain_dB", 10.0}, {"nf_dB", 3.0}},
+                                       {fromStage("SPLIT", 0)}));
+    budget.stages.push_back(idealStage("A2", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}},
+                                       {fromStage("SPLIT", 1)}));
+    budget.stages.push_back(
+        idealStage("COMB", "combiner", {}, {fromStage("A2", 0), fromStage("A1", 0)}));
+    budget.outputs.push_back({"RX", "COMB", 0});
+    budget.modes.push_back(emptyRecord(1));
+
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirementSet(), library);
+    const auto &mode = modeById(evaluation, 1);
+    REQUIRE(mode.cascades.size() == 1);
+    const RfBudgetCascade &cascade = mode.cascades[0];
+    CHECK(stageNames(cascade) == std::vector<std::string>{"SPLIT", "A2", "COMB"});
+    const double split_gain = 10.0 * std::log10(0.5);
+    const double comb_gain = 10.0 * std::log10(0.5);
+    const double comb_nf = 10.0 * std::log10(2.0);
+    const RfBudgetStageResult *comb = findStage(cascade, "COMB");
+    REQUIRE(comb != nullptr);
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+        CHECK(comb->gain_dB.values[i] == Approx(comb_gain).margin(1e-6));
+        CHECK(comb->nf_dB.values[i] == Approx(comb_nf).margin(1e-6));
+        CHECK(comb->cumulative_gain_dB.values[i] ==
+              Approx(split_gain + 20.0 + comb_gain).margin(1e-6));
+    }
+    bool warned = false;
+    for (const std::string &warning : cascade.warnings) {
+        if (warning.find("Combiner 'COMB'") != std::string::npos &&
+            warning.find("input port 0") != std::string::npos &&
+            warning.find("excluded") != std::string::npos)
+            warned = true;
+    }
+    CHECK(warned);
+}
+
+TEST_CASE("s21_profile drives a budget cascade from its gain table", "[rf_budget][cascade][s21]") {
+    RfBudget budget;
+    budget.point_count = 3;
+    const nlohmann::ordered_json points = nlohmann::ordered_json::array(
+        {{{"freq_Hz", 1.0e9}, {"gain_dB", 10.0}}, {{"freq_Hz", 2.0e9}, {"gain_dB", 0.0}}});
+    budget.stages.push_back(
+        idealStage("PROFILE", "s21_profile", {{"points", points}}, {fromInput()}));
+    budget.outputs.push_back({"RX", "PROFILE", 0});
+    budget.modes.push_back(emptyRecord(1));
+
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirementSet(), library);
+    const RfBudgetCascade &cascade = modeById(evaluation, 1).cascades[0];
+    REQUIRE(cascade.stages.size() == 1);
+    const double mid = 20.0 * std::log10(0.5 * (std::pow(10.0, 10.0 / 20.0) + 1.0));
+    CHECK(cascade.stages[0].cumulative_gain_dB.values[0] == Approx(10.0).margin(1e-6));
+    CHECK(cascade.stages[0].cumulative_gain_dB.values[1] == Approx(mid).margin(1e-6));
+    CHECK(cascade.stages[0].cumulative_gain_dB.values[2] == Approx(0.0).margin(1e-6));
+}
+
+TEST_CASE("multi-zone ADC folding doubles the prefix noise factor at folded bins",
+          "[rf_budget][cascade][adc]") {
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(
+        idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+    budget.stages.push_back(idealStage("ADC", "adc",
+                                       {{"sample_rate_Hz", 1.0e9},
+                                        {"decimation", 1.0},
+                                        {"nco_fs_fraction", 0.0},
+                                        {"nsd_dBm_per_Hz", -200.0}},
+                                       {fromStage("LNA")}));
+    budget.outputs.push_back({"IF", "ADC", 0});
+    budget.modes.push_back(emptyRecord(1));
+
+    // 0.2..0.9 GHz: 0.5 GHz zone 2, span 0.9 GHz. Every point's two output bins fold the other
+    // 39 preimages across the source's ±20 GHz default span.
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "Wide", bandConfigAt(0.2e9, 0.9e9)));
+    requirements.modes[0].config->measurement_conditions.input_level_dBm = -30.0;
+    requirements.next_mode_id = 2;
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    const RfBudgetCascade &cascade = modeById(evaluation, 1).cascades[0];
+    const RfBudgetStageResult *adc = findStage(cascade, "ADC");
+    REQUIRE(adc != nullptr);
+    const double f_prev = std::pow(10.0, 3.0 / 10.0);
+    const double nsd_lin = 0.001 * std::pow(10.0, -200.0 / 10.0);
+    const double f_adc = 1.0 + nsd_lin / (k * T);
+    const double fold_term = 39.0 * f_prev;
+    const double total_f = f_prev + (f_adc - 1.0) / 100.0 + fold_term;
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+        CHECK(adc->nyquist_zone.values[i] ==
+              (cascade.frequencies_Hz[i] < 0.5e9 ? Approx(1.0) : Approx(2.0)));
+        CHECK(adc->spectral_inversion.values[i] == (cascade.frequencies_Hz[i] < 0.5e9 ? 0.0 : 1.0));
+        CHECK(adc->fold_noise_dB.values[i] == Approx(10.0 * std::log10(fold_term)).margin(1e-6));
+        CHECK(adc->cumulative_nf_dB.values[i] == Approx(10.0 * std::log10(total_f)).margin(1e-6));
+    }
+}
+
+TEST_CASE("an ADC before a mixer does not wrap the mixer image into the ADC output band",
+          "[rf_budget][cascade][adc][mixer]") {
+    RfBudget budget;
+    budget.point_count = 3;
+    budget.stages.push_back(
+        idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+    budget.stages.push_back(idealStage("ADC", "adc",
+                                       {{"sample_rate_Hz", 1.0e9},
+                                        {"decimation", 1.0},
+                                        {"nco_fs_fraction", 0.0},
+                                        {"nsd_dBm_per_Hz", -200.0}},
+                                       {fromStage("LNA")}));
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 0.5e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 6.0},
+                                        {"image_rejection_dB", 0.0},
+                                        {"sideband", 0}},
+                                       {fromStage("ADC")}));
+    budget.outputs.push_back({"IF", "MIX", 0});
+    budget.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "Low", bandConfigAt(0.1e9, 0.2e9)));
+    requirements.modes[0].config->measurement_conditions.input_level_dBm = -30.0;
+    requirements.next_mode_id = 2;
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    const RfBudgetCascade &cascade = modeById(evaluation, 1).cascades[0];
+    const RfBudgetStageResult *adc = findStage(cascade, "ADC");
+    const RfBudgetStageResult *mix = findStage(cascade, "MIX");
+    REQUIRE(adc != nullptr);
+    REQUIRE(mix != nullptr);
+    const double f_mix = std::pow(10.0, 6.0 / 10.0);
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+        // The mixer image (0.8..0.9 GHz) is outside the ADC output band ±0.5 GHz. No ADC
+        // output bin exists there, so the image contributes no noise; it must not wrap to the
+        // wanted frequency.
+        CHECK(mix->image_frequency_Hz.values[i] > 0.5e9);
+        CHECK(mix->image_noise_dB.values[i] == -kInf);
+        const double f_prev = std::pow(10.0, adc->cumulative_nf_dB.values[i] / 10.0);
+        const double g_prev = std::pow(10.0, adc->cumulative_gain_dB.values[i] / 10.0);
+        const double expected = 10.0 * std::log10(f_prev + (f_mix - 1.0) / g_prev);
+        CHECK(mix->cumulative_nf_dB.values[i] == Approx(expected).margin(1e-6));
+    }
+}
+
+TEST_CASE("a mixer after an ADC is evaluated on the signed decimated output plane",
+          "[rf_budget][cascade][adc][mixer]") {
+    RfBudget budget;
+    budget.point_count = 3;
+    budget.stages.push_back(idealStage("ADC", "adc",
+                                       {{"sample_rate_Hz", 1.0e9},
+                                        {"decimation", 1.0},
+                                        {"nco_fs_fraction", 0.0},
+                                        {"nsd_dBm_per_Hz", -200.0}},
+                                       {fromInput()}));
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 0.1e9},
+                                        {"conv_gain_dB", 0.0},
+                                        {"nf_dB", 3.0},
+                                        {"image_rejection_dB", 200.0},
+                                        {"sideband", 0}},
+                                       {fromStage("ADC")}));
+    budget.stages.push_back(
+        idealStage("AMP", "amplifier", {{"gain_dB", 10.0}, {"nf_dB", 3.0}}, {fromStage("MIX")}));
+    budget.outputs.push_back({"IF", "AMP", 0});
+    budget.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "High", bandConfigAt(0.6e9, 0.7e9)));
+    requirements.modes[0].config->measurement_conditions.input_level_dBm = -30.0;
+    requirements.next_mode_id = 2;
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    const RfBudgetCascade &cascade = modeById(evaluation, 1).cascades[0];
+    const RfBudgetStageResult *adc = findStage(cascade, "ADC");
+    const RfBudgetStageResult *mix = findStage(cascade, "MIX");
+    const RfBudgetStageResult *amp = findStage(cascade, "AMP");
+    REQUIRE(adc != nullptr);
+    REQUIRE(mix != nullptr);
+    REQUIRE(amp != nullptr);
+    REQUIRE(cascade.frequencies_Hz.size() == 3);
+    // 0.6, 0.65, 0.7 GHz are zone 2: the ADC outputs -0.4, -0.35, -0.3 GHz.
+    const double expected_adc_out[] = {-0.4e9, -0.35e9, -0.3e9};
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+        CHECK(adc->adc_output_frequency_Hz.values[i] == Approx(expected_adc_out[i]).margin(1.0));
+        CHECK(mix->input_frequency_Hz.values[i] == Approx(expected_adc_out[i]).margin(1.0));
+        CHECK(std::abs(amp->input_frequency_Hz.values[i]) ==
+              Approx(std::abs(expected_adc_out[i] - 0.1e9)).margin(1.0));
+    }
+}
+
+TEST_CASE("ADC alias collisions are flagged and warned", "[rf_budget][cascade][adc]") {
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(idealStage("ADC", "adc",
+                                       {{"sample_rate_Hz", 1.0e9},
+                                        {"decimation", 1.0},
+                                        {"nco_fs_fraction", 0.0},
+                                        {"nsd_dBm_per_Hz", -200.0}},
+                                       {fromInput()}));
+    budget.outputs.push_back({"IF", "ADC", 0});
+    budget.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "Aliasing", bandConfigAt(0.1e9, 0.9e9)));
+    requirements.modes[0].config->measurement_conditions.input_level_dBm = -30.0;
+    requirements.next_mode_id = 2;
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    const RfBudgetCascade &cascade = modeById(evaluation, 1).cascades[0];
+    const RfBudgetStageResult *adc = findStage(cascade, "ADC");
+    REQUIRE(adc != nullptr);
+    REQUIRE(cascade.frequencies_Hz.size() == 5);
+    // 0.1/0.9, 0.3/0.7 share output bins; 0.5's two real images coincide on itself.
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i)
+        CHECK(adc->alias_collision.values[i] == 1.0);
+    std::vector<std::string> adc_warnings;
+    for (const std::string &warning : cascade.warnings) {
+        if (warning.find("ADC 'ADC'") != std::string::npos)
+            adc_warnings.push_back(warning);
+    }
+    REQUIRE(adc_warnings.size() == 3);
+    CHECK(adc_warnings[0].find("2 evaluated frequencies alias to a shared output frequency") !=
+          std::string::npos);
+    CHECK(adc_warnings[0].find("100 MHz and 900 MHz -> 100 MHz") != std::string::npos);
+    CHECK(adc_warnings[1].find("300 MHz and 700 MHz -> 300 MHz") != std::string::npos);
+    CHECK(adc_warnings[2].find("500 MHz and its conjugate image coincide") != std::string::npos);
+}
+
+namespace {
+
+// Drive the live ADC model with the budget's own comb: kT at every grid bin and a full-scale
+// tone at one point, returning the tone's output-to-input power gain and the summed output
+// noise density at the distinct bins its surviving images land in.
+struct LiveAdcProbe {
+    double gain = 0.0;
+    double noise_sum_W_per_Hz = 0.0;
+};
+
+LiveAdcProbe probeAdc(const nlohmann::ordered_json &params, const std::vector<double> &grid_Hz,
+                      double tone_Hz, double tone_dBm, double input_noise_factor = 1.0) {
+    NodeGraphEngine graph;
+    AdcEngine adc(1, graph);
+    adc.setFs_Hz(params.value("sample_rate_Hz", 1.0e9));
+    adc.setNsd_dBm_per_Hz(params.value("nsd_dBm_per_Hz", -155.0));
+    adc.setDecimation(params.value("decimation", 2.0));
+    adc.setDecimationFilterEnabled(params.value("decimation_filter", false));
+    adc.setDecimationStopband_dB(params.value("decimation_stopband_dB", 60.0));
+    adc.setDecimationTransition_Hz(params.value("decimation_transition_Hz", 0.0));
+    adc.setNcoFsFraction(params.value("nco_fs_fraction", 0.25));
+    adc.setFullScale_dBm(params.value("full_scale_dBm", 10.0));
+    adc.setEnob(params.value("enob", 0.0));
+    adc.setApertureJitter_fs(params.value("aperture_jitter_fs", 0.0));
+
+    Spectrum in;
+    in.frequencies = grid_Hz;
+    in.noise_W.assign(grid_Hz.size(), input_noise_factor * k * T);
+    in.noise_added_W.assign(grid_Hz.size(), 0.0);
+    in.noise_total_W = in.noise_W;
+    in.phase_deg.assign(grid_Hz.size(), 0.0);
+    in.tones.push_back({tone_Hz, tone_dBm, 0.0});
+    in.bumpGeneration();
+    adc.node().inputs[0] = &in;
+    adc.update(0.0);
+    const Spectrum &out = adc.node().outputs[0];
+
+    LiveAdcProbe probe;
+    double tone_out_W = 0.0;
+    std::vector<std::size_t> bins;
+    for (const auto &tone : out.tones) {
+        tone_out_W += 0.001 * std::pow(10.0, tone.power_dBm / 10.0);
+        if (out.frequencies.empty())
+            continue;
+        const auto nearest = std::min_element(
+            out.frequencies.begin(), out.frequencies.end(), [&](double a, double b) {
+                return std::abs(a - tone.freq_Hz) < std::abs(b - tone.freq_Hz);
+            });
+        const std::size_t index = static_cast<std::size_t>(nearest - out.frequencies.begin());
+        if (std::find(bins.begin(), bins.end(), index) == bins.end())
+            bins.push_back(index);
+    }
+    probe.gain = tone_out_W / (0.001 * std::pow(10.0, tone_dBm / 10.0));
+    for (const std::size_t index : bins) {
+        if (index < out.noise_total_W.size())
+            probe.noise_sum_W_per_Hz += out.noise_total_W[index];
+    }
+    return probe;
+}
+
+} // namespace
+
+TEST_CASE("RF budget ADC predictions match the live ADC over multiple zones",
+          "[rf_budget][cascade][adc][validation]") {
+    struct Case {
+        nlohmann::ordered_json params;
+        double start_Hz;
+        double stop_Hz;
+        int points;
+        double tone_dBm;
+        double min_f_Hz;
+        double max_f_Hz;
+    };
+    const std::vector<Case> cases = {
+        {{{"sample_rate_Hz", 1.0e9},
+          {"decimation", 1.0},
+          {"nco_fs_fraction", 0.0},
+          {"nsd_dBm_per_Hz", -150.0},
+          {"full_scale_dBm", 10.0},
+          {"enob", 12.0}},
+         0.2e9,
+         0.8e9,
+         101,
+         -10.0,
+         0.25e9,
+         0.75e9},
+        {{{"sample_rate_Hz", 1.0e9},
+          {"decimation", 2.0},
+          {"nco_fs_fraction", 0.25},
+          {"nsd_dBm_per_Hz", -150.0},
+          {"full_scale_dBm", 10.0},
+          {"enob", 10.0},
+          {"aperture_jitter_fs", 100.0}},
+         0.1e9,
+         0.4e9,
+         61,
+         10.0,
+         0.1e9,
+         0.4e9},
+    };
+    // The live circuit's source builds the default ±20 GHz grid; the budget folds the same
+    // full span, not just the evaluated band.
+    std::vector<double> live_grid;
+    buildDefaultFrequencyGrid(live_grid);
+    for (const Case &c : cases) {
+        RfBudget budget;
+        budget.point_count = c.points;
+        budget.stages.push_back(idealStage("ADC", "adc", c.params, {fromInput()}));
+        budget.outputs.push_back({"IF", "ADC", 0});
+        budget.modes.push_back(emptyRecord(1));
+        ReceiverRequirementsSet requirements;
+        requirements.modes.push_back(
+            requirementMode(1, "Band", bandConfigAt(c.start_Hz, c.stop_Hz)));
+        requirements.modes[0].config->measurement_conditions.input_level_dBm = -30.0;
+        requirements.next_mode_id = 2;
+        ComponentLibrary library;
+        const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+        const RfBudgetCascade &cascade = modeById(evaluation, 1).cascades[0];
+        REQUIRE(cascade.stages.size() == 1);
+        const RfBudgetStageResult &adc = cascade.stages[0];
+        double compared = 0.0;
+        for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+            const double f_Hz = cascade.frequencies_Hz[i];
+            if (f_Hz < c.min_f_Hz || f_Hz > c.max_f_Hz)
+                continue;
+            // At an exact Fs/2 pole the live ADC's two real images coincide on one output bin
+            // (flagged as a collision), so the power-sum convention does not apply.
+            if (std::abs(f_Hz - 0.5e9) < 0.02e9)
+                continue;
+            const LiveAdcProbe live = probeAdc(c.params, live_grid, f_Hz, c.tone_dBm);
+            const double gain = std::pow(10.0, adc.gain_dB.values[i] / 10.0);
+            const double noise_factor = std::pow(10.0, adc.cumulative_nf_dB.values[i] / 10.0);
+            CHECK(live.gain == Approx(gain).epsilon(1e-4));
+            CHECK(live.noise_sum_W_per_Hz == Approx(noise_factor * gain * k * T).epsilon(1e-4));
+            compared += 1.0;
+        }
+        CHECK(compared > 20.0);
+    }
+}
+
+TEST_CASE("RF budget ADC fold noise matches a live LNA+ADC on the default source grid",
+          "[rf_budget][cascade][adc][validation]") {
+    const nlohmann::ordered_json adc_params = {
+        {"sample_rate_Hz", 1.0e9},  {"decimation", 1.0},      {"nco_fs_fraction", 0.0},
+        {"nsd_dBm_per_Hz", -200.0}, {"full_scale_dBm", 10.0}, {"enob", 0.0}};
+    RfBudget budget;
+    budget.point_count = 3;
+    budget.stages.push_back(
+        idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+    budget.stages.push_back(idealStage("ADC", "adc", adc_params, {fromStage("LNA")}));
+    budget.outputs.push_back({"IF", "ADC", 0});
+    budget.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "Low", bandConfigAt(0.1e9, 0.2e9)));
+    requirements.modes[0].config->measurement_conditions.input_level_dBm = -30.0;
+    requirements.next_mode_id = 2;
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    const RfBudgetCascade &cascade = modeById(evaluation, 1).cascades[0];
+    const RfBudgetStageResult *adc = findStage(cascade, "ADC");
+    REQUIRE(adc != nullptr);
+
+    std::vector<double> live_grid;
+    buildDefaultFrequencyGrid(live_grid);
+    const double lna_gain = 100.0;
+    const double lna_f = std::pow(10.0, 3.0 / 10.0);
+    const double lna_noise_factor = lna_gain * lna_f;
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+        const double f_Hz = cascade.frequencies_Hz[i];
+        const LiveAdcProbe live = probeAdc(adc_params, live_grid, f_Hz, -10.0, lna_noise_factor);
+        const double adc_gain = std::pow(10.0, adc->gain_dB.values[i] / 10.0);
+        const double total_gain = lna_gain * adc_gain;
+        const double noise_factor = std::pow(10.0, adc->cumulative_nf_dB.values[i] / 10.0);
+        CHECK(live.gain == Approx(adc_gain).epsilon(1e-4));
+        CHECK(live.noise_sum_W_per_Hz == Approx(noise_factor * total_gain * k * T).epsilon(1e-4));
+    }
+    // The reviewer's D = 1 zone-1 probe: F_lna 1.995 plus 39 folded mirror-zone preimages
+    // through the 20 dB LNA gives 19.02 dB, not the band-limited 3.00 dB.
+    const double expected_nf = 10.0 * std::log10(40.0 * lna_f);
+    CHECK(adc->cumulative_nf_dB.values[1] == Approx(expected_nf).margin(0.01));
 }

@@ -34,6 +34,20 @@ struct RfBudgetStageResult {
     // mixer.
     RfBudgetSeries image_frequency_Hz;
     RfBudgetSeries image_noise_dB;
+    // ADC identity and alias mapping for each input frequency: signed Nyquist zone of |f|, the
+    // decimated frequency of the tone's principal surviving image (NaN when rejected), 1 when
+    // the zone inverts the spectrum, and 1 when another evaluated input or the tone's conjugate
+    // image collide on the same output frequency. Non-ADC stages leave is_adc false and all
+    // four series NaN.
+    bool is_adc = false;
+    RfBudgetSeries nyquist_zone;
+    RfBudgetSeries adc_output_frequency_Hz;
+    RfBudgetSeries spectral_inversion;
+    RfBudgetSeries alias_collision;
+    // The ADC's input-referred alias-fold noise contribution from all covered Nyquist-zone
+    // preimages other than the tone's own images, in dB above kT. NaN off an ADC; -infinity when
+    // no other covered preimage folds into the output bins.
+    RfBudgetSeries fold_noise_dB;
     RfBudgetSeries gain_dB;
     RfBudgetSeries nf_dB;
     RfBudgetSeries oip3_dBm;
@@ -71,7 +85,13 @@ struct RfBudgetPathHop {
     // One entry per cascade point: the frequency at this stage's input, and its plane index.
     std::vector<double> input_frequencies_Hz;
     int plane = 0;
+    // Mixer image noise density delivered at the image input frequency (W/Hz). Filled by the
+    // cascade route for every mixer hop, single or multi-conversion.
     const RfBudgetSeries *image_density_W_per_Hz = nullptr;
+    // ADC alias-fold noise delivered at the ADC output by the other covered Nyquist-zone
+    // preimages (W/Hz), and its per-point refusal reasons (0 = available).
+    const RfBudgetSeries *fold_noise_output_W = nullptr;
+    const std::vector<std::uint16_t> *fold_noise_reasons = nullptr;
 };
 
 // Friis, reciprocal IIP3, level, NF share, and headroom per point, in hop order. `mode_name`

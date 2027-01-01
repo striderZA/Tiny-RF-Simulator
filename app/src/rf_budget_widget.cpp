@@ -12,6 +12,7 @@
 #include "utils.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -108,13 +109,61 @@ std::string stageTypeLabel(std::string_view type) {
 // Fields a stage's params editor offers. Data-file paths and read-only metadata are project
 // state, not budget settings; the budget refuses them (applyComponentParams returns
 // PathParamUnsupported).
+struct ParamArrayColumn {
+    const ParameterField *field = nullptr;
+    std::string member;
+};
+
+struct ParamArrayGroup {
+    std::string key;
+    std::string label;
+    std::vector<ParamArrayColumn> columns;
+};
+
+bool isArrayTemplateKey(std::string_view key) { return key.find("[].") != std::string_view::npos; }
+
+std::string arrayGroupLabel(std::string_view key) {
+    std::string label(key);
+    if (!label.empty())
+        label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+    std::replace(label.begin(), label.end(), '_', ' ');
+    return label;
+}
+
+// Array-of-object state fields (for example points[].freq_Hz) are one editable table in the
+// stage's params JSON under the root key ("points"), never scalar keys.
+std::vector<ParamArrayGroup> editableArrayGroups(std::string_view type) {
+    std::vector<ParamArrayGroup> groups;
+    const ComponentTypeDescriptor *descriptor = descriptorFor(type);
+    if (!descriptor)
+        return groups;
+    for (const ParameterField &field : descriptor->state_fields) {
+        if (field.read_only || field.kind == FieldKind::FilePath)
+            continue;
+        const std::size_t marker = field.key.find("[].");
+        if (marker == std::string::npos)
+            continue;
+        const std::string root = field.key.substr(0, marker);
+        const std::string member = field.key.substr(marker + 3);
+        auto group =
+            std::find_if(groups.begin(), groups.end(),
+                         [&](const ParamArrayGroup &candidate) { return candidate.key == root; });
+        if (group == groups.end()) {
+            groups.push_back({root, arrayGroupLabel(root), {}});
+            group = groups.end() - 1;
+        }
+        group->columns.push_back({&field, member});
+    }
+    return groups;
+}
+
 std::vector<const ParameterField *> editableFields(std::string_view type) {
     std::vector<const ParameterField *> fields;
     const ComponentTypeDescriptor *descriptor = descriptorFor(type);
     if (!descriptor)
         return fields;
     for (const ParameterField &field : descriptor->state_fields) {
-        if (field.read_only || field.kind == FieldKind::FilePath)
+        if (field.read_only || field.kind == FieldKind::FilePath || isArrayTemplateKey(field.key))
             continue;
         // A budget stage reads an idealized model, never a data file; the S-parameter
         // switches would only make the stage refuse to build.
@@ -150,6 +199,15 @@ const ParameterField *findField(std::string_view type, std::string_view key) {
             return field;
     }
     return nullptr;
+}
+
+bool isKnownParamKey(std::string_view type, std::string_view key) {
+    if (findField(type, key))
+        return true;
+    for (const ParamArrayGroup &group : editableArrayGroups(type))
+        if (group.key == key)
+            return true;
+    return false;
 }
 
 bool paramsHas(const RfBudgetStage &stage, const std::string &key) {
@@ -414,6 +472,70 @@ void drawSeriesCell(const RfBudgetSeries &series, std::size_t point,
         rf_view_ui::formatSeriesValue(value, text, sizeof(text));
         ImGui::TextUnformatted(text);
     }
+    if (!reason.empty() && ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", reason.c_str());
+}
+
+std::string zoneLabel(double value) {
+    if (!std::isfinite(value))
+        return "-";
+    const long zone = std::lround(value);
+    if (zone < 0)
+        return "-Z" + std::to_string(-zone);
+    return "Z" + std::to_string(zone);
+}
+
+// ADC Nyquist zone per point ("Z3", "-Z2", or "-" for a non-ADC/blank point).
+void drawZoneCell(const RfBudgetSeries &series, std::size_t point,
+                  const RfBudgetReasonTable &reasons) {
+    if (point >= series.values.size() || std::isnan(series.values[point])) {
+        ImGui::TextDisabled("-");
+        return;
+    }
+    ImGui::TextUnformatted(zoneLabel(series.values[point]).c_str());
+    const std::uint16_t reason_index = point < series.reasons.size() ? series.reasons[point] : 0;
+    const std::string &reason = reasons.at(reason_index);
+    if (!reason.empty() && ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", reason.c_str());
+}
+
+void drawZoneRangeCell(const RfBudgetSeries &series, const RfBudgetReasonTable &reasons,
+                       const std::vector<double> &frequencies, double low_Hz, double high_Hz) {
+    double low = 0.0;
+    double high = 0.0;
+    std::size_t high_index = 0;
+    bool any = false;
+    const std::size_t count = std::min(series.values.size(), frequencies.size());
+    for (std::size_t index = 0; index < count; ++index) {
+        const double frequency = frequencies[index];
+        if (!std::isfinite(frequency) || frequency < low_Hz || frequency > high_Hz)
+            continue;
+        const double value = series.values[index];
+        if (std::isnan(value))
+            continue;
+        if (!any) {
+            low = high = value;
+            high_index = index;
+            any = true;
+            continue;
+        }
+        low = std::min(low, value);
+        if (value > high) {
+            high = value;
+            high_index = index;
+        }
+    }
+    if (!any) {
+        ImGui::TextDisabled("-");
+        return;
+    }
+    if (low == high)
+        ImGui::TextUnformatted(zoneLabel(low).c_str());
+    else
+        ImGui::Text("%s to %s", zoneLabel(low).c_str(), zoneLabel(high).c_str());
+    const std::uint16_t reason_index =
+        high_index < series.reasons.size() ? series.reasons[high_index] : 0;
+    const std::string &reason = reasons.at(reason_index);
     if (!reason.empty() && ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", reason.c_str());
 }
@@ -1526,16 +1648,18 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
     // ScrollY pairs with the height drawCascade() passes: a stage count that would push the
     // sweep off the panel scrolls the extra rows inside the table instead of clipping them
     // (ScrollX alone forces the scroll child's content height flat, which would hide them).
-    if (ImGui::BeginTable("budget_band_summary", 14,
+    if (ImGui::BeginTable("budget_band_summary", 16,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_ScrollY | ImGuiTableFlags_NoSavedSettings,
                           ImVec2(0.0f, height))) {
         ImGui::TableSetupColumn("Stage");
         ImGui::TableSetupColumn("Plane");
+        ImGui::TableSetupColumn("ADC zone");
         ImGui::TableSetupColumn("Gain (dB)");
         ImGui::TableSetupColumn("Noise figure (dB)");
         ImGui::TableSetupColumn("Image noise (dB)");
+        ImGui::TableSetupColumn("Fold noise (dB)");
         ImGui::TableSetupColumn("Cum gain (dB)");
         ImGui::TableSetupColumn("Cum noise figure (dB)");
         ImGui::TableSetupColumn("Level (dBm)");
@@ -1557,6 +1681,12 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
             else
                 ImGui::TextUnformatted(planeName(stage.plane).c_str());
             ImGui::TableNextColumn();
+            if (stage.is_adc)
+                drawZoneRangeCell(stage.nyquist_zone, evaluation.reasons, cascade.frequencies_Hz,
+                                  band_start_Hz, band_stop_Hz);
+            else
+                ImGui::TextDisabled("-");
+            ImGui::TableNextColumn();
             drawSeriesRangeCell(stage.gain_dB, evaluation.reasons, cascade.frequencies_Hz,
                                 band_start_Hz, band_stop_Hz);
             ImGui::TableNextColumn();
@@ -1566,6 +1696,12 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
             if (stage.is_mixer)
                 drawSeriesRangeCell(stage.image_noise_dB, evaluation.reasons,
                                     cascade.frequencies_Hz, band_start_Hz, band_stop_Hz);
+            else
+                ImGui::TextDisabled("-");
+            ImGui::TableNextColumn();
+            if (stage.is_adc)
+                drawSeriesRangeCell(stage.fold_noise_dB, evaluation.reasons, cascade.frequencies_Hz,
+                                    band_start_Hz, band_stop_Hz);
             else
                 ImGui::TextDisabled("-");
             ImGui::TableNextColumn();
@@ -1711,16 +1847,18 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
             static_cast<float>(std::count(stage.stage.begin(), stage.stage.end(), '\n')) *
             ImGui::GetTextLineHeight();
 
-    if (ImGui::BeginTable("budget_cascade", 17,
+    if (ImGui::BeginTable("budget_cascade", 19,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_NoSavedSettings,
                           ImVec2(0.0f, table_height))) {
         ImGui::TableSetupColumn("Stage");
         ImGui::TableSetupColumn("Plane");
+        ImGui::TableSetupColumn("ADC zone");
         ImGui::TableSetupColumn("Gain (dB)");
         ImGui::TableSetupColumn("Noise figure (dB)");
         ImGui::TableSetupColumn("Image noise (dB)");
+        ImGui::TableSetupColumn("Fold noise (dB)");
         ImGui::TableSetupColumn("OIP3 (dBm)");
         ImGui::TableSetupColumn("Cum gain (dB)");
         ImGui::TableSetupColumn("Cum noise figure (dB)");
@@ -1753,12 +1891,22 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
             else
                 ImGui::TextUnformatted(planeName(stage.plane).c_str());
             ImGui::TableNextColumn();
+            if (stage.is_adc)
+                drawZoneCell(stage.nyquist_zone, point, evaluation.reasons);
+            else
+                ImGui::TextDisabled("-");
+            ImGui::TableNextColumn();
             drawSeriesCell(stage.gain_dB, point, evaluation.reasons);
             ImGui::TableNextColumn();
             drawSeriesCell(stage.nf_dB, point, evaluation.reasons);
             ImGui::TableNextColumn();
             if (stage.is_mixer)
                 drawSeriesCell(stage.image_noise_dB, point, evaluation.reasons);
+            else
+                ImGui::TextDisabled("-");
+            ImGui::TableNextColumn();
+            if (stage.is_adc)
+                drawSeriesCell(stage.fold_noise_dB, point, evaluation.reasons);
             else
                 ImGui::TextDisabled("-");
             ImGui::TableNextColumn();
@@ -1812,6 +1960,40 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
             formatFrequencyShort(stage.input_frequency_Hz.values[point]).c_str(),
             formatFrequencyShort(stage.image_frequency_Hz.values[point]).c_str(),
             stage.image_rejection_dB, image_text);
+    }
+
+    // ADC detail at the selected point: Nyquist zone, folded output frequency, spectral
+    // inversion, alias collision, and folded noise contribution.
+    for (const RfBudgetStageResult &stage : cascade.stages) {
+        if (!stage.is_adc || point >= stage.nyquist_zone.values.size())
+            continue;
+        const double zone = stage.nyquist_zone.values[point];
+        const double output_frequency = point < stage.adc_output_frequency_Hz.values.size()
+                                            ? stage.adc_output_frequency_Hz.values[point]
+                                            : std::numeric_limits<double>::quiet_NaN();
+        const double inverted = point < stage.spectral_inversion.values.size()
+                                    ? stage.spectral_inversion.values[point]
+                                    : 0.0;
+        const bool collision = point < stage.alias_collision.values.size() &&
+                               stage.alias_collision.values[point] > 0.5;
+        const double fold_noise = point < stage.fold_noise_dB.values.size()
+                                      ? stage.fold_noise_dB.values[point]
+                                      : std::numeric_limits<double>::quiet_NaN();
+        char fold_text[48];
+        if (std::isfinite(fold_noise))
+            std::snprintf(fold_text, sizeof(fold_text), "%.2f dB above kT", fold_noise);
+        else if (std::isinf(fold_noise) && fold_noise < 0.0)
+            std::snprintf(fold_text, sizeof(fold_text), "none");
+        else
+            std::snprintf(fold_text, sizeof(fold_text), "unavailable");
+        std::string output_text = std::isfinite(output_frequency)
+                                      ? formatFrequencyShort(output_frequency)
+                                      : std::string("rejected by decimation filter");
+        ImGui::TextDisabled("%s: zone %s, output %s, %s, %s, fold noise %s", stage.stage.c_str(),
+                            zoneLabel(zone).c_str(), output_text.c_str(),
+                            (std::isfinite(inverted) && inverted > 0.5) ? "spectrally inverted"
+                                                                        : "not inverted",
+                            collision ? "alias collision" : "no alias collision", fold_text);
     }
 }
 
@@ -2056,9 +2238,112 @@ void RfBudgetWidget::drawModals(RfBudget &budget) {
                     ImGui::PopID();
                 }
                 if (show_unknown) {
+                    const std::vector<ParamArrayGroup> array_groups =
+                        editableArrayGroups(stage.type);
+                    for (std::size_t group_index = 0; group_index < array_groups.size();
+                         ++group_index) {
+                        const ParamArrayGroup &group = array_groups[group_index];
+                        ImGui::PushID(group.key.c_str());
+                        ImGui::SeparatorText(group.label.c_str());
+                        if (stage.params.contains(group.key) &&
+                            stage.params[group.key].is_array()) {
+                            auto &rows = stage.params[group.key];
+                            std::optional<std::size_t> remove_row;
+                            if (!rows.empty()) {
+                                const int table_columns =
+                                    2 + static_cast<int>(group.columns.size());
+                                if (ImGui::BeginTable("##rows", table_columns,
+                                                      ImGuiTableFlags_Borders |
+                                                          ImGuiTableFlags_RowBg |
+                                                          ImGuiTableFlags_SizingFixedFit)) {
+                                    ImGui::TableSetupColumn("#");
+                                    for (const ParamArrayColumn &column : group.columns) {
+                                        const std::string column_label =
+                                            column.field->unit.empty()
+                                                ? column.field->label
+                                                : column.field->label + " (" + column.field->unit +
+                                                      ")";
+                                        ImGui::TableSetupColumn(column_label.c_str());
+                                    }
+                                    ImGui::TableSetupColumn("Actions");
+                                    ImGui::TableHeadersRow();
+                                    for (std::size_t row = 0; row < rows.size(); ++row) {
+                                        ImGui::PushID(static_cast<int>(row));
+                                        ImGui::TableNextRow();
+                                        ImGui::TableNextColumn();
+                                        ImGui::Text("%zu", row + 1);
+                                        if (!rows[row].is_object())
+                                            rows[row] = nlohmann::ordered_json::object();
+                                        auto &element = rows[row];
+                                        for (const ParamArrayColumn &column : group.columns) {
+                                            ImGui::TableNextColumn();
+                                            const auto stored = element.find(column.member);
+                                            double value =
+                                                stored != element.end() && stored->is_number()
+                                                    ? stored->get<double>()
+                                                    : (column.field->default_value.is_number()
+                                                           ? column.field->default_value
+                                                                 .get<double>()
+                                                           : 0.0);
+                                            ImGui::SetNextItemWidth(160.0f);
+                                            const std::string input_id = "##" + column.member;
+                                            if (utils::inputDouble(input_id, value, 0.1, 1.0,
+                                                                   "%.6g", column.field->min,
+                                                                   column.field->max)) {
+                                                element[column.member] = value;
+                                                markChanged();
+                                            }
+                                        }
+                                        ImGui::TableNextColumn();
+                                        if (ui::dangerSmallButton("Remove"))
+                                            remove_row = row;
+                                        ImGui::PopID();
+                                    }
+                                    ImGui::EndTable();
+                                }
+                            } else {
+                                ImGui::TextDisabled("No entries.");
+                            }
+                            if (remove_row && *remove_row < rows.size()) {
+                                rows.erase(rows.begin() + static_cast<std::ptrdiff_t>(*remove_row));
+                                markChanged();
+                            }
+                        } else if (stage.params.contains(group.key) &&
+                                   !stage.params[group.key].is_null()) {
+                            ImGui::TextColored(rf_view_ui::failColor(),
+                                               "Setting '%s' must be a list.", group.key.c_str());
+                            ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
+                            if (ui::dangerSmallButton("Remove")) {
+                                stage.params.erase(group.key);
+                                markChanged();
+                            }
+                        } else {
+                            ImGui::TextDisabled("No entries.");
+                        }
+                        const std::string add_label =
+                            group.key == "points" ? "Add point" : "Add row";
+                        if (ImGui::SmallButton(add_label.c_str())) {
+                            if (!stage.params.contains(group.key) ||
+                                !stage.params[group.key].is_array())
+                                stage.params[group.key] = nlohmann::ordered_json::array();
+                            nlohmann::ordered_json element = nlohmann::ordered_json::object();
+                            for (const ParamArrayColumn &column : group.columns) {
+                                element[column.member] =
+                                    column.field->default_value.is_number()
+                                        ? column.field->default_value.get<double>()
+                                        : 0.0;
+                            }
+                            stage.params[group.key].push_back(std::move(element));
+                            markChanged();
+                        }
+                        if (m_item_rects.param_array_add.size() <= group_index)
+                            m_item_rects.param_array_add.resize(group_index + 1);
+                        recordRect(m_item_rects.param_array_add[group_index].data());
+                        ImGui::PopID();
+                    }
                     std::vector<std::string> unknown;
                     for (auto it = stage.params.begin(); it != stage.params.end(); ++it) {
-                        if (!findField(stage.type, it.key()))
+                        if (!isKnownParamKey(stage.type, it.key()))
                             unknown.push_back(it.key());
                     }
                     for (const std::string &key : unknown) {

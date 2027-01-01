@@ -368,6 +368,25 @@ TEST_CASE("design report plots only the in-band sweep", "[design_report]") {
     CHECK(html.find("1 GHz") == std::string::npos);
 }
 
+TEST_CASE("design report carries per-stage ADC zone and fold noise columns",
+          "[design_report][adc]") {
+    Fixture fixture = budgetFixture();
+    RfBudgetStageResult &stage = fixture.evaluation.modes[0].cascades[0].stages[0];
+    stage.is_adc = true;
+    stage.nyquist_zone = series({1.0, 2.0, 2.0});
+    stage.adc_output_frequency_Hz = series({100.0e6, -100.0e6, -200.0e6});
+    stage.spectral_inversion = series({0.0, 1.0, 1.0});
+    stage.alias_collision = series({1.0, 0.0, 1.0});
+    stage.fold_noise_dB = series({3.0, kInf, 0.0});
+
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    CHECK(html.find("ADC Nyquist zone") != std::string::npos);
+    CHECK(html.find("Fold noise (dB)") != std::string::npos);
+    const std::string csv = design_report::renderCsv(inputsFor(fixture));
+    CHECK(csv.find("ADC zone,ADC output (Hz),Spectral inversion,Alias collision,Fold noise (dB)") !=
+          std::string::npos);
+}
+
 TEST_CASE("design report CSV carries every table and escapes text", "[design_report]") {
     Fixture fixture = budgetFixture();
     fixture.evaluation.modes[0].mode_name = "HF, receive";
