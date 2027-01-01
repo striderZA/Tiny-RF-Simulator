@@ -46,7 +46,13 @@ any change here.
 - Library JSON shape is owned by `app/src/component_library.cpp` (`loadFile`);
   the generator must emit exactly the field names the scanner accepts
   (`schema_version: 2`, `data_files[].type == "s_parameters"`, amp-f rides in
-  `parameters` as `ampf_filepath` + `ampf_block`).
+  `parameters` as `ampf_filepath` + `ampf_block`). Each `data_files[]` entry
+  carries a `metadata` snapshot parsed from the default Touchstone file:
+  `frequency_range_Hz` `[min, max]`, `num_ports`, `reference_impedance_ohm`,
+  `provenance` (canonical tag), `points`, and non-empty `instrument`,
+  `device`, `description`, and `capture_date` header fields. The generator
+  mirrors the C++ Touchstone origin rules; the scanner keeps the file header
+  authoritative when the two disagree.
 - Filter `filter_type` comes from the vendor catalog prefix (MFLP/LFCN/LFCG =
   LPF, MFHP/RHP/RHPF = HPF, MFBP = BPF) as the authority; the S21 shape is a
   warning-only cross-check and the disagreement is reported, never silently

@@ -34,7 +34,7 @@ Spectrum makeSpectrum(std::vector<double> frequencies, std::vector<Spectrum::Ton
 }
 
 std::string amplifierSParamPath() {
-    return std::string(PROJECT_SOURCE_DIR) + "/component_data/amplifiers/adm-3844psm/"
+    return std::string(PROJECT_SOURCE_DIR) + "/component_data/library/amplifiers/marki/"
                                              "ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p";
 }
 

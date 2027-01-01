@@ -776,6 +776,27 @@ void RfBudgetWidget::drawStageBlock(RfBudget &budget, const ReceiverRequirements
             if (parts.empty())
                 ImGui::TextDisabled("No %s parts in the library.",
                                     stageTypeLabel(stage.type).c_str());
+            else if (!stage.part_number.empty()) {
+                const auto matches = library.highestRankedMatches(stage.type, stage.part_number);
+                const DataFileRef *sparam =
+                    matches.size() == 1 ? sparamDataFile(*matches.front()) : nullptr;
+                if (sparam && sparam->info.loaded) {
+                    const TouchstoneFileInfo &info = sparam->info;
+                    const std::string coverage =
+                        "S-param " +
+                        touchstoneBandText(info.frequency_min_Hz, info.frequency_max_Hz);
+                    ImGui::TextDisabled(
+                        "%s", elidedText(coverage, ImGui::GetContentRegionAvail().x).c_str());
+                    if (ImGui::IsItemHovered()) {
+                        std::string tooltip = std::string(touchstoneOriginLabel(info.origin)) +
+                                              "\n" + touchstoneCoverageText(info);
+                        const std::string header = touchstoneHeaderText(info.header);
+                        if (!header.empty())
+                            tooltip += "\n" + header;
+                        ImGui::SetTooltip("%s", tooltip.c_str());
+                    }
+                }
+            }
             // A library mixer still edits its budget-only image settings (IRR, side band,
             // IIP3); LO, conversion gain, and NF come from the part.
             if (stage.type == "mixer") {

@@ -12,7 +12,17 @@
     "p1db_dBm": 27.0
   },
   "data_files": [
-    {"type": "s_parameters", "path": "AM1143.s2p"}
+    {
+      "type": "s_parameters",
+      "path": "AM1143.s2p",
+      "metadata": {
+        "frequency_range_Hz": [100000000, 10000000000],
+        "num_ports": 2,
+        "reference_impedance_ohm": 50,
+        "provenance": "synthetic placeholder",
+        "points": 5
+      }
+    }
   ],
   "test_conditions": {
     "frequency_range_Hz": [20e6, 6e9],

@@ -332,11 +332,11 @@ jobs:
           bash scripts/test-verify-release-archive.sh
           python3 scripts/verify-release-archive.py \
             rf-simulator-linux-x86_64.tar.gz \
-            --library-root component_data/library --min-parts 62 \
+            --library-root component_data/library --min-parts 63 \
             --skills-root .agents/skills
           python3 scripts/verify-release-archive.py \
             rf-simulator-windows-x86_64.zip \
-            --library-root rf-simulator-windows/component_data/library --min-parts 62 \
+            --library-root rf-simulator-windows/component_data/library --min-parts 63 \
             --skills-root rf-simulator-windows/.agents/skills
 
       # The two installer scripts attach beside the archives. They are copied

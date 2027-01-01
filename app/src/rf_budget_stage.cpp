@@ -10,6 +10,7 @@
 #include "mixer_engine.h"
 #include "node_graph_engine.h"
 #include "rf_switch_engine_base.h"
+#include "s_parameter_data.h"
 #include "sweep_response.h"
 
 #include <algorithm>
@@ -225,6 +226,9 @@ struct RfBudgetStageEvaluator::CacheEntry {
     int output_count = 1;
     int active_throw = -1;
     bool nonlinear = false;
+    bool has_sparam_band = false;
+    double sparam_min_Hz = 0.0;
+    double sparam_max_Hz = 0.0;
 };
 
 std::unique_ptr<RfBudgetStageEvaluator::CacheEntry>
@@ -348,6 +352,14 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
     }
     entry->adc_engine = dynamic_cast<AdcEngine *>(engine);
     entry->antenna_engine = dynamic_cast<AntennaEngine *>(engine);
+    if (entry->stage_reason == 0) {
+        if (const auto *data = engine->sparamDataPtr();
+            data && data->loaded() && engine->sparamMode() && !data->freqs().empty()) {
+            entry->has_sparam_band = true;
+            entry->sparam_min_Hz = data->freqs().front();
+            entry->sparam_max_Hz = data->freqs().back();
+        }
+    }
     return entry;
 }
 
@@ -392,6 +404,9 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
     response.stage = stage.name;
     response.stage_reason = entry->stage_reason;
     response.active_throw = entry->active_throw;
+    response.has_sparam_band = entry->has_sparam_band;
+    response.sparam_min_Hz = entry->sparam_min_Hz;
+    response.sparam_max_Hz = entry->sparam_max_Hz;
 
     const std::size_t point_count = frequencies_Hz.size();
     const auto notBuilt = [&](std::uint16_t reason) {

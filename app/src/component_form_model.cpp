@@ -132,6 +132,8 @@ SparamAttachmentCheck ComponentFormModel::checkSparamAttachment() const {
     if (const auto *data = engine.sparamDataPtr()) {
         result.ports = data->numPorts();
         result.origin = touchstoneOriginLabel(data->origin());
+        if (data->loaded())
+            result.coverage = touchstoneCoverageText(data->fileInfo());
     }
     if (!accepted)
         result.error = result.ports ? "Port count is not supported for this type."

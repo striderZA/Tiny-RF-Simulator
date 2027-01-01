@@ -474,10 +474,11 @@ TEST_CASE("Built-in component library catalogue is complete and loadable", "[lib
 
     // The shipped starter catalogue: filters, amplifiers, attenuators,
     // splitters, combiners, mixers, equalizers, and ADCs.
-    REQUIRE(definitions.size() == 62);
+    REQUIRE(definitions.size() == 63);
 
     std::set<std::pair<std::string, std::string>> parts;
     std::set<std::string> filter_shapes;
+    std::set<std::string> sparam_part_numbers;
     int sparam_parts = 0;
     for (const ComponentDefinition *definition : definitions) {
         REQUIRE(definition != nullptr);
@@ -497,6 +498,11 @@ TEST_CASE("Built-in component library catalogue is complete and loadable", "[lib
             const auto path = componentDataFilePath(*definition, "s_parameters");
             REQUIRE(path.has_value());
             CHECK(std::filesystem::exists(*path));
+            CHECK(data_file.info.loaded);
+            CHECK(data_file.info.point_count > 0);
+            CHECK(data_file.info.num_ports >= 2);
+            CHECK(data_file.info.reference_impedance_ohm > 0.0);
+            CHECK(data_file.info.frequency_max_Hz > data_file.info.frequency_min_Hz);
         }
 
         CircuitRuntime runtime;
@@ -506,16 +512,60 @@ TEST_CASE("Built-in component library catalogue is complete and loadable", "[lib
         const nlohmann::json state = engine->serialize();
         if (declares_sparam) {
             ++sparam_parts;
+            sparam_part_numbers.insert(definition->part_number);
             CHECK(state.value("sparam_mode", false));
         } else if (state.contains("sparam_mode")) {
             CHECK_FALSE(state.value("sparam_mode", true));
         }
     }
 
-    CHECK(sparam_parts == 1); // Only AM1143 ships a redistributable Touchstone file.
+    CHECK(sparam_parts == 5);
+    CHECK(sparam_part_numbers == std::set<std::string>{"AM1143", "ATN01-0040PSM", "MEQ0-20ASM",
+                                                       "MFLP-00033CSP1", "ADM-8344PSM"});
+
+    const auto sparam_definition = [&](const char *type, const char *part_number) {
+        const LibraryPart part = library.findPart(type, part_number);
+        if (!part.effective())
+            return static_cast<const DataFileRef *>(nullptr);
+        return sparamDataFile(*part.effective());
+    };
+    const DataFileRef *am1143 = sparam_definition("amplifier", "AM1143");
+    REQUIRE(am1143);
+    CHECK(am1143->info.origin == TouchstoneOrigin::SyntheticPlaceholder);
+    CHECK(am1143->info.point_count == 5);
+    CHECK(am1143->info.frequency_min_Hz == Approx(100e6));
+    CHECK(am1143->info.frequency_max_Hz == Approx(10e9));
+    CHECK(am1143->declared_metadata.has_value());
+
+    const DataFileRef *adm = sparam_definition("amplifier", "ADM-8344PSM");
+    REQUIRE(adm);
+    CHECK(adm->info.origin == TouchstoneOrigin::Measured);
+    CHECK(adm->info.point_count == 2650);
+    CHECK(adm->info.frequency_min_Hz == Approx(10e6));
+    CHECK(adm->info.frequency_max_Hz == Approx(26.5e9));
+    CHECK(adm->info.header.instrument == "Keysight Technologies N5247B");
+    CHECK(adm->info.header.capture_date == "Friday, November 22, 2024 16:01:38");
+
+    const DataFileRef *mflp = sparam_definition("filter", "MFLP-00033CSP1");
+    REQUIRE(mflp);
+    CHECK(mflp->info.origin == TouchstoneOrigin::Measured);
+    CHECK(mflp->info.point_count == 1000);
+    CHECK(mflp->info.frequency_min_Hz == Approx(10e6));
+    CHECK(mflp->info.frequency_max_Hz == Approx(40e9));
+
+    const DataFileRef *atn = sparam_definition("attenuator", "ATN01-0040PSM");
+    REQUIRE(atn);
+    CHECK(atn->info.point_count == 5000);
+    CHECK(atn->info.frequency_max_Hz == Approx(50e9));
+
+    const DataFileRef *meq = sparam_definition("equalizer", "MEQ0-20ASM");
+    REQUIRE(meq);
+    CHECK(meq->info.point_count == 4000);
+    CHECK(meq->info.frequency_max_Hz == Approx(40e9));
+
     CHECK(filter_shapes == std::set<std::string>{"LPF", "HPF", "BPF", "BSF"});
     CHECK(library.byType("filter").size() == 18);
-    CHECK(library.byType("amplifier").size() == 11);
+    CHECK(library.byType("amplifier").size() == 12);
     CHECK(library.byType("attenuator").size() == 6);
     CHECK(library.byType("digital_step_attenuator").size() == 2);
     CHECK(library.byType("splitter").size() == 5);
@@ -866,4 +916,90 @@ TEST_CASE("libraryRowLabel uses single-letter scope markers and no description",
         CHECK(libraryRowLabel(def).find("[DATA]") == std::string::npos);
         CHECK(libraryRowLabel(def).find("[!]") == std::string::npos);
     }
+}
+
+TEST_CASE("ComponentLibrary reads declared metadata but keeps the Touchstone header authoritative",
+          "[library][metadata]") {
+    namespace fs = std::filesystem;
+    const auto root =
+        fs::temp_directory_path() / ("test_library_meta_" + test_temp_paths::processTag());
+    fs::create_directories(root);
+    {
+        std::ofstream s2p(root / "part.s2p");
+        s2p << "! RF Simulator provenance: synthetic placeholder\n"
+            << "# MHz S DB R 50\n"
+            << "10 -40 0 0 0 -40 0 -40 0\n"
+            << "20 -40 0 0 0 -40 0 -40 0\n";
+    }
+    {
+        std::ofstream json(root / "part.json");
+        json << R"({
+            "schema_version": 2,
+            "type": "amplifier",
+            "part_number": "META-AMP",
+            "parameters": {"gain_dB": 10.0},
+            "data_files": [{
+                "type": "s_parameters",
+                "path": "part.s2p",
+                "metadata": {
+                    "frequency_range_Hz": [1e6, 3e6],
+                    "num_ports": 3,
+                    "reference_impedance_ohm": 75,
+                    "provenance": "measured",
+                    "points": 5,
+                    "instrument": "Declared Instrument",
+                    "device": "META-AMP",
+                    "capture_date": "2026-01-02"
+                }
+            }]
+        })";
+    }
+    {
+        std::ofstream json(root / "bad_metadata.json");
+        json << R"({
+            "schema_version": 2,
+            "type": "amplifier",
+            "part_number": "META-BAD",
+            "parameters": {"gain_dB": 10.0},
+            "data_files": [{
+                "type": "s_parameters",
+                "path": "part.s2p",
+                "metadata": {"num_ports": 2, "provenance": "not-a-tag"}
+            }]
+        })";
+    }
+
+    ComponentLibrary library;
+    library.scan(root.string());
+    REQUIRE(library.all().size() == 2);
+    const LibraryPart part = library.findPart("amplifier", "META-AMP");
+    REQUIRE(part.effective());
+    const DataFileRef *file = sparamDataFile(*part.effective());
+    REQUIRE(file);
+    // The declaration is retained, including its header snapshot for a later save.
+    REQUIRE(file->declared_metadata.has_value());
+    CHECK(file->declared_metadata->num_ports == 3);
+    CHECK(file->declared_metadata->reference_impedance_ohm == Approx(75.0));
+    CHECK(file->declared_metadata->origin == TouchstoneOrigin::Measured);
+    CHECK(file->declared_metadata->header.instrument == "Declared Instrument");
+    const nlohmann::json serialized = dataFileRefToJson(*file);
+    CHECK(serialized.at("metadata").at("provenance") == "measured");
+    CHECK(serialized.at("metadata").at("num_ports") == 3);
+    // The parsed file wins for everything the UI shows.
+    CHECK(file->info.loaded);
+    CHECK(file->info.num_ports == 2);
+    CHECK(file->info.reference_impedance_ohm == Approx(50.0));
+    CHECK(file->info.point_count == 2);
+    CHECK(file->info.frequency_min_Hz == Approx(10e6));
+    CHECK(file->info.frequency_max_Hz == Approx(20e6));
+    CHECK(file->info.origin == TouchstoneOrigin::SyntheticPlaceholder);
+
+    const LibraryPart bad = library.findPart("amplifier", "META-BAD");
+    REQUIRE(bad.effective());
+    const DataFileRef *bad_file = sparamDataFile(*bad.effective());
+    REQUIRE(bad_file);
+    CHECK_FALSE(bad_file->declared_metadata.has_value());
+    CHECK(bad_file->info.loaded);
+    CHECK(bad_file->info.origin == TouchstoneOrigin::SyntheticPlaceholder);
+    fs::remove_all(root);
 }

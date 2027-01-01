@@ -118,7 +118,7 @@ TEST_CASE("Attenuator: S-param mode frequency-dependent gain", "[attenuator][spa
 
     atten.setSParamFilepath(
         std::string(PROJECT_SOURCE_DIR) +
-        "/component_data/fixed_attenuators/atn01-0040psm/ATN01-0040PSM_SM_25C_De.s2p");
+        "/component_data/library/attenuators/marki/ATN01-0040PSM_SM_25C_De.s2p");
     REQUIRE(atten.sparamMode());
 
     Spectrum input = buildTestSpectrum();
@@ -138,7 +138,7 @@ TEST_CASE("Attenuator: S-param noise model", "[attenuator][sparam]") {
     AttenuatorEngine atten(1, graph);
     atten.setSParamFilepath(
         std::string(PROJECT_SOURCE_DIR) +
-        "/component_data/fixed_attenuators/atn01-0040psm/ATN01-0040PSM_SM_25C_De.s2p");
+        "/component_data/library/attenuators/marki/ATN01-0040PSM_SM_25C_De.s2p");
 
     Spectrum input = buildTestSpectrum();
     atten.node().inputs[0] = &input;
@@ -158,7 +158,7 @@ TEST_CASE("Attenuator: S-param phase shift", "[attenuator][sparam]") {
     AttenuatorEngine atten(1, graph);
     atten.setSParamFilepath(
         std::string(PROJECT_SOURCE_DIR) +
-        "/component_data/fixed_attenuators/atn01-0040psm/ATN01-0040PSM_SM_25C_De.s2p");
+        "/component_data/library/attenuators/marki/ATN01-0040PSM_SM_25C_De.s2p");
 
     Spectrum input = buildTestSpectrum();
     atten.node().inputs[0] = &input;
@@ -216,7 +216,7 @@ TEST_CASE("Attenuator: S-param mode adds S21 phase to per-bin phase",
 
     const std::string path =
         std::string(PROJECT_SOURCE_DIR) +
-        "/component_data/fixed_attenuators/atn01-0040psm/ATN01-0040PSM_SM_25C_De.s2p";
+        "/component_data/library/attenuators/marki/ATN01-0040PSM_SM_25C_De.s2p";
     atten.setSParamFilepath(path);
     REQUIRE(atten.sparamMode());
 
@@ -272,7 +272,7 @@ TEST_CASE("Attenuator S-param flags out-of-band tones and sweep points",
     AttenuatorEngine atten(1, graph);
     atten.setSParamFilepath(
         std::string(PROJECT_SOURCE_DIR) +
-        "/component_data/fixed_attenuators/atn01-0040psm/ATN01-0040PSM_SM_25C_De.s2p");
+        "/component_data/library/attenuators/marki/ATN01-0040PSM_SM_25C_De.s2p");
     REQUIRE(atten.sparamLoaded());
 
     const auto &sp = atten.sparamData();

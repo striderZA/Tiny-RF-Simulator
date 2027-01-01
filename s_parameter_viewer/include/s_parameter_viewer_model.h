@@ -1,5 +1,7 @@
 #pragma once
 
+#include "touchstone_parser.h"
+
 #include <string>
 #include <vector>
 
@@ -30,6 +32,9 @@ class SParameterViewerModel {
         std::string source_path;
         bool visible = true;
         int num_ports = 0;
+        // Band coverage, port count, reference impedance, provenance, and header metadata
+        // read from the linked file when the component was added.
+        TouchstoneFileInfo file_info;
         std::vector<Trace> traces;
     };
 

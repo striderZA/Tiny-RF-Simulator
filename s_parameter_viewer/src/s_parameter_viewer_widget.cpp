@@ -32,6 +32,31 @@ const ImVec4 kMarkerColors[SParameterMarkerModel::kMaxMarkers] = {
 };
 const char *const kMarkerNames[SParameterMarkerModel::kMaxMarkers] = {"M1", "M2", "M3", "M4"};
 
+// Shortens text with a trailing "..." when it would exceed max_width, keeping the column
+// width unchanged on a narrow panel. The full text stays in the hover tooltip.
+std::string elidedText(const std::string &text, float max_width) {
+    if (max_width <= 0.0f || ImGui::CalcTextSize(text.c_str()).x <= max_width)
+        return text;
+    const char *const suffix = "...";
+    const float suffix_width = ImGui::CalcTextSize(suffix).x;
+    if (suffix_width >= max_width)
+        return std::string{};
+    std::size_t low = 0;
+    std::size_t high = text.size();
+    while (low < high) {
+        const std::size_t middle = (low + high + 1) / 2;
+        std::string candidate = text.substr(0, middle) + suffix;
+        if (ImGui::CalcTextSize(candidate.c_str()).x <= max_width)
+            low = middle;
+        else
+            high = middle - 1;
+    }
+    std::size_t end = low;
+    while (end > 0 && (static_cast<unsigned char>(text[end - 1]) & 0xC0) == 0x80)
+        --end;
+    return text.substr(0, end) + suffix;
+}
+
 } // namespace
 
 SParameterViewerWidget::SParameterViewerWidget(SParameterViewerModel &model) : m_model(model) {}
@@ -112,8 +137,18 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
     float row_content_right = 0.0f;
     for (const auto &component : m_model.components()) {
         const float content_start_x = ImGui::GetCursorScreenPos().x;
+        // Band coverage line: band plus the canonical provenance tag, with ports, reference
+        // impedance, and header metadata in its hover tooltip.
+        const std::string coverage =
+            component.file_info.loaded
+                ? touchstoneBandText(component.file_info.frequency_min_Hz,
+                                     component.file_info.frequency_max_Hz) +
+                      " - " + touchstoneOriginName(component.file_info.origin)
+                : std::string{};
         // The column's own width: the widest trace label, the indent, and the header row
-        // (visible checkbox, label, Remove button) with the spacing between.
+        // (visible checkbox, label, Remove button) with the spacing between. The coverage line
+        // is elided to the header row's width so a long band and provenance tag never widen
+        // the column.
         float column_width = 0.0f;
         for (const auto &trace : component.traces)
             column_width = std::max(column_width, ImGui::CalcTextSize(trace.label.c_str()).x);
@@ -130,6 +165,7 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
         const float column_x = ImGui::GetCursorScreenPos().x - content_start_x;
         const float column_y = ImGui::GetCursorScreenPos().y;
 
+        const float group_start_x = ImGui::GetCursorScreenPos().x;
         ImGui::PushID(component.key.c_str());
         ImGui::BeginGroup();
         bool component_visible = component.visible;
@@ -140,6 +176,19 @@ void SParameterViewerWidget::draw(const char *title, bool *p_open) {
         ImGui::SameLine();
         if (ImGui::SmallButton("Remove"))
             remove_key = component.key;
+        const float header_width = ImGui::GetItemRectMax().x - group_start_x;
+        if (!coverage.empty()) {
+            ImGui::TextDisabled("%s", elidedText(coverage, header_width).c_str());
+            if (ImGui::IsItemHovered()) {
+                std::string tooltip =
+                    std::string(touchstoneOriginLabel(component.file_info.origin)) + "\n" +
+                    touchstoneCoverageText(component.file_info);
+                const std::string header = touchstoneHeaderText(component.file_info.header);
+                if (!header.empty())
+                    tooltip += "\n" + header;
+                ImGui::SetTooltip("%s", tooltip.c_str());
+            }
+        }
 
         ImGui::Indent(24.0f);
         for (const auto &trace : component.traces) {

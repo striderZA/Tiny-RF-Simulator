@@ -10,7 +10,7 @@ The highest-precedence definition is used for placement: **Project** > **Team** 
 
 **Search parts** shows a numbered list and result count instead of the tree. Search by part number, type, manufacturer, or description. Exact part numbers come first. If a number has multiple roles, such as the `ZFSC-2-2-S+` splitter and combiner, choose the row for the role you need. **Clear** returns to browsing.
 
-Select a part, then click **Add**. The new node is selected in the visible canvas without resetting the view. The library keeps your search and selection so you can add the same part again. Each Add is one undo step, including placement. The panel reports the definition's scope and path, the model in use, and any reason for fallback or refusal. Data references are **Unvalidated** before use. Most parts with a missing data file still insert on their ideal model; measured digital step attenuators refuse placement if any declared state cannot be imported and name the failing code and file. The definition's scope is separate from the data's origin (such as measured or synthetic).
+Select a part, then click **Add**. The new node is selected in the visible canvas without resetting the view. The library keeps your search and selection so you can add the same part again. Each Add is one undo step, including placement. The panel reports the definition's scope and path, the model in use, and any reason for fallback or refusal. The browser reads each declared S-parameter file's header at scan and shows its band coverage, origin, and header metadata in **Details** and the row tooltip; engine compatibility is still checked when the part is used. Most parts with a missing data file still insert on their ideal model; measured digital step attenuators refuse placement if any declared state cannot be imported and name the failing code and file. The definition's scope is separate from the data's origin (such as measured or synthetic).
 
 When the catalog is empty, use **New Component...** to create and save a part to **Project** or **Global**. To add a definition file outside the app, put it in one of those writable roots and click **Refresh**. A shared, read-only **Team** root can be configured under **View > Preferences > UI Font...**; built-in parts ship with the app, and extension parts are managed under **Tools > Extensions...**.
 
@@ -40,13 +40,17 @@ Files must stay inside the definition's folder. Placement imports every listed s
 
 Select the node and read **Model** and **Data** in the Inspector. The active model is shown separately from the file's origin. A loaded but disabled file does not drive the model. If the file is missing, unreadable or has the wrong number of ports, the Inspector shows the file and the model still in use.
 
-Neither a part number nor a readable Touchstone file establishes characterization. Files without an origin declaration read **Source not declared**. The bundled AM1143 file declares that it is synthetic; recognized measurement declarations include VNA exports and Analog Devices measured-sample headers. To declare origin, add a full-line Touchstone header comment such as `! RF Simulator provenance: sourced`. The supported values are `measured`, `sourced`, `calculated`, and `synthetic placeholder`. This tag takes precedence over legacy headers regardless of order. Conflicting or unrecognized tags leave the source undeclared. These labels describe the data, not the validity of the device model or its other parameters.
+Neither a part number nor a readable Touchstone file establishes characterization. Files without an origin declaration read **Source not declared**. The bundled AM1143 file declares that it is synthetic. Without an explicit tag, the parser recognizes `S<n>P File: Measurements:` VNA export lines and the Analog Devices measured-sample note as measured, the Filter Designer `Synthesized ` header as calculated, and the AM1143 synthetic-placeholder note as synthetic. A vendor instrument line such as `!Keysight Technologies,N5247B,...` and a `Date:` line supply header metadata only; they do not declare origin. To declare origin, add a full-line Touchstone header comment such as `! RF Simulator provenance: sourced`. The supported values are `measured`, `sourced`, `calculated`, and `synthetic placeholder`. This tag takes precedence over legacy headers regardless of order. Conflicting or unrecognized tags leave the source undeclared. These labels describe the data, not the validity of the device model or its other parameters.
+
+For a loaded S-parameter file, **Model and data** also reports its frequency coverage, point count, port count, reference impedance (the file's declared reference before the 50 ohm renormalisation), and recognized header metadata (instrument, device or model number, description, and capture date). The same coverage appears under a stage block in [RF Budget](rf-budget.md) and on each added component in the [S-Parameter Viewer](s-parameter-viewer.md).
 
 The [Design Review Report](design-report.md) records this same information for placed components in the active circuit.
 
 ## Built-in parts
 
-The download ships 62 built-in definitions under `component_data/library` beside the executable (`rf-simulator-windows/component_data/library` in the Windows zip): 18 filters, 11 amplifiers, 6 fixed attenuators, 2 digital step attenuators, 5 splitters, 4 combiners, 6 mixers, 4 equalizers, and 6 ADCs. A fresh download lists them in the browser; no source checkout is needed. `AM1143` is the only built-in part with a Touchstone file; it inserts in S-parameter mode, and its bundled file is a synthetic placeholder. Every other built-in part inserts on its ideal model.
+The download ships 63 built-in definitions under `component_data/library` beside the executable (`rf-simulator-windows/component_data/library` in the Windows zip): 18 filters, 12 amplifiers, 6 fixed attenuators, 2 digital step attenuators, 5 splitters, 4 combiners, 6 mixers, 4 equalizers, and 6 ADCs. A fresh download lists them in the browser; no source checkout is needed.
+
+Five built-in parts declare Touchstone data and insert in S-parameter mode. `ADM-8344PSM`, `ATN01-0040PSM`, `MEQ0-20ASM`, and `MFLP-00033CSP1` carry measured vendor files; their browser entry and Inspector report the actual file band, origin, and header metadata. `AM1143`'s bundled file is a synthetic placeholder and stays labelled **Synthetic placeholder**. Every other built-in part inserts on its ideal model. Sample Touchstone files that are not a complete part model (the `MPD-0226CH` three-port file and the single-state `ADRF5703` files) remain under `component_data/` for reference and are not linked to the built-in definitions.
 
 | Type | Part | Manufacturer | Description |
 |---|---|---|---|
@@ -68,6 +72,7 @@ The download ships 62 built-in definitions under `component_data/library` beside
 | Filter | `BSF-C75+` | Mini-Circuits | Band-stop, 65-85 MHz |
 | Filter | `BSF-C100+` | Mini-Circuits | Band-stop, 90.365-109.635 MHz |
 | Filter | `BSF-C160+` | Mini-Circuits | Band-stop, 150.3-169.7 MHz |
+| Amplifier | `ADM-8344PSM` | Marki Microwave | DC-18 GHz distributed low-noise amplifier, measured S2P |
 | Amplifier | `AM1143` | Mercury Systems | 20 MHz-6 GHz driver, synthetic Touchstone placeholder |
 | Amplifier | `MGA-62563` | Broadcom | Low-noise LNA, 900 MHz |
 | Amplifier | `ZX60-33LN+` | Mini-Circuits | Low-noise gain block, 1 GHz |
@@ -117,6 +122,28 @@ Built-in definitions have no **Edit** button; they cannot be changed in place.
 
 Mixer NF entries are model inputs, not automatically converted datasheet figures. A datasheet NF varies with RF frequency, so each built-in entry is one stated point of that curve: its `test_conditions` (`nf_rf_frequency_Hz`, `nf_if_frequency_Hz`, and for the ADL5801 `nf_vset_V` and `nf_sideband`) and `notes` give the RF frequency, IF, bias, and sideband label. The [ADL5801 data sheet, Rev. F](https://www.analog.com/media/en/technical-documentation/data-sheets/ADL5801.pdf) gives an SSB noise figure of 9.75 dB at fRF = 900 MHz, fLO = fRF − 153 MHz, and VSET = 2.0 V (Table 1; 11.5 dB at 1900 MHz). The simulator adds retained image noise separately from that figure. The [ADL5387 data sheet, Rev. C](https://www.analog.com/media/en/technical-documentation/data-sheets/ADL5387.pdf) gives 14.7 dB at fRF = 900 MHz and fIF = 4.5 MHz (Table 1 and Features; 12.0 dB at 140 MHz, 16.5 dB at 1900 MHz); it does not label the figure SSB or DSB, so the entry carries it unchanged. The four passive mixer entries do not identify an NF sideband convention in their cited manufacturer data. Check the original conditions and conventions before using any part as a prediction. See [mixer noise conventions](network-analyzer.md#mixer-noise-and-frequency-conversion).
 
+## S-parameter metadata in definitions
+
+A definition's `data_files[]` entry may carry an optional `metadata` snapshot of the Touchstone file:
+
+```json
+{
+  "type": "s_parameters",
+  "path": "part.s2p",
+  "metadata": {
+    "frequency_range_Hz": [10000000, 40000000000],
+    "num_ports": 2,
+    "reference_impedance_ohm": 50,
+    "provenance": "measured",
+    "points": 1000,
+    "instrument": "Keysight Technologies N5247B",
+    "capture_date": "Friday, September 05, 2025 09:46:26"
+  }
+}
+```
+
+The scanner reads every declared `s_parameters` file through the shared Touchstone reader and keeps the parsed band, port count, reference impedance, provenance, and header metadata (instrument, device/model, description, capture date). The file header is authoritative: a declaration that disagrees with the file is logged and the file's values are shown, never the declaration. A malformed `metadata` block is ignored without rejecting the definition, and a missing or unreadable file leaves coverage unavailable. `provenance` uses the same tags as the file declaration: `measured`, `sourced`, `calculated`, `synthetic placeholder`, or `undeclared`.
+
 ## Author a part
 
 **New Component...** opens the **Component Form**:
@@ -124,7 +151,7 @@ Mixer NF entries are model inputs, not automatically converted datasheet figures
 1. Pick a **Type**. Changing type keeps the part number, manufacturer, description, notes, and compatible parameter values. A retained Touchstone pick is checked against the new type.
 2. Fill **Part Number** (required), and optionally **Manufacturer**, **Description**, and **Notes** — the description and notes show in the tooltip.
 3. Set the type's parameters, for example **Gain (dB)** for an amplifier, or the filter type and cutoffs for a filter. Each field shows its range; a field outside it is flagged in red, and **Save** stays disabled until every issue is fixed.
-4. For types with **S-parameter File**, use **Browse...** to pick a Touchstone file. Preflight uses the same loader as placement and reports the port count and declared data origin when readable. Fix a refused file or **Clear** the attachment before saving. A new pick is copied beside the part's JSON.
+4. For types with **S-parameter File**, use **Browse...** to pick a Touchstone file. Preflight uses the same loader as placement and reports the port count, declared data origin, and band coverage when readable. Fix a refused file or **Clear** the attachment before saving. A new pick is copied beside the part's JSON.
 5. Pick **Save To**: **Project** or **Global**. The form shows the full JSON path before writing, including the actual manufacturer folder and filename.
 
 **Save** selects the part in the library immediately, even if the current search would hide it. The library shows the saved scope and path; if the saved copy is shadowed or ambiguous, it identifies that copy separately from the Add target. No **Refresh** is needed. Save does not place a node, change the circuit's dirty state, or add a circuit undo step. [Circuit undo](undo-redo.md) does not remove or restore library files.

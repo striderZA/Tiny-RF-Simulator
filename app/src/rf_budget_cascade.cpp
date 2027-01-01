@@ -4,6 +4,7 @@
 #include "group_delay.h"
 #include "nonlinear_model.h"
 #include "sweep_response.h"
+#include "touchstone_parser.h"
 
 #include <algorithm>
 #include <cmath>
@@ -893,6 +894,30 @@ void explainFailures(RfBudgetCascade &cascade, const ReceiverRequirementsConfig 
     explainOOBPoints(failures, cascade, config);
 }
 
+// Warn when any stage's active S-parameter file does not cover the frequencies reaching it.
+void appendSparamBandWarnings(RfBudgetCascade &cascade, const std::vector<RfBudgetPathHop> &hops) {
+    for (const RfBudgetPathHop &hop : hops) {
+        if (!hop.response || !hop.response->has_sparam_band || hop.input_frequencies_Hz.empty())
+            continue;
+        double sweep_min_Hz = std::numeric_limits<double>::infinity();
+        double sweep_max_Hz = 0.0;
+        for (double frequency : hop.input_frequencies_Hz) {
+            const double magnitude = std::abs(frequency);
+            sweep_min_Hz = std::min(sweep_min_Hz, magnitude);
+            sweep_max_Hz = std::max(sweep_max_Hz, magnitude);
+        }
+        const double band_min_Hz = hop.response->sparam_min_Hz;
+        const double band_max_Hz = hop.response->sparam_max_Hz;
+        if (sweep_min_Hz >= band_min_Hz && sweep_max_Hz <= band_max_Hz)
+            continue;
+        cascade.warnings.push_back("Stage '" + hop.response->stage + "': S-parameter data covers " +
+                                   touchstoneBandText(band_min_Hz, band_max_Hz) +
+                                   ", but the sweep " +
+                                   touchstoneBandText(sweep_min_Hz, sweep_max_Hz) +
+                                   " extends outside it. Out-of-band points have no value.");
+    }
+}
+
 void finalizeVerdict(RfBudgetCascade &cascade, const ReceiverRequirementsConfig &config,
                      RfBudgetReasonTable &reasons) {
     if (cascade.stages.empty() || cascade.frequencies_Hz.empty())
@@ -1076,6 +1101,7 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
                                                      state.mode_name, state.reasons, bandwidth_Hz);
                 if (image_hop)
                     image_hop->image_density_W_per_Hz = nullptr; // Do not pass it to descendants.
+                appendSparamBandWarnings(cascade, child_hops);
                 finalizeVerdict(cascade, state.config, state.reasons);
                 floorRfBudgetReadouts(cascade.stages, state.reasons);
                 state.cascades.push_back(std::move(cascade));

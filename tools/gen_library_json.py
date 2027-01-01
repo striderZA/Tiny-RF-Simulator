@@ -6,8 +6,10 @@ Usage:
         [--skip-dir NAME]...
 
 Reads <root>/team-library.json (category->type map, per-part overrides) and
-writes one <part>.json inside every mapped category's part directory.
-Deterministic output: fixed key order, 2-space indent, trailing newline.
+writes one <part>.json inside every mapped category's part directory,
+including a data_files[].metadata snapshot parsed from the default
+Touchstone header and frequency grid. Deterministic output: fixed key
+order, 2-space indent, trailing newline.
 --check re-generates in memory and exits 1 on any difference (nothing is
 written, including the converted ampf files). --skip-dir excludes a part
 directory name from emission entirely (used for untracked in-flight work).
@@ -59,11 +61,167 @@ def read_touchstone_header(path: pathlib.Path):
 
 
 PORTS_FROM_EXT = {".s1p": 1, ".s2p": 2, ".s3p": 3, ".s4p": 4}
+PROVENANCE_TAG = "RF Simulator provenance:"
 
 
 def ports_of(path: pathlib.Path) -> int | None:
     """Port count from the filename extension; extensions match content repo-wide."""
     return PORTS_FROM_EXT.get(path.suffix.lower())
+
+
+def _header_comment(line: str) -> str:
+    """Text after a full-line Touchstone comment marker, trimmed; empty otherwise."""
+    s = line.strip(" \t\r\n")
+    if not s.startswith("!"):
+        return ""
+    return s[1:].strip(" \t")
+
+
+def _header_value(text: str) -> str:
+    text = text.strip(" \t")
+    end = len(text)
+    spaces = 0
+    for i, ch in enumerate(text):
+        if ch == "\t":
+            end = i
+            break
+        if ch == " ":
+            spaces += 1
+            if spaces >= 2:
+                end = i - 1 if i > 0 else 0
+                break
+        else:
+            spaces = 0
+    return text[:end].strip(" \t")
+
+
+def _find_key_value(line: str, key: str):
+    lowered = line.lower()
+    start = 0
+    while True:
+        pos = lowered.find(key, start)
+        if pos < 0:
+            return None
+        start = pos + 1
+        if pos > 0 and line[pos - 1] not in " \t":
+            continue
+        rest = line[pos + len(key):]
+        if not rest.startswith(":"):
+            continue
+        return _header_value(rest[1:])
+
+
+def _parse_header_fields(comment: str, info: dict) -> None:
+    line = comment.strip(" \t")
+    if not line:
+        return
+    if not info["device"]:
+        info["device"] = _find_key_value(line, "device") or _find_key_value(line, "model number") or ""
+    if not info["description"]:
+        info["description"] = _find_key_value(line, "description") or ""
+    if not info["capture_date"]:
+        info["capture_date"] = _find_key_value(line, "date") or ""
+    if not info["instrument"] and ":" not in line and "," in line:
+        fields = line.split(",")
+        first = fields[0].strip(" \t")
+        second = fields[1].strip(" \t") if len(fields) > 1 else ""
+        if first and second:
+            info["instrument"] = first + " " + second
+
+
+def _canonical_origin(value: str) -> str:
+    value = value.strip(" \t")
+    if value in ("synthetic placeholder", "measured", "sourced", "calculated"):
+        return value
+    return "undeclared"
+
+
+def _legacy_origin(comment: str) -> str:
+    if comment == "This is a minimal synthetic file for demonstration purposes only":
+        return "synthetic placeholder"
+    if re.match(r"^S\d+P File: Measurements:", comment) or comment == (
+        "Note: Analog Devices supplies this data as a sample of measured data for this product."
+    ):
+        return "measured"
+    if comment.startswith("Synthesized "):
+        return "calculated"
+    return "undeclared"
+
+
+def read_touchstone_metadata(path: pathlib.Path):
+    """Return the library `data_files[].metadata` snapshot for a Touchstone file.
+
+    Reads the option line, the leading header comments (provenance, instrument,
+    device/model, description, capture date) and the frequency data extent.
+    Mirrors the C++ Touchstone reader's origin rules so the JSON snapshot matches
+    what the scanner parses; the file header stays authoritative on load.
+    """
+    ports = ports_of(path)
+    if ports is None:
+        return None
+    per_point = 1 + 2 * ports * ports
+    scale = None
+    reference = 50.0
+    header = {"instrument": "", "device": "", "description": "", "capture_date": ""}
+    origin = "undeclared"
+    has_explicit = False
+    seen_data = False
+    raw: list[float] = []
+    with path.open(encoding="utf-8", errors="replace") as f:
+        for line in f:
+            s = line.rstrip("\r\n")
+            if not seen_data:
+                comment = _header_comment(s)
+                if comment:
+                    _parse_header_fields(comment, header)
+                    if comment.startswith(PROVENANCE_TAG):
+                        parsed = _canonical_origin(comment[len(PROVENANCE_TAG):])
+                        origin = parsed if (not has_explicit or origin == parsed) else "undeclared"
+                        has_explicit = True
+                    elif not has_explicit and origin != "synthetic placeholder":
+                        legacy = _legacy_origin(comment)
+                        if origin == "undeclared" or legacy == "synthetic placeholder":
+                            origin = legacy
+            body = s.split("!", 1)[0].strip()
+            if not body or body.startswith("["):
+                continue
+            if body.startswith("#"):
+                tokens = [t.lower() for t in body.split()[1:]]
+                i = 0
+                while i < len(tokens):
+                    token = tokens[i]
+                    if token in ("hz", "khz", "mhz", "ghz"):
+                        scale = UNIT_SCALE[token.upper()]
+                    elif token == "r" and i + 1 < len(tokens):
+                        try:
+                            reference = float(tokens[i + 1])
+                            i += 1
+                        except ValueError:
+                            pass
+                    i += 1
+                continue
+            try:
+                values = [float(t) for t in body.split()]
+            except ValueError:
+                continue
+            raw.extend(values)
+            seen_data = True
+    if scale is None or len(raw) < per_point:
+        return None
+    points = len(raw) // per_point
+    first = raw[0] * scale
+    last = raw[(points - 1) * per_point] * scale
+    metadata = {
+        "frequency_range_Hz": [first, last],
+        "num_ports": ports,
+        "reference_impedance_ohm": reference,
+        "provenance": origin,
+        "points": points,
+    }
+    for key in ("instrument", "device", "description", "capture_date"):
+        if header[key]:
+            metadata[key] = header[key]
+    return metadata
 
 
 def read_s21_db(path: pathlib.Path, num_ports: int):
@@ -288,6 +446,10 @@ def emit(repo: pathlib.Path, config: dict, category: str, part: pathlib.Path, re
     if ref is None:
         report.append(f"ERROR {key}: no parseable Touchstone header")
         return None
+    metadata = read_touchstone_metadata(part / default_file)
+    if metadata is None:
+        report.append(f"ERROR {key}: no parseable Touchstone metadata for {default_file}")
+        return None
     extra_notes = []
     if abs(ref - 50.0) > 1e-9:
         extra_notes.append(f"reference impedance {ref:g} ohm (renormalised on load)")
@@ -379,7 +541,8 @@ def emit(repo: pathlib.Path, config: dict, category: str, part: pathlib.Path, re
                                       config.get("defaults", {}).get("manufacturer", {}).get(category, "")),
         "description": overrides.get("description", ""),
         "parameters": parameters,
-        "data_files": [{"type": "s_parameters", "path": default_file}],
+        "data_files": [{"type": "s_parameters", "path": default_file,
+                        "metadata": metadata}],
         "notes": note.strip(),
     }
     return doc

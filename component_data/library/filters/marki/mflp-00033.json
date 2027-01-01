@@ -9,10 +9,25 @@
     "fc_low_Hz": 18.98e9,
     "fc_high_Hz": 18.98e9
   },
+  "data_files": [
+    {
+      "type": "s_parameters",
+      "path": "MFLP-00033CSP1_SMA_25C_De.s2p",
+      "metadata": {
+        "frequency_range_Hz": [10000000, 40000000000],
+        "num_ports": 2,
+        "reference_impedance_ohm": 50,
+        "provenance": "measured",
+        "points": 1000,
+        "instrument": "Keysight Technologies N5247B",
+        "capture_date": "Friday, September 05, 2025 09:46:26"
+      }
+    }
+  ],
   "test_conditions": {
     "frequency_range_Hz": [0, 25e9],
     "temperature_C": 25,
     "impedance_ohm": 50
   },
-  "notes": "Datasheet: 1 dB passband DC-17.22 GHz, 3 dB cutoff 18.98 GHz, 30 dB rejection from 20.91 GHz, 26 dB passband return loss."
+  "notes": "Datasheet: 1 dB passband DC-17.22 GHz, 3 dB cutoff 18.98 GHz, 30 dB rejection from 20.91 GHz, 26 dB passband return loss. The bundled S2P is a Keysight N5247B measurement at 25 °C, de-embedded, spanning 10 MHz-40 GHz."
 }

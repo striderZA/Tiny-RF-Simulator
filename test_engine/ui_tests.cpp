@@ -4481,7 +4481,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         auto *mixer = s_app->testCreateComponent("mixer", 9966);
         IM_CHECK(adc && gen && amp && mixer);
         amp->setSParamFilepath(
-            "component_data/amplifiers/adm-3844psm/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p");
+            "component_data/library/amplifiers/marki/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p");
         IM_CHECK(amp->sparamMode() && amp->sparamLoaded());
         amp->setEnableNonlinear(true);
 
@@ -4839,7 +4839,7 @@ void RegisterUiTests(ImGuiTestEngine *e, RfSimulatorApp &app,
         IM_CHECK_EQ(amp->nf_dB(), 3.5);
 
         const std::string path =
-            "component_data/amplifiers/adm-3844psm/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p";
+            "component_data/library/amplifiers/marki/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p";
         amp->setSParamFilepath(path);
         IM_CHECK(amp->sparamLoaded());
         ctx->Yield(2);

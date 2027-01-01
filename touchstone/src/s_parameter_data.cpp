@@ -88,7 +88,9 @@ bool SParameterData::install(std::optional<TouchstoneData> data, std::string dig
     m_freqs.clear();
     m_params.clear();
     m_num_ports = 0;
+    m_reference_impedance = 50.0;
     m_origin = TouchstoneOrigin::Undeclared;
+    m_header = {};
     m_file_sha256.clear();
 
     if (!data.has_value()) {
@@ -109,7 +111,9 @@ bool SParameterData::install(std::optional<TouchstoneData> data, std::string dig
         }
     }
     m_num_ports = data->num_ports;
+    m_reference_impedance = data->reference_impedance;
     m_origin = data->origin;
+    m_header = std::move(data->metadata);
     m_file_sha256 = std::move(digest);
     m_freqs = std::move(data->frequencies);
     m_params = std::move(data->parameters);
@@ -128,13 +132,28 @@ bool SParameterData::installGainProfile(const std::vector<double> &freqs_Hz,
     }
     // Keep the previous table on refusal.
     m_num_ports = 2;
+    m_reference_impedance = kSystemImpedance;
     m_origin = TouchstoneOrigin::Calculated;
+    m_header = {};
     m_file_sha256.clear();
     m_freqs = freqs_Hz;
     m_params.assign(freqs_Hz.size(), std::vector<std::complex<double>>(4, {0.0, 0.0}));
     for (size_t i = 0; i < freqs_Hz.size(); ++i)
         m_params[i][2] = {gains_linear[i], 0.0};
     return true;
+}
+
+TouchstoneFileInfo SParameterData::fileInfo() const {
+    TouchstoneFileInfo info;
+    info.loaded = loaded();
+    info.num_ports = m_num_ports;
+    info.reference_impedance_ohm = m_reference_impedance;
+    info.point_count = m_freqs.size();
+    info.frequency_min_Hz = m_freqs.empty() ? 0.0 : m_freqs.front();
+    info.frequency_max_Hz = m_freqs.empty() ? 0.0 : m_freqs.back();
+    info.origin = m_origin;
+    info.header = m_header;
+    return info;
 }
 
 std::complex<double> SParameterData::interpolate(double freq_Hz, int param_idx) const {

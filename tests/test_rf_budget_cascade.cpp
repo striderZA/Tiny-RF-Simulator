@@ -1366,6 +1366,41 @@ TEST_CASE("uncovered points make a passing verdict Incomplete", "[rf_budget][cas
         CHECK(evaluation.reasons.at(cascade.stages[0].gain_dB.reasons[index]) ==
               "Stage 'LNA': S-parameter data does not cover this frequency.");
     }
+    // The sweep outside the file band is surfaced once as a cascade warning.
+    REQUIRE(cascade.warnings.size() == 1);
+    CHECK(cascade.warnings.front().find("Stage 'LNA'") != std::string::npos);
+    CHECK(cascade.warnings.front().find("100 MHz to 10 GHz") != std::string::npos);
+    CHECK(cascade.warnings.front().find("90 MHz to 11 GHz") != std::string::npos);
+}
+
+TEST_CASE("a sweep inside the S-parameter band adds no band warning", "[rf_budget][cascade]") {
+    ComponentLibrary library;
+    library.scan(std::string(PROJECT_SOURCE_DIR) + "/component_data/library");
+
+    RfBudget budget;
+    budget.point_count = 21;
+    RfBudgetStage lna;
+    lna.name = "LNA";
+    lna.type = "amplifier";
+    lna.source = RfBudgetStageSource::Library;
+    lna.part_number = "ADM-8344PSM";
+    lna.inputs = {fromInput()};
+    budget.stages.push_back(lna);
+    budget.outputs.push_back({"RX", "LNA", 0});
+    budget.modes.push_back(emptyRecord(1));
+
+    ReceiverRequirementsSet requirements = requirementSet();
+    ReceiverRequirementsConfig config = bandConfig();
+    config.band_start_Hz = 0.5e9;
+    config.band_stop_Hz = 5e9;
+    requirements.modes[0].config = config;
+
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    REQUIRE(evaluation.modes.size() == 1);
+    REQUIRE(evaluation.modes[0].cascades.size() == 1);
+    const RfBudgetCascade &cascade = evaluation.modes[0].cascades[0];
+    REQUIRE(cascade.stages.size() == 1);
+    CHECK(cascade.warnings.empty());
 }
 
 TEST_CASE("a chain below the readout floor still fails its gain minimum", "[rf_budget][cascade]") {

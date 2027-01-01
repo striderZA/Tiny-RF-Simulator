@@ -557,6 +557,9 @@ TEST_CASE("Configured S-parameter amplifier noise figure reaches circuit and RF 
     CHECK(response.stage_reason == 0);
     REQUIRE(response.gain_dB.size() == 1);
     REQUIRE(response.nf_dB.size() == 1);
+    CHECK(response.has_sparam_band);
+    CHECK(response.sparam_min_Hz == Approx(40e6));
+    CHECK(response.sparam_max_Hz == Approx(60e6));
 
     constexpr double expected_gains[] = {-6.0, 15.822936, 20.0};
     for (std::size_t i = 0; i < frequencies.size(); ++i) {

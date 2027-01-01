@@ -106,7 +106,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_json,
     app.newProject(); // The app constructor seeds a default demo circuit.
     const std::string source_path =
         (std::filesystem::path(PROJECT_SOURCE_DIR) /
-         "component_data/amplifiers/adm-3844psm/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p")
+         "component_data/library/amplifiers/marki/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p")
             .string();
     auto &amplifier = static_cast<AmplifierEngine &>(*app.testCreateComponent("amplifier", 10001));
     amplifier.setSParamFilepath(source_path);

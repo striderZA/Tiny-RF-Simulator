@@ -658,7 +658,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_file,
 // ---------------------------------------------------------------------------
 static std::string sparamFixturePath() {
     return std::string(PROJECT_SOURCE_DIR) +
-           "/component_data/amplifiers/adm-3844psm/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p";
+           "/component_data/library/amplifiers/marki/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p";
 }
 static std::string combinerSparamFixturePath() {
     return std::string(PROJECT_SOURCE_DIR) +

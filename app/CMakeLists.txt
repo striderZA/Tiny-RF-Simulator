@@ -70,6 +70,7 @@ target_link_libraries(editor_services
         simulator::rf_switch_4to1_engine
         simulator::network_analyzer_engine
         simulator::logging_core
+        simulator::touchstone_parser
         common
 )
 set_target_properties(editor_services PROPERTIES FOLDER "Library")

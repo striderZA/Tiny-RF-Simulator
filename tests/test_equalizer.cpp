@@ -115,7 +115,7 @@ TEST_CASE("Equalizer clamps gain at the reference when slope is positive", "[equ
 }
 
 static std::string s2p_path() {
-    return std::string(PROJECT_SOURCE_DIR) + "/component_data/amplifiers/adm-3844psm/"
+    return std::string(PROJECT_SOURCE_DIR) + "/component_data/library/amplifiers/marki/"
                                              "ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p";
 }
 
@@ -310,7 +310,7 @@ TEST_CASE("Equalizer S-param flags out-of-band tones and sweep points",
     NodeGraphEngine graph;
     EqualizerEngine eq(0, graph);
     eq.setSParamFilepath(std::string(PROJECT_SOURCE_DIR) +
-                         "/component_data/amplifiers/adm-3844psm/"
+                         "/component_data/library/amplifiers/marki/"
                          "ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p");
     REQUIRE(eq.sparamLoaded());
 

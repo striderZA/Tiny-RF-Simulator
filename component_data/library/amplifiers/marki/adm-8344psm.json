@@ -1,0 +1,36 @@
+{
+  "schema_version": 2,
+  "type": "amplifier",
+  "part_number": "ADM-8344PSM",
+  "manufacturer": "Marki Microwave",
+  "description": "DC-18 GHz distributed low-noise amplifier",
+  "parameters": {
+    "gain_dB": 19.0,
+    "nf_dB": 1.9,
+    "oip3_dBm": 29.0,
+    "p1db_dBm": 19.0
+  },
+  "data_files": [
+    {
+      "type": "s_parameters",
+      "path": "ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p",
+      "metadata": {
+        "frequency_range_Hz": [10000000, 26500000000],
+        "num_ports": 2,
+        "reference_impedance_ohm": 50,
+        "provenance": "measured",
+        "points": 2650,
+        "instrument": "Keysight Technologies N5247B",
+        "capture_date": "Friday, November 22, 2024 16:01:38"
+      }
+    }
+  ],
+  "test_conditions": {
+    "frequency_range_Hz": [0, 18e9],
+    "temperature_C": 25,
+    "vd_V": 5.0,
+    "vb_V": 5.0,
+    "id_mA": 102
+  },
+  "notes": "Marki Microwave ADM-8344PSM datasheet typical at 25 °C, Vd1=+5 V, Vb1=+5 V, Id1=102 mA: 19.0 dB gain, 1.9 dB noise figure, +29 dBm OIP3, +19 dBm P1dB, DC-18 GHz. The bundled S2P is a Keysight N5247B measurement at 25 °C, de-embedded, at the same bias; its grid spans 10 MHz-26.5 GHz. S-parameter mode applies the configured 1.9 dB noise figure at every frequency."
+}

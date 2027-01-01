@@ -825,7 +825,7 @@ TEST_CASE("NetworkAnalyzer: out-of-band S-parameter sweep points read NaN",
     SignalGeneratorEngine gen(1, graph);
     AmplifierEngine amp(2, graph);
     amp.setSParamFilepath(std::string(PROJECT_SOURCE_DIR) +
-                          "/component_data/amplifiers/adm-3844psm/"
+                          "/component_data/library/amplifiers/marki/"
                           "ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p");
     REQUIRE(amp.sparamLoaded());
     graph.addLink(gen.outputPinId(), amp.inputPinId());

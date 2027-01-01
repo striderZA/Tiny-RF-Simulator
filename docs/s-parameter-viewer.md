@@ -20,8 +20,11 @@ Touchstone reader that the components use, so a file that loads for a component 
 
 The added list stacks horizontally: each added component draws as its own column, side by side, and a column wraps to a new row when the panel width runs out.
 
-Each added component shows one row per S-parameter present in its file — **S11**, **S12**,
-**S21**, **S22** for a two-port file, and the same row-major set for a three- or four-port file.
+Each added component shows its file's frequency band and provenance (for example
+`10 MHz to 26.5 GHz - measured`), with point count, port count, reference impedance,
+origin label, and header metadata in the hover tooltip. It then shows one row per
+S-parameter present in its file — **S11**, **S12**, **S21**, **S22** for a two-port file,
+and the same row-major set for a three- or four-port file.
 The plot draws every visible S-parameter against frequency in Hz, with a legend naming the
 component and the S-parameter. The **Plot** selector switches the vertical axis between
 **Magnitude (dB)**, **Phase (deg)**, and **Group delay (s)**:

@@ -19,6 +19,11 @@ class SParameterData {
     bool loaded() const { return !m_freqs.empty(); }
     TouchstoneOrigin origin() const { return m_origin; }
     const std::string &fileSha256() const { return m_file_sha256; }
+    const TouchstoneHeaderMetadata &header() const { return m_header; }
+    // Reference impedance declared by the file before renormalising to the 50 ohm system.
+    double referenceImpedanceOhm() const { return m_reference_impedance; }
+    // Band coverage, port count, reference impedance, provenance, and header metadata.
+    TouchstoneFileInfo fileInfo() const;
 
     int numPorts() const { return m_num_ports; }
     const std::vector<double> &freqs() const { return m_freqs; }
@@ -45,7 +50,9 @@ class SParameterData {
     bool install(std::optional<TouchstoneData> data, std::string digest,
                  const std::string &filename);
     int m_num_ports = 0;
+    double m_reference_impedance = 50.0;
     TouchstoneOrigin m_origin = TouchstoneOrigin::Undeclared;
+    TouchstoneHeaderMetadata m_header;
     std::string m_file_sha256;
     std::vector<double> m_freqs;
     std::vector<std::vector<std::complex<double>>> m_params;
