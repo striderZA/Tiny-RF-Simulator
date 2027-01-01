@@ -909,8 +909,18 @@ std::vector<PrefixNoiseValue> prefixNoiseBatch(RouteState &state,
                         std::abs(sum - target) <= frequencyTolerance(sum, target);
                     if (!matches)
                         continue;
-                    const bool wanted_side_input = wanted_side == 0 || in_freqs[i] == lo ||
-                                                   (in_freqs[i] > lo) == (wanted_side > 0);
+                    // The upper preimage LO + target is the wanted-side preimage when the point's
+                    // wanted input is above LO; |LO - target| is the opposite (image) side. When
+                    // the two preimages coincide at LO = 0, keep one full-weight contribution.
+                    const double upper_preimage = lo + target;
+                    const double lower_preimage = std::abs(lo - target);
+                    const bool coincident_preimages =
+                        std::abs(upper_preimage - lower_preimage) <=
+                        frequencyTolerance(upper_preimage, lower_preimage);
+                    const bool on_upper = std::abs(in_freqs[i] - upper_preimage) <=
+                                          frequencyTolerance(in_freqs[i], upper_preimage);
+                    const bool wanted_side_input = wanted_side == 0 || coincident_preimages ||
+                                                   (on_upper ? 1 : -1) == wanted_side;
                     const double weight = gain * (wanted_side_input ? 1.0 : irr_scale);
                     if (current[i].reason != 0) {
                         if (next[o].reason == 0)
@@ -1421,10 +1431,36 @@ void appendAdcAliasWarnings(RfBudgetCascade &cascade, const std::vector<RfBudget
         }
         if (collided.empty())
             continue;
-        const auto outputAt = [&](std::size_t i) {
-            return i < response->adc_output_frequency_Hz.values.size()
-                       ? response->adc_output_frequency_Hz.values[i]
-                       : kNaN;
+        const RfBudgetAdcModel &model = response->adc_model;
+        const adc_zone::DecimatorResponse decimator = adc_zone::makeDecimatorResponse(
+            model.fs_Hz, model.decimation, model.decimation_filter, model.decimation_stopband_dB,
+            model.decimation_transition_Hz);
+        const double merge_tol_Hz = std::max(model.fs_Hz * 1e-12, 1e-6);
+        std::map<std::size_t, std::vector<double>> outputs;
+        for (const std::size_t index : collided) {
+            const auto images =
+                adc_zone::mapRealTone(hop.input_frequencies_Hz[index], model.fs_Hz,
+                                      model.decimation, model.nco_fs_fraction, decimator);
+            for (const auto &image : images) {
+                auto &list = outputs[index];
+                const bool exists = std::any_of(list.begin(), list.end(), [&](double existing) {
+                    return std::abs(existing - image.frequency_Hz) <= merge_tol_Hz;
+                });
+                if (!exists)
+                    list.push_back(image.frequency_Hz);
+            }
+        }
+        const auto sharesOutput = [&](std::size_t a, std::size_t b, double *shared) {
+            for (const double fa : outputs[a]) {
+                for (const double fb : outputs[b]) {
+                    if (std::abs(fa - fb) <= merge_tol_Hz) {
+                        if (shared)
+                            *shared = fb;
+                        return true;
+                    }
+                }
+            }
+            return false;
         };
         std::map<std::size_t, std::size_t> parent;
         for (const std::size_t index : collided)
@@ -1446,12 +1482,52 @@ void appendAdcAliasWarnings(RfBudgetCascade &cascade, const std::vector<RfBudget
                 }
             }
         }
-        std::string text = "ADC '" + response->stage + "': " + std::to_string(collided.size()) +
-                           " evaluated frequencies alias to a shared output frequency (e.g. " +
-                           formatFrequency(hop.input_frequencies_Hz[collided[0]]) + " and " +
-                           formatFrequency(hop.input_frequencies_Hz[collided[1]]) + " -> " +
-                           formatFrequency(outputAt(collided[1])) + ").";
-        cascade.warnings.push_back(std::move(text));
+        std::map<std::size_t, std::vector<std::size_t>> groups;
+        std::vector<std::size_t> group_order;
+        for (const std::size_t index : collided) {
+            const std::size_t root = rootOf(index);
+            if (!groups.count(root))
+                group_order.push_back(root);
+            groups[root].push_back(index);
+        }
+        for (const std::size_t root : group_order) {
+            const std::vector<std::size_t> &group = groups[root];
+            if (group.size() == 1) {
+                const std::size_t a = group.front();
+                cascade.warnings.push_back(
+                    "ADC '" + response->stage +
+                    "': " + formatFrequency(hop.input_frequencies_Hz[a]) +
+                    " and its conjugate image coincide after sampling (budget sums their powers; "
+                    "the live ADC combines them coherently).");
+                continue;
+            }
+            std::size_t example_a = group[0];
+            std::size_t example_b = group[1];
+            double shared_output = kNaN;
+            bool found_pair = false;
+            for (std::size_t a = 0; a < group.size() && !found_pair; ++a) {
+                for (std::size_t b = a + 1; b < group.size() && !found_pair; ++b) {
+                    if (sharesOutput(group[a], group[b], &shared_output)) {
+                        example_a = group[a];
+                        example_b = group[b];
+                        found_pair = true;
+                    }
+                }
+            }
+            if (!found_pair) {
+                example_a = group[0];
+                example_b = group[1];
+                shared_output = example_b < response->adc_output_frequency_Hz.values.size()
+                                    ? response->adc_output_frequency_Hz.values[example_b]
+                                    : kNaN;
+            }
+            std::string text = "ADC '" + response->stage + "': " + std::to_string(group.size()) +
+                               " evaluated frequencies alias to a shared output frequency (e.g. " +
+                               formatFrequency(hop.input_frequencies_Hz[example_a]) + " and " +
+                               formatFrequency(hop.input_frequencies_Hz[example_b]) + " -> " +
+                               formatFrequency(shared_output) + ").";
+            cascade.warnings.push_back(std::move(text));
+        }
     }
 }
 
@@ -1580,6 +1656,11 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
     std::uint16_t dead_reason = 0;
     if (response.stage_reason != 0) {
         dead_reason = response.stage_reason;
+    } else if (is_combiner && lowest_wired_combiner_input >= 0 &&
+               input_port != lowest_wired_combiner_input) {
+        dead_reason = state.reasons.add("Combiner '" + stage.name + "' follows input port " +
+                                        std::to_string(lowest_wired_combiner_input) +
+                                        "; this wired branch is excluded.");
     } else if (isSwitchType(stage.type)) {
         const int throw_count = stage.type == "rf_switch_spdt" ||
                                         stage.type == "rf_switch_sp3t_1to3" ||
@@ -1659,9 +1740,11 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
                             ++lowest_input;
                         cascade.warnings.push_back(
                             "Combiner '" + path_stage.name +
-                            "': the active-path budget follows one input; noise from wired "
-                            "inputs on the other branches is excluded. Compare noise figure "
-                            "against the full combined circuit.");
+                            "': the active-path budget follows "
+                            "input port " +
+                            std::to_string(lowest_input) +
+                            "; noise from wired inputs on the other branches is excluded. "
+                            "Compare noise figure against the full combined circuit.");
                     }
                 }
                 const std::optional<double> bandwidth_Hz =

@@ -2222,3 +2222,50 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     CHECK(rendered.find("alias collision") != std::string::npos);
     CHECK(rendered.find("fold noise") != std::string::npos);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget edits s21_profile points through the Params table",
+                 "[rf_budget][widget][s21]") {
+    RfBudget budget;
+    std::string error;
+    REQUIRE(addRfBudgetStage(budget, "s21_profile", error));
+    budget.stages[0].params = {
+        {"points", nlohmann::ordered_json::array({{{"freq_Hz", 1.0e9}, {"gain_dB", 0.0}},
+                                                  {{"freq_Hz", 2.0e9}, {"gain_dB", -6.0}}})}};
+    REQUIRE(addRfBudgetOutput(budget, 0, 0, error));
+
+    RfBudgetWidget widget;
+    const ImVec2 size(900.0f, 760.0f);
+    drawBudgetFrame(widget, budget, size);
+    drawBudgetFrame(widget, budget, size);
+    REQUIRE_FALSE(rectIsEmpty(widget.lastItemRects().stages[0].params_button));
+    clickRect(widget, budget, size, widget.lastItemRects().stages[0].params_button);
+
+    ReceiverRequirementsSet requirements;
+    ComponentLibrary library;
+    RfBudgetEvaluation evaluation;
+    ImGui::NewFrame();
+    ImGui::Begin("Log capture");
+    ImGui::LogToBuffer();
+    ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+    widget.draw("RF Budget", nullptr, budget, requirements, library, evaluation);
+    const std::string rendered = ImGui::GetCurrentContext()->LogBuffer.c_str();
+    ImGui::End();
+    ImGui::LogFinish();
+    ImGui::Render();
+    CHECK(rendered.find("Point Frequency (Hz)") != std::string::npos);
+    CHECK(rendered.find("Point Gain (dB)") != std::string::npos);
+    CHECK(rendered.find("Unknown setting 'points'") == std::string::npos);
+    CHECK(rendered.find("points[].freq_Hz") == std::string::npos);
+
+    REQUIRE_FALSE(widget.lastItemRects().param_array_add.empty());
+    clickRect(widget, budget, size, widget.lastItemRects().param_array_add[0].data());
+    REQUIRE(budget.stages[0].params.contains("points"));
+    REQUIRE(budget.stages[0].params["points"].is_array());
+    REQUIRE(budget.stages[0].params["points"].size() == 3);
+    CHECK(budget.stages[0].params["points"][2].contains("freq_Hz"));
+    CHECK(budget.stages[0].params["points"][2].contains("gain_dB"));
+    CHECK_FALSE(budget.stages[0].params.contains("points[].freq_Hz"));
+    CHECK_FALSE(budget.stages[0].params.contains("points[].gain_dB"));
+}

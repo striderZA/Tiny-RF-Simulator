@@ -109,6 +109,54 @@ std::string stageTypeLabel(std::string_view type) {
 // Fields a stage's params editor offers. Data-file paths and read-only metadata are project
 // state, not budget settings; the budget refuses them (applyComponentParams returns
 // PathParamUnsupported).
+struct ParamArrayColumn {
+    const ParameterField *field = nullptr;
+    std::string member;
+};
+
+struct ParamArrayGroup {
+    std::string key;
+    std::string label;
+    std::vector<ParamArrayColumn> columns;
+};
+
+bool isArrayTemplateKey(std::string_view key) { return key.find("[].") != std::string_view::npos; }
+
+std::string arrayGroupLabel(std::string_view key) {
+    std::string label(key);
+    if (!label.empty())
+        label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+    std::replace(label.begin(), label.end(), '_', ' ');
+    return label;
+}
+
+// Array-of-object state fields (for example points[].freq_Hz) are one editable table in the
+// stage's params JSON under the root key ("points"), never scalar keys.
+std::vector<ParamArrayGroup> editableArrayGroups(std::string_view type) {
+    std::vector<ParamArrayGroup> groups;
+    const ComponentTypeDescriptor *descriptor = descriptorFor(type);
+    if (!descriptor)
+        return groups;
+    for (const ParameterField &field : descriptor->state_fields) {
+        if (field.read_only || field.kind == FieldKind::FilePath)
+            continue;
+        const std::size_t marker = field.key.find("[].");
+        if (marker == std::string::npos)
+            continue;
+        const std::string root = field.key.substr(0, marker);
+        const std::string member = field.key.substr(marker + 3);
+        auto group =
+            std::find_if(groups.begin(), groups.end(),
+                         [&](const ParamArrayGroup &candidate) { return candidate.key == root; });
+        if (group == groups.end()) {
+            groups.push_back({root, arrayGroupLabel(root), {}});
+            group = groups.end() - 1;
+        }
+        group->columns.push_back({&field, member});
+    }
+    return groups;
+}
+
 std::vector<const ParameterField *> editableFields(std::string_view type) {
     std::vector<const ParameterField *> fields;
     const ComponentTypeDescriptor *descriptor = descriptorFor(type);
@@ -2190,6 +2238,109 @@ void RfBudgetWidget::drawModals(RfBudget &budget) {
                     ImGui::PopID();
                 }
                 if (show_unknown) {
+                    const std::vector<ParamArrayGroup> array_groups =
+                        editableArrayGroups(stage.type);
+                    for (std::size_t group_index = 0; group_index < array_groups.size();
+                         ++group_index) {
+                        const ParamArrayGroup &group = array_groups[group_index];
+                        ImGui::PushID(group.key.c_str());
+                        ImGui::SeparatorText(group.label.c_str());
+                        if (stage.params.contains(group.key) &&
+                            stage.params[group.key].is_array()) {
+                            auto &rows = stage.params[group.key];
+                            std::optional<std::size_t> remove_row;
+                            if (!rows.empty()) {
+                                const int table_columns =
+                                    2 + static_cast<int>(group.columns.size());
+                                if (ImGui::BeginTable("##rows", table_columns,
+                                                      ImGuiTableFlags_Borders |
+                                                          ImGuiTableFlags_RowBg |
+                                                          ImGuiTableFlags_SizingFixedFit)) {
+                                    ImGui::TableSetupColumn("#");
+                                    for (const ParamArrayColumn &column : group.columns) {
+                                        const std::string column_label =
+                                            column.field->unit.empty()
+                                                ? column.field->label
+                                                : column.field->label + " (" + column.field->unit +
+                                                      ")";
+                                        ImGui::TableSetupColumn(column_label.c_str());
+                                    }
+                                    ImGui::TableSetupColumn("Actions");
+                                    ImGui::TableHeadersRow();
+                                    for (std::size_t row = 0; row < rows.size(); ++row) {
+                                        ImGui::PushID(static_cast<int>(row));
+                                        ImGui::TableNextRow();
+                                        ImGui::TableNextColumn();
+                                        ImGui::Text("%zu", row + 1);
+                                        if (!rows[row].is_object())
+                                            rows[row] = nlohmann::ordered_json::object();
+                                        auto &element = rows[row];
+                                        for (const ParamArrayColumn &column : group.columns) {
+                                            ImGui::TableNextColumn();
+                                            const auto stored = element.find(column.member);
+                                            double value =
+                                                stored != element.end() && stored->is_number()
+                                                    ? stored->get<double>()
+                                                    : (column.field->default_value.is_number()
+                                                           ? column.field->default_value
+                                                                 .get<double>()
+                                                           : 0.0);
+                                            ImGui::SetNextItemWidth(160.0f);
+                                            const std::string input_id = "##" + column.member;
+                                            if (utils::inputDouble(input_id, value, 0.1, 1.0,
+                                                                   "%.6g", column.field->min,
+                                                                   column.field->max)) {
+                                                element[column.member] = value;
+                                                markChanged();
+                                            }
+                                        }
+                                        ImGui::TableNextColumn();
+                                        if (ui::dangerSmallButton("Remove"))
+                                            remove_row = row;
+                                        ImGui::PopID();
+                                    }
+                                    ImGui::EndTable();
+                                }
+                            } else {
+                                ImGui::TextDisabled("No entries.");
+                            }
+                            if (remove_row && *remove_row < rows.size()) {
+                                rows.erase(rows.begin() + static_cast<std::ptrdiff_t>(*remove_row));
+                                markChanged();
+                            }
+                        } else if (stage.params.contains(group.key) &&
+                                   !stage.params[group.key].is_null()) {
+                            ImGui::TextColored(rf_view_ui::failColor(),
+                                               "Setting '%s' must be a list.", group.key.c_str());
+                            ImGui::SameLine(0.0f, 3.0f * ImGui::GetStyle().ItemSpacing.x);
+                            if (ui::dangerSmallButton("Remove")) {
+                                stage.params.erase(group.key);
+                                markChanged();
+                            }
+                        } else {
+                            ImGui::TextDisabled("No entries.");
+                        }
+                        const std::string add_label =
+                            group.key == "points" ? "Add point" : "Add row";
+                        if (ImGui::SmallButton(add_label.c_str())) {
+                            if (!stage.params.contains(group.key) ||
+                                !stage.params[group.key].is_array())
+                                stage.params[group.key] = nlohmann::ordered_json::array();
+                            nlohmann::ordered_json element = nlohmann::ordered_json::object();
+                            for (const ParamArrayColumn &column : group.columns) {
+                                element[column.member] =
+                                    column.field->default_value.is_number()
+                                        ? column.field->default_value.get<double>()
+                                        : 0.0;
+                            }
+                            stage.params[group.key].push_back(std::move(element));
+                            markChanged();
+                        }
+                        if (m_item_rects.param_array_add.size() <= group_index)
+                            m_item_rects.param_array_add.resize(group_index + 1);
+                        recordRect(m_item_rects.param_array_add[group_index].data());
+                        ImGui::PopID();
+                    }
                     std::vector<std::string> unknown;
                     for (auto it = stage.params.begin(); it != stage.params.end(); ++it) {
                         if (!isKnownParamKey(stage.type, it.key()))

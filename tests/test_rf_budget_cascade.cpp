@@ -2512,7 +2512,74 @@ TEST_CASE("two conversions propagate each mixer's image noise through the prefix
     }
 }
 
-TEST_CASE("a combiner follows its first reached input and warns about the rest",
+TEST_CASE("multi-conversion image above an earlier LO includes the sum preimage",
+          "[rf_budget][cascade][mixer]") {
+    RfBudget budget;
+    budget.point_count = 2;
+    budget.stages.push_back(
+        idealStage("LNA", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+    budget.stages.push_back(idealStage("MIX1", "mixer",
+                                       {{"lo_freq_Hz", 1.0e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 10.0},
+                                        {"iip3_dBm", 15.0},
+                                        {"image_rejection_dB", 0.0},
+                                        {"sideband", 1}},
+                                       {fromStage("LNA")}));
+    budget.stages.push_back(
+        idealStage("IFA1", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromStage("MIX1")}));
+    budget.stages.push_back(idealStage("MIX2", "mixer",
+                                       {{"lo_freq_Hz", 3.0e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 10.0},
+                                        {"iip3_dBm", 15.0},
+                                        {"image_rejection_dB", 0.0},
+                                        {"sideband", 1}},
+                                       {fromStage("IFA1")}));
+    budget.stages.push_back(
+        idealStage("IFA2", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromStage("MIX2")}));
+    budget.outputs.push_back({"IF2", "IFA2", 0});
+    budget.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "X", bandConfigAt(5.0e9, 5.1e9)));
+    requirements.modes[0].config->measurement_conditions.input_level_dBm = -30.0;
+    requirements.next_mode_id = 2;
+
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    const RfBudgetCascade &cascade = modeById(evaluation, 1).cascades[0];
+    const RfBudgetStageResult *mix2 = findStage(cascade, "MIX2");
+    const RfBudgetStageResult *ifa2 = findStage(cascade, "IFA2");
+    REQUIRE(mix2 != nullptr);
+    REQUIRE(ifa2 != nullptr);
+    const double f_lna = std::pow(10.0, 0.3);
+    const double f_mix = std::pow(10.0, 1.0);
+    const double g_lna = 100.0;
+    const double g_mix = std::pow(10.0, -0.6);
+    const double g_ifa = 100.0;
+    // MIX1 input is 5 GHz, LO is 1 GHz: wanted IF1 is 4 GHz and IFA1/MIX2 see MIX2's image at
+    // 2 GHz on IF1. That image is above MIX1's LO, so MIX1 produces it from both RF preimages:
+    // 3 GHz (difference) and 1 GHz (sum). Both carry the LNA's output noise.
+    const double f_before_mix1 = f_lna;
+    const double f_after_mix1 = f_before_mix1 + (f_mix - 1.0) / g_lna + f_lna;
+    const double f_after_ifa1 = f_after_mix1 + (f_lna - 1.0) / (g_lna * g_mix);
+    double density_if1_image =
+        g_mix * (2.0 * g_lna * f_lna * k * T) + g_mix * k * T * (f_mix - 1.0);
+    density_if1_image = g_ifa * density_if1_image + g_ifa * k * T * (f_lna - 1.0);
+    const double gain_before_mix2 = g_lna * g_mix * g_ifa;
+    const double image_term2 = (density_if1_image / (k * T)) / gain_before_mix2;
+    const double f_after_mix2 = f_after_ifa1 + (f_mix - 1.0) / gain_before_mix2 + image_term2;
+    const double f_total = f_after_mix2 + (f_lna - 1.0) / (gain_before_mix2 * g_mix);
+
+    for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i) {
+        CHECK(mix2->image_noise_dB.values[i] ==
+              Approx(10.0 * std::log10(image_term2)).margin(1e-6));
+        CHECK(mix2->image_noise_dB.values[i] > 6.1);
+        CHECK(ifa2->cumulative_nf_dB.values[i] == Approx(10.0 * std::log10(f_total)).margin(1e-6));
+    }
+}
+
+TEST_CASE("a combiner follows its lowest wired input port and warns about the rest",
           "[rf_budget][cascade][combiner]") {
     RfBudget budget;
     budget.point_count = 2;
