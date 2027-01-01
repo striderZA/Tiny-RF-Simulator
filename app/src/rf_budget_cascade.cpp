@@ -758,12 +758,26 @@ std::ptrdiff_t findFrequencyIndex(const std::vector<double> &frequencies, double
     return -1;
 }
 
+// The simulator's default source grid spans [MIN_FREQ, MAX_FREQ], and the live ADC folds
+// every Nyquist-zone preimage inside that span. The budget uses the same full coverage so a
+// band inside one zone still folds the mirror zones, widened to the budget grid when larger.
 double adcCoverageLimit(const RfBudgetPathHop &hop) {
-    double limit = 0.0;
+    double limit = std::max(std::abs(MIN_FREQ), std::abs(MAX_FREQ));
     for (const double f : hop.input_frequencies_Hz)
         if (std::isfinite(f))
             limit = std::max(limit, std::abs(f));
     return limit;
+}
+
+// The ADC output band is the half-open decimated band [-Fs/(2D), Fs/(2D)). A frequency
+// outside it has no ADC output bin: the inverse map has no preimage and the forward noise
+// density there is zero (an ideal band-limited output), never a wrapped in-band bin.
+bool adcOutputInBand(const RfBudgetAdcModel &model, double f_Hz) {
+    if (!(model.fs_Hz > 0.0) || !(model.decimation > 0.0) || !std::isfinite(f_Hz))
+        return false;
+    const double output_edge = model.fs_Hz / (2.0 * model.decimation);
+    const double tol = std::max(model.fs_Hz * 1e-12, 1e-6);
+    return f_Hz >= -output_edge - tol && f_Hz < output_edge - tol;
 }
 
 double seriesValueAt(const RfBudgetSeries &series, std::size_t point) {
@@ -807,7 +821,7 @@ std::vector<double> inverseHopFrequencies(const RfBudgetPathHop &hop, std::vecto
         const double nco_Hz = model.nco_fs_fraction * model.fs_Hz;
         std::vector<double> preimages;
         for (const double f_out : output) {
-            if (!std::isfinite(f_out))
+            if (!adcOutputInBand(model, f_out))
                 continue;
             const int k_lo = static_cast<int>(std::floor((-half_fs - f_out) / fold_Hz));
             const int k_hi = static_cast<int>(std::ceil((half_fs - f_out) / fold_Hz));
@@ -957,6 +971,12 @@ std::vector<PrefixNoiseValue> prefixNoiseBatch(RouteState &state,
             const double nco_Hz = model.nco_fs_fraction * model.fs_Hz;
             for (std::size_t o = 0; o < out_freqs.size(); ++o) {
                 const double f_out = out_freqs[o];
+                if (!adcOutputInBand(model, f_out)) {
+                    // An ideal band-limited ADC output has no bins outside its decimated band.
+                    next[o].density_W_per_Hz = 0.0;
+                    next[o].reason = 0;
+                    continue;
+                }
                 double sum = 0.0;
                 double weight_sum = 0.0;
                 std::uint16_t reason = 0;
@@ -1629,8 +1649,10 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
     RfBudgetStageResponse &response =
         state.responses.emplace(key, std::move(evaluated)).first->second;
 
-    // A mixer converts the plane; every other stage keeps it. CHILD frequencies drive the next
-    // stage, so an IF filter is evaluated at the mapped IF rather than the RF grid.
+    // A mixer converts the plane to its IF; an ADC converts the plane to its signed, decimated
+    // complex-baseband output frequency; every other stage keeps it. CHILD frequencies drive
+    // the next stage, so an IF filter is evaluated at the mapped IF rather than the RF grid,
+    // and a stage after an ADC sees the ADC output frequency.
     std::vector<double> output_frequencies = plane_frequencies;
     int output_plane = plane;
     if (response.stage_reason == 0 && response.is_mixer) {
@@ -1638,6 +1660,15 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
         for (std::size_t i = 0; i < plane_frequencies.size(); ++i)
             output_frequencies[i] = std::abs(plane_frequencies[i] - response.lo_freq_Hz);
         output_plane = plane + 1;
+    } else if (response.stage_reason == 0 && response.is_adc) {
+        output_frequencies.resize(plane_frequencies.size());
+        for (std::size_t i = 0; i < plane_frequencies.size(); ++i) {
+            const double adc_out = i < response.adc_output_frequency_Hz.values.size()
+                                       ? response.adc_output_frequency_Hz.values[i]
+                                       : kNaN;
+            // A rejected point has no decimated output; its -inf gain stops the chain.
+            output_frequencies[i] = std::isfinite(adc_out) ? adc_out : plane_frequencies[i];
+        }
     }
 
     const int response_outputs =
