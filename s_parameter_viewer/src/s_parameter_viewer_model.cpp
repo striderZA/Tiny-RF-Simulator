@@ -5,7 +5,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
+
+namespace {
+// Same magnitude floor as magnitude_dB: keeps return loss finite for a perfect match.
+constexpr double kMagnitudeFloor = 1e-12;
+} // namespace
 
 SParameterViewerModel::AddResult SParameterViewerModel::addComponent(const std::string &key,
                                                                      const std::string &label,
@@ -25,21 +31,36 @@ SParameterViewerModel::AddResult SParameterViewerModel::addComponent(const std::
     component.file_info = data.fileInfo();
 
     const int parameter_count = data.paramCount();
+    const int num_ports = data.numPorts();
     component.traces.reserve(static_cast<std::size_t>(parameter_count));
     for (int index = 0; index < parameter_count; ++index) {
         Trace trace;
         trace.index = index;
-        trace.label = parameterName(index, data.numPorts());
+        trace.label = parameterName(index, num_ports);
         trace.color_slot = m_next_color_slot++;
+        trace.reflection = num_ports > 0 && index / num_ports == index % num_ports;
         trace.frequencies_Hz = data.freqs();
         trace.magnitude_dB.reserve(trace.frequencies_Hz.size());
         trace.phase_deg.reserve(trace.frequencies_Hz.size());
+        if (trace.reflection) {
+            trace.gamma.reserve(trace.frequencies_Hz.size());
+            trace.return_loss_dB.reserve(trace.frequencies_Hz.size());
+            trace.vswr.reserve(trace.frequencies_Hz.size());
+        }
         for (std::size_t point = 0; point < data.freqs().size(); ++point) {
             const std::complex<double> value =
                 data.params()[point][static_cast<std::size_t>(index)];
             const double magnitude = std::abs(value);
-            trace.magnitude_dB.push_back(20.0 * std::log10(std::max(magnitude, 1e-12)));
+            trace.magnitude_dB.push_back(20.0 * std::log10(std::max(magnitude, kMagnitudeFloor)));
             trace.phase_deg.push_back(std::arg(value) * 180.0 / std::numbers::pi);
+            if (trace.reflection) {
+                trace.gamma.push_back(value);
+                trace.return_loss_dB.push_back(-20.0 *
+                                               std::log10(std::max(magnitude, kMagnitudeFloor)));
+                trace.vswr.push_back(magnitude <= 0.0   ? 1.0
+                                     : magnitude >= 1.0 ? std::numeric_limits<double>::infinity()
+                                                        : (1.0 + magnitude) / (1.0 - magnitude));
+            }
         }
         trace.phase_deg = rf_dsp::unwrapPhaseDeg(trace.phase_deg);
         trace.group_delay_s = rf_dsp::groupDelaySeconds(trace.frequencies_Hz, trace.phase_deg);

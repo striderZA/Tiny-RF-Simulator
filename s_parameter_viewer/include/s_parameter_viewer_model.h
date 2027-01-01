@@ -18,12 +18,23 @@ class SParameterViewerModel {
         std::string label;
         bool visible = true;
         int color_slot = -1;
+        // True for a diagonal reflection trace (S11, S22, ...). Return loss, VSWR, and the
+        // Smith chart draw reflection traces only.
+        bool reflection = false;
         std::vector<double> frequencies_Hz;
         std::vector<double> magnitude_dB;
         // Unwrapped phase in degrees, same point count as magnitude_dB.
         std::vector<double> phase_deg;
         // Group delay in seconds, derived from the unwrapped phase on the same grid.
         std::vector<double> group_delay_s;
+        // Complex reflection coefficient samples for a reflection trace (empty otherwise),
+        // same point count as frequencies_Hz: the Smith chart plots these directly.
+        std::vector<std::complex<double>> gamma;
+        // Return loss in dB, -20*log10(max(|Gamma|, 1e-12)), for a reflection trace.
+        std::vector<double> return_loss_dB;
+        // VSWR, (1+|Gamma|)/(1-|Gamma|), for a reflection trace; +infinity when |Gamma| >= 1
+        // (undefined for a passive reflection).
+        std::vector<double> vswr;
     };
 
     struct Component {

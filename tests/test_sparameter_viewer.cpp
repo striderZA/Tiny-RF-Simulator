@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <filesystem>
 #include <fstream>
 #include <numbers>
@@ -256,7 +257,241 @@ std::filesystem::path writeDelayLineS2p(double delay_s) {
     return path;
 }
 
+// A 2-port file with known reflections: S11 = 0.3 - j0.4 (|Gamma| = 0.5) at the first two
+// points (the second replaced by a perfect match), S22 = 0.2 then a unit reflection, and zero
+// transmission. Exercises finite, matched, and |Gamma| = 1 edges of return loss and VSWR.
+std::filesystem::path writeReflectionS2p() {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("viewer_reflection_" + test_temp_paths::processTag() + ".s2p");
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << "# HZ S RI R 50\n";
+    out << "1e9 0.3 -0.4 0 0 0 0 0.2 0\n";
+    out << "2e9 0 0 0 0 0 0 1 0\n";
+    out << "3e9 0.5 0 0 0 0 0 0 0\n";
+    return path;
+}
+
+std::filesystem::path writeOnePortS1p() {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("viewer_oneport_" + test_temp_paths::processTag() + ".s1p");
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << "# HZ S RI R 50\n1e9 0.5 0\n2e9 0 0\n";
+    return path;
+}
+
 } // namespace
+
+TEST_CASE("the viewer model derives reflection values, return loss, and VSWR",
+          "[sparameter_viewer][reflection]") {
+    const auto path = writeReflectionS2p();
+    SParameterViewerModel model;
+    REQUIRE(model.addComponent("file:" + path.string(), "reflection.s2p (file)", path.string()) ==
+            SParameterViewerModel::AddResult::Added);
+    std::filesystem::remove(path);
+
+    const auto &traces = model.components()[0].traces;
+    const auto find_trace = [&traces](const std::string &label) -> const auto & {
+        const auto found = std::find_if(traces.begin(), traces.end(), [&label](const auto &trace) {
+            return trace.label == label;
+        });
+        REQUIRE(found != traces.end());
+        return *found;
+    };
+    const auto &s11 = find_trace("S11");
+    const auto &s12 = find_trace("S12");
+    const auto &s21 = find_trace("S21");
+    const auto &s22 = find_trace("S22");
+
+    CHECK(s11.reflection);
+    CHECK(s22.reflection);
+    CHECK_FALSE(s12.reflection);
+    CHECK_FALSE(s21.reflection);
+    CHECK(s12.gamma.empty());
+    CHECK(s21.return_loss_dB.empty());
+    CHECK(s21.vswr.empty());
+
+    REQUIRE(s11.gamma.size() == 3);
+    CHECK(s11.gamma[0].real() == Catch::Approx(0.3));
+    CHECK(s11.gamma[0].imag() == Catch::Approx(-0.4));
+    // |Gamma| = 0.5 -> return loss 6.0206 dB and VSWR 3.
+    CHECK(s11.return_loss_dB[0] == Catch::Approx(-20.0 * std::log10(0.5)));
+    CHECK(s11.vswr[0] == Catch::Approx(3.0));
+    // A perfect match uses the shared magnitude floor (240 dB) and VSWR 1.
+    CHECK(s11.return_loss_dB[1] == Catch::Approx(240.0));
+    CHECK(s11.vswr[1] == Catch::Approx(1.0));
+    CHECK(s11.vswr[2] == Catch::Approx(3.0));
+
+    REQUIRE(s22.gamma.size() == 3);
+    CHECK(s22.return_loss_dB[0] == Catch::Approx(-20.0 * std::log10(0.2)));
+    CHECK(s22.vswr[0] == Catch::Approx((1.0 + 0.2) / (1.0 - 0.2)));
+    // |Gamma| = 1: return loss 0 dB and VSWR undefined (+infinity).
+    CHECK(s22.return_loss_dB[1] == Catch::Approx(0.0));
+    CHECK(std::isinf(s22.vswr[1]));
+    CHECK(s22.vswr[1] > 0.0);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
+                 "return loss, VSWR, and Smith chart plot reflection traces",
+                 "[sparameter_viewer][reflection][smith]") {
+    SParameterViewerModel model;
+    REQUIRE(model.addComponent("am", "AM1143 (library)", am1143Path()) ==
+            SParameterViewerModel::AddResult::Added);
+    const auto &s11 = model.components()[0].traces[0];
+    REQUIRE(s11.reflection);
+    SParameterViewerWidget widget(model);
+
+    widget.setPlotMode(SParameterViewerWidget::PlotMode::ReturnLoss);
+    drawViewerFrame(widget);
+    CHECK(widget.lastPlottedValues() == s11.return_loss_dB);
+
+    widget.setPlotMode(SParameterViewerWidget::PlotMode::VSWR);
+    drawViewerFrame(widget);
+    CHECK(widget.lastPlottedValues() == s11.vswr);
+
+    // Smith chart: only the 1-/2-port reflection traces S11 and S22 draw.
+    widget.setPlotMode(SParameterViewerWidget::PlotMode::SmithChart);
+    widget.markers().setEnabled(0, true);
+    widget.markers().place(0, 2e9);
+    drawViewerFrame(widget);
+    CHECK(widget.plotMode() == SParameterViewerWidget::PlotMode::SmithChart);
+    CHECK(widget.lastSmithTraceCount() == 2);
+    CHECK(widget.readoutAxis() == s11.frequencies_Hz);
+    CHECK(widget.readoutLabel().find("S11") != std::string::npos);
+    CHECK(widget.markers()
+              .readout(0, widget.readoutAxis(), widget.readoutMagnitude(), widget.readoutPhase())
+              .valid);
+
+    // Hiding every reflection trace leaves the selector usable and draws no reflection plot.
+    REQUIRE(model.setParameterVisible("am", 0, false));
+    REQUIRE(model.setParameterVisible("am", 3, false));
+    drawViewerFrame(widget);
+    CHECK(widget.lastSmithTraceCount() == 0);
+    widget.setPlotMode(SParameterViewerWidget::PlotMode::ReturnLoss);
+    drawViewerFrame(widget);
+    CHECK(widget.lastPlottedValues().empty());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
+                 "VSWR drawing skips the undefined points of a reflection trace",
+                 "[sparameter_viewer][reflection]") {
+    const auto path = writeReflectionS2p();
+    SParameterViewerModel model;
+    REQUIRE(model.addComponent("file:" + path.string(), "reflection.s2p (file)", path.string()) ==
+            SParameterViewerModel::AddResult::Added);
+    std::filesystem::remove(path);
+    const auto &s22 = model.components()[0].traces[3];
+    REQUIRE(s22.reflection);
+    REQUIRE(std::isinf(s22.vswr[1]));
+
+    SParameterViewerWidget widget(model);
+    REQUIRE(model.setParameterVisible("file:" + path.string(), 0, false));
+    REQUIRE(model.setParameterVisible("file:" + path.string(), 3, true));
+    widget.setPlotMode(SParameterViewerWidget::PlotMode::VSWR);
+    drawViewerFrame(widget); // must not feed infinity into the plot scale
+    REQUIRE(widget.lastPlottedValues().size() == s22.vswr.size());
+    CHECK(widget.lastPlottedValues()[0] == Catch::Approx(s22.vswr[0]));
+    CHECK(std::isnan(widget.lastPlottedValues()[1]));
+}
+
+TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer, "the Smith chart draws a 1-port reflection trace",
+                 "[sparameter_viewer][reflection][smith]") {
+    const auto path = writeOnePortS1p();
+    SParameterViewerModel model;
+    REQUIRE(model.addComponent("one", "One-port", path.string()) ==
+            SParameterViewerModel::AddResult::Added);
+    std::filesystem::remove(path);
+    REQUIRE(model.components()[0].num_ports == 1);
+    REQUIRE(model.components()[0].traces.size() == 1);
+    REQUIRE(model.components()[0].traces[0].reflection);
+    REQUIRE(model.components()[0].traces[0].gamma.size() == 2);
+    CHECK(model.components()[0].traces[0].gamma[0].real() == Catch::Approx(0.5));
+
+    SParameterViewerWidget widget(model);
+    widget.setPlotMode(SParameterViewerWidget::PlotMode::SmithChart);
+    drawViewerFrame(widget);
+    CHECK(widget.lastSmithTraceCount() == 1);
+    CHECK(widget.readoutAxis() == model.components()[0].traces[0].frequencies_Hz);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
+                 "double-clicking the Smith chart keeps the unit-circle view",
+                 "[sparameter_viewer][reflection][smith]") {
+    SParameterViewerModel model;
+    REQUIRE(model.addComponent("am", "AM1143 (library)", am1143Path()) ==
+            SParameterViewerModel::AddResult::Added);
+    SParameterViewerWidget widget(model);
+    widget.setPlotMode(SParameterViewerWidget::PlotMode::SmithChart);
+    drawViewerFrame(widget);
+    REQUIRE(widget.lastSmithView().x_min == Catch::Approx(-1.05));
+    REQUIRE(widget.lastSmithView().x_max == Catch::Approx(1.05));
+    REQUIRE(widget.lastSmithView().y_min == Catch::Approx(-1.05));
+    REQUIRE(widget.lastSmithView().y_max == Catch::Approx(1.05));
+
+    ImGuiIO &io = ImGui::GetIO();
+    io.AddMousePosEvent(widget.lastSmithPlotCenterX(), widget.lastSmithPlotCenterY());
+    drawViewerFrame(widget);
+    io.AddMouseButtonEvent(0, true);
+    drawViewerFrame(widget);
+    io.AddMouseButtonEvent(0, false);
+    drawViewerFrame(widget);
+    io.AddMouseButtonEvent(0, true);
+    drawViewerFrame(widget);
+    io.AddMouseButtonEvent(0, false);
+    drawViewerFrame(widget);
+    drawViewerFrame(widget);
+    io.AddMousePosEvent(-1.0f, -1.0f);
+
+    CHECK(widget.lastSmithView().x_min == Catch::Approx(-1.05));
+    CHECK(widget.lastSmithView().x_max == Catch::Approx(1.05));
+    CHECK(widget.lastSmithView().y_min == Catch::Approx(-1.05));
+    CHECK(widget.lastSmithView().y_max == Catch::Approx(1.05));
+    CHECK_FALSE(widget.smithZoomed());
+}
+
+TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
+                 "the Add File button calls its handler and addSource loads or refuses a file",
+                 "[sparameter_viewer][file]") {
+    const auto path = writeReflectionS2p();
+    SParameterViewerModel model;
+    SParameterViewerWidget widget(model);
+    int add_file_requests = 0;
+    widget.onAddFile = [&]() { ++add_file_requests; };
+
+    // Click the Add File... button through the headless frame.
+    drawViewerFrame(widget);
+    const float cx = widget.lastAddFileButtonCx();
+    const float cy = widget.lastAddFileButtonCy();
+    REQUIRE(cx > 0.0f);
+    REQUIRE(cy > 0.0f);
+    ImGuiIO &io = ImGui::GetIO();
+    io.AddMousePosEvent(cx, cy);
+    drawViewerFrame(widget);
+    io.AddMouseButtonEvent(0, true);
+    drawViewerFrame(widget);
+    io.AddMouseButtonEvent(0, false);
+    drawViewerFrame(widget);
+    CHECK(add_file_requests == 1);
+
+    const std::string key = "file:" + path.string();
+    CHECK(widget.addSource(key, "reflection.s2p (file)", path.string()) ==
+          SParameterViewerModel::AddResult::Added);
+    CHECK(widget.addError().empty());
+    REQUIRE(model.components().size() == 1);
+    CHECK(model.components()[0].label == "reflection.s2p (file)");
+    CHECK(model.components()[0].source_path == path.string());
+
+    CHECK(widget.addSource(key, "reflection.s2p (file)", path.string()) ==
+          SParameterViewerModel::AddResult::AlreadyAdded);
+    CHECK(widget.addError().find("Already added") != std::string::npos);
+    CHECK(model.components().size() == 1);
+
+    const auto missing = path.parent_path() / ("missing_" + test_temp_paths::processTag() + ".s2p");
+    CHECK(widget.addSource("file:" + missing.string(), "missing.s2p (file)", missing.string()) ==
+          SParameterViewerModel::AddResult::LoadFailed);
+    CHECK(widget.addError().find(missing.string()) != std::string::npos);
+    CHECK(model.components().size() == 1);
+    std::filesystem::remove(path);
+}
 
 TEST_CASE("the viewer model derives group delay from a known 1 ns delay line",
           "[sparameter_viewer][group_delay]") {

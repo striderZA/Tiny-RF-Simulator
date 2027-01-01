@@ -317,6 +317,8 @@ class RfSimulatorApp {
     // The inspector panel, for Browse-completion tests.
     InspectorPanel &testInspectorPanel() { return *m_inspector_panel; }
     const ComponentLibrary &testComponentLibrary() const { return m_library; }
+    SParameterViewerModel &testSparamViewerModel() { return m_sparam_viewer_model; }
+    SParameterViewerWidget &testSparamViewerWidget() { return *m_sparam_viewer_widget; }
     NetworkAnalyzerEngine &testNetworkAnalyzerEngine() { return m_na_engine; }
     ReceiverPerformanceMeasurementEngine &testReceiverPerformanceMeasurementEngine() {
         return m_receiver_performance_engine;
@@ -499,6 +501,9 @@ class RfSimulatorApp {
     // Components whose linked S-parameter file the viewer can add: library definitions with an
     // s_parameters data file, then placed components whose engine carries one.
     std::vector<SParameterViewerWidget::Source> sparamViewerSources() const;
+    // Opens the app dialog service for an arbitrary Touchstone file and adds the picked file
+    // to the viewer. The shared reader applies the same size and format limits as linked files.
+    void openSparamViewerFileDialog();
     void openNewComponentForm(const std::string &type);
     void openEditComponentForm(const ComponentDefinition &def);
     void drawComponentFormModal();

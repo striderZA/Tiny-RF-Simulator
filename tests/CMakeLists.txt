@@ -488,6 +488,13 @@ add_standalone_test(test_sparameter_viewer
          simulator::node_graph_engine
 )
 
+# App dialog-service wiring for the S-Parameter Viewer's arbitrary-file source.
+add_standalone_test(test_sparameter_viewer_app
+    SOURCES test_sparameter_viewer_app.cpp
+    LIBS simulator::app
+)
+set_tests_properties(test_sparameter_viewer_app PROPERTIES RUN_SERIAL TRUE)
+
 # Headless-frame coverage of the Spectrum Analyzer level fields (Ref and Min level) and the
 # plot legend's stable trace identity.
 add_standalone_test(test_spectrum_analyzer_app

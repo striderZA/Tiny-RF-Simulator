@@ -514,6 +514,7 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
                                                                  m_circuit_runtime.viewManager());
     m_na_widget = std::make_unique<NetworkAnalyzerWidget>(m_na_engine, m_circuit_runtime.graph());
     m_sparam_viewer_widget = std::make_unique<SParameterViewerWidget>(m_sparam_viewer_model);
+    m_sparam_viewer_widget->onAddFile = [this]() { openSparamViewerFileDialog(); };
     m_git_history_widget = std::make_unique<GitHistoryWidget>(m_git_history_model);
     m_filter_synthesis_widget = std::make_unique<FilterSynthesisWidget>();
     m_receiver_requirements_widget = std::make_unique<ReceiverRequirementsWidget>();
@@ -803,6 +804,24 @@ std::vector<SParameterViewerWidget::Source> RfSimulatorApp::sparamViewerSources(
         sources.push_back({"placed:" + std::to_string(node.node_id) + ":" + path, label, path});
     }
     return sources;
+}
+
+void RfSimulatorApp::openSparamViewerFileDialog() {
+    if (!m_file_dialog_service)
+        return;
+    m_file_dialog_service->requestOpenFile(
+        "Open S-Parameter File",
+        {"S-parameter Files", "*.s1p *.s2p *.s3p *.s4p *.s5p *.s6p *.s7p *.s8p *.s9p"},
+        [this](const std::vector<std::string> &paths) {
+            if (paths.empty() || paths.front().empty())
+                return;
+            const std::string &path = paths.front();
+            std::string label = std::filesystem::path(path).filename().string();
+            if (label.empty())
+                label = path;
+            label += " (file)";
+            m_sparam_viewer_widget->addSource("file:" + path, label, path);
+        });
 }
 
 void RfSimulatorApp::load_window_states() {
