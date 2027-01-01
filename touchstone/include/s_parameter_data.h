@@ -17,6 +17,9 @@ class SParameterData {
     bool installGainProfile(const std::vector<double> &freqs_Hz,
                             const std::vector<double> &gains_linear);
     bool loaded() const { return !m_freqs.empty(); }
+    // True when installGainProfile() installed a gain-only 2-port: S11/S12/S22 are zero
+    // placeholders, not measured reflection data. File and byte loads clear it.
+    bool gainProfile() const { return m_gain_profile; }
     TouchstoneOrigin origin() const { return m_origin; }
     const std::string &fileSha256() const { return m_file_sha256; }
     const TouchstoneHeaderMetadata &header() const { return m_header; }
@@ -54,6 +57,7 @@ class SParameterData {
     TouchstoneOrigin m_origin = TouchstoneOrigin::Undeclared;
     TouchstoneHeaderMetadata m_header;
     std::string m_file_sha256;
+    bool m_gain_profile = false;
     std::vector<double> m_freqs;
     std::vector<std::vector<std::complex<double>>> m_params;
 };

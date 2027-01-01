@@ -92,6 +92,7 @@ bool SParameterData::install(std::optional<TouchstoneData> data, std::string dig
     m_origin = TouchstoneOrigin::Undeclared;
     m_header = {};
     m_file_sha256.clear();
+    m_gain_profile = false;
 
     if (!data.has_value()) {
         LOG_WARN("Failed to load S-parameter file: %s", filepath.c_str());
@@ -140,6 +141,7 @@ bool SParameterData::installGainProfile(const std::vector<double> &freqs_Hz,
     m_params.assign(freqs_Hz.size(), std::vector<std::complex<double>>(4, {0.0, 0.0}));
     for (size_t i = 0; i < freqs_Hz.size(); ++i)
         m_params[i][2] = {gains_linear[i], 0.0};
+    m_gain_profile = true;
     return true;
 }
 

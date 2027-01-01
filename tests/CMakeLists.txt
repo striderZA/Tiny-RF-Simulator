@@ -236,7 +236,14 @@ add_standalone_test(test_rf_budget
     SOURCES test_rf_budget.cpp
             test_rf_budget_stage.cpp
             test_rf_budget_cascade.cpp
+            test_rf_budget_mismatch.cpp
     LIBS simulator::editor_services
+)
+
+# Mismatch-aware 2-port S-parameter cascade math, data loading, and noise tables.
+add_standalone_test(test_mismatch_analysis
+    SOURCES test_mismatch_analysis.cpp
+    LIBS simulator::mismatch_analysis simulator::touchstone_parser
 )
 
 # Test Flow (ATP) harness: one-shot boundary, flow-file sweeps and metrics, flow indices.

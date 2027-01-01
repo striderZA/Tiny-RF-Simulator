@@ -144,6 +144,24 @@ A definition's `data_files[]` entry may carry an optional `metadata` snapshot of
 
 The scanner reads every declared `s_parameters` file through the shared Touchstone reader and keeps the parsed band, port count, reference impedance, provenance, and header metadata (instrument, device/model, description, capture date). The file header is authoritative: a declaration that disagrees with the file is logged and the file's values are shown, never the declaration. A malformed `metadata` block is ignored without rejecting the definition, and a missing or unreadable file leaves coverage unavailable. `provenance` uses the same tags as the file declaration: `measured`, `sourced`, `calculated`, `synthetic placeholder`, or `undeclared`.
 
+## Noise parameters in definitions
+
+An amplifier or other two-port definition may carry a top-level `noise_parameters` array for the source-impedance-dependent noise figure in [Mismatch Analysis](mismatch-analysis.md#noise-figure-from-noise-parameters):
+
+```json
+"noise_parameters": [
+  {
+    "frequency_Hz": 1000000000,
+    "fmin_dB": 0.9,
+    "gamma_opt_mag": 0.42,
+    "gamma_opt_angle_deg": -55.0,
+    "rn_ohm": 12.0
+  }
+]
+```
+
+Each row needs finite `frequency_Hz` (> 0), `fmin_dB` (>= 0), `gamma_opt_mag` in `[0, 1)`, `gamma_opt_angle_deg`, and `rn_ohm` (>= 0). `Gamma_opt` uses the same 50-ohm reference plane as the part's S-parameters. Rows are sorted by frequency; a malformed row is skipped and recorded as a warning on the mismatch analysis result without discarding the part or its S-parameter file. The component library scanner does not parse this table, no separate log line is emitted, and the component library form does not edit it; author it in the part JSON.
+
 ## Author a part
 
 **New Component...** opens the **Component Form**:

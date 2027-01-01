@@ -12,9 +12,11 @@
 #include "utils.h"
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cfloat>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <optional>
@@ -636,6 +638,7 @@ std::optional<std::size_t> failurePoint(const RfBudgetCascade &cascade,
 } // namespace
 
 void RfBudgetWidget::markChanged() {
+    m_mismatch_dirty = true;
     if (onChange)
         onChange();
 }
@@ -692,9 +695,13 @@ void RfBudgetWidget::draw(const char *title, bool *p_open, RfBudget &budget,
     drawStatus(budget, evaluation);
     drawSignalChain(budget, requirements, library);
     drawOverrides(budget, requirements);
-    if (!budget.stages.empty())
-        drawBlockers(budget);
-    drawCascade(budget, requirements, evaluation);
+    if (m_analysis_mode == AnalysisMode::PowerBudget) {
+        if (!budget.stages.empty())
+            drawBlockers(budget);
+        drawCascade(budget, requirements, evaluation);
+    } else {
+        drawMismatchAnalysis(budget, requirements, library, evaluation);
+    }
     drawModals(budget);
     ImGui::End();
 }
@@ -725,6 +732,7 @@ void RfBudgetWidget::drawToolbar(RfBudget &budget) {
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("Refresh")) {
+        m_mismatch_dirty = true;
         if (onRefresh)
             onRefresh();
     }
@@ -738,6 +746,24 @@ void RfBudgetWidget::drawToolbar(RfBudget &budget) {
             markChanged();
         }
     }
+    ImGui::SetNextItemWidth(230.0f);
+    const char *analysis_preview =
+        m_analysis_mode == AnalysisMode::PowerBudget ? "Power budget" : "S-parameter mismatch";
+    if (ImGui::BeginCombo("Analysis##budget_analysis_mode", analysis_preview)) {
+        if (ImGui::Selectable("Power budget", m_analysis_mode == AnalysisMode::PowerBudget) &&
+            m_analysis_mode != AnalysisMode::PowerBudget) {
+            m_analysis_mode = AnalysisMode::PowerBudget;
+            m_error.clear();
+        }
+        if (ImGui::Selectable("S-parameter mismatch", m_analysis_mode == AnalysisMode::Mismatch) &&
+            m_analysis_mode != AnalysisMode::Mismatch) {
+            m_analysis_mode = AnalysisMode::Mismatch;
+            m_mismatch_dirty = true;
+            m_error.clear();
+        }
+        ImGui::EndCombo();
+    }
+    recordRect(m_item_rects.analysis_mode_combo);
     // A refusal takes its own line below the toolbar: it is a sentence, so it wraps rather than
     // clipping at the window edge. Nothing below the toolbar was under the pointer when the
     // refusal was produced.
@@ -1727,6 +1753,370 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
     if (std::isfinite(selected_frequency))
         m_context_frequency = selected_frequency;
     ImGui::PopID();
+}
+
+void RfBudgetWidget::drawMismatchAnalysis(const RfBudget &budget,
+                                          const ReceiverRequirementsSet &requirements,
+                                          const ComponentLibrary &library,
+                                          const RfBudgetEvaluation &evaluation) {
+    rf_view_ui::sectionHeader("Mismatch analysis");
+    rf_view_ui::hint("Cascades each stage's 2-port S-parameters with 50-ohm power waves. "
+                     "Separate from the power budget; points are flagged when S11/S22, noise "
+                     "parameters, or Touchstone band coverage are missing.");
+    if (requirements.modes.empty()) {
+        rf_view_ui::hint("No requirement modes.");
+        return;
+    }
+    if (m_cascade_mode >= requirements.modes.size())
+        m_cascade_mode = 0;
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float mode_selector_width =
+        kCascadeModeComboWidth + style.ItemInnerSpacing.x + ImGui::CalcTextSize("Mismatch mode").x;
+    const float output_selector_width =
+        kCascadeOutputComboWidth + style.ItemInnerSpacing.x + ImGui::CalcTextSize("Output").x;
+    const bool selectors_one_line = ImGui::GetContentRegionAvail().x >= mode_selector_width +
+                                                                            style.ItemSpacing.x +
+                                                                            output_selector_width;
+    ImGui::SetNextItemWidth(kCascadeModeComboWidth);
+    const std::string mode_preview = modeLabel(requirements, budget, m_cascade_mode);
+    if (ImGui::BeginCombo("Mismatch mode##mismatch_mode", mode_preview.c_str())) {
+        for (std::size_t index = 0; index < requirements.modes.size(); ++index) {
+            ImGui::PushID(static_cast<int>(index));
+            const bool selected = index == m_cascade_mode;
+            const std::string label = modeLabel(requirements, budget, index);
+            if (ImGui::Selectable(label.c_str(), selected) && !selected) {
+                m_cascade_mode = index;
+                m_cascade_output = 0;
+                m_mismatch_point = 0;
+                m_mismatch_dirty = true;
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    const RfBudgetModeResult *mode =
+        findRfBudgetModeResult(evaluation, requirements.modes[m_cascade_mode].id);
+    if (!mode) {
+        rf_view_ui::hint("This mode has not been evaluated.");
+        return;
+    }
+    if (mode->status == RfBudgetModeStatus::NotConfigured) {
+        rf_view_ui::hint("The mode has no requirements. Set them in Receiver Requirements.");
+        return;
+    }
+    if (mode->status == RfBudgetModeStatus::NotBudgeted) {
+        const std::string hint =
+            std::string(rf_view_ui::kNotBudgetedLead) + " Add a record in Mode overrides above.";
+        rf_view_ui::hint(hint.c_str());
+        return;
+    }
+    if (mode->cascades.empty()) {
+        rf_view_ui::hint("No output is reached by this mode.");
+        return;
+    }
+    if (m_cascade_output >= mode->cascades.size()) {
+        m_cascade_output = 0;
+        m_mismatch_point = 0;
+    }
+    if (selectors_one_line)
+        ImGui::SameLine();
+    ImGui::SetNextItemWidth(kCascadeOutputComboWidth);
+    const std::string output_preview = mode->cascades[m_cascade_output].output;
+    if (ImGui::BeginCombo("Output##mismatch_output", output_preview.c_str())) {
+        for (std::size_t index = 0; index < mode->cascades.size(); ++index) {
+            const bool selected = index == m_cascade_output;
+            if (ImGui::Selectable(mode->cascades[index].output.c_str(), selected) && !selected) {
+                m_cascade_output = index;
+                m_mismatch_point = 0;
+                m_mismatch_dirty = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    const RfBudgetCascade &cascade = mode->cascades[m_cascade_output];
+
+    const float source_field_width =
+        150.0f + style.ItemInnerSpacing.x +
+        std::max(ImGui::CalcTextSize("Source R (ohm)").x, ImGui::CalcTextSize("Source X (ohm)").x);
+    const bool source_one_line =
+        ImGui::GetContentRegionAvail().x >= source_field_width * 2.0f + style.ItemSpacing.x;
+    double source_r = m_mismatch_options.source_resistance_ohm;
+    ImGui::SetNextItemWidth(150.0f);
+    if (utils::inputDouble("Source R (ohm)", source_r, 1.0, 10.0, "%.2f", 0.1, 1.0e6)) {
+        m_mismatch_options.source_resistance_ohm = source_r;
+        m_mismatch_dirty = true;
+    }
+    recordRect(m_item_rects.mismatch_source_r);
+    if (source_one_line)
+        ImGui::SameLine();
+    double source_x = m_mismatch_options.source_reactance_ohm;
+    ImGui::SetNextItemWidth(150.0f);
+    if (utils::inputDouble("Source X (ohm)", source_x, 1.0, 10.0, "%.2f", -1.0e6, 1.0e6)) {
+        m_mismatch_options.source_reactance_ohm = source_x;
+        m_mismatch_dirty = true;
+    }
+    recordRect(m_item_rects.mismatch_source_x);
+
+    // Cheap content hash: recompute only when the selected path, evaluation gains, library
+    // content revision, or source impedance changed, never every frame. The revision changes on
+    // any library construction, rescan, or indexed-definition edit, covering complex S-parameter
+    // and noise-table changes that leave the evaluated gains unchanged.
+    std::uint64_t hash = 1469598103934665603ull;
+    const auto mix64 = [&hash](std::uint64_t value) {
+        hash ^= value;
+        hash *= 1099511628211ull;
+    };
+    const auto mixDouble = [&mix64](double value) { mix64(std::bit_cast<std::uint64_t>(value)); };
+    const auto mixString = [&mix64](const std::string &value) {
+        for (const unsigned char c : value)
+            mix64(c);
+        mix64(0x100u);
+    };
+    mix64(mode->mode_id);
+    mixString(cascade.output);
+    mixDouble(m_mismatch_options.source_resistance_ohm);
+    mixDouble(m_mismatch_options.source_reactance_ohm);
+    mix64(library.revision());
+    for (double frequency : cascade.frequencies_Hz)
+        mixDouble(frequency);
+    for (const RfBudgetStageResult &stage_result : cascade.stages) {
+        mixString(stage_result.stage);
+        mix64(static_cast<std::uint64_t>(stage_result.plane));
+        mix64(stage_result.is_mixer ? 1u : 0u);
+        for (double value : stage_result.gain_dB.values)
+            mixDouble(value);
+        for (std::uint16_t reason : stage_result.gain_dB.reasons)
+            mix64(reason);
+        const auto found = std::find_if(
+            budget.stages.begin(), budget.stages.end(),
+            [&](const RfBudgetStage &stage) { return stage.name == stage_result.stage; });
+        if (found == budget.stages.end()) {
+            mix64(0u);
+            continue;
+        }
+        mixString(found->type);
+        mixString(found->part_number);
+        mixString(found->params.dump());
+        mix64(static_cast<std::uint64_t>(found->source));
+        if (found->source == RfBudgetStageSource::Library) {
+            const auto matches = library.highestRankedMatches(found->type, found->part_number);
+            mix64(matches.size());
+            for (const auto *match : matches)
+                mixString(match ? match->source_path : std::string{});
+        }
+    }
+    const std::string output_key = std::to_string(mode->mode_id) + ":" + cascade.output;
+    if (m_mismatch_dirty || hash != m_mismatch_signature) {
+        if (output_key != m_mismatch_output_key) {
+            m_mismatch_output_key = output_key;
+            m_mismatch_point = 0;
+        }
+        m_mismatch_result = analyzeRfBudgetMismatch(budget, cascade, evaluation.reasons, library,
+                                                    m_mismatch_options);
+        m_mismatch_signature = hash;
+        m_mismatch_dirty = false;
+    }
+    const RfBudgetMismatchResult &result = m_mismatch_result;
+    if (!result.available) {
+        rf_view_ui::hint(result.unavailable_reason.c_str());
+        return;
+    }
+    for (const std::string &warning : result.warnings) {
+        ImGui::PushStyleColor(ImGuiCol_Text, rf_view_ui::warnColor());
+        ImGui::TextWrapped("%s", warning.c_str());
+        ImGui::PopStyleColor();
+    }
+    const mismatch_analysis::Result &cascade_result = result.cascade;
+    int out_of_band_points = 0;
+    int missing_reflection_points = 0;
+    int missing_noise_points = 0;
+    int unstable_points = 0;
+    int singular_points = 0;
+    for (const mismatch_analysis::PointResult &point : cascade_result.points) {
+        out_of_band_points += point.flags.out_of_band ? 1 : 0;
+        missing_reflection_points += (point.flags.missing_s11 || point.flags.missing_s22) ? 1 : 0;
+        missing_noise_points += point.flags.noise_parameters_missing ? 1 : 0;
+        unstable_points += point.flags.unstable ? 1 : 0;
+        singular_points += point.flags.cascade_singular ? 1 : 0;
+    }
+    ImGui::TextDisabled("%zu stage(s), %zu point(s); %d out-of-band, %d missing S11/S22, "
+                        "%d missing noise parameters, %d unstable, %d singular.",
+                        result.stages.size(), cascade_result.points.size(), out_of_band_points,
+                        missing_reflection_points, missing_noise_points, unstable_points,
+                        singular_points);
+
+    if (ImGui::BeginTable("budget_mismatch_stages", 6,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                              ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
+                              ImGuiTableFlags_NoSavedSettings)) {
+        ImGui::TableSetupColumn("Stage");
+        ImGui::TableSetupColumn("Source");
+        ImGui::TableSetupColumn("Reflection");
+        ImGui::TableSetupColumn("Noise parameters");
+        ImGui::TableSetupColumn("Band");
+        ImGui::TableSetupColumn("Status");
+        ImGui::TableHeadersRow();
+        for (const RfBudgetMismatchStage &stage : result.stages) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted(stage.stage.c_str());
+            ImGui::TableSetColumnIndex(1);
+            ImGui::TextUnformatted(stage.source.c_str());
+            ImGui::TableSetColumnIndex(2);
+            ImGui::TextUnformatted(
+                stage.has_s11 && stage.has_s22
+                    ? "S11/S22"
+                    : (stage.has_s11 || stage.has_s22 ? "Partial" : "Missing S11/S22"));
+            ImGui::TableSetColumnIndex(3);
+            ImGui::TextUnformatted(stage.has_noise ? "Fmin/Gamma_opt/Rn" : "Missing");
+            ImGui::TableSetColumnIndex(4);
+            if (stage.frequency_max_Hz > 0.0)
+                ImGui::TextUnformatted((formatFrequencyShort(stage.frequency_min_Hz) + " to " +
+                                        formatFrequencyShort(stage.frequency_max_Hz))
+                                           .c_str());
+            else
+                ImGui::TextUnformatted("-");
+            ImGui::TableSetColumnIndex(5);
+            ImGui::TextUnformatted(stage.status.c_str());
+        }
+        ImGui::EndTable();
+    }
+
+    const int point_count = static_cast<int>(cascade_result.points.size());
+    if (point_count <= 0)
+        return;
+    m_mismatch_point = std::clamp(m_mismatch_point, 0, point_count - 1);
+    if (point_count > 1) {
+        ImGui::SetNextItemWidth(280.0f);
+        ImGui::SliderInt("Point##mismatch_point", &m_mismatch_point, 0, point_count - 1);
+    }
+    m_item_rects.mismatch_point = m_mismatch_point;
+    const std::size_t selected = static_cast<std::size_t>(m_mismatch_point);
+    const mismatch_analysis::PointResult &point = cascade_result.points[selected];
+    ImGui::Text("Frequency: %s",
+                formatFrequencyShort(cascade_result.frequencies_Hz[selected]).c_str());
+    const auto valueText = [](double value) {
+        if (std::isnan(value))
+            return std::string("N/A");
+        if (std::isinf(value))
+            return value > 0.0 ? std::string("+inf") : std::string("-inf");
+        return rf_view_ui::formatDb(value, 2);
+    };
+    if (ImGui::BeginTable("budget_mismatch_readout", 4,
+                          ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings)) {
+        const auto row = [&](const char *left_label, double left_value, const char *right_label,
+                             double right_value) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted(left_label);
+            ImGui::TableSetColumnIndex(1);
+            ImGui::TextUnformatted(valueText(left_value).c_str());
+            ImGui::TableSetColumnIndex(2);
+            ImGui::TextUnformatted(right_label);
+            ImGui::TableSetColumnIndex(3);
+            ImGui::TextUnformatted(valueText(right_value).c_str());
+        };
+        row("Transducer gain (dB)", point.transducer_gain_dB, "Available gain (dB)",
+            point.available_gain_dB);
+        row("Mismatch loss (dB)", point.mismatch_loss_dB, "Interstage mismatch (dB)",
+            point.interstage_mismatch_dB);
+        row("Input return loss (dB)", point.input_return_loss_dB, "Output return loss (dB)",
+            point.output_return_loss_dB);
+        row("Input VSWR", point.input_vswr, "Output VSWR", point.output_vswr);
+        row("Noise figure (dB)", point.noise_figure_dB, "Forward gain sum (dB)",
+            point.forward_gain_sum_dB);
+        std::string flags;
+        const auto addFlag = [&flags](const char *text) {
+            if (!flags.empty())
+                flags += ", ";
+            flags += text;
+        };
+        if (point.flags.missing_s11)
+            addFlag("missing S11");
+        if (point.flags.missing_s22)
+            addFlag("missing S22");
+        if (point.flags.out_of_band)
+            addFlag("out of band");
+        if (point.flags.noise_parameters_missing)
+            addFlag("noise parameters missing");
+        if (point.flags.noise_out_of_band)
+            addFlag("noise out of band");
+        if (point.flags.noise_unavailable)
+            addFlag("noise unavailable");
+        if (point.flags.unstable)
+            addFlag("unstable");
+        if (point.flags.cascade_singular)
+            addFlag("singular cascade");
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        ImGui::TextUnformatted("Flags");
+        ImGui::TableSetColumnIndex(1);
+        ImGui::TextWrapped("%s", flags.empty() ? "none" : flags.c_str());
+        ImGui::EndTable();
+    }
+
+    std::vector<double> transducer_gain;
+    std::vector<double> available_gain;
+    std::vector<double> mismatch_loss;
+    std::vector<double> input_return_loss;
+    std::vector<double> output_return_loss;
+    std::vector<double> noise_figure;
+    for (const mismatch_analysis::PointResult &entry : cascade_result.points) {
+        transducer_gain.push_back(entry.transducer_gain_dB);
+        available_gain.push_back(entry.available_gain_dB);
+        mismatch_loss.push_back(entry.mismatch_loss_dB);
+        input_return_loss.push_back(entry.input_return_loss_dB);
+        output_return_loss.push_back(entry.output_return_loss_dB);
+        noise_figure.push_back(entry.noise_figure_dB);
+    }
+    const auto drawPlot = [&](const char *label, const char *y_label,
+                              const std::vector<double> &values, float height) {
+        bool any_finite = false;
+        for (double value : values)
+            any_finite = any_finite || std::isfinite(value);
+        if (!any_finite || cascade_result.frequencies_Hz.size() < 2) {
+            ImGui::TextDisabled("%s: no finite sweep values.", label);
+            return;
+        }
+        const double magnitude = std::max(std::abs(cascade_result.frequencies_Hz.front()),
+                                          std::abs(cascade_result.frequencies_Hz.back()));
+        double scale = magnitude >= 1.0e9   ? 1.0e9
+                       : magnitude >= 1.0e6 ? 1.0e6
+                       : magnitude >= 1.0e3 ? 1.0e3
+                                            : 1.0;
+        const char *axis_label = scale == 1.0e9   ? "Frequency (GHz)"
+                                 : scale == 1.0e6 ? "Frequency (MHz)"
+                                 : scale == 1.0e3 ? "Frequency (kHz)"
+                                                  : "Frequency (Hz)";
+        if (!ImPlot::BeginPlot(label, ImVec2(-1.0f, height))) {
+            return;
+        }
+        ImPlot::SetupAxes(axis_label, y_label, ImPlotAxisFlags_None, ImPlotAxisFlags_AutoFit);
+        ImPlot::SetupAxisFormat(ImAxis_X1, frequencyAxisLabel, &scale);
+        ImPlot::GetCurrentPlot()->Axes[ImAxis_X1].Locator = frequencyTickLocator;
+        ImPlot::PlotLine("Cascade", cascade_result.frequencies_Hz.data(), values.data(),
+                         static_cast<int>(values.size()));
+        ImPlot::EndPlot();
+    };
+    if (ImGui::BeginTable("budget_mismatch_plots", 2,
+                          ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings)) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        drawPlot("Mismatch transducer gain", "Gain (dB)", transducer_gain, 110.0f);
+        ImGui::TableNextColumn();
+        drawPlot("Mismatch available gain", "Gain (dB)", available_gain, 110.0f);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        drawPlot("Mismatch loss", "Loss (dB)", mismatch_loss, 110.0f);
+        ImGui::TableNextColumn();
+        drawPlot("Mismatch noise figure", "Noise figure (dB)", noise_figure, 110.0f);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        drawPlot("Mismatch input return loss", "Return loss (dB)", input_return_loss, 110.0f);
+        ImGui::TableNextColumn();
+        drawPlot("Mismatch output return loss", "Return loss (dB)", output_return_loss, 110.0f);
+        ImGui::EndTable();
+    }
 }
 
 void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,

@@ -38,6 +38,7 @@ nav:
   - Receiver design:
       - Receiver Requirements: receiver-requirements.md
       - RF Budget: rf-budget.md
+      - Mismatch Analysis: mismatch-analysis.md
       - Frequency Planner: frequency-planner.md
       - Filter Designer: filter-designer.md
       - PFB Coefficient Export: pfb-coefficient-export.md

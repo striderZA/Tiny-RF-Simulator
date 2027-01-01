@@ -115,6 +115,7 @@ Link to the owning document instead of restating its rules or commands on anothe
 - [spectrum_analyzer/AGENTS.md](spectrum_analyzer/AGENTS.md) — Spectrum analyzer engine and panel: display, measurement selection, markers, peak table, harmonics, IM3, channel power, occupied bandwidth
 - [network_analyzer/AGENTS.md](network_analyzer/AGENTS.md) — Network Analyzer noise-figure modes (kT, Y-factor)
 - [touchstone/AGENTS.md](touchstone/AGENTS.md) — Touchstone parser and `SParameterData`: file-format rules, reference renormalisation, S-parameter application
+- [mismatch_analysis/AGENTS.md](mismatch_analysis/AGENTS.md) — UI-free mismatch-aware 2-port S-parameter cascade: part-JSON/Touchstone loading, power-wave metrics, flags, and Fmin/Gamma_opt/Rn noise figure
 - [coax/AGENTS.md](coax/AGENTS.md) — Coax cable passive lossy stage and its noise
 - [splitter/AGENTS.md](splitter/AGENTS.md) — Two-way and four-way splitter passive noise and the five-port splitter rule
 - [digital_step_attenuator/AGENTS.md](digital_step_attenuator/AGENTS.md) — Digital step attenuator nonlinearity

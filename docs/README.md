@@ -46,6 +46,7 @@ Short GIFs captured from the real app show the main workflows. The [promo GIF in
 
 - [Receiver Requirements](receiver-requirements.md) — define band, gain, noise-figure, output-power, IIP3, input P1dB, SNR, and out-of-band suppression limits per mode, and see pass, fail, or incomplete verdicts.
 - [RF Budget](rf-budget.md) — wire a horizontal signal chain and predict each mode's cascade before it is built.
+- [Mismatch Analysis](mismatch-analysis.md) — cascade 2-port S-parameter matrices in the RF Budget for mismatch-aware gain, return loss, VSWR, and noise figure.
 - [Frequency Planner](frequency-planner.md) — check an LO/IF plan for the image, half-IF, and mixer spurs before drawing the chain.
 - [Filter Designer](filter-designer.md) — synthesize a lowpass, highpass, or bandpass ladder (Butterworth, Chebyshev, Bessel, or elliptic), read its response, and export it as a project-library S2P part.
 - [PFB Coefficient Export](pfb-coefficient-export.md) — export the Filter Calculator's prototype taps as indexed float64, int16, or uint32 text.

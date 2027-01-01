@@ -3,6 +3,7 @@
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 #include "rf_budget_cascade.h"
+#include "rf_budget_mismatch.h"
 
 #include <array>
 #include <cstddef>
@@ -28,6 +29,27 @@ class RfBudgetWidget {
 
     // The last refusal shown under the toolbar; empty when there is none.
     const std::string &error() const { return m_error; }
+
+    // Power budget is the existing requirements cascade. Mismatch is the separate 2-port
+    // S-parameter cascade; it never feeds or reads the power-budget results.
+    enum class AnalysisMode { PowerBudget, Mismatch };
+    AnalysisMode analysisMode() const { return m_analysis_mode; }
+    void setAnalysisMode(AnalysisMode mode) {
+        if (m_analysis_mode != mode) {
+            m_analysis_mode = mode;
+            m_mismatch_dirty = true;
+        }
+    }
+    // The last computed mismatch analysis of the selected mode/output path. Empty until the
+    // mismatch mode draws a computable path. Test seam, like the rects below.
+    const RfBudgetMismatchResult &mismatchAnalysis() const { return m_mismatch_result; }
+    double mismatchSourceResistanceOhm() const { return m_mismatch_options.source_resistance_ohm; }
+    double mismatchSourceReactanceOhm() const { return m_mismatch_options.source_reactance_ohm; }
+    void setMismatchSourceImpedance(double resistance_ohm, double reactance_ohm) {
+        m_mismatch_options.source_resistance_ohm = resistance_ohm;
+        m_mismatch_options.source_reactance_ohm = reactance_ohm;
+        m_mismatch_dirty = true;
+    }
 
     // {x0, y0, x1, y1} of the last draw()'s interactive items. A headless frame has no
     // label-based item lookup without the ImGui Test Engine, so the widget tests press at
@@ -72,6 +94,10 @@ class RfBudgetWidget {
         float add_blocker[4] = {};
         float override_value[4] = {};
         float override_remove[4] = {};
+        float analysis_mode_combo[4] = {};
+        float mismatch_source_r[4] = {};
+        float mismatch_source_x[4] = {};
+        int mismatch_point = -1;
         bool sweep_stacked = false;
         // Screen y of the worst-case-over-band table's top and bottom edges, and of the sweep
         // section's top and bottom. The table sits above the sweep, so its bottom is at or above
@@ -115,6 +141,9 @@ class RfBudgetWidget {
     void drawBlockers(RfBudget &budget);
     void drawCascade(const RfBudget &budget, const ReceiverRequirementsSet &requirements,
                      const RfBudgetEvaluation &evaluation);
+    void drawMismatchAnalysis(const RfBudget &budget, const ReceiverRequirementsSet &requirements,
+                              const ComponentLibrary &library,
+                              const RfBudgetEvaluation &evaluation);
     void drawBandSummary(const RfBudgetCascade &cascade, const RfBudgetEvaluation &evaluation,
                          double band_start_Hz, double band_stop_Hz, float height);
     void drawPointDetail(const RfBudgetCascade &cascade, const RfBudgetEvaluation &evaluation,
@@ -166,4 +195,11 @@ class RfBudgetWidget {
     std::string m_jump_output;
     int m_jump_point = -1;
     std::string m_cascade_conditions;
+    AnalysisMode m_analysis_mode = AnalysisMode::PowerBudget;
+    RfBudgetMismatchResult m_mismatch_result;
+    RfBudgetMismatchOptions m_mismatch_options;
+    std::uint64_t m_mismatch_signature = 0;
+    bool m_mismatch_dirty = true;
+    int m_mismatch_point = 0;
+    std::string m_mismatch_output_key;
 };
