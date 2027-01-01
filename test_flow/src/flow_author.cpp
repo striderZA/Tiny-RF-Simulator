@@ -82,6 +82,12 @@ nlohmann::json buildFlowDocument(const FlowSpec &spec) {
         }
         if (measurement.has_snr_bandwidth)
             entry["snr_bandwidth_Hz"] = measurement.snr_bandwidth_Hz;
+        if (measurement.source_component >= 0) {
+            entry["source_component"] = measurement.source_component;
+            entry["source_port"] = measurement.source_port;
+        }
+        if (measurement.settings.is_object() && !measurement.settings.empty())
+            entry["settings"] = measurement.settings;
         measure.push_back(std::move(entry));
     }
     root["measure"] = std::move(measure);

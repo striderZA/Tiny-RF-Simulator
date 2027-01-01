@@ -553,12 +553,42 @@ Json testFlowRunSuccessSchema() {
                                  {"seed", integerSchema("Deterministic seed.", 0)},
                                  {"sampling", enumSchema({"random", "latin_hypercube"})}}),
                      {"samples", "seed", "sampling"});
+    Json parameter_sensitivity = objectSchema(
+        properties(
+            {{"condition_index", integerSchema("Condition index in the flow.", 0)},
+             {"component", integerSchema("Swept component id.", 0)},
+             {"path", stringSchema("Swept parameter path.")},
+             {"correlation_valid", booleanSchema("True when correlation is computable.")},
+             {"correlation", nullableSchema(numberSchema("Pearson correlation with the metric."))},
+             {"regression_valid", booleanSchema("True when the standardized regression solved.")},
+             {"standardized_coefficient",
+              nullableSchema(numberSchema("Standardized OLS coefficient."))},
+             {"effect_valid", booleanSchema("True when effect_per_sigma is computable.")},
+             {"effect_per_sigma",
+              nullableSchema(numberSchema("Metric change per +1 SD of the parameter."))}}),
+        {"condition_index", "component", "path", "correlation_valid", "regression_valid",
+         "effect_valid"});
+    Json metric_sensitivity = objectSchema(
+        properties({{"metric_ref", stringSchema("component:port:metric.")},
+                    {"component", integerSchema("Measured component id.", 0)},
+                    {"port", integerSchema("Output port index.", 0)},
+                    {"name", stringSchema("Metric name.")},
+                    {"unit", stringSchema("Unit of the value.")},
+                    {"sample_count", integerSchema("Rows in the ranking.", 0)},
+                    {"ranking_uses_regression",
+                     booleanSchema("True when parameters are ranked by regression.")},
+                    {"parameters", arraySchema(std::move(parameter_sensitivity), 0, 64)}}),
+        {"metric_ref", "component", "port", "name", "unit", "sample_count",
+         "ranking_uses_regression", "parameters"});
+    Json sensitivity = objectSchema(
+        properties({{"metrics", arraySchema(std::move(metric_sensitivity), 0, 8)}}), {"metrics"});
     return objectSchema(properties({{"epoch", integerSchema("Current circuit epoch.", 0)},
                                     {"row_count", integerSchema("Rows in the sweep.", 1, 1000)},
                                     {"rows", arraySchema(std::move(row), 1, 1000)},
                                     {"check_summary", std::move(summary)},
                                     {"monte_carlo", std::move(monte_carlo)},
-                                    {"statistics", std::move(statistics)}}),
+                                    {"statistics", std::move(statistics)},
+                                    {"sensitivity", std::move(sensitivity)}}),
                         {"epoch", "row_count", "rows", "check_summary"});
 }
 
@@ -1355,7 +1385,23 @@ const std::vector<AgentToolDefinition> &agentToolCatalog() {
                                    {"snr_bandwidth_Hz",
                                     numberSchema(
                                         "Positive SNR noise bandwidth in Hz; follows the strongest "
-                                        "measured output tone at every sweep point.")}}),
+                                        "measured output tone at every sweep point.")},
+                                   {"source_component",
+                                    integerSchema(
+                                        "Upstream source component id for a cross-point cascade "
+                                        "metric.",
+                                        0)},
+                                   {"source_port",
+                                    integerSchema("Source component output port index; "
+                                                  "defaults to 0.",
+                                                  0)},
+                                   {"settings",
+                                    Json{{"type", "object"},
+                                         {"description",
+                                          "Metric-specific options such as frequency_Hz, "
+                                          "stimulus_power_dBm, tone_spacing_Hz, channel "
+                                          "bandwidths or fundamental_Hz. See the metric table in "
+                                          "docs/test-flows.md."}}}}),
                               {"component", "port", "metric"}),
                           1, 8)},
                      {"checks",

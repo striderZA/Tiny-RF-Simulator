@@ -187,11 +187,30 @@ Condition parseCondition(const OrderedJson &item, std::size_t index) {
 Measurement parseMeasurement(const OrderedJson &item, std::size_t index) {
     const std::string base = "/measure/" + std::to_string(index);
     checkKeys(item, base,
-              {"component", "port", "metric", "band_start_Hz", "band_stop_Hz", "snr_bandwidth_Hz"});
+              {"component", "port", "metric", "band_start_Hz", "band_stop_Hz", "snr_bandwidth_Hz",
+               "source_component", "source_port", "settings"});
     Measurement measurement;
     measurement.component = requiredIndex(item, base, "component");
     measurement.port = requiredIndex(item, base, "port");
     measurement.metric = requiredString(item, base, "metric");
+
+    if (item.contains("source_component") && !item.at("source_component").is_null()) {
+        const auto source = checkedIndex(item.at("source_component"));
+        if (!source)
+            invalid(base + "/source_component", "expected a non-negative integer");
+        measurement.source_component = *source;
+    }
+    if (item.contains("source_port") && !item.at("source_port").is_null()) {
+        const auto source_port = checkedIndex(item.at("source_port"));
+        if (!source_port)
+            invalid(base + "/source_port", "expected a non-negative integer");
+        measurement.source_port = *source_port;
+    }
+    if (item.contains("settings") && !item.at("settings").is_null()) {
+        if (!item.at("settings").is_object())
+            invalid(base + "/settings", "expected an object");
+        measurement.settings = Json::parse(item.at("settings").dump());
+    }
 
     const bool has_start = item.contains("band_start_Hz") && !item.at("band_start_Hz").is_null();
     const bool has_stop = item.contains("band_stop_Hz") && !item.at("band_stop_Hz").is_null();
@@ -219,6 +238,16 @@ Measurement parseMeasurement(const OrderedJson &item, std::size_t index) {
             invalid(base + "/snr_bandwidth_Hz", "only valid for an unbanded 'snr_dB' measurement");
         measurement.has_snr_bandwidth = true;
         measurement.snr_bandwidth_Hz = bandwidth;
+    }
+    const MetricDefinition *definition = MetricRegistry::instance().find(measurement.metric);
+    if (definition) {
+        const std::string context_error = validateMeasurementContext(*definition, measurement);
+        if (!context_error.empty()) {
+            const std::string path = context_error.find("source") != std::string::npos
+                                         ? base + "/source_component"
+                                         : base + "/settings";
+            invalid(path, context_error);
+        }
     }
     return measurement;
 }
@@ -260,6 +289,7 @@ AgentErrorCode agentCodeFor(FlowErrorCode code) {
     case FlowErrorCode::InvalidBand:
     case FlowErrorCode::InvalidDistribution:
     case FlowErrorCode::InvalidMonteCarlo:
+    case FlowErrorCode::InvalidMeasurement:
     case FlowErrorCode::FileUnreadable:
     case FlowErrorCode::InvalidJson:
     case FlowErrorCode::UnsupportedVersion:
@@ -578,6 +608,7 @@ class AgentTestFlowRunTask final : public IAgentCallTask {
                                  ? "latin_hypercube"
                                  : "random"}};
             reply.structured["statistics"] = statisticsToJson(computeStatistics(result));
+            reply.structured["sensitivity"] = sensitivityToJson(computeSensitivity(result));
         }
         return reply;
     }

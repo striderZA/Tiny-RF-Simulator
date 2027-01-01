@@ -1,5 +1,6 @@
 #include "flow_metrics.h"
 #include "band_power.h"
+#include "flow_cascade_metrics.h"
 #include "power_meter_engine.h"
 
 #include <algorithm>
@@ -165,6 +166,32 @@ double noiseFloor_dBm_per_Hz(const Spectrum &spec) {
 
 } // namespace
 
+std::string validateMeasurementContext(const MetricDefinition &definition,
+                                       const Measurement &measurement) {
+    if (!measurement.settings.is_object() && !measurement.settings.is_null())
+        return "'settings' must be an object";
+    if (measurement.source_port < 0)
+        return "'source_port' must not be negative";
+    if (measurement.source_component < 0) {
+        if (measurement.source_port != 0)
+            return "'source_port' requires 'source_component'";
+        if (definition.uses_source)
+            return "metric '" + measurement.metric + "' requires 'source_component'";
+    } else if (!definition.uses_source) {
+        return "metric '" + measurement.metric + "' does not use 'source_component'";
+    }
+    const nlohmann::json settings =
+        measurement.settings.is_null() ? nlohmann::json::object() : measurement.settings;
+    if (!settings.empty() && !definition.validate)
+        return "metric '" + measurement.metric + "' does not accept 'settings'";
+    if (definition.validate) {
+        std::string error = definition.validate(measurement);
+        if (!error.empty())
+            return error;
+    }
+    return {};
+}
+
 MetricRegistry &MetricRegistry::instance() {
     static MetricRegistry registry;
     return registry;
@@ -185,6 +212,7 @@ MetricRegistry::MetricRegistry() {
                                    }});
     m_defs.emplace("peak_to_noise_dB",
                    MetricDefinition{"dB", peakToNoise_whole_dB, peakToNoise_band_dB});
+    flow_cascade::registerMetrics(m_defs);
 }
 
 const MetricDefinition *MetricRegistry::find(const std::string &name) const {

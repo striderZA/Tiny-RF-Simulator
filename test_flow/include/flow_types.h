@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,7 @@ enum class FlowErrorCode {
     InvalidBand,
     InvalidDistribution,
     InvalidMonteCarlo,
+    InvalidMeasurement,
 };
 
 inline const char *flowErrorCodeName(FlowErrorCode code) {
@@ -78,6 +80,8 @@ inline const char *flowErrorCodeName(FlowErrorCode code) {
         return "invalid_distribution";
     case FlowErrorCode::InvalidMonteCarlo:
         return "invalid_monte_carlo";
+    case FlowErrorCode::InvalidMeasurement:
+        return "invalid_measurement";
     }
     return "unknown";
 }
@@ -136,7 +140,9 @@ struct Condition {
 
 // One output reading. Static-band metrics use [band_start_Hz, band_stop_Hz], inclusive. An
 // optional snr_bandwidth_Hz centers the noise integration band on the strongest output tone for
-// each row.
+// each row. Cross-point cascade metrics measure from Point A (`source_component`,
+// `source_port`) to this measurement's component and port; metric-specific options such as
+// `frequency_Hz` live in `settings`.
 struct Measurement {
     int component = -1;
     int port = 0;
@@ -146,6 +152,9 @@ struct Measurement {
     double band_stop_Hz = 0.0;
     bool has_snr_bandwidth = false;
     double snr_bandwidth_Hz = 0.0;
+    int source_component = -1;
+    int source_port = 0;
+    nlohmann::json settings = nlohmann::json::object();
 };
 
 // "component:port:metric" — the key a measurement's metric is stored under in a

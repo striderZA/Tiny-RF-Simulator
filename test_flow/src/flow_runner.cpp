@@ -351,6 +351,32 @@ FlowLoadResult LoadFlowFile(const std::string &path) {
             measurement.snr_bandwidth_Hz = bandwidth;
         }
 
+        if (mj.contains("source_component") && !mj["source_component"].is_null()) {
+            const auto source = checkedJsonInt(mj["source_component"]);
+            if (!source)
+                return fail(FlowErrorCode::BadFieldType,
+                            where + ".source_component must be a representable integer");
+            measurement.source_component = *source;
+        }
+        if (mj.contains("source_port") && !mj["source_port"].is_null()) {
+            const auto source_port = checkedJsonInt(mj["source_port"]);
+            if (!source_port)
+                return fail(FlowErrorCode::BadFieldType,
+                            where + ".source_port must be a representable integer");
+            if (*source_port < 0)
+                return fail(FlowErrorCode::BadFieldType,
+                            where + ".source_port must not be negative");
+            measurement.source_port = *source_port;
+        }
+        if (mj.contains("settings") && !mj["settings"].is_null()) {
+            if (!mj["settings"].is_object())
+                return fail(FlowErrorCode::BadFieldType, where + ".settings must be an object");
+            measurement.settings = mj["settings"];
+        }
+        const std::string context_error = validateMeasurementContext(*definition, measurement);
+        if (!context_error.empty())
+            return fail(FlowErrorCode::InvalidMeasurement, where + ": " + context_error);
+
         // Two readings of the same metric at the same point would collide in the
         // row and in the JSON key, silently dropping one.
         for (const auto &existing : out.spec.measure) {
@@ -538,6 +564,36 @@ std::vector<FlowError> ValidateFlow(const FlowSpec &spec,
             issues.push_back({FlowErrorCode::InvalidBand,
                               "snr_bandwidth_Hz requires a finite positive bandwidth on an "
                               "unbanded 'snr_dB' measurement"});
+        }
+        const std::string context_error = validateMeasurementContext(*definition, measurement);
+        if (!context_error.empty()) {
+            issues.push_back({FlowErrorCode::InvalidMeasurement,
+                              "measurement of '" + measurement.metric + "': " + context_error});
+            continue;
+        }
+        if (definition->uses_source) {
+            IComponentEngine *source = engineById(components, measurement.source_component);
+            if (!source) {
+                issues.push_back({FlowErrorCode::ComponentNotFound,
+                                  "measurement source targets unknown component " +
+                                      std::to_string(measurement.source_component)});
+                continue;
+            }
+            const size_t source_outputs = source->node().outputs.size();
+            if (measurement.source_port < 0 ||
+                static_cast<size_t>(measurement.source_port) >= source_outputs) {
+                issues.push_back({FlowErrorCode::PortOutOfRange,
+                                  "component " + std::to_string(measurement.source_component) +
+                                      " has no output port " +
+                                      std::to_string(measurement.source_port) + " (" +
+                                      std::to_string(source_outputs) + " output(s))"});
+                continue;
+            }
+            if (measurement.source_component == measurement.component) {
+                issues.push_back({FlowErrorCode::InvalidMeasurement,
+                                  "measurement source and target are the same component " +
+                                      std::to_string(measurement.component)});
+            }
         }
     }
 
@@ -790,13 +846,19 @@ bool PreparedFlow::runRow(const FlowRowPlan &planned, FlowRow *out, FlowError *e
         IComponentEngine *component = engineById(m_components, measurement.component);
         const Spectrum &output = component->node().outputs[static_cast<size_t>(measurement.port)];
         const MetricDefinition *definition = MetricRegistry::instance().find(measurement.metric);
-        const double measured =
-            measurement.has_snr_bandwidth
-                ? definition->compute_snr_bandwidth(output, measurement.snr_bandwidth_Hz)
-                : (measurement.has_band
-                       ? definition->compute_band(output, measurement.band_start_Hz,
-                                                  measurement.band_stop_Hz)
-                       : definition->compute(output));
+        std::string context_reason;
+        double measured = 0.0;
+        if (definition->isContextual()) {
+            MetricContext context{output, measurement, m_graph, m_components, &context_reason};
+            measured = definition->compute_context(context);
+        } else {
+            measured = measurement.has_snr_bandwidth
+                           ? definition->compute_snr_bandwidth(output, measurement.snr_bandwidth_Hz)
+                           : (measurement.has_band
+                                  ? definition->compute_band(output, measurement.band_start_Hz,
+                                                             measurement.band_stop_Hz)
+                                  : definition->compute(output));
+        }
 
         MetricSample sample;
         sample.name = measurement.metric;
@@ -809,8 +871,12 @@ bool PreparedFlow::runRow(const FlowRowPlan &planned, FlowRow *out, FlowError *e
         }
         sample.value = measured;
         sample.valid = !std::isnan(measured);
-        if (!sample.valid)
-            sample.unavailable_reason = component->unavailableTransferReason();
+        if (!sample.valid) {
+            if (!context_reason.empty())
+                sample.unavailable_reason = std::move(context_reason);
+            else
+                sample.unavailable_reason = component->unavailableTransferReason();
+        }
         if (!sample.valid && sample.unavailable_reason.empty() &&
             measurement.metric == "peak_to_noise_dB" && measurement.has_band) {
             const rf_power::Band band{true, measurement.band_start_Hz, measurement.band_stop_Hz};
