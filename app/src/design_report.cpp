@@ -589,6 +589,8 @@ void appendFiguresTable(std::ostringstream &out, const RfBudgetCascade &cascade,
         {"OIP3 out", "dBm", &figures.oip3_out_dBm},
         {"P1dB out", "dBm", &figures.p1db_out_dBm},
         {"EIRP", "dBm", &figures.eirp_dBm},
+        {"Phase-noise-limited SNR", "dB", &figures.phase_noise_snr_dB},
+        {"Reciprocal mixing floor", "dBm", &figures.reciprocal_mixing_floor_dBm},
     };
     out << "<table class=\"figures\">\n";
     appendTableHead(out, {"Figure of merit", "Minimum", "Maximum"});
@@ -635,6 +637,8 @@ void appendStageTable(std::ostringstream &out, const RfBudgetCascade &cascade,
         {"Spectral inversion", &RfBudgetStageResult::spectral_inversion},
         {"Alias collision", &RfBudgetStageResult::alias_collision},
         {"Fold noise (dB)", &RfBudgetStageResult::fold_noise_dB},
+        {"Phase-noise-limited SNR (dB)", &RfBudgetStageResult::phase_noise_snr_dB},
+        {"Reciprocal mixing floor (dBm)", &RfBudgetStageResult::reciprocal_mixing_floor_dBm},
     };
     out << "<div class=\"stage\">\n";
     std::map<std::string, int> note_index;
@@ -1016,6 +1020,26 @@ void appendPlots(std::ostringstream &out, const RfBudgetCascade &cascade,
                    {{"Level (dBm)", &last.level_dBm, "var(--plot-series-3)", ""}}, "dBm",
                    config.band_start_Hz, config.band_stop_Hz,
                    {level_refs.begin(), level_refs.end()});
+    const auto has_in_band_value = [&](const RfBudgetSeries &series) {
+        const std::size_t count = std::min(series.values.size(), cascade.frequencies_Hz.size());
+        for (std::size_t i = 0; i < count; ++i) {
+            const double frequency = cascade.frequencies_Hz[i];
+            if (frequency >= config.band_start_Hz && frequency <= config.band_stop_Hz &&
+                std::isfinite(series.values[i]))
+                return true;
+        }
+        return false;
+    };
+    if (has_in_band_value(last.phase_noise_snr_dB))
+        out << svgPlot("Phase-noise-limited SNR", cascade.frequencies_Hz,
+                       {{"Phase-noise-limited SNR (dB)", &last.phase_noise_snr_dB,
+                         "var(--plot-series-1)", ""}},
+                       "dB", config.band_start_Hz, config.band_stop_Hz);
+    if (has_in_band_value(last.reciprocal_mixing_floor_dBm))
+        out << svgPlot("Reciprocal mixing floor", cascade.frequencies_Hz,
+                       {{"Reciprocal mixing floor (dBm)", &last.reciprocal_mixing_floor_dBm,
+                         "var(--plot-series-2)", "7 4"}},
+                       "dBm", config.band_start_Hz, config.band_stop_Hz);
     out << "</div>\n";
 }
 
@@ -1758,7 +1782,7 @@ std::string renderCsv(const Inputs &inputs) {
            "Cumulative NF (dB),IIP3 (dBm),Level (dBm),NF share (%),P1dB headroom (dB),"
            "MDS (dBm),SFDR (dB),DR2 (dB),DR3 (dB),OIP3 out (dBm),P1dB out (dBm),"
            "ADC zone,ADC output (Hz),Spectral inversion,Alias collision,Fold noise (dB),"
-           "Spur report\n";
+           "Spur report,PN SNR (dB),RM floor (dBm)\n";
     if (inputs.evaluation) {
         for (const RfBudgetModeResult &mode : inputs.evaluation->modes) {
             const ReceiverRequirementsConfig *config = configForMode(inputs, mode.mode_id);
@@ -1799,7 +1823,9 @@ std::string renderCsv(const Inputs &inputs) {
                             out << ",";
                         out << csvField(cell(*series[index]));
                     }
-                    out << "," << csvField(stage.spur_summary) << "\n";
+                    out << "," << csvField(stage.spur_summary) << ","
+                        << csvField(cell(stage.phase_noise_snr_dB)) << ","
+                        << csvField(cell(stage.reciprocal_mixing_floor_dBm)) << "\n";
                 }
             }
         }
@@ -1853,6 +1879,8 @@ std::string renderCsv(const Inputs &inputs) {
                 row("OIP3 out", "dBm", figures.oip3_out_dBm);
                 row("P1dB out", "dBm", figures.p1db_out_dBm);
                 row("EIRP", "dBm", figures.eirp_dBm);
+                row("Phase-noise-limited SNR", "dB", figures.phase_noise_snr_dB);
+                row("Reciprocal mixing floor", "dBm", figures.reciprocal_mixing_floor_dBm);
             }
         }
     }

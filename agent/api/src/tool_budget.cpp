@@ -48,7 +48,8 @@ void checkArgumentKeys(const OrderedJson &arguments) {
 // Walks every nested budget member, so a misspelled key is refused with its full path instead of
 // being dropped. Params and per-stage overrides are free-form and stay unvisited.
 void checkBudgetKeys(const OrderedJson &budget) {
-    checkMemberKeys(budget, "/budget", {"format", "point_count", "stages", "outputs", "modes"});
+    checkMemberKeys(budget, "/budget",
+                    {"format", "point_count", "stages", "outputs", "modes", "blockers"});
 
     const auto stages = budget.find("stages");
     if (stages != budget.end() && stages->is_array()) {
@@ -80,6 +81,17 @@ void checkBudgetKeys(const OrderedJson &budget) {
                 continue;
             checkMemberKeys(output, "/budget/outputs/" + std::to_string(index),
                             {"name", "stage", "port"});
+        }
+    }
+
+    const auto blockers = budget.find("blockers");
+    if (blockers != budget.end() && blockers->is_array()) {
+        for (std::size_t index = 0; index < blockers->size(); ++index) {
+            const OrderedJson &blocker = (*blockers)[index];
+            if (!blocker.is_object())
+                continue;
+            checkMemberKeys(blocker, "/budget/blockers/" + std::to_string(index),
+                            {"offset_Hz", "level_dBm"});
         }
     }
 
@@ -185,6 +197,8 @@ Json figuresJson(const RfBudgetOutputFigures &figures) {
             {"dr3_db", figureRangeJson(figures.dr3_dB)},
             {"oip3_out_dbm", figureRangeJson(figures.oip3_out_dBm)},
             {"p1db_out_dbm", figureRangeJson(figures.p1db_out_dBm)},
+            {"phase_noise_snr_db", figureRangeJson(figures.phase_noise_snr_dB)},
+            {"reciprocal_mixing_floor_dbm", figureRangeJson(figures.reciprocal_mixing_floor_dBm)},
             {"eirp_dbm", figureRangeJson(figures.eirp_dBm)},
             {"gain_ripple_db",
              figures.gain_ripple_dB ? budgetNumber(*figures.gain_ripple_dB) : Json(nullptr)}};
@@ -201,9 +215,14 @@ const ReceiverRequirementsConfig *findModeConfig(const ReceiverRequirementsSet &
 
 Json stagesJson(const std::vector<RfBudgetStageResult> &stages, std::size_t start,
                 std::size_t count) {
+    // The analytic phase-noise fields are optional in the stage schema: emitting them only when
+    // the path carries a profile keeps profile-free cascades within the protocol size cap.
+    const bool any_phase_noise =
+        std::any_of(stages.begin(), stages.end(),
+                    [](const RfBudgetStageResult &stage) { return stage.has_phase_noise_profile; });
     Json result = Json::array();
     for (const RfBudgetStageResult &stage : stages) {
-        result.push_back(Json{
+        Json entry{
             {"stage", stage.stage},
             {"input_port", stage.input_port},
             {"output_port", stage.output_port},
@@ -226,8 +245,7 @@ Json stagesJson(const std::vector<RfBudgetStageResult> &stages, std::size_t star
             {"first_spur_if_hz", budgetNumber(stage.first_spur_if_Hz)},
             {"first_spur_kind",
              stage.first_spur_kind.empty() ? Json(nullptr) : Json(stage.first_spur_kind)},
-            {"spur_summary",
-             stage.spur_summary.empty() ? Json(nullptr) : Json(stage.spur_summary)},
+            {"spur_summary", stage.spur_summary.empty() ? Json(nullptr) : Json(stage.spur_summary)},
             {"gain_db", seriesJson(stage.gain_dB, start, count)},
             {"nf_db", seriesJson(stage.nf_dB, start, count)},
             {"input_frequency_hz", seriesJson(stage.input_frequency_Hz, start, count)},
@@ -257,7 +275,14 @@ Json stagesJson(const std::vector<RfBudgetStageResult> &stages, std::size_t star
             {"dr3_db", seriesJson(stage.dr3_dB, start, count)},
             {"oip3_out_dbm", seriesJson(stage.oip3_out_dBm, start, count)},
             {"p1db_out_dbm", seriesJson(stage.p1db_out_dBm, start, count)},
-        });
+        };
+        if (any_phase_noise) {
+            entry["has_phase_noise_profile"] = stage.has_phase_noise_profile;
+            entry["phase_noise_snr_db"] = seriesJson(stage.phase_noise_snr_dB, start, count);
+            entry["reciprocal_mixing_floor_dbm"] =
+                seriesJson(stage.reciprocal_mixing_floor_dBm, start, count);
+        }
+        result.push_back(std::move(entry));
     }
     return result;
 }

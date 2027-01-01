@@ -2269,3 +2269,93 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     CHECK_FALSE(budget.stages[0].params.contains("points[].freq_Hz"));
     CHECK_FALSE(budget.stages[0].params.contains("points[].gain_dB"));
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget edits phase-noise blockers and draws phase-noise columns",
+                 "[rf_budget][widget][phase_noise]") {
+    RfBudget budget;
+    std::string error;
+    REQUIRE(addRfBudgetStage(budget, "mixer", error));
+    REQUIRE(addRfBudgetOutput(budget, 0, 0, error));
+    budget.modes.push_back(RfBudgetModeRecord{1, {}});
+
+    RfBudgetWidget widget;
+    int changes = 0;
+    widget.onChange = [&changes] { ++changes; };
+    const ImVec2 size(900.0f, 760.0f);
+    drawBudgetFrame(widget, budget, size);
+    drawBudgetFrame(widget, budget, size);
+    REQUIRE_FALSE(rectIsEmpty(widget.lastItemRects().add_blocker));
+    const ImVec2 blocker_button = rectCenter(widget.lastItemRects().add_blocker);
+    ImGui::GetIO().AddMousePosEvent(blocker_button.x, blocker_button.y);
+    drawBudgetFrame(widget, budget, size);
+    clickRect(widget, budget, size, widget.lastItemRects().add_blocker);
+    REQUIRE(budget.blockers.size() == 1);
+    CHECK(budget.blockers[0].offset_Hz == 1e6);
+    CHECK(budget.blockers[0].level_dBm == -20.0);
+    CHECK(changes >= 1);
+
+    const auto flat = [](double value) {
+        RfBudgetSeries series;
+        series.values = {value, value, value};
+        series.reasons = {0, 0, 0};
+        return series;
+    };
+    RfBudgetStageResult mixer;
+    mixer.stage = "Stage 1";
+    mixer.is_mixer = true;
+    mixer.has_phase_noise_profile = true;
+    mixer.gain_dB = flat(-6.0);
+    mixer.nf_dB = flat(10.0);
+    mixer.input_frequency_Hz = flat(1.5e9);
+    mixer.image_frequency_Hz = flat(3.5e9);
+    mixer.image_noise_dB = flat(-17.0);
+    mixer.cumulative_gain_dB = flat(-6.0);
+    mixer.cumulative_nf_dB = flat(10.0);
+    mixer.phase_noise_snr_dB = flat(37.0);
+    mixer.reciprocal_mixing_floor_dBm = flat(-46.0);
+    RfBudgetCascade cascade;
+    cascade.output = "IF";
+    cascade.frequencies_Hz = {1.0e9, 1.5e9, 2.0e9};
+    cascade.stages.push_back(mixer);
+    RfBudgetModeResult mode;
+    mode.mode_id = 1;
+    mode.mode_name = "RF";
+    mode.status = RfBudgetModeStatus::Budgeted;
+    mode.cascades.push_back(cascade);
+    RfBudgetEvaluation evaluation;
+    evaluation.modes.push_back(mode);
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 1.0e9;
+    config.band_stop_Hz = 2.0e9;
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back({"RF", config, 1});
+    requirements.next_mode_id = 2;
+
+    drawBudgetFrame(widget, budget, requirements, evaluation, size);
+    drawBudgetFrame(widget, budget, requirements, evaluation, size);
+    ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+    REQUIRE(window != nullptr);
+    const ImGuiID id = ImHashStr("IF", 0, window->ID);
+    window->StateStorage.SetInt(ImHashStr("At one frequency", 0, id), 1);
+    window->StateStorage.SetInt(ImHashStr("Worst case over the band", 0, id), 1);
+    for (int frame = 0; frame < 8; ++frame)
+        drawBudgetFrame(widget, budget, requirements, evaluation, size);
+
+    ImGui::NewFrame();
+    ImGui::Begin("Log capture");
+    ImGui::LogToBuffer();
+    ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+    widget.draw("RF Budget", nullptr, budget, requirements, ComponentLibrary{}, evaluation);
+    const std::string rendered = ImGui::GetCurrentContext()->LogBuffer.c_str();
+    ImGui::End();
+    ImGui::LogFinish();
+    ImGui::Render();
+    CHECK(rendered.find("Phase-noise blockers") != std::string::npos);
+    CHECK(rendered.find("PN SNR (dB)") != std::string::npos);
+    CHECK(rendered.find("RM floor (dBm)") != std::string::npos);
+    CHECK(rendered.find("LO phase noise (analytic floor)") != std::string::npos);
+    CHECK(rendered.find("37.00 dB") != std::string::npos);
+    CHECK(rendered.find("-46.00 dBm") != std::string::npos);
+}

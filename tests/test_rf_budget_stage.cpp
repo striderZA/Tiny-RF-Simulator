@@ -1185,6 +1185,45 @@ TEST_CASE("mixer spur, leakage, and LO-side settings reach the engine",
     CHECK(response.rf_if_isolation_dB == Approx(40.0).margin(kMargin));
 }
 
+TEST_CASE("mixer LO phase-noise profile reaches the budget stage response",
+          "[rf_budget][stage][mixer][phase_noise]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+
+    const RfBudgetStage mix = idealStage("MIX", "mixer",
+                                         {{"lo_freq_Hz", 2.5e9},
+                                          {"conv_gain_dB", -6.0},
+                                          {"nf_dB", 10.0},
+                                          {"phase_noise_mask",
+                                           {{{"offset_Hz", 1e3}, {"level_dBcPerHz", -100.0}},
+                                            {{"offset_Hz", 1e6}, {"level_dBcPerHz", -140.0}}}},
+                                          {"phase_noise_low_Hz", 1e3},
+                                          {"phase_noise_high_Hz", 1e6}});
+    const auto frequencies = grid(1.0e9, 2.0e9, 5);
+    const RfBudgetStageResponse response = evaluator.evaluate(mix, nullptr, frequencies, 0);
+
+    CHECK(response.stage_reason == 0);
+    CHECK(response.has_phase_noise_profile);
+    REQUIRE(response.phase_noise_mask.points.size() == 2);
+    CHECK(response.phase_noise_mask.points[1].offset_Hz == 1e6);
+    CHECK(response.phase_noise_mask.points[1].level_dBcPerHz == -140.0);
+    CHECK(response.phase_noise_low_Hz == 1e3);
+    CHECK(response.phase_noise_high_Hz == 1e6);
+
+    // A duplicate offset refuses the stage parameters.
+    const RfBudgetStage duplicate =
+        idealStage("MIX_BAD", "mixer",
+                   {{"lo_freq_Hz", 2.5e9},
+                    {"phase_noise_mask",
+                     {{{"offset_Hz", 1e3}, {"level_dBcPerHz", -100.0}},
+                      {{"offset_Hz", 1e3}, {"level_dBcPerHz", -120.0}}}}});
+    const RfBudgetStageResponse refused = evaluator.evaluate(duplicate, nullptr, frequencies, 0);
+    REQUIRE(refused.stage_reason != 0);
+    CHECK(reasons.at(refused.stage_reason).find("Two L(f) points share an offset.") !=
+          std::string::npos);
+}
+
 TEST_CASE("a bad mixer spur order becomes a stage reason", "[rf_budget][stage][mixer]") {
     ComponentLibrary library;
     RfBudgetReasonTable reasons;

@@ -38,6 +38,10 @@ inline constexpr RfBudgetPlotMetric kRfBudgetPlotMetrics[] = {
      "Image noise (dB)"},
     {"Fold noise - ADC input-referred (dB above kT)", &RfBudgetStageResult::fold_noise_dB,
      "Fold noise (dB)"},
+    {"Phase-noise-limited SNR - cumulative (dB)", &RfBudgetStageResult::phase_noise_snr_dB,
+     "PN SNR (dB)"},
+    {"Reciprocal mixing floor - cumulative output-referred (dBm)",
+     &RfBudgetStageResult::reciprocal_mixing_floor_dBm, "RM floor (dBm)"},
 };
 
 inline double rfBudgetPlotValue(const RfBudgetPlotMetric &metric, const RfBudgetStageResult &stage,

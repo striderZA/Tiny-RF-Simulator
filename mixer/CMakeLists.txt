@@ -12,5 +12,5 @@ target_include_directories(mixer_engine
 )
 
 target_link_libraries(mixer_engine PUBLIC common simulator::node_graph_engine
-                                         simulator::frequency_plan)
+                                         simulator::frequency_plan simulator::phase_noise)
 add_library(simulator::mixer_engine ALIAS mixer_engine)

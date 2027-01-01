@@ -416,11 +416,11 @@ TEST_CASE("Agent endpoint directories and files are owner-only", "[agent_protoco
     CHECK(hasProtectedOwnerOnlyDacl(directory, true));
 #elif defined(__ftl_windows__)
     // FTLC's Windows runtime reports fixed 0755 directory modes and ignores chmod().
-    struct stat directory_status {};
+    struct stat directory_status{};
     REQUIRE(stat(directory.c_str(), &directory_status) == 0);
     CHECK(directory_status.st_uid == geteuid());
 #else
-    struct stat directory_status {};
+    struct stat directory_status{};
     REQUIRE(stat(directory.c_str(), &directory_status) == 0);
     CHECK(directory_status.st_uid == geteuid());
     CHECK((directory_status.st_mode & 0777) == 0700);
@@ -432,11 +432,11 @@ TEST_CASE("Agent endpoint directories and files are owner-only", "[agent_protoco
     CHECK(hasProtectedOwnerOnlyDacl(endpoint_file, false));
 #elif defined(__ftl_windows__)
     // FTLC's Windows runtime reports fixed 0644 file modes and ignores chmod().
-    struct stat file_status {};
+    struct stat file_status{};
     REQUIRE(stat(endpoint_file.c_str(), &file_status) == 0);
     CHECK(file_status.st_uid == geteuid());
 #else
-    struct stat file_status {};
+    struct stat file_status{};
     REQUIRE(stat(endpoint_file.c_str(), &file_status) == 0);
     CHECK(file_status.st_uid == geteuid());
     CHECK((file_status.st_mode & 0777) == 0600);
@@ -1061,8 +1061,9 @@ TEST_CASE("Budget output schemas declare the cascade figures", "[catalog]") {
     REQUIRE(figures.contains("anyOf"));
     const auto &figures_object = figures.at("anyOf").at(0);
     CHECK(figures_object.value("additionalProperties", true) == false);
-    for (const char *name : {"noise_floor_dbm", "mds_dbm", "sfdr_db", "dr2_db", "dr3_db",
-                             "oip3_out_dbm", "p1db_out_dbm"}) {
+    for (const char *name :
+         {"noise_floor_dbm", "mds_dbm", "sfdr_db", "dr2_db", "dr3_db", "oip3_out_dbm",
+          "p1db_out_dbm", "phase_noise_snr_db", "reciprocal_mixing_floor_dbm"}) {
         CAPTURE(name);
         CHECK(figures_object.at("properties").contains(name));
         CHECK(requiredContains(figures_object, name));
@@ -1077,6 +1078,12 @@ TEST_CASE("Budget output schemas declare the cascade figures", "[catalog]") {
         CAPTURE(name);
         CHECK(stage_item.at("properties").contains(name));
         CHECK(requiredContains(stage_item, name));
+    }
+    for (const char *name :
+         {"has_phase_noise_profile", "phase_noise_snr_db", "reciprocal_mixing_floor_dbm"}) {
+        CAPTURE(name);
+        CHECK(stage_item.at("properties").contains(name));
+        CHECK_FALSE(requiredContains(stage_item, name));
     }
 }
 

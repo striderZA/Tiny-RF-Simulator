@@ -692,6 +692,8 @@ void RfBudgetWidget::draw(const char *title, bool *p_open, RfBudget &budget,
     drawStatus(budget, evaluation);
     drawSignalChain(budget, requirements, library);
     drawOverrides(budget, requirements);
+    if (!budget.stages.empty())
+        drawBlockers(budget);
     drawCascade(budget, requirements, evaluation);
     drawModals(budget);
     ImGui::End();
@@ -1339,6 +1341,60 @@ void RfBudgetWidget::drawOverrides(RfBudget &budget, const ReceiverRequirementsS
         ImGui::SetTooltip("This setting already has an override; edit its row above.");
 }
 
+void RfBudgetWidget::drawBlockers(RfBudget &budget) {
+    rf_view_ui::sectionHeader("Phase-noise blockers");
+    rf_view_ui::hint("Blockers for analytic LO reciprocal mixing at the budget input; offsets "
+                     "are from the wanted channel.");
+    if (ImGui::BeginTable("budget_blockers", 3,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                              ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableSetupColumn("Offset from wanted (Hz)");
+        ImGui::TableSetupColumn("Level at input (dBm)");
+        ImGui::TableSetupColumn("");
+        ImGui::TableHeadersRow();
+        int remove_index = -1;
+        for (std::size_t i = 0; i < budget.blockers.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::SetNextItemWidth(-1.0f);
+            double offset = budget.blockers[i].offset_Hz;
+            if (utils::inputFrequency("##budget_blocker_offset", offset, 100.0, 1000.0, "%.4g",
+                                      1e-3, 1e12, 1.0)) {
+                budget.blockers[i].offset_Hz = offset;
+                markChanged();
+            }
+            ImGui::TableSetColumnIndex(1);
+            ImGui::SetNextItemWidth(-1.0f);
+            double level = budget.blockers[i].level_dBm;
+            if (utils::inputDouble("##budget_blocker_level", level, 1.0, 10.0, "%.2f", -300.0,
+                                   100.0)) {
+                budget.blockers[i].level_dBm = level;
+                markChanged();
+            }
+            ImGui::TableSetColumnIndex(2);
+            if (ImGui::SmallButton("Remove"))
+                remove_index = static_cast<int>(i);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+        if (remove_index >= 0) {
+            budget.blockers.erase(budget.blockers.begin() + remove_index);
+            markChanged();
+        }
+    }
+    const bool can_add = budget.blockers.size() < kMaxRfBudgetBlockers;
+    if (!can_add)
+        ImGui::BeginDisabled();
+    if (ImGui::SmallButton("Add blocker") && can_add) {
+        budget.blockers.push_back({1e6, -20.0});
+        markChanged();
+    }
+    recordRect(m_item_rects.add_blocker);
+    if (!can_add)
+        ImGui::EndDisabled();
+}
+
 void RfBudgetWidget::drawCascade(const RfBudget &budget,
                                  const ReceiverRequirementsSet &requirements,
                                  const RfBudgetEvaluation &evaluation) {
@@ -1680,7 +1736,7 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
     // ScrollY pairs with the height drawCascade() passes: a stage count that would push the
     // sweep off the panel scrolls the extra rows inside the table instead of clipping them
     // (ScrollX alone forces the scroll child's content height flat, which would hide them).
-    if (ImGui::BeginTable("budget_band_summary", 16,
+    if (ImGui::BeginTable("budget_band_summary", 18,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_ScrollY | ImGuiTableFlags_NoSavedSettings,
@@ -1701,6 +1757,8 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
         ImGui::TableSetupColumn("DR3 (dB)");
         ImGui::TableSetupColumn("P1dB out (dBm)");
         ImGui::TableSetupColumn("EIRP (dBm)");
+        ImGui::TableSetupColumn("PN SNR (dB)");
+        ImGui::TableSetupColumn("RM floor (dBm)");
         ImGui::TableHeadersRow();
         for (const RfBudgetStageResult &stage : cascade.stages) {
             ImGui::TableNextRow();
@@ -1766,6 +1824,12 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
                                     band_start_Hz, band_stop_Hz);
             else
                 ImGui::TextDisabled("-");
+            ImGui::TableNextColumn();
+            drawSeriesRangeCell(stage.phase_noise_snr_dB, evaluation.reasons,
+                                cascade.frequencies_Hz, band_start_Hz, band_stop_Hz);
+            ImGui::TableNextColumn();
+            drawSeriesRangeCell(stage.reciprocal_mixing_floor_dBm, evaluation.reasons,
+                                cascade.frequencies_Hz, band_start_Hz, band_stop_Hz);
         }
         ImGui::EndTable();
         // Flatness is the output's cumulative-gain peak-to-peak over the mode's band.
@@ -1879,7 +1943,7 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
             static_cast<float>(std::count(stage.stage.begin(), stage.stage.end(), '\n')) *
             ImGui::GetTextLineHeight();
 
-    if (ImGui::BeginTable("budget_cascade", 19,
+    if (ImGui::BeginTable("budget_cascade", 21,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_NoSavedSettings,
@@ -1903,6 +1967,8 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
         ImGui::TableSetupColumn("DR3 (dB)");
         ImGui::TableSetupColumn("P1dB out (dBm)");
         ImGui::TableSetupColumn("EIRP (dBm)");
+        ImGui::TableSetupColumn("PN SNR (dB)");
+        ImGui::TableSetupColumn("RM floor (dBm)");
         ImGui::TableHeadersRow();
         for (const RfBudgetStageResult &stage : cascade.stages) {
             ImGui::TableNextRow();
@@ -1968,6 +2034,10 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
                 drawSeriesCell(stage.eirp_dBm, point, evaluation.reasons);
             else
                 ImGui::TextDisabled("-");
+            ImGui::TableNextColumn();
+            drawSeriesCell(stage.phase_noise_snr_dB, point, evaluation.reasons);
+            ImGui::TableNextColumn();
+            drawSeriesCell(stage.reciprocal_mixing_floor_dBm, point, evaluation.reasons);
         }
         ImGui::EndTable();
     }
@@ -1995,6 +2065,21 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
         if (!stage.spur_summary.empty())
             ImGui::TextDisabled("%s spurs (order %d): %s", stage.stage.c_str(),
                                 stage.spur_order_limit, stage.spur_summary.c_str());
+        if (stage.has_phase_noise_profile) {
+            const auto format_value = [](const RfBudgetSeries &series, std::size_t index,
+                                         const char *unit) {
+                if (index >= series.values.size() || !std::isfinite(series.values[index]))
+                    return std::string("unavailable");
+                char buffer[48];
+                std::snprintf(buffer, sizeof(buffer), "%.2f %s", series.values[index], unit);
+                return std::string(buffer);
+            };
+            ImGui::TextDisabled(
+                "%s LO phase noise (analytic floor): phase-noise-limited SNR %s, reciprocal "
+                "mixing floor %s",
+                stage.stage.c_str(), format_value(stage.phase_noise_snr_dB, point, "dB").c_str(),
+                format_value(stage.reciprocal_mixing_floor_dBm, point, "dBm").c_str());
+        }
     }
 
     // ADC detail at the selected point: Nyquist zone, folded output frequency, spectral

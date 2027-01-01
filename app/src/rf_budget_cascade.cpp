@@ -58,12 +58,25 @@ int declaredOutputCount(std::string_view type) {
     return 1;
 }
 
+// Per-hop analytic phase-noise terms, constant across the sweep. `l_linear_by_blocker` is
+// 10^(L(offset)/10) for one blocker; `phase_rad2` is the double-sideband mean-square phase
+// error over that mixer's integration band.
+struct HopPhaseNoise {
+    bool has_profile = false;
+    double phase_rad2 = 0.0;
+    std::vector<double> l_linear_by_blocker;
+};
+
 // Friis and the reciprocal intercept sum for each point. The state that survives from one stage
 // to the next carries the infinite no-transmission and the first missing-input reasons.
 void fillPoint(std::vector<RfBudgetStageResult> &results, const std::vector<RfBudgetPathHop> &hops,
                std::size_t point, std::optional<double> input_level_dBm,
                std::uint16_t no_level_reason, std::optional<double> bandwidth_Hz,
-               std::uint16_t no_bandwidth_reason, RfBudgetReasonTable &reasons) {
+               std::uint16_t no_bandwidth_reason, RfBudgetReasonTable &reasons,
+               const std::vector<RfBudgetBlocker> &blockers,
+               const std::vector<HopPhaseNoise> &hop_phase_noise,
+               std::uint16_t no_phase_noise_reason, std::uint16_t no_blockers_reason,
+               std::uint16_t no_reciprocal_bandwidth_reason) {
     double gain_before = 1.0; // product of the gains before the current stage
     double gain_sum_dB = 0.0;
     double f_previous = 1.0; // F_c of the previous stage
@@ -78,6 +91,9 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, const std::vector<RfBu
     const bool has_bandwidth = bandwidth_Hz && *bandwidth_Hz > 0.0;
     const double bandwidth_dB = has_bandwidth ? 10.0 * std::log10(*bandwidth_Hz) : 0.0;
     const double kT_dBm = 10.0 * std::log10(k * T) + 30.0; // -174 dBm/Hz at 290 K
+    double phase_rad2_sum = 0.0;
+    int phase_profile_count = 0;
+    std::vector<double> blocker_l_linear_sum(blockers.size(), 0.0);
 
     for (std::size_t index = 0; index < results.size(); ++index) {
         RfBudgetStageResult &out = results[index];
@@ -376,6 +392,55 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, const std::vector<RfBu
             dr2 = 0.5 * (cumulative_iip2 - noise_floor);
         }
 
+        // Analytic LO phase noise: phase errors from every phase-noise mixer add in mean
+        // square, and reciprocal mixing contributions from every blocker and mixer add in
+        // linear power. The floor is referred to this stage's output through its cumulative
+        // gain; blockers are budget-input tones and follow the wanted-channel gain.
+        if (index < hop_phase_noise.size() && hop_phase_noise[index].has_profile) {
+            ++phase_profile_count;
+            phase_rad2_sum += hop_phase_noise[index].phase_rad2;
+            for (std::size_t blocker = 0;
+                 blocker < blockers.size() && blocker < blocker_l_linear_sum.size(); ++blocker) {
+                if (blocker < hop_phase_noise[index].l_linear_by_blocker.size())
+                    blocker_l_linear_sum[blocker] +=
+                        hop_phase_noise[index].l_linear_by_blocker[blocker];
+            }
+        }
+        double phase_noise_snr = kNaN;
+        std::uint16_t phase_noise_snr_reason = 0;
+        if (phase_profile_count == 0) {
+            phase_noise_snr_reason = no_phase_noise_reason;
+        } else if (phase_rad2_sum > 0.0) {
+            phase_noise_snr = -10.0 * std::log10(phase_rad2_sum);
+        } else {
+            phase_noise_snr = kInf;
+        }
+
+        double reciprocal_floor = kNaN;
+        std::uint16_t reciprocal_floor_reason = 0;
+        if (phase_profile_count == 0) {
+            reciprocal_floor_reason = no_phase_noise_reason;
+        } else if (blockers.empty()) {
+            reciprocal_floor_reason = no_blockers_reason;
+        } else if (!has_bandwidth) {
+            reciprocal_floor_reason = no_reciprocal_bandwidth_reason;
+        } else if (std::isnan(cumulative_gain)) {
+            reciprocal_floor_reason = cumulative_gain_reason;
+        } else {
+            double mixing_linear = 0.0;
+            for (std::size_t blocker = 0;
+                 blocker < blockers.size() && blocker < blocker_l_linear_sum.size(); ++blocker) {
+                mixing_linear += std::pow(10.0, blockers[blocker].level_dBm / 10.0) *
+                                 blocker_l_linear_sum[blocker];
+            }
+            if (mixing_linear > 0.0 && std::isfinite(mixing_linear)) {
+                reciprocal_floor =
+                    10.0 * std::log10(mixing_linear) + cumulative_gain + bandwidth_dB;
+            } else {
+                reciprocal_floor_reason = no_blockers_reason;
+            }
+        }
+
         out.cumulative_gain_dB.values[point] = cumulative_gain;
         out.cumulative_gain_dB.reasons[point] = cumulative_gain_reason;
         out.cumulative_nf_dB.values[point] = cumulative_nf;
@@ -411,6 +476,10 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, const std::vector<RfBu
         out.image_noise_dB.reasons[point] = image_reason;
         out.fold_noise_dB.values[point] = fold_noise;
         out.fold_noise_dB.reasons[point] = fold_reason;
+        out.phase_noise_snr_dB.values[point] = phase_noise_snr;
+        out.phase_noise_snr_dB.reasons[point] = phase_noise_snr_reason;
+        out.reciprocal_mixing_floor_dBm.values[point] = reciprocal_floor;
+        out.reciprocal_mixing_floor_dBm.reasons[point] = reciprocal_floor_reason;
 
         // Advance the cascade state.
         if (now_transmission) {
@@ -502,7 +571,8 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
                                                      std::optional<double> input_level_dBm,
                                                      std::string_view mode_name,
                                                      RfBudgetReasonTable &reasons,
-                                                     std::optional<double> bandwidth_Hz) {
+                                                     std::optional<double> bandwidth_Hz,
+                                                     const std::vector<RfBudgetBlocker> &blockers) {
     std::vector<RfBudgetStageResult> results;
     if (hops.empty())
         return results;
@@ -552,6 +622,8 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
         result.dr3_dB = makeSeries(point_count);
         result.oip3_out_dBm = makeSeries(point_count);
         result.p1db_out_dBm = makeSeries(point_count);
+        result.phase_noise_snr_dB = makeSeries(point_count);
+        result.reciprocal_mixing_floor_dBm = makeSeries(point_count);
         if (hop.response) {
             result.stage = hop.response->stage;
             result.is_mixer = hop.response->is_mixer;
@@ -562,6 +634,7 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
             result.spur_order_limit = hop.response->spur_order_limit;
             result.lo_if_isolation_dB = hop.response->lo_if_isolation_dB;
             result.rf_if_isolation_dB = hop.response->rf_if_isolation_dB;
+            result.has_phase_noise_profile = hop.response->has_phase_noise_profile;
             const std::size_t port = static_cast<std::size_t>(hop.output_port);
             if (hop.output_port >= 0 && port < hop.response->gain_dB.size())
                 result.gain_dB = normalized(hop.response->gain_dB[port], point_count);
@@ -596,9 +669,45 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
             ? 0
             : reasons.add("Mode '" + std::string(mode_name) +
                           "' has no SNR bandwidth; MDS and dynamic range are not predicted.");
+    const std::uint16_t no_phase_noise_reason =
+        reasons.add("No mixer on this path has an LO phase-noise profile.");
+    const std::uint16_t no_blockers_reason = reasons.add("The budget has no phase-noise blockers.");
+    const std::uint16_t no_reciprocal_bandwidth_reason =
+        reasons.add("Mode '" + std::string(mode_name) +
+                    "' has no SNR bandwidth; reciprocal mixing is not predicted.");
+
+    std::vector<RfBudgetBlocker> valid_blockers;
+    for (const RfBudgetBlocker &blocker : blockers) {
+        if (std::isfinite(blocker.offset_Hz) && blocker.offset_Hz > 0.0 &&
+            std::isfinite(blocker.level_dBm))
+            valid_blockers.push_back(blocker);
+    }
+    std::vector<HopPhaseNoise> hop_phase_noise(hops.size());
+    for (std::size_t index = 0; index < hops.size(); ++index) {
+        const RfBudgetStageResponse *response = hops[index].response;
+        if (!response || !response->is_mixer || !response->has_phase_noise_profile)
+            continue;
+        const auto &mask = response->phase_noise_mask;
+        if (mask.points.empty() || !mask.valid())
+            continue;
+        const double low_Hz = response->phase_noise_low_Hz;
+        const double high_Hz = response->phase_noise_high_Hz;
+        if (!std::isfinite(low_Hz) || !(low_Hz > 0.0) || !std::isfinite(high_Hz) ||
+            !(high_Hz > low_Hz))
+            continue;
+        HopPhaseNoise &info = hop_phase_noise[index];
+        info.has_profile = true;
+        info.phase_rad2 = phase_noise::integratedPhaseRad2(mask, low_Hz, high_Hz);
+        for (const RfBudgetBlocker &blocker : valid_blockers) {
+            const double level = phase_noise::spotNoise_dBcPerHz(mask, blocker.offset_Hz);
+            info.l_linear_by_blocker.push_back(std::pow(10.0, level / 10.0));
+        }
+    }
+
     for (std::size_t point = 0; point < point_count; ++point)
         fillPoint(results, hops, point, input_level_dBm, no_level_reason, bandwidth_Hz,
-                  no_bandwidth_reason, reasons);
+                  no_bandwidth_reason, reasons, valid_blockers, hop_phase_noise,
+                  no_phase_noise_reason, no_blockers_reason, no_reciprocal_bandwidth_reason);
     return results;
 }
 
@@ -630,6 +739,8 @@ void floorRfBudgetReadouts(std::vector<RfBudgetStageResult> &stages, RfBudgetRea
             blank(out.p1db_out_dBm);
             blank(out.image_noise_dB);
             blank(out.fold_noise_dB);
+            blank(out.phase_noise_snr_dB);
+            blank(out.reciprocal_mixing_floor_dBm);
             blank(out.eirp_dBm);
         }
     }
@@ -662,6 +773,8 @@ RfBudgetOutputFigures summarizeRfBudgetFigures(const RfBudgetCascade &cascade,
     scan(last.dr3_dB, figures.dr3_dB);
     scan(last.oip3_out_dBm, figures.oip3_out_dBm);
     scan(last.p1db_out_dBm, figures.p1db_out_dBm);
+    scan(last.phase_noise_snr_dB, figures.phase_noise_snr_dB);
+    scan(last.reciprocal_mixing_floor_dBm, figures.reciprocal_mixing_floor_dBm);
     scan(last.eirp_dBm, figures.eirp_dBm);
     const double ripple =
         rf_dsp::bandRippleDb(last.cumulative_gain_dB.values, cascade.frequencies_Hz,
@@ -1879,8 +1992,9 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
                     state.config.snr ? std::optional<double>(state.config.snr->bandwidth_Hz)
                                      : std::nullopt;
                 prepareConversionNoise(state, child_hops);
-                cascade.stages = cascadeRfBudgetPath(child_hops, state.input_level_dBm,
-                                                     state.mode_name, state.reasons, bandwidth_Hz);
+                cascade.stages =
+                    cascadeRfBudgetPath(child_hops, state.input_level_dBm, state.mode_name,
+                                        state.reasons, bandwidth_Hz, state.budget.blockers);
                 appendAdcAliasWarnings(cascade, child_hops);
                 appendMixerSpurReports(cascade, child_hops, state.config);
                 appendSparamBandWarnings(cascade, child_hops);

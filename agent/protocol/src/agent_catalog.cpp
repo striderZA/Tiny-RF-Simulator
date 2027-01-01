@@ -738,18 +738,21 @@ Json budgetFigureRangeSchema() {
 }
 
 Json budgetOutputFiguresSchema() {
-    return objectSchema(properties({{"noise_floor_dbm", budgetFigureRangeSchema()},
-                                    {"mds_dbm", budgetFigureRangeSchema()},
-                                    {"sfdr_db", budgetFigureRangeSchema()},
-                                    {"dr2_db", budgetFigureRangeSchema()},
-                                    {"dr3_db", budgetFigureRangeSchema()},
-                                    {"oip3_out_dbm", budgetFigureRangeSchema()},
-                                    {"p1db_out_dbm", budgetFigureRangeSchema()},
-                                    {"gain_ripple_db",
-                                     budgetValueSchema("In-band peak-to-peak of the cumulative "
-                                                       "gain; null with fewer than two points.")}}),
-                        {"noise_floor_dbm", "mds_dbm", "sfdr_db", "dr2_db", "dr3_db",
-                         "oip3_out_dbm", "p1db_out_dbm", "gain_ripple_db"});
+    return objectSchema(
+        properties(
+            {{"noise_floor_dbm", budgetFigureRangeSchema()},
+             {"mds_dbm", budgetFigureRangeSchema()},
+             {"sfdr_db", budgetFigureRangeSchema()},
+             {"dr2_db", budgetFigureRangeSchema()},
+             {"dr3_db", budgetFigureRangeSchema()},
+             {"oip3_out_dbm", budgetFigureRangeSchema()},
+             {"p1db_out_dbm", budgetFigureRangeSchema()},
+             {"phase_noise_snr_db", budgetFigureRangeSchema()},
+             {"reciprocal_mixing_floor_dbm", budgetFigureRangeSchema()},
+             {"gain_ripple_db", budgetValueSchema("In-band peak-to-peak of the cumulative "
+                                                  "gain; null with fewer than two points.")}}),
+        {"noise_floor_dbm", "mds_dbm", "sfdr_db", "dr2_db", "dr3_db", "oip3_out_dbm",
+         "p1db_out_dbm", "phase_noise_snr_db", "reciprocal_mixing_floor_dbm", "gain_ripple_db"});
 }
 
 Json budgetModeResultSchema() {
@@ -810,6 +813,8 @@ Json budgetStageResultSchema() {
                                         "fold_noise_db"}) {
         fields[std::string(name)] = budgetSeriesSchema();
     }
+    fields["phase_noise_snr_db"] = budgetSeriesSchema();
+    fields["reciprocal_mixing_floor_dbm"] = budgetSeriesSchema();
     fields["stage"] = stringSchema("Stage name.");
     fields["input_port"] = integerSchema("Input port index used on this route.", 0);
     fields["output_port"] = integerSchema("Output port index used on this route.", 0);
@@ -826,6 +831,9 @@ Json budgetStageResultSchema() {
         numberSchema("Mixer LO-to-IF isolation in dB; 0 for a non-mixer.");
     fields["rf_if_isolation_db"] =
         numberSchema("Mixer RF-to-IF isolation in dB; 0 for a non-mixer.");
+    fields["has_phase_noise_profile"] = booleanSchema(
+        "True when this mixer carries an LO phase-noise profile; present with the phase-noise "
+        "series when the path has a profile.");
     fields["spur_report_available"] =
         booleanSchema("True when the mixer spur report was evaluated for this mode.");
     fields["has_in_band_spur"] =
@@ -925,9 +933,11 @@ Json budgetStageSchema() {
                     "Idealized engine parameters, plus the budget-only mixer setting iip3_dBm. A "
                     "mixer also accepts image_rejection_dB, sideband (0 low side, 1 high side), "
                     "spur_mode (a boolean in params; 0/1 in numeric mode overrides), "
-                    "spur_order_limit (2..15), lo_if_isolation_dB, and rf_if_isolation_dB. A "
-                    "library mixer may carry only those mixer settings; its LO, gain, and NF "
-                    "come from the part."}}},
+                    "spur_order_limit (2..15), lo_if_isolation_dB, rf_if_isolation_dB, and the "
+                    "optional LO phase-noise profile phase_noise_mask (offset_Hz and "
+                    "level_dBcPerHz points), phase_noise_low_Hz, and phase_noise_high_Hz. A "
+                    "library mixer may carry only those mixer settings; its LO, gain, NF, and "
+                    "phase-noise profile come from the part."}}},
              {"inputs", arraySchema(budgetFeedSchema(), 1, 4)}}),
         {"name", "type", "inputs"});
 }
@@ -951,13 +961,22 @@ Json budgetModeRecordSchema() {
         {"mode_id", "overrides"});
 }
 
+Json budgetBlockerSchema() {
+    return objectSchema(
+        properties(
+            {{"offset_Hz", numberSchema("Blocker offset from the wanted channel in Hz; positive.")},
+             {"level_dBm", numberSchema("Blocker power at the budget input in dBm.")}}),
+        {"offset_Hz", "level_dBm"});
+}
+
 Json rfBudgetObjectSchema() {
     return objectSchema(
         properties({{"format", integerSchema("Budget format: 1.")},
                     {"point_count", integerSchema("Measured points per sweep.", 2, 401)},
                     {"stages", arraySchema(budgetStageSchema(), 0, 32)},
                     {"outputs", arraySchema(budgetOutputSchema(), 0, 8)},
-                    {"modes", arraySchema(budgetModeRecordSchema(), 0, 64)}}),
+                    {"modes", arraySchema(budgetModeRecordSchema(), 0, 64)},
+                    {"blockers", arraySchema(budgetBlockerSchema(), 0, 16)}}),
         {"format", "point_count", "stages", "outputs", "modes"});
 }
 

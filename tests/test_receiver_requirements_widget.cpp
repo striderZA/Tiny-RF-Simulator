@@ -433,3 +433,53 @@ TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
     CHECK(rendered.find("Worst in-band point at 1500 MHz") != std::string::npos);
     CHECK(rendered.find("Measured Overall covers: P1dB") != std::string::npos);
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
+                 "Receiver budget prediction shows analytic phase-noise figures",
+                 "[receiver_requirements][widget][phase_noise]") {
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 1.0e9;
+    config.band_stop_Hz = 2.0e9;
+    config.snr = ReceiverSNRLimit{10.0, 1.0e6};
+    ReceiverRequirementsSet set;
+    set.modes.push_back({"Phase noise", config, 1});
+    set.next_mode_id = 2;
+
+    RfBudgetSeries snr;
+    snr.values = {37.0, 37.0};
+    snr.reasons = {0, 0};
+    RfBudgetSeries floor;
+    floor.values = {-46.0, -46.0};
+    floor.reasons = {0, 0};
+    RfBudgetStageResult mixer;
+    mixer.stage = "MIX";
+    mixer.is_mixer = true;
+    mixer.has_phase_noise_profile = true;
+    mixer.phase_noise_snr_dB = snr;
+    mixer.reciprocal_mixing_floor_dBm = floor;
+    RfBudgetCascade cascade;
+    cascade.output = "IF";
+    cascade.frequencies_Hz = {1.0e9, 1.5e9, 2.0e9};
+    cascade.stages.push_back(mixer);
+    RfBudgetModeResult mode;
+    mode.mode_id = 1;
+    mode.mode_name = "Phase noise";
+    mode.status = RfBudgetModeStatus::Budgeted;
+    mode.cascades.push_back(cascade);
+    RfBudgetEvaluation budget;
+    budget.modes.push_back(mode);
+
+    ReceiverRequirementsWidget widget;
+    ImGui::NewFrame();
+    ImGui::Begin("Capture");
+    ImGui::LogToBuffer();
+    ImGui::SetNextWindowSize(ImVec2(900.0f, 2000.0f), ImGuiCond_Always);
+    widget.draw("Receiver Requirements", nullptr, set, {}, budget, nullptr);
+    const std::string rendered = GImGui->LogBuffer.c_str();
+    ImGui::LogFinish();
+    ImGui::End();
+    ImGui::Render();
+    CHECK(rendered.find("Phase-noise prediction") != std::string::npos);
+    CHECK(rendered.find("IF: phase-noise-limited SNR 37.00 dB, reciprocal mixing floor -46.00 "
+                        "dBm") != std::string::npos);
+}

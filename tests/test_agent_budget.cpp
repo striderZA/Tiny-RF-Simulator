@@ -822,3 +822,64 @@ TEST_CASE("budget_cascade reports mixer spur settings and the first in-band spur
     CHECK(stages.at(1).at("first_spur_if_hz").is_number());
     CHECK(stages.at(1).at("first_spur_kind").is_string());
 }
+
+TEST_CASE("budget tools expose blocker and analytic phase-noise fields",
+          "[agent_budget][phase_noise]") {
+    ApiFixture fixture;
+    ReceiverRequirementsSet requirements = twoModeSet();
+    requirements.modes[0].config->snr = ReceiverSNRLimit{10.0, 1e6};
+    fixture.host.requirements = requirements;
+
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 2.5e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 0.0},
+                                        {"phase_noise_mask",
+                                         {{{"offset_Hz", 1e3}, {"level_dBcPerHz", -100.0}},
+                                          {{"offset_Hz", 1e6}, {"level_dBcPerHz", -100.0}}}},
+                                        {"phase_noise_low_Hz", 1e3},
+                                        {"phase_noise_high_Hz", 1e6}},
+                                       {fromInput()}));
+    budget.outputs.push_back({"IF", "MIX", 0});
+    budget.modes.push_back(RfBudgetModeRecord{1, {}});
+    budget.blockers.push_back({1e6, -20.0});
+    fixture.host.rf_budget = budget;
+
+    const double expected_snr = -10.0 * std::log10(2.0 * 1e-10 * (1e6 - 1e3));
+    const auto cascade = fixture.call("budget_cascade", {{"mode_id", 1}, {"output", "IF"}});
+    REQUIRE_FALSE(cascade.is_error);
+    const auto &mix = cascade.structured.at("stages").at(0);
+    CHECK(mix.at("is_mixer") == true);
+    CHECK(mix.at("has_phase_noise_profile") == true);
+    CHECK(mix.at("phase_noise_snr_db").at("values").at(0) == Approx(expected_snr).margin(1e-9));
+    CHECK(mix.at("reciprocal_mixing_floor_dbm").at("values").at(0) == Approx(-66.0).margin(1e-9));
+
+    const auto get = fixture.call("budget_get");
+    REQUIRE_FALSE(get.is_error);
+    REQUIRE(get.structured.at("budget").at("blockers").size() == 1);
+    CHECK(get.structured.at("budget").at("blockers").at(0).at("offset_Hz") == 1e6);
+    const auto &figures = get.structured.at("modes").at(0).at("outputs").at(0).at("figures");
+    CHECK(figures.at("phase_noise_snr_db").at("min") == Approx(expected_snr).margin(1e-9));
+    CHECK(figures.at("phase_noise_snr_db").at("max") == Approx(expected_snr).margin(1e-9));
+    CHECK(figures.at("reciprocal_mixing_floor_dbm").at("min") == Approx(-66.0).margin(1e-9));
+
+    Json payload = rfBudgetToJson(budget);
+    payload["blockers"][0]["level_dBm"] = -10.0;
+    const auto edited =
+        fixture.call("budget_edit", {{"epoch", fixture.api.epoch()}, {"budget", payload}});
+    REQUIRE_FALSE(edited.is_error);
+    REQUIRE(fixture.host.rf_budget.has_value());
+    CHECK(fixture.host.rf_budget->blockers.at(0).level_dBm == -10.0);
+
+    Json bad = rfBudgetToJson(*fixture.host.rf_budget);
+    bad["blockers"][0]["offset_Hz"] = 0.0;
+    const auto refused =
+        fixture.call("budget_edit", {{"epoch", fixture.api.epoch()}, {"budget", bad}});
+    const auto &error = errorFor(refused);
+    CHECK(error.at("code") == "INVALID_ARGUMENT");
+    CHECK(error.at("details").at("path") == "/budget");
+    CHECK(error.at("message") == "Blocker 1: Offset must be positive and finite.");
+    CHECK(fixture.host.rf_budget->blockers.at(0).offset_Hz == 1e6);
+}

@@ -9,6 +9,7 @@
 #include "flow_params.h"
 #include "graph_editor_actions.h"
 #include "ideal_filter_engine.h"
+#include "mixer_engine.h"
 #include "node_graph_engine.h"
 #include "s21_profile_engine.h"
 #include "signal_generator_engine.h"
@@ -85,7 +86,11 @@ const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
           {"image_rejection_dB", {FieldKind::Number, "dB"}},
           {"sideband", {FieldKind::Enum, ""}},
           {"lo_if_isolation_dB", {FieldKind::Number, "dB"}},
-          {"rf_if_isolation_dB", {FieldKind::Number, "dB"}}}},
+          {"rf_if_isolation_dB", {FieldKind::Number, "dB"}},
+          {"phase_noise_mask[].offset_Hz", {FieldKind::Number, "Hz"}},
+          {"phase_noise_mask[].level_dBcPerHz", {FieldKind::Number, "dBc/Hz"}},
+          {"phase_noise_low_Hz", {FieldKind::Number, "Hz"}},
+          {"phase_noise_high_Hz", {FieldKind::Number, "Hz"}}}},
         {"equalizer",
          {{"ref_gain_dB", {FieldKind::Number, "dB"}},
           {"ref_freq_Hz", {FieldKind::Number, "Hz"}},
@@ -279,6 +284,11 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
             // An empty table serializes no scalar leaves; seed one point.
             engine->deserialize({{"points", {{{"freq_Hz", 1e9}, {"gain_dB", -1.0}}}}});
         }
+        if (descriptor->type == "mixer") {
+            // An empty phase-noise mask serializes no array leaves; seed one point.
+            engine->deserialize(
+                {{"phase_noise_mask", {{{"offset_Hz", 1e3}, {"level_dBcPerHz", -100.0}}}}});
+        }
 
         const nlohmann::json snapshot = engine->serialize();
         if (descriptor->type == "generator")
@@ -375,6 +385,15 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
                         field.key == "rf_if_isolation_dB")) {
                 CHECK(field.min == 0.0);
                 CHECK(field.max == 200.0);
+            } else if (descriptor->type == "mixer" &&
+                       (field.key == "phase_noise_mask[].offset_Hz" ||
+                        field.key == "phase_noise_low_Hz" || field.key == "phase_noise_high_Hz")) {
+                CHECK(field.min == 1e-6);
+                CHECK(field.max == 1e12);
+            } else if (descriptor->type == "mixer" &&
+                       field.key == "phase_noise_mask[].level_dBcPerHz") {
+                CHECK(field.min == -300.0);
+                CHECK(field.max == 50.0);
             } else {
                 CHECK((std::isinf(field.min) && field.min < 0.0));
                 CHECK((std::isinf(field.max) && field.max > 0.0));
@@ -393,6 +412,43 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
         CHECK(std::includes(serialized_keys.begin(), serialized_keys.end(), metadata_keys.begin(),
                             metadata_keys.end()));
     }
+}
+
+TEST_CASE("Mixer phase-noise profile writes through component parameters", "[component_params]") {
+    NodeGraphEngine graph;
+    ViewManager view;
+    ComponentRegistry components(graph, view);
+    auto &mixer = components.add<MixerEngine>(1, graph);
+    const auto *descriptor = ComponentTypeRegistry::instance().find("mixer");
+    REQUIRE(descriptor != nullptr);
+
+    const auto applied = applyComponentParams(mixer, descriptor->state_fields,
+                                              {{"phase_noise_mask",
+                                                {{{"offset_Hz", 1e3}, {"level_dBcPerHz", -100.0}},
+                                                 {{"offset_Hz", 1e6}, {"level_dBcPerHz", -140.0}}}},
+                                               {"phase_noise_low_Hz", 1e3},
+                                               {"phase_noise_high_Hz", 1e6}});
+    CHECK(applied.status == ParamWriteStatus::Applied);
+    CHECK(mixer.hasPhaseNoiseProfile());
+    CHECK(mixer.phaseNoiseMask().points.size() == 2);
+    CHECK(mixer.phaseNoiseMask().points[1].offset_Hz == 1e6);
+    CHECK(mixer.phaseNoiseMask().points[1].level_dBcPerHz == -140.0);
+
+    const auto duplicate =
+        applyComponentParams(mixer, descriptor->state_fields,
+                             {{"phase_noise_mask",
+                               {{{"offset_Hz", 1e3}, {"level_dBcPerHz", -100.0}},
+                                {{"offset_Hz", 1e3}, {"level_dBcPerHz", -120.0}}}}});
+    CHECK(duplicate.status == ParamWriteStatus::DeserializeFailed);
+    CHECK(mixer.phaseNoiseMask().points.size() == 2);
+    CHECK(mixer.phaseNoiseMask().points[1].offset_Hz == 1e6);
+
+    const auto inverted =
+        applyComponentParams(mixer, descriptor->state_fields,
+                             {{"phase_noise_low_Hz", 1e6}, {"phase_noise_high_Hz", 1e3}});
+    CHECK(inverted.status == ParamWriteStatus::DeserializeFailed);
+    CHECK(mixer.phaseNoiseLow_Hz() == 1e3);
+    CHECK(mixer.phaseNoiseHigh_Hz() == 1e6);
 }
 
 TEST_CASE("State metadata enum labels index the engine's stored integers", "[component_params]") {

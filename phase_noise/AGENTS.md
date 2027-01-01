@@ -4,7 +4,9 @@
 
 UI-free phase-noise calculator: a single-sideband `L(f)` mask, spot noise, integrated RMS phase
 and jitter, phase-noise-limited SNR, reciprocal mixing over a blocker list, and the shared
-aperture-jitter-to-SNR helper. The Frequency Planner draws it as a panel section.
+aperture-jitter-to-SNR helper. The Frequency Planner draws it as a panel section; `MixerEngine`
+stores the same mask as an optional LO profile and the RF Budget cascade uses it for analytic
+phase-noise-limited SNR and reciprocal-mixing floors (never Spectrum bins).
 
 ## Ownership
 
@@ -32,6 +34,10 @@ aperture-jitter-to-SNR helper. The Frequency Planner draws it as a panel section
   carrier, channel bandwidth, integration start, spot offset, or an integration band that ends at
   or below its start, and reports the reason in `error`.
 - The helper and mask are pure arithmetic: no project data, no dirty flag, no undo.
+- RF Budget conventions: blockers are budget-input tones, the channel bandwidth is the mode's
+  SNR bandwidth, and the output-referred reciprocal floor adds cumulative gain. Every phase-noise
+  mixer on a path adds mean-square phase error (phase-noise SNR) and linear mixing power; the
+  mixer profile's integration band is explicit (`phase_noise_low_Hz`/`phase_noise_high_Hz`).
 
 ## Work Guidance
 
@@ -47,6 +53,8 @@ aperture-jitter-to-SNR helper. The Frequency Planner draws it as a panel section
   reciprocal mixing and its no-blocker result, and `evaluate()` refusals.
 - `ctest --test-dir build -R '^test_frequency_plan_widget$' --output-on-failure` covers the
   planner section's LO/IF-bandwidth inputs and its invalid-mask path.
+- `ctest --test-dir build -R '^(test_rf_budget|test_signal_domain)$' --output-on-failure` covers
+  the mixer profile round-trip and the budget's analytic phase-noise cascade figures.
 
 ## Child DOX Index
 

@@ -58,6 +58,11 @@ ParameterField bounded(ParameterField field, double min, double max) {
     return field;
 }
 
+ParameterField defaulted(ParameterField field, nlohmann::json value) {
+    field.default_value = std::move(value);
+    return field;
+}
+
 void addPassiveNonlinearityFields(ComponentTypeDescriptor &descriptor) {
     constexpr double min = PassiveNonlinearity::MIN_NONLINEAR_DBM;
     constexpr double max = PassiveNonlinearity::MAX_NONLINEAR_DBM;
@@ -476,6 +481,28 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
                            "Sets RF-to-IF feedthrough below the input tone; 200 dB turns it "
                            "off."),
                 0.0, 200.0),
+        defaulted(
+            bounded(stateField("phase_noise_mask[].offset_Hz", "Offset", "Hz", FieldKind::Number,
+                               "Sets one L(f) point's offset from the LO carrier."),
+                    1e-6, 1e12),
+            1e3),
+        defaulted(bounded(stateField("phase_noise_mask[].level_dBcPerHz", "L(f)", "dBc/Hz",
+                                     FieldKind::Number,
+                                     "Sets one L(f) point's single-sideband phase noise."),
+                          -300.0, 50.0),
+                  -100.0),
+        defaulted(bounded(stateField("phase_noise_low_Hz", "Phase-noise Integration Low", "Hz",
+                                     FieldKind::Number,
+                                     "Sets the lower offset bound integrated for phase-noise "
+                                     "SNR."),
+                          1e-6, 1e12),
+                  1e3),
+        defaulted(bounded(stateField("phase_noise_high_Hz", "Phase-noise Integration High", "Hz",
+                                     FieldKind::Number,
+                                     "Sets the upper offset bound integrated for phase-noise "
+                                     "SNR."),
+                          1e-6, 1e12),
+                  1e6),
     };
     mix.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
         return static_cast<IComponentEngine *>(&registry.add<MixerEngine>(id, graph));

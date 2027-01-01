@@ -84,6 +84,15 @@ struct RfBudgetStageResult {
     RfBudgetSeries level_dBm;
     RfBudgetSeries nf_share_percent;
     RfBudgetSeries p1db_headroom_dB;
+    // Analytic LO phase-noise figures: cumulative through this stage along the path. Phase noise
+    // never enters the Spectrum bins. `phase_noise_snr_dB` is the carrier-to-phase-noise limit
+    // from the profile integration band, combined over every phase-noise mixer on the path;
+    // `reciprocal_mixing_floor_dBm` is output-referred at the mode's SNR bandwidth, combining
+    // every blocker (at the budget input) and every phase-noise mixer on the path. NaN with a
+    // reason when no profile, blocker, or bandwidth supplies the value.
+    bool has_phase_noise_profile = false;
+    RfBudgetSeries phase_noise_snr_dB;
+    RfBudgetSeries reciprocal_mixing_floor_dBm;
     // Receiver figures of merit. `noise_floor_dBm` and `mds_dBm` are the same input-referred
     // integrated noise power at the mode's SNR bandwidth (MDS at a 0 dB detection threshold);
     // SFDR and DR3 read 2/3 (IIP3 - MDS), DR2 reads 1/2 (IIP2 - MDS). OIP3-out adds the
@@ -120,7 +129,8 @@ struct RfBudgetPathHop {
 std::vector<RfBudgetStageResult>
 cascadeRfBudgetPath(const std::vector<RfBudgetPathHop> &hops, std::optional<double> input_level_dBm,
                     std::string_view mode_name, RfBudgetReasonTable &reasons,
-                    std::optional<double> bandwidth_Hz = std::nullopt);
+                    std::optional<double> bandwidth_Hz = std::nullopt,
+                    const std::vector<RfBudgetBlocker> &blockers = {});
 
 // Blanks the readouts of each point whose finite cumulative gain is below the Network Analyzer's
 // -100 dB floor: cumulative gain, cumulative NF, level, headroom, and every figure of merit. A
@@ -165,6 +175,9 @@ struct RfBudgetOutputFigures {
     RfBudgetFigureRange dr3_dB;
     RfBudgetFigureRange oip3_out_dBm;
     RfBudgetFigureRange p1db_out_dBm;
+    // Analytic LO phase-noise figures over the in-band points when the path carries a profile.
+    RfBudgetFigureRange phase_noise_snr_dB;
+    RfBudgetFigureRange reciprocal_mixing_floor_dBm;
     // EIRP over the in-band points when the path's last stage is an antenna; absent otherwise.
     RfBudgetFigureRange eirp_dBm;
     // Flatness: the peak-to-peak of the last stage's cumulative gain over the in-band points

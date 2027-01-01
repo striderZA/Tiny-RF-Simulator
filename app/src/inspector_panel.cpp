@@ -34,9 +34,11 @@
 #include "utils.h"
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <sstream>
 
 #include "component_registry.h"
@@ -675,6 +677,84 @@ void InspectorPanel::drawMixerProperties(MixerEngine &engine, int index) {
                                      200.0)) {
         engine.setRfIfIsolation_dB(rf_isolation);
         m_param_edited = true;
+    }
+
+    ImGui::SeparatorText("LO phase noise");
+    phase_noise::Mask mask = engine.phaseNoiseMask();
+    double low_Hz = engine.phaseNoiseLow_Hz();
+    double high_Hz = engine.phaseNoiseHigh_Hz();
+    bool phase_noise_changed = false;
+    if (ImGui::BeginTable("mixer_phase_noise_points", 3,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                              ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableSetupColumn("Offset (Hz)");
+        ImGui::TableSetupColumn("L(f) (dBc/Hz)");
+        ImGui::TableSetupColumn("");
+        ImGui::TableHeadersRow();
+        std::optional<std::size_t> remove_row;
+        for (std::size_t i = 0; i < mask.points.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            double offset = mask.points[i].offset_Hz;
+            ImGui::SetNextItemWidth(120.0f);
+            if (utils::inputDouble("##offset", offset, 10.0, 100.0, "%.6g", 1e-6, 1e12)) {
+                mask.points[i].offset_Hz = offset;
+                phase_noise_changed = true;
+            }
+            ImGui::TableNextColumn();
+            double level = mask.points[i].level_dBcPerHz;
+            ImGui::SetNextItemWidth(120.0f);
+            if (utils::inputDouble("##level", level, 1.0, 10.0, "%.6g", -300.0, 50.0)) {
+                mask.points[i].level_dBcPerHz = level;
+                phase_noise_changed = true;
+            }
+            ImGui::TableNextColumn();
+            if (ImGui::SmallButton("Remove"))
+                remove_row = i;
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+        if (remove_row) {
+            mask.points.erase(mask.points.begin() + static_cast<std::ptrdiff_t>(*remove_row));
+            phase_noise_changed = true;
+        }
+    }
+    if (ImGui::SmallButton("Add L(f) point")) {
+        phase_noise::MaskPoint point{1e3, -100.0};
+        if (!mask.points.empty()) {
+            point = mask.points.back();
+            point.offset_Hz = std::min(point.offset_Hz * 10.0, 1e12);
+            point.level_dBcPerHz -= 10.0;
+        }
+        mask.points.push_back(point);
+        phase_noise_changed = true;
+    }
+    if (property_fields::inputDouble("##Phase-noise Integration Low (Hz)", low_Hz, 10.0, 100.0,
+                                     "%.6g", 1e-6, 1e12)) {
+        phase_noise_changed = true;
+    }
+    if (property_fields::inputDouble("##Phase-noise Integration High (Hz)", high_Hz, 10.0, 100.0,
+                                     "%.6g", 1e-6, 1e12)) {
+        phase_noise_changed = true;
+    }
+    if (phase_noise_changed) {
+        if (engine.setPhaseNoiseProfile(mask, low_Hz, high_Hz)) {
+            m_param_edited = true;
+        } else {
+            ImGui::TextColored(ImVec4(0.95f, 0.65f, 0.25f, 1.0f), "%s",
+                               "Phase-noise points need unique positive offsets and the "
+                               "integration band must end above its start.");
+        }
+    }
+    if (engine.hasPhaseNoiseProfile()) {
+        const auto &profile = engine.phaseNoiseMask();
+        const double snr = phase_noise::phaseNoiseLimitedSnr_dB(profile, engine.phaseNoiseLow_Hz(),
+                                                                engine.phaseNoiseHigh_Hz());
+        ImGui::Text("Phase-noise-limited SNR: %.2f dB", snr);
+        ImGui::TextDisabled("Analytic floor; L(f) is not added to Spectrum bins.");
+    } else {
+        ImGui::TextDisabled("Ideal LO (no phase-noise profile).");
     }
 }
 

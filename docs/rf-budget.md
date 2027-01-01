@@ -52,8 +52,9 @@ A **Mixer** stage converts the chain from one frequency plane to the next. Its *
 - **LO side** selects the wanted side of the LO for the live mixer's image rejection and the budget's mixer spur report: **Low side** keeps the LO below the wanted RF; **High side** keeps it above. The budget's `|f - LO|` plane mapping, image frequency, and image-noise contribution still follow each evaluated point's side of the LO and do not depend on this label, even when a sweep crosses the LO.
 - **Spur mode** and **Spur order limit** (2 to 15, default 3) add the mixer's `m·LO ± n·RF` products.
 - **LO-to-IF isolation** and **RF-to-IF isolation** (0 to 200 dB, default 200 = off) add the mixer's leakage tones.
+- **Phase-noise profile** is optional: L(f) points under `phase_noise_mask` (offset in Hz and single-sideband level in dBc/Hz), `phase_noise_low_Hz`, and `phase_noise_high_Hz`. An empty mask is an ideal LO.
 
-A library mixer takes LO, conversion gain, and NF from the part, but still accepts Image rejection, LO side, Spur mode, Spur order limit, the two isolation settings, and Input IP3 in its **Params...** editor. Mode overrides store numbers only, so they accept all of those settings with **Spur mode** written as 1 (on) or 0 (off); the override editor offers it as a checkbox and passes the same 0/1 value.
+A library mixer takes LO, conversion gain, and NF from the part, but still accepts Image rejection, LO side, Spur mode, Spur order limit, the two isolation settings, Input IP3, and its library phase-noise profile in its **Params...** editor. Mode overrides store numbers only, so they accept all of those settings with **Spur mode** written as 1 (on) or 0 (off); the override editor offers it as a checkbox and passes the same 0/1 value.
 
 The cascade maps each stage's input frequencies through the mixer: the IF stages are evaluated at `|f - LO|`, not at the RF grid. A stage after an ADC sees the ADC's signed decimated output frequency first, so a following mixer or frequency-selective stage is evaluated on that plane. A second mixer maps the first IF to the second, so a two-conversion chain reports **RF -> IF1 -> IF2** with the cumulative gain and noise figure of the whole path.
 
@@ -76,6 +77,23 @@ For a first-stage mixer with two equal 290 K images on a uniform grid, no image 
 The **Image noise (dB)** column shows that contribution for a mixer at the selected point. Out-of-band suppression points stay on the RF band; the cascade evaluates them through the same plane mapping.
 
 A chain with no mixer keeps one RF plane; an ADC in it still maps Nyquist zones and folds covered preimages.
+
+## LO phase noise and reciprocal mixing
+
+A mixer's optional **Phase-noise profile** is analytic receiver data. Its single-sideband `L(f)` mask never enters the Spectrum noise bins: ideal LO mixing, noise density, and spur/leakage tones stay unchanged. This avoids resolution-dependent skirts on a finite grid. The profile uses the same conventions as the [Frequency Planner](frequency-planner.md#phase-noise-and-reciprocal-mixing):
+
+- `L(f)` is single-sideband dBc/Hz, linear in dB against `log(offset)` between points, holding the nearest endpoint outside the mask.
+- Over the integration band (`phase_noise_low_Hz` to `phase_noise_high_Hz`, defaults 1 kHz to 1 MHz), `σφ² = 2·∫L(f)df` and the phase-noise-limited SNR is `−10·log10(σφ²)`.
+- Each blocker at offset `Δf` contributes `P_block + L(Δf) + 10·log10(B)` in the channel bandwidth `B`. Contributions add in linear power.
+
+The mixer Inspector edits the same profile table under **LO phase noise** and reports the phase-noise-limited SNR; the component's state fields expose `phase_noise_mask[].offset_Hz`, `phase_noise_mask[].level_dBcPerHz`, `phase_noise_low_Hz`, and `phase_noise_high_Hz` to project files, agent writes, and the RF Budget **Params...** modal. A library mixer's profile comes from its definition.
+
+The RF Budget's **Phase-noise blockers** section edits the budget `blockers` list: each row is an offset from the wanted channel (Hz) and a power at the budget input (dBm), up to 16 rows. For each reached output, the cascade reports two figures over the mode's band:
+
+- **Phase-noise-limited SNR** (`phase_noise_snr_dB`): every phase-noise mixer on the path adds its mean-square phase error; the combined limit is `−10·log10(Σ σφ²)`. It needs no SNR bandwidth.
+- **Reciprocal mixing floor** (`reciprocal_mixing_floor_dbm`): output-referred through the stage's cumulative gain, `10·log10(Σ_b Σ_m 10^((P_b + L_m(offset_b))/10)) + cumulative gain + 10·log10(B)`. Here `B` is the mode's SNR bandwidth, and each mixer's contribution is summed up to the current stage. Blockers are assumed to follow the wanted-channel gain; frequency-selective rejection at a blocker offset is not modelled.
+
+With no phase-noise profile the figures are unavailable with a reason. With a profile but no blockers, the reciprocal-mixing floor is unavailable while phase-noise-limited SNR stays available. Without an SNR bandwidth, reciprocal mixing is unavailable. Values blank below the Network Analyzer's −100 dB cumulative-gain floor. They appear in the RF Budget band-summary and point tables (`PN SNR (dB)`, `RM floor (dBm)`), the selected-point mixer detail, the agent `budget_get` figures and `budget_cascade` stage series, the design report figures/CSV/plots, and the Receiver Requirements **Phase-noise prediction** section.
 
 ## Budget a mode
 
