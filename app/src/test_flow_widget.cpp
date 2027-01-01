@@ -1120,10 +1120,17 @@ bool TestFlowWidget::updateMeasurement(size_t index, int component, int port,
         setStatus("A band needs both a start and a stop, or neither.");
         return false;
     }
-    if (!placeMeasurement(index,
-                          buildMeasurement(component, port, metric, band_start_Hz, band_stop_Hz,
-                                           snr_bandwidth_Hz),
-                          discard_check))
+    Measurement replacement =
+        buildMeasurement(component, port, metric, band_start_Hz, band_stop_Hz, snr_bandwidth_Hz);
+    // The form edits the target, band and SNR bandwidth only; a loaded measurement's
+    // cross-point source and metric-specific settings survive an unchanged target.
+    const Measurement &current = spec().measure[index];
+    if (current.component == component && current.port == port && current.metric == metric) {
+        replacement.source_component = current.source_component;
+        replacement.source_port = current.source_port;
+        replacement.settings = current.settings;
+    }
+    if (!placeMeasurement(index, replacement, discard_check))
         return false;
     setStatus("Measurement updated: " + std::to_string(component) + " port " +
               std::to_string(port) + " " + metric + ".");
@@ -2307,6 +2314,59 @@ void TestFlowWidget::draw(const char *title, bool *open, const std::function<voi
                 }
             }
 
+            const FlowSensitivity sensitivity = computeSensitivity(*m_result);
+            if (!sensitivity.metrics.empty()) {
+                bool any_parameters = false;
+                for (const MetricSensitivity &metric : sensitivity.metrics) {
+                    if (!metric.parameters.empty())
+                        any_parameters = true;
+                }
+                if (any_parameters) {
+                    ImGui::SeparatorText("Sensitivity");
+                    for (const MetricSensitivity &metric : sensitivity.metrics) {
+                        if (metric.parameters.empty())
+                            continue;
+                        const std::string header = "Sensitivity: " + metric.metric_ref;
+                        if (!ImGui::CollapsingHeader(header.c_str()))
+                            continue;
+                        if (ImGui::BeginTable(("sensitivity_" + metric.metric_ref).c_str(), 4,
+                                              ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                                                  ImGuiTableFlags_ScrollX |
+                                                  ImGuiTableFlags_SizingFixedFit)) {
+                            for (const char *column :
+                                 {"Parameter", "Correlation", "Std. coeff.", "Effect / SD"})
+                                ImGui::TableSetupColumn(column);
+                            ImGui::TableHeadersRow();
+                            for (const ParameterSensitivity &parameter : metric.parameters) {
+                                ImGui::TableNextRow();
+                                ImGui::TableNextColumn();
+                                const std::string label =
+                                    std::to_string(parameter.component) + ":" + parameter.path;
+                                ImGui::TextUnformatted(label.c_str());
+                                ImGui::TableNextColumn();
+                                ImGui::TextUnformatted(
+                                    parameter.correlation_valid
+                                        ? formatValue(parameter.correlation).c_str()
+                                        : "-");
+                                ImGui::TableNextColumn();
+                                ImGui::TextUnformatted(
+                                    parameter.regression_valid
+                                        ? formatValue(parameter.standardized_coefficient).c_str()
+                                        : "-");
+                                ImGui::TableNextColumn();
+                                const std::string effect =
+                                    parameter.effect_valid
+                                        ? formatValue(parameter.effect_per_sigma) +
+                                              (metric.unit.empty() ? "" : " " + metric.unit)
+                                        : "-";
+                                ImGui::TextUnformatted(effect.c_str());
+                            }
+                            ImGui::EndTable();
+                        }
+                    }
+                }
+            }
+
             if (!statistics.metrics.empty() && !m_result->rows.empty()) {
                 const size_t condition_count = m_result->rows.front().conditions.size();
                 if (condition_count > 0) {
@@ -2610,6 +2670,11 @@ void TestFlowWidget::drawAuthoringForms() {
     }
 
     const MetricDefinition *definition = MetricRegistry::instance().find(m_form_meas_metric);
+    if (definition && definition->isContextual()) {
+        ImGui::TextWrapped(
+            "This metric reads the circuit or metric settings (source_component/settings); "
+            "author or edit those in the flow JSON and reload the flow.");
+    }
     if (definition && definition->acceptsBand()) {
         ImGui::TextWrapped("Fixed endpoints in Hz; leave both empty to use the whole grid.");
         char band_start[64] = {};

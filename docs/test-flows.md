@@ -35,8 +35,19 @@ The **Author a measurement** form adds what the flow records at every row:
 | `in_band_noise_dBm` | Integrated noise inside a band, without tones | dBm |
 | `peak_to_noise_dB` | Strongest in-band tone over the in-band noise | dB |
 | `snr_dB` | Strongest tone over integrated noise across the whole grid, or within an optional band centered on the strongest tone | dB |
+| `gain_dB` | Point-to-point gain at `frequency_Hz` from `source_component` to the measured port | dB |
+| `noise_figure_dB` | Point-to-point noise figure at `frequency_Hz` (`kt` or `yfactor` mode) | dB |
+| `group_delay_s` | Point-to-point group delay at `frequency_Hz` | s |
+| `output_power_dBm` | Receiver output power at `frequency_Hz` | dBm |
+| `iip3_dBm` | Receiver input-referred IIP3 at `frequency_Hz` from a two-tone power sweep | dBm |
+| `input_p1db_dBm` / `output_p1db_dBm` | Receiver input- and output-referred 1 dB compression from a single-tone power sweep | dBm |
+| `channel_power_dBm` | Main-channel power from the analyzer channel-power model | dBm |
+| `aclr_dBc` | Worst adjacent-channel ratio from the analyzer channel-power model | dBc |
+| `occupied_bandwidth_Hz` | Narrowest band holding `occupied_fraction` of the span's power | Hz |
+| `harmonic_2_dBc` / `harmonic_3_dBc` | 2nd or 3rd harmonic relative to the fundamental | dBc |
+| `im3_dBc` | Worst measured third-order IM3 product relative to its fundamental | dBc |
 
-The fixed **Band start (Hz)** and **Band stop (Hz)** fields apply to `integrated_power_dBm`, `in_band_noise_dBm`, and `peak_to_noise_dB`. Give both or neither; the band is inclusive at both ends and selects noise bins whose centres lie inside it. A fixed band on a metric that does not take one is refused. With no fixed band, those metrics use the whole grid.
+The fixed **Band start (Hz)** and **Band stop (Hz)** fields apply to `integrated_power_dBm`, `in_band_noise_dBm`, and `peak_to_noise_dB`, and as an optional frequency span to `channel_power_dBm`, `aclr_dBc`, `occupied_bandwidth_Hz`, `harmonic_2_dBc`, `harmonic_3_dBc`, and `im3_dBc`. Give both or neither; the band is inclusive at both ends and selects noise bins whose centres lie inside it. A fixed band on a metric that does not take one is refused. With no fixed band, those metrics use the whole grid.
 
 The form shows only the band controls applicable to the selected metric. Changing the metric clears the uncommitted band fields.
 
@@ -44,6 +55,36 @@ For `snr_dB`, use the separate **SNR bandwidth (Hz)** field to optionally limit 
 3. Click **Add measurement**.
 
 A metric reads `N/A` when the port's signal cannot be measured that way, for example a peak metric on a node with no tones.
+
+### Cascade and frequency-domain metrics
+
+A measurement can carry a cross-point target and metric-specific options in its JSON entry:
+
+```json
+{
+  "component": 102, "port": 0, "metric": "gain_dB",
+  "source_component": 100, "source_port": 0,
+  "settings": { "frequency_Hz": 1000000000, "stimulus_power_dBm": -30 }
+}
+```
+
+`component` and `port` are always Point B (the measured output). `source_component` and `source_port` name Point A and are required by the cross-point metrics: `gain_dB`, `noise_figure_dB`, `group_delay_s`, `output_power_dBm`, `iip3_dBm`, `input_p1db_dBm`, and `output_p1db_dBm`. Point A and Point B must be different components. Chain measurements clone the circuit through the network analyzer's isolated chain runner, so they never modify the live components. The panel preserves a loaded measurement's `source_component`/`source_port`/`settings` when an edit leaves its target unchanged; author or change those fields in the flow JSON and reload the flow.
+
+`settings` is an object whose accepted keys depend on the metric; any other key is refused. All frequencies are Hz, powers dBm, and bandwidths Hz:
+
+| Metric | Required `settings` | Optional `settings` |
+| --- | --- | --- |
+| `gain_dB`, `group_delay_s` | `frequency_Hz` | `stimulus_power_dBm` (default −30) |
+| `noise_figure_dB` | `frequency_Hz` | `stimulus_power_dBm` (−30), `noise_figure_mode` (`kt` default or `yfactor`), `source_enr_dB` (15) |
+| `output_power_dBm` | `frequency_Hz` | `input_level_dBm` (otherwise Point A's sole generator tone, or `reference_tone_Hz`), `reference_tone_Hz` |
+| `iip3_dBm` | `frequency_Hz`, `tone_spacing_Hz`, `input_start_dBm`, `input_stop_dBm`, `input_step_dB` | — |
+| `input_p1db_dBm`, `output_p1db_dBm` | `frequency_Hz`, `input_start_dBm`, `input_stop_dBm`, `input_step_dB` | — |
+| `channel_power_dBm`, `aclr_dBc` | `main_bandwidth_Hz`, `adjacent_bandwidth_Hz`, `channel_spacing_Hz` | `centre_Hz` (default: strongest tone in the span) |
+| `occupied_bandwidth_Hz` | — | `occupied_fraction` (default 0.99, in (0, 1]) |
+| `harmonic_2_dBc`, `harmonic_3_dBc` | — | `fundamental_Hz` (default strongest tone), `rbw_Hz` (default bin width) |
+| `im3_dBc` | — | `tone1_Hz` and `tone2_Hz` together (default two strongest tones), `rbw_Hz` |
+
+The receiver IIP3 and P1dB input sweeps must have 3–101 advancing levels (start below stop, positive step). `channel_spacing_Hz` must be at least half the sum of the main and adjacent bandwidths. `channel_power_dBm`, `aclr_dBc`, `occupied_bandwidth_Hz`, `harmonic_2_dBc`, `harmonic_3_dBc` and `im3_dBc` read the measured port's spectrum; an optional fixed band restricts their frequency span (the default is the spectrum's own grid). `group_delay_s` evaluates the phase slope on a ±0.1% local sweep around `frequency_Hz`. A measurement that cannot be computed reports `N/A` with an `unavailable_reason` explaining the missing tone, span, path or compression point.
 
 ## Add an acceptance check
 
@@ -97,7 +138,7 @@ Changing the committed flow definition or circuit clears the previous result. Ru
 
 Click **Export...** to save the complete results as JSON, regardless of the row filter. Each row lists the conditions it applied — the value the component actually took after normalization — and each metric's value, unit, and validity. When a fixed-band peak-to-noise reading has no in-band tone, its metric also has an `unavailable_reason`. With checks, each row also carries its `checks` array, a `passed` verdict (`null` when the flow has no checks), and the `first_failure` metric reference, and the root carries a `check_summary`. Non-finite readings export as `null`.
 
-A Monte Carlo result also shows **Yield** (rows whose checks all passed) and a statistics table per metric: count, valid count, mean, sample standard deviation, min, max, p1/p5/p50/p95/p99, the metric's own yield, and Cpk where a limit exists. Summary values carry the metric's units. A histogram is drawn for every metric, and the **Scatter** controls identify conditions by component and path and plot a chosen condition against a chosen metric, colouring failing rows separately. The JSON export gains a `monte_carlo` object, a per-row `sample` index, and a `statistics` object; a corner-only flow's export keeps its previous shape.
+A Monte Carlo result also shows **Yield** (rows whose checks all passed) and a statistics table per metric: count, valid count, mean, sample standard deviation, min, max, p1/p5/p50/p95/p99, the metric's own yield, and Cpk where a limit exists. Summary values carry the metric's units. A histogram is drawn for every metric, and the **Scatter** controls identify conditions by component and path and plot a chosen condition against a chosen metric, colouring failing rows separately. A **Sensitivity** table ranks every swept parameter per metric by its effect on the metric: the standardized regression coefficient from all parameters together when the sample set solves, otherwise the Pearson correlation. `Effect / SD` is the signed metric change for a +1 SD change in the parameter (in the metric's units). The JSON export gains a `monte_carlo` object, a per-row `sample` index, a `statistics` object, and a `sensitivity` object with the per-metric parameter ranking (`correlation`, `standardized_coefficient`, `effect_per_sigma`, and their validity flags; unavailable values are `null`); a corner-only flow's export keeps its previous shape.
 
 ## Save, reload, and open
 
@@ -138,7 +179,7 @@ A sampled condition replaces `values` with a distribution and requires `monte_ca
   "mean": 20, "sigma": 1.5, "min": 10, "max": 30 }
 ```
 
-Conditions are optional; `measure` must have at least one entry. A band is optional and needs both `band_start_Hz` and `band_stop_Hz`, start below stop. `checks` is optional and additive: a flow without it loads and runs exactly as before. Each check names a measurement by `metric_ref` and needs `min`, `max`, or both. The file is written atomically, so a failed save never truncates a hand-authored flow.
+Conditions are optional; `measure` must have at least one entry. A band is optional and needs both `band_start_Hz` and `band_stop_Hz`, start below stop. A measurement may also add `source_component`, `source_port`, and `settings` for the cascade and frequency-domain metrics above; flows without them load and run unchanged. `checks` is optional and additive: a flow without it loads and runs exactly as before. Each check names a measurement by `metric_ref` and needs `min`, `max`, or both. The file is written atomically, so a failed save never truncates a hand-authored flow.
 
 A flow refers to components by id. Ids are assigned when the project is saved, so a deletion or reorder in the circuit can shift them. Treat a saved flow as valid for the circuit it was authored on; if a flow's component or key no longer resolves, the offending row shows in red and the panel lists the component's sweepable keys.
 

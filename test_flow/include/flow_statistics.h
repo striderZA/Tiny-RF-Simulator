@@ -59,6 +59,52 @@ struct FlowStatistics {
 // standard deviation is the sample SD (n - 1).
 FlowStatistics computeStatistics(const FlowResult &result);
 
+// One swept parameter's linear sensitivity to one metric over the rows where both
+// are readable. `correlation` is the Pearson coefficient between the applied
+// parameter value and the metric reading. `standardized_coefficient` is the OLS
+// coefficient of the parameter on the metric after both are standardized to unit
+// sample SD, with every varying parameter entered together; it is invalid when
+// the sample set cannot solve the regression (too few rows or collinear
+// parameters). `effect_per_sigma` is the metric change (in the metric's units) for
+// a +1 SD change in the parameter: beta * sd(metric), or r * sd(metric) when the
+// regression is unavailable.
+struct ParameterSensitivity {
+    std::size_t condition_index = 0;
+    int component = -1;
+    std::string path;
+    bool correlation_valid = false;
+    double correlation = 0.0;
+    bool regression_valid = false;
+    double standardized_coefficient = 0.0;
+    bool effect_valid = false;
+    double effect_per_sigma = 0.0;
+};
+
+// One metric's parameter ranking, ordered by descending absolute effect (or
+// correlation when no regression is available), ties by condition index.
+struct MetricSensitivity {
+    std::string metric_ref;
+    std::string name;
+    std::string unit;
+    int component = -1;
+    int port = 0;
+    std::size_t sample_count = 0; // rows with a finite metric reading and all parameters
+    bool ranking_uses_regression = false;
+    std::vector<ParameterSensitivity> parameters;
+};
+
+struct FlowSensitivity {
+    std::vector<MetricSensitivity> metrics;
+};
+
+// Computes per-metric sensitivity and tornado ranking from a run's existing rows. A
+// flow without conditions yields no metric entries. UI-free and deterministic.
+FlowSensitivity computeSensitivity(const FlowResult &result);
+
+// The `sensitivity` object exported with a Monte Carlo result. Non-finite values
+// encode as null, and values whose validity flag is false encode as null.
+nlohmann::json sensitivityToJson(const FlowSensitivity &sensitivity);
+
 // One histogram bin over a metric's valid readings. Bins are half-open
 // [lower, upper) except the last, whose upper edge equals the maximum.
 struct HistogramBin {

@@ -141,8 +141,10 @@ nlohmann::json FlowResult::toJson() const {
             {"sampling", monte_carlo.sampling == MonteCarloSampling::LatinHypercube
                              ? "latin_hypercube"
                              : "random"}};
-        if (ok)
+        if (ok) {
             root["statistics"] = statisticsToJson(computeStatistics(*this));
+            root["sensitivity"] = sensitivityToJson(computeSensitivity(*this));
+        }
     }
     return root;
 }

@@ -358,11 +358,28 @@ TEST_CASE("issue87 metrics: the registry exposes the original built-ins", "[issu
     REQUIRE(MetricRegistry::instance().find("no_such_metric") == nullptr);
 }
 
-TEST_CASE("issue87 metrics: the registry exposes the eight built-ins", "[issue87][metrics]") {
-    REQUIRE(MetricRegistry::instance().names() ==
-            std::vector<std::string>{"in_band_noise_dBm", "integrated_power_dBm",
-                                     "noise_floor_dBm_per_Hz", "peak_freq_Hz", "peak_power_dBm",
-                                     "peak_to_noise_dB", "power_dBm", "snr_dB"});
+TEST_CASE("issue87 metrics: the registry exposes the built-ins", "[issue87][metrics]") {
+    REQUIRE(MetricRegistry::instance().names() == std::vector<std::string>{"aclr_dBc",
+                                                                           "channel_power_dBm",
+                                                                           "gain_dB",
+                                                                           "group_delay_s",
+                                                                           "harmonic_2_dBc",
+                                                                           "harmonic_3_dBc",
+                                                                           "iip3_dBm",
+                                                                           "im3_dBc",
+                                                                           "in_band_noise_dBm",
+                                                                           "input_p1db_dBm",
+                                                                           "integrated_power_dBm",
+                                                                           "noise_figure_dB",
+                                                                           "noise_floor_dBm_per_Hz",
+                                                                           "occupied_bandwidth_Hz",
+                                                                           "output_p1db_dBm",
+                                                                           "output_power_dBm",
+                                                                           "peak_freq_Hz",
+                                                                           "peak_power_dBm",
+                                                                           "peak_to_noise_dB",
+                                                                           "power_dBm",
+                                                                           "snr_dB"});
 }
 
 TEST_CASE("issue87 metrics: integrated power without a band is total power", "[issue87][metrics]") {

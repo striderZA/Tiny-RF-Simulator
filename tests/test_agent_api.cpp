@@ -2272,12 +2272,12 @@ TEST_CASE("test_flow_run returns 1000 rows within the 1 MiB reply cap",
             .is_error);
     REQUIRE(
         fixture.commands.connect(generator->outputPinId(), amplifier->inputPinId()).has_value());
-    const auto names = MetricRegistry::instance().names();
-    REQUIRE(names.size() >= 4);
+    const std::vector<std::string> names = {"power_dBm", "peak_power_dBm", "peak_freq_Hz",
+                                            "noise_floor_dBm_per_Hz"};
     nlohmann::ordered_json measure = nlohmann::ordered_json::array();
-    for (std::size_t index = 0; index < 4; ++index) {
-        measure.push_back(measureMetric(generator->id(), 0, names[index]));
-        measure.push_back(measureMetric(amplifier->id(), 0, names[index]));
+    for (const std::string &name : names) {
+        measure.push_back(measureMetric(generator->id(), 0, name));
+        measure.push_back(measureMetric(amplifier->id(), 0, name));
     }
     const auto result = fixture.call(
         "test_flow_run", {{"epoch", fixture.api.epoch()},
