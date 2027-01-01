@@ -333,6 +333,7 @@ class RfSimulatorApp {
     TutorialState &testTutorialState() { return m_tutorial_state; }
     ReceiverRequirementsSet &testReceiverRequirements() { return m_receiver_requirements; }
     RfBudget &testRfBudget() { return m_rf_budget; }
+    FrequencyPlanWidget &testFrequencyPlanWidget() { return *m_frequency_plan_widget; }
     const RfBudgetEvaluation &testRfBudgetEvaluation() const { return m_rf_budget_evaluation; }
     const std::string &testRfBudgetWidgetError() const { return m_rf_budget_widget->error(); }
     ReceiverRequirementsState testReceiverRequirementsState() {

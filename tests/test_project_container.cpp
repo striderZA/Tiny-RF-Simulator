@@ -330,12 +330,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
 // path, and its dirty state untouched (the fromJson version-gate rule). A
 // manifest is never readable as a document either: the integer version 5
 // over kProjectVersion is exactly the gate pre-container builds refuse it
-// with. The ladder runs both ways: this build reads the version-3 and
-// version-4 containers earlier releases wrote, and every build whose format
-// version is below this file's refuses this file's version 5 at its own
-// gate — the published v0.34.5 (format version 3) therefore never loads a
-// post-follow-up-6 container and can never drop its section entries, and a
-// pre-flows build (format version 4) never loads one without its flows.
+// The ladder runs both ways: this build reads the version-3 through
+// version-7 containers earlier builds wrote, and every build whose format
+// version is below a file's refuses it at its own gate — the published
+// v0.34.5 (format version 3) therefore never loads a post-follow-up-6
+// container and can never drop its section entries, a pre-flows build
+// (format version 4) never loads one without its flows, and a pre-planner
+// build (format version 6) refuses a container carrying frequency_plan.
 // ---------------------------------------------------------------------------
 TEST_CASE_METHOD(ImGuiFixture_test_project_container,
                  "container format and version refusals keep the live project",
@@ -362,7 +363,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_project_container,
         check_refused("unknown.rfsim", R"({"format":"rf-simulator-thing","version":4})");
     }
     SECTION("newer container version") {
-        check_refused("newer.rfsim", R"({"format":"rf-simulator-project","version":7})");
+        check_refused("newer.rfsim", R"({"format":"rf-simulator-project","version":8})");
     }
     SECTION("absent container version") {
         check_refused("no_version.rfsim", R"({"format":"rf-simulator-project"})");

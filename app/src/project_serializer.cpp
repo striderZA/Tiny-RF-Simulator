@@ -5,6 +5,7 @@
 #include "component_registry.h"
 #include "component_type_registry.h"
 #include "dsa_project_assets.h"
+#include "frequency_plan_project.h"
 #include "graph_editor_actions.h"
 #include "ideal_filter_engine.h"
 #include "imgui.h"
@@ -1034,6 +1035,8 @@ nlohmann::json ProjectDocument::toJson(const ProjectJsonOptions &options) {
         root["receiver_requirements"] = receiverRequirementsToJson(m_receiver_requirements);
     if (!m_rf_budget.empty())
         root["rf_budget"] = rfBudgetToJson(m_rf_budget);
+    if (!frequencyPlanInputsAreDefault(m_frequency_plan_inputs))
+        root["frequency_plan"] = frequencyPlanInputsToJson(m_frequency_plan_inputs);
 
     if (!v2) {
         // The live graph is the single graph of a v1 file. The graph-scoped keys
@@ -1569,6 +1572,14 @@ bool ProjectDocument::fromJson(nlohmann::json root, const ProjectJsonOptions &op
                 LOG_WARN("Invalid RF budget in project file %s: %s", path.c_str(),
                          m_rf_budget.invalid_reason.c_str());
         }
+        if (root.contains("frequency_plan")) {
+            std::string diagnostic;
+            m_frequency_plan_inputs =
+                frequencyPlanInputsFromJson(root["frequency_plan"], &diagnostic);
+            if (!diagnostic.empty())
+                LOG_WARN("Invalid frequency plan section in project file %s: %s", path.c_str(),
+                         diagnostic.c_str());
+        }
         // Budget records name requirements mode ids. Keep the counter above each of them, so a
         // requirements section that lost its counter cannot reissue one.
         for (const RfBudgetModeRecord &record : m_rf_budget.modes) {
@@ -1994,6 +2005,7 @@ void ProjectDocument::reset() {
     m_dsa_assets.clear();
     m_receiver_requirements = {};
     m_rf_budget = {};
+    m_frequency_plan_inputs = FrequencyPlanWidget::Inputs{};
     // A fresh project starts with one empty "Main" record (the v1 implicit
     // graph), so the graph UI always has a graph to show and switch to.
     m_collection = GraphCollection{};
@@ -2271,6 +2283,7 @@ struct SectionPartSpec {
 constexpr SectionPartSpec kSectionParts[] = {
     {"receiver_requirements", "rf-simulator-receiver-requirements"},
     {"rf_budget", "rf-simulator-rf-budget"},
+    {"frequency_plan", "rf-simulator-frequency-plan"},
 };
 constexpr int kSectionPartVersion = 1;
 
@@ -2845,6 +2858,11 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     const std::string project_id =
         m_project_id ? *m_project_id : simulator::component_guid::generate();
 
+    bool has_frequency_plan_section = false;
+    for (const auto &part : section_parts)
+        if (part.key == "frequency_plan")
+            has_frequency_plan_section = true;
+
     std::string manifest_bytes;
     std::string ownership_bytes;
     std::string journal_bytes;
@@ -2852,7 +2870,10 @@ bool ContainerProjectStore::write(const std::string &path, nlohmann::json root) 
     try {
         nlohmann::json manifest;
         manifest["format"] = kContainerFormat;
-        const int container_version = measured ? kContainerVersion : kContainerFlowVersion;
+        const int container_version =
+            has_frequency_plan_section
+                ? kContainerPlannerVersion
+                : (measured ? kContainerMeasuredVersion : kContainerFlowVersion);
         manifest["version"] = container_version;
         manifest["project_id"] = project_id;
         manifest["name"] = target.stem().string();
@@ -3467,12 +3488,12 @@ std::optional<nlohmann::json> ContainerProjectStore::readImpl(const std::string 
             ? document_version_field->get<int>()
             : 0;
     if ((document_version == kProjectVersion || part_root->contains("dsa_assets")) &&
-        version < kContainerVersion) {
+        version < kContainerMeasuredVersion) {
         LOG_ERROR("Container %s: measured DSA assets require container version 6", path.c_str());
         return std::nullopt;
     }
     if (const auto index = part_root->find("dsa_asset_parts"); index != part_root->end()) {
-        if (version < kContainerVersion || document_version != kProjectVersion ||
+        if (version < kContainerMeasuredVersion || document_version != kProjectVersion ||
             !index->is_object() || part_root->contains("dsa_assets"))
             return structural();
         nlohmann::json assets = nlohmann::json::object();

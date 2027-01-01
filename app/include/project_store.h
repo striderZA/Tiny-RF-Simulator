@@ -42,14 +42,17 @@ struct FlowReference {
     bool non_portable = false;
 };
 
-// The container store (format version 5; reads versions 3 through 5).
-// Layout: the manifest at |path| carries format,
-// integer version 5 — a build that does not know a file's version refuses
-// it at the format gate before restoring anything, so the published v0.34.5
-// (reads 3) refuses a version-4-or-5 file and can never drop the section
-// entries, a pre-flows build (reads 4) refuses a version-5 file and can
-// never drop `flows`, while this build reads version 3 (pre-follow-up-6:
-// sections inside document.json) and version 4 (no flows) — project_id,
+// The container store (writes versions 5, 6, and 7; reads versions 3
+// through 7). Layout: the manifest at |path| carries format,
+// integer version 5 (ideal project), 6 (measured DSA), or 7 (carries the
+// frequency_plan section) — a build that does not know a file's version
+// refuses it at the format gate before restoring anything, so the published
+// v0.34.5 (reads 3) refuses a version-4-or-later file and can never drop the
+// section entries, a pre-flows build (reads 4) refuses a version-5-or-later
+// file and can never drop `flows`, and a pre-planner build (reads through 6)
+// refuses a version-7 file and can never drop `frequency_plan`, while this
+// build reads versions 3 (pre-follow-up-6: sections inside document.json),
+// 4 (no flows), 5 (flow references), and 6 (measured DSA assets) — project_id,
 // the file stem, the document part's
 // file + sha256,
 // receiver_requirements/rf_budget part entries while those sections are
