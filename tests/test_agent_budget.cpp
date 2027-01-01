@@ -883,3 +883,59 @@ TEST_CASE("budget tools expose blocker and analytic phase-noise fields",
     CHECK(error.at("message") == "Blocker 1: Offset must be positive and finite.");
     CHECK(fixture.host.rf_budget->blockers.at(0).offset_Hz == 1e6);
 }
+
+TEST_CASE("budget_mismatch reports the separate 2-port cascade and flags missing data",
+          "[agent_budget][mismatch]") {
+    ApiFixture fixture;
+    fixture.host.requirements = twoModeSet();
+    fixture.host.rf_budget = stageBudget();
+
+    const auto first =
+        fixture.call("budget_mismatch", {{"mode_id", 1}, {"output", "RX"}, {"count", 2}});
+    REQUIRE_FALSE(first.is_error);
+    CHECK(first.structured.at("epoch") == fixture.api.epoch());
+    CHECK(first.structured.at("mode_id") == 1);
+    CHECK(first.structured.at("output") == "RX");
+    CHECK(first.structured.at("point_count") == 5);
+    CHECK(first.structured.at("start_index") == 0);
+    CHECK(first.structured.at("next_index") == 2);
+    CHECK(first.structured.at("source_resistance_ohm") == Approx(50.0));
+    CHECK(first.structured.at("source_reactance_ohm") == Approx(0.0));
+    CHECK(first.structured.at("frequencies_Hz").size() == 2);
+    REQUIRE(first.structured.at("points").size() == 2);
+    const auto &point = first.structured.at("points").at(0);
+    CHECK(point.at("transducer_gain_db").get<double>() == Approx(14.0).margin(1e-3));
+    CHECK(point.at("input_return_loss_db") == "Infinity");
+    CHECK(point.at("input_vswr").get<double>() == Approx(1.0));
+    CHECK(point.at("noise_figure_db").is_null());
+    CHECK(point.at("flags").at("missing_s11") == true);
+    CHECK(point.at("flags").at("missing_s22") == true);
+    CHECK(point.at("flags").at("noise_parameters_missing") == true);
+    REQUIRE(first.structured.at("stages").size() == 1);
+    const auto &stage = first.structured.at("stages").at(0);
+    CHECK(stage.at("stage") == "LNA");
+    CHECK(stage.at("used_two_port_data") == false);
+    CHECK(stage.at("has_s11") == false);
+    CHECK(stage.at("has_s22") == false);
+    CHECK(stage.at("has_noise_parameters") == false);
+
+    const auto last = fixture.call("budget_mismatch", {{"mode_id", 1},
+                                                       {"output", "RX"},
+                                                       {"start_index", 4},
+                                                       {"count", 2},
+                                                       {"source_resistance_ohm", 75.0}});
+    REQUIRE_FALSE(last.is_error);
+    CHECK(last.structured.at("frequencies_Hz").size() == 1);
+    CHECK(last.structured.at("next_index").is_null());
+    CHECK(last.structured.at("source_resistance_ohm") == Approx(75.0));
+
+    const auto beyond =
+        fixture.call("budget_mismatch", {{"mode_id", 1}, {"output", "RX"}, {"start_index", 5}});
+    CHECK(beyond.is_error);
+    CHECK(errorFor(beyond).at("code") == "INVALID_ARGUMENT");
+
+    const auto bad_source = fixture.call(
+        "budget_mismatch", {{"mode_id", 1}, {"output", "RX"}, {"source_resistance_ohm", 0.0}});
+    CHECK(bad_source.is_error);
+    CHECK(errorFor(bad_source).at("code") == "INVALID_ARGUMENT");
+}

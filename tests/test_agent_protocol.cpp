@@ -416,11 +416,11 @@ TEST_CASE("Agent endpoint directories and files are owner-only", "[agent_protoco
     CHECK(hasProtectedOwnerOnlyDacl(directory, true));
 #elif defined(__ftl_windows__)
     // FTLC's Windows runtime reports fixed 0755 directory modes and ignores chmod().
-    struct stat directory_status{};
+    struct stat directory_status {};
     REQUIRE(stat(directory.c_str(), &directory_status) == 0);
     CHECK(directory_status.st_uid == geteuid());
 #else
-    struct stat directory_status{};
+    struct stat directory_status {};
     REQUIRE(stat(directory.c_str(), &directory_status) == 0);
     CHECK(directory_status.st_uid == geteuid());
     CHECK((directory_status.st_mode & 0777) == 0700);
@@ -432,11 +432,11 @@ TEST_CASE("Agent endpoint directories and files are owner-only", "[agent_protoco
     CHECK(hasProtectedOwnerOnlyDacl(endpoint_file, false));
 #elif defined(__ftl_windows__)
     // FTLC's Windows runtime reports fixed 0644 file modes and ignores chmod().
-    struct stat file_status{};
+    struct stat file_status {};
     REQUIRE(stat(endpoint_file.c_str(), &file_status) == 0);
     CHECK(file_status.st_uid == geteuid());
 #else
-    struct stat file_status{};
+    struct stat file_status {};
     REQUIRE(stat(endpoint_file.c_str(), &file_status) == 0);
     CHECK(file_status.st_uid == geteuid());
     CHECK((file_status.st_mode & 0777) == 0600);
@@ -759,14 +759,14 @@ bool schemaUsesOnlyAllowedKeywords(const nlohmann::json &schema) {
 } // namespace
 
 TEST_CASE("The catalog lists the v1 tools in a fixed order", "[catalog]") {
-    constexpr std::array<std::string_view, 19> expected{
+    constexpr std::array<std::string_view, 20> expected{
         "component_types",   "library_search", "library_create",
         "circuit_get",       "component_get",  "circuit_switch_graph",
         "circuit_edit",      "measure_port",   "network_analyzer_sweep",
         "data_file_read",    "test_flow_run",  "receiver_measure",
         "project_save",      "project_load",   "requirements_get",
         "requirements_edit", "budget_get",     "budget_cascade",
-        "budget_edit"};
+        "budget_edit",       "budget_mismatch"};
     const auto &catalog = agentToolCatalog();
 
     REQUIRE(kAgentCatalogVersion == 1);
@@ -786,7 +786,7 @@ TEST_CASE("Tool annotations follow the spec", "[catalog]") {
     const nlohmann::json destructive{{"destructiveHint", true}, {"openWorldHint", false}};
     const nlohmann::json idempotent{{"idempotentHint", true}, {"openWorldHint", false}};
 
-    REQUIRE(catalog.size() == 19);
+    REQUIRE(catalog.size() == 20);
     CHECK(catalog[0].annotations == read_only);
     CHECK(catalog[1].annotations == read_only);
     CHECK(catalog[2].annotations == destructive);
@@ -806,6 +806,7 @@ TEST_CASE("Tool annotations follow the spec", "[catalog]") {
     CHECK(catalog[16].annotations == read_only);
     CHECK(catalog[17].annotations == read_only);
     CHECK(catalog[18].annotations == destructive);
+    CHECK(catalog[19].annotations == read_only);
     CHECK(catalog[7].description.find("3.01 dB") != std::string::npos);
     CHECK(catalog[7].description.find("spectrum analyzer's displayed peak") != std::string::npos);
 }

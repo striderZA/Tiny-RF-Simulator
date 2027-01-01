@@ -37,6 +37,7 @@ add_library(editor_services STATIC
     src/rf_budget.cpp
     src/rf_budget_stage.cpp
     src/rf_budget_cascade.cpp
+    src/rf_budget_mismatch.cpp
     src/receiver_performance_measurement.cpp
     src/output_snr.cpp
 )
@@ -71,6 +72,7 @@ target_link_libraries(editor_services
         simulator::rf_switch_4to1_engine
         simulator::network_analyzer_engine
         simulator::logging_core
+        simulator::mismatch_analysis
         simulator::touchstone_parser
         common
 )

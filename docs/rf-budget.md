@@ -113,6 +113,10 @@ flowchart LR
 - **Clear budget record** removes the record — after you remove that mode's overrides first.
 - The overrides table pins one setting of one stage for this mode only, for example a switch's active throw. Each override starts from the stage's current value and can be edited or removed in its row. Drag a column boundary to reveal a longer name; in a narrow dock, scroll the table horizontally to reach the value and **Remove** controls.
 
+## Mismatch-aware S-parameter analysis
+
+The **Analysis** selector in the toolbar switches the panel from **Power budget** (the default cascade above) to **S-parameter mismatch**. The mismatch mode cascades each path stage's 2-port S-parameter matrix with 50-ohm power waves and reports transducer and available gain, mismatch loss, input/output return loss and VSWR, plus noise figure from part noise-parameter tables. It is separate from the power-budget numbers: switching modes changes no power-budget result, and a stage without 2-port S-parameter data is flagged as a gain-only model. See [Mismatch Analysis](mismatch-analysis.md) for the conventions, data sources, and flags.
+
 ## Read the cascade
 
 The **Cascade** section evaluates the selected mode:

@@ -3,6 +3,7 @@
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 #include "rf_budget_cascade.h"
+#include "rf_budget_mismatch.h"
 #include "rf_budget_stage.h"
 
 #include <algorithm>
@@ -460,6 +461,144 @@ AgentToolResult executeBudgetCascadeTool(const AgentApi &api, const AgentCall &c
              {"warnings", cascade->warnings},
              {"verdict", verdictJson(cascade->verdict)}};
     return result;
+}
+
+AgentToolResult executeBudgetMismatchTool(const AgentApi &api, const AgentCall &call) {
+    AgentArgs args(call.arguments, {"mode_id", "output", "source_resistance_ohm",
+                                    "source_reactance_ohm", "start_index", "count"});
+    const int mode_id = args.requiredInt("mode_id");
+    const auto output_it = call.arguments.find("output");
+    if (output_it == call.arguments.end())
+        invalidAgentArgument("/output", "required field is missing");
+    if (!output_it->is_string())
+        invalidAgentArgument("/output", "expected a string");
+    const std::string output = output_it->get<std::string>();
+    const auto finite_argument = [&](const char *key, double fallback, double minimum,
+                                     double maximum) {
+        const auto found = call.arguments.find(key);
+        if (found == call.arguments.end() || found->is_null())
+            return fallback;
+        if (!found->is_number())
+            invalidAgentArgument(std::string("/") + key, "expected a number");
+        const double value = found->get<double>();
+        if (!std::isfinite(value) || value < minimum || value > maximum)
+            invalidAgentArgument(std::string("/") + key, "expected a finite number from " +
+                                                             std::to_string(minimum) + " to " +
+                                                             std::to_string(maximum));
+        return value;
+    };
+    RfBudgetMismatchOptions options;
+    options.source_resistance_ohm =
+        finite_argument("source_resistance_ohm", options.source_resistance_ohm, 0.1, 1.0e6);
+    options.source_reactance_ohm =
+        finite_argument("source_reactance_ohm", options.source_reactance_ohm, -1.0e6, 1.0e6);
+    const int start_index = args.optionalInt("start_index", 0, 0, std::numeric_limits<int>::max());
+    const int count = args.optionalInt("count", 50, 1, 50);
+
+    const std::optional<RfBudget> budget = api.m_context.host.rfBudget();
+    if (!budget)
+        return internalError(api, "the RF budget is unavailable");
+    const std::optional<ReceiverRequirementsSet> requirements =
+        api.m_context.host.receiverRequirements();
+    if (!requirements)
+        return internalError(api, "receiver requirements are unavailable");
+
+    const std::uint32_t id = static_cast<std::uint32_t>(mode_id);
+    const RfBudgetEvaluation evaluation =
+        evaluateRfBudget(*budget, *requirements, api.m_context.library, id);
+    if (!evaluation.not_evaluated_reason.empty())
+        return noMeasurement(api, "NOT_EVALUATED", evaluation.not_evaluated_reason);
+    const RfBudgetModeResult *mode = findMode(evaluation, id);
+    if (!mode)
+        return notFound(api,
+                        "mode " + std::to_string(mode_id) + " is not in the receiver requirements");
+    if (mode->status != RfBudgetModeStatus::Budgeted) {
+        const std::string message =
+            mode->status == RfBudgetModeStatus::NotBudgeted
+                ? "mode '" + mode->mode_name + "' has no budget record"
+                : "mode '" + mode->mode_name + "' has no receiver requirements";
+        return noMeasurement(api,
+                             mode->status == RfBudgetModeStatus::NotBudgeted ? "NOT_BUDGETED"
+                                                                             : "NOT_CONFIGURED",
+                             message);
+    }
+    const RfBudgetCascade *cascade = findCascade(*mode, output);
+    if (!cascade) {
+        if (!hasOutput(*budget, output))
+            return notFound(api, "no output named '" + output + "'");
+        const RfBudgetUnreachedOutput *unreached = findUnreached(*mode, output);
+        return noMeasurement(api, "NOT_REACHED",
+                             unreached ? unreached->reason
+                                       : "output '" + output + "' is not reached in this mode");
+    }
+    const RfBudgetMismatchResult result = analyzeRfBudgetMismatch(
+        *budget, *cascade, evaluation.reasons, api.m_context.library, options);
+    if (!result.available)
+        return noMeasurement(api, "NOT_EVALUATED", result.unavailable_reason);
+
+    const int point_count = static_cast<int>(result.cascade.points.size());
+    if (start_index >= point_count)
+        invalidAgentArgument("/start_index", "expected a start index inside the measured points");
+    const std::size_t begin = static_cast<std::size_t>(start_index);
+    const std::size_t page = std::min<std::size_t>(static_cast<std::size_t>(count),
+                                                   result.cascade.points.size() - begin);
+    Json frequencies = Json::array();
+    Json points = Json::array();
+    for (std::size_t index = begin; index < begin + page; ++index) {
+        const mismatch_analysis::PointResult &point = result.cascade.points[index];
+        frequencies.push_back(result.cascade.frequencies_Hz[index]);
+        points.push_back(
+            Json{{"frequency_Hz", result.cascade.frequencies_Hz[index]},
+                 {"transducer_gain_db", budgetNumber(point.transducer_gain_dB)},
+                 {"available_gain_db", budgetNumber(point.available_gain_dB)},
+                 {"mismatch_loss_db", budgetNumber(point.mismatch_loss_dB)},
+                 {"forward_gain_sum_db", budgetNumber(point.forward_gain_sum_dB)},
+                 {"interstage_mismatch_db", budgetNumber(point.interstage_mismatch_dB)},
+                 {"input_return_loss_db", budgetNumber(point.input_return_loss_dB)},
+                 {"output_return_loss_db", budgetNumber(point.output_return_loss_dB)},
+                 {"input_vswr", budgetNumber(point.input_vswr)},
+                 {"output_vswr", budgetNumber(point.output_vswr)},
+                 {"noise_figure_db", budgetNumber(point.noise_figure_dB)},
+                 {"flags", Json{{"missing_s11", point.flags.missing_s11},
+                                {"missing_s22", point.flags.missing_s22},
+                                {"out_of_band", point.flags.out_of_band},
+                                {"noise_parameters_missing", point.flags.noise_parameters_missing},
+                                {"noise_out_of_band", point.flags.noise_out_of_band},
+                                {"noise_unavailable", point.flags.noise_unavailable},
+                                {"unstable", point.flags.unstable},
+                                {"cascade_singular", point.flags.cascade_singular}}}});
+    }
+    Json stages = Json::array();
+    for (const RfBudgetMismatchStage &stage : result.stages) {
+        stages.push_back(Json{{"stage", stage.stage},
+                              {"type", stage.type},
+                              {"part_number", stage.part_number},
+                              {"source", stage.source},
+                              {"used_two_port_data", stage.used_two_port_data},
+                              {"has_s11", stage.has_s11},
+                              {"has_s22", stage.has_s22},
+                              {"has_noise_parameters", stage.has_noise},
+                              {"frequency_min_hz", stage.frequency_min_Hz},
+                              {"frequency_max_hz", stage.frequency_max_Hz},
+                              {"status", stage.status}});
+    }
+    AgentToolResult tool_result;
+    tool_result.structured =
+        Json{{"epoch", api.epoch()},
+             {"mode_id", mode->mode_id},
+             {"mode_name", mode->mode_name},
+             {"output", cascade->output},
+             {"point_count", point_count},
+             {"start_index", start_index},
+             {"next_index",
+              begin + page < result.cascade.points.size() ? Json(begin + page) : Json(nullptr)},
+             {"source_resistance_ohm", options.source_resistance_ohm},
+             {"source_reactance_ohm", options.source_reactance_ohm},
+             {"frequencies_Hz", std::move(frequencies)},
+             {"points", std::move(points)},
+             {"stages", std::move(stages)},
+             {"warnings", result.warnings}};
+    return tool_result;
 }
 
 AgentToolResult executeBudgetEditTool(const AgentApi &api, const AgentCall &call) {

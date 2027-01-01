@@ -58,6 +58,7 @@ AgentToolResult executeRequirementsGetTool(const AgentApi &api, const AgentCall 
 AgentToolResult executeRequirementsEditTool(const AgentApi &api, const AgentCall &call);
 AgentToolResult executeBudgetGetTool(const AgentApi &api, const AgentCall &call);
 AgentToolResult executeBudgetCascadeTool(const AgentApi &api, const AgentCall &call);
+AgentToolResult executeBudgetMismatchTool(const AgentApi &api, const AgentCall &call);
 AgentToolResult executeBudgetEditTool(const AgentApi &api, const AgentCall &call);
 
 AgentError agentParamError(const ParamWriteResult &result, int op_index);

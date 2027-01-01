@@ -1050,6 +1050,78 @@ Json budgetCascadeSuccessSchema() {
          "frequencies_Hz", "reasons", "stages", "warnings", "verdict"});
 }
 
+Json budgetMismatchSuccessSchema() {
+    const Json flags = objectSchema(
+        properties(
+            {{"missing_s11", booleanSchema("True when any stage lacks S11.")},
+             {"missing_s22", booleanSchema("True when any stage lacks S22.")},
+             {"out_of_band", booleanSchema("True when any stage's S band misses the point.")},
+             {"noise_parameters_missing",
+              booleanSchema("True when any stage lacks noise parameters.")},
+             {"noise_out_of_band", booleanSchema("True when any noise table misses the point.")},
+             {"noise_unavailable",
+              booleanSchema("True when noise figure is unavailable for this point.")},
+             {"unstable", booleanSchema("True when |S11| or |S22| is at least 1.")},
+             {"cascade_singular",
+              booleanSchema("True when a star-product denominator vanished.")}}),
+        {"missing_s11", "missing_s22", "out_of_band", "noise_parameters_missing",
+         "noise_out_of_band", "noise_unavailable", "unstable", "cascade_singular"});
+    const Json point = objectSchema(
+        properties(
+            {{"frequency_Hz", numberSchema("Sweep frequency in Hz.")},
+             {"transducer_gain_db", budgetValueSchema("50-ohm source/load transducer gain in dB.")},
+             {"available_gain_db",
+              budgetValueSchema("Available gain with conjugate output match in dB.")},
+             {"mismatch_loss_db", budgetValueSchema("Available minus transducer gain in dB.")},
+             {"forward_gain_sum_db", budgetValueSchema("Sum of individual stage S21 gains in dB.")},
+             {"interstage_mismatch_db",
+              budgetValueSchema("Transducer gain minus forward gain sum in dB.")},
+             {"input_return_loss_db", budgetValueSchema("Input return loss in dB.")},
+             {"output_return_loss_db", budgetValueSchema("Output return loss in dB.")},
+             {"input_vswr", budgetValueSchema("Input VSWR.")},
+             {"output_vswr", budgetValueSchema("Output VSWR.")},
+             {"noise_figure_db",
+              budgetValueSchema("Cascade noise figure at the source impedance in dB.")},
+             {"flags", flags}}),
+        {"frequency_Hz", "transducer_gain_db", "available_gain_db", "mismatch_loss_db",
+         "forward_gain_sum_db", "interstage_mismatch_db", "input_return_loss_db",
+         "output_return_loss_db", "input_vswr", "output_vswr", "noise_figure_db", "flags"});
+    const Json stage = objectSchema(
+        properties(
+            {{"stage", stringSchema("Budget stage name.")},
+             {"type", stringSchema("Budget stage type.")},
+             {"part_number", stringSchema("Library part number; empty for idealized.")},
+             {"source", stringSchema("S-parameter source path or model label.")},
+             {"used_two_port_data",
+              booleanSchema("True when the complete 2-port S matrix was used.")},
+             {"has_s11", booleanSchema("True when S11 data is present.")},
+             {"has_s22", booleanSchema("True when S22 data is present.")},
+             {"has_noise_parameters", booleanSchema("True when the part carries a noise table.")},
+             {"frequency_min_hz", numberSchema("Lowest S-parameter frequency in Hz.")},
+             {"frequency_max_hz", numberSchema("Highest S-parameter frequency in Hz.")},
+             {"status", stringSchema("How the stage was modeled.")}}),
+        {"stage", "type", "part_number", "source", "used_two_port_data", "has_s11", "has_s22",
+         "has_noise_parameters", "frequency_min_hz", "frequency_max_hz", "status"});
+    return objectSchema(
+        properties({{"epoch", integerSchema("Current project epoch.", 0)},
+                    {"mode_id", integerSchema("Evaluated requirements mode id.", 1)},
+                    {"mode_name", stringSchema("Evaluated mode name.")},
+                    {"output", stringSchema("Evaluated budget output name.")},
+                    {"point_count", integerSchema("Measured points on the whole grid.", 0)},
+                    {"start_index", integerSchema("First point in this page.", 0)},
+                    {"next_index", nullableSchema(integerSchema(
+                                       "First point of the next page; null on the last page.", 0))},
+                    {"source_resistance_ohm", numberSchema("Noise-figure source resistance.")},
+                    {"source_reactance_ohm", numberSchema("Noise-figure source reactance.")},
+                    {"frequencies_Hz", arraySchema(numberSchema("Sweep frequency in Hz."))},
+                    {"points", arraySchema(point)},
+                    {"stages", arraySchema(stage)},
+                    {"warnings", arraySchema(stringSchema("Model warning for this path."))}}),
+        {"epoch", "mode_id", "mode_name", "output", "point_count", "start_index", "next_index",
+         "source_resistance_ohm", "source_reactance_ohm", "frequencies_Hz", "points", "stages",
+         "warnings"});
+}
+
 Json projectFileSuccessSchema(bool include_copied_data_files = false) {
     if (include_copied_data_files) {
         return objectSchema(
@@ -1545,7 +1617,34 @@ const std::vector<AgentToolDefinition> &agentToolCatalog() {
                         {"outputs",
                          Json::array({Json{{"name", "RX"}, {"stage", "LNA"}, {"port", 0}}})},
                         {"modes", Json::array()}}}}),
-             rfBudgetSuccessSchema(), destructiveAnnotations())};
+             rfBudgetSuccessSchema(), destructiveAnnotations()),
+        tool("budget_mismatch", "Read Mismatch-Aware RF Budget Cascade",
+             "Read one mode's mismatch-aware 2-port S-parameter cascade through one budget "
+             "output. This is separate from the power-budget cascade and never changes its "
+             "numbers. Library stages with a 2-port s_parameters file use the full matrix and "
+             "part-JSON noise parameters; other same-frequency stages are gain-only and flagged; "
+             "mixers and frequency-plane changes are refused. Values are numbers, an infinite "
+             "value is \"Infinity\" or \"-Infinity\", and null means unavailable. Page with "
+             "start_index and count (at most 50 points). Takes no epoch.",
+             inputSchema(
+                 properties(
+                     {{"mode_id", integerSchema("Stable requirements mode id from budget_get.", 1)},
+                      {"output", stringSchema("Budget output name.")},
+                      {"source_resistance_ohm",
+                       withDefault(numberSchema("Noise-figure source resistance in ohms."), 50.0)},
+                      {"source_reactance_ohm",
+                       withDefault(numberSchema("Noise-figure source reactance in ohms."), 0.0)},
+                      {"start_index", withDefault(integerSchema("First point to return.", 0), 0)},
+                      {"count",
+                       withDefault(integerSchema("Maximum points to return.", 1, 50), 50)}}),
+                 {"mode_id", "output"},
+                 Json{{"mode_id", 1},
+                      {"output", "RX"},
+                      {"start_index", 0},
+                      {"count", 50},
+                      {"source_resistance_ohm", 50.0},
+                      {"source_reactance_ohm", 0.0}}),
+             budgetMismatchSuccessSchema(), readOnlyAnnotations())};
     return catalog;
 }
 

@@ -273,6 +273,9 @@ AgentToolResult AgentApi::execute(const AgentCall &call) {
         } else if (call.tool == "budget_cascade") {
             result = executeBudgetCascadeTool(*this, call);
             summary = "Read RF budget cascade";
+        } else if (call.tool == "budget_mismatch") {
+            result = executeBudgetMismatchTool(*this, call);
+            summary = "Read mismatch cascade";
         } else if (call.tool == "budget_edit") {
             result = executeBudgetEditTool(*this, call);
             summary = "Edit RF budget";
