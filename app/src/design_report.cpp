@@ -1418,6 +1418,8 @@ void appendSummarySection(std::ostringstream &out, const Inputs &inputs) {
         << "<li><a href=\"#requirements\">Receiver requirements — Budget prediction</a></li>\n"
         << "<li><a href=\"#measured-requirements\">Live measured Receiver Requirements</a></li>\n"
         << "<li><a href=\"#budget\">RF budget</a></li>\n"
+        << "<li><a href=\"#frequency-plan\">Frequency plan</a></li>\n"
+        << "<li><a href=\"#phase-noise\">Phase noise and reciprocal mixing</a></li>\n"
         << "<li><a href=\"#flow\">Test flow</a></li>\n"
         << "<li><a href=\"#placed-components\">Placed component models</a></li>\n"
         << "<li><a href=\"#schematics\">Schematic</a></li>\n"
@@ -1705,6 +1707,8 @@ std::string renderHtml(const Inputs &inputs) {
     appendRequirementsSection(out, inputs);
     appendMeasuredSection(out, inputs);
     appendBudgetSection(out, inputs);
+    appendFrequencyPlanSection(out, inputs);
+    appendPhaseNoiseSection(out, inputs);
     appendFlowSection(out, inputs);
     appendPlacedComponents(out, inputs);
     appendSchematicsSection(out, inputs);

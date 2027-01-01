@@ -213,9 +213,13 @@ TEST_CASE("design report still names its sections with no project data", "[desig
     CHECK(html.find("Design Review Report") != std::string::npos);
     CHECK(html.find("Receiver requirements") != std::string::npos);
     CHECK(html.find("RF budget") != std::string::npos);
+    CHECK(html.find("Frequency plan") != std::string::npos);
+    CHECK(html.find("Phase noise and reciprocal mixing") != std::string::npos);
     CHECK(html.find("Test flow") != std::string::npos);
     CHECK(html.find("No receiver requirements") != std::string::npos);
     CHECK(html.find("No RF budget evaluation") != std::string::npos);
+    CHECK(html.find("No frequency plan inputs are available.") != std::string::npos);
+    CHECK(html.find("No phase-noise inputs are available.") != std::string::npos);
     CHECK(html.find("No test-flow result") != std::string::npos);
 }
 
@@ -1050,6 +1054,92 @@ TEST_CASE("design report includes the input P1dB limit and sweep", "[design_repo
     const std::string csv = design_report::renderCsv(inputs);
     CHECK(csv.find(",Input P1dB,Pass,") != std::string::npos);
     CHECK(csv.find("P1dB input sweep") != std::string::npos);
+}
+
+TEST_CASE("design report renders the frequency plan, spur chart and phase-noise results",
+          "[design_report][frequency_plan]") {
+    FrequencyPlanWidget::Inputs planner;
+    planner.rf_start_Hz = 2400e6;
+    planner.rf_stop_Hz = 2401e6;
+    planner.lo_Hz = 2000e6;
+    planner.side = frequency_plan::ConversionSide::LowSide;
+    planner.if_center_Hz = 400e6;
+    planner.if_bandwidth_Hz = 10e6;
+    planner.max_order = 5;
+    planner.phase_noise.mask.points = {{100.0, -100.0}, {1.0e7, -100.0}};
+    planner.phase_noise.blockers = {{1.0e6, -20.0}};
+    planner.phase_noise.integration_low_Hz = 100.0;
+    planner.phase_noise.integration_high_Hz = 1.0e7;
+    planner.phase_noise.spot_offset_Hz = 1.0e6;
+
+    design_report::Inputs inputs;
+    inputs.frequency_plan = &planner;
+    const std::string html = design_report::renderHtml(inputs);
+    CHECK(html.find("<section id=\"frequency-plan\">") != std::string::npos);
+    CHECK(html.find("Wanted RF 2.4 GHz, image 1.6 GHz, IF 400 MHz") != std::string::npos);
+    CHECK(html.find("No in-band spurious responses") != std::string::npos);
+    CHECK(html.find("High-side") == std::string::npos);
+    CHECK(html.find("Low-side") != std::string::npos);
+    CHECK(html.find("Half-IF") != std::string::npos);
+    CHECK(html.find("<figcaption>Spurious responses</figcaption>") != std::string::npos);
+    CHECK(html.find("<circle cx=") != std::string::npos);
+    CHECK(html.find("</svg>") != std::string::npos);
+
+    CHECK(html.find("<section id=\"phase-noise\">") != std::string::npos);
+    CHECK(html.find("Carrier (LO): 2 GHz") != std::string::npos);
+    CHECK(html.find("Channel bandwidth (IF): 10 MHz") != std::string::npos);
+    CHECK(html.find("Integrated jitter") != std::string::npos);
+    CHECK(html.find("Phase-noise-limited SNR") != std::string::npos);
+    CHECK(html.find("Reciprocal mixing</td><td>-50.00</td><td>dBm") != std::string::npos);
+    CHECK(html.find("<figcaption>Phase-noise mask</figcaption>") != std::string::npos);
+    CHECK(html.find("stroke:var(--plot-series-1)") != std::string::npos);
+
+    const std::string csv = design_report::renderCsv(inputs);
+    CHECK(csv.find("\n# Frequency plan\n") != std::string::npos);
+    CHECK(csv.find("Valid,2.4 GHz,1.6 GHz,400 MHz,2 GHz,Low-side,5,No in-band spurious "
+                   "responses") != std::string::npos);
+    CHECK(csv.find("Kind,Order,LO x,RF x,RF frequency,IF frequency,IF offset,RF in band") !=
+          std::string::npos);
+    CHECK(csv.find("Wanted,2,1,1,2.401 GHz,400.5 MHz,500 kHz,yes") != std::string::npos);
+    CHECK(csv.find("\n# Phase noise and reciprocal mixing\n") != std::string::npos);
+    CHECK(csv.find("Reciprocal mixing,-50.00,dBm") != std::string::npos);
+    CHECK(csv.find("L(f) offset (Hz),L(f) (dBc/Hz)\n100 Hz,-100.00\n") != std::string::npos);
+    CHECK(csv.find("Blocker offset (Hz),Blocker level (dBm),L(f) (dBc/Hz),Noise (dBm)\n"
+                   "1 MHz,-20.00,-100.00,-50.00\n") != std::string::npos);
+}
+
+TEST_CASE("design report renders two-conversion chains and invalid plans",
+          "[design_report][frequency_plan]") {
+    FrequencyPlanWidget::Inputs planner;
+    planner.rf_start_Hz = 1500e6;
+    planner.rf_stop_Hz = 1800e6;
+    planner.lo_Hz = 2200e6;
+    planner.side = frequency_plan::ConversionSide::HighSide;
+    planner.if_center_Hz = 400e6;
+    planner.if_bandwidth_Hz = 20e6;
+    planner.two_conversions = true;
+    planner.lo2_Hz = 300e6;
+    planner.side2 = frequency_plan::ConversionSide::LowSide;
+    planner.if2_center_Hz = 100e6;
+    planner.if2_bandwidth_Hz = 20e6;
+    design_report::Inputs inputs;
+    inputs.frequency_plan = &planner;
+
+    const std::string html = design_report::renderHtml(inputs);
+    CHECK(html.find("Two-conversion chain") != std::string::npos);
+    CHECK(html.find("Second LO") != std::string::npos);
+    CHECK(html.find("Second side") != std::string::npos);
+
+    const std::string csv = design_report::renderCsv(inputs);
+    CHECK(csv.find("\n# Frequency plan chain\nKind,Total order,RF frequency,Final IF,Stages") !=
+          std::string::npos);
+
+    planner.rf_start_Hz = 2500e6;
+    planner.rf_stop_Hz = 2400e6;
+    const std::string invalid_html = design_report::renderHtml(inputs);
+    CHECK(invalid_html.find("RF band must be an ordered, positive range") != std::string::npos);
+    const std::string invalid_csv = design_report::renderCsv(inputs);
+    CHECK(invalid_csv.find("Invalid,,,,,") != std::string::npos);
 }
 
 TEST_CASE("design report carries the mixer spur report", "[design_report][mixer]") {
