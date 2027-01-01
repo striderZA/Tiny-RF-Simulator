@@ -961,14 +961,15 @@ std::string normalizeReceiverRequirementsOverflowNumbers(const std::string &text
 ProjectDocument::ProjectDocument(CircuitRuntime &runtime, GraphEditorActions &editor_actions,
                                  NodeGraphWidget &graph_widget, PFBViewManager &pfb_views,
                                  ReceiverRequirementsSet &receiver_requirements,
-                                 RfBudget &rf_budget, bool &show_log, bool &show_spectrum,
-                                 bool &show_properties, bool &show_node_editor,
+                                 RfBudget &rf_budget,
+                                 FrequencyPlanWidget::Inputs &frequency_plan_inputs, bool &show_log,
+                                 bool &show_spectrum, bool &show_properties, bool &show_node_editor,
                                  NetworkAnalyzerEngine &na_engine)
     : m_runtime(runtime), m_editor_actions(editor_actions), m_graph_widget(graph_widget),
       m_pfb_views(pfb_views), m_receiver_requirements(receiver_requirements),
-      m_rf_budget(rf_budget), m_show_log(show_log), m_show_spectrum(show_spectrum),
-      m_show_properties(show_properties), m_show_node_editor(show_node_editor),
-      m_na_engine(na_engine) {}
+      m_rf_budget(rf_budget), m_frequency_plan_inputs(frequency_plan_inputs), m_show_log(show_log),
+      m_show_spectrum(show_spectrum), m_show_properties(show_properties),
+      m_show_node_editor(show_node_editor), m_na_engine(na_engine) {}
 
 const ComponentRegistry &ProjectDocument::components() const { return m_runtime.components(); }
 
@@ -3524,6 +3525,11 @@ std::optional<nlohmann::json> ContainerProjectStore::readImpl(const std::string 
     for (const auto &spec : kSectionParts) {
         if (!root->contains(spec.key))
             continue;
+        if (std::string_view(spec.key) == "frequency_plan" && version < kContainerPlannerVersion) {
+            LOG_ERROR("Container %s: frequency_plan section requires container version %d",
+                      path.c_str(), kContainerPlannerVersion);
+            return structural();
+        }
         const nlohmann::json &entry = (*root)[spec.key];
         if (!entry.is_object() || !entry.contains("file") || !entry["file"].is_string() ||
             !entry.contains("sha256") || !entry["sha256"].is_string()) {

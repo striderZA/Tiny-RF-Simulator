@@ -55,19 +55,19 @@ struct FlowReference {
 // 4 (no flows), 5 (flow references), and 6 (measured DSA assets) — project_id,
 // the file stem, the document part's
 // file + sha256,
-// receiver_requirements/rf_budget part entries while those sections are
-// non-empty (empty sections are omitted), and — when the collection has
-// records — graphs: [{id, name, file, sha256}] in record order plus
-// active_graph by id; flows: [{file, non_portable?}] holds the selected
-// test-flow file's reference (at most one entry, relative and flagless
-// inside the project folder, absolute with non_portable outside — no part,
-// no digest, the flow file stays a plain .json where it was); "<path>.parts/" holds ownership.json
-// (the project_id echo), document.json (the remaining app-level sections),
-// receiver_requirements.json and rf_budget.json (envelope parts: header
-// format/version/id with the section verbatim under "payload" — never
-// flattened, both sections carry their own "format" key), graphs/ (one part
-// per record, named by its stable id), and journal.json only while a save is
-// in flight. write() splits the root into those parts and skips any whose
+// receiver_requirements/rf_budget/frequency_plan part entries while those
+// sections are non-empty (empty sections are omitted), and — when the
+// collection has records — graphs: [{id, name, file, sha256}] in record
+// order plus active_graph by id; flows: [{file, non_portable?}] holds the
+// selected test-flow file's reference (at most one entry, relative and
+// flagless inside the project folder, absolute with non_portable outside — no
+// part, no digest, the flow file stays a plain .json where it was); "<path>.parts/" holds
+// ownership.json (the project_id echo), document.json (the remaining app-level sections),
+// receiver_requirements.json, rf_budget.json, and frequency_plan.json
+// (envelope parts: header format/version/id with the section verbatim under
+// "payload" — never flattened, each section carries its own "format" key),
+// graphs/ (one part per record, named by its stable id), and journal.json
+// only while a save is in flight. write() splits the root into those parts and skips any whose
 // bytes on disk already match; read() validates the graph index, merges the
 // declared section envelopes back in, and reassembles the exact toJson()
 // shape (a manifest without graphs is a pre-split container and loads its
