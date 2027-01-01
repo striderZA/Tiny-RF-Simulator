@@ -3,6 +3,7 @@
 #include <cmath>
 #include <limits>
 #include <nlohmann/json.hpp>
+#include <stdexcept>
 
 namespace {
 
@@ -59,6 +60,35 @@ void MixerEngine::setRfIfIsolation_dB(double isolation) {
         m_dirty = true;
     }
 }
+
+bool MixerEngine::setPhaseNoiseProfile(const phase_noise::Mask &mask, double low_Hz,
+                                       double high_Hz) {
+    if (!std::isfinite(low_Hz) || !(low_Hz > 0.0) || !std::isfinite(high_Hz) || !(high_Hz > low_Hz))
+        return false;
+    if (!mask.points.empty() && !mask.valid())
+        return false;
+    const auto same = [&] {
+        if (mask.points.size() != m_phase_noise_mask.points.size() ||
+            low_Hz != m_phase_noise_low_Hz || high_Hz != m_phase_noise_high_Hz)
+            return false;
+        for (std::size_t i = 0; i < mask.points.size(); ++i) {
+            const auto &a = mask.points[i];
+            const auto &b = m_phase_noise_mask.points[i];
+            if (a.offset_Hz != b.offset_Hz || a.level_dBcPerHz != b.level_dBcPerHz)
+                return false;
+        }
+        return true;
+    };
+    if (same())
+        return true;
+    m_phase_noise_mask = mask;
+    m_phase_noise_low_Hz = low_Hz;
+    m_phase_noise_high_Hz = high_Hz;
+    m_dirty = true;
+    return true;
+}
+
+void MixerEngine::clearPhaseNoiseProfile() { setPhaseNoiseProfile(phase_noise::Mask{}, 1e3, 1e6); }
 
 const std::vector<frequency_plan::SpurResponse> &
 MixerEngine::spurProducts(double rf_Hz, frequency_plan::ConversionSide side, int order) {
@@ -351,6 +381,10 @@ void MixerEngine::update(double dt) {
 }
 
 nlohmann::json MixerEngine::serialize() const {
+    nlohmann::json phase_noise_points = nlohmann::json::array();
+    for (const auto &point : m_phase_noise_mask.points)
+        phase_noise_points.push_back(
+            {{"offset_Hz", point.offset_Hz}, {"level_dBcPerHz", point.level_dBcPerHz}});
     return {{"lo_freq_Hz", m_lo_freq_Hz},
             {"conv_gain_dB", m_conv_gain_dB},
             {"nf_dB", m_nf_dB},
@@ -359,7 +393,10 @@ nlohmann::json MixerEngine::serialize() const {
             {"image_rejection_dB", m_image_rejection_dB},
             {"sideband", m_sideband},
             {"lo_if_isolation_dB", m_lo_if_isolation_dB},
-            {"rf_if_isolation_dB", m_rf_if_isolation_dB}};
+            {"rf_if_isolation_dB", m_rf_if_isolation_dB},
+            {"phase_noise_mask", std::move(phase_noise_points)},
+            {"phase_noise_low_Hz", m_phase_noise_low_Hz},
+            {"phase_noise_high_Hz", m_phase_noise_high_Hz}};
 }
 
 void MixerEngine::deserialize(const nlohmann::json &j) {
@@ -367,6 +404,56 @@ void MixerEngine::deserialize(const nlohmann::json &j) {
         const auto it = j.find(key);
         return it != j.end() && it->is_number() ? it->get<double>() : fallback;
     };
+
+    // Validate the optional phase-noise profile before mutating anything, so a refused
+    // profile leaves the engine unchanged.
+    phase_noise::Mask profile;
+    const auto mask_it = j.find("phase_noise_mask");
+    if (mask_it != j.end()) {
+        if (!mask_it->is_array())
+            throw std::invalid_argument("phase_noise_mask must be a list.");
+        for (const auto &entry : *mask_it) {
+            if (!entry.is_object())
+                throw std::invalid_argument("Every phase_noise_mask entry must be an object.");
+            const auto offset_it = entry.find("offset_Hz");
+            const auto level_it = entry.find("level_dBcPerHz");
+            if (offset_it == entry.end() || !offset_it->is_number() || level_it == entry.end() ||
+                !level_it->is_number())
+                throw std::invalid_argument(
+                    "Every phase_noise_mask entry needs numeric offset_Hz and level_dBcPerHz.");
+            const double offset = offset_it->get<double>();
+            const double level = level_it->get<double>();
+            if (!std::isfinite(offset) || !(offset > 0.0))
+                throw std::invalid_argument(
+                    "Every phase-noise offset must be positive and finite.");
+            if (!std::isfinite(level))
+                throw std::invalid_argument("Every phase-noise level must be finite.");
+            profile.points.push_back({offset, level});
+        }
+        if (!profile.points.empty()) {
+            std::string error;
+            if (!profile.valid(&error))
+                throw std::invalid_argument(error);
+        }
+    }
+    double phase_noise_low = 1e3;
+    double phase_noise_high = 1e6;
+    const auto read_phase_bound = [&](const char *key, double &out) {
+        const auto it = j.find(key);
+        if (it == j.end())
+            return;
+        if (!it->is_number())
+            throw std::invalid_argument(std::string(key) + " must be a number.");
+        out = it->get<double>();
+        if (!std::isfinite(out))
+            throw std::invalid_argument(std::string(key) + " must be finite.");
+    };
+    read_phase_bound("phase_noise_low_Hz", phase_noise_low);
+    read_phase_bound("phase_noise_high_Hz", phase_noise_high);
+    if (!(phase_noise_low > 0.0) || !(phase_noise_high > phase_noise_low))
+        throw std::invalid_argument(
+            "The phase-noise integration band must start above zero and end above its start.");
+
     setLoFreq_Hz(number("lo_freq_Hz", 1e9));
     if (j.contains("conv_gain_dB") && j["conv_gain_dB"].is_number())
         setConversionGain_dB(j["conv_gain_dB"].get<double>());
@@ -401,6 +488,7 @@ void MixerEngine::deserialize(const nlohmann::json &j) {
 
     setLoIfIsolation_dB(number("lo_if_isolation_dB", kNoIsolation_dB));
     setRfIfIsolation_dB(number("rf_if_isolation_dB", kNoIsolation_dB));
+    setPhaseNoiseProfile(profile, phase_noise_low, phase_noise_high);
     m_dirty = true;
 }
 
@@ -412,5 +500,7 @@ std::string MixerEngine::hoverSummary() const {
         summary += " | Spurs: order " + std::to_string(m_spur_order_limit);
     if (m_image_rejection_dB > 0.0)
         summary += " | IRR: " + std::to_string(m_image_rejection_dB) + " dB";
+    if (hasPhaseNoiseProfile())
+        summary += " | Phase noise: " + std::to_string(m_phase_noise_mask.points.size()) + " pts";
     return summary;
 }

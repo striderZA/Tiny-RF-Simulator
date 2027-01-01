@@ -171,6 +171,16 @@ std::optional<std::string> validateRfBudget(const RfBudget &budget) {
         return "At most 8 outputs are allowed.";
     if (budget.modes.size() > kMaxRfBudgetModeRecords)
         return "At most 64 mode records are allowed.";
+    if (budget.blockers.size() > kMaxRfBudgetBlockers)
+        return "At most 16 phase-noise blockers are allowed.";
+    for (std::size_t i = 0; i < budget.blockers.size(); ++i) {
+        const RfBudgetBlocker &blocker = budget.blockers[i];
+        const std::string prefix = "Blocker " + std::to_string(i + 1) + ": ";
+        if (!std::isfinite(blocker.offset_Hz) || !(blocker.offset_Hz > 0.0))
+            return prefix + "Offset must be positive and finite.";
+        if (!std::isfinite(blocker.level_dBm))
+            return prefix + "Level must be finite.";
+    }
     if (budget.point_count < kMinRfBudgetPoints || budget.point_count > kMaxRfBudgetPoints)
         return "Point count must be between 2 and 401.";
     if (budget.outputs.empty())
@@ -410,11 +420,13 @@ nlohmann::json rfBudgetToJson(const RfBudget &budget) {
         modes.push_back({{"mode_id", record.mode_id}, {"overrides", std::move(overrides)}});
     }
 
-    return {{"format", kRfBudgetFormat},
-            {"point_count", budget.point_count},
-            {"stages", std::move(stages)},
-            {"outputs", std::move(outputs)},
-            {"modes", std::move(modes)}};
+    nlohmann::json blockers = nlohmann::json::array();
+    for (const RfBudgetBlocker &blocker : budget.blockers)
+        blockers.push_back({{"offset_Hz", blocker.offset_Hz}, {"level_dBm", blocker.level_dBm}});
+
+    return {{"format", kRfBudgetFormat},   {"point_count", budget.point_count},
+            {"stages", std::move(stages)}, {"outputs", std::move(outputs)},
+            {"modes", std::move(modes)},   {"blockers", std::move(blockers)}};
 }
 
 RfBudget rfBudgetFromJson(const nlohmann::json &value) {
@@ -600,6 +612,26 @@ RfBudget rfBudgetFromJson(const nlohmann::json &value) {
                 }
             }
             budget.modes.push_back(std::move(record));
+        }
+    }
+
+    if (value.contains("blockers")) {
+        if (!value["blockers"].is_array())
+            return invalidBudget("RF budget blockers must be a list.");
+        std::size_t blocker_index = 0;
+        for (const auto &json_blocker : value["blockers"]) {
+            const std::string prefix = "Blocker " + std::to_string(blocker_index + 1) + ": ";
+            ++blocker_index;
+            if (!json_blocker.is_object())
+                return invalidBudget(prefix + "Blocker must be a JSON object.");
+            RfBudgetBlocker blocker;
+            if (!json_blocker.contains("offset_Hz") || !json_blocker["offset_Hz"].is_number())
+                return invalidBudget(prefix + "Offset must be a number.");
+            if (!json_blocker.contains("level_dBm") || !json_blocker["level_dBm"].is_number())
+                return invalidBudget(prefix + "Level must be a number.");
+            blocker.offset_Hz = json_blocker["offset_Hz"].get<double>();
+            blocker.level_dBm = json_blocker["level_dBm"].get<double>();
+            budget.blockers.push_back(blocker);
         }
     }
 

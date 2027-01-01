@@ -89,3 +89,6 @@ contributes `P_block + L(Δf) + 10·log10(B_IF)` to the IF, and several blockers
 power. Changing the planner's LO changes the jitter; changing its IF bandwidth changes the
 reciprocal-mixing floor by `10·log10` of the bandwidth ratio.
 
+The [RF Budget](rf-budget.md#lo-phase-noise-and-reciprocal-mixing) uses the same single-sideband
+conventions for a mixer's stored LO phase-noise profile and analytic reciprocal-mixing floor.
+

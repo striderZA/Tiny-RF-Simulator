@@ -564,6 +564,12 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
         response.spur_order_limit = entry->mixer_engine->spurOrderLimit();
         response.lo_if_isolation_dB = entry->mixer_engine->loIfIsolation_dB();
         response.rf_if_isolation_dB = entry->mixer_engine->rfIfIsolation_dB();
+        response.has_phase_noise_profile = entry->mixer_engine->hasPhaseNoiseProfile();
+        if (response.has_phase_noise_profile) {
+            response.phase_noise_mask = entry->mixer_engine->phaseNoiseMask();
+            response.phase_noise_low_Hz = entry->mixer_engine->phaseNoiseLow_Hz();
+            response.phase_noise_high_Hz = entry->mixer_engine->phaseNoiseHigh_Hz();
+        }
         return response;
     }
 

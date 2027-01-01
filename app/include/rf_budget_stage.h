@@ -1,6 +1,7 @@
 #pragma once
 
 #include "component_params.h"
+#include "phase_noise.h"
 #include "rf_budget.h"
 
 #include <cstdint>
@@ -71,6 +72,12 @@ struct RfBudgetStageResponse {
     int spur_order_limit = 0; // 0 off a mixer; a mixer's limit is 2..15
     double lo_if_isolation_dB = 0.0;
     double rf_if_isolation_dB = 0.0;
+    // Optional analytic LO phase-noise profile (single-sideband dBc/Hz) and its integration
+    // band. Non-mixers and an ideal LO leave has_phase_noise_profile false.
+    bool has_phase_noise_profile = false;
+    phase_noise::Mask phase_noise_mask;
+    double phase_noise_low_Hz = 1e3;
+    double phase_noise_high_Hz = 1e6;
     // An ADC maps each input frequency into Nyquist zones and the decimated output. Non-ADCs
     // leave is_adc false and every series below NaN.
     bool is_adc = false;

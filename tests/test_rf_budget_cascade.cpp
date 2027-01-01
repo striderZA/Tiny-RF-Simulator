@@ -3127,3 +3127,157 @@ TEST_CASE("a numeric per-mode override controls a mixer's spur mode",
     CHECK(enabled->has_in_band_spur);
     CHECK(enabled->first_spur_order == 3);
 }
+
+TEST_CASE("budget reports analytic phase-noise SNR and reciprocal mixing per output",
+          "[rf_budget][cascade][mixer][phase_noise]") {
+    auto make_budget = [] {
+        RfBudget budget;
+        budget.point_count = 5;
+        budget.stages.push_back(
+            idealStage("AMP", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}}, {fromInput()}));
+        budget.stages.push_back(idealStage("MIX", "mixer",
+                                           {{"lo_freq_Hz", 2.5e9},
+                                            {"conv_gain_dB", -6.0},
+                                            {"nf_dB", 0.0},
+                                            {"phase_noise_mask",
+                                             {{{"offset_Hz", 1e3}, {"level_dBcPerHz", -100.0}},
+                                              {{"offset_Hz", 1e6}, {"level_dBcPerHz", -100.0}}}},
+                                            {"phase_noise_low_Hz", 1e3},
+                                            {"phase_noise_high_Hz", 1e6}},
+                                           {fromStage("AMP")}));
+        budget.outputs.push_back({"IF", "MIX", 0});
+        budget.modes.push_back(emptyRecord(1));
+        budget.blockers.push_back({1e6, -20.0});
+        return budget;
+    };
+    auto make_requirements = [](bool with_bandwidth) {
+        ReceiverRequirementsSet requirements;
+        ReceiverRequirementsConfig config = bandConfig();
+        if (with_bandwidth)
+            config.snr = ReceiverSNRLimit{10.0, 1e6};
+        requirements.modes.push_back(requirementMode(1, "Mixer band", config));
+        requirements.next_mode_id = 2;
+        return requirements;
+    };
+    const double expected_snr = -10.0 * std::log10(2.0 * 1e-10 * (1e6 - 1e3));
+
+    SECTION("one blocker and a flat mask") {
+        ComponentLibrary library;
+        const RfBudgetEvaluation evaluation =
+            evaluateRfBudget(make_budget(), make_requirements(true), library);
+        const auto &cascade = modeById(evaluation, 1).cascades.at(0);
+        const RfBudgetStageResult *amp = findStage(cascade, "AMP");
+        const RfBudgetStageResult *mix = findStage(cascade, "MIX");
+        REQUIRE(amp != nullptr);
+        REQUIRE(mix != nullptr);
+        CHECK_FALSE(amp->has_phase_noise_profile);
+        CHECK(mix->has_phase_noise_profile);
+        REQUIRE(mix->phase_noise_snr_dB.values.size() == 5);
+        REQUIRE(mix->reciprocal_mixing_floor_dBm.values.size() == 5);
+        for (std::size_t i = 0; i < 5; ++i) {
+            CHECK(std::isnan(amp->phase_noise_snr_dB.values[i]));
+            CHECK(std::isnan(amp->reciprocal_mixing_floor_dBm.values[i]));
+            CHECK(evaluation.reasons.at(amp->phase_noise_snr_dB.reasons[i]) ==
+                  "No mixer on this path has an LO phase-noise profile.");
+            CHECK(mix->phase_noise_snr_dB.values[i] == Approx(expected_snr).margin(1e-9));
+            // -20 dBm blocker + 14 dB cumulative gain - 100 dBc/Hz + 10log10(1 MHz).
+            CHECK(mix->reciprocal_mixing_floor_dBm.values[i] == Approx(-46.0).margin(1e-9));
+            CHECK(mix->phase_noise_snr_dB.reasons[i] == 0);
+            CHECK(mix->reciprocal_mixing_floor_dBm.reasons[i] == 0);
+        }
+        const RfBudgetOutputFigures figures = summarizeRfBudgetFigures(cascade, bandConfig());
+        REQUIRE(figures.phase_noise_snr_dB.minimum.has_value());
+        CHECK(*figures.phase_noise_snr_dB.minimum == Approx(expected_snr).margin(1e-9));
+        CHECK(*figures.phase_noise_snr_dB.maximum == Approx(expected_snr).margin(1e-9));
+        REQUIRE(figures.reciprocal_mixing_floor_dBm.minimum.has_value());
+        CHECK(*figures.reciprocal_mixing_floor_dBm.minimum == Approx(-46.0).margin(1e-9));
+        CHECK(*figures.reciprocal_mixing_floor_dBm.maximum == Approx(-46.0).margin(1e-9));
+    }
+
+    SECTION("two blockers add in linear power") {
+        RfBudget budget = make_budget();
+        budget.blockers.push_back({2e6, -20.0});
+        ComponentLibrary library;
+        const RfBudgetEvaluation evaluation =
+            evaluateRfBudget(budget, make_requirements(true), library);
+        const RfBudgetStageResult *mix = findStage(modeById(evaluation, 1).cascades.at(0), "MIX");
+        REQUIRE(mix != nullptr);
+        const double expected_floor = -46.0 + 10.0 * std::log10(2.0);
+        for (double value : mix->reciprocal_mixing_floor_dBm.values)
+            CHECK(value == Approx(expected_floor).margin(1e-9));
+    }
+
+    SECTION("no blockers leaves reciprocal mixing unavailable but SNR available") {
+        RfBudget budget = make_budget();
+        budget.blockers.clear();
+        ComponentLibrary library;
+        const RfBudgetEvaluation evaluation =
+            evaluateRfBudget(budget, make_requirements(true), library);
+        const RfBudgetStageResult *mix = findStage(modeById(evaluation, 1).cascades.at(0), "MIX");
+        REQUIRE(mix != nullptr);
+        for (std::size_t i = 0; i < 5; ++i) {
+            CHECK(std::isnan(mix->reciprocal_mixing_floor_dBm.values[i]));
+            CHECK(evaluation.reasons.at(mix->reciprocal_mixing_floor_dBm.reasons[i]) ==
+                  "The budget has no phase-noise blockers.");
+            CHECK(mix->phase_noise_snr_dB.values[i] == Approx(expected_snr).margin(1e-9));
+        }
+    }
+
+    SECTION("no SNR bandwidth leaves reciprocal mixing unavailable but SNR available") {
+        ComponentLibrary library;
+        const RfBudgetEvaluation evaluation =
+            evaluateRfBudget(make_budget(), make_requirements(false), library);
+        const RfBudgetStageResult *mix = findStage(modeById(evaluation, 1).cascades.at(0), "MIX");
+        REQUIRE(mix != nullptr);
+        for (std::size_t i = 0; i < 5; ++i) {
+            CHECK(std::isnan(mix->reciprocal_mixing_floor_dBm.values[i]));
+            CHECK(evaluation.reasons.at(mix->reciprocal_mixing_floor_dBm.reasons[i]) ==
+                  "Mode 'Mixer band' has no SNR bandwidth; reciprocal mixing is not predicted.");
+            CHECK(mix->phase_noise_snr_dB.values[i] == Approx(expected_snr).margin(1e-9));
+        }
+    }
+
+    SECTION("no profile leaves both figures unavailable") {
+        RfBudget budget = make_budget();
+        budget.stages[1].params.erase("phase_noise_mask");
+        ComponentLibrary library;
+        const RfBudgetEvaluation evaluation =
+            evaluateRfBudget(budget, make_requirements(true), library);
+        const RfBudgetStageResult *mix = findStage(modeById(evaluation, 1).cascades.at(0), "MIX");
+        REQUIRE(mix != nullptr);
+        CHECK_FALSE(mix->has_phase_noise_profile);
+        for (std::size_t i = 0; i < 5; ++i) {
+            CHECK(std::isnan(mix->phase_noise_snr_dB.values[i]));
+            CHECK(std::isnan(mix->reciprocal_mixing_floor_dBm.values[i]));
+            CHECK(evaluation.reasons.at(mix->phase_noise_snr_dB.reasons[i]) ==
+                  "No mixer on this path has an LO phase-noise profile.");
+        }
+    }
+
+    SECTION("two phase-noise mixers combine phase error and mixing power") {
+        RfBudget budget = make_budget();
+        budget.stages.push_back(idealStage("MIX2", "mixer",
+                                           {{"lo_freq_Hz", 2.5e9},
+                                            {"conv_gain_dB", -6.0},
+                                            {"nf_dB", 0.0},
+                                            {"phase_noise_mask",
+                                             {{{"offset_Hz", 1e3}, {"level_dBcPerHz", -100.0}},
+                                              {{"offset_Hz", 1e6}, {"level_dBcPerHz", -100.0}}}},
+                                            {"phase_noise_low_Hz", 1e3},
+                                            {"phase_noise_high_Hz", 1e6}},
+                                           {fromStage("MIX")}));
+        budget.outputs = {{"IF", "MIX2", 0}};
+        ComponentLibrary library;
+        const RfBudgetEvaluation evaluation =
+            evaluateRfBudget(budget, make_requirements(true), library);
+        const RfBudgetStageResult *mix2 = findStage(modeById(evaluation, 1).cascades.at(0), "MIX2");
+        REQUIRE(mix2 != nullptr);
+        const double expected_combined_snr = expected_snr - 10.0 * std::log10(2.0);
+        const double expected_combined_floor = -52.0 + 10.0 * std::log10(2.0);
+        for (std::size_t i = 0; i < 5; ++i) {
+            CHECK(mix2->phase_noise_snr_dB.values[i] == Approx(expected_combined_snr).margin(1e-9));
+            CHECK(mix2->reciprocal_mixing_floor_dBm.values[i] ==
+                  Approx(expected_combined_floor).margin(1e-9));
+        }
+    }
+}

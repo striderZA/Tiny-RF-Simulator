@@ -7,6 +7,7 @@
 #include "measurement_chain_runner.h"
 #include "node_graph_engine.h"
 #include "receiver_performance_measurement.h"
+#include "rf_budget_cascade.h"
 #include "rf_view_ui.h"
 #include "ui_theme.h"
 
@@ -761,7 +762,8 @@ float drawEvaluation(const ReceiverRequirementsState &state,
 }
 
 float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetModeResult *budget,
-                           bool neutral, int &scroll_direction, int &scroll_wait) {
+                           const ReceiverRequirementsConfig *config, bool neutral,
+                           int &scroll_direction, int &scroll_wait) {
     if (!evaluation.not_evaluated_reason.empty() ||
         (budget && budget->status == RfBudgetModeStatus::NotConfigured)) {
         rf_view_ui::sectionHeader("Budget prediction");
@@ -917,6 +919,34 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
     for (const RfBudgetUnreachedOutput &unreached : budget->unreached)
         ImGui::TextColored(rf_view_ui::warnColor(), "%s: %s", unreached.output.c_str(),
                            unreached.reason.c_str());
+    if (config && !budget->cascades.empty()) {
+        const auto range_has_value = [](const RfBudgetFigureRange &range) {
+            return range.minimum || range.maximum;
+        };
+        const auto range_text = [](const RfBudgetFigureRange &range, const char *unit) {
+            if (!range.minimum || !range.maximum)
+                return std::string("unavailable");
+            return rf_view_ui::rangeText(*range.minimum, *range.maximum) + " " + unit;
+        };
+        bool any = false;
+        for (const RfBudgetCascade &cascade : budget->cascades) {
+            const RfBudgetOutputFigures figures = summarizeRfBudgetFigures(cascade, *config);
+            any = any || range_has_value(figures.phase_noise_snr_dB) ||
+                  range_has_value(figures.reciprocal_mixing_floor_dBm);
+        }
+        if (any) {
+            rf_view_ui::sectionHeader("Phase-noise prediction");
+            rf_view_ui::hint("Analytic LO phase noise; add blockers in RF Budget for reciprocal "
+                             "mixing.");
+            for (const RfBudgetCascade &cascade : budget->cascades) {
+                const RfBudgetOutputFigures figures = summarizeRfBudgetFigures(cascade, *config);
+                ImGui::Text("%s: phase-noise-limited SNR %s, reciprocal mixing floor %s",
+                            cascade.output.c_str(),
+                            range_text(figures.phase_noise_snr_dB, "dB").c_str(),
+                            range_text(figures.reciprocal_mixing_floor_dBm, "dBm").c_str());
+            }
+        }
+    }
     return scroll_max_x;
 }
 } // namespace
@@ -1687,8 +1717,9 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
                 drawEvaluation(state, result, m_measured_word_overhang_px, unapplied, measurement,
                                performance, onOpenNetworkAnalyzer, onShowMeasuredFailure);
             drawCoverage();
-            m_budget_prediction_scroll_max_x = drawBudgetPrediction(
-                budget, budget_mode, unapplied, m_budget_scroll_direction, m_budget_scroll_wait);
+            m_budget_prediction_scroll_max_x =
+                drawBudgetPrediction(budget, budget_mode, state.config ? &*state.config : nullptr,
+                                     unapplied, m_budget_scroll_direction, m_budget_scroll_wait);
             ImGui::EndTable();
         }
         // The out-of-band rows and the actions they feed span the full width.
@@ -1707,8 +1738,9 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
             selectedReceiverRequirementsState(set), result, m_measured_word_overhang_px, pending,
             measurement, performance, onOpenNetworkAnalyzer, onShowMeasuredFailure);
         drawCoverage();
-        m_budget_prediction_scroll_max_x = drawBudgetPrediction(
-            budget, budget_mode, pending, m_budget_scroll_direction, m_budget_scroll_wait);
+        m_budget_prediction_scroll_max_x =
+            drawBudgetPrediction(budget, budget_mode, state.config ? &*state.config : nullptr,
+                                 pending, m_budget_scroll_direction, m_budget_scroll_wait);
     }
     ImGui::End();
 }

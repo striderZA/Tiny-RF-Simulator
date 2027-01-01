@@ -69,6 +69,7 @@ class RfBudgetWidget {
         std::string cascade_output;
         std::string cascade_context_notice;
         float override_add[4] = {};
+        float add_blocker[4] = {};
         float override_value[4] = {};
         float override_remove[4] = {};
         bool sweep_stacked = false;
@@ -111,6 +112,7 @@ class RfBudgetWidget {
                         const ComponentLibrary &library, std::size_t index);
     void drawOutputsBlock(RfBudget &budget);
     void drawOverrides(RfBudget &budget, const ReceiverRequirementsSet &requirements);
+    void drawBlockers(RfBudget &budget);
     void drawCascade(const RfBudget &budget, const ReceiverRequirementsSet &requirements,
                      const RfBudgetEvaluation &evaluation);
     void drawBandSummary(const RfBudgetCascade &cascade, const RfBudgetEvaluation &evaluation,

@@ -19,6 +19,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <map>
+#include <stdexcept>
 #include <vector>
 
 using Catch::Approx;
@@ -1220,6 +1221,73 @@ TEST_CASE("Mixer spur and leakage settings round-trip and default off", "[mixer]
     CHECK(legacy.sideband() == 0);
     CHECK(legacy.loIfIsolation_dB() == 200.0);
     CHECK(legacy.rfIfIsolation_dB() == 200.0);
+}
+
+TEST_CASE("Mixer LO phase-noise profile round-trips and rejects invalid profiles",
+          "[mixer][domain][phase_noise]") {
+    NodeGraphEngine graph;
+    MixerEngine mixer(0, graph);
+    CHECK_FALSE(mixer.hasPhaseNoiseProfile());
+    CHECK(mixer.serialize().at("phase_noise_mask").empty());
+    CHECK(mixer.phaseNoiseLow_Hz() == 1e3);
+    CHECK(mixer.phaseNoiseHigh_Hz() == 1e6);
+
+    phase_noise::Mask mask;
+    mask.points = {{1e3, -100.0}, {1e6, -140.0}};
+    REQUIRE(mixer.setPhaseNoiseProfile(mask, 1e3, 1e6));
+    CHECK(mixer.hasPhaseNoiseProfile());
+    REQUIRE(mixer.phaseNoiseMask().points.size() == 2);
+
+    phase_noise::Mask duplicate;
+    duplicate.points = {{1e3, -100.0}, {1e3, -120.0}};
+    CHECK_FALSE(mixer.setPhaseNoiseProfile(duplicate, 1e3, 1e6));
+    CHECK_FALSE(mixer.setPhaseNoiseProfile(mask, 1e6, 1e3));
+    CHECK(mixer.phaseNoiseMask().points.size() == 2);
+
+    const nlohmann::json saved = mixer.serialize();
+    MixerEngine restored(1, graph);
+    restored.deserialize(saved);
+    CHECK(restored.serialize() == saved);
+    CHECK(restored.hasPhaseNoiseProfile());
+    REQUIRE(restored.phaseNoiseMask().points.size() == 2);
+    CHECK(restored.phaseNoiseMask().points[1].offset_Hz == 1e6);
+    CHECK(restored.phaseNoiseMask().points[1].level_dBcPerHz == -140.0);
+
+    // Legacy projects without the keys keep an ideal LO.
+    MixerEngine legacy(2, graph);
+    legacy.deserialize(nlohmann::json{{"lo_freq_Hz", 1e9}, {"conv_gain_dB", -6.0}, {"nf_dB", 1.0}});
+    CHECK_FALSE(legacy.hasPhaseNoiseProfile());
+
+    // Invalid profile data throws before touching the engine.
+    MixerEngine guarded(3, graph);
+    guarded.setLoFreq_Hz(1.5e9);
+    REQUIRE(guarded.setPhaseNoiseProfile(mask, 1e3, 1e6));
+    CHECK_THROWS_AS(
+        guarded.deserialize(nlohmann::json{
+            {"lo_freq_Hz", 2e9},
+            {"phase_noise_mask",
+             nlohmann::json::array({{{"offset_Hz", 0.0}, {"level_dBcPerHz", -100.0}}})}}),
+        std::invalid_argument);
+    CHECK(guarded.loFreq_Hz() == 1.5e9);
+    CHECK(guarded.hasPhaseNoiseProfile());
+
+    REQUIRE(mixer.setPhaseNoiseProfile(phase_noise::Mask{}, 1e3, 1e6));
+    CHECK_FALSE(mixer.hasPhaseNoiseProfile());
+
+    // The profile is analytic: it does not change the live Spectrum output.
+    MixerEngine ideal(4, graph);
+    MixerEngine with_profile(5, graph);
+    for (MixerEngine *engine : {&ideal, &with_profile}) {
+        engine->setLoFreq_Hz(2e9);
+        engine->setConversionGain_dB(-6.0);
+    }
+    REQUIRE(with_profile.setPhaseNoiseProfile(mask, 1e3, 1e6));
+    const Spectrum ideal_out = mixerOutputForTone(ideal, 2.5e9, -10.0);
+    const Spectrum profile_out = mixerOutputForTone(with_profile, 2.5e9, -10.0);
+    CHECK(profile_out.tones.size() == ideal_out.tones.size());
+    REQUIRE(profile_out.noise_total_W.size() == ideal_out.noise_total_W.size());
+    for (std::size_t i = 0; i < ideal_out.noise_total_W.size(); ++i)
+        CHECK(profile_out.noise_total_W[i] == Approx(ideal_out.noise_total_W[i]));
 }
 
 TEST_CASE("Mixer output stays within the per-update tone cap across a spur-mode chain",

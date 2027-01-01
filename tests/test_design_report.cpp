@@ -1,6 +1,7 @@
 // Design-review report writer: escaping, NaN/infinity, section presence, CSV, and file output.
 #include "design_report.h"
 #include "receiver_requirements_widget.h"
+#include "rf_budget_cascade.h"
 
 #include "test_temp_paths.h"
 
@@ -347,6 +348,31 @@ TEST_CASE("design report keeps an unreached mode Incomplete", "[design_report]")
     CHECK(html.find("HF receive <span class=\"status incomplete\">Incomplete</span>") !=
           std::string::npos);
     CHECK(html.find("No output is reached") != std::string::npos);
+}
+
+TEST_CASE("design report carries analytic phase-noise figures and plots",
+          "[design_report][phase_noise]") {
+    Fixture fixture = budgetFixture();
+    RfBudgetStageResult &last = fixture.evaluation.modes[0].cascades[0].stages.back();
+    last.has_phase_noise_profile = true;
+    last.phase_noise_snr_dB = series({37.0, 37.0, 37.0});
+    last.reciprocal_mixing_floor_dBm = series({-46.0, -46.0, -46.0});
+    const std::string html = design_report::renderHtml(inputsFor(fixture));
+    CHECK(
+        html.find("<tr><td>Phase-noise-limited SNR</td><td>37.00 dB</td><td>37.00 dB</td></tr>") !=
+        std::string::npos);
+    CHECK(html.find(
+              "<tr><td>Reciprocal mixing floor</td><td>-46.00 dBm</td><td>-46.00 dBm</td></tr>") !=
+          std::string::npos);
+    CHECK(html.find("<tr><td>Phase-noise-limited SNR (dB)</td>") != std::string::npos);
+    CHECK(html.find("<tr><td>Reciprocal mixing floor (dBm)</td>") != std::string::npos);
+    CHECK(html.find("<figcaption>Phase-noise-limited SNR</figcaption>") != std::string::npos);
+    CHECK(html.find("<figcaption>Reciprocal mixing floor</figcaption>") != std::string::npos);
+
+    const std::string csv = design_report::renderCsv(inputsFor(fixture));
+    CHECK(csv.find("Spur report,PN SNR (dB),RM floor (dBm)") != std::string::npos);
+    CHECK(csv.find("Phase-noise-limited SNR,37.00,37.00,dB") != std::string::npos);
+    CHECK(csv.find("Reciprocal mixing floor,-46.00,-46.00,dBm") != std::string::npos);
 }
 
 TEST_CASE("design report plots only the in-band sweep", "[design_report]") {

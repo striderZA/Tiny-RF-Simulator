@@ -6,6 +6,7 @@
 
 #include "component_engine_base.h"
 #include "frequency_plan.h"
+#include "phase_noise.h"
 #include "signal_node.h"
 
 // Mixer engine: conversion gain, two independent output sidebands, noise figure, plus an
@@ -30,6 +31,9 @@
 //    leakage path off.
 //  - Complex-baseband input and non-positive RF/LO keep the legacy signed primary shifts only
 //    and do not generate spurs or leakage.
+//  - An optional LO phase-noise profile (`phase_noise::Mask`, single-sideband dBc/Hz over
+//    offsets from the LO) is analytic data for the RF Budget and inspector. It never enters the
+//    Spectrum noise bins: ideal LO mixing in update() is unchanged.
 class MixerEngine : public ComponentEngineBase {
   public:
     static constexpr int kMinSpurOrderLimit = 2;
@@ -73,6 +77,10 @@ class MixerEngine : public ComponentEngineBase {
     void setSideband(int sideband);
     void setLoIfIsolation_dB(double isolation);
     void setRfIfIsolation_dB(double isolation);
+    // Replaces the optional LO phase-noise profile. An empty mask disables it. Returns false
+    // and leaves the profile unchanged when the mask or integration band is invalid.
+    bool setPhaseNoiseProfile(const phase_noise::Mask &mask, double low_Hz, double high_Hz);
+    void clearPhaseNoiseProfile();
 
     double loFreq_Hz() const { return m_lo_freq_Hz; }
     double conversionGain_dB() const { return m_conv_gain_dB; }
@@ -83,6 +91,10 @@ class MixerEngine : public ComponentEngineBase {
     int sideband() const { return m_sideband; }
     double loIfIsolation_dB() const { return m_lo_if_isolation_dB; }
     double rfIfIsolation_dB() const { return m_rf_if_isolation_dB; }
+    bool hasPhaseNoiseProfile() const { return !m_phase_noise_mask.points.empty(); }
+    const phase_noise::Mask &phaseNoiseMask() const { return m_phase_noise_mask; }
+    double phaseNoiseLow_Hz() const { return m_phase_noise_low_Hz; }
+    double phaseNoiseHigh_Hz() const { return m_phase_noise_high_Hz; }
 
     void update(double dt) override;
     nlohmann::json serialize() const override;
@@ -107,6 +119,9 @@ class MixerEngine : public ComponentEngineBase {
     int m_sideband = 0;
     double m_lo_if_isolation_dB = kNoIsolation_dB;
     double m_rf_if_isolation_dB = kNoIsolation_dB;
+    phase_noise::Mask m_phase_noise_mask;
+    double m_phase_noise_low_Hz = 1e3;
+    double m_phase_noise_high_Hz = 1e6;
 
     // Bounded per-RF-frequency cache of frequency_plan products for the current LO and spur
     // settings. Cleared on any setting that changes the product list.

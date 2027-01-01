@@ -17,6 +17,7 @@ constexpr int kRfBudgetFormat = 1;
 constexpr std::size_t kMaxRfBudgetStages = 32;
 constexpr std::size_t kMaxRfBudgetOutputs = 8;
 constexpr std::size_t kMaxRfBudgetModeRecords = 64;
+constexpr std::size_t kMaxRfBudgetBlockers = 16;
 constexpr int kMinRfBudgetPoints = 2;
 constexpr int kMaxRfBudgetPoints = 401;
 constexpr int kDefaultRfBudgetPoints = 201;
@@ -71,11 +72,20 @@ struct RfBudgetModeRecord {
     bool operator==(const RfBudgetModeRecord &) const = default;
 };
 
+// One adjacent-channel blocker for the analytic LO phase-noise model. `offset_Hz` is its
+// offset from the wanted channel and `level_dBm` its power at the budget input.
+struct RfBudgetBlocker {
+    double offset_Hz = 1e6;
+    double level_dBm = -20.0;
+    bool operator==(const RfBudgetBlocker &) const = default;
+};
+
 struct RfBudget {
     int point_count = kDefaultRfBudgetPoints;
     std::vector<RfBudgetStage> stages;
     std::vector<RfBudgetOutput> outputs;
     std::vector<RfBudgetModeRecord> modes;
+    std::vector<RfBudgetBlocker> blockers;
     std::string invalid_reason; // set only for retained malformed project data
     bool empty() const;
     bool operator==(const RfBudget &) const = default;

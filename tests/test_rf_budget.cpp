@@ -197,6 +197,40 @@ TEST_CASE("mixer budget settings round-trip", "[rf_budget][model]") {
     CHECK(library_decoded.stages[1].part_number == "ZAD-1-1+");
 }
 
+TEST_CASE("phase-noise blockers round-trip and validate", "[rf_budget][model]") {
+    RfBudget budget = mixerBudget();
+    budget.blockers.push_back({1e6, -20.0});
+    budget.blockers.push_back({2.5e6, -30.5});
+    CHECK_FALSE(validateRfBudget(budget).has_value());
+    const nlohmann::json encoded = rfBudgetToJson(budget);
+    REQUIRE(encoded["blockers"].is_array());
+    REQUIRE(encoded["blockers"].size() == 2);
+    CHECK(encoded["blockers"][0]["offset_Hz"] == 1e6);
+    CHECK(encoded["blockers"][1]["level_dBm"] == -30.5);
+    const RfBudget decoded = rfBudgetFromJson(encoded);
+    CHECK(decoded.invalid_reason.empty());
+    CHECK(decoded == budget);
+
+    RfBudget bad_offset = budget;
+    bad_offset.blockers.push_back({0.0, -20.0});
+    CHECK(validateRfBudget(bad_offset) ==
+          std::optional<std::string>("Blocker 3: Offset must be positive and finite."));
+    RfBudget bad_level = budget;
+    bad_level.blockers[0].level_dBm = std::numeric_limits<double>::infinity();
+    CHECK(validateRfBudget(bad_level) ==
+          std::optional<std::string>("Blocker 1: Level must be finite."));
+    RfBudget too_many = budget;
+    while (too_many.blockers.size() <= kMaxRfBudgetBlockers)
+        too_many.blockers.push_back({1e6, -20.0});
+    CHECK(validateRfBudget(too_many) ==
+          std::optional<std::string>("At most 16 phase-noise blockers are allowed."));
+
+    const RfBudget malformed = rfBudgetFromJson(
+        {{"format", 1}, {"blockers", nlohmann::json::array({{{"offset_Hz", 1e6}}})}});
+    CHECK_FALSE(malformed.invalid_reason.empty());
+    CHECK(malformed.invalid_reason == "Blocker 1: Level must be a number.");
+}
+
 TEST_CASE("refusals name the offending stage", "[rf_budget][model]") {
     std::vector<RefusalCase> cases;
 
@@ -348,7 +382,9 @@ TEST_CASE("refusals name the offending stage", "[rf_budget][model]") {
         cases.push_back({"two_input_feeds", budget,
                          "Exactly one stage input must be fed from the budget input."});
     }
-    { cases.push_back({"loop", loopBudget(), "The stages form a loop through 'J'."}); }
+    {
+        cases.push_back({"loop", loopBudget(), "The stages form a loop through 'J'."});
+    }
     {
         RfBudget budget = chainBudget();
         budget.outputs.push_back({"RX2", "ATT", 0});

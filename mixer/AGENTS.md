@@ -87,6 +87,15 @@ image-rejection, spur, and leakage model.
   not modelled). An isolation of
   200 dB or more emits no tone. Conventions and limits are documented in
   [docs/rf-budget.md](../docs/rf-budget.md) and [docs/network-analyzer.md](../docs/network-analyzer.md).
+### Mixer LO Phase-Noise Contract
+
+- An optional LO phase-noise profile is `phase_noise_mask` (points of `offset_Hz` and
+  single-sideband `level_dBcPerHz`), `phase_noise_low_Hz` (default 1e3), and `phase_noise_high_Hz`
+  (default 1e6); an empty mask is an ideal LO. The profile is analytic: it never enters Spectrum
+  tones or noise bins, so ideal LO mixing is unchanged. `setPhaseNoiseProfile()` refuses an
+  invalid mask or band and leaves the profile unchanged; `deserialize()` validates the profile
+  before mutating and throws `std::invalid_argument` on malformed data. The RF Budget and design
+  report conventions live in [docs/rf-budget.md](../docs/rf-budget.md#lo-phase-noise-and-reciprocal-mixing).
 - `MixerEngine` emits one tone per sideband (no merge, no snapping). Copies that differ only by
   rounding (`tone ± LO` computed separately) are grouped by the analyzer and power meter through
   `coherentToneWatts()`, which sums copies within 4 ulps of the largest tone frequency in the list
@@ -100,7 +109,7 @@ image-rejection, spur, and leakage model.
 
 - `ctest --test-dir build -R '^test_signal_domain$' --output-on-failure`: the mixer cases
   (`[mixer]`) in `tests/test_signal_domain.cpp`, including the spur, leakage, and image-rejection
-  cases (`[spur]`).
+  cases (`[spur]`) and the LO phase-noise profile round-trip (`[phase_noise]`).
 - `ctest --test-dir build -R '^(test_rf_budget|test_network_analyzer)$' --output-on-failure`
   covers the budget mixer settings/spur report and Single Conversion with distortion tones.
 
