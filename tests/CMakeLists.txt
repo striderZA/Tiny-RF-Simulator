@@ -270,7 +270,7 @@ add_standalone_test(test_phase_noise
     LIBS simulator::phase_noise
 )
 
-# Filter synthesis: Butterworth, Chebyshev, and Bessel ladders, order selection, and S2P text.
+# Filter synthesis: lowpass/highpass/bandpass ladders across all families, order selection, and S2P text.
 add_standalone_test(test_filter_synthesis
     SOURCES test_filter_synthesis.cpp
     LIBS simulator::filter_synthesis simulator::touchstone_parser

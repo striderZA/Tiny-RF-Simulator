@@ -6,19 +6,25 @@
 #include <string>
 #include <vector>
 
-// Utility Space panel for lowpass filter synthesis: pick Butterworth, Chebyshev, or Bessel,
-// set the order and cutoff, read the ladder's insertion loss, ripple, return loss, and
-// rejection, and export the design as an S2P part in the project library. The panel is view
-// state: it never touches the circuit, the project, or a simulation engine.
+// Utility Space panel for filter synthesis: pick a response (lowpass, highpass, bandpass), a
+// family (Butterworth, Chebyshev, Bessel, or elliptic), set the order and cutoff or band
+// edges, read the ladder's insertion loss, ripple, return loss, and rejection, and export the
+// design as an S2P part in the project library. The panel is view state: it never touches the
+// circuit, the project, or a simulation engine.
 class FilterSynthesisWidget {
   public:
     struct Inputs {
         filter_synthesis::FilterFamily family = filter_synthesis::FilterFamily::Butterworth;
+        filter_synthesis::FilterResponse response = filter_synthesis::FilterResponse::Lowpass;
         int order = 5;
-        double cutoff_Hz = 100e6;
-        double ripple_dB = 0.5;
-        // Rejection target used for the minimum-order hint; the stopband must be above the
-        // cutoff.
+        double cutoff_Hz = 100e6;              // Lowpass/Highpass cutoff
+        double low_cutoff_Hz = 100e6;          // Bandpass lower passband edge
+        double high_cutoff_Hz = 200e6;         // Bandpass upper passband edge
+        double ripple_dB = 0.5;                // Chebyshev and elliptic passband ripple
+        double stopband_attenuation_dB = 40.0; // Elliptic minimum stopband attenuation
+        // Rejection target used for the minimum-order hint; the stopband must be outside the
+        // passband (above the cutoff for lowpass, below it for highpass, outside the band for
+        // bandpass).
         double stopband_Hz = 200e6;
         double rejection_dB = 40.0;
         // Part metadata written with the exported S2P.

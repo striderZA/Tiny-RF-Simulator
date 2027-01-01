@@ -5,8 +5,8 @@
 #include <filesystem>
 #include <string>
 
-// Writes a synthesized lowpass filter as a project-library part: a Touchstone S2P data file
-// beside a filter JSON definition that references it. The caller owns the project library
+// Writes a synthesized filter as a project-library part: a Touchstone S2P data file beside a
+// filter JSON definition that references it. The caller owns the project library
 // root (the app resolves it beside the open project file) and refreshes the ComponentLibrary
 // after a successful export. UI-free, so it is tested without an app.
 namespace filter_library_export {

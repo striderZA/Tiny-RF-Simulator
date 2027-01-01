@@ -137,3 +137,52 @@ TEST_CASE("an invalid design or an empty part number is refused", "[filter_libra
     CHECK(no_part.error.find("part number") != std::string::npos);
     CHECK_FALSE(fs::exists(root / "filters"));
 }
+
+TEST_CASE("highpass and bandpass exports carry their filter type and cutoffs",
+          "[filter_library_export]") {
+    struct Case {
+        filter_synthesis::FilterResponse response;
+        const char *part;
+        const char *filter_type;
+        double low_Hz;
+        double high_Hz;
+    };
+    int index = 0;
+    for (const Case &test :
+         {Case{filter_synthesis::FilterResponse::Highpass, "HPF-100M", "HPF", 100e6, 100e6},
+          Case{filter_synthesis::FilterResponse::Bandpass, "BPF-100M-200M", "BPF", 100e6, 200e6}}) {
+        const fs::path root = test_temp_paths::kProcessTempRoot.root() /
+                              ("project-lib-response-" + std::to_string(index++));
+        filter_library_export::FilterLibraryExportRequest request;
+        filter_synthesis::DesignRequest design_request;
+        design_request.family = filter_synthesis::FilterFamily::Butterworth;
+        design_request.response = test.response;
+        design_request.order = 3;
+        design_request.cutoff_Hz = 100e6;
+        design_request.low_cutoff_Hz = 100e6;
+        design_request.high_cutoff_Hz = 200e6;
+        request.design = filter_synthesis::synthesize(design_request);
+        request.part_number = test.part;
+        request.manufacturer = "Acme RF";
+        request.description = "Test filter";
+        request.library_root = root;
+
+        const auto result = filter_library_export::exportFilterToLibrary(request);
+        REQUIRE(result.ok);
+        std::ifstream in(result.definition_path);
+        REQUIRE(in.good());
+        nlohmann::json definition;
+        in >> definition;
+        CHECK(definition["parameters"]["filter_type"] == test.filter_type);
+        CHECK(definition["parameters"]["fc_low_Hz"].get<double>() == Approx(test.low_Hz));
+        CHECK(definition["parameters"]["fc_high_Hz"].get<double>() == Approx(test.high_Hz));
+        CHECK(definition["notes"].get<std::string>().find(
+                  filter_synthesis::responseName(test.response)) != std::string::npos);
+
+        SParameterData data;
+        REQUIRE(data.load(result.data_path.string()));
+        CHECK(data.numPorts() == 2);
+        CHECK(data.freqs().front() == Approx(0.0));
+        CHECK(data.freqs().back() == Approx(20e9).margin(1.0));
+    }
+}

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <limits>
 #include <numbers>
@@ -16,10 +17,13 @@ namespace {
 constexpr double kMaxCutoff_Hz = 20e9;
 constexpr double kMinRipple_dB = 0.01;
 constexpr double kMaxRipple_dB = 3.0;
+constexpr double kMaxStopbandAttenuation_dB = 80.0;
 constexpr int kMetricsSamples = 2001;
 constexpr double kS2pPassbandMultiple = 4.0;
 constexpr int kS2pPassbandSamples = 401;
 constexpr int kS2pStopbandSamples = 200;
+constexpr int kS2pBandpassLowerSamples = 100;
+constexpr double kPi = std::numbers::pi;
 
 // Normalized shunt-first prototype element values (1 ohm, 1 rad/s). Bessel values are the
 // standard maximally-flat-group-delay prototypes, normalized to -3 dB at 1 rad/s; they are
@@ -42,28 +46,27 @@ std::vector<double> butterworthValues(int order) {
     std::vector<double> values(static_cast<std::size_t>(order));
     for (int k = 1; k <= order; ++k) {
         values[static_cast<std::size_t>(k - 1)] =
-            2.0 * std::sin((2.0 * k - 1.0) * std::numbers::pi / (2.0 * order));
+            2.0 * std::sin((2.0 * k - 1.0) * kPi / (2.0 * order));
     }
     return values;
 }
 
-// Chebyshev type I prototype (Matthaei recurrence). Only odd orders are valid for an
-// equal-termination lowpass ladder: at DC a lowpass ladder is a through connection, so
-// |S11(0)| = 0, while an even-order equiripple Chebyshev passband has |S11(0)| > 0.
+// Chebyshev type I prototype (Matthaei recurrence). Odd orders give the equal-termination
+// shunt-first ladder. Even orders give the standard series-first ladder whose natural load
+// resistance is g_{n+1} = (sqrt(1 + eps^2) + eps)^2; an ideal transformer at the load maps
+// that unequal termination to the port impedance.
 std::vector<double> chebyshevValues(int order, double ripple_db) {
     const double epsilon = std::sqrt(std::pow(10.0, ripple_db / 10.0) - 1.0);
     const double gamma = std::sinh(std::asinh(1.0 / epsilon) / order);
     std::vector<double> a(static_cast<std::size_t>(order));
     std::vector<double> b(static_cast<std::size_t>(std::max(0, order - 1)));
     for (int k = 1; k <= order; ++k) {
-        a[static_cast<std::size_t>(k - 1)] =
-            std::sin((2.0 * k - 1.0) * std::numbers::pi / (2.0 * order));
+        a[static_cast<std::size_t>(k - 1)] = std::sin((2.0 * k - 1.0) * kPi / (2.0 * order));
     }
     for (int k = 1; k <= order - 1; ++k) {
-        const double s = std::sin(k * std::numbers::pi / order);
+        const double s = std::sin(k * kPi / order);
         b[static_cast<std::size_t>(k - 1)] = gamma * gamma + s * s;
     }
-    // b_k = gamma^2 + sin^2(k*pi/n), with gamma = sinh(asinh(1/epsilon)/n).
     std::vector<double> g(static_cast<std::size_t>(order));
     g[0] = 2.0 * a[0] / gamma;
     for (int k = 2; k <= order; ++k) {
@@ -86,37 +89,719 @@ std::vector<double> linearFrequencies(double stop_Hz, int points) {
 
 // S2P grid: dense and linear through the passband and transition, then log-spaced so a
 // placed filter keeps resolving the stopband all the way to the simulator's upper edge.
+// Bandpass designs use a dense linear span around the passband and log-spaced stopbands.
 std::vector<double> s2pFrequencies(const Design &design, double max_Hz) {
-    std::vector<double> frequencies;
-    frequencies.reserve(kS2pPassbandSamples + kS2pStopbandSamples);
-    const double pass_end = std::min(kS2pPassbandMultiple * design.cutoff_Hz, max_Hz);
-    for (int i = 0; i < kS2pPassbandSamples; ++i) {
-        frequencies.push_back(pass_end * i / (kS2pPassbandSamples - 1));
+    if (design.response != FilterResponse::Bandpass) {
+        std::vector<double> frequencies;
+        frequencies.reserve(kS2pPassbandSamples + kS2pStopbandSamples);
+        const double pass_end = std::min(kS2pPassbandMultiple * design.cutoff_Hz, max_Hz);
+        for (int i = 0; i < kS2pPassbandSamples; ++i) {
+            frequencies.push_back(pass_end * i / (kS2pPassbandSamples - 1));
+        }
+        if (max_Hz > pass_end && pass_end > 0.0) {
+            for (int i = 1; i <= kS2pStopbandSamples; ++i) {
+                const double t = static_cast<double>(i) / kS2pStopbandSamples;
+                frequencies.push_back(pass_end * std::pow(max_Hz / pass_end, t));
+            }
+            frequencies.back() = max_Hz;
+        }
+        return frequencies;
     }
-    if (max_Hz > pass_end && pass_end > 0.0) {
+
+    std::vector<double> frequencies;
+    const double low = design.low_cutoff_Hz;
+    const double high = design.high_cutoff_Hz;
+    const double center = std::sqrt(low * high);
+    const double half = high - low;
+    double dense_start = std::max(0.0, center - 2.0 * half);
+    double dense_end = std::min(max_Hz, center + 2.0 * half);
+    if (dense_end <= dense_start) {
+        frequencies = linearFrequencies(max_Hz, kS2pPassbandSamples);
+        return frequencies;
+    }
+    if (dense_start > 0.0) {
+        frequencies.push_back(0.0);
+        const double low_min = std::max(1.0, dense_start * 1e-3);
+        if (dense_start > low_min) {
+            for (int i = 0; i < kS2pBandpassLowerSamples; ++i) {
+                const double t = static_cast<double>(i) / kS2pBandpassLowerSamples;
+                frequencies.push_back(low_min * std::pow(dense_start / low_min, t));
+            }
+        }
+    }
+    for (int i = 0; i < kS2pPassbandSamples; ++i) {
+        const double t = static_cast<double>(i) / (kS2pPassbandSamples - 1);
+        frequencies.push_back(dense_start + (dense_end - dense_start) * t);
+    }
+    if (max_Hz > dense_end && dense_end > 0.0) {
         for (int i = 1; i <= kS2pStopbandSamples; ++i) {
             const double t = static_cast<double>(i) / kS2pStopbandSamples;
-            frequencies.push_back(pass_end * std::pow(max_Hz / pass_end, t));
+            frequencies.push_back(dense_end * std::pow(max_Hz / dense_end, t));
         }
         frequencies.back() = max_Hz;
     }
     return frequencies;
 }
 
-// Scattering matrix of a two-port. A series inductor and a shunt capacitor are reciprocal
-// and symmetric, so their S12 equals their S21. Cascading scattering matrices keeps every
-// intermediate bounded; an ABCD cascade lets A, B, C, and D grow without bound and then
-// cancels them in S12 = 2(AD-BC)/denominator, which loses all significance for a high-order
-// ladder far in the stopband.
+// ---------------------------------------------------------------------------------------
+// Prototype branches (1 ohm / 1 rad/s) and elliptic prototype synthesis.
+// ---------------------------------------------------------------------------------------
+
+enum class ProtoKind { SeriesInductor, ShuntCapacitor, SeriesParallelTrap, Transformer };
+
+struct ProtoBranch {
+    ProtoKind kind = ProtoKind::ShuntCapacitor;
+    double a = 0.0; // inductance/capacitance/turns ratio
+    double b = 0.0; // capacitance for SeriesParallelTrap
+};
+
+using Poly = std::vector<double>; // descending powers of s
+using cd = std::complex<double>;
+
+void trimPoly(Poly &p) {
+    double scale = 1.0;
+    for (double value : p)
+        scale = std::max(scale, std::abs(value));
+    const double tolerance = 1e-12 * scale;
+    std::size_t start = 0;
+    while (start + 1 < p.size() && std::abs(p[start]) <= tolerance)
+        ++start;
+    if (start > 0)
+        p.erase(p.begin(), p.begin() + static_cast<std::ptrdiff_t>(start));
+}
+
+Poly polyAdd(const Poly &a, const Poly &b, double b_scale = 1.0) {
+    const std::size_t n = std::max(a.size(), b.size());
+    Poly out(n, 0.0);
+    for (std::size_t i = 0; i < a.size(); ++i)
+        out[n - a.size() + i] += a[i];
+    for (std::size_t i = 0; i < b.size(); ++i)
+        out[n - b.size() + i] += b_scale * b[i];
+    trimPoly(out);
+    return out;
+}
+
+Poly polyMul(const Poly &a, const Poly &b) {
+    if (a.empty() || b.empty())
+        return {};
+    Poly out(a.size() + b.size() - 1, 0.0);
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        for (std::size_t j = 0; j < b.size(); ++j)
+            out[i + j] += a[i] * b[j];
+    }
+    trimPoly(out);
+    return out;
+}
+
+Poly polyScale(const Poly &p, double scale) {
+    Poly out = p;
+    for (double &value : out)
+        value *= scale;
+    trimPoly(out);
+    return out;
+}
+
+Poly polyTimesS(const Poly &p) {
+    Poly out = p;
+    out.push_back(0.0);
+    return out;
+}
+
+cd polyEvalC(const Poly &p, cd x) {
+    cd value(0.0, 0.0);
+    for (double coeff : p)
+        value = value * x + coeff;
+    return value;
+}
+
+// Exact division by s^2 + w2. The remainder is ignored at the exact transmission zeros.
+Poly divideByS2PlusW2(const Poly &num, double w2) {
+    Poly rem = num;
+    if (rem.size() < 3)
+        return {};
+    const std::size_t quotient_size = rem.size() - 2;
+    Poly quotient(quotient_size, 0.0);
+    for (std::size_t i = 0; i < quotient_size; ++i) {
+        const double coeff = rem[i];
+        quotient[i] = coeff;
+        rem[i] = 0.0;
+        if (i + 2 < rem.size())
+            rem[i + 2] -= coeff * w2;
+    }
+    trimPoly(quotient);
+    return quotient;
+}
+
+Poly buildMonicFromPoles(const std::vector<cd> &poles) {
+    Poly p{1.0};
+    for (const cd &root : poles) {
+        if (std::abs(root.imag()) < 1e-10) {
+            p = polyMul(p, Poly{1.0, -root.real()});
+        } else if (root.imag() > 0.0) {
+            p = polyMul(p, Poly{1.0, -2.0 * root.real(), std::norm(root)});
+        }
+    }
+    return p;
+}
+
+Poly buildMonicFromTransmissionZeros(const std::vector<double> &frequencies) {
+    Poly p{1.0};
+    for (double frequency : frequencies) {
+        if (frequency > 0.0)
+            p = polyMul(p, Poly{1.0, 0.0, frequency * frequency});
+    }
+    return p;
+}
+
+// Landen-transformed Jacobi elliptic functions with normalized argument u (u*K).
+constexpr int kLandenSteps = 16;
+
+int landenModuli(double k, double *v) {
+    int count = 0;
+    double kk = k;
+    for (int i = 0; i < kLandenSteps && kk > 1e-16; ++i) {
+        const double kp = std::sqrt(std::max(0.0, 1.0 - kk * kk));
+        kk = kk / (1.0 + kp);
+        kk *= kk;
+        v[count++] = kk;
+    }
+    return count;
+}
+
+cd cdeNormalized(cd u, double k) {
+    double v[kLandenSteps];
+    const int n = landenModuli(k, v);
+    cd w = std::cos(u * (kPi / 2.0));
+    for (int i = n - 1; i >= 0; --i)
+        w = w * (1.0 + v[i]) / (1.0 + v[i] * w * w);
+    return w;
+}
+
+cd sneNormalized(cd u, double k) {
+    double v[kLandenSteps];
+    const int n = landenModuli(k, v);
+    cd w = std::sin(u * (kPi / 2.0));
+    for (int i = n - 1; i >= 0; --i)
+        w = w * (1.0 + v[i]) / (1.0 + v[i] * w * w);
+    return w;
+}
+
+cd acdeNormalized(cd w, double k) {
+    double v[kLandenSteps];
+    const int n = landenModuli(k, v);
+    for (int i = 0; i < n; ++i) {
+        const double v1 = (i == 0) ? k : v[i - 1];
+        const cd s = std::sqrt(cd(1.0, 0.0) - w * w * (v1 * v1));
+        w = w / (cd(1.0, 0.0) + s) * (2.0 / (1.0 + v[i]));
+    }
+    return std::acos(w) * (2.0 / kPi);
+}
+
+cd asneNormalized(cd w, double k) { return cd(1.0, 0.0) - acdeNormalized(w, k); }
+
+// K(m) with parameter m = k^2 via the arithmetic-geometric mean.
+double completeEllipticK(double m) {
+    double a = 1.0;
+    double b = std::sqrt(std::max(0.0, 1.0 - m));
+    for (int i = 0; i < 60 && std::abs(a - b) > 1e-16 * a; ++i) {
+        const double next = 0.5 * (a + b);
+        b = std::sqrt(a * b);
+        a = next;
+    }
+    return kPi / (2.0 * a);
+}
+
+// K(1 - m), written with sqrt(m) so tiny distinguishment factors stay accurate.
+double completeEllipticKComplement(double m) {
+    double a = 1.0;
+    double b = std::sqrt(std::max(0.0, m));
+    for (int i = 0; i < 60 && std::abs(a - b) > 1e-16 * a; ++i) {
+        const double next = 0.5 * (a + b);
+        b = std::sqrt(a * b);
+        a = next;
+    }
+    return kPi / (2.0 * a);
+}
+
+// Solve the elliptic degree equation N*K'(k)/K(k) = K'(k1)/K(k1) for modulus k.
+double ellipticDegreeModulus(int order, double k1) {
+    const double m1 = k1 * k1;
+    const double K1 = completeEllipticK(m1);
+    const double K1p = completeEllipticKComplement(m1);
+    const double q1 = std::exp(-kPi * K1p / K1);
+    const double q = std::pow(q1, 1.0 / order);
+    double numerator = 0.0;
+    double denominator = 0.0;
+    for (int i = 0; i <= 7; ++i)
+        numerator += std::pow(q, static_cast<double>(i) * (i + 1));
+    for (int i = 1; i <= 8; ++i)
+        denominator += std::pow(q, static_cast<double>(i) * i);
+    const double m = 16.0 * q * std::pow(numerator / (1.0 + 2.0 * denominator), 4.0);
+    return std::sqrt(std::max(0.0, m));
+}
+
+struct EllipticRoots {
+    double k = 0.0;
+    std::vector<cd> poles;                // all n roots, left half plane
+    std::vector<double> zeros;            // positive transmission-zero frequencies
+    std::vector<double> reflection_zeros; // positive passband reflection-zero frequencies
+};
+
+bool computeEllipticRoots(int order, double ripple_db, double stopband_db, EllipticRoots &out,
+                          std::string &error) {
+    const double epsilon = std::sqrt(std::pow(10.0, ripple_db / 10.0) - 1.0);
+    const double epsilon_s = std::sqrt(std::pow(10.0, stopband_db / 10.0) - 1.0);
+    if (!(epsilon > 0.0) || !(epsilon_s > epsilon)) {
+        error = "Elliptic synthesis could not resolve the ripple and stopband attenuation.";
+        return false;
+    }
+    const double k1 = epsilon / epsilon_s;
+    out.k = ellipticDegreeModulus(order, k1);
+    if (!(out.k > 0.0) || !std::isfinite(out.k)) {
+        error = "Elliptic synthesis produced an invalid selectivity.";
+        return false;
+    }
+
+    const int pairs = order / 2;
+    const cd a = asneNormalized(cd(0.0, 1.0 / epsilon), k1);
+    const cd v0 = cd(a.imag(), -a.real()) / static_cast<double>(order);
+    for (int i = 1; i <= pairs; ++i) {
+        const double u = (2.0 * i - 1.0) / order;
+        const cd zeta = cdeNormalized(cd(u, 0.0), out.k);
+        const double zeta_real = std::abs(zeta.real());
+        if (!(zeta_real > 0.0) || !std::isfinite(zeta_real)) {
+            error = "Elliptic synthesis produced an invalid reflection zero.";
+            return false;
+        }
+        out.reflection_zeros.push_back(zeta_real);
+        const cd zero = cd(0.0, 1.0) / (out.k * zeta);
+        const double zero_frequency = std::abs(zero.imag());
+        if (!(zero_frequency > 0.0) || !std::isfinite(zero_frequency)) {
+            error = "Elliptic synthesis produced an invalid transmission zero.";
+            return false;
+        }
+        out.zeros.push_back(zero_frequency);
+
+        const cd c = cdeNormalized(cd(u, 0.0) - cd(0.0, 1.0) * v0, out.k);
+        cd pole = cd(0.0, 1.0) * c;
+        pole = cd(-std::abs(pole.real()), pole.imag());
+        out.poles.push_back(pole);
+        out.poles.push_back(std::conj(pole));
+    }
+    if (order % 2 == 1) {
+        const cd s = sneNormalized(cd(0.0, 1.0) * v0, out.k);
+        const cd pole0 = cd(0.0, 1.0) * s;
+        out.poles.push_back(cd(-std::abs(pole0.real()), 0.0));
+    }
+    std::sort(out.zeros.begin(), out.zeros.end());
+    std::sort(out.reflection_zeros.begin(), out.reflection_zeros.end());
+    return true;
+}
+
+std::vector<ProtoBranch> prototypeButterworth(int order) {
+    const auto values = butterworthValues(order);
+    std::vector<ProtoBranch> branches;
+    branches.reserve(values.size());
+    for (int k = 0; k < order; ++k) {
+        if (k % 2 == 0)
+            branches.push_back(
+                {ProtoKind::ShuntCapacitor, values[static_cast<std::size_t>(k)], 0.0});
+        else
+            branches.push_back(
+                {ProtoKind::SeriesInductor, values[static_cast<std::size_t>(k)], 0.0});
+    }
+    return branches;
+}
+
+std::vector<ProtoBranch> prototypeChebyshev(int order, double ripple_db, std::string &note) {
+    const auto values = chebyshevValues(order, ripple_db);
+    std::vector<ProtoBranch> branches;
+    branches.reserve(values.size() + 1);
+    if (order % 2 == 0) {
+        // Standard Chebyshev even-order ladder: series-first with unequal terminations.
+        for (int k = 0; k < order; ++k) {
+            if (k % 2 == 0)
+                branches.push_back(
+                    {ProtoKind::SeriesInductor, values[static_cast<std::size_t>(k)], 0.0});
+            else
+                branches.push_back(
+                    {ProtoKind::ShuntCapacitor, values[static_cast<std::size_t>(k)], 0.0});
+        }
+        const double epsilon = std::sqrt(std::pow(10.0, ripple_db / 10.0) - 1.0);
+        const double turns_ratio = std::sqrt(1.0 + epsilon * epsilon) + epsilon;
+        branches.push_back({ProtoKind::Transformer, turns_ratio, 0.0});
+        note = "Even-order Chebyshev has unequal terminations: an ideal transformer is placed "
+               "at the load.";
+    } else {
+        for (int k = 0; k < order; ++k) {
+            if (k % 2 == 0)
+                branches.push_back(
+                    {ProtoKind::ShuntCapacitor, values[static_cast<std::size_t>(k)], 0.0});
+            else
+                branches.push_back(
+                    {ProtoKind::SeriesInductor, values[static_cast<std::size_t>(k)], 0.0});
+        }
+    }
+    return branches;
+}
+
+std::vector<ProtoBranch> prototypeBessel(int order) {
+    std::vector<ProtoBranch> branches;
+    branches.reserve(static_cast<std::size_t>(order));
+    for (int k = 0; k < order; ++k) {
+        const double value = kBesselValues[order - 1][k];
+        if (k % 2 == 0)
+            branches.push_back({ProtoKind::ShuntCapacitor, value, 0.0});
+        else
+            branches.push_back({ProtoKind::SeriesInductor, value, 0.0});
+    }
+    return branches;
+}
+
+// Synthesize the normalized Cauer ladder from the elliptic poles, reflection polynomial, and
+// finite transmission zeros. Extraction order is searched so every element is positive.
+bool ellipticPrototype(int order, double ripple_db, double stopband_db,
+                       std::vector<ProtoBranch> &branches, std::string &note, std::string &error) {
+    EllipticRoots roots;
+    if (!computeEllipticRoots(order, ripple_db, stopband_db, roots, error))
+        return false;
+
+    std::vector<cd> poles = roots.poles;
+    std::vector<double> transmission_zeros = roots.zeros;
+    Poly pref{1.0};
+
+    if (order % 2 == 0) {
+        // Modified equal-termination response: Möbius map the elliptic roots so the lowest
+        // reflection zero lands at DC and the highest transmission zero lands at infinity.
+        const double a = roots.reflection_zeros.front() * roots.reflection_zeros.front();
+        const double b = roots.zeros.back() * roots.zeros.back();
+        const double scale = (b - 1.0) / (1.0 - a);
+        const auto map = [&](cd u) { return scale * (u + a) / (u + b); };
+
+        std::vector<cd> mapped_poles;
+        mapped_poles.reserve(roots.poles.size());
+        for (const cd &pole : roots.poles) {
+            if (std::abs(pole.imag()) < 1e-10) {
+                cd mapped = std::sqrt(map(cd(pole.real() * pole.real(), 0.0)));
+                if (mapped.real() > 0.0)
+                    mapped = -mapped;
+                mapped_poles.push_back(mapped);
+            } else if (pole.imag() > 0.0) {
+                cd mapped = std::sqrt(map(pole * pole));
+                if (mapped.real() > 0.0)
+                    mapped = -mapped;
+                mapped_poles.push_back(mapped);
+                mapped_poles.push_back(std::conj(mapped));
+            }
+        }
+        poles = mapped_poles;
+
+        std::vector<double> mapped_zeros;
+        mapped_zeros.reserve(roots.zeros.size() > 0 ? roots.zeros.size() - 1 : 0);
+        for (std::size_t i = 0; i + 1 < roots.zeros.size(); ++i) {
+            const double r = roots.zeros[i];
+            const cd mapped = map(cd(-r * r, 0.0));
+            const double mapped_frequency = std::sqrt(std::max(0.0, -mapped.real()));
+            if (mapped_frequency > 0.0)
+                mapped_zeros.push_back(mapped_frequency);
+        }
+        transmission_zeros = mapped_zeros;
+
+        pref = {1.0};
+        for (double zeta : roots.reflection_zeros) {
+            const cd mapped = map(cd(-zeta * zeta, 0.0));
+            double u_value = mapped.real();
+            if (u_value > 0.0)
+                u_value = 0.0;
+            pref = polyMul(pref, Poly{1.0, 0.0, -u_value});
+        }
+        note = "Even-order elliptic uses the modified equal-termination response: the lowest "
+               "reflection zero is at DC and the highest transmission zero is at infinity.";
+    } else {
+        for (double zeta : roots.reflection_zeros)
+            pref = polyMul(pref, Poly{1.0, 0.0, zeta * zeta});
+        pref = polyMul(Poly{1.0, 0.0}, pref); // factor s for the odd-order reflection zero
+    }
+
+    const Poly A = buildMonicFromPoles(poles);
+    const Poly B = buildMonicFromTransmissionZeros(transmission_zeros);
+    if (A.empty() || B.empty() || !(std::abs(A.back()) > 0.0) || !(std::abs(B.back()) > 0.0)) {
+        error = "Elliptic synthesis produced an invalid transfer function.";
+        return false;
+    }
+
+    // Each finite transmission zero is the resonance of one series parallel-LC trap. Cauer
+    // pole removal can visit them in any order; a specification can have an order that
+    // leaves a negative remainder element, while another order gives the physical all-positive
+    // ladder. The largest order 10 has at most four finite transmission zeros, so trying every
+    // order (at most 24) is cheap and deterministic.
+    const auto extractWithOrder = [&](const std::vector<double> &ordered_zeros,
+                                      std::vector<ProtoBranch> &out, std::string &attempt_error) {
+        // Y_in = (A - N)/(A + N) with N = -Pref gives the positive-real input admittance that
+        // starts with the shunt capacitor of the Cauer ladder.
+        Poly Yn = polyAdd(A, pref, 1.0);
+        Poly Yd = polyAdd(A, pref, -1.0);
+        trimPoly(Yn);
+        trimPoly(Yd);
+        out.clear();
+
+        for (double w : ordered_zeros) {
+            if (!(w > 0.0) || !std::isfinite(w))
+                continue;
+            const cd s0(0.0, w);
+            const cd Yvalue = polyEvalC(Yn, s0) / polyEvalC(Yd, s0);
+            const double C = Yvalue.imag() / w;
+            if (!(C > 0.0) || !std::isfinite(C)) {
+                attempt_error = "Elliptic synthesis could not extract a positive shunt capacitor.";
+                return false;
+            }
+            const Poly numerator = polyAdd(Yn, polyTimesS(Yd), -C);
+            const Poly Qn = divideByS2PlusW2(numerator, w * w);
+            if (Qn.empty()) {
+                attempt_error = "Elliptic synthesis could not factor a transmission zero.";
+                return false;
+            }
+            const double Acoef = std::real(polyEvalC(Yd, s0) / (s0 * polyEvalC(Qn, s0)));
+            if (!(Acoef > 0.0) || !std::isfinite(Acoef)) {
+                attempt_error = "Elliptic synthesis could not extract a positive resonator.";
+                return false;
+            }
+            const double L = Acoef / (w * w);
+            const double C_trap = 1.0 / Acoef;
+            out.push_back({ProtoKind::ShuntCapacitor, C, 0.0});
+            out.push_back({ProtoKind::SeriesParallelTrap, L, C_trap});
+
+            const Poly numz = polyAdd(Yd, polyTimesS(polyScale(Qn, Acoef)), -1.0);
+            const Poly Prem = divideByS2PlusW2(numz, w * w);
+            if (Prem.empty()) {
+                attempt_error = "Elliptic synthesis could not remove a resonator pole.";
+                return false;
+            }
+            Yn = Qn;
+            Yd = Prem;
+            trimPoly(Yn);
+            trimPoly(Yd);
+        }
+
+        // Finish the all-pole remainder with simple shunt capacitors and series inductors.
+        bool is_admittance = true;
+        Poly P = Yn;
+        Poly Q = Yd;
+        trimPoly(P);
+        trimPoly(Q);
+        double load_resistance = 0.0;
+        bool terminated = false;
+        for (int iteration = 0; iteration < 2 * kMaxOrder + 4; ++iteration) {
+            trimPoly(P);
+            trimPoly(Q);
+            if (P.size() == 1 && Q.size() == 1) {
+                if (!(std::abs(P[0]) > 0.0) || !(std::abs(Q[0]) > 0.0)) {
+                    attempt_error = "Elliptic synthesis produced a degenerate load.";
+                    return false;
+                }
+                load_resistance = is_admittance ? Q[0] / P[0] : P[0] / Q[0];
+                terminated = true;
+                break;
+            }
+            if (P.size() != Q.size() + 1) {
+                attempt_error = "Elliptic synthesis could not complete the ladder.";
+                return false;
+            }
+            const double value = P.front() / Q.front();
+            if (!(value > 0.0) || !std::isfinite(value)) {
+                attempt_error = "Elliptic synthesis extracted a non-positive element.";
+                return false;
+            }
+            const Poly remainder = polyAdd(P, polyTimesS(Q), -value);
+            if (is_admittance)
+                out.push_back({ProtoKind::ShuntCapacitor, value, 0.0});
+            else
+                out.push_back({ProtoKind::SeriesInductor, value, 0.0});
+            P = Q;
+            Q = remainder;
+            is_admittance = !is_admittance;
+        }
+        if (!terminated) {
+            attempt_error = "Elliptic synthesis could not complete the ladder.";
+            return false;
+        }
+        if (!(std::abs(load_resistance - 1.0) < 1e-5)) {
+            attempt_error = "Elliptic synthesis did not terminate in the expected 1 ohm load.";
+            return false;
+        }
+        return true;
+    };
+
+    std::vector<double> ordered_zeros = transmission_zeros;
+    std::sort(ordered_zeros.begin(), ordered_zeros.end());
+    do {
+        std::vector<ProtoBranch> attempt;
+        std::string attempt_error;
+        if (extractWithOrder(ordered_zeros, attempt, attempt_error)) {
+            branches = std::move(attempt);
+            return true;
+        }
+    } while (std::next_permutation(ordered_zeros.begin(), ordered_zeros.end()));
+    error = "No positive-valued elliptic LC ladder exists for this passband ripple and "
+            "stopband attenuation.";
+    return false;
+}
+
+// ---------------------------------------------------------------------------------------
+// Lowpass prototype to requested response transformation and denormalization.
+// ---------------------------------------------------------------------------------------
+
+bool transformPrototype(const DesignRequest &request, const std::vector<ProtoBranch> &proto,
+                        std::vector<LadderElement> &out, std::string &error) {
+    const double z0 = request.impedance_ohm;
+    out.clear();
+    if (request.response == FilterResponse::Lowpass) {
+        const double omega_c = 2.0 * kPi * request.cutoff_Hz;
+        for (const ProtoBranch &branch : proto) {
+            LadderElement element;
+            element.normalized_value = branch.a;
+            switch (branch.kind) {
+            case ProtoKind::SeriesInductor:
+                element.kind = ElementKind::SeriesInductor;
+                element.value = branch.a * z0 / omega_c;
+                break;
+            case ProtoKind::ShuntCapacitor:
+                element.kind = ElementKind::ShuntCapacitor;
+                element.value = branch.a / (z0 * omega_c);
+                break;
+            case ProtoKind::SeriesParallelTrap:
+                element.kind = ElementKind::SeriesParallelTrap;
+                element.value = branch.a * z0 / omega_c;
+                element.secondary_value = branch.b / (z0 * omega_c);
+                break;
+            case ProtoKind::Transformer:
+                element.kind = ElementKind::Transformer;
+                element.value = branch.a;
+                break;
+            }
+            out.push_back(element);
+        }
+        return true;
+    }
+
+    if (request.response == FilterResponse::Highpass) {
+        const double omega_c = 2.0 * kPi * request.cutoff_Hz;
+        for (const ProtoBranch &branch : proto) {
+            LadderElement element;
+            element.normalized_value = branch.a;
+            switch (branch.kind) {
+            case ProtoKind::SeriesInductor:
+                element.kind = ElementKind::SeriesCapacitor;
+                element.value = 1.0 / (omega_c * z0 * branch.a);
+                break;
+            case ProtoKind::ShuntCapacitor:
+                element.kind = ElementKind::ShuntInductor;
+                element.value = z0 / (omega_c * branch.a);
+                break;
+            case ProtoKind::SeriesParallelTrap:
+                element.kind = ElementKind::SeriesParallelTrap;
+                element.value = z0 / (omega_c * branch.b);
+                element.secondary_value = 1.0 / (omega_c * z0 * branch.a);
+                break;
+            case ProtoKind::Transformer:
+                element.kind = ElementKind::Transformer;
+                element.value = branch.a;
+                break;
+            }
+            out.push_back(element);
+        }
+        return true;
+    }
+
+    // Bandpass: each prototype element becomes a resonator; an elliptic series trap becomes
+    // the series connection of two parallel LC traps around the band center.
+    const double f0 = std::sqrt(request.low_cutoff_Hz * request.high_cutoff_Hz);
+    const double omega0 = 2.0 * kPi * f0;
+    const double W = (request.high_cutoff_Hz - request.low_cutoff_Hz) / f0;
+    if (!(omega0 > 0.0) || !(W > 0.0) || !std::isfinite(W)) {
+        error = "Bandpass transformation could not resolve the passband.";
+        return false;
+    }
+    for (const ProtoBranch &branch : proto) {
+        switch (branch.kind) {
+        case ProtoKind::SeriesInductor: {
+            LadderElement element;
+            element.kind = ElementKind::SeriesResonator;
+            element.normalized_value = branch.a;
+            element.value = branch.a * z0 / (W * omega0);
+            element.secondary_value = W / (branch.a * z0 * omega0);
+            out.push_back(element);
+            break;
+        }
+        case ProtoKind::ShuntCapacitor: {
+            LadderElement element;
+            element.kind = ElementKind::ShuntResonator;
+            element.normalized_value = branch.a;
+            element.value = z0 * W / (branch.a * omega0);
+            element.secondary_value = branch.a / (z0 * W * omega0);
+            out.push_back(element);
+            break;
+        }
+        case ProtoKind::SeriesParallelTrap: {
+            const double L0 = branch.a;
+            const double C0 = branch.b;
+            const double R = W * W / (L0 * C0) + 2.0;
+            const double root = std::sqrt(std::max(0.0, (R - 2.0) * (R + 2.0)));
+            const double u = 2.0 / (R + root);
+            const double omega1_sq = omega0 * omega0 * u;
+            const double omega2_sq = omega0 * omega0 / u;
+            const double K = z0 * W * omega0 / C0;
+            const double A1 = K * (omega0 * omega0 - omega1_sq) / (omega2_sq - omega1_sq);
+            const double A2 = K * (omega2_sq - omega0 * omega0) / (omega2_sq - omega1_sq);
+            if (!(A1 > 0.0) || !(A2 > 0.0) || !(omega1_sq > 0.0) || !(omega2_sq > 0.0)) {
+                error = "Bandpass transformation produced a non-positive resonator.";
+                return false;
+            }
+            LadderElement first;
+            first.kind = ElementKind::SeriesParallelTrap;
+            first.normalized_value = branch.a;
+            first.value = A1 / omega1_sq;
+            first.secondary_value = 1.0 / A1;
+            out.push_back(first);
+            LadderElement second;
+            second.kind = ElementKind::SeriesParallelTrap;
+            second.normalized_value = branch.a;
+            second.value = A2 / omega2_sq;
+            second.secondary_value = 1.0 / A2;
+            out.push_back(second);
+            break;
+        }
+        case ProtoKind::Transformer: {
+            LadderElement element;
+            element.kind = ElementKind::Transformer;
+            element.normalized_value = branch.a;
+            element.value = branch.a;
+            out.push_back(element);
+            break;
+        }
+        }
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------
+// Scattering-parameter cascade of the physical ladder.
+// ---------------------------------------------------------------------------------------
+
+// Scattering matrix of a two-port. A series branch and a shunt branch are reciprocal
+// (S12 = S21); an ideal transformer is reciprocal but asymmetric. Cascading scattering
+// matrices keeps every intermediate bounded; an ABCD cascade lets A, B, C, and D grow
+// without bound and then cancels them in S12 = 2(AD-BC)/denominator, which loses all
+// significance for a high-order ladder far in the stopband.
 struct Scatter {
-    std::complex<double> s11{0.0, 0.0};
-    std::complex<double> s12{0.0, 0.0};
-    std::complex<double> s21{0.0, 0.0};
-    std::complex<double> s22{0.0, 0.0};
+    cd s11{0.0, 0.0};
+    cd s12{0.0, 0.0};
+    cd s21{0.0, 0.0};
+    cd s22{0.0, 0.0};
 };
 
 Scatter cascade(const Scatter &left, const Scatter &right) {
-    const std::complex<double> denominator = 1.0 - left.s22 * right.s11;
+    const cd denominator = 1.0 - left.s22 * right.s11;
     if (std::abs(denominator) == 0.0)
         return {};
     Scatter out;
@@ -127,27 +812,91 @@ Scatter cascade(const Scatter &left, const Scatter &right) {
     return out;
 }
 
+Scatter seriesScatter(cd impedance, double z0) {
+    Scatter stage;
+    stage.s11 = impedance / (2.0 * z0 + impedance);
+    stage.s22 = stage.s11;
+    stage.s12 = 2.0 * z0 / (2.0 * z0 + impedance);
+    stage.s21 = stage.s12;
+    return stage;
+}
+
+Scatter shuntScatter(cd admittance, double z0) {
+    Scatter stage;
+    stage.s11 = -admittance * z0 / (2.0 + admittance * z0);
+    stage.s22 = stage.s11;
+    stage.s12 = 2.0 / (2.0 + admittance * z0);
+    stage.s21 = stage.s12;
+    return stage;
+}
+
 Scatter cascade(const Design &design, double frequency_Hz) {
-    const std::complex<double> jw{0.0, 2.0 * std::numbers::pi * frequency_Hz};
+    const cd s(0.0, 2.0 * kPi * frequency_Hz);
     const double z0 = design.impedance_ohm;
-    // A through connection starts the chain.
     Scatter total;
     total.s12 = 1.0;
     total.s21 = 1.0;
+    const bool at_dc = frequency_Hz == 0.0;
     for (const LadderElement &element : design.elements) {
-        const std::complex<double> impedance = jw * element.value;
         Scatter stage;
-        if (element.kind == ElementKind::SeriesInductor) {
-            stage.s11 = impedance / (2.0 * z0 + impedance);
-            stage.s22 = stage.s11;
-            stage.s12 = 2.0 * z0 / (2.0 * z0 + impedance);
+        switch (element.kind) {
+        case ElementKind::Transformer: {
+            const double n = element.value;
+            const double denom = n * n + 1.0;
+            stage.s11 = (n * n - 1.0) / denom;
+            stage.s22 = -stage.s11;
+            stage.s12 = 2.0 * n / denom;
             stage.s21 = stage.s12;
-        } else {
-            const std::complex<double> admittance = impedance;
-            stage.s11 = -admittance * z0 / (2.0 + admittance * z0);
-            stage.s22 = stage.s11;
-            stage.s12 = 2.0 / (2.0 + admittance * z0);
-            stage.s21 = stage.s12;
+            break;
+        }
+        case ElementKind::SeriesInductor:
+            stage = seriesScatter(s * element.value, z0);
+            break;
+        case ElementKind::SeriesCapacitor:
+            if (at_dc) {
+                stage.s11 = 1.0;
+                stage.s22 = 1.0;
+            } else {
+                stage = seriesScatter(1.0 / (s * element.value), z0);
+            }
+            break;
+        case ElementKind::SeriesResonator:
+            if (at_dc) {
+                stage.s11 = 1.0;
+                stage.s22 = 1.0;
+            } else {
+                stage = seriesScatter(s * element.value + 1.0 / (s * element.secondary_value), z0);
+            }
+            break;
+        case ElementKind::SeriesParallelTrap: {
+            const cd denominator = 1.0 + s * s * element.value * element.secondary_value;
+            if (std::abs(denominator) < 1e-300) {
+                stage.s11 = 1.0;
+                stage.s22 = 1.0;
+            } else {
+                stage = seriesScatter(s * element.value / denominator, z0);
+            }
+            break;
+        }
+        case ElementKind::ShuntCapacitor:
+            stage = shuntScatter(s * element.value, z0);
+            break;
+        case ElementKind::ShuntInductor:
+            if (at_dc) {
+                stage.s11 = -1.0;
+                stage.s22 = -1.0;
+            } else {
+                stage = shuntScatter(1.0 / (s * element.value), z0);
+            }
+            break;
+        case ElementKind::ShuntResonator:
+            if (at_dc) {
+                stage.s11 = -1.0;
+                stage.s22 = -1.0;
+            } else {
+                stage = shuntScatter(s * element.secondary_value + 1.0 / (s * element.value), z0);
+            }
+            break;
         }
         total = cascade(total, stage);
     }
@@ -155,6 +904,20 @@ Scatter cascade(const Design &design, double frequency_Hz) {
 }
 
 bool finitePositive(double value) { return std::isfinite(value) && value > 0.0; }
+
+double groupDelayAtFrequency(const Design &design, double frequency_Hz) {
+    if (!finitePositive(frequency_Hz) || !design.valid)
+        return 0.0;
+    const double step = std::max(frequency_Hz * 1e-6, 1.0);
+    const double low = std::max(1.0, frequency_Hz - step);
+    const double high = frequency_Hz + step;
+    const cd s_low = sParametersAt(design, low).s21;
+    const cd s_high = sParametersAt(design, high).s21;
+    const double phase_low = std::arg(s_low) * 180.0 / kPi;
+    const double phase_high = std::arg(s_high) * 180.0 / kPi;
+    const double delta = std::remainder(phase_high - phase_low, 360.0);
+    return -(delta / (high - low)) / 360.0;
+}
 
 } // namespace
 
@@ -166,19 +929,52 @@ const char *familyName(FilterFamily family) {
         return "Chebyshev";
     case FilterFamily::Bessel:
         return "Bessel";
+    case FilterFamily::Elliptic:
+        return "Elliptic";
     }
     return "Butterworth";
+}
+
+const char *responseName(FilterResponse response) {
+    switch (response) {
+    case FilterResponse::Lowpass:
+        return "lowpass";
+    case FilterResponse::Highpass:
+        return "highpass";
+    case FilterResponse::Bandpass:
+        return "bandpass";
+    }
+    return "lowpass";
 }
 
 Design synthesize(const DesignRequest &request) {
     Design design;
     design.requested_order = request.order;
     design.family = request.family;
-    design.cutoff_Hz = request.cutoff_Hz;
+    design.response = request.response;
     design.impedance_ohm = request.impedance_ohm;
     design.passband_ripple_dB = request.passband_ripple_dB;
+    design.stopband_attenuation_dB = request.stopband_attenuation_dB;
+    if (request.response == FilterResponse::Bandpass) {
+        design.low_cutoff_Hz = request.low_cutoff_Hz;
+        design.high_cutoff_Hz = request.high_cutoff_Hz;
+        if (finitePositive(request.low_cutoff_Hz) && finitePositive(request.high_cutoff_Hz))
+            design.cutoff_Hz = std::sqrt(request.low_cutoff_Hz * request.high_cutoff_Hz);
+    } else {
+        design.cutoff_Hz = request.cutoff_Hz;
+    }
 
-    if (!finitePositive(request.cutoff_Hz) || request.cutoff_Hz > kMaxCutoff_Hz) {
+    if (request.response == FilterResponse::Bandpass) {
+        if (!finitePositive(request.low_cutoff_Hz) || !finitePositive(request.high_cutoff_Hz) ||
+            request.low_cutoff_Hz > kMaxCutoff_Hz || request.high_cutoff_Hz > kMaxCutoff_Hz) {
+            design.error = "Bandpass cutoffs must be greater than 0 Hz and at most 20 GHz.";
+            return design;
+        }
+        if (request.low_cutoff_Hz >= request.high_cutoff_Hz) {
+            design.error = "Bandpass low cutoff must be below the high cutoff.";
+            return design;
+        }
+    } else if (!finitePositive(request.cutoff_Hz) || request.cutoff_Hz > kMaxCutoff_Hz) {
         design.error = "Cutoff must be greater than 0 Hz and at most 20 GHz.";
         return design;
     }
@@ -190,51 +986,55 @@ Design synthesize(const DesignRequest &request) {
         design.error = "Order must be between 1 and 10.";
         return design;
     }
-    if (request.family == FilterFamily::Chebyshev &&
+    if ((request.family == FilterFamily::Chebyshev || request.family == FilterFamily::Elliptic) &&
         (!std::isfinite(request.passband_ripple_dB) || request.passband_ripple_dB < kMinRipple_dB ||
          request.passband_ripple_dB > kMaxRipple_dB)) {
-        design.error = "Chebyshev passband ripple must be between 0.01 and 3 dB.";
+        design.error = request.family == FilterFamily::Chebyshev
+                           ? "Chebyshev passband ripple must be between 0.01 and 3 dB."
+                           : "Elliptic passband ripple must be between 0.01 and 3 dB.";
+        return design;
+    }
+    if (request.family == FilterFamily::Elliptic &&
+        (!std::isfinite(request.stopband_attenuation_dB) ||
+         request.stopband_attenuation_dB <= request.passband_ripple_dB ||
+         request.stopband_attenuation_dB > kMaxStopbandAttenuation_dB)) {
+        design.error = "Elliptic stopband attenuation must be greater than the passband ripple "
+                       "and at most 80 dB.";
         return design;
     }
 
-    int order = request.order;
-    if (request.family == FilterFamily::Chebyshev && order % 2 == 0) {
-        order = order < kMaxOrder ? order + 1 : order - 1;
-        design.note = "Chebyshev order " + std::to_string(request.order) +
-                      " is not supported: an equal-termination lowpass ladder cannot have an "
-                      "even-order equiripple passband. Using order " +
-                      std::to_string(order) + ".";
-    }
-
-    std::vector<double> values;
+    std::vector<ProtoBranch> prototype;
     switch (request.family) {
     case FilterFamily::Butterworth:
-        values = butterworthValues(order);
+        prototype = prototypeButterworth(request.order);
         break;
     case FilterFamily::Chebyshev:
-        values = chebyshevValues(order, request.passband_ripple_dB);
+        prototype = prototypeChebyshev(request.order, request.passband_ripple_dB, design.note);
         break;
     case FilterFamily::Bessel:
-        values.assign(kBesselValues[order - 1], kBesselValues[order - 1] + order);
+        prototype = prototypeBessel(request.order);
+        break;
+    case FilterFamily::Elliptic: {
+        std::string note;
+        if (!ellipticPrototype(request.order, request.passband_ripple_dB,
+                               request.stopband_attenuation_dB, prototype, note, design.error)) {
+            if (design.error.empty())
+                design.error = "Elliptic synthesis failed.";
+            return design;
+        }
+        design.note = note;
         break;
     }
-
-    const double omega_c = 2.0 * std::numbers::pi * request.cutoff_Hz;
-    design.elements.reserve(values.size());
-    for (int k = 0; k < order; ++k) {
-        LadderElement element;
-        element.normalized_value = values[static_cast<std::size_t>(k)];
-        if (k % 2 == 0) {
-            element.kind = ElementKind::ShuntCapacitor;
-            element.value = element.normalized_value / (request.impedance_ohm * omega_c);
-        } else {
-            element.kind = ElementKind::SeriesInductor;
-            element.value = element.normalized_value * request.impedance_ohm / omega_c;
-        }
-        design.elements.push_back(element);
     }
 
-    design.order = order;
+    if (!transformPrototype(request, prototype, design.elements, design.error)) {
+        if (design.error.empty())
+            design.error = "The response transformation failed.";
+        design.elements.clear();
+        return design;
+    }
+
+    design.order = request.order;
     design.valid = true;
     return design;
 }
@@ -266,7 +1066,7 @@ std::vector<ResponsePoint> response(const Design &design, double stop_Hz, int po
         point.s21_db = toDb(std::abs(s.s21));
         point.s11_db = std::abs(s.s11) > 0.0 ? toDb(std::abs(s.s11))
                                              : -std::numeric_limits<double>::infinity();
-        phase_deg[static_cast<std::size_t>(i)] = std::arg(s.s21) * 180.0 / std::numbers::pi;
+        phase_deg[static_cast<std::size_t>(i)] = std::arg(s.s21) * 180.0 / kPi;
     }
     const auto delays = rf_dsp::groupDelaySeconds(frequencies, phase_deg);
     for (std::size_t i = 0; i < out.size(); ++i)
@@ -279,32 +1079,89 @@ Metrics metrics(const Design &design, double stopband_Hz) {
     if (!design.valid)
         return out;
 
-    const auto passband = response(design, design.cutoff_Hz, kMetricsSamples);
-    if (passband.empty())
-        return out;
-
-    std::vector<double> frequencies;
-    std::vector<double> s21_db;
-    std::vector<double> s11_db;
-    frequencies.reserve(passband.size());
-    s21_db.reserve(passband.size());
-    s11_db.reserve(passband.size());
-    double max_s11_db = -std::numeric_limits<double>::infinity();
-    for (const auto &point : passband) {
-        frequencies.push_back(point.frequency_Hz);
-        s21_db.push_back(point.s21_db);
-        s11_db.push_back(point.s11_db);
-        if (std::isfinite(point.s11_db))
-            max_s11_db = std::max(max_s11_db, point.s11_db);
-    }
-    // A lossless ladder reads 0 dB at DC; write +0 so the panel never shows "-0.000".
-    out.dc_loss_db = 0.0 - s21_db.front();
-    out.insertion_loss_db = -s21_db.back();
-    out.passband_variation_db = rf_dsp::bandRippleDb(s21_db, frequencies, 0.0, design.cutoff_Hz);
     out.passband_ripple_db =
-        design.family == FilterFamily::Chebyshev ? design.passband_ripple_dB : 0.0;
+        (design.family == FilterFamily::Chebyshev || design.family == FilterFamily::Elliptic)
+            ? design.passband_ripple_dB
+            : 0.0;
+    out.group_delay_frequency_Hz = 0.0;
+
+    if (design.response == FilterResponse::Lowpass) {
+        const auto passband = response(design, design.cutoff_Hz, kMetricsSamples);
+        if (passband.empty())
+            return out;
+
+        std::vector<double> frequencies;
+        std::vector<double> s21_db;
+        frequencies.reserve(passband.size());
+        s21_db.reserve(passband.size());
+        double max_s11_db = -std::numeric_limits<double>::infinity();
+        for (const auto &point : passband) {
+            frequencies.push_back(point.frequency_Hz);
+            s21_db.push_back(point.s21_db);
+            if (std::isfinite(point.s11_db))
+                max_s11_db = std::max(max_s11_db, point.s11_db);
+        }
+        // A lossless ladder reads 0 dB at DC; write +0 so the panel never shows "-0.000".
+        out.dc_loss_db = 0.0 - s21_db.front();
+        out.insertion_loss_db = -s21_db.back();
+        out.passband_variation_db =
+            rf_dsp::bandRippleDb(s21_db, frequencies, 0.0, design.cutoff_Hz);
+        out.min_return_loss_db = -max_s11_db;
+        out.group_delay_s = passband.front().group_delay_s;
+        out.group_delay_frequency_Hz = 0.0;
+
+        if (stopband_Hz > 0.0 && std::isfinite(stopband_Hz)) {
+            out.has_stopband = true;
+            out.stopband_rejection_db = -toDb(std::abs(sParametersAt(design, stopband_Hz).s21));
+        }
+        return out;
+    }
+
+    // Highpass and bandpass passband metrics sample the prototype coordinate so the equiripple
+    // extrema are captured at highpass frequencies approaching infinity and across the band.
+    const int samples = kMetricsSamples;
+    double max_s11_db = -std::numeric_limits<double>::infinity();
+    double min_s21 = std::numeric_limits<double>::infinity();
+    double max_s21 = -std::numeric_limits<double>::infinity();
+    auto accumulate = [&](double frequency) {
+        const SParameters s = sParametersAt(design, frequency);
+        const double s21 = toDb(std::abs(s.s21));
+        const double s11 = std::abs(s.s11) > 0.0 ? toDb(std::abs(s.s11))
+                                                 : -std::numeric_limits<double>::infinity();
+        min_s21 = std::min(min_s21, s21);
+        max_s21 = std::max(max_s21, s21);
+        if (std::isfinite(s11))
+            max_s11_db = std::max(max_s11_db, s11);
+    };
+
+    if (design.response == FilterResponse::Highpass) {
+        constexpr double omega_floor = 1e-4;
+        for (int i = 0; i < samples; ++i) {
+            const double omega = static_cast<double>(i) / (samples - 1);
+            const double mapped = std::max(omega, omega_floor);
+            accumulate(design.cutoff_Hz / mapped);
+        }
+        out.dc_loss_db = std::numeric_limits<double>::infinity();
+        out.insertion_loss_db = -toDb(std::abs(sParametersAt(design, design.cutoff_Hz).s21));
+        out.group_delay_s = groupDelayAtFrequency(design, design.cutoff_Hz);
+        out.group_delay_frequency_Hz = design.cutoff_Hz;
+    } else {
+        const double f1 = design.low_cutoff_Hz;
+        const double f2 = design.high_cutoff_Hz;
+        const double f0 = std::sqrt(f1 * f2);
+        const double W = (f2 - f1) / f0;
+        for (int i = 0; i < samples; ++i) {
+            const double omega = static_cast<double>(i) / (samples - 1); // 0..1 upper half
+            const double x = 0.5 * (W * omega + std::sqrt(W * W * omega * omega + 4.0));
+            accumulate(f0 * x);
+        }
+        out.dc_loss_db = std::numeric_limits<double>::infinity();
+        out.insertion_loss_db = -toDb(std::abs(sParametersAt(design, design.low_cutoff_Hz).s21));
+        out.group_delay_s = groupDelayAtFrequency(design, f0);
+        out.group_delay_frequency_Hz = f0;
+    }
+    out.passband_variation_db = max_s21 - min_s21;
     out.min_return_loss_db = -max_s11_db;
-    out.group_delay_s = passband.front().group_delay_s;
 
     if (stopband_Hz > 0.0 && std::isfinite(stopband_Hz)) {
         out.has_stopband = true;
@@ -313,14 +1170,37 @@ Metrics metrics(const Design &design, double stopband_Hz) {
     return out;
 }
 
+bool isStopbandFrequency(const Design &design, double frequency_Hz) {
+    if (!design.valid || !finitePositive(frequency_Hz))
+        return false;
+    switch (design.response) {
+    case FilterResponse::Lowpass:
+        return frequency_Hz > design.cutoff_Hz;
+    case FilterResponse::Highpass:
+        return frequency_Hz < design.cutoff_Hz;
+    case FilterResponse::Bandpass:
+        return frequency_Hz < design.low_cutoff_Hz || frequency_Hz > design.high_cutoff_Hz;
+    }
+    return false;
+}
+
 int orderForRejection(const DesignRequest &request, double stopband_Hz, double rejection_db) {
-    if (!finitePositive(stopband_Hz) || stopband_Hz <= request.cutoff_Hz ||
-        !std::isfinite(rejection_db) || rejection_db <= 0.0) {
+    if (!finitePositive(stopband_Hz) || !std::isfinite(rejection_db) || rejection_db <= 0.0)
         return 0;
+    if (request.response == FilterResponse::Lowpass) {
+        if (!finitePositive(request.cutoff_Hz) || stopband_Hz <= request.cutoff_Hz)
+            return 0;
+    } else if (request.response == FilterResponse::Highpass) {
+        if (!finitePositive(request.cutoff_Hz) || stopband_Hz >= request.cutoff_Hz)
+            return 0;
+    } else {
+        if (!finitePositive(request.low_cutoff_Hz) || !finitePositive(request.high_cutoff_Hz) ||
+            request.low_cutoff_Hz >= request.high_cutoff_Hz)
+            return 0;
+        if (stopband_Hz >= request.low_cutoff_Hz && stopband_Hz <= request.high_cutoff_Hz)
+            return 0;
     }
     for (int order = 1; order <= kMaxOrder; ++order) {
-        if (request.family == FilterFamily::Chebyshev && order % 2 == 0)
-            continue;
         DesignRequest candidate = request;
         candidate.order = order;
         const Design design = synthesize(candidate);
@@ -339,9 +1219,20 @@ std::string touchstoneS2P(const Design &design, double max_Hz) {
 
     std::string text;
     char line[512];
-    std::snprintf(line, sizeof(line),
-                  "! Synthesized %s lowpass, order %d, cutoff %.12g Hz, %.12g ohm\n",
-                  familyName(design.family), design.order, design.cutoff_Hz, design.impedance_ohm);
+    if (design.response == FilterResponse::Lowpass) {
+        std::snprintf(
+            line, sizeof(line), "! Synthesized %s lowpass, order %d, cutoff %.12g Hz, %.12g ohm\n",
+            familyName(design.family), design.order, design.cutoff_Hz, design.impedance_ohm);
+    } else if (design.response == FilterResponse::Highpass) {
+        std::snprintf(
+            line, sizeof(line), "! Synthesized %s highpass, order %d, cutoff %.12g Hz, %.12g ohm\n",
+            familyName(design.family), design.order, design.cutoff_Hz, design.impedance_ohm);
+    } else {
+        std::snprintf(line, sizeof(line),
+                      "! Synthesized %s bandpass, order %d, %.12g-%.12g Hz, %.12g ohm\n",
+                      familyName(design.family), design.order, design.low_cutoff_Hz,
+                      design.high_cutoff_Hz, design.impedance_ohm);
+    }
     text += line;
     std::snprintf(line, sizeof(line), "# Hz S RI R %.12g\n", design.impedance_ohm);
     text += line;

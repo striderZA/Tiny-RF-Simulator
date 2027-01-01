@@ -107,22 +107,37 @@ FilterLibraryExportResult exportFilterToLibrary(const FilterLibraryExportRequest
         }
     }
 
+    const char *filter_type = "LPF";
+    double fc_low = request.design.cutoff_Hz;
+    double fc_high = request.design.cutoff_Hz;
+    if (request.design.response == filter_synthesis::FilterResponse::Highpass) {
+        filter_type = "HPF";
+    } else if (request.design.response == filter_synthesis::FilterResponse::Bandpass) {
+        filter_type = "BPF";
+        fc_low = request.design.low_cutoff_Hz;
+        fc_high = request.design.high_cutoff_Hz;
+    }
+
     nlohmann::json definition;
     definition["schema_version"] = 1;
     definition["type"] = "filter";
     definition["part_number"] = request.part_number;
     definition["manufacturer"] = request.manufacturer;
     definition["description"] = request.description;
-    definition["parameters"] = {{"filter_type", "LPF"},
-                                {"fc_low_Hz", request.design.cutoff_Hz},
-                                {"fc_high_Hz", request.design.cutoff_Hz}};
+    definition["parameters"] = {
+        {"filter_type", filter_type}, {"fc_low_Hz", fc_low}, {"fc_high_Hz", fc_high}};
     definition["data_files"] = nlohmann::json::array(
         {{{"type", "s_parameters"}, {"path", data_path.filename().string()}}});
-    definition["notes"] = std::string("Synthesized ") +
-                          filter_synthesis::familyName(request.design.family) + " lowpass, order " +
-                          std::to_string(request.design.order) + ", cutoff " +
-                          std::to_string(request.design.cutoff_Hz) + " Hz, " +
-                          std::to_string(request.design.impedance_ohm) + " ohm.";
+    std::string notes = std::string("Synthesized ") +
+                        filter_synthesis::familyName(request.design.family) + " " +
+                        filter_synthesis::responseName(request.design.response) + ", order " +
+                        std::to_string(request.design.order) + ", ";
+    if (request.design.response == filter_synthesis::FilterResponse::Bandpass)
+        notes += std::to_string(fc_low) + "-" + std::to_string(fc_high) + " Hz, ";
+    else
+        notes += "cutoff " + std::to_string(fc_low) + " Hz, ";
+    notes += std::to_string(request.design.impedance_ohm) + " ohm.";
+    definition["notes"] = notes;
 
     {
         std::ofstream out(definition_path, std::ios::binary);

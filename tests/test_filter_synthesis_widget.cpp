@@ -1,6 +1,6 @@
-// Headless-frame coverage of the Filter Designer panel: the default design's metrics, the
-// Chebyshev odd-order rounding and Bessel table, the minimum-order hint, the response sweep,
-// and the export request the button hands to the app.
+// Headless-frame coverage of the Filter Designer panel: the default design's metrics, even
+// Chebyshev and elliptic behavior, highpass and bandpass inputs, the Bessel table, the
+// minimum-order hint, the response sweep, and the export request the button hands to the app.
 #include "filter_synthesis_widget.h"
 
 #include "imgui.h"
@@ -64,7 +64,7 @@ TEST_CASE_METHOD(FilterSynthesisImGuiFixture,
 }
 
 TEST_CASE_METHOD(FilterSynthesisImGuiFixture,
-                 "a Chebyshev even order is shown as the odd ladder that is built",
+                 "a Chebyshev even order shows the ladder and transformer that are built",
                  "[filter_synthesis_widget]") {
     FilterSynthesisWidget widget;
     widget.inputs().family = filter_synthesis::FilterFamily::Chebyshev;
@@ -73,7 +73,9 @@ TEST_CASE_METHOD(FilterSynthesisImGuiFixture,
 
     REQUIRE(widget.design().valid);
     CHECK(widget.design().requested_order == 4);
-    CHECK(widget.design().order == 5);
+    CHECK(widget.design().order == 4);
+    REQUIRE_FALSE(widget.design().elements.empty());
+    CHECK(widget.design().elements.back().kind == filter_synthesis::ElementKind::Transformer);
     CHECK_FALSE(widget.design().note.empty());
     CHECK(widget.metrics().passband_ripple_db == Approx(0.5).margin(0.02));
 }
@@ -165,4 +167,48 @@ TEST_CASE_METHOD(FilterSynthesisImGuiFixture, "a refused export reports the app'
     CHECK_FALSE(widget.runExport(refusing));
     CHECK_FALSE(widget.exportSucceeded());
     CHECK(widget.exportMessage().find("part already exists") != std::string::npos);
+}
+
+TEST_CASE_METHOD(FilterSynthesisImGuiFixture,
+                 "the panel synthesizes highpass and bandpass responses",
+                 "[filter_synthesis_widget]") {
+    FilterSynthesisWidget widget;
+    widget.inputs().response = filter_synthesis::FilterResponse::Highpass;
+    widget.inputs().cutoff_Hz = 100e6;
+    widget.inputs().stopband_Hz = 50e6;
+    drawFrame(widget);
+    REQUIRE(widget.design().valid);
+    CHECK(widget.design().response == filter_synthesis::FilterResponse::Highpass);
+    CHECK(widget.metrics().insertion_loss_db == Approx(3.0103).margin(3e-3));
+    CHECK(widget.metrics().has_stopband);
+    CHECK(widget.suggestedOrder() == 7);
+    CHECK(widget.responsePoints().size() == 401);
+
+    widget.inputs().response = filter_synthesis::FilterResponse::Bandpass;
+    widget.inputs().low_cutoff_Hz = 100e6;
+    widget.inputs().high_cutoff_Hz = 200e6;
+    widget.inputs().stopband_Hz = 50e6;
+    drawFrame(widget);
+    REQUIRE(widget.design().valid);
+    CHECK(widget.design().response == filter_synthesis::FilterResponse::Bandpass);
+    CHECK(widget.metrics().has_stopband);
+    CHECK(widget.responsePoints().size() == 401);
+}
+
+TEST_CASE_METHOD(FilterSynthesisImGuiFixture,
+                 "an elliptic request shows its stopband attenuation and order hint",
+                 "[filter_synthesis_widget]") {
+    FilterSynthesisWidget widget;
+    widget.inputs().family = filter_synthesis::FilterFamily::Elliptic;
+    widget.inputs().order = 3;
+    widget.inputs().cutoff_Hz = 100e6;
+    widget.inputs().ripple_dB = 0.5;
+    widget.inputs().stopband_attenuation_dB = 40.0;
+    widget.inputs().stopband_Hz = 200e6;
+    drawFrame(widget);
+    REQUIRE(widget.design().valid);
+    CHECK(widget.metrics().passband_ripple_db == Approx(0.5).margin(0.02));
+    CHECK(widget.metrics().passband_variation_db == Approx(0.5).margin(0.05));
+    CHECK(widget.metrics().has_stopband);
+    CHECK(widget.suggestedOrder() > 0);
 }
