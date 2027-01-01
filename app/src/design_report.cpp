@@ -988,6 +988,266 @@ std::string svgPlot(const std::string &title, const std::vector<double> &frequen
     return out.str();
 }
 
+std::string conversionSideText(frequency_plan::ConversionSide side) {
+    return side == frequency_plan::ConversionSide::HighSide ? "High-side" : "Low-side";
+}
+
+void formatJitter(double seconds, double &value, std::string &unit) {
+    const double magnitude = std::abs(seconds);
+    if (magnitude < 1e-12) {
+        value = seconds * 1e15;
+        unit = "fs RMS";
+    } else if (magnitude < 1e-9) {
+        value = seconds * 1e12;
+        unit = "ps RMS";
+    } else {
+        value = seconds * 1e9;
+        unit = "ns RMS";
+    }
+}
+
+const char *spurKindColor(frequency_plan::ResponseKind kind) {
+    switch (kind) {
+    case frequency_plan::ResponseKind::Wanted:
+        return "var(--plot-series-1)";
+    case frequency_plan::ResponseKind::Image:
+        return "var(--plot-series-2)";
+    case frequency_plan::ResponseKind::HalfIf:
+        return "var(--plot-series-3)";
+    case frequency_plan::ResponseKind::Spur:
+        break;
+    }
+    return "var(--plot-ref)";
+}
+
+// Scatter chart of each response's order against its RF frequency, one colour
+// per response kind. The legend renders below the SVG as HTML.
+std::string svgResponsePlot(const std::string &title,
+                            const std::vector<frequency_plan::SpurResponse> &responses,
+                            const frequency_plan::ConversionPlan &plan, int max_order) {
+    constexpr double kWidth = 760.0;
+    constexpr double kHeight = 260.0;
+    constexpr double kLeft = 60.0;
+    constexpr double kRight = 16.0;
+    constexpr double kTop = 12.0;
+    constexpr double kBottom = 36.0;
+    constexpr double kPlotWidth = kWidth - kLeft - kRight;
+    constexpr double kPlotHeight = kHeight - kTop - kBottom;
+
+    std::ostringstream out;
+    out << "<figure class=\"plot\"><figcaption>" << htmlEscape(title) << "</figcaption>\n";
+    std::vector<const frequency_plan::SpurResponse *> points;
+    double x_min = plan.rf_band.start_Hz;
+    double x_max = plan.rf_band.stop_Hz;
+    for (const auto &response : responses) {
+        if (!std::isfinite(response.rf_Hz) || response.rf_Hz <= 0.0)
+            continue;
+        points.push_back(&response);
+        x_min = std::min(x_min, response.rf_Hz);
+        x_max = std::max(x_max, response.rf_Hz);
+    }
+    if (points.empty()) {
+        out << "<p class=\"empty\">No responses to plot.</p></figure>\n";
+        return out.str();
+    }
+    if (!std::isfinite(x_min) || !std::isfinite(x_max) || !(x_max > x_min))
+        x_max = x_min + 1.0;
+    const double y_min = 0.5;
+    const double y_max = static_cast<double>(std::max(2, max_order)) + 0.5;
+    const auto x_at = [&](double x) { return kLeft + (x - x_min) / (x_max - x_min) * kPlotWidth; };
+    const auto y_at = [&](double y) { return kTop + (y_max - y) / (y_max - y_min) * kPlotHeight; };
+
+    out << "<svg viewBox=\"0 0 " << kWidth << " " << kHeight << "\" role=\"img\" aria-label=\""
+        << htmlEscape(title) << "\">\n";
+    out << "<rect x=\"" << kLeft << "\" y=\"" << kTop << "\" width=\"" << kPlotWidth
+        << "\" height=\"" << kPlotHeight
+        << "\" style=\"fill:var(--plot-bg);stroke:var(--plot-axis);stroke-width:1\"/>\n";
+    const double x_step = niceStep(x_max - x_min, 6);
+    const std::vector<double> x_ticks = ticksInRange(x_min, x_max, x_step);
+    const auto minor_x = minorTicksInRange(x_min, x_max, x_step, x_ticks);
+    for (const double tick : minor_x) {
+        const double x = x_at(tick);
+        out << "<line x1=\"" << x << "\" y1=\"" << kTop << "\" x2=\"" << x << "\" y2=\""
+            << (kTop + kPlotHeight)
+            << "\" style=\"stroke:var(--plot-grid);stroke-width:1;stroke-dasharray:2 3;"
+               "opacity:0.6\"/>\n";
+    }
+    for (const double tick : x_ticks) {
+        const double x = x_at(tick);
+        out << "<line x1=\"" << x << "\" y1=\"" << kTop << "\" x2=\"" << x << "\" y2=\""
+            << (kTop + kPlotHeight) << "\" style=\"stroke:var(--plot-grid);stroke-width:1\"/>\n";
+        out << "<text x=\"" << x << "\" y=\"" << (kTop + kPlotHeight + 16.0)
+            << "\" text-anchor=\"middle\" font-size=\"10\" style=\"fill:var(--plot-label)\">"
+            << htmlEscape(formatFrequency(tick)) << "</text>\n";
+    }
+    const int order_step = max_order <= 5 ? 1 : (max_order <= 10 ? 2 : 5);
+    for (int order = 1; order <= max_order; order += order_step) {
+        const double y = y_at(static_cast<double>(order));
+        out << "<line x1=\"" << kLeft << "\" y1=\"" << y << "\" x2=\"" << (kLeft + kPlotWidth)
+            << "\" y2=\"" << y << "\" style=\"stroke:var(--plot-grid);stroke-width:1\"/>\n";
+        out << "<text x=\"" << (kLeft - 6.0) << "\" y=\"" << (y + 4.0)
+            << "\" text-anchor=\"end\" font-size=\"10\" style=\"fill:var(--plot-label)\">" << order
+            << "</text>\n";
+    }
+    out << "<text x=\"" << (kLeft + kPlotWidth / 2.0) << "\" y=\"" << (kHeight - 4.0)
+        << "\" text-anchor=\"middle\" font-size=\"11\" "
+           "style=\"fill:var(--plot-title)\">RF frequency</text>\n";
+    out << "<text transform=\"translate(10 " << (kTop + kPlotHeight / 2.0)
+        << ") rotate(-90)\" text-anchor=\"middle\" font-size=\"11\" "
+           "style=\"fill:var(--plot-title)\">Order</text>\n";
+    for (const auto *response : points) {
+        out << "<circle cx=\"" << formatValue(x_at(response->rf_Hz), 2) << "\" cy=\""
+            << formatValue(y_at(static_cast<double>(response->order())), 2)
+            << "\" r=\"4\" style=\"fill:" << spurKindColor(response->kind)
+            << ";stroke:var(--plot-bg);stroke-width:1\"/>\n";
+    }
+    out << "</svg>\n";
+
+    std::ostringstream legend;
+    const frequency_plan::ResponseKind kinds[] = {
+        frequency_plan::ResponseKind::Wanted, frequency_plan::ResponseKind::Image,
+        frequency_plan::ResponseKind::HalfIf, frequency_plan::ResponseKind::Spur};
+    for (const auto kind : kinds) {
+        const bool present = std::any_of(
+            points.begin(), points.end(),
+            [&](const frequency_plan::SpurResponse *response) { return response->kind == kind; });
+        if (!present)
+            continue;
+        legend << "<span class=\"legend-item\"><svg class=\"legend-swatch\" width=\"28\" "
+                  "height=\"10\" aria-hidden=\"true\"><circle cx=\"14\" cy=\"5\" r=\"4\" "
+                  "style=\"fill:"
+               << spurKindColor(kind) << "\"/></svg><span>"
+               << htmlEscape(frequency_plan::responseKindName(kind)) << "</span></span>\n";
+    }
+    if (legend.tellp() > 0)
+        out << "<div class=\"plot-legend\">" << legend.str() << "</div>\n";
+    out << "</figure>\n";
+    return out.str();
+}
+
+// Phase-noise L(f) mask chart with a logarithmic offset axis.
+std::string svgPhaseNoisePlot(const phase_noise::Mask &mask) {
+    constexpr double kWidth = 760.0;
+    constexpr double kHeight = 260.0;
+    constexpr double kLeft = 60.0;
+    constexpr double kRight = 16.0;
+    constexpr double kTop = 12.0;
+    constexpr double kBottom = 36.0;
+    constexpr double kPlotWidth = kWidth - kLeft - kRight;
+    constexpr double kPlotHeight = kHeight - kTop - kBottom;
+
+    std::ostringstream out;
+    out << "<figure class=\"plot\"><figcaption>Phase-noise mask</figcaption>\n";
+    std::vector<phase_noise::MaskPoint> points;
+    for (const auto &point : mask.points)
+        if (std::isfinite(point.offset_Hz) && point.offset_Hz > 0.0 &&
+            std::isfinite(point.level_dBcPerHz))
+            points.push_back(point);
+    if (points.empty()) {
+        out << "<p class=\"empty\">No mask points to plot.</p></figure>\n";
+        return out.str();
+    }
+    std::sort(points.begin(), points.end(),
+              [](const phase_noise::MaskPoint &a, const phase_noise::MaskPoint &b) {
+                  return a.offset_Hz < b.offset_Hz;
+              });
+    const double log_min = std::log10(points.front().offset_Hz);
+    const double log_max = std::log10(points.back().offset_Hz);
+    const double x0 = std::floor(log_min);
+    const double x1 = std::ceil(log_max) > x0 ? std::ceil(log_max) : x0 + 1.0;
+    const double x_span = x1 - x0;
+    double y_min = points.front().level_dBcPerHz;
+    double y_max = y_min;
+    for (const auto &point : points) {
+        y_min = std::min(y_min, point.level_dBcPerHz);
+        y_max = std::max(y_max, point.level_dBcPerHz);
+    }
+    if (!std::isfinite(y_min) || !std::isfinite(y_max)) {
+        out << "<p class=\"empty\">No mask points to plot.</p></figure>\n";
+        return out.str();
+    }
+    if (y_max == y_min) {
+        const double pad = std::max(std::abs(y_min) * 0.1, 10.0);
+        y_min -= pad;
+        y_max += pad;
+    } else {
+        const double pad = (y_max - y_min) * 0.1;
+        y_min -= pad;
+        y_max += pad;
+    }
+    const auto x_at = [&](double offset_Hz) {
+        return kLeft + (std::log10(offset_Hz) - x0) / x_span * kPlotWidth;
+    };
+    const auto y_at = [&](double level) {
+        return kTop + (y_max - level) / (y_max - y_min) * kPlotHeight;
+    };
+    out << "<svg viewBox=\"0 0 " << kWidth << " " << kHeight << "\" role=\"img\" aria-label=\""
+        << "Phase-noise mask\">\n";
+    out << "<rect x=\"" << kLeft << "\" y=\"" << kTop << "\" width=\"" << kPlotWidth
+        << "\" height=\"" << kPlotHeight
+        << "\" style=\"fill:var(--plot-bg);stroke:var(--plot-axis);stroke-width:1\"/>\n";
+    const double y_step = niceStep(y_max - y_min, 8);
+    const int y_decimals = tickDecimals(y_step);
+    const std::vector<double> y_ticks = ticksInRange(y_min, y_max, y_step);
+    const auto y_minor = minorTicksInRange(y_min, y_max, y_step, y_ticks);
+    for (const double tick : y_minor) {
+        const double y = y_at(tick);
+        out << "<line x1=\"" << kLeft << "\" y1=\"" << y << "\" x2=\"" << (kLeft + kPlotWidth)
+            << "\" y2=\"" << y
+            << "\" style=\"stroke:var(--plot-grid);stroke-width:1;stroke-dasharray:2 3;"
+               "opacity:0.6\"/>\n";
+    }
+    for (const double tick : y_ticks) {
+        const double y = y_at(tick);
+        out << "<line x1=\"" << kLeft << "\" y1=\"" << y << "\" x2=\"" << (kLeft + kPlotWidth)
+            << "\" y2=\"" << y << "\" style=\"stroke:var(--plot-grid);stroke-width:1\"/>\n";
+        out << "<text x=\"" << (kLeft - 6.0) << "\" y=\"" << (y + 4.0)
+            << "\" text-anchor=\"end\" font-size=\"10\" style=\"fill:var(--plot-label)\">"
+            << htmlEscape(formatValue(tick, y_decimals)) << "</text>\n";
+    }
+    const int first_decade = static_cast<int>(std::ceil(x0 - 1e-9));
+    const int last_decade = static_cast<int>(std::floor(x1 + 1e-9));
+    const int decade_step = x_span <= 8.0 ? 1 : static_cast<int>(std::ceil(x_span / 8.0));
+    for (int exponent = first_decade; exponent <= last_decade; exponent += decade_step) {
+        const double offset = std::pow(10.0, static_cast<double>(exponent));
+        const double x = x_at(offset);
+        out << "<line x1=\"" << x << "\" y1=\"" << kTop << "\" x2=\"" << x << "\" y2=\""
+            << (kTop + kPlotHeight) << "\" style=\"stroke:var(--plot-grid);stroke-width:1\"/>\n";
+        out << "<text x=\"" << x << "\" y=\"" << (kTop + kPlotHeight + 16.0)
+            << "\" text-anchor=\"middle\" font-size=\"10\" style=\"fill:var(--plot-label)\">"
+            << htmlEscape(formatFrequency(offset)) << "</text>\n";
+    }
+    out << "<text x=\"" << (kLeft + kPlotWidth / 2.0) << "\" y=\"" << (kHeight - 4.0)
+        << "\" text-anchor=\"middle\" font-size=\"11\" "
+           "style=\"fill:var(--plot-title)\">Offset</text>\n";
+    out << "<text transform=\"translate(10 " << (kTop + kPlotHeight / 2.0)
+        << ") rotate(-90)\" text-anchor=\"middle\" font-size=\"11\" "
+           "style=\"fill:var(--plot-title)\">L(f) (dBc/Hz)</text>\n";
+    std::string polyline;
+    for (const auto &point : points) {
+        if (!polyline.empty())
+            polyline += " ";
+        polyline += formatValue(x_at(point.offset_Hz), 2) + "," +
+                    formatValue(y_at(point.level_dBcPerHz), 2);
+    }
+    if (points.size() >= 2)
+        out << "<polyline points=\"" << polyline
+            << "\" fill=\"none\" style=\"stroke:var(--plot-series-1);stroke-width:2;"
+               "stroke-linejoin:round\"/>\n";
+    for (const auto &point : points) {
+        out << "<circle cx=\"" << formatValue(x_at(point.offset_Hz), 2) << "\" cy=\""
+            << formatValue(y_at(point.level_dBcPerHz), 2)
+            << "\" r=\"2.5\" style=\"fill:var(--plot-series-1)\"/>\n";
+    }
+    out << "</svg>\n";
+    out << "<div class=\"plot-legend\"><span class=\"legend-item\"><svg class=\"legend-swatch\" "
+           "width=\"28\" height=\"10\" aria-hidden=\"true\"><line x1=\"0\" y1=\"5\" x2=\"28\" "
+           "y2=\"5\" style=\"stroke:var(--plot-series-1);stroke-width:2\"/></svg>"
+           "<span>L(f) (dBc/Hz)</span></span></div>\n";
+    out << "</figure>\n";
+    return out.str();
+}
+
 void appendPlots(std::ostringstream &out, const RfBudgetCascade &cascade,
                  const ReceiverRequirementsConfig &config) {
     if (cascade.stages.empty() || cascade.frequencies_Hz.empty())
@@ -1109,6 +1369,179 @@ void appendBudgetSection(std::ostringstream &out, const Inputs &inputs) {
             out << inputs.evaluation->orphaned_mode_ids[index];
         }
         out << ".</p>\n";
+    }
+    out << "</section>\n";
+}
+
+void appendFrequencyPlanSection(std::ostringstream &out, const Inputs &inputs) {
+    out << "<section id=\"frequency-plan\">\n<h2>Frequency plan</h2>\n";
+    if (!inputs.frequency_plan) {
+        out << "<p class=\"empty\">No frequency plan inputs are available.</p>\n</section>\n";
+        return;
+    }
+    const auto &plan_inputs = *inputs.frequency_plan;
+    auto plan = frequency_plan::makeConversionPlan(
+        {plan_inputs.rf_start_Hz, plan_inputs.rf_stop_Hz}, plan_inputs.lo_Hz, plan_inputs.side,
+        plan_inputs.if_center_Hz, plan_inputs.if_bandwidth_Hz);
+    plan.name = "Conversion 1";
+    const auto analysis = frequency_plan::analyzeConversion(plan, plan_inputs.max_order);
+
+    out << "<table>\n";
+    appendTableHead(out, {"Input", "Value"});
+    out << "<tbody>\n";
+    const auto row = [&](const char *label, const std::string &value) {
+        out << "<tr><td>" << htmlEscape(label) << "</td><td>" << htmlEscape(value)
+            << "</td></tr>\n";
+    };
+    row("RF band", formatFrequency(plan_inputs.rf_start_Hz) + " to " +
+                       formatFrequency(plan_inputs.rf_stop_Hz));
+    row("LO", formatFrequency(plan_inputs.lo_Hz));
+    row("Side", conversionSideText(plan_inputs.side));
+    row("IF centre", formatFrequency(plan_inputs.if_center_Hz));
+    row("IF bandwidth", formatFrequency(plan_inputs.if_bandwidth_Hz));
+    row("Order limit", std::to_string(plan_inputs.max_order));
+    if (plan_inputs.two_conversions) {
+        row("Second LO", formatFrequency(plan_inputs.lo2_Hz));
+        row("Second side", conversionSideText(plan_inputs.side2));
+        row("Second IF centre", formatFrequency(plan_inputs.if2_center_Hz));
+        row("Second IF bandwidth", formatFrequency(plan_inputs.if2_bandwidth_Hz));
+    }
+    out << "</tbody>\n</table>\n";
+    if (!analysis.valid) {
+        out << "<p class=\"failure\">" << htmlEscape(analysis.error) << "</p>\n</section>\n";
+        return;
+    }
+    out << "<p>Wanted RF " << htmlEscape(formatFrequency(analysis.wanted_rf_Hz)) << ", image "
+        << htmlEscape(formatFrequency(analysis.image_rf_Hz)) << ", IF "
+        << htmlEscape(formatFrequency(analysis.if_center_Hz)) << ".</p>\n";
+    out << "<p" << (analysis.has_spurious ? " class=\"failure\"" : " class=\"note\"") << ">"
+        << htmlEscape(analysis.summary) << "</p>\n";
+
+    out << "<h3>Responses</h3>\n<table>\n";
+    appendTableHead(out, {"Kind", "Order", "LO x", "RF x", "RF frequency", "IF frequency",
+                          "IF offset", "RF in band"});
+    out << "<tbody>\n";
+    for (const auto &response : analysis.responses) {
+        out << "<tr><td>" << htmlEscape(frequency_plan::responseKindName(response.kind))
+            << "</td><td>" << response.order() << "</td><td>" << response.lo_multiple << "</td><td>"
+            << response.rf_multiple << "</td><td>" << htmlEscape(formatFrequency(response.rf_Hz))
+            << "</td><td>" << htmlEscape(formatFrequency(response.if_Hz)) << "</td><td>"
+            << htmlEscape(formatFrequency(response.if_offset_Hz)) << "</td><td>"
+            << (response.rf_in_band ? "yes" : "no") << "</td></tr>\n";
+    }
+    out << "</tbody>\n</table>\n";
+    out << svgResponsePlot("Spurious responses", analysis.responses, plan, plan_inputs.max_order);
+
+    if (plan_inputs.two_conversions) {
+        const double half_band = 0.5 * plan_inputs.if_bandwidth_Hz;
+        const frequency_plan::FrequencyBand first_if{plan_inputs.if_center_Hz - half_band,
+                                                     plan_inputs.if_center_Hz + half_band};
+        auto second = frequency_plan::makeConversionPlan(
+            first_if, plan_inputs.lo2_Hz, plan_inputs.side2, plan_inputs.if2_center_Hz,
+            plan_inputs.if2_bandwidth_Hz);
+        second.name = "Conversion 2";
+        const auto chain = frequency_plan::analyzeChain({plan, second}, plan_inputs.max_order);
+        out << "<h3>Two-conversion chain</h3>\n";
+        if (!chain.valid) {
+            out << "<p class=\"failure\">" << htmlEscape(chain.error) << "</p>\n";
+        } else {
+            out << "<p" << (chain.has_spurious ? " class=\"failure\"" : " class=\"note\"") << ">"
+                << htmlEscape(chain.summary) << "</p>\n";
+            out << "<table>\n";
+            appendTableHead(out, {"Kind", "Total order", "RF frequency", "Final IF", "Stages"});
+            out << "<tbody>\n";
+            for (const auto &response : chain.responses) {
+                std::string stages;
+                for (std::size_t index = 0; index < response.stages.size(); ++index) {
+                    if (index != 0)
+                        stages += "; ";
+                    stages += std::to_string(response.stages[index].lo_multiple) + "x" +
+                              std::to_string(response.stages[index].rf_multiple);
+                }
+                out << "<tr><td>" << htmlEscape(frequency_plan::responseKindName(response.kind))
+                    << "</td><td>" << response.total_order << "</td><td>"
+                    << htmlEscape(formatFrequency(response.rf_Hz)) << "</td><td>"
+                    << htmlEscape(formatFrequency(response.final_if_Hz)) << "</td><td>"
+                    << htmlEscape(stages) << "</td></tr>\n";
+            }
+            out << "</tbody>\n</table>\n";
+        }
+    }
+    out << "</section>\n";
+}
+
+void appendPhaseNoiseSection(std::ostringstream &out, const Inputs &inputs) {
+    out << "<section id=\"phase-noise\">\n<h2>Phase noise and reciprocal mixing</h2>\n";
+    if (!inputs.frequency_plan) {
+        out << "<p class=\"empty\">No phase-noise inputs are available.</p>\n</section>\n";
+        return;
+    }
+    const auto &plan_inputs = *inputs.frequency_plan;
+    phase_noise::PhaseNoiseInputs phase_inputs = plan_inputs.phase_noise;
+    phase_inputs.carrier_Hz = plan_inputs.lo_Hz;
+    phase_inputs.channel_bandwidth_Hz = plan_inputs.if_bandwidth_Hz;
+    const auto result = phase_noise::evaluate(phase_inputs);
+    out << "<p>Single-sideband L(f) integrated over the offset band against the LO carrier; "
+           "reciprocal mixing uses the IF bandwidth as the channel bandwidth.</p>\n";
+    out << "<p class=\"config\">Carrier (LO): " << htmlEscape(formatFrequency(plan_inputs.lo_Hz))
+        << ". Channel bandwidth (IF): " << htmlEscape(formatFrequency(plan_inputs.if_bandwidth_Hz))
+        << ".</p>\n";
+
+    if (!result.valid) {
+        out << "<p class=\"failure\">" << htmlEscape(result.error) << "</p>\n</section>\n";
+        return;
+    }
+    std::string jitter_unit;
+    double jitter_value = 0.0;
+    formatJitter(result.jitter_s, jitter_value, jitter_unit);
+    out << "<table>\n";
+    appendTableHead(out, {"Metric", "Value", "Unit"});
+    out << "<tbody>\n";
+    const auto metric_row = [&](const std::string &name, const std::string &value,
+                                const std::string &unit) {
+        out << "<tr><td>" << htmlEscape(name) << "</td><td>" << htmlEscape(value) << "</td><td>"
+            << htmlEscape(unit) << "</td></tr>\n";
+    };
+    metric_row("Spot L(f) at " + formatFrequency(phase_inputs.spot_offset_Hz),
+               formatDb(result.spot_dBcPerHz), "dBc/Hz");
+    metric_row("Integrated noise", formatDb(result.integrated_noise_dBc), "dBc");
+    metric_row("Integrated phase", formatValue(result.integrated_phase_deg, 4), "deg RMS");
+    metric_row("Integrated jitter", formatValue(jitter_value, 3), jitter_unit);
+    metric_row("Phase-noise-limited SNR", formatDb(result.snr_dB), "dB");
+    if (result.reciprocal.has_blockers)
+        metric_row("Reciprocal mixing", formatDb(result.reciprocal.noise_dBm), "dBm");
+    else
+        metric_row("Reciprocal mixing", "no blockers", "");
+    out << "</tbody>\n</table>\n";
+
+    out << "<h3>L(f) mask</h3>\n";
+    if (phase_inputs.mask.points.empty()) {
+        out << "<p class=\"empty\">No L(f) mask points are configured.</p>\n";
+    } else {
+        out << "<table>\n";
+        appendTableHead(out, {"Offset", "L(f) (dBc/Hz)"});
+        out << "<tbody>\n";
+        for (const auto &point : phase_inputs.mask.points)
+            out << "<tr><td>" << htmlEscape(formatFrequency(point.offset_Hz)) << "</td><td>"
+                << htmlEscape(formatDb(point.level_dBcPerHz)) << "</td></tr>\n";
+        out << "</tbody>\n</table>\n";
+    }
+    out << svgPhaseNoisePlot(phase_inputs.mask);
+
+    out << "<h3>Blockers</h3>\n";
+    if (!result.reciprocal.has_blockers) {
+        out << "<p class=\"empty\">No blockers are configured; reciprocal mixing is not "
+               "available.</p>\n";
+    } else {
+        out << "<table>\n";
+        appendTableHead(out, {"Offset", "Level (dBm)", "L(f) (dBc/Hz)", "Noise (dBm)"});
+        out << "<tbody>\n";
+        for (const auto &contribution : result.reciprocal.contributions)
+            out << "<tr><td>" << htmlEscape(formatFrequency(contribution.offset_Hz)) << "</td><td>"
+                << htmlEscape(formatDb(contribution.level_dBm)) << "</td><td>"
+                << htmlEscape(formatDb(contribution.phase_noise_dBcPerHz)) << "</td><td>"
+                << htmlEscape(formatDb(contribution.noise_dBm)) << "</td></tr>\n";
+        out << "</tbody>\n</table>\n";
     }
     out << "</section>\n";
 }
@@ -1418,6 +1851,8 @@ void appendSummarySection(std::ostringstream &out, const Inputs &inputs) {
         << "<li><a href=\"#requirements\">Receiver requirements — Budget prediction</a></li>\n"
         << "<li><a href=\"#measured-requirements\">Live measured Receiver Requirements</a></li>\n"
         << "<li><a href=\"#budget\">RF budget</a></li>\n"
+        << "<li><a href=\"#frequency-plan\">Frequency plan</a></li>\n"
+        << "<li><a href=\"#phase-noise\">Phase noise and reciprocal mixing</a></li>\n"
         << "<li><a href=\"#flow\">Test flow</a></li>\n"
         << "<li><a href=\"#placed-components\">Placed component models</a></li>\n"
         << "<li><a href=\"#schematics\">Schematic</a></li>\n"
@@ -1705,6 +2140,8 @@ std::string renderHtml(const Inputs &inputs) {
     appendRequirementsSection(out, inputs);
     appendMeasuredSection(out, inputs);
     appendBudgetSection(out, inputs);
+    appendFrequencyPlanSection(out, inputs);
+    appendPhaseNoiseSection(out, inputs);
     appendFlowSection(out, inputs);
     appendPlacedComponents(out, inputs);
     appendSchematicsSection(out, inputs);
@@ -1883,6 +2320,119 @@ std::string renderCsv(const Inputs &inputs) {
                 row("Reciprocal mixing floor", "dBm", figures.reciprocal_mixing_floor_dBm);
             }
         }
+    }
+
+    out << "\n# Frequency plan\n";
+    out << "Status,Wanted RF,Image RF,IF centre,LO,Side,Order limit,Summary\n";
+    const frequency_plan::ConversionPlan *plan_ptr = nullptr;
+    std::optional<frequency_plan::ConversionAnalysis> plan_analysis;
+    frequency_plan::ConversionPlan plan;
+    if (inputs.frequency_plan) {
+        const auto &plan_inputs = *inputs.frequency_plan;
+        plan = frequency_plan::makeConversionPlan(
+            {plan_inputs.rf_start_Hz, plan_inputs.rf_stop_Hz}, plan_inputs.lo_Hz, plan_inputs.side,
+            plan_inputs.if_center_Hz, plan_inputs.if_bandwidth_Hz);
+        plan.name = "Conversion 1";
+        plan_ptr = &plan;
+        plan_analysis = frequency_plan::analyzeConversion(plan, plan_inputs.max_order);
+        if (plan_analysis->valid) {
+            out << "Valid," << csvField(formatFrequency(plan_analysis->wanted_rf_Hz)) << ","
+                << csvField(formatFrequency(plan_analysis->image_rf_Hz)) << ","
+                << csvField(formatFrequency(plan_analysis->if_center_Hz)) << ","
+                << csvField(formatFrequency(plan_inputs.lo_Hz)) << ","
+                << csvField(conversionSideText(plan_inputs.side)) << "," << plan_inputs.max_order
+                << "," << csvField(plan_analysis->summary) << "\n";
+        } else {
+            // Status plus six empty columns (wanted RF through order limit) before Summary.
+            out << "Invalid,,,,,,," << csvField(plan_analysis->error) << "\n";
+        }
+    }
+    out << "Kind,Order,LO x,RF x,RF frequency,IF frequency,IF offset,RF in band\n";
+    if (plan_analysis && plan_analysis->valid) {
+        for (const auto &response : plan_analysis->responses) {
+            out << csvField(frequency_plan::responseKindName(response.kind)) << ","
+                << response.order() << "," << response.lo_multiple << "," << response.rf_multiple
+                << "," << csvField(formatFrequency(response.rf_Hz)) << ","
+                << csvField(formatFrequency(response.if_Hz)) << ","
+                << csvField(formatFrequency(response.if_offset_Hz)) << ","
+                << (response.rf_in_band ? "yes" : "no") << "\n";
+        }
+    }
+    if (inputs.frequency_plan && inputs.frequency_plan->two_conversions && plan_ptr &&
+        plan_analysis && plan_analysis->valid) {
+        const auto &plan_inputs = *inputs.frequency_plan;
+        const double half_band = 0.5 * plan_inputs.if_bandwidth_Hz;
+        const frequency_plan::FrequencyBand first_if{plan_inputs.if_center_Hz - half_band,
+                                                     plan_inputs.if_center_Hz + half_band};
+        auto second = frequency_plan::makeConversionPlan(
+            first_if, plan_inputs.lo2_Hz, plan_inputs.side2, plan_inputs.if2_center_Hz,
+            plan_inputs.if2_bandwidth_Hz);
+        second.name = "Conversion 2";
+        const auto chain = frequency_plan::analyzeChain({*plan_ptr, second}, plan_inputs.max_order);
+        out << "\n# Frequency plan chain\nKind,Total order,RF frequency,Final IF,Stages\n";
+        if (chain.valid) {
+            for (const auto &response : chain.responses) {
+                std::string stages;
+                for (std::size_t index = 0; index < response.stages.size(); ++index) {
+                    if (index != 0)
+                        stages += "; ";
+                    stages += std::to_string(response.stages[index].lo_multiple) + "x" +
+                              std::to_string(response.stages[index].rf_multiple);
+                }
+                out << csvField(frequency_plan::responseKindName(response.kind)) << ","
+                    << response.total_order << "," << csvField(formatFrequency(response.rf_Hz))
+                    << "," << csvField(formatFrequency(response.final_if_Hz)) << ","
+                    << csvField(stages) << "\n";
+            }
+        } else {
+            out << "Invalid,0,,," << csvField(chain.error) << "\n";
+        }
+    }
+
+    out << "\n# Phase noise and reciprocal mixing\n";
+    out << "Metric,Value,Unit\n";
+    std::optional<phase_noise::PhaseNoiseResult> phase_result;
+    std::optional<phase_noise::PhaseNoiseInputs> phase_inputs;
+    if (inputs.frequency_plan) {
+        const auto &plan_inputs = *inputs.frequency_plan;
+        phase_inputs = plan_inputs.phase_noise;
+        phase_inputs->carrier_Hz = plan_inputs.lo_Hz;
+        phase_inputs->channel_bandwidth_Hz = plan_inputs.if_bandwidth_Hz;
+        phase_result = phase_noise::evaluate(*phase_inputs);
+        if (!phase_result->valid) {
+            out << "Status," << csvField("Invalid: " + phase_result->error) << ",\n";
+        } else {
+            out << "Spot L(f) at " << csvField(formatFrequency(phase_inputs->spot_offset_Hz)) << ","
+                << formatDb(phase_result->spot_dBcPerHz) << ",dBc/Hz\n";
+            out << "Integrated noise," << formatDb(phase_result->integrated_noise_dBc) << ",dBc\n";
+            out << "Integrated phase," << formatValue(phase_result->integrated_phase_deg, 4)
+                << ",deg RMS\n";
+            double jitter_value = 0.0;
+            std::string jitter_unit;
+            formatJitter(phase_result->jitter_s, jitter_value, jitter_unit);
+            out << "Integrated jitter," << formatValue(jitter_value, 3) << ","
+                << csvField(jitter_unit) << "\n";
+            out << "Phase-noise-limited SNR," << formatDb(phase_result->snr_dB) << ",dB\n";
+            if (phase_result->reciprocal.has_blockers)
+                out << "Reciprocal mixing," << formatDb(phase_result->reciprocal.noise_dBm)
+                    << ",dBm\n";
+            else
+                out << "Reciprocal mixing,no blockers,\n";
+        }
+    }
+    out << "L(f) offset (Hz),L(f) (dBc/Hz)\n";
+    if (phase_inputs) {
+        for (const auto &point : phase_inputs->mask.points)
+            out << csvField(formatFrequency(point.offset_Hz)) << ","
+                << formatDb(point.level_dBcPerHz) << "\n";
+    }
+    out << "Blocker offset (Hz),Blocker level (dBm),L(f) (dBc/Hz),Noise (dBm)\n";
+    if (phase_result && phase_result->valid && phase_result->reciprocal.has_blockers) {
+        for (const auto &contribution : phase_result->reciprocal.contributions)
+            out << csvField(formatFrequency(contribution.offset_Hz)) << ","
+                << formatDb(contribution.level_dBm) << ","
+                << formatDb(contribution.phase_noise_dBcPerHz) << ","
+                << formatDb(contribution.noise_dBm) << "\n";
     }
 
     out << "\n# Flow\n";

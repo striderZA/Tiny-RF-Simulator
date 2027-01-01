@@ -102,9 +102,9 @@ Link to the owning document instead of restating its rules or commands on anothe
 - [layout/AGENTS.md](layout/AGENTS.md) — Exe-relative ImGui layout persistence (default and named presets)
 - [tutorial/AGENTS.md](tutorial/AGENTS.md) — Guided first-run walkthrough with panel highlighting and exe-relative completion marker
 - [test_flow/AGENTS.md](test_flow/AGENTS.md) — GUI-free test-flow (ATP) harness: flow-file schema, parameter sweeps, metric capture, JSON result export
-- [frequency_plan/AGENTS.md](frequency_plan/AGENTS.md) — UI-free frequency-planning calculator (image, half-IF, mixer spurs, two conversions) and its Utility Space panel
+- [frequency_plan/AGENTS.md](frequency_plan/AGENTS.md) — UI-free frequency-planning calculator (image, half-IF, mixer spurs, two conversions, bounded cancelable candidate search), its Utility Space panel, and its optional saved project/undo inputs
 - [filter_synthesis/AGENTS.md](filter_synthesis/AGENTS.md) — UI-free Butterworth, Chebyshev, Bessel, and elliptic lowpass/highpass/bandpass ladder synthesis, response metrics, order-for-rejection, S2P text, and the Filter Designer panel
-- [phase_noise/AGENTS.md](phase_noise/AGENTS.md) — UI-free L(f) mask, integrated phase/jitter, phase-noise-limited SNR, reciprocal mixing, and the shared jitter-to-SNR helper
+- [phase_noise/AGENTS.md](phase_noise/AGENTS.md) — UI-free L(f) mask, integrated phase/jitter, phase-noise-limited SNR, reciprocal mixing, and the shared jitter-to-SNR helper; the Frequency Planner's saved section and design-report section
 - [s_parameter_viewer/AGENTS.md](s_parameter_viewer/AGENTS.md) — S-Parameter Viewer model and panel: linked-component sources, per-trace visibility, stable colour identity
 - [s21_profile/AGENTS.md](s21_profile/AGENTS.md) — S21ProfileEngine: user-defined S21 gain table applied through the S-parameter pipeline (linear-magnitude interpolation, edge-held band)
 - [agent/AGENTS.md](agent/AGENTS.md) — Agent protocol framing, shared errors, and agent-domain boundaries

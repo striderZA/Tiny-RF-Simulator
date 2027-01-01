@@ -143,6 +143,7 @@ add_library(app STATIC
     src/pfb_view_manager.cpp
     src/pfb_calculator_widget.cpp
     src/project_serializer.cpp
+    src/frequency_plan_project.cpp
     src/test_flow_widget.cpp
     src/design_report.cpp
     src/filter_library_export.cpp

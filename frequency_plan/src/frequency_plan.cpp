@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -49,6 +51,68 @@ bool validate(const ConversionPlan &plan, int max_order, std::string &error) {
         return false;
     }
     return true;
+}
+
+bool validateSearch(const SearchOptions &options, std::string &error) {
+    if (options.max_order < kMinOrder || options.max_order > kMaxOrder) {
+        error = "Order limit must be between " + std::to_string(kMinOrder) + " and " +
+                std::to_string(kMaxOrder);
+        return false;
+    }
+    if (!options.rf_band.valid() || options.rf_band.stop_Hz <= 0.0) {
+        error = "RF band must be an ordered, positive range";
+        return false;
+    }
+    if (!(options.if_bandwidth_Hz > 0.0) || !std::isfinite(options.if_bandwidth_Hz)) {
+        error = "IF bandwidth must be positive";
+        return false;
+    }
+    if (!std::isfinite(options.lo_start_Hz) || !std::isfinite(options.lo_stop_Hz) ||
+        !std::isfinite(options.lo_step_Hz) || options.lo_start_Hz <= 0.0 ||
+        options.lo_stop_Hz < options.lo_start_Hz || options.lo_step_Hz <= 0.0) {
+        error = "LO sweep needs positive start/stop and a positive step";
+        return false;
+    }
+    if (!std::isfinite(options.if_center_start_Hz) || !std::isfinite(options.if_center_stop_Hz) ||
+        !std::isfinite(options.if_center_step_Hz) || options.if_center_start_Hz <= 0.0 ||
+        options.if_center_stop_Hz < options.if_center_start_Hz ||
+        options.if_center_step_Hz <= 0.0) {
+        error = "IF centre sweep needs positive start/stop and a positive step";
+        return false;
+    }
+    if (options.max_evaluations == 0) {
+        error = "Search budget must be positive";
+        return false;
+    }
+    return true;
+}
+
+double imageBandClearance(const FrequencyBand &image, const FrequencyBand &rf) {
+    if (image.stop_Hz < rf.start_Hz)
+        return rf.start_Hz - image.stop_Hz;
+    if (image.start_Hz > rf.stop_Hz)
+        return image.start_Hz - rf.stop_Hz;
+    return 0.0;
+}
+
+bool betterCandidate(const SearchCandidate &a, const SearchCandidate &b) {
+    if (a.in_band_spurs != b.in_band_spurs)
+        return a.in_band_spurs < b.in_band_spurs;
+    const int a_lowest =
+        a.in_band_spurs == 0 ? std::numeric_limits<int>::max() : a.lowest_spur_order;
+    const int b_lowest =
+        b.in_band_spurs == 0 ? std::numeric_limits<int>::max() : b.lowest_spur_order;
+    if (a_lowest != b_lowest)
+        return a_lowest > b_lowest;
+    if (a.image_distance_Hz != b.image_distance_Hz)
+        return a.image_distance_Hz > b.image_distance_Hz;
+    if (a.plan.lo_Hz != b.plan.lo_Hz)
+        return a.plan.lo_Hz < b.plan.lo_Hz;
+    const double a_if = a.plan.if_band.center_Hz();
+    const double b_if = b.plan.if_band.center_Hz();
+    if (a_if != b_if)
+        return a_if < b_if;
+    return static_cast<int>(a.plan.side) < static_cast<int>(b.plan.side);
 }
 
 bool onWantedSide(ConversionSide side, double rf_Hz, double lo_Hz) {
@@ -220,6 +284,78 @@ std::vector<SpurResponse> productsAt(double rf_Hz, double lo_Hz, const Frequency
         return a.rf_multiple < b.rf_multiple;
     });
     return products;
+}
+
+ConversionPlan makeConversionPlan(const FrequencyBand &rf_band, double lo_Hz, ConversionSide side,
+                                  double if_center_Hz, double if_bandwidth_Hz) {
+    ConversionPlan plan;
+    plan.rf_band = rf_band;
+    plan.lo_Hz = lo_Hz;
+    plan.side = side;
+    const double half_band = 0.5 * if_bandwidth_Hz;
+    plan.if_band = {if_center_Hz - half_band, if_center_Hz + half_band};
+    return plan;
+}
+
+SearchResult searchCandidates(const SearchOptions &options,
+                              const std::function<bool()> &should_cancel) {
+    SearchResult result;
+    if (!validateSearch(options, result.error))
+        return result;
+    result.valid = true;
+
+    const double lo_eps =
+        1e-9 * std::max({1.0, std::abs(options.lo_start_Hz), std::abs(options.lo_stop_Hz)});
+    const double if_eps = 1e-9 * std::max({1.0, std::abs(options.if_center_start_Hz),
+                                           std::abs(options.if_center_stop_Hz)});
+    std::size_t visited = 0;
+    bool stop = false;
+    for (std::size_t lo_index = 0; !stop; ++lo_index) {
+        const double lo = options.lo_start_Hz + static_cast<double>(lo_index) * options.lo_step_Hz;
+        if (lo > options.lo_stop_Hz + lo_eps)
+            break;
+        for (std::size_t if_index = 0;; ++if_index) {
+            const double if_center = options.if_center_start_Hz +
+                                     static_cast<double>(if_index) * options.if_center_step_Hz;
+            if (if_center > options.if_center_stop_Hz + if_eps)
+                break;
+            if (visited >= options.max_evaluations) {
+                result.truncated = true;
+                stop = true;
+                break;
+            }
+            if (should_cancel && should_cancel()) {
+                result.cancelled = true;
+                stop = true;
+                break;
+            }
+            ++visited;
+            ConversionPlan plan = makeConversionPlan(options.rf_band, lo, options.side, if_center,
+                                                     options.if_bandwidth_Hz);
+            const ConversionAnalysis analysis = analyzeConversion(plan, options.max_order);
+            if (!analysis.valid)
+                continue;
+            ++result.evaluated;
+            plan.name = "Candidate";
+            SearchCandidate candidate;
+            candidate.plan = std::move(plan);
+            int lowest_order = 0;
+            for (const auto &response : analysis.responses) {
+                if (response.kind == ResponseKind::Wanted || !response.rf_in_band ||
+                    !response.in_band)
+                    continue;
+                ++candidate.in_band_spurs;
+                if (lowest_order == 0 || response.order() < lowest_order)
+                    lowest_order = response.order();
+            }
+            candidate.lowest_spur_order = lowest_order;
+            candidate.image_distance_Hz =
+                imageBandClearance(analysis.image_rf_band, options.rf_band);
+            result.candidates.push_back(std::move(candidate));
+        }
+    }
+    std::sort(result.candidates.begin(), result.candidates.end(), betterCandidate);
+    return result;
 }
 
 ConversionAnalysis analyzeConversion(const ConversionPlan &plan, int max_order) {

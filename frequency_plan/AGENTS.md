@@ -13,11 +13,17 @@ reciprocal-mixing section backed by the `phase_noise` engine.
   `include/frequency_plan.h` and `src/frequency_plan.cpp` own all calculation. The module links
   no ImGui, ImPlot, ImNodes, GLFW, or `simulator::app`.
 - `FrequencyPlanWidget` (`include/frequency_plan_widget.h`, `src/frequency_plan_widget.cpp`) owns
-  the input fields, the response and chain tables, the charts, and the CSV button callback. It
-  also draws `drawPhaseNoiseSection()` and calls `phase_noise::evaluate()` with the planner LO as
-  carrier and the IF bandwidth as channel bandwidth. It never touches the circuit.
+  the input fields, the candidate-search controls and results, the response and chain tables, the
+  charts, and the CSV button callback. It also draws `drawPhaseNoiseSection()` and calls
+  `phase_noise::evaluate()` with the planner LO as carrier and the IF bandwidth as channel
+  bandwidth. It never touches the circuit.
+- `searchCandidates()` (`include/frequency_plan.h`, `src/frequency_plan.cpp`) owns the bounded,
+  cancellable LO/IF-centre sweep and ranking; `makeConversionPlan()` is the shared plan builder.
 - `RfSimulatorApp` owns one widget and feeds the CSV save dialog through its
-  `FileDialogService`.
+  `FileDialogService`. Its inputs are stored in the optional project section
+  `frequency_plan` (format 1, `app/src/frequency_plan_project.cpp`) and in undo app state; the
+  widget calls `Inputs::onChange` (wired to `markDirty()` + `noteWidgetEdit("Edit frequency
+  plan")`) on user edits and candidate apply.
 - `MixerEngine` (`productsAt()`, [mixer/AGENTS.md](../mixer/AGENTS.md)) and the RF Budget mixer
   spur report (`analyzeConversion()`, [app/AGENTS.md](../app/AGENTS.md)) reuse this module rather
   than duplicating the `m·LO ± n·RF` arithmetic.
@@ -45,14 +51,27 @@ reciprocal-mixing section backed by the `phase_noise` engine.
   `ConversionSide`; the panel's second conversion has its own side selector.
 - A product at a single RF is classified by its own IF: only a `1×2` difference product that
   lands at the wanted IF is `HalfIf`; other `1×2` products are spurs.
-- Panel inputs and results are view state: they do not enter `ProjectSerializer`, do not mark the
-  project dirty, and are not undo. `RfSimulatorApp` persists only the panel visibility as
-  `WindowState/FrequencyPlanner` through `SessionState` (Windows only).
+- Planner inputs (plan, second conversion, search sweep settings, and the phase-noise mask,
+  blockers, integration band, and spot offset) are optional project data: `frequencyPlanInputsToJson`
+  writes format-1 `frequency_plan` (defaults omit the section), `ProjectSerializer` splits it into
+  a `frequency_plan` section part, and the container writes version 7 when that part is present.
+  Search results are transient view state, never saved. `RfSimulatorApp` still persists the panel
+  visibility as `WindowState/FrequencyPlanner` through `SessionState` (Windows only).
+- `searchCandidates()` sweeps LO and IF centre from start to stop in step over the RF band, one
+  side, one IF bandwidth, and the order limit. Invalid sweep definitions fail with `error`; grid
+  points failing `analyzeConversion()` validation are skipped. At most `max_evaluations` grid
+  points are visited (`truncated` reports the budget cut) and an optional `should_cancel` callback
+  is checked before each point (`cancelled` keeps the partial ranking). Candidates rank fewest
+  in-band spurs first, then the highest lowest-order spur, then the largest image-band clearance
+  from the RF band, then smaller LO, smaller IF centre, LowSide first. The panel's **Search
+  candidates** button runs it synchronously under the persisted budget (default 500, 1–10000) and
+  **Use** applies a candidate to the first conversion.
 - The phase-noise section's mask, blockers, integration band, and spot offset live on
   `FrequencyPlanWidget::Inputs::phase_noise`; the carrier and channel bandwidth are the planner's
-  LO and IF bandwidth, and `phaseNoiseResult()` is the test seam. The section draws on every
-  `draw()` return path, including an invalid plan, and reads **no blockers** rather than `0 dBm`.
-  Its formulas and conventions belong to [phase_noise/AGENTS.md](../phase_noise/AGENTS.md).
+  LO and IF bandwidth (not serialized), and `phaseNoiseResult()` is the test seam. The section
+  draws on every `draw()` return path, including an invalid plan, and reads **no blockers** rather
+  than `0 dBm`. Its formulas and conventions belong to
+  [phase_noise/AGENTS.md](../phase_noise/AGENTS.md).
 - `exportCsv()` writes the table currently shown: the response and product rows in
   single-conversion mode, the chain rows in two-conversion mode. The widget never opens a dialog;
   the app's `exportFrequencyPlanDialog()` supplies the path.
@@ -69,9 +88,13 @@ reciprocal-mixing section backed by the `phase_noise` engine.
 - `ctest --test-dir build -R '^test_frequency_plan$' --output-on-failure` covers image and
   half-IF reporting, high- and low-side mirroring, the monotone order limit, the
   no-in-band-spur result, product classification, the two-conversion image path, validation
-  refusals, and the CSV headers. `-R '^test_frequency_plan_widget$'` covers a headless frame
-  of the panel and its exports, and the phase-noise section's LO/IF-bandwidth inputs, no-blocker
-  readout, and invalid-mask path.
+  refusals, CSV headers, and the candidate search's ranking, image clearance, evaluation budget,
+  cancellation, skipped invalid grid points, and option validation. `-R
+  '^test_frequency_plan_widget$'` covers a headless frame of the panel and its exports, the
+  candidate search and apply path, and the phase-noise section's LO/IF-bandwidth inputs,
+  no-blocker readout, and invalid-mask path. `-R '^test_frequency_plan_project$'` covers the
+  format-1 section round trip, container version 7 gate, malformed-section fallbacks, undo, and
+  the design report sections, CSV, charts, and dependency-manifest part.
 
 ## Child DOX Index
 

@@ -371,7 +371,8 @@ nlohmann::json collectDependencies(
             if (fs::exists(parts / "journal.json", ec))
                 inventory.warn("The project has an interrupted save journal. Reopen and repair it "
                                "before sharing.");
-            for (const auto *key : {"document", "receiver_requirements", "rf_budget"}) {
+            for (const auto *key :
+                 {"document", "receiver_requirements", "rf_budget", "frequency_plan"}) {
                 const auto part = saved.find(key);
                 if (part == saved.end()) {
                     if (std::string_view(key) == "document")

@@ -137,3 +137,68 @@ TEST_CASE_METHOD(FrequencyPlanImGuiFixture,
     REQUIRE(widget.exportCsv(path.string()));
     CHECK(firstLine(path).rfind("table,kind,order", 0) == 0);
 }
+
+TEST_CASE_METHOD(FrequencyPlanImGuiFixture,
+                 "candidate search runs in the widget and applies the chosen plan",
+                 "[frequency_plan][search]") {
+    FrequencyPlanWidget widget;
+    int changes = 0;
+    widget.onChange = [&]() { ++changes; };
+    widget.inputs().rf_start_Hz = 2400e6;
+    widget.inputs().rf_stop_Hz = 2500e6;
+    widget.inputs().lo_Hz = 1800e6;
+    widget.inputs().side = frequency_plan::ConversionSide::LowSide;
+    widget.inputs().if_center_Hz = 300e6;
+    widget.inputs().if_bandwidth_Hz = 10e6;
+    widget.inputs().max_order = 5;
+    widget.inputs().search_lo_start_Hz = 1800e6;
+    widget.inputs().search_lo_stop_Hz = 2000e6;
+    widget.inputs().search_lo_step_Hz = 100e6;
+    widget.inputs().search_if_center_start_Hz = 390e6;
+    widget.inputs().search_if_center_stop_Hz = 410e6;
+    widget.inputs().search_if_center_step_Hz = 10e6;
+    widget.inputs().search_max_evaluations = 100;
+
+    REQUIRE(widget.runSearch());
+    const auto &result = widget.searchResult();
+    REQUIRE(result.valid);
+    CHECK_FALSE(result.cancelled);
+    CHECK_FALSE(result.truncated);
+    CHECK(result.evaluated == 9);
+    REQUIRE(result.candidates.size() == 9);
+    const auto chosen = result.candidates.front();
+    REQUIRE(widget.applySearchCandidate(0));
+    CHECK(changes == 1);
+    CHECK(widget.inputs().lo_Hz == Catch::Approx(chosen.plan.lo_Hz));
+    CHECK(widget.inputs().side == chosen.plan.side);
+    CHECK(widget.inputs().if_center_Hz == Catch::Approx(chosen.plan.if_band.center_Hz()));
+    drawFrame(widget);
+    REQUIRE(widget.analysis().valid);
+    CHECK(widget.analysis().has_spurious == (chosen.in_band_spurs > 0));
+    CHECK_FALSE(widget.applySearchCandidate(result.candidates.size()));
+    CHECK(changes == 1);
+
+    // Changing the sweep inputs drops the previous search result on the next frame.
+    widget.inputs().max_order = 3;
+    drawFrame(widget);
+    CHECK_FALSE(widget.searchResult().valid);
+}
+
+TEST_CASE_METHOD(FrequencyPlanImGuiFixture,
+                 "the search section renders after a search and reports invalid sweeps",
+                 "[frequency_plan][search]") {
+    FrequencyPlanWidget widget;
+    widget.inputs().search_lo_step_Hz = 0.0;
+    CHECK_FALSE(widget.runSearch());
+    CHECK_FALSE(widget.searchResult().valid);
+    CHECK_FALSE(widget.searchResult().error.empty());
+    drawFrame(widget);
+
+    widget.inputs().search_lo_step_Hz = 100e6;
+    widget.inputs().search_lo_start_Hz = 1.5e9;
+    widget.inputs().search_lo_stop_Hz = 1.9e9;
+    widget.inputs().search_if_center_start_Hz = 400e6;
+    widget.inputs().search_if_center_stop_Hz = 400e6;
+    REQUIRE(widget.runSearch());
+    drawFrame(widget);
+}

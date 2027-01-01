@@ -42,29 +42,32 @@ struct FlowReference {
     bool non_portable = false;
 };
 
-// The container store (format version 5; reads versions 3 through 5).
-// Layout: the manifest at |path| carries format,
-// integer version 5 — a build that does not know a file's version refuses
-// it at the format gate before restoring anything, so the published v0.34.5
-// (reads 3) refuses a version-4-or-5 file and can never drop the section
-// entries, a pre-flows build (reads 4) refuses a version-5 file and can
-// never drop `flows`, while this build reads version 3 (pre-follow-up-6:
-// sections inside document.json) and version 4 (no flows) — project_id,
+// The container store (writes versions 5, 6, and 7; reads versions 3
+// through 7). Layout: the manifest at |path| carries format,
+// integer version 5 (ideal project), 6 (measured DSA), or 7 (carries the
+// frequency_plan section) — a build that does not know a file's version
+// refuses it at the format gate before restoring anything, so the published
+// v0.34.5 (reads 3) refuses a version-4-or-later file and can never drop the
+// section entries, a pre-flows build (reads 4) refuses a version-5-or-later
+// file and can never drop `flows`, and a pre-planner build (reads through 6)
+// refuses a version-7 file and can never drop `frequency_plan`, while this
+// build reads versions 3 (pre-follow-up-6: sections inside document.json),
+// 4 (no flows), 5 (flow references), and 6 (measured DSA assets) — project_id,
 // the file stem, the document part's
 // file + sha256,
-// receiver_requirements/rf_budget part entries while those sections are
-// non-empty (empty sections are omitted), and — when the collection has
-// records — graphs: [{id, name, file, sha256}] in record order plus
-// active_graph by id; flows: [{file, non_portable?}] holds the selected
-// test-flow file's reference (at most one entry, relative and flagless
-// inside the project folder, absolute with non_portable outside — no part,
-// no digest, the flow file stays a plain .json where it was); "<path>.parts/" holds ownership.json
-// (the project_id echo), document.json (the remaining app-level sections),
-// receiver_requirements.json and rf_budget.json (envelope parts: header
-// format/version/id with the section verbatim under "payload" — never
-// flattened, both sections carry their own "format" key), graphs/ (one part
-// per record, named by its stable id), and journal.json only while a save is
-// in flight. write() splits the root into those parts and skips any whose
+// receiver_requirements/rf_budget/frequency_plan part entries while those
+// sections are non-empty (empty sections are omitted), and — when the
+// collection has records — graphs: [{id, name, file, sha256}] in record
+// order plus active_graph by id; flows: [{file, non_portable?}] holds the
+// selected test-flow file's reference (at most one entry, relative and
+// flagless inside the project folder, absolute with non_portable outside — no
+// part, no digest, the flow file stays a plain .json where it was); "<path>.parts/" holds
+// ownership.json (the project_id echo), document.json (the remaining app-level sections),
+// receiver_requirements.json, rf_budget.json, and frequency_plan.json
+// (envelope parts: header format/version/id with the section verbatim under
+// "payload" — never flattened, each section carries its own "format" key),
+// graphs/ (one part per record, named by its stable id), and journal.json
+// only while a save is in flight. write() splits the root into those parts and skips any whose
 // bytes on disk already match; read() validates the graph index, merges the
 // declared section envelopes back in, and reassembles the exact toJson()
 // shape (a manifest without graphs is a pre-split container and loads its

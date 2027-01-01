@@ -3,7 +3,8 @@
 **File > Export Design Report...** writes a self-contained HTML report of the project's
 receiver design, plus a CSV companion, so a review can be shared without screenshots. The report
 covers the evaluated [Receiver Requirements](receiver-requirements.md), the
-[RF Budget](rf-budget.md) cascades, and the last [Test Flow](test-flows.md) result.
+[RF Budget](rf-budget.md) cascades, the [Frequency Planner](frequency-planner.md) plan and
+phase-noise evidence, and the last [Test Flow](test-flows.md) result.
 
 The command opens a native save dialog for the HTML file. The CSV is written beside it with the
 same stem: saving `link-budget.html` also writes `link-budget.csv`. If the chosen name already ends
@@ -24,6 +25,8 @@ are not included, so the report reflects the evaluated project rather than the v
 | Receiver requirements — Budget prediction | One block per mode: configured limits, predicted ranges and verdicts across reached budget outputs. Out-of-band points are listed individually. These are not live measurements. |
 | Live measured Receiver Requirements | The selected mode's circuit simulation, with Point A/B output pins, the Same Plane sweep, applicable stimulus and test conditions (including P1dB sweep range, SNR bandwidth and input level, and out-of-band points), path correspondence, and reasons for missing or incomplete results. Its Overall covers every configured measured limit: gain, noise figure, output power, IIP3, input P1dB, SNR, and out-of-band suppression. |
 | RF budget | One block per mode and reached output: the predicted requirements verdict, the band figures of merit (noise floor, MDS, SFDR, DR2, DR3, OIP3 out, P1dB out, phase-noise-limited SNR, reciprocal mixing floor), every failed limit as a sentence, the stage table, and each spur-mode mixer's first in-band spur report. A path with an LO phase-noise profile also gets phase-noise-limited SNR and reciprocal-mixing floor plots. |
+| Frequency plan | The planner's first conversion (RF band, LO, side, IF centre/bandwidth, order limit) and the second conversion when enabled; wanted/image/IF summary; the response table; an inline SVG chart of each response's order against its RF frequency; and the two-conversion chain table when enabled. |
+| Phase noise and reciprocal mixing | Derived from the planner LO and IF bandwidth with the saved mask, blockers, integration band, and spot offset: spot L(f), integrated noise, integrated phase, jitter, phase-noise-limited SNR, and reciprocal mixing; the L(f) mask table and log-offset inline SVG chart; and the blocker contribution table. |
 | Stage table | Each stage's in and out ports and its band range for gain, noise figure, OIP3, cumulative gain and noise figure, input-referred IIP3, level, noise share, P1dB headroom, MDS, SFDR, DR2, DR3, output OIP3, output P1dB, phase-noise-limited SNR, and reciprocal mixing floor. |
 | Plots | Inline SVG charts of the output's cumulative gain, noise figure, and output level against frequency, plus phase-noise-limited SNR and reciprocal-mixing floor charts when the path has an LO phase-noise profile. Each configured limit renders as a dashed red reference line labelled with its value (`Gain min 5 dB`), so a review can see a pass or fail margin directly on the chart. Axes use round major ticks (1/2/5 steps) with minor grid lines between them, tick labels use tabular numerals, and the series legend sits below the plot rather than over the data. The noise-figure series draws dashed to read apart from the gain line. |
 | Test flow | The most recent flow run, successful or failed: each row's conditions, metric readings, checks, and verdict, plus a passed and failed count. A failed run shows a Fail badge and its error line. The per-cell text reads as one item per line rather than a semicolon run. |
@@ -120,6 +123,9 @@ The CSV mirrors the report in sections introduced by `#` comment lines:
 | `# Budget stages (predicted)` | Mode, output, stage, ports, ADC zone/inversion/collision/output/fold noise, spur report, phase-noise-limited SNR, reciprocal mixing floor, and each stage metric's band range. |
 | `# Failures (budget prediction)` | Mode, output, and the failure sentence. |
 | `# Figures of merit (budget prediction)` | Mode, output, metric, minimum, maximum, and unit. |
+| `# Frequency plan` | Plan status and summary, then each response's kind, order, LO/RF multiples, RF and IF frequencies, IF offset, and RF-in-band flag. |
+| `# Frequency plan chain` | When two conversions are enabled and the plan is valid, each chain path's kind, total order, RF frequency, final IF, and stage multiples. |
+| `# Phase noise and reciprocal mixing` | Spot L(f), integrated noise/phase/jitter, phase-noise-limited SNR, reciprocal mixing, then the L(f) mask points and blocker contributions. |
 | `# Flow` | Flow, row, verdict, conditions, metrics, and checks. |
 | `# Placed component models (active circuit)` | Component, part number, active model, data source, file name, use or fallback (including band coverage and header metadata), and file location. |
 

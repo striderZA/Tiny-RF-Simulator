@@ -2,6 +2,7 @@
 
 #include "component_provenance.h"
 #include "flow_result.h"
+#include "frequency_plan_widget.h"
 #include "receiver_requirements.h"
 #include "rf_budget_cascade.h"
 #include "schematic_export.h"
@@ -40,6 +41,9 @@ struct Inputs {
     std::string font_family;
     const ReceiverRequirementsSet *requirements = nullptr;
     const RfBudgetEvaluation *evaluation = nullptr;
+    // Frequency Planner inputs (plan, candidate-search sweep, and phase-noise section). A
+    // null pointer omits the frequency-plan and phase-noise sections.
+    const FrequencyPlanWidget::Inputs *frequency_plan = nullptr;
     const FlowResult *flow = nullptr;
     // The active graph's topology plus node positions from the serialized
     // project data or the widget (never from the engine, which is

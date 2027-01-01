@@ -1,5 +1,6 @@
 #pragma once
 
+#include "frequency_plan_widget.h"
 #include "graph_record.h"
 #include "project_store.h"
 #include "receiver_requirements.h"
@@ -41,8 +42,9 @@ class ProjectDocument {
     ProjectDocument(CircuitRuntime &runtime, GraphEditorActions &editor_actions,
                     NodeGraphWidget &graph_widget, PFBViewManager &pfb_views,
                     ReceiverRequirementsSet &receiver_requirements, RfBudget &rf_budget,
-                    bool &show_log, bool &show_spectrum, bool &show_properties,
-                    bool &show_node_editor, NetworkAnalyzerEngine &na_engine);
+                    FrequencyPlanWidget::Inputs &frequency_plan_inputs, bool &show_log,
+                    bool &show_spectrum, bool &show_properties, bool &show_node_editor,
+                    NetworkAnalyzerEngine &na_engine);
 
     // Build or restore project state without file I/O. Without sparam_root,
     // paths remain verbatim; window_state controls UI-flag writing/restoration.
@@ -156,6 +158,7 @@ class ProjectDocument {
     PFBViewManager &m_pfb_views;
     ReceiverRequirementsSet &m_receiver_requirements;
     RfBudget &m_rf_budget;
+    FrequencyPlanWidget::Inputs &m_frequency_plan_inputs;
     bool &m_show_log;
     bool &m_show_spectrum;
     bool &m_show_properties;
@@ -179,11 +182,12 @@ class ProjectSerializer {
     ProjectSerializer(CircuitRuntime &runtime, GraphEditorActions &editor_actions,
                       NodeGraphWidget &graph_widget, PFBViewManager &pfb_views,
                       ReceiverRequirementsSet &receiver_requirements, RfBudget &rf_budget,
-                      bool &show_log, bool &show_spectrum, bool &show_properties,
-                      bool &show_node_editor, NetworkAnalyzerEngine &na_engine)
+                      FrequencyPlanWidget::Inputs &frequency_plan_inputs, bool &show_log,
+                      bool &show_spectrum, bool &show_properties, bool &show_node_editor,
+                      NetworkAnalyzerEngine &na_engine)
         : m_document(runtime, editor_actions, graph_widget, pfb_views, receiver_requirements,
-                     rf_budget, show_log, show_spectrum, show_properties, show_node_editor,
-                     na_engine) {}
+                     rf_budget, frequency_plan_inputs, show_log, show_spectrum, show_properties,
+                     show_node_editor, na_engine) {}
 
     ProjectSerializer(const ProjectSerializer &) = delete;
     ProjectSerializer &operator=(const ProjectSerializer &) = delete;

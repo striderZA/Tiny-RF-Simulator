@@ -830,10 +830,10 @@ TEST_CASE("expandProjectText refuses versions and formats outside the ladder",
           "[git_history][container]") {
     MemoryFetcher fetcher;
 
-    const ExpansionResult newer = expandProjectText(splitManifest("7"), fetcher.fn());
+    const ExpansionResult newer = expandProjectText(splitManifest("8"), fetcher.fn());
     CHECK_FALSE(newer.ok);
     CHECK(newer.code == DiffError::InvalidProjectJson);
-    CHECK(newer.detail.find("7") != std::string::npos);
+    CHECK(newer.detail.find("8") != std::string::npos);
 
     const ExpansionResult older = expandProjectText(splitManifest("2"), fetcher.fn());
     CHECK_FALSE(older.ok);
@@ -1140,7 +1140,7 @@ TEST_CASE("Git history refuses a container from a newer format version", "[git_h
     // any part is fetched, exactly as ContainerProjectStore does.
     writeFile(repository / "project.rfsim", R"({
   "format": "rf-simulator-project",
-  "version": 7,
+  "version": 8,
   "project_id": "6f9d2c1e-8a44-4b7f-9c21-2f5a0d1e77aa",
   "name": "project",
   "graphs": [{"id": "g-1111aaaa", "name": "Main",
@@ -1162,6 +1162,6 @@ TEST_CASE("Git history refuses a container from a newer format version", "[git_h
     request.new_commit_index = 0;
     CHECK_FALSE(model.runDiff(request));
     CHECK(model.lastError().code == DiffError::InvalidProjectJson);
-    CHECK(model.lastError().detail.find("7") != std::string::npos);
+    CHECK(model.lastError().detail.find("8") != std::string::npos);
     CHECK(model.lastError().detail.find(model.commits()[0].short_sha) != std::string::npos);
 }

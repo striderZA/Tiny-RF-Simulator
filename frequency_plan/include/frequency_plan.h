@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -101,7 +103,64 @@ struct ChainAnalysis {
     std::string summary;
 };
 
+// Builds a conversion plan whose IF band is centred on if_center_Hz with width
+// if_bandwidth_Hz.
+ConversionPlan makeConversionPlan(const FrequencyBand &rf_band, double lo_Hz, ConversionSide side,
+                                  double if_center_Hz, double if_bandwidth_Hz);
+
 ConversionAnalysis analyzeConversion(const ConversionPlan &plan, int max_order);
+
+// One ranked plan from searchCandidates().
+struct SearchCandidate {
+    ConversionPlan plan;
+    // Non-wanted responses whose RF frequency is inside the RF band and whose IF lands in the
+    // IF passband.
+    int in_band_spurs = 0;
+    // Lowest order among those spurs, or 0 when the plan is spur-free.
+    int lowest_spur_order = 0;
+    // Clear gap in Hz between the image RF band and the RF band; 0 when they overlap.
+    double image_distance_Hz = 0.0;
+
+    bool spur_free() const { return in_band_spurs == 0; }
+};
+
+// Bounded candidate sweep: LO from start to stop in step, IF centre from start to stop in
+// step, one IF bandwidth, side, and order limit.
+struct SearchOptions {
+    FrequencyBand rf_band;
+    double lo_start_Hz = 0.0;
+    double lo_stop_Hz = 0.0;
+    double lo_step_Hz = 0.0;
+    double if_center_start_Hz = 0.0;
+    double if_center_stop_Hz = 0.0;
+    double if_center_step_Hz = 0.0;
+    double if_bandwidth_Hz = 0.0;
+    ConversionSide side = ConversionSide::LowSide;
+    int max_order = 5;
+    // At most this many grid points are visited. Must be positive.
+    std::size_t max_evaluations = 2000;
+};
+
+struct SearchResult {
+    bool valid = false;
+    std::string error;
+    // True when should_cancel() stopped the sweep; `candidates` holds the partial ranking.
+    bool cancelled = false;
+    // True when max_evaluations stopped the sweep before the grid ended.
+    bool truncated = false;
+    // Valid plan points actually analyzed (invalid grid points are skipped, not counted).
+    std::size_t evaluated = 0;
+    // Best first: fewest in-band spurs, then highest lowest-order spur, then largest image
+    // distance, then smaller LO, smaller IF centre, LowSide first.
+    std::vector<SearchCandidate> candidates;
+};
+
+// Sweeps the LO and IF centre. Grid points that fail analyzeConversion() validation (for
+// example an LO on the wrong side of the RF band) are skipped rather than failing the search.
+// Invalid sweep definitions return valid == false with `error`. When supplied, should_cancel
+// is called before each grid point and stops the sweep promptly with a partial result.
+SearchResult searchCandidates(const SearchOptions &options,
+                              const std::function<bool()> &should_cancel = {});
 
 // Mixing products of one RF tone against the LO, classified against `if_band`. `rf_band` sets
 // each product's `rf_in_band` flag. `side` decides whether the difference product at this RF is

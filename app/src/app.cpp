@@ -12,6 +12,7 @@
 #include "design_dependencies.h"
 #include "design_report.h"
 #include "file_dialog_service.h"
+#include "frequency_plan_project.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "imnodes.h"
@@ -316,6 +317,7 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
         requirements.erase("selected_mode");
         state["receiver_requirements"] = std::move(requirements);
         state["rf_budget"] = rfBudgetToJson(m_rf_budget);
+        state["frequency_plan"] = frequencyPlanInputsToJson(m_frequency_plan_widget->inputs());
         state["na_points"] =
             nlohmann::json::array({m_na_engine.pointAPin(), m_na_engine.pointBPin()});
         state["na_noise_figure"] =
@@ -352,6 +354,10 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
             m_rf_budget_evaluation_dirty = true;
             return;
         }
+        if (key == "frequency_plan") {
+            m_frequency_plan_widget->inputs() = frequencyPlanInputsFromJson(value);
+            return;
+        }
         if (key == "na_points" && value.is_array() && value.size() == 2) {
             m_na_engine.setPointA(value[0].get<int>());
             m_na_engine.setPointB(value[1].get<int>());
@@ -367,10 +373,15 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
         if (key == "na_conversion")
             m_na_engine.restoreConversionSettings(value);
     };
+    m_frequency_plan_widget = std::make_unique<FrequencyPlanWidget>();
+    m_frequency_plan_widget->onChange = [this]() {
+        markDirty();
+        noteWidgetEdit("Edit frequency plan");
+    };
     m_serializer = std::make_unique<ProjectSerializer>(
         m_circuit_runtime, m_graph_editor_actions, *m_graph_widget, m_pfb_views,
-        m_receiver_requirements, m_rf_budget, m_show_log, m_show_spectrum, m_show_properties,
-        m_show_node_editor, m_na_engine);
+        m_receiver_requirements, m_rf_budget, m_frequency_plan_widget->inputs(), m_show_log,
+        m_show_spectrum, m_show_properties, m_show_node_editor, m_na_engine);
 
     std::vector<NodeGraphWidget::AddableComponent> addable;
     for (const auto *desc : ComponentTypeRegistry::instance().all()) {
@@ -504,7 +515,6 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
     m_na_widget = std::make_unique<NetworkAnalyzerWidget>(m_na_engine, m_circuit_runtime.graph());
     m_sparam_viewer_widget = std::make_unique<SParameterViewerWidget>(m_sparam_viewer_model);
     m_git_history_widget = std::make_unique<GitHistoryWidget>(m_git_history_model);
-    m_frequency_plan_widget = std::make_unique<FrequencyPlanWidget>();
     m_filter_synthesis_widget = std::make_unique<FilterSynthesisWidget>();
     m_receiver_requirements_widget = std::make_unique<ReceiverRequirementsWidget>();
     m_receiver_requirements_widget->onChange = [this]() {
@@ -2613,6 +2623,7 @@ bool RfSimulatorApp::exportDesignReport(const std::string &path, std::string &er
     inputs.font_family = m_ui_font.appliedFamily();
     inputs.requirements = &m_receiver_requirements;
     inputs.evaluation = &budget_evaluation;
+    inputs.frequency_plan = &m_frequency_plan_widget->inputs();
     std::optional<ReceiverMeasurementSnapshot> measured;
     if (!m_receiver_requirements.modes.empty()) {
         const auto &mode = m_receiver_requirements.modes[m_receiver_requirements.selected];

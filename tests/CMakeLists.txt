@@ -546,6 +546,13 @@ add_standalone_test(test_rf_budget_app
 )
 set_tests_properties(test_rf_budget_app PROPERTIES RUN_SERIAL TRUE)
 
+# Frequency Planner project section, undo state, and design-report integration.
+add_standalone_test(test_frequency_plan_project
+    SOURCES test_frequency_plan_project.cpp
+    LIBS simulator::app
+)
+set_tests_properties(test_frequency_plan_project PROPERTIES RUN_SERIAL TRUE)
+
 # Design-review report writer: escaping, NaN/infinity, section presence, CSV, and file output.
 add_standalone_test(test_design_report
     SOURCES test_design_report.cpp
