@@ -212,3 +212,20 @@ TEST_CASE_METHOD(FilterSynthesisImGuiFixture,
     CHECK(widget.metrics().has_stopband);
     CHECK(widget.suggestedOrder() > 0);
 }
+
+TEST_CASE_METHOD(FilterSynthesisImGuiFixture,
+                 "an even-order elliptic design shows its modified-response note",
+                 "[filter_synthesis_widget]") {
+    FilterSynthesisWidget widget;
+    widget.inputs().family = filter_synthesis::FilterFamily::Elliptic;
+    widget.inputs().order = 4;
+    widget.inputs().cutoff_Hz = 100e6;
+    widget.inputs().ripple_dB = 0.5;
+    widget.inputs().stopband_attenuation_dB = 40.0;
+    drawFrame(widget);
+
+    REQUIRE(widget.design().valid);
+    CHECK(widget.design().order == 4);
+    CHECK_FALSE(widget.design().note.empty());
+    CHECK(widget.metrics().passband_ripple_db == Approx(0.5).margin(0.02));
+}

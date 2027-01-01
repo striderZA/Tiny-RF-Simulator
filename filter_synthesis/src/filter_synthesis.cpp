@@ -155,14 +155,20 @@ struct ProtoBranch {
     double b = 0.0; // capacitance for SeriesParallelTrap
 };
 
-using Poly = std::vector<double>; // descending powers of s
+// Elliptic synthesis uses extended precision: at low selectivity the elliptic modulus sits
+// extremely close to 1, and double precision loses the small complement that places the
+// poles, zeros, and reflection zeros near the cutoff.
+using HighPrec = long double;
+using hcd = std::complex<HighPrec>;
+using Poly = std::vector<HighPrec>; // descending powers of s
 using cd = std::complex<double>;
+constexpr HighPrec kPiHigh = std::numbers::pi_v<HighPrec>;
 
 void trimPoly(Poly &p) {
-    double scale = 1.0;
-    for (double value : p)
+    HighPrec scale = 1.0L;
+    for (HighPrec value : p)
         scale = std::max(scale, std::abs(value));
-    const double tolerance = 1e-12 * scale;
+    const HighPrec tolerance = 1e-12L * scale;
     std::size_t start = 0;
     while (start + 1 < p.size() && std::abs(p[start]) <= tolerance)
         ++start;
@@ -170,9 +176,9 @@ void trimPoly(Poly &p) {
         p.erase(p.begin(), p.begin() + static_cast<std::ptrdiff_t>(start));
 }
 
-Poly polyAdd(const Poly &a, const Poly &b, double b_scale = 1.0) {
+Poly polyAdd(const Poly &a, const Poly &b, HighPrec b_scale = 1.0L) {
     const std::size_t n = std::max(a.size(), b.size());
-    Poly out(n, 0.0);
+    Poly out(n, 0.0L);
     for (std::size_t i = 0; i < a.size(); ++i)
         out[n - a.size() + i] += a[i];
     for (std::size_t i = 0; i < b.size(); ++i)
@@ -184,7 +190,7 @@ Poly polyAdd(const Poly &a, const Poly &b, double b_scale = 1.0) {
 Poly polyMul(const Poly &a, const Poly &b) {
     if (a.empty() || b.empty())
         return {};
-    Poly out(a.size() + b.size() - 1, 0.0);
+    Poly out(a.size() + b.size() - 1, 0.0L);
     for (std::size_t i = 0; i < a.size(); ++i) {
         for (std::size_t j = 0; j < b.size(); ++j)
             out[i + j] += a[i] * b[j];
@@ -193,9 +199,9 @@ Poly polyMul(const Poly &a, const Poly &b) {
     return out;
 }
 
-Poly polyScale(const Poly &p, double scale) {
+Poly polyScale(const Poly &p, HighPrec scale) {
     Poly out = p;
-    for (double &value : out)
+    for (HighPrec &value : out)
         value *= scale;
     trimPoly(out);
     return out;
@@ -203,28 +209,28 @@ Poly polyScale(const Poly &p, double scale) {
 
 Poly polyTimesS(const Poly &p) {
     Poly out = p;
-    out.push_back(0.0);
+    out.push_back(0.0L);
     return out;
 }
 
-cd polyEvalC(const Poly &p, cd x) {
-    cd value(0.0, 0.0);
-    for (double coeff : p)
+hcd polyEvalC(const Poly &p, hcd x) {
+    hcd value(0.0L, 0.0L);
+    for (HighPrec coeff : p)
         value = value * x + coeff;
     return value;
 }
 
 // Exact division by s^2 + w2. The remainder is ignored at the exact transmission zeros.
-Poly divideByS2PlusW2(const Poly &num, double w2) {
+Poly divideByS2PlusW2(const Poly &num, HighPrec w2) {
     Poly rem = num;
     if (rem.size() < 3)
         return {};
     const std::size_t quotient_size = rem.size() - 2;
-    Poly quotient(quotient_size, 0.0);
+    Poly quotient(quotient_size, 0.0L);
     for (std::size_t i = 0; i < quotient_size; ++i) {
-        const double coeff = rem[i];
+        const HighPrec coeff = rem[i];
         quotient[i] = coeff;
-        rem[i] = 0.0;
+        rem[i] = 0.0L;
         if (i + 2 < rem.size())
             rem[i + 2] -= coeff * w2;
     }
@@ -232,166 +238,173 @@ Poly divideByS2PlusW2(const Poly &num, double w2) {
     return quotient;
 }
 
-Poly buildMonicFromPoles(const std::vector<cd> &poles) {
-    Poly p{1.0};
-    for (const cd &root : poles) {
-        if (std::abs(root.imag()) < 1e-10) {
-            p = polyMul(p, Poly{1.0, -root.real()});
-        } else if (root.imag() > 0.0) {
-            p = polyMul(p, Poly{1.0, -2.0 * root.real(), std::norm(root)});
+Poly buildMonicFromPoles(const std::vector<hcd> &poles) {
+    Poly p{1.0L};
+    for (const hcd &root : poles) {
+        if (std::abs(root.imag()) < 1e-12L) {
+            p = polyMul(p, Poly{1.0L, -root.real()});
+        } else if (root.imag() > 0.0L) {
+            p = polyMul(p, Poly{1.0L, -2.0L * root.real(), std::norm(root)});
         }
     }
     return p;
 }
 
-Poly buildMonicFromTransmissionZeros(const std::vector<double> &frequencies) {
-    Poly p{1.0};
-    for (double frequency : frequencies) {
-        if (frequency > 0.0)
-            p = polyMul(p, Poly{1.0, 0.0, frequency * frequency});
+Poly buildMonicFromTransmissionZeros(const std::vector<HighPrec> &frequencies) {
+    Poly p{1.0L};
+    for (HighPrec frequency : frequencies) {
+        if (frequency > 0.0L)
+            p = polyMul(p, Poly{1.0L, 0.0L, frequency * frequency});
     }
     return p;
 }
 
 // Landen-transformed Jacobi elliptic functions with normalized argument u (u*K).
-constexpr int kLandenSteps = 16;
+constexpr int kLandenSteps = 64;
 
-int landenModuli(double k, double *v) {
+int landenModuli(HighPrec k, HighPrec *v) {
     int count = 0;
-    double kk = k;
-    for (int i = 0; i < kLandenSteps && kk > 1e-16; ++i) {
-        const double kp = std::sqrt(std::max(0.0, 1.0 - kk * kk));
-        kk = kk / (1.0 + kp);
+    HighPrec kk = k;
+    for (int i = 0; i < kLandenSteps && kk > 1e-24L; ++i) {
+        const HighPrec kp = std::sqrt(std::max(0.0L, (1.0L - kk) * (1.0L + kk)));
+        kk = kk / (1.0L + kp);
         kk *= kk;
         v[count++] = kk;
     }
     return count;
 }
 
-cd cdeNormalized(cd u, double k) {
-    double v[kLandenSteps];
+hcd cdeNormalized(hcd u, HighPrec k) {
+    HighPrec v[kLandenSteps];
     const int n = landenModuli(k, v);
-    cd w = std::cos(u * (kPi / 2.0));
+    hcd w = std::cos(u * (kPiHigh / 2.0L));
     for (int i = n - 1; i >= 0; --i)
-        w = w * (1.0 + v[i]) / (1.0 + v[i] * w * w);
+        w = w * (1.0L + v[i]) / (1.0L + v[i] * w * w);
     return w;
 }
 
-cd sneNormalized(cd u, double k) {
-    double v[kLandenSteps];
+hcd sneNormalized(hcd u, HighPrec k) {
+    HighPrec v[kLandenSteps];
     const int n = landenModuli(k, v);
-    cd w = std::sin(u * (kPi / 2.0));
+    hcd w = std::sin(u * (kPiHigh / 2.0L));
     for (int i = n - 1; i >= 0; --i)
-        w = w * (1.0 + v[i]) / (1.0 + v[i] * w * w);
+        w = w * (1.0L + v[i]) / (1.0L + v[i] * w * w);
     return w;
 }
 
-cd acdeNormalized(cd w, double k) {
-    double v[kLandenSteps];
+hcd acdeNormalized(hcd w, HighPrec k) {
+    HighPrec v[kLandenSteps];
     const int n = landenModuli(k, v);
     for (int i = 0; i < n; ++i) {
-        const double v1 = (i == 0) ? k : v[i - 1];
-        const cd s = std::sqrt(cd(1.0, 0.0) - w * w * (v1 * v1));
-        w = w / (cd(1.0, 0.0) + s) * (2.0 / (1.0 + v[i]));
+        const HighPrec v1 = (i == 0) ? k : v[i - 1];
+        const hcd s = std::sqrt(hcd(1.0L, 0.0L) - w * w * (v1 * v1));
+        w = w / (hcd(1.0L, 0.0L) + s) * (2.0L / (1.0L + v[i]));
     }
-    return std::acos(w) * (2.0 / kPi);
+    return std::acos(w) * (2.0L / kPiHigh);
 }
 
-cd asneNormalized(cd w, double k) { return cd(1.0, 0.0) - acdeNormalized(w, k); }
+hcd asneNormalized(hcd w, HighPrec k) { return hcd(1.0L, 0.0L) - acdeNormalized(w, k); }
 
-// K(m) with parameter m = k^2 via the arithmetic-geometric mean.
-double completeEllipticK(double m) {
-    double a = 1.0;
-    double b = std::sqrt(std::max(0.0, 1.0 - m));
-    for (int i = 0; i < 60 && std::abs(a - b) > 1e-16 * a; ++i) {
-        const double next = 0.5 * (a + b);
+// K(k) via the arithmetic-geometric mean, written with (1-k)(1+k) so a modulus near 1
+// keeps its small complement accurately.
+HighPrec completeEllipticKByModulus(HighPrec k) {
+    HighPrec a = 1.0L;
+    HighPrec b = std::sqrt(std::max(0.0L, (1.0L - k) * (1.0L + k)));
+    if (!(b > 0.0L))
+        return std::numeric_limits<HighPrec>::infinity();
+    for (int i = 0; i < 100 && std::abs(a - b) > 1e-18L * a; ++i) {
+        const HighPrec next = 0.5L * (a + b);
         b = std::sqrt(a * b);
         a = next;
     }
-    return kPi / (2.0 * a);
+    return kPiHigh / (2.0L * a);
 }
 
-// K(1 - m), written with sqrt(m) so tiny distinguishment factors stay accurate.
-double completeEllipticKComplement(double m) {
-    double a = 1.0;
-    double b = std::sqrt(std::max(0.0, m));
-    for (int i = 0; i < 60 && std::abs(a - b) > 1e-16 * a; ++i) {
-        const double next = 0.5 * (a + b);
+// K'(k) = K(sqrt(1-k^2)) = K(1 - k^2) written with k directly.
+HighPrec completeEllipticKComplementByModulus(HighPrec k) {
+    HighPrec a = 1.0L;
+    HighPrec b = k;
+    if (!(b > 0.0L))
+        return kPiHigh / 2.0L;
+    for (int i = 0; i < 100 && std::abs(a - b) > 1e-18L * a; ++i) {
+        const HighPrec next = 0.5L * (a + b);
         b = std::sqrt(a * b);
         a = next;
     }
-    return kPi / (2.0 * a);
+    return kPiHigh / (2.0L * a);
 }
 
 // Solve the elliptic degree equation N*K'(k)/K(k) = K'(k1)/K(k1) for modulus k.
-double ellipticDegreeModulus(int order, double k1) {
-    const double m1 = k1 * k1;
-    const double K1 = completeEllipticK(m1);
-    const double K1p = completeEllipticKComplement(m1);
-    const double q1 = std::exp(-kPi * K1p / K1);
-    const double q = std::pow(q1, 1.0 / order);
-    double numerator = 0.0;
-    double denominator = 0.0;
-    for (int i = 0; i <= 7; ++i)
-        numerator += std::pow(q, static_cast<double>(i) * (i + 1));
-    for (int i = 1; i <= 8; ++i)
-        denominator += std::pow(q, static_cast<double>(i) * i);
-    const double m = 16.0 * q * std::pow(numerator / (1.0 + 2.0 * denominator), 4.0);
-    return std::sqrt(std::max(0.0, m));
+HighPrec ellipticDegreeModulus(int order, HighPrec k1) {
+    const HighPrec K1 = completeEllipticKByModulus(k1);
+    const HighPrec K1p = completeEllipticKComplementByModulus(k1);
+    const HighPrec target = K1p / (static_cast<HighPrec>(order) * K1);
+    HighPrec low = 0.0L;
+    HighPrec high = 1.0L;
+    for (int i = 0; i < 100; ++i) {
+        const HighPrec mid = 0.5L * (low + high);
+        const HighPrec ratio =
+            completeEllipticKComplementByModulus(mid) / completeEllipticKByModulus(mid);
+        if (ratio > target)
+            low = mid;
+        else
+            high = mid;
+    }
+    return 0.5L * (low + high);
 }
 
 struct EllipticRoots {
-    double k = 0.0;
-    std::vector<cd> poles;                // all n roots, left half plane
-    std::vector<double> zeros;            // positive transmission-zero frequencies
-    std::vector<double> reflection_zeros; // positive passband reflection-zero frequencies
+    HighPrec k = 0.0L;
+    std::vector<hcd> poles;                 // all n roots, left half plane
+    std::vector<HighPrec> zeros;            // positive transmission-zero frequencies
+    std::vector<HighPrec> reflection_zeros; // positive passband reflection-zero frequencies
 };
 
 bool computeEllipticRoots(int order, double ripple_db, double stopband_db, EllipticRoots &out,
                           std::string &error) {
-    const double epsilon = std::sqrt(std::pow(10.0, ripple_db / 10.0) - 1.0);
-    const double epsilon_s = std::sqrt(std::pow(10.0, stopband_db / 10.0) - 1.0);
-    if (!(epsilon > 0.0) || !(epsilon_s > epsilon)) {
+    const HighPrec epsilon = std::sqrt(std::pow(10.0L, ripple_db / 10.0L) - 1.0L);
+    const HighPrec epsilon_s = std::sqrt(std::pow(10.0L, stopband_db / 10.0L) - 1.0L);
+    if (!(epsilon > 0.0L) || !(epsilon_s > epsilon)) {
         error = "Elliptic synthesis could not resolve the ripple and stopband attenuation.";
         return false;
     }
-    const double k1 = epsilon / epsilon_s;
+    const HighPrec k1 = epsilon / epsilon_s;
     out.k = ellipticDegreeModulus(order, k1);
-    if (!(out.k > 0.0) || !std::isfinite(out.k)) {
+    if (!(out.k > 0.0L) || !std::isfinite(out.k)) {
         error = "Elliptic synthesis produced an invalid selectivity.";
         return false;
     }
 
     const int pairs = order / 2;
-    const cd a = asneNormalized(cd(0.0, 1.0 / epsilon), k1);
-    const cd v0 = cd(a.imag(), -a.real()) / static_cast<double>(order);
+    const hcd a = asneNormalized(hcd(0.0L, 1.0L / epsilon), k1);
+    const hcd v0 = hcd(a.imag(), -a.real()) / static_cast<HighPrec>(order);
     for (int i = 1; i <= pairs; ++i) {
-        const double u = (2.0 * i - 1.0) / order;
-        const cd zeta = cdeNormalized(cd(u, 0.0), out.k);
-        const double zeta_real = std::abs(zeta.real());
-        if (!(zeta_real > 0.0) || !std::isfinite(zeta_real)) {
+        const HighPrec u = (2.0L * i - 1.0L) / static_cast<HighPrec>(order);
+        const hcd zeta = cdeNormalized(hcd(u, 0.0L), out.k);
+        const HighPrec zeta_real = std::abs(zeta.real());
+        if (!(zeta_real > 0.0L) || !std::isfinite(zeta_real)) {
             error = "Elliptic synthesis produced an invalid reflection zero.";
             return false;
         }
         out.reflection_zeros.push_back(zeta_real);
-        const cd zero = cd(0.0, 1.0) / (out.k * zeta);
-        const double zero_frequency = std::abs(zero.imag());
-        if (!(zero_frequency > 0.0) || !std::isfinite(zero_frequency)) {
+        const hcd zero = hcd(0.0L, 1.0L) / (out.k * zeta);
+        const HighPrec zero_frequency = std::abs(zero.imag());
+        if (!(zero_frequency > 0.0L) || !std::isfinite(zero_frequency)) {
             error = "Elliptic synthesis produced an invalid transmission zero.";
             return false;
         }
         out.zeros.push_back(zero_frequency);
 
-        const cd c = cdeNormalized(cd(u, 0.0) - cd(0.0, 1.0) * v0, out.k);
-        cd pole = cd(0.0, 1.0) * c;
-        pole = cd(-std::abs(pole.real()), pole.imag());
+        const hcd c = cdeNormalized(hcd(u, 0.0L) - hcd(0.0L, 1.0L) * v0, out.k);
+        hcd pole = hcd(0.0L, 1.0L) * c;
+        pole = hcd(-std::abs(pole.real()), pole.imag());
         out.poles.push_back(pole);
         out.poles.push_back(std::conj(pole));
     }
     if (order % 2 == 1) {
-        const cd s = sneNormalized(cd(0.0, 1.0) * v0, out.k);
-        const cd pole0 = cd(0.0, 1.0) * s;
-        out.poles.push_back(cd(-std::abs(pole0.real()), 0.0));
+        const hcd s = sneNormalized(hcd(0.0L, 1.0L) * v0, out.k);
+        const hcd pole0 = hcd(0.0L, 1.0L) * s;
+        out.poles.push_back(hcd(-std::abs(pole0.real()), 0.0L));
     }
     std::sort(out.zeros.begin(), out.zeros.end());
     std::sort(out.reflection_zeros.begin(), out.reflection_zeros.end());
@@ -466,29 +479,29 @@ bool ellipticPrototype(int order, double ripple_db, double stopband_db,
     if (!computeEllipticRoots(order, ripple_db, stopband_db, roots, error))
         return false;
 
-    std::vector<cd> poles = roots.poles;
-    std::vector<double> transmission_zeros = roots.zeros;
-    Poly pref{1.0};
+    std::vector<hcd> poles = roots.poles;
+    std::vector<HighPrec> transmission_zeros = roots.zeros;
+    Poly pref{1.0L};
 
     if (order % 2 == 0) {
         // Modified equal-termination response: Möbius map the elliptic roots so the lowest
         // reflection zero lands at DC and the highest transmission zero lands at infinity.
-        const double a = roots.reflection_zeros.front() * roots.reflection_zeros.front();
-        const double b = roots.zeros.back() * roots.zeros.back();
-        const double scale = (b - 1.0) / (1.0 - a);
-        const auto map = [&](cd u) { return scale * (u + a) / (u + b); };
+        const HighPrec a = roots.reflection_zeros.front() * roots.reflection_zeros.front();
+        const HighPrec b = roots.zeros.back() * roots.zeros.back();
+        const HighPrec scale = (b - 1.0L) / (1.0L - a);
+        const auto map = [&](hcd u) { return scale * (u + a) / (u + b); };
 
-        std::vector<cd> mapped_poles;
+        std::vector<hcd> mapped_poles;
         mapped_poles.reserve(roots.poles.size());
-        for (const cd &pole : roots.poles) {
-            if (std::abs(pole.imag()) < 1e-10) {
-                cd mapped = std::sqrt(map(cd(pole.real() * pole.real(), 0.0)));
-                if (mapped.real() > 0.0)
+        for (const hcd &pole : roots.poles) {
+            if (std::abs(pole.imag()) < 1e-12L) {
+                hcd mapped = std::sqrt(map(hcd(pole.real() * pole.real(), 0.0L)));
+                if (mapped.real() > 0.0L)
                     mapped = -mapped;
                 mapped_poles.push_back(mapped);
-            } else if (pole.imag() > 0.0) {
-                cd mapped = std::sqrt(map(pole * pole));
-                if (mapped.real() > 0.0)
+            } else if (pole.imag() > 0.0L) {
+                hcd mapped = std::sqrt(map(pole * pole));
+                if (mapped.real() > 0.0L)
                     mapped = -mapped;
                 mapped_poles.push_back(mapped);
                 mapped_poles.push_back(std::conj(mapped));
@@ -496,62 +509,67 @@ bool ellipticPrototype(int order, double ripple_db, double stopband_db,
         }
         poles = mapped_poles;
 
-        std::vector<double> mapped_zeros;
+        std::vector<HighPrec> mapped_zeros;
         mapped_zeros.reserve(roots.zeros.size() > 0 ? roots.zeros.size() - 1 : 0);
         for (std::size_t i = 0; i + 1 < roots.zeros.size(); ++i) {
-            const double r = roots.zeros[i];
-            const cd mapped = map(cd(-r * r, 0.0));
-            const double mapped_frequency = std::sqrt(std::max(0.0, -mapped.real()));
-            if (mapped_frequency > 0.0)
+            const HighPrec r = roots.zeros[i];
+            const hcd mapped = map(hcd(-r * r, 0.0L));
+            const HighPrec mapped_frequency = std::sqrt(std::max(0.0L, -mapped.real()));
+            if (mapped_frequency > 0.0L)
                 mapped_zeros.push_back(mapped_frequency);
         }
         transmission_zeros = mapped_zeros;
 
-        pref = {1.0};
-        for (double zeta : roots.reflection_zeros) {
-            const cd mapped = map(cd(-zeta * zeta, 0.0));
-            double u_value = mapped.real();
-            if (u_value > 0.0)
-                u_value = 0.0;
-            pref = polyMul(pref, Poly{1.0, 0.0, -u_value});
+        pref = {1.0L};
+        for (HighPrec zeta : roots.reflection_zeros) {
+            const hcd mapped = map(hcd(-zeta * zeta, 0.0L));
+            HighPrec u_value = mapped.real();
+            if (u_value > 0.0L)
+                u_value = 0.0L;
+            pref = polyMul(pref, Poly{1.0L, 0.0L, -u_value});
         }
         note = "Even-order elliptic uses the modified equal-termination response: the lowest "
                "reflection zero is at DC and the highest transmission zero is at infinity.";
     } else {
-        for (double zeta : roots.reflection_zeros)
-            pref = polyMul(pref, Poly{1.0, 0.0, zeta * zeta});
-        pref = polyMul(Poly{1.0, 0.0}, pref); // factor s for the odd-order reflection zero
+        for (HighPrec zeta : roots.reflection_zeros)
+            pref = polyMul(pref, Poly{1.0L, 0.0L, zeta * zeta});
+        pref = polyMul(Poly{1.0L, 0.0L}, pref); // factor s for the odd-order reflection zero
     }
 
     const Poly A = buildMonicFromPoles(poles);
     const Poly B = buildMonicFromTransmissionZeros(transmission_zeros);
-    if (A.empty() || B.empty() || !(std::abs(A.back()) > 0.0) || !(std::abs(B.back()) > 0.0)) {
+    if (A.empty() || B.empty() || !(std::abs(A.back()) > 0.0L) || !(std::abs(B.back()) > 0.0L)) {
         error = "Elliptic synthesis produced an invalid transfer function.";
         return false;
     }
+
+    const auto positiveDouble = [](HighPrec value) {
+        const double narrowed = static_cast<double>(value);
+        return narrowed > 0.0 && std::isfinite(narrowed);
+    };
 
     // Each finite transmission zero is the resonance of one series parallel-LC trap. Cauer
     // pole removal can visit them in any order; a specification can have an order that
     // leaves a negative remainder element, while another order gives the physical all-positive
     // ladder. The largest order 10 has at most four finite transmission zeros, so trying every
     // order (at most 24) is cheap and deterministic.
-    const auto extractWithOrder = [&](const std::vector<double> &ordered_zeros,
+    const auto extractWithOrder = [&](const std::vector<HighPrec> &ordered_zeros,
                                       std::vector<ProtoBranch> &out, std::string &attempt_error) {
         // Y_in = (A - N)/(A + N) with N = -Pref gives the positive-real input admittance that
         // starts with the shunt capacitor of the Cauer ladder.
-        Poly Yn = polyAdd(A, pref, 1.0);
-        Poly Yd = polyAdd(A, pref, -1.0);
+        Poly Yn = polyAdd(A, pref, 1.0L);
+        Poly Yd = polyAdd(A, pref, -1.0L);
         trimPoly(Yn);
         trimPoly(Yd);
         out.clear();
 
-        for (double w : ordered_zeros) {
-            if (!(w > 0.0) || !std::isfinite(w))
+        for (HighPrec w : ordered_zeros) {
+            if (!(w > 0.0L) || !std::isfinite(w))
                 continue;
-            const cd s0(0.0, w);
-            const cd Yvalue = polyEvalC(Yn, s0) / polyEvalC(Yd, s0);
-            const double C = Yvalue.imag() / w;
-            if (!(C > 0.0) || !std::isfinite(C)) {
+            const hcd s0(0.0L, w);
+            const hcd Yvalue = polyEvalC(Yn, s0) / polyEvalC(Yd, s0);
+            const HighPrec C = Yvalue.imag() / w;
+            if (!(C > 0.0L) || !std::isfinite(C) || !positiveDouble(C)) {
                 attempt_error = "Elliptic synthesis could not extract a positive shunt capacitor.";
                 return false;
             }
@@ -561,17 +579,22 @@ bool ellipticPrototype(int order, double ripple_db, double stopband_db,
                 attempt_error = "Elliptic synthesis could not factor a transmission zero.";
                 return false;
             }
-            const double Acoef = std::real(polyEvalC(Yd, s0) / (s0 * polyEvalC(Qn, s0)));
-            if (!(Acoef > 0.0) || !std::isfinite(Acoef)) {
+            const HighPrec Acoef = std::real(polyEvalC(Yd, s0) / (s0 * polyEvalC(Qn, s0)));
+            if (!(Acoef > 0.0L) || !std::isfinite(Acoef)) {
                 attempt_error = "Elliptic synthesis could not extract a positive resonator.";
                 return false;
             }
-            const double L = Acoef / (w * w);
-            const double C_trap = 1.0 / Acoef;
-            out.push_back({ProtoKind::ShuntCapacitor, C, 0.0});
-            out.push_back({ProtoKind::SeriesParallelTrap, L, C_trap});
+            const HighPrec L = Acoef / (w * w);
+            const HighPrec C_trap = 1.0L / Acoef;
+            if (!positiveDouble(L) || !positiveDouble(C_trap)) {
+                attempt_error = "Elliptic synthesis extracted an out-of-range resonator.";
+                return false;
+            }
+            out.push_back({ProtoKind::ShuntCapacitor, static_cast<double>(C), 0.0});
+            out.push_back({ProtoKind::SeriesParallelTrap, static_cast<double>(L),
+                           static_cast<double>(C_trap)});
 
-            const Poly numz = polyAdd(Yd, polyTimesS(polyScale(Qn, Acoef)), -1.0);
+            const Poly numz = polyAdd(Yd, polyTimesS(polyScale(Qn, Acoef)), -1.0L);
             const Poly Prem = divideByS2PlusW2(numz, w * w);
             if (Prem.empty()) {
                 attempt_error = "Elliptic synthesis could not remove a resonator pole.";
@@ -589,13 +612,13 @@ bool ellipticPrototype(int order, double ripple_db, double stopband_db,
         Poly Q = Yd;
         trimPoly(P);
         trimPoly(Q);
-        double load_resistance = 0.0;
+        HighPrec load_resistance = 0.0L;
         bool terminated = false;
         for (int iteration = 0; iteration < 2 * kMaxOrder + 4; ++iteration) {
             trimPoly(P);
             trimPoly(Q);
             if (P.size() == 1 && Q.size() == 1) {
-                if (!(std::abs(P[0]) > 0.0) || !(std::abs(Q[0]) > 0.0)) {
+                if (!(std::abs(P[0]) > 0.0L) || !(std::abs(Q[0]) > 0.0L)) {
                     attempt_error = "Elliptic synthesis produced a degenerate load.";
                     return false;
                 }
@@ -607,16 +630,16 @@ bool ellipticPrototype(int order, double ripple_db, double stopband_db,
                 attempt_error = "Elliptic synthesis could not complete the ladder.";
                 return false;
             }
-            const double value = P.front() / Q.front();
-            if (!(value > 0.0) || !std::isfinite(value)) {
+            const HighPrec value = P.front() / Q.front();
+            if (!(value > 0.0L) || !std::isfinite(value) || !positiveDouble(value)) {
                 attempt_error = "Elliptic synthesis extracted a non-positive element.";
                 return false;
             }
             const Poly remainder = polyAdd(P, polyTimesS(Q), -value);
             if (is_admittance)
-                out.push_back({ProtoKind::ShuntCapacitor, value, 0.0});
+                out.push_back({ProtoKind::ShuntCapacitor, static_cast<double>(value), 0.0});
             else
-                out.push_back({ProtoKind::SeriesInductor, value, 0.0});
+                out.push_back({ProtoKind::SeriesInductor, static_cast<double>(value), 0.0});
             P = Q;
             Q = remainder;
             is_admittance = !is_admittance;
@@ -625,14 +648,14 @@ bool ellipticPrototype(int order, double ripple_db, double stopband_db,
             attempt_error = "Elliptic synthesis could not complete the ladder.";
             return false;
         }
-        if (!(std::abs(load_resistance - 1.0) < 1e-5)) {
+        if (!(std::abs(load_resistance - 1.0L) < 1e-5L)) {
             attempt_error = "Elliptic synthesis did not terminate in the expected 1 ohm load.";
             return false;
         }
         return true;
     };
 
-    std::vector<double> ordered_zeros = transmission_zeros;
+    std::vector<HighPrec> ordered_zeros = transmission_zeros;
     std::sort(ordered_zeros.begin(), ordered_zeros.end());
     do {
         std::vector<ProtoBranch> attempt;
@@ -802,8 +825,19 @@ struct Scatter {
 
 Scatter cascade(const Scatter &left, const Scatter &right) {
     const cd denominator = 1.0 - left.s22 * right.s11;
-    if (std::abs(denominator) == 0.0)
+    if (denominator == cd(0.0, 0.0)) {
+        // Two perfectly reflecting, non-transmitting sub-networks have no internal
+        // interaction: the external ports see only their respective reflections. This is the
+        // regular DC limit of the cascade (for example, a highpass elliptic input short and
+        // output short with every series trap shorted between them).
+        if (left.s12 == cd(0.0, 0.0) && right.s12 == cd(0.0, 0.0)) {
+            Scatter out;
+            out.s11 = left.s11;
+            out.s22 = right.s22;
+            return out;
+        }
         return {};
+    }
     Scatter out;
     out.s11 = left.s11 + left.s12 * right.s11 * left.s21 / denominator;
     out.s12 = left.s12 * right.s12 / denominator;
@@ -947,6 +981,70 @@ const char *responseName(FilterResponse response) {
     return "lowpass";
 }
 
+namespace {
+
+// Defense in depth for low-selectivity elliptic requests: the realized ladder must still show
+// the requested equiripple passband (cutoff attenuation and passband variation). If a
+// numerically fragile request cannot meet it, report an invalid design rather than a valid one
+// with the wrong response.
+bool ellipticPassbandMatches(const Design &design) {
+    const auto loss_db = [&](double frequency) {
+        return -toDb(std::abs(sParametersAt(design, frequency).s21));
+    };
+    const double ripple = design.passband_ripple_dB;
+    const double low_edge_Hz =
+        design.response == FilterResponse::Bandpass ? design.low_cutoff_Hz : design.cutoff_Hz;
+    const double edge_low = loss_db(low_edge_Hz);
+    if (!std::isfinite(edge_low) || std::abs(edge_low - ripple) > 0.03)
+        return false;
+    if (design.response == FilterResponse::Bandpass) {
+        const double edge_high = loss_db(design.high_cutoff_Hz);
+        if (!std::isfinite(edge_high) || std::abs(edge_high - ripple) > 0.03)
+            return false;
+    }
+
+    constexpr int kSamples = 401;
+    double minimum_gain_db = std::numeric_limits<double>::infinity();
+    double maximum_gain_db = -std::numeric_limits<double>::infinity();
+    const auto sample = [&](double frequency) {
+        const double gain = -loss_db(frequency);
+        minimum_gain_db = std::min(minimum_gain_db, gain);
+        maximum_gain_db = std::max(maximum_gain_db, gain);
+    };
+    if (design.response == FilterResponse::Lowpass) {
+        for (int i = 0; i < kSamples; ++i)
+            sample(design.cutoff_Hz * static_cast<double>(i) / (kSamples - 1));
+    } else if (design.response == FilterResponse::Highpass) {
+        constexpr double kOmegaFloor = 1e-4;
+        for (int i = 0; i < kSamples; ++i) {
+            const double t = static_cast<double>(i) / (kSamples - 1);
+            const double omega = kOmegaFloor + (1.0 - kOmegaFloor) * t;
+            sample(design.cutoff_Hz / omega);
+        }
+    } else {
+        const double f1 = design.low_cutoff_Hz;
+        const double f2 = design.high_cutoff_Hz;
+        const double f0 = std::sqrt(f1 * f2);
+        const double bandwidth = (f2 - f1) / f0;
+        for (int i = 0; i < kSamples; ++i) {
+            const double omega = -1.0 + 2.0 * static_cast<double>(i) / (kSamples - 1);
+            const double x =
+                0.5 * (bandwidth * omega + std::sqrt(bandwidth * bandwidth * omega * omega + 4.0));
+            sample(f0 * x);
+        }
+    }
+    if (!std::isfinite(minimum_gain_db) || !std::isfinite(maximum_gain_db))
+        return false;
+    const double variation = maximum_gain_db - minimum_gain_db;
+    if (std::abs(maximum_gain_db) > 0.05)
+        return false;
+    if (std::abs(-minimum_gain_db - ripple) > 0.05)
+        return false;
+    return std::abs(variation - ripple) <= 0.05;
+}
+
+} // namespace
+
 Design synthesize(const DesignRequest &request) {
     Design design;
     design.requested_order = request.order;
@@ -1036,6 +1134,13 @@ Design synthesize(const DesignRequest &request) {
 
     design.order = request.order;
     design.valid = true;
+    if (request.family == FilterFamily::Elliptic && !ellipticPassbandMatches(design)) {
+        design.valid = false;
+        design.elements.clear();
+        design.error = "Elliptic synthesis could not match the requested passband ripple at "
+                       "this specification.";
+        return design;
+    }
     return design;
 }
 

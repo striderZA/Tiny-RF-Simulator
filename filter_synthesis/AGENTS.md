@@ -27,7 +27,10 @@ reported metrics, and the exported S2P all describe the same ladder.
 - `sParametersAt()` cascades each element's bounded scattering matrix (series, shunt, parallel
   LC trap, or ideal transformer), not its ABCD matrix, so a high-order ladder far in the
   stopband keeps a reciprocal `S12 = S21`. The transformer is reciprocal but asymmetric, and
-  `S12 = S21` still holds.
+  `S12 = S21` still holds. When two non-transmitting sub-networks (`s12 = 0`) have
+  `s22·s11 = 1`, the cascade takes the regular DC limit: `S11` and `S22` keep their port
+  reflections and `S12 = S21 = 0`. This is what keeps elliptic highpass and bandpass DC rows
+  passive (`|S11| = |S22| = 1`) instead of returning an empty scattering matrix.
 - The normalized lowpass prototype lives at 1 ohm / 1 rad/s on `ProtoBranch` kinds (series
   inductor, shunt capacitor, series parallel-LC trap, ideal transformer) and is transformed
   element-wise to the requested response:
@@ -51,17 +54,22 @@ reported metrics, and the exported S2P all describe the same ladder.
 - Elliptic (Cauer) synthesis computes the elliptic poles and transmission zeros from the
   Orfanidis/Jacobi formulas for the requested order, passband ripple, and
   `stopband_attenuation_dB`, then extracts the normalized Cauer ladder by continued-fraction
-  synthesis from the reflection coefficient. The finite transmission zeros can be removed in
-  any order; the synthesizer tries every order (at most 24 for four zeros) and takes the first
-  that leaves every element positive. Odd orders produce the standard equal-termination
-  shunt-first ladder (shunt C / series parallel-LC traps). Even orders use the modified
-  equal-termination response: a Möbius map in `s²` moves the lowest reflection zero to DC and
-  the highest transmission zero to infinity while fixing the cutoff and preserving the
-  equipripple passband and stopband; `Design::note` says so. Orders 1..10 are supported;
-  `stopband_attenuation_dB` must be greater than `passband_ripple_dB` and at most 80 dB.
-  Some extreme combinations (for example, very small ripple with very low stopband
-  attenuation) have no positive-valued ladder in this topology; synthesis returns an invalid
-  `Design` with that reason instead of negative elements.
+  synthesis from the reflection coefficient. Elliptic roots, mapping, and Cauer polynomial
+  extraction use extended precision (`long double`): at low selectivity the elliptic modulus
+  is within ~1e-8..1e-12 of 1, and double precision misplaces the poles, zeros, and reflection
+  zeros near the cutoff. The finite transmission zeros can be removed in any order; the
+  synthesizer tries every order (at most 24 for four zeros) and takes the first that leaves
+  every element positive. Odd orders produce the standard equal-termination shunt-first ladder
+  (shunt C / series parallel-LC traps). Even orders use the modified equal-termination
+  response: a Möbius map in `s²` moves the lowest reflection zero to DC and the highest
+  transmission zero to infinity while fixing the cutoff and preserving the equiripple passband
+  and stopband; `Design::note` says so. Orders 1..10 are supported; `stopband_attenuation_dB`
+  must be greater than `passband_ripple_dB` and at most 80 dB. Before `synthesize()` marks an
+  elliptic design valid, `ellipticPassbandMatches()` checks the realized cutoff/band-edge
+  attenuation, passband variation, and peak against the requested ripple (tolerance 0.03 dB at
+  the edges, 0.05 dB for variation/peak). A specification that fails the positive-element
+  extraction or this response check returns an invalid `Design` with a reason instead of a
+  design that misses its ripple.
 - `DesignRequest` defaults to a lowpass Butterworth 100 MHz request, so existing callers stay
   valid. For bandpass requests `low_cutoff_Hz < high_cutoff_Hz`, both within (0, 20 GHz];
   `Design::cutoff_Hz` stores the geometric center, and `low_cutoff_Hz`/`high_cutoff_Hz` store

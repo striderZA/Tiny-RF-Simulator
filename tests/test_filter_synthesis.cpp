@@ -9,11 +9,14 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <numbers>
+#include <sstream>
 #include <string>
+#include <utility>
 
 using Catch::Approx;
 using namespace filter_synthesis;
@@ -735,6 +738,112 @@ TEST_CASE("highpass and bandpass metrics match the prototype passband", "[filter
                 CHECK(m.min_return_loss_db > 0.0);
                 CHECK(std::isfinite(m.group_delay_s));
                 CHECK(m.group_delay_s > 0.0);
+            }
+        }
+    }
+}
+
+TEST_CASE("elliptic highpass and bandpass designs have a passive DC reflection",
+          "[filter_synthesis]") {
+    for (const FilterResponse filter_response :
+         {FilterResponse::Highpass, FilterResponse::Bandpass}) {
+        for (int order = 1; order <= kMaxOrder; ++order) {
+            DesignRequest request;
+            request.family = FilterFamily::Elliptic;
+            request.response = filter_response;
+            request.order = order;
+            request.cutoff_Hz = 100e6;
+            request.low_cutoff_Hz = 100e6;
+            request.high_cutoff_Hz = 200e6;
+            request.passband_ripple_dB = 0.5;
+            request.stopband_attenuation_dB = 40.0;
+            const Design design = synthesize(request);
+            INFO("response=" << responseName(filter_response) << " order=" << order
+                             << " error=" << design.error);
+            REQUIRE(design.valid);
+
+            const SParameters dc = sParametersAt(design, 0.0);
+            CHECK(std::abs(dc.s21) == Approx(0.0).margin(1e-12));
+            CHECK(std::abs(dc.s12) == Approx(0.0).margin(1e-12));
+            CHECK(std::abs(dc.s11) == Approx(1.0).margin(1e-9));
+            CHECK(std::abs(dc.s11) * std::abs(dc.s11) + std::abs(dc.s21) * std::abs(dc.s21) ==
+                  Approx(1.0).margin(1e-9));
+
+            const auto points = response(design, 3.0 * design.cutoff_Hz, 401);
+            REQUIRE(points.size() == 401);
+            CHECK(std::isfinite(points.front().s11_db));
+            CHECK(points.front().s11_db == Approx(0.0).margin(1e-6));
+
+            const std::string text = touchstoneS2P(design, 1e9);
+            std::istringstream in(text);
+            std::string line;
+            while (std::getline(in, line)) {
+                if (line.empty() || line[0] == '!' || line[0] == '#')
+                    continue;
+                break;
+            }
+            std::istringstream row(line);
+            double fields[9] = {};
+            for (double &field : fields)
+                row >> field;
+            CHECK(fields[0] == Approx(0.0));
+            CHECK(std::hypot(fields[1], fields[2]) == Approx(1.0).margin(1e-9));
+            CHECK(std::hypot(fields[3], fields[4]) == Approx(0.0).margin(1e-12));
+        }
+    }
+}
+
+TEST_CASE("valid elliptic designs meet their requested passband ripple", "[filter_synthesis]") {
+    for (const int order : {7, 8, 9, 10}) {
+        for (const auto [ripple, attenuation] :
+             {std::pair{3.0, 10.0}, std::pair{3.0, 4.0}, std::pair{0.5, 3.0}, std::pair{1.0, 4.0},
+              std::pair{2.0, 10.0}, std::pair{2.0, 3.0}}) {
+            if (attenuation <= ripple)
+                continue;
+            DesignRequest request;
+            request.family = FilterFamily::Elliptic;
+            request.order = order;
+            request.cutoff_Hz = 100e6;
+            request.passband_ripple_dB = ripple;
+            request.stopband_attenuation_dB = attenuation;
+            const Design design = synthesize(request);
+            INFO("order=" << order << " ripple=" << ripple << " As=" << attenuation
+                          << " error=" << design.error);
+            if (!design.valid)
+                continue;
+            const Metrics m = metrics(design);
+            CHECK(m.insertion_loss_db == Approx(ripple).margin(0.03));
+            CHECK(m.passband_variation_db == Approx(ripple).margin(0.05));
+        }
+    }
+
+    // Broader grid: every valid lowpass design keeps its cutoff loss and passband
+    // variation at the requested ripple.
+    for (int order = 1; order <= kMaxOrder; ++order) {
+        for (const double ripple : {0.01, 0.1, 0.5, 1.0, 2.0, 3.0}) {
+            for (const double attenuation : {1.0, 2.0, 3.0, 4.5, 10.0, 20.0, 40.0, 80.0}) {
+                if (attenuation <= ripple)
+                    continue;
+                DesignRequest request;
+                request.family = FilterFamily::Elliptic;
+                request.order = order;
+                request.cutoff_Hz = 100e6;
+                request.passband_ripple_dB = ripple;
+                request.stopband_attenuation_dB = attenuation;
+                const Design design = synthesize(request);
+                if (!design.valid)
+                    continue;
+                const auto points = response(design, design.cutoff_Hz, 401);
+                double low = points.front().s21_db;
+                double high = points.front().s21_db;
+                for (const auto &point : points) {
+                    low = std::min(low, point.s21_db);
+                    high = std::max(high, point.s21_db);
+                }
+                INFO("order=" << order << " ripple=" << ripple << " As=" << attenuation);
+                CHECK(-points.back().s21_db == Approx(ripple).margin(0.03));
+                CHECK(high - low == Approx(ripple).margin(0.05));
+                CHECK(high == Approx(0.0).margin(0.05));
             }
         }
     }
