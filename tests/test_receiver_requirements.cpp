@@ -1251,7 +1251,8 @@ TEST_CASE("measured Overall reads Pass with SNR enabled and SNR judged by the bu
     const std::vector<double> nf(frequencies.size(), 3.0);
     const std::vector<double> power(frequencies.size(), -20.0);
     const std::vector<double> iip3(frequencies.size(), 0.0);
-    // The measured view has no SNR series, so SNR is not part of the measured verdict.
+    // A caller without an SNR series (the budget-only shape of this test) leaves SNR out;
+    // the live app supplies one, so this API behavior is retained for callers without samples.
     const auto result =
         evaluateReceiverRequirements(state, 1.0e9, 2.0e9, frequencies, gain, nf, power, iip3);
     CHECK(result.gain.status == ReceiverRequirementStatus::Pass);

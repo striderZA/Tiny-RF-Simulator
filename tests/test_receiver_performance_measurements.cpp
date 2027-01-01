@@ -1,5 +1,6 @@
 #include "amplifier_engine.h"
 #include "attenuator_engine.h"
+#include "common.h"
 #include "measurement_chain_runner.h"
 #include "network_analyzer_engine.h"
 #include "node_graph_engine.h"
@@ -764,6 +765,20 @@ TEST_CASE("Receiver measurement cache invalidates on every measured input",
     expectReset("IIP3 disabled");
     settings.iip3_min_dBm = 0.0;
     expectReset("IIP3 re-enabled");
+    settings.iip3_min_dBm.reset();
+    settings.snr = ReceiverSNRLimit{10.0, 1.0e6};
+    expectReset("SNR enabled");
+    settings.snr->bandwidth_Hz = 2.0e6;
+    expectReset("SNR bandwidth");
+    settings.snr.reset();
+    settings.gain = ReceiverGainLimits{-5.0, 30.0};
+    settings.oob_suppression = {{ReceiverOOBSuppressionAnchor::BandStart, -5.0e6, 4.0}};
+    expectReset("OOB point added");
+    settings.oob_suppression = {{ReceiverOOBSuppressionAnchor::BandStop, 2.5e6, 4.0}};
+    expectReset("OOB point frequency");
+    const int prepared = c.host.scratch_passes;
+    engine.update(settings, point_a, c.pointB(), grid, -20.0);
+    CHECK(c.host.scratch_passes > prepared);
 }
 
 TEST_CASE("Receiver limit edits keep in-progress work and re-evaluate retained samples",

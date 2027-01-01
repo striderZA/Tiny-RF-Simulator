@@ -18,6 +18,12 @@ class IsolatedChainRunner;
 struct ReceiverPerformanceMeasurements {
     std::vector<double> output_power_dBm;
     std::vector<double> iip3_dBm;
+    // Strongest-tone SNR at each sweep point over the mode's SNR bandwidth (aligned with the
+    // sweep grid); empty when SNR is not requested.
+    std::vector<double> snr_dB;
+    // Gain at each requested out-of-band point frequency (aligned with the request's
+    // oob_frequencies_Hz), measured through the same A/B path and stimulus rule as the analyzer.
+    std::vector<double> oob_gain_dB;
     std::string unavailable_reason;
 };
 
@@ -26,9 +32,14 @@ struct ReceiverPerformanceMeasurements {
 struct ReceiverMeasurementRequest {
     bool output_power = false;               // measure output power
     bool iip3 = false;                       // measure IIP3
+    bool snr = false;                        // measure SNR when a bandwidth and input level are set
+    std::optional<double> snr_bandwidth_Hz;  // SNR noise bandwidth, used when snr is true
     std::optional<double> input_level_dBm;   // explicit source level; skips the generator
     std::optional<double> reference_tone_Hz; // engaged selector; nullopt picks a sole tone
     std::optional<ReceiverIIP3TestSettings> iip3_settings; // used when iip3 is true
+    // Out-of-band gain points measured through the same A/B path at oob_stimulus_power_dBm.
+    std::vector<double> oob_frequencies_Hz;
+    double oob_stimulus_power_dBm = -30.0; // the analyzer's small-signal stimulus by default
 };
 
 class ReceiverPerformanceMeasurementEngine {
@@ -38,7 +49,8 @@ class ReceiverPerformanceMeasurementEngine {
     ~ReceiverPerformanceMeasurementEngine();
 
     void update(const ReceiverRequirementsConfig &config, int point_a_pin, int point_b_pin,
-                const std::vector<double> &sweep_frequencies_Hz);
+                const std::vector<double> &sweep_frequencies_Hz,
+                double oob_stimulus_power_dBm = -30.0);
     void update(const ReceiverMeasurementRequest &request, int point_a_pin, int point_b_pin,
                 const std::vector<double> &sweep_frequencies_Hz);
     bool isInProgress() const { return m_in_progress; }
@@ -61,6 +73,14 @@ class ReceiverPerformanceMeasurementEngine {
     std::unique_ptr<IsolatedChainRunner> m_runner;
     std::vector<double> m_sweep_frequencies_Hz;
     std::optional<std::pair<double, double>> m_output_tone_power_phase;
+    bool m_measure_output_power = false;
+    bool m_measure_snr = false;
+    bool m_snr_has_level = false;
+    double m_snr_bandwidth_Hz = 0.0;
+    std::vector<double> m_oob_frequencies_Hz;
+    std::vector<std::size_t> m_oob_order;
+    double m_oob_stimulus_power_dBm = -30.0;
+    bool m_oob_pending = false;
     std::optional<ReceiverIIP3TestSettings> m_iip3_settings;
     std::optional<std::size_t> m_iip3_level_count;
     std::size_t m_current_center = 0;

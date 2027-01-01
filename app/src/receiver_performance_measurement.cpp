@@ -1,10 +1,13 @@
 #include "receiver_performance_measurement.h"
 
+#include "band_power.h"
 #include "common.h"
 #include "component_interface.h"
 #include "measurement_chain_runner.h"
 #include "node_graph_engine.h"
+#include "output_snr.h"
 #include "signal_generator_engine.h"
+#include "sweep_response.h"
 
 #include <algorithm>
 #include <chrono>
@@ -27,6 +30,26 @@ bool closeFrequency(double actual, double expected,
     const double tolerance =
         std::min(std::max(1.0, std::abs(expected) * 1.0e-12), maximum_tolerance);
     return std::abs(actual - expected) <= tolerance;
+}
+
+// The analyzer sweep grid doubles as the noise grid for a single-tone SNR run so the output
+// spectrum has the same bin spacing and mechanism; a one-point or non-uniform test grid gets a
+// local band around the tone instead.
+std::vector<double> snrNoiseGrid(const std::vector<double> &sweep, double center,
+                                 double bandwidth_Hz) {
+    if (rf_power::validFrequencyGrid(sweep))
+        return sweep;
+    const double half = bandwidth_Hz / 2.0;
+    if (std::isfinite(half) && half > 0.0 && center - half < center && center < center + half &&
+        center - half >= MIN_FREQ && center + half <= MAX_FREQ)
+        return {center - half, center, center + half};
+    if (std::isfinite(center + bandwidth_Hz) && center + bandwidth_Hz > center &&
+        center + bandwidth_Hz <= MAX_FREQ)
+        return {center, center + bandwidth_Hz};
+    if (std::isfinite(center - bandwidth_Hz) && center - bandwidth_Hz < center &&
+        center - bandwidth_Hz >= MIN_FREQ)
+        return {center - bandwidth_Hz, center};
+    return {};
 }
 
 std::optional<double>
@@ -148,9 +171,13 @@ std::string requestKey(const ReceiverMeasurementRequest &request, int point_a_pi
     key["tone_selector"] = request.output_power && request.reference_tone_Hz
                                ? nlohmann::json(*request.reference_tone_Hz)
                                : nlohmann::json(nullptr);
-    key["input_level"] = request.output_power && request.input_level_dBm
+    key["input_level"] = (request.output_power || request.snr) && request.input_level_dBm
                              ? nlohmann::json(*request.input_level_dBm)
                              : nlohmann::json(nullptr);
+    key["snr_enabled"] = request.snr;
+    key["snr_bandwidth"] = request.snr && request.snr_bandwidth_Hz
+                               ? nlohmann::json(*request.snr_bandwidth_Hz)
+                               : nlohmann::json(nullptr);
     key["iip3_enabled"] = request.iip3;
     if (request.iip3 && request.iip3_settings) {
         const auto &settings = *request.iip3_settings;
@@ -161,6 +188,10 @@ std::string requestKey(const ReceiverMeasurementRequest &request, int point_a_pi
     } else {
         key["iip3_settings"] = nullptr;
     }
+    key["oob_frequencies"] = request.oob_frequencies_Hz;
+    key["oob_stimulus"] = request.oob_frequencies_Hz.empty()
+                              ? nlohmann::json(nullptr)
+                              : nlohmann::json(request.oob_stimulus_power_dBm);
     key["path"] = path ? nlohmann::json(path->signature()) : nlohmann::json(nullptr);
     return key.dump();
 }
@@ -174,16 +205,24 @@ ReceiverPerformanceMeasurementEngine::~ReceiverPerformanceMeasurementEngine() = 
 
 void ReceiverPerformanceMeasurementEngine::update(const ReceiverRequirementsConfig &config,
                                                   int point_a_pin, int point_b_pin,
-                                                  const std::vector<double> &sweep_frequencies_Hz) {
+                                                  const std::vector<double> &sweep_frequencies_Hz,
+                                                  double oob_stimulus_power_dBm) {
     const auto &conditions = config.measurement_conditions;
     ReceiverMeasurementRequest request;
     request.output_power =
         config.output_power.has_value() && conditions.input_level_dBm.has_value();
-    if (request.output_power)
+    request.snr = config.snr.has_value();
+    if (request.snr)
+        request.snr_bandwidth_Hz = config.snr->bandwidth_Hz;
+    if ((request.output_power || request.snr) && conditions.input_level_dBm)
         request.input_level_dBm = conditions.input_level_dBm;
     request.iip3 = config.iip3_min_dBm.has_value() && conditions.iip3.has_value();
     if (request.iip3)
         request.iip3_settings = conditions.iip3;
+    if (config.gain && !config.oob_suppression.empty() && !sweep_frequencies_Hz.empty()) {
+        request.oob_frequencies_Hz = receiverOOBSuppressionFrequencies(config);
+        request.oob_stimulus_power_dBm = oob_stimulus_power_dBm;
+    }
     update(request, point_a_pin, point_b_pin, sweep_frequencies_Hz);
 }
 
@@ -241,6 +280,15 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
         m_measurements.iip3_dBm.assign(sweep_frequencies_Hz.size(), kUnavailable);
         m_sweep_frequencies_Hz = sweep_frequencies_Hz;
         m_output_tone_power_phase.reset();
+        m_measure_output_power = request.output_power;
+        m_measure_snr = request.snr;
+        m_snr_has_level =
+            request.snr && request.input_level_dBm && std::isfinite(*request.input_level_dBm);
+        m_snr_bandwidth_Hz = request.snr_bandwidth_Hz.value_or(0.0);
+        m_oob_frequencies_Hz = request.oob_frequencies_Hz;
+        m_oob_order.clear();
+        m_oob_stimulus_power_dBm = request.oob_stimulus_power_dBm;
+        m_oob_pending = false;
         m_iip3_settings.reset();
         m_iip3_level_count.reset();
         m_current_center = 0;
@@ -260,7 +308,7 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
             return;
         m_runner = std::move(runner);
 
-        if (request.output_power) {
+        if (request.output_power || m_snr_has_level) {
             if (request.input_level_dBm) {
                 m_output_tone_power_phase = std::pair{*request.input_level_dBm, 0.0};
             } else if (generator) {
@@ -297,13 +345,13 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
         }
 
         const bool has_output_work =
-            m_output_tone_power_phase && std::isfinite(m_output_tone_power_phase->first) &&
+            has_tone_work &&
             std::any_of(m_sweep_frequencies_Hz.begin(), m_sweep_frequencies_Hz.end(),
                         [](double center) { return std::isfinite(center) && center > 0.0; });
         const bool has_iip3_work = m_iip3_level_count && std::any_of(m_sweep_frequencies_Hz.begin(),
                                                                      m_sweep_frequencies_Hz.end(),
                                                                      has_supported_iip3_center);
-        m_in_progress = has_output_work || has_iip3_work;
+        m_in_progress = has_output_work || has_iip3_work || m_oob_pending;
         if (!m_in_progress)
             return;
     }
@@ -328,10 +376,12 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
         m_current_iip3_level = 0;
         m_center_stage = CenterStage::OutputTone;
         ++m_current_center;
-        if (m_current_center == m_sweep_frequencies_Hz.size())
+        if (m_current_center == m_sweep_frequencies_Hz.size() && !m_oob_pending)
             m_in_progress = false;
     };
 
+    const bool snr_ready = m_measure_snr && m_snr_has_level && std::isfinite(m_snr_bandwidth_Hz) &&
+                           m_snr_bandwidth_Hz > 0.0;
     while (m_in_progress) {
         if (m_current_center >= m_sweep_frequencies_Hz.size()) {
             m_in_progress = false;
@@ -352,38 +402,78 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
                 if (const auto output = tonePower(m_runner->run(stimulus), center))
                     m_measurements.output_power_dBm[m_current_center] = *output;
             }
-            m_center_stage = CenterStage::IIP3;
+
+            if (!has_supported_iip3_center(center) ||
+                m_current_iip3_level >= m_iip3_level_count.value_or(0)) {
+                finish_center();
+                continue;
+            }
+            if (budget_spent())
+                break;
+            ++runs;
+
+            const auto &settings = *m_iip3_settings;
+            const double low = center - settings.tone_spacing_Hz / 2.0;
+            const double high = center + settings.tone_spacing_Hz / 2.0;
+            const double input_dBm =
+                settings.input_start_dBm +
+                static_cast<double>(m_current_iip3_level) * settings.input_step_dB;
+            Spectrum stimulus;
+            stimulus.generation = ++m_spectrum_generation;
+            stimulus.frequencies = {center};
+            stimulus.tones = {{low, input_dBm, 0.0}, {high, input_dBm, 0.0}};
+            const Spectrum *output = m_runner->run(stimulus);
+            const double frequency_tolerance = settings.tone_spacing_Hz * 0.25;
+            if (const auto power = tonePower(output, low, frequency_tolerance))
+                m_lower_fundamental.emplace_back(input_dBm, *power);
+            if (const auto power = tonePower(output, high, frequency_tolerance))
+                m_upper_fundamental.emplace_back(input_dBm, *power);
+            if (const auto power = tonePower(output, 2.0 * low - high, frequency_tolerance))
+                m_lower_im3.emplace_back(input_dBm, *power);
+            if (const auto power = tonePower(output, 2.0 * high - low, frequency_tolerance))
+                m_upper_im3.emplace_back(input_dBm, *power);
+            ++m_current_iip3_level;
             continue;
         }
 
-        if (!has_supported_iip3_center(center) ||
-            m_current_iip3_level >= m_iip3_level_count.value_or(0)) {
-            finish_center();
+        if (m_oob_pending) {
+            if (budget_spent())
+                break;
+            ++runs;
+            std::vector<double> frequencies;
+            frequencies.reserve(m_oob_order.size());
+            for (const std::size_t index : m_oob_order) {
+                const double frequency = m_oob_frequencies_Hz[index];
+                if (frequencies.empty() || frequencies.back() != frequency)
+                    frequencies.push_back(frequency);
+            }
+            Spectrum stimulus = sweepStimulus(frequencies, m_oob_stimulus_power_dBm);
+            stimulus.generation = ++m_spectrum_generation;
+            const Spectrum *output = m_runner->run(stimulus);
+            if (output) {
+                const auto responses = readSweepResponse(frequencies, *output);
+                for (const std::size_t index : m_oob_order) {
+                    const double frequency = m_oob_frequencies_Hz[index];
+                    const auto at =
+                        std::lower_bound(frequencies.begin(), frequencies.end(), frequency);
+                    if (at == frequencies.end() || *at != frequency)
+                        continue;
+                    const std::size_t position = static_cast<std::size_t>(at - frequencies.begin());
+                    if (position >= responses.size())
+                        continue;
+                    const SweepPointResponse &point = responses[position];
+                    if (!point.tone_dBm || point.tone_out_of_band)
+                        continue;
+                    const double gain_dB = *point.tone_dBm - m_oob_stimulus_power_dBm;
+                    if (std::isfinite(gain_dB) && gain_dB >= -100.0)
+                        m_measurements.oob_gain_dB[index] = gain_dB;
+                }
+            }
+            m_oob_pending = false;
             continue;
         }
-        if (budget_spent())
-            break;
-        ++runs;
 
-        const auto &settings = *m_iip3_settings;
-        const double low = center - settings.tone_spacing_Hz / 2.0;
-        const double high = center + settings.tone_spacing_Hz / 2.0;
-        const double input_dBm = settings.input_start_dBm +
-                                 static_cast<double>(m_current_iip3_level) * settings.input_step_dB;
-        Spectrum stimulus;
-        stimulus.generation = ++m_spectrum_generation;
-        stimulus.frequencies = {center};
-        stimulus.tones = {{low, input_dBm, 0.0}, {high, input_dBm, 0.0}};
-        const Spectrum *output = m_runner->run(stimulus);
-        const double frequency_tolerance = settings.tone_spacing_Hz * 0.25;
-        if (const auto power = tonePower(output, low, frequency_tolerance))
-            m_lower_fundamental.emplace_back(input_dBm, *power);
-        if (const auto power = tonePower(output, high, frequency_tolerance))
-            m_upper_fundamental.emplace_back(input_dBm, *power);
-        if (const auto power = tonePower(output, 2.0 * low - high, frequency_tolerance))
-            m_lower_im3.emplace_back(input_dBm, *power);
-        if (const auto power = tonePower(output, 2.0 * high - low, frequency_tolerance))
-            m_upper_im3.emplace_back(input_dBm, *power);
-        ++m_current_iip3_level;
+        m_in_progress = false;
+        break;
     }
 }
