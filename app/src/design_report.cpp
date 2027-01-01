@@ -2343,7 +2343,8 @@ std::string renderCsv(const Inputs &inputs) {
                 << csvField(conversionSideText(plan_inputs.side)) << "," << plan_inputs.max_order
                 << "," << csvField(plan_analysis->summary) << "\n";
         } else {
-            out << "Invalid,,,,,," << csvField(plan_analysis->error) << "\n";
+            // Status plus six empty columns (wanted RF through order limit) before Summary.
+            out << "Invalid,,,,,,," << csvField(plan_analysis->error) << "\n";
         }
     }
     out << "Kind,Order,LO x,RF x,RF frequency,IF frequency,IF offset,RF in band\n";
