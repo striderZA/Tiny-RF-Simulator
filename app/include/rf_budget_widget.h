@@ -85,6 +85,8 @@ class RfBudgetWidget {
         float stage_remove_confirm[4] = {};
         float stage_type_cancel[4] = {};
         float stage_type_confirm[4] = {};
+        // The Add point buttons of the Params modal's array tables, in editable array order.
+        std::vector<std::array<float, 4>> param_array_add;
         std::vector<std::string> stage_type_losses;
         std::vector<StageRects> stages;
     };

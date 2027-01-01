@@ -2517,12 +2517,14 @@ TEST_CASE("a combiner follows its first reached input and warns about the rest",
     RfBudget budget;
     budget.point_count = 2;
     budget.stages.push_back(idealStage("SPLIT", "splitter", {}, {fromInput()}));
+    // Stage order and splitter port order both reach A1 (COMB input 1) first, but COMB input 0
+    // (A2) is the lowest wired input and must win regardless of traversal order.
     budget.stages.push_back(idealStage("A1", "amplifier", {{"gain_dB", 10.0}, {"nf_dB", 3.0}},
                                        {fromStage("SPLIT", 0)}));
     budget.stages.push_back(idealStage("A2", "amplifier", {{"gain_dB", 20.0}, {"nf_dB", 3.0}},
                                        {fromStage("SPLIT", 1)}));
     budget.stages.push_back(
-        idealStage("COMB", "combiner", {}, {fromStage("A1", 0), fromStage("A2", 0)}));
+        idealStage("COMB", "combiner", {}, {fromStage("A2", 0), fromStage("A1", 0)}));
     budget.outputs.push_back({"RX", "COMB", 0});
     budget.modes.push_back(emptyRecord(1));
 
@@ -2531,7 +2533,7 @@ TEST_CASE("a combiner follows its first reached input and warns about the rest",
     const auto &mode = modeById(evaluation, 1);
     REQUIRE(mode.cascades.size() == 1);
     const RfBudgetCascade &cascade = mode.cascades[0];
-    CHECK(stageNames(cascade) == std::vector<std::string>{"SPLIT", "A1", "COMB"});
+    CHECK(stageNames(cascade) == std::vector<std::string>{"SPLIT", "A2", "COMB"});
     const double split_gain = 10.0 * std::log10(0.5);
     const double comb_gain = 10.0 * std::log10(0.5);
     const double comb_nf = 10.0 * std::log10(2.0);
@@ -2541,11 +2543,12 @@ TEST_CASE("a combiner follows its first reached input and warns about the rest",
         CHECK(comb->gain_dB.values[i] == Approx(comb_gain).margin(1e-6));
         CHECK(comb->nf_dB.values[i] == Approx(comb_nf).margin(1e-6));
         CHECK(comb->cumulative_gain_dB.values[i] ==
-              Approx(split_gain + 10.0 + comb_gain).margin(1e-6));
+              Approx(split_gain + 20.0 + comb_gain).margin(1e-6));
     }
     bool warned = false;
     for (const std::string &warning : cascade.warnings) {
         if (warning.find("Combiner 'COMB'") != std::string::npos &&
+            warning.find("input port 0") != std::string::npos &&
             warning.find("excluded") != std::string::npos)
             warned = true;
     }
@@ -2635,14 +2638,17 @@ TEST_CASE("ADC alias collisions are flagged and warned", "[rf_budget][cascade][a
     // 0.1/0.9, 0.3/0.7 share output bins; 0.5's two real images coincide on itself.
     for (std::size_t i = 0; i < cascade.frequencies_Hz.size(); ++i)
         CHECK(adc->alias_collision.values[i] == 1.0);
-    bool warned = false;
+    std::vector<std::string> adc_warnings;
     for (const std::string &warning : cascade.warnings) {
-        if (warning.find("ADC 'ADC'") != std::string::npos &&
-            warning.find("5 evaluated frequencies alias to a shared output frequency") !=
-                std::string::npos)
-            warned = true;
+        if (warning.find("ADC 'ADC'") != std::string::npos)
+            adc_warnings.push_back(warning);
     }
-    CHECK(warned);
+    REQUIRE(adc_warnings.size() == 3);
+    CHECK(adc_warnings[0].find("2 evaluated frequencies alias to a shared output frequency") !=
+          std::string::npos);
+    CHECK(adc_warnings[0].find("100 MHz and 900 MHz -> 100 MHz") != std::string::npos);
+    CHECK(adc_warnings[1].find("300 MHz and 700 MHz -> 300 MHz") != std::string::npos);
+    CHECK(adc_warnings[2].find("500 MHz and its conjugate image coincide") != std::string::npos);
 }
 
 namespace {

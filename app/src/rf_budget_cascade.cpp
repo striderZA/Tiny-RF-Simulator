@@ -899,8 +899,15 @@ std::vector<PrefixNoiseValue> prefixNoiseBatch(RouteState &state,
                 next[o].density_W_per_Hz = added;
                 const double target = std::abs(out_freqs[o]);
                 for (std::size_t i = 0; i < in_freqs.size(); ++i) {
-                    const double mapped = std::abs(in_freqs[i] - lo);
-                    if (std::abs(mapped - target) > frequencyTolerance(mapped, target))
+                    // A real tone at f_in produces difference |f_in - LO| and sum f_in + LO;
+                    // the inverse preimages are LO + target and |LO - target|. For a target
+                    // above LO the low preimage contributes through the sum product.
+                    const double difference = std::abs(in_freqs[i] - lo);
+                    const double sum = in_freqs[i] + lo;
+                    const bool matches =
+                        std::abs(difference - target) <= frequencyTolerance(difference, target) ||
+                        std::abs(sum - target) <= frequencyTolerance(sum, target);
+                    if (!matches)
                         continue;
                     const bool wanted_side_input = wanted_side == 0 || in_freqs[i] == lo ||
                                                    (in_freqs[i] > lo) == (wanted_side > 0);
@@ -1398,15 +1405,16 @@ void appendSparamBandWarnings(RfBudgetCascade &cascade, const std::vector<RfBudg
 }
 
 // Warn when an ADC's evaluated points collide on one output frequency, either across points
-// or between the two real images of one tone.
+// or between the two real images of one tone. Points are grouped by shared output so a warning
+// names an example pair that really aliases to the output it prints.
 void appendAdcAliasWarnings(RfBudgetCascade &cascade, const std::vector<RfBudgetPathHop> &hops) {
     for (const RfBudgetPathHop &hop : hops) {
         const RfBudgetStageResponse *response = hop.response;
         if (!response || !response->is_adc || hop.input_frequencies_Hz.empty())
             continue;
-        std::vector<std::size_t> collided;
         const std::size_t count =
             std::min({response->alias_collision.values.size(), hop.input_frequencies_Hz.size()});
+        std::vector<std::size_t> collided;
         for (std::size_t i = 0; i < count; ++i) {
             if (response->alias_collision.values[i] > 0.5)
                 collided.push_back(i);
@@ -1418,13 +1426,25 @@ void appendAdcAliasWarnings(RfBudgetCascade &cascade, const std::vector<RfBudget
                        ? response->adc_output_frequency_Hz.values[i]
                        : kNaN;
         };
-        if (collided.size() == 1) {
-            const std::size_t a = collided[0];
-            cascade.warnings.push_back(
-                "ADC '" + response->stage + "': " + formatFrequency(hop.input_frequencies_Hz[a]) +
-                " and its conjugate image coincide after sampling (budget sums their powers; the "
-                "live ADC combines them coherently).");
-            continue;
+        std::map<std::size_t, std::size_t> parent;
+        for (const std::size_t index : collided)
+            parent[index] = index;
+        const auto rootOf = [&](std::size_t index) {
+            while (parent[index] != index) {
+                parent[index] = parent[parent[index]];
+                index = parent[index];
+            }
+            return index;
+        };
+        for (std::size_t a = 0; a < collided.size(); ++a) {
+            for (std::size_t b = a + 1; b < collided.size(); ++b) {
+                if (sharesOutput(collided[a], collided[b], nullptr)) {
+                    const std::size_t ra = rootOf(collided[a]);
+                    const std::size_t rb = rootOf(collided[b]);
+                    if (ra != rb)
+                        parent[rb] = ra;
+                }
+            }
         }
         std::string text = "ADC '" + response->stage + "': " + std::to_string(collided.size()) +
                            " evaluated frequencies alias to a shared output frequency (e.g. " +
@@ -1546,6 +1566,16 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
 
     const int response_outputs =
         std::min<int>(declared_outputs, static_cast<int>(response.gain_dB.size()));
+    const bool is_combiner = stage.type == "combiner" || stage.type == "combiner_4to1";
+    int lowest_wired_combiner_input = -1;
+    if (is_combiner) {
+        for (std::size_t port = 0; port < stage.inputs.size(); ++port) {
+            if (stage.inputs[port].has_value()) {
+                lowest_wired_combiner_input = static_cast<int>(port);
+                break;
+            }
+        }
+    }
     std::vector<int> selected;
     std::uint16_t dead_reason = 0;
     if (response.stage_reason != 0) {
@@ -1623,6 +1653,10 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
                                std::count_if(path_stage.inputs.begin(), path_stage.inputs.end(),
                                              [](const auto &feed) { return feed.has_value(); }) >
                                    1) {
+                        std::size_t lowest_input = 0;
+                        while (lowest_input < path_stage.inputs.size() &&
+                               !path_stage.inputs[lowest_input].has_value())
+                            ++lowest_input;
                         cascade.warnings.push_back(
                             "Combiner '" + path_stage.name +
                             "': the active-path budget follows one input; noise from wired "

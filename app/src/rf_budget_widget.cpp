@@ -12,6 +12,7 @@
 #include "utils.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -114,7 +115,7 @@ std::vector<const ParameterField *> editableFields(std::string_view type) {
     if (!descriptor)
         return fields;
     for (const ParameterField &field : descriptor->state_fields) {
-        if (field.read_only || field.kind == FieldKind::FilePath)
+        if (field.read_only || field.kind == FieldKind::FilePath || isArrayTemplateKey(field.key))
             continue;
         // A budget stage reads an idealized model, never a data file; the S-parameter
         // switches would only make the stage refuse to build.
@@ -150,6 +151,15 @@ const ParameterField *findField(std::string_view type, std::string_view key) {
             return field;
     }
     return nullptr;
+}
+
+bool isKnownParamKey(std::string_view type, std::string_view key) {
+    if (findField(type, key))
+        return true;
+    for (const ParamArrayGroup &group : editableArrayGroups(type))
+        if (group.key == key)
+            return true;
+    return false;
 }
 
 bool paramsHas(const RfBudgetStage &stage, const std::string &key) {
@@ -2182,7 +2192,7 @@ void RfBudgetWidget::drawModals(RfBudget &budget) {
                 if (show_unknown) {
                     std::vector<std::string> unknown;
                     for (auto it = stage.params.begin(); it != stage.params.end(); ++it) {
-                        if (!findField(stage.type, it.key()))
+                        if (!isKnownParamKey(stage.type, it.key()))
                             unknown.push_back(it.key());
                     }
                     for (const std::string &key : unknown) {
