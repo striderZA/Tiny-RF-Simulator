@@ -79,10 +79,10 @@ Points with no data are absent from the traces and skipped by the averages. In *
 - no tone arrives at B at that frequency, or it is more than 100 dB below the stimulus;
 - the point is outside a Touchstone file's frequency band. The Amplifier, Attenuator, Equalizer, and Ideal Filter hold the edge value outside the band — that held value still sets the live signal — and the Splitter's S-parameter mode marks its outputs the same way — but the analyzer reads such points as no data. The inspector shows each file's band.
 
-The panel has no general-purpose markers, hold, or single-shot controls; it recomputes live while it is visible. A measured failure selected in Receiver Requirements can show its frequency on the gain/noise-figure plot. The selection is cleared when the circuit is replaced or you switch graphs. Output power and IIP3 are not plotted there.
+The panel has no general-purpose markers, hold, or single-shot controls; it recomputes live while it is visible. A measured failure selected in Receiver Requirements can show its frequency on the gain/noise-figure plot. The selection is cleared when the circuit is replaced or you switch graphs. Output power, IIP3, SNR, and out-of-band points are not plotted there.
 
 ## Receiver requirements use this sweep
 
 The [Receiver Requirements](receiver-requirements.md) panel reuses the Network Analyzer's points and sweep. Each requirement mode is judged only when this sweep covers the mode's whole band with at least one in-band point and no in-band no-data gaps — otherwise the mode reads **Incomplete**. If a mode reads Incomplete, widen the analyzer's start and stop frequencies.
 
-Measured requirements need **Same Plane**. The conversion sweep does not feed the measured verdict; the budget prediction stays available.
+Measured requirements need **Same Plane**. The conversion sweep does not feed the measured verdict; the budget prediction stays available. Measured SNR uses the mode's SNR bandwidth on the same A/B sweep, and measured out-of-band points extend the same A/B path to each point at the analyzer's stimulus power without changing the plotted sweep.

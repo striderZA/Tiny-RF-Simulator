@@ -583,7 +583,16 @@ float drawEvaluation(const ReceiverRequirementsState &state,
             "SNR",
             limitRange(config.snr ? std::optional<double>(config.snr->minimum_dB) : std::nullopt,
                        std::nullopt, "dB"),
-            result.snr, "dB", word_overhang_px, !config.snr || result.snr_measured, neutral);
+            result.snr, "dB", word_overhang_px, true, neutral);
+        if (!config.oob_suppression.empty()) {
+            std::string limit = "min " +
+                                rf_view_ui::formatDb(config.oob_suppression.front().min_dB) +
+                                " dB below gain";
+            if (config.oob_suppression.size() > 1)
+                limit += " (" + std::to_string(config.oob_suppression.size()) + " points)";
+            drawMetricRow("Out-of-band", limit, result.oob_suppression, "dB", word_overhang_px,
+                          true, neutral);
+        }
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::TextUnformatted("Overall");
@@ -640,6 +649,8 @@ float drawEvaluation(const ReceiverRequirementsState &state,
     }
     if (config.output_power && !config.measurement_conditions.input_level_dBm)
         rf_view_ui::hint("Output power is measured only with an input level set in the form.");
+    if (config.snr && !config.measurement_conditions.input_level_dBm)
+        rf_view_ui::hint("SNR is measured only with an input level set in the form.");
     return height;
 }
 
@@ -832,7 +843,7 @@ receiverMeasurementContext(const NodeGraphEngine &graph, const IMeasurementChain
     }
     if (config.snr && !config.gain && !config.nf_max_dB && !config.output_power &&
         !config.iip3_min_dBm && !result.snr_measured) {
-        context.reason = "SNR is predicted by the budget, not measured here.";
+        context.reason = "SNR has no measured samples for this sweep.";
     } else if (context.point_a == "Not selected" || context.point_b == "Not selected" ||
                context.point_a == "Unavailable (stale selection)" ||
                context.point_b == "Unavailable (stale selection)") {
@@ -843,7 +854,8 @@ receiverMeasurementContext(const NodeGraphEngine &graph, const IMeasurementChain
         context.reason = "No analyzer sweep is available.";
     } else if (*context.sweep_start_Hz > *context.sweep_stop_Hz) {
         context.reason = "Analyzer sweep start is above its stop.";
-    } else if (config.gain || config.nf_max_dB || config.output_power || config.iip3_min_dBm) {
+    } else if (config.gain || config.nf_max_dB || config.output_power || config.iip3_min_dBm ||
+               config.snr) {
         const bool in_band = std::any_of(frequencies.begin(), frequencies.end(), [&](double f) {
             return std::isfinite(f) && f >= config.band_start_Hz && f <= config.band_stop_Hz;
         });
@@ -858,7 +870,8 @@ receiverMeasurementContext(const NodeGraphEngine &graph, const IMeasurementChain
         else if (in_progress && (unavailable(result.output_power) || unavailable(result.iip3)))
             context.reason = "Receiver measurement is in progress.";
         else if (unavailable(result.gain) || unavailable(result.noise_figure) ||
-                 unavailable(result.output_power) || unavailable(result.iip3))
+                 unavailable(result.output_power) || unavailable(result.iip3) ||
+                 unavailable(result.snr) || unavailable(result.oob_suppression))
             context.reason = "One or more enabled measurement samples are unavailable.";
     }
     return context;
@@ -1237,8 +1250,8 @@ void oobHeading(const char *label) {
 
 void ReceiverRequirementsWidget::drawOobPoints() {
     oobHeading("Out-of-band suppression");
-    rf_view_ui::hint("SNR/OOB: measured Overall excludes; budget Overall includes. OOB needs gain: "
-                     "point <= Gain min - Min; paths may differ.");
+    rf_view_ui::hint("Measured and budget Overall both include SNR and OOB when configured. "
+                     "OOB needs gain: point <= Gain min - Min; paths may differ.");
     ImGui::BeginDisabled(m_oob_rows.size() >= kMaxReceiverOOBSuppressionPoints);
     // "Add OOB point###Add out-of-band point": the visible label is short for a large font, and the
     // ID hashes from "###" onward, so it stays that of the full label and existing selectors match.
@@ -1498,16 +1511,7 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
         if (state.config && state.invalid_reason.empty()) {
             const auto &config = *state.config;
             const auto measured = receiverMeasuredCoverage(config);
-            const auto append = [](std::string &list, const char *metric) {
-                if (!list.empty())
-                    list += ", ";
-                list += metric;
-            };
-            auto predicted = measured;
-            if (config.snr)
-                append(predicted, "SNR");
-            if (!config.oob_suppression.empty())
-                append(predicted, "OOB suppression");
+            const auto predicted = measured;
             rf_view_ui::hint(
                 ("Measured Overall covers: " + (measured.empty() ? "none" : measured)).c_str());
             rf_view_ui::hint(

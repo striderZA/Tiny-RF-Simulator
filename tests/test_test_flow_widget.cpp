@@ -3352,8 +3352,11 @@ TEST_CASE_METHOD(ImGuiFixture_test_test_flow_widget,
     CHECK(nlohmann::json::parse(read(copy.file("review.dependencies.json"))) == manifest);
     const auto csv = read(copy.file("review.csv"));
     CHECK(csv.find(",Gain,Pass,") != std::string::npos);
-    CHECK(csv.find(",SNR,Pass,") != std::string::npos);
-    CHECK(csv.find(",SNR,Not measured,") != std::string::npos);
+    const auto measured_section = csv.find("# Live measured Receiver Requirements\n");
+    REQUIRE(measured_section != std::string::npos);
+    CHECK(csv.substr(0, measured_section).find(",SNR,Pass,") != std::string::npos);
+    CHECK(csv.substr(measured_section).find(",SNR,Pass,") != std::string::npos);
+    CHECK(csv.substr(measured_section).find(",SNR,Not measured,") == std::string::npos);
     CHECK(csv.find(",Measured Overall,Pass,") != std::string::npos);
 
     // Pre-split containers read graph states and budget from the document part.

@@ -28,9 +28,9 @@ Related controls use aligned columns sized for the current font. When the dock i
 | **Enable noise figure** | **Noise figure max (dB)**. |
 | **Enable output power** | **Output power min (dBm)** and **max (dBm)**. The separate **Input level (dBm)** (−174 to +10) stays editable while the limit is off. Output power is measured from this input level, not from a generator tone. |
 | **Enable IIP3** | **IIP3 min (dBm)** and the two-tone test: **IIP3 tone spacing (MHz)**, **input start (dBm)**, **input stop (dBm)**, **input step (dB)** — 3 to 101 sweep levels. |
-| **Enable SNR** | **SNR minimum (dB)** and **SNR bandwidth (MHz)**. The budget predicts SNR using the same **Input level** beside Output power. |
+| **Enable SNR** | **SNR minimum (dB)** and **SNR bandwidth (MHz)**. Both the measured result and the budget use the same **Input level** beside Output power. |
 
-SNR and out-of-band suppression are prediction-only here. Measured **Overall** excludes both; each budget output's predicted **Overall** includes the applicable predictions.
+Measured and budget **Overall** both include SNR and out-of-band suppression when configured. The measured SNR uses the mode's SNR bandwidth on the Network Analyzer's A/B sweep; measured out-of-band checks extend that same A/B path to each out-of-band point at the analyzer's stimulus power.
 
 Edits are a draft until you click **Apply requirements**; **Cancel** restores the applied values. A refusal appears in red beside the relevant limit or out-of-band point, and the panel scrolls to it. Editing the draft clears the old refusal. Output-power and SNR limits each require the shared input level: if it is missing, Apply reports the refusal beside that field. A rejected draft leaves the applied limits unchanged. While a draft is pending, the mode controls are disabled until you apply or cancel. Applying with every metric off clears the mode's configuration. A retained invalid project configuration is reported even when no modes loaded.
 
@@ -40,7 +40,7 @@ In a wide dock (about 980 px of content width or more), the limits form and the 
 
 Each point says how far below the in-band **Gain min** the cascade must fall outside the band. Choose **Add OOB point**, then pick the **Anchor** (**Band start** or **Band stop**), an **Offset (MHz)**, and a **Min (dB)**; the row shows the absolute frequency the point names in MHz. In a narrow dock, the offset field wraps long values onto multiple lines while remaining editable. The point sits at the band edge plus the offset, outside the band, and requires gain limits to be enabled. The counter tracks the point count; up to 16 points fit.
 
-Out-of-band points are judged by the [RF Budget](rf-budget.md) prediction, not by the live measurement — the measured table here stays in-band only.
+Out-of-band points are judged by both the [RF Budget](rf-budget.md) prediction and the live measurement. The measured check uses the same Point A-to-Point B path and the analyzer's stimulus power, sampling each point even when it lies outside the analyzer sweep; a point with no usable sample reads **Incomplete**, and a gain above **Gain min** minus **Min** reads **Fail**.
 
 ## The measured verdict
 
@@ -50,7 +50,7 @@ The section names the analyzer's Point A and Point B and the actual sweep grid's
 For each measured failure, the worst violating sample on each limit side is shown with its frequency. **Show in Network Analyzer** opens the analyzer at that frequency; output power and IIP3 are not plotted there. If the frequency is unavailable, no location is guessed. These are circuit measurements, not the budget's separate first-crossing stage prediction.
 Point A must be the output actually connected to the path reaching Point B. Selecting a different output on the same component gives no measured result.
 
-Each metric's **Status** pill follows one decision path over the analyzer's sweep of the mode's band:
+Each in-band metric's **Status** pill (gain, noise figure, output power, IIP3, and SNR) follows one decision path over the analyzer's sweep of the mode's band:
 
 ```mermaid
 flowchart TD
@@ -66,12 +66,12 @@ flowchart TD
 - **Pass** — full band coverage, at least one sample, and no violation.
 - **Not configured** — the metric's checkbox is off.
 
-**Overall** covers the measured gain, noise-figure, output-power, and IIP3 metrics. It fails if any enabled one fails, passes only if every enabled one passes, and is otherwise **Incomplete**. SNR and out-of-band points are not part of it: the Budget prediction judges them (see [Out-of-band suppression](#out-of-band-suppression)). A mode whose only limit is SNR has nothing measured to pass, so its Overall reads **Incomplete**.
+**Overall** covers the measured gain, noise-figure, output-power, IIP3, SNR, and out-of-band metrics. It fails if any enabled one fails, passes only if every enabled one passes, and is otherwise **Incomplete**. Out-of-band points are judged individually and combined: any failing point fails the metric, and a missing sample with no failure reads **Incomplete**.
 
 Two metrics have extra conditions:
 
 - **Output power** stays **Incomplete** until the mode has an **Input level**.
-- **SNR** is not measured here. Its row shows **Budget prediction** instead of a status pill, and it is left out of the measured Overall, so an enabled SNR limit never blocks a **Pass**. The Budget prediction below judges SNR, and its Overall includes it.
+- **SNR** stays **Incomplete** until the mode has an **Input level** and a positive **SNR bandwidth**. It is measured as the strongest output tone over the noise in that bandwidth, on the same A/B sweep; when the input level is missing, SNR is left out of the measured samples and the measured Overall stays **Incomplete**.
 
 A freshly applied limit can read **Incomplete** for a moment while the measurement fills in.
 

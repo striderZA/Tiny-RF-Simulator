@@ -53,6 +53,10 @@ inline std::string receiverMeasuredCoverage(const ReceiverRequirementsConfig &co
         append("Output power");
     if (config.iip3_min_dBm)
         append("IIP3");
+    if (config.snr)
+        append("SNR");
+    if (!config.oob_suppression.empty())
+        append("OOB suppression");
     return metrics;
 }
 

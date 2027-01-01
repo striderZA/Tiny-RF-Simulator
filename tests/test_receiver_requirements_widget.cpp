@@ -335,3 +335,45 @@ TEST_CASE_METHOD(
         REQUIRE(widget.measuredResultWordOverhang() == 0.0f);
     }
 }
+
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
+                 "Receiver measured result shows SNR and out-of-band rows and coverage",
+                 "[receiver_requirements][widget]") {
+    ReceiverRequirementsSet set;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 1.0e9;
+    config.band_stop_Hz = 2.0e9;
+    config.gain = ReceiverGainLimits{0.0, 10.0};
+    config.snr = ReceiverSNRLimit{10.0, 1.0e6};
+    config.measurement_conditions.input_level_dBm = -30.0;
+    config.oob_suppression = {{ReceiverOOBSuppressionAnchor::BandStart, -5.0e6, 30.0}};
+    set.modes.push_back({"HF receive", config, 1});
+
+    ReceiverRequirementsEvaluation result;
+    result.gain.status = ReceiverRequirementStatus::Pass;
+    result.gain.observed_min = 5.0;
+    result.gain.observed_max = 5.0;
+    result.snr_measured = true;
+    result.snr.status = ReceiverRequirementStatus::Pass;
+    result.snr.observed_min = 20.0;
+    result.snr.observed_max = 20.0;
+    result.oob_suppression.status = ReceiverRequirementStatus::Pass;
+    result.oob_suppression.observed_min = 30.0;
+    result.oob_suppression.observed_max = 30.0;
+    result.overall = ReceiverRequirementStatus::Pass;
+
+    ReceiverRequirementsWidget widget;
+    ImGui::NewFrame();
+    ImGui::Begin("Capture");
+    ImGui::LogToBuffer();
+    ImGui::SetNextWindowSize(ImVec2(900.0f, 2000.0f), ImGuiCond_Always);
+    widget.draw("Receiver Requirements", nullptr, set, result, {});
+    const std::string rendered = GImGui->LogBuffer.c_str();
+    ImGui::LogFinish();
+    ImGui::End();
+    ImGui::Render();
+    CHECK(rendered.find("SNR") != std::string::npos);
+    CHECK(rendered.find("Out-of-band") != std::string::npos);
+    CHECK(rendered.find("Measured Overall covers: Gain, SNR, OOB suppression") !=
+          std::string::npos);
+}
