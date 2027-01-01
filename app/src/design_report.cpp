@@ -221,7 +221,13 @@ std::string modeConditions(const ReceiverRequirementsConfig &config) {
     else
         text += "Input level not set. ";
     if (config.snr)
-        text += "SNR bandwidth " + formatFrequency(config.snr->bandwidth_Hz) + ".";
+        text += "SNR bandwidth " + formatFrequency(config.snr->bandwidth_Hz) + ". ";
+    if (config.input_p1db_min_dBm && config.measurement_conditions.p1db) {
+        const auto &p1db = *config.measurement_conditions.p1db;
+        text += "P1dB input sweep " + formatDb(p1db.input_start_dBm) + " to " +
+                formatDb(p1db.input_stop_dBm) + " dBm in " + formatDb(p1db.input_step_dB) +
+                " dB steps.";
+    }
     return text;
 }
 
@@ -246,6 +252,8 @@ bool visitConfiguredMetrics(const ReceiverRequirementsConfig &config,
             evaluation.output_power, "dBm");
     if (config.iip3_min_dBm)
         row("IIP3", limitRange(config.iip3_min_dBm, {}, "dBm"), evaluation.iip3, "dBm");
+    if (config.input_p1db_min_dBm)
+        row("Input P1dB", limitRange(config.input_p1db_min_dBm, {}, "dBm"), evaluation.p1db, "dBm");
     if (config.snr)
         row("SNR",
             "min " + formatDb(config.snr->minimum_dB) + " dB at " +
@@ -259,7 +267,7 @@ bool visitConfiguredMetrics(const ReceiverRequirementsConfig &config,
         row("Out-of-band suppression", limit, evaluation.oob_suppression, "dB");
     }
     return config.gain || config.nf_max_dB || config.output_power || config.iip3_min_dBm ||
-           config.snr || !config.oob_suppression.empty();
+           config.input_p1db_min_dBm || config.snr || !config.oob_suppression.empty();
 }
 
 bool appendConfiguredMetricRows(std::ostringstream &out, const ReceiverRequirementsConfig &config,
@@ -327,6 +335,7 @@ ReceiverRequirementsEvaluation aggregateVerdict(const RfBudgetModeResult &mode) 
     result.noise_figure.status = ReceiverRequirementStatus::NotConfigured;
     result.output_power.status = ReceiverRequirementStatus::NotConfigured;
     result.iip3.status = ReceiverRequirementStatus::NotConfigured;
+    result.p1db.status = ReceiverRequirementStatus::NotConfigured;
     result.snr.status = ReceiverRequirementStatus::NotConfigured;
     result.oob_suppression.status = ReceiverRequirementStatus::NotConfigured;
     result.overall = ReceiverRequirementStatus::NotConfigured;
@@ -336,6 +345,7 @@ ReceiverRequirementsEvaluation aggregateVerdict(const RfBudgetModeResult &mode) 
         mergeMetric(result.noise_figure, verdict.noise_figure);
         mergeMetric(result.output_power, verdict.output_power);
         mergeMetric(result.iip3, verdict.iip3);
+        mergeMetric(result.p1db, verdict.p1db);
         mergeMetric(result.snr, verdict.snr);
         mergeMetric(result.oob_suppression, verdict.oob_suppression);
         result.snr_measured = result.snr_measured || verdict.snr_measured;
@@ -462,6 +472,15 @@ void visitMeasurementContext(const Inputs &inputs, const ReceiverRequirementsMod
                                         formatDb(iip3->input_step_dB) + " dB steps");
         } else {
             row("IIP3 conditions", "Not set; IIP3 cannot be measured");
+        }
+    }
+    if (config.input_p1db_min_dBm) {
+        if (const auto &p1db = config.measurement_conditions.p1db) {
+            row("P1dB input sweep", formatDb(p1db->input_start_dBm) + " to " +
+                                        formatDb(p1db->input_stop_dBm) + " dBm in " +
+                                        formatDb(p1db->input_step_dB) + " dB steps");
+        } else {
+            row("P1dB conditions", "Not set; P1dB cannot be measured");
         }
     }
     if (!context.reason.empty())

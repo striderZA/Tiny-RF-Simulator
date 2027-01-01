@@ -1,12 +1,16 @@
 #include "amplifier_engine.h"
 #include "attenuator_engine.h"
 #include "common.h"
+#include "component_library.h"
 #include "measurement_chain_runner.h"
 #include "network_analyzer_engine.h"
 #include "node_graph_engine.h"
+#include "nonlinear_model.h"
 #include "receiver_performance_measurement.h"
 #include "receiver_requirements.h"
 #include "receiver_requirements_widget.h"
+#include "rf_budget.h"
+#include "rf_budget_cascade.h"
 #include "rf_switch_2to1_engine.h"
 #include "rf_switch_engine.h"
 #include "signal_generator_engine.h"
@@ -863,6 +867,13 @@ TEST_CASE("Receiver measurement cache invalidates on every measured input",
     settings.snr->bandwidth_Hz = 2.0e6;
     expectReset("SNR bandwidth");
     settings.snr.reset();
+    settings.input_p1db_min_dBm = 5.0;
+    settings.measurement_conditions.p1db = ReceiverP1dBTestSettings{-20.0, 10.0, 2.0};
+    expectReset("P1dB enabled");
+    settings.measurement_conditions.p1db->input_step_dB = 4.0;
+    expectReset("P1dB sweep settings");
+    settings.input_p1db_min_dBm.reset();
+    expectReset("P1dB disabled");
     settings.gain = ReceiverGainLimits{-5.0, 30.0};
     settings.oob_suppression = {{ReceiverOOBSuppressionAnchor::BandStart, -5.0e6, 4.0}};
     expectReset("OOB point added");
@@ -1252,4 +1263,163 @@ TEST_CASE("Receiver request with an unmatched reference tone leaves output power
     REQUIRE(measured.size() == 2);
     for (const double power : measured)
         CHECK(std::isnan(power));
+}
+
+TEST_CASE("Receiver P1dB power sweep finds interpolated input and output compression",
+          "[receiver_measurements][p1db]") {
+    Circuit c;
+    c.attenuator.setAttenuation(6.0);
+    c.amplifier.setGain_dB(20.0);
+    c.amplifier.setEnableNonlinear(true);
+    c.amplifier.setOIP3_dBm(30.0);
+    c.amplifier.setP1dB_dBm(90.0);
+    ReceiverMeasurementRequest request;
+    request.p1db = true;
+    request.p1db_settings = ReceiverP1dBTestSettings{-20.0, 15.0, 0.5};
+    ReceiverPerformanceMeasurementEngine engine(c.graph, c.host);
+    runRequestToCompletion(engine, request, c.generator.outputPinId(), c.pointB(), {1.0e9});
+    const auto &measured = engine.measurements();
+    REQUIRE(measured.input_p1db_dBm.size() == 1);
+    REQUIRE(measured.output_p1db_dBm.size() == 1);
+    REQUIRE(measured.p1db_input_levels_dBm.size() == 71);
+    REQUIRE(measured.p1db_gain_dB.size() == 1);
+    REQUIRE(measured.p1db_gain_dB[0].size() == 71);
+    // The 6 dB attenuator before the 20 dB amplifier makes the chain 14 dB small-signal; the
+    // amplifier's 30 dBm output intercept gives the RF Budget compression law's 1 dB point.
+    const double expected_output = NonlinearModel::outputLevelForCompression_dBm(30.0, 1.0);
+    const double expected_input = expected_output - 14.0;
+    REQUIRE(isFinite(measured.input_p1db_dBm[0]));
+    REQUIRE(isFinite(measured.output_p1db_dBm[0]));
+    CHECK(measured.input_p1db_dBm[0] == Catch::Approx(expected_input).margin(0.05));
+    CHECK(measured.output_p1db_dBm[0] == Catch::Approx(expected_output).margin(0.05));
+    CHECK(measured.output_p1db_dBm[0] - measured.input_p1db_dBm[0] ==
+          Catch::Approx(14.0).margin(0.05));
+    CHECK(measured.p1db_gain_dB[0].front() == Catch::Approx(14.0).margin(0.01));
+    CHECK(measured.p1db_gain_dB[0].back() < 14.0);
+}
+
+TEST_CASE("Receiver P1dB sweep reports no compression for a linear chain and invalid centers",
+          "[receiver_measurements][p1db]") {
+    Circuit c;
+    c.attenuator.setAttenuation(3.0);
+    c.amplifier.setGain_dB(10.0);
+    c.amplifier.setEnableNonlinear(false);
+    ReceiverMeasurementRequest request;
+    request.p1db = true;
+    request.p1db_settings = ReceiverP1dBTestSettings{-20.0, 0.0, 1.0};
+    ReceiverPerformanceMeasurementEngine engine(c.graph, c.host);
+    runRequestToCompletion(engine, request, c.generator.outputPinId(), c.pointB(), {1.0e9, 0.0});
+    const auto &measured = engine.measurements();
+    REQUIRE(measured.input_p1db_dBm.size() == 2);
+    REQUIRE(measured.output_p1db_dBm.size() == 2);
+    CHECK(std::isnan(measured.input_p1db_dBm[0]));
+    CHECK(std::isnan(measured.output_p1db_dBm[0]));
+    CHECK(std::isnan(measured.input_p1db_dBm[1]));
+    CHECK(std::isnan(measured.output_p1db_dBm[1]));
+    REQUIRE(measured.p1db_input_levels_dBm.size() == 21);
+    REQUIRE(measured.p1db_gain_dB.size() == 2);
+    REQUIRE(measured.p1db_gain_dB[0].size() == 21);
+    CHECK(measured.p1db_gain_dB[0].front() == Catch::Approx(7.0).margin(1e-8));
+    CHECK(measured.p1db_gain_dB[0].back() == Catch::Approx(7.0).margin(1e-8));
+    CHECK(std::all_of(measured.p1db_gain_dB[1].begin(), measured.p1db_gain_dB[1].end(),
+                      [](double gain) { return std::isnan(gain); }));
+}
+
+TEST_CASE("Receiver P1dB sweep agrees with RF Budget predicted compression",
+          "[receiver_measurements][p1db]") {
+    Circuit c;
+    c.attenuator.setAttenuation(6.0);
+    c.amplifier.setGain_dB(20.0);
+    c.amplifier.setEnableNonlinear(true);
+    c.amplifier.setOIP3_dBm(30.0);
+    c.amplifier.setP1dB_dBm(90.0);
+    const ReceiverP1dBTestSettings p1db{-20.0, 15.0, 0.5};
+    ReceiverMeasurementRequest request;
+    request.p1db = true;
+    request.p1db_settings = p1db;
+    ReceiverPerformanceMeasurementEngine engine(c.graph, c.host);
+    runRequestToCompletion(engine, request, c.generator.outputPinId(), c.pointB(), {1.0e9});
+    const auto &measured = engine.measurements();
+    REQUIRE(isFinite(measured.input_p1db_dBm[0]));
+    REQUIRE(isFinite(measured.output_p1db_dBm[0]));
+
+    // The same 6 dB loss then 20 dB gain / 30 dBm OIP3 chain as an ideal RF Budget.
+    RfBudget budget;
+    budget.point_count = 5;
+    RfBudgetStage attenuator;
+    attenuator.name = "ATT";
+    attenuator.type = "attenuator";
+    attenuator.source = RfBudgetStageSource::Idealized;
+    attenuator.params = nlohmann::ordered_json{{"atten_dB", 6.0}};
+    attenuator.inputs = {RfBudgetFeed{std::nullopt, 0}};
+    budget.stages.push_back(std::move(attenuator));
+    RfBudgetStage amplifier;
+    amplifier.name = "LNA";
+    amplifier.type = "amplifier";
+    amplifier.source = RfBudgetStageSource::Idealized;
+    amplifier.params = nlohmann::ordered_json{
+        {"gain_dB", 20.0}, {"nf_dB", 3.0}, {"enable_nonlinear", true}, {"oip3_dBm", 30.0}};
+    amplifier.inputs = {RfBudgetFeed{"ATT", 0}};
+    budget.stages.push_back(std::move(amplifier));
+    budget.outputs.push_back({"RX", "LNA", 0});
+    RfBudgetModeRecord record;
+    record.mode_id = 1;
+    budget.modes.push_back(record);
+
+    ReceiverRequirementsMode mode;
+    mode.name = "P1dB";
+    mode.id = 1;
+    ReceiverRequirementsConfig requirements_config;
+    requirements_config.band_start_Hz = 1.0e9;
+    requirements_config.band_stop_Hz = 2.0e9;
+    requirements_config.input_p1db_min_dBm = 5.0;
+    requirements_config.measurement_conditions.p1db = p1db;
+    mode.config = requirements_config;
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(mode);
+    requirements.next_mode_id = 2;
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    REQUIRE(evaluation.modes.size() == 1);
+    REQUIRE(evaluation.modes[0].cascades.size() == 1);
+    const RfBudgetCascade &cascade = evaluation.modes[0].cascades[0];
+    REQUIRE(cascade.stages.size() == 2);
+    const double predicted_output = cascade.stages.back().p1db_out_dBm.values.front();
+    const double predicted_input =
+        predicted_output - cascade.stages.back().cumulative_gain_dB.values.front();
+    REQUIRE(std::isfinite(predicted_output));
+    CHECK(measured.output_p1db_dBm[0] == Catch::Approx(predicted_output).margin(0.1));
+    CHECK(measured.input_p1db_dBm[0] == Catch::Approx(predicted_input).margin(0.1));
+    CHECK(cascade.verdict.p1db.status == ReceiverRequirementStatus::Pass);
+    REQUIRE(cascade.verdict.p1db.observed_min.has_value());
+    CHECK(*cascade.verdict.p1db.observed_min == Catch::Approx(predicted_input).margin(1e-9));
+}
+
+TEST_CASE("Receiver request overload with P1dB matches the config overload",
+          "[receiver_measurements][request]") {
+    Circuit c;
+    c.attenuator.setAttenuation(6.0);
+    c.amplifier.setGain_dB(20.0);
+    c.amplifier.setEnableNonlinear(true);
+    c.amplifier.setOIP3_dBm(30.0);
+    c.amplifier.setP1dB_dBm(90.0);
+    auto settings = config();
+    settings.output_power.reset();
+    settings.iip3_min_dBm.reset();
+    settings.measurement_conditions.iip3.reset();
+    settings.input_p1db_min_dBm = 5.0;
+    settings.measurement_conditions.p1db = ReceiverP1dBTestSettings{-20.0, 15.0, 1.0};
+    ReceiverMeasurementRequest request;
+    request.p1db = true;
+    request.p1db_settings = settings.measurement_conditions.p1db;
+    const std::vector<double> grid{1.0e9, 1.1e9};
+    ReceiverPerformanceMeasurementEngine by_config(c.graph, c.host);
+    ReceiverPerformanceMeasurementEngine by_request(c.graph, c.host);
+    runToCompletion(by_config, settings, c.generator.outputPinId(), c.pointB(), grid);
+    runRequestToCompletion(by_request, request, c.generator.outputPinId(), c.pointB(), grid);
+    CHECK(sameSamples(by_request.measurements().input_p1db_dBm,
+                      by_config.measurements().input_p1db_dBm));
+    CHECK(sameSamples(by_request.measurements().output_p1db_dBm,
+                      by_config.measurements().output_p1db_dBm));
+    CHECK(by_request.measurements().p1db_gain_dB == by_config.measurements().p1db_gain_dB);
 }

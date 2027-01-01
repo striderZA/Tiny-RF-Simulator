@@ -2365,3 +2365,46 @@ TEST_CASE("a real budget with an antenna stage carries EIRP through the output f
     CHECK(*figures.eirp_dBm.minimum == Approx(-7.0).margin(kMargin));
     CHECK(*figures.eirp_dBm.maximum == Approx(-7.0).margin(kMargin));
 }
+
+TEST_CASE("RF budget prediction judges input P1dB from predicted output compression",
+          "[rf_budget][cascade][p1db]") {
+    ComponentLibrary library;
+    RfBudget budget = chainBudget();
+    budget.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet requirements = requirementSet();
+    requirements.modes[0].config->input_p1db_min_dBm = -10.0;
+    requirements.modes[0].config->measurement_conditions.p1db =
+        ReceiverP1dBTestSettings{-30.0, 10.0, 1.0};
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    REQUIRE(evaluation.modes.size() == 1);
+    const RfBudgetCascade &cascade = evaluation.modes[0].cascades[0];
+    const double p1db_out = cascade.stages.back().p1db_out_dBm.values.back();
+    const double cumulative_gain = cascade.stages.back().cumulative_gain_dB.values.back();
+    REQUIRE(std::isfinite(p1db_out));
+    const double expected_input = p1db_out - cumulative_gain;
+    CHECK(cascade.verdict.p1db.status == ReceiverRequirementStatus::Pass);
+    REQUIRE(cascade.verdict.p1db.observed_min.has_value());
+    CHECK(*cascade.verdict.p1db.observed_min == Approx(expected_input).margin(kMargin));
+
+    requirements.modes[0].config->input_p1db_min_dBm = expected_input + 1.0;
+    const RfBudgetEvaluation failing = evaluateRfBudget(budget, requirements, library);
+    const RfBudgetCascade &failed = failing.modes[0].cascades[0];
+    CHECK(failed.verdict.p1db.status == ReceiverRequirementStatus::Fail);
+    REQUIRE(failed.failures.size() == 1);
+    CHECK(failed.failures[0].metric == "Input P1dB");
+    CHECK(failed.failures[0].worst_value == Approx(expected_input).margin(kMargin));
+
+    RfBudget linear;
+    linear.point_count = 5;
+    linear.stages.push_back(idealStage("ATT", "attenuator", {{"atten_dB", 6.0}}, {fromInput()}));
+    linear.outputs.push_back({"RX", "ATT", 0});
+    linear.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet linear_requirements = requirementSet();
+    linear_requirements.modes[0].config->input_p1db_min_dBm = -10.0;
+    linear_requirements.modes[0].config->measurement_conditions.p1db =
+        ReceiverP1dBTestSettings{-30.0, 10.0, 1.0};
+    const RfBudgetEvaluation linear_evaluation =
+        evaluateRfBudget(linear, linear_requirements, library);
+    CHECK(linear_evaluation.modes[0].cascades[0].verdict.p1db.status ==
+          ReceiverRequirementStatus::Incomplete);
+}

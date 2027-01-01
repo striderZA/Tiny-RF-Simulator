@@ -2554,6 +2554,7 @@ ReceiverMeasurementSnapshot RfSimulatorApp::measureReceiverRequirements() {
     std::vector<double> evaluation_nf = conversion ? empty : m_na_engine.noiseFigureDb();
     std::vector<double> evaluation_power = measurements.output_power_dBm;
     std::vector<double> evaluation_iip3 = measurements.iip3_dBm;
+    std::vector<double> evaluation_p1db = measurements.input_p1db_dBm;
     std::vector<double> evaluation_snr = measurements.snr_dB;
     if (!conversion && config.gain && !config.oob_suppression.empty()) {
         const auto oob_frequencies = receiverOOBSuppressionFrequencies(config);
@@ -2570,12 +2571,14 @@ ReceiverMeasurementSnapshot RfSimulatorApp::measureReceiverRequirements() {
             evaluation_nf.push_back(unavailable);
             evaluation_power.push_back(unavailable);
             evaluation_iip3.push_back(unavailable);
+            evaluation_p1db.push_back(unavailable);
             evaluation_snr.push_back(unavailable);
         }
     }
     auto result = evaluateReceiverRequirements(
         state, m_na_engine.startFrequency(), m_na_engine.stopFrequency(), evaluation_frequencies,
-        evaluation_gain, evaluation_nf, evaluation_power, evaluation_iip3, true, evaluation_snr);
+        evaluation_gain, evaluation_nf, evaluation_power, evaluation_iip3, true, evaluation_snr,
+        evaluation_p1db);
     auto context =
         receiverMeasurementContext(m_circuit_runtime.graph(), m_na_host, a, b, frequencies, config,
                                    result, m_receiver_performance_engine.isInProgress());
@@ -4160,7 +4163,8 @@ void RfSimulatorApp::draw_ui() {
         const auto [result, context] = measureReceiverRequirements();
         m_receiver_requirements_widget->draw("Receiver Requirements", &m_show_receiver_requirements,
                                              m_receiver_requirements, result,
-                                             m_rf_budget_evaluation, &m_rf_budget, &context);
+                                             m_rf_budget_evaluation, &m_rf_budget, &context,
+                                             &m_receiver_performance_engine.measurements());
     }
 
     if (utility_views_visible && m_show_sparam_viewer) {

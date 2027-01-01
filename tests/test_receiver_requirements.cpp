@@ -1454,3 +1454,137 @@ TEST_CASE("ReceiverRequirements records failure frequencies for simultaneous met
     REQUIRE(result.iip3.minimum_failure_frequency_Hz.has_value());
     CHECK(*result.iip3.minimum_failure_frequency_Hz == 2.0e9);
 }
+
+TEST_CASE("ReceiverRequirements validates input P1dB limit and sweep conditions",
+          "[receiver_requirements][p1db]") {
+    ReceiverRequirementsConfig c;
+    c.band_start_Hz = 1.0e9;
+    c.band_stop_Hz = 2.0e9;
+    c.input_p1db_min_dBm = 0.0;
+    CHECK(validateReceiverRequirementsConfig(c) ==
+          std::optional<std::string>(
+              "P1dB test settings are required when the input P1dB metric is enabled."));
+    c.measurement_conditions.p1db = ReceiverP1dBTestSettings{-30.0, -10.0, 1.0};
+    CHECK_FALSE(validateReceiverRequirementsConfig(c).has_value());
+    CHECK(receiverP1dBLevelCount(*c.measurement_conditions.p1db) == 21);
+    for (const ReceiverP1dBTestSettings bad :
+         {ReceiverP1dBTestSettings{-30.0, 100.0, 1.0}, ReceiverP1dBTestSettings{-0.0, 0.0, 1.0},
+          ReceiverP1dBTestSettings{0.0, 10.0, 0.0}, ReceiverP1dBTestSettings{0.0, 10.0, -1.0},
+          ReceiverP1dBTestSettings{-30.0, -29.5, 1.0},
+          ReceiverP1dBTestSettings{std::nan(""), 10.0, 1.0},
+          ReceiverP1dBTestSettings{-30.0, std::numeric_limits<double>::infinity(), 1.0}}) {
+        c.measurement_conditions.p1db = bad;
+        CHECK(validateReceiverRequirementsConfig(c) ==
+              std::optional<std::string>(
+                  "P1dB input sweep must have 3–101 finite, advancing levels."));
+        CHECK_FALSE(receiverP1dBLevelCount(bad).has_value());
+    }
+    c.measurement_conditions.p1db = ReceiverP1dBTestSettings{-30.0, 10.0, 1.0};
+    c.input_p1db_min_dBm = std::nan("");
+    CHECK(validateReceiverRequirementsConfig(c) ==
+          std::optional<std::string>("Input P1dB limit must be finite."));
+}
+
+TEST_CASE("ReceiverRequirements draft parses and applies the input P1dB limit",
+          "[receiver_requirements][p1db]") {
+    auto draft = gainDraft();
+    draft.p1db_enabled = true;
+    draft.input_p1db_min_dBm = "-5";
+    draft.p1db_input_start_dBm = "-30";
+    draft.p1db_input_stop_dBm = "5";
+    draft.p1db_input_step_dB = "1";
+    std::string error;
+    const auto config = parseReceiverRequirementsDraft(draft, error);
+    REQUIRE(config.has_value());
+    CHECK(config->input_p1db_min_dBm == -5.0);
+    REQUIRE(config->measurement_conditions.p1db.has_value());
+    CHECK(*config->measurement_conditions.p1db == ReceiverP1dBTestSettings{-30.0, 5.0, 1.0});
+
+    draft.input_p1db_min_dBm = "";
+    CHECK_FALSE(parseReceiverRequirementsDraft(draft, error).has_value());
+    CHECK(error == "Input P1dB minimum must be a finite number.");
+    draft.input_p1db_min_dBm = "-5";
+    draft.p1db_input_start_dBm = "nan";
+    CHECK_FALSE(parseReceiverRequirementsDraft(draft, error).has_value());
+    CHECK(error == "P1dB input start must be a finite number.");
+    draft.p1db_input_start_dBm = "-30";
+
+    ReceiverRequirementsState state;
+    CHECK(applyReceiverRequirementsDraft(state, draft, error));
+    REQUIRE(state.config.has_value());
+    CHECK(state.config->input_p1db_min_dBm == -5.0);
+    draft.p1db_enabled = false;
+    draft.gain_enabled = false;
+    CHECK(applyReceiverRequirementsDraft(state, draft, error));
+    CHECK_FALSE(state.config.has_value());
+}
+
+TEST_CASE("ReceiverRequirements evaluates input P1dB and includes it in Overall",
+          "[receiver_requirements][p1db]") {
+    ReceiverRequirementsState state;
+    ReceiverRequirementsConfig c;
+    c.band_start_Hz = 1.0e9;
+    c.band_stop_Hz = 2.0e9;
+    c.input_p1db_min_dBm = 5.0;
+    c.measurement_conditions.p1db = ReceiverP1dBTestSettings{-20.0, 15.0, 1.0};
+    state.config = c;
+    const std::vector<double> frequencies{1.0e9, 1.5e9, 2.0e9};
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const auto evaluate_p1db = [&](const std::vector<double> &p1db) {
+        return evaluateReceiverRequirements(state, 0.9e9, 2.1e9, frequencies, {}, {}, {}, {}, true,
+                                            {}, p1db);
+    };
+    const auto passing = evaluate_p1db({6.0, 7.0, 8.0});
+    CHECK(passing.p1db.status == ReceiverRequirementStatus::Pass);
+    REQUIRE(passing.p1db.observed_min.has_value());
+    REQUIRE(passing.p1db.observed_max.has_value());
+    CHECK(*passing.p1db.observed_min == 6.0);
+    CHECK(*passing.p1db.observed_max == 8.0);
+    CHECK(passing.overall == ReceiverRequirementStatus::Pass);
+
+    const auto failing = evaluate_p1db({6.0, 4.0, 8.0});
+    CHECK(failing.p1db.status == ReceiverRequirementStatus::Fail);
+    REQUIRE(failing.p1db.minimum_failure_frequency_Hz.has_value());
+    CHECK(*failing.p1db.minimum_failure_frequency_Hz == 1.5e9);
+    CHECK(failing.overall == ReceiverRequirementStatus::Fail);
+
+    const auto incomplete = evaluate_p1db({6.0, nan, 8.0});
+    CHECK(incomplete.p1db.status == ReceiverRequirementStatus::Incomplete);
+    CHECK(incomplete.p1db.missing_samples);
+    CHECK(incomplete.overall == ReceiverRequirementStatus::Incomplete);
+    CHECK(evaluate_p1db({}).p1db.status == ReceiverRequirementStatus::Incomplete);
+
+    state.config->input_p1db_min_dBm.reset();
+    state.config->measurement_conditions.p1db.reset();
+    const auto disabled = evaluate_p1db({6.0, 7.0, 8.0});
+    CHECK(disabled.p1db.status == ReceiverRequirementStatus::NotConfigured);
+    CHECK(disabled.overall == ReceiverRequirementStatus::NotConfigured);
+}
+
+TEST_CASE("Receiver requirements JSON round-trips the input P1dB limit and sweep",
+          "[receiver_requirements][json][p1db]") {
+    ReceiverRequirementsSet set;
+    set.modes.push_back({"P1dB", std::nullopt, 1});
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 1.0e9;
+    config.band_stop_Hz = 2.0e9;
+    config.input_p1db_min_dBm = -5.0;
+    config.measurement_conditions.p1db = ReceiverP1dBTestSettings{-30.0, 5.0, 1.0};
+    set.modes[0].config = config;
+    set.next_mode_id = 2;
+    const auto encoded = receiverRequirementsToJson(set);
+    CHECK(encoded.at("modes")[0].at("config").at("input_p1db_min_dbm") == -5.0);
+    CHECK(encoded.at("modes")[0].at("config").at("measurement_conditions").at("p1db") ==
+          nlohmann::json{
+              {"input_start_dbm", -30.0}, {"input_stop_dbm", 5.0}, {"input_step_db", 1.0}});
+    CHECK(receiverRequirementsFromJson(encoded) == set);
+
+    auto broken = encoded;
+    broken["modes"][0]["config"]["measurement_conditions"]["p1db"] = "bad";
+    CHECK(receiverRequirementsFromJson(broken).invalid_reason ==
+          "Mode 1: P1dB test settings must be an object.");
+    broken = encoded;
+    broken["modes"][0]["config"]["measurement_conditions"]["p1db"].erase("input_step_db");
+    CHECK(receiverRequirementsFromJson(broken).invalid_reason ==
+          "Mode 1: P1dB test field 'input_step_db' must be a number.");
+}

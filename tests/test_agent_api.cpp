@@ -2469,6 +2469,46 @@ TEST_CASE("receiver_measure rejects an IIP3 sweep with a zero input step",
     CHECK(errorFor(result).at("details").at("path") == "/iip3");
 }
 
+TEST_CASE("receiver_measure rejects an invalid P1dB sweep", "[agent_api][receiver_measure]") {
+    ApiFixture fixture;
+    const auto [generator, amplifier] = buildReceiverChain(fixture);
+    auto args = receiverArgs(fixture, generator->id(), amplifier->id());
+    args["p1db"] = nlohmann::ordered_json{
+        {"input_start_dBm", -30.0}, {"input_stop_dBm", -10.0}, {"input_step_dB", 0.0}};
+    const auto result = fixture.call("receiver_measure", args);
+    REQUIRE(errorFor(result).at("code") == "INVALID_ARGUMENT");
+    CHECK(errorFor(result).at("details").at("path") == "/p1db");
+    args["p1db"] = nlohmann::ordered_json{{"input_start_dBm", -30.0}, {"input_stop_dBm", -10.0}};
+    const auto missing = fixture.call("receiver_measure", args);
+    REQUIRE(errorFor(missing).at("code") == "INVALID_ARGUMENT");
+    CHECK(errorFor(missing).at("details").at("path") == "/p1db/input_step_dB");
+}
+
+TEST_CASE("receiver_measure returns input and output P1dB arrays shaped like the sweep",
+          "[agent_api][receiver_measure]") {
+    ApiFixture fixture;
+    const auto [generator, amplifier] = buildReceiverChain(fixture);
+    amplifier->setGain_dB(20.0);
+    amplifier->setEnableNonlinear(true);
+    amplifier->setOIP3_dBm(30.0);
+    amplifier->setP1dB_dBm(90.0);
+    auto args = receiverArgs(fixture, generator->id(), amplifier->id());
+    args["points"] = 2;
+    args["p1db"] = nlohmann::ordered_json{
+        {"input_start_dBm", -20.0}, {"input_stop_dBm", 15.0}, {"input_step_dB", 1.0}};
+    const auto result = runReceiverToCompletion(fixture, args);
+    REQUIRE_FALSE(result.is_error);
+    const auto &input = result.structured.at("input_p1db_dBm");
+    const auto &output = result.structured.at("output_p1db_dBm");
+    REQUIRE(input.size() == 2);
+    REQUIRE(output.size() == 2);
+    REQUIRE(input[0].is_number());
+    REQUIRE(output[0].is_number());
+    CHECK(output[0].get<double>() - input[0].get<double>() == Catch::Approx(20.0).margin(0.05));
+    CHECK(input[1].is_number());
+    CHECK(output[1].is_number());
+}
+
 TEST_CASE("receiver_measure reports unconnected endpoints as NO_PATH",
           "[agent_api][receiver_measure]") {
     ApiFixture fixture;

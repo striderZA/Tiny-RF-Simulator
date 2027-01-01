@@ -572,6 +572,15 @@ Json iip3InputSchema() {
         {"tone_spacing_Hz", "input_start_dBm", "input_stop_dBm", "input_step_dB"});
 }
 
+Json p1dbInputSchema() {
+    return objectSchema(
+        properties(
+            {{"input_start_dBm", numberSchema("First input level in dBm.")},
+             {"input_stop_dBm", numberSchema("Last input level in dBm; not below the start.")},
+             {"input_step_dB", numberSchema("Input level step in dB; must be positive.")}}),
+        {"input_start_dBm", "input_stop_dBm", "input_step_dB"});
+}
+
 Json receiverMeasureSuccessSchema() {
     return objectSchema(
         properties(
@@ -582,9 +591,14 @@ Json receiverMeasureSuccessSchema() {
                                       numberSchema("Output power in dBm; null if unavailable.")))},
              {"iip3_dBm",
               arraySchema(nullableSchema(numberSchema("IIP3 in dBm; null if unavailable.")))},
+             {"input_p1db_dBm",
+              arraySchema(nullableSchema(numberSchema("Input P1dB in dBm; null if unavailable.")))},
+             {"output_p1db_dBm", arraySchema(nullableSchema(
+                                     numberSchema("Output P1dB in dBm; null if unavailable.")))},
              {"unavailable_reason",
               stringSchema("Why the selected transfer is unavailable, when known.")}}),
-        {"epoch", "in_progress", "frequencies_Hz", "output_power_dBm", "iip3_dBm"});
+        {"epoch", "in_progress", "frequencies_Hz", "output_power_dBm", "iip3_dBm", "input_p1db_dBm",
+         "output_p1db_dBm"});
 }
 
 Json receiverMeasurementConditionsSchema() {
@@ -598,7 +612,13 @@ Json receiverMeasurementConditionsSchema() {
                           {"input_start_dbm", numberSchema("First input level in dBm.")},
                           {"input_stop_dbm", numberSchema("Last input level in dBm.")},
                           {"input_step_db", numberSchema("Input level step in dB; positive.")}}),
-              {"tone_spacing_hz", "input_start_dbm", "input_stop_dbm", "input_step_db"})}}));
+              {"tone_spacing_hz", "input_start_dbm", "input_stop_dbm", "input_step_db"})},
+         {"p1db",
+          objectSchema(
+              properties({{"input_start_dbm", numberSchema("First input level in dBm.")},
+                          {"input_stop_dbm", numberSchema("Last input level in dBm.")},
+                          {"input_step_db", numberSchema("Input level step in dB; positive.")}}),
+              {"input_start_dbm", "input_stop_dbm", "input_step_db"})}}));
 }
 
 Json receiverSNRSchema() {
@@ -639,6 +659,7 @@ Json receiverRequirementConfigSchema() {
              {"output_power_max_dbm",
               numberSchema("Maximum output power in dBm; sent with output_power_min_dbm.")},
              {"iip3_min_dbm", numberSchema("Minimum IIP3 in dBm.")},
+             {"input_p1db_min_dbm", numberSchema("Minimum input-referred P1dB in dBm.")},
              {"snr", receiverSNRSchema()},
              {"measurement_conditions", receiverMeasurementConditionsSchema()},
              {"oob_suppression", receiverOOBSuppressionSchema()}}),
@@ -697,15 +718,16 @@ Json budgetMetricSchema() {
 }
 
 Json budgetVerdictSchema() {
-    return objectSchema(
-        properties({{"overall", budgetStatusSchema()},
-                    {"gain", budgetMetricSchema()},
-                    {"noise_figure", budgetMetricSchema()},
-                    {"output_power", budgetMetricSchema()},
-                    {"iip3", budgetMetricSchema()},
-                    {"snr", budgetMetricSchema()},
-                    {"oob_suppression", budgetMetricSchema()}}),
-        {"overall", "gain", "noise_figure", "output_power", "iip3", "snr", "oob_suppression"});
+    return objectSchema(properties({{"overall", budgetStatusSchema()},
+                                    {"gain", budgetMetricSchema()},
+                                    {"noise_figure", budgetMetricSchema()},
+                                    {"output_power", budgetMetricSchema()},
+                                    {"iip3", budgetMetricSchema()},
+                                    {"p1db", budgetMetricSchema()},
+                                    {"snr", budgetMetricSchema()},
+                                    {"oob_suppression", budgetMetricSchema()}}),
+                        {"overall", "gain", "noise_figure", "output_power", "iip3", "p1db", "snr",
+                         "oob_suppression"});
 }
 
 Json budgetFigureRangeSchema() {
@@ -1273,30 +1295,32 @@ const std::vector<AgentToolDefinition> &agentToolCatalog() {
                      {"measure", Json::array({Json{
                                      {"component", 1}, {"port", 0}, {"metric", "power_dBm"}}})}}),
             testFlowRunSuccessSchema(), idempotentAnnotations()),
-        tool("receiver_measure", "Receiver Measure",
-             "Measure a receiver chain's output power and IIP3 over a frequency sweep between two "
-             "output ports. Each call advances the sweep by up to 4 ms, so repeat the call while "
-             "in_progress is true. Unavailable points are null.",
-             inputSchema(
-                 properties(
-                     {{"epoch", integerSchema("Epoch from the latest circuit read.", 0)},
-                      {"point_a", outputEndpointSchema()},
-                      {"point_b", outputEndpointSchema()},
-                      {"start_Hz", numberSchema("Sweep start frequency in Hz; below stop_Hz.")},
-                      {"stop_Hz", numberSchema("Sweep stop frequency in Hz.")},
-                      {"points", withDefault(integerSchema("Sweep point count.", 2, 401), 201)},
-                      {"output_power", withDefault(booleanSchema("Measure output power."), true)},
-                      {"reference_tone_Hz",
-                       numberSchema("Engaged reference tone in Hz; omit to use the sole generator "
-                                    "tone.")},
-                      {"iip3", iip3InputSchema()}}),
-                 {"epoch", "point_a", "point_b", "start_Hz", "stop_Hz"},
-                 Json{{"epoch", 0},
-                      {"point_a", {{"component", 1}, {"port", 0}}},
-                      {"point_b", {{"component", 2}, {"port", 0}}},
-                      {"start_Hz", 1e9},
-                      {"stop_Hz", 2e9}}),
-             receiverMeasureSuccessSchema(), readOnlyAnnotations()),
+        tool(
+            "receiver_measure", "Receiver Measure",
+            "Measure a receiver chain's output power, IIP3, and input/output P1dB over a frequency "
+            "sweep between two output ports. Each call advances the sweep by up to 4 ms, so "
+            "repeat the call while in_progress is true. Unavailable points are null.",
+            inputSchema(
+                properties(
+                    {{"epoch", integerSchema("Epoch from the latest circuit read.", 0)},
+                     {"point_a", outputEndpointSchema()},
+                     {"point_b", outputEndpointSchema()},
+                     {"start_Hz", numberSchema("Sweep start frequency in Hz; below stop_Hz.")},
+                     {"stop_Hz", numberSchema("Sweep stop frequency in Hz.")},
+                     {"points", withDefault(integerSchema("Sweep point count.", 2, 401), 201)},
+                     {"output_power", withDefault(booleanSchema("Measure output power."), true)},
+                     {"reference_tone_Hz",
+                      numberSchema("Engaged reference tone in Hz; omit to use the sole generator "
+                                   "tone.")},
+                     {"iip3", iip3InputSchema()},
+                     {"p1db", p1dbInputSchema()}}),
+                {"epoch", "point_a", "point_b", "start_Hz", "stop_Hz"},
+                Json{{"epoch", 0},
+                     {"point_a", {{"component", 1}, {"port", 0}}},
+                     {"point_b", {{"component", 2}, {"port", 0}}},
+                     {"start_Hz", 1e9},
+                     {"stop_Hz", 2e9}}),
+            receiverMeasureSuccessSchema(), readOnlyAnnotations()),
         tool("project_save", "Save Project",
              "Save the open project as an absolute .rfsim file, or to its current file when path "
              "is omitted. Replacing a different existing file needs overwrite true. Saving does "

@@ -48,9 +48,22 @@ constexpr std::size_t kMaxReceiverIIP3InputLevels = 101;
 
 std::optional<std::size_t> receiverIIP3LevelCount(const ReceiverIIP3TestSettings &settings);
 
+// Single-tone power sweep used to find the 1 dB compression point at each sweep frequency.
+struct ReceiverP1dBTestSettings {
+    double input_start_dBm;
+    double input_stop_dBm;
+    double input_step_dB;
+    bool operator==(const ReceiverP1dBTestSettings &) const = default;
+};
+
+constexpr std::size_t kMaxReceiverP1dBInputLevels = 101;
+
+std::optional<std::size_t> receiverP1dBLevelCount(const ReceiverP1dBTestSettings &settings);
+
 struct ReceiverMeasurementConditions {
     std::optional<double> input_level_dBm;
     std::optional<ReceiverIIP3TestSettings> iip3;
+    std::optional<ReceiverP1dBTestSettings> p1db;
     bool operator==(const ReceiverMeasurementConditions &) const = default;
 };
 
@@ -74,6 +87,8 @@ struct ReceiverRequirementsConfig {
     std::optional<double> nf_max_dB;
     std::optional<ReceiverOutputPowerLimits> output_power;
     std::optional<double> iip3_min_dBm;
+    // Minimum input-referred 1 dB compression power in dBm.
+    std::optional<double> input_p1db_min_dBm;
     std::optional<ReceiverSNRLimit> snr;
     ReceiverMeasurementConditions measurement_conditions;
     std::vector<ReceiverOOBSuppressionPoint> oob_suppression;
@@ -128,11 +143,16 @@ struct ReceiverRequirementsDraft {
     std::string iip3_input_start_dBm;
     std::string iip3_input_stop_dBm;
     std::string iip3_input_step_dB;
+    std::string input_p1db_min_dBm;
+    std::string p1db_input_start_dBm;
+    std::string p1db_input_stop_dBm;
+    std::string p1db_input_step_dB;
     std::vector<ReceiverOOBSuppressionDraft> oob_suppression;
     bool gain_enabled = false;
     bool noise_figure_enabled = false;
     bool output_power_enabled = false;
     bool iip3_enabled = false;
+    bool p1db_enabled = false;
     std::string input_level_dBm;
     bool snr_enabled = false;
     std::string snr_min_dB;
@@ -169,6 +189,7 @@ struct ReceiverRequirementsEvaluation {
     ReceiverMetricEvaluation noise_figure;
     ReceiverMetricEvaluation output_power;
     ReceiverMetricEvaluation iip3;
+    ReceiverMetricEvaluation p1db;
     ReceiverMetricEvaluation snr;
     // True when an SNR series was supplied and judged, so the SNR limit is part of Overall.
     // Callers without a measured series leave the SNR limit out of Overall.
@@ -219,4 +240,4 @@ ReceiverRequirementsEvaluation evaluateReceiverRequirements(
     const std::vector<double> &frequencies_Hz, const std::vector<double> &gain_dB,
     const std::vector<double> &noise_figure_dB, const std::vector<double> &output_power_dBm,
     const std::vector<double> &iip3_dBm, bool include_oob_suppression = false,
-    const std::vector<double> &snr_dB = {});
+    const std::vector<double> &snr_dB = {}, const std::vector<double> &input_p1db_dBm = {});

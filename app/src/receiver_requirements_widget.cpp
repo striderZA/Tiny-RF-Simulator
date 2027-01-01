@@ -3,8 +3,10 @@
 #include "git_status.h"
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "implot.h"
 #include "measurement_chain_runner.h"
 #include "node_graph_engine.h"
+#include "receiver_performance_measurement.h"
 #include "rf_view_ui.h"
 #include "ui_theme.h"
 
@@ -22,11 +24,13 @@ namespace {
 using rf_view_ui::limitRange;
 
 constexpr const char *kLabels[] = {
-    "Band start (MHz)",       "Band stop (MHz)",       "Gain min (dB)",
-    "Gain max (dB)",          "Noise figure max (dB)", "Output power min (dBm)",
-    "Output power max (dBm)", "IIP3 min (dBm)",        "IIP3 tone spacing (MHz)",
-    "IIP3 input start (dBm)", "IIP3 input stop (dBm)", "IIP3 input step (dB)",
-    "Input level (dBm)",      "SNR minimum (dB)",      "SNR bandwidth (MHz)"};
+    "Band start (MHz)",       "Band stop (MHz)",        "Gain min (dB)",
+    "Gain max (dB)",          "Noise figure max (dB)",  "Output power min (dBm)",
+    "Output power max (dBm)", "IIP3 min (dBm)",         "IIP3 tone spacing (MHz)",
+    "IIP3 input start (dBm)", "IIP3 input stop (dBm)",  "IIP3 input step (dB)",
+    "Input level (dBm)",      "SNR minimum (dB)",       "SNR bandwidth (MHz)",
+    "Input P1dB min (dBm)",   "P1dB input start (dBm)", "P1dB input stop (dBm)",
+    "P1dB input step (dB)"};
 
 constexpr const char *kRemoveModeTitle = "Remove mode?";
 constexpr float kFieldWidth = 110.0f;
@@ -186,6 +190,10 @@ bool sameDraft(const ReceiverRequirementsDraft &a, const ReceiverRequirementsDra
            a.iip3_input_step_dB == b.iip3_input_step_dB && a.gain_enabled == b.gain_enabled &&
            a.noise_figure_enabled == b.noise_figure_enabled &&
            a.output_power_enabled == b.output_power_enabled && a.iip3_enabled == b.iip3_enabled &&
+           a.input_p1db_min_dBm == b.input_p1db_min_dBm &&
+           a.p1db_input_start_dBm == b.p1db_input_start_dBm &&
+           a.p1db_input_stop_dBm == b.p1db_input_stop_dBm &&
+           a.p1db_input_step_dB == b.p1db_input_step_dB && a.p1db_enabled == b.p1db_enabled &&
            a.input_level_dBm == b.input_level_dBm && a.snr_enabled == b.snr_enabled &&
            a.snr_min_dB == b.snr_min_dB && a.snr_bandwidth_Hz == b.snr_bandwidth_Hz;
 }
@@ -534,9 +542,90 @@ void drawAlignedForm(const std::vector<FormRow> &rows, const std::string &error,
     }
 }
 
+// The gain-vs-input-power curve at the worst in-band P1dB frequency (lowest input P1dB), with
+// the 1 dB compression point marked. Drawn only when P1dB is configured and a measured sweep
+// curve is supplied; a sweep that never reaches 1 dB compression leaves the curve out.
+void drawP1dBPlot(const ReceiverRequirementsConfig &config,
+                  const ReceiverPerformanceMeasurements *performance) {
+    if (!config.input_p1db_min_dBm || !performance)
+        return;
+    const auto &levels = performance->p1db_input_levels_dBm;
+    const auto &frequencies = performance->frequencies_Hz;
+    const auto &input_p1db = performance->input_p1db_dBm;
+    const auto &curves = performance->p1db_gain_dB;
+    if (levels.size() < 2 || curves.size() < input_p1db.size() ||
+        frequencies.size() < input_p1db.size())
+        return;
+    std::optional<std::size_t> worst;
+    for (std::size_t i = 0; i < input_p1db.size(); ++i) {
+        const double frequency = frequencies[i];
+        if (!std::isfinite(frequency) || frequency < config.band_start_Hz ||
+            frequency > config.band_stop_Hz || !std::isfinite(input_p1db[i]))
+            continue;
+        if (!worst || input_p1db[i] < input_p1db[*worst])
+            worst = i;
+    }
+    if (!worst)
+        return;
+    const std::size_t index = *worst;
+    const auto &curve = curves[index];
+    const std::size_t count = std::min(levels.size(), curve.size());
+    double x_lo = 0.0;
+    double x_hi = 0.0;
+    double y_lo = 0.0;
+    double y_hi = 0.0;
+    bool have_x = false;
+    bool have_y = false;
+    for (std::size_t k = 0; k < count; ++k) {
+        if (!std::isfinite(levels[k]) || !std::isfinite(curve[k]))
+            continue;
+        if (!have_x) {
+            x_lo = x_hi = levels[k];
+            have_x = true;
+        } else {
+            x_lo = std::min(x_lo, levels[k]);
+            x_hi = std::max(x_hi, levels[k]);
+        }
+        if (!have_y) {
+            y_lo = y_hi = curve[k];
+            have_y = true;
+        } else {
+            y_lo = std::min(y_lo, curve[k]);
+            y_hi = std::max(y_hi, curve[k]);
+        }
+    }
+    if (!have_x || !have_y)
+        return;
+    const double input_value = input_p1db[index];
+    const double output_value = index < performance->output_p1db_dBm.size()
+                                    ? performance->output_p1db_dBm[index]
+                                    : std::numeric_limits<double>::quiet_NaN();
+    const double x_pad = std::max(0.5, 0.05 * (x_hi - x_lo));
+    const double y_pad = std::max(1.0, 0.1 * (y_hi - y_lo));
+    ImGui::Spacing();
+    rf_view_ui::sectionHeader("Gain vs input power");
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextWrapped("Worst in-band point at %s MHz: input P1dB %s dBm, output P1dB %s dBm.",
+                       shortestDecimal(frequencies[index] / 1e6).c_str(),
+                       rf_view_ui::formatDb(input_value).c_str(),
+                       std::isfinite(output_value) ? rf_view_ui::formatDb(output_value).c_str()
+                                                   : "unavailable");
+    ImGui::PopTextWrapPos();
+    ImPlot::SetNextAxesLimits(x_lo - x_pad, x_hi + x_pad, y_lo - y_pad, y_hi + y_pad,
+                              ImPlotCond_Always);
+    if (ImPlot::BeginPlot("##p1db_gain_curve", ImVec2(-1.0f, 150.0f))) {
+        ImPlot::SetupAxes("Input power (dBm)", "Gain (dB)");
+        ImPlot::PlotLine("Gain (dB)", levels.data(), curve.data(), static_cast<int>(count));
+        ImPlotSpec marker;
+        ImPlot::PlotInfLines("Input P1dB", &input_value, 1, marker);
+        ImPlot::EndPlot();
+    }
+}
+
 float drawEvaluation(const ReceiverRequirementsState &state,
                      const ReceiverRequirementsEvaluation &result, float &word_overhang_px,
                      bool neutral, const ReceiverMeasurementContext *measurement,
+                     const ReceiverPerformanceMeasurements *performance,
                      const std::function<void()> &open_analyzer,
                      const std::function<void(double, const char *)> &show_failure) {
     if (!state.invalid_reason.empty()) {
@@ -579,6 +668,8 @@ float drawEvaluation(const ReceiverRequirementsState &state,
             result.output_power, "dBm", word_overhang_px, true, neutral);
         drawMetricRow("IIP3", limitRange(config.iip3_min_dBm, std::nullopt, "dBm"), result.iip3,
                       "dBm", word_overhang_px, true, neutral);
+        drawMetricRow("Input P1dB", limitRange(config.input_p1db_min_dBm, std::nullopt, "dBm"),
+                      result.p1db, "dBm", word_overhang_px, true, neutral);
         drawMetricRow(
             "SNR",
             limitRange(config.snr ? std::optional<double>(config.snr->minimum_dB) : std::nullopt,
@@ -630,6 +721,7 @@ float drawEvaluation(const ReceiverRequirementsState &state,
     drawFailure("Noise figure", result.noise_figure, "dB");
     drawFailure("Output power", result.output_power, "dBm");
     drawFailure("IIP3", result.iip3, "dBm");
+    drawFailure("Input P1dB", result.p1db, "dBm");
     for (std::size_t i = 0; i < result.oob_points.size(); ++i) {
         const ReceiverOOBSuppressionEvaluation &point = result.oob_points[i];
         if (point.status != ReceiverRequirementStatus::Fail)
@@ -664,6 +756,7 @@ float drawEvaluation(const ReceiverRequirementsState &state,
         rf_view_ui::hint("Output power is measured only with an input level set in the form.");
     if (config.snr && !config.measurement_conditions.input_level_dBm)
         rf_view_ui::hint("SNR is measured only with an input level set in the form.");
+    drawP1dBPlot(config, performance);
     return height;
 }
 
@@ -719,7 +812,7 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
                                row_height * static_cast<float>(budget->cascades.size()) +
                                style.ScrollbarSize;
     if (!budget->cascades.empty() &&
-        ImGui::BeginTable("budget_prediction", 8,
+        ImGui::BeginTable("budget_prediction", 9,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_NoSavedSettings,
@@ -732,6 +825,7 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
             {"NF", "Noise figure"},
             {"Output power", "Output power"},
             {"IIP3", "IIP3"},
+            {"P1dB", "Input P1dB"},
             {"SNR", "SNR"},
             {"OOB", "Out-of-band suppression"},
         };
@@ -811,6 +905,8 @@ float drawBudgetPrediction(const RfBudgetEvaluation &evaluation, const RfBudgetM
             ImGui::TableNextColumn();
             rf_view_ui::metricStatus(cascade.verdict.iip3, neutral);
             ImGui::TableNextColumn();
+            rf_view_ui::metricStatus(cascade.verdict.p1db, neutral);
+            ImGui::TableNextColumn();
             rf_view_ui::metricStatus(cascade.verdict.snr, neutral);
             ImGui::TableNextColumn();
             rf_view_ui::metricStatus(cascade.verdict.oob_suppression, neutral);
@@ -855,7 +951,7 @@ receiverMeasurementContext(const NodeGraphEngine &graph, const IMeasurementChain
         ++context.sweep_points;
     }
     if (config.snr && !config.gain && !config.nf_max_dB && !config.output_power &&
-        !config.iip3_min_dBm && !result.snr_measured) {
+        !config.iip3_min_dBm && !config.input_p1db_min_dBm && !result.snr_measured) {
         context.reason = "SNR has no measured samples for this sweep.";
     } else if (context.point_a == "Not selected" || context.point_b == "Not selected" ||
                context.point_a == "Unavailable (stale selection)" ||
@@ -868,25 +964,31 @@ receiverMeasurementContext(const NodeGraphEngine &graph, const IMeasurementChain
     } else if (*context.sweep_start_Hz > *context.sweep_stop_Hz) {
         context.reason = "Analyzer sweep start is above its stop.";
     } else if (config.gain || config.nf_max_dB || config.output_power || config.iip3_min_dBm ||
-               config.snr) {
+               config.input_p1db_min_dBm || config.snr) {
         const bool in_band = std::any_of(frequencies.begin(), frequencies.end(), [&](double f) {
             return std::isfinite(f) && f >= config.band_start_Hz && f <= config.band_stop_Hz;
         });
         const auto unavailable = [](const ReceiverMetricEvaluation &metric) {
             return metric.missing_samples || metric.status == ReceiverRequirementStatus::Incomplete;
         };
+        const bool other_unavailable =
+            unavailable(result.gain) || unavailable(result.noise_figure) ||
+            unavailable(result.output_power) || unavailable(result.iip3) ||
+            unavailable(result.snr) || unavailable(result.oob_suppression);
         if (!in_band)
             context.reason = "No sweep sample lies in the requirements band.";
         else if (*context.sweep_start_Hz > config.band_start_Hz ||
                  *context.sweep_stop_Hz < config.band_stop_Hz)
             context.reason = "The sweep does not cover the requirements band.";
-        else if (in_progress && (unavailable(result.output_power) || unavailable(result.iip3) ||
-                                 unavailable(result.snr) || unavailable(result.oob_suppression)))
+        else if (in_progress && (other_unavailable || unavailable(result.p1db)))
             context.reason = "Receiver measurement is in progress.";
-        else if (unavailable(result.gain) || unavailable(result.noise_figure) ||
-                 unavailable(result.output_power) || unavailable(result.iip3) ||
-                 unavailable(result.snr) || unavailable(result.oob_suppression))
+        else if (other_unavailable)
             context.reason = "One or more enabled measurement samples are unavailable.";
+        else if (unavailable(result.p1db))
+            context.reason = config.input_p1db_min_dBm && !result.p1db.observed_min
+                                 ? "No 1 dB compression point was reached within the P1dB "
+                                   "input sweep."
+                                 : "One or more enabled measurement samples are unavailable.";
     }
     return context;
 }
@@ -943,10 +1045,15 @@ ReceiverRequirementsDraft ReceiverRequirementsWidget::makeDraft() const {
     draft.iip3_input_start_dBm = m_buffers[9].data();
     draft.iip3_input_stop_dBm = m_buffers[10].data();
     draft.iip3_input_step_dB = m_buffers[11].data();
+    draft.input_p1db_min_dBm = m_buffers[15].data();
+    draft.p1db_input_start_dBm = m_buffers[16].data();
+    draft.p1db_input_stop_dBm = m_buffers[17].data();
+    draft.p1db_input_step_dB = m_buffers[18].data();
     draft.gain_enabled = m_gain_enabled;
     draft.noise_figure_enabled = m_nf_enabled;
     draft.output_power_enabled = m_output_power_enabled;
     draft.iip3_enabled = m_iip3_enabled;
+    draft.p1db_enabled = m_p1db_enabled;
     draft.input_level_dBm = m_buffers[12].data();
     draft.snr_enabled = m_snr_enabled;
     draft.snr_min_dB = m_buffers[13].data();
@@ -976,6 +1083,7 @@ void ReceiverRequirementsWidget::resetDraft(const ReceiverRequirementsSet &set) 
     m_tone_spacing_hz = {};
     m_snr_bandwidth_hz = {};
     m_gain_enabled = m_nf_enabled = m_output_power_enabled = m_iip3_enabled = false;
+    m_p1db_enabled = false;
     m_snr_enabled = false;
     const auto state = selectedReceiverRequirementsState(set);
     if (state.config && state.invalid_reason.empty()) {
@@ -1006,6 +1114,16 @@ void ReceiverRequirementsWidget::resetDraft(const ReceiverRequirementsSet &set) 
             setNumber(m_buffers[9], settings.input_start_dBm);
             setNumber(m_buffers[10], settings.input_stop_dBm);
             setNumber(m_buffers[11], settings.input_step_dB);
+        }
+        if (config.input_p1db_min_dBm) {
+            m_p1db_enabled = true;
+            setNumber(m_buffers[15], *config.input_p1db_min_dBm);
+        }
+        if (config.measurement_conditions.p1db) {
+            const auto &settings = *config.measurement_conditions.p1db;
+            setNumber(m_buffers[16], settings.input_start_dBm);
+            setNumber(m_buffers[17], settings.input_stop_dBm);
+            setNumber(m_buffers[18], settings.input_step_dB);
         }
         if (config.snr) {
             m_snr_enabled = true;
@@ -1234,6 +1352,15 @@ void ReceiverRequirementsWidget::drawLimitsForm() {
           numberCell(kLabels[11], &m_buffers[11], numeric, numeric_min)},
          nullptr,
          containsError(m_error, "IIP3")},
+        {"Enable P1dB",
+         &m_p1db_enabled,
+         m_p1db_enabled,
+         {numberCell(kLabels[15], &m_buffers[15], numeric, numeric_min),
+          numberCell(kLabels[16], &m_buffers[16], numeric, numeric_min),
+          numberCell(kLabels[17], &m_buffers[17], numeric, numeric_min),
+          numberCell(kLabels[18], &m_buffers[18], numeric, numeric_min)},
+         nullptr,
+         containsError(m_error, "P1dB")},
         {"Enable SNR",
          &m_snr_enabled,
          m_snr_enabled,
@@ -1264,8 +1391,8 @@ void oobHeading(const char *label) {
 
 void ReceiverRequirementsWidget::drawOobPoints() {
     oobHeading("Out-of-band suppression");
-    rf_view_ui::hint("Measured and budget Overall both include SNR and OOB when configured. "
-                     "OOB needs gain: point <= Gain min - Min; paths may differ.");
+    rf_view_ui::hint("Measured and budget Overall both include P1dB, SNR and OOB when "
+                     "configured. OOB needs gain: point <= Gain min - Min; paths may differ.");
     ImGui::BeginDisabled(m_oob_rows.size() >= kMaxReceiverOOBSuppressionPoints);
     // "Add OOB point###Add out-of-band point": the visible label is short for a large font, and the
     // ID hashes from "###" onward, so it stays that of the full label and existing selectors match.
@@ -1471,7 +1598,8 @@ void ReceiverRequirementsWidget::drawCorrespondence(const ReceiverMeasurementCon
 void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverRequirementsSet &set,
                                       const ReceiverRequirementsEvaluation &result,
                                       const RfBudgetEvaluation &budget, const RfBudget *records,
-                                      const ReceiverMeasurementContext *measurement) {
+                                      const ReceiverMeasurementContext *measurement,
+                                      const ReceiverPerformanceMeasurements *performance) {
     // An external change reloads the draft only when it changes the selected mode.
     // Edits to other modes keep the unapplied draft, which still describes the selected mode.
     if (!m_initialized) {
@@ -1557,7 +1685,7 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
                 rf_view_ui::hint("Results show the applied limits until you Apply or Cancel.");
             m_measured_result_height =
                 drawEvaluation(state, result, m_measured_word_overhang_px, unapplied, measurement,
-                               onOpenNetworkAnalyzer, onShowMeasuredFailure);
+                               performance, onOpenNetworkAnalyzer, onShowMeasuredFailure);
             drawCoverage();
             m_budget_prediction_scroll_max_x = drawBudgetPrediction(
                 budget, budget_mode, unapplied, m_budget_scroll_direction, m_budget_scroll_wait);
@@ -1575,9 +1703,9 @@ void ReceiverRequirementsWidget::draw(const char *title, bool *p_open, ReceiverR
         const bool pending = !sameDraft(makeDraft(), m_baseline);
         if (pending)
             rf_view_ui::hint("Results show the applied limits until you Apply or Cancel.");
-        m_measured_result_height = drawEvaluation(selectedReceiverRequirementsState(set), result,
-                                                  m_measured_word_overhang_px, pending, measurement,
-                                                  onOpenNetworkAnalyzer, onShowMeasuredFailure);
+        m_measured_result_height = drawEvaluation(
+            selectedReceiverRequirementsState(set), result, m_measured_word_overhang_px, pending,
+            measurement, performance, onOpenNetworkAnalyzer, onShowMeasuredFailure);
         drawCoverage();
         m_budget_prediction_scroll_max_x = drawBudgetPrediction(
             budget, budget_mode, pending, m_budget_scroll_direction, m_budget_scroll_wait);

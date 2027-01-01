@@ -944,3 +944,65 @@ TEST_CASE("design report measured section includes measured SNR and OOB points",
     CHECK(csv.find(",SNR,Pass,") != std::string::npos);
     CHECK(csv.find(",Out-of-band suppression,Pass,") != std::string::npos);
 }
+
+TEST_CASE("design report includes the input P1dB limit and sweep", "[design_report][p1db]") {
+    ReceiverRequirementsSet requirements;
+    ReceiverRequirementsMode mode;
+    mode.name = "P1dB";
+    mode.id = 1;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 99.0e6;
+    config.band_stop_Hz = 300.0e6;
+    config.input_p1db_min_dBm = 5.0;
+    config.measurement_conditions.p1db = ReceiverP1dBTestSettings{-30.0, 10.0, 1.0};
+    mode.config = config;
+    requirements.modes.push_back(mode);
+    requirements.next_mode_id = 2;
+
+    ReceiverRequirementsState state{config, {}};
+    const std::vector<double> frequencies{99.0e6, 100.0e6, 200.0e6, 300.0e6};
+    const std::vector<double> p1db{6.0, 7.0, 5.5, 8.0};
+    const auto result = evaluateReceiverRequirements(state, 99.0e6, 300.0e6, frequencies, {}, {},
+                                                     {}, {}, true, {}, p1db);
+    REQUIRE(result.p1db.status == ReceiverRequirementStatus::Pass);
+
+    ReceiverMeasurementSnapshot measured;
+    measured.result = result;
+    measured.context.point_a = "Generator OUT1";
+    measured.context.point_b = "Amplifier OUT1";
+    measured.context.sweep_start_Hz = 99.0e6;
+    measured.context.sweep_stop_Hz = 300.0e6;
+    measured.context.sweep_points = 4;
+
+    RfBudgetCascade cascade;
+    cascade.output = "OUT";
+    cascade.verdict = result;
+    RfBudgetModeResult budget_mode;
+    budget_mode.mode_id = 1;
+    budget_mode.mode_name = "P1dB";
+    budget_mode.status = RfBudgetModeStatus::Budgeted;
+    budget_mode.cascades.push_back(cascade);
+    RfBudgetEvaluation evaluation;
+    evaluation.modes.push_back(budget_mode);
+
+    design_report::Inputs inputs;
+    inputs.requirements = &requirements;
+    inputs.evaluation = &evaluation;
+    inputs.measured = &measured;
+    const std::string html = design_report::renderHtml(inputs);
+    const auto requirements_section = html.find("id=\"requirements\"");
+    REQUIRE(requirements_section != std::string::npos);
+    const std::string budget_html = html.substr(
+        requirements_section, html.find("</section>", requirements_section) - requirements_section);
+    CHECK(budget_html.find("Input P1dB") != std::string::npos);
+    const auto section = html.find("id=\"measured-requirements\"");
+    REQUIRE(section != std::string::npos);
+    const std::string measured_html =
+        html.substr(section, html.find("</section>", section) - section);
+    CHECK(measured_html.find("Input P1dB") != std::string::npos);
+    CHECK(measured_html.find("P1dB input sweep") != std::string::npos);
+    CHECK(measured_html.find("Measured Overall covers: P1dB.") != std::string::npos);
+    const std::string csv = design_report::renderCsv(inputs);
+    CHECK(csv.find(",Input P1dB,Pass,") != std::string::npos);
+    CHECK(csv.find("P1dB input sweep") != std::string::npos);
+}

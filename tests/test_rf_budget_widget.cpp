@@ -1460,7 +1460,7 @@ void drawSteadyState(RfBudgetWidget &widget, RfBudget &budget,
 } // namespace
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
-                 "RF Budget verdict strip fits at 540 and 744 px and scrolls at 443 px",
+                 "RF Budget verdict strip fits at 744 px and scrolls at 443 and 540 px",
                  "[rf_budget][widget]") {
     RfBudget budget = wiredBudget();
     ReceiverRequirementsSet requirements;
@@ -1469,16 +1469,17 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     fillVerdictMix(evaluation);
     RfBudgetWidget widget;
 
-    // At 443 px the strip overflows and scrolls, so SNR and OOB stay reachable. That assertion
-    // only proves overflow: with ScrollX removed the window's own range still reads positive. The
-    // fit at 540 and 744 px is the content-edge proof; with ScrollX removed the 540 px case fails.
+    // At 443 and 540 px the strip overflows and scrolls, so P1dB, SNR, and OOB stay reachable.
+    // That assertion only proves overflow: with ScrollX removed the window's own range still
+    // reads positive. The fit at 744 px is the content-edge proof; with ScrollX removed the
+    // 744 px case fails.
     SECTION("443 px dock") {
         drawSteadyState(widget, budget, requirements, evaluation, 443.0f);
         REQUIRE(widget.lastItemRects().verdict_scroll_max_x > 0.0f);
     }
     SECTION("540 px dock") {
         drawSteadyState(widget, budget, requirements, evaluation, 540.0f);
-        REQUIRE(widget.lastItemRects().verdict_scroll_max_x == 0.0f);
+        REQUIRE(widget.lastItemRects().verdict_scroll_max_x > 0.0f);
     }
     SECTION("744 px dock") {
         drawSteadyState(widget, budget, requirements, evaluation, 744.0f);

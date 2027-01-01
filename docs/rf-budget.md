@@ -103,7 +103,7 @@ When Cascade mode changes, the view keeps the selected output by name and select
 
 A stage or metric that cannot be evaluated shows its reason instead of a number — for example a chain with no nonlinear stage reports that IIP3 cannot be measured and reads **Incomplete**.
 
-Output power and SNR are predicted from the mode's **Input level**: output power is input level plus cumulative gain, and SNR is input level minus thermal noise in the **SNR bandwidth** minus the cumulative noise figure. A mode without an input level reads **Incomplete** for both. Out-of-band suppression is judged at each of the mode's configured points on the budget's grid.
+Output power and SNR are predicted from the mode's **Input level**: output power is input level plus cumulative gain, and SNR is input level minus thermal noise in the **SNR bandwidth** minus the cumulative noise figure. A mode without an input level reads **Incomplete** for both. Input P1dB is predicted as the output's P1dB out minus its cumulative gain; a path with no nonlinear stage has no predicted P1dB and reads **Incomplete**. Out-of-band suppression is judged at each of the mode's configured points on the budget's grid.
 
 ## Figures of merit
 

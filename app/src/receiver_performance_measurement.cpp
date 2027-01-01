@@ -153,6 +153,50 @@ std::optional<double> estimateIIP3(const std::vector<std::pair<double, double>> 
     return intercept;
 }
 
+// Finds the first 1 dB gain-compression crossing on an ascending input-power sweep. The
+// small-signal gain is the gain at the lowest valid input level; compression(P) is that gain
+// minus the gain at P. The crossing is linearly interpolated in input dBm between the last valid
+// sample below 1 dB compression and the first valid sample at or above it. Returns
+// {input_p1db_dBm, output_p1db_dBm}, where output P1dB is the small-signal output level at
+// compression (input P1dB + small-signal gain), matching RF Budget's P1dB-out convention.
+// nullopt when no valid crossing exists: no compression was reached in the sweep, the first
+// sample was invalid, or there are too few valid samples.
+std::optional<std::pair<double, double>> estimateP1dB(const std::vector<double> &levels_dBm,
+                                                      const std::vector<double> &gain_dB) {
+    const std::size_t count = std::min(levels_dBm.size(), gain_dB.size());
+    std::optional<double> small_signal_gain;
+    std::optional<double> previous_level;
+    std::optional<double> previous_compression;
+    for (std::size_t i = 0; i < count; ++i) {
+        const double level = levels_dBm[i];
+        const double gain = gain_dB[i];
+        if (!std::isfinite(level) || !std::isfinite(gain))
+            continue;
+        if (!small_signal_gain) {
+            small_signal_gain = gain;
+            previous_level = level;
+            previous_compression = 0.0;
+            continue;
+        }
+        const double compression = *small_signal_gain - gain;
+        if (compression >= 1.0) {
+            if (!previous_level || !previous_compression)
+                return std::nullopt;
+            const double denominator = compression - *previous_compression;
+            const double fraction =
+                denominator > 0.0 ? (1.0 - *previous_compression) / denominator : 0.0;
+            const double clamped = std::clamp(fraction, 0.0, 1.0);
+            const double input_p1db = *previous_level + clamped * (level - *previous_level);
+            if (!std::isfinite(input_p1db))
+                return std::nullopt;
+            return std::pair{input_p1db, input_p1db + *small_signal_gain};
+        }
+        previous_level = level;
+        previous_compression = compression;
+    }
+    return std::nullopt;
+}
+
 // The cache key holds only inputs that change measured samples. Pass/fail
 // limits and the band are re-evaluated against retained samples every frame,
 // links off the measured path never reach the scratch clones, and the path
@@ -188,6 +232,15 @@ std::string requestKey(const ReceiverMeasurementRequest &request, int point_a_pi
     } else {
         key["iip3_settings"] = nullptr;
     }
+    key["p1db_enabled"] = request.p1db;
+    if (request.p1db && request.p1db_settings) {
+        const auto &settings = *request.p1db_settings;
+        key["p1db_settings"] = {{"start", settings.input_start_dBm},
+                                {"stop", settings.input_stop_dBm},
+                                {"step", settings.input_step_dB}};
+    } else {
+        key["p1db_settings"] = nullptr;
+    }
     key["oob_frequencies"] = request.oob_frequencies_Hz;
     key["oob_stimulus"] = request.oob_frequencies_Hz.empty()
                               ? nlohmann::json(nullptr)
@@ -219,6 +272,9 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverRequirementsConf
     request.iip3 = config.iip3_min_dBm.has_value() && conditions.iip3.has_value();
     if (request.iip3)
         request.iip3_settings = conditions.iip3;
+    request.p1db = config.input_p1db_min_dBm.has_value() && conditions.p1db.has_value();
+    if (request.p1db)
+        request.p1db_settings = conditions.p1db;
     if (config.gain && !config.oob_suppression.empty() && !sweep_frequencies_Hz.empty()) {
         request.oob_frequencies_Hz = receiverOOBSuppressionFrequencies(config);
         request.oob_stimulus_power_dBm = oob_stimulus_power_dBm;
@@ -272,6 +328,10 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
         return true;
     };
 
+    const auto has_supported_p1db_center = [](double center) {
+        return std::isfinite(center) && center > 0.0 && center >= MIN_FREQ && center <= MAX_FREQ;
+    };
+
     if (!same_request) {
         m_runner.reset();
         m_cached_request = key;
@@ -280,6 +340,11 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
         m_measurements.iip3_dBm.assign(sweep_frequencies_Hz.size(), kUnavailable);
         m_measurements.snr_dB.assign(request.snr ? sweep_frequencies_Hz.size() : 0, kUnavailable);
         m_measurements.oob_gain_dB.assign(request.oob_frequencies_Hz.size(), kUnavailable);
+        m_measurements.input_p1db_dBm.assign(sweep_frequencies_Hz.size(), kUnavailable);
+        m_measurements.output_p1db_dBm.assign(sweep_frequencies_Hz.size(), kUnavailable);
+        m_measurements.p1db_input_levels_dBm.clear();
+        m_measurements.p1db_gain_dB.clear();
+        m_measurements.frequencies_Hz = sweep_frequencies_Hz;
         m_sweep_frequencies_Hz = sweep_frequencies_Hz;
         m_output_tone_power_phase.reset();
         m_measure_output_power = request.output_power;
@@ -293,8 +358,11 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
         m_oob_pending = false;
         m_iip3_settings.reset();
         m_iip3_level_count.reset();
+        m_p1db_settings.reset();
+        m_p1db_level_count.reset();
         m_current_center = 0;
         m_current_iip3_level = 0;
+        m_current_p1db_level = 0;
         m_center_stage = CenterStage::OutputTone;
         m_lower_fundamental.clear();
         m_upper_fundamental.clear();
@@ -345,6 +413,21 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
             m_lower_im3.reserve(*m_iip3_level_count);
             m_upper_im3.reserve(*m_iip3_level_count);
         }
+        if (request.p1db && request.p1db_settings) {
+            m_p1db_settings = request.p1db_settings;
+            m_p1db_level_count = receiverP1dBLevelCount(*m_p1db_settings);
+        }
+        if (m_p1db_level_count) {
+            const std::size_t count = *m_p1db_level_count;
+            m_measurements.p1db_input_levels_dBm.resize(count);
+            for (std::size_t level = 0; level < count; ++level) {
+                m_measurements.p1db_input_levels_dBm[level] =
+                    m_p1db_settings->input_start_dBm +
+                    static_cast<double>(level) * m_p1db_settings->input_step_dB;
+            }
+            m_measurements.p1db_gain_dB.assign(sweep_frequencies_Hz.size(),
+                                               std::vector<double>(count, kUnavailable));
+        }
 
         if (!m_oob_frequencies_Hz.empty() && std::isfinite(m_oob_stimulus_power_dBm)) {
             for (std::size_t i = 0; i < m_oob_frequencies_Hz.size(); ++i) {
@@ -374,7 +457,10 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
         const bool has_iip3_work = m_iip3_level_count && std::any_of(m_sweep_frequencies_Hz.begin(),
                                                                      m_sweep_frequencies_Hz.end(),
                                                                      has_supported_iip3_center);
-        m_in_progress = has_output_work || has_iip3_work || m_oob_pending;
+        const bool has_p1db_work = m_p1db_level_count && std::any_of(m_sweep_frequencies_Hz.begin(),
+                                                                     m_sweep_frequencies_Hz.end(),
+                                                                     has_supported_p1db_center);
+        m_in_progress = has_output_work || has_iip3_work || has_p1db_work || m_oob_pending;
         if (!m_in_progress)
             return;
     }
@@ -384,6 +470,19 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
     const auto budget_spent = [&]() {
         return (m_max_runs_per_update && runs >= *m_max_runs_per_update) ||
                std::chrono::steady_clock::now() >= deadline;
+    };
+    const auto finish_p1db = [this]() {
+        if (m_p1db_settings && m_p1db_level_count &&
+            m_current_center < m_measurements.p1db_gain_dB.size() &&
+            m_current_center < m_measurements.input_p1db_dBm.size()) {
+            const auto &levels = m_measurements.p1db_input_levels_dBm;
+            const auto &gains = m_measurements.p1db_gain_dB[m_current_center];
+            if (const auto p1db = estimateP1dB(levels, gains)) {
+                m_measurements.input_p1db_dBm[m_current_center] = p1db->first;
+                m_measurements.output_p1db_dBm[m_current_center] = p1db->second;
+            }
+        }
+        m_current_p1db_level = 0;
     };
     const auto finish_center = [this]() {
         if (m_iip3_settings && m_iip3_level_count) {
@@ -397,6 +496,7 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
         m_lower_im3.clear();
         m_upper_im3.clear();
         m_current_iip3_level = 0;
+        m_current_p1db_level = 0;
         m_center_stage = CenterStage::OutputTone;
         ++m_current_center;
         if (m_current_center == m_sweep_frequencies_Hz.size() && !m_oob_pending)
@@ -459,8 +559,43 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
                 continue;
             }
 
-            if (!has_supported_iip3_center(center) ||
-                m_current_iip3_level >= m_iip3_level_count.value_or(0)) {
+            if (m_center_stage == CenterStage::IIP3) {
+                if (!has_supported_iip3_center(center) ||
+                    m_current_iip3_level >= m_iip3_level_count.value_or(0)) {
+                    m_center_stage = CenterStage::P1dB;
+                    continue;
+                }
+                if (budget_spent())
+                    break;
+                ++runs;
+
+                const auto &settings = *m_iip3_settings;
+                const double low = center - settings.tone_spacing_Hz / 2.0;
+                const double high = center + settings.tone_spacing_Hz / 2.0;
+                const double input_dBm =
+                    settings.input_start_dBm +
+                    static_cast<double>(m_current_iip3_level) * settings.input_step_dB;
+                Spectrum stimulus;
+                stimulus.generation = ++m_spectrum_generation;
+                stimulus.frequencies = {center};
+                stimulus.tones = {{low, input_dBm, 0.0}, {high, input_dBm, 0.0}};
+                const Spectrum *output = m_runner->run(stimulus);
+                const double frequency_tolerance = settings.tone_spacing_Hz * 0.25;
+                if (const auto power = tonePower(output, low, frequency_tolerance))
+                    m_lower_fundamental.emplace_back(input_dBm, *power);
+                if (const auto power = tonePower(output, high, frequency_tolerance))
+                    m_upper_fundamental.emplace_back(input_dBm, *power);
+                if (const auto power = tonePower(output, 2.0 * low - high, frequency_tolerance))
+                    m_lower_im3.emplace_back(input_dBm, *power);
+                if (const auto power = tonePower(output, 2.0 * high - low, frequency_tolerance))
+                    m_upper_im3.emplace_back(input_dBm, *power);
+                ++m_current_iip3_level;
+                continue;
+            }
+
+            if (!has_supported_p1db_center(center) ||
+                m_current_p1db_level >= m_p1db_level_count.value_or(0)) {
+                finish_p1db();
                 finish_center();
                 continue;
             }
@@ -468,27 +603,30 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
                 break;
             ++runs;
 
-            const auto &settings = *m_iip3_settings;
-            const double low = center - settings.tone_spacing_Hz / 2.0;
-            const double high = center + settings.tone_spacing_Hz / 2.0;
+            const auto &settings = *m_p1db_settings;
             const double input_dBm =
                 settings.input_start_dBm +
-                static_cast<double>(m_current_iip3_level) * settings.input_step_dB;
+                static_cast<double>(m_current_p1db_level) * settings.input_step_dB;
             Spectrum stimulus;
             stimulus.generation = ++m_spectrum_generation;
             stimulus.frequencies = {center};
-            stimulus.tones = {{low, input_dBm, 0.0}, {high, input_dBm, 0.0}};
+            stimulus.tones = {{center, input_dBm, 0.0}};
             const Spectrum *output = m_runner->run(stimulus);
-            const double frequency_tolerance = settings.tone_spacing_Hz * 0.25;
-            if (const auto power = tonePower(output, low, frequency_tolerance))
-                m_lower_fundamental.emplace_back(input_dBm, *power);
-            if (const auto power = tonePower(output, high, frequency_tolerance))
-                m_upper_fundamental.emplace_back(input_dBm, *power);
-            if (const auto power = tonePower(output, 2.0 * low - high, frequency_tolerance))
-                m_lower_im3.emplace_back(input_dBm, *power);
-            if (const auto power = tonePower(output, 2.0 * high - low, frequency_tolerance))
-                m_upper_im3.emplace_back(input_dBm, *power);
-            ++m_current_iip3_level;
+            double gain_dB = kUnavailable;
+            if (output) {
+                const auto responses = readSweepResponse({center}, *output);
+                if (!responses.empty() && responses[0].tone_dBm && !responses[0].tone_out_of_band) {
+                    const double candidate = *responses[0].tone_dBm - input_dBm;
+                    if (std::isfinite(candidate) && candidate >= -100.0)
+                        gain_dB = candidate;
+                }
+            }
+            if (m_current_center < m_measurements.p1db_gain_dB.size()) {
+                auto &curve = m_measurements.p1db_gain_dB[m_current_center];
+                if (m_current_p1db_level < curve.size())
+                    curve[m_current_p1db_level] = gain_dB;
+            }
+            ++m_current_p1db_level;
             continue;
         }
 

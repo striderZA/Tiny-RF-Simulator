@@ -16,6 +16,8 @@ class NodeGraphEngine;
 class IsolatedChainRunner;
 
 struct ReceiverPerformanceMeasurements {
+    // The sweep grid every per-frequency series below is aligned with.
+    std::vector<double> frequencies_Hz;
     std::vector<double> output_power_dBm;
     std::vector<double> iip3_dBm;
     // Strongest-tone SNR at each sweep point over the mode's SNR bandwidth (aligned with the
@@ -24,6 +26,18 @@ struct ReceiverPerformanceMeasurements {
     // Gain at each requested out-of-band point frequency (aligned with the request's
     // oob_frequencies_Hz), measured through the same A/B path and stimulus rule as the analyzer.
     std::vector<double> oob_gain_dB;
+    // Input-referred and output-referred 1 dB compression points at each sweep frequency
+    // (aligned with the sweep grid; NaN when no 1 dB compression is reached within the power
+    // sweep, the sweep is incomplete, or the point is not measurable). Output P1dB is the
+    // small-signal output level at compression (input P1dB + small-signal gain), the same
+    // convention as RF Budget's P1dB out.
+    std::vector<double> input_p1db_dBm;
+    std::vector<double> output_p1db_dBm;
+    // The configured P1dB input-power sweep levels and the measured gain at each level for
+    // each sweep frequency (p1db_gain_dB[frequency_index][level_index]); NaN at an invalid
+    // point. Empty when P1dB is not requested.
+    std::vector<double> p1db_input_levels_dBm;
+    std::vector<std::vector<double>> p1db_gain_dB;
     std::string unavailable_reason;
 };
 
@@ -37,6 +51,8 @@ struct ReceiverMeasurementRequest {
     std::optional<double> input_level_dBm;   // explicit source level; skips the generator
     std::optional<double> reference_tone_Hz; // engaged selector; nullopt picks a sole tone
     std::optional<ReceiverIIP3TestSettings> iip3_settings; // used when iip3 is true
+    bool p1db = false;                                     // measure input/output P1dB
+    std::optional<ReceiverP1dBTestSettings> p1db_settings; // used when p1db is true
     // Out-of-band gain points measured through the same A/B path at oob_stimulus_power_dBm.
     std::vector<double> oob_frequencies_Hz;
     double oob_stimulus_power_dBm = -30.0; // the analyzer's small-signal stimulus by default
@@ -83,9 +99,12 @@ class ReceiverPerformanceMeasurementEngine {
     bool m_oob_pending = false;
     std::optional<ReceiverIIP3TestSettings> m_iip3_settings;
     std::optional<std::size_t> m_iip3_level_count;
+    std::optional<ReceiverP1dBTestSettings> m_p1db_settings;
+    std::optional<std::size_t> m_p1db_level_count;
     std::size_t m_current_center = 0;
     std::size_t m_current_iip3_level = 0;
-    enum class CenterStage { OutputTone, IIP3 };
+    std::size_t m_current_p1db_level = 0;
+    enum class CenterStage { OutputTone, IIP3, P1dB };
     CenterStage m_center_stage = CenterStage::OutputTone;
     std::vector<std::pair<double, double>> m_lower_fundamental;
     std::vector<std::pair<double, double>> m_upper_fundamental;

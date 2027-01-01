@@ -11,6 +11,7 @@
 
 class NodeGraphEngine;
 class IMeasurementChainHost;
+struct ReceiverPerformanceMeasurements;
 
 struct ReceiverPathIdentity {
     std::uint64_t epoch;
@@ -53,6 +54,8 @@ inline std::string receiverMeasuredCoverage(const ReceiverRequirementsConfig &co
         append("Output power");
     if (config.iip3_min_dBm)
         append("IIP3");
+    if (config.input_p1db_min_dBm)
+        append("P1dB");
     if (config.snr)
         append("SNR");
     if (!config.oob_suppression.empty())
@@ -78,7 +81,8 @@ class ReceiverRequirementsWidget {
               const ReceiverRequirementsEvaluation &result,
               const RfBudgetEvaluation &budget = RfBudgetEvaluation{},
               const RfBudget *records = nullptr,
-              const ReceiverMeasurementContext *measurement = nullptr);
+              const ReceiverMeasurementContext *measurement = nullptr,
+              const ReceiverPerformanceMeasurements *performance = nullptr);
 
     std::function<void()> onChange;
     std::function<void()> onOpenNetworkAnalyzer;
@@ -143,7 +147,7 @@ class ReceiverRequirementsWidget {
     int m_budget_scroll_wait = 0;
     ReceiverRequirementsDraft m_baseline;
     ReceiverRequirementsDraft m_error_draft;
-    std::array<std::array<char, 128>, 15> m_buffers{};
+    std::array<std::array<char, 128>, 19> m_buffers{};
     std::array<char, 128> m_mode_name{};
     std::vector<OobRow> m_oob_rows;
     HzText m_band_start_hz;
@@ -160,6 +164,7 @@ class ReceiverRequirementsWidget {
     bool m_nf_enabled = false;
     bool m_output_power_enabled = false;
     bool m_iip3_enabled = false;
+    bool m_p1db_enabled = false;
     bool m_snr_enabled = false;
     bool m_focus_mode_name = false;
     bool m_initialized = false;

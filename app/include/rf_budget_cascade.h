@@ -137,8 +137,9 @@ struct RfBudgetCascade {
     std::vector<double> frequencies_Hz;
     std::vector<RfBudgetStageResult> stages;
     ReceiverRequirementsEvaluation verdict;
-    // Each limit the verdict fails, in metric order (Gain, Noise figure, Output power, IIP3, SNR,
-    // then each failing OOB point). Judged on the unfloored cumulative values, like the verdict.
+    // Each limit the verdict fails, in metric order (Gain, Noise figure, Output power, IIP3,
+    // Input P1dB, SNR, then each failing OOB point). Judged on the unfloored cumulative values,
+    // like the verdict.
     std::vector<RfBudgetFailure> failures;
     // Model limitations for this reached path, independent of its predicted verdict.
     std::vector<std::string> warnings;
