@@ -630,6 +630,19 @@ float drawEvaluation(const ReceiverRequirementsState &state,
     drawFailure("Noise figure", result.noise_figure, "dB");
     drawFailure("Output power", result.output_power, "dBm");
     drawFailure("IIP3", result.iip3, "dBm");
+    for (std::size_t i = 0; i < result.oob_points.size(); ++i) {
+        const ReceiverOOBSuppressionEvaluation &point = result.oob_points[i];
+        if (point.status != ReceiverRequirementStatus::Fail)
+            continue;
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::TextWrapped("Measured out-of-band suppression at %s MHz: %s dB (minimum %s dB)",
+                           shortestDecimal(point.frequency_Hz / 1e6).c_str(),
+                           point.suppression_dB
+                               ? rf_view_ui::formatDb(*point.suppression_dB).c_str()
+                               : "unavailable",
+                           rf_view_ui::formatDb(point.min_dB).c_str());
+        ImGui::PopID();
+    }
     if (measurement) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextWrapped("Point A: %s", measurement->point_a.c_str());
@@ -867,7 +880,8 @@ receiverMeasurementContext(const NodeGraphEngine &graph, const IMeasurementChain
         else if (*context.sweep_start_Hz > config.band_start_Hz ||
                  *context.sweep_stop_Hz < config.band_stop_Hz)
             context.reason = "The sweep does not cover the requirements band.";
-        else if (in_progress && (unavailable(result.output_power) || unavailable(result.iip3)))
+        else if (in_progress && (unavailable(result.output_power) || unavailable(result.iip3) ||
+                                 unavailable(result.snr) || unavailable(result.oob_suppression)))
             context.reason = "Receiver measurement is in progress.";
         else if (unavailable(result.gain) || unavailable(result.noise_figure) ||
                  unavailable(result.output_power) || unavailable(result.iip3) ||

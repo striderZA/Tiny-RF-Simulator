@@ -444,6 +444,16 @@ void visitMeasurementContext(const Inputs &inputs, const ReceiverRequirementsMod
             config.measurement_conditions.input_level_dBm
                 ? formatDb(*config.measurement_conditions.input_level_dBm) + " dBm"
                 : "Not set; output power cannot be measured");
+    if (config.snr) {
+        row("SNR bandwidth", formatFrequency(config.snr->bandwidth_Hz));
+        row("SNR input level",
+            config.measurement_conditions.input_level_dBm
+                ? formatDb(*config.measurement_conditions.input_level_dBm) + " dBm"
+                : "Not set; SNR cannot be measured");
+    }
+    if (!config.oob_suppression.empty())
+        row("Out-of-band points",
+            std::to_string(config.oob_suppression.size()) + " at analyzer stimulus level");
     if (config.iip3_min_dBm) {
         if (const auto &iip3 = config.measurement_conditions.iip3) {
             row("IIP3 tone spacing", formatFrequency(iip3->tone_spacing_Hz));
@@ -524,12 +534,10 @@ void appendMeasuredCsv(std::ostringstream &out, const Inputs &inputs) {
     const auto &result = inputs.measured->result;
     visitConfiguredMetrics(*mode->config, result,
                            [&](const char *metric_name, const std::string &limit,
-                               const auto &metric, const char *unit, bool covered) {
+                               const auto &metric, const char *unit) {
                                out << name << ',' << csvField(metric_name) << ','
-                                   << (covered ? requirementStatusText(metric.status)
-                                               : "Not measured")
-                                   << ',' << csvField(limit) << ','
-                                   << (covered ? csvField(observedText(metric, unit)) : "") << '\n';
+                                   << requirementStatusText(metric.status) << ',' << csvField(limit)
+                                   << ',' << csvField(observedText(metric, unit)) << '\n';
                            });
     out << name << ",Measured Overall," << requirementStatusText(result.overall) << ",,\n";
 }

@@ -893,3 +893,54 @@ TEST_CASE("design report skips a mode figure when no output is reached", "[desig
           std::string::npos);
     CHECK(html.find("<figcaption>HF receive</figcaption>") == std::string::npos);
 }
+
+TEST_CASE("design report measured section includes measured SNR and OOB points",
+          "[design_report]") {
+    ReceiverRequirementsSet requirements;
+    ReceiverRequirementsMode mode;
+    mode.name = "RX";
+    mode.id = 1;
+    ReceiverRequirementsConfig config = configuredMode();
+    config.measurement_conditions.iip3 = ReceiverIIP3TestSettings{1.0e6, -60.0, -40.0, 2.0};
+    config.oob_suppression = {{ReceiverOOBSuppressionAnchor::BandStart, -1.0e6, 15.0}};
+    mode.config = config;
+    requirements.modes.push_back(mode);
+
+    ReceiverRequirementsState state{config, {}};
+    const std::vector<double> frequencies{99.0e6, 100.0e6, 200.0e6, 300.0e6};
+    const std::vector<double> gain{-10.0, 10.0, 12.0, 10.0};
+    const std::vector<double> nf(4, 2.0);
+    const std::vector<double> power(4, -4.0);
+    const std::vector<double> iip3(4, 20.0);
+    const std::vector<double> snr(4, 15.0);
+    const auto result = evaluateReceiverRequirements(state, 99.0e6, 300.0e6, frequencies, gain, nf,
+                                                     power, iip3, true, snr);
+    REQUIRE(result.snr_measured);
+    REQUIRE(result.snr.status == ReceiverRequirementStatus::Pass);
+    REQUIRE(result.oob_suppression.status == ReceiverRequirementStatus::Pass);
+    REQUIRE(result.overall == ReceiverRequirementStatus::Pass);
+
+    ReceiverMeasurementSnapshot measured;
+    measured.result = result;
+    measured.context.point_a = "Generator OUT1";
+    measured.context.point_b = "Amplifier OUT1";
+    measured.context.sweep_start_Hz = 99.0e6;
+    measured.context.sweep_stop_Hz = 300.0e6;
+    measured.context.sweep_points = 4;
+
+    design_report::Inputs inputs;
+    inputs.requirements = &requirements;
+    inputs.measured = &measured;
+    const std::string html = design_report::renderHtml(inputs);
+    const auto section = html.find("id=\"measured-requirements\"");
+    REQUIRE(section != std::string::npos);
+    const std::string measured_html =
+        html.substr(section, html.find("</section>", section) - section);
+    CHECK(measured_html.find("SNR bandwidth") != std::string::npos);
+    CHECK(measured_html.find("Measured out-of-band at 99 MHz") != std::string::npos);
+    CHECK(measured_html.find("Measured Overall covers: Gain, NF, Output power, IIP3, SNR, OOB "
+                             "suppression.") != std::string::npos);
+    const std::string csv = design_report::renderCsv(inputs);
+    CHECK(csv.find(",SNR,Pass,") != std::string::npos);
+    CHECK(csv.find(",Out-of-band suppression,Pass,") != std::string::npos);
+}

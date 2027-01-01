@@ -278,6 +278,8 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
         m_has_cached_request = true;
         m_measurements.output_power_dBm.assign(sweep_frequencies_Hz.size(), kUnavailable);
         m_measurements.iip3_dBm.assign(sweep_frequencies_Hz.size(), kUnavailable);
+        m_measurements.snr_dB.assign(request.snr ? sweep_frequencies_Hz.size() : 0, kUnavailable);
+        m_measurements.oob_gain_dB.assign(request.oob_frequencies_Hz.size(), kUnavailable);
         m_sweep_frequencies_Hz = sweep_frequencies_Hz;
         m_output_tone_power_phase.reset();
         m_measure_output_power = request.output_power;
@@ -344,6 +346,27 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
             m_upper_im3.reserve(*m_iip3_level_count);
         }
 
+        if (!m_oob_frequencies_Hz.empty() && std::isfinite(m_oob_stimulus_power_dBm)) {
+            for (std::size_t i = 0; i < m_oob_frequencies_Hz.size(); ++i) {
+                const double frequency = m_oob_frequencies_Hz[i];
+                if (std::isfinite(frequency) && frequency > 0.0 && frequency >= MIN_FREQ &&
+                    frequency <= MAX_FREQ)
+                    m_oob_order.push_back(i);
+            }
+            std::sort(m_oob_order.begin(), m_oob_order.end(),
+                      [this](std::size_t left, std::size_t right) {
+                          if (m_oob_frequencies_Hz[left] != m_oob_frequencies_Hz[right])
+                              return m_oob_frequencies_Hz[left] < m_oob_frequencies_Hz[right];
+                          return left < right;
+                      });
+            m_oob_pending = !m_oob_order.empty();
+        }
+
+        const bool snr_ready = m_measure_snr && m_snr_has_level &&
+                               std::isfinite(m_snr_bandwidth_Hz) && m_snr_bandwidth_Hz > 0.0;
+        const bool has_tone_work = (m_measure_output_power || snr_ready) &&
+                                   m_output_tone_power_phase &&
+                                   std::isfinite(m_output_tone_power_phase->first);
         const bool has_output_work =
             has_tone_work &&
             std::any_of(m_sweep_frequencies_Hz.begin(), m_sweep_frequencies_Hz.end(),
@@ -383,24 +406,57 @@ void ReceiverPerformanceMeasurementEngine::update(const ReceiverMeasurementReque
     const bool snr_ready = m_measure_snr && m_snr_has_level && std::isfinite(m_snr_bandwidth_Hz) &&
                            m_snr_bandwidth_Hz > 0.0;
     while (m_in_progress) {
-        if (m_current_center >= m_sweep_frequencies_Hz.size()) {
-            m_in_progress = false;
-            break;
-        }
-        const double center = m_sweep_frequencies_Hz[m_current_center];
-        if (m_center_stage == CenterStage::OutputTone) {
-            if (m_output_tone_power_phase && std::isfinite(m_output_tone_power_phase->first) &&
-                std::isfinite(center) && center > 0.0) {
-                if (budget_spent())
-                    break;
-                ++runs;
-                Spectrum stimulus;
-                stimulus.generation = ++m_spectrum_generation;
-                stimulus.frequencies = {center};
-                stimulus.tones.push_back(
-                    {center, m_output_tone_power_phase->first, m_output_tone_power_phase->second});
-                if (const auto output = tonePower(m_runner->run(stimulus), center))
-                    m_measurements.output_power_dBm[m_current_center] = *output;
+        if (m_current_center < m_sweep_frequencies_Hz.size()) {
+            const double center = m_sweep_frequencies_Hz[m_current_center];
+            if (m_center_stage == CenterStage::OutputTone) {
+                const bool tone_usable = m_output_tone_power_phase &&
+                                         std::isfinite(m_output_tone_power_phase->first) &&
+                                         std::isfinite(center) && center > 0.0;
+                const bool measure_power = tone_usable && m_measure_output_power;
+                const bool measure_snr = tone_usable && snr_ready;
+                if (measure_power || measure_snr) {
+                    if (budget_spent())
+                        break;
+                    ++runs;
+                    Spectrum stimulus;
+                    stimulus.generation = ++m_spectrum_generation;
+                    const double tone_power = m_output_tone_power_phase->first;
+                    const double tone_phase = m_output_tone_power_phase->second;
+                    if (measure_snr) {
+                        const auto noise_grid =
+                            snrNoiseGrid(m_sweep_frequencies_Hz, center, m_snr_bandwidth_Hz);
+                        if (!noise_grid.empty()) {
+                            stimulus.frequencies = noise_grid;
+                            stimulus.tones.push_back({center, tone_power, tone_phase});
+                            stimulus.noise_W.assign(noise_grid.size(), k * T);
+                            stimulus.noise_added_W.assign(noise_grid.size(), 0.0);
+                            stimulus.phase_deg.assign(noise_grid.size(), 0.0);
+                            stimulus.computeTotalNoise();
+                            stimulus.fs_Hz = 0.0;
+                            stimulus.is_complex_baseband = false;
+                        } else {
+                            stimulus.frequencies = {center};
+                            stimulus.tones.push_back({center, tone_power, tone_phase});
+                        }
+                    } else {
+                        stimulus.frequencies = {center};
+                        stimulus.tones.push_back({center, tone_power, tone_phase});
+                    }
+                    const Spectrum *output = m_runner->run(stimulus);
+                    if (output) {
+                        if (measure_power) {
+                            if (const auto power = tonePower(output, center))
+                                m_measurements.output_power_dBm[m_current_center] = *power;
+                        }
+                        if (measure_snr && stimulus.frequencies.size() >= 2) {
+                            if (const auto snr =
+                                    computeSpectrumSnrAtBandwidthdB(*output, m_snr_bandwidth_Hz))
+                                m_measurements.snr_dB[m_current_center] = *snr;
+                        }
+                    }
+                }
+                m_center_stage = CenterStage::IIP3;
+                continue;
             }
 
             if (!has_supported_iip3_center(center) ||
