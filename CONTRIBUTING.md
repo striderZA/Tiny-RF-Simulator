@@ -61,6 +61,71 @@ passes on an lld-linked build (415/415). Combine with `-DCCACHE_PRESET=ON` for t
 cmake -B build -G Ninja -DRFSIM_USE_LLD=ON -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc
 ```
 
+### FTLC Windows build (UI-free targets, experimental)
+
+An experimental Windows x64 build path compiles only the UI-free engine libraries and their
+standalone test executables with [FTLC](https://rysana.com/ftlc) (FTLC 0.6.0, experimental
+Windows target). It does not build the GUI, does not touch CI, and is not the shipping toolchain.
+The GCC/Clang instructions above are unchanged and remain the supported path.
+
+Prerequisites: Windows x64, CMake ≥ 3.20, Ninja, Git (for FetchContent), and the FTLC Windows
+binary. No external archiver is needed: the FTLC configure step builds `cmake/ftlc/ftlc_ar.c` with
+FTLC into the build tree and points CMake's `ar`/`ranlib` rules at it. Configure with the toolchain
+file and point `FTLC` at the compiler (or put it on `PATH` / set the `FTLC` environment variable;
+the toolchain also checks `~/.local/bin`):
+
+```bash
+cmake -B build-ftlc -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/ftlc/toolchain.cmake \
+  -DFTLC=<path-to-ftlc.exe>
+cmake --build build-ftlc
+ctest --test-dir build-ftlc --output-on-failure
+```
+
+The toolchain sets `RFSIM_FTLC=ON`, targets Windows x64 with `-march=x86-64` (overriding FTLC's
+`-march=haswell` default), skips the ImGui/ImPlot/GLFW/OpenGL/Catch2-CMake dependency builds, and
+selects only the UI-free targets: the engine libraries (`core`'s `ui_tokens`, `logging_core`,
+`node_graph_engine`, `touchstone_parser`, `spectrum_analyzer_*`, `signal_generator_engine`,
+`amplifier_engine`, `mixer_engine`, `adc_engine`, `pfb_channelizer_engine`, `network_analyzer_engine`,
+`test_flow`, `phase_noise`, `frequency_plan`, `filter_synthesis`, `editor_services`,
+`circuit_runtime`, `agent_protocol`, `agent_api`, `mcp_adapter`, and `rf-sim-mcp`) and the UI-free
+test executables registered in `tests/CMakeLists.txt` (`test_component_guid`, `test_amplifier`,
+`test_passive_components`, `test_node_graph`, `test_pfb_channelizer`, `test_signal_domain`,
+`test_spectrum_analyzer`, `test_spectrum_analyzer_models`, `test_editor_services`, `test_rf_budget`,
+`test_flow_harness`, `test_frequency_plan`, `test_phase_noise`, `test_filter_synthesis`,
+`test_agent_protocol`, `test_agent_api`, `test_sparam_legacy_key`, `test_group_delay`,
+`test_schematic_export`, `test_temp_isolation`, `test_settings_store`). `bench_pfb_large` is also
+available as an opt-in target.
+
+Known gaps and FTLC Windows limitations:
+
+- **GUI and app targets are out of scope.** The ImGui/ImPlot/imnodes/GLFW/OpenGL/Win32/DirectWrite
+  stack, the font model, the `.rc` icon, `tiny-rf-simulator`, the monolithic `tests` binary,
+  app/widget/UI tests, `test_tutorial_state`, and `test_agent_packaged_acceptance` are not built.
+- **FTLC's Windows target is POSIX-shaped.** `_WIN32` is not defined and `_WIN32`/Win32 branches are
+  not compiled; programs see FTLC's POSIX surface over Windows. `fork()` returns ENOSYS, so
+  `fork`-based process capture, the external tool runner, and git-status helpers fail at runtime.
+  `std::filesystem::temp_directory_path()` returns a drive path that FTLC's POSIX-shaped
+  `is_absolute()` rejects, and `std::filesystem::path` does not treat drive/UNC paths as absolute.
+- **Runtime permission/locking gaps.** FTLC's Windows runtime reports fixed `0755`/`0644` modes and
+  ignores `chmod()`/`fchmod()`, and `flock()` on a directory descriptor returns `EINVAL` (file
+  descriptors lock normally). The agent endpoint code therefore relaxes POSIX mode checks to
+  type/ownership and skips the directory lock under `__ftl_windows__`; the corresponding
+  mode/locking assertions are skipped in the FTLC build. Local time is UTC, locales are limited,
+  and ASan/coverage are unavailable (UBSan only).
+- **Link-model limits.** FTLC writes executables only: no shared libraries, no prebuilt/system
+  library linking, no `.rc` resources, and object/archive files are compiler-version/target-locked
+  and embed source text. CMake's static-library step uses the small `cmake/ftlc/ftlc_ar.c` archive
+  helper; CMake's Catch2 build is replaced by a minimal `Catch2WithMain` target from the pinned
+  amalgamated source because Catch2's CMake asks for compiler features CMake does not know for
+  FTLC's spoofed GNU 16 version.
+- **Compiler differences.** FTLC predefines `__GNUC__ 16.2` (cosmetic GCC-version branches),
+  compiles C++20 as C++23, and differs on `std::vector<bool>` storage, sort tie ordering, seeded
+  random distributions, and locale/time-zone behavior; `-ffast-math`, `-fno-rtti`, and `-fno-exceptions`
+  are accepted without effect. `RFSIM_USE_LLD` and `CCACHE_PRESET` are not applicable to this path.
+- **CI and releases are unchanged.** This path is a local compatibility build only; it is not an
+  official toolchain and does not produce release artifacts.
+
 **Fast iteration — build only what you are testing:** a full `cmake --build build` links 36
 executables; after an edit to one source, most of the wall time is relinking binaries you are not
 using. With lld (above) each target rebuild after an edit is about a second:

@@ -79,7 +79,7 @@ AgentToolResult executeDataFileReadTool(const AgentApi &api, const AgentCall &ca
             stored->get<std::string>().empty())
             notFound("component has no S-parameter file");
         const std::filesystem::path stored_path(stored->get<std::string>());
-        if (!stored_path.is_absolute())
+        if (!isAbsoluteAgentPath(stored_path))
             notFound("stored data-file path is not absolute");
         file = stored_path;
         type = std::string(component->type_name());

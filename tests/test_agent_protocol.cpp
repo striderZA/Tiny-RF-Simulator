@@ -414,6 +414,11 @@ TEST_CASE("Agent endpoint directories and files are owner-only", "[agent_protoco
 
 #ifdef _WIN32
     CHECK(hasProtectedOwnerOnlyDacl(directory, true));
+#elif defined(__ftl_windows__)
+    // FTLC's Windows runtime reports fixed 0755 directory modes and ignores chmod().
+    struct stat directory_status {};
+    REQUIRE(stat(directory.c_str(), &directory_status) == 0);
+    CHECK(directory_status.st_uid == geteuid());
 #else
     struct stat directory_status {};
     REQUIRE(stat(directory.c_str(), &directory_status) == 0);
@@ -425,6 +430,11 @@ TEST_CASE("Agent endpoint directories and files are owner-only", "[agent_protoco
     REQUIRE(writeAgentEndpoint(endpoint_file, sampleEndpoint(), &error));
 #ifdef _WIN32
     CHECK(hasProtectedOwnerOnlyDacl(endpoint_file, false));
+#elif defined(__ftl_windows__)
+    // FTLC's Windows runtime reports fixed 0644 file modes and ignores chmod().
+    struct stat file_status {};
+    REQUIRE(stat(endpoint_file.c_str(), &file_status) == 0);
+    CHECK(file_status.st_uid == geteuid());
 #else
     struct stat file_status {};
     REQUIRE(stat(endpoint_file.c_str(), &file_status) == 0);
@@ -436,11 +446,12 @@ TEST_CASE("Agent endpoint directories and files are owner-only", "[agent_protoco
     std::filesystem::create_directory(unsafe_directory);
 #ifdef _WIN32
     CHECK_FALSE(ensurePrivateDirectory(unsafe_directory, &error));
-#else
+#elif !defined(__ftl_windows__)
     REQUIRE(chmod(unsafe_directory.c_str(), 0755) == 0);
     CHECK_FALSE(ensurePrivateDirectory(unsafe_directory, &error));
 #endif
 
+#if !defined(__ftl_windows__)
     const auto unsafe_file = directory / "unsafe-endpoint.json";
     const auto unsafe_endpoint = sampleEndpoint();
     const nlohmann::json unsafe_json{{"protocol", "rfsim-agent/1"},
@@ -461,6 +472,7 @@ TEST_CASE("Agent endpoint directories and files are owner-only", "[agent_protoco
     CHECK_FALSE(readAgentEndpoint(unsafe_file, &error).has_value());
     removeAgentEndpointIfOwned(unsafe_file, sampleEndpoint().gui_token);
     CHECK(std::filesystem::exists(unsafe_file));
+#endif
 }
 
 TEST_CASE("Agent endpoint reads reject malformed JSON, fields, types, and ranges",
@@ -522,7 +534,7 @@ TEST_CASE("Agent endpoint removal requires the matching GUI token", "[agent_prot
     CHECK_FALSE(std::filesystem::exists(file));
 }
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__ftl_windows__)
 TEST_CASE("Endpoint replacement and stale-owner removal serialize on their parent directory",
           "[agent_protocol]") {
     ScopedScratchDirectory scratch;

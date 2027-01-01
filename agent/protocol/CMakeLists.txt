@@ -17,7 +17,7 @@ target_link_libraries(agent_protocol
         nlohmann_json::nlohmann_json
 )
 
-if(WIN32)
+if(WIN32 AND NOT RFSIM_FTLC)
     target_compile_definitions(agent_protocol PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(agent_protocol PRIVATE bcrypt advapi32 user32 ws2_32)
 endif()

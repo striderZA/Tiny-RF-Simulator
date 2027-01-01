@@ -21,14 +21,16 @@ target_link_libraries(pfb_channelizer_engine
 
 set_target_properties(pfb_channelizer_engine PROPERTIES FOLDER "Library")
 
-add_library(pfb_channelizer_widget STATIC src/pfb_channel_widget_overview.cpp src/pfb_channel_widget_spectrum.cpp)
-add_library(simulator::pfb_channelizer_widget ALIAS pfb_channelizer_widget)
+if(NOT RFSIM_FTLC)
+    add_library(pfb_channelizer_widget STATIC src/pfb_channel_widget_overview.cpp src/pfb_channel_widget_spectrum.cpp)
+    add_library(simulator::pfb_channelizer_widget ALIAS pfb_channelizer_widget)
 
-target_include_directories(pfb_channelizer_widget PUBLIC ${PROJECT_SOURCE_DIR}/include)
+    target_include_directories(pfb_channelizer_widget PUBLIC ${PROJECT_SOURCE_DIR}/include)
 
-target_link_libraries(pfb_channelizer_widget
-    PUBLIC
-        simulator::pfb_channelizer_engine
-    PRIVATE
-        imgui
-)
+    target_link_libraries(pfb_channelizer_widget
+        PUBLIC
+            simulator::pfb_channelizer_engine
+        PRIVATE
+            imgui
+    )
+endif()

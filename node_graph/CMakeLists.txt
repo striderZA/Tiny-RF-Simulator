@@ -17,24 +17,26 @@ target_link_libraries(node_graph_engine PUBLIC common simulator::logging_core si
 
 add_library(simulator::node_graph_engine ALIAS node_graph_engine)
 
-# ---- UI Widget ----
-add_library(node_graph_widget STATIC
-    src/node_graph_widget.cpp
-    src/node_graph_widget_groups.cpp
-    src/node_graph_widget_layout.cpp
-    src/node_graph_widget_tooltips.cpp
-    src/schematic_symbols.cpp
-)
+if(NOT RFSIM_FTLC)
+    # ---- UI Widget ----
+    add_library(node_graph_widget STATIC
+        src/node_graph_widget.cpp
+        src/node_graph_widget_groups.cpp
+        src/node_graph_widget_layout.cpp
+        src/node_graph_widget_tooltips.cpp
+        src/schematic_symbols.cpp
+    )
 
-target_include_directories(node_graph_widget
-    PUBLIC ${PROJECT_SOURCE_DIR}/include
-)
+    target_include_directories(node_graph_widget
+        PUBLIC ${PROJECT_SOURCE_DIR}/include
+    )
 
-target_link_libraries(node_graph_widget
-    PUBLIC
-        simulator::node_graph_engine
-        imnodes
-        simulator::core
-)
+    target_link_libraries(node_graph_widget
+        PUBLIC
+            simulator::node_graph_engine
+            imnodes
+            simulator::core
+    )
 
-add_library(simulator::node_graph_widget ALIAS node_graph_widget)
+    add_library(simulator::node_graph_widget ALIAS node_graph_widget)
+endif()

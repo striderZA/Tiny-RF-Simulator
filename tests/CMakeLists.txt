@@ -57,19 +57,23 @@ set(TEST_ENGINE_LIBS
     simulator::pfb_channelizer_engine
 )
 
-add_executable(tests ${TEST_SOURCES})
+if(NOT RFSIM_FTLC)
+    add_executable(tests ${TEST_SOURCES})
 
-target_link_libraries(tests PRIVATE
-    Catch2::Catch2WithMain
-    ${TEST_ENGINE_LIBS}
-    simulator::app
-    simulator::layout
-)
-target_compile_definitions(tests PRIVATE PROJECT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    target_link_libraries(tests PRIVATE
+        Catch2::Catch2WithMain
+        ${TEST_ENGINE_LIBS}
+        simulator::app
+        simulator::layout
+    )
+    target_compile_definitions(tests PRIVATE PROJECT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+endif()
 
 include(CTest)
-include(Catch)
-catch_discover_tests(tests)
+if(NOT RFSIM_FTLC)
+    include(Catch)
+    catch_discover_tests(tests)
+endif()
 
 # Registers a standalone test executable with the standard per-test boilerplate
 # (Catch2 link, PROJECT_SOURCE_DIR compile definition, CTest registration).
@@ -97,9 +101,14 @@ endfunction()
 # ---------------------------------------------------------------------------
 
 # TRS-69: stable per-component GUIDs (generation, sanitation gate, fallback).
+if(RFSIM_FTLC)
+    set(RFSIM_COMPONENT_GUID_LIBS simulator::editor_services common)
+else()
+    set(RFSIM_COMPONENT_GUID_LIBS simulator::app common)
+endif()
 add_standalone_test(test_component_guid
     SOURCES test_component_guid.cpp
-    LIBS simulator::app common
+    LIBS ${RFSIM_COMPONENT_GUID_LIBS}
 )
 
 add_standalone_test(test_amplifier
@@ -267,34 +276,49 @@ add_standalone_test(test_filter_synthesis
     LIBS simulator::filter_synthesis simulator::touchstone_parser
 )
 
-# Frequency Planner panel: a headless frame, the table, and the CSV export.
-add_standalone_test(test_frequency_plan_widget
-    SOURCES test_frequency_plan_widget.cpp
-            test_phase_noise_widget.cpp
-    LIBS simulator::frequency_plan_widget
+if(NOT RFSIM_FTLC)
+    # Frequency Planner panel: a headless frame, the table, and the CSV export.
+    add_standalone_test(test_frequency_plan_widget
+        SOURCES test_frequency_plan_widget.cpp
+                test_phase_noise_widget.cpp
+        LIBS simulator::frequency_plan_widget
+    )
+
+    # Filter Designer panel: a headless frame, the metrics, the order hint, and the export request.
+    add_standalone_test(test_filter_synthesis_widget
+        SOURCES test_filter_synthesis_widget.cpp
+        LIBS simulator::filter_synthesis_widget
+    )
+
+    # Git History panel: the summary table and status line survive later frames,
+    # and a project change resets the panel even while it was closed.
+    add_standalone_test(test_git_history_widget
+        SOURCES test_git_history_widget.cpp
+        LIBS simulator::app
+    )
+
+    # Git overlay diff model and drawing (TRS-68).
+    add_standalone_test(test_git_overlay_model
+        SOURCES test_git_overlay_model.cpp
+        LIBS simulator::app
+    )
+    add_standalone_test(test_git_overlay_view
+        SOURCES test_git_overlay_view.cpp
+        LIBS simulator::app
+    )
+endif()
+
+# Shared phase-unwrap, group-delay, and flatness math (common/group_delay.h).
+add_standalone_test(test_group_delay
+    SOURCES test_group_delay.cpp
+    LIBS common
 )
 
-# Filter Designer panel: a headless frame, the metrics, the order hint, and the export request.
-add_standalone_test(test_filter_synthesis_widget
-    SOURCES test_filter_synthesis_widget.cpp
-    LIBS simulator::filter_synthesis_widget
-)
-
-# Git History panel: the summary table and status line survive later frames,
-# and a project change resets the panel even while it was closed.
-add_standalone_test(test_git_history_widget
-    SOURCES test_git_history_widget.cpp
-    LIBS simulator::app
-)
-
-# Git overlay diff model and drawing (TRS-68).
-add_standalone_test(test_git_overlay_model
-    SOURCES test_git_overlay_model.cpp
-    LIBS simulator::app
-)
-add_standalone_test(test_git_overlay_view
-    SOURCES test_git_overlay_view.cpp
-    LIBS simulator::app
+# Schematic SVG exporter: positions from the snapshot, topological fallback,
+# escaping, accents, probes, groups, highlight. UI-free.
+add_standalone_test(test_schematic_export
+    SOURCES test_schematic_export.cpp
+    LIBS simulator::node_graph_engine
 )
 
 # Agent protocol framing and the MCP bridge (both protocol eras).
@@ -317,23 +341,25 @@ add_standalone_test(test_agent_api
 )
 target_include_directories(test_agent_api PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
 
-# Runs the built bridge as a separate process against an in-process UI-free AgentServer, covering
-# packaged discovery, a stateful edit/read round trip, and reconnection after server restart.
-add_standalone_test(test_agent_packaged_acceptance
-    SOURCES test_agent_packaged_acceptance.cpp
-    LIBS simulator::agent_api
-)
-target_include_directories(test_agent_packaged_acceptance PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
-target_compile_definitions(test_agent_packaged_acceptance PRIVATE
-    RFSIM_MCP_EXECUTABLE="$<TARGET_FILE:rf-sim-mcp>"
-)
-add_dependencies(test_agent_packaged_acceptance rf-sim-mcp)
+if(NOT RFSIM_FTLC)
+    # Runs the built bridge as a separate process against an in-process UI-free AgentServer, covering
+    # packaged discovery, a stateful edit/read round trip, and reconnection after server restart.
+    add_standalone_test(test_agent_packaged_acceptance
+        SOURCES test_agent_packaged_acceptance.cpp
+        LIBS simulator::agent_api
+    )
+    target_include_directories(test_agent_packaged_acceptance PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)
+    target_compile_definitions(test_agent_packaged_acceptance PRIVATE
+        RFSIM_MCP_EXECUTABLE="$<TARGET_FILE:rf-sim-mcp>"
+    )
+    add_dependencies(test_agent_packaged_acceptance rf-sim-mcp)
 
-# Tutorial state (UI-free).
-add_standalone_test(test_tutorial_state
-    SOURCES test_tutorial_state.cpp
-    LIBS simulator::tutorial
-)
+    # Tutorial state (UI-free).
+    add_standalone_test(test_tutorial_state
+        SOURCES test_tutorial_state.cpp
+        LIBS simulator::tutorial
+    )
+endif()
 
 # Legacy sparam_path fallback for the amplifier, equalizer, and ideal filter.
 add_standalone_test(test_sparam_legacy_key
@@ -348,7 +374,7 @@ add_standalone_test(test_temp_isolation
     SOURCES test_issue238_temp_isolation.cpp
 )
 
-if(WIN32)
+if(WIN32 AND NOT RFSIM_FTLC)
     add_standalone_test(test_session_state_unicode
         SOURCES test_session_state_unicode.cpp
         LIBS common
@@ -360,6 +386,7 @@ add_standalone_test(test_settings_store
     LIBS simulator::settings_store
 )
 
+if(NOT RFSIM_FTLC)
 # ---------------------------------------------------------------------------
 # App-linked groups (RfSimulatorApp, ImGui, or app-level panels)
 # ---------------------------------------------------------------------------
@@ -447,12 +474,6 @@ add_standalone_test(test_sparameter_viewer
          simulator::node_graph_engine
 )
 
-# Shared phase-unwrap, group-delay, and flatness math (common/group_delay.h).
-add_standalone_test(test_group_delay
-    SOURCES test_group_delay.cpp
-    LIBS common
-)
-
 # Headless-frame coverage of the Spectrum Analyzer level fields (Ref and Min level) and the
 # plot legend's stable trace identity.
 add_standalone_test(test_spectrum_analyzer_app
@@ -517,13 +538,6 @@ add_standalone_test(test_design_report
     LIBS simulator::app
 )
 
-# Schematic SVG exporter: positions from the snapshot, topological fallback,
-# escaping, accents, probes, groups, highlight. UI-free.
-add_standalone_test(test_schematic_export
-    SOURCES test_schematic_export.cpp
-    LIBS simulator::node_graph_engine
-)
-
 add_standalone_test(test_agent_app
     SOURCES test_agent_app.cpp
             test_agent_app_async_dialog.cpp
@@ -569,3 +583,4 @@ add_standalone_test(test_flow_app
     LIBS simulator::app simulator::test_flow
 )
 set_tests_properties(test_flow_app PROPERTIES RUN_SERIAL TRUE)
+endif()
