@@ -88,7 +88,7 @@ The copy updates only the skills this release ships: their files are overwritten
 
 ## Built-in parts
 
-The release archives include the built-in component library beside the executable, so a fresh download lists the 62 built-in parts in **View > Component Library**. The definitions and their S-parameter files live in `component_data/library` (`rf-simulator-windows/component_data/library` in the Windows zip); keep that folder beside the executable.
+The release archives include the built-in component library beside the executable, so a fresh download lists the 63 built-in parts in **View > Component Library**. The definitions and their S-parameter files live in `component_data/library` (`rf-simulator-windows/component_data/library` in the Windows zip); keep that folder beside the executable.
 
 ## First run
 

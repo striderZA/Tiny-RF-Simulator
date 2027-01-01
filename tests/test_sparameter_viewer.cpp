@@ -49,7 +49,7 @@ std::string am1143Path() {
 
 std::string admPath() {
     return std::string(PROJECT_SOURCE_DIR) +
-           "/component_data/amplifiers/adm-3844psm/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p";
+           "/component_data/library/amplifiers/marki/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p";
 }
 
 void drawViewerFrame(SParameterViewerWidget &widget) {
@@ -86,6 +86,23 @@ TEST_CASE_METHOD(ImGuiFixture_sparameter_viewer,
             SParameterViewerModel::AddResult::Added);
     REQUIRE(model.addComponent("adm", "ADM-8344PSM (library)", admPath()) ==
             SParameterViewerModel::AddResult::Added);
+    REQUIRE(model.components().size() == 2);
+    const auto &am_info = model.components()[0].file_info;
+    CHECK(am_info.loaded);
+    CHECK(am_info.origin == TouchstoneOrigin::SyntheticPlaceholder);
+    CHECK(am_info.num_ports == 2);
+    CHECK(am_info.point_count == 5);
+    CHECK(am_info.frequency_min_Hz == Catch::Approx(100e6));
+    CHECK(am_info.frequency_max_Hz == Catch::Approx(10e9));
+    const auto &adm_info = model.components()[1].file_info;
+    CHECK(adm_info.loaded);
+    CHECK(adm_info.origin == TouchstoneOrigin::Measured);
+    CHECK(adm_info.num_ports == 2);
+    CHECK(adm_info.point_count == 2650);
+    CHECK(adm_info.frequency_min_Hz == Catch::Approx(10e6));
+    CHECK(adm_info.frequency_max_Hz == Catch::Approx(26.5e9));
+    CHECK(adm_info.reference_impedance_ohm == Catch::Approx(50.0));
+    CHECK(adm_info.header.instrument == "Keysight Technologies N5247B");
     // A source already in the list is reported, not added twice.
     CHECK(model.addComponent("am", "AM1143 (library)", am1143Path()) ==
           SParameterViewerModel::AddResult::AlreadyAdded);

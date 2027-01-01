@@ -1,8 +1,10 @@
 #include "touchstone_parser.h"
 #include "logging_core.h"
 #include "sha256.h"
+#include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <numbers>
 #include <sstream>
@@ -141,17 +143,114 @@ TouchstoneOrigin taggedOrigin(std::string_view value) {
     return TouchstoneOrigin::Undeclared;
 }
 
+bool startsWithNoCase(std::string_view text, std::string_view prefix) {
+    if (text.size() < prefix.size())
+        return false;
+    for (std::size_t i = 0; i < prefix.size(); ++i) {
+        const auto left = static_cast<unsigned char>(text[i]);
+        const auto right = static_cast<unsigned char>(prefix[i]);
+        if (std::tolower(left) != std::tolower(right))
+            return false;
+    }
+    return true;
+}
+
+bool isMeasurementExportHeader(std::string_view line) {
+    // "S2P File: Measurements:", "S3P File: Measurements:", and so on.
+    if (line.size() < 3 || line.front() != 'S')
+        return false;
+    std::size_t digits = 1;
+    while (digits < line.size() && line[digits] >= '0' && line[digits] <= '9')
+        ++digits;
+    return digits > 1 && line.substr(digits).starts_with("P File: Measurements:");
+}
+
 TouchstoneOrigin legacyOrigin(std::string_view line) {
     // Explicit declarations already present in distributed files.
     if (line == "This is a minimal synthetic file for demonstration purposes only")
         return TouchstoneOrigin::SyntheticPlaceholder;
-    if (line.starts_with("S2P File: Measurements:") ||
+    if (isMeasurementExportHeader(line) ||
         line == "Note: Analog Devices supplies this data as a sample of measured data for this "
                 "product.")
         return TouchstoneOrigin::Measured;
     if (line.starts_with("Synthesized "))
         return TouchstoneOrigin::Calculated;
     return TouchstoneOrigin::Undeclared;
+}
+
+std::string_view trimText(std::string_view text) {
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos)
+        return {};
+    const auto last = text.find_last_not_of(" \t\r\n");
+    return text.substr(first, last - first + 1);
+}
+
+// A field value stops at a tab or a run of two spaces: vendor exports put several
+// "Key: value" fields on one comment line (e.g. "Model Number: X<TAB>Date: Y").
+std::string_view headerValue(std::string_view text) {
+    text = trimText(text);
+    std::size_t end = text.size();
+    int spaces = 0;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '\t') {
+            end = i;
+            break;
+        }
+        if (text[i] == ' ') {
+            if (++spaces >= 2) {
+                end = i > 0 ? i - 1 : 0;
+                break;
+            }
+        } else {
+            spaces = 0;
+        }
+    }
+    return trimText(text.substr(0, end));
+}
+
+std::optional<std::string_view> findKeyValue(std::string_view line, std::string_view key) {
+    for (std::size_t pos = 0; pos + key.size() < line.size(); ++pos) {
+        if (pos > 0 && line[pos - 1] != ' ' && line[pos - 1] != '\t')
+            continue;
+        if (!startsWithNoCase(line.substr(pos), key))
+            continue;
+        const std::string_view rest = line.substr(pos + key.size());
+        if (!rest.empty() && rest.front() == ':')
+            return headerValue(rest.substr(1));
+    }
+    return std::nullopt;
+}
+
+void parseHeaderMetadata(std::string_view comment, TouchstoneHeaderMetadata &metadata) {
+    const std::string_view line = trimText(comment);
+    if (line.empty())
+        return;
+    if (metadata.device.empty()) {
+        if (const auto device = findKeyValue(line, "device"))
+            metadata.device = *device;
+        else if (const auto model = findKeyValue(line, "model number"))
+            metadata.device = *model;
+    }
+    if (metadata.description.empty()) {
+        if (const auto description = findKeyValue(line, "description"))
+            metadata.description = *description;
+    }
+    if (metadata.capture_date.empty()) {
+        if (const auto captured = findKeyValue(line, "date"))
+            metadata.capture_date = *captured;
+    }
+    // A VNA export begins with the instrument line, e.g. "Vendor,Model,Serial,Version".
+    if (metadata.instrument.empty() && line.find(':') == std::string_view::npos &&
+        line.find(',') != std::string_view::npos) {
+        const auto comma = line.find(',');
+        const auto first = trimText(line.substr(0, comma));
+        const std::string_view rest = line.substr(comma + 1);
+        const auto second_end = rest.find(',');
+        const auto second = trimText(rest.substr(0, second_end));
+        if (!first.empty() && !second.empty())
+            metadata.instrument = std::string(first) + " " + std::string(second);
+    }
 }
 
 } // namespace
@@ -291,6 +390,8 @@ std::optional<TouchstoneData> TouchstoneParser::parseStream(std::istream &input,
 
         if (raw_values.empty()) {
             const auto comment = headerComment(line);
+            if (!comment.empty())
+                parseHeaderMetadata(comment, data.metadata);
             if (comment.starts_with(kOriginTag)) {
                 const auto origin = taggedOrigin(comment.substr(kOriginTag.size()));
                 // Explicit metadata outranks copied export headers; conflicting tags cannot
@@ -486,4 +587,96 @@ double TouchstoneData::freqToHz(double freq) const {
         return freq * 1e9;
     }
     return freq;
+}
+
+const char *touchstoneOriginName(TouchstoneOrigin origin) {
+    switch (origin) {
+    case TouchstoneOrigin::SyntheticPlaceholder:
+        return "synthetic placeholder";
+    case TouchstoneOrigin::Measured:
+        return "measured";
+    case TouchstoneOrigin::Sourced:
+        return "sourced";
+    case TouchstoneOrigin::Calculated:
+        return "calculated";
+    case TouchstoneOrigin::Undeclared:
+        return "undeclared";
+    }
+    return "undeclared";
+}
+
+std::optional<TouchstoneOrigin> parseTouchstoneOriginName(std::string_view name) {
+    name = trimText(name);
+    if (name == "synthetic placeholder")
+        return TouchstoneOrigin::SyntheticPlaceholder;
+    if (name == "measured")
+        return TouchstoneOrigin::Measured;
+    if (name == "sourced")
+        return TouchstoneOrigin::Sourced;
+    if (name == "calculated")
+        return TouchstoneOrigin::Calculated;
+    if (name == "undeclared")
+        return TouchstoneOrigin::Undeclared;
+    return std::nullopt;
+}
+
+const char *touchstoneOriginLabel(TouchstoneOrigin origin) {
+    switch (origin) {
+    case TouchstoneOrigin::SyntheticPlaceholder:
+        return "Synthetic placeholder";
+    case TouchstoneOrigin::Measured:
+        return "Measured data (file declaration)";
+    case TouchstoneOrigin::Sourced:
+        return "Sourced data (file declaration)";
+    case TouchstoneOrigin::Calculated:
+        return "Calculated data (file declaration)";
+    case TouchstoneOrigin::Undeclared:
+        return "Source not declared";
+    }
+    return "Source not declared";
+}
+
+std::string touchstoneFrequencyText(double hz) {
+    char text[64];
+    const double magnitude = std::abs(hz);
+    if (magnitude >= 1e9)
+        std::snprintf(text, sizeof(text), "%.4g GHz", hz / 1e9);
+    else if (magnitude >= 1e6)
+        std::snprintf(text, sizeof(text), "%.4g MHz", hz / 1e6);
+    else if (magnitude >= 1e3)
+        std::snprintf(text, sizeof(text), "%.4g kHz", hz / 1e3);
+    else
+        std::snprintf(text, sizeof(text), "%.4g Hz", hz);
+    return text;
+}
+
+std::string touchstoneBandText(double min_Hz, double max_Hz) {
+    return touchstoneFrequencyText(min_Hz) + " to " + touchstoneFrequencyText(max_Hz);
+}
+
+std::string touchstoneCoverageText(const TouchstoneFileInfo &info) {
+    std::string text =
+        std::to_string(info.point_count) + (info.point_count == 1 ? " point, " : " points, ") +
+        touchstoneBandText(info.frequency_min_Hz, info.frequency_max_Hz) + ", " +
+        std::to_string(info.num_ports) + (info.num_ports == 1 ? " port, " : " ports, ");
+    char impedance[64];
+    std::snprintf(impedance, sizeof(impedance), "%.6g ohm reference", info.reference_impedance_ohm);
+    text += impedance;
+    return text;
+}
+
+std::string touchstoneHeaderText(const TouchstoneHeaderMetadata &header) {
+    std::string text;
+    const auto append = [&](const std::string &part) {
+        if (part.empty())
+            return;
+        if (!text.empty())
+            text += " | ";
+        text += part;
+    };
+    append(header.instrument);
+    append(header.device);
+    append(header.description);
+    append(header.capture_date);
+    return text;
 }

@@ -15,7 +15,7 @@ using Catch::Approx;
 TEST_CASE("TouchstoneParser parses real .s2p file", "[touchstone]") {
     std::string path =
         std::string(PROJECT_SOURCE_DIR) +
-        "/component_data/amplifiers/adm-3844psm/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p";
+        "/component_data/library/amplifiers/marki/ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p";
     auto result = TouchstoneParser::parse(path);
     REQUIRE(result.has_value());
 
@@ -478,4 +478,83 @@ TEST_CASE("TouchstoneParser rejects a point line with one value short", "[touchs
     auto result = TouchstoneParser::parse(tmpfile);
     REQUIRE(!result.has_value());
     std::filesystem::remove(tmpfile);
+}
+
+TEST_CASE("Touchstone header metadata is parsed for curated vendor files",
+          "[touchstone][metadata]") {
+    const std::string mflp = std::string(PROJECT_SOURCE_DIR) +
+                             "/component_data/library/filters/marki/MFLP-00033CSP1_SMA_25C_De.s2p";
+    const auto parsed = TouchstoneParser::parse(mflp);
+    REQUIRE(parsed.has_value());
+    CHECK(parsed->origin == TouchstoneOrigin::Measured);
+    CHECK(parsed->metadata.instrument == "Keysight Technologies N5247B");
+    CHECK(parsed->metadata.capture_date == "Friday, September 05, 2025 09:46:26");
+    CHECK(parsed->metadata.device.empty());
+    CHECK(parsed->metadata.description.empty());
+
+    SParameterData data;
+    REQUIRE(data.load(mflp));
+    const TouchstoneFileInfo info = data.fileInfo();
+    CHECK(info.loaded);
+    CHECK(info.num_ports == 2);
+    CHECK(info.point_count == 1000);
+    CHECK(info.reference_impedance_ohm == Approx(50.0));
+    CHECK(info.frequency_min_Hz == Approx(10e6));
+    CHECK(info.frequency_max_Hz == Approx(40e9));
+    CHECK(info.origin == TouchstoneOrigin::Measured);
+    CHECK(touchstoneOriginName(info.origin) == std::string("measured"));
+    CHECK(touchstoneCoverageText(info) ==
+          "1000 points, 10 MHz to 40 GHz, 2 ports, 50 ohm reference");
+    CHECK(touchstoneHeaderText(info.header) ==
+          "Keysight Technologies N5247B | Friday, September 05, 2025 09:46:26");
+}
+
+TEST_CASE("Touchstone S3P measurement export and key-value header fields are recognized",
+          "[touchstone][metadata]") {
+    const std::string mpd = std::string(PROJECT_SOURCE_DIR) +
+                            "/component_data/splitters/mpd-0226ch/MPD-0226CH_CH_25C_F.s3p";
+    SParameterData data;
+    REQUIRE(data.load(mpd));
+    const TouchstoneFileInfo info = data.fileInfo();
+    CHECK(info.origin == TouchstoneOrigin::Measured);
+    CHECK(info.num_ports == 3);
+    CHECK(info.point_count == 401);
+    CHECK(info.frequency_min_Hz == Approx(10e6));
+    CHECK(info.frequency_max_Hz == Approx(40e9));
+    CHECK(info.header.device == "MPD-0226CH");
+    CHECK(info.header.description == "3-port S-parameter data for Power Divider MPD-0226CH");
+    CHECK(info.header.capture_date == "11/05/21");
+    CHECK(info.header.instrument.empty());
+    CHECK(touchstoneBandText(info.frequency_min_Hz, info.frequency_max_Hz) == "10 MHz to 40 GHz");
+}
+
+TEST_CASE("SParameterData fileInfo keeps the file reference impedance before renormalising",
+          "[touchstone][reference][metadata]") {
+    const std::string tmpfile =
+        std::filesystem::temp_directory_path().string() + "/test_fileinfo_ref.s1p";
+    {
+        std::ofstream ofs(tmpfile);
+        ofs << "! Device: TEST-75\n";
+        ofs << "! Description: 75 ohm test part\n";
+        ofs << "! Date: 2026-01-02\n";
+        ofs << "! RF Simulator provenance: sourced\n";
+        ofs << "# MHz S MA R 75\n";
+        ofs << "100 0.5 30.0\n";
+        ofs << "200 0.4 45.0\n";
+    }
+    SParameterData data;
+    REQUIRE(data.load(tmpfile));
+    const TouchstoneFileInfo info = data.fileInfo();
+    CHECK(info.reference_impedance_ohm == Approx(75.0));
+    CHECK(info.num_ports == 1);
+    CHECK(info.point_count == 2);
+    CHECK(info.frequency_min_Hz == Approx(100e6));
+    CHECK(info.frequency_max_Hz == Approx(200e6));
+    CHECK(info.origin == TouchstoneOrigin::Sourced);
+    CHECK(info.header.device == "TEST-75");
+    CHECK(info.header.description == "75 ohm test part");
+    CHECK(info.header.capture_date == "2026-01-02");
+    std::filesystem::remove(tmpfile);
+    CHECK(parseTouchstoneOriginName("measured") == TouchstoneOrigin::Measured);
+    CHECK_FALSE(parseTouchstoneOriginName("something else").has_value());
 }

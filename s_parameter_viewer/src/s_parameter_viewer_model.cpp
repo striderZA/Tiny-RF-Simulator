@@ -22,6 +22,7 @@ SParameterViewerModel::AddResult SParameterViewerModel::addComponent(const std::
     component.label = uniqueLabel(label);
     component.source_path = filepath;
     component.num_ports = data.numPorts();
+    component.file_info = data.fileInfo();
 
     const int parameter_count = data.paramCount();
     component.traces.reserve(static_cast<std::size_t>(parameter_count));

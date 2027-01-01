@@ -82,12 +82,12 @@ TEST_CASE("conjugateSymmetricExpand: empty input produces empty output", "[spect
 
 namespace {
 std::string amplifierS2pPath() {
-    return std::string(PROJECT_SOURCE_DIR) + "/component_data/amplifiers/adm-3844psm/"
+    return std::string(PROJECT_SOURCE_DIR) + "/component_data/library/amplifiers/marki/"
                                              "ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p";
 }
 std::string attenuatorS2pPath() {
     return std::string(PROJECT_SOURCE_DIR) +
-           "/component_data/fixed_attenuators/atn01-0040psm/ATN01-0040PSM_SM_25C_De.s2p";
+           "/component_data/library/attenuators/marki/ATN01-0040PSM_SM_25C_De.s2p";
 }
 } // namespace
 

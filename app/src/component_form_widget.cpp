@@ -82,6 +82,8 @@ bool ComponentFormWidget::draw(const ComponentLibrary &library, const std::files
         if (m_attachment_check.ports)
             ImGui::TextWrapped("%d ports - %s", m_attachment_check.ports,
                                m_attachment_check.origin.c_str());
+        if (!m_attachment_check.coverage.empty())
+            ImGui::TextWrapped("%s", m_attachment_check.coverage.c_str());
         if (!m_attachment_check.error.empty())
             ImGui::TextWrapped("%s", m_attachment_check.error.c_str());
     }

@@ -4,10 +4,12 @@
 #include "component_type_registry.h"
 #include "digital_step_attenuator_engine.h"
 #include "logging_core.h"
+#include "s_parameter_data.h"
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <exception>
 #include <filesystem>
 #include <iterator>
@@ -225,6 +227,107 @@ bool ensureLibraryDirectory(const fs::path &path, std::string &error) {
     return true;
 }
 
+// Parses the optional JSON `data_files[].metadata` snapshot. The block must carry every core
+// field; a malformed block is logged and ignored so a definition still loads.
+std::optional<TouchstoneFileInfo> parseDeclaredMetadata(const nlohmann::json &metadata,
+                                                        const std::string &filepath,
+                                                        std::size_t index) {
+    const auto ignored = [&](const char *reason) -> std::optional<TouchstoneFileInfo> {
+        LOG_WARN("ComponentLibrary: ignoring data_files[%zu].metadata in %s: %s", index,
+                 filepath.c_str(), reason);
+        return std::nullopt;
+    };
+    if (!metadata.is_object())
+        return ignored("metadata must be an object");
+    const auto positiveInteger = [](const nlohmann::json &value, long long &out) {
+        if (!value.is_number())
+            return false;
+        const double raw = value.get<double>();
+        if (!std::isfinite(raw) || raw < 1.0 ||
+            raw > static_cast<double>(std::numeric_limits<int>::max()) || std::trunc(raw) != raw)
+            return false;
+        out = static_cast<long long>(raw);
+        return true;
+    };
+    const auto range = metadata.find("frequency_range_Hz");
+    const auto ports = metadata.find("num_ports");
+    const auto reference = metadata.find("reference_impedance_ohm");
+    const auto provenance = metadata.find("provenance");
+    const auto points = metadata.find("points");
+    if (range == metadata.end() || !range->is_array() || range->size() != 2 ||
+        !(*range)[0].is_number() || !(*range)[1].is_number())
+        return ignored("frequency_range_Hz must be [min, max] in Hz");
+    long long port_count = 0;
+    if (ports == metadata.end() || !positiveInteger(*ports, port_count))
+        return ignored("num_ports must be a positive integer");
+    if (reference == metadata.end() || !reference->is_number() || reference->get<double>() <= 0.0)
+        return ignored("reference_impedance_ohm must be positive");
+    if (provenance == metadata.end() || !provenance->is_string() ||
+        !parseTouchstoneOriginName(provenance->get_ref<const std::string &>()))
+        return ignored("provenance must name a supported declaration");
+    long long point_count = 0;
+    if (points == metadata.end() || !positiveInteger(*points, point_count))
+        return ignored("points must be a positive integer");
+    const double min_Hz = (*range)[0].get<double>();
+    const double max_Hz = (*range)[1].get<double>();
+    if (!std::isfinite(min_Hz) || !std::isfinite(max_Hz) || min_Hz < 0.0 || max_Hz < min_Hz)
+        return ignored("frequency_range_Hz is not an ordered non-negative band");
+    TouchstoneFileInfo info;
+    info.loaded = true;
+    info.num_ports = static_cast<int>(port_count);
+    info.reference_impedance_ohm = reference->get<double>();
+    info.frequency_min_Hz = min_Hz;
+    info.frequency_max_Hz = max_Hz;
+    info.point_count = static_cast<std::size_t>(point_count);
+    info.origin = *parseTouchstoneOriginName(provenance->get_ref<const std::string &>());
+    const auto headerString = [&](const char *key) {
+        const auto found = metadata.find(key);
+        return found != metadata.end() && found->is_string() ? found->get<std::string>()
+                                                             : std::string{};
+    };
+    info.header.instrument = headerString("instrument");
+    info.header.device = headerString("device");
+    info.header.description = headerString("description");
+    info.header.capture_date = headerString("capture_date");
+    return info;
+}
+
+void compareDeclaredMetadata(const TouchstoneFileInfo &declared, const TouchstoneFileInfo &parsed,
+                             const std::string &filepath, const std::string &path) {
+    constexpr double kTolerance = 1e-9;
+    const auto close = [](double left, double right) {
+        return std::abs(left - right) <=
+               kTolerance * std::max({1.0, std::abs(left), std::abs(right)});
+    };
+    const bool differs = declared.num_ports != parsed.num_ports ||
+                         !close(declared.reference_impedance_ohm, parsed.reference_impedance_ohm) ||
+                         declared.point_count != parsed.point_count ||
+                         declared.origin != parsed.origin ||
+                         !close(declared.frequency_min_Hz, parsed.frequency_min_Hz) ||
+                         !close(declared.frequency_max_Hz, parsed.frequency_max_Hz);
+    if (differs)
+        LOG_WARN("ComponentLibrary: metadata for '%s' in %s differs from the data file header, "
+                 "which wins",
+                 path.c_str(), filepath.c_str());
+}
+
+void inspectSparamFile(DataFileRef &ref, const fs::path &json_dir, const std::string &filepath) {
+    if (ref.type != "s_parameters")
+        return;
+    const auto resolved = resolveDataFilePath(json_dir, ref.path);
+    if (!resolved)
+        return;
+    std::error_code status_ec;
+    if (!fs::is_regular_file(*resolved, status_ec))
+        return;
+    SParameterData data;
+    if (!data.load(resolved->string()))
+        return;
+    ref.info = data.fileInfo();
+    if (ref.declared_metadata)
+        compareDeclaredMetadata(*ref.declared_metadata, ref.info, filepath, ref.path);
+}
+
 } // namespace
 
 std::optional<fs::path> componentDataFilePath(const ComponentDefinition &definition,
@@ -237,6 +340,37 @@ std::optional<fs::path> componentDataFilePath(const ComponentDefinition &definit
             return resolveDataFilePath(json_dir, ref.path); // first matching entry decides
     }
     return std::nullopt;
+}
+
+const DataFileRef *sparamDataFile(const ComponentDefinition &definition) {
+    for (const DataFileRef &ref : definition.data_files) {
+        if (ref.type == "s_parameters")
+            return &ref;
+    }
+    return nullptr;
+}
+
+nlohmann::json dataFileRefToJson(const DataFileRef &ref) {
+    nlohmann::json json{{"type", ref.type}, {"path", ref.path}};
+    if (!ref.declared_metadata || !ref.declared_metadata->loaded)
+        return json;
+    const TouchstoneFileInfo &info = *ref.declared_metadata;
+    nlohmann::json metadata{{"frequency_range_Hz",
+                             nlohmann::json::array({info.frequency_min_Hz, info.frequency_max_Hz})},
+                            {"num_ports", info.num_ports},
+                            {"reference_impedance_ohm", info.reference_impedance_ohm},
+                            {"provenance", touchstoneOriginName(info.origin)},
+                            {"points", info.point_count}};
+    if (!info.header.instrument.empty())
+        metadata["instrument"] = info.header.instrument;
+    if (!info.header.device.empty())
+        metadata["device"] = info.header.device;
+    if (!info.header.description.empty())
+        metadata["description"] = info.header.description;
+    if (!info.header.capture_date.empty())
+        metadata["capture_date"] = info.header.capture_date;
+    json["metadata"] = std::move(metadata);
+    return json;
 }
 
 std::string sanitizePathSegment(const std::string &s, const std::string &fallback) {
@@ -802,8 +936,11 @@ void ComponentLibrary::loadFile(const std::string &filepath, DefinitionSource so
                                  filepath.c_str());
                         continue;
                     }
-                    def.data_files.push_back(
-                        {df["type"].get<std::string>(), df["path"].get<std::string>()});
+                    DataFileRef ref{df["type"].get<std::string>(), df["path"].get<std::string>()};
+                    if (df.contains("metadata"))
+                        ref.declared_metadata = parseDeclaredMetadata(df["metadata"], filepath, i);
+                    inspectSparamFile(ref, fs::path(filepath).parent_path(), filepath);
+                    def.data_files.push_back(std::move(ref));
                 }
             }
         }

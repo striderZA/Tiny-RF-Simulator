@@ -1967,8 +1967,10 @@ TEST_CASE("placed model provenance distinguishes loaded data and actual fallback
           std::string::npos);
 
     amp->setSParamMode(false);
-    CHECK(exported(".csv").find("Idealized model,Synthetic placeholder,AM1143.s2p,"
-                                "Loaded but not used in the current mode.") != std::string::npos);
+    CHECK(exported(".csv").find(
+              "Idealized model,Synthetic placeholder,AM1143.s2p,\"Loaded but not used in the "
+              "current mode. 5 points, 100 MHz to 10 GHz, 2 ports, 50 ohm reference.\"") !=
+          std::string::npos);
 
     const auto replacement = f.makePath("AM1143.s2p");
     std::ofstream(replacement) << "# GHz S RI R 50\n1 0 0 1 0 0 0 0 0\n";
@@ -1982,8 +1984,10 @@ TEST_CASE("placed model provenance distinguishes loaded data and actual fallback
         << "! RF Simulator provenance: sourced\n# GHz S RI R 50\n1 0 0\n";
     amp->setSParamFilepath(explicit_source.string());
     REQUIRE_FALSE(amp->sparamMode());
-    CHECK(exported(".csv").find("Idealized model,Sourced data (file declaration),'=1+1.s1p,"
-                                "Incompatible port count") != std::string::npos);
+    CHECK(exported(".csv").find(
+              "Idealized model,Sourced data (file declaration),'=1+1.s1p,\"Incompatible port "
+              "count; S-parameters are not used. 1 point, 1 GHz to 1 GHz, 1 port, 50 ohm "
+              "reference.\"") != std::string::npos);
     CHECK(exported(".html").find("<td>=1+1.s1p</td>") != std::string::npos);
 
     const auto *profile_type = ComponentTypeRegistry::instance().find("s21_profile");
@@ -2001,7 +2005,7 @@ TEST_CASE("placed model provenance distinguishes loaded data and actual fallback
     auto *filter = app.testEditorCommands().createComponent(filter_type->create);
     REQUIRE(filter);
     const auto manufacturer_file = std::filesystem::path(PROJECT_SOURCE_DIR) /
-                                   "component_data/filters/mflp-00033/"
+                                   "component_data/library/filters/marki/"
                                    "MFLP-00033CSP1_SMA_25C_De.s2p";
     REQUIRE(filter_type->load_sparam_file(*filter, manufacturer_file.string()));
     CHECK(exported(".csv").find("S-parameter model,Measured data (file declaration),"
@@ -2047,8 +2051,11 @@ TEST_CASE("placed model provenance distinguishes loaded data and actual fallback
         });
         return rendered;
     };
-    CHECK(inspector(filter->graphNodeId()).find("Measured data (file declaration)") !=
+    const std::string filter_inspector = inspector(filter->graphNodeId());
+    CHECK(filter_inspector.find("Measured data (file declaration)") != std::string::npos);
+    CHECK(filter_inspector.find("1000 points, 10 MHz to 40 GHz, 2 ports, 50 ohm reference") !=
           std::string::npos);
+    CHECK(filter_inspector.find("Keysight Technologies N5247B") != std::string::npos);
     CHECK(inspector(calculated_filter->graphNodeId()).find("Calculated data (file declaration)") !=
           std::string::npos);
     CHECK(inspector(attenuator->graphNodeId()).find("Measured data (file declaration)") !=

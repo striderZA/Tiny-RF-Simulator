@@ -831,3 +831,19 @@ TEST_CASE("Measured DSA library placement keeps distinct responses and refuses b
     REQUIRE(engine->sparamDataPtr());
     CHECK(std::abs(engine->sparamDataPtr()->interpolate(1e9, 2)) == Catch::Approx(0.4));
 }
+
+TEST_CASE("ComponentFormModel preflight reports S-parameter coverage", "[form_model][sparam]") {
+    const auto *descriptor = ComponentTypeRegistry::instance().find("filter");
+    REQUIRE(descriptor != nullptr);
+    ComponentFormModel model(*descriptor);
+    model.setParameter("filter_type", "LPF");
+    model.setParameter("fc_low_Hz", 18.98e9);
+    model.setSparamSourcePath(std::string(PROJECT_SOURCE_DIR) +
+                              "/component_data/library/filters/marki/"
+                              "MFLP-00033CSP1_SMA_25C_De.s2p");
+    const SparamAttachmentCheck check = model.checkSparamAttachment();
+    CHECK(check.error.empty());
+    CHECK(check.ports == 2);
+    CHECK(check.origin == "Measured data (file declaration)");
+    CHECK(check.coverage == "1000 points, 10 MHz to 40 GHz, 2 ports, 50 ohm reference");
+}

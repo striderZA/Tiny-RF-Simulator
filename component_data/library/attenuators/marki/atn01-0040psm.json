@@ -7,10 +7,25 @@
   "parameters": {
     "attenuation_dB": 1.0
   },
+  "data_files": [
+    {
+      "type": "s_parameters",
+      "path": "ATN01-0040PSM_SM_25C_De.s2p",
+      "metadata": {
+        "frequency_range_Hz": [10000000, 50000000000],
+        "num_ports": 2,
+        "reference_impedance_ohm": 50,
+        "provenance": "measured",
+        "points": 5000,
+        "instrument": "Keysight Technologies N5247B",
+        "capture_date": "Wednesday, November 29, 2023 11:38:27"
+      }
+    }
+  ],
   "test_conditions": {
     "frequency_range_Hz": [0, 40e9],
     "temperature_C": 25,
     "impedance_ohm": 50
   },
-  "notes": "Marki Microwave 1 dB surface-mount GaAs MMIC attenuator, DC-40 GHz, 27 dB typical return loss, 0.3 dB attenuation flatness."
+  "notes": "Marki Microwave 1 dB surface-mount GaAs MMIC attenuator, DC-40 GHz, 27 dB typical return loss, 0.3 dB attenuation flatness. The bundled S2P is a Keysight N5247B measurement at 25 °C, de-embedded, spanning 10 MHz-50 GHz."
 }

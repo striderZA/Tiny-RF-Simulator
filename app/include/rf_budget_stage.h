@@ -47,6 +47,10 @@ struct RfBudgetStageResponse {
     double lo_freq_Hz = 0.0;
     double image_rejection_dB = 0.0;
     int sideband = 0; // 0: low side (RF above LO); 1: high side (RF below LO)
+    // S-parameter file band when an active data file drives this stage.
+    bool has_sparam_band = false;
+    double sparam_min_Hz = 0.0;
+    double sparam_max_Hz = 0.0;
 };
 
 // Builds each stage as a real engine in a private scratch graph and drives it with the Network

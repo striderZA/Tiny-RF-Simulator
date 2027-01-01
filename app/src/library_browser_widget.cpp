@@ -58,8 +58,20 @@ void drawDefinitionMetadata(const ComponentDefinition &def) {
     if (!def.data_files.empty() || def.parameters.contains("sparam_states") ||
         std::any_of(std::begin(kPathParameterKeys), std::end(kPathParameterKeys), has_path))
         ImGui::TextWrapped("Data validation: Unvalidated (checked when used).");
-    for (const auto &file : def.data_files)
+    for (const auto &file : def.data_files) {
         ImGui::TextWrapped("Data file: %s (%s)", file.path.c_str(), file.type.c_str());
+        if (file.type != "s_parameters")
+            continue;
+        if (file.info.loaded) {
+            ImGui::TextWrapped("Coverage: %s", touchstoneCoverageText(file.info).c_str());
+            ImGui::TextWrapped("Data origin: %s", touchstoneOriginLabel(file.info.origin));
+            const std::string header = touchstoneHeaderText(file.info.header);
+            if (!header.empty())
+                ImGui::TextWrapped("Header: %s", header.c_str());
+        } else {
+            ImGui::TextWrapped("Coverage: unavailable (file missing or unreadable).");
+        }
+    }
     for (const auto &issue : def.issues)
         ImGui::TextWrapped("%s: %s", issue.field.c_str(), issue.message.c_str());
 }

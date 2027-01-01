@@ -2980,7 +2980,7 @@ bool RfSimulatorApp::saveComponentForm() {
     if (!def.data_files.empty()) {
         j["data_files"] = nlohmann::json::array();
         for (const auto &df : def.data_files)
-            j["data_files"].push_back({{"type", df.type}, {"path", df.path}});
+            j["data_files"].push_back(dataFileRefToJson(df));
     }
 
     static unsigned long long save_sequence = 0;

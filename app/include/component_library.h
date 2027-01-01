@@ -1,5 +1,7 @@
 #pragma once
 
+#include "touchstone_parser.h"
+
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -14,6 +16,12 @@ class IComponentEngine;
 struct DataFileRef {
     std::string type; // "s_parameters"
     std::string path; // relative or absolute path
+    // Optional `data_files[].metadata` declaration parsed from the definition JSON. It is a
+    // snapshot of the file header; `info`, parsed from the file at scan, is authoritative.
+    std::optional<TouchstoneFileInfo> declared_metadata;
+    // Parsed at loadFile/scan through the shared Touchstone reader. `loaded` stays false when
+    // the file is missing, escapes the part folder, or is not readable S-parameter data.
+    TouchstoneFileInfo info;
 };
 
 struct ValidationIssue {
@@ -101,6 +109,14 @@ struct ComponentLibraryCreateResult {
 // no entry matches, or the entry escapes that directory.
 std::optional<std::filesystem::path> componentDataFilePath(const ComponentDefinition &definition,
                                                            std::string_view data_type);
+
+// The first `s_parameters` entry of a definition, or nullptr. Callers read `info` for the
+// parsed band, port count, reference impedance, provenance, and header metadata.
+const DataFileRef *sparamDataFile(const ComponentDefinition &definition);
+
+// JSON object for one `data_files[]` entry, preserving any declared metadata snapshot. The
+// scanner's parsed `info` is derived and never written into the definition.
+nlohmann::json dataFileRefToJson(const DataFileRef &ref);
 
 // Result of a single root scan; rejected file details are kept separately.
 enum class LibraryScanStatus { Disabled, Missing, Empty, Invalid, Loaded };

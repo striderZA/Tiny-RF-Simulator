@@ -51,7 +51,7 @@ and placed components, with per-component and per-S-parameter visibility.
 
 ### S-Parameter Viewer Contract
 
-- `SParameterViewerModel` (`s_parameter_viewer/include/s_parameter_viewer_model.h`, UI-free) owns the added components, one trace per row-major S-parameter in each file, and the component and per-trace visibility flags. It reads files with `SParameterData::load()`; there is no second Touchstone reader.
+- `SParameterViewerModel` (`s_parameter_viewer/include/s_parameter_viewer_model.h`, UI-free) owns the added components, one trace per row-major S-parameter in each file, and the component and per-trace visibility flags. It reads files with `SParameterData::load()`; there is no second Touchstone reader. Each added component stores the file's `TouchstoneFileInfo`, and the widget shows its band coverage and provenance tag with coverage, origin label, reference impedance, and header metadata in the tooltip.
 - A trace's identity is `(component key, parameter index)`, and its colour slot is assigned once in `addComponent()`. Toggling a component or one S-parameter only changes visibility: hidden traces stay in the list with their label and colour, and `visibleEntries()` is the plot's set.
 - The added list stacks horizontally: one column per component, wrapping to a further row when the panel width runs out; `SParameterViewerWidget::lastComponentListLayout()` is the test seam. It is view state: not project data, not dirty, and not undo.
 - The added list and the toggles are view state: not project data, not dirty, and not undo. The panel opens from **View > S-Parameter Viewer** in the Utility Space, and `RfSimulatorApp` persists its visibility under `[WindowState] SParameterViewer` through `SessionState` (Windows only).

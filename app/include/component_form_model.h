@@ -10,6 +10,8 @@
 struct SparamAttachmentCheck {
     int ports = 0;
     std::string origin;
+    // Points, band, ports and reference impedance of the readable file.
+    std::string coverage;
     std::string error;
 };
 

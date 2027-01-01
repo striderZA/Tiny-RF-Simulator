@@ -840,7 +840,7 @@ TEST_CASE("Coax preset writes refuse uncalibrated presets", "[component_params][
 
 TEST_CASE("Out-of-range sparam_fwd_idx is refused as an engine adjustment", "[component_params]") {
     const std::string s2p = std::string(PROJECT_SOURCE_DIR) +
-                            "/component_data/amplifiers/adm-3844psm/"
+                            "/component_data/library/amplifiers/marki/"
                             "ADM-8344PSM_SM_A_25C_De_5V_5V_102mA.s2p";
     for (const std::string type : {"filter", "equalizer"}) {
         CAPTURE(type);

@@ -14,23 +14,22 @@ std::string filename(const std::string &path) {
 
 } // namespace
 
-const char *touchstoneOriginLabel(TouchstoneOrigin origin) {
-    switch (origin) {
-    case TouchstoneOrigin::SyntheticPlaceholder:
-        return "Synthetic placeholder";
-    case TouchstoneOrigin::Measured:
-        return "Measured data (file declaration)";
-    case TouchstoneOrigin::Sourced:
-        return "Sourced data (file declaration)";
-    case TouchstoneOrigin::Calculated:
-        return "Calculated data (file declaration)";
-    case TouchstoneOrigin::Undeclared:
-        return "Source not declared";
-    }
-    return "Source not declared";
-}
-
 namespace {
+
+// Appends the loaded file's band coverage and declared header metadata to a source detail.
+std::string withCoverage(std::string detail, const SParameterData &data) {
+    const TouchstoneFileInfo info = data.fileInfo();
+    detail += " ";
+    detail += touchstoneCoverageText(info);
+    detail += ".";
+    const std::string header = touchstoneHeaderText(info.header);
+    if (!header.empty()) {
+        detail += " Header: ";
+        detail += header;
+        detail += ".";
+    }
+    return detail;
+}
 
 bool compatiblePorts(std::string_view type, int ports) {
     if (type == "splitter" || type == "combiner")
@@ -76,12 +75,13 @@ ComponentProvenance componentProvenance(const IComponentEngine &engine) {
         result.model = "Measured DSA state model";
         const auto code = std::to_string(dsa->code());
         if (const auto *data = dsa->sparamDataPtr()) {
-            result.sources.push_back({touchstoneOriginLabel(data->origin()),
-                                      filename(dsa->selectedSourcePath()),
-                                      "Hardware code " + code +
-                                          "; project asset SHA-256: " + data->fileSha256() +
-                                          ". Filename is import provenance only.",
-                                      {}});
+            result.sources.push_back(
+                {touchstoneOriginLabel(data->origin()),
+                 filename(dsa->selectedSourcePath()),
+                 withCoverage("Hardware code " + code + "; project asset SHA-256: " +
+                                  data->fileSha256() + ". Filename is import provenance only.",
+                              *data),
+                 {}});
         } else {
             result.sources.push_back(
                 {"Unavailable", {}, "Unmapped measured DSA code " + code + ".", {}});
@@ -96,16 +96,19 @@ ComponentProvenance componentProvenance(const IComponentEngine &engine) {
                 {path.empty() ? "No data file selected" : "Missing or unreadable data",
                  filename(path), "S-parameters are not used.", path});
         } else if (!compatiblePorts(engine.type_name(), data->numPorts())) {
-            result.sources.push_back({touchstoneOriginLabel(data->origin()), filename(path),
-                                      "Incompatible port count; S-parameters are not used.", path});
+            result.sources.push_back(
+                {touchstoneOriginLabel(data->origin()), filename(path),
+                 withCoverage("Incompatible port count; S-parameters are not used.", *data), path});
         } else {
             const bool active = engine.sparamMode();
             if (active)
                 result.model = "S-parameter model";
-            result.sources.push_back({touchstoneOriginLabel(data->origin()), filename(path),
-                                      active ? "Uses this file for the S-parameter response."
-                                             : "Loaded but not used in the current mode.",
-                                      path});
+            result.sources.push_back(
+                {touchstoneOriginLabel(data->origin()), filename(path),
+                 withCoverage(active ? "Uses this file for the S-parameter response."
+                                     : "Loaded but not used in the current mode.",
+                              *data),
+                 path});
         }
     } else if (const auto *profile = dynamic_cast<const S21ProfileEngine *>(&engine)) {
         if (profile->hasTable()) {
