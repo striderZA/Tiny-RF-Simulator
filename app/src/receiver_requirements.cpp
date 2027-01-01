@@ -32,6 +32,29 @@ bool modeNamesEqual(std::string_view first, std::string_view second) {
     return asciiLowercase(first) == asciiLowercase(second);
 }
 
+std::optional<std::size_t> powerSweepLevelCount(double start, double stop, double step,
+                                                std::size_t max_levels) {
+    if (!std::isfinite(start) || !std::isfinite(stop) || !std::isfinite(step) || step <= 0.0 ||
+        start >= stop)
+        return std::nullopt;
+
+    std::size_t count = 0;
+    double previous = start;
+    for (; count <= max_levels; ++count) {
+        const double level = start + static_cast<double>(count) * step;
+        if (!std::isfinite(level))
+            return std::nullopt;
+        if (level > stop)
+            break;
+        if (count > 0 && level <= previous)
+            return std::nullopt;
+        previous = level;
+    }
+    if (count < 3 || count > max_levels)
+        return std::nullopt;
+    return count;
+}
+
 ReceiverMetricEvaluation unavailable(ReceiverRequirementStatus status) { return {status, {}, {}}; }
 
 ReceiverMetricEvaluation assess(const std::vector<double> &frequencies,
@@ -93,9 +116,9 @@ ReceiverMetricEvaluation assess(const std::vector<double> &frequencies,
 }
 
 ReceiverRequirementStatus aggregate(const ReceiverRequirementsEvaluation &result) {
-    std::vector<const ReceiverMetricEvaluation *> metrics{&result.gain, &result.noise_figure,
-                                                          &result.output_power, &result.iip3,
-                                                          &result.oob_suppression};
+    std::vector<const ReceiverMetricEvaluation *> metrics{
+        &result.gain, &result.noise_figure, &result.output_power,
+        &result.iip3, &result.p1db,         &result.oob_suppression};
     // SNR is judged only when an SNR series is supplied. The measured view supplies none, so its
     // SNR limit is judged by the budget prediction and does not block a measured Pass.
     if (result.snr_measured)
@@ -130,6 +153,8 @@ nlohmann::json configToJson(const ReceiverRequirementsConfig &config) {
     }
     if (config.iip3_min_dBm)
         result["iip3_min_dbm"] = *config.iip3_min_dBm;
+    if (config.input_p1db_min_dBm)
+        result["input_p1db_min_dbm"] = *config.input_p1db_min_dBm;
     if (config.snr)
         result["snr"] = {{"min_db", config.snr->minimum_dB},
                          {"bandwidth_hz", config.snr->bandwidth_Hz}};
@@ -151,6 +176,12 @@ nlohmann::json configToJson(const ReceiverRequirementsConfig &config) {
         const auto &settings = *config.measurement_conditions.iip3;
         conditions["iip3"] = {{"tone_spacing_hz", settings.tone_spacing_Hz},
                               {"input_start_dbm", settings.input_start_dBm},
+                              {"input_stop_dbm", settings.input_stop_dBm},
+                              {"input_step_db", settings.input_step_dB}};
+    }
+    if (config.measurement_conditions.p1db) {
+        const auto &settings = *config.measurement_conditions.p1db;
+        conditions["p1db"] = {{"input_start_dbm", settings.input_start_dBm},
                               {"input_stop_dbm", settings.input_stop_dBm},
                               {"input_step_db", settings.input_step_dB}};
     }
@@ -217,6 +248,10 @@ std::optional<ReceiverRequirementsConfig> parseConfigObject(const nlohmann::json
         config.output_power = ReceiverOutputPowerLimits{*output_minimum, *output_maximum};
     if (!readOptionalNumber("iip3_min_dbm", config.iip3_min_dBm)) {
         error = "Receiver IIP3 limit must be a number.";
+        return std::nullopt;
+    }
+    if (!readOptionalNumber("input_p1db_min_dbm", config.input_p1db_min_dBm)) {
+        error = "Receiver input P1dB limit must be a number.";
         return std::nullopt;
     }
     if (value.contains("snr")) {
@@ -312,6 +347,25 @@ std::optional<ReceiverRequirementsConfig> parseConfigObject(const nlohmann::json
             config.measurement_conditions.iip3 = ReceiverIIP3TestSettings{
                 iip3_fields[0], iip3_fields[1], iip3_fields[2], iip3_fields[3]};
         }
+        if (conditions.contains("p1db")) {
+            const auto &p1db = conditions["p1db"];
+            constexpr std::array<const char *, 3> p1db_keys = {"input_start_dbm", "input_stop_dbm",
+                                                               "input_step_db"};
+            double p1db_fields[3]{};
+            if (!p1db.is_object()) {
+                error = "P1dB test settings must be an object.";
+                return std::nullopt;
+            }
+            for (std::size_t i = 0; i < p1db_keys.size(); ++i) {
+                if (!p1db.contains(p1db_keys[i]) || !p1db[p1db_keys[i]].is_number()) {
+                    error = std::string("P1dB test field '") + p1db_keys[i] + "' must be a number.";
+                    return std::nullopt;
+                }
+                p1db_fields[i] = p1db[p1db_keys[i]].get<double>();
+            }
+            config.measurement_conditions.p1db =
+                ReceiverP1dBTestSettings{p1db_fields[0], p1db_fields[1], p1db_fields[2]};
+        }
     }
     if (auto reason = validateReceiverRequirementsConfig(config)) {
         error = *reason;
@@ -372,27 +426,13 @@ std::vector<double> receiverOOBSuppressionFrequencies(const ReceiverRequirements
 }
 
 std::optional<std::size_t> receiverIIP3LevelCount(const ReceiverIIP3TestSettings &settings) {
-    if (!std::isfinite(settings.input_start_dBm) || !std::isfinite(settings.input_stop_dBm) ||
-        !std::isfinite(settings.input_step_dB) || settings.input_step_dB <= 0.0 ||
-        settings.input_start_dBm >= settings.input_stop_dBm)
-        return std::nullopt;
+    return powerSweepLevelCount(settings.input_start_dBm, settings.input_stop_dBm,
+                                settings.input_step_dB, kMaxReceiverIIP3InputLevels);
+}
 
-    std::size_t count = 0;
-    double previous = settings.input_start_dBm;
-    for (; count <= kMaxReceiverIIP3InputLevels; ++count) {
-        const double level =
-            settings.input_start_dBm + static_cast<double>(count) * settings.input_step_dB;
-        if (!std::isfinite(level))
-            return std::nullopt;
-        if (level > settings.input_stop_dBm)
-            break;
-        if (count > 0 && level <= previous)
-            return std::nullopt;
-        previous = level;
-    }
-    if (count < 3 || count > kMaxReceiverIIP3InputLevels)
-        return std::nullopt;
-    return count;
+std::optional<std::size_t> receiverP1dBLevelCount(const ReceiverP1dBTestSettings &settings) {
+    return powerSweepLevelCount(settings.input_start_dBm, settings.input_stop_dBm,
+                                settings.input_step_dB, kMaxReceiverP1dBInputLevels);
 }
 
 std::optional<std::string>
@@ -439,6 +479,15 @@ validateReceiverRequirementsConfig(const ReceiverRequirementsConfig &config) {
         const auto count = receiverIIP3LevelCount(settings);
         if (!count)
             return "IIP3 input sweep must have 3–101 finite, advancing levels.";
+    }
+    if (config.input_p1db_min_dBm && !std::isfinite(*config.input_p1db_min_dBm))
+        return "Input P1dB limit must be finite.";
+    if (config.input_p1db_min_dBm && !config.measurement_conditions.p1db)
+        return "P1dB test settings are required when the input P1dB metric is enabled.";
+    if (config.measurement_conditions.p1db) {
+        const auto count = receiverP1dBLevelCount(*config.measurement_conditions.p1db);
+        if (!count)
+            return "P1dB input sweep must have 3–101 finite, advancing levels.";
     }
     if (config.snr && !std::isfinite(config.snr->minimum_dB))
         return "SNR minimum must be finite.";
@@ -876,6 +925,16 @@ parseReceiverRequirementsDraft(const ReceiverRequirementsDraft &draft, std::stri
         config.measurement_conditions.iip3 =
             ReceiverIIP3TestSettings{*spacing, *start, *stop, *step};
     }
+    if (draft.p1db_enabled) {
+        auto minimum = required(draft.input_p1db_min_dBm, "Input P1dB minimum");
+        auto start = required(draft.p1db_input_start_dBm, "P1dB input start");
+        auto stop = required(draft.p1db_input_stop_dBm, "P1dB input stop");
+        auto step = required(draft.p1db_input_step_dB, "P1dB input step");
+        if (!minimum || !start || !stop || !step)
+            return std::nullopt;
+        config.input_p1db_min_dBm = *minimum;
+        config.measurement_conditions.p1db = ReceiverP1dBTestSettings{*start, *stop, *step};
+    }
     if (draft.snr_enabled) {
         auto minimum = required(draft.snr_min_dB, "SNR minimum");
         auto bandwidth = required(draft.snr_bandwidth_Hz, "SNR bandwidth");
@@ -931,7 +990,7 @@ bool applyReceiverRequirementsDraft(ReceiverRequirementsState &state,
     if (!config)
         return false;
     if (!config->gain && !config->nf_max_dB && !config->output_power && !config->iip3_min_dBm &&
-        !config->snr && config->oob_suppression.empty())
+        !config->input_p1db_min_dBm && !config->snr && config->oob_suppression.empty())
         state.config.reset();
     else
         state.config = *config;
@@ -944,24 +1003,27 @@ ReceiverRequirementsEvaluation evaluateReceiverRequirements(
     const std::vector<double> &frequencies_Hz, const std::vector<double> &gain_dB,
     const std::vector<double> &noise_figure_dB, const std::vector<double> &output_power_dBm,
     const std::vector<double> &iip3_dBm, bool include_oob_suppression,
-    const std::vector<double> &snr_dB) {
+    const std::vector<double> &snr_dB, const std::vector<double> &input_p1db_dBm) {
     ReceiverRequirementsEvaluation result;
     if (!state.invalid_reason.empty()) {
-        result.gain = result.noise_figure = result.output_power = result.iip3 = result.snr =
-            result.oob_suppression = unavailable(ReceiverRequirementStatus::InvalidConfiguration);
+        result.gain = result.noise_figure = result.output_power = result.iip3 = result.p1db =
+            result.snr = result.oob_suppression =
+                unavailable(ReceiverRequirementStatus::InvalidConfiguration);
         result.overall = ReceiverRequirementStatus::InvalidConfiguration;
         return result;
     }
     if (!state.config) {
-        result.gain = result.noise_figure = result.output_power = result.iip3 = result.snr =
-            result.oob_suppression = unavailable(ReceiverRequirementStatus::NotConfigured);
+        result.gain = result.noise_figure = result.output_power = result.iip3 = result.p1db =
+            result.snr = result.oob_suppression =
+                unavailable(ReceiverRequirementStatus::NotConfigured);
         result.overall = ReceiverRequirementStatus::NotConfigured;
         return result;
     }
     const auto &config = *state.config;
     if (auto reason = validateReceiverRequirementsConfig(config)) {
-        result.gain = result.noise_figure = result.output_power = result.iip3 = result.snr =
-            result.oob_suppression = unavailable(ReceiverRequirementStatus::InvalidConfiguration);
+        result.gain = result.noise_figure = result.output_power = result.iip3 = result.p1db =
+            result.snr = result.oob_suppression =
+                unavailable(ReceiverRequirementStatus::InvalidConfiguration);
         result.overall = ReceiverRequirementStatus::InvalidConfiguration;
         return result;
     }
@@ -974,6 +1036,8 @@ ReceiverRequirementsEvaluation evaluateReceiverRequirements(
                               : unavailable(ReceiverRequirementStatus::NotConfigured);
     result.iip3 = config.iip3_min_dBm ? unavailable(ReceiverRequirementStatus::Incomplete)
                                       : unavailable(ReceiverRequirementStatus::NotConfigured);
+    result.p1db = config.input_p1db_min_dBm ? unavailable(ReceiverRequirementStatus::Incomplete)
+                                            : unavailable(ReceiverRequirementStatus::NotConfigured);
     result.snr = config.snr ? unavailable(ReceiverRequirementStatus::Incomplete)
                             : unavailable(ReceiverRequirementStatus::NotConfigured);
     result.oob_suppression = include_oob_suppression && !config.oob_suppression.empty()
@@ -998,6 +1062,10 @@ ReceiverRequirementsEvaluation evaluateReceiverRequirements(
     if (config.iip3_min_dBm)
         result.iip3 = assess(frequencies_Hz, iip3_dBm, config.band_start_Hz, config.band_stop_Hz,
                              *config.iip3_min_dBm, std::nullopt, band_covered);
+    if (config.input_p1db_min_dBm)
+        result.p1db =
+            assess(frequencies_Hz, input_p1db_dBm, config.band_start_Hz, config.band_stop_Hz,
+                   *config.input_p1db_min_dBm, std::nullopt, band_covered);
     if (config.snr && !snr_dB.empty()) {
         result.snr_measured = true;
         result.snr = assess(frequencies_Hz, snr_dB, config.band_start_Hz, config.band_stop_Hz,

@@ -1375,18 +1375,15 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
 
     // The requirement verdicts and the aggregate, side by side, so the outcome is readable
     // before the numbers.
-    if (ImGui::BeginTable("budget_verdict", 7,
+    if (ImGui::BeginTable("budget_verdict", 8,
                           ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit |
                               ImGuiTableFlags_ScrollX | ImGuiTableFlags_NoSavedSettings,
                           ImVec2(0.0f, scrollTableHeight(1)))) {
         constexpr rf_view_ui::HeaderColumn columns[] = {
-            {"Overall", "Overall"},
-            {"Gain", "Gain"},
-            {"NF", "Noise figure"},
-            {"Output power", "Output power"},
-            {"IIP3", "IIP3"},
-            {"SNR", "SNR"},
-            {"OOB", "Out-of-band suppression"},
+            {"Overall", "Overall"}, {"Gain", "Gain"},
+            {"NF", "Noise figure"}, {"Output power", "Output power"},
+            {"IIP3", "IIP3"},       {"P1dB", "Input P1dB"},
+            {"SNR", "SNR"},         {"OOB", "Out-of-band suppression"},
         };
         rf_view_ui::tableHeaders(columns);
         ImGui::TableNextRow();
@@ -1400,6 +1397,8 @@ void RfBudgetWidget::drawCascade(const RfBudget &budget,
         rf_view_ui::metricStatus(cascade.verdict.output_power);
         ImGui::TableNextColumn();
         rf_view_ui::metricStatus(cascade.verdict.iip3);
+        ImGui::TableNextColumn();
+        rf_view_ui::metricStatus(cascade.verdict.p1db);
         ImGui::TableNextColumn();
         rf_view_ui::metricStatus(cascade.verdict.snr);
         ImGui::TableNextColumn();

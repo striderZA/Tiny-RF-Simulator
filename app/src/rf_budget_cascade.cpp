@@ -885,6 +885,24 @@ void explainFailures(RfBudgetCascade &cascade, const ReceiverRequirementsConfig 
     if (config.iip3_min_dBm)
         explainStored("IIP3", "dBm", RfBudgetLimitSide::Minimum, *config.iip3_min_dBm,
                       &RfBudgetStageResult::cumulative_iip3_dBm);
+    if (config.input_p1db_min_dBm) {
+        const auto &p1db_out = cascade.stages.back().p1db_out_dBm.values;
+        const auto &gain = cascade.stages.back().cumulative_gain_dB.values;
+        std::vector<double> input_p1db_dBm(p1db_out.size(), kNaN);
+        for (std::size_t i = 0; i < p1db_out.size() && i < gain.size(); ++i) {
+            if (std::isfinite(p1db_out[i]) && std::isfinite(gain[i]))
+                input_p1db_dBm[i] = p1db_out[i] - gain[i];
+        }
+        explainBandLimit(cascade, failures, config, "Input P1dB", "dBm", RfBudgetLimitSide::Minimum,
+                         *config.input_p1db_min_dBm, input_p1db_dBm,
+                         [](const RfBudgetStageResult &stage, std::size_t index) {
+                             const double p1db = pointValue(stage.p1db_out_dBm, index);
+                             const double stage_gain = pointValue(stage.cumulative_gain_dB, index);
+                             return std::isfinite(p1db) && std::isfinite(stage_gain)
+                                        ? p1db - stage_gain
+                                        : kNaN;
+                         });
+    }
     if (config.snr)
         explainBandLimit(cascade, failures, config, "SNR", "dB", RfBudgetLimitSide::Minimum,
                          config.snr->minimum_dB, output_snr_dB,
@@ -950,12 +968,22 @@ void finalizeVerdict(RfBudgetCascade &cascade, const ReceiverRequirementsConfig 
         for (double value : nf)
             output_snr_dB.push_back(input_snr_dB - value);
     }
+    std::vector<double> input_p1db_dBm;
+    if (config.input_p1db_min_dBm) {
+        const auto &p1db_out = last.p1db_out_dBm.values;
+        const auto &gain = last.cumulative_gain_dB.values;
+        input_p1db_dBm.assign(p1db_out.size(), kNaN);
+        for (std::size_t i = 0; i < p1db_out.size() && i < gain.size(); ++i) {
+            if (std::isfinite(p1db_out[i]) && std::isfinite(gain[i]))
+                input_p1db_dBm[i] = p1db_out[i] - gain[i];
+        }
+    }
     ReceiverRequirementsState state;
     state.config = config;
     cascade.verdict = evaluateReceiverRequirements(
         state, cascade.frequencies_Hz.front(), cascade.frequencies_Hz.back(),
         cascade.frequencies_Hz, last.cumulative_gain_dB.values, last.cumulative_nf_dB.values,
-        last.level_dBm.values, iip3, true, output_snr_dB);
+        last.level_dBm.values, iip3, true, output_snr_dB, input_p1db_dBm);
     explainFailures(cascade, config, input_snr_dB, output_snr_dB);
 }
 

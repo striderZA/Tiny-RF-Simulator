@@ -90,6 +90,23 @@ std::optional<ReceiverIIP3TestSettings> parseIip3(const OrderedJson &arguments) 
     return settings;
 }
 
+// The optional p1db object: absent turns P1dB off; present requires every field.
+std::optional<ReceiverP1dBTestSettings> parseP1db(const OrderedJson &arguments) {
+    const auto found = arguments.find("p1db");
+    if (found == arguments.end())
+        return std::nullopt;
+    checkKeys(*found, "/p1db", {"input_start_dBm", "input_stop_dBm", "input_step_dB"});
+    ReceiverP1dBTestSettings settings{};
+    settings.input_start_dBm = requiredFinite(*found, "/p1db", "input_start_dBm");
+    settings.input_stop_dBm = requiredFinite(*found, "/p1db", "input_stop_dBm");
+    settings.input_step_dB = requiredFinite(*found, "/p1db", "input_step_dB");
+    if (!receiverP1dBLevelCount(settings))
+        invalid("/p1db", "the start must be below the stop, the step must be positive, and the "
+                         "sweep may have 3 to " +
+                             std::to_string(kMaxReceiverP1dBInputLevels) + " input levels");
+    return settings;
+}
+
 // One entry per sweep point; NaN, which the engine uses for unavailable points, encodes as null.
 Json encodeSeries(const std::vector<double> &values, std::size_t count) {
     Json series = Json::array();
@@ -106,7 +123,7 @@ AgentToolResult executeReceiverMeasureTool(const AgentApi &api, const AgentCall 
         return staleMeasurementEpochError(epoch, api.m_last_replacement_cause,
                                           api.m_undone_summaries);
     AgentArgs args(call.arguments, {"epoch", "point_a", "point_b", "start_Hz", "stop_Hz", "points",
-                                    "output_power", "reference_tone_Hz", "iip3"});
+                                    "output_power", "reference_tone_Hz", "iip3", "p1db"});
 
     const double start_Hz = requiredFinite(call.arguments, "", "start_Hz");
     const double stop_Hz = requiredFinite(call.arguments, "", "stop_Hz");
@@ -117,6 +134,7 @@ AgentToolResult executeReceiverMeasureTool(const AgentApi &api, const AgentCall 
     const std::optional<double> reference_tone_Hz =
         optionalFinite(call.arguments, "reference_tone_Hz");
     const std::optional<ReceiverIIP3TestSettings> iip3 = parseIip3(call.arguments);
+    const std::optional<ReceiverP1dBTestSettings> p1db = parseP1db(call.arguments);
 
     const auto &context = api.m_context;
     const AgentOutputEndpoint point_a =
@@ -142,6 +160,8 @@ AgentToolResult executeReceiverMeasureTool(const AgentApi &api, const AgentCall 
     request.reference_tone_Hz = reference_tone_Hz;
     request.iip3 = iip3.has_value();
     request.iip3_settings = iip3;
+    request.p1db = p1db.has_value();
+    request.p1db_settings = p1db;
     ReceiverPerformanceMeasurementEngine &engine = *api.m_receiver_engine;
     engine.update(request, point_a.pin, point_b.pin, grid);
 
@@ -152,7 +172,9 @@ AgentToolResult executeReceiverMeasureTool(const AgentApi &api, const AgentCall 
              {"in_progress", engine.isInProgress()},
              {"frequencies_Hz", encodeSeries(grid, grid.size())},
              {"output_power_dBm", encodeSeries(measurements.output_power_dBm, grid.size())},
-             {"iip3_dBm", encodeSeries(measurements.iip3_dBm, grid.size())}};
+             {"iip3_dBm", encodeSeries(measurements.iip3_dBm, grid.size())},
+             {"input_p1db_dBm", encodeSeries(measurements.input_p1db_dBm, grid.size())},
+             {"output_p1db_dBm", encodeSeries(measurements.output_p1db_dBm, grid.size())}};
     if (!measurements.unavailable_reason.empty())
         result.structured["unavailable_reason"] = measurements.unavailable_reason;
     return result;

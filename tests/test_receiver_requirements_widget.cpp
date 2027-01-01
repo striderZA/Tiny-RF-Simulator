@@ -10,6 +10,8 @@
 // BeginTable(), so these windows are tall enough to show the table.
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "implot.h"
+#include "receiver_performance_measurement.h"
 #include "receiver_requirements.h"
 #include "receiver_requirements_widget.h"
 #include "rf_budget.h"
@@ -24,6 +26,15 @@
 #include <vector>
 
 namespace {
+
+struct ImPlotContextGuard_test_receiver_requirements_widget {
+    ImPlotContextGuard_test_receiver_requirements_widget() { ImPlot::CreateContext(); }
+    ~ImPlotContextGuard_test_receiver_requirements_widget() { ImPlot::DestroyContext(); }
+    ImPlotContextGuard_test_receiver_requirements_widget(
+        const ImPlotContextGuard_test_receiver_requirements_widget &) = delete;
+    ImPlotContextGuard_test_receiver_requirements_widget &
+    operator=(const ImPlotContextGuard_test_receiver_requirements_widget &) = delete;
+};
 
 struct ImGuiFixture_test_receiver_requirements_widget {
     ImGuiFixture_test_receiver_requirements_widget() {
@@ -137,7 +148,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
     drawReceiverFrame(widget, set, budget, wide);
     REQUIRE(widget.budgetPredictionScrollMaxX() == 0.0f);
 
-    // A 420 px dock cannot hold the eight columns: the table scrolls.
+    // A 420 px dock cannot hold the nine columns: the table scrolls.
     const ImVec2 narrow(420.0f, 2000.0f);
     drawReceiverFrame(widget, set, budget, narrow);
     drawReceiverFrame(widget, set, budget, narrow);
@@ -271,7 +282,7 @@ TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
 
 TEST_CASE_METHOD(
     ImGuiFixture_test_receiver_requirements_widget,
-    "Receiver budget prediction fits at 540 and 744 px, scrolls at 443 px, and measured words fit",
+    "Receiver budget prediction scrolls at 443 and 540 px, fits at 744 px, and measured words fit",
     "[receiver_requirements][widget]") {
     ReceiverRequirementsSet set;
     ReceiverRequirementsConfig config;
@@ -316,9 +327,9 @@ TEST_CASE_METHOD(
             drawReceiverFrame(widget, set, budget, ImVec2(width, 2000.0f), result);
     };
 
-    // At 443 px the budget table overflows and scrolls, so its SNR and OOB columns stay
-    // reachable; without ScrollX the 443 px case fails. At 540 and 744 px the table fits, and
-    // those cases prove the fit. The measured words must fit at every width.
+    // Below 744 px the budget table overflows and scrolls, so its P1dB, SNR, and OOB columns
+    // stay reachable; without ScrollX the narrow cases fail. At 744 px the table fits, and that
+    // case proves the fit. The measured words must fit at every width.
     SECTION("443 px dock") {
         drawSteadyState(443.0f);
         REQUIRE(widget.budgetPredictionScrollMaxX() > 0.0f);
@@ -326,7 +337,7 @@ TEST_CASE_METHOD(
     }
     SECTION("540 px dock") {
         drawSteadyState(540.0f);
-        REQUIRE(widget.budgetPredictionScrollMaxX() == 0.0f);
+        REQUIRE(widget.budgetPredictionScrollMaxX() > 0.0f);
         REQUIRE(widget.measuredResultWordOverhang() == 0.0f);
     }
     SECTION("744 px dock") {
@@ -376,4 +387,49 @@ TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
     CHECK(rendered.find("Out-of-band") != std::string::npos);
     CHECK(rendered.find("Measured Overall covers: Gain, SNR, OOB suppression") !=
           std::string::npos);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_receiver_requirements_widget,
+                 "Receiver measured result renders the input P1dB row and gain curve",
+                 "[receiver_requirements][widget][p1db]") {
+    ImPlotContextGuard_test_receiver_requirements_widget plot_context;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 1.0e9;
+    config.band_stop_Hz = 2.0e9;
+    config.input_p1db_min_dBm = 5.0;
+    config.measurement_conditions.p1db = ReceiverP1dBTestSettings{-20.0, 15.0, 1.0};
+    ReceiverRequirementsSet set;
+    set.modes.push_back({"P1dB", config, 1});
+    set.next_mode_id = 2;
+
+    ReceiverRequirementsState state{config, {}};
+    const std::vector<double> frequencies{1.0e9, 1.5e9, 2.0e9};
+    const auto result = evaluateReceiverRequirements(state, 0.9e9, 2.1e9, frequencies, {}, {}, {},
+                                                     {}, true, {}, {6.0, 5.5, 8.0});
+    REQUIRE(result.p1db.status == ReceiverRequirementStatus::Pass);
+
+    ReceiverPerformanceMeasurements performance;
+    performance.frequencies_Hz = frequencies;
+    performance.input_p1db_dBm = {6.0, 5.5, 8.0};
+    performance.output_p1db_dBm = {20.0, 19.5, 22.0};
+    performance.p1db_input_levels_dBm = {-20.0, -10.0, 0.0, 10.0};
+    performance.p1db_gain_dB = {
+        {14.0, 13.9, 13.2, 10.5}, {14.0, 13.8, 12.8, 9.5}, {14.0, 13.9, 13.5, 12.0}};
+
+    ReceiverRequirementsWidget widget;
+    ImGui::NewFrame();
+    ImGui::Begin("Capture");
+    ImGui::LogToBuffer();
+    ImGui::SetNextWindowSize(ImVec2(900.0f, 2000.0f), ImGuiCond_Always);
+    widget.draw("Receiver Requirements", nullptr, set, result, {}, nullptr, nullptr, &performance);
+    const std::string rendered = GImGui->LogBuffer.c_str();
+    ImGui::LogFinish();
+    ImGui::End();
+    ImGui::Render();
+    CHECK(rendered.find("Enable P1dB") != std::string::npos);
+    CHECK(rendered.find("Input P1dB min (dBm)") != std::string::npos);
+    CHECK(rendered.find("Input P1dB") != std::string::npos);
+    CHECK(rendered.find("Gain vs input power") != std::string::npos);
+    CHECK(rendered.find("Worst in-band point at 1500 MHz") != std::string::npos);
+    CHECK(rendered.find("Measured Overall covers: P1dB") != std::string::npos);
 }

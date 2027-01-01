@@ -44,7 +44,7 @@ Short GIFs captured from the real app show the main workflows. The [promo GIF in
 
 ## Receiver design
 
-- [Receiver Requirements](receiver-requirements.md) — define band, gain, noise-figure, output-power, and IIP3 limits per mode, and see pass, fail, or incomplete verdicts.
+- [Receiver Requirements](receiver-requirements.md) — define band, gain, noise-figure, output-power, IIP3, input P1dB, SNR, and out-of-band suppression limits per mode, and see pass, fail, or incomplete verdicts.
 - [RF Budget](rf-budget.md) — wire a horizontal signal chain and predict each mode's cascade before it is built.
 - [Frequency Planner](frequency-planner.md) — check an LO/IF plan for the image, half-IF, and mixer spurs before drawing the chain.
 - [Filter Designer](filter-designer.md) — synthesize a Butterworth, Chebyshev, or Bessel lowpass ladder, read its response, and export it as a project-library S2P part.

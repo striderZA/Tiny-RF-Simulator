@@ -1,6 +1,6 @@
 # Receiver Requirements
 
-Receiver Requirements checks the circuit against named requirement modes — each with its own band, gain, noise-figure, output-power, and IIP3 limits, plus its own input level. Open it from **View > Receiver Requirements** or press **Ctrl+Shift+R** to open and focus it. The View item toggles the dockable panel, its visibility persists between runs, and the panel opens in the [Utility Space](utility-views.md) group beside the main window.
+Receiver Requirements checks the circuit against named requirement modes — each with its own band, gain, noise-figure, output-power, IIP3, and input P1dB limits, plus its own input level. Open it from **View > Receiver Requirements** or press **Ctrl+Shift+R** to open and focus it. The View item toggles the dockable panel, its visibility persists between runs, and the panel opens in the [Utility Space](utility-views.md) group beside the main window.
 
 The **Measured result** uses the [Network Analyzer](network-analyzer.md)'s points and sweep: Point A is where the circuit measurement starts, Point B is the output, and the sweep is the frequency grid. The analyzer can stay closed; measurement still uses its settings. The separate **Budget prediction** uses the RF Budget, not the measured circuit path. A named budget output can describe a different path, so measured and predicted verdicts can disagree.
 
@@ -28,9 +28,12 @@ Related controls use aligned columns sized for the current font. When the dock i
 | **Enable noise figure** | **Noise figure max (dB)**. |
 | **Enable output power** | **Output power min (dBm)** and **max (dBm)**. The separate **Input level (dBm)** (−174 to +10) stays editable while the limit is off. Output power is measured from this input level, not from a generator tone. |
 | **Enable IIP3** | **IIP3 min (dBm)** and the two-tone test: **IIP3 tone spacing (MHz)**, **input start (dBm)**, **input stop (dBm)**, **input step (dB)** — 3 to 101 sweep levels. |
+| **Enable P1dB** | **Input P1dB min (dBm)** and the single-tone power sweep: **P1dB input start (dBm)**, **input stop (dBm)**, **input step (dB)** — 3 to 101 sweep levels. |
 | **Enable SNR** | **SNR minimum (dB)** and **SNR bandwidth (MHz)**. Both the measured result and the budget use the same **Input level** beside Output power. |
 
-Measured and budget **Overall** both include SNR and out-of-band suppression when configured. The measured SNR uses the mode's SNR bandwidth on the Network Analyzer's A/B sweep; measured out-of-band checks extend that same A/B path to each out-of-band point at the analyzer's stimulus power.
+Measured and budget **Overall** both include P1dB, SNR, and out-of-band suppression when configured. The measured SNR uses the mode's SNR bandwidth on the Network Analyzer's A/B sweep; measured out-of-band checks extend that same A/B path to each out-of-band point at the analyzer's stimulus power.
+
+The measured **Input P1dB** sweeps the stimulus power on the same Point A-to-Point B path at each analyzer sweep frequency. At each power level the chain's gain is `P_out − P_in` measured with the analyzer's tone lookup. The gain at the lowest valid sweep level is taken as the small-signal gain, so start the sweep below compression. 1 dB compression is the first level where gain has fallen 1 dB below that small-signal gain, linearly interpolated in input power between the bracketing levels. A sweep whose levels never reach 1 dB compression reports no P1dB at that frequency (the metric reads **Incomplete**). The measured table shows the input-referred P1dB range. Output P1dB is the small-signal output level at compression (`input P1dB + small-signal gain`), the same convention as the RF Budget's **P1dB out** readout; when at least one in-band point reaches compression, the measured section plots gain versus input power for the worst in-band point (the lowest input P1dB), marks its 1 dB compression point, and names that point's input and output P1dB.
 
 Edits are a draft until you click **Apply requirements**; **Cancel** restores the applied values. A refusal appears in red beside the relevant limit or out-of-band point, and the panel scrolls to it. Editing the draft clears the old refusal. Output-power and SNR limits each require the shared input level: if it is missing, Apply reports the refusal beside that field. A rejected draft leaves the applied limits unchanged. While a draft is pending, the mode controls are disabled until you apply or cancel. Applying with every metric off clears the mode's configuration. A retained invalid project configuration is reported even when no modes loaded.
 
@@ -50,7 +53,7 @@ The section names the analyzer's Point A and Point B and the actual sweep grid's
 For each measured failure, the worst violating sample on each limit side is shown with its frequency. **Show in Network Analyzer** opens the analyzer at that frequency; output power and IIP3 are not plotted there. If the frequency is unavailable, no location is guessed. These are circuit measurements, not the budget's separate first-crossing stage prediction.
 Point A must be the output actually connected to the path reaching Point B. Selecting a different output on the same component gives no measured result.
 
-Each in-band metric's **Status** pill (gain, noise figure, output power, IIP3, and SNR) follows one decision path over the analyzer's sweep of the mode's band:
+Each in-band metric's **Status** pill (gain, noise figure, output power, IIP3, input P1dB, and SNR) follows one decision path over the analyzer's sweep of the mode's band:
 
 ```mermaid
 flowchart TD
@@ -66,17 +69,18 @@ flowchart TD
 - **Pass** — full band coverage, at least one sample, and no violation.
 - **Not configured** — the metric's checkbox is off.
 
-**Overall** covers the measured gain, noise-figure, output-power, IIP3, SNR, and out-of-band metrics. It fails if any enabled one fails, passes only if every enabled one passes, and is otherwise **Incomplete**. Out-of-band points are judged individually and combined: any failing point fails the metric, and a missing sample with no failure reads **Incomplete**.
+**Overall** covers the measured gain, noise-figure, output-power, IIP3, input-P1dB, SNR, and out-of-band metrics. It fails if any enabled one fails, passes only if every enabled one passes, and is otherwise **Incomplete**. Out-of-band points are judged individually and combined: any failing point fails the metric, and a missing sample with no failure reads **Incomplete**.
 
-Two metrics have extra conditions:
+Three metrics have extra conditions:
 
 - **Output power** stays **Incomplete** until the mode has an **Input level**.
+- **Input P1dB** stays **Incomplete** at any in-band frequency whose power sweep never reaches 1 dB compression, and while the sweep is running.
 - **SNR** stays **Incomplete** until the mode has an **Input level** and a positive **SNR bandwidth**. It is measured as the strongest output tone over the noise in that bandwidth, on the same A/B sweep; when the input level is missing, SNR is left out of the measured samples and the measured Overall stays **Incomplete**.
 
 A freshly applied limit can read **Incomplete** for a moment while the measurement fills in.
 
 ## Budget prediction
 
-Below the measured table, the **Budget prediction** section shows each reached output's predicted verdict from the [RF Budget](rf-budget.md) — with gain, NF, output power, IIP3, SNR, and OOB columns; hover a column header for its full name. Each output has its own **Overall**, combining its applicable predicted metrics, including SNR and OOB when configured. Its budget path need not match the measured Point A-to-Point B circuit path; for example, measured gain can fail while predicted gain passes, or vice versa. Scroll the panel down to reach the table. When the dock is narrower than the table, scroll it horizontally; the Output column stays visible beside the verdicts. Output names display on one line; hover a shortened or multiline name to see it in full. `Not budgeted for this mode` means the mode needs a budget record first: open **View > RF Budget** and click **Budget this mode**.
+Below the measured table, the **Budget prediction** section shows each reached output's predicted verdict from the [RF Budget](rf-budget.md) — with gain, NF, output power, IIP3, input P1dB, SNR, and OOB columns; hover a column header for its full name. The predicted input P1dB is the cascade's P1dB out less its cumulative gain; a path with no nonlinear stage has no predicted P1dB and reads **Incomplete**. Each output has its own **Overall**, combining its applicable predicted metrics, including P1dB, SNR, and OOB when configured. Its budget path need not match the measured Point A-to-Point B circuit path; for example, measured gain can fail while predicted gain passes, or vice versa. Scroll the panel down to reach the table. When the dock is narrower than the table, scroll it horizontally; the Output column stays visible beside the verdicts. Output names display on one line; hover a shortened or multiline name to see it in full. `Not budgeted for this mode` means the mode needs a budget record first: open **View > RF Budget** and click **Budget this mode**.
 
 Use **Previous verdicts** and **Next verdicts** to scroll an overflowing verdict table with the keyboard. The controls remain available when the table fits.
