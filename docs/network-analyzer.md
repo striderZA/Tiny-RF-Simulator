@@ -30,7 +30,7 @@ Sweep and point edits mark the project dirty and are one undo step, labelled **S
 
 The plot **Gain / Noise Figure vs Frequency** shows two traces: **Gain (dB)** and **Noise Figure (dB)**. The axes reframe to the current data every frame. Below the plot, **Avg Gain** and **Avg NF** show the mean of the finite points over the sweep, or **no data** when no point produced a value.
 
-A **Group delay** plot below the averages shows the derivative of the unwrapped response phase, `τ(f) = −(1/360)·dφ/df`, in seconds. A known delay line therefore reads its own delay across the sweep; a point with no measured tone has no group delay.
+A **Group delay** plot below the averages shows the derivative of the unwrapped response phase, `τ(f) = −(1/360)·dφ/df`, in seconds. A known delay line therefore reads its own delay across the sweep; a point with no measured tone has no group delay. In **Single Conversion**, the phase is the coherent selected-product response at Point B and `f` is the converted output frequency after the last mixer; a fold where the converted frequency reverses or repeats has no group delay.
 
 Gain at a point is the response tone at that frequency minus the stimulus power; a point more than 100 dB down is treated as no data. Noise figure is the output noise referred back to the input against thermal noise (kT at 290 K) through the measured gain.
 
@@ -59,22 +59,22 @@ For the uniform-grid example above with two equal 290 K images and a single want
 
 ### Measure one conversion
 
-1. Set **Measurement mode** to **Single Conversion**. The path must contain exactly one mixer, with no branch bypassing it and no complex-baseband conversion.
-2. Set **Conversion product** to **Difference (|RF - LO|)** or **Sum (RF + LO)**. The analyzer uses the mixer’s configured LO.
-3. Set the sweep to the input RF band. The analyzer injects one tone per point and retains only its selected mixer product for the downstream stages. It does not measure compression or intermodulation caused by other products in the IF chain.
+1. Set **Measurement mode** to **Single Conversion**. The path may contain one or more mixers in series, each crossed by every branch, with no complex-baseband conversion. Combiners and other multi-port passives are allowed when every connected input traces back to Point A; branches that rejoin are summed coherently at Point B. A branch that bypasses a mixer, an input fed from outside the circuit, a cycle, or a second live source gives no data.
+2. Set **Conversion product** to **Difference (|RF - LO|)** or **Sum (RF + LO)**. The analyzer uses each mixer’s configured LO and applies the selected product at every mixer in series: each mixer reads the wanted tone on its input plane and passes the selected product to the next plane.
+3. Set the sweep to the input RF band. The analyzer injects one tone per point and retains only its selected mixer product at each mixer for the downstream stages. It does not measure compression or intermodulation caused by other products in the IF chain.
    When branches carry copies of that same stimulus, the analyzer adds their selected output tones coherently, using phase as well as level.
    Harmonics and intermodulation are excluded from converted gain even when they land exactly at the wanted RF or IF. Compression of the wanted tone still applies.
-4. Read the plot versus input RF and the **Conversion results** table for both frequencies, gain, and NF at each point. Hover **Unavailable** for the reason. A tone can have valid gain outside the sampled noise grid. Group delay is not measured in this mode.
+4. Read the plot versus input RF and the **Conversion results** table for the input RF, converted output frequency after the last mixer, gain, and NF at each point. Hover **Unavailable** for the reason. A tone can have valid gain outside the sampled noise grid. Converted group delay is measured from the coherent response phase against the converted frequency.
 
-Converted kT-referred NF uses a 290 K synthetic source on Point A's frequency grid and reads the IF noise sample against the selected path gain. It includes modeled image noise and needs in-band samples at the IF and contributing mixer inputs; it does not interpolate across missing samples. If the sweep does not align with those samples, NF is unavailable even when gain is valid. Converted Y-factor NF is unavailable because the broadband hot source also heats the mixer image. Keep **Noise figure mode** at **kT (290 K source)** for a conversion NF reading.
+Converted kT-referred NF uses a 290 K synthetic source on Point A's frequency grid and reads the IF noise sample against the selected path gain. It includes modeled image noise at every mixer and needs in-band samples at the final IF and every contributing image frequency on each plane along the chain; it does not interpolate across missing samples. If the sweep does not align with those samples, NF is unavailable even when gain is valid. Converted Y-factor NF is unavailable because the broadband hot source also heats the mixer image. Keep **Noise figure mode** at **kT (290 K source)** for a conversion NF reading.
 
-The mode and product are saved with the graph. Multi-conversion measurement is not supported. The [RF Budget](rf-budget.md#cross-a-mixer) predicts frequency-plane changes separately.
+The mode and product are saved with the graph. Each mixer maps the wanted tone to the next frequency plane, so stages after a mixer are evaluated at the converted frequency, matching the [RF Budget](rf-budget.md#cross-a-mixer) plane convention while the budget prediction stays separate.
 
 ## No data
 
 Points with no data are absent from the traces and skipped by the averages. In **Single Conversion**, the result table distinguishes missing gain from missing NF. No data happens when:
 
-- there is no forward path from A to B, or the topology is unsupported — for example a combiner inside the measured chain, a cycle, or a second live source feeding the chain;
+- there is no forward path from A to B, or the topology is unsupported — for example a cycle, a second live source feeding the chain, or (in Single Conversion) a branch that bypasses a mixer or mixers on parallel branches;
 - an input pin carries two links;
 - no tone arrives at B at that frequency, or it is more than 100 dB below the stimulus;
 - the point is outside a Touchstone file's frequency band. The Amplifier, Attenuator, Equalizer, and Ideal Filter hold the edge value outside the band — that held value still sets the live signal — and the Splitter's S-parameter mode marks its outputs the same way — but the analyzer reads such points as no data. The inspector shows each file's band.

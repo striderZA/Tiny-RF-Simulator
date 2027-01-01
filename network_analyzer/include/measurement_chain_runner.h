@@ -31,7 +31,7 @@ class IMeasurementChainHost {
 
 // The measured circuit: every component on a forward path from Point A's
 // component to Point B's component, including parallel branches that rejoin
-// at an RF SPDT 2:1 switch (a switched filter bank). components[0] is Point
+// at a switch, combiner, or other multi-port component. components[0] is Point
 // A's own component, never cloned because the stimulus replaces its output;
 // components[1..] are cloned and run in this topological order, ending at
 // Point B's component. Each edge feeds input port `input_port` of
@@ -56,12 +56,11 @@ struct MeasurementChainPath {
 // Returns nullopt when Point A is not the output feeding the path, Point B is
 // unreachable from Point A, or the circuit cannot be reproduced by one feed-forward clone pass:
 // it has a cycle or an unregistered component; an input is fed from outside the circuit (e.g. a
-// second live source); one input pin has two links; a component other than
-// Point A's has several inputs and is not an RF SPDT 2:1 switch (a combiner
-// merges paths with semantics the analyzer does not define); or Point A's
-// component feeds the circuit through more than one output, where the shared
-// stimulus would ignore how that component divides its signal (e.g. the
-// throw of a 1:2 switch).
+// second live source); one input pin has two links; or Point A's component feeds the circuit
+// through more than one output, where the shared stimulus would ignore how that component divides
+// its signal (e.g. the throw of a 1:2 switch). A multi-input component (RF switch, combiner, or
+// multi-port passive) is included when every connected input traces back to the single source at
+// Point A; its unconnected inputs stay absent, exactly as in the live circuit.
 std::optional<MeasurementChainPath> findMeasurementChainPath(const NodeGraphEngine &graph,
                                                              const IMeasurementChainHost &host,
                                                              int point_a_pin, int point_b_pin);
@@ -80,12 +79,21 @@ class IsolatedChainRunner {
         std::string_view issue;
         const Spectrum *output = nullptr;
     };
-    // Keep only the selected product of the RF tone at the mixer output. Noise is unchanged.
-    ConversionRun runConversion(const Spectrum &stimulus, std::size_t mixer_index, bool sum,
-                                double if_Hz);
+    // One mixer conversion on the feed-forward path: keep only the selected product of the
+    // selected input-plane tone at the mixer's output; noise is unchanged.
+    struct ConversionStage {
+        std::size_t mixer_index = 0; // index into path.components
+        bool sum = false;            // false: difference |f - LO|, true: sum f + LO
+        double lo_Hz = 0.0;
+        double input_Hz = 0.0;  // selected tone frequency at the mixer input
+        double output_Hz = 0.0; // selected product frequency at the mixer output
+    };
+    ConversionRun runConversion(const Spectrum &stimulus,
+                                const std::vector<ConversionStage> &stages);
+    // Noise coverage at every contributing image frequency on every plane along the conversion.
     std::optional<double> conversionNoiseDensity(const MeasurementChainPath &path,
-                                                 const Spectrum &stimulus, std::size_t mixer_index,
-                                                 double lo_Hz, double if_Hz) const;
+                                                 const Spectrum &stimulus,
+                                                 const std::vector<ConversionStage> &stages) const;
 
   private:
     const IMeasurementChainHost &m_host;

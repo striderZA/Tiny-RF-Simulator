@@ -15,8 +15,8 @@ class NodeGraphEngine;
 // asymmetrically: Point A selects the source component whose output the
 // stimulus replaces, while Point B selects the exact output port read as the
 // response. findMeasurementChainPath() collects every component on a forward
-// path between them, including a switched filter bank whose branches rejoin
-// at an RF SPDT 2:1 switch (see measurement_chain_runner.h for the rejected
+// path between them, including branches that rejoin at a switch, combiner, or
+// multi-port passive (see measurement_chain_runner.h for the rejected
 // topologies), and IsolatedChainRunner runs that circuit on private clones fed
 // a synthetic tone-comb stimulus ("cheat" mode — the real, live simulation and
 // every real component's state are never read for signal purposes and never
@@ -91,6 +91,8 @@ class NetworkAnalyzerEngine {
     std::string_view conversionGainIssue(std::size_t i) const;
     std::string_view conversionNoiseIssue(std::size_t i) const;
     // dy/dx of the unwrapped response phase: tau(f) = -(1/360)*d(phase_deg)/df, in seconds.
+    // In Single Conversion the phase is the coherent selected-product response and f is the
+    // converted output frequency tracked through the mixers' plane map.
     const std::vector<double> &groupDelayS() const { return m_group_delay_s; }
 
     // Called each frame while visible: path discovery and the component-state

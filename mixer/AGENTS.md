@@ -35,11 +35,13 @@ image-rejection, spur, and leakage model.
   Analyzer's Same Plane mode reads the first same-frequency output tone within 1 Hz with no
   conversion provenance.
 - In Single Conversion, the Network Analyzer injects one RF tone per point and retains only its
-  selected sum or absolute difference at the sole mixer; a bypass or multiple mixers are
-  unsupported. Copies of that stimulus and product are summed coherently at Point B. The
-  kT-referred NF includes mixer image noise and requires exact, covered samples on the
-  contributing RF and IF planes throughout the isolated path. Converted Y-factor NF and group
-  delay are unavailable.
+  selected sum or absolute difference at each mixer in series, following the converted frequency
+  into the next mixer; a branch that bypasses a mixer is unsupported. Copies of that stimulus and
+  product (including combiner branches) are summed coherently at Point B. The kT-referred NF
+  includes every mixer's image noise and requires exact, covered samples at the final IF and every
+  contributing image on each plane throughout the isolated path. Converted group delay is the
+  derivative of the coherent phase against the converted output frequency; converted Y-factor NF
+  remains unavailable.
 - Signed real deposition clips targets outside the grid's centre endpoints and always deposits an
   exact-bin target there. Other midpoint ties go away from zero; a zero target goes wholly to a DC
   bin or splits its power equally between the nearest mirrored bins when DC lies between them.

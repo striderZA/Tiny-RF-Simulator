@@ -297,8 +297,7 @@ void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
     if (!m_engine.sweepIssue().empty())
         ImGui::TextWrapped("%s", m_engine.sweepIssue().c_str());
     if (conversion) {
-        ImGui::TextWrapped("kT-referred NF includes modeled mixer image noise. Group delay is not "
-                           "measured in Single Conversion mode.");
+        ImGui::TextWrapped("kT-referred NF includes modeled mixer image noise.");
         if (nf_mode == 1)
             ImGui::TextWrapped("Converted Y-factor NF is unavailable: the hot source also heats "
                                "the mixer image.");
@@ -374,11 +373,10 @@ void NetworkAnalyzerWidget::draw(const char *title, bool *p_open) {
 
     // Group delay is the derivative of the response phase, so it has its own scale and plot.
     const auto &group_delay = m_engine.groupDelayS();
-    if (!conversion)
-        ImGui::SeparatorText("Group delay");
-    if (!conversion && ImPlot::BeginPlot("Group Delay vs Frequency", ImVec2(-1, 140))) {
-        ImPlot::SetupAxes("Frequency (Hz)", "Group delay (s)", ImPlotAxisFlags_AutoFit,
-                          ImPlotAxisFlags_AutoFit);
+    ImGui::SeparatorText("Group delay");
+    if (ImPlot::BeginPlot("Group Delay vs Frequency", ImVec2(-1, 140))) {
+        ImPlot::SetupAxes(conversion ? "Input RF (Hz)" : "Frequency (Hz)", "Group delay (s)",
+                          ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
         if (!freqs.empty() && freqs.size() == group_delay.size()) {
             ImPlot::PlotLine("Group delay (s)", freqs.data(), group_delay.data(),
                              static_cast<int>(freqs.size()));
