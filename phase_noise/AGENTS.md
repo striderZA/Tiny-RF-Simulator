@@ -42,8 +42,11 @@ phase-noise-limited SNR and reciprocal-mixing floors (never Spectrum bins).
 ## Work Guidance
 
 - Keep the engine UI-free so headless tests drive it directly.
-- Panel inputs live on `FrequencyPlanWidget::Inputs` (`phase_noise`), and the panel drives the
-  carrier from the planner LO and the channel bandwidth from the IF bandwidth.
+- Panel inputs live on `FrequencyPlanWidget::Inputs` (`phase_noise`), are saved with the planner's
+  optional `frequency_plan` project section and undo state, and the panel drives the carrier from
+  the planner LO and the channel bandwidth from the IF bandwidth (neither carrier nor channel
+  bandwidth is serialized). The design report renders the same evaluation as a phase-noise
+  section and chart.
 - Add a new user-visible control with an exact label the UI test can find.
 
 ## Verification
@@ -52,7 +55,8 @@ phase-noise-limited SNR and reciprocal-mixing floors (never Spectrum bins).
   flat and piecewise integration, the `alpha == -1` branch, the jitter helper, mask validation,
   reciprocal mixing and its no-blocker result, and `evaluate()` refusals.
 - `ctest --test-dir build -R '^test_frequency_plan_widget$' --output-on-failure` covers the
-  planner section's LO/IF-bandwidth inputs and its invalid-mask path.
+  planner section's LO/IF-bandwidth inputs and its invalid-mask path. `-R
+  '^test_frequency_plan_project$'` covers phase-noise input round-trip and the report section.
 - `ctest --test-dir build -R '^(test_rf_budget|test_signal_domain)$' --output-on-failure` covers
   the mixer profile round-trip and the budget's analytic phase-noise cascade figures.
 

@@ -5,8 +5,10 @@ the image, the half-IF response, and every `m·LO ± n·RF` product up to an ord
 see whether an LO/IF choice puts a spur inside the IF passband. It opens in the
 [Utility Space](utility-views.md) from **View > Frequency Planner**.
 
-The planner is a calculator. It does not change the circuit, the project, or any simulation
-engine, and its inputs are not saved in the project. The live mixer's **Spur mode** and the
+The planner is a calculator. It does not change the circuit or any simulation engine. Its inputs
+— the plan, the second conversion, the candidate-search sweep, and the phase-noise mask and
+blockers — are saved with the project as an optional `frequency_plan` section and take part in
+undo. The live mixer's **Spur mode** and the
 [RF Budget](rf-budget.md#mixer-spurs-and-leakage) mixer spur report reuse the same product and
 response calculations, so the planner's `m·LO ± n·RF` conventions match the modeled circuit.
 
@@ -47,6 +49,28 @@ The status line says **No in-band spurious responses** when no non-wanted respon
 both the RF band and the IF passband. Otherwise it names the lowest-order spur, its RF frequency,
 and how many spurious responses are in band.
 
+## Candidate search
+
+The **Candidate search** controls sweep LO and IF centre over the current RF band, side, IF
+bandwidth, and order limit:
+
+| Field | Meaning |
+| --- | --- |
+| **Sweep LO start / stop (MHz)** | The LO range visited in the sweep. |
+| **Sweep LO step (MHz)** | The spacing between LO grid points. |
+| **Sweep IF start / stop (MHz)** | The IF centre range visited in the sweep. |
+| **Sweep IF step (MHz)** | The spacing between IF-centre grid points. |
+| **Search budget** | The maximum number of grid points visited, from 1 to 10000 (default 500). |
+
+**Search candidates** walks the grid and skips points that fail the plan validation (for example
+an LO on the wrong side of the RF band). It ranks the surviving plans by fewest in-band spurs
+first, then by the highest lowest-order in-band spur, then by the largest clear gap between the
+image band and the RF band, then by smaller LO, smaller IF centre, and Low-side first. The results
+table lists rank, LO, IF centre, in-band spur count, lowest spur order, and image distance;
+**Use** applies a row to the first conversion. The sweep is bounded by its budget and stops
+promptly when cancelled by its caller; a partial ranking reports the cancellation or the budget
+cut.
+
 ## Charts and export
 
 Two charts accompany the single-conversion table:
@@ -66,8 +90,8 @@ window toggles on Windows.
 
 The bottom of the panel carries a **Phase noise and reciprocal mixing** section. It is an
 analytic calculator: it reads the planner's **LO (MHz)** as the carrier and its **IF bandwidth
-(MHz)** as the channel bandwidth, and its own inputs are view state that is not saved in the
-project.
+(MHz)** as the channel bandwidth, and its own inputs are saved with the planner inputs in the
+project and undo state.
 
 | Field | Meaning |
 | --- | --- |
