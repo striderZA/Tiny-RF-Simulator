@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cfloat>
 #include <cmath>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -181,11 +182,52 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
     checkSide(mix_inputs, true);
 }
 
+constexpr float kConnectorStripWidth = 22.0f;
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
+                 "Circulator and directional coupler connectors split their sides evenly",
+                 "[node_graph][rf_node][connectors]") {
+    NodeGraphEngine engine;
+    const int circulator = engine.addNode("Circulator", nullptr, 3, 3);
+    const int coupler = engine.addNode("Directional Coupler", nullptr, 4, 4);
+    engine.setNodePinLabels(circulator, {"1", "2", "3"}, {"1", "2", "3"});
+    engine.setNodePinLabels(coupler, {"1", "2", "3", "4"}, {"1", "2", "3", "4"});
+    NodeGraphWidget widget(engine, NodeGraphWidgetActions{});
+    ImNodes::EditorContextSet(widget.context());
+    ImNodes::SetNodeEditorSpacePos(circulator, ImVec2(100.0f, 110.0f));
+    ImNodes::SetNodeEditorSpacePos(coupler, ImVec2(400.0f, 110.0f));
+    hoveredPinAt(widget, ImVec2(-1000.0f, -1000.0f));
+
+    const auto anchors = widget.observedConnectors();
+    REQUIRE(anchors.size() == 14); // circulator: 3+3; coupler: 4+4
+    auto checkNode = [&](const GraphNode &node) {
+        for (bool input : {true, false}) {
+            const auto &pins = input ? node.input_pin_ids : node.output_pin_ids;
+            REQUIRE(pins.size() >= 2);
+            const auto first = anchorFor(anchors, pins.front());
+            const float centre = first.body_center.y;
+            const float pitch = kBodyH / static_cast<float>(pins.size());
+            for (size_t k = 0; k < pins.size(); ++k) {
+                const auto a = anchorFor(anchors, pins[k]);
+                REQUIRE(a.input == input);
+                const float offset =
+                    (static_cast<float>(k) - 0.5f * static_cast<float>(pins.size() - 1));
+                CAPTURE(pins[k], a.point.y, centre);
+                CHECK(near(a.point.y, centre + offset * pitch));
+                CHECK(hoveredPinAt(widget, a.point) == pins[k]);
+                CHECK(a.label == std::to_string(k + 1));
+                CHECK(ImGui::CalcTextSize(a.label.c_str()).x <= kConnectorStripWidth);
+            }
+        }
+    };
+    checkNode(engine.nodes()[0]);
+    checkNode(engine.nodes()[1]);
+}
+
 // Connector labels (node_graph/AGENTS.md, Local Contracts). The label is drawn in the strip between
 // the body edge and the symbol box, so it is shown in full whenever it fits that strip. The RF
 // switches use "COM" in and "T1"/"T2" out, and an unlabelled connector shows "IN"/"OUT".
 // kConnectorStripWidth is the 24 px strip less the 2 px inset, as in the widget.
-constexpr float kConnectorStripWidth = 22.0f;
 
 TEST_CASE_METHOD(ImGuiFixture_test_rf_node_connectors,
                  "RF switch pin labels are drawn in full beside the symbol",

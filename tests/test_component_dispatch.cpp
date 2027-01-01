@@ -70,13 +70,13 @@ TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,
         app.newProject();
         for (const auto &addable : app.testGraphWidget().addableComponents())
             addable.on_add(ImVec2(0, 0));
-        REQUIRE(app.componentCount() == 22);
+        REQUIRE(app.componentCount() == 26);
         app.saveProject(path);
     }
     {
         RfSimulatorApp app;
         app.loadProject(path);
-        REQUIRE(app.componentCount() == 22);
+        REQUIRE(app.componentCount() == 26);
     }
     std::filesystem::remove(path);
 }
@@ -159,6 +159,10 @@ TEST_CASE("Registry rows, inspector drawers, and NodeKinds stay consistent", "[d
         {"digital_step_attenuator", NodeKind::DigitalStepAttenuator},
         {"antenna", NodeKind::Antenna},
         {"s21_profile", NodeKind::S21Profile},
+        {"circulator", NodeKind::Circulator},
+        {"isolator", NodeKind::Isolator},
+        {"directional_coupler", NodeKind::DirectionalCoupler},
+        {"phase_shifter", NodeKind::PhaseShifter},
     };
     // supports_sparam_file must be true exactly for the engines that
     // implement the Touchstone S-param API (verified against
@@ -187,6 +191,10 @@ TEST_CASE("Registry rows, inspector drawers, and NodeKinds stay consistent", "[d
         {"digital_step_attenuator", false},
         {"antenna", false},
         {"s21_profile", false},
+        {"circulator", false},
+        {"isolator", false},
+        {"directional_coupler", false},
+        {"phase_shifter", false},
     };
 
     for (const auto *d : ComponentTypeRegistry::instance().all()) {
@@ -261,6 +269,16 @@ TEST_CASE("Digital step attenuator has its own theme colour", "[dispatch]") {
 TEST_CASE("S21 Profile has its own theme colour", "[dispatch]") {
     REQUIRE(themeColor(NodeKind::S21Profile) != themeColor(NodeKind::Unknown));
     REQUIRE(themeColor(NodeKind::S21Profile) != themeColor(NodeKind::Equalizer));
+}
+
+TEST_CASE("Circulator and isolator share a theme colour, coupler and shifter have their own",
+          "[dispatch]") {
+    CHECK(themeColor(NodeKind::Isolator) == themeColor(NodeKind::Circulator));
+    REQUIRE(themeColor(NodeKind::Circulator) != themeColor(NodeKind::Unknown));
+    REQUIRE(themeColor(NodeKind::DirectionalCoupler) != themeColor(NodeKind::Unknown));
+    REQUIRE(themeColor(NodeKind::DirectionalCoupler) != themeColor(NodeKind::Splitter));
+    REQUIRE(themeColor(NodeKind::PhaseShifter) != themeColor(NodeKind::Unknown));
+    REQUIRE(themeColor(NodeKind::PhaseShifter) != themeColor(NodeKind::Attenuator));
 }
 
 TEST_CASE_METHOD(ImGuiFixture_test_component_dispatch,

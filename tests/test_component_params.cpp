@@ -155,6 +155,20 @@ const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
         {"s21_profile",
          {{"points[].freq_Hz", {FieldKind::Number, "Hz"}},
           {"points[].gain_dB", {FieldKind::Number, "dB"}}}},
+        {"circulator",
+         {{"insertion_loss_dB", {FieldKind::Number, "dB"}},
+          {"isolation_dB", {FieldKind::Number, "dB"}}}},
+        {"isolator",
+         {{"insertion_loss_dB", {FieldKind::Number, "dB"}},
+          {"isolation_dB", {FieldKind::Number, "dB"}}}},
+        {"directional_coupler",
+         {{"insertion_loss_dB", {FieldKind::Number, "dB"}},
+          {"coupling_dB", {FieldKind::Number, "dB"}},
+          {"directivity_dB", {FieldKind::Number, "dB"}}}},
+        {"phase_shifter",
+         {{"phase_deg", {FieldKind::Number, "deg"}},
+          {"delay_s", {FieldKind::Number, "s"}},
+          {"insertion_loss_dB", {FieldKind::Number, "dB"}}}},
     };
     return fields;
 }
@@ -394,6 +408,24 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
                        field.key == "phase_noise_mask[].level_dBcPerHz") {
                 CHECK(field.min == -300.0);
                 CHECK(field.max == 50.0);
+            } else if ((descriptor->type == "circulator" || descriptor->type == "isolator") &&
+                       (field.key == "insertion_loss_dB" || field.key == "isolation_dB")) {
+                CHECK(field.min == 0.0);
+                CHECK(field.max == (field.key == "insertion_loss_dB" ? 60.0 : 120.0));
+            } else if (descriptor->type == "directional_coupler" &&
+                       (field.key == "insertion_loss_dB" || field.key == "coupling_dB" ||
+                        field.key == "directivity_dB")) {
+                CHECK(field.min == 0.0);
+                CHECK(field.max == (field.key == "insertion_loss_dB" ? 60.0 : 100.0));
+            } else if (descriptor->type == "phase_shifter" && field.key == "phase_deg") {
+                CHECK(field.min == -360.0);
+                CHECK(field.max == 360.0);
+            } else if (descriptor->type == "phase_shifter" && field.key == "delay_s") {
+                CHECK(field.min == 0.0);
+                CHECK(field.max == 1e-3);
+            } else if (descriptor->type == "phase_shifter" && field.key == "insertion_loss_dB") {
+                CHECK(field.min == 0.0);
+                CHECK(field.max == 100.0);
             } else {
                 CHECK((std::isinf(field.min) && field.min < 0.0));
                 CHECK((std::isinf(field.max) && field.max > 0.0));

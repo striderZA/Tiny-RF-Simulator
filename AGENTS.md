@@ -126,6 +126,9 @@ Link to the owning document instead of restating its rules or commands on anothe
 - [rf_switch_4to1/AGENTS.md](rf_switch_4to1/AGENTS.md) — SP4T 4:1 switch engine (contract in rf_switch_1to4)
 - [rf_switch_2to1/AGENTS.md](rf_switch_2to1/AGENTS.md) — SPDT 2:1 reverse engine (contract in rf_switch)
 - [combiner/AGENTS.md](combiner/AGENTS.md) — Two-way and four-way combiner passive noise
+- [circulator/AGENTS.md](circulator/AGENTS.md) — Three-port circulator and two-port isolator routing, insertion loss, reverse isolation, and passive noise
+- [coupler/AGENTS.md](coupler/AGENTS.md) — Four-port directional coupler coupling, directivity, insertion loss, and passive noise
+- [phase_shifter/AGENTS.md](phase_shifter/AGENTS.md) — Two-port phase shifter and true time delay: linear phase, wrapping, insertion loss, and passive noise
 - [signal_generator/AGENTS.md](signal_generator/AGENTS.md) — Signal generator thermal noise floor and ENR
 - [equalizer/AGENTS.md](equalizer/AGENTS.md) — Ideal equalizer gain profile
 - [mixer/AGENTS.md](mixer/AGENTS.md) — Mixer conversion gain, sideband deposition, and noise figure
