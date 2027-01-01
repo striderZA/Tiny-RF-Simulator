@@ -17,7 +17,8 @@ constexpr double kMaxCutoff_Hz = 20e9;
 constexpr double kPlotFloor_dB = -120.0;
 constexpr double kPlotCeiling_dB = 5.0;
 
-const char *kFamilyItems = "Butterworth\0Chebyshev\0Bessel\0";
+const char *kFamilyItems = "Butterworth\0Chebyshev\0Bessel\0Elliptic\0";
+const char *kResponseItems = "Lowpass\0Highpass\0Bandpass\0";
 
 ImVec4 okColor() { return ImVec4(0.45f, 0.85f, 0.45f, 1.0f); }
 ImVec4 warnColor() { return ImVec4(0.95f, 0.65f, 0.25f, 1.0f); }
@@ -29,13 +30,13 @@ std::string formatValue(double value, const char *unit) {
     return buffer;
 }
 
-void drawSweep(const std::vector<filter_synthesis::ResponsePoint> &points, double cutoff_Hz) {
+void drawSweep(const std::vector<filter_synthesis::ResponsePoint> &points) {
     if (points.empty())
         return;
     if (!ImPlot::BeginPlot("Response", ImVec2(-1.0f, 260.0f)))
         return;
     ImPlot::SetupAxes("Frequency (MHz)", "S (dB)");
-    ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, 3.0 * cutoff_Hz / 1e6, ImPlotCond_Always);
+    ImPlot::SetupAxisLimits(ImAxis_X1, 0.0, points.back().frequency_Hz / 1e6, ImPlotCond_Always);
     ImPlot::SetupAxisLimits(ImAxis_Y1, kPlotFloor_dB, kPlotCeiling_dB, ImPlotCond_Always);
 
     std::vector<double> x(points.size());
@@ -64,24 +65,34 @@ void drawSweep(const std::vector<filter_synthesis::ResponsePoint> &points, doubl
 void FilterSynthesisWidget::refresh() {
     filter_synthesis::DesignRequest request;
     request.family = m_inputs.family;
+    request.response = m_inputs.response;
     request.order = m_inputs.order;
     request.cutoff_Hz = m_inputs.cutoff_Hz;
+    request.low_cutoff_Hz = m_inputs.low_cutoff_Hz;
+    request.high_cutoff_Hz = m_inputs.high_cutoff_Hz;
     request.passband_ripple_dB = m_inputs.ripple_dB;
+    request.stopband_attenuation_dB = m_inputs.stopband_attenuation_dB;
     m_design = filter_synthesis::synthesize(request);
-    // A stopband at or below the cutoff is not a rejection: pass no stopband so the metrics
+    // A stopband inside the passband is not a rejection: pass no stopband so the metrics
     // table omits the row; the panel shows the amber reason instead.
-    const double stopband_Hz =
-        m_inputs.stopband_Hz > m_inputs.cutoff_Hz ? m_inputs.stopband_Hz : 0.0;
+    const double stopband_Hz = filter_synthesis::isStopbandFrequency(m_design, m_inputs.stopband_Hz)
+                                   ? m_inputs.stopband_Hz
+                                   : 0.0;
     m_metrics = filter_synthesis::metrics(m_design, stopband_Hz);
 
     m_suggested_order = 0;
-    if (m_design.valid && m_inputs.stopband_Hz > m_inputs.cutoff_Hz)
-        m_suggested_order = filter_synthesis::orderForRejection(request, m_inputs.stopband_Hz,
-                                                                m_inputs.rejection_dB);
+    if (stopband_Hz > 0.0)
+        m_suggested_order =
+            filter_synthesis::orderForRejection(request, stopband_Hz, m_inputs.rejection_dB);
 
     m_response.clear();
-    if (m_design.valid && m_inputs.cutoff_Hz > 0.0)
-        m_response = filter_synthesis::response(m_design, 3.0 * m_inputs.cutoff_Hz, 401);
+    if (m_design.valid) {
+        const double stop_Hz = m_design.response == filter_synthesis::FilterResponse::Bandpass
+                                   ? 2.0 * m_design.high_cutoff_Hz
+                                   : 3.0 * m_design.cutoff_Hz;
+        if (stop_Hz > 0.0)
+            m_response = filter_synthesis::response(m_design, stop_Hz, 401);
+    }
 }
 
 bool FilterSynthesisWidget::runExport(const ExportCallback &export_callback) {
@@ -124,13 +135,18 @@ void FilterSynthesisWidget::draw(const char *title, bool *open,
         return;
     }
 
-    ImGui::TextWrapped("Synthesize a lowpass LC ladder from a standard prototype. The response, "
-                       "insertion loss, ripple, and return loss are computed from the ladder "
-                       "that is exported, so the plot and the S2P agree.");
+    ImGui::TextWrapped("Synthesize a lowpass, highpass, or bandpass LC ladder from a standard "
+                       "prototype. The response, insertion loss, ripple, and return loss are "
+                       "computed from the ladder that is exported, so the plot and the S2P "
+                       "agree.");
     ImGui::Separator();
 
     const float field_width = std::max(90.0f, ImGui::GetContentRegionAvail().x * 0.32f);
     ImGui::PushItemWidth(field_width);
+
+    int response = static_cast<int>(m_inputs.response);
+    if (ImGui::Combo("Response", &response, kResponseItems))
+        m_inputs.response = static_cast<filter_synthesis::FilterResponse>(response);
 
     int family = static_cast<int>(m_inputs.family);
     if (ImGui::Combo("Family", &family, kFamilyItems))
@@ -141,11 +157,22 @@ void FilterSynthesisWidget::draw(const char *title, bool *open,
                            static_cast<double>(filter_synthesis::kMaxOrder)))
         m_inputs.order = static_cast<int>(order + 0.5);
 
-    utils::inputFrequency("Cutoff (MHz)", m_inputs.cutoff_Hz, 1.0, 10.0, "%.3f", 1e3,
-                          kMaxCutoff_Hz);
-    if (m_inputs.family == filter_synthesis::FilterFamily::Chebyshev)
+    if (m_inputs.response == filter_synthesis::FilterResponse::Bandpass) {
+        utils::inputFrequency("Low cutoff (MHz)", m_inputs.low_cutoff_Hz, 1.0, 10.0, "%.3f", 1e3,
+                              kMaxCutoff_Hz);
+        utils::inputFrequency("High cutoff (MHz)", m_inputs.high_cutoff_Hz, 1.0, 10.0, "%.3f", 1e3,
+                              kMaxCutoff_Hz);
+    } else {
+        utils::inputFrequency("Cutoff (MHz)", m_inputs.cutoff_Hz, 1.0, 10.0, "%.3f", 1e3,
+                              kMaxCutoff_Hz);
+    }
+    if (m_inputs.family == filter_synthesis::FilterFamily::Chebyshev ||
+        m_inputs.family == filter_synthesis::FilterFamily::Elliptic)
         utils::inputDouble("Passband ripple (dB)", m_inputs.ripple_dB, 0.01, 0.1, "%.2f", 0.01,
                            3.0);
+    if (m_inputs.family == filter_synthesis::FilterFamily::Elliptic)
+        utils::inputDouble("Stopband attenuation (dB)", m_inputs.stopband_attenuation_dB, 1.0, 5.0,
+                           "%.1f", 1.0, 80.0);
 
     ImGui::SeparatorText("Rejection target");
     utils::inputFrequency("Stopband (MHz)", m_inputs.stopband_Hz, 1.0, 10.0, "%.3f", 0.0,
@@ -162,8 +189,13 @@ void FilterSynthesisWidget::draw(const char *title, bool *open,
             ImGui::TextColored(labelColor(), "Minimum %s order for %.1f dB at %.3f MHz: %d",
                                filter_synthesis::familyName(m_inputs.family), m_inputs.rejection_dB,
                                m_inputs.stopband_Hz / 1e6, m_suggested_order);
-        } else if (m_inputs.stopband_Hz <= m_inputs.cutoff_Hz) {
-            ImGui::TextColored(warnColor(), "The stopband must be above the cutoff.");
+        } else if (!filter_synthesis::isStopbandFrequency(m_design, m_inputs.stopband_Hz)) {
+            if (m_design.response == filter_synthesis::FilterResponse::Lowpass)
+                ImGui::TextColored(warnColor(), "The stopband must be above the cutoff.");
+            else if (m_design.response == filter_synthesis::FilterResponse::Highpass)
+                ImGui::TextColored(warnColor(), "The stopband must be below the cutoff.");
+            else
+                ImGui::TextColored(warnColor(), "The stopband must be outside the passband.");
         } else {
             ImGui::TextColored(warnColor(), "No supported order reaches %.1f dB at %.3f MHz.",
                                m_inputs.rejection_dB, m_inputs.stopband_Hz / 1e6);
@@ -179,17 +211,26 @@ void FilterSynthesisWidget::draw(const char *title, bool *open,
                 ImGui::TextUnformatted(value.c_str());
             };
             row("Realized order", std::to_string(m_design.order));
-            row("Insertion loss at cutoff", formatValue(m_metrics.insertion_loss_db, "dB"));
-            row("DC loss", formatValue(m_metrics.dc_loss_db, "dB"));
+            row(m_design.response == filter_synthesis::FilterResponse::Bandpass
+                    ? "Insertion loss at band edge"
+                    : "Insertion loss at cutoff",
+                formatValue(m_metrics.insertion_loss_db, "dB"));
+            if (m_design.response == filter_synthesis::FilterResponse::Lowpass)
+                row("DC loss", formatValue(m_metrics.dc_loss_db, "dB"));
             row("Passband ripple", formatValue(m_metrics.passband_ripple_db, "dB"));
             row("Passband variation", formatValue(m_metrics.passband_variation_db, "dB"));
             row("Worst return loss", formatValue(m_metrics.min_return_loss_db, "dB"));
             if (m_metrics.has_stopband)
                 row("Rejection at stopband", formatValue(m_metrics.stopband_rejection_db, "dB"));
-            row("Group delay at DC", formatValue(m_metrics.group_delay_s * 1e9, "ns"));
+            if (m_design.response == filter_synthesis::FilterResponse::Lowpass)
+                row("Group delay at DC", formatValue(m_metrics.group_delay_s * 1e9, "ns"));
+            else if (m_design.response == filter_synthesis::FilterResponse::Highpass)
+                row("Group delay at cutoff", formatValue(m_metrics.group_delay_s * 1e9, "ns"));
+            else
+                row("Group delay at center", formatValue(m_metrics.group_delay_s * 1e9, "ns"));
             ImGui::EndTable();
         }
-        drawSweep(m_response, m_inputs.cutoff_Hz);
+        drawSweep(m_response);
     }
 
     ImGui::SeparatorText("Project library export");
