@@ -1,6 +1,7 @@
-// Antenna role is serialized engine state. RX accepts only generator EIRP at
-// its source input; its received output may feed normal receiver components.
-// TX keeps the historic link behavior, and both outputs remain measurable.
+// Antenna role is serialized engine state. RX accepts EIRP from a generator or
+// a TX antenna's radiated output; its received output may feed normal receiver
+// components. TX keeps the historic link behavior, and both outputs remain
+// measurable.
 #include "graph_link_policy.h"
 #include <catch2/catch_test_macros.hpp>
 #include <string_view>
@@ -87,6 +88,22 @@ TEST_CASE("graph policy restricts RX inputs but keeps TX input behavior",
     CHECK_FALSE(graphLinkAllowed(&amplifier, &rx_antenna, 6, 3));
     CHECK(graphLinkAllowed(&rx_antenna, &amplifier, 4, 5));
     CHECK(graphLinkAllowed(&amplifier, &tx_antenna, 6, 3));
+}
+
+TEST_CASE("graph policy allows a TX antenna output into an RX antenna input",
+          "[node_graph][link_policy][antenna]") {
+    FakeEngine tx_antenna("antenna", 3, 4, 0);
+    FakeEngine rx_antenna("antenna", 3, 4, 1);
+    FakeEngine other_rx_antenna("antenna", 3, 4, 1);
+    FakeEngine role_less_antenna("antenna", 3, 4, -1);
+
+    CHECK(graphLinkAllowed(&tx_antenna, &rx_antenna, 4, 3));
+    // Only a TX antenna output is EIRP; an RX antenna output is circuit-side power.
+    CHECK_FALSE(graphLinkAllowed(&other_rx_antenna, &rx_antenna, 4, 3));
+    CHECK_FALSE(graphLinkAllowed(&role_less_antenna, &rx_antenna, 4, 3));
+    // Pin identity still has to match the source output and target input.
+    CHECK_FALSE(graphLinkAllowed(&tx_antenna, &rx_antenna, 99, 3));
+    CHECK_FALSE(graphLinkAllowed(&tx_antenna, &rx_antenna, 4, 99));
 }
 
 } // namespace

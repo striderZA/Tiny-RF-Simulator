@@ -110,6 +110,8 @@ const std::vector<FieldSerializationCase> &fieldSerializationCases() {
         {"antenna", "path_loss_dB", "path_loss_dB", 4.5, 4.5},
         {"antenna", "distance_m", "distance_m", 25.0, 25.0},
         {"antenna", "polarization", "polarization", "RHCP", "RHCP"},
+        {"antenna", "polarization_mismatch_dB", "polarization_mismatch_dB", 2.5, 2.5},
+        {"antenna", "noise_temperature_K", "noise_temperature_K", 120.0, 120.0},
         {"circulator", "insertion_loss_dB", "insertion_loss_dB", 0.8, 0.8},
         {"circulator", "isolation_dB", "isolation_dB", 35.0, 35.0},
         {"isolator", "insertion_loss_dB", "insertion_loss_dB", 0.9, 0.9},
@@ -167,10 +169,15 @@ Json validLibraryParameters(const std::string &type) {
     if (type == "digital_step_attenuator")
         return {{"bit_depth", 6}, {"step_dB", 0.5}, {"ref_loss_dB", 1.4}};
     if (type == "antenna")
-        return {{"gain_dBi", 6.0},     {"feed_loss_dB", 0.5},
-                {"role", "RX"},        {"path_loss_mode", "Explicit dB loss"},
-                {"path_loss_dB", 3.5}, {"distance_m", 12.0},
-                {"polarization", "V"}};
+        return {{"gain_dBi", 6.0},
+                {"feed_loss_dB", 0.5},
+                {"role", "RX"},
+                {"path_loss_mode", "Explicit dB loss"},
+                {"path_loss_dB", 3.5},
+                {"distance_m", 12.0},
+                {"polarization", "V"},
+                {"polarization_mismatch_dB", 1.0},
+                {"noise_temperature_K", 100.0}};
     if (type == "circulator" || type == "isolator")
         return {{"insertion_loss_dB", 0.5}, {"isolation_dB", 40.0}};
     if (type == "directional_coupler")

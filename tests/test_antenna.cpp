@@ -1,8 +1,7 @@
-// AntennaEngine: 1-in/1-out transducer applying its effective gain
-// (gain_dBi - feed_loss_dB) to every tone and noise bin. The antenna adds no
-// noise of its own — a deliberate, documented simplification (TRS-71 §6):
-// kT(1-gain) is unphysical for a gain element that does not receive a field,
-// and sky/ground noise enters later with the RF-environment feature.
+// AntennaEngine: 1-in/1-out transducer. TX applies its effective gain
+// (gain_dBi - feed_loss_dB) to every tone and noise bin and adds no noise. RX
+// treats its input as EIRP, applies receive gain less polarization mismatch and
+// path loss, and injects a uniform k*T_ant density (0 K by default).
 #include "antenna_engine.h"
 #include "node_graph_engine.h"
 #include "spectrum.h"
@@ -479,4 +478,133 @@ TEST_CASE("Antenna reference distance remains display-only in RX mode", "[antenn
     antenna.setReferenceDistance_m(250.0);
     REQUIRE(antenna.pathLoss_dB(1e9) == Catch::Approx(loss));
     REQUIRE(antenna.transferGain_dB(1e9) == Catch::Approx(gain));
+}
+
+TEST_CASE("Antenna RX injects a uniform antenna noise density", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE(antenna.noiseTemperatureK() == Catch::Approx(0.0));
+    REQUIRE(antenna.polarizationMismatch_dB() == Catch::Approx(0.0));
+    REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+    antenna.setGain_dBi(10.0);
+    REQUIRE(antenna.setPathLossMode(AntennaEngine::PathLossMode::ExplicitDb));
+    REQUIRE(antenna.setPathLoss_dB(3.0));
+    REQUIRE(antenna.setNoiseTemperatureK(150.0));
+
+    Spectrum in = buildTestSpectrum();
+    in.noise_total_W.assign(3, kT);
+    antenna.node().inputs[0] = &in;
+    antenna.update(0.016);
+
+    const auto &out = antenna.node().outputs[0];
+    const double transfer = std::pow(10.0, (10.0 - 3.0) / 10.0);
+    for (size_t i = 0; i < 3; ++i) {
+        REQUIRE(out.noise_W[i] == Catch::Approx(transfer * kT).margin(1e-30));
+        REQUIRE(out.noise_added_W[i] == Catch::Approx(k * 150.0).margin(1e-40));
+        REQUIRE(out.noise_total_W[i] == Catch::Approx(transfer * kT + k * 150.0).margin(1e-30));
+    }
+    REQUIRE_THAT(out.tones[0].power_dBm, WithinAbs(-3.0, 1e-9));
+}
+
+TEST_CASE("Antenna TX ignores a stored RX noise temperature", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    antenna.setGain_dBi(10.0);
+    REQUIRE(antenna.setNoiseTemperatureK(500.0));
+    Spectrum in = buildTestSpectrum();
+    in.noise_total_W.assign(3, kT);
+    antenna.node().inputs[0] = &in;
+    antenna.update(0.016);
+
+    const auto &out = antenna.node().outputs[0];
+    for (size_t i = 0; i < 3; ++i) {
+        REQUIRE(out.noise_added_W[i] == 0.0);
+        REQUIRE(out.noise_total_W[i] == Catch::Approx(10.0 * kT).margin(1e-30));
+    }
+    REQUIRE(std::isnan(antenna.gOverT_dB_per_K()));
+}
+
+TEST_CASE("Antenna RX polarization mismatch attenuates receive transfer and G/T", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+    antenna.setGain_dBi(12.0);
+    antenna.setFeedLoss_dB(2.0);
+    REQUIRE(antenna.setPolarizationMismatch_dB(3.0));
+    REQUIRE(antenna.setNoiseTemperatureK(300.0));
+    REQUIRE(antenna.transferGain_dB(1e9) == Catch::Approx(12.0 - 2.0 - 3.0));
+
+    const double expected_g_over_t = (12.0 - 2.0 - 3.0) - 10.0 * std::log10(300.0);
+    REQUIRE(antenna.gOverT_dB_per_K() == Catch::Approx(expected_g_over_t).margin(1e-12));
+
+    Spectrum in = buildTestSpectrum();
+    in.noise_total_W.assign(3, kT);
+    antenna.node().inputs[0] = &in;
+    antenna.update(0.016);
+    const auto &out = antenna.node().outputs[0];
+    const double transfer = std::pow(10.0, 7.0 / 10.0);
+    REQUIRE_THAT(out.tones[0].power_dBm, WithinAbs(-10.0 + 7.0, 1e-9));
+    REQUIRE(out.noise_W[0] == Catch::Approx(transfer * kT).margin(1e-30));
+    REQUIRE(out.noise_added_W[0] == Catch::Approx(k * 300.0).margin(1e-40));
+
+    const std::string summary = antenna.hoverSummary();
+    REQUIRE(summary.find("Effective gain 10.00 dB") != std::string::npos);
+    REQUIRE(summary.find("Polarization mismatch 3.00 dB") != std::string::npos);
+    REQUIRE(summary.find("Noise temperature 300.0 K") != std::string::npos);
+    REQUIRE(summary.find("G/T -17.77 dB/K") != std::string::npos);
+}
+
+TEST_CASE("Antenna TX ignores polarization mismatch and has no G/T", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    antenna.setGain_dBi(10.0);
+    REQUIRE(antenna.setPolarizationMismatch_dB(4.0));
+    REQUIRE(antenna.transferGain_dB(1e9) == Catch::Approx(10.0));
+    REQUIRE(std::isnan(antenna.gOverT_dB_per_K()));
+    Spectrum in = buildTestSpectrum();
+    antenna.node().inputs[0] = &in;
+    antenna.update(0.016);
+    REQUIRE_THAT(antenna.node().outputs[0].tones[0].power_dBm, WithinAbs(0.0, 1e-9));
+}
+
+TEST_CASE("Antenna RX noise and polarization state round-trip with legacy defaults", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE_FALSE(antenna.setNoiseTemperatureK(-1.0));
+    REQUIRE_FALSE(antenna.setNoiseTemperatureK(std::numeric_limits<double>::quiet_NaN()));
+    REQUIRE_FALSE(antenna.setNoiseTemperatureK(std::numeric_limits<double>::infinity()));
+    REQUIRE_FALSE(antenna.setPolarizationMismatch_dB(-0.1));
+    REQUIRE_FALSE(antenna.setPolarizationMismatch_dB(std::numeric_limits<double>::infinity()));
+    REQUIRE(antenna.setNoiseTemperatureK(120.0));
+    REQUIRE(antenna.setPolarizationMismatch_dB(2.5));
+    antenna.setPolarization("LHCP");
+
+    const auto saved = antenna.serialize();
+    AntennaEngine restored(2, graph);
+    restored.deserialize(saved);
+    REQUIRE(restored.noiseTemperatureK() == Catch::Approx(120.0));
+    REQUIRE(restored.polarizationMismatch_dB() == Catch::Approx(2.5));
+    REQUIRE(restored.polarization() == "LHCP");
+
+    AntennaEngine legacy(3, graph);
+    legacy.deserialize(nlohmann::json::object());
+    REQUIRE(legacy.noiseTemperatureK() == Catch::Approx(0.0));
+    REQUIRE(legacy.polarizationMismatch_dB() == Catch::Approx(0.0));
+
+    AntennaEngine invalid(4, graph);
+    invalid.deserialize({{"noise_temperature_K", -5.0}, {"polarization_mismatch_dB", -2.0}});
+    REQUIRE(invalid.noiseTemperatureK() == Catch::Approx(0.0));
+    REQUIRE(invalid.polarizationMismatch_dB() == Catch::Approx(0.0));
+}
+
+TEST_CASE("Antenna RX G/T is unavailable at zero noise temperature", "[antenna]") {
+    NodeGraphEngine graph;
+    AntennaEngine antenna(1, graph);
+    REQUIRE(antenna.setRole(AntennaEngine::Role::Rx));
+    antenna.setGain_dBi(10.0);
+    REQUIRE(std::isnan(antenna.gOverT_dB_per_K()));
+    REQUIRE(antenna.hoverSummary().find("G/T --") != std::string::npos);
+    REQUIRE(antenna.setNoiseTemperatureK(10.0));
+    REQUIRE(antenna.gOverT_dB_per_K() ==
+            Catch::Approx(10.0 - 10.0 * std::log10(10.0)).margin(1e-12));
 }

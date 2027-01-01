@@ -1,3 +1,4 @@
+#include "antenna_engine.h"
 #include "app.h"
 #include "circuit_runtime.h"
 #include "component_library.h"
@@ -1211,6 +1212,62 @@ TEST_CASE("RX role change keeps a generator connection undoable", "[editor_comma
     CHECK(antenna->antennaRole() == 1);
     f.runtime.update(0.0);
     CHECK(antenna->node().inputs[0] == &generator->node().outputs[0]);
+}
+
+TEST_CASE("RX role change accepts a linked TX antenna source", "[editor_commands][antenna]") {
+    CommandFixture f;
+    auto *generator = f.commands.createComponent(descriptor("generator").create);
+    auto *tx = f.commands.createComponent(descriptor("antenna").create);
+    auto *rx = f.commands.createComponent(descriptor("antenna").create);
+    REQUIRE(generator);
+    REQUIRE(tx);
+    REQUIRE(rx);
+    REQUIRE(f.commands.connect(generator->outputPinId(), tx->inputPinId()).has_value());
+    REQUIRE(f.commands.connect(tx->outputPinId(), rx->inputPinId()).has_value());
+
+    nlohmann::ordered_json params = nlohmann::ordered_json::object();
+    params["role"] = "RX";
+    REQUIRE(f.commands.setComponentParams(rx->graphNodeId(), params).status ==
+            ParamWriteStatus::Applied);
+    REQUIRE(rx->antennaRole() == 1);
+    f.runtime.update(0.0);
+    CHECK(rx->node().inputs[0] == &tx->node().outputs[0]);
+
+    REQUIRE(f.commands.undo());
+    CHECK(rx->antennaRole() == 0);
+    REQUIRE(f.commands.redo());
+    CHECK(rx->antennaRole() == 1);
+    f.runtime.update(0.0);
+    CHECK(rx->node().inputs[0] == &tx->node().outputs[0]);
+}
+
+TEST_CASE("RX role change refuses an antenna that already feeds an RX antenna",
+          "[editor_commands][antenna]") {
+    CommandFixture f;
+    auto *generator = f.commands.createComponent(descriptor("generator").create);
+    auto *tx = f.commands.createComponent(descriptor("antenna").create);
+    auto *rx = f.commands.createComponent(descriptor("antenna").create);
+    REQUIRE(generator);
+    REQUIRE(tx);
+    REQUIRE(rx);
+    REQUIRE(static_cast<AntennaEngine *>(rx)->setRole(AntennaEngine::Role::Rx));
+    REQUIRE(f.commands.connect(generator->outputPinId(), tx->inputPinId()).has_value());
+    REQUIRE(f.commands.connect(tx->outputPinId(), rx->inputPinId()).has_value());
+    f.runtime.update(0.0);
+    const std::uint64_t revision = f.commands.revision();
+
+    nlohmann::ordered_json params = nlohmann::ordered_json::object();
+    params["role"] = "RX";
+    const ParamWriteResult refused = f.commands.setComponentParams(tx->graphNodeId(), params);
+    CHECK(refused.status == ParamWriteStatus::TypeMismatch);
+    CHECK(refused.path == "role");
+    CHECK(refused.expected.find("RX antenna") != std::string::npos);
+    CHECK(tx->antennaRole() == 0);
+    CHECK(f.commands.revision() == revision);
+    REQUIRE(f.runtime.graph().links().size() == 2);
+    f.runtime.update(0.0);
+    CHECK(tx->node().inputs[0] == &generator->node().outputs[0]);
+    CHECK(rx->node().inputs[0] == &tx->node().outputs[0]);
 }
 
 TEST_CASE("Undo and redo probe add and remove keep slot order", "[editor_commands][undo]") {
