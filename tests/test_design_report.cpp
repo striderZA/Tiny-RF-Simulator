@@ -1025,3 +1025,18 @@ TEST_CASE("design report includes the input P1dB limit and sweep", "[design_repo
     CHECK(csv.find(",Input P1dB,Pass,") != std::string::npos);
     CHECK(csv.find("P1dB input sweep") != std::string::npos);
 }
+
+TEST_CASE("design report carries the mixer spur report", "[design_report][mixer]") {
+    Fixture fixture = budgetFixture();
+    RfBudgetStageResult &stage = fixture.evaluation.modes[0].cascades[0].stages[0];
+    stage.is_mixer = true;
+    stage.spur_summary = "1 spurious response in band; first: order 3 at 1500.000 MHz (Spur)";
+    const auto inputs = inputsFor(fixture);
+    const std::string html = design_report::renderHtml(inputs);
+    CHECK(html.find("<p class=\"note\">Mixer spurs: 1 spurious response in band; first: order 3 "
+                    "at 1500.000 MHz (Spur)</p>") != std::string::npos);
+    const std::string csv = design_report::renderCsv(inputs);
+    CHECK(csv.find("Fold noise (dB),Spur report") != std::string::npos);
+    CHECK(csv.find("1 spurious response in band; first: order 3 at 1500.000 MHz (Spur)") !=
+          std::string::npos);
+}

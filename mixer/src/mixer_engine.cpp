@@ -4,8 +4,77 @@
 #include <limits>
 #include <nlohmann/json.hpp>
 
+namespace {
+
+// Order 15 yields 208 spurious products besides the 1x1 primary pair; the cap keeps the list
+// bounded even if a future order limit is raised. Total output tones are bounded separately.
+constexpr std::size_t kMaxSpursPerTone = 256;
+constexpr std::size_t kMaxSpurCacheEntries = 64;
+
+} // namespace
+
 MixerEngine::MixerEngine(int id, NodeGraphEngine &graph)
     : ComponentEngineBase(id, graph, "Mixer", 1, 1) {}
+
+void MixerEngine::setSpurOrderLimit(int order) {
+    const int clamped = std::clamp(order, kMinSpurOrderLimit, kMaxSpurOrderLimit);
+    if (clamped != m_spur_order_limit) {
+        m_spur_order_limit = clamped;
+        clearSpurCache();
+        m_dirty = true;
+    }
+}
+
+void MixerEngine::setImageRejection_dB(double irr) {
+    const double clamped = std::isfinite(irr) ? std::clamp(irr, 0.0, 200.0) : 0.0;
+    if (clamped != m_image_rejection_dB) {
+        m_image_rejection_dB = clamped;
+        m_dirty = true;
+    }
+}
+
+void MixerEngine::setSideband(int sideband) {
+    const int clamped = sideband <= 0 ? 0 : 1;
+    if (clamped != m_sideband) {
+        m_sideband = clamped;
+        clearSpurCache();
+        m_dirty = true;
+    }
+}
+
+void MixerEngine::setLoIfIsolation_dB(double isolation) {
+    const double clamped =
+        std::isfinite(isolation) ? std::clamp(isolation, 0.0, kNoIsolation_dB) : kNoIsolation_dB;
+    if (clamped != m_lo_if_isolation_dB) {
+        m_lo_if_isolation_dB = clamped;
+        m_dirty = true;
+    }
+}
+
+void MixerEngine::setRfIfIsolation_dB(double isolation) {
+    const double clamped =
+        std::isfinite(isolation) ? std::clamp(isolation, 0.0, kNoIsolation_dB) : kNoIsolation_dB;
+    if (clamped != m_rf_if_isolation_dB) {
+        m_rf_if_isolation_dB = clamped;
+        m_dirty = true;
+    }
+}
+
+const std::vector<frequency_plan::SpurResponse> &
+MixerEngine::spurProducts(double rf_Hz, frequency_plan::ConversionSide side, int order) {
+    for (const auto &entry : m_spur_cache) {
+        if (entry.rf_Hz == rf_Hz)
+            return entry.products;
+    }
+    if (m_spur_cache.size() >= kMaxSpurCacheEntries)
+        m_spur_cache.clear();
+    const double wanted_if_Hz = std::abs(rf_Hz - m_lo_freq_Hz);
+    const frequency_plan::FrequencyBand if_band{wanted_if_Hz, wanted_if_Hz};
+    const frequency_plan::FrequencyBand rf_band{rf_Hz, rf_Hz};
+    m_spur_cache.push_back(
+        {rf_Hz, frequency_plan::productsAt(rf_Hz, m_lo_freq_Hz, if_band, rf_band, side, order)});
+    return m_spur_cache.back().products;
+}
 
 void MixerEngine::update(double dt) {
     (void)dt;
@@ -23,16 +92,40 @@ void MixerEngine::update(double dt) {
 
     const size_t N = out.frequencies.size();
 
-    // Frequency conversion: each input tone produces sum and difference
+    // Frequency conversion: each real input tone produces the 1x1 difference and sum first, in
+    // input order; spur mode appends the higher-order products and leakage after that prefix.
     out.tones.clear();
     out.is_complex_baseband = in_ptr ? in_ptr->is_complex_baseband : false;
     out.fs_Hz = in_ptr ? in_ptr->fs_Hz : 0.0;
+
+    const double G = dbToLinear(m_conv_gain_dB);
+    const double irr_scale =
+        m_image_rejection_dB > 0.0 ? std::pow(10.0, -m_image_rejection_dB / 10.0) : 1.0;
+    const bool real_lo = in_ptr && !in_ptr->is_complex_baseband && m_lo_freq_Hz > 0.0;
+    const auto on_image_side = [&](double magnitude_Hz) {
+        return m_sideband == 0 ? magnitude_Hz < m_lo_freq_Hz : magnitude_Hz > m_lo_freq_Hz;
+    };
+
+    struct EligibleTone {
+        const Spectrum::Tone *tone = nullptr;
+        double gain_dB = 0.0;
+    };
+    std::vector<EligibleTone> eligible;
+    double strongest_converted_dBm = -std::numeric_limits<double>::infinity();
+
     if (in_ptr) {
+        // Pass 1: the 1x1 difference and sum for every input tone, in input order. Network
+        // Analyzer Single Conversion indexes this fixed primary prefix.
         for (const auto &tone : in_ptr->tones) {
+            double tone_gain_dB = m_conv_gain_dB;
+            if (real_lo && tone.freq_Hz > 0.0 && irr_scale < 1.0 && on_image_side(tone.freq_Hz)) {
+                tone_gain_dB = m_conv_gain_dB - m_image_rejection_dB;
+            }
+
             Spectrum::Tone lower;
             lower.freq_Hz = in_ptr->is_complex_baseband ? (tone.freq_Hz - m_lo_freq_Hz)
                                                         : std::abs(tone.freq_Hz - m_lo_freq_Hz);
-            lower.power_dBm = tone.power_dBm + m_conv_gain_dB;
+            lower.power_dBm = tone.power_dBm + tone_gain_dB;
             // Real A·cos(2πft+φ)·cos(2π·LO·t): the difference term cos(2π(f−LO)t+φ)
             // has phase −φ when f < LO. Complex input shifts without conjugation.
             const bool conjugates = !in_ptr->is_complex_baseband && tone.freq_Hz < m_lo_freq_Hz;
@@ -42,10 +135,70 @@ void MixerEngine::update(double dt) {
 
             Spectrum::Tone upper;
             upper.freq_Hz = tone.freq_Hz + m_lo_freq_Hz;
-            upper.power_dBm = tone.power_dBm + m_conv_gain_dB;
+            upper.power_dBm = tone.power_dBm + tone_gain_dB;
             upper.phase_deg = tone.phase_deg;
             upper.is_distortion = tone.is_distortion;
             out.tones.push_back(upper);
+
+            if (real_lo && tone.freq_Hz > 0.0) {
+                eligible.push_back({&tone, tone_gain_dB});
+                strongest_converted_dBm =
+                    std::max(strongest_converted_dBm, tone.power_dBm + m_conv_gain_dB);
+            }
+        }
+
+        // Pass 2: higher-order products (spur mode) and LO/RF-to-IF leakage, distortion-flagged.
+        // The real-input model requires positive RF and LO; complex or non-positive input keeps
+        // only the legacy signed primary shifts.
+        if (!eligible.empty()) {
+            const frequency_plan::ConversionSide side =
+                m_sideband == 0 ? frequency_plan::ConversionSide::LowSide
+                                : frequency_plan::ConversionSide::HighSide;
+            for (const EligibleTone &entry : eligible) {
+                const Spectrum::Tone &tone = *entry.tone;
+                if (m_spur_mode) {
+                    const auto &products = spurProducts(tone.freq_Hz, side, m_spur_order_limit);
+                    std::size_t emitted_spurs = 0;
+                    for (const auto &product : products) {
+                        if (product.lo_multiple == 1 && product.rf_multiple == 1)
+                            continue; // the primary pair is already emitted
+                        if (emitted_spurs >= kMaxSpursPerTone ||
+                            out.tones.size() >= kMaxOutputTones || !std::isfinite(product.if_Hz))
+                            break;
+                        Spectrum::Tone spur;
+                        spur.freq_Hz = product.if_Hz;
+                        spur.power_dBm = tone.power_dBm + entry.gain_dB;
+                        const double phase_multiple = product.rf_multiple * tone.phase_deg;
+                        if (product.difference) {
+                            const double signed_difference = product.lo_multiple * m_lo_freq_Hz -
+                                                             product.rf_multiple * tone.freq_Hz;
+                            spur.phase_deg =
+                                signed_difference >= 0.0 ? -phase_multiple : phase_multiple;
+                        } else {
+                            spur.phase_deg = phase_multiple;
+                        }
+                        spur.is_distortion = true;
+                        out.tones.push_back(spur);
+                        ++emitted_spurs;
+                    }
+                }
+                if (m_rf_if_isolation_dB < kNoIsolation_dB && out.tones.size() < kMaxOutputTones) {
+                    Spectrum::Tone leakage;
+                    leakage.freq_Hz = tone.freq_Hz;
+                    leakage.power_dBm = tone.power_dBm - m_rf_if_isolation_dB;
+                    leakage.phase_deg = tone.phase_deg;
+                    leakage.is_distortion = true;
+                    out.tones.push_back(leakage);
+                }
+            }
+            if (m_lo_if_isolation_dB < kNoIsolation_dB && out.tones.size() < kMaxOutputTones) {
+                Spectrum::Tone leakage;
+                leakage.freq_Hz = m_lo_freq_Hz;
+                leakage.power_dBm = strongest_converted_dBm - m_lo_if_isolation_dB;
+                leakage.phase_deg = 0.0;
+                leakage.is_distortion = true;
+                out.tones.push_back(leakage);
+            }
         }
     }
 
@@ -64,8 +217,11 @@ void MixerEngine::update(double dt) {
         return;
     }
 
-    double G = dbToLinear(m_conv_gain_dB);
     double added_density = addedNoiseDensity_W_per_Hz(m_nf_dB, G);
+    const bool scale_image_noise = real_lo && irr_scale < 1.0;
+    const auto noise_weight = [&](double frequency_Hz) {
+        return scale_image_noise && on_image_side(std::abs(frequency_Hz)) ? irr_scale : 1.0;
+    };
 
     out.noise_W.assign(N, 0.0);
     if (in_ptr && !in_ptr->is_complex_baseband && out.frequencies.front() < 0.0) {
@@ -123,7 +279,7 @@ void MixerEngine::update(double dt) {
             add(index, 1.0);
         };
         for (size_t i = 0; i < N && i < in_ptr->noise_total_W.size(); ++i) {
-            const double density = G * in_ptr->noise_total_W[i];
+            const double density = G * noise_weight(freq[i]) * in_ptr->noise_total_W[i];
             deposit(freq[i] - m_lo_freq_Hz, density, i, lower_cursor);
             deposit(freq[i] + m_lo_freq_Hz, density, i, upper_cursor);
         }
@@ -162,7 +318,8 @@ void MixerEngine::update(double dt) {
 
         for (size_t i = 0; i < in_ptr->frequencies.size() && i < in_ptr->noise_total_W.size();
              ++i) {
-            const double density_W_per_Hz = G * in_ptr->noise_total_W[i];
+            const double density_W_per_Hz =
+                G * noise_weight(in_ptr->frequencies[i]) * in_ptr->noise_total_W[i];
             const double input_frequency_Hz = in_ptr->frequencies[i];
             const double difference_frequency_Hz =
                 in_ptr->is_complex_baseband ? input_frequency_Hz - m_lo_freq_Hz
@@ -187,19 +344,66 @@ void MixerEngine::update(double dt) {
 }
 
 nlohmann::json MixerEngine::serialize() const {
-    return {{"lo_freq_Hz", m_lo_freq_Hz}, {"conv_gain_dB", m_conv_gain_dB}, {"nf_dB", m_nf_dB}};
+    return {{"lo_freq_Hz", m_lo_freq_Hz},
+            {"conv_gain_dB", m_conv_gain_dB},
+            {"nf_dB", m_nf_dB},
+            {"spur_mode", m_spur_mode},
+            {"spur_order_limit", m_spur_order_limit},
+            {"image_rejection_dB", m_image_rejection_dB},
+            {"sideband", m_sideband},
+            {"lo_if_isolation_dB", m_lo_if_isolation_dB},
+            {"rf_if_isolation_dB", m_rf_if_isolation_dB}};
 }
 
 void MixerEngine::deserialize(const nlohmann::json &j) {
-    m_lo_freq_Hz = j.value("lo_freq_Hz", 1e9);
-    m_conv_gain_dB = j.contains("conv_gain_dB") ? j["conv_gain_dB"].get<double>()
-                                                : j.value("conversion_gain_dB", -6.0);
-    m_nf_dB = j.value("nf_dB", 0.0);
+    const auto number = [&j](const char *key, double fallback) {
+        const auto it = j.find(key);
+        return it != j.end() && it->is_number() ? it->get<double>() : fallback;
+    };
+    setLoFreq_Hz(number("lo_freq_Hz", 1e9));
+    if (j.contains("conv_gain_dB") && j["conv_gain_dB"].is_number())
+        setConversionGain_dB(j["conv_gain_dB"].get<double>());
+    else if (j.contains("conversion_gain_dB") && j["conversion_gain_dB"].is_number())
+        setConversionGain_dB(j["conversion_gain_dB"].get<double>());
+    else
+        setConversionGain_dB(-6.0);
+    setNF_dB(number("nf_dB", 0.0));
+
+    bool spur_mode = false;
+    const auto spur_it = j.find("spur_mode");
+    if (spur_it != j.end() && spur_it->is_boolean())
+        spur_mode = spur_it->get<bool>();
+    setSpurMode(spur_mode);
+    const auto order_it = j.find("spur_order_limit");
+    setSpurOrderLimit(order_it != j.end() && order_it->is_number()
+                          ? static_cast<int>(std::lround(order_it->get<double>()))
+                          : 3);
+    setImageRejection_dB(number("image_rejection_dB", 0.0));
+
+    int side = 0;
+    const auto side_it = j.find("sideband");
+    if (side_it != j.end()) {
+        if (side_it->is_string()) {
+            const std::string text = side_it->get<std::string>();
+            side = (text == "High side" || text == "high" || text == "High") ? 1 : 0;
+        } else if (side_it->is_number()) {
+            side = side_it->get<double>() >= 0.5 ? 1 : 0;
+        }
+    }
+    setSideband(side);
+
+    setLoIfIsolation_dB(number("lo_if_isolation_dB", kNoIsolation_dB));
+    setRfIfIsolation_dB(number("rf_if_isolation_dB", kNoIsolation_dB));
     m_dirty = true;
 }
 
 std::string MixerEngine::hoverSummary() const {
-    return "LO: " + std::to_string(m_lo_freq_Hz / 1e6) +
-           " MHz | Conv Gain: " + std::to_string(m_conv_gain_dB) +
-           " dB | NF: " + std::to_string(m_nf_dB) + " dB";
+    std::string summary = "LO: " + std::to_string(m_lo_freq_Hz / 1e6) +
+                          " MHz | Conv Gain: " + std::to_string(m_conv_gain_dB) +
+                          " dB | NF: " + std::to_string(m_nf_dB) + " dB";
+    if (m_spur_mode)
+        summary += " | Spurs: order " + std::to_string(m_spur_order_limit);
+    if (m_image_rejection_dB > 0.0)
+        summary += " | IRR: " + std::to_string(m_image_rejection_dB) + " dB";
+    return summary;
 }

@@ -79,7 +79,13 @@ const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
         {"mixer",
          {{"lo_freq_Hz", {FieldKind::Number, "Hz"}},
           {"conv_gain_dB", {FieldKind::Number, "dB"}},
-          {"nf_dB", {FieldKind::Number, "dB"}}}},
+          {"nf_dB", {FieldKind::Number, "dB"}},
+          {"spur_mode", {FieldKind::Bool, ""}},
+          {"spur_order_limit", {FieldKind::Number, ""}},
+          {"image_rejection_dB", {FieldKind::Number, "dB"}},
+          {"sideband", {FieldKind::Enum, ""}},
+          {"lo_if_isolation_dB", {FieldKind::Number, "dB"}},
+          {"rf_if_isolation_dB", {FieldKind::Number, "dB"}}}},
         {"equalizer",
          {{"ref_gain_dB", {FieldKind::Number, "dB"}},
           {"ref_freq_Hz", {FieldKind::Number, "Hz"}},
@@ -361,6 +367,14 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
             } else if (descriptor->type == "antenna" && field.key == "reference_distance_m") {
                 CHECK(field.min == 0.1);
                 CHECK(field.max == 1e9);
+            } else if (descriptor->type == "mixer" && field.key == "spur_order_limit") {
+                CHECK(field.min == 2.0);
+                CHECK(field.max == 15.0);
+            } else if (descriptor->type == "mixer" &&
+                       (field.key == "image_rejection_dB" || field.key == "lo_if_isolation_dB" ||
+                        field.key == "rf_if_isolation_dB")) {
+                CHECK(field.min == 0.0);
+                CHECK(field.max == 200.0);
             } else {
                 CHECK((std::isinf(field.min) && field.min < 0.0));
                 CHECK((std::isinf(field.max) && field.max > 0.0));

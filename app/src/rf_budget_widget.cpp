@@ -173,11 +173,17 @@ std::vector<const ParameterField *> editableFields(std::string_view type) {
             field.kind == FieldKind::Bool)
             fields.push_back(&field);
     }
-    // Budget-only mixer settings are not engine state; they are stored in the stage's params
-    // beside the engine's LO, conversion-gain, and NF keys.
+    // Mixer spur/leakage/image settings are shared with the engine state; the budget-only IIP3
+    // and any mixer setting without a state field come from the mixer setting list.
     if (type == "mixer") {
-        for (const ParameterField &field : rfBudgetMixerSettingFields())
-            fields.push_back(&field);
+        for (const ParameterField &field : rfBudgetMixerSettingFields()) {
+            const bool present =
+                std::any_of(fields.begin(), fields.end(), [&field](const ParameterField *existing) {
+                    return existing->key == field.key;
+                });
+            if (!present)
+                fields.push_back(&field);
+        }
     }
     return fields;
 }
@@ -288,9 +294,23 @@ std::string mixerSummary(const RfBudgetStage &stage) {
     if (const auto lo = stageParamNumber(stage, "lo_freq_Hz"))
         append("LO " + formatFrequencyShort(*lo));
     if (const auto side = stageParamNumber(stage, "sideband"))
-        append(*side >= 0.5 ? "LO label: high side" : "LO label: low side");
+        append(*side >= 0.5 ? "LO side: high" : "LO side: low");
     if (const auto irr = stageParamNumber(stage, "image_rejection_dB"))
         append("IRR " + std::to_string(static_cast<int>(std::lround(*irr))) + " dB");
+    if (stage.params.contains("spur_mode") && stage.params["spur_mode"].is_boolean()) {
+        if (stage.params["spur_mode"].get<bool>()) {
+            std::string spur = "Spurs on";
+            if (const auto order = stageParamNumber(stage, "spur_order_limit"))
+                spur += " (order " + std::to_string(static_cast<int>(std::lround(*order))) + ")";
+            append(spur);
+        } else {
+            append("Spurs off");
+        }
+    }
+    if (const auto iso = stageParamNumber(stage, "lo_if_isolation_dB"); iso && *iso < 200.0)
+        append("LO-IF iso " + std::to_string(static_cast<int>(std::lround(*iso))) + " dB");
+    if (const auto iso = stageParamNumber(stage, "rf_if_isolation_dB"); iso && *iso < 200.0)
+        append("RF-IF iso " + std::to_string(static_cast<int>(std::lround(*iso))) + " dB");
     if (const auto iip3 = stageParamNumber(stage, "iip3_dBm"))
         append("IIP3 " + std::to_string(static_cast<int>(std::lround(*iip3))) + " dBm");
     return text.empty() ? "Mixer settings in Params..." : text;
@@ -919,7 +939,7 @@ void RfBudgetWidget::drawStageBlock(RfBudget &budget, const ReceiverRequirements
                     }
                 }
             }
-            // A library mixer still edits its budget-only image settings (IRR, side band,
+            // A library mixer still edits its mixer settings (IRR, LO side, spurs, leakage,
             // IIP3); LO, conversion gain, and NF come from the part.
             if (stage.type == "mixer") {
                 if (ImGui::Button("Params...", ImVec2(-FLT_MIN, 0.0f))) {
@@ -1954,12 +1974,15 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
         else
             std::snprintf(image_text, sizeof(image_text), "unavailable");
         ImGui::TextDisabled(
-            "%s: LO %s, LO label: %s side, input %s, image %s, IRR %.1f dB, image noise %s",
+            "%s: LO %s, LO side: %s, input %s, image %s, IRR %.1f dB, image noise %s",
             stage.stage.c_str(), formatFrequencyShort(stage.lo_freq_Hz).c_str(),
             stage.sideband == 0 ? "low" : "high",
             formatFrequencyShort(stage.input_frequency_Hz.values[point]).c_str(),
             formatFrequencyShort(stage.image_frequency_Hz.values[point]).c_str(),
             stage.image_rejection_dB, image_text);
+        if (!stage.spur_summary.empty())
+            ImGui::TextDisabled("%s spurs (order %d): %s", stage.stage.c_str(),
+                                stage.spur_order_limit, stage.spur_summary.c_str());
     }
 
     // ADC detail at the selected point: Nyquist zone, folded output frequency, spectral

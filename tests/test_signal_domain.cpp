@@ -993,3 +993,231 @@ TEST_CASE("Mixer complex noise: half-bin ties resolve to the lower bin and clipp
     const auto run = runMixerNoise(f, noiseAtMHz(f, {-30, -20, 30}), 5e6, true);
     requireDeposits(run, {{-30e6, 2.0 * kGS}, {-20e6, kGS}, {20e6, kGS}});
 }
+
+namespace {
+Spectrum mixerOutputForTone(MixerEngine &mixer, double rf_Hz, double power_dBm = -10.0,
+                            double phase_deg = 0.0) {
+    Spectrum input;
+    input.frequencies = {100e6, 1e9, 2e9};
+    input.noise_total_W.assign(input.frequencies.size(), 0.0);
+    input.tones = {{rf_Hz, power_dBm, phase_deg}};
+    input.bumpGeneration();
+    mixer.node().inputs[0] = &input;
+    mixer.update(0.0);
+    return mixer.node().outputs[0];
+}
+
+const Spectrum::Tone *findTone(const Spectrum &spectrum, double freq_Hz) {
+    for (const auto &tone : spectrum.tones)
+        if (std::abs(tone.freq_Hz - freq_Hz) <= 1.0)
+            return &tone;
+    return nullptr;
+}
+} // namespace
+
+TEST_CASE("Mixer spur mode emits distortion-flagged order 3 products after the primary pair",
+          "[mixer][domain][spur]") {
+    NodeGraphEngine graph;
+    MixerEngine mixer(0, graph);
+    mixer.setLoFreq_Hz(2e9);
+    mixer.setConversionGain_dB(-6.0);
+    mixer.setSpurMode(true);
+    mixer.setSpurOrderLimit(3);
+
+    const Spectrum out = mixerOutputForTone(mixer, 1.2e9, -10.0, 20.0);
+    REQUIRE(out.tones.size() == 6);
+    CHECK(out.tones[0].freq_Hz == Approx(800e6).margin(1.0));
+    CHECK(out.tones[0].power_dBm == Approx(-16.0).margin(1e-9));
+    CHECK_FALSE(out.tones[0].is_distortion);
+    CHECK(out.tones[1].freq_Hz == Approx(3.2e9).margin(1.0));
+    CHECK(out.tones[1].power_dBm == Approx(-16.0).margin(1e-9));
+    CHECK_FALSE(out.tones[1].is_distortion);
+
+    const double expected_freqs[] = {400e6, 4.4e9, 2.8e9, 5.2e9};
+    for (const double expected : expected_freqs) {
+        const Spectrum::Tone *spur = findTone(out, expected);
+        REQUIRE(spur != nullptr);
+        CHECK(spur->is_distortion);
+        CHECK(spur->power_dBm == Approx(-16.0).margin(1e-9));
+    }
+    // Phase follows the signed mixing product: m*LO - n*RF flips the difference product's phase
+    // and each RF harmonic contributes n times the input phase.
+    CHECK(findTone(out, 400e6)->phase_deg == Approx(40.0).margin(1e-9));
+    CHECK(findTone(out, 4.4e9)->phase_deg == Approx(40.0).margin(1e-9));
+    CHECK(findTone(out, 2.8e9)->phase_deg == Approx(-20.0).margin(1e-9));
+    CHECK(findTone(out, 5.2e9)->phase_deg == Approx(20.0).margin(1e-9));
+}
+
+TEST_CASE("Mixer image rejection attenuates the image side of the LO", "[mixer][domain][spur]") {
+    NodeGraphEngine graph;
+    MixerEngine mixer(0, graph);
+    mixer.setLoFreq_Hz(2e9);
+    mixer.setConversionGain_dB(0.0);
+    mixer.setImageRejection_dB(20.0);
+    mixer.setSideband(0); // low side: wanted RF above the LO
+
+    const Spectrum wanted = mixerOutputForTone(mixer, 2.5e9, -10.0);
+    REQUIRE(wanted.tones.size() == 2);
+    CHECK(wanted.tones[0].freq_Hz == Approx(500e6).margin(1.0));
+    CHECK(wanted.tones[0].power_dBm == Approx(-10.0).margin(1e-9));
+    CHECK(wanted.tones[1].freq_Hz == Approx(4.5e9).margin(1.0));
+    CHECK(wanted.tones[1].power_dBm == Approx(-10.0).margin(1e-9));
+
+    const Spectrum image = mixerOutputForTone(mixer, 1.5e9, -10.0);
+    REQUIRE(image.tones.size() == 2);
+    CHECK(image.tones[0].freq_Hz == Approx(500e6).margin(1.0));
+    CHECK(image.tones[0].power_dBm == Approx(-30.0).margin(1e-9));
+    CHECK(image.tones[1].freq_Hz == Approx(3.5e9).margin(1.0));
+    CHECK(image.tones[1].power_dBm == Approx(-30.0).margin(1e-9));
+
+    mixer.setSideband(1); // high side: wanted RF below the LO
+    const Spectrum high_wanted = mixerOutputForTone(mixer, 1.5e9, -10.0);
+    REQUIRE(high_wanted.tones.size() == 2);
+    CHECK(high_wanted.tones[0].freq_Hz == Approx(500e6).margin(1.0));
+    CHECK(high_wanted.tones[0].power_dBm == Approx(-10.0).margin(1e-9));
+    const Spectrum high_image = mixerOutputForTone(mixer, 2.5e9, -10.0);
+    REQUIRE(high_image.tones.size() == 2);
+    CHECK(high_image.tones[0].freq_Hz == Approx(500e6).margin(1.0));
+    CHECK(high_image.tones[0].power_dBm == Approx(-30.0).margin(1e-9));
+}
+
+TEST_CASE("Mixer LO/RF-to-IF leakage tones follow their isolation settings",
+          "[mixer][domain][spur]") {
+    NodeGraphEngine graph;
+    MixerEngine mixer(0, graph);
+    mixer.setLoFreq_Hz(2e9);
+    mixer.setConversionGain_dB(-6.0);
+    mixer.setLoIfIsolation_dB(30.0);
+    mixer.setRfIfIsolation_dB(40.0);
+
+    const Spectrum out = mixerOutputForTone(mixer, 2.4e9, -10.0, 25.0);
+    REQUIRE(out.tones.size() == 4);
+    CHECK(out.tones[0].freq_Hz == Approx(400e6).margin(1.0));
+    CHECK_FALSE(out.tones[0].is_distortion);
+    CHECK(out.tones[1].freq_Hz == Approx(4.4e9).margin(1.0));
+    CHECK_FALSE(out.tones[1].is_distortion);
+
+    const Spectrum::Tone *rf_leak = findTone(out, 2.4e9);
+    REQUIRE(rf_leak != nullptr);
+    CHECK(rf_leak->is_distortion);
+    CHECK(rf_leak->power_dBm == Approx(-50.0).margin(1e-9));
+    CHECK(rf_leak->phase_deg == Approx(25.0).margin(1e-9));
+
+    const Spectrum::Tone *lo_leak = findTone(out, 2e9);
+    REQUIRE(lo_leak != nullptr);
+    CHECK(lo_leak->is_distortion);
+    // LO-to-IF leakage is 30 dB below the strongest converted input tone: -10 - 6 - 30.
+    CHECK(lo_leak->power_dBm == Approx(-46.0).margin(1e-9));
+    CHECK(lo_leak->phase_deg == Approx(0.0).margin(1e-9));
+
+    // The default 200 dB isolation emits no leakage tones.
+    MixerEngine isolated(1, graph);
+    const Spectrum clean = mixerOutputForTone(isolated, 2.4e9, -10.0, 25.0);
+    REQUIRE(clean.tones.size() == 2);
+    for (const auto &tone : clean.tones)
+        CHECK_FALSE(tone.is_distortion);
+}
+
+TEST_CASE("Mixer spur order limit bounds products and the product cache follows the LO",
+          "[mixer][domain][spur]") {
+    NodeGraphEngine graph;
+    MixerEngine mixer(0, graph);
+    mixer.setLoFreq_Hz(2e9);
+    mixer.setConversionGain_dB(0.0);
+    mixer.setSpurMode(true);
+    mixer.setSpurOrderLimit(99);
+    CHECK(mixer.spurOrderLimit() == MixerEngine::kMaxSpurOrderLimit);
+    mixer.setSpurOrderLimit(1);
+    CHECK(mixer.spurOrderLimit() == MixerEngine::kMinSpurOrderLimit);
+    mixer.setSpurOrderLimit(MixerEngine::kMaxSpurOrderLimit);
+
+    Spectrum input;
+    input.frequencies = {0.0, 1e9, 2e9};
+    input.noise_total_W.assign(input.frequencies.size(), 0.0);
+    input.tones = {{1.2e9, 0.0, 0.0}};
+    input.bumpGeneration();
+    mixer.node().inputs[0] = &input;
+    mixer.update(0.0);
+    const auto &out = mixer.node().outputs[0];
+    // m + n <= 15 gives 105 (m, n) pairs, each with a difference and a sum product.
+    REQUIRE(out.tones.size() == 210);
+    CHECK(out.tones[0].freq_Hz == Approx(800e6).margin(1.0));
+    CHECK(out.tones[1].freq_Hz == Approx(3.2e9).margin(1.0));
+    for (std::size_t i = 2; i < out.tones.size(); ++i)
+        CHECK(out.tones[i].is_distortion);
+
+    // Changing the LO clears the cached products: the next update moves every product.
+    mixer.setLoFreq_Hz(1e9);
+    mixer.update(0.0);
+    REQUIRE(out.tones.size() == 210);
+    CHECK(out.tones[0].freq_Hz == Approx(200e6).margin(1.0));
+    CHECK(out.tones[1].freq_Hz == Approx(2.2e9).margin(1.0));
+}
+
+TEST_CASE("Mixer image rejection scales image-side noise bins", "[mixer][domain][spur]") {
+    NodeGraphEngine graph;
+    Spectrum input;
+    input.frequencies = gridMHz(0, 500, 50);
+    input.noise_total_W.assign(input.frequencies.size(), 0.0);
+    input.noise_total_W[1] = kDensity_W_per_Hz; // 50 MHz: image side of a 100 MHz LO
+    input.noise_total_W[3] = kDensity_W_per_Hz; // 150 MHz: wanted side
+    input.bumpGeneration();
+
+    MixerEngine mixer(0, graph);
+    mixer.setLoFreq_Hz(100e6);
+    mixer.setImageRejection_dB(20.0);
+    mixer.setSideband(0);
+    mixer.node().inputs[0] = &input;
+    mixer.update(0.0);
+
+    const double G = dbToLinear(-6.0);
+    const double D = kDensity_W_per_Hz;
+    const double scale = std::pow(10.0, -20.0 / 10.0);
+    const auto &out = mixer.node().outputs[0];
+    const auto binValue = [&](double freq_Hz) {
+        for (std::size_t i = 0; i < out.frequencies.size(); ++i)
+            if (std::abs(out.frequencies[i] - freq_Hz) <= 1.0)
+                return out.noise_W[i];
+        return 0.0;
+    };
+    // 50 MHz IF receives the wanted bin at 150 MHz at full gain and the image bin at 50 MHz
+    // scaled by IRR. 150 MHz IF is only the image bin's sum product; 250 MHz is the wanted sum.
+    CHECK(binValue(50e6) == Approx(G * D * (1.0 + scale)).margin(1e-26));
+    CHECK(binValue(150e6) == Approx(G * D * scale).margin(1e-26));
+    CHECK(binValue(250e6) == Approx(G * D).margin(1e-26));
+}
+
+TEST_CASE("Mixer spur and leakage settings round-trip and default off", "[mixer][domain][spur]") {
+    NodeGraphEngine graph;
+    MixerEngine first(0, graph);
+    first.setLoFreq_Hz(2.2e9);
+    first.setConversionGain_dB(-4.5);
+    first.setNF_dB(7.0);
+    first.setSpurMode(true);
+    first.setSpurOrderLimit(9);
+    first.setImageRejection_dB(18.5);
+    first.setSideband(1);
+    first.setLoIfIsolation_dB(33.0);
+    first.setRfIfIsolation_dB(44.0);
+    const nlohmann::json saved = first.serialize();
+
+    MixerEngine second(1, graph);
+    second.deserialize(saved);
+    CHECK(second.serialize() == saved);
+    CHECK(second.spurMode());
+    CHECK(second.spurOrderLimit() == 9);
+    CHECK(second.imageRejection_dB() == Approx(18.5));
+    CHECK(second.sideband() == 1);
+    CHECK(second.loIfIsolation_dB() == Approx(33.0));
+    CHECK(second.rfIfIsolation_dB() == Approx(44.0));
+
+    // An older project without the new keys keeps the legacy behaviour.
+    MixerEngine legacy(2, graph);
+    legacy.deserialize(nlohmann::json{{"lo_freq_Hz", 1e9}, {"conv_gain_dB", -6.0}, {"nf_dB", 1.0}});
+    CHECK_FALSE(legacy.spurMode());
+    CHECK(legacy.spurOrderLimit() == 3);
+    CHECK(legacy.imageRejection_dB() == 0.0);
+    CHECK(legacy.sideband() == 0);
+    CHECK(legacy.loIfIsolation_dB() == 200.0);
+    CHECK(legacy.rfIfIsolation_dB() == 200.0);
+}

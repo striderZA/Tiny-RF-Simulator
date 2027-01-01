@@ -1155,3 +1155,74 @@ TEST_CASE("RX antenna budget applies received path loss without EIRP output",
     for (double gain : response.gain_dB[0].values)
         CHECK(gain == Approx(6.5).margin(kMargin));
 }
+
+TEST_CASE("mixer spur, leakage, and LO-side settings reach the engine",
+          "[rf_budget][stage][mixer]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+
+    const RfBudgetStage mix = idealStage("MIX", "mixer",
+                                         {{"lo_freq_Hz", 2.5e9},
+                                          {"conv_gain_dB", -6.0},
+                                          {"nf_dB", 10.0},
+                                          {"spur_mode", true},
+                                          {"spur_order_limit", 5},
+                                          {"image_rejection_dB", 15.0},
+                                          {"sideband", 1},
+                                          {"lo_if_isolation_dB", 30.0},
+                                          {"rf_if_isolation_dB", 40.0}});
+    const auto frequencies = grid(1.0e9, 2.0e9, 5);
+    const RfBudgetStageResponse response = evaluator.evaluate(mix, nullptr, frequencies, 0);
+
+    CHECK(response.stage_reason == 0);
+    CHECK(response.is_mixer);
+    CHECK(response.spur_mode);
+    CHECK(response.spur_order_limit == 5);
+    CHECK(response.image_rejection_dB == Approx(15.0).margin(kMargin));
+    CHECK(response.sideband == 1);
+    CHECK(response.lo_if_isolation_dB == Approx(30.0).margin(kMargin));
+    CHECK(response.rf_if_isolation_dB == Approx(40.0).margin(kMargin));
+}
+
+TEST_CASE("a bad mixer spur order becomes a stage reason", "[rf_budget][stage][mixer]") {
+    ComponentLibrary library;
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+
+    const RfBudgetStage mix = idealStage("MIX", "mixer",
+                                         {{"lo_freq_Hz", 2.5e9},
+                                          {"conv_gain_dB", -6.0},
+                                          {"nf_dB", 10.0},
+                                          {"spur_order_limit", 1.0}});
+    const auto frequencies = grid(1.0e9, 2.0e9, 3);
+    const RfBudgetStageResponse response = evaluator.evaluate(mix, nullptr, frequencies, 0);
+
+    REQUIRE(response.stage_reason != 0);
+    CHECK(reasons.at(response.stage_reason) ==
+          "Stage 'MIX' setting 'spur_order_limit' must be an integer from 2 to 15.");
+}
+
+TEST_CASE("a library mixer accepts spur settings and keeps its part defaults",
+          "[rf_budget][stage][mixer]") {
+    ComponentLibrary library;
+    library.scan(std::string(PROJECT_SOURCE_DIR) + "/component_data/library");
+    RfBudgetReasonTable reasons;
+    RfBudgetStageEvaluator evaluator(library, reasons);
+
+    RfBudgetStage mix = libraryStage("MIX", "mixer", "ZAD-1-1+");
+    mix.params = {{"spur_mode", true}, {"spur_order_limit", 4}, {"lo_if_isolation_dB", 35.0}};
+    const auto frequencies = grid(1.0e8, 2.0e8, 3);
+    const RfBudgetStageResponse response = evaluator.evaluate(mix, nullptr, frequencies, 0);
+
+    REQUIRE(response.stage_reason == 0);
+    CHECK(response.is_mixer);
+    CHECK(response.spur_mode);
+    CHECK(response.spur_order_limit == 4);
+    CHECK(response.lo_if_isolation_dB == Approx(35.0).margin(kMargin));
+    CHECK(response.rf_if_isolation_dB == Approx(200.0).margin(kMargin));
+    CHECK(response.image_rejection_dB == Approx(0.0).margin(kMargin));
+    CHECK(response.sideband == 0);
+    CHECK(response.lo_freq_Hz == Approx(1.0e8).margin(1.0));
+    CHECK(response.gain_dB[0].values[0] == Approx(-4.83).margin(kMargin));
+}

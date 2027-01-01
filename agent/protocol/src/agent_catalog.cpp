@@ -819,6 +819,33 @@ Json budgetStageResultSchema() {
     fields["lo_freq_hz"] = numberSchema("Mixer LO frequency; 0 for a non-mixer.");
     fields["image_rejection_db"] = numberSchema("Mixer image rejection in dB; 0 for a non-mixer.");
     fields["sideband"] = enumSchema({"low", "high"});
+    fields["spur_mode"] = booleanSchema("True when the mixer spur mode is enabled.");
+    fields["spur_order_limit"] =
+        integerSchema("Mixer highest mixing-product order m + n; 0 for a non-mixer.", 0, 15);
+    fields["lo_if_isolation_db"] =
+        numberSchema("Mixer LO-to-IF isolation in dB; 0 for a non-mixer.");
+    fields["rf_if_isolation_db"] =
+        numberSchema("Mixer RF-to-IF isolation in dB; 0 for a non-mixer.");
+    fields["spur_report_available"] =
+        booleanSchema("True when the mixer spur report was evaluated for this mode.");
+    fields["has_in_band_spur"] =
+        booleanSchema("True when an in-band mixer spurious response was found.");
+    fields["in_band_spur_count"] =
+        integerSchema("Number of in-band mixer spurious responses; 0 when none.", 0);
+    fields["first_spur_order"] =
+        integerSchema("Lowest order m + n of the first in-band spur; 0 when none.", 0);
+    fields["first_spur_lo_multiple"] =
+        integerSchema("LO multiple m of the first in-band spur; 0 when none.", 0);
+    fields["first_spur_rf_multiple"] =
+        integerSchema("RF multiple n of the first in-band spur; 0 when none.", 0);
+    fields["first_spur_rf_hz"] = nullableSchema(
+        numberSchema("RF frequency of the first in-band spur on the mixer input plane."));
+    fields["first_spur_if_hz"] =
+        nullableSchema(numberSchema("IF frequency of the first in-band spur."));
+    fields["first_spur_kind"] = nullableSchema(enumSchema({"Wanted", "Image", "Half-IF", "Spur"}));
+    fields["spur_summary"] = nullableSchema(
+        stringSchema("Mixer spur report text, or why it is unavailable; null when spur mode is "
+                     "off or the stage is not a mixer."));
     fields["is_adc"] = booleanSchema("True for an ADC stage.");
     return objectSchema(std::move(fields), {"stage",
                                             "input_port",
@@ -828,6 +855,20 @@ Json budgetStageResultSchema() {
                                             "lo_freq_hz",
                                             "image_rejection_db",
                                             "sideband",
+                                            "spur_mode",
+                                            "spur_order_limit",
+                                            "lo_if_isolation_db",
+                                            "rf_if_isolation_db",
+                                            "spur_report_available",
+                                            "has_in_band_spur",
+                                            "in_band_spur_count",
+                                            "first_spur_order",
+                                            "first_spur_lo_multiple",
+                                            "first_spur_rf_multiple",
+                                            "first_spur_rf_hz",
+                                            "first_spur_if_hz",
+                                            "first_spur_kind",
+                                            "spur_summary",
                                             "is_adc",
                                             "gain_db",
                                             "nf_db",
@@ -879,12 +920,13 @@ Json budgetStageSchema() {
              {"source", enumSchema({"idealized", "library"})},
              {"part_number", stringSchema("Library part number; library stages only.")},
              {"params",
-              Json{
-                  {"type", "object"},
-                  {"description",
-                   "Idealized engine parameters, plus the budget-only mixer settings iip3_dBm, "
-                   "image_rejection_dB, and sideband (0 low side, 1 high side). A library mixer "
-                   "may carry only the mixer settings; its LO, gain, and NF come from the part."}}},
+              Json{{"type", "object"},
+                   {"description",
+                    "Idealized engine parameters, plus the budget-only mixer setting iip3_dBm. A "
+                    "mixer also accepts image_rejection_dB, sideband (0 low side, 1 high side), "
+                    "spur_mode, spur_order_limit (2..15), lo_if_isolation_dB, and "
+                    "rf_if_isolation_dB. A library mixer may carry only those mixer settings; its "
+                    "LO, gain, and NF come from the part."}}},
              {"inputs", arraySchema(budgetFeedSchema(), 1, 4)}}),
         {"name", "type", "inputs"});
 }

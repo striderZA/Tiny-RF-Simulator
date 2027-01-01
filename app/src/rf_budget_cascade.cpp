@@ -2,6 +2,7 @@
 
 #include "adc_zone_model.h"
 #include "common.h"
+#include "frequency_plan.h"
 #include "group_delay.h"
 #include "nonlinear_model.h"
 #include "sweep_response.h"
@@ -557,6 +558,10 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
             result.lo_freq_Hz = hop.response->lo_freq_Hz;
             result.image_rejection_dB = hop.response->image_rejection_dB;
             result.sideband = hop.response->sideband;
+            result.spur_mode = hop.response->spur_mode;
+            result.spur_order_limit = hop.response->spur_order_limit;
+            result.lo_if_isolation_dB = hop.response->lo_if_isolation_dB;
+            result.rf_if_isolation_dB = hop.response->rf_if_isolation_dB;
             const std::size_t port = static_cast<std::size_t>(hop.output_port);
             if (hop.output_port >= 0 && port < hop.response->gain_dB.size())
                 result.gain_dB = normalized(hop.response->gain_dB[port], point_count);
@@ -1551,6 +1556,98 @@ void appendAdcAliasWarnings(RfBudgetCascade &cascade, const std::vector<RfBudget
     }
 }
 
+// Report the first in-band mixer spur using the same frequency_plan::analyzeConversion bands as
+// the Frequency Planner. The RF band is the mode's in-band sweep on this mixer's input plane;
+// the IF band is the span of |f - LO| those wanted points produce. Spur mode off leaves the
+// report empty. The stage's LO side selects the wanted side, so a band on the wrong side of the
+// LO reports the planner's refusal instead of a guessed result.
+void appendMixerSpurReports(RfBudgetCascade &cascade, const std::vector<RfBudgetPathHop> &hops,
+                            const ReceiverRequirementsConfig &config) {
+    const std::size_t count = std::min(cascade.stages.size(), hops.size());
+    for (std::size_t index = 0; index < count; ++index) {
+        RfBudgetStageResult &result = cascade.stages[index];
+        const RfBudgetStageResponse *response = hops[index].response;
+        if (!response || !response->is_mixer || !response->spur_mode)
+            continue;
+        const auto unavailable = [&result](const std::string &reason) {
+            result.spur_summary = "Spur analysis unavailable: " + reason;
+        };
+        const double lo = response->lo_freq_Hz;
+        if (!std::isfinite(lo) || !(lo > 0.0)) {
+            unavailable("the mixer LO must be positive.");
+            continue;
+        }
+        std::vector<double> rf_points;
+        const std::size_t points =
+            std::min(cascade.frequencies_Hz.size(), hops[index].input_frequencies_Hz.size());
+        for (std::size_t i = 0; i < points; ++i) {
+            const double grid_Hz = cascade.frequencies_Hz[i];
+            if (!std::isfinite(grid_Hz) || grid_Hz < config.band_start_Hz ||
+                grid_Hz > config.band_stop_Hz)
+                continue;
+            const double rf_Hz = hops[index].input_frequencies_Hz[i];
+            if (std::isfinite(rf_Hz))
+                rf_points.push_back(rf_Hz);
+        }
+        if (rf_points.empty()) {
+            unavailable("there are no in-band mixer input frequencies.");
+            continue;
+        }
+        bool positive = true;
+        for (const double f : rf_points)
+            positive = positive && f > 0.0;
+        if (!positive) {
+            unavailable("the in-band mixer input frequencies must be positive.");
+            continue;
+        }
+        double rf_start = rf_points.front();
+        double rf_stop = rf_points.front();
+        double if_start = std::abs(rf_points.front() - lo);
+        double if_stop = if_start;
+        for (const double f : rf_points) {
+            const double if_Hz = std::abs(f - lo);
+            rf_start = std::min(rf_start, f);
+            rf_stop = std::max(rf_stop, f);
+            if_start = std::min(if_start, if_Hz);
+            if_stop = std::max(if_stop, if_Hz);
+        }
+        frequency_plan::ConversionPlan plan;
+        plan.rf_band = {rf_start, rf_stop};
+        plan.lo_Hz = lo;
+        plan.side = response->sideband == 0 ? frequency_plan::ConversionSide::LowSide
+                                            : frequency_plan::ConversionSide::HighSide;
+        plan.if_band = {if_start, if_stop};
+        const int order = std::clamp(response->spur_order_limit, 2, 15);
+        const frequency_plan::ConversionAnalysis analysis =
+            frequency_plan::analyzeConversion(plan, order);
+        if (!analysis.valid) {
+            unavailable(analysis.error);
+            continue;
+        }
+        result.spur_report_available = true;
+        result.spur_summary = analysis.summary;
+        const frequency_plan::SpurResponse *first = nullptr;
+        for (const auto &product : analysis.responses) {
+            if (product.kind == frequency_plan::ResponseKind::Wanted || !product.rf_in_band ||
+                !product.in_band)
+                continue;
+            ++result.in_band_spur_count;
+            if (first == nullptr || product.order() < first->order() ||
+                (product.order() == first->order() && product.rf_Hz < first->rf_Hz))
+                first = &product;
+        }
+        if (first != nullptr) {
+            result.has_in_band_spur = true;
+            result.first_spur_order = first->order();
+            result.first_spur_lo_multiple = first->lo_multiple;
+            result.first_spur_rf_multiple = first->rf_multiple;
+            result.first_spur_rf_Hz = first->rf_Hz;
+            result.first_spur_if_Hz = first->if_Hz;
+            result.first_spur_kind = frequency_plan::responseKindName(first->kind);
+        }
+    }
+}
+
 void finalizeVerdict(RfBudgetCascade &cascade, const ReceiverRequirementsConfig &config,
                      RfBudgetReasonTable &reasons) {
     if (cascade.stages.empty() || cascade.frequencies_Hz.empty())
@@ -1785,6 +1882,7 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
                 cascade.stages = cascadeRfBudgetPath(child_hops, state.input_level_dBm,
                                                      state.mode_name, state.reasons, bandwidth_Hz);
                 appendAdcAliasWarnings(cascade, child_hops);
+                appendMixerSpurReports(cascade, child_hops, state.config);
                 appendSparamBandWarnings(cascade, child_hops);
                 finalizeVerdict(cascade, state.config, state.reasons);
                 floorRfBudgetReadouts(cascade.stages, state.reasons);
