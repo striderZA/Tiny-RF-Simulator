@@ -1,5 +1,6 @@
 // Design-review report writer: escaping, NaN/infinity, section presence, CSV, and file output.
 #include "design_report.h"
+#include "receiver_requirements_widget.h"
 
 #include "test_temp_paths.h"
 
