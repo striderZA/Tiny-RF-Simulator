@@ -6,7 +6,8 @@
 
 // Four-port directional coupler. Physical ports 1 and 2 are the main line; ports 3 and 4 are
 // the coupled and isolated ports. A wave entering any port leaves the through, coupled, and
-// isolated ports with the gains set by insertion loss, coupling, and directivity.
+// isolated ports; coupling and directivity set the coupled/isolated gains and insertion loss
+// sets the through target, with the row gains clamped to remain passive.
 class DirectionalCouplerEngine : public ComponentEngineBase {
   public:
     static constexpr int PORTS = 4;

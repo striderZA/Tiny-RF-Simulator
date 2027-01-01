@@ -139,9 +139,11 @@ TEST_CASE("Circulator: propagates metadata and skips unchanged updates", "[circu
     CHECK_THAT(circulator.node().outputs[1].tones[0].power_dBm, WithinAbs(-12.0, 1e-9));
 }
 
-TEST_CASE("Circulator: refuses inputs on different frequency grids", "[circulator]") {
+TEST_CASE("Circulator: refuses only outputs that combine mismatched grids", "[circulator]") {
     NodeGraphEngine graph;
     CirculatorEngine circulator(1, graph);
+    circulator.setInsertionLoss_dB(0.5);
+    circulator.setIsolation_dB(30.0);
     Spectrum a = buildTestSpectrum(1e9, -10.0, 0.0);
     Spectrum b = buildTestSpectrum(1e9, -20.0, 0.0);
     b.frequencies = {2e9, 3e9, 4e9};
@@ -149,10 +151,19 @@ TEST_CASE("Circulator: refuses inputs on different frequency grids", "[circulato
     circulator.node().inputs[1] = &b;
 
     circulator.update(0.016);
-    for (const auto &out : circulator.node().outputs) {
-        CHECK(out.tones.empty());
-        CHECK(out.noise_total_W == std::vector<double>(3, 0.0));
-    }
+    // Output 0 receives only input 1 (reverse), output 1 only input 0 (forward),
+    // while output 2 combines inputs 0 and 1 and is refused.
+    const auto &out0 = circulator.node().outputs[0];
+    REQUIRE(out0.tones.size() == 1);
+    CHECK_THAT(out0.tones[0].power_dBm, WithinAbs(-50.0, 1e-9));
+    CHECK(out0.frequencies == b.frequencies);
+    const auto &out1 = circulator.node().outputs[1];
+    REQUIRE(out1.tones.size() == 1);
+    CHECK_THAT(out1.tones[0].power_dBm, WithinAbs(-10.5, 1e-9));
+    CHECK(out1.frequencies == a.frequencies);
+    const auto &out2 = circulator.node().outputs[2];
+    CHECK(out2.tones.empty());
+    CHECK(out2.noise_total_W == std::vector<double>(3, 0.0));
     CHECK(circulator.hoverSummary().find("REFUSED") != std::string::npos);
 
     circulator.node().inputs[1] = nullptr;
@@ -219,6 +230,32 @@ TEST_CASE("Isolator: two-port forward path and reverse isolation", "[isolator]")
     REQUIRE(isolator.node().outputs[0].tones.size() == 1);
     CHECK_THAT(isolator.node().outputs[0].tones[0].power_dBm, WithinAbs(-35.0, 1e-9));
     CHECK(isolator.node().outputs[1].tones.empty());
+}
+
+TEST_CASE("Isolator: mismatched input grids keep independent outputs", "[isolator]") {
+    NodeGraphEngine graph;
+    IsolatorEngine isolator(1, graph);
+    isolator.setInsertionLoss_dB(0.5);
+    isolator.setIsolation_dB(25.0);
+    Spectrum a = buildTestSpectrum(1e9, -10.0, 0.0);
+    Spectrum b = buildTestSpectrum(4e9, -20.0, 0.0);
+    b.frequencies = {4e9, 5e9, 6e9};
+    b.fs_Hz = 3e9;
+    isolator.node().inputs[0] = &a;
+    isolator.node().inputs[1] = &b;
+
+    isolator.update(0.016);
+    const auto &out1 = isolator.node().outputs[1];
+    REQUIRE(out1.tones.size() == 1);
+    CHECK_THAT(out1.tones[0].power_dBm, WithinAbs(-10.5, 1e-9));
+    CHECK(out1.frequencies == a.frequencies);
+    CHECK(out1.fs_Hz == a.fs_Hz);
+    const auto &out0 = isolator.node().outputs[0];
+    REQUIRE(out0.tones.size() == 1);
+    CHECK_THAT(out0.tones[0].power_dBm, WithinAbs(-45.0, 1e-9));
+    CHECK(out0.frequencies == b.frequencies);
+    CHECK(out0.fs_Hz == b.fs_Hz);
+    CHECK(isolator.hoverSummary().find("REFUSED") == std::string::npos);
 }
 
 TEST_CASE("Isolator: serialization and clamping", "[isolator]") {

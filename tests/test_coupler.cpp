@@ -142,6 +142,48 @@ TEST_CASE("Directional coupler: passive noise adds kT at every output", "[couple
     }
 }
 
+TEST_CASE("Directional coupler: output power never exceeds input power", "[coupler][passive]") {
+    NodeGraphEngine graph;
+    DirectionalCouplerEngine coupler(1, graph);
+    Spectrum in = buildTestSpectrum(1e9, 0.0, 0.0);
+    coupler.node().inputs[0] = &in;
+
+    // Coupling 6 dB with the default 0.5 dB insertion loss must not amplify.
+    coupler.setInsertionLoss_dB(0.5);
+    coupler.setCoupling_dB(6.0);
+    coupler.setDirectivity_dB(25.0);
+    coupler.update(0.016);
+    const double coupled = std::pow(10.0, -6.0 / 10.0);
+    const double isolated = std::pow(10.0, -31.0 / 10.0);
+    const double through = 1.0 - coupled - isolated;
+    REQUIRE(coupler.node().outputs[1].tones.size() == 1);
+    CHECK_THAT(coupler.node().outputs[1].tones[0].power_dBm,
+               WithinAbs(10.0 * std::log10(through), 1e-9));
+    CHECK_THAT(coupler.node().outputs[2].tones[0].power_dBm, WithinAbs(-6.0, 1e-9));
+    CHECK_THAT(coupler.node().outputs[3].tones[0].power_dBm, WithinAbs(-31.0, 1e-9));
+    double total_power = 0.0;
+    for (int port = 1; port <= 3; ++port)
+        total_power += std::pow(10.0, coupler.node().outputs[port].tones[0].power_dBm / 10.0);
+    CHECK(total_power == Catch::Approx(1.0).epsilon(1e-12));
+
+    for (double insertion_loss : {0.0, 0.5, 3.0, 60.0}) {
+        for (double coupling : {0.0, 3.0, 6.0, 10.0, 20.0, 100.0}) {
+            for (double directivity : {0.0, 10.0, 25.0, 100.0}) {
+                coupler.setInsertionLoss_dB(insertion_loss);
+                coupler.setCoupling_dB(coupling);
+                coupler.setDirectivity_dB(directivity);
+                coupler.update(0.016);
+                double sum = 0.0;
+                for (const auto &out : coupler.node().outputs)
+                    for (const auto &tone : out.tones)
+                        sum += std::pow(10.0, tone.power_dBm / 10.0);
+                CHECK(sum <= 1.0 + 1e-12);
+                CHECK(sum > 0.0);
+            }
+        }
+    }
+}
+
 TEST_CASE("Directional coupler: directivity sets the isolated-port leakage", "[coupler]") {
     NodeGraphEngine graph;
     DirectionalCouplerEngine coupler(1, graph);
@@ -184,7 +226,8 @@ TEST_CASE("Directional coupler: propagates metadata and skips unchanged updates"
     CHECK_THAT(coupler.node().outputs[2].tones[0].power_dBm, WithinAbs(-20.0, 1e-9));
 }
 
-TEST_CASE("Directional coupler: refuses incompatible inputs", "[coupler]") {
+TEST_CASE("Directional coupler: refuses only outputs that combine incompatible inputs",
+          "[coupler]") {
     NodeGraphEngine graph;
     DirectionalCouplerEngine coupler(1, graph);
     Spectrum a = buildTestSpectrum(1e9, -10.0, 0.0);
@@ -194,7 +237,18 @@ TEST_CASE("Directional coupler: refuses incompatible inputs", "[coupler]") {
     coupler.node().inputs[2] = &b;
 
     coupler.update(0.016);
-    for (const auto &out : coupler.node().outputs) {
+    // Outputs 2 and 1 receive only input 0 and input 2 respectively; outputs 1 and 3 combine
+    // both inputs and are refused.
+    const auto &out0 = coupler.node().outputs[0];
+    REQUIRE(out0.tones.size() == 1);
+    CHECK_THAT(out0.tones[0].power_dBm, WithinAbs(-40.0, 1e-9));
+    CHECK(out0.is_complex_baseband);
+    const auto &out2 = coupler.node().outputs[2];
+    REQUIRE(out2.tones.size() == 1);
+    CHECK_THAT(out2.tones[0].power_dBm, WithinAbs(-30.0, 1e-9));
+    CHECK_FALSE(out2.is_complex_baseband);
+    for (int port : {1, 3}) {
+        const auto &out = coupler.node().outputs[port];
         CHECK(out.tones.empty());
         CHECK(out.noise_total_W == std::vector<double>(3, 0.0));
     }

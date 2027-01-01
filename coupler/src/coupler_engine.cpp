@@ -90,9 +90,16 @@ void DirectionalCouplerEngine::update(double dt) {
     for (int port = 0; port < PORTS; ++port)
         inputs[port] = raw_inputs[port];
 
-    const double through = dbToLinear(-m_insertion_loss_dB);
-    const double coupled = dbToLinear(-m_coupling_dB);
-    const double isolated = dbToLinear(-(m_coupling_dB + m_directivity_dB));
+    // Passive allocation: coupling and directivity determine the coupled and isolated
+    // gains, while insertion loss sets the target through gain. If those paths would leave
+    // less power than the insertion-loss target requires, the through path gets the
+    // remaining power and the isolated path is capped so the row sum never exceeds unity
+    // for any allowed parameter combination.
+    const double coupled = std::min(1.0, dbToLinear(-m_coupling_dB));
+    const double isolated_raw = dbToLinear(-(m_coupling_dB + m_directivity_dB));
+    const double isolated = std::min(isolated_raw, std::max(0.0, 1.0 - coupled));
+    const double remaining_after_split = std::max(0.0, 1.0 - coupled - isolated);
+    const double through = std::min(dbToLinear(-m_insertion_loss_dB), remaining_after_split);
     std::array<std::array<double, PORTS>, PORTS> gains{};
     gains[1][0] = through;
     gains[2][0] = coupled;

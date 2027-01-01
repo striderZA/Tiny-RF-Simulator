@@ -21,12 +21,18 @@ inline bool hasContent(const Spectrum &spectrum) {
            !spectrum.phase_deg.empty();
 }
 
-// Empty when the connected inputs may combine; otherwise the refusal text used by the
-// hover summary and log. Like the four-way combiner, empty inputs are skipped.
-template <int Ports> std::string refusalReason(const std::array<const Spectrum *, Ports> &inputs) {
+// Empty when the connected inputs that have nonzero gain into this output may combine;
+// otherwise the refusal text used by the output, hover summary, and log. Inputs with zero
+// gain into the row do not participate, so independent outputs (the isolator's two
+// directions) are never refused for each other's grids. Like the four-way combiner, empty
+// inputs are skipped.
+template <int Ports>
+std::string rowRefusalReason(const std::array<const Spectrum *, Ports> &inputs,
+                             const std::array<double, Ports> &row) {
     const Spectrum *reference = nullptr;
-    for (const Spectrum *input : inputs) {
-        if (!input || !hasContent(*input))
+    for (std::size_t i = 0; i < static_cast<std::size_t>(Ports); ++i) {
+        const Spectrum *input = inputs[i];
+        if (!input || !(row[i] > 0.0) || !hasContent(*input))
             continue;
         if (!reference) {
             reference = input;
@@ -40,53 +46,81 @@ template <int Ports> std::string refusalReason(const std::array<const Spectrum *
     return {};
 }
 
-// Recomputes every output port from its contributing input ports. Passive noise follows the
-// combiner rule: passed noise is sum(gain * input noise), absent inputs are 290 K
-// terminations at their path gain, and kT * max(0, 1 - sum(gain)) absorbs the remaining loss.
+// Recomputes every output port from its contributing input ports. Each output checks
+// compatibility only across its own contributing inputs and follows its own dominant grid
+// and metadata. Passive noise follows the combiner rule: passed noise is sum(gain * input
+// noise), absent inputs are 290 K terminations at their path gain, and
+// kT * max(0, 1 - sum(gain)) absorbs the remaining loss.
 template <int Ports>
 void update(SignalNode &node, const std::array<const Spectrum *, Ports> &inputs,
             const std::array<std::array<double, Ports>, Ports> &gains, std::string &refusal) {
-    refusal = refusalReason<Ports>(inputs);
-
-    const Spectrum *metadata = nullptr;
+    const Spectrum *global_metadata = nullptr;
     for (const Spectrum *input : inputs) {
         if (input && hasContent(*input)) {
-            metadata = input;
+            global_metadata = input;
             break;
         }
     }
-    if (!metadata) {
+    if (!global_metadata) {
         for (const Spectrum *input : inputs) {
             if (input) {
-                metadata = input;
+                global_metadata = input;
                 break;
             }
         }
     }
-    const Spectrum *grid = nullptr;
+    const Spectrum *global_grid = nullptr;
     for (const Spectrum *input : inputs) {
         if (input && !input->frequencies.empty()) {
-            grid = input;
+            global_grid = input;
+            break;
+        }
+    }
+    const Spectrum *global_phase_source = nullptr;
+    for (const Spectrum *input : inputs) {
+        if (input) {
+            global_phase_source = input;
             break;
         }
     }
 
     constexpr double kT = k * T;
+    std::string first_refusal;
     const std::size_t output_count = std::min(node.outputs.size(), static_cast<std::size_t>(Ports));
     for (std::size_t out_index = 0; out_index < output_count; ++out_index) {
         auto &out = node.outputs[out_index];
         const auto &row = gains[out_index];
 
-        if (grid)
-            out.frequencies = grid->frequencies;
+        const Spectrum *row_metadata = nullptr;
+        const Spectrum *row_grid = nullptr;
+        for (std::size_t in_index = 0; in_index < static_cast<std::size_t>(Ports); ++in_index) {
+            const Spectrum *input = inputs[in_index];
+            if (!input || !(row[in_index] > 0.0))
+                continue;
+            if (!row_metadata && hasContent(*input))
+                row_metadata = input;
+            if (!row_grid && !input->frequencies.empty())
+                row_grid = input;
+        }
+        if (!row_metadata)
+            row_metadata = global_metadata;
+        if (!row_grid)
+            row_grid = global_grid;
+
+        const std::string row_refusal = rowRefusalReason<Ports>(inputs, row);
+        if (!row_refusal.empty() && first_refusal.empty())
+            first_refusal = row_refusal;
+
+        if (row_grid)
+            out.frequencies = row_grid->frequencies;
         else if (out.frequencies.size() < 2)
             buildDefaultFrequencyGrid(out.frequencies);
 
         const std::size_t bin_count = out.frequencies.size();
-        out.is_complex_baseband = metadata ? metadata->is_complex_baseband : false;
-        out.fs_Hz = metadata ? metadata->fs_Hz : 0.0;
+        out.is_complex_baseband = row_metadata ? row_metadata->is_complex_baseband : false;
+        out.fs_Hz = row_metadata ? row_metadata->fs_Hz : 0.0;
 
-        if (!refusal.empty()) {
+        if (!row_refusal.empty()) {
             out.tones.clear();
             out.noise_W.assign(bin_count, 0.0);
             out.noise_added_W.assign(bin_count, 0.0);
@@ -113,7 +147,7 @@ void update(SignalNode &node, const std::array<const Spectrum *, Ports> &inputs,
         out.out_of_band.clear();
         for (std::size_t in_index = 0; in_index < static_cast<std::size_t>(Ports); ++in_index) {
             const Spectrum *input = inputs[in_index];
-            if (!input || input->out_of_band.size() != bin_count)
+            if (!input || !(row[in_index] > 0.0) || input->out_of_band.size() != bin_count)
                 continue;
             if (out.out_of_band.empty())
                 out.out_of_band.assign(bin_count, false);
@@ -130,14 +164,8 @@ void update(SignalNode &node, const std::array<const Spectrum *, Ports> &inputs,
                 phase_source = input;
             }
         }
-        if (!phase_source) {
-            for (const Spectrum *input : inputs) {
-                if (input) {
-                    phase_source = input;
-                    break;
-                }
-            }
-        }
+        if (!phase_source)
+            phase_source = global_phase_source;
         out.phase_deg.assign(bin_count, 0.0);
         if (phase_source && !phase_source->phase_deg.empty()) {
             const std::size_t count = std::min(bin_count, phase_source->phase_deg.size());
@@ -178,6 +206,7 @@ void update(SignalNode &node, const std::array<const Spectrum *, Ports> &inputs,
         }
         out.bumpGeneration();
     }
+    refusal = first_refusal;
 }
 
 } // namespace passive_port_network
