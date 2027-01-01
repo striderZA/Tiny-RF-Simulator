@@ -35,3 +35,7 @@ OutputSnr computeOutputSnr(const IComponentEngine &component, int output_port,
         analyzer.computeStrongestToneSNRdB(outputs[static_cast<std::size_t>(output_port)]);
     return result;
 }
+
+std::optional<double> computeSpectrumSnrAtBandwidthdB(const Spectrum &output, double bandwidth_Hz) {
+    return SpectrumAnalyzerEngine::computeStrongestToneSNRdBAtRbw(output, bandwidth_Hz);
+}
