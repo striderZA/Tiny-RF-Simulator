@@ -2020,3 +2020,52 @@ TEST_CASE("NonlinearModel: 0.01 dB sweep across deep compression stays finite an
         prev_fund_dBm = fund_dBm;
     }
 }
+
+TEST_CASE("NetworkAnalyzer: single conversion ignores distortion-flagged mixer spurs and "
+          "leakage",
+          "[network_analyzer][conversion][mixer][spur]") {
+    NodeGraphEngine graph;
+    SignalGeneratorEngine gen(1, graph);
+    MixerEngine mixer(2, graph);
+    mixer.setLoFreq_Hz(100e6);
+    mixer.setConversionGain_dB(-6.0);
+    mixer.setNF_dB(3.0);
+    mixer.setSpurMode(true);
+    mixer.setSpurOrderLimit(5);
+    mixer.setImageRejection_dB(20.0);
+    mixer.setSideband(0);
+    mixer.setLoIfIsolation_dB(20.0);
+    mixer.setRfIfIsolation_dB(25.0);
+    graph.addLink(gen.outputPinId(), mixer.inputPinId());
+
+    // The live mixer emits extra distortion products besides the two primary tones.
+    Spectrum direct;
+    direct.frequencies = {150e6, 1.1e9};
+    direct.tones = {{1.0e9, -30.0, 0.0}};
+    direct.bumpGeneration();
+    mixer.node().inputs[0] = &direct;
+    mixer.update(0.0);
+    REQUIRE(mixer.node().outputs[0].tones.size() > 2);
+    mixer.node().inputs[0] = nullptr;
+
+    TestNaHost host({&gen, &mixer});
+    NetworkAnalyzerEngine na(graph, host);
+    na.setPointA(gen.outputPinId());
+    na.setPointB(mixer.outputPinId());
+    na.setStartFrequency(1.0e9);
+    na.setStopFrequency(1.01e9);
+    na.setPoints(2);
+    using Mode = NetworkAnalyzerEngine::MeasurementMode;
+    using Product = NetworkAnalyzerEngine::ConversionProduct;
+    na.setMeasurementMode(Mode::SingleConversion);
+    na.update();
+    REQUIRE(na.gainDb().size() == 2);
+    for (const double gain : na.gainDb())
+        REQUIRE_THAT(gain, WithinAbs(-6.0, 1e-9));
+
+    na.setConversionProduct(Product::Sum);
+    na.update();
+    REQUIRE(na.gainDb().size() == 2);
+    for (const double gain : na.gainDb())
+        REQUIRE_THAT(gain, WithinAbs(-6.0, 1e-9));
+}

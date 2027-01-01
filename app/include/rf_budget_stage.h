@@ -67,6 +67,10 @@ struct RfBudgetStageResponse {
     double lo_freq_Hz = 0.0;
     double image_rejection_dB = 0.0;
     int sideband = 0; // 0: low side (RF above LO); 1: high side (RF below LO)
+    bool spur_mode = false;
+    int spur_order_limit = 0; // 0 off a mixer; a mixer's limit is 2..15
+    double lo_if_isolation_dB = 0.0;
+    double rf_if_isolation_dB = 0.0;
     // An ADC maps each input frequency into Nyquist zones and the decimated output. Non-ADCs
     // leave is_adc false and every series below NaN.
     bool is_adc = false;

@@ -4,6 +4,7 @@
 #include "amplifier_engine.h"
 #include "common.h"
 #include "component_library.h"
+#include "frequency_plan.h"
 #include "ideal_filter_engine.h"
 #include "mixer_engine.h"
 #include "nonlinear_model.h"
@@ -2992,4 +2993,137 @@ TEST_CASE("RF budget ADC fold noise matches a live LNA+ADC on the default source
     // through the 20 dB LNA gives 19.02 dB, not the band-limited 3.00 dB.
     const double expected_nf = 10.0 * std::log10(40.0 * lna_f);
     CHECK(adc->cumulative_nf_dB.values[1] == Approx(expected_nf).margin(0.01));
+}
+
+TEST_CASE("budget reports a mixer's first in-band spur from frequency_plan",
+          "[rf_budget][cascade][mixer][spur]") {
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 1.0e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 0.0},
+                                        {"spur_mode", true},
+                                        {"spur_order_limit", 3},
+                                        {"sideband", 0}},
+                                       {fromInput()}));
+    budget.outputs.push_back({"IF", "MIX", 0});
+    budget.modes.push_back(emptyRecord(1));
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "Mixer band", bandConfigAt(1.5e9, 2.5e9)));
+    requirements.next_mode_id = 2;
+
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+    const auto &cascade = modeById(evaluation, 1).cascades.at(0);
+    const RfBudgetStageResult *mix = findStage(cascade, "MIX");
+    REQUIRE(mix != nullptr);
+    CHECK(mix->is_mixer);
+    CHECK(mix->spur_mode);
+    CHECK(mix->spur_order_limit == 3);
+    CHECK(mix->spur_report_available);
+    CHECK(mix->has_in_band_spur);
+    // The 2x1 difference response lands at IF 0.5 GHz for RF 1.5 GHz and again for RF 2.5 GHz.
+    CHECK(mix->in_band_spur_count == 2);
+    CHECK(mix->first_spur_order == 3);
+    CHECK(mix->first_spur_lo_multiple == 2);
+    CHECK(mix->first_spur_rf_multiple == 1);
+    CHECK(mix->first_spur_rf_Hz == Approx(1.5e9).margin(1.0));
+    CHECK(mix->first_spur_if_Hz == Approx(0.5e9).margin(1.0));
+    CHECK(mix->first_spur_kind == "Spur");
+
+    frequency_plan::ConversionPlan plan;
+    plan.rf_band = {1.5e9, 2.5e9};
+    plan.lo_Hz = 1.0e9;
+    plan.side = frequency_plan::ConversionSide::LowSide;
+    plan.if_band = {0.5e9, 1.5e9};
+    const auto analysis = frequency_plan::analyzeConversion(plan, 3);
+    REQUIRE(analysis.valid);
+    CHECK(analysis.has_spurious);
+    CHECK(mix->spur_summary == analysis.summary);
+    CHECK(mix->spur_summary.find("2 spurious responses in band") != std::string::npos);
+    CHECK(mix->spur_summary.find("first: order 3") != std::string::npos);
+    CHECK(mix->spur_summary.find("1500.000") != std::string::npos);
+}
+
+TEST_CASE("budget mixer spur report is off without spur mode and refuses a wrong-side band",
+          "[rf_budget][cascade][mixer][spur]") {
+    const auto make_budget = [](bool spur_mode, int sideband) {
+        RfBudget budget;
+        budget.point_count = 5;
+        budget.stages.push_back(idealStage("MIX", "mixer",
+                                           {{"lo_freq_Hz", 1.0e9},
+                                            {"conv_gain_dB", -6.0},
+                                            {"nf_dB", 0.0},
+                                            {"spur_mode", spur_mode},
+                                            {"spur_order_limit", 3},
+                                            {"sideband", sideband}},
+                                           {fromInput()}));
+        budget.outputs.push_back({"IF", "MIX", 0});
+        budget.modes.push_back(emptyRecord(1));
+        return budget;
+    };
+    ReceiverRequirementsSet requirements;
+    requirements.modes.push_back(requirementMode(1, "Mixer band", bandConfigAt(1.5e9, 2.5e9)));
+    requirements.next_mode_id = 2;
+    ComponentLibrary library;
+
+    const auto off = evaluateRfBudget(make_budget(false, 0), requirements, library);
+    const RfBudgetStageResult *off_mix = findStage(modeById(off, 1).cascades.at(0), "MIX");
+    REQUIRE(off_mix != nullptr);
+    CHECK_FALSE(off_mix->spur_mode);
+    CHECK_FALSE(off_mix->spur_report_available);
+    CHECK_FALSE(off_mix->has_in_band_spur);
+    CHECK(off_mix->in_band_spur_count == 0);
+    CHECK(off_mix->spur_summary.empty());
+
+    const auto wrong_side = evaluateRfBudget(make_budget(true, 1), requirements, library);
+    const RfBudgetStageResult *wrong_mix = findStage(modeById(wrong_side, 1).cascades.at(0), "MIX");
+    REQUIRE(wrong_mix != nullptr);
+    CHECK(wrong_mix->spur_mode);
+    CHECK_FALSE(wrong_mix->spur_report_available);
+    CHECK_FALSE(wrong_mix->has_in_band_spur);
+    CHECK(wrong_mix->spur_summary ==
+          "Spur analysis unavailable: High-side conversion needs the RF band below the LO");
+}
+
+TEST_CASE("a numeric per-mode override controls a mixer's spur mode",
+          "[rf_budget][cascade][mixer][spur]") {
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 1.0e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 0.0},
+                                        {"spur_mode", true},
+                                        {"spur_order_limit", 3},
+                                        {"sideband", 0}},
+                                       {fromInput()}));
+    budget.outputs.push_back({"IF", "MIX", 0});
+    // Mode overrides are numeric; spur_mode uses 0 (off) or 1 (on).
+    budget.modes.push_back(RfBudgetModeRecord{1, {{"MIX", {{"spur_mode", 0.0}}}}});
+    budget.modes.push_back(RfBudgetModeRecord{2, {{"MIX", {{"spur_mode", 1.0}}}}});
+    CHECK_FALSE(validateRfBudget(budget).has_value());
+
+    ReceiverRequirementsSet requirements;
+    for (std::uint32_t id : {1u, 2u})
+        requirements.modes.push_back(
+            requirementMode(id, "Mixer band " + std::to_string(id), bandConfigAt(1.5e9, 2.5e9)));
+    requirements.next_mode_id = 3;
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+
+    const RfBudgetStageResult *disabled = findStage(modeById(evaluation, 1).cascades.at(0), "MIX");
+    REQUIRE(disabled != nullptr);
+    CHECK_FALSE(disabled->spur_mode);
+    CHECK_FALSE(disabled->spur_report_available);
+    CHECK_FALSE(disabled->has_in_band_spur);
+    CHECK(disabled->spur_summary.empty());
+
+    const RfBudgetStageResult *enabled = findStage(modeById(evaluation, 2).cascades.at(0), "MIX");
+    REQUIRE(enabled != nullptr);
+    CHECK(enabled->spur_mode);
+    CHECK(enabled->spur_report_available);
+    CHECK(enabled->has_in_band_spur);
+    CHECK(enabled->first_spur_order == 3);
 }

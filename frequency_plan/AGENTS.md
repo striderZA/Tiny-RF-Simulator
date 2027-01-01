@@ -18,6 +18,9 @@ reciprocal-mixing section backed by the `phase_noise` engine.
   carrier and the IF bandwidth as channel bandwidth. It never touches the circuit.
 - `RfSimulatorApp` owns one widget and feeds the CSV save dialog through its
   `FileDialogService`.
+- `MixerEngine` (`productsAt()`, [mixer/AGENTS.md](../mixer/AGENTS.md)) and the RF Budget mixer
+  spur report (`analyzeConversion()`, [app/AGENTS.md](../app/AGENTS.md)) reuse this module rather
+  than duplicating the `m·LO ± n·RF` arithmetic.
 
 ## Local Contracts
 

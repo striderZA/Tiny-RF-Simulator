@@ -58,12 +58,18 @@ int stageOutputCount(std::string_view type) {
     return 1;
 }
 
-// Budget-only mixer settings, merged from the stage's params and the mode's overrides.
+// Mixer settings merged from the stage's params and the mode's overrides: the budget-only IIP3
+// plus the engine's image-rejection, LO-side, spur, and leakage settings. Defaults match
+// MixerEngine's.
 struct MixerSettings {
     bool iip3_set = false;
     double iip3_dBm = 0.0;
     double image_rejection_dB = 0.0;
     int sideband = 0; // 0: low side (RF above LO); 1: high side (RF below LO)
+    bool spur_mode = false;
+    int spur_order_limit = 3;
+    double lo_if_isolation_dB = MixerEngine::kNoIsolation_dB;
+    double rf_if_isolation_dB = MixerEngine::kNoIsolation_dB;
 };
 
 nlohmann::ordered_json engineParamsOnly(const nlohmann::ordered_json &params) {
@@ -118,7 +124,64 @@ bool applyMixerSetting(const std::string &key, const nlohmann::json &value, Mixe
         settings.sideband = number_value == 0.0 ? 0 : 1;
         return true;
     }
+    if (key == "spur_mode") {
+        if (value.is_boolean()) {
+            settings.spur_mode = value.get<bool>();
+            return true;
+        }
+        // Mode overrides are numeric-only (0 off, 1 on), like enum fields.
+        if (number && (number_value == 0.0 || number_value == 1.0)) {
+            settings.spur_mode = number_value == 1.0;
+            return true;
+        }
+        failure = ParamWriteResult{ParamWriteStatus::TypeMismatch, key,
+                                   "a boolean (params) or 0/1 (numeric mode override)"};
+        return false;
+    }
+    if (key == "spur_order_limit") {
+        if (!number || number_value != std::trunc(number_value) ||
+            number_value < MixerEngine::kMinSpurOrderLimit ||
+            number_value > MixerEngine::kMaxSpurOrderLimit) {
+            failure =
+                ParamWriteResult{ParamWriteStatus::TypeMismatch, key, "an integer from 2 to 15"};
+            return false;
+        }
+        settings.spur_order_limit = static_cast<int>(std::lround(number_value));
+        return true;
+    }
+    if (key == "lo_if_isolation_dB" || key == "rf_if_isolation_dB") {
+        if (!number || number_value < 0.0 || number_value > 200.0) {
+            failure = ParamWriteResult{ParamWriteStatus::TypeMismatch, key,
+                                       "a finite number from 0 to 200"};
+            return false;
+        }
+        if (key == "lo_if_isolation_dB")
+            settings.lo_if_isolation_dB = number_value;
+        else
+            settings.rf_if_isolation_dB = number_value;
+        return true;
+    }
     return true;
+}
+
+// Seeds the settings from the built engine so a library mixer's own spur settings survive
+// unless the stage params or a mode override change them.
+void seedMixerSettings(const MixerEngine &engine, MixerSettings &settings) {
+    settings.image_rejection_dB = engine.imageRejection_dB();
+    settings.sideband = engine.sideband();
+    settings.spur_mode = engine.spurMode();
+    settings.spur_order_limit = engine.spurOrderLimit();
+    settings.lo_if_isolation_dB = engine.loIfIsolation_dB();
+    settings.rf_if_isolation_dB = engine.rfIfIsolation_dB();
+}
+
+void applyMixerSettings(MixerEngine &engine, const MixerSettings &settings) {
+    engine.setImageRejection_dB(settings.image_rejection_dB);
+    engine.setSideband(settings.sideband);
+    engine.setSpurMode(settings.spur_mode);
+    engine.setSpurOrderLimit(settings.spur_order_limit);
+    engine.setLoIfIsolation_dB(settings.lo_if_isolation_dB);
+    engine.setRfIfIsolation_dB(settings.rf_if_isolation_dB);
 }
 
 bool readMixerSettings(const RfBudgetStage &stage, const std::map<std::string, double> *overrides,
@@ -193,17 +256,49 @@ const std::vector<ParameterField> &rfBudgetMixerSettingFields() {
                        0.0,
                        200.0,
                        {},
-                       {},
+                       0.0,
                        ""},
         ParameterField{"sideband",
-                       "LO side (label only)",
+                       "LO side",
                        "",
                        FieldKind::Enum,
                        false,
                        0.0,
                        1.0,
                        {"Low side", "High side"},
+                       0,
+                       ""},
+        ParameterField{
+            "spur_mode", "Spur mode", "", FieldKind::Bool, false, 0.0, 0.0, {}, false, ""},
+        ParameterField{"spur_order_limit",
+                       "Spur order limit",
+                       "",
+                       FieldKind::Number,
+                       false,
+                       static_cast<double>(MixerEngine::kMinSpurOrderLimit),
+                       static_cast<double>(MixerEngine::kMaxSpurOrderLimit),
                        {},
+                       3,
+                       ""},
+        ParameterField{"lo_if_isolation_dB",
+                       "LO-to-IF isolation",
+                       "dB",
+                       FieldKind::Number,
+                       false,
+                       0.0,
+                       200.0,
+                       {},
+                       200.0,
+                       ""},
+        ParameterField{"rf_if_isolation_dB",
+                       "RF-to-IF isolation",
+                       "dB",
+                       FieldKind::Number,
+                       false,
+                       0.0,
+                       200.0,
+                       {},
+                       200.0,
                        ""},
     };
     return fields;
@@ -332,16 +427,20 @@ RfBudgetStageEvaluator::buildEntry(const RfBudgetStage &stage,
     }
 
     if (entry->stage_reason == 0 && stage.type == "mixer") {
-        ParamWriteResult failure;
-        if (!readMixerSettings(stage, &overrides, entry->mixer, failure)) {
-            entry->stage_reason = m_reasons.add("Stage '" + stage.name + "' setting " +
-                                                paramWriteMessage(failure) + ".");
+        entry->mixer_engine = dynamic_cast<MixerEngine *>(engine);
+        if (!entry->mixer_engine) {
+            entry->stage_reason =
+                m_reasons.add("Stage '" + stage.name + "' is not a mixer engine.");
         } else {
-            entry->is_mixer = true;
-            entry->mixer_engine = dynamic_cast<MixerEngine *>(engine);
-            if (!entry->mixer_engine)
-                entry->stage_reason =
-                    m_reasons.add("Stage '" + stage.name + "' is not a mixer engine.");
+            seedMixerSettings(*entry->mixer_engine, entry->mixer);
+            ParamWriteResult failure;
+            if (!readMixerSettings(stage, &overrides, entry->mixer, failure)) {
+                entry->stage_reason = m_reasons.add("Stage '" + stage.name + "' setting " +
+                                                    paramWriteMessage(failure) + ".");
+            } else {
+                applyMixerSettings(*entry->mixer_engine, entry->mixer);
+                entry->is_mixer = true;
+            }
         }
     }
 
@@ -459,8 +558,12 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
             makeSeries(point_count, kInf, m_reasons.add("Mixer OIP2 is not modelled."));
         response.is_mixer = true;
         response.lo_freq_Hz = entry->mixer_engine->loFreq_Hz();
-        response.image_rejection_dB = entry->mixer.image_rejection_dB;
-        response.sideband = entry->mixer.sideband;
+        response.image_rejection_dB = entry->mixer_engine->imageRejection_dB();
+        response.sideband = entry->mixer_engine->sideband();
+        response.spur_mode = entry->mixer_engine->spurMode();
+        response.spur_order_limit = entry->mixer_engine->spurOrderLimit();
+        response.lo_if_isolation_dB = entry->mixer_engine->loIfIsolation_dB();
+        response.rf_if_isolation_dB = entry->mixer_engine->rfIfIsolation_dB();
         return response;
     }
 

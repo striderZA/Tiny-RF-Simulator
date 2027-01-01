@@ -642,6 +642,8 @@ void appendStageTable(std::ostringstream &out, const RfBudgetCascade &cascade,
     for (const RfBudgetStageResult &stage : cascade.stages) {
         out << "<h4 class=\"stage-title\">" << htmlEscape(stage.stage) << " (Port "
             << stage.input_port << " out to Port " << stage.output_port << " in)</h4>\n";
+        if (!stage.spur_summary.empty())
+            out << "<p class=\"note\">Mixer spurs: " << htmlEscape(stage.spur_summary) << "</p>\n";
         out << "<table class=\"stage-metrics\">\n";
         appendTableHead(out, {"Metric", "In-band range"});
         out << "<tbody>\n";
@@ -1755,7 +1757,8 @@ std::string renderCsv(const Inputs &inputs) {
     out << "Mode,Output,Stage,In,Out,Gain (dB),NF (dB),OIP3 (dBm),Cumulative gain (dB),"
            "Cumulative NF (dB),IIP3 (dBm),Level (dBm),NF share (%),P1dB headroom (dB),"
            "MDS (dBm),SFDR (dB),DR2 (dB),DR3 (dB),OIP3 out (dBm),P1dB out (dBm),"
-           "ADC zone,ADC output (Hz),Spectral inversion,Alias collision,Fold noise (dB)\n";
+           "ADC zone,ADC output (Hz),Spectral inversion,Alias collision,Fold noise (dB),"
+           "Spur report\n";
     if (inputs.evaluation) {
         for (const RfBudgetModeResult &mode : inputs.evaluation->modes) {
             const ReceiverRequirementsConfig *config = configForMode(inputs, mode.mode_id);
@@ -1796,7 +1799,7 @@ std::string renderCsv(const Inputs &inputs) {
                             out << ",";
                         out << csvField(cell(*series[index]));
                     }
-                    out << "\n";
+                    out << "," << csvField(stage.spur_summary) << "\n";
                 }
             }
         }

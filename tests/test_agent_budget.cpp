@@ -790,3 +790,35 @@ TEST_CASE("the agent schema's budget stage types match the calculator", "[agent_
         supported.push_back(std::string(type.type));
     REQUIRE(listed == supported);
 }
+
+TEST_CASE("budget_cascade reports mixer spur settings and the first in-band spur",
+          "[agent_budget][mixer][spur]") {
+    ApiFixture fixture;
+    fixture.host.requirements = twoModeSet();
+    RfBudget budget = mixerBudget();
+    budget.stages[1].params["spur_mode"] = true;
+    budget.stages[1].params["spur_order_limit"] = 4;
+    budget.stages[1].params["lo_if_isolation_dB"] = 30.0;
+    fixture.host.rf_budget = budget;
+
+    const auto result = fixture.call("budget_cascade", {{"mode_id", 1}, {"output", "IF"}});
+    REQUIRE_FALSE(result.is_error);
+    const auto &stages = result.structured.at("stages");
+    REQUIRE(stages.size() == 3);
+    CHECK(stages.at(0).at("spur_mode") == false);
+    CHECK(stages.at(0).at("spur_order_limit") == 0);
+    CHECK(stages.at(0).at("spur_report_available") == false);
+    CHECK(stages.at(0).at("spur_summary").is_null());
+    CHECK(stages.at(1).at("spur_mode") == true);
+    CHECK(stages.at(1).at("spur_order_limit") == 4);
+    CHECK(stages.at(1).at("lo_if_isolation_db") == 30.0);
+    CHECK(stages.at(1).at("rf_if_isolation_db") == 200.0);
+    CHECK(stages.at(1).at("spur_report_available") == true);
+    CHECK(stages.at(1).at("spur_summary").is_string());
+    CHECK(stages.at(1).at("has_in_band_spur") == true);
+    CHECK(stages.at(1).at("in_band_spur_count").get<int>() > 0);
+    CHECK(stages.at(1).at("first_spur_order").get<int>() >= 3);
+    CHECK(stages.at(1).at("first_spur_rf_hz").is_number());
+    CHECK(stages.at(1).at("first_spur_if_hz").is_number());
+    CHECK(stages.at(1).at("first_spur_kind").is_string());
+}

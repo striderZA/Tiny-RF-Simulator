@@ -635,6 +635,47 @@ void InspectorPanel::drawMixerProperties(MixerEngine &engine, int index) {
         engine.setNF_dB(nf);
         m_param_edited = true;
     }
+
+    ImGui::SeparatorText("Spurs, leakage, and image rejection");
+    bool spur_mode = engine.spurMode();
+    if (ImGui::Checkbox("Spur mode##mixer_spur_mode", &spur_mode)) {
+        engine.setSpurMode(spur_mode);
+        m_param_edited = true;
+    }
+
+    double spur_order = engine.spurOrderLimit();
+    if (property_fields::inputDouble("##Spur Order Limit", spur_order, 1, 1, "%.0f", 2.0, 15.0)) {
+        engine.setSpurOrderLimit(static_cast<int>(std::lround(spur_order)));
+        m_param_edited = true;
+    }
+
+    double irr = engine.imageRejection_dB();
+    if (property_fields::inputDouble("##Image Rejection (dB)", irr, 1, 10, "%.1f", 0.0, 200.0)) {
+        engine.setImageRejection_dB(irr);
+        m_param_edited = true;
+    }
+
+    const char *lo_sides[] = {"Low side (LO below RF)", "High side (LO above RF)"};
+    int sideband = engine.sideband();
+    property_fields::field("##LO Side", "LO Side");
+    if (ImGui::Combo("##LO Side", &sideband, lo_sides, IM_ARRAYSIZE(lo_sides))) {
+        engine.setSideband(sideband);
+        m_param_edited = true;
+    }
+
+    double lo_isolation = engine.loIfIsolation_dB();
+    if (property_fields::inputDouble("##LO-to-IF Isolation (dB)", lo_isolation, 1, 10, "%.1f", 0.0,
+                                     200.0)) {
+        engine.setLoIfIsolation_dB(lo_isolation);
+        m_param_edited = true;
+    }
+
+    double rf_isolation = engine.rfIfIsolation_dB();
+    if (property_fields::inputDouble("##RF-to-IF Isolation (dB)", rf_isolation, 1, 10, "%.1f", 0.0,
+                                     200.0)) {
+        engine.setRfIfIsolation_dB(rf_isolation);
+        m_param_edited = true;
+    }
 }
 
 static void drawPassiveSparamFileRow(InspectorPanel &panel, FileDialogService *dialogs,

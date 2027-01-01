@@ -50,6 +50,7 @@ target_link_libraries(editor_services
         simulator::signal_generator_engine
         simulator::amplifier_engine
         simulator::mixer_engine
+        simulator::frequency_plan
         simulator::pfb_channelizer_engine
         simulator::spectrum_analyzer_engine
         simulator::splitter_engine

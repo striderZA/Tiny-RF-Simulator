@@ -5,6 +5,7 @@
 #include "rf_budget_stage.h"
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -34,6 +35,26 @@ struct RfBudgetStageResult {
     // mixer.
     RfBudgetSeries image_frequency_Hz;
     RfBudgetSeries image_noise_dB;
+    // Mixer spur settings (all default to 0/false off a mixer; a mixer's isolations default to
+    // 200) and the in-band spur report over the mode's in-band points on this mixer's input
+    // plane. The report comes from
+    // frequency_plan::analyzeConversion with the mixer's LO side and order limit; it is empty
+    // off a mixer or when spur mode is off. When the plan cannot be evaluated,
+    // `spur_report_available` is false and `spur_summary` names the reason.
+    bool spur_mode = false;
+    int spur_order_limit = 0;
+    double lo_if_isolation_dB = 0.0;
+    double rf_if_isolation_dB = 0.0;
+    bool spur_report_available = false;
+    bool has_in_band_spur = false;
+    int in_band_spur_count = 0;
+    int first_spur_order = 0;
+    int first_spur_lo_multiple = 0;
+    int first_spur_rf_multiple = 0;
+    double first_spur_rf_Hz = std::numeric_limits<double>::quiet_NaN();
+    double first_spur_if_Hz = std::numeric_limits<double>::quiet_NaN();
+    std::string first_spur_kind;
+    std::string spur_summary;
     // ADC identity and alias mapping for each input frequency: signed Nyquist zone of |f|, the
     // decimated frequency of the tone's principal surviving image (NaN when rejected), 1 when
     // the zone inverts the spectrum, and 1 when another evaluated input or the tone's conjugate

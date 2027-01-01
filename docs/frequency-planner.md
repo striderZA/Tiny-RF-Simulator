@@ -6,7 +6,9 @@ see whether an LO/IF choice puts a spur inside the IF passband. It opens in the
 [Utility Space](utility-views.md) from **View > Frequency Planner**.
 
 The planner is a calculator. It does not change the circuit, the project, or any simulation
-engine, and its inputs are not saved in the project.
+engine, and its inputs are not saved in the project. The live mixer's **Spur mode** and the
+[RF Budget](rf-budget.md#mixer-spurs-and-leakage) mixer spur report reuse the same product and
+response calculations, so the planner's `m·LO ± n·RF` conventions match the modeled circuit.
 
 ## Inputs
 
