@@ -15,7 +15,7 @@ Own the Network Analyzer noise-figure modes: `kT` and `YFactor`. The engine and 
 
 - `findMeasurementChainPath()` accepts multi-input components (RF switches, combiners, and multi-port passives) when every connected input traces back to Point A and preserves exact input/output ports. Cycles, feeds from outside the circuit (a second live source), two links into one input, and a Point A component feeding through more than one output are rejected.
 - Single Conversion supports one or more mixers in series when every branch crosses the same mixers. Each mixer retains only its selected sum or absolute-difference product for the wanted input-plane tone, and later stages run at the converted frequency; a branch bypassing a mixer is refused. Branches rejoining at a switch, combiner, or multi-port passive are summed coherently at Point B with phase and level.
-- Converted kT NF requires exact covered samples at the final IF and every contributing image on each plane along the chain; converted Y-factor NF remains unavailable. Converted group delay is the derivative of the coherent response phase against the converted output frequency, with no delay at a converted-frequency fold.
+- Converted kT NF requires exact covered samples at the final IF and every contributing image on each plane along the chain; converted Y-factor NF remains unavailable. Converted group delay is the derivative of the coherent response phase against the converted output frequency; a sample at a difference mixer's LO has no delay, and each conjugation side of a fold differentiates only its own samples.
 
 ### Y-Factor Noise Figure Contract
 

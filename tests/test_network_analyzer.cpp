@@ -1806,6 +1806,96 @@ TEST_CASE("NetworkAnalyzer: converted group delay reads a delay line through con
     std::filesystem::remove(path);
 }
 
+TEST_CASE("NetworkAnalyzer: converted group delay masks a difference LO fold",
+          "[network_analyzer][conversion][group_delay]") {
+    const auto path = writeAnalyzerDelayLineS2p(1e-9);
+    using Mode = NetworkAnalyzerEngine::MeasurementMode;
+    const auto measure = [&](double lo_Hz, double start_Hz, double stop_Hz, int points) {
+        NodeGraphEngine graph;
+        SignalGeneratorEngine gen(1, graph);
+        AmplifierEngine delay(2, graph);
+        MixerEngine mixer(3, graph);
+        delay.setSParamFilepath(path.string());
+        REQUIRE(delay.sparamLoaded());
+        mixer.setLoFreq_Hz(lo_Hz);
+        mixer.setConversionGain_dB(0.0);
+        mixer.setNF_dB(0.0);
+        graph.addLink(gen.outputPinId(), delay.inputPinId());
+        graph.addLink(delay.outputPinId(), mixer.inputPinId());
+        TestNaHost host({&gen, &delay, &mixer});
+        NetworkAnalyzerEngine na(graph, host);
+        na.setStartFrequency(start_Hz);
+        na.setStopFrequency(stop_Hz);
+        na.setPoints(points);
+        na.setStimulusPower(-30.0);
+        na.setPointA(gen.outputPinId());
+        na.setPointB(mixer.outputPinId());
+        na.setMeasurementMode(Mode::SingleConversion);
+        na.update();
+        return std::pair{na.convertedFrequencies(), na.groupDelayS()};
+    };
+    SECTION("sweep ends exactly at the LO") {
+        const auto [frequencies, delays] = measure(1.05e9, 0.8e9, 1.05e9, 5);
+        REQUIRE(frequencies.size() == 5);
+        REQUIRE(frequencies.back() == 0.0);
+        for (std::size_t i = 0; i + 1 < delays.size(); ++i) {
+            REQUIRE(std::isfinite(delays[i]));
+            REQUIRE_THAT(delays[i], WithinAbs(1e-9, 1e-11));
+        }
+        REQUIRE(std::isnan(delays.back()));
+    }
+    SECTION("sweep starts exactly at the LO") {
+        const auto [frequencies, delays] = measure(1.05e9, 1.05e9, 1.3e9, 5);
+        REQUIRE(frequencies.size() == 5);
+        REQUIRE(frequencies.front() == 0.0);
+        REQUIRE(std::isnan(delays.front()));
+        for (std::size_t i = 1; i < delays.size(); ++i) {
+            REQUIRE(std::isfinite(delays[i]));
+            REQUIRE_THAT(delays[i], WithinAbs(1e-9, 1e-11));
+        }
+    }
+    SECTION("sweep crosses the LO at a sample") {
+        const auto [frequencies, delays] = measure(1.05e9, 0.8e9, 1.3e9, 11);
+        REQUIRE(frequencies.size() == 11);
+        REQUIRE(frequencies[5] == 0.0);
+        for (std::size_t i = 0; i < delays.size(); ++i) {
+            if (i == 5) {
+                REQUIRE(std::isnan(delays[i]));
+                continue;
+            }
+            REQUIRE(std::isfinite(delays[i]));
+            REQUIRE_THAT(delays[i], WithinAbs(1e-9, 1e-11));
+        }
+    }
+    SECTION("sweep crosses the LO between samples") {
+        const auto [frequencies, delays] = measure(1.025e9, 0.8e9, 1.3e9, 11);
+        REQUIRE(frequencies.size() == 11);
+        for (double delay_s : delays) {
+            REQUIRE(std::isfinite(delay_s));
+            REQUIRE_THAT(delay_s, WithinAbs(1e-9, 1e-11));
+        }
+    }
+    SECTION("fold lies between the last two samples") {
+        const auto [frequencies, delays] = measure(0.98e9, 0.8e9, 1.0e9, 6);
+        REQUIRE(frequencies.size() == 6);
+        for (std::size_t i = 0; i + 1 < delays.size(); ++i) {
+            REQUIRE(std::isfinite(delays[i]));
+            REQUIRE_THAT(delays[i], WithinAbs(1e-9, 1e-11));
+        }
+        REQUIRE(std::isnan(delays.back()));
+    }
+    SECTION("fold lies between the first two samples") {
+        const auto [frequencies, delays] = measure(1.02e9, 1.0e9, 1.3e9, 7);
+        REQUIRE(frequencies.size() == 7);
+        REQUIRE(std::isnan(delays.front()));
+        for (std::size_t i = 1; i < delays.size(); ++i) {
+            REQUIRE(std::isfinite(delays[i]));
+            REQUIRE_THAT(delays[i], WithinAbs(1e-9, 1e-11));
+        }
+    }
+    std::filesystem::remove(path);
+}
+
 TEST_CASE("NetworkAnalyzer: switch copies of one RF stimulus add coherently",
           "[network_analyzer][conversion]") {
     NodeGraphEngine graph;

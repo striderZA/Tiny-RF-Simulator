@@ -30,7 +30,7 @@ Sweep and point edits mark the project dirty and are one undo step, labelled **S
 
 The plot **Gain / Noise Figure vs Frequency** shows two traces: **Gain (dB)** and **Noise Figure (dB)**. The axes reframe to the current data every frame. Below the plot, **Avg Gain** and **Avg NF** show the mean of the finite points over the sweep, or **no data** when no point produced a value.
 
-A **Group delay** plot below the averages shows the derivative of the unwrapped response phase, `τ(f) = −(1/360)·dφ/df`, in seconds. A known delay line therefore reads its own delay across the sweep; a point with no measured tone has no group delay. In **Single Conversion**, the phase is the coherent selected-product response at Point B and `f` is the converted output frequency after the last mixer; a fold where the converted frequency reverses or repeats has no group delay.
+A **Group delay** plot below the averages shows the derivative of the unwrapped response phase, `τ(f) = −(1/360)·dφ/df`, in seconds. A known delay line therefore reads its own delay across the sweep; a point with no measured tone has no group delay. In **Single Conversion**, the phase is the coherent selected-product response at Point B and `f` is the converted output frequency after the last mixer; a sample at a difference mixer's LO (the fold) has no group delay, and each side of a fold is differentiated only against samples on that side.
 
 Gain at a point is the response tone at that frequency minus the stimulus power; a point more than 100 dB down is treated as no data. Noise figure is the output noise referred back to the input against thermal noise (kT at 290 K) through the measured gain.
 

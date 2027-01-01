@@ -239,6 +239,12 @@ void NetworkAnalyzerEngine::computeConversion(const MeasurementChainPath &path,
     m_conversion_gain_issues.resize(n);
     m_conversion_noise_issues.resize(n);
     std::vector<double> response_phase(n, nan);
+    // A difference mixer conjugates its selected product below its LO, leaves it unconjugated
+    // above, and has no defined converted-frequency slope at the LO itself. Group delay is
+    // differentiated only within a contiguous run on one side of every difference LO, so a
+    // fold at a sweep edge cannot leak its phase flip into the neighbouring stencil.
+    std::vector<bool> fold_point(n, false);
+    std::vector<std::vector<bool>> difference_sides(n);
     std::vector<IsolatedChainRunner::ConversionStage> stages(mixers.size());
     for (std::size_t i = 0; i < n; ++i) {
         const double rf = m_stimulus_freqs[i];
@@ -273,6 +279,14 @@ void NetworkAnalyzerEngine::computeConversion(const MeasurementChainPath &path,
         if (!finite) {
             gain_issue = "Use a finite, nonnegative RF frequency.";
             continue;
+        }
+        difference_sides[i].reserve(mixers.size());
+        for (const auto &stage : stages) {
+            if (stage.sum)
+                continue;
+            if (stage.input_Hz == stage.lo_Hz)
+                fold_point[i] = true;
+            difference_sides[i].push_back(stage.input_Hz < stage.lo_Hz);
         }
         const double output_Hz = frequency;
         m_converted_freqs[i] = output_Hz;
@@ -340,18 +354,28 @@ void NetworkAnalyzerEngine::computeConversion(const MeasurementChainPath &path,
     }
 
     // Converted group delay is the derivative of the coherent response phase against the
-    // converted output frequency. A fold where the converted frequency reverses has no delay.
-    std::vector<double> delay_phase = response_phase;
-    for (std::size_t i = 1; i + 1 < n; ++i) {
-        const double previous = m_converted_freqs[i - 1];
-        const double here = m_converted_freqs[i];
-        const double following = m_converted_freqs[i + 1];
-        if (!std::isfinite(previous) || !std::isfinite(here) || !std::isfinite(following))
+    // converted output frequency. Each contiguous run on one side of every difference LO is
+    // differentiated on its own, with a point at the LO left NaN.
+    m_group_delay_s.assign(n, nan);
+    std::size_t segment_begin = 0;
+    while (segment_begin < n) {
+        if (fold_point[segment_begin]) {
+            ++segment_begin;
             continue;
-        const double back = here - previous;
-        const double forward = following - here;
-        if (back == 0.0 || forward == 0.0 || (back > 0.0) != (forward > 0.0))
-            delay_phase[i] = nan;
+        }
+        std::size_t segment_end = segment_begin + 1;
+        while (segment_end < n && !fold_point[segment_end] &&
+               difference_sides[segment_end] == difference_sides[segment_begin])
+            ++segment_end;
+        if (segment_end - segment_begin >= 2) {
+            const std::vector<double> freqs(m_converted_freqs.begin() + segment_begin,
+                                            m_converted_freqs.begin() + segment_end);
+            const std::vector<double> phases(response_phase.begin() + segment_begin,
+                                             response_phase.begin() + segment_end);
+            const std::vector<double> delays = rf_dsp::groupDelaySeconds(freqs, phases);
+            std::copy(delays.begin(), delays.end(),
+                      m_group_delay_s.begin() + static_cast<std::ptrdiff_t>(segment_begin));
+        }
+        segment_begin = segment_end;
     }
-    m_group_delay_s = rf_dsp::groupDelaySeconds(m_converted_freqs, delay_phase);
 }
