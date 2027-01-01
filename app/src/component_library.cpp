@@ -576,7 +576,25 @@ void ComponentLibrary::upsert(const ComponentDefinition &def) {
                  def.part_number.c_str(), def.type.c_str(), issues.size());
         return;
     }
-    indexDefinition(def);
+    // A definition saved from the Component Form carries bare data_files entries; read the
+    // declared S-parameter files relative to the definition's own folder so the browser,
+    // Inspector, and RF Budget see the same coverage as after a scan/loadFile.
+    ComponentDefinition indexed = def;
+    if (!indexed.source_path.empty()) {
+        fs::path json_dir = fs::path(indexed.source_path).parent_path();
+        if (json_dir.empty())
+            json_dir = ".";
+        std::error_code dir_ec;
+        if (fs::is_directory(json_dir, dir_ec)) {
+            for (DataFileRef &ref : indexed.data_files) {
+                if (ref.type != "s_parameters")
+                    continue;
+                ref.info = TouchstoneFileInfo{};
+                inspectSparamFile(ref, json_dir, indexed.source_path);
+            }
+        }
+    }
+    indexDefinition(std::move(indexed));
 }
 
 ComponentLibraryDeleteResult

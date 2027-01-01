@@ -847,3 +847,40 @@ TEST_CASE("ComponentFormModel preflight reports S-parameter coverage", "[form_mo
     CHECK(check.origin == "Measured data (file declaration)");
     CHECK(check.coverage == "1000 points, 10 MHz to 40 GHz, 2 ports, 50 ohm reference");
 }
+
+TEST_CASE("ComponentLibrary::upsert reads S-parameter coverage for a form-saved definition",
+          "[library][upsert][sparam]") {
+    namespace fs = std::filesystem;
+    const auto root =
+        fs::temp_directory_path() / ("form_upsert_sparam_" + test_temp_paths::processTag());
+    fs::remove_all(root);
+    fs::create_directories(root);
+    fs::copy_file(std::string(PROJECT_SOURCE_DIR) +
+                      "/component_data/library/amplifiers/mercury-systems/AM1143.s2p",
+                  root / "AM1143.s2p", fs::copy_options::overwrite_existing);
+
+    ComponentDefinition definition;
+    definition.schema_version = 2;
+    definition.type = "amplifier";
+    definition.part_number = "FORM-SAVED-AMP";
+    definition.manufacturer = "Test Corp";
+    definition.source = DefinitionSource::Project;
+    definition.source_path = (root / "form-saved-amp.json").string();
+    definition.parameters = {{"gain_dB", 15.0}, {"nf_dB", 2.0}};
+    // Same shape ComponentFormModel::buildDefinition() produces: a bare data_files entry.
+    definition.data_files.push_back({"s_parameters", "AM1143.s2p"});
+    REQUIRE_FALSE(definition.data_files.front().info.loaded);
+
+    ComponentLibrary library;
+    library.upsert(definition);
+    const LibraryPart part = library.findPart("amplifier", "FORM-SAVED-AMP");
+    REQUIRE(part.effective());
+    const DataFileRef *file = sparamDataFile(*part.effective());
+    REQUIRE(file);
+    CHECK(file->info.loaded);
+    CHECK(file->info.point_count == 5);
+    CHECK(file->info.frequency_min_Hz == Catch::Approx(100e6));
+    CHECK(file->info.frequency_max_Hz == Catch::Approx(10e9));
+    CHECK(file->info.origin == TouchstoneOrigin::SyntheticPlaceholder);
+    fs::remove_all(root);
+}
