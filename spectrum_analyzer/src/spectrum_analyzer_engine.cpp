@@ -164,7 +164,7 @@ SpectrumAnalyzerEngine::combinedReadoutAxis(const std::vector<const Spectrum *> 
 }
 
 void SpectrumAnalyzerEngine::binPowerComponents(const Spectrum &spec, std::vector<double> &noise_W,
-                                                std::vector<double> &tone_W) const {
+                                                std::vector<double> &tone_W) {
     size_t n = spec.frequencies.size();
 
     double bin_width = 1.0;
@@ -494,6 +494,11 @@ std::vector<Peak> SpectrumAnalyzerEngine::findPeaks(const std::vector<double> &p
 
 std::optional<double>
 SpectrumAnalyzerEngine::computeStrongestToneSNRdB(const Spectrum &spec) const {
+    return computeStrongestToneSNRdBAtRbw(spec, m_rbw);
+}
+
+std::optional<double> SpectrumAnalyzerEngine::computeStrongestToneSNRdBAtRbw(const Spectrum &spec,
+                                                                             double rbw_Hz) {
     // Measurement only: render caches, jitter state, VBW and trace history stay
     // untouched, so a probe can ask for SNR between frames without perturbing them.
 
@@ -514,8 +519,8 @@ SpectrumAnalyzerEngine::computeStrongestToneSNRdB(const Spectrum &spec) const {
     double bin_width = spec.frequencies[1] - spec.frequencies[0];
 
     // applyRBW() needs a positive, finite RBW: it divides by the bin width scaled
-    // by m_rbw and would otherwise produce a degenerate kernel.
-    if (!std::isfinite(m_rbw) || m_rbw <= 0.0) {
+    // by rbw_Hz and would otherwise produce a degenerate kernel.
+    if (!std::isfinite(rbw_Hz) || rbw_Hz <= 0.0) {
         return std::nullopt;
     }
 
@@ -557,8 +562,8 @@ SpectrumAnalyzerEngine::computeStrongestToneSNRdB(const Spectrum &spec) const {
     // Noise exactly as renderSpectrum() builds it: density (W/Hz) times bin width,
     // then the noise-normalized RBW filter. Only the selected tone bin is read.
     std::vector<double> noise_W, tone_W;
-    this->binPowerComponents(spec, noise_W, tone_W);
-    std::vector<double> rbw_noise_W = this->applyRBWForNoise(noise_W, bin_width);
+    binPowerComponents(spec, noise_W, tone_W);
+    std::vector<double> rbw_noise_W = applyRBWImpl(noise_W, bin_width, rbw_Hz, true);
     if (rbw_noise_W.size() != n) {
         return std::nullopt;
     }
@@ -582,29 +587,29 @@ SpectrumAnalyzerEngine::computeStrongestToneSNRdB(const Spectrum &spec) const {
 
 std::vector<double> SpectrumAnalyzerEngine::applyRBW(const std::vector<double> &power_W,
                                                      double binWidth) const {
-    return applyRBWImpl(power_W, binWidth, false);
+    return applyRBWImpl(power_W, binWidth, m_rbw, false);
 }
 
 std::vector<double> SpectrumAnalyzerEngine::applyRBWForNoise(const std::vector<double> &power_W,
                                                              double binWidth) const {
-    return applyRBWImpl(power_W, binWidth, true);
+    return applyRBWImpl(power_W, binWidth, m_rbw, true);
 }
 
 std::vector<double> SpectrumAnalyzerEngine::applyRBWImpl(const std::vector<double> &power_W,
-                                                         double binWidth,
-                                                         bool normalizeNoiseBandwidth) const {
+                                                         double binWidth, double rbw_Hz,
+                                                         bool normalizeNoiseBandwidth) {
     const std::ptrdiff_t n = static_cast<std::ptrdiff_t>(power_W.size());
     if (n == 0) {
         return {};
     }
     // A non-finite or non-positive RBW or bin width defines no filter: pass through.
-    if (!std::isfinite(m_rbw) || m_rbw <= 0.0 || !std::isfinite(binWidth) || binWidth <= 0.0) {
+    if (!std::isfinite(rbw_Hz) || rbw_Hz <= 0.0 || !std::isfinite(binWidth) || binWidth <= 0.0) {
         return power_W;
     }
     // Gaussian RBW filter. Its width follows RBW / binWidth. Noise-only convolution
     // normalizes its in-range discrete area at each output bin to the requested ENBW;
     // tone convolution keeps its center gain at one to preserve peak power.
-    double rbw_bins = m_rbw / binWidth;
+    double rbw_bins = rbw_Hz / binWidth;
     constexpr double sqrt_2pi = 2.5066282746310002; // sqrt(2 * pi)
     double sigma = rbw_bins / sqrt_2pi;
     // Offsets past n-1 never reach a valid bin, so clamping the half-width to n leaves the

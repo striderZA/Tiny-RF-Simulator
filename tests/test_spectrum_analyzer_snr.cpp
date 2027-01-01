@@ -282,6 +282,22 @@ TEST_CASE("SpectrumAnalyzer: SNR preserves finite extreme tone dBm values", "[sp
     }
 }
 
+TEST_CASE("SpectrumAnalyzer: static SNR at an explicit bandwidth matches the analyzer RBW",
+          "[spectrum][snr]") {
+    Spectrum spec = makeSpectrum();
+    SpectrumAnalyzerEngine sa;
+    sa.setResBw(1.0e6);
+    const auto by_analyzer = sa.computeStrongestToneSNRdB(spec);
+    const auto at_one_mhz = SpectrumAnalyzerEngine::computeStrongestToneSNRdBAtRbw(spec, 1.0e6);
+    REQUIRE(by_analyzer.has_value());
+    REQUIRE(at_one_mhz.has_value());
+    CHECK(*at_one_mhz == Catch::Approx(*by_analyzer).margin(1e-9));
+    const auto at_ten_mhz = SpectrumAnalyzerEngine::computeStrongestToneSNRdBAtRbw(spec, 10.0e6);
+    REQUIRE(at_ten_mhz.has_value());
+    CHECK(*at_one_mhz - *at_ten_mhz == Catch::Approx(10.0).margin(1e-6));
+    CHECK_FALSE(SpectrumAnalyzerEngine::computeStrongestToneSNRdBAtRbw(spec, 0.0).has_value());
+}
+
 TEST_CASE("SpectrumAnalyzer: SNR measurement leaves render state untouched", "[spectrum][snr]") {
     Spectrum spec = makeSpectrum();
 

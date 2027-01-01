@@ -125,6 +125,11 @@ class SpectrumAnalyzerEngine {
     // its true dB value instead of overflowing the linear ratio. Read-only: it
     // never touches the render caches, jitter state, VBW, or trace history.
     std::optional<double> computeStrongestToneSNRdB(const Spectrum &spec) const;
+    // The same strongest-tone SNR with `rbw_Hz` as the noise bandwidth instead of this analyzer's
+    // RBW. Independent of analyzer state; Receiver Requirements uses it for the mode's SNR
+    // bandwidth.
+    static std::optional<double> computeStrongestToneSNRdBAtRbw(const Spectrum &spec,
+                                                                double rbw_Hz);
 
   private:
     // Config
@@ -139,8 +144,8 @@ class SpectrumAnalyzerEngine {
     // Splits a spectrum into per-bin noise power (W) and per-bin tone impulse
     // power (W) on its own frequency grid. Both are linear in power, so callers
     // may filter or jitter them independently before recombining.
-    void binPowerComponents(const Spectrum &spec, std::vector<double> &noise_W,
-                            std::vector<double> &tone_W) const;
+    static void binPowerComponents(const Spectrum &spec, std::vector<double> &noise_W,
+                                   std::vector<double> &tone_W);
     // Per-bin components of one spectrum on the grid it is drawn and read on (displayFrequencies).
     // Double-sided and complex-baseband spectra use their own grid and binPowerComponents(). In
     // single-sided mode a real-domain spectrum folds: each tone moves to +|f| with its phase
@@ -185,8 +190,8 @@ class SpectrumAnalyzerEngine {
     std::vector<double> renderCombinedTrace(const std::vector<const Spectrum *> &specs,
                                             bool apply_jitter, const ComponentHoldMap *holds) const;
     std::vector<double> applyRBWForNoise(const std::vector<double> &power_W, double binWidth) const;
-    std::vector<double> applyRBWImpl(const std::vector<double> &power_W, double binWidth,
-                                     bool normalizeNoiseBandwidth) const;
+    static std::vector<double> applyRBWImpl(const std::vector<double> &power_W, double binWidth,
+                                            double rbw_Hz, bool normalizeNoiseBandwidth);
 
     std::vector<double> applyTraceMode(const Spectrum &spec,
                                        const std::vector<double> &after_vbw) const;

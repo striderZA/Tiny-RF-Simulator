@@ -361,6 +361,16 @@ double receiverOOBSuppressionFrequency_Hz(const ReceiverRequirementsConfig &conf
            point.offset_Hz;
 }
 
+std::vector<double> receiverOOBSuppressionFrequencies(const ReceiverRequirementsConfig &config) {
+    std::vector<double> frequencies;
+    frequencies.reserve(config.oob_suppression.size());
+    for (const auto &point : config.oob_suppression)
+        frequencies.push_back(receiverOOBSuppressionFrequency_Hz(config, point));
+    std::sort(frequencies.begin(), frequencies.end());
+    frequencies.erase(std::unique(frequencies.begin(), frequencies.end()), frequencies.end());
+    return frequencies;
+}
+
 std::optional<std::size_t> receiverIIP3LevelCount(const ReceiverIIP3TestSettings &settings) {
     if (!std::isfinite(settings.input_start_dBm) || !std::isfinite(settings.input_stop_dBm) ||
         !std::isfinite(settings.input_step_dB) || settings.input_step_dB <= 0.0 ||

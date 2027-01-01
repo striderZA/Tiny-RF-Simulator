@@ -4,6 +4,7 @@
 
 class IComponentEngine;
 class SpectrumAnalyzerEngine;
+struct Spectrum;
 
 enum class SnrBasis { Rbw, PfbChannel };
 
@@ -20,3 +21,7 @@ struct OutputSnr {
 
 OutputSnr computeOutputSnr(const IComponentEngine &component, int output_port,
                            const SpectrumAnalyzerEngine &analyzer);
+
+// Strongest-tone SNR of one measured output spectrum in `bandwidth_Hz`, using the
+// analyzer's strongest-tone rule with that bandwidth as the RBW-filtered noise reference.
+std::optional<double> computeSpectrumSnrAtBandwidthdB(const Spectrum &output, double bandwidth_Hz);

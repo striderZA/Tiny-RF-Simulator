@@ -1,5 +1,6 @@
 #include "amplifier_engine.h"
 #include "attenuator_engine.h"
+#include "common.h"
 #include "measurement_chain_runner.h"
 #include "network_analyzer_engine.h"
 #include "node_graph_engine.h"
@@ -330,6 +331,98 @@ TEST_CASE("Receiver measurement engine measures output power through the configu
     CHECK(m.output_power_dBm[0] == Catch::Approx(-5.0).margin(1e-8));
     CHECK(m.output_power_dBm[1] == Catch::Approx(-5.0).margin(1e-8));
     CHECK(c.generator.serialize() == before);
+}
+
+TEST_CASE("Receiver measurement engine measures SNR in the mode SNR bandwidth",
+          "[receiver_measurements]") {
+    Circuit c;
+    // A 7 dB passive attenuator sets the cascade noise figure to 7 dB; the amplifier is noiseless.
+    c.attenuator.setAttenuation(7.0);
+    c.amplifier.setGain_dB(12.0);
+    ReceiverRequirementsConfig settings;
+    settings.band_start_Hz = 1.0e9;
+    settings.band_stop_Hz = 2.0e9;
+    settings.snr = ReceiverSNRLimit{10.0, 1.0e6};
+    settings.measurement_conditions.input_level_dBm = -30.0;
+    const auto expectedSnr = [](double bandwidth_Hz) {
+        const double kt_dBm = 10.0 * std::log10(k * T * bandwidth_Hz) + 30.0;
+        return -30.0 - kt_dBm - 7.0;
+    };
+    ReceiverPerformanceMeasurementEngine engine(c.graph, c.host);
+    runToCompletion(engine, settings, c.generator.outputPinId(), c.pointB(), {1.0e9, 1.1e9});
+    const auto &measured = engine.measurements();
+    REQUIRE(measured.snr_dB.size() == 2);
+    REQUIRE(isFinite(measured.snr_dB[0]));
+    REQUIRE(isFinite(measured.snr_dB[1]));
+    CHECK(measured.snr_dB[0] == Catch::Approx(expectedSnr(1.0e6)).margin(0.05));
+    CHECK(measured.snr_dB[1] == Catch::Approx(expectedSnr(1.0e6)).margin(0.05));
+
+    // The SNR limit bandwidth selects the noise bandwidth; 10x wider costs 10 dB.
+    settings.snr->bandwidth_Hz = 10.0e6;
+    ReceiverPerformanceMeasurementEngine wider(c.graph, c.host);
+    runToCompletion(wider, settings, c.generator.outputPinId(), c.pointB(), {1.0e9, 1.1e9});
+    REQUIRE(wider.measurements().snr_dB.size() == 2);
+    REQUIRE(isFinite(wider.measurements().snr_dB[0]));
+    CHECK(wider.measurements().snr_dB[0] == Catch::Approx(expectedSnr(10.0e6)).margin(0.05));
+    CHECK(measured.snr_dB[0] - wider.measurements().snr_dB[0] == Catch::Approx(10.0).margin(0.05));
+}
+
+TEST_CASE("Receiver SNR measurement stays unavailable without an input level and bandwidth",
+          "[receiver_measurements]") {
+    Circuit c;
+    ReceiverRequirementsConfig settings;
+    settings.band_start_Hz = 1.0e9;
+    settings.band_stop_Hz = 2.0e9;
+    settings.snr = ReceiverSNRLimit{10.0, 1.0e6};
+    ReceiverPerformanceMeasurementEngine engine(c.graph, c.host);
+    engine.update(settings, c.generator.outputPinId(), c.pointB(), {1.0e9, 1.1e9});
+    CHECK_FALSE(engine.isInProgress());
+    REQUIRE(engine.measurements().snr_dB.size() == 2);
+    CHECK(std::isnan(engine.measurements().snr_dB[0]));
+    CHECK(std::isnan(engine.measurements().snr_dB[1]));
+
+    settings.measurement_conditions.input_level_dBm = -30.0;
+    settings.snr->bandwidth_Hz = 0.0;
+    ReceiverPerformanceMeasurementEngine no_bandwidth(c.graph, c.host);
+    no_bandwidth.update(settings, c.generator.outputPinId(), c.pointB(), {1.0e9, 1.1e9});
+    CHECK_FALSE(no_bandwidth.isInProgress());
+    REQUIRE(no_bandwidth.measurements().snr_dB.size() == 2);
+    CHECK(std::isnan(no_bandwidth.measurements().snr_dB[0]));
+}
+
+TEST_CASE("Receiver measurement engine measures out-of-band gain on the A/B path",
+          "[receiver_measurements]") {
+    Circuit c;
+    c.attenuator.setAttenuation(7.0);
+    c.amplifier.setGain_dB(12.0);
+    ReceiverRequirementsConfig settings;
+    settings.band_start_Hz = 1.0e9;
+    settings.band_stop_Hz = 2.0e9;
+    settings.gain = ReceiverGainLimits{0.0, 20.0};
+    settings.oob_suppression = {{ReceiverOOBSuppressionAnchor::BandStart, -5.0e6, 4.0},
+                                {ReceiverOOBSuppressionAnchor::BandStop, 2.5e6, 5.5}};
+    ReceiverPerformanceMeasurementEngine engine(c.graph, c.host);
+    runToCompletion(engine, settings, c.generator.outputPinId(), c.pointB(), {1.0e9, 2.0e9});
+    const auto &measured = engine.measurements();
+    REQUIRE(measured.oob_gain_dB.size() == 2);
+    CHECK(measured.oob_gain_dB[0] == Catch::Approx(5.0).margin(1e-6));
+    CHECK(measured.oob_gain_dB[1] == Catch::Approx(5.0).margin(1e-6));
+
+    // The request form measures each OOB point with the given small-signal stimulus.
+    ReceiverMeasurementRequest request;
+    request.oob_frequencies_Hz = {2.0025e9, 0.995e9};
+    request.oob_stimulus_power_dBm = -40.0;
+    ReceiverPerformanceMeasurementEngine requested(c.graph, c.host);
+    runRequestToCompletion(requested, request, c.generator.outputPinId(), c.pointB(), {1.0e9});
+    REQUIRE(requested.measurements().oob_gain_dB.size() == 2);
+    CHECK(requested.measurements().oob_gain_dB[0] == Catch::Approx(5.0).margin(1e-6));
+    CHECK(requested.measurements().oob_gain_dB[1] == Catch::Approx(5.0).margin(1e-6));
+
+    // OOB needs gain limits; without gain there are no OOB points to measure.
+    settings.gain.reset();
+    ReceiverPerformanceMeasurementEngine none(c.graph, c.host);
+    none.update(settings, c.generator.outputPinId(), c.pointB(), {1.0e9, 2.0e9});
+    CHECK(none.measurements().oob_gain_dB.empty());
 }
 
 TEST_CASE("Receiver output power coherently combines duplicate-frequency tones by phase",
@@ -764,6 +857,20 @@ TEST_CASE("Receiver measurement cache invalidates on every measured input",
     expectReset("IIP3 disabled");
     settings.iip3_min_dBm = 0.0;
     expectReset("IIP3 re-enabled");
+    settings.iip3_min_dBm.reset();
+    settings.snr = ReceiverSNRLimit{10.0, 1.0e6};
+    expectReset("SNR enabled");
+    settings.snr->bandwidth_Hz = 2.0e6;
+    expectReset("SNR bandwidth");
+    settings.snr.reset();
+    settings.gain = ReceiverGainLimits{-5.0, 30.0};
+    settings.oob_suppression = {{ReceiverOOBSuppressionAnchor::BandStart, -5.0e6, 4.0}};
+    expectReset("OOB point added");
+    settings.oob_suppression = {{ReceiverOOBSuppressionAnchor::BandStop, 2.5e6, 4.0}};
+    expectReset("OOB point frequency");
+    const int prepared = c.host.scratch_passes;
+    engine.update(settings, point_a, c.pointB(), grid, -20.0);
+    CHECK(c.host.scratch_passes > prepared);
 }
 
 TEST_CASE("Receiver limit edits keep in-progress work and re-evaluate retained samples",

@@ -83,6 +83,8 @@ struct ReceiverRequirementsConfig {
 // The frequency a suppression point names; the anchor picks the band edge.
 double receiverOOBSuppressionFrequency_Hz(const ReceiverRequirementsConfig &config,
                                           const ReceiverOOBSuppressionPoint &point);
+// Every out-of-band point frequency in ascending order, without duplicates.
+std::vector<double> receiverOOBSuppressionFrequencies(const ReceiverRequirementsConfig &config);
 
 constexpr std::size_t kMaxReceiverRequirementModes = 64;
 constexpr std::size_t kMaxReceiverRequirementModeNameLength = 64;
@@ -168,8 +170,8 @@ struct ReceiverRequirementsEvaluation {
     ReceiverMetricEvaluation output_power;
     ReceiverMetricEvaluation iip3;
     ReceiverMetricEvaluation snr;
-    // True when an SNR series was supplied and judged. The measured view has none, so its SNR limit
-    // is excluded from the measured Overall and shown as judged by the budget prediction.
+    // True when an SNR series was supplied and judged, so the SNR limit is part of Overall.
+    // Callers without a measured series leave the SNR limit out of Overall.
     bool snr_measured = false;
     ReceiverMetricEvaluation oob_suppression;
     std::vector<ReceiverOOBSuppressionEvaluation> oob_points;

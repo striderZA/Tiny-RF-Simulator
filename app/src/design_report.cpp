@@ -237,27 +237,26 @@ bool visitConfiguredMetrics(const ReceiverRequirementsConfig &config,
                             const ReceiverRequirementsEvaluation &evaluation, Row row) {
     if (config.gain)
         row("Gain", limitRange(config.gain->minimum_dB, config.gain->maximum_dB, "dB"),
-            evaluation.gain, "dB", true);
+            evaluation.gain, "dB");
     if (config.nf_max_dB)
-        row("Noise figure", limitRange({}, config.nf_max_dB, "dB"), evaluation.noise_figure, "dB",
-            true);
+        row("Noise figure", limitRange({}, config.nf_max_dB, "dB"), evaluation.noise_figure, "dB");
     if (config.output_power)
         row("Output power",
             limitRange(config.output_power->minimum_dBm, config.output_power->maximum_dBm, "dBm"),
-            evaluation.output_power, "dBm", true);
+            evaluation.output_power, "dBm");
     if (config.iip3_min_dBm)
-        row("IIP3", limitRange(config.iip3_min_dBm, {}, "dBm"), evaluation.iip3, "dBm", true);
+        row("IIP3", limitRange(config.iip3_min_dBm, {}, "dBm"), evaluation.iip3, "dBm");
     if (config.snr)
         row("SNR",
             "min " + formatDb(config.snr->minimum_dB) + " dB at " +
                 formatFrequency(config.snr->bandwidth_Hz),
-            evaluation.snr, "dB", false);
+            evaluation.snr, "dB");
     if (!config.oob_suppression.empty()) {
         std::string limit =
             "min " + formatDb(config.oob_suppression.front().min_dB) + " dB below the in-band gain";
         if (config.oob_suppression.size() > 1)
             limit += " (" + std::to_string(config.oob_suppression.size()) + " points)";
-        row("Out-of-band suppression", limit, evaluation.oob_suppression, "dB", false);
+        row("Out-of-band suppression", limit, evaluation.oob_suppression, "dB");
     }
     return config.gain || config.nf_max_dB || config.output_power || config.iip3_min_dBm ||
            config.snr || !config.oob_suppression.empty();
@@ -265,12 +264,11 @@ bool visitConfiguredMetrics(const ReceiverRequirementsConfig &config,
 
 bool appendConfiguredMetricRows(std::ostringstream &out, const ReceiverRequirementsConfig &config,
                                 const ReceiverRequirementsEvaluation &evaluation) {
-    return visitConfiguredMetrics(config, evaluation,
-                                  [&](const char *name, const std::string &limit,
-                                      const auto &metric, const char *unit, bool) {
-                                      appendMetricRow(out, name, limit, observedText(metric, unit),
-                                                      metric.status);
-                                  });
+    return visitConfiguredMetrics(
+        config, evaluation,
+        [&](const char *name, const std::string &limit, const auto &metric, const char *unit) {
+            appendMetricRow(out, name, limit, observedText(metric, unit), metric.status);
+        });
 }
 
 void appendTableHead(std::ostringstream &out, const std::vector<std::string> &columns) {
@@ -421,8 +419,6 @@ std::string measurementUnavailableReason(const Inputs &inputs,
     return "No live Receiver Requirements result available.";
 }
 
-constexpr const char *kNotMeasuredHere = "SNR and out-of-band suppression are not measured here.";
-
 template <typename Row>
 void visitMeasurementContext(const Inputs &inputs, const ReceiverRequirementsMode &mode, Row row) {
     const auto &context = inputs.measured->context;
@@ -448,6 +444,16 @@ void visitMeasurementContext(const Inputs &inputs, const ReceiverRequirementsMod
             config.measurement_conditions.input_level_dBm
                 ? formatDb(*config.measurement_conditions.input_level_dBm) + " dBm"
                 : "Not set; output power cannot be measured");
+    if (config.snr) {
+        row("SNR bandwidth", formatFrequency(config.snr->bandwidth_Hz));
+        row("SNR input level",
+            config.measurement_conditions.input_level_dBm
+                ? formatDb(*config.measurement_conditions.input_level_dBm) + " dBm"
+                : "Not set; SNR cannot be measured");
+    }
+    if (!config.oob_suppression.empty())
+        row("Out-of-band points",
+            std::to_string(config.oob_suppression.size()) + " at analyzer stimulus level");
     if (config.iip3_min_dBm) {
         if (const auto &iip3 = config.measurement_conditions.iip3) {
             row("IIP3 tone spacing", formatFrequency(iip3->tone_spacing_Hz));
@@ -463,8 +469,7 @@ void visitMeasurementContext(const Inputs &inputs, const ReceiverRequirementsMod
     if (!inputs.measurement_correspondence.empty())
         row("Path correspondence", inputs.measurement_correspondence);
     const auto coverage = receiverMeasuredCoverage(config);
-    row("Coverage", "Measured Overall covers: " + (coverage.empty() ? "none" : coverage) + ". " +
-                        kNotMeasuredHere);
+    row("Coverage", "Measured Overall covers: " + (coverage.empty() ? "none" : coverage) + ".");
 }
 
 void appendMeasuredSection(std::ostringstream &out, const Inputs &inputs) {
@@ -487,16 +492,29 @@ void appendMeasuredSection(std::ostringstream &out, const Inputs &inputs) {
     const auto &result = inputs.measured->result;
     visitConfiguredMetrics(
         *mode->config, result,
-        [&](const char *name, const std::string &limit, const auto &metric, const char *unit,
-            bool covered) {
-            if (covered)
-                appendMetricRow(out, name, limit, observedText(metric, unit), metric.status);
-            else
-                out << "<tr><td>" << htmlEscape(name) << "</td><td>" << htmlEscape(limit)
-                    << "</td><td>-</td><td>Not measured</td></tr>\n";
+        [&](const char *name, const std::string &limit, const auto &metric, const char *unit) {
+            appendMetricRow(out, name, limit, observedText(metric, unit), metric.status);
         });
     appendMetricRow(out, "Measured Overall", "-", "-", result.overall);
-    out << "</tbody>\n</table>\n</section>\n";
+    out << "</tbody>\n</table>\n";
+    bool any_point = false;
+    for (const ReceiverOOBSuppressionEvaluation &point : result.oob_points) {
+        if (point.status == ReceiverRequirementStatus::NotConfigured)
+            continue;
+        if (!any_point) {
+            out << "<ul class=\"points\">\n";
+            any_point = true;
+        }
+        out << "<li>Measured out-of-band at " << htmlEscape(formatFrequency(point.frequency_Hz))
+            << ": suppression "
+            << htmlEscape(point.suppression_dB ? formatDb(*point.suppression_dB) + " dB"
+                                               : "unavailable")
+            << " (minimum " << htmlEscape(formatDb(point.min_dB)) << " dB) "
+            << statusBadge(point.status) << "</li>\n";
+    }
+    if (any_point)
+        out << "</ul>\n";
+    out << "</section>\n";
 }
 
 void appendMeasuredCsv(std::ostringstream &out, const Inputs &inputs) {
@@ -516,12 +534,10 @@ void appendMeasuredCsv(std::ostringstream &out, const Inputs &inputs) {
     const auto &result = inputs.measured->result;
     visitConfiguredMetrics(*mode->config, result,
                            [&](const char *metric_name, const std::string &limit,
-                               const auto &metric, const char *unit, bool covered) {
+                               const auto &metric, const char *unit) {
                                out << name << ',' << csvField(metric_name) << ','
-                                   << (covered ? requirementStatusText(metric.status)
-                                               : "Not measured")
-                                   << ',' << csvField(limit) << ','
-                                   << (covered ? csvField(observedText(metric, unit)) : "") << '\n';
+                                   << requirementStatusText(metric.status) << ',' << csvField(limit)
+                                   << ',' << csvField(observedText(metric, unit)) << '\n';
                            });
     out << name << ",Measured Overall," << requirementStatusText(result.overall) << ",,\n";
 }
@@ -1699,7 +1715,7 @@ std::string renderCsv(const Inputs &inputs) {
                 budget ? aggregateVerdict(*budget) : ReceiverRequirementsEvaluation{};
             visitConfiguredMetrics(*mode.config, evaluation,
                                    [&](const char *name, const std::string &limit,
-                                       const auto &metric, const char *unit, bool) {
+                                       const auto &metric, const char *unit) {
                                        out << csvField(mode.name) << ',' << csvField(name) << ','
                                            << requirementStatusText(metric.status) << ','
                                            << csvField(limit) << ','

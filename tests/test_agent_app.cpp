@@ -2212,9 +2212,8 @@ TEST_CASE_METHOD(AppFixture_test_agent_app, "design report separates live and pr
     CHECK(csv.substr(measured_csv).find(",Gain,Fail,") != std::string::npos);
     CHECK(csv.substr(0, measured_csv).find(",Overall,Pass,") != std::string::npos);
     CHECK(csv.substr(measured_csv).find(",Measured Overall,Fail,") != std::string::npos);
-    CHECK(csv.substr(measured_csv).find(",SNR,Not measured,") != std::string::npos);
-    CHECK(csv.substr(measured_csv).find(",Out-of-band suppression,Not measured,") !=
-          std::string::npos);
+    CHECK(csv.substr(measured_csv).find(",SNR,Pass,") != std::string::npos);
+    CHECK(csv.substr(measured_csv).find(",Out-of-band suppression,Pass,") != std::string::npos);
     CHECK(csv.find(",Point A,Generator ") != std::string::npos);
     CHECK(csv.find(",Point B,Amplifier ") != std::string::npos);
     CHECK(csv.find("(2 points)") != std::string::npos);

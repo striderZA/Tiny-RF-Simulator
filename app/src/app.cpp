@@ -2543,12 +2543,39 @@ ReceiverMeasurementSnapshot RfSimulatorApp::measureReceiverRequirements() {
     const auto &frequencies = conversion ? empty : m_na_engine.sweepFrequencies();
     const int a = m_na_engine.pointAPin();
     const int b = m_na_engine.pointBPin();
-    m_receiver_performance_engine.update(config, a, b, frequencies);
+    m_receiver_performance_engine.update(config, a, b, frequencies, m_na_engine.stimulusPower());
     const auto &measurements = m_receiver_performance_engine.measurements();
+    // The measured OOB checks extend the same A/B sweep with the engine's sample at each OOB
+    // point not already on the analyzer grid. Every other series is padded with NaN there so
+    // their in-band assessments stay aligned; OOB frequencies lie outside the requirement band.
+    const double unavailable = std::numeric_limits<double>::quiet_NaN();
+    std::vector<double> evaluation_frequencies = frequencies;
+    std::vector<double> evaluation_gain = conversion ? empty : m_na_engine.gainDb();
+    std::vector<double> evaluation_nf = conversion ? empty : m_na_engine.noiseFigureDb();
+    std::vector<double> evaluation_power = measurements.output_power_dBm;
+    std::vector<double> evaluation_iip3 = measurements.iip3_dBm;
+    std::vector<double> evaluation_snr = measurements.snr_dB;
+    if (!conversion && config.gain && !config.oob_suppression.empty()) {
+        const auto oob_frequencies = receiverOOBSuppressionFrequencies(config);
+        const auto &oob_gain = measurements.oob_gain_dB;
+        for (std::size_t i = 0; i < oob_frequencies.size(); ++i) {
+            const double frequency = oob_frequencies[i];
+            const bool on_grid = std::any_of(frequencies.begin(), frequencies.end(), [&](double f) {
+                return std::isfinite(f) && std::abs(f - frequency) <= 1.0;
+            });
+            if (on_grid)
+                continue;
+            evaluation_frequencies.push_back(frequency);
+            evaluation_gain.push_back(i < oob_gain.size() ? oob_gain[i] : unavailable);
+            evaluation_nf.push_back(unavailable);
+            evaluation_power.push_back(unavailable);
+            evaluation_iip3.push_back(unavailable);
+            evaluation_snr.push_back(unavailable);
+        }
+    }
     auto result = evaluateReceiverRequirements(
-        state, m_na_engine.startFrequency(), m_na_engine.stopFrequency(), frequencies,
-        conversion ? empty : m_na_engine.gainDb(), conversion ? empty : m_na_engine.noiseFigureDb(),
-        measurements.output_power_dBm, measurements.iip3_dBm);
+        state, m_na_engine.startFrequency(), m_na_engine.stopFrequency(), evaluation_frequencies,
+        evaluation_gain, evaluation_nf, evaluation_power, evaluation_iip3, true, evaluation_snr);
     auto context =
         receiverMeasurementContext(m_circuit_runtime.graph(), m_na_host, a, b, frequencies, config,
                                    result, m_receiver_performance_engine.isInProgress());
