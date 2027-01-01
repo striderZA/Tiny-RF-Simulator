@@ -35,8 +35,9 @@ struct RfBudgetStageResult {
     // mixer.
     RfBudgetSeries image_frequency_Hz;
     RfBudgetSeries image_noise_dB;
-    // Mixer spur settings (0/false/200 defaults off a mixer) and the in-band spur report over
-    // the mode's in-band points on this mixer's input plane. The report comes from
+    // Mixer spur settings (all default to 0/false off a mixer; a mixer's isolations default to
+    // 200) and the in-band spur report over the mode's in-band points on this mixer's input
+    // plane. The report comes from
     // frequency_plan::analyzeConversion with the mixer's LO side and order limit; it is empty
     // off a mixer or when spur mode is off. When the plan cannot be evaluated,
     // `spur_report_available` is false and `spur_summary` names the reason.

@@ -1221,3 +1221,72 @@ TEST_CASE("Mixer spur and leakage settings round-trip and default off", "[mixer]
     CHECK(legacy.loIfIsolation_dB() == 200.0);
     CHECK(legacy.rfIfIsolation_dB() == 200.0);
 }
+
+TEST_CASE("Mixer output stays within the per-update tone cap across a spur-mode chain",
+          "[mixer][domain][spur]") {
+    NodeGraphEngine graph;
+    MixerEngine first(0, graph);
+    MixerEngine second(1, graph);
+    MixerEngine third(2, graph);
+    for (MixerEngine *mixer : {&first, &second, &third}) {
+        mixer->setLoFreq_Hz(2e9);
+        mixer->setConversionGain_dB(0.0);
+        mixer->setSpurMode(true);
+        mixer->setSpurOrderLimit(MixerEngine::kMaxSpurOrderLimit);
+    }
+
+    Spectrum source;
+    source.frequencies = {100e6, 1e9, 2e9};
+    source.noise_total_W.assign(source.frequencies.size(), 0.0);
+    source.tones = {{1.2e9, 0.0, 0.0}};
+    source.bumpGeneration();
+    first.node().inputs[0] = &source;
+    first.update(0.0);
+    const Spectrum stage1 = first.node().outputs[0];
+    REQUIRE(stage1.tones.size() == 210);
+
+    second.node().inputs[0] = &stage1;
+    second.update(0.0);
+    const Spectrum stage2 = second.node().outputs[0];
+    REQUIRE(stage2.tones.size() == MixerEngine::kMaxOutputTones);
+
+    third.node().inputs[0] = &stage2;
+    third.update(0.0);
+    CHECK(third.node().outputs[0].tones.size() == MixerEngine::kMaxOutputTones);
+    // A second update keeps the same bound and recomputes cleanly.
+    third.update(0.0);
+    CHECK(third.node().outputs[0].tones.size() == MixerEngine::kMaxOutputTones);
+    CHECK(second.node().outputs[0].tones.size() == MixerEngine::kMaxOutputTones);
+}
+
+TEST_CASE("Mixer LO-to-IF leakage is referenced to the image-rejected converted tone",
+          "[mixer][domain][spur]") {
+    NodeGraphEngine graph;
+    MixerEngine mixer(0, graph);
+    mixer.setLoFreq_Hz(2e9);
+    mixer.setConversionGain_dB(-6.0);
+    mixer.setImageRejection_dB(20.0);
+    mixer.setSideband(0); // low side: 1.5 GHz is on the image side
+    mixer.setLoIfIsolation_dB(30.0);
+    mixer.setRfIfIsolation_dB(40.0);
+
+    const Spectrum out = mixerOutputForTone(mixer, 1.5e9, -10.0, 10.0);
+    REQUIRE(out.tones.size() == 4);
+    const Spectrum::Tone *lower = findTone(out, 500e6);
+    REQUIRE(lower != nullptr);
+    CHECK(lower->power_dBm == Approx(-36.0).margin(1e-9)); // -10 - 6 - 20 dB IRR
+    const Spectrum::Tone *upper = findTone(out, 3.5e9);
+    REQUIRE(upper != nullptr);
+    CHECK(upper->power_dBm == Approx(-36.0).margin(1e-9));
+
+    const Spectrum::Tone *rf_leak = findTone(out, 1.5e9);
+    REQUIRE(rf_leak != nullptr);
+    CHECK(rf_leak->is_distortion);
+    CHECK(rf_leak->power_dBm == Approx(-50.0).margin(1e-9)); // below the input tone
+
+    const Spectrum::Tone *lo_leak = findTone(out, 2e9);
+    REQUIRE(lo_leak != nullptr);
+    CHECK(lo_leak->is_distortion);
+    // 30 dB below the strongest emitted converted tone (-36 dBm), not the unattenuated -16 dBm.
+    CHECK(lo_leak->power_dBm == Approx(-66.0).margin(1e-9));
+}

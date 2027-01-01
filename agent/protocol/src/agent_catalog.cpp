@@ -924,9 +924,10 @@ Json budgetStageSchema() {
                    {"description",
                     "Idealized engine parameters, plus the budget-only mixer setting iip3_dBm. A "
                     "mixer also accepts image_rejection_dB, sideband (0 low side, 1 high side), "
-                    "spur_mode, spur_order_limit (2..15), lo_if_isolation_dB, and "
-                    "rf_if_isolation_dB. A library mixer may carry only those mixer settings; its "
-                    "LO, gain, and NF come from the part."}}},
+                    "spur_mode (a boolean in params; 0/1 in numeric mode overrides), "
+                    "spur_order_limit (2..15), lo_if_isolation_dB, and rf_if_isolation_dB. A "
+                    "library mixer may carry only those mixer settings; its LO, gain, and NF "
+                    "come from the part."}}},
              {"inputs", arraySchema(budgetFeedSchema(), 1, 4)}}),
         {"name", "type", "inputs"});
 }
@@ -940,11 +941,13 @@ Json budgetOutputSchema() {
 
 Json budgetModeRecordSchema() {
     return objectSchema(
-        properties({{"mode_id", integerSchema("Stable requirements mode id.", 1)},
-                    {"overrides",
-                     Json{{"type", "object"},
-                          {"description",
-                           "Stage name to parameter overrides, applied for this mode only."}}}}),
+        properties(
+            {{"mode_id", integerSchema("Stable requirements mode id.", 1)},
+             {"overrides", Json{{"type", "object"},
+                                {"description",
+                                 "Stage name to numeric parameter overrides, applied for this mode "
+                                 "only. A boolean mixer setting such as spur_mode uses 1 (on) or 0 "
+                                 "(off)."}}}}),
         {"mode_id", "overrides"});
 }
 

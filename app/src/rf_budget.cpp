@@ -371,8 +371,8 @@ nlohmann::json rfBudgetToJson(const RfBudget &budget) {
                                   {"source", library ? "library" : "idealized"}};
         if (library) {
             encoded["part_number"] = stage.part_number;
-            // A library mixer keeps its budget-only image settings in params; every other
-            // library stage takes no params.
+            // A library mixer keeps its mixer settings in params; every other library stage
+            // takes no params.
             if (!stage.params.is_null() && !stage.params.empty())
                 encoded["params"] = nlohmann::json(stage.params);
         } else

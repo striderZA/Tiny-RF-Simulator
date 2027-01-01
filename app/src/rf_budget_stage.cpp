@@ -125,20 +125,25 @@ bool applyMixerSetting(const std::string &key, const nlohmann::json &value, Mixe
         return true;
     }
     if (key == "spur_mode") {
-        if (!value.is_boolean()) {
-            failure =
-                ParamWriteResult{ParamWriteStatus::TypeMismatch, key, "a boolean (true or false)"};
-            return false;
+        if (value.is_boolean()) {
+            settings.spur_mode = value.get<bool>();
+            return true;
         }
-        settings.spur_mode = value.get<bool>();
-        return true;
+        // Mode overrides are numeric-only (0 off, 1 on), like enum fields.
+        if (number && (number_value == 0.0 || number_value == 1.0)) {
+            settings.spur_mode = number_value == 1.0;
+            return true;
+        }
+        failure = ParamWriteResult{ParamWriteStatus::TypeMismatch, key,
+                                   "a boolean (params) or 0/1 (numeric mode override)"};
+        return false;
     }
     if (key == "spur_order_limit") {
         if (!number || number_value != std::trunc(number_value) ||
             number_value < MixerEngine::kMinSpurOrderLimit ||
             number_value > MixerEngine::kMaxSpurOrderLimit) {
-            failure = ParamWriteResult{ParamWriteStatus::TypeMismatch, key,
-                                       "an integer from 2 to 15"};
+            failure =
+                ParamWriteResult{ParamWriteStatus::TypeMismatch, key, "an integer from 2 to 15"};
             return false;
         }
         settings.spur_order_limit = static_cast<int>(std::lround(number_value));
@@ -263,16 +268,8 @@ const std::vector<ParameterField> &rfBudgetMixerSettingFields() {
                        {"Low side", "High side"},
                        0,
                        ""},
-        ParameterField{"spur_mode",
-                       "Spur mode",
-                       "",
-                       FieldKind::Bool,
-                       false,
-                       0.0,
-                       0.0,
-                       {},
-                       false,
-                       ""},
+        ParameterField{
+            "spur_mode", "Spur mode", "", FieldKind::Bool, false, 0.0, 0.0, {}, false, ""},
         ParameterField{"spur_order_limit",
                        "Spur order limit",
                        "",

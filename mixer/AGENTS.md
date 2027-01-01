@@ -73,13 +73,18 @@ image-rejection, spur, and leakage model.
   order limit. The 1×1 difference and sum are skipped because they were emitted in the primary
   pass. Every other product is emitted at conversion gain (no order-dependent amplitude rolloff
   is modelled) with `Tone::is_distortion = true`. Products are deterministic, sorted by the
-  frequency_plan order, capped at 256 spurs per tone and `kMaxOutputTones = 4096` tones per update
-  (primary tones come first), and cached per RF frequency (at most 64 entries; cleared when the LO,
-  LO side, spur mode, or order limit changes).
+  frequency_plan order, capped at 256 spurs per tone, and cached per RF frequency (at most 64
+  entries; cleared when the LO, LO side, spur mode, or order limit changes). The whole output
+  list shares `kMaxOutputTones = 4096` tones per update: the primary pass emits complete
+  difference/sum pairs first in input order and stops when the next pair would exceed the cap (so
+  input tones beyond 2048 are truncated), then spur and leakage emission stops at the cap without
+  consulting the spur cache for further input tones. A chained spur-mode mixer therefore never
+  exceeds 4096 output tones.
 - Leakage tones are independent of `spur_mode`: RF-to-IF leakage is one distortion-flagged tone
   per real input tone at its RF frequency, `rf_if_isolation_dB` below the input tone; LO-to-IF
   leakage is one distortion-flagged tone per update at the LO frequency, `lo_if_isolation_dB`
-  below the strongest converted input tone (the LO's own power is not modelled). An isolation of
+  below the strongest emitted converted input tone after image rejection (the LO's own power is
+  not modelled). An isolation of
   200 dB or more emits no tone. Conventions and limits are documented in
   [docs/rf-budget.md](../docs/rf-budget.md) and [docs/network-analyzer.md](../docs/network-analyzer.md).
 - `MixerEngine` emits one tone per sideband (no merge, no snapping). Copies that differ only by

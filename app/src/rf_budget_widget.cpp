@@ -188,12 +188,14 @@ std::vector<const ParameterField *> editableFields(std::string_view type) {
     return fields;
 }
 
-// Numeric mode overrides: any number, and an enum as its stored index. This is how the switch
-// throw is overridden per mode.
+// Numeric mode overrides: any number, an enum as its stored index, and a mixer's boolean
+// spur_mode as 0 or 1 (the mixer setting parser converts it). Other boolean fields stay
+// param-only because generic engine parameter application requires a JSON boolean.
 std::vector<const ParameterField *> overrideFields(std::string_view type) {
     std::vector<const ParameterField *> fields;
     for (const ParameterField *field : editableFields(type)) {
-        if (field->kind == FieldKind::Number || field->kind == FieldKind::Enum)
+        if (field->kind == FieldKind::Number || field->kind == FieldKind::Enum ||
+            (field->kind == FieldKind::Bool && type == "mixer" && field->key == "spur_mode"))
             fields.push_back(field);
     }
     return fields;
@@ -1203,7 +1205,13 @@ void RfBudgetWidget::drawOverrides(RfBudget &budget, const ReceiverRequirementsS
                 ImGui::TextUnformatted(field ? field->label.c_str() : key.c_str());
 
                 ImGui::TableNextColumn();
-                if (field && field->kind == FieldKind::Enum) {
+                if (field && field->kind == FieldKind::Bool) {
+                    bool enabled = value >= 0.5;
+                    if (ImGui::Checkbox("##bool", &enabled)) {
+                        value = enabled ? 1.0 : 0.0;
+                        markChanged();
+                    }
+                } else if (field && field->kind == FieldKind::Enum) {
                     const int current = static_cast<int>(value);
                     ImGui::SetNextItemWidth(-FLT_MIN);
                     const char *preview =
@@ -1309,10 +1317,14 @@ void RfBudgetWidget::drawOverrides(RfBudget &budget, const ReceiverRequirementsS
             const auto &stored = budget.stages[m_override_stage].params[field.key];
             if (stored.is_number())
                 value = stored.get<double>();
+            else if (stored.is_boolean())
+                value = stored.get<bool>() ? 1.0 : 0.0;
         }
         // An override the evaluator refuses is useless; the base param may be unset (0.0) or a
         // number outside the field's range.
-        if (field.kind == FieldKind::Enum && !field.enum_values.empty()) {
+        if (field.kind == FieldKind::Bool) {
+            value = std::clamp(value, 0.0, 1.0);
+        } else if (field.kind == FieldKind::Enum && !field.enum_values.empty()) {
             value = std::clamp(value, 0.0, static_cast<double>(field.enum_values.size() - 1));
         } else {
             value = std::clamp(value, field.min, field.max);

@@ -114,9 +114,13 @@ void MixerEngine::update(double dt) {
     double strongest_converted_dBm = -std::numeric_limits<double>::infinity();
 
     if (in_ptr) {
-        // Pass 1: the 1x1 difference and sum for every input tone, in input order. Network
-        // Analyzer Single Conversion indexes this fixed primary prefix.
+        // Pass 1: the 1x1 difference and sum for input tones, in input order. Network Analyzer
+        // Single Conversion indexes this fixed primary prefix. The whole output, including this
+        // prefix, shares kMaxOutputTones, so a tone list longer than 2048 is truncated here and
+        // its remaining tones produce no spurs or leakage.
         for (const auto &tone : in_ptr->tones) {
+            if (out.tones.size() + 2 > kMaxOutputTones)
+                break;
             double tone_gain_dB = m_conv_gain_dB;
             if (real_lo && tone.freq_Hz > 0.0 && irr_scale < 1.0 && on_image_side(tone.freq_Hz)) {
                 tone_gain_dB = m_conv_gain_dB - m_image_rejection_dB;
@@ -143,18 +147,21 @@ void MixerEngine::update(double dt) {
             if (real_lo && tone.freq_Hz > 0.0) {
                 eligible.push_back({&tone, tone_gain_dB});
                 strongest_converted_dBm =
-                    std::max(strongest_converted_dBm, tone.power_dBm + m_conv_gain_dB);
+                    std::max(strongest_converted_dBm, tone.power_dBm + tone_gain_dB);
             }
         }
 
         // Pass 2: higher-order products (spur mode) and LO/RF-to-IF leakage, distortion-flagged.
         // The real-input model requires positive RF and LO; complex or non-positive input keeps
-        // only the legacy signed primary shifts.
-        if (!eligible.empty()) {
+        // only the legacy signed primary shifts. Once the output reaches the cap no further input
+        // tone consults the spur cache.
+        if (!eligible.empty() && out.tones.size() < kMaxOutputTones) {
             const frequency_plan::ConversionSide side =
                 m_sideband == 0 ? frequency_plan::ConversionSide::LowSide
                                 : frequency_plan::ConversionSide::HighSide;
             for (const EligibleTone &entry : eligible) {
+                if (out.tones.size() >= kMaxOutputTones)
+                    break;
                 const Spectrum::Tone &tone = *entry.tone;
                 if (m_spur_mode) {
                     const auto &products = spurProducts(tone.freq_Hz, side, m_spur_order_limit);

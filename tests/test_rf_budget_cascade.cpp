@@ -3086,3 +3086,44 @@ TEST_CASE("budget mixer spur report is off without spur mode and refuses a wrong
     CHECK(wrong_mix->spur_summary ==
           "Spur analysis unavailable: High-side conversion needs the RF band below the LO");
 }
+
+TEST_CASE("a numeric per-mode override controls a mixer's spur mode",
+          "[rf_budget][cascade][mixer][spur]") {
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(idealStage("MIX", "mixer",
+                                       {{"lo_freq_Hz", 1.0e9},
+                                        {"conv_gain_dB", -6.0},
+                                        {"nf_dB", 0.0},
+                                        {"spur_mode", true},
+                                        {"spur_order_limit", 3},
+                                        {"sideband", 0}},
+                                       {fromInput()}));
+    budget.outputs.push_back({"IF", "MIX", 0});
+    // Mode overrides are numeric; spur_mode uses 0 (off) or 1 (on).
+    budget.modes.push_back(RfBudgetModeRecord{1, {{"MIX", {{"spur_mode", 0.0}}}}});
+    budget.modes.push_back(RfBudgetModeRecord{2, {{"MIX", {{"spur_mode", 1.0}}}}});
+    CHECK_FALSE(validateRfBudget(budget).has_value());
+
+    ReceiverRequirementsSet requirements;
+    for (std::uint32_t id : {1u, 2u})
+        requirements.modes.push_back(
+            requirementMode(id, "Mixer band " + std::to_string(id), bandConfigAt(1.5e9, 2.5e9)));
+    requirements.next_mode_id = 3;
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+
+    const RfBudgetStageResult *disabled = findStage(modeById(evaluation, 1).cascades.at(0), "MIX");
+    REQUIRE(disabled != nullptr);
+    CHECK_FALSE(disabled->spur_mode);
+    CHECK_FALSE(disabled->spur_report_available);
+    CHECK_FALSE(disabled->has_in_band_spur);
+    CHECK(disabled->spur_summary.empty());
+
+    const RfBudgetStageResult *enabled = findStage(modeById(evaluation, 2).cascades.at(0), "MIX");
+    REQUIRE(enabled != nullptr);
+    CHECK(enabled->spur_mode);
+    CHECK(enabled->spur_report_available);
+    CHECK(enabled->has_in_band_spur);
+    CHECK(enabled->first_spur_order == 3);
+}
