@@ -1139,7 +1139,25 @@ TEST_CASE("design report renders two-conversion chains and invalid plans",
     const std::string invalid_html = design_report::renderHtml(inputs);
     CHECK(invalid_html.find("RF band must be an ordered, positive range") != std::string::npos);
     const std::string invalid_csv = design_report::renderCsv(inputs);
-    CHECK(invalid_csv.find("Invalid,,,,,") != std::string::npos);
+    const std::string invalid_row =
+        "\nInvalid,,,,,,,\"RF band must be an ordered, positive range\"\n";
+    INFO(invalid_csv);
+    CHECK(invalid_csv.find(invalid_row) != std::string::npos);
+    // The row must have exactly the eight columns of the header: seven unquoted delimiters
+    // split Status and six empty columns from the quoted Summary error.
+    const auto row_start = invalid_csv.find("\nInvalid");
+    REQUIRE(row_start != std::string::npos);
+    const auto row_end = invalid_csv.find('\n', row_start + 1);
+    REQUIRE(row_end != std::string::npos);
+    std::size_t delimiters = 0;
+    bool quoted = false;
+    for (auto index = row_start + 1; index < row_end; ++index) {
+        if (invalid_csv[index] == '"')
+            quoted = !quoted;
+        else if (invalid_csv[index] == ',' && !quoted)
+            ++delimiters;
+    }
+    CHECK(delimiters == 7);
 }
 
 TEST_CASE("design report carries the mixer spur report", "[design_report][mixer]") {
