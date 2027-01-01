@@ -3,6 +3,8 @@
 #include "s_parameter_viewer_markers.h"
 #include "s_parameter_viewer_model.h"
 
+#include <complex>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -31,9 +33,21 @@ struct SParameterDragZoomState {
     double band_px = 0.0;
 };
 
-// Floating/utility panel for comparing the S-parameter files already linked to components.
-// The app feeds the available sources each frame; the model owns the added components and
-// their visibility. The widget only reads the model.
+// Complex-plane drag-zoom band for the Smith chart. The selection is applied as a square in
+// data units (the plot area is square) so the chart keeps one scale on both axes.
+struct SParameterSmithDragZoomState {
+    bool active = false;
+    double start_real = 0.0;
+    double start_imag = 0.0;
+    double end_real = 0.0;
+    double end_imag = 0.0;
+    double box_px = 0.0;
+};
+
+// Floating/utility panel for comparing S-parameter files linked to components or chosen
+// directly as files. The app feeds the available linked sources each frame and opens the file
+// dialog; the model owns the added components and their visibility. The widget only reads the
+// model.
 class SParameterViewerWidget {
   public:
     // Marker line thickness: a 1 px hairline like the spectrum analyzer's, so
@@ -47,14 +61,27 @@ class SParameterViewerWidget {
         std::string path;
     };
 
-    // What the plot draws. The marker overlay remains on the magnitude plot, because markers
-    // are placed and read in dB.
-    enum class PlotMode { Magnitude, Phase, GroupDelay };
+    // What the plot draws. Magnitude, phase, group delay, return loss, and VSWR share the
+    // frequency x axis; Smith chart draws reflection traces in the complex plane. The marker
+    // lines remain on the magnitude plot, because they are placed and read in dB; the Smith
+    // chart marks the enabled markers' frequency points on the plotted curve.
+    enum class PlotMode { Magnitude, Phase, GroupDelay, ReturnLoss, VSWR, SmithChart };
 
     explicit SParameterViewerWidget(SParameterViewerModel &model);
 
-    void setPlotMode(PlotMode mode) { m_plot_mode = mode; }
+    // Switching to the Smith chart re-applies its stored complex-plane limits; switching back
+    // to a frequency plot re-applies the frequency zoom range when one is set.
+    void setPlotMode(PlotMode mode);
     PlotMode plotMode() const { return m_plot_mode; }
+
+    // Add File request, wired by the app to its FileDialogService. The completion calls
+    // addSource() with the picked path. Empty in bare widget tests.
+    std::function<void()> onAddFile;
+
+    // Adds a source through the shared SParameterData reader (same size/format limits as the
+    // linked sources), updating addError() with the refusal or load failure.
+    SParameterViewerModel::AddResult addSource(const std::string &key, const std::string &label,
+                                               const std::string &filepath);
 
     // Available components for the Add control. Replaced every frame by the app.
     void setSources(std::vector<Source> sources);
@@ -93,9 +120,17 @@ class SParameterViewerWidget {
     const ComponentListLayout &lastComponentListLayout() const {
         return m_last_component_list_layout;
     }
+    // Test seams for the Smith chart's drag zoom and drawn trace count.
+    const SParameterSmithDragZoomState &lastSmithZoom() const { return m_smith_zoom; }
+    bool smithZoomed() const { return m_smith_zoomed; }
+    int lastSmithTraceCount() const { return m_last_smith_trace_count; }
+    // Test seam: the Add File button's centre in screen coordinates from the last draw().
+    float lastAddFileButtonCx() const { return m_add_file_button_cx; }
+    float lastAddFileButtonCy() const { return m_add_file_button_cy; }
 
   private:
     bool drawMarkersOnPlot();
+    void drawSmithMarkersOnPlot(const SParameterViewerModel::Trace &trace);
     double plotCentreX() const;
     SParameterViewerModel &m_model;
     PlotMode m_plot_mode = PlotMode::Magnitude;
@@ -108,12 +143,22 @@ class SParameterViewerWidget {
     bool m_zoom_pending = false;
     double m_zoom_range_lo = 0.0;
     double m_zoom_range_hi = 0.0;
+    SParameterSmithDragZoomState m_smith_zoom;
+    bool m_smith_view_pending = true;
+    bool m_smith_zoomed = false;
+    double m_smith_x_min = -1.05;
+    double m_smith_x_max = 1.05;
+    double m_smith_y_min = -1.05;
+    double m_smith_y_max = 1.05;
+    int m_last_smith_trace_count = 0;
     SParameterMarkerModel m_markers;
-    // The first visible trace's axis and values, re-resolved every frame; the markers read it.
+    // The first plotted trace's axis and values, re-resolved every frame; the markers read it.
     std::vector<double> m_readout_freqs;
     std::vector<double> m_readout_magnitude;
     std::vector<double> m_readout_phase;
     std::vector<double> m_last_plotted_values;
     std::string m_readout_label;
     ComponentListLayout m_last_component_list_layout;
+    float m_add_file_button_cx = 0.0f;
+    float m_add_file_button_cy = 0.0f;
 };
