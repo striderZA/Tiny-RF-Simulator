@@ -47,6 +47,7 @@ nav:
       - Component Library: component-library.md
       - Amplifier: amplifier.md
       - S21 Profile: s21-profile.md
+      - Passive RF Components: passive-rf-components.md
       - Test Flows: test-flows.md
       - Agent (MCP): agent-mcp.md
   - Settings: settings.md

@@ -5,15 +5,19 @@
 #include "amplifier_engine.h"
 #include "antenna_engine.h"
 #include "attenuator_engine.h"
+#include "circulator_engine.h"
 #include "coax_cable_engine.h"
 #include "combiner4_engine.h"
 #include "combiner_engine.h"
 #include "component_registry.h"
+#include "coupler_engine.h"
 #include "digital_step_attenuator_engine.h"
 #include "equalizer_engine.h"
 #include "ideal_filter_engine.h"
+#include "isolator_engine.h"
 #include "mixer_engine.h"
 #include "pfb_channelizer_engine.h"
+#include "phase_shifter_engine.h"
 #include "rf_switch_1to3_engine.h"
 #include "rf_switch_1to4_engine.h"
 #include "rf_switch_2to1_engine.h"
@@ -625,6 +629,177 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
         return static_cast<IComponentEngine *>(&registry.add<Combiner4Engine>(id, graph));
     };
     m_descriptors.push_back(comb4);
+
+    ComponentTypeDescriptor circ;
+    circ.type = "circulator";
+    circ.project_type = "Circulator";
+    circ.display_name = "Circulator";
+    circ.menu_label = "Add Circulator";
+    circ.label_prefix = "Circulator";
+    circ.abbrev = "CIRC";
+    circ.kind = NodeKind::Circulator;
+    circ.authorable = true;
+    circ.fields = {
+        {"insertion_loss_dB",
+         "Insertion Loss",
+         "dB",
+         FieldKind::Number,
+         true,
+         0.0,
+         CirculatorEngine::MAX_INSERTION_LOSS_DB,
+         {},
+         CirculatorEngine::DEFAULT_INSERTION_LOSS_DB,
+         ""},
+        {"isolation_dB",
+         "Isolation",
+         "dB",
+         FieldKind::Number,
+         false,
+         0.0,
+         CirculatorEngine::MAX_ISOLATION_DB,
+         {},
+         CirculatorEngine::DEFAULT_ISOLATION_DB,
+         ""},
+    };
+    circ.state_fields = {
+        bounded(stateField("insertion_loss_dB", "Insertion Loss", "dB", FieldKind::Number,
+                           "Sets the forward port-to-port insertion loss."),
+                0.0, CirculatorEngine::MAX_INSERTION_LOSS_DB),
+        bounded(stateField("isolation_dB", "Isolation", "dB", FieldKind::Number,
+                           "Sets the reverse-direction isolation between ports."),
+                0.0, CirculatorEngine::MAX_ISOLATION_DB),
+    };
+    circ.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
+        return static_cast<IComponentEngine *>(&registry.add<CirculatorEngine>(id, graph));
+    };
+    m_descriptors.push_back(circ);
+
+    auto iso = circ;
+    iso.type = "isolator";
+    iso.project_type = "Isolator";
+    iso.display_name = "Isolator";
+    iso.menu_label = "Add Isolator";
+    iso.label_prefix = "Isolator";
+    iso.abbrev = "ISO";
+    iso.kind = NodeKind::Isolator;
+    iso.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
+        return static_cast<IComponentEngine *>(&registry.add<IsolatorEngine>(id, graph));
+    };
+    m_descriptors.push_back(iso);
+
+    ComponentTypeDescriptor coupler;
+    coupler.type = "directional_coupler";
+    coupler.project_type = "DirectionalCoupler";
+    coupler.display_name = "Directional Coupler";
+    coupler.menu_label = "Add Directional Coupler";
+    coupler.label_prefix = "Directional Coupler";
+    coupler.abbrev = "CPL";
+    coupler.kind = NodeKind::DirectionalCoupler;
+    coupler.authorable = true;
+    coupler.fields = {
+        {"insertion_loss_dB",
+         "Insertion Loss",
+         "dB",
+         FieldKind::Number,
+         true,
+         0.0,
+         DirectionalCouplerEngine::MAX_INSERTION_LOSS_DB,
+         {},
+         DirectionalCouplerEngine::DEFAULT_INSERTION_LOSS_DB,
+         ""},
+        {"coupling_dB",
+         "Coupling",
+         "dB",
+         FieldKind::Number,
+         true,
+         0.0,
+         DirectionalCouplerEngine::MAX_COUPLING_DB,
+         {},
+         DirectionalCouplerEngine::DEFAULT_COUPLING_DB,
+         ""},
+        {"directivity_dB",
+         "Directivity",
+         "dB",
+         FieldKind::Number,
+         false,
+         0.0,
+         DirectionalCouplerEngine::MAX_DIRECTIVITY_DB,
+         {},
+         DirectionalCouplerEngine::DEFAULT_DIRECTIVITY_DB,
+         ""},
+    };
+    coupler.state_fields = {
+        bounded(stateField("insertion_loss_dB", "Insertion Loss", "dB", FieldKind::Number,
+                           "Sets the main-line insertion loss."),
+                0.0, DirectionalCouplerEngine::MAX_INSERTION_LOSS_DB),
+        bounded(stateField("coupling_dB", "Coupling", "dB", FieldKind::Number,
+                           "Sets the coupled-port power below the input."),
+                0.0, DirectionalCouplerEngine::MAX_COUPLING_DB),
+        bounded(stateField("directivity_dB", "Directivity", "dB", FieldKind::Number,
+                           "Sets how far the isolated port sits below the coupled port."),
+                0.0, DirectionalCouplerEngine::MAX_DIRECTIVITY_DB),
+    };
+    coupler.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
+        return static_cast<IComponentEngine *>(&registry.add<DirectionalCouplerEngine>(id, graph));
+    };
+    m_descriptors.push_back(coupler);
+
+    ComponentTypeDescriptor shifter;
+    shifter.type = "phase_shifter";
+    shifter.project_type = "PhaseShifter";
+    shifter.display_name = "Phase Shifter";
+    shifter.menu_label = "Add Phase Shifter";
+    shifter.label_prefix = "Phase Shifter";
+    shifter.abbrev = "PS";
+    shifter.kind = NodeKind::PhaseShifter;
+    shifter.authorable = true;
+    shifter.fields = {
+        {"phase_deg",
+         "Phase",
+         "deg",
+         FieldKind::Number,
+         false,
+         -PhaseShifterEngine::MAX_ABS_PHASE_DEG,
+         PhaseShifterEngine::MAX_ABS_PHASE_DEG,
+         {},
+         0.0,
+         ""},
+        {"delay_s",
+         "Time Delay",
+         "s",
+         FieldKind::Number,
+         false,
+         0.0,
+         PhaseShifterEngine::MAX_DELAY_S,
+         {},
+         0.0,
+         ""},
+        {"insertion_loss_dB",
+         "Insertion Loss",
+         "dB",
+         FieldKind::Number,
+         true,
+         0.0,
+         PhaseShifterEngine::MAX_INSERTION_LOSS_DB,
+         {},
+         0.0,
+         ""},
+    };
+    shifter.state_fields = {
+        bounded(stateField("phase_deg", "Phase", "deg", FieldKind::Number,
+                           "Sets the phase shift added to every tone and bin."),
+                -PhaseShifterEngine::MAX_ABS_PHASE_DEG, PhaseShifterEngine::MAX_ABS_PHASE_DEG),
+        bounded(stateField("delay_s", "Time Delay", "s", FieldKind::Number,
+                           "Sets the true time delay; its phase is linear in frequency."),
+                0.0, PhaseShifterEngine::MAX_DELAY_S),
+        bounded(stateField("insertion_loss_dB", "Insertion Loss", "dB", FieldKind::Number,
+                           "Sets the insertion loss added to every tone and bin."),
+                0.0, PhaseShifterEngine::MAX_INSERTION_LOSS_DB),
+    };
+    shifter.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
+        return static_cast<IComponentEngine *>(&registry.add<PhaseShifterEngine>(id, graph));
+    };
+    m_descriptors.push_back(shifter);
 
     auto addSwitch = [this]<typename Engine>(const char *type, const char *project_type,
                                              const char *name, const char *abbrev, NodeKind kind,

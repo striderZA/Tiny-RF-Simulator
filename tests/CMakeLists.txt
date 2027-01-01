@@ -136,8 +136,13 @@ add_standalone_test(test_passive_components
             test_rf_switch_3to1.cpp
             test_rf_switch_1to4.cpp
             test_rf_switch_4to1.cpp
+            test_circulator.cpp
+            test_coupler.cpp
+            test_phase_shifter.cpp
     LIBS simulator::attenuator_engine simulator::digital_step_attenuator_engine
          simulator::combiner_engine simulator::splitter_engine
+         simulator::circulator_engine simulator::coupler_engine
+         simulator::phase_shifter_engine
          simulator::antenna_engine
          simulator::rf_switch_engine simulator::rf_switch_2to1_engine
          simulator::rf_switch_1to3_engine simulator::rf_switch_3to1_engine

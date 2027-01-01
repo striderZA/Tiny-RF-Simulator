@@ -4,20 +4,24 @@
 #include "antenna_engine.h"
 #include "antenna_widget.h"
 #include "attenuator_engine.h"
+#include "circulator_engine.h"
 #include "coax_cable_engine.h"
 #include "combiner4_engine.h"
 #include "combiner_engine.h"
 #include "common.h"
 #include "component_library.h"
 #include "component_provenance.h"
+#include "coupler_engine.h"
 #include "digital_step_attenuator_engine.h"
 #include "equalizer_engine.h"
 #include "ideal_filter_engine.h"
 #include "imgui.h"
 #include "imnodes.h"
+#include "isolator_engine.h"
 #include "logging_core.h"
 #include "mixer_engine.h"
 #include "pfb_channelizer_engine.h"
+#include "phase_shifter_engine.h"
 #include "property_fields.h"
 #include "rf_switch_1to3_engine.h"
 #include "rf_switch_1to4_engine.h"
@@ -124,6 +128,22 @@ const std::map<std::string_view, DrawerFn> &drawerMap() {
         {"combiner_4to1",
          [](InspectorPanel &p, IComponentEngine &e) {
              p.drawCombiner4Properties(static_cast<Combiner4Engine &>(e), e.id());
+         }},
+        {"circulator",
+         [](InspectorPanel &p, IComponentEngine &e) {
+             p.drawCirculatorProperties(static_cast<CirculatorEngine &>(e), e.id());
+         }},
+        {"isolator",
+         [](InspectorPanel &p, IComponentEngine &e) {
+             p.drawIsolatorProperties(static_cast<IsolatorEngine &>(e), e.id());
+         }},
+        {"directional_coupler",
+         [](InspectorPanel &p, IComponentEngine &e) {
+             p.drawDirectionalCouplerProperties(static_cast<DirectionalCouplerEngine &>(e), e.id());
+         }},
+        {"phase_shifter",
+         [](InspectorPanel &p, IComponentEngine &e) {
+             p.drawPhaseShifterProperties(static_cast<PhaseShifterEngine &>(e), e.id());
          }},
         {"rf_switch_spdt",
          [](InspectorPanel &p, IComponentEngine &e) {
@@ -1540,6 +1560,94 @@ void InspectorPanel::drawCombiner4Properties(Combiner4Engine &engine, int index)
                  (!engine.sparamLoaded() || engine.sparamData().numPorts() != 5))) {
         drawPassiveSparamFileRow(*this, m_dialogs, engine, "Browse##comb4_sparam", 5);
     }
+}
+
+void InspectorPanel::drawCirculatorProperties(CirculatorEngine &engine, int index) {
+    (void)index;
+    ImGui::TextDisabled("Circulator: ports 1→2→3→1 (inputs 1-3, outputs 1-3)");
+    double insertion_loss = engine.insertionLoss_dB();
+    if (property_fields::inputDouble("##Insertion Loss (dB)", insertion_loss, 0.1, 0.5, "%.2f", 0.0,
+                                     CirculatorEngine::MAX_INSERTION_LOSS_DB)) {
+        engine.setInsertionLoss_dB(insertion_loss);
+        m_param_edited = true;
+    }
+    double isolation = engine.isolation_dB();
+    if (property_fields::inputDouble("##Isolation (dB)", isolation, 1.0, 10.0, "%.1f", 0.0,
+                                     CirculatorEngine::MAX_ISOLATION_DB)) {
+        engine.setIsolation_dB(isolation);
+        m_param_edited = true;
+    }
+    ImGui::Text("Forward loss: %.2f dB | reverse isolation: %.2f dB", engine.insertionLoss_dB(),
+                engine.isolation_dB());
+}
+
+void InspectorPanel::drawIsolatorProperties(IsolatorEngine &engine, int index) {
+    (void)index;
+    ImGui::TextDisabled("Isolator: port 1 → port 2 (inputs 1-2, outputs 1-2)");
+    double insertion_loss = engine.insertionLoss_dB();
+    if (property_fields::inputDouble("##Insertion Loss (dB)", insertion_loss, 0.1, 0.5, "%.2f", 0.0,
+                                     IsolatorEngine::MAX_INSERTION_LOSS_DB)) {
+        engine.setInsertionLoss_dB(insertion_loss);
+        m_param_edited = true;
+    }
+    double isolation = engine.isolation_dB();
+    if (property_fields::inputDouble("##Isolation (dB)", isolation, 1.0, 10.0, "%.1f", 0.0,
+                                     IsolatorEngine::MAX_ISOLATION_DB)) {
+        engine.setIsolation_dB(isolation);
+        m_param_edited = true;
+    }
+    ImGui::Text("Forward loss: %.2f dB | reverse isolation: %.2f dB", engine.insertionLoss_dB(),
+                engine.isolation_dB());
+}
+
+void InspectorPanel::drawDirectionalCouplerProperties(DirectionalCouplerEngine &engine, int index) {
+    (void)index;
+    ImGui::TextDisabled("Directional Coupler: 4 ports (inputs 1-4, outputs 1-4)");
+    double insertion_loss = engine.insertionLoss_dB();
+    if (property_fields::inputDouble("##Insertion Loss (dB)", insertion_loss, 0.1, 0.5, "%.2f", 0.0,
+                                     DirectionalCouplerEngine::MAX_INSERTION_LOSS_DB)) {
+        engine.setInsertionLoss_dB(insertion_loss);
+        m_param_edited = true;
+    }
+    double coupling = engine.coupling_dB();
+    if (property_fields::inputDouble("##Coupling (dB)", coupling, 1.0, 10.0, "%.1f", 0.0,
+                                     DirectionalCouplerEngine::MAX_COUPLING_DB)) {
+        engine.setCoupling_dB(coupling);
+        m_param_edited = true;
+    }
+    double directivity = engine.directivity_dB();
+    if (property_fields::inputDouble("##Directivity (dB)", directivity, 1.0, 10.0, "%.1f", 0.0,
+                                     DirectionalCouplerEngine::MAX_DIRECTIVITY_DB)) {
+        engine.setDirectivity_dB(directivity);
+        m_param_edited = true;
+    }
+    ImGui::Text("Isolation (coupling + directivity): %.2f dB", engine.isolation_dB());
+}
+
+void InspectorPanel::drawPhaseShifterProperties(PhaseShifterEngine &engine, int index) {
+    (void)index;
+    ImGui::TextDisabled("Phase Shifter / Delay Line: 1 input, 1 output");
+    double insertion_loss = engine.insertionLoss_dB();
+    if (property_fields::inputDouble("##Insertion Loss (dB)", insertion_loss, 0.1, 0.5, "%.2f", 0.0,
+                                     PhaseShifterEngine::MAX_INSERTION_LOSS_DB)) {
+        engine.setInsertionLoss_dB(insertion_loss);
+        m_param_edited = true;
+    }
+    double phase = engine.phase_deg();
+    if (property_fields::inputDouble("##Phase (deg)", phase, 1.0, 10.0, "%.1f",
+                                     -PhaseShifterEngine::MAX_ABS_PHASE_DEG,
+                                     PhaseShifterEngine::MAX_ABS_PHASE_DEG)) {
+        engine.setPhase_deg(phase);
+        m_param_edited = true;
+    }
+    double delay = engine.delay_s();
+    if (property_fields::inputFrequency("##Time Delay (ns)", delay, 1.0, 10.0, "%.4f", 0.0,
+                                        PhaseShifterEngine::MAX_DELAY_S, 1e-9)) {
+        engine.setDelay_s(delay);
+        m_param_edited = true;
+    }
+    ImGui::TextDisabled("Phase = %.2f deg - 360 * f * %.4g ns (wrapped per tone/bin)",
+                        engine.phase_deg(), engine.delay_s() * 1e9);
 }
 
 static void drawSwitchControls(InspectorPanel &panel, FileDialogService *dialogs,

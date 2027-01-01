@@ -440,7 +440,7 @@ TEST_CASE("component_types lists every registered type with its ports", "[agent_
     REQUIRE_FALSE(result.is_error);
     CHECK(result.structured.at("epoch") == fixture.api.epoch());
     const auto &types = result.structured.at("types");
-    REQUIRE(types.size() == 22);
+    REQUIRE(types.size() == 26);
     const std::vector<std::string> expected{"amplifier",
                                             "attenuator",
                                             "digital_step_attenuator",
@@ -452,6 +452,10 @@ TEST_CASE("component_types lists every registered type with its ports", "[agent_
                                             "s21_profile",
                                             "combiner",
                                             "combiner_4to1",
+                                            "circulator",
+                                            "isolator",
+                                            "directional_coupler",
+                                            "phase_shifter",
                                             "rf_switch_spdt",
                                             "rf_switch_spdt_2to1",
                                             "rf_switch_sp3t_1to3",
@@ -482,6 +486,23 @@ TEST_CASE("component_types lists every registered type with its ports", "[agent_
     CHECK(sw->at("inputs")[0].at("label") == "COM");
     CHECK(sw->at("outputs")[0].at("label") == "T1");
     CHECK(sw->at("outputs")[1].at("label") == "T2");
+
+    const auto circ = std::find_if(types.begin(), types.end(), [](const auto &type) {
+        return type.at("type") == "circulator";
+    });
+    REQUIRE(circ != types.end());
+    REQUIRE(circ->at("inputs").size() == 3);
+    REQUIRE(circ->at("outputs").size() == 3);
+    CHECK(circ->at("inputs")[2].at("label") == "3");
+    CHECK(circ->at("outputs")[2].at("label") == "3");
+
+    const auto coupler = std::find_if(types.begin(), types.end(), [](const auto &type) {
+        return type.at("type") == "directional_coupler";
+    });
+    REQUIRE(coupler != types.end());
+    REQUIRE(coupler->at("inputs").size() == 4);
+    REQUIRE(coupler->at("outputs").size() == 4);
+    CHECK(coupler->at("inputs")[3].at("label") == "4");
 }
 
 TEST_CASE("component_types ports match the ports circuit_get reports for every built-in kind",

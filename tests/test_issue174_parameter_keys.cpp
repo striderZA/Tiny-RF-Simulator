@@ -110,6 +110,16 @@ const std::vector<FieldSerializationCase> &fieldSerializationCases() {
         {"antenna", "path_loss_dB", "path_loss_dB", 4.5, 4.5},
         {"antenna", "distance_m", "distance_m", 25.0, 25.0},
         {"antenna", "polarization", "polarization", "RHCP", "RHCP"},
+        {"circulator", "insertion_loss_dB", "insertion_loss_dB", 0.8, 0.8},
+        {"circulator", "isolation_dB", "isolation_dB", 35.0, 35.0},
+        {"isolator", "insertion_loss_dB", "insertion_loss_dB", 0.9, 0.9},
+        {"isolator", "isolation_dB", "isolation_dB", 30.0, 30.0},
+        {"directional_coupler", "insertion_loss_dB", "insertion_loss_dB", 0.6, 0.6},
+        {"directional_coupler", "coupling_dB", "coupling_dB", 15.0, 15.0},
+        {"directional_coupler", "directivity_dB", "directivity_dB", 28.0, 28.0},
+        {"phase_shifter", "phase_deg", "phase_deg", 45.0, 45.0},
+        {"phase_shifter", "delay_s", "delay_s", 2.5e-9, 2.5e-9},
+        {"phase_shifter", "insertion_loss_dB", "insertion_loss_dB", 1.2, 1.2},
     };
     return cases;
 }
@@ -161,6 +171,12 @@ Json validLibraryParameters(const std::string &type) {
                 {"role", "RX"},        {"path_loss_mode", "Explicit dB loss"},
                 {"path_loss_dB", 3.5}, {"distance_m", 12.0},
                 {"polarization", "V"}};
+    if (type == "circulator" || type == "isolator")
+        return {{"insertion_loss_dB", 0.5}, {"isolation_dB", 40.0}};
+    if (type == "directional_coupler")
+        return {{"insertion_loss_dB", 0.5}, {"coupling_dB", 20.0}, {"directivity_dB", 25.0}};
+    if (type == "phase_shifter")
+        return {{"phase_deg", 0.0}, {"delay_s", 0.0}, {"insertion_loss_dB", 0.0}};
     return Json::object();
 }
 } // namespace

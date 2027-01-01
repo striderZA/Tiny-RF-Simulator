@@ -64,6 +64,9 @@ target_link_libraries(editor_services
         simulator::antenna_engine
         simulator::digital_step_attenuator_engine
         simulator::combiner_engine
+        simulator::circulator_engine
+        simulator::coupler_engine
+        simulator::phase_shifter_engine
         simulator::rf_switch_engine
         simulator::rf_switch_2to1_engine
         simulator::rf_switch_1to3_engine

@@ -194,6 +194,77 @@ static void drawS21ProfileSymbol(ImDrawList *dl, ImVec2 c, ImU32 color) {
     dl->AddCircleFilled(ImVec2(c.x + 22.0f, c.y - 10.0f), 2.0f, color);
 }
 
+static void drawCirculatorSymbol(ImDrawList *dl, ImVec2 c, ImU32 color) {
+    // Circle with three port dots and a clockwise rotation arrow: port 1 feeds 2, 2 feeds 3,
+    // and 3 feeds 1.
+    const float pi = 3.14159265358979323846f;
+    const float radius = 12.0f;
+    dl->AddCircle(c, radius, color, 32, kStroke);
+    const float port_angles[3] = {pi, -pi / 3.0f, pi / 3.0f};
+    for (float angle : port_angles) {
+        const ImVec2 port(c.x + radius * std::cos(angle), c.y + radius * std::sin(angle));
+        dl->AddCircleFilled(port, 2.5f, color);
+    }
+    const float x_off = radius * std::cos(pi / 3.0f);
+    const float y_off = radius * std::sin(pi / 3.0f);
+    dl->AddLine(ImVec2(c.x - kEdgeX, c.y), ImVec2(c.x - radius, c.y), color, kStroke);
+    dl->AddLine(ImVec2(c.x + x_off, c.y - y_off), ImVec2(c.x + kEdgeX, c.y - y_off), color,
+                kStroke);
+    dl->AddLine(ImVec2(c.x + x_off, c.y + y_off), ImVec2(c.x + kEdgeX, c.y + y_off), color,
+                kStroke);
+
+    const float arrow_radius = 6.0f;
+    const float arrow_end = 0.5f;
+    dl->PathClear();
+    dl->PathArcTo(c, arrow_radius, -2.6f, arrow_end, 12);
+    dl->PathStroke(color, 0, kStroke);
+    const ImVec2 tip(c.x + arrow_radius * std::cos(arrow_end),
+                     c.y + arrow_radius * std::sin(arrow_end));
+    const ImVec2 tangent(-std::sin(arrow_end), std::cos(arrow_end));
+    const ImVec2 normal(std::cos(arrow_end), std::sin(arrow_end));
+    const ImVec2 base(tip.x - tangent.x * 3.2f, tip.y - tangent.y * 3.2f);
+    dl->AddLine(tip, ImVec2(base.x + normal.x * 1.8f, base.y + normal.y * 1.8f), color, kStroke);
+    dl->AddLine(tip, ImVec2(base.x - normal.x * 1.8f, base.y - normal.y * 1.8f), color, kStroke);
+}
+
+static void drawIsolatorSymbol(ImDrawList *dl, ImVec2 c, ImU32 color) {
+    // Circle with a one-way arrow: the two-port form of the circulator.
+    const float radius = 10.0f;
+    dl->AddCircle(c, radius, color, 32, kStroke);
+    dl->AddLine(ImVec2(c.x - kEdgeX, c.y), ImVec2(c.x - radius, c.y), color, kStroke);
+    dl->AddLine(ImVec2(c.x + radius, c.y), ImVec2(c.x + kEdgeX, c.y), color, kStroke);
+    dl->AddLine(ImVec2(c.x - 6.0f, c.y), ImVec2(c.x + 5.0f, c.y), color, kStroke);
+    dl->AddLine(ImVec2(c.x + 6.0f, c.y), ImVec2(c.x + 2.0f, c.y - 3.5f), color, kStroke);
+    dl->AddLine(ImVec2(c.x + 6.0f, c.y), ImVec2(c.x + 2.0f, c.y + 3.5f), color, kStroke);
+}
+
+static void drawDirectionalCouplerSymbol(ImDrawList *dl, ImVec2 c, ImU32 color) {
+    // Two parallel coupled lines with four terminal dots.
+    const float y_main = c.y - 6.0f;
+    const float y_coupled = c.y + 6.0f;
+    dl->AddLine(ImVec2(c.x - kEdgeX, y_main), ImVec2(c.x + kEdgeX, y_main), color, kStroke);
+    dl->AddLine(ImVec2(c.x - kEdgeX, y_coupled), ImVec2(c.x + kEdgeX, y_coupled), color, kStroke);
+    dl->AddCircleFilled(ImVec2(c.x - 20.0f, y_main), 2.0f, color);
+    dl->AddCircleFilled(ImVec2(c.x + 20.0f, y_main), 2.0f, color);
+    dl->AddCircleFilled(ImVec2(c.x - 20.0f, y_coupled), 2.0f, color);
+    dl->AddCircleFilled(ImVec2(c.x + 20.0f, y_coupled), 2.0f, color);
+}
+
+static void drawPhaseShifterSymbol(ImDrawList *dl, ImVec2 c, ImU32 color) {
+    // Circle with one sine cycle: the phase-shift/delay stage.
+    const float radius = 11.0f;
+    dl->AddCircle(c, radius, color, 32, kStroke);
+    dl->AddLine(ImVec2(c.x - kEdgeX, c.y), ImVec2(c.x - radius, c.y), color, kStroke);
+    dl->AddLine(ImVec2(c.x + radius, c.y), ImVec2(c.x + kEdgeX, c.y), color, kStroke);
+    ImVec2 points[17];
+    for (int i = 0; i < 17; ++i) {
+        const float t = static_cast<float>(i) / 16.0f;
+        points[i] = ImVec2(c.x - 7.0f + 14.0f * t,
+                           c.y - 4.5f * std::sin(2.0f * 3.14159265358979323846f * t));
+    }
+    dl->AddPolyline(points, 17, color, ImDrawFlags_None, kStroke);
+}
+
 static void drawAttenuatorSymbol(ImDrawList *dl, ImVec2 c, ImU32 color) {
     // Zigzag resistor-style symbol between two leads, with "ATT" in the label slot.
     const float x0 = c.x - 20.0f;
@@ -342,6 +413,18 @@ void NodeGraphWidget::drawSchematicSymbol(ImDrawList *dl, ImVec2 center, NodeKin
         break;
     case NodeKind::S21Profile:
         drawS21ProfileSymbol(dl, center, color);
+        break;
+    case NodeKind::Circulator:
+        drawCirculatorSymbol(dl, center, color);
+        break;
+    case NodeKind::Isolator:
+        drawIsolatorSymbol(dl, center, color);
+        break;
+    case NodeKind::DirectionalCoupler:
+        drawDirectionalCouplerSymbol(dl, center, color);
+        break;
+    case NodeKind::PhaseShifter:
+        drawPhaseShifterSymbol(dl, center, color);
         break;
     case NodeKind::Combiner:
     case NodeKind::Combiner4to1:

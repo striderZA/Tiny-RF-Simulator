@@ -218,6 +218,10 @@ enum class NodeKind {
     DigitalStepAttenuator,
     Antenna,
     S21Profile,
+    Circulator,
+    Isolator,
+    DirectionalCoupler,
+    PhaseShifter,
     GroupCollapsed
 };
 
@@ -269,6 +273,13 @@ inline uint32_t themeColor(NodeKind k) {
         return rgbToImU32(kAccentAntenna);
     case NodeKind::S21Profile:
         return rgbToImU32(kAccentS21Profile);
+    case NodeKind::Circulator:
+    case NodeKind::Isolator:
+        return rgbToImU32(kAccentCirculator);
+    case NodeKind::DirectionalCoupler:
+        return rgbToImU32(kAccentCoupler);
+    case NodeKind::PhaseShifter:
+        return rgbToImU32(kAccentPhaseShifter);
     case NodeKind::GroupCollapsed:
         return rgbToImU32(kAccentGroupCollapsed);
     case NodeKind::Unknown: // fallthrough
