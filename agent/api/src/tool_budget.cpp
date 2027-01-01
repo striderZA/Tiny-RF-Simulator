@@ -217,6 +217,12 @@ Json stagesJson(const std::vector<RfBudgetStageResult> &stages, std::size_t star
             {"input_frequency_hz", seriesJson(stage.input_frequency_Hz, start, count)},
             {"image_frequency_hz", seriesJson(stage.image_frequency_Hz, start, count)},
             {"image_noise_db", seriesJson(stage.image_noise_dB, start, count)},
+            {"is_adc", stage.is_adc},
+            {"nyquist_zone", seriesJson(stage.nyquist_zone, start, count)},
+            {"adc_output_frequency_hz", seriesJson(stage.adc_output_frequency_Hz, start, count)},
+            {"spectral_inversion", seriesJson(stage.spectral_inversion, start, count)},
+            {"alias_collision", seriesJson(stage.alias_collision, start, count)},
+            {"fold_noise_db", seriesJson(stage.fold_noise_dB, start, count)},
             {"oip3_dbm", seriesJson(stage.oip3_dBm, start, count)},
             {"oip2_dbm", seriesJson(stage.oip2_dBm, start, count)},
             {"is_antenna", stage.is_antenna},
@@ -410,6 +416,7 @@ AgentToolResult executeBudgetCascadeTool(const AgentApi &api, const AgentCall &c
              {"frequencies_Hz", std::move(frequencies)},
              {"reasons", reasonsJson(evaluation.reasons)},
              {"stages", stagesJson(cascade->stages, begin, page)},
+             {"warnings", cascade->warnings},
              {"verdict", verdictJson(cascade->verdict)}};
     return result;
 }

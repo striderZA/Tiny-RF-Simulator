@@ -36,6 +36,8 @@ inline constexpr RfBudgetPlotMetric kRfBudgetPlotMetrics[] = {
     {"EIRP - TX antenna output (dBm)", &RfBudgetStageResult::eirp_dBm, "EIRP (dBm)"},
     {"Image noise - input-referred (dB above kT)", &RfBudgetStageResult::image_noise_dB,
      "Image noise (dB)"},
+    {"Fold noise - ADC input-referred (dB above kT)", &RfBudgetStageResult::fold_noise_dB,
+     "Fold noise (dB)"},
 };
 
 inline double rfBudgetPlotValue(const RfBudgetPlotMetric &metric, const RfBudgetStageResult &stage,

@@ -643,8 +643,8 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
             return std::string{};
         return rendered.substr(first, last - first + 1);
     };
-    CHECK(column(header, 6) == "Cum gain (dB)");
-    CHECK(column(table_row, 6) == "64.00");
+    CHECK(column(header, 8) == "Cum gain (dB)");
+    CHECK(column(table_row, 8) == "64.00");
     const int selected_point = widget.lastItemRects().detail_point;
     plot = plotFor("OUT2");
     REQUIRE(plot != nullptr);
@@ -2169,4 +2169,56 @@ TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
     // A second draw (the cascade pass) also draws without the stage reason.
     drawBudgetFrame(widget, budget, size);
     REQUIRE(widget.lastItemRects().stages.size() == 1);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_rf_budget_widget,
+                 "RF Budget shows per-point ADC Nyquist zone, alias collision, and fold noise",
+                 "[rf_budget][widget][adc]") {
+    RfBudget budget;
+    budget.point_count = 5;
+    std::string error;
+    REQUIRE(addRfBudgetStage(budget, "adc", error));
+    budget.stages[0].params = {{"sample_rate_Hz", 1.0e9},
+                               {"decimation", 1.0},
+                               {"nco_fs_fraction", 0.0},
+                               {"nsd_dBm_per_Hz", -200.0}};
+    REQUIRE(addRfBudgetOutput(budget, 0, 0, error));
+    budget.outputs[0].name = "IF";
+    budget.modes.push_back(RfBudgetModeRecord{1, {}});
+
+    ReceiverRequirementsSet requirements;
+    ReceiverRequirementsConfig config;
+    config.band_start_Hz = 0.1e9;
+    config.band_stop_Hz = 0.9e9;
+    config.measurement_conditions.input_level_dBm = -30.0;
+    requirements.modes.push_back({"Aliasing", config, 1});
+    ComponentLibrary library;
+    const RfBudgetEvaluation evaluation = evaluateRfBudget(budget, requirements, library);
+
+    RfBudgetWidget widget;
+    const ImVec2 size(1200.0f, 1200.0f);
+    drawBudgetFrame(widget, budget, requirements, evaluation, size);
+    ImGuiWindow *window = ImGui::FindWindowByName("RF Budget");
+    REQUIRE(window != nullptr);
+    const ImGuiID id = ImHashStr("IF", 0, window->ID);
+    window->StateStorage.SetInt(ImHashStr("At one frequency", 0, id), 1);
+    window->StateStorage.SetInt(ImHashStr("Worst case over the band", 0, id), 1);
+    for (int frame = 0; frame < 8; ++frame)
+        drawBudgetFrame(widget, budget, requirements, evaluation, size);
+
+    ImGui::NewFrame();
+    ImGui::Begin("Log capture");
+    ImGui::LogToBuffer();
+    ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+    widget.draw("RF Budget", nullptr, budget, requirements, library, evaluation);
+    const std::string rendered = ImGui::GetCurrentContext()->LogBuffer.c_str();
+    ImGui::End();
+    ImGui::LogFinish();
+    ImGui::Render();
+    CHECK(rendered.find("ADC zone") != std::string::npos);
+    CHECK(rendered.find("Fold noise (dB)") != std::string::npos);
+    CHECK(rendered.find("Stage 1: zone Z1") != std::string::npos);
+    CHECK(rendered.find("alias collision") != std::string::npos);
+    CHECK(rendered.find("fold noise") != std::string::npos);
 }

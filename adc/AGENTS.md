@@ -7,6 +7,7 @@ Own the ADC engine: the output frequency grid and its non-ideal behaviour (quant
 ## Ownership
 
 - `include/adc_engine.h` and `src/adc_engine.cpp`: `AdcEngine`.
+- `include/adc_zone_model.h`: shared Nyquist-zone, alias, NCO, decimation-response, and fold/noise-preimage math, used by `AdcEngine` and the RF Budget ADC stage/cascade so the live and budget mappings cannot drift.
 - The shared jitter-to-SNR formula is `apertureJitterSnr_dB()` in `common/common.h`. The PFB channelizer and phase-noise panel are owned by [pfb_channelizer/AGENTS.md](../pfb_channelizer/AGENTS.md) and [phase_noise/AGENTS.md](../phase_noise/AGENTS.md).
 
 ## Local Contracts

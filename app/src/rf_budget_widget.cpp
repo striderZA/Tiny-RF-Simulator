@@ -418,6 +418,70 @@ void drawSeriesCell(const RfBudgetSeries &series, std::size_t point,
         ImGui::SetTooltip("%s", reason.c_str());
 }
 
+std::string zoneLabel(double value) {
+    if (!std::isfinite(value))
+        return "-";
+    const long zone = std::lround(value);
+    if (zone < 0)
+        return "-Z" + std::to_string(-zone);
+    return "Z" + std::to_string(zone);
+}
+
+// ADC Nyquist zone per point ("Z3", "-Z2", or "-" for a non-ADC/blank point).
+void drawZoneCell(const RfBudgetSeries &series, std::size_t point,
+                  const RfBudgetReasonTable &reasons) {
+    if (point >= series.values.size() || std::isnan(series.values[point])) {
+        ImGui::TextDisabled("-");
+        return;
+    }
+    ImGui::TextUnformatted(zoneLabel(series.values[point]).c_str());
+    const std::uint16_t reason_index = point < series.reasons.size() ? series.reasons[point] : 0;
+    const std::string &reason = reasons.at(reason_index);
+    if (!reason.empty() && ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", reason.c_str());
+}
+
+void drawZoneRangeCell(const RfBudgetSeries &series, const RfBudgetReasonTable &reasons,
+                       const std::vector<double> &frequencies, double low_Hz, double high_Hz) {
+    double low = 0.0;
+    double high = 0.0;
+    std::size_t high_index = 0;
+    bool any = false;
+    const std::size_t count = std::min(series.values.size(), frequencies.size());
+    for (std::size_t index = 0; index < count; ++index) {
+        const double frequency = frequencies[index];
+        if (!std::isfinite(frequency) || frequency < low_Hz || frequency > high_Hz)
+            continue;
+        const double value = series.values[index];
+        if (std::isnan(value))
+            continue;
+        if (!any) {
+            low = high = value;
+            high_index = index;
+            any = true;
+            continue;
+        }
+        low = std::min(low, value);
+        if (value > high) {
+            high = value;
+            high_index = index;
+        }
+    }
+    if (!any) {
+        ImGui::TextDisabled("-");
+        return;
+    }
+    if (low == high)
+        ImGui::TextUnformatted(zoneLabel(low).c_str());
+    else
+        ImGui::Text("%s to %s", zoneLabel(low).c_str(), zoneLabel(high).c_str());
+    const std::uint16_t reason_index =
+        high_index < series.reasons.size() ? series.reasons[high_index] : 0;
+    const std::string &reason = reasons.at(reason_index);
+    if (!reason.empty() && ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", reason.c_str());
+}
+
 // The same cell over the whole band: "low to high" of the finite in-band points, blank when
 // none. Out-of-band suppression samples are not part of the in-band worst case.
 void drawSeriesRangeCell(const RfBudgetSeries &series, const RfBudgetReasonTable &reasons,
@@ -1526,16 +1590,18 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
     // ScrollY pairs with the height drawCascade() passes: a stage count that would push the
     // sweep off the panel scrolls the extra rows inside the table instead of clipping them
     // (ScrollX alone forces the scroll child's content height flat, which would hide them).
-    if (ImGui::BeginTable("budget_band_summary", 14,
+    if (ImGui::BeginTable("budget_band_summary", 16,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_ScrollY | ImGuiTableFlags_NoSavedSettings,
                           ImVec2(0.0f, height))) {
         ImGui::TableSetupColumn("Stage");
         ImGui::TableSetupColumn("Plane");
+        ImGui::TableSetupColumn("ADC zone");
         ImGui::TableSetupColumn("Gain (dB)");
         ImGui::TableSetupColumn("Noise figure (dB)");
         ImGui::TableSetupColumn("Image noise (dB)");
+        ImGui::TableSetupColumn("Fold noise (dB)");
         ImGui::TableSetupColumn("Cum gain (dB)");
         ImGui::TableSetupColumn("Cum noise figure (dB)");
         ImGui::TableSetupColumn("Level (dBm)");
@@ -1557,6 +1623,12 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
             else
                 ImGui::TextUnformatted(planeName(stage.plane).c_str());
             ImGui::TableNextColumn();
+            if (stage.is_adc)
+                drawZoneRangeCell(stage.nyquist_zone, evaluation.reasons, cascade.frequencies_Hz,
+                                  band_start_Hz, band_stop_Hz);
+            else
+                ImGui::TextDisabled("-");
+            ImGui::TableNextColumn();
             drawSeriesRangeCell(stage.gain_dB, evaluation.reasons, cascade.frequencies_Hz,
                                 band_start_Hz, band_stop_Hz);
             ImGui::TableNextColumn();
@@ -1566,6 +1638,12 @@ void RfBudgetWidget::drawBandSummary(const RfBudgetCascade &cascade,
             if (stage.is_mixer)
                 drawSeriesRangeCell(stage.image_noise_dB, evaluation.reasons,
                                     cascade.frequencies_Hz, band_start_Hz, band_stop_Hz);
+            else
+                ImGui::TextDisabled("-");
+            ImGui::TableNextColumn();
+            if (stage.is_adc)
+                drawSeriesRangeCell(stage.fold_noise_dB, evaluation.reasons, cascade.frequencies_Hz,
+                                    band_start_Hz, band_stop_Hz);
             else
                 ImGui::TextDisabled("-");
             ImGui::TableNextColumn();
@@ -1711,16 +1789,18 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
             static_cast<float>(std::count(stage.stage.begin(), stage.stage.end(), '\n')) *
             ImGui::GetTextLineHeight();
 
-    if (ImGui::BeginTable("budget_cascade", 17,
+    if (ImGui::BeginTable("budget_cascade", 19,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                               ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX |
                               ImGuiTableFlags_NoSavedSettings,
                           ImVec2(0.0f, table_height))) {
         ImGui::TableSetupColumn("Stage");
         ImGui::TableSetupColumn("Plane");
+        ImGui::TableSetupColumn("ADC zone");
         ImGui::TableSetupColumn("Gain (dB)");
         ImGui::TableSetupColumn("Noise figure (dB)");
         ImGui::TableSetupColumn("Image noise (dB)");
+        ImGui::TableSetupColumn("Fold noise (dB)");
         ImGui::TableSetupColumn("OIP3 (dBm)");
         ImGui::TableSetupColumn("Cum gain (dB)");
         ImGui::TableSetupColumn("Cum noise figure (dB)");
@@ -1753,12 +1833,22 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
             else
                 ImGui::TextUnformatted(planeName(stage.plane).c_str());
             ImGui::TableNextColumn();
+            if (stage.is_adc)
+                drawZoneCell(stage.nyquist_zone, point, evaluation.reasons);
+            else
+                ImGui::TextDisabled("-");
+            ImGui::TableNextColumn();
             drawSeriesCell(stage.gain_dB, point, evaluation.reasons);
             ImGui::TableNextColumn();
             drawSeriesCell(stage.nf_dB, point, evaluation.reasons);
             ImGui::TableNextColumn();
             if (stage.is_mixer)
                 drawSeriesCell(stage.image_noise_dB, point, evaluation.reasons);
+            else
+                ImGui::TextDisabled("-");
+            ImGui::TableNextColumn();
+            if (stage.is_adc)
+                drawSeriesCell(stage.fold_noise_dB, point, evaluation.reasons);
             else
                 ImGui::TextDisabled("-");
             ImGui::TableNextColumn();
@@ -1812,6 +1902,40 @@ void RfBudgetWidget::drawPointDetail(const RfBudgetCascade &cascade,
             formatFrequencyShort(stage.input_frequency_Hz.values[point]).c_str(),
             formatFrequencyShort(stage.image_frequency_Hz.values[point]).c_str(),
             stage.image_rejection_dB, image_text);
+    }
+
+    // ADC detail at the selected point: Nyquist zone, folded output frequency, spectral
+    // inversion, alias collision, and folded noise contribution.
+    for (const RfBudgetStageResult &stage : cascade.stages) {
+        if (!stage.is_adc || point >= stage.nyquist_zone.values.size())
+            continue;
+        const double zone = stage.nyquist_zone.values[point];
+        const double output_frequency = point < stage.adc_output_frequency_Hz.values.size()
+                                            ? stage.adc_output_frequency_Hz.values[point]
+                                            : std::numeric_limits<double>::quiet_NaN();
+        const double inverted = point < stage.spectral_inversion.values.size()
+                                    ? stage.spectral_inversion.values[point]
+                                    : 0.0;
+        const bool collision = point < stage.alias_collision.values.size() &&
+                               stage.alias_collision.values[point] > 0.5;
+        const double fold_noise = point < stage.fold_noise_dB.values.size()
+                                      ? stage.fold_noise_dB.values[point]
+                                      : std::numeric_limits<double>::quiet_NaN();
+        char fold_text[48];
+        if (std::isfinite(fold_noise))
+            std::snprintf(fold_text, sizeof(fold_text), "%.2f dB above kT", fold_noise);
+        else if (std::isinf(fold_noise) && fold_noise < 0.0)
+            std::snprintf(fold_text, sizeof(fold_text), "none");
+        else
+            std::snprintf(fold_text, sizeof(fold_text), "unavailable");
+        std::string output_text = std::isfinite(output_frequency)
+                                      ? formatFrequencyShort(output_frequency)
+                                      : std::string("rejected by decimation filter");
+        ImGui::TextDisabled("%s: zone %s, output %s, %s, %s, fold noise %s", stage.stage.c_str(),
+                            zoneLabel(zone).c_str(), output_text.c_str(),
+                            (std::isfinite(inverted) && inverted > 0.5) ? "spectrally inverted"
+                                                                        : "not inverted",
+                            collision ? "alias collision" : "no alias collision", fold_text);
     }
 }
 

@@ -1,4 +1,5 @@
 #include "adc_engine.h"
+#include "adc_zone_model.h"
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -13,42 +14,8 @@
 
 // ---- Nyquist zone utilities ----
 
-static double alias_frequency(double f_RF, double Fs) {
-    double f = std::fmod(f_RF, Fs);
-    if (f >= Fs / 2.0)
-        f -= Fs;
-    if (f < -Fs / 2.0)
-        f += Fs;
-    return f;
-}
-
-// Decimation filter power response |H(g)|^2 on the pre-decimation axis (sampled band ±Fs/2),
-// taken at signed g. The passband edge fp = Fs/(2D). Ideal: the half-open band [-fp, fp), the
-// same band the base alias window kept, so a tone at +fp is dropped and cannot fold through
-// k = 1 onto -fp. Finite: unity to |g| = fp, a raised-cosine amplitude transition over
-// `transition_Hz` down to the stopband floor a = 10^(-A/20), held beyond fp + transition.
-// Zero-phase magnitude only.
-struct DecimatorResponse {
-    double passband_edge_Hz = 0.0;
-    double transition_Hz = 0.0;
-    double stop_amplitude = 0.0;
-    bool finite = false;
-
-    double powerGain(double g_Hz) const {
-        const double abs_g_Hz = std::abs(g_Hz);
-        if (!finite)
-            return (g_Hz >= -passband_edge_Hz && g_Hz < passband_edge_Hz) ? 1.0 : 0.0;
-        if (abs_g_Hz <= passband_edge_Hz)
-            return 1.0;
-        if (abs_g_Hz >= passband_edge_Hz + transition_Hz)
-            return stop_amplitude * stop_amplitude;
-        const double x =
-            0.5 *
-            (1.0 + std::cos(std::numbers::pi * (abs_g_Hz - passband_edge_Hz) / transition_Hz));
-        const double amp = stop_amplitude + (1.0 - stop_amplitude) * x;
-        return amp * amp;
-    }
-};
+using adc_zone::aliasFrequency;
+using adc_zone::DecimatorResponse;
 
 // Maps tones to the output grid. Each tone is aliased to the sampled band g in ±Fs/2, weighted
 // by the decimator power response at g, then placed at every fold f = g - k·Fs/D inside the
@@ -66,7 +33,7 @@ map_tone_components_to_complex(const std::vector<Spectrum::Tone> &source_tones, 
     // ulps. Merge keys within a tolerance far below any tone spacing the simulator resolves.
     const double merge_tol_Hz = Fs * 1e-12;
     for (const auto &tone : source_tones) {
-        const double g_Hz = alias_frequency(tone.freq_Hz - nco_Hz, Fs);
+        const double g_Hz = aliasFrequency(tone.freq_Hz - nco_Hz, Fs);
         const double gain = response.powerGain(g_Hz);
         if (!(gain > 0.0))
             continue;
@@ -239,11 +206,9 @@ void AdcEngine::update(double /*dt*/) {
         real_input ? conjugateSymmetricExpand(with_spurs) : with_spurs;
 
     // -- Decimator response, shared by the tone and noise folds --
-    DecimatorResponse response;
-    response.passband_edge_Hz = output_edge;
-    response.transition_Hz = m_decimation_transition_Hz;
-    response.stop_amplitude = std::pow(10.0, -m_decimation_stopband_dB / 20.0);
-    response.finite = m_decimation_filter;
+    const DecimatorResponse response =
+        adc_zone::makeDecimatorResponse(m_fs_Hz, m_decimation, m_decimation_filter,
+                                        m_decimation_stopband_dB, m_decimation_transition_Hz);
 
     // -- Per-fundamental output for the band readouts (SFDR spurs excluded). Each fundamental is
     // mapped alone through the output path, so its in-band power carries the same NCO and

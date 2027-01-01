@@ -1,8 +1,10 @@
 #include "rf_budget_stage.h"
 
 #include "adc_engine.h"
+#include "adc_zone_model.h"
 #include "amplifier_engine.h"
 #include "antenna_engine.h"
+#include "common.h"
 #include "component_library.h"
 #include "component_registry.h"
 #include "component_type_registry.h"
@@ -167,6 +169,17 @@ nlohmann::ordered_json overrideParams(const std::map<std::string, double> &overr
 }
 
 } // namespace
+
+double RfBudgetAdcModel::internalNoiseDensity_W_per_Hz(double f_Hz) const {
+    const double magnitude = std::abs(f_Hz);
+    double jitter_W_per_Hz = 0.0;
+    const double jitter_s = aperture_jitter_fs * 1e-15;
+    if (jitter_s > 0.0 && magnitude > 0.0 && fs_Hz > 0.0) {
+        const double omega_t = 2.0 * std::numbers::pi * magnitude * jitter_s;
+        jitter_W_per_Hz = 0.001 * dbToLinear(full_scale_dBm) * omega_t * omega_t / (fs_Hz / 2.0);
+    }
+    return nsd_W_per_Hz + quantization_nsd_W_per_Hz + jitter_W_per_Hz;
+}
 
 const std::vector<ParameterField> &rfBudgetMixerSettingFields() {
     static const std::vector<ParameterField> fields = {
@@ -451,34 +464,142 @@ RfBudgetStageEvaluator::evaluate(const RfBudgetStage &stage,
         return response;
     }
 
-    // An ADC's budget response is its flat conversion (gain 0 dB: the DDC moves tones in
-    // frequency, not in level) and its own internal noise figure, flat across the plane. The
-    // engine's aliased, decimated output is not read here: a per-point budget read needs a
-    // level- and point-count-independent stage, and Nyquist aliasing is not modelled in a
-    // budget. The internal noise is the one-sided real-domain density N_add(f) = NSD +
-    // quantization NSD + full-scale-referred aperture-jitter NSD; the noise figure of a stage
-    // whose input carries kT is F = 1 + N_add(f)/kT. Quantization and jitter are full-scale
-    // referred, like the engine's own convention, so the figure does not depend on the comb
-    // level or the budget's point count.
+    // An ADC stage uses the shared Nyquist-zone mapping: a real tone at each input frequency
+    // splits into its +|f| and -|f| images, aliases into the sampled band with NCO, passes the
+    // decimation filter, and folds into the output band. Gain is the power-sum fraction of the
+    // surviving images (live coincident images add coherently and are flagged as collisions);
+    // its internal noise figure weights the NSD, quantization, and full-scale-referred jitter
+    // densities by the same output-bin weights. Nyquist-zone preimage noise folding happens in
+    // the cascade, where the upstream prefix is available.
     if (entry->adc_engine) {
         const AdcEngine *adc = entry->adc_engine;
         constexpr double kT_W_per_Hz = k * T;
-        RfBudgetSeries gain = makeSeries(point_count, 0.0, 0);
+        RfBudgetAdcModel model;
+        model.fs_Hz = adc->fs_Hz();
+        model.nco_fs_fraction = adc->ncoFsFraction();
+        model.decimation = adc->decimation();
+        model.decimation_filter = adc->decimationFilterEnabled();
+        model.decimation_stopband_dB = adc->decimationStopband_dB();
+        model.decimation_transition_Hz = adc->decimationTransition_Hz();
+        model.nsd_W_per_Hz = 0.001 * dbToLinear(adc->nsd_dBm_per_Hz());
+        model.quantization_nsd_W_per_Hz = adc->quantizationNoiseNsd_W_per_Hz();
+        model.full_scale_dBm = adc->fullScale_dBm();
+        model.aperture_jitter_fs = adc->apertureJitter_fs();
+        response.is_adc = true;
+        response.adc_model = model;
+
+        const adc_zone::DecimatorResponse decimator = adc_zone::makeDecimatorResponse(
+            model.fs_Hz, model.decimation, model.decimation_filter, model.decimation_stopband_dB,
+            model.decimation_transition_Hz);
+        const double merge_tol_Hz = std::max(model.fs_Hz * 1e-12, 1e-6);
+        const std::uint16_t reject_reason = m_reasons.add(
+            "Stage '" + stage.name + "': the decimation filter rejects this frequency.");
+
+        RfBudgetSeries gain = makeSeries(point_count, kNaN, 0);
         RfBudgetSeries nf = makeSeries(point_count, kNaN, 0);
+        RfBudgetSeries zone = makeSeries(point_count, kNaN, 0);
+        RfBudgetSeries output_frequency = makeSeries(point_count, kNaN, 0);
+        RfBudgetSeries inversion = makeSeries(point_count, kNaN, 0);
+        RfBudgetSeries collision = makeSeries(point_count, 0.0, 0);
+        std::vector<std::vector<double>> point_outputs(point_count);
         for (std::size_t i = 0; i < point_count; ++i) {
-            const double f_Hz = std::abs(frequencies_Hz[i]);
-            const double nsd_lin = 0.001 * dbToLinear(adc->nsd_dBm_per_Hz());
-            const double jitter_W_per_Hz = [&] {
-                const double jitter_s = adc->apertureJitter_fs() * 1e-15;
-                if (!(jitter_s > 0.0) || !(f_Hz > 0.0))
-                    return 0.0;
-                const double omega_t = 2.0 * std::numbers::pi * f_Hz * jitter_s;
-                return 0.001 * dbToLinear(adc->fullScale_dBm()) * omega_t * omega_t /
-                       (adc->fs_Hz() / 2.0);
-            }();
-            const double added = nsd_lin + adc->quantizationNoiseNsd_W_per_Hz() + jitter_W_per_Hz;
-            nf.values[i] = 10.0 * std::log10(1.0 + added / kT_W_per_Hz);
+            const double f_Hz = frequencies_Hz[i];
+            if (!std::isfinite(f_Hz) || !(model.fs_Hz > 0.0)) {
+                nf.reasons[i] = reject_reason;
+                continue;
+            }
+            zone.values[i] = static_cast<double>(adc_zone::nyquistZone(f_Hz, model.fs_Hz));
+            inversion.values[i] = adc_zone::spectrallyInverted(f_Hz, model.fs_Hz) ? 1.0 : 0.0;
+            const auto images = adc_zone::mapRealTone(f_Hz, model.fs_Hz, model.decimation,
+                                                      model.nco_fs_fraction, decimator);
+            double total_gain = 0.0;
+            for (const auto &image : images)
+                total_gain += image.powerFraction;
+            if (!(total_gain > 0.0)) {
+                gain.values[i] = -kInf;
+                gain.reasons[i] = reject_reason;
+                nf.values[i] = kInf;
+                nf.reasons[i] = reject_reason;
+                output_frequency.reasons[i] = reject_reason;
+                continue;
+            }
+            // Principal output image: the input frequency's own image if it survives,
+            // otherwise a surviving conjugate image, preferring the stronger image.
+            const int preferred = f_Hz > 0.0 ? 1 : (f_Hz < 0.0 ? -1 : 0);
+            const adc_zone::RealToneImage *best = nullptr;
+            for (const auto &image : images) {
+                if (!best) {
+                    best = &image;
+                    continue;
+                }
+                const bool image_preferred = image.sourceSign == preferred;
+                const bool best_preferred = best->sourceSign == preferred;
+                if (image_preferred != best_preferred) {
+                    if (image_preferred)
+                        best = &image;
+                } else if (image.powerFraction > best->powerFraction) {
+                    best = &image;
+                } else if (image.powerFraction == best->powerFraction &&
+                           std::abs(image.frequency_Hz) < std::abs(best->frequency_Hz)) {
+                    best = &image;
+                }
+            }
+            gain.values[i] = 10.0 * std::log10(total_gain);
+            output_frequency.values[i] = best->frequency_Hz;
+
+            for (const auto &image : images) {
+                bool merged = false;
+                for (const double existing : point_outputs[i]) {
+                    if (std::abs(existing - image.frequency_Hz) <= merge_tol_Hz) {
+                        merged = true;
+                        break;
+                    }
+                }
+                if (!merged)
+                    point_outputs[i].push_back(image.frequency_Hz);
+            }
+            double weight_sum = 0.0;
+            for (const double output_Hz : point_outputs[i])
+                weight_sum += adc_zone::outputNoiseWeight(output_Hz, model.fs_Hz, model.decimation,
+                                                          decimator);
+            const double n_add = model.internalNoiseDensity_W_per_Hz(std::abs(f_Hz));
+            const double n_add_out = 0.5 * n_add * weight_sum;
+            nf.values[i] = 10.0 * std::log10(1.0 + n_add_out / (total_gain * kT_W_per_Hz));
+            // Coincident real images add coherently in the live ADC; the budget sums power and
+            // flags the collision.
+            for (std::size_t a = 0; a < images.size() && !collision.values[i]; ++a)
+                for (std::size_t b = a + 1; b < images.size(); ++b)
+                    if (std::abs(images[a].frequency_Hz - images[b].frequency_Hz) <= merge_tol_Hz) {
+                        collision.values[i] = 1.0;
+                        break;
+                    }
         }
+        // Cross-point alias collisions: two evaluated input frequencies sharing an output image.
+        for (std::size_t a = 0; a < point_count; ++a) {
+            for (std::size_t b = a + 1; b < point_count; ++b) {
+                if (point_outputs[a].empty() || point_outputs[b].empty())
+                    continue;
+                bool shared = false;
+                for (const double fa : point_outputs[a]) {
+                    for (const double fb : point_outputs[b]) {
+                        if (std::abs(fa - fb) <= merge_tol_Hz) {
+                            shared = true;
+                            break;
+                        }
+                    }
+                    if (shared)
+                        break;
+                }
+                if (shared) {
+                    collision.values[a] = 1.0;
+                    collision.values[b] = 1.0;
+                }
+            }
+        }
+        response.nyquist_zone = std::move(zone);
+        response.adc_output_frequency_Hz = std::move(output_frequency);
+        response.spectral_inversion = std::move(inversion);
+        response.alias_collision = std::move(collision);
         response.gain_dB.push_back(std::move(gain));
         response.nf_dB.push_back(std::move(nf));
         response.oip3_dBm = makeSeries(

@@ -1,5 +1,6 @@
 #include "rf_budget_cascade.h"
 
+#include "adc_zone_model.h"
 #include "common.h"
 #include "group_delay.h"
 #include "nonlinear_model.h"
@@ -22,6 +23,8 @@ constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 constexpr double kInf = std::numeric_limits<double>::infinity();
 // Below this cumulative gain a readout has no value (the Network Analyzer's floor).
 constexpr double kGainFloor_dB = -100.0;
+
+std::string formatFrequency(double hz);
 
 RfBudgetSeries makeSeries(std::size_t count) {
     RfBudgetSeries series;
@@ -131,6 +134,35 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, const std::vector<RfBu
                 image_frequency = std::abs(2.0 * out.lo_freq_Hz - f_in);
         }
 
+        // ADC alias-fold noise: the other covered Nyquist-zone preimages of the tone's output
+        // bins, delivered as an output density (W/Hz) by the cascade route. Referred through
+        // the stage gain and wanted prefix gain into the Friis noise factor.
+        double fold_term = 0.0;
+        std::uint16_t fold_reason = 0;
+        double fold_noise = kNaN;
+        if (out.is_adc && !now_transmission && !gain_missing_before && !g_missing &&
+            std::isfinite(f_previous) && std::isfinite(gain_before)) {
+            if (hops[index].fold_noise_reasons && point < hops[index].fold_noise_reasons->size())
+                fold_reason = (*hops[index].fold_noise_reasons)[point];
+            const auto *fold_series = hops[index].fold_noise_output_W;
+            const double numerator = fold_series && point < fold_series->values.size()
+                                         ? fold_series->values[point]
+                                         : 0.0;
+            if (!fold_reason && !(std::isfinite(numerator) && numerator >= 0.0))
+                fold_reason = reasons.add("ADC fold noise is unavailable.");
+            if (!fold_reason) {
+                const double gain_linear = dbToLinear(g);
+                if (gain_linear > 0.0) {
+                    fold_term = numerator / (gain_linear * gain_before * k * T);
+                    fold_noise = fold_term > 0.0 ? 10.0 * std::log10(fold_term) : -kInf;
+                } else if (numerator > 0.0) {
+                    fold_reason = g_reason;
+                } else {
+                    fold_noise = -kInf;
+                }
+            }
+        }
+
         // Cumulative NF (Friis). The current stage's own gain is not an input, so a missing gain
         // here leaves this point's NF intact and only empties later stages.
         double cumulative_nf = kNaN;
@@ -150,9 +182,12 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, const std::vector<RfBu
             cumulative_nf_reason = results[index - 1].cumulative_nf_dB.reasons[point];
         } else if (image_reason) {
             cumulative_nf_reason = image_reason;
+        } else if (fold_reason) {
+            cumulative_nf_reason = fold_reason;
         } else {
             const double f_stage = std::pow(10.0, nf / 10.0);
-            const double f_total = f_previous + (f_stage - 1.0) / gain_before + image_term;
+            const double f_total =
+                f_previous + (f_stage - 1.0) / gain_before + image_term + fold_term;
             if (f_total > 0.0 && !std::isnan(f_total)) {
                 f_through = f_total;
                 cumulative_nf = 10.0 * std::log10(f_total);
@@ -373,6 +408,8 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, const std::vector<RfBu
         out.image_frequency_Hz.values[point] = image_frequency;
         out.image_noise_dB.values[point] = image_noise;
         out.image_noise_dB.reasons[point] = image_reason;
+        out.fold_noise_dB.values[point] = fold_noise;
+        out.fold_noise_dB.reasons[point] = fold_reason;
 
         // Advance the cascade state.
         if (now_transmission) {
@@ -430,8 +467,10 @@ void fillPoint(std::vector<RfBudgetStageResult> &results, const std::vector<RfBu
             const double f_stage = std::pow(10.0, nf / 10.0);
             const double image_dB = out.image_noise_dB.values[point];
             const double image = std::isnan(image_dB) ? 0.0 : std::pow(10.0, image_dB / 10.0);
+            const double fold_dB = out.fold_noise_dB.values[point];
+            const double fold = std::isnan(fold_dB) ? 0.0 : std::pow(10.0, fold_dB / 10.0);
             const double denominator = std::pow(10.0, total_nf_dB / 10.0) - 1.0;
-            const double numerator = (f_stage - 1.0) / gain_before + image;
+            const double numerator = (f_stage - 1.0) / gain_before + image + fold;
             if (denominator > 0.0 && std::isfinite(numerator))
                 share = 100.0 * numerator / denominator;
             else
@@ -490,6 +529,11 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
         result.input_frequency_Hz = makeSeries(point_count);
         result.image_frequency_Hz = makeSeries(point_count);
         result.image_noise_dB = makeSeries(point_count);
+        result.nyquist_zone = makeSeries(point_count);
+        result.adc_output_frequency_Hz = makeSeries(point_count);
+        result.spectral_inversion = makeSeries(point_count);
+        result.alias_collision = makeSeries(point_count);
+        result.fold_noise_dB = makeSeries(point_count);
         result.oip3_dBm = makeSeries(point_count);
         result.oip2_dBm = makeSeries(point_count);
         result.eirp_dBm = makeSeries(point_count);
@@ -521,6 +565,15 @@ std::vector<RfBudgetStageResult> cascadeRfBudgetPath(const std::vector<RfBudgetP
             result.oip3_dBm = normalized(hop.response->oip3_dBm, point_count);
             result.oip2_dBm = normalized(hop.response->oip2_dBm, point_count);
             result.is_antenna = hop.response->is_antenna;
+            result.is_adc = hop.response->is_adc;
+            if (result.is_adc) {
+                result.nyquist_zone = normalized(hop.response->nyquist_zone, point_count);
+                result.adc_output_frequency_Hz =
+                    normalized(hop.response->adc_output_frequency_Hz, point_count);
+                result.spectral_inversion =
+                    normalized(hop.response->spectral_inversion, point_count);
+                result.alias_collision = normalized(hop.response->alias_collision, point_count);
+            }
         }
         const std::size_t frequency_count = std::min(point_count, hop.input_frequencies_Hz.size());
         for (std::size_t i = 0; i < frequency_count; ++i) {
@@ -571,6 +624,7 @@ void floorRfBudgetReadouts(std::vector<RfBudgetStageResult> &stages, RfBudgetRea
             blank(out.oip3_out_dBm);
             blank(out.p1db_out_dBm);
             blank(out.image_noise_dB);
+            blank(out.fold_noise_dB);
             blank(out.eirp_dBm);
         }
     }
@@ -632,111 +686,518 @@ struct RouteState {
     std::vector<std::uint16_t> blocked_reason; // first blocked reason per output; 0 if none
     std::vector<RfBudgetCascade> cascades;
     std::vector<RfBudgetUnreachedOutput> unreached;
-    // Within a mode, a reached mixer has one selected input prefix; downstream outputs share it.
-    std::map<const RfBudgetStageResponse *, RfBudgetSeries> image_noise;
+    // Conversion-noise series keyed by the target stage's response. Within a mode a reached
+    // stage has one selected input prefix, so every output downstream shares them.
+    struct ConversionNoise {
+        RfBudgetSeries image_density_W_per_Hz; // mixer target
+        RfBudgetSeries fold_noise_output_W;    // ADC target
+        std::vector<std::uint16_t> fold_noise_reasons;
+    };
+    std::map<const RfBudgetStageResponse *, ConversionNoise> conversion_noise;
 };
 
-RfBudgetPathHop *attachSingleMixerImage(RouteState &state, std::vector<RfBudgetPathHop> &hops) {
-    auto mixer = hops.end();
-    for (auto hop = hops.begin(); hop != hops.end(); ++hop) {
-        if (!hop->response->is_mixer)
+struct PrefixNoiseValue {
+    double density_W_per_Hz = 0.0;
+    std::uint16_t reason = 0;
+};
+
+const RfBudgetStage *budgetStageFor(const RouteState &state, const std::string &name) {
+    for (const RfBudgetStage &stage : state.budget.stages) {
+        if (stage.name == name)
+            return &stage;
+    }
+    return nullptr;
+}
+
+const std::map<std::string, double> *overridesFor(const RouteState &state,
+                                                  const std::string &name) {
+    const auto it = state.overrides.find(name);
+    return it == state.overrides.end() ? nullptr : &it->second;
+}
+
+double frequencyTolerance(double a, double b) {
+    return 64.0 * std::numeric_limits<double>::epsilon() *
+           std::max({1.0, std::abs(a), std::abs(b)});
+}
+
+std::vector<double> uniqueSortedFrequencies(std::vector<double> values) {
+    std::vector<double> finite;
+    finite.reserve(values.size());
+    for (const double f : values)
+        if (std::isfinite(f))
+            finite.push_back(f);
+    std::sort(finite.begin(), finite.end());
+    std::vector<double> unique;
+    unique.reserve(finite.size());
+    for (const double f : finite) {
+        if (!unique.empty() && std::abs(f - unique.back()) <= frequencyTolerance(f, unique.back()))
             continue;
-        if (mixer != hops.end())
-            return nullptr; // Keep the legacy approximation for multi-conversion outputs.
-        mixer = hop;
+        unique.push_back(f);
     }
-    if (mixer == hops.end())
-        return nullptr;
+    return unique;
+}
 
-    auto [cached, inserted] = state.image_noise.try_emplace(mixer->response);
-    auto &series = cached->second;
-    if (!inserted) {
-        if (series.values.empty())
-            return nullptr;
-        mixer->image_density_W_per_Hz = &series;
-        return &*mixer;
+std::ptrdiff_t findFrequencyIndex(const std::vector<double> &frequencies, double f) {
+    if (!std::isfinite(f))
+        return -1;
+    auto it = std::lower_bound(frequencies.begin(), frequencies.end(), f);
+    const auto check = [&](std::vector<double>::const_iterator candidate) -> std::ptrdiff_t {
+        if (candidate == frequencies.end())
+            return -1;
+        if (std::abs(*candidate - f) > frequencyTolerance(*candidate, f))
+            return -1;
+        return static_cast<std::ptrdiff_t>(candidate - frequencies.begin());
+    };
+    if (it != frequencies.end()) {
+        const auto at = check(it);
+        if (at >= 0)
+            return at;
     }
+    if (it != frequencies.begin())
+        return check(it - 1);
+    return -1;
+}
 
-    std::vector<const RfBudgetStage *> prefix;
-    for (auto hop = hops.begin(); hop != mixer; ++hop) {
-        auto stage =
-            std::find_if(state.budget.stages.begin(), state.budget.stages.end(),
-                         [&](const auto &stage) { return stage.name == hop->response->stage; });
-        if (stage->type == "adc" || stage->type == "pfb_channelizer")
-            return nullptr;
-        prefix.push_back(&*stage);
-    }
+double adcCoverageLimit(const RfBudgetPathHop &hop) {
+    double limit = 0.0;
+    for (const double f : hop.input_frequencies_Hz)
+        if (std::isfinite(f))
+            limit = std::max(limit, std::abs(f));
+    return limit;
+}
 
-    const auto &wanted = mixer->input_frequencies_Hz;
-    const double lo = mixer->response->lo_freq_Hz;
-    series = makeSeries(wanted.size());
-    mixer->image_density_W_per_Hz = &series;
-    Spectrum source;
-    const auto imageAt = [lo](double rf) { return std::abs(2.0 * lo - rf); };
-    std::uint16_t degenerate_reason = 0;
-    for (std::size_t i = 0; i < wanted.size(); ++i) {
-        const double image = imageAt(wanted[i]);
-        const double wanted_magnitude = std::abs(wanted[i]);
-        if (!std::isfinite(image) || wanted_magnitude == 0.0 || image == 0.0 ||
-            image == wanted_magnitude) {
-            if (!degenerate_reason)
-                degenerate_reason =
-                    state.reasons.add("Mixer '" + mixer->response->stage +
-                                      "': image is not a distinct non-DC frequency.");
-            series.reasons[i] = degenerate_reason;
-        } else {
-            source.frequencies.push_back(image);
-        }
-    }
-    auto &grid = source.frequencies;
-    if (grid.empty())
-        return &*mixer;
-    std::sort(grid.begin(), grid.end());
-    grid.erase(std::unique(grid.begin(), grid.end()), grid.end());
-    // Some engines need two bins to process noise. Pad a singleton without sampling the pad.
-    if (grid.size() == 1 && !prefix.empty())
-        grid.insert(grid.begin(), std::nextafter(grid.front(), 0.0));
-    source.noise_W.assign(grid.size(), k * T);
-    source.noise_total_W = source.noise_W;
-    source.phase_deg.assign(grid.size(), 0.0);
-    source.bumpGeneration();
+double seriesValueAt(const RfBudgetSeries &series, std::size_t point) {
+    if (point < series.values.size() && std::isfinite(series.values[point]))
+        return series.values[point];
+    for (const double value : series.values)
+        if (std::isfinite(value))
+            return value;
+    return kNaN;
+}
 
-    // Keep the first unavailable reason even if a downstream engine regenerates its own flags.
-    std::vector<std::uint16_t> unavailable(grid.size());
-    const Spectrum *noise = &source;
-    for (std::size_t p = 0; p < prefix.size(); ++p) {
-        const auto &stage = *prefix[p];
-        const auto overrides = state.overrides.find(stage.name);
-        noise = &state.evaluator.propagateImageNoise(
-            stage, overrides == state.overrides.end() ? nullptr : &overrides->second, *noise,
-            hops[p].input_port, hops[p].output_port);
-        const bool same_grid =
-            noise->frequencies == grid && noise->noise_total_W.size() == grid.size();
-        std::uint16_t reason = 0;
-        for (std::size_t i = 0; i < grid.size(); ++i) {
-            if (unavailable[i])
+// Backward alias/image preimages of `output` through one hop's frequency conversion.
+std::vector<double> inverseHopFrequencies(const RfBudgetPathHop &hop, std::vector<double> output) {
+    const RfBudgetStageResponse &response = *hop.response;
+    if (response.is_mixer) {
+        const double lo = response.lo_freq_Hz;
+        std::vector<double> preimages;
+        preimages.reserve(output.size() * 2);
+        for (const double f_out : output) {
+            if (!std::isfinite(f_out))
                 continue;
-            if (!same_grid || (i < noise->out_of_band.size() && noise->out_of_band[i]) ||
-                !std::isfinite(noise->noise_total_W[i]) || noise->noise_total_W[i] < 0.0) {
-                if (!reason)
-                    reason = state.reasons.add("Stage '" + stage.name +
-                                               "': image-frequency noise is unavailable.");
-                unavailable[i] = reason;
+            const double magnitude = std::abs(f_out);
+            const double lower = std::abs(lo - magnitude);
+            const double upper = lo + magnitude;
+            preimages.push_back(lower);
+            if (std::abs(upper - lower) > frequencyTolerance(lower, upper))
+                preimages.push_back(upper);
+        }
+        return preimages;
+    }
+    if (response.is_adc) {
+        const RfBudgetAdcModel &model = response.adc_model;
+        if (!(model.fs_Hz > 0.0) || !(model.decimation > 0.0))
+            return {};
+        const adc_zone::DecimatorResponse decimator = adc_zone::makeDecimatorResponse(
+            model.fs_Hz, model.decimation, model.decimation_filter, model.decimation_stopband_dB,
+            model.decimation_transition_Hz);
+        const double coverage = adcCoverageLimit(hop);
+        const double half_fs = model.fs_Hz / 2.0;
+        const double fold_Hz = model.fs_Hz / model.decimation;
+        const double nco_Hz = model.nco_fs_fraction * model.fs_Hz;
+        std::vector<double> preimages;
+        for (const double f_out : output) {
+            if (!std::isfinite(f_out))
+                continue;
+            const int k_lo = static_cast<int>(std::floor((-half_fs - f_out) / fold_Hz));
+            const int k_hi = static_cast<int>(std::ceil((half_fs - f_out) / fold_Hz));
+            for (int k = k_lo; k <= k_hi; ++k) {
+                const double g = f_out + k * fold_Hz;
+                if (g < -half_fs || g >= half_fs)
+                    continue;
+                if (!(decimator.powerGain(g) > 0.0))
+                    continue;
+                const double f_base = g + nco_Hz;
+                const int m_max =
+                    static_cast<int>(std::ceil((coverage + std::abs(f_base)) / model.fs_Hz));
+                for (int m = -m_max; m <= m_max; ++m) {
+                    const double f_pre = f_base + m * model.fs_Hz;
+                    if (std::abs(f_pre) > coverage)
+                        continue;
+                    preimages.push_back(std::abs(f_pre));
+                }
             }
         }
-        if (!same_grid)
-            break;
+        return preimages;
     }
-    for (std::size_t i = 0; i < wanted.size(); ++i) {
-        if (series.reasons[i])
+    return output;
+}
+
+// The noise density delivered at the input of the stage at hops[cut] for one budget point's
+// target frequencies, from the 290 K source and every stage-added noise of the prefix hops
+// [0, cut). Mixers convert both sidebands with their image rejection on the side opposite the
+// point's wanted sideband; ADCs fold every covered Nyquist-zone preimage of each output
+// frequency and add their internal noise. Returns one value per target frequency.
+std::vector<PrefixNoiseValue> prefixNoiseBatch(RouteState &state,
+                                               const std::vector<RfBudgetPathHop> &hops,
+                                               std::size_t cut, std::size_t point,
+                                               const std::vector<double> &target_frequencies) {
+    std::vector<PrefixNoiseValue> result(target_frequencies.size());
+    if (target_frequencies.empty())
+        return result;
+    if (cut == 0) {
+        for (auto &value : result)
+            value.density_W_per_Hz = k * T;
+        return result;
+    }
+
+    std::vector<std::vector<double>> required(cut + 1);
+    required[cut] = uniqueSortedFrequencies(target_frequencies);
+    for (std::size_t j = cut; j-- > 0;)
+        required[j] = uniqueSortedFrequencies(inverseHopFrequencies(hops[j], required[j + 1]));
+
+    std::vector<PrefixNoiseValue> current(required[0].size());
+    for (auto &value : current)
+        value.density_W_per_Hz = k * T;
+
+    for (std::size_t j = 0; j < cut; ++j) {
+        const RfBudgetPathHop &hop = hops[j];
+        const RfBudgetStageResponse &response = *hop.response;
+        const std::vector<double> &in_freqs = required[j];
+        const std::vector<double> &out_freqs = required[j + 1];
+        std::vector<PrefixNoiseValue> next(out_freqs.size());
+
+        if (response.is_mixer) {
+            const std::size_t port = static_cast<std::size_t>(std::max(hop.output_port, 0));
+            double gain_dB = kNaN;
+            double nf_dB = kNaN;
+            if (port < response.gain_dB.size() && port < response.nf_dB.size()) {
+                gain_dB = seriesValueAt(response.gain_dB[port], point);
+                nf_dB = seriesValueAt(response.nf_dB[port], point);
+            }
+            const std::uint16_t unavailable =
+                response.stage_reason != 0
+                    ? response.stage_reason
+                    : state.reasons.add("Stage '" + response.stage +
+                                        "': image-frequency noise is unavailable.");
+            if (!std::isfinite(gain_dB) || !std::isfinite(nf_dB) || !(gain_dB > -kInf)) {
+                for (auto &value : next)
+                    value.reason = unavailable;
+                current = std::move(next);
+                continue;
+            }
+            const double gain = dbToLinear(gain_dB);
+            const double factor = dbToLinear(nf_dB);
+            const double added = gain * k * T * (factor - 1.0);
+            const double irr_scale = std::pow(10.0, -response.image_rejection_dB / 10.0);
+            const double lo = response.lo_freq_Hz;
+            const double wanted =
+                point < hop.input_frequencies_Hz.size() ? hop.input_frequencies_Hz[point] : kNaN;
+            const int wanted_side =
+                !std::isfinite(wanted) ? 0 : (wanted > lo ? 1 : (wanted < lo ? -1 : 0));
+            for (std::size_t o = 0; o < out_freqs.size(); ++o) {
+                next[o].density_W_per_Hz = added;
+                const double target = std::abs(out_freqs[o]);
+                for (std::size_t i = 0; i < in_freqs.size(); ++i) {
+                    const double mapped = std::abs(in_freqs[i] - lo);
+                    if (std::abs(mapped - target) > frequencyTolerance(mapped, target))
+                        continue;
+                    const bool wanted_side_input = wanted_side == 0 || in_freqs[i] == lo ||
+                                                   (in_freqs[i] > lo) == (wanted_side > 0);
+                    const double weight = gain * (wanted_side_input ? 1.0 : irr_scale);
+                    if (current[i].reason != 0) {
+                        if (next[o].reason == 0)
+                            next[o].reason = current[i].reason;
+                        continue;
+                    }
+                    next[o].density_W_per_Hz += weight * current[i].density_W_per_Hz;
+                }
+            }
+        } else if (response.is_adc) {
+            const RfBudgetAdcModel &model = response.adc_model;
+            const std::uint16_t unavailable =
+                response.stage_reason != 0
+                    ? response.stage_reason
+                    : state.reasons.add("Stage '" + response.stage +
+                                        "': image-frequency noise is unavailable.");
+            if (!(model.fs_Hz > 0.0) || !(model.decimation > 0.0)) {
+                for (auto &value : next)
+                    value.reason = unavailable;
+                current = std::move(next);
+                continue;
+            }
+            const adc_zone::DecimatorResponse decimator = adc_zone::makeDecimatorResponse(
+                model.fs_Hz, model.decimation, model.decimation_filter,
+                model.decimation_stopband_dB, model.decimation_transition_Hz);
+            const double coverage = adcCoverageLimit(hop);
+            const double wanted_input = point < hop.input_frequencies_Hz.size() &&
+                                                std::isfinite(hop.input_frequencies_Hz[point])
+                                            ? std::abs(hop.input_frequencies_Hz[point])
+                                            : 0.0;
+            const double n_add = model.internalNoiseDensity_W_per_Hz(wanted_input);
+            const double half_fs = model.fs_Hz / 2.0;
+            const double fold_Hz = model.fs_Hz / model.decimation;
+            const double nco_Hz = model.nco_fs_fraction * model.fs_Hz;
+            for (std::size_t o = 0; o < out_freqs.size(); ++o) {
+                const double f_out = out_freqs[o];
+                double sum = 0.0;
+                double weight_sum = 0.0;
+                std::uint16_t reason = 0;
+                const int k_lo = static_cast<int>(std::floor((-half_fs - f_out) / fold_Hz));
+                const int k_hi = static_cast<int>(std::ceil((half_fs - f_out) / fold_Hz));
+                for (int k = k_lo; k <= k_hi; ++k) {
+                    const double g = f_out + k * fold_Hz;
+                    if (g < -half_fs || g >= half_fs)
+                        continue;
+                    const double weight = decimator.powerGain(g);
+                    if (!(weight > 0.0))
+                        continue;
+                    weight_sum += weight;
+                    const double f_base = g + nco_Hz;
+                    const int m_max =
+                        static_cast<int>(std::ceil((coverage + std::abs(f_base)) / model.fs_Hz));
+                    for (int m = -m_max; m <= m_max; ++m) {
+                        const double f_pre = f_base + m * model.fs_Hz;
+                        if (std::abs(f_pre) > coverage)
+                            continue;
+                        const double key = std::abs(f_pre);
+                        const std::ptrdiff_t index = findFrequencyIndex(in_freqs, key);
+                        if (index < 0) {
+                            if (reason == 0)
+                                reason = unavailable;
+                            continue;
+                        }
+                        const std::size_t i = static_cast<std::size_t>(index);
+                        if (current[i].reason != 0) {
+                            if (reason == 0)
+                                reason = current[i].reason;
+                            continue;
+                        }
+                        sum += 0.5 * weight * current[i].density_W_per_Hz;
+                    }
+                }
+                next[o].density_W_per_Hz = sum + 0.5 * n_add * weight_sum;
+                next[o].reason = reason;
+            }
+        } else {
+            // An analog (same-plane) stage propagates the required frequencies through its real
+            // engine, which carries the stage's frequency-dependent gain and added noise.
+            const RfBudgetStage *stage = budgetStageFor(state, response.stage);
+            const std::uint16_t unavailable = state.reasons.add(
+                "Stage '" + response.stage + "': image-frequency noise is unavailable.");
+            if (!stage || in_freqs.empty() || out_freqs.empty()) {
+                for (auto &value : next)
+                    value.reason = unavailable;
+                current = std::move(next);
+                continue;
+            }
+            std::vector<double> grid = in_freqs;
+            std::vector<double> densities(in_freqs.size(), 0.0);
+            for (std::size_t i = 0; i < in_freqs.size(); ++i)
+                if (current[i].reason == 0)
+                    densities[i] = current[i].density_W_per_Hz;
+            if (grid.size() == 1) {
+                // Some engines need two bins to process noise. Pad a singleton without sampling
+                // the pad as a required output frequency.
+                grid.insert(grid.begin(), std::nextafter(grid.front(), 0.0));
+                densities.insert(densities.begin(), densities.front());
+            }
+            Spectrum source;
+            source.frequencies = grid;
+            source.noise_W = densities;
+            source.noise_added_W.assign(grid.size(), 0.0);
+            source.noise_total_W = densities;
+            source.phase_deg.assign(grid.size(), 0.0);
+            source.bumpGeneration();
+            const Spectrum &output = state.evaluator.propagateImageNoise(
+                *stage, overridesFor(state, stage->name), source, hop.input_port, hop.output_port);
+            const bool same_grid =
+                output.frequencies == grid && output.noise_total_W.size() == grid.size();
+            for (std::size_t o = 0; o < out_freqs.size(); ++o) {
+                const std::ptrdiff_t in_index = findFrequencyIndex(in_freqs, out_freqs[o]);
+                if (in_index < 0) {
+                    next[o].reason = unavailable;
+                    continue;
+                }
+                const std::size_t input_index = static_cast<std::size_t>(in_index);
+                if (current[input_index].reason != 0) {
+                    next[o].reason = current[input_index].reason;
+                    continue;
+                }
+                if (!same_grid) {
+                    next[o].reason = unavailable;
+                    continue;
+                }
+                const std::ptrdiff_t out_index = findFrequencyIndex(grid, out_freqs[o]);
+                if (out_index < 0) {
+                    next[o].reason = unavailable;
+                    continue;
+                }
+                const std::size_t index = static_cast<std::size_t>(out_index);
+                if ((index < output.out_of_band.size() && output.out_of_band[index]) ||
+                    !std::isfinite(output.noise_total_W[index]) ||
+                    output.noise_total_W[index] < 0.0) {
+                    next[o].reason = unavailable;
+                } else {
+                    next[o].density_W_per_Hz = output.noise_total_W[index];
+                }
+            }
+        }
+        current = std::move(next);
+    }
+
+    for (std::size_t t = 0; t < target_frequencies.size(); ++t) {
+        const std::ptrdiff_t index = findFrequencyIndex(required[cut], target_frequencies[t]);
+        if (index < 0)
+            result[t].reason = state.reasons.add("A conversion noise frequency is unavailable.");
+        else
+            result[t] = current[static_cast<std::size_t>(index)];
+    }
+    return result;
+}
+
+void computeConversionNoise(RouteState &state, const std::vector<RfBudgetPathHop> &hops,
+                            std::size_t cut, RouteState::ConversionNoise &entry) {
+    const std::size_t point_count = state.grid.size();
+    const RfBudgetStageResponse &response = *hops[cut].response;
+    if (response.is_mixer) {
+        entry.image_density_W_per_Hz = makeSeries(point_count);
+        const double lo = response.lo_freq_Hz;
+        for (std::size_t point = 0; point < point_count; ++point) {
+            if (point >= hops[cut].input_frequencies_Hz.size())
+                continue;
+            const double f_in = hops[cut].input_frequencies_Hz[point];
+            const double paired = 2.0 * lo - f_in;
+            const double image_magnitude = std::abs(paired);
+            const double wanted_magnitude = std::abs(f_in);
+            if (!std::isfinite(paired) || wanted_magnitude == 0.0 || image_magnitude == 0.0 ||
+                image_magnitude == wanted_magnitude) {
+                entry.image_density_W_per_Hz.reasons[point] = state.reasons.add(
+                    "Mixer '" + response.stage + "': image is not a distinct non-DC frequency.");
+                continue;
+            }
+            const std::vector<PrefixNoiseValue> noise =
+                prefixNoiseBatch(state, hops, cut, point, {image_magnitude});
+            if (noise.empty())
+                continue;
+            if (noise[0].reason != 0)
+                entry.image_density_W_per_Hz.reasons[point] = noise[0].reason;
+            else
+                entry.image_density_W_per_Hz.values[point] = noise[0].density_W_per_Hz;
+        }
+        return;
+    }
+
+    // ADC target: fold the prefix noise from every covered Nyquist-zone preimage of the tone's
+    // surviving output bins except the tone's own images (which the Friis wanted path carries).
+    entry.fold_noise_output_W = makeSeries(point_count);
+    entry.fold_noise_reasons.assign(point_count, 0);
+    if (!response.is_adc)
+        return;
+    const RfBudgetAdcModel &model = response.adc_model;
+    if (!(model.fs_Hz > 0.0) || !(model.decimation > 0.0))
+        return;
+    const adc_zone::DecimatorResponse decimator = adc_zone::makeDecimatorResponse(
+        model.fs_Hz, model.decimation, model.decimation_filter, model.decimation_stopband_dB,
+        model.decimation_transition_Hz);
+    const double merge_tol_Hz = std::max(model.fs_Hz * 1e-12, 1e-6);
+    const double coverage = adcCoverageLimit(hops[cut]);
+    const double half_fs = model.fs_Hz / 2.0;
+    const double fold_Hz = model.fs_Hz / model.decimation;
+    const double nco_Hz = model.nco_fs_fraction * model.fs_Hz;
+    for (std::size_t point = 0; point < point_count; ++point) {
+        if (point >= hops[cut].input_frequencies_Hz.size())
             continue;
-        const auto bin = static_cast<std::size_t>(
-            std::lower_bound(grid.begin(), grid.end(), imageAt(wanted[i])) - grid.begin());
-        series.reasons[i] = unavailable[bin];
-        if (!series.reasons[i])
-            series.values[i] = noise->noise_total_W[bin];
+        const double f_in = hops[cut].input_frequencies_Hz[point];
+        if (!std::isfinite(f_in))
+            continue;
+        const auto images = adc_zone::mapRealTone(f_in, model.fs_Hz, model.decimation,
+                                                  model.nco_fs_fraction, decimator);
+        if (images.empty()) {
+            entry.fold_noise_output_W.values[point] = 0.0;
+            continue;
+        }
+        std::vector<double> bins;
+        for (const auto &image : images) {
+            bool merged = false;
+            for (const double existing : bins) {
+                if (std::abs(existing - image.frequency_Hz) <= merge_tol_Hz) {
+                    merged = true;
+                    break;
+                }
+            }
+            if (!merged)
+                bins.push_back(image.frequency_Hz);
+        }
+        const double wanted_magnitude = std::abs(f_in);
+        std::vector<double> target_frequencies;
+        std::vector<double> target_weights;
+        for (const double b : bins) {
+            const int k_lo = static_cast<int>(std::floor((-half_fs - b) / fold_Hz));
+            const int k_hi = static_cast<int>(std::ceil((half_fs - b) / fold_Hz));
+            for (int k = k_lo; k <= k_hi; ++k) {
+                const double g = b + k * fold_Hz;
+                if (g < -half_fs || g >= half_fs)
+                    continue;
+                const double weight = decimator.powerGain(g);
+                if (!(weight > 0.0))
+                    continue;
+                const double f_base = g + nco_Hz;
+                const int m_max =
+                    static_cast<int>(std::ceil((coverage + std::abs(f_base)) / model.fs_Hz));
+                for (int m = -m_max; m <= m_max; ++m) {
+                    const double f_pre = f_base + m * model.fs_Hz;
+                    if (std::abs(f_pre) > coverage)
+                        continue;
+                    const double magnitude = std::abs(f_pre);
+                    if (std::abs(magnitude - wanted_magnitude) <= merge_tol_Hz)
+                        continue; // the tone's own images: accounted by the Friis wanted path
+                    target_frequencies.push_back(magnitude);
+                    target_weights.push_back(0.5 * weight);
+                }
+            }
+        }
+        if (target_frequencies.empty()) {
+            entry.fold_noise_output_W.values[point] = 0.0;
+            continue;
+        }
+        const std::vector<PrefixNoiseValue> noise =
+            prefixNoiseBatch(state, hops, cut, point, target_frequencies);
+        double total = 0.0;
+        std::uint16_t reason = 0;
+        for (std::size_t t = 0; t < noise.size(); ++t) {
+            if (noise[t].reason != 0) {
+                if (reason == 0)
+                    reason = noise[t].reason;
+                continue;
+            }
+            total += target_weights[t] * noise[t].density_W_per_Hz;
+        }
+        if (reason != 0)
+            entry.fold_noise_reasons[point] = reason;
+        else
+            entry.fold_noise_output_W.values[point] = total;
     }
-    return &*mixer;
+}
+
+void prepareConversionNoise(RouteState &state, std::vector<RfBudgetPathHop> &hops) {
+    for (std::size_t index = 0; index < hops.size(); ++index) {
+        RfBudgetPathHop &hop = hops[index];
+        if (!hop.response || (!hop.response->is_mixer && !hop.response->is_adc))
+            continue;
+        auto it = state.conversion_noise.find(hop.response);
+        if (it == state.conversion_noise.end()) {
+            RouteState::ConversionNoise entry;
+            computeConversionNoise(state, hops, index, entry);
+            it = state.conversion_noise.emplace(hop.response, std::move(entry)).first;
+        }
+        if (hop.response->is_mixer)
+            hop.image_density_W_per_Hz = &it->second.image_density_W_per_Hz;
+        else {
+            hop.fold_noise_output_W = &it->second.fold_noise_output_W;
+            hop.fold_noise_reasons = &it->second.fold_noise_reasons;
+        }
+    }
 }
 
 // Gain cancels from output SNR. Subtract cumulative NF from the input SNR at each point.
@@ -936,6 +1397,44 @@ void appendSparamBandWarnings(RfBudgetCascade &cascade, const std::vector<RfBudg
     }
 }
 
+// Warn when an ADC's evaluated points collide on one output frequency, either across points
+// or between the two real images of one tone.
+void appendAdcAliasWarnings(RfBudgetCascade &cascade, const std::vector<RfBudgetPathHop> &hops) {
+    for (const RfBudgetPathHop &hop : hops) {
+        const RfBudgetStageResponse *response = hop.response;
+        if (!response || !response->is_adc || hop.input_frequencies_Hz.empty())
+            continue;
+        std::vector<std::size_t> collided;
+        const std::size_t count =
+            std::min({response->alias_collision.values.size(), hop.input_frequencies_Hz.size()});
+        for (std::size_t i = 0; i < count; ++i) {
+            if (response->alias_collision.values[i] > 0.5)
+                collided.push_back(i);
+        }
+        if (collided.empty())
+            continue;
+        const auto outputAt = [&](std::size_t i) {
+            return i < response->adc_output_frequency_Hz.values.size()
+                       ? response->adc_output_frequency_Hz.values[i]
+                       : kNaN;
+        };
+        if (collided.size() == 1) {
+            const std::size_t a = collided[0];
+            cascade.warnings.push_back(
+                "ADC '" + response->stage + "': " + formatFrequency(hop.input_frequencies_Hz[a]) +
+                " and its conjugate image coincide after sampling (budget sums their powers; the "
+                "live ADC combines them coherently).");
+            continue;
+        }
+        std::string text = "ADC '" + response->stage + "': " + std::to_string(collided.size()) +
+                           " evaluated frequencies alias to a shared output frequency (e.g. " +
+                           formatFrequency(hop.input_frequencies_Hz[collided[0]]) + " and " +
+                           formatFrequency(hop.input_frequencies_Hz[collided[1]]) + " -> " +
+                           formatFrequency(outputAt(collided[1])) + ").";
+        cascade.warnings.push_back(std::move(text));
+    }
+}
+
 void finalizeVerdict(RfBudgetCascade &cascade, const ReceiverRequirementsConfig &config,
                      RfBudgetReasonTable &reasons) {
     if (cascade.stages.empty() || cascade.frequencies_Hz.empty())
@@ -1119,16 +1618,25 @@ void walk(RouteState &state, std::size_t stage_index, int input_port,
                             "Switch '" + path_stage.name +
                             "': the active-path budget excludes noise from wired unselected "
                             "branches. Compare noise figure against the full switched circuit.");
+                    } else if ((path_stage.type == "combiner" ||
+                                path_stage.type == "combiner_4to1") &&
+                               std::count_if(path_stage.inputs.begin(), path_stage.inputs.end(),
+                                             [](const auto &feed) { return feed.has_value(); }) >
+                                   1) {
+                        cascade.warnings.push_back(
+                            "Combiner '" + path_stage.name +
+                            "': the active-path budget follows one input; noise from wired "
+                            "inputs on the other branches is excluded. Compare noise figure "
+                            "against the full combined circuit.");
                     }
                 }
                 const std::optional<double> bandwidth_Hz =
                     state.config.snr ? std::optional<double>(state.config.snr->bandwidth_Hz)
                                      : std::nullopt;
-                auto *image_hop = attachSingleMixerImage(state, child_hops);
+                prepareConversionNoise(state, child_hops);
                 cascade.stages = cascadeRfBudgetPath(child_hops, state.input_level_dBm,
                                                      state.mode_name, state.reasons, bandwidth_Hz);
-                if (image_hop)
-                    image_hop->image_density_W_per_Hz = nullptr; // Do not pass it to descendants.
+                appendAdcAliasWarnings(cascade, child_hops);
                 appendSparamBandWarnings(cascade, child_hops);
                 finalizeVerdict(cascade, state.config, state.reasons);
                 floorRfBudgetReadouts(cascade.stages, state.reasons);

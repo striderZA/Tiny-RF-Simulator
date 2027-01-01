@@ -32,6 +32,26 @@ struct RfBudgetSeries {
 
 // One stage's response on a frequency grid. `stage_reason` is non-zero when the stage was not
 // built; then every series entry is NaN carrying that reason.
+//
+// The ADC settings the cascade needs to fold noise from the alias preimages of a point and to
+// propagate noise through an ADC before a mixer. Filled from the built AdcEngine.
+struct RfBudgetAdcModel {
+    double fs_Hz = 0.0;
+    double nco_fs_fraction = 0.0;
+    double decimation = 1.0;
+    bool decimation_filter = false;
+    double decimation_stopband_dB = 60.0;
+    double decimation_transition_Hz = 0.0;
+    double nsd_W_per_Hz = 0.0;
+    double quantization_nsd_W_per_Hz = 0.0;
+    double full_scale_dBm = 0.0;
+    double aperture_jitter_fs = 0.0;
+
+    // One-sided internal added density at input frequency |f|: configured NSD, quantization NSD,
+    // and the full-scale-referred aperture-jitter density. Matches AdcEngine's added noise.
+    double internalNoiseDensity_W_per_Hz(double f_Hz) const;
+};
+
 struct RfBudgetStageResponse {
     std::string stage;
     std::uint16_t stage_reason = 0;
@@ -47,6 +67,18 @@ struct RfBudgetStageResponse {
     double lo_freq_Hz = 0.0;
     double image_rejection_dB = 0.0;
     int sideband = 0; // 0: low side (RF above LO); 1: high side (RF below LO)
+    // An ADC maps each input frequency into Nyquist zones and the decimated output. Non-ADCs
+    // leave is_adc false and every series below NaN.
+    bool is_adc = false;
+    RfBudgetAdcModel adc_model;
+    // Per input-frequency mapping: signed 1-based Nyquist zone of |f|, the decimated output
+    // frequency of the real tone's principal surviving image (NaN when the decimation filter
+    // rejects it), 1 when the zone spectrally inverts, and 1 when another evaluated frequency
+    // (or the tone's conjugate image) aliases to the same output frequency.
+    RfBudgetSeries nyquist_zone;
+    RfBudgetSeries adc_output_frequency_Hz;
+    RfBudgetSeries spectral_inversion;
+    RfBudgetSeries alias_collision;
     // S-parameter file band when an active data file drives this stage.
     bool has_sparam_band = false;
     double sparam_min_Hz = 0.0;

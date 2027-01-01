@@ -305,9 +305,9 @@ TEST_CASE("refusals name the offending stage", "[rf_budget][model]") {
     }
     {
         RfBudget budget = chainBudget();
-        budget.stages[1].type = "combiner";
+        budget.stages[1].type = "pfb";
         cases.push_back(
-            {"combiner_stage", budget, "Stage type 'combiner' is not supported in a budget."});
+            {"unsupported_stage", budget, "Stage type 'pfb' is not supported in a budget."});
     }
     {
         RfBudget budget = chainBudget();
@@ -529,7 +529,7 @@ TEST_CASE("budget equality compares numbers by value, not by JSON type", "[rf_bu
 
 TEST_CASE("stage type table matches the engines", "[rf_budget][model]") {
     const auto &types = rfBudgetStageTypes();
-    CHECK(types.size() == 17);
+    CHECK(types.size() == 20);
     CircuitRuntime runtime;
     for (const auto &entry : types) {
         INFO(entry.type);
@@ -567,8 +567,8 @@ TEST_CASE("add stage feeds the first stage from the budget input", "[rf_budget][
     CHECK(budget.stages[2].type == "mixer");
     REQUIRE(budget.stages[2].inputs.size() == 1);
     CHECK_FALSE(budget.stages[2].inputs[0].has_value());
-    CHECK_FALSE(addRfBudgetStage(budget, "combiner", error));
-    CHECK(error == "Stage type 'combiner' is not supported in a budget.");
+    CHECK_FALSE(addRfBudgetStage(budget, "pfb", error));
+    CHECK(error == "Stage type 'pfb' is not supported in a budget.");
 }
 
 TEST_CASE("stage rename rewrites feeds, outputs, and mode overrides", "[rf_budget][edit]") {

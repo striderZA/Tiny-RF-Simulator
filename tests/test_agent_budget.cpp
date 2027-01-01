@@ -427,6 +427,45 @@ TEST_CASE("budget_cascade refuses an unreached output with NOT_REACHED", "[agent
     CHECK(error.at("message") == "Switch 'SW' selects T1 in this mode.");
 }
 
+TEST_CASE("budget_cascade reports ADC alias fields and warnings", "[agent_budget][adc]") {
+    ApiFixture fixture;
+    ReceiverRequirementsSet requirements;
+    ReceiverRequirementsConfig config = bandConfig();
+    config.band_start_Hz = 0.1e9;
+    config.band_stop_Hz = 0.9e9;
+    requirements.modes.push_back({"Band 1", config, 1});
+    requirements.next_mode_id = 2;
+    fixture.host.requirements = requirements;
+    RfBudget budget;
+    budget.point_count = 5;
+    budget.stages.push_back(idealStage("ADC", "adc",
+                                       {{"sample_rate_Hz", 1.0e9},
+                                        {"decimation", 1.0},
+                                        {"nco_fs_fraction", 0.0},
+                                        {"nsd_dBm_per_Hz", -200.0}},
+                                       {fromInput()}));
+    budget.outputs.push_back({"IF", "ADC", 0});
+    budget.modes.push_back(RfBudgetModeRecord{1, {}});
+    fixture.host.rf_budget = budget;
+
+    const auto result = fixture.call("budget_cascade", {{"mode_id", 1}, {"output", "IF"}});
+    REQUIRE_FALSE(result.is_error);
+    const auto &stages = result.structured.at("stages");
+    REQUIRE(stages.size() == 1);
+    CHECK(stages.at(0).at("is_adc") == true);
+    CHECK(stages.at(0).at("nyquist_zone").at("values").size() == 5);
+    CHECK(stages.at(0).at("nyquist_zone").at("values").at(0) == 1.0);
+    CHECK(stages.at(0).at("nyquist_zone").at("values").at(2) == 2.0);
+    CHECK(stages.at(0).at("spectral_inversion").at("values").at(0) == 0.0);
+    CHECK(stages.at(0).at("spectral_inversion").at("values").at(2) == 1.0);
+    CHECK(stages.at(0).at("alias_collision").at("values").at(0) == 1.0);
+    CHECK(stages.at(0).at("fold_noise_db").at("values").at(0).is_number());
+    const auto &warnings = result.structured.at("warnings");
+    REQUIRE(warnings.is_array());
+    REQUIRE_FALSE(warnings.empty());
+    CHECK(warnings.at(0).get<std::string>().find("ADC 'ADC'") != std::string::npos);
+}
+
 TEST_CASE("budget_edit replaces the budget with one checkpoint", "[agent_budget]") {
     ApiFixture fixture;
     fixture.host.requirements = twoModeSet();
