@@ -348,3 +348,202 @@ TEST_CASE("the CSV export carries the table header and rows", "[frequency_plan]"
     const auto chain_csv = chainCsv(chain);
     CHECK(chain_csv.rfind("table,kind,total_order", 0) == 0);
 }
+
+TEST_CASE("candidate search ranks plans and matches analyzeConversion metrics",
+          "[frequency_plan][search]") {
+    SearchOptions options;
+    options.rf_band = band(2400e6, 2500e6);
+    options.lo_start_Hz = 1700e6;
+    options.lo_stop_Hz = 2200e6;
+    options.lo_step_Hz = 100e6;
+    options.if_center_start_Hz = 390e6;
+    options.if_center_stop_Hz = 410e6;
+    options.if_center_step_Hz = 10e6;
+    options.if_bandwidth_Hz = 10e6;
+    options.side = ConversionSide::LowSide;
+    options.max_order = 5;
+    options.max_evaluations = 1000;
+
+    const auto result = searchCandidates(options);
+    REQUIRE(result.valid);
+    CHECK(result.error.empty());
+    CHECK_FALSE(result.cancelled);
+    CHECK_FALSE(result.truncated);
+    REQUIRE(result.evaluated == 18);
+    REQUIRE(result.candidates.size() == 18);
+
+    bool any_spur_free = false;
+    for (std::size_t i = 0; i < result.candidates.size(); ++i) {
+        const auto &candidate = result.candidates[i];
+        const auto analysis = analyzeConversion(candidate.plan, options.max_order);
+        REQUIRE(analysis.valid);
+        int spurs = 0;
+        int lowest = 0;
+        for (const auto &response : analysis.responses) {
+            if (response.kind == ResponseKind::Wanted || !response.rf_in_band || !response.in_band)
+                continue;
+            ++spurs;
+            if (lowest == 0 || response.order() < lowest)
+                lowest = response.order();
+        }
+        CHECK(candidate.in_band_spurs == spurs);
+        CHECK(candidate.lowest_spur_order == lowest);
+        CHECK(candidate.spur_free() == (spurs == 0));
+        any_spur_free = any_spur_free || candidate.spur_free();
+        // Every narrow-band candidate keeps the image band clear of the RF band.
+        CHECK(candidate.image_distance_Hz > 0.0);
+        if (i > 0) {
+            const auto &previous = result.candidates[i - 1];
+            CHECK(previous.in_band_spurs <= candidate.in_band_spurs);
+            if (previous.in_band_spurs == candidate.in_band_spurs && previous.in_band_spurs > 0)
+                CHECK(previous.lowest_spur_order >= candidate.lowest_spur_order);
+            if (previous.in_band_spurs == candidate.in_band_spurs &&
+                previous.lowest_spur_order == candidate.lowest_spur_order)
+                CHECK(previous.image_distance_Hz >= candidate.image_distance_Hz - 1e-6);
+        }
+    }
+    REQUIRE(any_spur_free);
+    CHECK(result.candidates.front().spur_free());
+    CHECK(result.candidates.front().lowest_spur_order == 0);
+}
+
+TEST_CASE("candidate search overlaps report zero image clearance", "[frequency_plan][search]") {
+    SearchOptions options;
+    options.rf_band = band(1500e6, 2500e6);
+    options.lo_start_Hz = 2000e6;
+    options.lo_stop_Hz = 2000e6;
+    options.lo_step_Hz = 100e6;
+    options.if_center_start_Hz = 400e6;
+    options.if_center_stop_Hz = 400e6;
+    options.if_center_step_Hz = 10e6;
+    options.if_bandwidth_Hz = 10e6;
+    options.side = ConversionSide::LowSide;
+    options.max_order = 5;
+    const auto result = searchCandidates(options);
+    REQUIRE(result.valid);
+    REQUIRE(result.candidates.size() == 1);
+    CHECK(result.candidates.front().image_distance_Hz == Approx(0.0));
+    CHECK(result.candidates.front().in_band_spurs > 0);
+}
+
+TEST_CASE("candidate search is bounded by the evaluation budget", "[frequency_plan][search]") {
+    SearchOptions options;
+    options.rf_band = band(2400e6, 2500e6);
+    options.lo_start_Hz = 1700e6;
+    options.lo_stop_Hz = 1900e6;
+    options.lo_step_Hz = 100e6;
+    options.if_center_start_Hz = 390e6;
+    options.if_center_stop_Hz = 410e6;
+    options.if_center_step_Hz = 10e6;
+    options.if_bandwidth_Hz = 10e6;
+    options.side = ConversionSide::LowSide;
+    options.max_order = 5;
+
+    options.max_evaluations = 7;
+    auto result = searchCandidates(options);
+    REQUIRE(result.valid);
+    CHECK(result.truncated);
+    CHECK(result.evaluated == 7);
+    REQUIRE(result.candidates.size() == 7);
+
+    options.max_evaluations = 9;
+    result = searchCandidates(options);
+    REQUIRE(result.valid);
+    CHECK_FALSE(result.truncated);
+    CHECK(result.evaluated == 9);
+    REQUIRE(result.candidates.size() == 9);
+}
+
+TEST_CASE("candidate search stops promptly when cancelled", "[frequency_plan][search]") {
+    SearchOptions options;
+    options.rf_band = band(2400e6, 2500e6);
+    options.lo_start_Hz = 1700e6;
+    options.lo_stop_Hz = 1900e6;
+    options.lo_step_Hz = 100e6;
+    options.if_center_start_Hz = 390e6;
+    options.if_center_stop_Hz = 410e6;
+    options.if_center_step_Hz = 10e6;
+    options.if_bandwidth_Hz = 10e6;
+    options.side = ConversionSide::LowSide;
+    options.max_order = 5;
+    options.max_evaluations = 1000;
+
+    int calls = 0;
+    const auto result = searchCandidates(options, [&]() {
+        ++calls;
+        return calls >= 3;
+    });
+    REQUIRE(result.valid);
+    CHECK(result.cancelled);
+    CHECK_FALSE(result.truncated);
+    CHECK(calls == 3);
+    CHECK(result.evaluated == 2);
+    CHECK(result.candidates.size() == 2);
+
+    const auto pre_cancelled = searchCandidates(options, []() { return true; });
+    REQUIRE(pre_cancelled.valid);
+    CHECK(pre_cancelled.cancelled);
+    CHECK(pre_cancelled.evaluated == 0);
+    CHECK(pre_cancelled.candidates.empty());
+}
+
+TEST_CASE("candidate search skips invalid grid points and validates its options",
+          "[frequency_plan][search]") {
+    SearchOptions options;
+    options.rf_band = band(2400e6, 2500e6);
+    // Low-side needs the RF band above the LO: only LO 2400 MHz is valid here.
+    options.lo_start_Hz = 2400e6;
+    options.lo_stop_Hz = 2600e6;
+    options.lo_step_Hz = 100e6;
+    options.if_center_start_Hz = 400e6;
+    options.if_center_stop_Hz = 400e6;
+    options.if_center_step_Hz = 10e6;
+    options.if_bandwidth_Hz = 10e6;
+    options.side = ConversionSide::LowSide;
+    options.max_order = 5;
+    const auto skipped = searchCandidates(options);
+    REQUIRE(skipped.valid);
+    CHECK_FALSE(skipped.truncated);
+    CHECK(skipped.evaluated == 1);
+    REQUIRE(skipped.candidates.size() == 1);
+
+    const auto expect_refused = [](const SearchOptions &bad) {
+        const auto refused = searchCandidates(bad);
+        CHECK_FALSE(refused.valid);
+        CHECK_FALSE(refused.error.empty());
+        CHECK(refused.candidates.empty());
+    };
+    SearchOptions bad = options;
+    bad.rf_band = band(2500e6, 2400e6);
+    expect_refused(bad);
+    bad = options;
+    bad.if_bandwidth_Hz = 0.0;
+    expect_refused(bad);
+    bad = options;
+    bad.lo_step_Hz = 0.0;
+    expect_refused(bad);
+    bad = options;
+    bad.lo_start_Hz = 2600e6;
+    bad.lo_stop_Hz = 2400e6;
+    expect_refused(bad);
+    bad = options;
+    bad.if_center_step_Hz = 0.0;
+    expect_refused(bad);
+    bad = options;
+    bad.max_evaluations = 0;
+    expect_refused(bad);
+    bad = options;
+    bad.max_order = 16;
+    expect_refused(bad);
+}
+
+TEST_CASE("makeConversionPlan centres the IF band", "[frequency_plan]") {
+    const auto plan =
+        makeConversionPlan(band(2400e6, 2500e6), 2000e6, ConversionSide::LowSide, 400e6, 20e6);
+    CHECK(plan.rf_band.start_Hz == Approx(2400e6));
+    CHECK(plan.rf_band.stop_Hz == Approx(2500e6));
+    CHECK(plan.lo_Hz == Approx(2000e6));
+    CHECK(plan.side == ConversionSide::LowSide);
+    CHECK(plan.if_band.start_Hz == Approx(390e6));
+    CHECK(plan.if_band.stop_Hz == Approx(410e6));
+}

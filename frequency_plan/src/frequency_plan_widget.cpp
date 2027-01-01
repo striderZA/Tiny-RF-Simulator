@@ -63,6 +63,16 @@ ImVec4 kindColor(frequency_plan::ResponseKind kind) {
     return ImVec4(0.95f, 0.40f, 0.40f, 1.0f);
 }
 
+bool sameSearchOptions(const frequency_plan::SearchOptions &a,
+                       const frequency_plan::SearchOptions &b) {
+    return a.rf_band.start_Hz == b.rf_band.start_Hz && a.rf_band.stop_Hz == b.rf_band.stop_Hz &&
+           a.lo_start_Hz == b.lo_start_Hz && a.lo_stop_Hz == b.lo_stop_Hz &&
+           a.lo_step_Hz == b.lo_step_Hz && a.if_center_start_Hz == b.if_center_start_Hz &&
+           a.if_center_stop_Hz == b.if_center_stop_Hz &&
+           a.if_center_step_Hz == b.if_center_step_Hz && a.if_bandwidth_Hz == b.if_bandwidth_Hz &&
+           a.side == b.side && a.max_order == b.max_order && a.max_evaluations == b.max_evaluations;
+}
+
 const frequency_plan::ResponseKind kKinds[] = {
     frequency_plan::ResponseKind::Wanted, frequency_plan::ResponseKind::Image,
     frequency_plan::ResponseKind::HalfIf, frequency_plan::ResponseKind::Spur};
@@ -155,27 +165,65 @@ void drawChainPlot(const std::vector<frequency_plan::ChainResponse> &responses) 
 } // namespace
 
 frequency_plan::ConversionPlan FrequencyPlanWidget::firstConversion() const {
-    frequency_plan::ConversionPlan plan;
+    auto plan = frequency_plan::makeConversionPlan({m_inputs.rf_start_Hz, m_inputs.rf_stop_Hz},
+                                                   m_inputs.lo_Hz, m_inputs.side,
+                                                   m_inputs.if_center_Hz, m_inputs.if_bandwidth_Hz);
     plan.name = "Conversion 1";
-    plan.rf_band = {m_inputs.rf_start_Hz, m_inputs.rf_stop_Hz};
-    plan.lo_Hz = m_inputs.lo_Hz;
-    plan.side = m_inputs.side;
-    const double half_band = 0.5 * m_inputs.if_bandwidth_Hz;
-    plan.if_band = {m_inputs.if_center_Hz - half_band, m_inputs.if_center_Hz + half_band};
     return plan;
 }
 
 frequency_plan::ConversionPlan FrequencyPlanWidget::secondConversion() const {
-    frequency_plan::ConversionPlan plan;
-    plan.name = "Conversion 2";
     // The first IF is the second conversion's RF input.
-    plan.rf_band = {m_inputs.if_center_Hz - 0.5 * m_inputs.if_bandwidth_Hz,
-                    m_inputs.if_center_Hz + 0.5 * m_inputs.if_bandwidth_Hz};
-    plan.lo_Hz = m_inputs.lo2_Hz;
-    plan.side = m_inputs.side2;
-    const double half_band = 0.5 * m_inputs.if2_bandwidth_Hz;
-    plan.if_band = {m_inputs.if2_center_Hz - half_band, m_inputs.if2_center_Hz + half_band};
+    const double half_band = 0.5 * m_inputs.if_bandwidth_Hz;
+    const frequency_plan::FrequencyBand first_if{m_inputs.if_center_Hz - half_band,
+                                                 m_inputs.if_center_Hz + half_band};
+    auto plan =
+        frequency_plan::makeConversionPlan(first_if, m_inputs.lo2_Hz, m_inputs.side2,
+                                           m_inputs.if2_center_Hz, m_inputs.if2_bandwidth_Hz);
+    plan.name = "Conversion 2";
     return plan;
+}
+
+frequency_plan::SearchOptions FrequencyPlanWidget::searchOptions() const {
+    frequency_plan::SearchOptions options;
+    options.rf_band = {m_inputs.rf_start_Hz, m_inputs.rf_stop_Hz};
+    options.lo_start_Hz = m_inputs.search_lo_start_Hz;
+    options.lo_stop_Hz = m_inputs.search_lo_stop_Hz;
+    options.lo_step_Hz = m_inputs.search_lo_step_Hz;
+    options.if_center_start_Hz = m_inputs.search_if_center_start_Hz;
+    options.if_center_stop_Hz = m_inputs.search_if_center_stop_Hz;
+    options.if_center_step_Hz = m_inputs.search_if_center_step_Hz;
+    options.if_bandwidth_Hz = m_inputs.if_bandwidth_Hz;
+    options.side = m_inputs.side;
+    options.max_order = m_inputs.max_order;
+    options.max_evaluations = m_inputs.search_max_evaluations > 0
+                                  ? static_cast<std::size_t>(m_inputs.search_max_evaluations)
+                                  : 0;
+    return options;
+}
+
+bool FrequencyPlanWidget::runSearch() {
+    m_search_attempted = true;
+    m_searched_options = searchOptions();
+    m_search_result = frequency_plan::searchCandidates(m_searched_options);
+    return m_search_result.valid;
+}
+
+bool FrequencyPlanWidget::applySearchCandidate(std::size_t index) {
+    if (!m_search_result.valid || index >= m_search_result.candidates.size())
+        return false;
+    const auto &candidate = m_search_result.candidates[index];
+    m_inputs.lo_Hz = candidate.plan.lo_Hz;
+    m_inputs.side = candidate.plan.side;
+    m_inputs.if_center_Hz = candidate.plan.if_band.center_Hz();
+    recompute();
+    notifyChanged();
+    return true;
+}
+
+void FrequencyPlanWidget::notifyChanged() {
+    if (onChange)
+        onChange();
 }
 
 void FrequencyPlanWidget::recompute() {
@@ -209,42 +257,57 @@ void FrequencyPlanWidget::draw(const char *title, bool *p_open,
     const float field_width = std::max(90.0f, ImGui::GetContentRegionAvail().x * 0.32f);
     ImGui::PushItemWidth(field_width);
 
-    utils::inputFrequency("RF start (MHz)", m_inputs.rf_start_Hz, 1.0, 10.0, "%.3f", 0.0,
-                          kMaxFrequency_Hz);
+    if (utils::inputFrequency("RF start (MHz)", m_inputs.rf_start_Hz, 1.0, 10.0, "%.3f", 0.0,
+                              kMaxFrequency_Hz))
+        notifyChanged();
     ImGui::SameLine();
-    utils::inputFrequency("RF stop (MHz)", m_inputs.rf_stop_Hz, 1.0, 10.0, "%.3f", 0.0,
-                          kMaxFrequency_Hz);
-    utils::inputFrequency("LO (MHz)", m_inputs.lo_Hz, 1.0, 10.0, "%.3f", 0.0, kMaxFrequency_Hz);
+    if (utils::inputFrequency("RF stop (MHz)", m_inputs.rf_stop_Hz, 1.0, 10.0, "%.3f", 0.0,
+                              kMaxFrequency_Hz))
+        notifyChanged();
+    if (utils::inputFrequency("LO (MHz)", m_inputs.lo_Hz, 1.0, 10.0, "%.3f", 0.0, kMaxFrequency_Hz))
+        notifyChanged();
 
     int side = m_inputs.side == frequency_plan::ConversionSide::LowSide ? 0 : 1;
     if (ImGui::Combo("Side", &side, "Low-side\0High-side\0")) {
         m_inputs.side = side == 0 ? frequency_plan::ConversionSide::LowSide
                                   : frequency_plan::ConversionSide::HighSide;
+        notifyChanged();
     }
-    utils::inputFrequency("IF centre (MHz)", m_inputs.if_center_Hz, 1.0, 10.0, "%.3f", 0.001,
-                          kMaxFrequency_Hz);
-    utils::inputFrequency("IF bandwidth (MHz)", m_inputs.if_bandwidth_Hz, 0.1, 1.0, "%.3f", 0.0,
-                          kMaxFrequency_Hz);
+    if (utils::inputFrequency("IF centre (MHz)", m_inputs.if_center_Hz, 1.0, 10.0, "%.3f", 0.001,
+                              kMaxFrequency_Hz))
+        notifyChanged();
+    if (utils::inputFrequency("IF bandwidth (MHz)", m_inputs.if_bandwidth_Hz, 0.1, 1.0, "%.3f", 0.0,
+                              kMaxFrequency_Hz))
+        notifyChanged();
     double order = static_cast<double>(m_inputs.max_order);
-    if (utils::inputDouble("Order limit", order, 1.0, 2.0, "%.0f", 1.0, 15.0))
+    if (utils::inputDouble("Order limit", order, 1.0, 2.0, "%.0f", 1.0, 15.0)) {
         m_inputs.max_order = static_cast<int>(order + 0.5);
+        notifyChanged();
+    }
 
-    ImGui::Checkbox("Two conversions", &m_inputs.two_conversions);
+    if (ImGui::Checkbox("Two conversions", &m_inputs.two_conversions))
+        notifyChanged();
     if (m_inputs.two_conversions) {
         ImGui::SeparatorText("Second conversion");
-        utils::inputFrequency("LO 2 (MHz)", m_inputs.lo2_Hz, 1.0, 10.0, "%.3f", 0.0,
-                              kMaxFrequency_Hz);
+        if (utils::inputFrequency("LO 2 (MHz)", m_inputs.lo2_Hz, 1.0, 10.0, "%.3f", 0.0,
+                                  kMaxFrequency_Hz))
+            notifyChanged();
         int side2 = m_inputs.side2 == frequency_plan::ConversionSide::LowSide ? 0 : 1;
         if (ImGui::Combo("Side 2", &side2, "Low-side\0High-side\0")) {
             m_inputs.side2 = side2 == 0 ? frequency_plan::ConversionSide::LowSide
                                         : frequency_plan::ConversionSide::HighSide;
+            notifyChanged();
         }
-        utils::inputFrequency("IF 2 centre (MHz)", m_inputs.if2_center_Hz, 1.0, 10.0, "%.3f", 0.001,
-                              kMaxFrequency_Hz);
-        utils::inputFrequency("IF 2 bandwidth (MHz)", m_inputs.if2_bandwidth_Hz, 0.1, 1.0, "%.3f",
-                              0.0, kMaxFrequency_Hz);
+        if (utils::inputFrequency("IF 2 centre (MHz)", m_inputs.if2_center_Hz, 1.0, 10.0, "%.3f",
+                                  0.001, kMaxFrequency_Hz))
+            notifyChanged();
+        if (utils::inputFrequency("IF 2 bandwidth (MHz)", m_inputs.if2_bandwidth_Hz, 0.1, 1.0,
+                                  "%.3f", 0.0, kMaxFrequency_Hz))
+            notifyChanged();
     }
     ImGui::PopItemWidth();
+    ImGui::Separator();
+    drawSearchSection();
     ImGui::Separator();
 
     if (!m_analysis.valid) {
@@ -351,6 +414,104 @@ void FrequencyPlanWidget::draw(const char *title, bool *p_open,
     ImGui::End();
 }
 
+void FrequencyPlanWidget::drawSearchSection() {
+    ImGui::SeparatorText("Candidate search");
+    ImGui::TextWrapped(
+        "Sweep the LO and IF centre over the current RF band, side, IF bandwidth, and order "
+        "limit. Candidates rank fewer in-band spurs first, then higher-order spurs, then "
+        "larger image clearance.");
+    ImGui::PushItemWidth(std::max(90.0f, ImGui::GetContentRegionAvail().x * 0.32f));
+    if (utils::inputFrequency("Sweep LO start (MHz)", m_inputs.search_lo_start_Hz, 1.0, 10.0,
+                              "%.3f", 1.0e3, kMaxFrequency_Hz))
+        notifyChanged();
+    if (utils::inputFrequency("Sweep LO stop (MHz)", m_inputs.search_lo_stop_Hz, 1.0, 10.0, "%.3f",
+                              1.0e3, kMaxFrequency_Hz))
+        notifyChanged();
+    if (utils::inputFrequency("Sweep LO step (MHz)", m_inputs.search_lo_step_Hz, 0.1, 1.0, "%.3f",
+                              1.0e3, kMaxFrequency_Hz))
+        notifyChanged();
+    if (utils::inputFrequency("Sweep IF start (MHz)", m_inputs.search_if_center_start_Hz, 1.0, 10.0,
+                              "%.3f", 1.0e3, kMaxFrequency_Hz))
+        notifyChanged();
+    if (utils::inputFrequency("Sweep IF stop (MHz)", m_inputs.search_if_center_stop_Hz, 1.0, 10.0,
+                              "%.3f", 1.0e3, kMaxFrequency_Hz))
+        notifyChanged();
+    if (utils::inputFrequency("Sweep IF step (MHz)", m_inputs.search_if_center_step_Hz, 0.1, 1.0,
+                              "%.3f", 1.0e3, kMaxFrequency_Hz))
+        notifyChanged();
+    double budget = static_cast<double>(m_inputs.search_max_evaluations);
+    if (utils::inputDouble("Search budget", budget, 50.0, 100.0, "%.0f", 1.0, 10000.0)) {
+        m_inputs.search_max_evaluations = static_cast<int>(budget + 0.5);
+        notifyChanged();
+    }
+    ImGui::PopItemWidth();
+
+    if (ImGui::Button("Search candidates"))
+        runSearch();
+    if (m_search_attempted && !sameSearchOptions(m_searched_options, searchOptions())) {
+        m_search_attempted = false;
+        m_search_result = {};
+    }
+    if (!m_search_attempted)
+        return;
+    if (!m_search_result.valid) {
+        ImGui::TextColored(ImVec4(0.95f, 0.65f, 0.25f, 1.0f), "%s", m_search_result.error.c_str());
+        return;
+    }
+    std::string status = std::to_string(m_search_result.evaluated) +
+                         (m_search_result.evaluated == 1 ? " plan evaluated" : " plans evaluated");
+    if (m_search_result.cancelled)
+        status += " (cancelled)";
+    if (m_search_result.truncated)
+        status += " (search budget reached)";
+    ImGui::TextUnformatted(status.c_str());
+    if (m_search_result.candidates.empty()) {
+        if (!m_search_result.cancelled)
+            ImGui::TextUnformatted("No candidate plans in the sweep.");
+        return;
+    }
+    int apply_index = -1;
+    if (ImGui::BeginTable("frequency_plan_search_table", 7,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
+                          ImVec2(0.0f, 180.0f))) {
+        ImGui::TableSetupColumn("Rank");
+        ImGui::TableSetupColumn("LO (MHz)");
+        ImGui::TableSetupColumn("IF centre (MHz)");
+        ImGui::TableSetupColumn("In-band spurs");
+        ImGui::TableSetupColumn("Lowest spur order");
+        ImGui::TableSetupColumn("Image distance (MHz)");
+        ImGui::TableSetupColumn("");
+        ImGui::TableHeadersRow();
+        for (std::size_t i = 0; i < m_search_result.candidates.size(); ++i) {
+            const auto &candidate = m_search_result.candidates[i];
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::Text("%d", static_cast<int>(i) + 1);
+            ImGui::TableSetColumnIndex(1);
+            ImGui::TextUnformatted(formatMHz(candidate.plan.lo_Hz).c_str());
+            ImGui::TableSetColumnIndex(2);
+            ImGui::TextUnformatted(formatMHz(candidate.plan.if_band.center_Hz()).c_str());
+            ImGui::TableSetColumnIndex(3);
+            ImGui::Text("%d", candidate.in_band_spurs);
+            ImGui::TableSetColumnIndex(4);
+            if (candidate.spur_free())
+                ImGui::TextUnformatted("none");
+            else
+                ImGui::Text("%d", candidate.lowest_spur_order);
+            ImGui::TableSetColumnIndex(5);
+            ImGui::TextUnformatted(formatMHz(candidate.image_distance_Hz).c_str());
+            ImGui::TableSetColumnIndex(6);
+            if (ImGui::SmallButton("Use"))
+                apply_index = static_cast<int>(i);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    if (apply_index >= 0)
+        applySearchCandidate(static_cast<std::size_t>(apply_index));
+}
+
 void FrequencyPlanWidget::drawPhaseNoiseSection() {
     ImGui::Separator();
     if (!ImGui::CollapsingHeader("Phase noise and reciprocal mixing",
@@ -381,21 +542,27 @@ void FrequencyPlanWidget::drawPhaseNoiseSection() {
             ImGui::SetNextItemWidth(-1.0f);
             double offset = phase_inputs.mask.points[i].offset_Hz;
             if (utils::inputFrequency("##pn_offset", offset, 100.0, 1000.0, "%.4g", 1e-3, 1e12,
-                                      1.0))
+                                      1.0)) {
                 phase_inputs.mask.points[i].offset_Hz = offset;
+                notifyChanged();
+            }
             ImGui::TableSetColumnIndex(1);
             ImGui::SetNextItemWidth(-1.0f);
             double level = phase_inputs.mask.points[i].level_dBcPerHz;
-            if (utils::inputDouble("##pn_level", level, 1.0, 10.0, "%.2f", -300.0, 100.0))
+            if (utils::inputDouble("##pn_level", level, 1.0, 10.0, "%.2f", -300.0, 100.0)) {
                 phase_inputs.mask.points[i].level_dBcPerHz = level;
+                notifyChanged();
+            }
             ImGui::TableSetColumnIndex(2);
             if (ImGui::SmallButton("Remove"))
                 remove_index = static_cast<int>(i);
             ImGui::PopID();
         }
         ImGui::EndTable();
-        if (remove_index >= 0)
+        if (remove_index >= 0) {
             phase_inputs.mask.points.erase(phase_inputs.mask.points.begin() + remove_index);
+            notifyChanged();
+        }
     }
     if (ImGui::SmallButton("Add L(f) point")) {
         phase_noise::MaskPoint point{1e3, -100.0};
@@ -405,6 +572,7 @@ void FrequencyPlanWidget::drawPhaseNoiseSection() {
             point.level_dBcPerHz -= 10.0;
         }
         phase_inputs.mask.points.push_back(point);
+        notifyChanged();
     }
 
     ImGui::SeparatorText("Blockers");
@@ -422,39 +590,53 @@ void FrequencyPlanWidget::drawPhaseNoiseSection() {
             ImGui::SetNextItemWidth(-1.0f);
             double offset = phase_inputs.blockers[i].offset_Hz;
             if (utils::inputFrequency("##pn_blocker_offset", offset, 100.0, 1000.0, "%.4g", 1e-3,
-                                      1e12, 1.0))
+                                      1e12, 1.0)) {
                 phase_inputs.blockers[i].offset_Hz = offset;
+                notifyChanged();
+            }
             ImGui::TableSetColumnIndex(1);
             ImGui::SetNextItemWidth(-1.0f);
             double level = phase_inputs.blockers[i].level_dBm;
             if (utils::inputDouble("##pn_blocker_level", level, 1.0, 10.0, "%.2f", MIN_POWER,
-                                   MAX_POWER))
+                                   MAX_POWER)) {
                 phase_inputs.blockers[i].level_dBm = level;
+                notifyChanged();
+            }
             ImGui::TableSetColumnIndex(2);
             if (ImGui::SmallButton("Remove"))
                 remove_index = static_cast<int>(i);
             ImGui::PopID();
         }
         ImGui::EndTable();
-        if (remove_index >= 0)
+        if (remove_index >= 0) {
             phase_inputs.blockers.erase(phase_inputs.blockers.begin() + remove_index);
+            notifyChanged();
+        }
     }
-    if (ImGui::SmallButton("Add blocker"))
+    if (ImGui::SmallButton("Add blocker")) {
         phase_inputs.blockers.push_back({1e6, -20.0});
+        notifyChanged();
+    }
 
     ImGui::SeparatorText("Bands");
     double integration_low = phase_inputs.integration_low_Hz;
     if (utils::inputFrequency("Integration low (Hz)", integration_low, 100.0, 1000.0, "%.4g", 1e-3,
-                              1e12, 1.0))
+                              1e12, 1.0)) {
         phase_inputs.integration_low_Hz = integration_low;
+        notifyChanged();
+    }
     double integration_high = phase_inputs.integration_high_Hz;
     if (utils::inputFrequency("Integration high (Hz)", integration_high, 100.0, 1000.0, "%.4g",
-                              1e-3, 1e12, 1.0))
+                              1e-3, 1e12, 1.0)) {
         phase_inputs.integration_high_Hz = integration_high;
+        notifyChanged();
+    }
     double spot_offset = phase_inputs.spot_offset_Hz;
     if (utils::inputFrequency("Spot offset (Hz)", spot_offset, 100.0, 1000.0, "%.4g", 1e-3, 1e12,
-                              1.0))
+                              1.0)) {
         phase_inputs.spot_offset_Hz = spot_offset;
+        notifyChanged();
+    }
 
     ImGui::SeparatorText("Results");
     if (!m_phase_noise_result.valid) {
