@@ -42,6 +42,10 @@ class SParameterData {
     // Applies one forward coefficient to a tone: power by |S|^2 in dB and phase by arg(S).
     // Every S-parameter engine uses this, so tone and per-bin phase stay consistent.
     void applyToTone(Spectrum::Tone &tone, int param_idx) const;
+    // Adds only the forward coefficient's phase arg(S(freq)) in degrees to a tone, leaving its
+    // power unchanged. Used for output-referred nonlinear products whose power already includes
+    // the gain.
+    void applyPhaseToTone(Spectrum::Tone &tone, int param_idx) const;
     // Sets out.phase_deg[bin] = in->phase_deg[bin] + arg(S(out.frequencies[bin])) in degrees.
     // A missing or short input phase starts from zero. out.frequencies must already be set.
     void applyToBinPhase(const Spectrum *in, Spectrum &out, int param_idx) const;

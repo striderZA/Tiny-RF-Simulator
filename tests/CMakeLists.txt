@@ -116,6 +116,7 @@ add_standalone_test(test_amplifier
             test_ampf_file.cpp
             test_amplifier_amp_file.cpp
             test_amplifier_ampf.cpp
+            test_amplifier_ampm.cpp
             test_amplifier_intercept_coverage.cpp
             test_nonlinear_frequency_oip2.cpp
             test_nonlinear_frequency_oip3.cpp
@@ -189,6 +190,7 @@ add_standalone_test(test_signal_domain
             test_adc_configuration.cpp
             test_adc_quantization.cpp
             test_adc_spurs_clipping.cpp
+            test_amplifier_phase.cpp
     LIBS ${TEST_ENGINE_LIBS}
 )
 

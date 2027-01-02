@@ -193,6 +193,10 @@ void SParameterData::applyToTone(Spectrum::Tone &tone, int param_idx) const {
     tone.phase_deg += std::arg(S) * 180.0 / std::numbers::pi;
 }
 
+void SParameterData::applyPhaseToTone(Spectrum::Tone &tone, int param_idx) const {
+    tone.phase_deg += std::arg(interpolate(tone.freq_Hz, param_idx)) * 180.0 / std::numbers::pi;
+}
+
 void SParameterData::applyToBinPhase(const Spectrum *in, Spectrum &out, int param_idx) const {
     const std::size_t count = out.frequencies.size();
     out.phase_deg.assign(count, 0.0);

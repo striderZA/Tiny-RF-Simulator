@@ -122,7 +122,29 @@ for (i = 7; i <= 12; i++)
 
 ---
 
-## 6. Implementation Checklist for Agent
+## 6. Phase and AM-PM
+
+Each input tone carries a phase `phi_i` (degrees). Its effective phase is
+`phi_i' = phi_i − am_pm_deg_per_dB × compression_dB_i`, where `compression_dB_i` is the
+negative compression from section 7 and `am_pm_deg_per_dB` defaults to 0 (off). A positive
+coefficient therefore advances a compressed tone's phase.
+
+Distortion products use the same effective phases, so phase stays coherent through a chain:
+
+- harmonic `n·f_i`: phase `n·phi_i'`;
+- IM2 `f1 + f2`: `phi_1' + phi_2'`; IM2 `|f1 − f2|`: `phi_1' − phi_2'`, negated when the
+  signed difference is negative;
+- IM3 `2f1 + f2`: `2·phi_1' + phi_2'`; IM3 `|2f1 − f2|`: `2·phi_1' − phi_2'`, with the same
+  sign rule.
+
+AM-PM data is rarely available in datasheets, so the coefficient is an explicit optional
+user parameter (0 by default) and the library supplies no invented values. In S-parameter
+mode the engine adds `arg(S21)` at each fundamental's frequency, and adds only the phase of
+`S21` at each product's own frequency (the product's power is already output-referred).
+
+---
+
+## 7. Implementation Checklist for Agent
 
 To add nonlinear behaviour to an existing amplifier model, implement the following:
 
@@ -132,10 +154,11 @@ To add nonlinear behaviour to an existing amplifier model, implement the followi
 - [ ] **Power summation**: sum signal, harmonic, and IMD contributions (in linear mW) before converting back to dBm.
 - [ ] **Noise at output**: apply the noise figure and gain to compute output noise using `Pout = [(Pext + kT0B) * (f - 1)] * g`.
 - [ ] **Compression**: each input tone's fundamental is compressed by the closed-form cubic `20·log10(1 − Pout/OIP3)`, at that tone's own output power and against the OIP3 at its frequency. The 1 dB point therefore sits 9.64 dB below OIP3. Each tone's compression stops at -3.01 dB (the half-fundamental floor). Compression is not the power sum of the distortion products.
+- [ ] **Phase and AM-PM**: propagate each tone's phase; when an AM-PM coefficient is given, shift compressed fundamentals and use the same effective phases to compute distortion product phases as above. Default the coefficient to 0 so unspecified AM-PM changes no phase.
 
 ---
 
-## 7. Reference Plots
+## 8. Reference Plots
 
 The original model produces two validation plots:
 
@@ -144,7 +167,7 @@ The original model produces two validation plots:
 
 ---
 
-## 8. Key Variables Reference
+## 9. Key Variables Reference
 
 | Variable | Description |
 |----------|-------------|
