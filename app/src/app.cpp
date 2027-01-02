@@ -613,6 +613,14 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
         m_rf_budget = budget;
         m_rf_budget_evaluation_dirty = true;
     };
+    agent_hooks.frequency_plan_inputs = [this]() { return m_frequency_plan_widget->inputs(); };
+    agent_hooks.set_frequency_plan_inputs = [this](const FrequencyPlanWidget::Inputs &inputs) {
+        m_frequency_plan_widget->inputs() = inputs;
+    };
+    agent_hooks.refresh_component_library = [this]() { refreshExtensions(); };
+    agent_hooks.export_design_report = [this](const std::string &path, std::string &error) {
+        return exportDesignReport(path, error);
+    };
     // One undo record per tool call. A widget edit still pending when the call begins is committed
     // into it rather than left for the next frame.
     agent_hooks.begin_edit_group = [this]() {

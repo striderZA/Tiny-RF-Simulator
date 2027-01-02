@@ -246,6 +246,32 @@ bool AppAgentHost::setRfBudget(const RfBudget &budget) {
     return true;
 }
 
+std::optional<FrequencyPlanWidget::Inputs> AppAgentHost::frequencyPlanInputs() const {
+    if (!m_hooks.frequency_plan_inputs)
+        return std::nullopt;
+    return m_hooks.frequency_plan_inputs();
+}
+
+bool AppAgentHost::setFrequencyPlanInputs(const FrequencyPlanWidget::Inputs &inputs) {
+    if (!m_hooks.set_frequency_plan_inputs)
+        return false;
+    m_hooks.set_frequency_plan_inputs(inputs);
+    return true;
+}
+
+void AppAgentHost::refreshComponentLibrary() {
+    if (m_hooks.refresh_component_library)
+        m_hooks.refresh_component_library();
+}
+
+bool AppAgentHost::exportDesignReport(const std::string &path, std::string &error) {
+    if (!m_hooks.export_design_report) {
+        error = "design report export is unavailable";
+        return false;
+    }
+    return m_hooks.export_design_report(path, error);
+}
+
 // ======================================================================
 // Activity log
 // ======================================================================

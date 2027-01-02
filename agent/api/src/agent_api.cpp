@@ -279,6 +279,30 @@ AgentToolResult AgentApi::execute(const AgentCall &call) {
         } else if (call.tool == "budget_edit") {
             result = executeBudgetEditTool(*this, call);
             summary = "Edit RF budget";
+        } else if (call.tool == "frequency_plan") {
+            result = executeFrequencyPlanTool(*this, call);
+            summary = "Evaluate frequency plan";
+        } else if (call.tool == "frequency_plan_edit") {
+            result = executeFrequencyPlanEditTool(*this, call);
+            summary = "Edit frequency plan";
+        } else if (call.tool == "frequency_plan_export") {
+            result = executeFrequencyPlanExportTool(*this, call);
+            summary = "Export frequency plan CSV";
+        } else if (call.tool == "filter_synthesis") {
+            result = executeFilterSynthesisTool(*this, call);
+            summary = "Synthesize filter";
+        } else if (call.tool == "filter_synthesis_export") {
+            result = executeFilterSynthesisExportTool(*this, call);
+            summary = "Export filter to project library";
+        } else if (call.tool == "pfb_filter_design") {
+            result = executePfbFilterDesignTool(*this, call);
+            summary = "Design PFB prototype";
+        } else if (call.tool == "pfb_export_coefficients") {
+            result = executePfbExportCoefficientsTool(*this, call);
+            summary = "Export PFB coefficients";
+        } else if (call.tool == "design_report_export") {
+            result = executeDesignReportExportTool(*this, call);
+            summary = "Export design report";
         } else {
             AgentError error{AgentErrorCode::InvalidArgument, "unknown tool " + call.tool};
             result = agentErrorResult(error, epoch());

@@ -2264,3 +2264,112 @@ TEST_CASE_METHOD(AppFixture_test_agent_app,
     CHECK(live[0].x == 500.0f);
     CHECK(live[0].y == 240.0f);
 }
+
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "Agent frequency plan tools read and edit the saved planner inputs",
+                 "[agent_app][frequency_plan]") {
+    app.newProject();
+    const auto saved = app.testAgentCall("frequency_plan", ordered_json::object());
+    REQUIRE_FALSE(saved.is_error);
+    CHECK(saved.structured.at("epoch") == app.testProjectEpoch());
+    CHECK(saved.structured.at("valid") == true);
+    CHECK(saved.structured.at("plan").at("lo_Hz") == 2.0e9);
+
+    ordered_json plan = saved.structured.at("plan");
+    plan["lo_Hz"] = 2.1e9;
+    const auto edited = app.testAgentCall(
+        "frequency_plan_edit", ordered_json{{"epoch", app.testProjectEpoch()}, {"plan", plan}});
+    REQUIRE_FALSE(edited.is_error);
+    CHECK(app.testFrequencyPlanWidget().inputs().lo_Hz == 2.1e9);
+    CHECK(edited.structured.at("dirty") == true);
+    CHECK(app.testEditorCommands().undoLabel() == "Agent: frequency_plan_edit");
+    REQUIRE_FALSE(app.testAgentHost().checkpoints().empty());
+    CHECK(app.testAgentHost().checkpoints().back().summary == "frequency plan");
+    const auto checkpoint_id = app.testAgentHost().checkpoints().back().id;
+
+    const auto evaluated = app.testAgentCall("frequency_plan", ordered_json::object());
+    REQUIRE_FALSE(evaluated.is_error);
+    CHECK(evaluated.structured.at("plan").at("lo_Hz") == 2.1e9);
+
+    const auto report_path = makePath("planner-tool-report.html");
+    const auto report =
+        app.testAgentCall("design_report_export", ordered_json{{"path", report_path.string()}});
+    REQUIRE_FALSE(report.is_error);
+    const auto read = [](const std::filesystem::path &path) {
+        std::ifstream in(path, std::ios::binary);
+        std::ostringstream content;
+        content << in.rdbuf();
+        return content.str();
+    };
+    const std::string html = read(report_path);
+    CHECK(html.find("<section id=\"frequency-plan\">") != std::string::npos);
+    CHECK(html.find("<section id=\"phase-noise\">") != std::string::npos);
+
+    app.revertAgentCheckpoint(checkpoint_id);
+    CHECK(app.testFrequencyPlanWidget().inputs().lo_Hz == 2.0e9);
+}
+
+TEST_CASE_METHOD(AppFixture_test_agent_app, "Agent filter export writes into the project library",
+                 "[agent_app][filter_synthesis]") {
+    app.newProject();
+    const auto project = makePath("filter-tool.rfsim");
+    REQUIRE(app.saveProject(project.string()));
+    const auto exported = app.testAgentCall(
+        "filter_synthesis_export", ordered_json{{"family", "butterworth"},
+                                                {"response", "lowpass"},
+                                                {"order", 3},
+                                                {"cutoff_Hz", 50e6},
+                                                {"part_number", "APP-LPF-3"},
+                                                {"manufacturer", "AppCo"},
+                                                {"description", "Agent-synthesized filter"}});
+    REQUIRE_FALSE(exported.is_error);
+    CHECK(exported.structured.at("epoch") == app.testProjectEpoch());
+    CHECK(exported.structured.at("library_path") == "filters/AppCo/APP-LPF-3.json");
+    CHECK(exported.structured.at("data_path") == "filters/AppCo/APP-LPF-3.s2p");
+    const auto root = makePath("rf-sim-libraries");
+    CHECK(std::filesystem::exists(root / "filters/AppCo/APP-LPF-3.json"));
+    CHECK(std::filesystem::exists(root / "filters/AppCo/APP-LPF-3.s2p"));
+    const auto found = app.testAgentCall("library_search", ordered_json{{"query", "APP-LPF-3"}});
+    REQUIRE_FALSE(found.is_error);
+    CHECK(found.structured.at("total") == 1);
+    CHECK(found.structured.at("parts").at(0).at("type") == "filter");
+    CHECK(found.structured.at("parts").at(0).at("has_data_files") == true);
+    CHECK_FALSE(app.testEditorCommands().isDirty());
+
+    const auto duplicate =
+        app.testAgentCall("filter_synthesis_export",
+                          ordered_json{{"part_number", "APP-LPF-3"}, {"manufacturer", "AppCo"}});
+    REQUIRE(duplicate.is_error);
+    CHECK(duplicate.structured.at("error").at("code") == "INVALID_ARGUMENT");
+    CHECK(duplicate.structured.at("error").at("details").at("path") == "/part_number");
+}
+
+TEST_CASE_METHOD(AppFixture_test_agent_app,
+                 "Agent design report export uses the app export and enforces overwrite",
+                 "[agent_app][design_report]") {
+    app.newProject();
+    const auto report = makePath("agent-report.html");
+    const auto exported =
+        app.testAgentCall("design_report_export", ordered_json{{"path", report.string()}});
+    REQUIRE_FALSE(exported.is_error);
+    CHECK(exported.structured.at("epoch") == app.testProjectEpoch());
+    CHECK(exported.structured.at("path") == report.lexically_normal().string());
+    CHECK(exported.structured.at("csv_path") ==
+          makePath("agent-report.csv").lexically_normal().string());
+    CHECK(exported.structured.at("dependencies_path") ==
+          makePath("agent-report.dependencies.json").lexically_normal().string());
+    CHECK(std::filesystem::exists(report));
+    CHECK(std::filesystem::exists(makePath("agent-report.csv")));
+    CHECK(std::filesystem::exists(makePath("agent-report.dependencies.json")));
+
+    const auto existing =
+        app.testAgentCall("design_report_export", ordered_json{{"path", report.string()}});
+    REQUIRE(existing.is_error);
+    CHECK(existing.structured.at("error").at("code") == "INVALID_ARGUMENT");
+    CHECK(existing.structured.at("error").at("details").at("path") == "/overwrite");
+    const auto replaced = app.testAgentCall(
+        "design_report_export", ordered_json{{"path", report.string()}, {"overwrite", true}});
+    REQUIRE_FALSE(replaced.is_error);
+    CHECK(app.testAgentHost().checkpoints().empty());
+    CHECK_FALSE(app.testEditorCommands().isDirty());
+}
