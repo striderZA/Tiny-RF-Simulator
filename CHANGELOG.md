@@ -1,3 +1,40 @@
+## [0.37.0] - 2027-01-02
+
+### Added
+
+- **ADC decimation and band readouts** — decimation accepts any real ratio in [1, 8] with an output rate of Fs/D, an opt-in finite decimation filter (raised-cosine transition and stopband applied before folding), and Inspector readouts for integrated band noise, full-scale dynamic range, and measured SNR. Integral settings keep their existing encoding and ideal behaviour. (#657, #659)
+- **Quantized PFB filter analysis** — the Filter Calculator reports far-band and adjacent-channel rejection, ENBW, and DC gain for the exported coefficient format against the float prototype. (#658)
+- **Receiver Requirements measured SNR, out-of-band gain, and P1dB** — measures strongest-tone SNR at the configured SNR bandwidth, gain at each out-of-band point, and input/output P1dB from a single-tone power sweep with a worst-case gain-compression plot; results appear in the Requirements table, RF Budget strip, and design report. (#664, #666)
+- **RF Budget ADC aliasing and multi-conversion** — the budget cascade tracks ADC Nyquist zones, NCO, decimation, folds, and alias collisions, accounts for image noise across multiple conversions, and adds combiner and S21 Profile stages. (#667)
+- **Mixer spurs, leakage, image rejection, and LO phase noise** — mixers can emit bounded spur products and LO/RF-to-IF leakage with image rejection and LO-side selection; an optional LO phase-noise profile feeds RF Budget blockers, phase-noise-limited SNR, and reciprocal-mixing floor in Receiver Requirements and design reports. (#668, #669)
+- **Filter synthesis: highpass, bandpass, and elliptic** — lowpass prototypes transform to highpass and bandpass, elliptic (Cauer) prototypes support orders 1–10 with validated passband ripple and stopband attenuation, and even-order Chebyshev ladders add a load transformer; designs plot and export to S2P and the project library. (#670)
+- **Test Flow cascade metrics and sensitivity ranking** — metrics cover chain gain, noise figure, group delay, receiver output power, IIP3, P1dB, channel power/ACLR, occupied bandwidth, harmonics, and IM3; Monte Carlo rows rank parameters by correlation and standardized regression sensitivity. (#671)
+- **Mismatch-aware S-parameter cascade** — a new RF Budget analysis mode cascades Touchstone and part-JSON 2-ports through Redheffer star products and reports transducer/available gain, mismatch loss, return loss, VSWR, and Fmin/Gamma_opt/Rn noise figure; also exposed as the `budget_mismatch` agent tool. (#672)
+- **Circulator, isolator, directional coupler, and phase shifter** — new components route cyclic three-port and isolating paths, couple four ports within passivity limits, and apply wrapped linear phase or true time delay with insertion loss and passive noise. (#673)
+- **Network Analyzer multi-mixer Single Conversion** — Single Conversion follows multiple mixers in series, accepts combiners and multi-port passives along the path, expands converted kT noise-figure coverage through image frequencies, and plots converted group delay with LO folds masked. (#674)
+- **Frequency Planner candidate search, persistence, and report sections** — bounded, cancelable LO/IF candidate search ranks plans by in-band spurs and image clearance; planner and phase-noise inputs save in project container version 7 and render as design report sections with charts, CSV tables, and dependency manifest entries. (#675)
+- **S-Parameter Viewer file sources and reflection plots** — adds an Add File source for any Touchstone `.s1p`–`.s9p` file, return loss and VSWR plot modes, and a square Smith chart with zoom and markers. (#676)
+- **Antenna RX noise, polarization mismatch, and TX–RX links** — RX antennas accept radiated output from TX antennas, add noise temperature, polarization mismatch loss, and G/T readouts, and mirror RX behavior in RF Budget. (#677)
+- **Amplifier AM-PM and operating conditions** — nonlinear models add AM-PM conversion and coherent distortion-product phases; amplifiers select temperature and supply conditions from AMP-F metadata with provenance and warnings. (#678)
+- **Component clipboard and auto-layout** — Copy, Paste, and Auto Layout in the Edit and node context menus preserve links, groups, and file-backed state (including measured DSA assets and AMP/AMP-F tables) across projects, roll back cleanly on refusal, and lay out the graph left-to-right by longest path. (#680)
+- **Touchstone metadata and curated library data** — Touchstone headers expose band, point count, reference impedance, and provenance metadata throughout the library browser, Inspector, Viewer, RF Budget, and reports, with band-coverage warnings; the built-in library adds curated Marki S2P data and the ADM-8344PSM. (#665)
+- **MCP planner, synthesis, and report tools** — adds `frequency_plan`, `frequency_plan_edit`, `frequency_plan_export`, `filter_synthesis`, `filter_synthesis_export`, `pfb_filter_design`, `pfb_export_coefficients`, and `design_report_export`. (#679)
+
+### Changed
+
+- **RF Budget predictions** — alias-aware ADC folding, multi-conversion image noise, mixer spur/leakage and LO phase-noise stages, antenna RX noise, and amplifier conditions can change predicted noise figure, SNR, and spurious results; predictions without the new settings stay consistent. (#667–#669, #677, #678)
+- **FTLC Windows build** — an experimental Windows FTLC toolchain builds the UI-free engine libraries and test executables; the supported GCC/Clang release toolchain is unchanged. (#663)
+
+### Fixed
+
+- **Directional coupler passivity** — coupled and through gains are clamped so no allowed coupling, directivity, and insertion-loss combination exceeds unity. (#673)
+- **Converted group delay at LO folds** — phase differentiation is segmented at difference-mixer conjugations so samples at the LO are masked and edge folds do not corrupt neighbouring points. (#674)
+- **Smith chart fit** — double-click fit is suppressed so the square complex-plane view and unit-circle framing hold. (#676)
+
+### Documentation
+
+- **Hosted user documentation** — the `docs/` pages deploy to GitHub Pages as a styled MkDocs site, and cover the new components, analyses, planner, filter synthesis, and agent tools. (#661, #662)
+
 ## [0.36.4] - 2026-12-18
 
 ### Changed
