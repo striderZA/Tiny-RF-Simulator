@@ -109,6 +109,14 @@ void Combiner4Engine::restoreFileBackedState(const FileBackedState &state) {
     m_dirty = true;
 }
 
+bool Combiner4Engine::restoreFileBackedStateJson(const nlohmann::json &json) {
+    const auto state = sparamFileStateFromJson(json);
+    if (!state)
+        return false;
+    restoreFileBackedState(*state);
+    return true;
+}
+
 nlohmann::json Combiner4Engine::serialize() const {
     return {{"manual_mode", m_manual_mode},
             {"sparam_mode", m_sparam_mode},

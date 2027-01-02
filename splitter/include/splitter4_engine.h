@@ -23,6 +23,7 @@ class Splitter4Engine : public ComponentEngineBase {
     void deserialize(const nlohmann::json &) override;
     std::shared_ptr<const FileBackedState> captureFileBackedState() const override;
     void restoreFileBackedState(const FileBackedState &) override;
+    bool restoreFileBackedStateJson(const nlohmann::json &) override;
 
     void setSParamMode(bool enabled);
     bool sparamMode() const override { return m_sparam_mode; }

@@ -1,11 +1,17 @@
 #include "editor_commands.h"
+#include "component_clipboard.h"
 #include "component_library.h"
+#include "dsa_project_assets.h"
 #include "graph_editor_actions.h"
 #include "graph_link_policy.h"
 #include "logging_core.h"
 #include <algorithm>
 #include <exception>
+#include <limits>
+#include <map>
+#include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -32,12 +38,26 @@ std::string nodeLabel(const NodeGraphEngine &graph, int node_id) {
     return node ? node->label : std::string("component");
 }
 
+int pinIndex(const std::vector<int> &pins, int pin_id) {
+    for (std::size_t i = 0; i < pins.size(); ++i) {
+        if (pins[i] == pin_id)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
 // Every component gets its stable GUID minted inside CircuitRuntime::
 // createComponent/WithId (TRS-69), which every add path — user menu, agent
 // tool, component library, the seed circuit — goes through. duplicateComponent
 // reaches it too, so a copy never inherits its source's GUID.
 
 } // namespace
+
+bool componentClipboardIsValid(const std::string &text) {
+    component_clipboard::Payload payload;
+    std::string error;
+    return component_clipboard::parse(text, payload, error);
+}
 
 EditorCommands::EditorCommands(CircuitRuntime &runtime, GraphEditorActions &editor_actions)
     : m_runtime(runtime), m_editor_actions(editor_actions) {
@@ -330,6 +350,266 @@ void EditorCommands::componentsAdded() {
     commitEdit("Add " + addedComponentLabel());
 }
 
+std::string EditorCommands::copyComponents(const std::vector<int> &node_ids) const {
+    std::vector<int> ordered_ids;
+    std::set<int> seen;
+    for (int node_id : node_ids) {
+        if (seen.insert(node_id).second)
+            ordered_ids.push_back(node_id);
+    }
+    std::sort(ordered_ids.begin(), ordered_ids.end());
+
+    component_clipboard::Payload payload;
+    std::map<int, int> index_of;
+    LayoutPoint top_left{std::numeric_limits<float>::infinity(),
+                         std::numeric_limits<float>::infinity()};
+    for (int node_id : ordered_ids) {
+        const IComponentEngine *component = m_runtime.components().find(node_id);
+        const GraphNode *node = findGraphNode(m_runtime.graph(), node_id);
+        if (!component || !node)
+            continue;
+        if (!ComponentTypeRegistry::instance().find(component->type_name()))
+            continue;
+
+        component_clipboard::Component entry;
+        entry.type_name = std::string(component->type_name());
+        entry.params = component->serialize();
+        if (!entry.params.is_object())
+            entry.params = nlohmann::json::object();
+        entry.file_state = component->captureFileBackedStateJson();
+        if (!entry.file_state.is_object() || entry.file_state.empty())
+            entry.file_state = nlohmann::json();
+        if (const auto table =
+                std::dynamic_pointer_cast<const DigitalStepAttenuatorEngine::StateTable>(
+                    component->pinnedFileState())) {
+            if (entry.params.contains("measured_states") &&
+                entry.params["measured_states"].is_array()) {
+                for (const auto &row : entry.params["measured_states"]) {
+                    if (!row.is_object() || !row.contains("asset") || !row["asset"].is_string())
+                        continue;
+                    const std::string asset_id = row["asset"].get<std::string>();
+                    if (entry.measured_assets.contains(asset_id))
+                        continue;
+                    for (const auto &stored : table->entries) {
+                        if (stored.second.asset &&
+                            stored.second.asset->data.fileSha256() == asset_id) {
+                            entry.measured_assets[asset_id] =
+                                dsa_project::encode(stored.second.asset->bytes);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        entry.part_number = node->part_number;
+        entry.rotation_quarters = node->rotation_quarters;
+        entry.footprint_rotation_quarters = node->footprint_rotation_quarters;
+        entry.position = readNodeGridPosition ? readNodeGridPosition(node_id) : LayoutPoint{};
+        top_left.x = std::min(top_left.x, entry.position.x);
+        top_left.y = std::min(top_left.y, entry.position.y);
+        index_of.emplace(node_id, static_cast<int>(payload.components.size()));
+        payload.components.push_back(std::move(entry));
+    }
+    if (payload.components.empty())
+        return {};
+    for (component_clipboard::Component &entry : payload.components) {
+        entry.position.x -= top_left.x;
+        entry.position.y -= top_left.y;
+    }
+
+    for (const GraphLink &link : m_runtime.graph().links()) {
+        const int start_node = m_runtime.graph().nodeIdForPin(link.start_pin_id);
+        const int end_node = m_runtime.graph().nodeIdForPin(link.end_pin_id);
+        const auto from = index_of.find(start_node);
+        const auto to = index_of.find(end_node);
+        if (from == index_of.end() || to == index_of.end())
+            continue;
+        const GraphNode *from_node = findGraphNode(m_runtime.graph(), start_node);
+        const GraphNode *to_node = findGraphNode(m_runtime.graph(), end_node);
+        if (!from_node || !to_node)
+            continue;
+        const int from_port = pinIndex(from_node->output_pin_ids, link.start_pin_id);
+        const int to_port = pinIndex(to_node->input_pin_ids, link.end_pin_id);
+        if (from_port < 0 || to_port < 0)
+            continue;
+        payload.links.push_back({from->second, from_port, to->second, to_port});
+    }
+
+    for (const Group &group : m_runtime.graph().groups()) {
+        if (group.member_node_ids.size() < 2)
+            continue;
+        component_clipboard::Group entry;
+        entry.name = group.name;
+        entry.collapsed = group.collapsed;
+        bool complete = true;
+        for (int member : group.member_node_ids) {
+            const auto found = index_of.find(member);
+            if (found == index_of.end()) {
+                complete = false;
+                break;
+            }
+            entry.members.push_back(found->second);
+        }
+        if (complete)
+            payload.groups.push_back(std::move(entry));
+    }
+    return component_clipboard::serialize(payload);
+}
+
+ComponentPasteResult EditorCommands::pasteComponents(const std::string &payload,
+                                                     LayoutPoint target_grid_position) {
+    ComponentPasteResult result;
+    component_clipboard::Payload clipboard;
+    std::string parse_error;
+    if (!component_clipboard::parse(payload, clipboard, parse_error)) {
+        result.error = parse_error;
+        return result;
+    }
+
+    std::vector<const ComponentTypeDescriptor *> descriptors;
+    descriptors.reserve(clipboard.components.size());
+    for (const component_clipboard::Component &entry : clipboard.components) {
+        const ComponentTypeDescriptor *descriptor =
+            ComponentTypeRegistry::instance().find(entry.type_name);
+        if (!descriptor) {
+            result.error = "Cannot paste: unknown component type \"" + entry.type_name + "\".";
+            return result;
+        }
+        descriptors.push_back(descriptor);
+    }
+
+    refreshPositionBaseline();
+    const CircuitRuntime::IdCounters counters = m_runtime.idCounters();
+    std::vector<int> created_nodes;
+    std::vector<int> created_groups;
+    std::vector<int> created_links;
+    const auto rollback = [&]() {
+        for (int link_id : created_links)
+            (void)m_runtime.disconnect(link_id);
+        for (int group_id : created_groups)
+            (void)m_editor_actions.removeGroup(group_id);
+        for (int node_id : created_nodes)
+            (void)m_runtime.removeComponent(node_id);
+        m_runtime.restoreIdCounters(counters);
+        created_links.clear();
+        created_groups.clear();
+        created_nodes.clear();
+    };
+
+    try {
+        for (std::size_t i = 0; i < clipboard.components.size(); ++i) {
+            const component_clipboard::Component &entry = clipboard.components[i];
+            IComponentEngine *component = m_runtime.createComponent(descriptors[i]->create);
+            if (!component) {
+                rollback();
+                result.error = "Cannot paste: could not create " + entry.type_name + ".";
+                return result;
+            }
+            const int node_id = component->graphNodeId();
+            created_nodes.push_back(node_id);
+
+            component->deserialize(entry.params);
+            if (entry.params.contains("measured_states")) {
+                if (entry.type_name != "digital_step_attenuator")
+                    throw std::runtime_error("measured states require a digital step attenuator");
+                const auto &rows = entry.params.at("measured_states");
+                if (!rows.is_array())
+                    throw std::runtime_error("invalid measured DSA state table");
+                dsa_project::Assets assets;
+                for (const auto &row : rows) {
+                    if (!row.is_object() || !row.contains("asset") || !row["asset"].is_string())
+                        throw std::runtime_error("invalid measured DSA state table");
+                    const std::string &asset_id = row["asset"].get_ref<const std::string &>();
+                    if (assets.contains(asset_id))
+                        continue;
+                    const auto stored = entry.measured_assets.find(asset_id);
+                    if (stored == entry.measured_assets.end() || !stored->is_string())
+                        throw std::runtime_error("missing measured DSA asset " + asset_id);
+                    const std::string bytes = dsa_project::decode(stored->get<std::string>());
+                    assets.emplace(asset_id, DsaTouchstoneAsset::parse(bytes, asset_id));
+                }
+                component->setPinnedFileState(dsa_project::resolve(entry.params, assets));
+            }
+            if (entry.file_state.is_object() && !entry.file_state.empty()) {
+                if (!component->restoreFileBackedStateJson(entry.file_state))
+                    throw std::runtime_error("invalid file-backed state for " + entry.type_name);
+            }
+            if (!entry.part_number.empty())
+                (void)m_editor_actions.setNodePartNumber(node_id, entry.part_number);
+            if (entry.rotation_quarters != 0)
+                (void)m_editor_actions.setNodeRotation(node_id, entry.rotation_quarters);
+            if (entry.footprint_rotation_quarters != 0)
+                (void)m_editor_actions.setNodeFootprintRotation(node_id,
+                                                                entry.footprint_rotation_quarters);
+        }
+
+        for (const component_clipboard::Link &link : clipboard.links) {
+            const GraphNode *from_node = findGraphNode(m_runtime.graph(), created_nodes[link.from]);
+            const GraphNode *to_node = findGraphNode(m_runtime.graph(), created_nodes[link.to]);
+            if (!from_node || !to_node)
+                throw std::runtime_error("a copied link refers to a missing component");
+            if (static_cast<std::size_t>(link.from_port) >= from_node->output_pin_ids.size() ||
+                static_cast<std::size_t>(link.to_port) >= to_node->input_pin_ids.size())
+                throw std::runtime_error("a copied link refers to a missing port");
+            const int start_pin =
+                from_node->output_pin_ids[static_cast<std::size_t>(link.from_port)];
+            const int end_pin = to_node->input_pin_ids[static_cast<std::size_t>(link.to_port)];
+            const LinkCreationResult added = m_runtime.connectWithReason(start_pin, end_pin);
+            if (!added.link_id) {
+                switch (added.refusal_reason) {
+                case LinkRefusalReason::IncompatiblePorts:
+                    throw std::runtime_error("a copied connection is not allowed");
+                case LinkRefusalReason::InputOccupied:
+                    throw std::runtime_error("two copied links feed the same input");
+                case LinkRefusalReason::Cycle:
+                    throw std::runtime_error("copied links would create a cycle");
+                default:
+                    throw std::runtime_error("a copied connection is not valid");
+                }
+            }
+            created_links.push_back(*added.link_id);
+        }
+
+        for (const component_clipboard::Group &group : clipboard.groups) {
+            std::vector<int> members;
+            members.reserve(group.members.size());
+            for (int index : group.members)
+                members.push_back(created_nodes[static_cast<std::size_t>(index)]);
+            const int group_id = m_editor_actions.createGroup(group.name, members);
+            if (group_id < 0)
+                throw std::runtime_error("a copied subcircuit could not be created");
+            created_groups.push_back(group_id);
+            (void)m_editor_actions.setGroupCollapsed(group_id, group.collapsed);
+        }
+
+        if (writeNodeGridPosition) {
+            for (std::size_t i = 0; i < created_nodes.size(); ++i) {
+                const LayoutPoint relative = clipboard.components[i].position;
+                writeNodeGridPosition(created_nodes[i],
+                                      LayoutPoint{target_grid_position.x + relative.x,
+                                                  target_grid_position.y + relative.y});
+            }
+        }
+    } catch (const std::exception &error) {
+        rollback();
+        result.error = std::string("Cannot paste: ") + error.what();
+        return result;
+    } catch (...) {
+        rollback();
+        result.error = "Cannot paste: the clipboard component data could not be restored.";
+        return result;
+    }
+
+    componentsChanged();
+    m_editor_actions.topologyChanged();
+    markModified();
+    const std::size_t count = created_nodes.size();
+    commitEdit("Paste " + std::to_string(count) + (count == 1 ? " component" : " components"));
+    result.node_ids = std::move(created_nodes);
+    result.group_ids = std::move(created_groups);
+    return result;
+}
+
 std::string EditorCommands::addedComponentLabel() const {
     for (const GraphNode &node : m_runtime.graph().nodes()) {
         if (!m_baseline.components.contains(node.node_id))
@@ -426,6 +706,15 @@ bool EditorCommands::setGroupCollapsed(int group_id, bool collapsed) {
 void EditorCommands::selectGroup(int group_id) { m_editor_actions.selectGroup(group_id); }
 
 std::string EditorCommands::moveNodes(const std::vector<LayoutMove> &moves) {
+    return applyLayoutMoves(moves, true, "Arrange nodes");
+}
+
+std::string EditorCommands::autoLayout(const std::vector<LayoutMove> &moves) {
+    return applyLayoutMoves(moves, false, "Auto Layout");
+}
+
+std::string EditorCommands::applyLayoutMoves(const std::vector<LayoutMove> &moves,
+                                             bool refuse_collapsed, const std::string &label) {
     refreshPositionBaseline();
     // Validate the whole list before touching anything, so a refusal changes nothing.
     const NodeGraphEngine &graph = m_runtime.graph();
@@ -435,6 +724,8 @@ std::string EditorCommands::moveNodes(const std::vector<LayoutMove> &moves) {
             return "The layout lists the same node twice.";
         if (!findGraphNode(graph, move.node_id))
             return "The node is no longer in the circuit.";
+        if (!refuse_collapsed)
+            continue;
         for (int group_id : graph.groupsContainingNode(move.node_id)) {
             if (graph.isGroupCollapsed(group_id))
                 return "Cannot align or distribute nodes inside collapsed subcircuit \"" +
@@ -456,7 +747,7 @@ std::string EditorCommands::moveNodes(const std::vector<LayoutMove> &moves) {
     for (const LayoutMove &move : changed)
         writeNodePosition(move.node_id, move.position);
     markModified();
-    commitEdit("Arrange nodes");
+    commitEdit(label);
     return {};
 }
 

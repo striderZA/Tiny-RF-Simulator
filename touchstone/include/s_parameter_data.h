@@ -3,6 +3,7 @@
 #include "signal_node.h"
 #include "touchstone_parser.h"
 #include <complex>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
@@ -52,6 +53,13 @@ class SParameterData {
     // Sets out.out_of_band (per bin) and Tone::out_of_band (per tone) for every frequency outside
     // the file band. Flags already on in carry into out. Uses out.frequencies and out.tones.
     void markOutOfBand(const Spectrum *in, Spectrum &out) const;
+
+    // Exact in-memory state for file-backed snapshots (clipboard): response grid, reference
+    // impedance, provenance, and header metadata, independent of the original file.
+    nlohmann::json toJson() const;
+    // Replaces this state with JSON from toJson(); returns false and leaves the state unchanged
+    // when the JSON is malformed.
+    bool fromJson(const nlohmann::json &j);
 
   private:
     bool install(std::optional<TouchstoneData> data, std::string digest,

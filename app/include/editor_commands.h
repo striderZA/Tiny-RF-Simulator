@@ -23,6 +23,18 @@ struct ComponentAddResult {
     std::vector<std::string> library_diagnostics;
 };
 
+// Outcome of EditorCommands::pasteComponents(). On refusal `error` says why, `node_ids` is empty,
+// and the circuit, revision, and undo history are unchanged.
+struct ComponentPasteResult {
+    std::vector<int> node_ids;  // newly created graph node ids, in payload order
+    std::vector<int> group_ids; // newly created group ids, in payload order
+    std::string error;
+    bool ok() const { return error.empty() && !node_ids.empty(); }
+};
+
+// True when `text` is a structurally valid component clipboard payload (copyComponents() output).
+bool componentClipboardIsValid(const std::string &text);
+
 // Outcome of EditorCommands::swapLibraryPart(). On refusal `component` is null, `error` says why,
 // and the circuit is unchanged.
 struct ComponentSwapResult {
@@ -120,6 +132,17 @@ class EditorCommands {
     // ComponentLibrary::instantiate()): syncs views and records the edit.
     void componentsAdded();
 
+    // Copy/paste (Node Editor selection). copyComponents() serializes the listed graph nodes as
+    // a portable JSON payload: each component's type, serialized state, part number, rotations,
+    // and grid position; links whose endpoints are both copied; and groups whose members are all
+    // copied. Returns an empty string when no listed node is a live component.
+    std::string copyComponents(const std::vector<int> &node_ids) const;
+    // Inserts a payload produced by copyComponents() as new components, links, and groups, with
+    // fresh component, graph-node, and pin ids. The payload's top-left grid position maps to
+    // `target_grid_position`. A refused paste changes nothing.
+    ComponentPasteResult pasteComponents(const std::string &payload,
+                                         LayoutPoint target_grid_position);
+
     LinkCreationResult connectWithReason(int start_pin_id, int end_pin_id);
     std::optional<int> connect(int start_pin_id, int end_pin_id);
     bool disconnect(int link_id);
@@ -140,6 +163,11 @@ class EditorCommands {
     // accepted without advancing the revision. Refused, with nothing changed, when a listed node is
     // unknown or belongs to a collapsed subcircuit.
     std::string moveNodes(const std::vector<LayoutMove> &moves);
+
+    // Graph-wide auto-layout positions as one command. Like moveNodes(), returns the refusal
+    // reason or an empty string; unlike moveNodes(), nodes in collapsed subcircuits are allowed
+    // (their members move, so the collapsed block follows its members).
+    std::string autoLayout(const std::vector<LayoutMove> &moves);
 
     // Rotates each listed component and its ports one quarter turn clockwise as one command.
     // Returns the refusal reason, or an empty string when accepted. A list that changes nothing is
@@ -173,6 +201,8 @@ class EditorCommands {
     ComponentAddResult finishComponentAdd(IComponentEngine *component,
                                           const nlohmann::ordered_json &params, std::string label);
     std::string addedComponentLabel() const;
+    std::string applyLayoutMoves(const std::vector<LayoutMove> &moves, bool refuse_collapsed,
+                                 const std::string &label);
 
     CircuitRuntime &m_runtime;
     GraphEditorActions &m_editor_actions;

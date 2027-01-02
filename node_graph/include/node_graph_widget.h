@@ -35,6 +35,12 @@ struct NodeGraphBounds {
     ImVec2 max;
 };
 
+// Outcome of a paste through the widget. On refusal `error` is non-empty and `node_ids` is empty.
+struct NodeGraphPasteResult {
+    std::vector<int> node_ids;
+    std::string error;
+};
+
 struct NodeGraphWidgetActions {
     std::function<LinkCreationResult(int, int)> connectLink;
     std::function<bool(int)> disconnectLink;
@@ -50,6 +56,15 @@ struct NodeGraphWidgetActions {
     // Align and distribute. moveNodes places the listed nodes and returns the refusal reason, or an
     // empty string when accepted.
     std::function<std::string(const std::vector<LayoutMove> &)> moveNodes;
+    // Graph-wide auto-layout moves (allows collapsed-subcircuit members). Returns the refusal
+    // reason, or an empty string when accepted.
+    std::function<std::string(const std::vector<LayoutMove> &)> autoLayoutNodes;
+    // Component clipboard through the app's clipboard owner. pasteComponents() receives the
+    // grid-space top-left anchor for the pasted set; canPasteComponents() says whether there is
+    // a valid copied payload to paste.
+    std::function<bool(const std::vector<int> &)> copyComponents;
+    std::function<NodeGraphPasteResult(LayoutPoint)> pasteComponents;
+    std::function<bool()> canPasteComponents;
     // Rotates each listed component and its ports one quarter turn clockwise as one
     // undo record; returns the refusal reason, or an empty string when accepted.
     std::function<std::string(const std::vector<int> &)> rotateNodes;
@@ -127,6 +142,10 @@ class NodeGraphWidget {
     // Snaps the selected nodes onto the grid (ImNodes::SnapNodeToGrid), whether or not drag
     // snapping is on. The refusal rules are those of align. Nodes not yet in the pool are skipped.
     void snapSelectionToGrid();
+    // Lays out every node in the graph left-to-right in topological layers (node_layout), keeping
+    // the graph's current top-left corner. Collapsed-subcircuit members are laid out too, so the
+    // collapsed block follows its members.
+    void autoLayout();
     // Drag snapping to ImNodes' grid (TRS-80). Off by default; kept for the session only.
     void setGridSnapping(bool enabled) { m_grid_snapping = enabled; }
     bool gridSnapping() const { return m_grid_snapping; }
@@ -135,6 +154,8 @@ class NodeGraphWidget {
     // surfaces route through runCanvasEditCommand(), so their labels and effects cannot drift.
     enum class CanvasEditCommand {
         Duplicate,
+        Copy,
+        Paste,
         Remove,
         SelectAll,
         AlignLeft,
@@ -145,6 +166,7 @@ class NodeGraphWidget {
         AlignCentreHorizontal,
         DistributeHorizontal,
         DistributeVertical,
+        AutoLayout,
         SnapSelectionToGrid,
         Rotate90,
     };
@@ -435,6 +457,15 @@ class NodeGraphWidget {
     bool isLiveSelectionEntry(int id) const;
     void rememberCollapsedSelection();
     std::string layoutRefusal(const std::vector<int> &live, bool has_stale) const;
+    // Graph node ids a Copy action would serialize: the context node alone (or a collapsed
+    // block's members), else the live selection with collapsed blocks expanded to their members.
+    std::vector<int> copyableSelection(int context_node_id) const;
+    // Editor-space anchor for a paste invoked from the menu or keyboard: the pointer when it is
+    // inside the canvas, else the canvas' top-left inset.
+    LayoutPoint clipboardAnchorEditor() const;
+    // Runs the paste action at an editor-space anchor, selects the pasted visible nodes, and
+    // reports a refusal through the canvas notice.
+    void pasteFromClipboard(LayoutPoint editor_anchor);
     // Measured node size from the last draw, or the safe fallback for a node not yet drawn.
     ImVec2 cachedNodeDimensions(int node_id) const;
 };

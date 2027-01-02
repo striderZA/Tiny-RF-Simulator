@@ -171,6 +171,14 @@ void AttenuatorEngine::restoreFileBackedState(const FileBackedState &state) {
     m_dirty = true;
 }
 
+bool AttenuatorEngine::restoreFileBackedStateJson(const nlohmann::json &json) {
+    const auto state = sparamFileStateFromJson(json);
+    if (!state)
+        return false;
+    restoreFileBackedState(*state);
+    return true;
+}
+
 nlohmann::json AttenuatorEngine::serialize() const {
     return {{"atten_dB", m_atten_dB},
             {"sparam_mode", m_sparam_mode},

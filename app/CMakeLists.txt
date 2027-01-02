@@ -24,6 +24,7 @@ target_link_libraries(circuit_runtime
 # UI-free editor services library
 # --------------------------------------------------
 add_library(editor_services STATIC
+    src/component_clipboard.cpp
     src/editor_commands.cpp
     src/editor_history.cpp
     src/process_capture.cpp

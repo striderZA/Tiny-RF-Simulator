@@ -1067,6 +1067,10 @@ void NodeGraphWidget::handleContextMenu(bool editor_hovered) {
                 m_rename_buffer[sizeof(m_rename_buffer) - 1] = '\0';
                 ImGui::OpenPopup("RenameSubcircuit");
             }
+            if (ImGui::MenuItem("Copy")) {
+                if (m_actions.copyComponents && !g->member_node_ids.empty())
+                    (void)m_actions.copyComponents(g->member_node_ids);
+            }
             if (ImGui::MenuItem("Ungroup")) {
                 if (m_actions.removeGroup)
                     m_actions.removeGroup(m_context_menu_group_id);
@@ -1105,11 +1109,13 @@ void NodeGraphWidget::handleContextMenu(bool editor_hovered) {
                 runCanvasEditCommand(command, context_node);
         };
         edit_item("Duplicate", CanvasEditCommand::Duplicate, m_context_menu_node);
+        edit_item("Copy", CanvasEditCommand::Copy, m_context_menu_node);
         edit_item("Rotate 90°", CanvasEditCommand::Rotate90, m_context_menu_node);
         edit_item("Remove", CanvasEditCommand::Remove, m_context_menu_node);
         ImGui::Separator();
         drawAlignSubmenu(true, m_context_menu_node);
         drawDistributeSubmenu(true, m_context_menu_node);
+        edit_item("Auto Layout", CanvasEditCommand::AutoLayout, m_context_menu_node);
         const bool can_snap =
             layoutSelectionCount() >= 1 && ImNodes::IsNodeSelected(m_context_menu_node);
         if (ImGui::MenuItem("Snap selection to grid", nullptr, false, can_snap))
@@ -1130,6 +1136,14 @@ void NodeGraphWidget::handleContextMenu(bool editor_hovered) {
                     addable.on_add(m_context_menu_pos);
             }
         }
+        if (!m_addable_components.empty())
+            ImGui::Separator();
+        const bool can_paste = m_actions.canPasteComponents && m_actions.canPasteComponents();
+        if (ImGui::MenuItem("Paste", nullptr, false, can_paste))
+            pasteFromClipboard(LayoutPoint{m_context_menu_pos.x, m_context_menu_pos.y});
+        if (ImGui::MenuItem("Auto Layout", nullptr, false,
+                            canvasEditCommandAvailable(CanvasEditCommand::AutoLayout)))
+            autoLayout();
         ImGui::EndPopup();
     }
     // Opened here, outside the popup scopes above, so the modal shares the window's ID stack.
@@ -1394,6 +1408,12 @@ bool NodeGraphWidget::canvasEditCommandAvailable(CanvasEditCommand command,
         // Without a context node the command acts on the live selection, like the canvas's
         // Delete key: one live entry is enough.
         return context_node_id >= 0 || layoutSelectionCount() >= 1;
+    case CanvasEditCommand::Copy:
+        // A context node alone, else the live selection; a collapsed block contributes its
+        // members, so any live selection entry can be copied.
+        return context_node_id >= 0 || layoutSelectionCount() >= 1;
+    case CanvasEditCommand::Paste:
+        return m_actions.canPasteComponents && m_actions.canPasteComponents();
     case CanvasEditCommand::SelectAll:
         return !m_engine.nodes().empty();
     case CanvasEditCommand::AlignLeft:
@@ -1406,6 +1426,8 @@ bool NodeGraphWidget::canvasEditCommandAvailable(CanvasEditCommand command,
     case CanvasEditCommand::DistributeVertical:
         // Layout acts on the selection, so it needs two or more selected nodes.
         return layoutSelectionCount() >= 2;
+    case CanvasEditCommand::AutoLayout:
+        return m_engine.nodes().size() >= 2;
     case CanvasEditCommand::SnapSelectionToGrid:
         return layoutSelectionCount() >= 1;
     case CanvasEditCommand::Rotate90:
@@ -1413,6 +1435,39 @@ bool NodeGraphWidget::canvasEditCommandAvailable(CanvasEditCommand command,
         return context_node_id >= 0 || layoutSelectionCount() >= 1;
     }
     return false;
+}
+
+std::vector<int> NodeGraphWidget::copyableSelection(int context_node_id) const {
+    ImNodes::EditorContextSet(m_context);
+    std::unordered_set<int> chosen;
+    if (context_node_id >= 0) {
+        if (const Group *group = m_engine.groupById(context_node_id)) {
+            if (group->collapsed)
+                chosen.insert(group->member_node_ids.begin(), group->member_node_ids.end());
+        } else {
+            for (const GraphNode &node : m_engine.nodes()) {
+                if (node.node_id == context_node_id)
+                    chosen.insert(node.node_id);
+            }
+        }
+    } else {
+        bool has_stale = false;
+        for (int id : liveSelection(&has_stale)) {
+            if (const Group *group = m_engine.groupById(id)) {
+                if (group->collapsed)
+                    chosen.insert(group->member_node_ids.begin(), group->member_node_ids.end());
+            } else {
+                chosen.insert(id);
+            }
+        }
+    }
+    std::vector<int> ordered;
+    ordered.reserve(chosen.size());
+    for (const GraphNode &node : m_engine.nodes()) {
+        if (chosen.count(node.node_id))
+            ordered.push_back(node.node_id);
+    }
+    return ordered;
 }
 
 void NodeGraphWidget::runCanvasEditCommand(CanvasEditCommand command, int context_node_id) {
@@ -1434,6 +1489,17 @@ void NodeGraphWidget::runCanvasEditCommand(CanvasEditCommand command, int contex
                     (void)m_actions.endEditGroup();
             }
         }
+        break;
+    case CanvasEditCommand::Copy: {
+        if (m_actions.copyComponents) {
+            const std::vector<int> targets = copyableSelection(context_node_id);
+            if (!targets.empty())
+                (void)m_actions.copyComponents(targets);
+        }
+        break;
+    }
+    case CanvasEditCommand::Paste:
+        pasteFromClipboard(clipboardAnchorEditor());
         break;
     case CanvasEditCommand::Remove:
         // Without a context node, remove the selection exactly as the Delete key does: one undo
@@ -1480,6 +1546,9 @@ void NodeGraphWidget::runCanvasEditCommand(CanvasEditCommand command, int contex
         break;
     case CanvasEditCommand::DistributeVertical:
         distributeSelection(DistributeAxis::Vertical);
+        break;
+    case CanvasEditCommand::AutoLayout:
+        autoLayout();
         break;
     case CanvasEditCommand::SnapSelectionToGrid:
         snapSelectionToGrid();

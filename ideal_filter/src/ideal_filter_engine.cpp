@@ -177,6 +177,14 @@ void IdealFilterEngine::restoreFileBackedState(const FileBackedState &state) {
     m_dirty = true;
 }
 
+bool IdealFilterEngine::restoreFileBackedStateJson(const nlohmann::json &json) {
+    const auto state = sparamFileStateFromJson(json);
+    if (!state)
+        return false;
+    restoreFileBackedState(*state);
+    return true;
+}
+
 nlohmann::json IdealFilterEngine::serialize() const {
     return {{"filter_type", static_cast<int>(m_type)},
             {"fc_low_Hz", m_fc_low_Hz},

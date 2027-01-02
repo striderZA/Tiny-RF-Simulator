@@ -163,6 +163,14 @@ void EqualizerEngine::restoreFileBackedState(const FileBackedState &state) {
     m_dirty = true;
 }
 
+bool EqualizerEngine::restoreFileBackedStateJson(const nlohmann::json &json) {
+    const auto state = sparamFileStateFromJson(json);
+    if (!state)
+        return false;
+    restoreFileBackedState(*state);
+    return true;
+}
+
 nlohmann::json EqualizerEngine::serialize() const {
     return {{"ref_gain_dB", m_ref_gain_dB},
             {"ref_freq_Hz", m_ref_freq_Hz},

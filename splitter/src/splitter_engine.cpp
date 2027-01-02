@@ -44,6 +44,14 @@ void SplitterEngine::restoreFileBackedState(const FileBackedState &state) {
     m_dirty = true;
 }
 
+bool SplitterEngine::restoreFileBackedStateJson(const nlohmann::json &json) {
+    const auto state = sparamFileStateFromJson(json);
+    if (!state)
+        return false;
+    restoreFileBackedState(*state);
+    return true;
+}
+
 nlohmann::json SplitterEngine::serialize() const {
     return {{"sparam_mode", m_sparam_mode}, {"sparam_filepath", m_sparam_filepath}};
 }

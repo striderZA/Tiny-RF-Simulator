@@ -9,6 +9,9 @@
 class FileBackedState {
   public:
     virtual ~FileBackedState() = default;
+    // Clipboard JSON representation of the state. Null when the state has no portable form;
+    // engines override it together with restoreFileBackedStateJson().
+    virtual nlohmann::json toJson() const { return nlohmann::json(); }
 };
 
 class SParameterData;
@@ -71,6 +74,15 @@ class IComponentEngine {
     }
     // Installs a state captured by captureFileBackedState() without reading any file.
     virtual void restoreFileBackedState(const FileBackedState &) {}
+    // Clipboard JSON form of captureFileBackedState(): null when the engine has no file-backed
+    // state or its state has no portable form.
+    virtual nlohmann::json captureFileBackedStateJson() const {
+        const auto state = captureFileBackedState();
+        return state ? state->toJson() : nlohmann::json();
+    }
+    // Installs a JSON state produced by captureFileBackedStateJson() without reading any file.
+    // Returns false when the engine has no such state or the JSON is invalid.
+    virtual bool restoreFileBackedStateJson(const nlohmann::json &) { return false; }
 
     // Resolved configuration that has no path-based deserialize step.
     virtual std::shared_ptr<const FileBackedState> pinnedFileState() const { return nullptr; }

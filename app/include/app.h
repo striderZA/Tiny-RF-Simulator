@@ -468,6 +468,8 @@ class RfSimulatorApp {
     int m_graph_delete_target = -1;
 
     bool m_test_throw_on_next_duplicate = false;
+    // Last copied component payload, kept across graph switches and project loads.
+    std::string m_component_clipboard;
 
     // Widget parameter edits arrive as many small model writes while a control is dragged. The
     // first label is kept until the edit is flushed, so one gesture is one undo record.
@@ -494,6 +496,13 @@ class RfSimulatorApp {
     // Resets to a fresh seeded sandbox and activates the walkthrough.
     void startTutorial();
     bool duplicateComponent(int graph_node_id);
+    // Component clipboard (Copy/Paste across graphs and projects). The payload is the JSON text
+    // produced by EditorCommands::copyComponents(); the app-owned copy survives graph switches
+    // and project loads.
+    std::string componentClipboardText() const;
+    bool componentClipboardAvailable() const;
+    bool copySelectedComponents(const std::vector<int> &node_ids);
+    NodeGraphPasteResult pasteComponentClipboard(LayoutPoint target_grid_position);
     void addComponent(const ComponentTypeDescriptor *desc, ImVec2 pos);
     // Reconciles component-bound views (per-PFB Channelizer views) with the live registry.
     // EditorCommands::onComponentsChanged and every project replacement (load, New) run it.

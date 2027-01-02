@@ -29,6 +29,7 @@ class Combiner4Engine : public ComponentEngineBase {
     void deserialize(const nlohmann::json &) override;
     std::shared_ptr<const FileBackedState> captureFileBackedState() const override;
     void restoreFileBackedState(const FileBackedState &) override;
+    bool restoreFileBackedStateJson(const nlohmann::json &) override;
 
     void setManualMode(bool enabled);
     bool manualMode() const { return m_manual_mode; }

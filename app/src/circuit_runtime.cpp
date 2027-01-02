@@ -218,4 +218,16 @@ int CircuitRuntime::nextComponentId() const { return m_next_component_id; }
 
 void CircuitRuntime::setNextComponentId(int id) { m_next_component_id = id; }
 
+CircuitRuntime::IdCounters CircuitRuntime::idCounters() const {
+    return IdCounters{m_graph.nextNodeId(),  m_graph.nextPinId(),         m_graph.nextLinkId(),
+                      m_graph.nextGroupId(), m_graph.nextBoundaryPinId(), m_next_component_id};
+}
+
+void CircuitRuntime::restoreIdCounters(const IdCounters &counters) {
+    m_graph.setNextIds(counters.next_node_id, counters.next_pin_id, counters.next_link_id);
+    m_graph.setNextGroupId(counters.next_group_id);
+    m_graph.setNextBoundaryPinId(counters.next_boundary_pin_id);
+    m_next_component_id = counters.next_component_id;
+}
+
 std::uint64_t CircuitRuntime::epoch() const { return m_epoch; }

@@ -33,6 +33,7 @@ class RFSwitchEngineBase : public ComponentEngineBase {
     }
     std::shared_ptr<const FileBackedState> captureFileBackedState() const override;
     void restoreFileBackedState(const FileBackedState &state) override;
+    bool restoreFileBackedStateJson(const nlohmann::json &json) override;
 
     nlohmann::json serialize() const override;
     void deserialize(const nlohmann::json &j) override;

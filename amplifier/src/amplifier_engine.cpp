@@ -2,12 +2,248 @@
 #include "logging_core.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <vector>
 
 namespace {
+
+using Json = nlohmann::json;
+
+bool readJsonInt(const Json &value, int &out) {
+    if (value.is_number_unsigned()) {
+        const auto number = value.get<std::uint64_t>();
+        if (number > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+            return false;
+        out = static_cast<int>(number);
+        return true;
+    }
+    if (value.is_number_integer()) {
+        const auto number = value.get<std::int64_t>();
+        if (number < std::numeric_limits<int>::min() || number > std::numeric_limits<int>::max())
+            return false;
+        out = static_cast<int>(number);
+        return true;
+    }
+    return false;
+}
+
+bool readJsonNumber(const Json &value, double &out) {
+    if (!value.is_number())
+        return false;
+    out = value.get<double>();
+    return std::isfinite(out);
+}
+
+bool readJsonString(const Json &object, const char *key, std::string &out) {
+    const auto found = object.find(key);
+    if (found == object.end() || !found->is_string())
+        return false;
+    out = found->get<std::string>();
+    return true;
+}
+
+Json serializeAmpCurve(const AmpIp3Curve &curve) {
+    Json points = Json::array();
+    for (const AmpIp3Curve::Point &point : curve.points)
+        points.push_back(Json{{"freq_Hz", point.freq_Hz}, {"dBm", point.dBm}});
+    return points;
+}
+
+Json serializeAmpFile(const AmpFile &file) {
+    Json out = Json::object();
+    if (file.oip3)
+        out["oip3"] = serializeAmpCurve(*file.oip3);
+    if (file.iip3)
+        out["iip3"] = serializeAmpCurve(*file.iip3);
+    out["file_sha256"] = file.file_sha256;
+    return out;
+}
+
+bool parseAmpCurveJson(const Json &json, AmpIp3Curve &curve) {
+    if (!json.is_array() || json.empty())
+        return false;
+    double previous_frequency = 0.0;
+    bool first = true;
+    curve.points.clear();
+    curve.points.reserve(json.size());
+    for (const Json &entry : json) {
+        if (!entry.is_object())
+            return false;
+        const auto frequency_it = entry.find("freq_Hz");
+        const auto dbm_it = entry.find("dBm");
+        double frequency = 0.0;
+        double dbm = 0.0;
+        if (frequency_it == entry.end() || dbm_it == entry.end() ||
+            !readJsonNumber(*frequency_it, frequency) || !(frequency > 0.0) ||
+            !readJsonNumber(*dbm_it, dbm) || dbm < AmpFileParser::kMinInterceptDbm ||
+            dbm > AmpFileParser::kMaxInterceptDbm)
+            return false;
+        if (!first && frequency <= previous_frequency)
+            return false;
+        first = false;
+        previous_frequency = frequency;
+        curve.points.push_back({frequency, dbm});
+    }
+    return true;
+}
+
+bool parseAmpFileJson(const Json &json, std::optional<AmpFile> &out) {
+    if (json.is_null()) {
+        out.reset();
+        return true;
+    }
+    if (!json.is_object())
+        return false;
+    AmpFile file;
+    if (const auto oip3 = json.find("oip3"); oip3 != json.end() && !oip3->is_null()) {
+        AmpIp3Curve curve;
+        if (!parseAmpCurveJson(*oip3, curve))
+            return false;
+        file.oip3 = std::move(curve);
+    }
+    if (const auto iip3 = json.find("iip3"); iip3 != json.end() && !iip3->is_null()) {
+        AmpIp3Curve curve;
+        if (!parseAmpCurveJson(*iip3, curve))
+            return false;
+        file.iip3 = std::move(curve);
+    }
+    if (!file.oip3 && !file.iip3)
+        return false;
+    if (!readJsonString(json, "file_sha256", file.file_sha256))
+        return false;
+    out = std::move(file);
+    return true;
+}
+
+Json serializeAmpfValues(const AmpfValues &values) {
+    Json out = Json::object();
+    for (const auto &[key, value] : values)
+        out[key] = value;
+    return out;
+}
+
+bool parseAmpfValuesJson(const Json &json, AmpfValues &out) {
+    if (!json.is_object())
+        return false;
+    AmpfValues parsed;
+    for (auto it = json.begin(); it != json.end(); ++it) {
+        double value = 0.0;
+        if (!readJsonNumber(it.value(), value))
+            return false;
+        parsed.emplace(it.key(), value);
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+Json serializeAmpfFile(const AmpfFile &file) {
+    Json columns = Json::array();
+    for (const std::string &name : file.columns)
+        columns.push_back(name);
+    Json blocks = Json::array();
+    for (const AmpfBlock &block : file.blocks) {
+        Json freq = Json::array();
+        for (double value : block.freq_Hz)
+            freq.push_back(value);
+        Json block_columns = Json::array();
+        for (const std::vector<double> &column : block.columns) {
+            Json values = Json::array();
+            for (double value : column)
+                values.push_back(std::isfinite(value) ? Json(value) : Json(nullptr));
+            block_columns.push_back(std::move(values));
+        }
+        blocks.push_back(Json{{"identity", serializeAmpfValues(block.identity)},
+                              {"begin_line", block.begin_line},
+                              {"freq_Hz", std::move(freq)},
+                              {"columns", std::move(block_columns)}});
+    }
+    return Json{{"part_number", file.part_number},
+                {"device_defaults", serializeAmpfValues(file.device_defaults)},
+                {"columns", std::move(columns)},
+                {"blocks", std::move(blocks)},
+                {"file_sha256", file.file_sha256}};
+}
+
+bool parseAmpfFileJson(const Json &json, std::optional<AmpfFile> &out) {
+    if (json.is_null()) {
+        out.reset();
+        return true;
+    }
+    if (!json.is_object())
+        return false;
+    AmpfFile file;
+    if (!readJsonString(json, "part_number", file.part_number))
+        return false;
+    const auto defaults_it = json.find("device_defaults");
+    if (defaults_it == json.end() || !parseAmpfValuesJson(*defaults_it, file.device_defaults))
+        return false;
+    const auto columns_it = json.find("columns");
+    if (columns_it == json.end() || !columns_it->is_array() || columns_it->empty())
+        return false;
+    for (const Json &name : *columns_it) {
+        if (!name.is_string())
+            return false;
+        file.columns.push_back(name.get<std::string>());
+    }
+    const auto blocks_it = json.find("blocks");
+    if (blocks_it == json.end() || !blocks_it->is_array())
+        return false;
+    for (const Json &block_json : *blocks_it) {
+        if (!block_json.is_object())
+            return false;
+        AmpfBlock block;
+        const auto identity_it = block_json.find("identity");
+        if (identity_it == block_json.end() || !parseAmpfValuesJson(*identity_it, block.identity))
+            return false;
+        const auto line_it = block_json.find("begin_line");
+        if (line_it == block_json.end() || !readJsonInt(*line_it, block.begin_line) ||
+            block.begin_line < 0)
+            return false;
+        const auto freq_it = block_json.find("freq_Hz");
+        if (freq_it == block_json.end() || !freq_it->is_array() || freq_it->empty())
+            return false;
+        block.freq_Hz.reserve(freq_it->size());
+        for (const Json &value : *freq_it) {
+            double frequency = 0.0;
+            if (!readJsonNumber(value, frequency))
+                return false;
+            if (!block.freq_Hz.empty() && frequency < block.freq_Hz.back())
+                return false;
+            block.freq_Hz.push_back(frequency);
+        }
+        const auto block_columns_it = block_json.find("columns");
+        if (block_columns_it == block_json.end() || !block_columns_it->is_array() ||
+            block_columns_it->size() != file.columns.size())
+            return false;
+        block.columns.reserve(block_columns_it->size());
+        for (const Json &column_json : *block_columns_it) {
+            if (!column_json.is_array() || column_json.size() != block.freq_Hz.size())
+                return false;
+            std::vector<double> column;
+            column.reserve(column_json.size());
+            for (const Json &cell : column_json) {
+                if (cell.is_null()) {
+                    column.push_back(std::numeric_limits<double>::quiet_NaN());
+                    continue;
+                }
+                double value = 0.0;
+                if (!readJsonNumber(cell, value))
+                    return false;
+                column.push_back(value);
+            }
+            block.columns.push_back(std::move(column));
+        }
+        file.blocks.push_back(std::move(block));
+    }
+    if (!readJsonString(json, "file_sha256", file.file_sha256))
+        return false;
+    out = std::move(file);
+    return true;
+}
 
 // Everything the amplifier holds from its files, pinned together so a restore never re-reads one.
 struct AmplifierFileState final : SParamFileState {
@@ -15,7 +251,36 @@ struct AmplifierFileState final : SParamFileState {
     std::string amp_error;
     std::optional<AmpfFile> ampf;
     std::string ampf_error;
+
+    Json toJson() const override {
+        Json out = SParamFileState::toJson();
+        out["kind"] = "amplifier";
+        out["amp"] = amp ? serializeAmpFile(*amp) : Json();
+        out["amp_error"] = amp_error;
+        out["ampf"] = ampf ? serializeAmpfFile(*ampf) : Json();
+        out["ampf_error"] = ampf_error;
+        return out;
+    }
 };
+
+std::shared_ptr<const AmplifierFileState> amplifierFileStateFromJson(const Json &json) {
+    if (!json.is_object())
+        return nullptr;
+    const auto kind = json.find("kind");
+    if (kind == json.end() || !kind->is_string() || kind->get<std::string>() != "amplifier")
+        return nullptr;
+    auto state = std::make_shared<AmplifierFileState>();
+    if (!parseSParamFileFields(json, state->data, state->mode))
+        return nullptr;
+    const auto amp_it = json.find("amp");
+    const auto ampf_it = json.find("ampf");
+    if (amp_it == json.end() || ampf_it == json.end() || !parseAmpFileJson(*amp_it, state->amp) ||
+        !parseAmpfFileJson(*ampf_it, state->ampf) ||
+        !readJsonString(json, "amp_error", state->amp_error) ||
+        !readJsonString(json, "ampf_error", state->ampf_error))
+        return nullptr;
+    return state;
+}
 
 } // namespace
 
@@ -689,6 +954,14 @@ void AmplifierEngine::restoreFileBackedState(const FileBackedState &state) {
     if (m_ampf)
         resolveAmpfBlock();
     m_dirty = true;
+}
+
+bool AmplifierEngine::restoreFileBackedStateJson(const nlohmann::json &json) {
+    const auto state = amplifierFileStateFromJson(json);
+    if (!state)
+        return false;
+    restoreFileBackedState(*state);
+    return true;
 }
 
 nlohmann::json AmplifierEngine::serialize() const {
