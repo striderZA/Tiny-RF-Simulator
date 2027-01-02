@@ -140,17 +140,23 @@ class AmplifierEngine : public ComponentEngineBase {
 
     // Optional operating conditions matched against amp-f block VAR/COND identities. A set
     // temperature matches the block's TEMP key (or temperature_C); a set supply matches VDD,
-    // VCC, or vdd_V (the first of those keys present in the file). A condition adds one entry
-    // to the exact VAR/COND selection; when no block matches, no block is active and
-    // ampfError() says why. std::nullopt disables the field.
+    // VCC, VEE, or vdd_V (the first of those keys present in the file). A condition adds one
+    // entry to the exact VAR/COND selection; when no block matches, no block is active and
+    // ampfError() says why. std::nullopt disables the field without discarding its stored
+    // value; temperatureValue_C() and supplyValue_V() return that stored value.
     std::optional<double> temperature_C() const {
         return m_temperature_enabled ? std::optional<double>(m_temperature_C) : std::nullopt;
     }
     std::optional<double> supply_V() const {
         return m_supply_enabled ? std::optional<double>(m_supply_V) : std::nullopt;
     }
+    double temperatureValue_C() const { return m_temperature_C; }
+    double supplyValue_V() const { return m_supply_V; }
     void setTemperature_C(std::optional<double> temperature);
     void setSupply_V(std::optional<double> supply);
+    // Enable or disable a condition without changing its stored value.
+    void setTemperatureEnabled(bool enabled);
+    void setSupplyEnabled(bool enabled);
     // Active condition fields as VAR/COND text ("TEMP=25 VDD=5"), empty when neither is set.
     std::string ampfConditionSummary() const;
 

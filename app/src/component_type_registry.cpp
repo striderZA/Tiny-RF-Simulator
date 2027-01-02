@@ -234,13 +234,13 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
          0,
          {},
          false,
-         "Matches an amp-f block's VDD, VCC, or vdd_V value using the supply field."},
+         "Matches an amp-f block's VDD, VCC, VEE, or vdd_V value using the supply field."},
         {"supply_V",
          "Supply Voltage",
          "V",
          FieldKind::Number,
          false,
-         0.0,
+         -1000.0,
          1000.0,
          {},
          5.0,
@@ -283,9 +283,9 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
         stateField("enable_supply", "Enable Supply", "", FieldKind::Bool,
                    "Matches an amp-f block by supply voltage when enabled."),
         bounded(stateField("supply_V", "Supply Voltage", "V", FieldKind::Number,
-                           "Matches an amp-f block's VDD, VCC, or vdd_V value when supply "
+                           "Matches an amp-f block's VDD, VCC, VEE, or vdd_V value when supply "
                            "matching is enabled."),
-                0.0, 1000.0),
+                -1000.0, 1000.0),
     };
     amp.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
         return static_cast<IComponentEngine *>(&registry.add<AmplifierEngine>(id, graph));

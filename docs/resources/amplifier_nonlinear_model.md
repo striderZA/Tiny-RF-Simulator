@@ -126,7 +126,7 @@ for (i = 7; i <= 12; i++)
 
 Each input tone carries a phase `phi_i` (degrees). Its effective phase is
 `phi_i' = phi_i − am_pm_deg_per_dB × compression_dB_i`, where `compression_dB_i` is the
-negative compression from section 6 and `am_pm_deg_per_dB` defaults to 0 (off). A positive
+negative compression from section 7 and `am_pm_deg_per_dB` defaults to 0 (off). A positive
 coefficient therefore advances a compressed tone's phase.
 
 Distortion products use the same effective phases, so phase stays coherent through a chain:

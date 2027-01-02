@@ -1,9 +1,11 @@
 #include "amplifier_engine.h"
 #include "logging_core.h"
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <nlohmann/json.hpp>
 #include <sstream>
+#include <vector>
 
 namespace {
 
@@ -102,6 +104,49 @@ std::string formatConditionValue(double value) {
     std::ostringstream out;
     out << value;
     return out.str();
+}
+
+// Condition fields carry numbers edited through a spinner or a decimal text field. Compare them
+// with a relative tolerance so binary floating-point drift (4.8 from 5.0 stepped twice) still
+// matches the decimal value parsed from the amp-f file.
+bool conditionValuesMatch(double a, double b) {
+    const double scale = std::max({1.0, std::abs(a), std::abs(b)});
+    return std::abs(a - b) <= 1e-12 * scale;
+}
+
+// Selects blocks for a wanted map whose condition entries allow floating-point round-off.
+// Explicit VAR/COND entries still compare exactly. Callers use this only after the exact
+// selection found no block.
+AmpfSelection selectConditionAmpfBlock(const AmpfFile &file, const AmpfValues &wanted,
+                                       const std::vector<std::string> &condition_keys) {
+    AmpfSelection selection;
+    int matches = 0;
+    for (const AmpfBlock &block : file.blocks) {
+        const bool all = std::all_of(wanted.begin(), wanted.end(), [&](const auto &pair) {
+            const auto found = block.identity.find(pair.first);
+            if (found == block.identity.end())
+                return false;
+            const bool is_condition = std::find(condition_keys.begin(), condition_keys.end(),
+                                                pair.first) != condition_keys.end();
+            return is_condition ? conditionValuesMatch(found->second, pair.second)
+                                : found->second == pair.second;
+        });
+        if (!all)
+            continue;
+        ++matches;
+        selection.block = &block;
+    }
+    if (matches == 0) {
+        selection.block = nullptr;
+        return selection;
+    }
+    if (matches == 1) {
+        selection.match = AmpfMatch::One;
+        return selection;
+    }
+    selection.match = AmpfMatch::Many;
+    selection.block = nullptr;
+    return selection;
 }
 
 } // namespace
@@ -257,6 +302,22 @@ void AmplifierEngine::setSupply_V(std::optional<double> supply) {
     m_dirty = true;
 }
 
+void AmplifierEngine::setTemperatureEnabled(bool enabled) {
+    if (enabled == m_temperature_enabled)
+        return;
+    m_temperature_enabled = enabled;
+    resolveAmpfBlock();
+    m_dirty = true;
+}
+
+void AmplifierEngine::setSupplyEnabled(bool enabled) {
+    if (enabled == m_supply_enabled)
+        return;
+    m_supply_enabled = enabled;
+    resolveAmpfBlock();
+    m_dirty = true;
+}
+
 std::string AmplifierEngine::ampfConditionSummary() const {
     if (!m_temperature_enabled && !m_supply_enabled)
         return {};
@@ -273,7 +334,8 @@ std::string AmplifierEngine::ampfConditionSummary() const {
         append(key ? key : "TEMP", m_temperature_C);
     }
     if (m_supply_enabled) {
-        const char *key = m_ampf ? findConditionKey(*m_ampf, {"VDD", "VCC", "vdd_V"}) : nullptr;
+        const char *key =
+            m_ampf ? findConditionKey(*m_ampf, {"VDD", "VCC", "VEE", "vdd_V"}) : nullptr;
         append(key ? key : "VDD", m_supply_V);
     }
     return out.str();
@@ -306,6 +368,7 @@ void AmplifierEngine::resolveAmpfBlock() {
         return;
     const bool has_conditions = m_temperature_enabled || m_supply_enabled;
     AmpfValues wanted = m_ampf_selection;
+    std::vector<std::string> condition_keys;
     bool missing_temperature = false;
     bool missing_supply = false;
     bool conflict = false;
@@ -320,23 +383,27 @@ void AmplifierEngine::resolveAmpfBlock() {
             return;
         }
         wanted[key] = value;
+        condition_keys.emplace_back(key);
     };
     if (m_temperature_enabled) {
         const char *key = findConditionKey(*m_ampf, {"TEMP", "temperature_C"});
         addCondition(key, m_temperature_C, missing_temperature);
     }
     if (m_supply_enabled) {
-        const char *key = findConditionKey(*m_ampf, {"VDD", "VCC", "vdd_V"});
+        const char *key = findConditionKey(*m_ampf, {"VDD", "VCC", "VEE", "vdd_V"});
         addCondition(key, m_supply_V, missing_supply);
     }
     if (missing_temperature) {
         m_ampf_error = "no amp-f block declares a temperature condition (TEMP or temperature_C)";
     } else if (missing_supply) {
-        m_ampf_error = "no amp-f block declares a supply voltage condition (VDD, VCC, or vdd_V)";
+        m_ampf_error =
+            "no amp-f block declares a supply voltage condition (VDD, VCC, VEE, or vdd_V)";
     } else if (conflict) {
         m_ampf_error = "the condition fields conflict with the selected VAR and COND values";
     } else {
-        const AmpfSelection selection = selectAmpfBlock(*m_ampf, wanted);
+        AmpfSelection selection = selectAmpfBlock(*m_ampf, wanted);
+        if (selection.match == AmpfMatch::None && !condition_keys.empty())
+            selection = selectConditionAmpfBlock(*m_ampf, wanted, condition_keys);
         if (selection.match == AmpfMatch::One) {
             m_ampf_block = static_cast<int>(selection.block - m_ampf->blocks.data());
             m_ampf_error.clear();

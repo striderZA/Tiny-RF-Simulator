@@ -637,3 +637,112 @@ TEST_CASE("serialize and deserialize keep the amp-f condition fields", "[ampf][c
     CHECK(*restored.supply_V() == Approx(5.0));
     CHECK(restored.oip3At_Hz(1.0e9).oip3_dBm == Approx(30.0));
 }
+
+TEST_CASE("amp-f supply condition tolerates spinner round-off", "[ampf][conditions]") {
+    Scratch_test_amplifier_ampf scratch;
+    const auto path = scratch.write("spinner.ampf",
+                                    kHead + "# COLUMNS: OIP3_dBm\n"
+                                            "COND TEMP=25\nCOND VDD=4.8\nBEGIN\n1000 10.0\nEND\n"
+                                            "COND TEMP=25\nCOND VDD=3.3\nBEGIN\n1000 30.0\nEND\n");
+
+    NodeGraphEngine graph;
+    AmplifierEngine amp(0, graph);
+    amp.setEnableNonlinear(true);
+    amp.setAmpfFilepath(path);
+    amp.setTemperature_C(25.0);
+
+    // Two spinner steps down from 5.0 V drift in binary; the block declares 4.8 V.
+    double supply = 5.0;
+    supply -= 0.1;
+    supply -= 0.1;
+    CHECK(supply != 4.8);
+    amp.setSupply_V(supply);
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(10.0));
+
+    // Seventeen steps down from 5.0 V drift too; the block declares 3.3 V.
+    supply = 5.0;
+    for (int i = 0; i < 17; ++i)
+        supply -= 0.1;
+    CHECK(supply != 3.3);
+    amp.setSupply_V(supply);
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(30.0));
+
+    // A genuinely different value still does not match within round-off tolerance.
+    amp.setSupply_V(4.80001);
+    CHECK_FALSE(amp.ampfBlockSelected());
+    CHECK(amp.ampfError().find("no amp-f block matches the selected conditions") !=
+          std::string::npos);
+}
+
+TEST_CASE("amp-f supply condition matches the VEE rail with a negative voltage",
+          "[ampf][conditions]") {
+    Scratch_test_amplifier_ampf scratch;
+    const auto path =
+        scratch.write("vee.ampf", kHead + "# COLUMNS: OIP3_dBm\n"
+                                          "COND TEMP=25\nCOND VEE=-5\nBEGIN\n1000 10.0\nEND\n"
+                                          "COND TEMP=25\nCOND VEE=-3\nBEGIN\n1000 30.0\nEND\n");
+
+    NodeGraphEngine graph;
+    AmplifierEngine amp(0, graph);
+    amp.setEnableNonlinear(true);
+    amp.setAmpfFilepath(path);
+    amp.setTemperature_C(25.0);
+    amp.setSupply_V(-5.0);
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.ampfConditionSummary() == "TEMP=25 VEE=-5");
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(10.0));
+
+    amp.setSupply_V(-3.0);
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(30.0));
+}
+
+TEST_CASE("condition enable toggles preserve stored temperature and supply values",
+          "[ampf][conditions]") {
+    Scratch_test_amplifier_ampf scratch;
+    const auto path =
+        scratch.write("toggle.ampf", kHead + "# COLUMNS: OIP3_dBm\n"
+                                             "COND TEMP=25\nCOND VCC=5\nBEGIN\n1000 10.0\nEND\n"
+                                             "COND TEMP=85\nCOND VCC=5\nBEGIN\n1000 30.0\nEND\n"
+                                             "COND TEMP=25\nCOND VCC=3.3\nBEGIN\n1000 20.0\nEND\n");
+
+    NodeGraphEngine graph;
+    AmplifierEngine amp(0, graph);
+    amp.setEnableNonlinear(true);
+    amp.setAmpfFilepath(path);
+    amp.setTemperature_C(25.0);
+    amp.setSupply_V(3.3);
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.temperatureValue_C() == Approx(25.0));
+    CHECK(amp.supplyValue_V() == Approx(3.3));
+
+    amp.setSupplyEnabled(false);
+    CHECK_FALSE(amp.supply_V().has_value());
+    CHECK(amp.supplyValue_V() == Approx(3.3));
+    CHECK(amp.serialize().at("supply_V").get<double>() == Approx(3.3));
+
+    amp.setSupplyEnabled(true);
+    REQUIRE(amp.supply_V().has_value());
+    CHECK(*amp.supply_V() == Approx(3.3));
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(20.0));
+
+    amp.setSupply_V(5.0);
+    amp.setTemperature_C(85.0);
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(30.0));
+
+    amp.setTemperatureEnabled(false);
+    CHECK_FALSE(amp.temperature_C().has_value());
+    CHECK(amp.temperatureValue_C() == Approx(85.0));
+    CHECK_FALSE(amp.ampfBlockSelected()); // supply alone matches two blocks
+    CHECK(amp.serialize().at("temperature_C").get<double>() == Approx(85.0));
+
+    amp.setTemperatureEnabled(true);
+    REQUIRE(amp.temperature_C().has_value());
+    CHECK(*amp.temperature_C() == Approx(85.0));
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(30.0));
+}

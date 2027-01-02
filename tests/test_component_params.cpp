@@ -446,7 +446,7 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
                 CHECK(field.min == -273.15);
                 CHECK(field.max == 1000.0);
             } else if (descriptor->type == "amplifier" && field.key == "supply_V") {
-                CHECK(field.min == 0.0);
+                CHECK(field.min == -1000.0);
                 CHECK(field.max == 1000.0);
             } else {
                 CHECK((std::isinf(field.min) && field.min < 0.0));

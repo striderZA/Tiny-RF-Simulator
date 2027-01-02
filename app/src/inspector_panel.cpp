@@ -596,13 +596,12 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
             ImGui::Checkbox("Temperature##amp_temperature", &temperature_enabled);
         ImGui::SetItemTooltip("Matches an amp-f block's TEMP value.");
         if (temperature_changed) {
-            engine.setTemperature_C(temperature_enabled ? std::optional<double>(25.0)
-                                                        : std::nullopt);
+            engine.setTemperatureEnabled(temperature_enabled);
             m_param_edited = true;
         }
 
         ImGui::BeginDisabled(!temperature_enabled);
-        double temperature_value = temperature.value_or(25.0);
+        double temperature_value = engine.temperatureValue_C();
         if (property_fields::inputDouble("##Temperature (°C)", temperature_value, 1.0, 5.0, "%.1f",
                                          -273.15, 1000.0)) {
             engine.setTemperature_C(temperature_value);
@@ -612,14 +611,14 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
         const std::optional<double> supply = engine.supply_V();
         bool supply_enabled = supply.has_value();
         const bool supply_changed = ImGui::Checkbox("Supply##amp_supply", &supply_enabled);
-        ImGui::SetItemTooltip("Matches an amp-f block's VDD, VCC, or vdd_V value.");
+        ImGui::SetItemTooltip("Matches an amp-f block's VDD, VCC, VEE, or vdd_V value.");
         if (supply_changed) {
-            engine.setSupply_V(supply_enabled ? std::optional<double>(5.0) : std::nullopt);
+            engine.setSupplyEnabled(supply_enabled);
             m_param_edited = true;
         }
         ImGui::BeginDisabled(!supply_enabled);
-        double supply_value = supply.value_or(5.0);
-        if (property_fields::inputDouble("##Supply (V)", supply_value, 0.1, 1.0, "%.2f", 0.0,
+        double supply_value = engine.supplyValue_V();
+        if (property_fields::inputDouble("##Supply (V)", supply_value, 0.1, 1.0, "%.2f", -1000.0,
                                          1000.0)) {
             engine.setSupply_V(supply_value);
             m_param_edited = true;
