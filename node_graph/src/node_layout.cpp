@@ -58,7 +58,7 @@ std::vector<LayoutMove> autoLayoutNodes(const std::vector<LayoutItem> &items,
     }
 
     // Kahn's algorithm with a node-id ordered ready set, so the layering never depends on the
-    // caller's item order. Cycles leave their members (and anything only reachable through them)
+    // caller's item order. Cycles leave their members (and everything downstream of them)
     // unordered; those items keep column 0, like the schematic exporter's fallback.
     std::set<int> ready;
     for (std::size_t i = 0; i < count; ++i) {

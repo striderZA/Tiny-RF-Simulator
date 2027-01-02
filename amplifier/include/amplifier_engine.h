@@ -53,6 +53,7 @@ class AmplifierEngine : public ComponentEngineBase {
     void deserialize(const nlohmann::json &) override;
     std::shared_ptr<const FileBackedState> captureFileBackedState() const override;
     void restoreFileBackedState(const FileBackedState &) override;
+    bool restoreFileBackedStateJson(const nlohmann::json &) override;
 
     double gain_dB() const { return m_gain_dB; }
     double nf_dB() const { return m_nf_dB; }

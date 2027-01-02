@@ -63,6 +63,14 @@ void RFSwitchEngineBase::restoreFileBackedState(const FileBackedState &state) {
     m_dirty = true;
 }
 
+bool RFSwitchEngineBase::restoreFileBackedStateJson(const nlohmann::json &json) {
+    const auto state = sparamFileStateFromJson(json);
+    if (!state)
+        return false;
+    restoreFileBackedState(*state);
+    return true;
+}
+
 nlohmann::json RFSwitchEngineBase::serialize() const {
     return {{"active_throw", m_active_throw}, {"insertion_loss_dB", m_insertion_loss_dB},
             {"isolation_dB", m_isolation_dB}, {"enable_nonlinear", enableNonlinear()},

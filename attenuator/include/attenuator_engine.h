@@ -23,6 +23,7 @@ class AttenuatorEngine : public ComponentEngineBase {
     void deserialize(const nlohmann::json &) override;
     std::shared_ptr<const FileBackedState> captureFileBackedState() const override;
     void restoreFileBackedState(const FileBackedState &) override;
+    bool restoreFileBackedStateJson(const nlohmann::json &) override;
 
     void setAttenuation(double dB);
     double attenuation() const { return m_atten_dB; }

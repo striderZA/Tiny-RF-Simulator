@@ -33,7 +33,7 @@ Click an output pin, drag to an input pin, and release to create a link. Each in
 
 Select one or more components and choose **Edit > Copy** (**Ctrl+C**), or right-click a node and choose **Copy**. **Edit > Paste** (**Ctrl+V**) — or **Paste** on the empty canvas context menu — inserts the copied components as new nodes with fresh ids. The copied selection stays available while you switch graphs or open another project.
 
-Paste keeps each component's settings, library part number, rotation, and relative layout, plus links whose two endpoints were both copied and subcircuits whose members were all copied. A pasted subcircuit keeps its name and collapsed state. Copying a collapsed subcircuit block copies all its members. Pasting places the group at the pointer when it is over the canvas, otherwise at the canvas's top-left; one undo step removes the whole paste. A paste that cannot be restored leaves the circuit unchanged and shows the reason on the canvas.
+Paste keeps each component's settings, library part number, rotation, and relative layout, plus links whose two endpoints were both copied and subcircuits whose members were all copied. File-backed settings — S-parameter responses, amplifier AMP/AMP-F tables, and measured DSA assets — travel with the copy, so editing or deleting the source file after **Copy** does not change a **Paste**. A pasted subcircuit keeps its name and collapsed state. Copying a collapsed subcircuit block copies all its members. Pasting places the group at the pointer when it is over the canvas, otherwise at the canvas's top-left; one undo step removes the whole paste. A paste that cannot be restored leaves the circuit unchanged and shows the reason on the canvas.
 
 ## Probe
 

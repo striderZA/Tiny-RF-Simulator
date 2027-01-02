@@ -18,6 +18,7 @@ class EqualizerEngine : public ComponentEngineBase {
     void deserialize(const nlohmann::json &) override;
     std::shared_ptr<const FileBackedState> captureFileBackedState() const override;
     void restoreFileBackedState(const FileBackedState &) override;
+    bool restoreFileBackedStateJson(const nlohmann::json &) override;
 
     // Ideal mode parameters
     void setRefGain_dB(double g) {

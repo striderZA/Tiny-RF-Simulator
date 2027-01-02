@@ -24,6 +24,7 @@ Own Touchstone file parsing and the `SParameterData` model that every S-paramete
 
 ### S-parameter Contract
 
+- `SParameterData::toJson()`/`fromJson()` round-trip the exact in-memory response grid, reference impedance, origin, header metadata, file digest, and gain-profile flag without reading a file; `fromJson()` is transactional and rejects malformed, non-finite, or non-monotonic state. `SParamFileState::toJson()` wraps that payload with `mode` and `kind`, and `sparamFileStateFromJson()` restores it for clipboard pastes.
 - `SParameterData::interpolate()` evaluates negative frequencies at `|f|` and returns the conjugate response, matching a real-valued network's frequency symmetry.
 - `SParameterData::applyToTone()`, `applyPhaseToTone()`, and `SParameterData::applyToBinPhase()` are the single application path for a forward coefficient: tone power and phase, phase only for output-referred nonlinear products whose power already includes the gain, and the per-bin phase `input phase + arg(S)`. File-backed engines, including the RF switches, use them; do not inline `arg(S)`/`10*log10` math in an engine.
 

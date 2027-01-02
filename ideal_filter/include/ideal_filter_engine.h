@@ -49,6 +49,7 @@ class IdealFilterEngine : public ComponentEngineBase {
     void deserialize(const nlohmann::json &) override;
     std::shared_ptr<const FileBackedState> captureFileBackedState() const override;
     void restoreFileBackedState(const FileBackedState &) override;
+    bool restoreFileBackedStateJson(const nlohmann::json &) override;
 
     // S-parameter mode
     void setSParamFilepath(const std::string &path);

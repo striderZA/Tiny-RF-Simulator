@@ -1,5 +1,7 @@
+#include "amplifier_engine.h"
 #include "antenna_engine.h"
 #include "app.h"
+#include "attenuator_engine.h"
 #include "circuit_runtime.h"
 #include "component_library.h"
 #include "component_type_registry.h"
@@ -2874,4 +2876,205 @@ TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
     REQUIRE(amp_pos.y == 300.0f);
     drawFrame(widget);
     REQUIRE(widget.collapsedGroupBlockRendered(group));
+}
+
+TEST_CASE("copyComponents preserves S-parameter state across source edits and deletion",
+          "[editor_commands][clipboard][file_state]") {
+    const std::filesystem::path directory =
+        std::filesystem::temp_directory_path() /
+        ("editor_clipboard_files_" + test_temp_paths::processTag());
+    std::filesystem::create_directories(directory);
+    const std::filesystem::path s2p = directory / "device.s2p";
+    const auto write = [&](double gain) {
+        std::ofstream out(s2p);
+        out << "# GHz S MA R 50\n1 0 0 " << gain << " 0 0 0 0 0\n2 0 0 " << gain << " 20 0 0 0 0\n";
+    };
+    write(0.5);
+
+    CommandFixture source;
+    PositionStore source_store;
+    source_store.attach(source.commands);
+    auto *amplifier = dynamic_cast<AmplifierEngine *>(
+        source.commands.createComponent(descriptor("amplifier").create));
+    REQUIRE(amplifier != nullptr);
+    amplifier->setSParamFilepath(s2p.string());
+    REQUIRE(amplifier->sparamMode());
+    REQUIRE(std::abs(amplifier->sparamData().interpolate(1e9, 2) - 0.5) < 1e-12);
+    const std::string amplifier_payload =
+        source.commands.copyComponents({amplifier->graphNodeId()});
+    REQUIRE(componentClipboardIsValid(amplifier_payload));
+
+    auto *attenuator = dynamic_cast<AttenuatorEngine *>(
+        source.commands.createComponent(descriptor("attenuator").create));
+    REQUIRE(attenuator != nullptr);
+    attenuator->setSParamFilepath(s2p.string());
+    REQUIRE(attenuator->sparamMode());
+    const std::string attenuator_payload =
+        source.commands.copyComponents({attenuator->graphNodeId()});
+    REQUIRE(componentClipboardIsValid(attenuator_payload));
+
+    // Edit the source file after Copy: paste must keep the copied response.
+    write(0.25);
+    {
+        CommandFixture target;
+        PositionStore target_store;
+        target_store.attach(target.commands);
+        const ComponentPasteResult pasted =
+            target.commands.pasteComponents(amplifier_payload, LayoutPoint{10.0f, 20.0f});
+        REQUIRE(pasted.ok());
+        const auto *copy = dynamic_cast<const AmplifierEngine *>(
+            target.runtime.components().find(pasted.node_ids[0]));
+        REQUIRE(copy != nullptr);
+        REQUIRE(copy->sparamMode());
+        REQUIRE(copy->sparamDataPtr() != nullptr);
+        REQUIRE(std::abs(copy->sparamData().interpolate(1e9, 2) - 0.5) < 1e-12);
+
+        const ComponentPasteResult pasted_attenuator =
+            target.commands.pasteComponents(attenuator_payload, LayoutPoint{30.0f, 40.0f});
+        REQUIRE(pasted_attenuator.ok());
+        const auto *copy_attenuator = dynamic_cast<const AttenuatorEngine *>(
+            target.runtime.components().find(pasted_attenuator.node_ids[0]));
+        REQUIRE(copy_attenuator != nullptr);
+        REQUIRE(copy_attenuator->sparamMode());
+        REQUIRE(copy_attenuator->sparamDataPtr() != nullptr);
+        REQUIRE(std::abs(copy_attenuator->sparamData().interpolate(1e9, 2) - 0.5) < 1e-12);
+    }
+
+    // Remove the source file: paste must still restore the copied response.
+    std::filesystem::remove(s2p);
+    {
+        CommandFixture target;
+        PositionStore target_store;
+        target_store.attach(target.commands);
+        const ComponentPasteResult pasted =
+            target.commands.pasteComponents(amplifier_payload, LayoutPoint{});
+        REQUIRE(pasted.ok());
+        const auto *copy = dynamic_cast<const AmplifierEngine *>(
+            target.runtime.components().find(pasted.node_ids[0]));
+        REQUIRE(copy != nullptr);
+        REQUIRE(copy->sparamMode());
+        REQUIRE(copy->sparamDataPtr() != nullptr);
+        REQUIRE(std::abs(copy->sparamData().interpolate(1e9, 2) - 0.5) < 1e-12);
+
+        const ComponentPasteResult pasted_attenuator =
+            target.commands.pasteComponents(attenuator_payload, LayoutPoint{});
+        REQUIRE(pasted_attenuator.ok());
+        const auto *copy_attenuator = dynamic_cast<const AttenuatorEngine *>(
+            target.runtime.components().find(pasted_attenuator.node_ids[0]));
+        REQUIRE(copy_attenuator != nullptr);
+        REQUIRE(copy_attenuator->sparamMode());
+        REQUIRE(copy_attenuator->sparamDataPtr() != nullptr);
+        REQUIRE(std::abs(copy_attenuator->sparamData().interpolate(1e9, 2) - 0.5) < 1e-12);
+    }
+    std::filesystem::remove_all(directory);
+}
+
+TEST_CASE("copyComponents preserves AMP and AMP-F file state across source edits and deletion",
+          "[editor_commands][clipboard][file_state]") {
+    const std::filesystem::path directory =
+        std::filesystem::temp_directory_path() /
+        ("editor_clipboard_amp_files_" + test_temp_paths::processTag());
+    std::filesystem::create_directories(directory);
+    const std::filesystem::path amp_path = directory / "legacy.amp";
+    const std::filesystem::path ampf_path = directory / "table.ampf";
+    const std::string network = "S RI R 50\nFREQ GHZ\n1.0 0.5 0.0 2.0 0.0 0.0 0.0 0.3 0.0\n";
+    const auto writeAmp = [&](double oip3_dBm) {
+        std::ofstream out(amp_path);
+        out << network << "OIP3 dBm\nFREQ GHZ\n1.0 " << oip3_dBm << "\n1.3 " << oip3_dBm << "\n";
+    };
+    const auto writeAmpf = [&](double oip3_dBm, const char *device) {
+        std::ofstream out(ampf_path);
+        out << "# amp-f v1\nDEVICE " << device << "\n# COLUMNS: OIP3_dBm OIP2_dBm\nBEGIN\n1000 "
+            << oip3_dBm << " NaN\n1300 " << oip3_dBm << " NaN\nEND\n";
+    };
+    writeAmp(10.0);
+    writeAmpf(30.0, "TEST");
+
+    CommandFixture source;
+    PositionStore source_store;
+    source_store.attach(source.commands);
+    auto *amplifier = dynamic_cast<AmplifierEngine *>(
+        source.commands.createComponent(descriptor("amplifier").create));
+    REQUIRE(amplifier != nullptr);
+    amplifier->setAmpFilepath(amp_path.string());
+    amplifier->setAmpfFilepath(ampf_path.string());
+    REQUIRE(amplifier->ampLoaded());
+    REQUIRE(amplifier->ampfLoaded());
+    REQUIRE(amplifier->ampData()->oip3.has_value());
+    REQUIRE(amplifier->ampData()->oip3->points.front().dBm == 10.0);
+    REQUIRE(amplifier->ampfData()->part_number == "TEST");
+    const int oip3_column = amplifier->ampfData()->columnIndex("OIP3_dBm");
+    const int oip2_column = amplifier->ampfData()->columnIndex("OIP2_dBm");
+    REQUIRE(oip3_column >= 0);
+    REQUIRE(oip2_column >= 0);
+    REQUIRE(amplifier->activeAmpfBlock() != nullptr);
+    REQUIRE(amplifier->activeAmpfBlock()->valueAt(static_cast<std::size_t>(oip3_column), 1.0e9) ==
+            30.0);
+    REQUIRE(std::isnan(
+        amplifier->activeAmpfBlock()->valueAt(static_cast<std::size_t>(oip2_column), 1.0e9)));
+    const std::string payload = source.commands.copyComponents({amplifier->graphNodeId()});
+    REQUIRE(componentClipboardIsValid(payload));
+
+    const auto check_pasted = [&](const std::string &clipboard) {
+        CommandFixture target;
+        PositionStore target_store;
+        target_store.attach(target.commands);
+        const ComponentPasteResult pasted =
+            target.commands.pasteComponents(clipboard, LayoutPoint{});
+        REQUIRE(pasted.ok());
+        const auto *copy = dynamic_cast<const AmplifierEngine *>(
+            target.runtime.components().find(pasted.node_ids[0]));
+        REQUIRE(copy != nullptr);
+        REQUIRE(copy->ampLoaded());
+        REQUIRE(copy->ampfLoaded());
+        REQUIRE(copy->ampData()->oip3.has_value());
+        REQUIRE(copy->ampData()->oip3->points.front().dBm == 10.0);
+        REQUIRE(copy->ampfData()->part_number == "TEST");
+        REQUIRE(copy->ampfBlockSelected());
+        const int column = copy->ampfData()->columnIndex("OIP3_dBm");
+        const int missing_column = copy->ampfData()->columnIndex("OIP2_dBm");
+        REQUIRE(column >= 0);
+        REQUIRE(missing_column >= 0);
+        REQUIRE(copy->activeAmpfBlock()->valueAt(static_cast<std::size_t>(column), 1.0e9) == 30.0);
+        REQUIRE(std::isnan(
+            copy->activeAmpfBlock()->valueAt(static_cast<std::size_t>(missing_column), 1.0e9)));
+    };
+
+    // Edit the files after Copy: paste must keep the copied tables.
+    writeAmp(50.0);
+    writeAmpf(70.0, "CHANGED");
+    check_pasted(payload);
+
+    // Delete the files after Copy: paste must still restore both tables.
+    std::filesystem::remove(amp_path);
+    std::filesystem::remove(ampf_path);
+    check_pasted(payload);
+    std::filesystem::remove_all(directory);
+}
+
+TEST_CASE("pasteComponents refuses an invalid file-backed state and rolls back",
+          "[editor_commands][clipboard][file_state]") {
+    CommandFixture f;
+    PositionStore store;
+    store.attach(f.commands);
+    const CircuitRuntime::IdCounters counters = f.runtime.idCounters();
+    nlohmann::json payload = {
+        {"format", "rf-simulator-components"},
+        {"version", 1},
+        {"components",
+         nlohmann::json::array({nlohmann::json{{"type", "generator"},
+                                               {"params", nlohmann::json::object()},
+                                               {"file_state", nlohmann::json{{"kind", "bad"}}},
+                                               {"pos", nlohmann::json{{"x", 0.0}, {"y", 0.0}}}}})},
+        {"links", nlohmann::json::array()}};
+    const ComponentPasteResult result = f.commands.pasteComponents(payload.dump(), {});
+    REQUIRE_FALSE(result.ok());
+    REQUIRE(result.error.find("invalid file-backed state") != std::string::npos);
+    REQUIRE(f.runtime.components().size() == 0);
+    REQUIRE(f.runtime.graph().nodes().empty());
+    REQUIRE(f.runtime.graph().links().empty());
+    REQUIRE(f.runtime.idCounters() == counters);
+    REQUIRE(f.commands.revision() == 0);
+    REQUIRE(f.commands.undoCount() == 0);
+    REQUIRE(store.positions.empty());
 }

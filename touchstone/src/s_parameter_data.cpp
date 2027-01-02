@@ -3,6 +3,7 @@
 #include "sha256.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numbers>
 
@@ -70,7 +71,157 @@ bool renormalizeTo50(std::vector<std::complex<double>> &s, int n, double ref) {
     return true;
 }
 
+bool readJsonInt(const nlohmann::json &value, int &out) {
+    if (value.is_number_unsigned()) {
+        const auto number = value.get<std::uint64_t>();
+        if (number > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+            return false;
+        out = static_cast<int>(number);
+        return true;
+    }
+    if (value.is_number_integer()) {
+        const auto number = value.get<std::int64_t>();
+        if (number < std::numeric_limits<int>::min() || number > std::numeric_limits<int>::max())
+            return false;
+        out = static_cast<int>(number);
+        return true;
+    }
+    return false;
+}
+
+bool readJsonNumber(const nlohmann::json &value, double &out) {
+    if (!value.is_number())
+        return false;
+    out = value.get<double>();
+    return std::isfinite(out);
+}
+
+bool readJsonString(const nlohmann::json &object, const char *key, std::string &out) {
+    const auto found = object.find(key);
+    if (found == object.end() || !found->is_string())
+        return false;
+    out = found->get<std::string>();
+    return true;
+}
+
 } // namespace
+
+nlohmann::json SParameterData::toJson() const {
+    nlohmann::json header = {{"instrument", m_header.instrument},
+                             {"device", m_header.device},
+                             {"description", m_header.description},
+                             {"capture_date", m_header.capture_date}};
+    nlohmann::json params = nlohmann::json::array();
+    for (const auto &row : m_params) {
+        nlohmann::json encoded_row = nlohmann::json::array();
+        for (const auto &value : row) {
+            encoded_row.push_back(nlohmann::json::array({value.real(), value.imag()}));
+        }
+        params.push_back(std::move(encoded_row));
+    }
+    return nlohmann::json{{"num_ports", m_num_ports},
+                          {"reference_impedance", m_reference_impedance},
+                          {"origin", touchstoneOriginName(m_origin)},
+                          {"header", std::move(header)},
+                          {"file_sha256", m_file_sha256},
+                          {"gain_profile", m_gain_profile},
+                          {"freqs", m_freqs},
+                          {"params", std::move(params)}};
+}
+
+bool SParameterData::fromJson(const nlohmann::json &j) {
+    if (!j.is_object())
+        return false;
+
+    const auto num_ports_it = j.find("num_ports");
+    int num_ports = 0;
+    if (num_ports_it == j.end() || !readJsonInt(*num_ports_it, num_ports) || num_ports < 0)
+        return false;
+
+    const auto reference_it = j.find("reference_impedance");
+    double reference = 0.0;
+    if (reference_it == j.end() || !readJsonNumber(*reference_it, reference) || !(reference > 0.0))
+        return false;
+
+    const auto origin_it = j.find("origin");
+    if (origin_it == j.end() || !origin_it->is_string())
+        return false;
+    const auto origin = parseTouchstoneOriginName(origin_it->get<std::string>());
+    if (!origin)
+        return false;
+
+    const auto header_it = j.find("header");
+    if (header_it == j.end() || !header_it->is_object())
+        return false;
+    TouchstoneHeaderMetadata header;
+    if (!readJsonString(*header_it, "instrument", header.instrument) ||
+        !readJsonString(*header_it, "device", header.device) ||
+        !readJsonString(*header_it, "description", header.description) ||
+        !readJsonString(*header_it, "capture_date", header.capture_date))
+        return false;
+
+    std::string file_sha256;
+    if (!readJsonString(j, "file_sha256", file_sha256))
+        return false;
+
+    const auto gain_profile_it = j.find("gain_profile");
+    if (gain_profile_it == j.end() || !gain_profile_it->is_boolean())
+        return false;
+    const bool gain_profile = gain_profile_it->get<bool>();
+
+    const auto freqs_it = j.find("freqs");
+    if (freqs_it == j.end() || !freqs_it->is_array())
+        return false;
+    std::vector<double> freqs;
+    freqs.reserve(freqs_it->size());
+    for (const auto &value : *freqs_it) {
+        double frequency = 0.0;
+        if (!readJsonNumber(value, frequency) || frequency < 0.0 ||
+            (!freqs.empty() && frequency <= freqs.back()))
+            return false;
+        freqs.push_back(frequency);
+    }
+
+    const std::uint64_t port_count = static_cast<std::uint64_t>(num_ports);
+    const std::uint64_t parameter_count = port_count * port_count;
+    if (port_count > std::numeric_limits<std::uint32_t>::max() ||
+        parameter_count > std::numeric_limits<std::uint32_t>::max())
+        return false;
+
+    const auto params_it = j.find("params");
+    if (params_it == j.end() || !params_it->is_array() || params_it->size() != freqs.size())
+        return false;
+    std::vector<std::vector<std::complex<double>>> params;
+    params.reserve(params_it->size());
+    for (const auto &row_it : *params_it) {
+        if (!row_it.is_array() || row_it.size() != static_cast<std::size_t>(parameter_count))
+            return false;
+        std::vector<std::complex<double>> row;
+        row.reserve(row_it.size());
+        for (const auto &pair : row_it) {
+            if (!pair.is_array() || pair.size() != 2)
+                return false;
+            double real = 0.0;
+            double imag = 0.0;
+            if (!readJsonNumber(pair[0], real) || !readJsonNumber(pair[1], imag))
+                return false;
+            row.emplace_back(real, imag);
+        }
+        params.push_back(std::move(row));
+    }
+    if (!freqs.empty() && (num_ports == 0 || params.empty()))
+        return false;
+
+    m_num_ports = num_ports;
+    m_reference_impedance = reference;
+    m_origin = *origin;
+    m_header = std::move(header);
+    m_file_sha256 = std::move(file_sha256);
+    m_gain_profile = gain_profile;
+    m_freqs = std::move(freqs);
+    m_params = std::move(params);
+    return true;
+}
 
 bool SParameterData::load(const std::string &filepath) {
     std::string digest;

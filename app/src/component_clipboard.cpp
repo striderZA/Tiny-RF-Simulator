@@ -71,6 +71,8 @@ std::string serialize(const Payload &payload) {
         Json entry;
         entry["type"] = component.type_name;
         entry["params"] = component.params.is_object() ? component.params : Json::object();
+        if (component.file_state.is_object() && !component.file_state.empty())
+            entry["file_state"] = component.file_state;
         entry["pos"] = Json{{"x", component.position.x}, {"y", component.position.y}};
         if (!component.part_number.empty())
             entry["part_number"] = component.part_number;
@@ -136,6 +138,12 @@ bool parse(const std::string &text, Payload &payload, std::string &error) {
             if (!params->is_object())
                 return fail(error, "The clipboard component data is invalid.");
             component.params = *params;
+        }
+        const auto file_state = entry.find("file_state");
+        if (file_state != entry.end()) {
+            if (!file_state->is_object())
+                return fail(error, "The clipboard component data is invalid.");
+            component.file_state = *file_state;
         }
         const auto assets = entry.find("measured_assets");
         if (assets != entry.end() && !readStringMap(*assets, component.measured_assets))

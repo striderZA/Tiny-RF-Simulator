@@ -376,6 +376,9 @@ std::string EditorCommands::copyComponents(const std::vector<int> &node_ids) con
         entry.params = component->serialize();
         if (!entry.params.is_object())
             entry.params = nlohmann::json::object();
+        entry.file_state = component->captureFileBackedStateJson();
+        if (!entry.file_state.is_object() || entry.file_state.empty())
+            entry.file_state = nlohmann::json();
         if (const auto table =
                 std::dynamic_pointer_cast<const DigitalStepAttenuatorEngine::StateTable>(
                     component->pinnedFileState())) {
@@ -526,6 +529,10 @@ ComponentPasteResult EditorCommands::pasteComponents(const std::string &payload,
                     assets.emplace(asset_id, DsaTouchstoneAsset::parse(bytes, asset_id));
                 }
                 component->setPinnedFileState(dsa_project::resolve(entry.params, assets));
+            }
+            if (entry.file_state.is_object() && !entry.file_state.empty()) {
+                if (!component->restoreFileBackedStateJson(entry.file_state))
+                    throw std::runtime_error("invalid file-backed state for " + entry.type_name);
             }
             if (!entry.part_number.empty())
                 (void)m_editor_actions.setNodePartNumber(node_id, entry.part_number);
