@@ -83,6 +83,15 @@ class AmplifierEngine : public ComponentEngineBase {
         if (m_nonlinear.enabled())
             m_dirty = true;
     }
+    void setAmPm_deg_per_dB(double deg_per_dB) {
+        const double clamped = std::clamp(deg_per_dB, -NonlinearModel::kMaxAbsAmPm_deg_per_dB,
+                                          NonlinearModel::kMaxAbsAmPm_deg_per_dB);
+        if (clamped != m_nonlinear.am_pm_deg_per_dB()) {
+            m_nonlinear.setAmPm_deg_per_dB(clamped);
+            if (m_nonlinear.enabled())
+                m_dirty = true;
+        }
+    }
 
     // S-parameter mode
     void setSParamFilepath(const std::string &path);

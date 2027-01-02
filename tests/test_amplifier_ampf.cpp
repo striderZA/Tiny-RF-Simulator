@@ -501,3 +501,139 @@ TEST_CASE("oip2At_Hz follows the amp-f OIP2 column, IIP2 plus gain, and the scal
         CHECK(at_value.oip2_dBm == Approx(20.0));
     }
 }
+
+TEST_CASE("amp-f temperature and supply conditions select the matching block",
+          "[ampf][conditions]") {
+    Scratch_test_amplifier_ampf scratch;
+    const auto path = scratch.write("conditions.ampf",
+                                    kHead + "# COLUMNS: OIP3_dBm\n"
+                                            "COND TEMP=25\nCOND VCC=5\nBEGIN\n1000 10.0\nEND\n"
+                                            "COND TEMP=85\nCOND VCC=5\nBEGIN\n1000 30.0\nEND\n"
+                                            "COND TEMP=25\nCOND VCC=3.3\nBEGIN\n1000 20.0\nEND\n");
+
+    NodeGraphEngine graph;
+    AmplifierEngine amp(0, graph);
+    amp.setGain_dB(20.0);
+    amp.setOIP3_dBm(0.0);
+    amp.setEnableNonlinear(true);
+    amp.setAmpfFilepath(path);
+    REQUIRE(amp.ampfLoaded());
+    CHECK_FALSE(amp.ampfBlockSelected());
+    CHECK_FALSE(amp.ampfError().empty());
+
+    amp.setTemperature_C(85.0);
+    amp.setSupply_V(5.0);
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.ampfError().empty());
+    CHECK(amp.ampfConditionSummary() == "TEMP=85 VCC=5");
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(30.0));
+
+    amp.setTemperature_C(25.0);
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(10.0));
+
+    amp.setSupply_V(3.3);
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(20.0));
+    CHECK(amp.ampfConditionSummary() == "TEMP=25 VCC=3.3");
+
+    // No block matches: warn, leave no block active, and fall back to the scalar.
+    amp.setSupply_V(4.0);
+    CHECK_FALSE(amp.ampfBlockSelected());
+    CHECK(amp.ampfError().find("no amp-f block matches the selected conditions") !=
+          std::string::npos);
+    CHECK(amp.ampfError().find("TEMP=25 VCC=4") != std::string::npos);
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(0.0));
+
+    // Several blocks match; adding the other condition narrows to one.
+    amp.setTemperature_C(std::nullopt);
+    amp.setSupply_V(5.0);
+    CHECK_FALSE(amp.ampfBlockSelected());
+    CHECK(amp.ampfError().find("more than one amp-f block matches the selected conditions") !=
+          std::string::npos);
+    amp.setTemperature_C(85.0);
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(30.0));
+
+    // An explicit block identity replaces the condition fields.
+    amp.setAmpfSelection({{"TEMP", 25.0}, {"VCC", 3.3}});
+    CHECK_FALSE(amp.temperature_C().has_value());
+    CHECK_FALSE(amp.supply_V().has_value());
+    REQUIRE(amp.ampfBlockSelected());
+    CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(20.0));
+}
+
+TEST_CASE("amp-f condition matching accepts VDD, DEVICE defaults, and reports missing keys",
+          "[ampf][conditions]") {
+    Scratch_test_amplifier_ampf scratch;
+
+    SECTION("VDD key and inherited DEVICE default") {
+        const auto path =
+            scratch.write("vdd.ampf", "# amp-f v1\nDEVICE TEST VDD=5\n# COLUMNS: OIP3_dBm\n"
+                                      "COND TEMP=25\nBEGIN\n1000 10.0\nEND\n"
+                                      "COND TEMP=85\nBEGIN\n1000 30.0\nEND\n");
+        NodeGraphEngine graph;
+        AmplifierEngine amp(0, graph);
+        amp.setEnableNonlinear(true);
+        amp.setAmpfFilepath(path);
+        CHECK_FALSE(amp.ampfBlockSelected());
+
+        amp.setTemperature_C(85.0);
+        amp.setSupply_V(5.0);
+        REQUIRE(amp.ampfBlockSelected());
+        CHECK(amp.ampfConditionSummary() == "TEMP=85 VDD=5");
+        CHECK(amp.oip3At_Hz(1.0e9).oip3_dBm == Approx(30.0));
+
+        amp.setSupply_V(3.3);
+        CHECK_FALSE(amp.ampfBlockSelected());
+        CHECK(amp.ampfError().find("TEMP=85 VDD=3.3") != std::string::npos);
+    }
+
+    SECTION("temperature key absent from every block warns") {
+        const auto path = scratch.write(
+            "no_temp.ampf", kHead + "# COLUMNS: OIP3_dBm\nVAR VG=1\nBEGIN\n1000 10.0\nEND\n");
+        NodeGraphEngine graph;
+        AmplifierEngine amp(0, graph);
+        amp.setEnableNonlinear(true);
+        amp.setAmpfFilepath(path);
+        REQUIRE(amp.ampfBlockSelected()); // one block, automatic
+
+        amp.setTemperature_C(25.0);
+        CHECK_FALSE(amp.ampfBlockSelected());
+        CHECK(amp.ampfError().find("no amp-f block declares a temperature condition") !=
+              std::string::npos);
+        CHECK(amp.ampfConditionSummary() == "TEMP=25");
+    }
+}
+
+TEST_CASE("serialize and deserialize keep the amp-f condition fields", "[ampf][conditions]") {
+    Scratch_test_amplifier_ampf scratch;
+    const auto path = scratch.write("condition_round_trip.ampf",
+                                    kHead + "# COLUMNS: OIP3_dBm\n"
+                                            "COND TEMP=25\nCOND VCC=5\nBEGIN\n1000 10.0\nEND\n"
+                                            "COND TEMP=85\nCOND VCC=5\nBEGIN\n1000 30.0\nEND\n");
+
+    NodeGraphEngine graph;
+    AmplifierEngine amp(0, graph);
+    amp.setEnableNonlinear(true);
+    amp.setAmpfFilepath(path);
+    amp.setTemperature_C(85.0);
+    amp.setSupply_V(5.0);
+    REQUIRE(amp.ampfBlockSelected());
+
+    const auto saved = amp.serialize();
+    CHECK(saved.at("enable_temperature") == true);
+    CHECK(saved.at("temperature_C").get<double>() == Approx(85.0));
+    CHECK(saved.at("enable_supply") == true);
+    CHECK(saved.at("supply_V").get<double>() == Approx(5.0));
+
+    AmplifierEngine restored(1, graph);
+    restored.deserialize(saved);
+    REQUIRE(restored.ampfLoaded());
+    REQUIRE(restored.ampfBlockSelected());
+    REQUIRE(restored.temperature_C().has_value());
+    CHECK(*restored.temperature_C() == Approx(85.0));
+    REQUIRE(restored.supply_V().has_value());
+    CHECK(*restored.supply_V() == Approx(5.0));
+    CHECK(restored.oip3At_Hz(1.0e9).oip3_dBm == Approx(30.0));
+}

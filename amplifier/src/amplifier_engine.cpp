@@ -231,6 +231,54 @@ void AmplifierEngine::setAmpfSelection(const AmpfValues &wanted) {
     m_dirty = true;
 }
 
+void AmplifierEngine::setTemperature_C(std::optional<double> temperature) {
+    const bool enabled = temperature.has_value();
+    if (enabled && !std::isfinite(*temperature))
+        return;
+    const double value = temperature.value_or(m_temperature_C);
+    if (enabled == m_temperature_enabled && (!enabled || value == m_temperature_C))
+        return;
+    m_temperature_C = value;
+    m_temperature_enabled = enabled;
+    resolveAmpfBlock();
+    m_dirty = true;
+}
+
+void AmplifierEngine::setSupply_V(std::optional<double> supply) {
+    const bool enabled = supply.has_value();
+    if (enabled && !std::isfinite(*supply))
+        return;
+    const double value = supply.value_or(m_supply_V);
+    if (enabled == m_supply_enabled && (!enabled || value == m_supply_V))
+        return;
+    m_supply_V = value;
+    m_supply_enabled = enabled;
+    resolveAmpfBlock();
+    m_dirty = true;
+}
+
+std::string AmplifierEngine::ampfConditionSummary() const {
+    if (!m_temperature_enabled && !m_supply_enabled)
+        return {};
+    std::ostringstream out;
+    bool first = true;
+    const auto append = [&](const char *key, double value) {
+        if (!first)
+            out << ' ';
+        out << key << '=' << formatConditionValue(value);
+        first = false;
+    };
+    if (m_temperature_enabled) {
+        const char *key = m_ampf ? findConditionKey(*m_ampf, {"TEMP", "temperature_C"}) : nullptr;
+        append(key ? key : "TEMP", m_temperature_C);
+    }
+    if (m_supply_enabled) {
+        const char *key = m_ampf ? findConditionKey(*m_ampf, {"VDD", "VCC", "vdd_V"}) : nullptr;
+        append(key ? key : "VDD", m_supply_V);
+    }
+    return out.str();
+}
+
 void AmplifierEngine::loadAmpfFile(const std::string &path) {
     m_ampf_filepath = path;
     m_ampf.reset();
@@ -277,9 +325,35 @@ void AmplifierEngine::resolveAmpfBlock() {
         const char *key = findConditionKey(*m_ampf, {"TEMP", "temperature_C"});
         addCondition(key, m_temperature_C, missing_temperature);
     }
-    m_ampf_error = selection.match == AmpfMatch::None
-                       ? "no amp-f block has the selected VAR and COND values"
-                       : "more than one amp-f block matches the selection";
+    if (m_supply_enabled) {
+        const char *key = findConditionKey(*m_ampf, {"VDD", "VCC", "vdd_V"});
+        addCondition(key, m_supply_V, missing_supply);
+    }
+    if (missing_temperature) {
+        m_ampf_error = "no amp-f block declares a temperature condition (TEMP or temperature_C)";
+    } else if (missing_supply) {
+        m_ampf_error = "no amp-f block declares a supply voltage condition (VDD, VCC, or vdd_V)";
+    } else if (conflict) {
+        m_ampf_error = "the condition fields conflict with the selected VAR and COND values";
+    } else {
+        const AmpfSelection selection = selectAmpfBlock(*m_ampf, wanted);
+        if (selection.match == AmpfMatch::One) {
+            m_ampf_block = static_cast<int>(selection.block - m_ampf->blocks.data());
+            m_ampf_error.clear();
+            return;
+        }
+        if (selection.match == AmpfMatch::None) {
+            m_ampf_error = has_conditions
+                               ? "no amp-f block matches the selected conditions (" +
+                                     ampfConditionSummary() + ")" +
+                                     (m_ampf_selection.empty() ? "" : " and VAR and COND values")
+                               : "no amp-f block has the selected VAR and COND values";
+        } else {
+            m_ampf_error = has_conditions
+                               ? "more than one amp-f block matches the selected conditions"
+                               : "more than one amp-f block matches the selection";
+        }
+    }
     LOG_WARN("amp-f block not selected; its intercepts are not used: %s", m_ampf_error.c_str());
 }
 
@@ -577,6 +651,13 @@ void AmplifierEngine::deserialize(const nlohmann::json &j) {
     m_nonlinear.setOIP2_dBm(j.value("oip2_dBm", 100.0));
     m_nonlinear.setOIP3_dBm(j.value("oip3_dBm", 100.0));
     m_nonlinear.setP1dB_dBm(j.value("p1db_dBm", 100.0));
+    m_nonlinear.setAmPm_deg_per_dB(std::clamp(j.value("am_pm_deg_per_dB", 0.0),
+                                              -NonlinearModel::kMaxAbsAmPm_deg_per_dB,
+                                              NonlinearModel::kMaxAbsAmPm_deg_per_dB));
+    m_temperature_enabled = j.value("enable_temperature", false);
+    m_temperature_C = j.value("temperature_C", 25.0);
+    m_supply_enabled = j.value("enable_supply", false);
+    m_supply_V = j.value("supply_V", 5.0);
     // Library definitions (schema v1/v2) omit `enable_nonlinear` but include
     // OIP/P1dB params. The old registry factory enabled nonlinearity whenever
     // any of those were present; project files always serialize the explicit

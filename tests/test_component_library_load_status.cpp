@@ -343,3 +343,38 @@ TEST_CASE("a rejected S-parameter data file gives one sentence with sparam_mode 
     REQUIRE(sentences.size() == 1);
     CHECK(sentences[0] == "Data file '../x.s2p' for OUT-2 is outside the library folder.");
 }
+
+TEST_CASE("amp-f provenance names condition-selected and unmatched conditions",
+          "[library_load_status][provenance]") {
+    LibraryDir_test_component_library_load_status dir;
+    dir.writeFile("conditions.ampf", "# amp-f v1\nDEVICE TEST\n# COLUMNS: OIP3_dBm\n"
+                                     "COND TEMP=25\nBEGIN\n1000 10.0\nEND\n"
+                                     "COND TEMP=85\nBEGIN\n1000 30.0\nEND\n");
+
+    CircuitRuntime runtime;
+    IComponentEngine *engine = createAmplifier(runtime);
+    REQUIRE(engine);
+    auto *amp = dynamic_cast<AmplifierEngine *>(engine);
+    REQUIRE(amp);
+    amp->setEnableNonlinear(true);
+    amp->setAmpfFilepath((dir.root() / "conditions.ampf").string());
+    amp->setTemperature_C(85.0);
+    REQUIRE(amp->ampfBlockSelected());
+    amp->setAmPm_deg_per_dB(2.5);
+
+    const auto selected = componentProvenance(*engine);
+    REQUIRE(selected.sources.size() == 2);
+    CHECK(selected.sources[0].status == "Source not declared");
+    CHECK(selected.sources[0].detail.find("TEMP=85") != std::string::npos);
+    CHECK(selected.sources[1].detail.find("AM-PM coefficient 2.5") != std::string::npos);
+    CHECK(selected.sources[1].detail.find("no AM-PM data file") != std::string::npos);
+
+    amp->setTemperature_C(55.0);
+    REQUIRE_FALSE(amp->ampfBlockSelected());
+    const auto unmatched = componentProvenance(*engine);
+    REQUIRE(unmatched.sources.size() == 2);
+    CHECK(unmatched.sources[0].status == "No matching amp-f block");
+    CHECK(unmatched.sources[0].detail.find("Conditions TEMP=55 match no block") !=
+          std::string::npos);
+    CHECK(unmatched.sources[0].detail.find("uses scalar OIP3 and OIP2.") != std::string::npos);
+}

@@ -106,7 +106,8 @@ bool ComponentFormWidget::draw(const ComponentLibrary &library, const std::files
         case FieldKind::Number: {
             double v = m_model->parameter(field.key).is_number()
                            ? m_model->parameter(field.key).get<double>()
-                           : 0.0;
+                       : field.default_value.is_number() ? field.default_value.get<double>()
+                                                         : 0.0;
             if (ImGui::InputDouble(label.c_str(), &v))
                 m_model->setParameter(field.key, v);
             break;
@@ -114,7 +115,8 @@ bool ComponentFormWidget::draw(const ComponentLibrary &library, const std::files
         case FieldKind::Bool: {
             bool v = m_model->parameter(field.key).is_boolean()
                          ? m_model->parameter(field.key).get<bool>()
-                         : false;
+                     : field.default_value.is_boolean() ? field.default_value.get<bool>()
+                                                        : false;
             if (ImGui::Checkbox(label.c_str(), &v))
                 m_model->setParameter(field.key, v);
             break;
