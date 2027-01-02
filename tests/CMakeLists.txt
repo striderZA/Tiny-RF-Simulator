@@ -353,6 +353,7 @@ add_standalone_test(test_agent_api
             test_agent_api_project.cpp
             test_agent_requirements.cpp
             test_agent_budget.cpp
+            test_agent_planning.cpp
     LIBS simulator::agent_api
 )
 target_include_directories(test_agent_api PRIVATE ${CMAKE_SOURCE_DIR}/agent/api/src)

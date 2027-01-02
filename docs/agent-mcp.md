@@ -5,7 +5,7 @@ For installation details, see [Install](install.md). For client configuration ex
 
 The installers set up the agent skills (such as `using-rf-sim-mcp`) into `~/.agents/skills` (Linux) or `%USERPROFILE%\.agents\skills` (Windows); see [Agent skills](install.md#agent-skills).
 
-The bridge can read and edit the circuit, run measurements and sweeps, save or load `.rfsim` project files, edit receiver requirements and the RF budget, and create reusable component-library entries. Library authoring is separate from circuit editing and does not place an instance. The bridge cannot open file dialogs, and it cannot read or write arbitrary files: agents write only the project file, the `rf_data/` copies a save makes, and `library_create` JSON. Both project tools take absolute paths to `.rfsim` files.
+The bridge can read and edit the circuit, run measurements and sweeps, save or load `.rfsim` project files, edit receiver requirements and the RF budget, create reusable component-library entries, plan frequency conversions, synthesize filters, design PFB prototypes, and export the design report. Library authoring is separate from circuit editing and does not place an instance. The bridge cannot open file dialogs, and it cannot read or write arbitrary files: agents write only the project file, the `rf_data/` copies a save makes, `library_create` JSON, project-library filter parts, and extension-checked `.csv`, `.txt`, and `.html` exports named by their tools. Both project tools take absolute paths to `.rfsim` files.
 
 ## Connect an agent
 
@@ -65,6 +65,9 @@ Read-only — they never change the project and never create a checkpoint:
 - `requirements_get`, `budget_get`, `budget_cascade` — the receiver requirements, the budget (including its phase-noise blockers) and each mode's predicted verdicts with per-output figures of merit (MDS, noise floor, SFDR, DR2, DR3, output IP3, output P1dB, phase-noise-limited SNR, reciprocal mixing floor), and one mode's per-frequency cascade series, including each stage's frequency plane, for a mixer its LO, LO side, image rejection, spur mode and order, isolations, phase-noise profile flag, image frequency, image-noise contribution, and first in-band spur report, cumulative phase-noise-limited SNR and reciprocal mixing floor, and for an ADC its Nyquist zone, decimated output frequency, spectral inversion, alias collision, and fold noise, plus path model `warnings`.
 - `budget_mismatch` — the separate mismatch-aware 2-port S-parameter cascade for one budget mode and output: transducer/available gain, mismatch loss, forward and interstage mismatch, input/output return loss and VSWR, and source-impedance-dependent noise figure, with per-stage S11/S22/noise coverage and per-point missing-data, out-of-band, instability, and singular-cascade flags; paged like `budget_cascade`, read-only, and separate from the power budget. See [Mismatch Analysis](mismatch-analysis.md).
 - `data_file_read` — samples from an S-parameter file a component or library part already references.
+- `frequency_plan` — evaluates a format-1 frequency plan, or the plan saved with the project: wanted, image, half-IF, and `m·LO ± n·RF` responses, the products at the wanted RF, the optional two-conversion chain (paged), phase-noise and reciprocal-mixing figures, and an optional bounded candidate search. See [Frequency Planner](frequency-planner.md).
+- `filter_synthesis` — synthesizes a lowpass, highpass, or bandpass LC ladder and returns its elements, response metrics, and optional minimum order for a rejection target. See [Filter Designer](filter-designer.md).
+- `pfb_filter_design` — designs a PFB channelizer prototype and returns its achieved metrics, rejection verdict, recommendation, and quantization result. See [PFB Coefficient Export](pfb-coefficient-export.md).
 
 Changing — each call that changes the project is one checkpoint and one undo step:
 
@@ -72,12 +75,26 @@ Changing — each call that changes the project is one checkpoint and one undo s
 - `circuit_switch_graph` — switch the live circuit to another stored graph record. Send the current `epoch` and the graph's index in `graphs`; the switch advances the epoch, clears the Agent panel's checkpoints and the undo history, and the next stale call reports the `switched_graph` cause. Creating, renaming, and deleting graphs stays in the GUI. The switch is refused while a test-flow run is in progress.
 - `network_analyzer_sweep` — reads gain and noise figure between two points, and can set the analyzer's sweep settings.
 - `test_flow_run` — a parameter sweep with measurements, optional measurement bands, and optional min/max checks that add a per-row pass/fail verdict and a `check_summary` to the reply, up to 1000 rows; the circuit is restored afterwards. See [Test Flows](test-flows.md).
-- `requirements_edit` and `budget_edit` — replace the whole requirements or budget set.
+- `requirements_edit`, `budget_edit`, and `frequency_plan_edit` — replace the whole requirements, budget, or saved planner inputs.
 
 Library and project files:
 
 - `library_create` — writes a validated JSON-only library part; it does not change the circuit or create a checkpoint.
+- `filter_synthesis_export` — synthesizes a filter and writes a project-library part (`.json` plus `.s2p` under `rf-sim-libraries/filters/<manufacturer>/`) and rescans the library; it never overwrites and does not change the circuit or create a checkpoint.
+- `frequency_plan_export`, `pfb_export_coefficients`, and `design_report_export` — write the planner CSV table, PFB coefficient text, or the design review HTML report with its CSV and `.dependencies.json` companions.
 - `project_save` and `project_load` — save to or load an absolute `.rfsim` path.
+
+## Planning, synthesis, and report
+
+`frequency_plan` takes an optional format-1 `plan` object and evaluates it; without `plan` it uses the saved planner inputs. A plan carries `format: 1`, `rf {start_Hz, stop_Hz}`, `lo_Hz`, `side` (`low` or `high`), `if_center_Hz`, `if_bandwidth_Hz`, `max_order` (1 to 15), optional `two_conversions` with `second_conversion`, a `search` sweep, and a `phase_noise` section with up to 64 mask points and 64 blockers. Omitted fields keep the planner defaults. `run_search: true` adds the ranked candidate sweep, `candidate_limit` caps the returned candidates, and `chain_start_index`/`chain_count` page the two-conversion chain. `frequency_plan_edit {epoch, revision?, plan}` saves the plan as project state with one checkpoint named `frequency plan`; an unchanged plan opens no checkpoint, and a `revision` from an older read returns `BUSY`. `frequency_plan_export {plan?, path, overwrite?}` writes the response and product table, or the chain table in two-conversion mode.
+
+`filter_synthesis` and `filter_synthesis_export` accept the Filter Designer inputs: `family` (`butterworth`, `chebyshev`, `bessel`, `elliptic`), `response` (`lowpass`, `highpass`, `bandpass`), `order` (1 to 10), `cutoff_Hz` or `low_cutoff_Hz`/`high_cutoff_Hz`, `passband_ripple_dB` (0.01 to 3), `stopband_attenuation_dB` (at most 80), `impedance_ohm`, and optional `stopband_Hz`/`rejection_dB` for the order hint. Export also takes `part_number` (required), `manufacturer`, and `description`.
+
+`pfb_filter_design` and `pfb_export_coefficients` take `channels_M` (2 to 2048), `taps_per_branch_K` (1 to 64), `kaiser_beta` (0 to 20), and `format` (`float64`, `int16`, or `uint32`); design adds `target_rejection_db` (20 to 140), and export adds `path` and `overwrite`. Integer exports refuse taps outside [-1, 1] instead of clipping.
+
+`design_report_export {path, overwrite?}` writes the report snapshot through the same export path as **File > Export Design Report...**, writing `<stem>.html`, `<stem>.csv`, and `<stem>.dependencies.json`. It does not change the project, epoch, revision, or dirty state and creates no checkpoint.
+
+Export paths must be absolute and end in the tool's extension (`.csv`, `.txt`, or `.html`), contain no control byte and, on Windows, no `:` after the root name, and have an existing parent folder. Replacing an existing output file requires `overwrite: true` (`INVALID_ARGUMENT` at `/overwrite`); the report checks all three companion paths. A write failure or a report output that would overwrite a design dependency returns `INTERNAL`. The full field shapes and error order are in the `using-rf-sim-mcp` skill reference.
 
 ## Epoch and revision
 
@@ -90,7 +107,7 @@ Send the current `epoch` with every edit. If the project was replaced since your
 
 ## Checkpoints and undo
 
-Every agent call that changes the circuit, requirements, or budget leaves a checkpoint in the Agent panel, and one undo step labelled `Agent: <tool>` in the **Edit** menu.
+Every agent call that changes the circuit, requirements, budget, or saved planner inputs leaves a checkpoint in the Agent panel, and one undo step labelled `Agent: <tool>` in the **Edit** menu.
 
 Select **Revert to before this call** on a checkpoint to restore the project to its state before the edit. The dialog warns that a revert removes every change after the call — including your own later edits — and confirms with **Revert**. A revert also clears the undo history, so Ctrl+Z cannot bring back the circuit from before it, and every checkpoint from that call onward is removed. A project replacement — New, Open, or a load — clears the checkpoints, so a revert cannot undo a load. The bridge itself has no revert tool; reverting happens only in the GUI, after confirmation.
 

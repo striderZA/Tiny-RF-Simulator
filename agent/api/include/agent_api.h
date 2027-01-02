@@ -102,6 +102,14 @@ class AgentApi final : public IAgentCallExecutor {
     friend AgentToolResult executeBudgetCascadeTool(const AgentApi &, const AgentCall &);
     friend AgentToolResult executeBudgetMismatchTool(const AgentApi &, const AgentCall &);
     friend AgentToolResult executeBudgetEditTool(const AgentApi &, const AgentCall &);
+    friend AgentToolResult executeFrequencyPlanTool(const AgentApi &, const AgentCall &);
+    friend AgentToolResult executeFrequencyPlanEditTool(const AgentApi &, const AgentCall &);
+    friend AgentToolResult executeFrequencyPlanExportTool(const AgentApi &, const AgentCall &);
+    friend AgentToolResult executeFilterSynthesisTool(const AgentApi &, const AgentCall &);
+    friend AgentToolResult executeFilterSynthesisExportTool(const AgentApi &, const AgentCall &);
+    friend AgentToolResult executePfbFilterDesignTool(const AgentApi &, const AgentCall &);
+    friend AgentToolResult executePfbExportCoefficientsTool(const AgentApi &, const AgentCall &);
+    friend AgentToolResult executeDesignReportExportTool(const AgentApi &, const AgentCall &);
 
     IComponentEngine *scratchTypeEngine(std::string_view type) const;
 

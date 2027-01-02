@@ -40,6 +40,8 @@ add_library(editor_services STATIC
     src/rf_budget_mismatch.cpp
     src/receiver_performance_measurement.cpp
     src/output_snr.cpp
+    src/frequency_plan_project.cpp
+    src/filter_library_export.cpp
 )
 add_library(simulator::editor_services ALIAS editor_services)
 target_include_directories(editor_services PUBLIC
@@ -52,6 +54,8 @@ target_link_libraries(editor_services
         simulator::amplifier_engine
         simulator::mixer_engine
         simulator::frequency_plan
+        simulator::phase_noise
+        simulator::filter_synthesis
         simulator::pfb_channelizer_engine
         simulator::spectrum_analyzer_engine
         simulator::splitter_engine
@@ -143,10 +147,8 @@ add_library(app STATIC
     src/pfb_view_manager.cpp
     src/pfb_calculator_widget.cpp
     src/project_serializer.cpp
-    src/frequency_plan_project.cpp
     src/test_flow_widget.cpp
     src/design_report.cpp
-    src/filter_library_export.cpp
     src/receiver_requirements_widget.cpp
     src/rf_budget_widget.cpp
     src/ui_font_controller.cpp

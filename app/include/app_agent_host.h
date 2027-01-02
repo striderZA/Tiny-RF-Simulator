@@ -48,6 +48,10 @@ class AppAgentHost final : public IAgentHost {
         std::function<void(const ReceiverRequirementsSet &)> set_receiver_requirements;
         std::function<RfBudget()> rf_budget;
         std::function<void(const RfBudget &)> set_rf_budget;
+        std::function<FrequencyPlanWidget::Inputs()> frequency_plan_inputs;
+        std::function<void(const FrequencyPlanWidget::Inputs &)> set_frequency_plan_inputs;
+        std::function<void()> refresh_component_library;
+        std::function<bool(const std::string &, std::string &)> export_design_report;
         // Undo grouping for one tool call: begin opens the record, end commits it under `label`.
         std::function<void()> begin_edit_group;
         std::function<void(const std::string &label)> end_edit_group;
@@ -88,6 +92,10 @@ class AppAgentHost final : public IAgentHost {
     bool setReceiverRequirements(const ReceiverRequirementsSet &set) override;
     std::optional<RfBudget> rfBudget() const override;
     bool setRfBudget(const RfBudget &budget) override;
+    std::optional<FrequencyPlanWidget::Inputs> frequencyPlanInputs() const override;
+    bool setFrequencyPlanInputs(const FrequencyPlanWidget::Inputs &inputs) override;
+    void refreshComponentLibrary() override;
+    bool exportDesignReport(const std::string &path, std::string &error) override;
     void recordActivity(const AgentActivity &activity) override;
 
   private:

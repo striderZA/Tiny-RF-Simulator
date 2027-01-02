@@ -19,8 +19,19 @@ struct FilterLibraryExportRequest {
     std::filesystem::path library_root; // rf-sim-libraries
 };
 
+enum class FilterLibraryExportStatus {
+    Ok,
+    InvalidDesign,
+    InvalidMetadata,
+    AlreadyExists,
+    UnsafeName,
+    NoLibraryRoot,
+    IoError,
+};
+
 struct FilterLibraryExportResult {
     bool ok = false;
+    FilterLibraryExportStatus status = FilterLibraryExportStatus::IoError;
     std::string error;
     std::filesystem::path definition_path;
     std::filesystem::path data_path;

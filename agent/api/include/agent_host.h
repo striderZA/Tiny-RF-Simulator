@@ -1,5 +1,6 @@
 #pragma once
 
+#include "frequency_plan_widget.h"
 #include "receiver_requirements.h"
 #include "rf_budget.h"
 
@@ -92,5 +93,21 @@ class IAgentHost {
     // Replaces the stored budget. The caller opens the checkpoint and marks the project modified;
     // implementations only assign the stored value and never mark it dirty themselves.
     virtual bool setRfBudget(const RfBudget &) { return false; }
+    // The Frequency Planner inputs saved with the project. nullopt when the host has no planner
+    // state; the planner tools then report INTERNAL.
+    virtual std::optional<FrequencyPlanWidget::Inputs> frequencyPlanInputs() const {
+        return std::nullopt;
+    }
+    // Replaces every planner input. The caller opens the checkpoint and marks the project
+    // modified; implementations only assign the stored inputs and never mark them dirty.
+    virtual bool setFrequencyPlanInputs(const FrequencyPlanWidget::Inputs &) { return false; }
+    // Rescans the app's component library after an agent write that added library files.
+    virtual void refreshComponentLibrary() {}
+    // Writes the design review report and its companion files through the app's export path.
+    // Sets `error` when the export fails.
+    virtual bool exportDesignReport(const std::string &, std::string &error) {
+        error = "design report export is unavailable";
+        return false;
+    }
     virtual void recordActivity(const AgentActivity &) = 0;
 };

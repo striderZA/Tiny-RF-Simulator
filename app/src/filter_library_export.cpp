@@ -45,20 +45,24 @@ FilterLibraryExportResult exportFilterToLibrary(const FilterLibraryExportRequest
     FilterLibraryExportResult result;
 
     if (!request.design.valid) {
+        result.status = FilterLibraryExportStatus::InvalidDesign;
         result.error =
             request.design.error.empty() ? "The filter design is not valid." : request.design.error;
         return result;
     }
     if (request.part_number.find_first_not_of(" \t\r\n") == std::string::npos) {
+        result.status = FilterLibraryExportStatus::InvalidMetadata;
         result.error = "Enter a part number before exporting.";
         return result;
     }
     if (request.library_root.empty()) {
+        result.status = FilterLibraryExportStatus::NoLibraryRoot;
         result.error = "No project library root is available.";
         return result;
     }
 
     if (partNumberInLibrary(request.library_root, request.part_number)) {
+        result.status = FilterLibraryExportStatus::AlreadyExists;
         result.error = "A filter part named '" + request.part_number +
                        "' already exists in the project library.";
         return result;
@@ -72,6 +76,7 @@ FilterLibraryExportResult exportFilterToLibrary(const FilterLibraryExportRequest
     const auto data_destination =
         dataFileCopyDestination(directory.string(), part_segment + ".s2p");
     if (!data_destination) {
+        result.status = FilterLibraryExportStatus::UnsafeName;
         result.error = "Refusing unsafe S-parameter file name for part '" + part_segment + "'.";
         return result;
     }
@@ -79,6 +84,7 @@ FilterLibraryExportResult exportFilterToLibrary(const FilterLibraryExportRequest
 
     std::error_code ec;
     if (fs::exists(definition_path, ec) || fs::exists(data_path, ec)) {
+        result.status = FilterLibraryExportStatus::AlreadyExists;
         result.error =
             "A filter part named '" + part_segment + "' already exists in the project library.";
         return result;
@@ -92,6 +98,7 @@ FilterLibraryExportResult exportFilterToLibrary(const FilterLibraryExportRequest
 
     const std::string s2p = filter_synthesis::touchstoneS2P(request.design);
     if (s2p.empty()) {
+        result.status = FilterLibraryExportStatus::InvalidDesign;
         result.error = "The S2P export could not be generated.";
         return result;
     }
@@ -152,6 +159,7 @@ FilterLibraryExportResult exportFilterToLibrary(const FilterLibraryExportRequest
     }
 
     result.ok = true;
+    result.status = FilterLibraryExportStatus::Ok;
     result.definition_path = definition_path;
     result.data_path = data_path;
     return result;

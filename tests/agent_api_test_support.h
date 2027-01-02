@@ -160,6 +160,25 @@ class FakeAgentHost final : public IAgentHost {
         rf_budget = budget;
         return true;
     }
+    std::optional<FrequencyPlanWidget::Inputs> frequencyPlanInputs() const override {
+        return frequency_plan;
+    }
+    bool setFrequencyPlanInputs(const FrequencyPlanWidget::Inputs &inputs) override {
+        if (!frequency_plan_write_succeeds)
+            return false;
+        frequency_plan = inputs;
+        ++frequency_plan_writes;
+        return true;
+    }
+    void refreshComponentLibrary() override { ++library_refreshes; }
+    bool exportDesignReport(const std::string &path, std::string &error) override {
+        report_paths.push_back(path);
+        if (!report_export_succeeds) {
+            error = report_export_error;
+            return false;
+        }
+        return true;
+    }
     void recordActivity(const AgentActivity &entry) override {
         ++activity_attempts;
         if (throw_on_activity)
@@ -188,6 +207,13 @@ class FakeAgentHost final : public IAgentHost {
     bool requirements_write_succeeds = true;
     std::optional<RfBudget> rf_budget = RfBudget{};
     bool rf_budget_write_succeeds = true;
+    std::optional<FrequencyPlanWidget::Inputs> frequency_plan = FrequencyPlanWidget::Inputs{};
+    bool frequency_plan_write_succeeds = true;
+    int frequency_plan_writes = 0;
+    int library_refreshes = 0;
+    bool report_export_succeeds = true;
+    std::string report_export_error;
+    std::vector<std::string> report_paths;
     int checkpoint_begins = 0;
     int checkpoint_commits = 0;
     int checkpoint_discards = 0;

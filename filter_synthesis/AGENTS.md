@@ -19,8 +19,10 @@ reported metrics, and the exported S2P all describe the same ladder.
 - `RfSimulatorApp` owns one widget, supplies the export callback that resolves
   `rf-sim-libraries` beside the project (or the working directory) and rescans the library, and
   persists the panel visibility as `WindowState/FilterDesigner` through `SessionState`.
-- `filter_library_export` (`app/include/filter_library_export.h`) owns the file write: the
-  project-library JSON and its sibling S2P.
+- `filter_library_export` (`app/include/filter_library_export.h`, compiled in UI-free
+  `simulator::editor_services`) owns the file write and its status classification: the
+  project-library JSON and its sibling S2P. The agent `filter_synthesis_export` tool calls it
+  and asks the app host to rescan the library.
 
 ## Local Contracts
 

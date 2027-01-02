@@ -1628,14 +1628,23 @@ TEST_CASE("Every catalog tool input example passes API argument validation", "[a
         CAPTURE(tool.name);
         REQUIRE_FALSE(tool.input_schema.at("examples").empty());
         auto arguments = tool.input_schema.at("examples").front();
-        // The project examples name C:/ paths, which are not absolute on other platforms, and the
-        // save example names a folder that may not exist here. Both use a unique temp path instead;
-        // test_agent_api_project covers the real path rules.
-        if (tool.name == "project_save" || tool.name == "project_load") {
-            arguments["path"] = (std::filesystem::temp_directory_path() /
-                                 ("agent_example_" + test_temp_paths::processTag() + ".rfsim"))
-                                    .string();
-        }
+        // The project and export examples name C:/ paths, which are not absolute on other
+        // platforms, and they name folders that may not exist here. They use unique temp paths
+        // instead; test_agent_api_project and the planning/synthesis tests cover the real rules.
+        const auto examplePath = [&](const char *stem, const char *extension) {
+            return (std::filesystem::temp_directory_path() /
+                    (std::string("agent_example_") + stem + "_" + test_temp_paths::processTag() +
+                     extension))
+                .string();
+        };
+        if (tool.name == "project_save" || tool.name == "project_load")
+            arguments["path"] = examplePath("project", ".rfsim");
+        else if (tool.name == "frequency_plan_export")
+            arguments["path"] = examplePath("plan", ".csv");
+        else if (tool.name == "pfb_export_coefficients")
+            arguments["path"] = examplePath("pfb", ".txt");
+        else if (tool.name == "design_report_export")
+            arguments["path"] = examplePath("report", ".html");
         const auto result = fixture.call(tool.name, arguments);
         if (result.is_error) {
             INFO("tool " << tool.name << " rejected its example: "

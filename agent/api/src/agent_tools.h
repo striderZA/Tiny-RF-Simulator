@@ -23,6 +23,17 @@ inline bool isAbsoluteAgentPath(const std::filesystem::path &path) {
     return path.is_absolute();
 }
 
+// Validates an agent-written output path: absolute, no control byte below 0x20, expected
+// extension (case-insensitive), and on Windows no ':' after the root name. Reports
+// INVALID_ARGUMENT at /path.
+std::filesystem::path agentOutputPath(const std::string &text, const std::string &extension,
+                                      const std::string &hint);
+
+// Checks an agent output destination before writing: the parent folder exists, the target is
+// not a folder, and replacing an existing file needs `overwrite`. Reports INVALID_ARGUMENT at
+// /path or /overwrite.
+void requireWritableAgentOutput(const std::filesystem::path &target, bool overwrite);
+
 // Callers own checkpoint policy and the host owns snapshots.
 class AgentCheckpointFinalizer {
   public:
@@ -60,6 +71,14 @@ AgentToolResult executeBudgetGetTool(const AgentApi &api, const AgentCall &call)
 AgentToolResult executeBudgetCascadeTool(const AgentApi &api, const AgentCall &call);
 AgentToolResult executeBudgetMismatchTool(const AgentApi &api, const AgentCall &call);
 AgentToolResult executeBudgetEditTool(const AgentApi &api, const AgentCall &call);
+AgentToolResult executeFrequencyPlanTool(const AgentApi &api, const AgentCall &call);
+AgentToolResult executeFrequencyPlanEditTool(const AgentApi &api, const AgentCall &call);
+AgentToolResult executeFrequencyPlanExportTool(const AgentApi &api, const AgentCall &call);
+AgentToolResult executeFilterSynthesisTool(const AgentApi &api, const AgentCall &call);
+AgentToolResult executeFilterSynthesisExportTool(const AgentApi &api, const AgentCall &call);
+AgentToolResult executePfbFilterDesignTool(const AgentApi &api, const AgentCall &call);
+AgentToolResult executePfbExportCoefficientsTool(const AgentApi &api, const AgentCall &call);
+AgentToolResult executeDesignReportExportTool(const AgentApi &api, const AgentCall &call);
 
 AgentError agentParamError(const ParamWriteResult &result, int op_index);
 

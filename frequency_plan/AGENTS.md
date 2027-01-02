@@ -21,9 +21,10 @@ reciprocal-mixing section backed by the `phase_noise` engine.
   cancellable LO/IF-centre sweep and ranking; `makeConversionPlan()` is the shared plan builder.
 - `RfSimulatorApp` owns one widget and feeds the CSV save dialog through its
   `FileDialogService`. Its inputs are stored in the optional project section
-  `frequency_plan` (format 1, `app/src/frequency_plan_project.cpp`) and in undo app state; the
-  widget calls `Inputs::onChange` (wired to `markDirty()` + `noteWidgetEdit("Edit frequency
-  plan")`) on user edits and candidate apply.
+  `frequency_plan` (format 1, `app/src/frequency_plan_project.cpp`, compiled in UI-free
+  `simulator::editor_services` so the agent planner tools share the same encoding) and in undo
+  app state; the widget calls `Inputs::onChange` (wired to `markDirty()` + `noteWidgetEdit("Edit
+  frequency plan")`) on user edits and candidate apply.
 - `MixerEngine` (`productsAt()`, [mixer/AGENTS.md](../mixer/AGENTS.md)) and the RF Budget mixer
   spur report (`analyzeConversion()`, [app/AGENTS.md](../app/AGENTS.md)) reuse this module rather
   than duplicating the `m·LO ± n·RF` arithmetic.

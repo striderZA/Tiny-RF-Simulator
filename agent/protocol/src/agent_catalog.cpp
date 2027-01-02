@@ -1150,6 +1150,429 @@ Json libraryCreateSuccessSchema() {
         {"epoch", "scope", "library_path", "part_number", "type", "manufacturer"});
 }
 
+Json nullableNumberSchema(std::string_view description = {}) {
+    return nullableSchema(numberSchema(description));
+}
+
+Json frequencyBandSchema() {
+    return objectSchema(properties({{"start_Hz", nullableNumberSchema("Band lower edge in Hz.")},
+                                    {"stop_Hz", nullableNumberSchema("Band upper edge in Hz.")}}),
+                        {"start_Hz", "stop_Hz"});
+}
+
+Json frequencyPlanObjectSchema() {
+    Json mask_point = objectSchema(
+        properties({{"offset_Hz", numberSchema("Offset from the carrier in Hz.")},
+                    {"level_dBcPerHz", numberSchema("Single-sideband phase noise in dBc/Hz.")}}),
+        {"offset_Hz", "level_dBcPerHz"});
+    Json blocker = objectSchema(
+        properties({{"offset_Hz", numberSchema("Offset from the wanted channel in Hz.")},
+                    {"level_dBm", numberSchema("Blocker level in dBm.")}}),
+        {"offset_Hz", "level_dBm"});
+    Json phase_noise = objectSchema(
+        properties({{"mask", arraySchema(std::move(mask_point), 0, 64)},
+                    {"blockers", arraySchema(std::move(blocker), 0, 64)},
+                    {"integration_low_Hz", numberSchema("Integration band start in Hz.")},
+                    {"integration_high_Hz", numberSchema("Integration band stop in Hz.")},
+                    {"spot_offset_Hz", numberSchema("Spot offset in Hz.")}}));
+    Json search = objectSchema(properties(
+        {{"lo_start_Hz", numberSchema("LO sweep start in Hz.")},
+         {"lo_stop_Hz", numberSchema("LO sweep stop in Hz.")},
+         {"lo_step_Hz", numberSchema("LO sweep step in Hz.")},
+         {"if_center_start_Hz", numberSchema("IF-centre sweep start in Hz.")},
+         {"if_center_stop_Hz", numberSchema("IF-centre sweep stop in Hz.")},
+         {"if_center_step_Hz", numberSchema("IF-centre sweep step in Hz.")},
+         {"max_evaluations", integerSchema("Maximum sweep grid points visited.", 1, 10000)}}));
+    Json second =
+        objectSchema(properties({{"lo_Hz", numberSchema("Second LO in Hz.")},
+                                 {"side", enumSchema({"low", "high"})},
+                                 {"if_center_Hz", numberSchema("Second IF centre in Hz.")},
+                                 {"if_bandwidth_Hz", numberSchema("Second IF bandwidth in Hz.")}}));
+    Json rf = objectSchema(properties({{"start_Hz", numberSchema("RF band start in Hz.")},
+                                       {"stop_Hz", numberSchema("RF band stop in Hz.")}}));
+    return objectSchema(
+        properties({{"format", integerSchema("Plan object format: 1.", 1, 1)},
+                    {"rf", std::move(rf)},
+                    {"lo_Hz", numberSchema("First LO in Hz.")},
+                    {"side", enumSchema({"low", "high"})},
+                    {"if_center_Hz", numberSchema("First IF centre in Hz.")},
+                    {"if_bandwidth_Hz", numberSchema("First IF bandwidth in Hz.")},
+                    {"max_order", integerSchema("Highest product order m + n, 1 to 15.", 1, 15)},
+                    {"two_conversions", booleanSchema("Evaluate the second conversion chain.")},
+                    {"second_conversion", std::move(second)},
+                    {"search", std::move(search)},
+                    {"phase_noise", std::move(phase_noise)}}),
+        {"format"});
+}
+
+Json spurResponseSchema() {
+    return objectSchema(
+        properties(
+            {{"kind", enumSchema({"wanted", "image", "half_if", "spur"})},
+             {"order", integerSchema("Product order m + n.", 1)},
+             {"lo_multiple", integerSchema("LO multiple m.", 1)},
+             {"rf_multiple", integerSchema("RF multiple n.", 1)},
+             {"rf_Hz", nullableNumberSchema("RF frequency in Hz.")},
+             {"if_Hz", nullableNumberSchema("IF frequency in Hz.")},
+             {"if_offset_Hz", nullableNumberSchema("Offset from the wanted IF in Hz.")},
+             {"lo_Hz", nullableNumberSchema("LO frequency in Hz.")},
+             {"difference", booleanSchema("True for a difference product.")},
+             {"in_band", booleanSchema("True when the product reaches the IF passband.")},
+             {"rf_in_band", booleanSchema("True when the product RF is inside the RF band.")},
+             {"rf_start_Hz", nullableNumberSchema("RF response band start in Hz.")},
+             {"rf_stop_Hz", nullableNumberSchema("RF response band stop in Hz.")},
+             {"if_start_Hz", nullableNumberSchema("IF response band start in Hz.")},
+             {"if_stop_Hz", nullableNumberSchema("IF response band stop in Hz.")}}),
+        {"kind", "order", "lo_multiple", "rf_multiple", "rf_Hz", "if_Hz", "if_offset_Hz", "lo_Hz",
+         "difference", "in_band", "rf_in_band", "rf_start_Hz", "rf_stop_Hz", "if_start_Hz",
+         "if_stop_Hz"});
+}
+
+Json chainResponseSchema() {
+    return objectSchema(
+        properties(
+            {{"kind", enumSchema({"wanted", "image", "half_if", "spur"})},
+             {"total_order", integerSchema("Sum of the stage orders.", 1)},
+             {"spurious", booleanSchema("True when any stage is not the wanted conversion.")},
+             {"rf_Hz", nullableNumberSchema("Original RF frequency in Hz.")},
+             {"rf_start_Hz", nullableNumberSchema("Original RF band start in Hz.")},
+             {"rf_stop_Hz", nullableNumberSchema("Original RF band stop in Hz.")},
+             {"final_if_Hz", nullableNumberSchema("Final IF frequency in Hz.")},
+             {"stages", arraySchema(spurResponseSchema())}}),
+        {"kind", "total_order", "spurious", "rf_Hz", "rf_start_Hz", "rf_stop_Hz", "final_if_Hz",
+         "stages"});
+}
+
+Json chainAnalysisSchema() {
+    return objectSchema(
+        properties({{"valid", booleanSchema()},
+                    {"error", stringSchema()},
+                    {"summary", stringSchema()},
+                    {"has_spurious", booleanSchema()},
+                    {"total_count", integerSchema("Total chain responses.", 0)},
+                    {"start_index", integerSchema("First returned chain response.", 0)},
+                    {"next_index", nullableSchema(integerSchema(
+                                       "First index of the next page; null on the last page.", 0))},
+                    {"responses", arraySchema(chainResponseSchema())}}),
+        {"valid", "error", "summary", "has_spurious", "total_count", "start_index", "next_index",
+         "responses"});
+}
+
+Json frequencyPlanSearchResultSchema() {
+    Json candidate = objectSchema(
+        properties({{"rank", integerSchema("One-based ranking position.", 1)},
+                    {"lo_Hz", nullableNumberSchema("Candidate LO in Hz.")},
+                    {"side", enumSchema({"low", "high"})},
+                    {"if_center_Hz", nullableNumberSchema("Candidate IF centre in Hz.")},
+                    {"in_band_spurs", integerSchema("In-band spurious responses.", 0)},
+                    {"lowest_spur_order",
+                     integerSchema("Lowest order among in-band spurs; 0 when spur-free.", 0)},
+                    {"image_distance_Hz",
+                     nullableNumberSchema("Clear gap between the image and RF bands in Hz.")}}),
+        {"rank", "lo_Hz", "side", "if_center_Hz", "in_band_spurs", "lowest_spur_order",
+         "image_distance_Hz"});
+    return objectSchema(
+        properties({{"valid", booleanSchema()},
+                    {"error", stringSchema()},
+                    {"cancelled", booleanSchema()},
+                    {"truncated", booleanSchema()},
+                    {"evaluated", integerSchema("Valid grid points analysed.", 0)},
+                    {"candidate_count", integerSchema("Total ranked candidates.", 0)},
+                    {"candidates", arraySchema(std::move(candidate))}}),
+        {"valid", "error", "cancelled", "truncated", "evaluated", "candidate_count", "candidates"});
+}
+
+Json phaseNoiseResultSchema() {
+    Json contribution =
+        objectSchema(properties({{"offset_Hz", nullableNumberSchema()},
+                                 {"level_dBm", nullableNumberSchema()},
+                                 {"phase_noise_dBcPerHz", nullableNumberSchema()},
+                                 {"noise_dBm", nullableNumberSchema()}}),
+                     {"offset_Hz", "level_dBm", "phase_noise_dBcPerHz", "noise_dBm"});
+    return objectSchema(
+        properties(
+            {{"valid", booleanSchema()},
+             {"error", stringSchema()},
+             {"carrier_Hz", nullableNumberSchema()},
+             {"channel_bandwidth_Hz", nullableNumberSchema()},
+             {"spot_dBcPerHz", nullableNumberSchema()},
+             {"integrated_noise_dBc", nullableNumberSchema()},
+             {"integrated_phase_deg", nullableNumberSchema()},
+             {"jitter_s", nullableNumberSchema()},
+             {"snr_dB", nullableNumberSchema()},
+             {"reciprocal",
+              objectSchema(
+                  properties({{"has_blockers", booleanSchema()},
+                              {"noise_dBm", nullableNumberSchema(
+                                                "Reciprocal mixing floor; null without blockers.")},
+                              {"contributions", arraySchema(std::move(contribution))}}),
+                  {"has_blockers", "noise_dBm", "contributions"})}}),
+        {"valid", "error", "carrier_Hz", "channel_bandwidth_Hz", "spot_dBcPerHz",
+         "integrated_noise_dBc", "integrated_phase_deg", "jitter_s", "snr_dB", "reciprocal"});
+}
+
+Json frequencyPlanSuccessSchema() {
+    return objectSchema(
+        properties({{"epoch", integerSchema("Current circuit epoch.", 0)},
+                    {"revision", integerSchema("Project revision.", 0)},
+                    {"dirty", booleanSchema("True while the project has unsaved changes.")},
+                    {"plan", frequencyPlanObjectSchema()},
+                    {"valid", booleanSchema()},
+                    {"error", stringSchema()},
+                    {"summary", stringSchema()},
+                    {"wanted_rf_Hz", nullableNumberSchema()},
+                    {"image_rf_Hz", nullableNumberSchema()},
+                    {"if_center_Hz", nullableNumberSchema()},
+                    {"wanted_in_band", booleanSchema()},
+                    {"has_spurious", booleanSchema()},
+                    {"wanted_rf_band", frequencyBandSchema()},
+                    {"image_rf_band", frequencyBandSchema()},
+                    {"responses", arraySchema(spurResponseSchema())},
+                    {"products", arraySchema(spurResponseSchema())},
+                    {"chain", nullableSchema(chainAnalysisSchema())},
+                    {"search", nullableSchema(frequencyPlanSearchResultSchema())},
+                    {"phase_noise", phaseNoiseResultSchema()}}),
+        {"epoch", "revision", "dirty", "plan", "valid", "error", "summary", "wanted_rf_Hz",
+         "image_rf_Hz", "if_center_Hz", "wanted_in_band", "has_spurious", "wanted_rf_band",
+         "image_rf_band", "responses", "products", "chain", "search", "phase_noise"});
+}
+
+Json frequencyPlanEditSuccessSchema() {
+    return objectSchema(
+        properties({{"epoch", integerSchema("Current circuit epoch.", 0)},
+                    {"revision", integerSchema("Project revision after the call.", 0)},
+                    {"dirty", booleanSchema("True while the project has unsaved changes.")},
+                    {"plan", frequencyPlanObjectSchema()}}),
+        {"epoch", "revision", "dirty", "plan"});
+}
+
+Json frequencyPlanExportSuccessSchema() {
+    return objectSchema(
+        properties({{"epoch", integerSchema("Current circuit epoch.", 0)},
+                    {"path", stringSchema("Absolute path of the written CSV file.")},
+                    {"table", enumSchema({"responses", "chain"})},
+                    {"bytes", integerSchema("CSV size in bytes.", 0)}}),
+        {"epoch", "path", "table", "bytes"});
+}
+
+Json filterDesignRequestFields() {
+    return properties(
+        {{"family", withDefault(enumSchema({"butterworth", "chebyshev", "bessel", "elliptic"}),
+                                "butterworth")},
+         {"response", withDefault(enumSchema({"lowpass", "highpass", "bandpass"}), "lowpass")},
+         {"order", withDefault(integerSchema("Filter order, 1 to 10.", 1, 10), 5)},
+         {"cutoff_Hz",
+          withDefault(
+              numberSchema("Lowpass/highpass cutoff in Hz, above 0 and at most 20 GHz.", 0.0, 20e9),
+              100e6)},
+         {"low_cutoff_Hz",
+          withDefault(numberSchema("Bandpass lower passband edge in Hz.", 0.0, 20e9), 100e6)},
+         {"high_cutoff_Hz",
+          withDefault(numberSchema("Bandpass upper passband edge in Hz.", 0.0, 20e9), 200e6)},
+         {"passband_ripple_dB",
+          withDefault(
+              numberSchema("Chebyshev/elliptic passband ripple in dB, 0.01 to 3.", 0.01, 3.0),
+              0.5)},
+         {"stopband_attenuation_dB",
+          withDefault(numberSchema("Elliptic stopband attenuation in dB, at most 80.", 0.0, 80.0),
+                      40.0)},
+         {"impedance_ohm", withDefault(numberSchema("Port impedance in ohm.", 0.0), 50.0)},
+         {"stopband_Hz",
+          numberSchema("Optional stopband frequency in Hz for the rejection reading.", 0.0)},
+         {"rejection_dB",
+          numberSchema("Rejection target in dB for the minimum-order hint; needs stopband_Hz.",
+                       0.0)}});
+}
+
+Json filterMetricsSchema() {
+    return objectSchema(properties({{"dc_loss_db", nullableNumberSchema()},
+                                    {"insertion_loss_db", nullableNumberSchema()},
+                                    {"passband_ripple_db", nullableNumberSchema()},
+                                    {"passband_variation_db", nullableNumberSchema()},
+                                    {"min_return_loss_db", nullableNumberSchema()},
+                                    {"group_delay_s", nullableNumberSchema()},
+                                    {"group_delay_frequency_Hz", nullableNumberSchema()},
+                                    {"has_stopband", booleanSchema()},
+                                    {"stopband_rejection_db", nullableNumberSchema()}}),
+                        {"dc_loss_db", "insertion_loss_db", "passband_ripple_db",
+                         "passband_variation_db", "min_return_loss_db", "group_delay_s",
+                         "group_delay_frequency_Hz", "has_stopband", "stopband_rejection_db"});
+}
+
+Json filterDesignSchema() {
+    Json element = objectSchema(
+        properties({{"kind", enumSchema({"series_inductor", "shunt_capacitor", "series_capacitor",
+                                         "shunt_inductor", "series_resonator", "shunt_resonator",
+                                         "series_parallel_trap", "transformer"})},
+                    {"normalized_value", nullableNumberSchema()},
+                    {"value", nullableNumberSchema()},
+                    {"secondary_value", nullableNumberSchema()}}),
+        {"kind", "normalized_value", "value", "secondary_value"});
+    return objectSchema(
+        properties({{"family", enumSchema({"butterworth", "chebyshev", "bessel", "elliptic"})},
+                    {"response", enumSchema({"lowpass", "highpass", "bandpass"})},
+                    {"requested_order", integerSchema("Requested order.", 0)},
+                    {"order", integerSchema("Realized order; 0 when invalid.", 0)},
+                    {"cutoff_Hz", nullableNumberSchema()},
+                    {"low_cutoff_Hz", nullableNumberSchema()},
+                    {"high_cutoff_Hz", nullableNumberSchema()},
+                    {"impedance_ohm", nullableNumberSchema()},
+                    {"passband_ripple_dB", nullableNumberSchema()},
+                    {"stopband_attenuation_dB", nullableNumberSchema()},
+                    {"note", stringSchema()},
+                    {"elements", arraySchema(std::move(element))}}),
+        {"family", "response", "requested_order", "order", "cutoff_Hz", "low_cutoff_Hz",
+         "high_cutoff_Hz", "impedance_ohm", "passband_ripple_dB", "stopband_attenuation_dB", "note",
+         "elements"});
+}
+
+Json filterSynthesisSuccessSchema() {
+    return objectSchema(
+        properties(
+            {{"epoch", integerSchema("Current circuit epoch.", 0)},
+             {"valid", booleanSchema()},
+             {"error", stringSchema()},
+             {"design", filterDesignSchema()},
+             {"metrics", nullableSchema(filterMetricsSchema())},
+             {"order_for_rejection",
+              nullableSchema(integerSchema(
+                  "Smallest order reaching rejection_dB at stopband_Hz; 0 when none does.", 0))}}),
+        {"epoch", "valid", "error", "design", "metrics", "order_for_rejection"});
+}
+
+Json filterSynthesisExportSuccessSchema() {
+    return objectSchema(
+        properties({{"epoch", integerSchema("Current circuit epoch.", 0)},
+                    {"part_number", stringSchema()},
+                    {"manufacturer", stringSchema()},
+                    {"library_path",
+                     stringSchema("Project-library JSON path relative to the library root.")},
+                    {"data_path",
+                     stringSchema("Project-library S2P path relative to the library root.")}}),
+        {"epoch", "part_number", "manufacturer", "library_path", "data_path"});
+}
+
+Json pfbMetricsSchema() {
+    return objectSchema(properties({{"passband_halfwidth_ch", nullableNumberSchema()},
+                                    {"edge_loss_db", nullableNumberSchema()},
+                                    {"adjacent_rejection_db", nullableNumberSchema()},
+                                    {"far_floor_db", nullableNumberSchema()},
+                                    {"total_taps", integerSchema("Total taps M * K.", 0)},
+                                    {"flat_noise_tilt_db", nullableNumberSchema()},
+                                    {"enbw_channels", nullableNumberSchema()},
+                                    {"dc_gain_db", nullableNumberSchema()}}),
+                        {"passband_halfwidth_ch", "edge_loss_db", "adjacent_rejection_db",
+                         "far_floor_db", "total_taps", "flat_noise_tilt_db", "enbw_channels",
+                         "dc_gain_db"});
+}
+
+Json pfbFilterDesignSuccessSchema() {
+    return objectSchema(
+        properties(
+            {{"epoch", integerSchema("Current circuit epoch.", 0)},
+             {"channels_M", integerSchema("Channel count M.", 2)},
+             {"taps_per_branch_K", integerSchema("Taps per branch K.", 1)},
+             {"kaiser_beta", nullableNumberSchema()},
+             {"target_rejection_db", nullableNumberSchema()},
+             {"format", enumSchema({"float64", "int16", "uint32"})},
+             {"total_taps", integerSchema("Total taps M * K.", 0)},
+             {"metrics", pfbMetricsSchema()},
+             {"verdict", enumSchema({"meets", "within_10db", "misses"})},
+             {"guidance", stringSchema()},
+             {"recommendation",
+              objectSchema(
+                  properties({{"searched", booleanSchema()},
+                              {"taps_per_branch", nullableSchema(integerSchema("Suggested K.", 1))},
+                              {"beta", nullableNumberSchema()}}),
+                  {"searched", "taps_per_branch", "beta"})},
+             {"quantization",
+              objectSchema(properties({{"format", enumSchema({"float64", "int16", "uint32"})},
+                                       {"valid", booleanSchema()},
+                                       {"error", stringSchema()},
+                                       {"metrics", nullableSchema(pfbMetricsSchema())}}),
+                           {"format", "valid", "error", "metrics"})}}),
+        {"epoch", "channels_M", "taps_per_branch_K", "kaiser_beta", "target_rejection_db", "format",
+         "total_taps", "metrics", "verdict", "guidance", "recommendation", "quantization"});
+}
+
+Json pfbExportSuccessSchema() {
+    return objectSchema(
+        properties({{"epoch", integerSchema("Current circuit epoch.", 0)},
+                    {"path", stringSchema("Absolute path of the written coefficient file.")},
+                    {"format", enumSchema({"float64", "int16", "uint32"})},
+                    {"tap_count", integerSchema("Exported tap count.", 0)},
+                    {"bytes", integerSchema("File size in bytes.", 0)}}),
+        {"epoch", "path", "format", "tap_count", "bytes"});
+}
+
+Json designReportExportSuccessSchema() {
+    return objectSchema(
+        properties({{"epoch", integerSchema("Current circuit epoch.", 0)},
+                    {"path", stringSchema("Absolute path of the written HTML report.")},
+                    {"csv_path", stringSchema("Absolute path of the CSV companion.")},
+                    {"dependencies_path",
+                     stringSchema("Absolute path of the dependency manifest companion.")}}),
+        {"epoch", "path", "csv_path", "dependencies_path"});
+}
+
+Json filterSynthesisInputSchema() {
+    return inputSchema(filterDesignRequestFields(), {},
+                       Json{{"family", "butterworth"},
+                            {"response", "lowpass"},
+                            {"order", 5},
+                            {"cutoff_Hz", 100e6},
+                            {"stopband_Hz", 200e6},
+                            {"rejection_dB", 40.0}});
+}
+
+Json filterSynthesisExportInputSchema() {
+    Json fields = filterDesignRequestFields();
+    fields["part_number"] = stringSchema("New project-library part number.");
+    fields["manufacturer"] = stringSchema("Optional manufacturer name.");
+    fields["description"] = stringSchema("Optional part description.");
+    return inputSchema(std::move(fields), {"part_number"},
+                       Json{{"family", "butterworth"},
+                            {"response", "lowpass"},
+                            {"order", 5},
+                            {"cutoff_Hz", 100e6},
+                            {"part_number", "LPF-100M"},
+                            {"manufacturer", "Example"},
+                            {"description", "Synthesized lowpass filter"}});
+}
+
+Json pfbFilterDesignInputSchema() {
+    Json fields = properties(
+        {{"channels_M", withDefault(integerSchema("Channel count M, 2 to 2048.", 2, 2048), 32)},
+         {"taps_per_branch_K", withDefault(integerSchema("Taps per branch K, 1 to 64.", 1, 64), 8)},
+         {"kaiser_beta", withDefault(numberSchema("Kaiser window beta, 0 to 20.", 0.0, 20.0), 8.0)},
+         {"target_rejection_db",
+          withDefault(numberSchema("Rejection target in dB, 20 to 140.", 20.0, 140.0), 80.0)},
+         {"format", withDefault(enumSchema({"float64", "int16", "uint32"}), "float64")}});
+    return inputSchema(std::move(fields), {},
+                       Json{{"channels_M", 32},
+                            {"taps_per_branch_K", 8},
+                            {"kaiser_beta", 8.0},
+                            {"target_rejection_db", 80.0},
+                            {"format", "float64"}});
+}
+
+Json pfbExportInputSchema() {
+    Json fields = properties(
+        {{"channels_M", withDefault(integerSchema("Channel count M, 2 to 2048.", 2, 2048), 32)},
+         {"taps_per_branch_K", withDefault(integerSchema("Taps per branch K, 1 to 64.", 1, 64), 8)},
+         {"kaiser_beta", withDefault(numberSchema("Kaiser window beta, 0 to 20.", 0.0, 20.0), 8.0)},
+         {"format", withDefault(enumSchema({"float64", "int16", "uint32"}), "float64")},
+         {"path", stringSchema("Absolute path of the .txt coefficient file to write.")},
+         {"overwrite", withDefault(booleanSchema("Allow replacing an existing file."), false)}});
+    return inputSchema(std::move(fields), {"path"},
+                       Json{{"channels_M", 32},
+                            {"taps_per_branch_K", 8},
+                            {"kaiser_beta", 8.0},
+                            {"format", "float64"},
+                            {"path", "C:/Reports/pfb-coefficients.txt"},
+                            {"overwrite", false}});
+}
+
 Json outputSchema(Json success) {
     return Json{{"type", "object"},
                 {"anyOf", Json::array({std::move(success), agentErrorSchema()})}};
@@ -1644,7 +2067,127 @@ const std::vector<AgentToolDefinition> &agentToolCatalog() {
                       {"count", 50},
                       {"source_resistance_ohm", 50.0},
                       {"source_reactance_ohm", 0.0}}),
-             budgetMismatchSuccessSchema(), readOnlyAnnotations())};
+             budgetMismatchSuccessSchema(), readOnlyAnnotations()),
+        tool(
+            "frequency_plan", "Frequency Plan",
+            "Evaluate a format-1 frequency plan: wanted, image, half-IF, and m*LO +/- n*RF "
+            "responses, the IF products at the wanted RF, the optional two-conversion chain, "
+            "phase-noise and reciprocal-mixing figures from the planner LO and IF bandwidth, "
+            "and an optional bounded candidate search. Without plan it evaluates the plan "
+            "saved with the project. Omitted plan fields keep the planner defaults. Chain "
+            "responses page with chain_start_index and chain_count (at most 100). Takes no "
+            "epoch.",
+            inputSchema(
+                properties(
+                    {{"plan", frequencyPlanObjectSchema()},
+                     {"run_search",
+                      withDefault(
+                          booleanSchema("Run the bounded LO/IF-centre candidate search."), false)},
+                     {"candidate_limit",
+                      withDefault(integerSchema("Maximum ranked candidates returned.", 1, 50), 20)},
+                     {"chain_start_index",
+                      withDefault(
+                          integerSchema("First two-conversion chain response to return.", 0), 0)},
+                     {"chain_count",
+                      withDefault(integerSchema("Maximum chain responses to return.", 1, 100),
+                                  50)}}),
+                {},
+                Json{{"plan",
+                      {{"format", 1},
+                       {"rf", {{"start_Hz", 1.5e9}, {"stop_Hz", 2.5e9}}},
+                       {"lo_Hz", 2.0e9},
+                       {"side", "low"},
+                       {"if_center_Hz", 400e6},
+                       {"if_bandwidth_Hz", 10e6},
+                       {"max_order", 5}}},
+                     {"run_search", false}}),
+            frequencyPlanSuccessSchema(), readOnlyAnnotations()),
+        tool("frequency_plan_edit", "Edit Frequency Plan",
+             "Replace the Frequency Planner inputs saved with the project with a format-1 plan "
+             "object. Omitted plan fields keep the planner defaults. An edit that matches the "
+             "stored inputs changes nothing and opens no checkpoint. Send the current epoch; pass "
+             "revision from frequency_plan so a project change since that read returns BUSY.",
+             inputSchema(
+                 properties(
+                     {{"epoch", integerSchema("Epoch from the latest circuit read.", 0)},
+                      {"revision",
+                       integerSchema("Revision from the latest frequency_plan; optional.", 0)},
+                      {"plan", frequencyPlanObjectSchema()}}),
+                 {"epoch", "plan"},
+                 Json{{"epoch", 0},
+                      {"plan",
+                       {{"format", 1},
+                        {"rf", {{"start_Hz", 1.5e9}, {"stop_Hz", 2.5e9}}},
+                        {"lo_Hz", 2.0e9},
+                        {"side", "low"},
+                        {"if_center_Hz", 400e6},
+                        {"if_bandwidth_Hz", 10e6},
+                        {"max_order", 5}}}}),
+             frequencyPlanEditSuccessSchema(), destructiveAnnotations()),
+        tool("frequency_plan_export", "Export Frequency Plan CSV",
+             "Write the response and product table (single conversion) or chain table (two "
+             "conversions) for a plan as CSV. Uses the optional plan object, or the saved planner "
+             "inputs when omitted. The path must be absolute and end in .csv, with an existing "
+             "parent folder; replacing an existing file needs overwrite true. Takes no epoch.",
+             inputSchema(
+                 properties(
+                     {{"plan", frequencyPlanObjectSchema()},
+                      {"path", stringSchema("Absolute path of the .csv file to write.")},
+                      {"overwrite",
+                       withDefault(booleanSchema("Allow replacing an existing file."), false)}}),
+                 {"path"},
+                 Json{{"plan",
+                       {{"format", 1},
+                        {"rf", {{"start_Hz", 1.5e9}, {"stop_Hz", 2.5e9}}},
+                        {"lo_Hz", 2.0e9},
+                        {"side", "low"},
+                        {"if_center_Hz", 400e6},
+                        {"if_bandwidth_Hz", 10e6},
+                        {"max_order", 5}}},
+                      {"path", "C:/Reports/frequency-plan.csv"},
+                      {"overwrite", false}}),
+             frequencyPlanExportSuccessSchema(), destructiveAnnotations()),
+        tool("filter_synthesis", "Synthesize Filter",
+             "Synthesize a lowpass, highpass, or bandpass LC ladder (Butterworth, Chebyshev, "
+             "Bessel, or elliptic; orders 1 to 10) and return its elements, response metrics, and "
+             "the minimum order for an optional stopband rejection target. Omitted design fields "
+             "use the Filter Designer defaults. An invalid specification returns valid false with "
+             "a reason and null metrics. Takes no epoch.",
+             filterSynthesisInputSchema(), filterSynthesisSuccessSchema(), readOnlyAnnotations()),
+        tool("filter_synthesis_export", "Export Filter to Project Library",
+             "Synthesize a filter and write it as a project-library part: a Touchstone S2P data "
+             "file and a filter JSON definition under rf-sim-libraries/filters/<manufacturer>/. "
+             "The part is rescanned into the Component Library immediately. Refuses an invalid "
+             "design, a blank or too-long part number, and an existing part; never overwrites. "
+             "Does not change the circuit, epoch, or dirty state. Takes no epoch.",
+             filterSynthesisExportInputSchema(), filterSynthesisExportSuccessSchema(),
+             destructiveAnnotations()),
+        tool("pfb_filter_design", "Design PFB Prototype",
+             "Design the windowed-sinc polyphase channelizer prototype for channels M, taps per "
+             "branch K, and Kaiser beta, and return its achieved metrics, rejection verdict for "
+             "the target, guidance, recommendation, and the metrics of the taps the selected "
+             "coefficient format writes. Takes no epoch.",
+             pfbFilterDesignInputSchema(), pfbFilterDesignSuccessSchema(), readOnlyAnnotations()),
+        tool("pfb_export_coefficients", "Export PFB Coefficients",
+             "Write the PFB prototype taps in Float64, Signed int16, or Unsigned uint32 format "
+             "as an indexed text file. The path must be absolute and end in .txt, with an "
+             "existing parent folder; replacing an existing file needs overwrite true. Integer "
+             "formats reject taps outside [-1, 1] rather than clipping. Takes no epoch.",
+             pfbExportInputSchema(), pfbExportSuccessSchema(), destructiveAnnotations()),
+        tool("design_report_export", "Export Design Report",
+             "Write the self-contained design review HTML report, its CSV companion, and its "
+             ".dependencies.json manifest through the open project's export path. The path must "
+             "be absolute and end in .html, with an existing parent folder; replacing existing "
+             "output files needs overwrite true. The export is a snapshot: it does not change the "
+             "circuit, epoch, revision, dirty state, or undo history. Takes no epoch.",
+             inputSchema(
+                 properties(
+                     {{"path", stringSchema("Absolute path of the .html report file to write.")},
+                      {"overwrite",
+                       withDefault(booleanSchema("Allow replacing existing output files."),
+                                   false)}}),
+                 {"path"}, Json{{"path", "C:/Reports/design-report.html"}, {"overwrite", false}}),
+             designReportExportSuccessSchema(), destructiveAnnotations())};
     return catalog;
 }
 
@@ -1670,8 +2213,10 @@ const std::string &agentServerInstructions() {
         "Library creation writes validated JSON to the existing Project or Global user-library "
         "root "
         "(Project default), never changes the circuit, and accepts no file paths. Save and load "
-        "projects with project_save and project_load; loads need no unsaved changes. Other file "
-        "access is unavailable. The project may hold several named graph records; circuit_get "
+        "projects with project_save and project_load; loads need no unsaved changes. Use "
+        "frequency_plan, filter_synthesis, and pfb_filter_design to plan and synthesize; exports "
+        "write only validated .csv/.txt/.html files or project-library filter parts, as the "
+        "export tools describe. The project may hold several named graph records; circuit_get "
         "reports them in graphs with active_graph, and circuit_switch_graph switches the live "
         "circuit to another record (it advances the epoch and clears agent checkpoints).";
     return instructions;
