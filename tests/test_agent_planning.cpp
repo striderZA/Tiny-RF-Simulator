@@ -826,9 +826,7 @@ TEST_CASE("design_report_export routes through the host and enforces output path
     REQUIRE(fixture.host.report_paths.size() == 1);
     CHECK(fixture.host.report_paths.front() == html.lexically_normal().string());
 
-    {
-        std::ofstream(html) << "old";
-    }
+    { std::ofstream(html) << "old"; }
     const auto existing =
         fixture.call("design_report_export", OrderedJson{{"path", html.string()}});
     CHECK(errorFor(existing).at("code") == "INVALID_ARGUMENT");
@@ -841,9 +839,7 @@ TEST_CASE("design_report_export routes through the host and enforces output path
     // A companion file that exists also needs overwrite.
     PlanningTempDir companion("report_companion");
     const fs::path other_html = companion.dir / "review.html";
-    {
-        std::ofstream(companion.dir / "review.csv") << "old";
-    }
+    { std::ofstream(companion.dir / "review.csv") << "old"; }
     const auto companion_existing =
         fixture.call("design_report_export", OrderedJson{{"path", other_html.string()}});
     CHECK(errorFor(companion_existing).at("code") == "INVALID_ARGUMENT");

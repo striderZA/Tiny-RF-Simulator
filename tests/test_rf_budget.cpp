@@ -382,9 +382,7 @@ TEST_CASE("refusals name the offending stage", "[rf_budget][model]") {
         cases.push_back({"two_input_feeds", budget,
                          "Exactly one stage input must be fed from the budget input."});
     }
-    {
-        cases.push_back({"loop", loopBudget(), "The stages form a loop through 'J'."});
-    }
+    { cases.push_back({"loop", loopBudget(), "The stages form a loop through 'J'."}); }
     {
         RfBudget budget = chainBudget();
         budget.outputs.push_back({"RX2", "ATT", 0});

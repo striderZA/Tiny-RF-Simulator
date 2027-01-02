@@ -157,12 +157,9 @@ TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,
         REQUIRE(antenna.setNoiseTemperatureK(300.0));
         feedTone(antenna, -10.0);
         frame([&] { rx_widget.draw(antenna, edited); });
-        CHECK_THAT(rx_widget.lastDrawn().header_line,
-                   ContainsSubstring("Effective gain: 10.0 dB"));
-        CHECK_THAT(rx_widget.lastDrawn().header_line,
-                   ContainsSubstring("Noise temp: 300.0 K"));
-        CHECK_THAT(rx_widget.lastDrawn().header_line,
-                   ContainsSubstring("G/T: -17.77 dB/K"));
+        CHECK_THAT(rx_widget.lastDrawn().header_line, ContainsSubstring("Effective gain: 10.0 dB"));
+        CHECK_THAT(rx_widget.lastDrawn().header_line, ContainsSubstring("Noise temp: 300.0 K"));
+        CHECK_THAT(rx_widget.lastDrawn().header_line, ContainsSubstring("G/T: -17.77 dB/K"));
     }
 }
 TEST_CASE_METHOD(ImGuiFixture_test_antenna_widget,

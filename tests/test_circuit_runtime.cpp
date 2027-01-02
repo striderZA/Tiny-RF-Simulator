@@ -319,10 +319,8 @@ TEST_CASE("CircuitRuntime feeds a TX antenna's EIRP into an RX antenna",
     CircuitRuntime runtime;
     auto *generator = static_cast<SignalGeneratorEngine *>(
         runtime.createComponent(createEngine<SignalGeneratorEngine>));
-    auto *tx =
-        static_cast<AntennaEngine *>(runtime.createComponent(createEngine<AntennaEngine>));
-    auto *rx =
-        static_cast<AntennaEngine *>(runtime.createComponent(createEngine<AntennaEngine>));
+    auto *tx = static_cast<AntennaEngine *>(runtime.createComponent(createEngine<AntennaEngine>));
+    auto *rx = static_cast<AntennaEngine *>(runtime.createComponent(createEngine<AntennaEngine>));
     REQUIRE(generator);
     REQUIRE(tx);
     REQUIRE(rx);
