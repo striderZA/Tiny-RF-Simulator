@@ -556,6 +556,13 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
             m_param_edited = true;
         }
 
+        double am_pm = engine.am_pm_deg_per_dB();
+        if (property_fields::inputDouble("##AM-PM (deg/dB)", am_pm, 0.1, 1.0, "%.2f", -180.0,
+                                         180.0)) {
+            engine.setAmPm_deg_per_dB(am_pm);
+            m_param_edited = true;
+        }
+
         ImGui::SeparatorText("AMP Intercepts");
         ImGui::TextWrapped("File: %s",
                            engine.ampFilepath().empty() ? "none" : engine.ampFilepath().c_str());
@@ -582,6 +589,43 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
             ImGui::TextColored(ImVec4(1, 0, 0, 1), "%s", engine.ampError().c_str());
         }
 
+        ImGui::SeparatorText("Conditions");
+        const std::optional<double> temperature = engine.temperature_C();
+        bool temperature_enabled = temperature.has_value();
+        const bool temperature_changed =
+            ImGui::Checkbox("Temperature##amp_temperature", &temperature_enabled);
+        ImGui::SetItemTooltip("Matches an amp-f block's TEMP value.");
+        if (temperature_changed) {
+            engine.setTemperature_C(temperature_enabled ? std::optional<double>(25.0)
+                                                        : std::nullopt);
+            m_param_edited = true;
+        }
+
+        ImGui::BeginDisabled(!temperature_enabled);
+        double temperature_value = temperature.value_or(25.0);
+        if (property_fields::inputDouble("##Temperature (°C)", temperature_value, 1.0, 5.0, "%.1f",
+                                         -273.15, 1000.0)) {
+            engine.setTemperature_C(temperature_value);
+            m_param_edited = true;
+        }
+        ImGui::EndDisabled();
+        const std::optional<double> supply = engine.supply_V();
+        bool supply_enabled = supply.has_value();
+        const bool supply_changed = ImGui::Checkbox("Supply##amp_supply", &supply_enabled);
+        ImGui::SetItemTooltip("Matches an amp-f block's VDD, VCC, or vdd_V value.");
+        if (supply_changed) {
+            engine.setSupply_V(supply_enabled ? std::optional<double>(5.0) : std::nullopt);
+            m_param_edited = true;
+        }
+        ImGui::BeginDisabled(!supply_enabled);
+        double supply_value = supply.value_or(5.0);
+        if (property_fields::inputDouble("##Supply (V)", supply_value, 0.1, 1.0, "%.2f", 0.0,
+                                         1000.0)) {
+            engine.setSupply_V(supply_value);
+            m_param_edited = true;
+        }
+        ImGui::EndDisabled();
+
         ImGui::SeparatorText("amp-f File");
         ImGui::TextWrapped("File: %s",
                            engine.ampfFilepath().empty() ? "none" : engine.ampfFilepath().c_str());
@@ -601,10 +645,9 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
             }
         }
         if (const AmpfFile *file = engine.ampfData()) {
-            const AmpfSelection selection = selectAmpfBlock(*file, engine.ampfSelection());
-            const std::string preview = selection.match == AmpfMatch::One
-                                            ? ampfBlockLabel(*selection.block)
-                                            : std::string("(none selected)");
+            const AmpfBlock *active = engine.activeAmpfBlock();
+            const std::string preview =
+                active ? ampfBlockLabel(*active) : std::string("(none selected)");
             property_fields::field("##Block##ampf_block");
             if (ImGui::BeginCombo("##Block##ampf_block", preview.c_str())) {
                 const bool automatic = engine.ampfSelection().empty();
@@ -614,8 +657,7 @@ void InspectorPanel::drawAmplifierProperties(AmplifierEngine &engine, int index)
                 }
                 for (size_t i = 0; i < file->blocks.size(); ++i) {
                     const AmpfBlock &block = file->blocks[i];
-                    const bool chosen =
-                        selection.match == AmpfMatch::One && selection.block == &block;
+                    const bool chosen = active == &block;
                     const std::string label =
                         ampfBlockLabel(block) + "##ampf_block_" + std::to_string(i);
                     if (ImGui::Selectable(label.c_str(), chosen)) {

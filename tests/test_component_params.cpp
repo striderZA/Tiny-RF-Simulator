@@ -49,6 +49,11 @@ const std::map<std::string, ExpectedTypeFields> &expectedStateFields() {
           {"oip2_dBm", {FieldKind::Number, "dBm"}},
           {"oip3_dBm", {FieldKind::Number, "dBm"}},
           {"p1db_dBm", {FieldKind::Number, "dBm"}},
+          {"am_pm_deg_per_dB", {FieldKind::Number, "deg/dB"}},
+          {"enable_temperature", {FieldKind::Bool, ""}},
+          {"temperature_C", {FieldKind::Number, "°C"}},
+          {"enable_supply", {FieldKind::Bool, ""}},
+          {"supply_V", {FieldKind::Number, "V"}},
           {"sparam_mode", {FieldKind::Bool, ""}},
           {"sparam_filepath", {FieldKind::FilePath, ""}},
           {"amp_filepath", {FieldKind::FilePath, ""}},
@@ -434,6 +439,15 @@ TEST_CASE("State metadata describes every scalar engine serialization leaf", "[c
             } else if (descriptor->type == "phase_shifter" && field.key == "insertion_loss_dB") {
                 CHECK(field.min == 0.0);
                 CHECK(field.max == 100.0);
+            } else if (descriptor->type == "amplifier" && field.key == "am_pm_deg_per_dB") {
+                CHECK(field.min == -180.0);
+                CHECK(field.max == 180.0);
+            } else if (descriptor->type == "amplifier" && field.key == "temperature_C") {
+                CHECK(field.min == -273.15);
+                CHECK(field.max == 1000.0);
+            } else if (descriptor->type == "amplifier" && field.key == "supply_V") {
+                CHECK(field.min == 0.0);
+                CHECK(field.max == 1000.0);
             } else {
                 CHECK((std::isinf(field.min) && field.min < 0.0));
                 CHECK((std::isinf(field.max) && field.max > 0.0));

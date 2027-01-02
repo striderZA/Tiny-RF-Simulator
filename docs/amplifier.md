@@ -14,7 +14,9 @@ Each intercept can be one value for the whole component. For intercepts that cha
 ## Set single values
 
 1. Select the Amplifier. In the Inspector, set **NF (dB)** and, in **Ideal** mode, **Gain (dB)**.
-2. Under **Nonlinearity**, tick **Enable**. The **OIP2 (dBm)**, **OIP3 (dBm)**, and **P1dB (dBm)** fields appear.
+2. Under **Nonlinearity**, tick **Enable**. The **OIP2 (dBm)**, **OIP3 (dBm)**, **P1dB (dBm)**, and **AM-PM (deg/dB)** fields appear.
+
+**AM-PM (deg/dB)** is optional and defaults to 0 (off). A positive value advances the phase of a compressed tone by `-AM-PM × compression_dB` degrees, where compression is negative dB (so 1 dB of compression advances the phase by the coefficient's value). The same phase feeds the harmonic and intermodulation products, so the compressed fundamental and its distortion products stay phase-coherent. No AM-PM data is supplied by the component library or a data file; enter a measured or assumed coefficient you intend to use. Distortion products also carry the phase combination of their input tones when AM-PM is off.
 
 ## Load an amp-f file
 
@@ -27,7 +29,7 @@ The **amp-f File** section appears only while **Enable** under **Nonlinearity** 
 3. A file with one block selects it automatically. **(automatic)** clears your choice, and it works only for a file with one block.
 4. To remove the file, click **Clear**.
 
-The Amplifier has no temperature, bias, or supply setting, so you choose the block yourself.
+To select a block by operating condition instead, use **Conditions**. Tick **Temperature** to match the block's `TEMP` key (or `temperature_C`), and tick **Supply** to match `VDD`, `VCC`, or `vdd_V` (the first of those keys present in the file). Values are compared exactly, and the condition entries join the block's VAR/COND selection. If no block matches, or more than one matches, the message says so and no block is active. Picking a block in the **Block** list clears the condition fields. The component's stored test-condition metadata is not applied automatically; set the operating point you want to simulate. The condition fields are saved with the project and are available as library parameters.
 
 ## Which values are used
 
@@ -50,17 +52,17 @@ Only the six intercept columns above affect the signal. Gain, NF, S-parameter, a
 
 ## Touchstone S-parameter band
 
-A Touchstone file (`.s2p`) covers a frequency band. Inside the band, S-parameters are interpolated between its points. Outside the band they hold the value of the nearest edge point, which is not a measurement. The inspector shows the file's band. The Amplifier, Attenuator, Equalizer, and Ideal Filter mark each out-of-band tone and sweep bin, and keep those marks through their S-parameter and manual modes. The Splitter's S-parameter mode marks its outputs the same way, and back in manual mode its outputs carry the input's marks through instead. Other blocks do not copy the marks, so a mark is lost after them. The held value still sets the gain in the signal path, and the Network Analyzer shows such points as NaN.
+A Touchstone file (`.s2p`) covers a frequency band. Inside the band, S-parameters are interpolated between its points. Outside the band they hold the value of the nearest edge point, which is not a measurement. The inspector shows the file's band. The Amplifier, Attenuator, Equalizer, and Ideal Filter mark each out-of-band tone and sweep bin, and keep those marks through their S-parameter and manual modes. The Splitter's S-parameter mode marks its outputs the same way, and back in manual mode its outputs carry the input's marks through instead. Other blocks do not copy the marks, so a mark is lost after them. The held value still sets the gain in the signal path, and the Network Analyzer shows such points as NaN. In S-parameter mode the compressor adds the file's forward phase at each tone's frequency, and each distortion product also takes the forward phase at its own frequency.
 
 ## Errors
 
 - A file that cannot be read, or does not follow the format, is not used. Its path stays in the **File** line, and the error appears in red below the section. The message names the file and, for a problem on one line, that line.
-- If no block, or more than one block, matches the selection, the error says so, and no block is active.
+- If no block, or more than one block, matches the selection, the error says so, and no block is active. The same applies when a temperature or supply condition matches no block, when the file declares no matching condition key, or when a condition conflicts with the selected VAR/COND values.
 - When no block is active, the rules above apply without an amp-f block. So an AMP file (`.amp`) still supplies OIP3 when one is loaded.
 - Files over 256 MiB are rejected before they are read.
 
 ## Save and load
 
-- The project keeps the file reference and the selected block.
+- The project keeps the file reference, the selected block, and the temperature and supply condition fields.
 - A file inside the project folder is saved as a path relative to the project file.
 - A file outside the project folder is copied into the `rf_data` folder beside the project when you save. If a copy cannot be made, for example because the file is missing, is a symbolic link, or is over 256 MiB, the save fails and the existing project file is left unchanged.

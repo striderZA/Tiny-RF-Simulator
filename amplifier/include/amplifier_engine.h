@@ -60,6 +60,7 @@ class AmplifierEngine : public ComponentEngineBase {
     double oip2_dBm() const { return m_nonlinear.oip2_dBm(); }
     double oip3_dBm() const { return m_nonlinear.oip3_dBm(); }
     double p1db_dBm() const { return m_nonlinear.p1db_dBm(); }
+    double am_pm_deg_per_dB() const { return m_nonlinear.am_pm_deg_per_dB(); }
 
     void setEnableNonlinear(bool en) {
         if (en != m_nonlinear.enabled()) {
@@ -118,10 +119,31 @@ class AmplifierEngine : public ComponentEngineBase {
     const AmpfFile *ampfData() const { return m_ampf ? &*m_ampf : nullptr; }
     const std::string &ampfError() const { return m_ampf_error; }
     // Exact VAR and COND values that pick one block. An empty selection matches a file with
-    // one block.
+    // one block. Setting a non-empty selection replaces any active temperature or supply
+    // condition fields, because the block identity is the full selection.
     void setAmpfSelection(const AmpfValues &wanted);
     const AmpfValues &ampfSelection() const { return m_ampf_selection; }
     bool ampfBlockSelected() const { return m_ampf_block >= 0; }
+    // The active block selected by the condition fields and ampfSelection(), or nullptr.
+    const AmpfBlock *activeAmpfBlock() const {
+        return ampfBlockSelected() ? &m_ampf->blocks[static_cast<size_t>(m_ampf_block)] : nullptr;
+    }
+
+    // Optional operating conditions matched against amp-f block VAR/COND identities. A set
+    // temperature matches the block's TEMP key (or temperature_C); a set supply matches VDD,
+    // VCC, or vdd_V (the first of those keys present in the file). A condition adds one entry
+    // to the exact VAR/COND selection; when no block matches, no block is active and
+    // ampfError() says why. std::nullopt disables the field.
+    std::optional<double> temperature_C() const {
+        return m_temperature_enabled ? std::optional<double>(m_temperature_C) : std::nullopt;
+    }
+    std::optional<double> supply_V() const {
+        return m_supply_enabled ? std::optional<double>(m_supply_V) : std::nullopt;
+    }
+    void setTemperature_C(std::optional<double> temperature);
+    void setSupply_V(std::optional<double> supply);
+    // Active condition fields as VAR/COND text ("TEMP=25 VDD=5"), empty when neither is set.
+    std::string ampfConditionSummary() const;
 
     // OIP3 at freq_Hz through update()'s chain (amp-f block, AMP file, scalar), with the active
     // mode's small-signal gain. Independent of enableNonlinear().
@@ -154,14 +176,15 @@ class AmplifierEngine : public ComponentEngineBase {
     std::optional<AmpfFile> m_ampf;
     std::string m_ampf_error;
     AmpfValues m_ampf_selection;
+    double m_temperature_C = 25.0;
+    bool m_temperature_enabled = false;
+    double m_supply_V = 5.0;
+    bool m_supply_enabled = false;
     int m_ampf_block = -1; // index into m_ampf->blocks; -1 when no block is active
 
     void loadAmpFile(const std::string &path);
     void loadAmpfFile(const std::string &path);
     void resolveAmpfBlock();
-    const AmpfBlock *activeAmpfBlock() const {
-        return ampfBlockSelected() ? &m_ampf->blocks[static_cast<size_t>(m_ampf_block)] : nullptr;
-    }
     NonlinearModel::GainFn smallSignalGain() const;
     AmplifierInterceptAt interceptAt3(double freq_Hz, const NonlinearModel::GainFn &gain) const;
     AmplifierInterceptAt ampfInterceptAt(double freq_Hz, const NonlinearModel::GainFn &gain) const;

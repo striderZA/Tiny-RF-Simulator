@@ -5,6 +5,7 @@
 #include "s21_profile_engine.h"
 #include "s_parameter_data.h"
 #include <filesystem>
+#include <sstream>
 
 namespace {
 
@@ -119,7 +120,16 @@ ComponentProvenance componentProvenance(const IComponentEngine &engine) {
             result.sources.push_back({"No S21 gain points", {}, {}, {}});
         }
     }
-    if (const auto *amp = dynamic_cast<const AmplifierEngine *>(&engine))
+    if (const auto *amp = dynamic_cast<const AmplifierEngine *>(&engine)) {
         appendInterceptSources(result, *amp);
+        if (amp->am_pm_deg_per_dB() != 0.0) {
+            std::ostringstream detail;
+            detail << "AM-PM coefficient " << amp->am_pm_deg_per_dB()
+                   << " deg/dB; user-supplied, no AM-PM data file.";
+            if (!amp->enableNonlinear())
+                detail << " Nonlinear model disabled.";
+            result.sources.push_back({"User-supplied parameter", {}, detail.str(), {}});
+        }
+    }
     return result;
 }

@@ -1,6 +1,7 @@
 #include "amplifier_engine.h"
 #include "circuit_runtime.h"
 #include "component_library.h"
+#include "component_provenance.h"
 #include "component_type_registry.h"
 #include "graph_editor_actions.h"
 #include "test_temp_paths.h"

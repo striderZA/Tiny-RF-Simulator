@@ -209,6 +209,9 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
                    "Sets the amplifier's third-order intercept point."),
         stateField("p1db_dBm", "P1dB", "dBm", FieldKind::Number,
                    "Sets the amplifier's one-decibel compression point."),
+        bounded(stateField("am_pm_deg_per_dB", "AM-PM", "deg/dB", FieldKind::Number,
+                           "Sets the phase shift per dB of gain compression; 0 disables it."),
+                -180.0, 180.0),
         stateField("sparam_mode", "S-Parameter Mode", "", FieldKind::Bool,
                    "Uses the loaded S-parameter model instead of ideal gain."),
         stateField("sparam_filepath", "S-Parameter File", "", FieldKind::FilePath,
@@ -221,6 +224,18 @@ ComponentTypeRegistry::ComponentTypeRegistry() {
         stateField("ampf_filepath", "AMP-F File", "", FieldKind::FilePath,
                    "Identifies the amp-f v1 file that supplies per-frequency intercepts.", {},
                    true),
+        stateField("enable_temperature", "Enable Temperature", "", FieldKind::Bool,
+                   "Matches an amp-f block by temperature when enabled."),
+        bounded(stateField("temperature_C", "Temperature", "°C", FieldKind::Number,
+                           "Matches an amp-f block's TEMP value when temperature matching is "
+                           "enabled."),
+                -273.15, 1000.0),
+        stateField("enable_supply", "Enable Supply", "", FieldKind::Bool,
+                   "Matches an amp-f block by supply voltage when enabled."),
+        bounded(stateField("supply_V", "Supply Voltage", "V", FieldKind::Number,
+                           "Matches an amp-f block's VDD, VCC, or vdd_V value when supply "
+                           "matching is enabled."),
+                0.0, 1000.0),
     };
     amp.create = [](ComponentRegistry &registry, NodeGraphEngine &graph, int id) {
         return static_cast<IComponentEngine *>(&registry.add<AmplifierEngine>(id, graph));

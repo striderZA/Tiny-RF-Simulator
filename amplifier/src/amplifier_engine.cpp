@@ -1,7 +1,9 @@
 #include "amplifier_engine.h"
 #include "logging_core.h"
 #include <cmath>
+#include <initializer_list>
 #include <nlohmann/json.hpp>
+#include <sstream>
 
 namespace {
 
@@ -82,6 +84,24 @@ AmpfValues selectionFromJson(const nlohmann::json &json) {
             values[item.key()] = item.value().get<double>();
     }
     return values;
+}
+
+// The amp-f identity key that carries a condition. The first candidate present in any block
+// identity (which already includes inherited DEVICE defaults) wins.
+const char *findConditionKey(const AmpfFile &file, std::initializer_list<const char *> candidates) {
+    for (const char *candidate : candidates) {
+        for (const AmpfBlock &block : file.blocks) {
+            if (block.identity.find(candidate) != block.identity.end())
+                return candidate;
+        }
+    }
+    return nullptr;
+}
+
+std::string formatConditionValue(double value) {
+    std::ostringstream out;
+    out << value;
+    return out.str();
 }
 
 } // namespace
@@ -203,6 +223,10 @@ void AmplifierEngine::setAmpfFilepath(const std::string &path) {
 
 void AmplifierEngine::setAmpfSelection(const AmpfValues &wanted) {
     m_ampf_selection = wanted;
+    if (!wanted.empty()) {
+        m_temperature_enabled = false;
+        m_supply_enabled = false;
+    }
     resolveAmpfBlock();
     m_dirty = true;
 }
@@ -225,17 +249,33 @@ void AmplifierEngine::loadAmpfFile(const std::string &path) {
     resolveAmpfBlock();
 }
 
-// Picks the block that matches the selection. A selection that matches no block, or more than
-// one, leaves no block active, so the amp-f intercepts are not used.
+// Picks the block that matches the selection, including any enabled temperature or supply
+// condition. A selection that matches no block, or more than one, leaves no block active, so
+// the amp-f intercepts are not used.
 void AmplifierEngine::resolveAmpfBlock() {
     m_ampf_block = -1;
     if (!m_ampf)
         return;
-    const AmpfSelection selection = selectAmpfBlock(*m_ampf, m_ampf_selection);
-    if (selection.match == AmpfMatch::One) {
-        m_ampf_block = static_cast<int>(selection.block - m_ampf->blocks.data());
-        m_ampf_error.clear();
-        return;
+    const bool has_conditions = m_temperature_enabled || m_supply_enabled;
+    AmpfValues wanted = m_ampf_selection;
+    bool missing_temperature = false;
+    bool missing_supply = false;
+    bool conflict = false;
+    const auto addCondition = [&](const char *key, double value, bool &missing_key) {
+        if (!key) {
+            missing_key = true;
+            return;
+        }
+        const auto existing = wanted.find(key);
+        if (existing != wanted.end() && existing->second != value) {
+            conflict = true;
+            return;
+        }
+        wanted[key] = value;
+    };
+    if (m_temperature_enabled) {
+        const char *key = findConditionKey(*m_ampf, {"TEMP", "temperature_C"});
+        addCondition(key, m_temperature_C, missing_temperature);
     }
     m_ampf_error = selection.match == AmpfMatch::None
                        ? "no amp-f block has the selected VAR and COND values"
@@ -369,10 +409,15 @@ void AmplifierEngine::update(double dt) {
             const NonlinearModel::GainFn gain = smallSignalGain();
             auto result = m_nonlinear.process(in_ptr->tones, gain, intercept3Function(gain),
                                               intercept2Function(gain));
-            for (const auto &t : result.extra_tones)
-                out.tones.push_back(t);
-            for (size_t i = 0; i < n_fund; ++i)
+            for (const auto &t : result.extra_tones) {
+                Spectrum::Tone product = t;
+                m_sparam_data.applyPhaseToTone(product, m_sparam_fwd_idx);
+                out.tones.push_back(product);
+            }
+            for (size_t i = 0; i < n_fund; ++i) {
                 out.tones[i].power_dBm += result.tone_compression_dB[i];
+                out.tones[i].phase_deg += result.tone_phase_shift_deg[i];
+            }
         }
 
         m_sparam_data.applyToBinPhase(in_ptr, out, m_sparam_fwd_idx);
@@ -437,8 +482,10 @@ void AmplifierEngine::update(double dt) {
         for (const auto &t : result.extra_tones)
             out.tones.push_back(t);
 
-        for (size_t i = 0; i < n_fund; ++i)
+        for (size_t i = 0; i < n_fund; ++i) {
             out.tones[i].power_dBm += result.tone_compression_dB[i];
+            out.tones[i].phase_deg += result.tone_phase_shift_deg[i];
+        }
     }
 
     const size_t N = out.frequencies.size();
@@ -510,12 +557,17 @@ nlohmann::json AmplifierEngine::serialize() const {
             {"oip2_dBm", m_nonlinear.oip2_dBm()},
             {"oip3_dBm", m_nonlinear.oip3_dBm()},
             {"p1db_dBm", m_nonlinear.p1db_dBm()},
+            {"am_pm_deg_per_dB", m_nonlinear.am_pm_deg_per_dB()},
             {"sparam_mode", m_sparam_mode},
             {"sparam_filepath", m_sparam_filepath},
             {"sparam_fwd_idx", m_sparam_fwd_idx},
             {"amp_filepath", m_amp_filepath},
             {"ampf_filepath", m_ampf_filepath},
-            {"ampf_block", selectionToJson(m_ampf_selection)}};
+            {"ampf_block", selectionToJson(m_ampf_selection)},
+            {"enable_temperature", m_temperature_enabled},
+            {"temperature_C", m_temperature_C},
+            {"enable_supply", m_supply_enabled},
+            {"supply_V", m_supply_V}};
 }
 
 void AmplifierEngine::deserialize(const nlohmann::json &j) {
