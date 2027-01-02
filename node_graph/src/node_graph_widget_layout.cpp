@@ -1,6 +1,8 @@
 #include "imnodes.h"
 #include "node_graph_widget.h"
+#include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <utility>
 
 // Align, distribute and snap-to-grid for the widget's node selection (TRS-79, TRS-80). The align
@@ -38,6 +40,81 @@ void NodeGraphWidget::alignSelection(AlignMode mode) {
 void NodeGraphWidget::distributeSelection(DistributeAxis axis) {
     runLayout(
         [axis](const std::vector<LayoutItem> &items) { return distributeNodes(items, axis); });
+}
+
+void NodeGraphWidget::autoLayout() {
+    if (m_engine.nodes().size() < 2)
+        return;
+
+    std::vector<LayoutItem> items;
+    items.reserve(m_engine.nodes().size());
+    float min_x = std::numeric_limits<float>::infinity();
+    float min_y = std::numeric_limits<float>::infinity();
+    for (const GraphNode &node : m_engine.nodes()) {
+        const ImVec2 position = editorPositionForSave(node.node_id);
+        items.push_back(LayoutItem{node.node_id, toLayoutPoint(position),
+                                   toLayoutSize(cachedNodeDimensions(node.node_id))});
+        min_x = std::min(min_x, position.x);
+        min_y = std::min(min_y, position.y);
+    }
+
+    std::vector<LayoutEdge> edges;
+    edges.reserve(m_engine.links().size());
+    for (const GraphLink &link : m_engine.links()) {
+        const int from = m_engine.nodeIdForPin(link.start_pin_id);
+        const int to = m_engine.nodeIdForPin(link.end_pin_id);
+        if (from >= 0 && to >= 0 && from != to)
+            edges.push_back(LayoutEdge{from, to});
+    }
+
+    const std::vector<LayoutMove> moves = autoLayoutNodes(items, edges, LayoutPoint{min_x, min_y});
+    if (!m_actions.autoLayoutNodes)
+        return;
+    const std::string error = m_actions.autoLayoutNodes(moves);
+    if (!error.empty())
+        showLayoutMessage(error);
+}
+
+LayoutPoint NodeGraphWidget::clipboardAnchorEditor() const {
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const ImVec2 editor(mouse.x - m_canvas_origin.x, mouse.y - m_canvas_origin.y);
+    const bool valid_bounds = m_canvas_bounds.max.x > m_canvas_bounds.min.x &&
+                              m_canvas_bounds.max.y > m_canvas_bounds.min.y;
+    const bool inside = valid_bounds && editor.x >= m_canvas_bounds.min.x &&
+                        editor.x <= m_canvas_bounds.max.x && editor.y >= m_canvas_bounds.min.y &&
+                        editor.y <= m_canvas_bounds.max.y;
+    if (inside)
+        return LayoutPoint{editor.x, editor.y};
+    if (valid_bounds)
+        return LayoutPoint{m_canvas_bounds.min.x + 12.0f, m_canvas_bounds.min.y + 12.0f};
+    return LayoutPoint{12.0f, 12.0f};
+}
+
+void NodeGraphWidget::pasteFromClipboard(LayoutPoint editor_anchor) {
+    if (!m_actions.pasteComponents)
+        return;
+    if (m_actions.canPasteComponents && !m_actions.canPasteComponents())
+        return;
+    const LayoutPoint grid_anchor{editor_anchor.x - m_cached_panning.x,
+                                  editor_anchor.y - m_cached_panning.y};
+    const NodeGraphPasteResult pasted = m_actions.pasteComponents(grid_anchor);
+    if (!pasted.error.empty()) {
+        showNotice(pasted.error, ImGui::GetTime());
+        return;
+    }
+    ImNodes::EditorContextSet(m_context);
+    ImNodes::ClearNodeSelection();
+    for (int node_id : pasted.node_ids) {
+        if (!m_registered_in_pool.count(node_id) || m_hidden_last_frame.count(node_id))
+            continue;
+        bool hidden_by_group = false;
+        for (int group_id : m_engine.groupsContainingNode(node_id)) {
+            if (m_engine.isGroupCollapsed(group_id))
+                hidden_by_group = true;
+        }
+        if (!hidden_by_group)
+            ImNodes::SelectNode(node_id);
+    }
 }
 
 void NodeGraphWidget::snapSelectionToGrid() {

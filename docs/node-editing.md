@@ -29,6 +29,12 @@ Click an output pin, drag to an input pin, and release to create a link. Each in
 
 **Rotate 90°** turns the selected components and their ports a quarter turn: press **R** with a selection, or right-click a selected node and choose **Rotate 90°**. Existing wires follow their ports; the connections and signal path stay unchanged. Each rotation is one undo step and is saved with the project. Older projects retain their original connector positions until rotated.
 
+## Copy and paste
+
+Select one or more components and choose **Edit > Copy** (**Ctrl+C**), or right-click a node and choose **Copy**. **Edit > Paste** (**Ctrl+V**) — or **Paste** on the empty canvas context menu — inserts the copied components as new nodes with fresh ids. The copied selection stays available while you switch graphs or open another project.
+
+Paste keeps each component's settings, library part number, rotation, and relative layout, plus links whose two endpoints were both copied and subcircuits whose members were all copied. A pasted subcircuit keeps its name and collapsed state. Copying a collapsed subcircuit block copies all its members. Pasting places the group at the pointer when it is over the canvas, otherwise at the canvas's top-left; one undo step removes the whole paste. A paste that cannot be restored leaves the circuit unchanged and shows the reason on the canvas.
+
 ## Probe
 
 **Ctrl+click** an output pin to show that node's signal in the [Spectrum Analyzer](spectrum-analyzer.md); **Ctrl+click** a node body probes its first output. **Shift+click** a probed pin removes the probe.
@@ -43,7 +49,7 @@ Shift+left-drag a box around **two or more ungrouped nodes** and release: the **
 
 - A **collapsed** subcircuit is one block with boundary pins — one per link that crosses the group edge, labelled with the member node and pin. Links that stay inside are hidden. With no cross-boundary links the block shows `(no external connections)`. The block sits at the centre of its members; drag the members to move it.
 - **Expand** (the button in the block body) spreads the members back out inside a titled rectangle; the **▼** button in the title bar collapses it again.
-- Right-click a collapsed block to **Expand**/**Collapse**, **Rename**, or **Ungroup** it.
+- Right-click a collapsed block to **Expand**/**Collapse**, **Rename**, **Copy**, or **Ungroup** it.
 - Groups cannot nest, and membership is fixed at creation — ungroup and recreate to change it. Deleting members until fewer than two remain dissolves the group on its own.
 
 Groups are for organizing the canvas; they do not change how the signal is processed.
@@ -58,6 +64,10 @@ With **two or more** nodes selected, right-click one of the selected nodes and c
 **Distribute > Horizontally** or **Vertically** keeps the outer two nodes fixed and spaces the rest with equal gaps between edges. It needs three or more nodes to move anything.
 
 A selection that touches a collapsed subcircuit is refused — nothing moves, and the message tells you to expand that subcircuit first.
+
+## Auto layout
+
+**Edit > Auto Layout**, or **Auto Layout** on the node or empty-canvas context menu, arranges every node left-to-right in topological layers: sources start on the left and each node sits one column right of its longest upstream chain, with nodes in one layer stacked vertically. The layout keeps the graph's current top-left corner and is one undo step. Members of a collapsed subcircuit are laid out too, so its block follows them.
 
 ## Snap to grid
 

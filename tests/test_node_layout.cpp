@@ -226,3 +226,65 @@ TEST_CASE("Distribute with already equal gaps returns the same positions", "[nod
     const auto moves = distributeNodes(nodes, DistributeAxis::Horizontal);
     requireAt(moves, 2, 30.0f, 0.0f);
 }
+
+TEST_CASE("Auto layout layers a chain left to right from the origin",
+          "[node_layout][auto_layout]") {
+    const auto nodes = std::vector<LayoutItem>{
+        item(3, 120.0f, 10.0f, 100.0f, 60.0f),
+        item(1, 500.0f, 300.0f, 100.0f, 60.0f),
+        item(2, 0.0f, 0.0f, 100.0f, 60.0f),
+    };
+    const auto edges = std::vector<LayoutEdge>{{1, 2}, {2, 3}};
+    const auto moves = autoLayoutNodes(nodes, edges, LayoutPoint{10.0f, 20.0f}, 80.0f, 28.0f);
+    requireAt(moves, 1, 10.0f, 20.0f);
+    requireAt(moves, 2, 190.0f, 20.0f);
+    requireAt(moves, 3, 370.0f, 20.0f);
+}
+
+TEST_CASE("Auto layout stacks same-depth nodes in vertical order and widens columns",
+          "[node_layout][auto_layout]") {
+    const auto nodes = std::vector<LayoutItem>{
+        item(10, 0.0f, 100.0f, 100.0f, 50.0f), // source
+        item(20, 0.0f, 40.0f, 60.0f, 40.0f),   // lower branch (drawn above 30)
+        item(30, 0.0f, 10.0f, 80.0f, 30.0f),   // upper branch
+        item(40, 0.0f, 0.0f, 120.0f, 70.0f),   // sink
+    };
+    const auto edges = std::vector<LayoutEdge>{{10, 20}, {10, 30}, {20, 40}, {30, 40}, {10, 999}};
+    const auto moves = autoLayoutNodes(nodes, edges, LayoutPoint{0.0f, 0.0f}, 50.0f, 10.0f);
+    // Source column: widest 100. Branch column 1 starts at 150, order by y: 30 then 20;
+    // branch column width 80, so column 2 starts at 150 + 80 + 50 = 280.
+    requireAt(moves, 10, 0.0f, 0.0f);
+    requireAt(moves, 30, 150.0f, 0.0f);
+    requireAt(moves, 20, 150.0f, 40.0f); // height 30 + gap 10
+    requireAt(moves, 40, 280.0f, 0.0f);
+}
+
+TEST_CASE("Auto layout stacks disconnected nodes and keeps cyclic nodes in column zero",
+          "[node_layout][auto_layout]") {
+    const auto nodes = std::vector<LayoutItem>{
+        item(1, 0.0f, 30.0f, 100.0f, 40.0f),
+        item(2, 0.0f, 10.0f, 100.0f, 40.0f),
+        item(3, 0.0f, 20.0f, 100.0f, 40.0f),
+    };
+    // 1 <-> 2 is a cycle; 3 has no edges. All stay in column 0, ordered by current y.
+    const auto moves =
+        autoLayoutNodes(nodes, {{1, 2}, {2, 1}}, LayoutPoint{5.0f, 6.0f}, 40.0f, 12.0f);
+    requireAt(moves, 2, 5.0f, 6.0f);
+    requireAt(moves, 3, 5.0f, 58.0f);  // 6 + 40 + 12
+    requireAt(moves, 1, 5.0f, 110.0f); // 58 + 40 + 12
+}
+
+TEST_CASE("Auto layout breaks equal vertical positions by node id and ignores self edges",
+          "[node_layout][auto_layout]") {
+    const auto nodes = std::vector<LayoutItem>{
+        item(9, 0.0f, 0.0f, 50.0f, 30.0f),
+        item(4, 0.0f, 0.0f, 50.0f, 30.0f),
+    };
+    const auto moves = autoLayoutNodes(nodes, {{4, 4}}, LayoutPoint{0.0f, 0.0f}, 10.0f, 10.0f);
+    requireAt(moves, 4, 0.0f, 0.0f);
+    requireAt(moves, 9, 0.0f, 40.0f);
+}
+
+TEST_CASE("Auto layout with no items returns no moves", "[node_layout][auto_layout]") {
+    REQUIRE(autoLayoutNodes({}, {}, LayoutPoint{0.0f, 0.0f}).empty());
+}

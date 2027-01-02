@@ -43,6 +43,20 @@ class CircuitRuntime {
     int nextComponentId() const;
     void setNextComponentId(int id);
 
+    // Monotonic id counters. A transactional command that rolls back its insertion restores
+    // these so a refused edit leaves later id allocation and the saved graph counters unchanged.
+    struct IdCounters {
+        int next_node_id = 1;
+        int next_pin_id = 100;
+        int next_link_id = 1000;
+        int next_group_id = 50000;
+        int next_boundary_pin_id = 100000;
+        int next_component_id = 100;
+        bool operator==(const IdCounters &) const = default;
+    };
+    IdCounters idCounters() const;
+    void restoreIdCounters(const IdCounters &counters);
+
   private:
     friend class GraphEditorActions;
 

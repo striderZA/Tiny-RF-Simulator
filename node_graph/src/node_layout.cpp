@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <limits>
 #include <numeric>
+#include <set>
+#include <unordered_map>
 
 namespace {
 
@@ -28,6 +30,96 @@ std::vector<LayoutMove> unchangedMoves(const std::vector<LayoutItem> &items) {
 }
 
 } // namespace
+
+std::vector<LayoutMove> autoLayoutNodes(const std::vector<LayoutItem> &items,
+                                        const std::vector<LayoutEdge> &edges, LayoutPoint origin,
+                                        float column_gap, float row_gap) {
+    std::vector<LayoutMove> moves = unchangedMoves(items);
+    if (items.empty())
+        return moves;
+
+    const std::size_t count = items.size();
+    std::unordered_map<int, std::size_t> index_of;
+    index_of.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+        index_of.emplace(items[i].node_id, i);
+
+    std::vector<std::vector<std::size_t>> outgoing(count);
+    std::vector<int> indegree(count, 0);
+    for (const LayoutEdge &edge : edges) {
+        if (edge.from == edge.to)
+            continue;
+        const auto from = index_of.find(edge.from);
+        const auto to = index_of.find(edge.to);
+        if (from == index_of.end() || to == index_of.end())
+            continue;
+        outgoing[from->second].push_back(to->second);
+        ++indegree[to->second];
+    }
+
+    // Kahn's algorithm with a node-id ordered ready set, so the layering never depends on the
+    // caller's item order. Cycles leave their members (and anything only reachable through them)
+    // unordered; those items keep column 0, like the schematic exporter's fallback.
+    std::set<int> ready;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (indegree[i] == 0)
+            ready.insert(items[i].node_id);
+    }
+    std::vector<std::size_t> order;
+    order.reserve(count);
+    std::vector<char> in_order(count, 0);
+    while (!ready.empty()) {
+        const int node_id = *ready.begin();
+        ready.erase(ready.begin());
+        const std::size_t i = index_of.at(node_id);
+        order.push_back(i);
+        in_order[i] = 1;
+        for (std::size_t to : outgoing[i]) {
+            if (--indegree[to] == 0)
+                ready.insert(items[to].node_id);
+        }
+    }
+
+    std::vector<int> depth(count, 0);
+    for (std::size_t i : order) {
+        for (std::size_t to : outgoing[i]) {
+            if (in_order[to])
+                depth[to] = std::max(depth[to], depth[i] + 1);
+        }
+    }
+
+    int max_depth = 0;
+    for (int d : depth)
+        max_depth = std::max(max_depth, d);
+    std::vector<std::vector<std::size_t>> columns(static_cast<std::size_t>(max_depth) + 1);
+    for (std::size_t i = 0; i < count; ++i)
+        columns[static_cast<std::size_t>(depth[i])].push_back(i);
+    for (std::vector<std::size_t> &column : columns) {
+        // Keep the user's rough vertical order inside a layer; node id breaks ties so the result
+        // is deterministic.
+        std::sort(column.begin(), column.end(), [&](std::size_t a, std::size_t b) {
+            if (items[a].position.y != items[b].position.y)
+                return items[a].position.y < items[b].position.y;
+            return items[a].node_id < items[b].node_id;
+        });
+    }
+
+    float cursor_x = origin.x;
+    for (const std::vector<std::size_t> &column : columns) {
+        if (column.empty())
+            continue;
+        float column_width = 0.0f;
+        for (std::size_t i : column)
+            column_width = std::max(column_width, std::max(0.0f, items[i].size.x));
+        float cursor_y = origin.y;
+        for (std::size_t i : column) {
+            moves[i].position = LayoutPoint{cursor_x, cursor_y};
+            cursor_y += std::max(0.0f, items[i].size.y) + row_gap;
+        }
+        cursor_x += column_width + column_gap;
+    }
+    return moves;
+}
 
 std::vector<LayoutMove> alignNodes(const std::vector<LayoutItem> &items, AlignMode mode) {
     std::vector<LayoutMove> moves = unchangedMoves(items);

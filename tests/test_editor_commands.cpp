@@ -3,6 +3,7 @@
 #include "circuit_runtime.h"
 #include "component_library.h"
 #include "component_type_registry.h"
+#include "digital_step_attenuator_engine.h"
 #include "editor_commands.h"
 #include "graph_editor_actions.h"
 #include "imgui.h"
@@ -15,6 +16,7 @@
 #include "test_temp_paths.h"
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -2388,4 +2390,488 @@ TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
     widget.runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Rotate90);
     drawFrame(widget); // the rotated state must draw without asserting
     REQUIRE(app.testEditorCommands().undoLabel() == "Rotate selection 90°");
+}
+
+TEST_CASE("copyComponents and pasteComponents remap ids and restore links, groups, and metadata",
+          "[editor_commands][clipboard]") {
+    CommandFixture f;
+    PositionStore store;
+    store.attach(f.commands);
+    IComponentEngine *generator = f.commands.createComponent(descriptor("generator").create);
+    IComponentEngine *amplifier = f.commands.createComponent(descriptor("amplifier").create);
+    REQUIRE(generator != nullptr);
+    REQUIRE(amplifier != nullptr);
+    const int gen_node = generator->graphNodeId();
+    const int amp_node = amplifier->graphNodeId();
+    store.positions[gen_node] = LayoutPoint{100.0f, 50.0f};
+    store.positions[amp_node] = LayoutPoint{260.0f, 140.0f};
+    REQUIRE(f.commands.connect(generator->outputPinId(), amplifier->inputPinId()).has_value());
+    REQUIRE(f.commands.setComponentParams(amp_node, {{"gain_dB", 12.5}}).ok());
+    REQUIRE(f.actions.setNodePartNumber(amp_node, "ZX60"));
+    REQUIRE(f.actions.setNodeRotation(gen_node, 1));
+    REQUIRE(f.actions.setNodeFootprintRotation(gen_node, 2));
+    const int group = f.commands.createGroup("Chain", {gen_node, amp_node});
+    REQUIRE(group >= 0);
+    REQUIRE(f.commands.setGroupCollapsed(group, false));
+
+    const std::string payload = f.commands.copyComponents({amp_node, gen_node});
+    REQUIRE_FALSE(payload.empty());
+    REQUIRE(componentClipboardIsValid(payload));
+    REQUIRE_FALSE(componentClipboardIsValid("{}"));
+    REQUIRE_FALSE(componentClipboardIsValid("not json"));
+    REQUIRE(f.commands.copyComponents({}).empty());
+    REQUIRE(f.commands.copyComponents({999999}).empty());
+
+    const std::uint64_t revision_before = f.commands.revision();
+    const std::size_t records_before = f.commands.undoCount();
+    const int old_component_count = static_cast<int>(f.runtime.components().size());
+    const ComponentPasteResult pasted =
+        f.commands.pasteComponents(payload, LayoutPoint{1000.0f, 500.0f});
+    REQUIRE(pasted.ok());
+    REQUIRE(pasted.node_ids.size() == 2);
+    REQUIRE(pasted.group_ids.size() == 1);
+    REQUIRE(f.runtime.components().size() == static_cast<std::size_t>(old_component_count + 2));
+    REQUIRE(f.commands.revision() == revision_before + 1);
+    REQUIRE(f.commands.undoCount() == records_before + 1);
+    REQUIRE(f.commands.undoLabel() == "Paste 2 components");
+
+    const int new_gen_node = pasted.node_ids[0];
+    const int new_amp_node = pasted.node_ids[1];
+    REQUIRE(new_gen_node != gen_node);
+    REQUIRE(new_amp_node != amp_node);
+    IComponentEngine *new_gen = f.runtime.components().find(new_gen_node);
+    IComponentEngine *new_amp = f.runtime.components().find(new_amp_node);
+    REQUIRE(new_gen != nullptr);
+    REQUIRE(new_amp != nullptr);
+    REQUIRE(new_gen->type_name() == "generator");
+    REQUIRE(new_amp->type_name() == "amplifier");
+    REQUIRE(new_gen->id() != generator->id());
+    REQUIRE(new_amp->id() != amplifier->id());
+    REQUIRE(new_gen->outputPinId() != generator->outputPinId());
+    REQUIRE(new_amp->inputPinId() != amplifier->inputPinId());
+    REQUIRE(new_amp->node().inputs[0] == &new_gen->node().outputs[0]);
+    REQUIRE(new_amp->serialize()["gain_dB"].get<double>() == 12.5);
+
+    const auto node_by_id = [&](int node_id) -> const GraphNode * {
+        for (const GraphNode &node : f.runtime.graph().nodes()) {
+            if (node.node_id == node_id)
+                return &node;
+        }
+        return nullptr;
+    };
+    REQUIRE(node_by_id(new_amp_node) != nullptr);
+    REQUIRE(node_by_id(new_amp_node)->part_number == "ZX60");
+    REQUIRE(node_by_id(new_gen_node)->rotation_quarters == 1);
+    REQUIRE(node_by_id(new_gen_node)->footprint_rotation_quarters == 2);
+    REQUIRE(node_by_id(new_amp_node)->guid != node_by_id(amp_node)->guid);
+    // Source top-left is (100, 50): gen offset (0, 0), amp offset (160, 90).
+    REQUIRE(store.at(new_gen_node, 1000.0f, 500.0f));
+    REQUIRE(store.at(new_amp_node, 1160.0f, 590.0f));
+
+    REQUIRE(pasted.group_ids[0] != group);
+    const Group *new_group = f.runtime.graph().groupById(pasted.group_ids[0]);
+    REQUIRE(new_group != nullptr);
+    REQUIRE(new_group->name == "Chain");
+    REQUIRE_FALSE(new_group->collapsed);
+    REQUIRE(new_group->member_node_ids == std::vector<int>({new_gen_node, new_amp_node}));
+
+    REQUIRE(f.commands.undo());
+    REQUIRE(f.runtime.components().size() == static_cast<std::size_t>(old_component_count));
+    REQUIRE(f.runtime.components().find(new_gen_node) == nullptr);
+    REQUIRE(f.runtime.graph().groupById(pasted.group_ids[0]) == nullptr);
+
+    REQUIRE(f.commands.redo());
+    REQUIRE(f.runtime.components().size() == static_cast<std::size_t>(old_component_count + 2));
+    IComponentEngine *redo_gen = f.runtime.components().find(new_gen_node);
+    IComponentEngine *redo_amp = f.runtime.components().find(new_amp_node);
+    REQUIRE(redo_gen != nullptr);
+    REQUIRE(redo_amp != nullptr);
+    REQUIRE(redo_amp->node().inputs[0] == &redo_gen->node().outputs[0]);
+    REQUIRE(f.runtime.graph().groupById(pasted.group_ids[0]) != nullptr);
+}
+
+TEST_CASE("copyComponents keeps only wholly selected groups and internal links",
+          "[editor_commands][clipboard]") {
+    CommandFixture source;
+    PositionStore store;
+    store.attach(source.commands);
+    IComponentEngine *generator = source.commands.createComponent(descriptor("generator").create);
+    IComponentEngine *amplifier = source.commands.createComponent(descriptor("amplifier").create);
+    REQUIRE(generator != nullptr);
+    REQUIRE(amplifier != nullptr);
+    const int gen_node = generator->graphNodeId();
+    const int amp_node = amplifier->graphNodeId();
+    store.positions[gen_node] = LayoutPoint{100.0f, 50.0f};
+    store.positions[amp_node] = LayoutPoint{260.0f, 140.0f};
+    REQUIRE(source.commands.connect(generator->outputPinId(), amplifier->inputPinId()).has_value());
+    REQUIRE(source.commands.createGroup("Chain", {gen_node, amp_node}) >= 0);
+
+    // Selecting only the amplifier copies no link and no partial group.
+    const std::string partial = source.commands.copyComponents({amp_node});
+    REQUIRE(componentClipboardIsValid(partial));
+    CommandFixture target;
+    PositionStore target_store;
+    target_store.attach(target.commands);
+    const ComponentPasteResult partial_paste =
+        target.commands.pasteComponents(partial, LayoutPoint{40.0f, 60.0f});
+    REQUIRE(partial_paste.ok());
+    REQUIRE(partial_paste.node_ids.size() == 1);
+    REQUIRE(partial_paste.group_ids.empty());
+    REQUIRE(target.runtime.graph().links().empty());
+    REQUIRE(target.runtime.graph().groups().empty());
+    REQUIRE(target.runtime.components().find(partial_paste.node_ids[0]) != nullptr);
+    REQUIRE(target_store.at(partial_paste.node_ids[0], 40.0f, 60.0f));
+
+    // The full selection pastes into a fresh project runtime.
+    const std::string full = source.commands.copyComponents({gen_node, amp_node});
+    CommandFixture other;
+    PositionStore other_store;
+    other_store.attach(other.commands);
+    const ComponentPasteResult pasted =
+        other.commands.pasteComponents(full, LayoutPoint{300.0f, 200.0f});
+    REQUIRE(pasted.ok());
+    REQUIRE(pasted.node_ids.size() == 2);
+    REQUIRE(pasted.group_ids.size() == 1);
+    REQUIRE(other.runtime.components().size() == 2);
+    const IComponentEngine *new_gen = other.runtime.components().find(pasted.node_ids[0]);
+    const IComponentEngine *new_amp = other.runtime.components().find(pasted.node_ids[1]);
+    REQUIRE(new_gen != nullptr);
+    REQUIRE(new_amp != nullptr);
+    REQUIRE(new_amp->node().inputs[0] == &new_gen->node().outputs[0]);
+    REQUIRE(other_store.at(pasted.node_ids[0], 300.0f, 200.0f));
+    REQUIRE(other_store.at(pasted.node_ids[1], 460.0f, 290.0f));
+    REQUIRE(other.runtime.graph().groupById(pasted.group_ids[0]) != nullptr);
+}
+
+TEST_CASE("pasteComponents refuses malformed payloads and rolls back a failed insertion",
+          "[editor_commands][clipboard]") {
+    CommandFixture f;
+    PositionStore store;
+    store.attach(f.commands);
+    const CircuitRuntime::IdCounters counters = f.runtime.idCounters();
+    const auto unchanged = [&]() {
+        REQUIRE(f.runtime.components().size() == 0);
+        REQUIRE(f.runtime.graph().nodes().empty());
+        REQUIRE(f.runtime.graph().links().empty());
+        REQUIRE(f.runtime.graph().groups().empty());
+        REQUIRE(f.runtime.idCounters() == counters);
+        REQUIRE(f.commands.revision() == 0);
+        REQUIRE(f.commands.undoCount() == 0);
+        REQUIRE(store.positions.empty());
+    };
+
+    const ComponentPasteResult malformed = f.commands.pasteComponents("not json", {});
+    REQUIRE_FALSE(malformed.ok());
+    REQUIRE_FALSE(malformed.error.empty());
+    unchanged();
+
+    nlohmann::json unknown = nlohmann::json{
+        {"format", "rf-simulator-components"},
+        {"version", 1},
+        {"components",
+         nlohmann::json::array({nlohmann::json{{"type", "no_such_type"},
+                                               {"params", nlohmann::json::object()},
+                                               {"pos", nlohmann::json{{"x", 0.0}, {"y", 0.0}}}}})},
+        {"links", nlohmann::json::array()}};
+    const ComponentPasteResult unknown_result = f.commands.pasteComponents(unknown.dump(), {});
+    REQUIRE_FALSE(unknown_result.ok());
+    REQUIRE(unknown_result.error.find("unknown component type") != std::string::npos);
+    unchanged();
+
+    // The first component is created, then the second's deserialize throws on an inverted BPF band.
+    nlohmann::json bad_params = nlohmann::json{
+        {"format", "rf-simulator-components"},
+        {"version", 1},
+        {"components", nlohmann::json::array(
+                           {nlohmann::json{{"type", "generator"},
+                                           {"params", nlohmann::json::object()},
+                                           {"pos", nlohmann::json{{"x", 0.0}, {"y", 0.0}}}},
+                            nlohmann::json{{"type", "filter"},
+                                           {"params", nlohmann::json{{"filter_type", 2},
+                                                                     {"fc_low_Hz", 200e6},
+                                                                     {"fc_high_Hz", 100e6}}},
+                                           {"pos", nlohmann::json{{"x", 100.0}, {"y", 0.0}}}}})},
+        {"links", nlohmann::json::array()}};
+    const ComponentPasteResult bad_result = f.commands.pasteComponents(bad_params.dump(), {});
+    REQUIRE_FALSE(bad_result.ok());
+    REQUIRE(bad_result.error.find("Cannot paste") != std::string::npos);
+    unchanged();
+
+    // Links are validated against the new ports and connection rules; a failure rolls everything
+    // back.
+    nlohmann::json bad_link = nlohmann::json{
+        {"format", "rf-simulator-components"},
+        {"version", 1},
+        {"components", nlohmann::json::array(
+                           {nlohmann::json{{"type", "generator"},
+                                           {"params", nlohmann::json::object()},
+                                           {"pos", nlohmann::json{{"x", 0.0}, {"y", 0.0}}}},
+                            nlohmann::json{{"type", "amplifier"},
+                                           {"params", nlohmann::json::object()},
+                                           {"pos", nlohmann::json{{"x", 100.0}, {"y", 0.0}}}}})},
+        {"links", nlohmann::json::array(
+                      {nlohmann::json{{"from", 0}, {"from_port", 5}, {"to", 1}, {"to_port", 0}}})}};
+    const ComponentPasteResult bad_link_result = f.commands.pasteComponents(bad_link.dump(), {});
+    REQUIRE_FALSE(bad_link_result.ok());
+    REQUIRE(bad_link_result.error.find("missing port") != std::string::npos);
+    unchanged();
+
+    nlohmann::json occupied_input = nlohmann::json{
+        {"format", "rf-simulator-components"},
+        {"version", 1},
+        {"components", nlohmann::json::array(
+                           {nlohmann::json{{"type", "generator"},
+                                           {"params", nlohmann::json::object()},
+                                           {"pos", nlohmann::json{{"x", 0.0}, {"y", 0.0}}}},
+                            nlohmann::json{{"type", "amplifier"},
+                                           {"params", nlohmann::json::object()},
+                                           {"pos", nlohmann::json{{"x", 100.0}, {"y", 0.0}}}}})},
+        {"links", nlohmann::json::array(
+                      {nlohmann::json{{"from", 0}, {"from_port", 0}, {"to", 1}, {"to_port", 0}},
+                       nlohmann::json{{"from", 0}, {"from_port", 0}, {"to", 1}, {"to_port", 0}}})}};
+    const ComponentPasteResult occupied_result =
+        f.commands.pasteComponents(occupied_input.dump(), {});
+    REQUIRE_FALSE(occupied_result.ok());
+    REQUIRE(occupied_result.error.find("same input") != std::string::npos);
+    unchanged();
+}
+
+TEST_CASE("autoLayout moves collapsed-subcircuit members and is one undo record",
+          "[editor_commands][layout][auto_layout]") {
+    CommandFixture f;
+    PositionStore store;
+    store.attach(f.commands);
+    const int a = f.commands.createComponent(descriptor("generator").create)->graphNodeId();
+    const int b = f.commands.createComponent(descriptor("amplifier").create)->graphNodeId();
+    store.positions[a] = LayoutPoint{10.0f, 20.0f};
+    store.positions[b] = LayoutPoint{20.0f, 30.0f};
+    const int group = f.commands.createGroup("Front end", {a, b});
+    REQUIRE(group >= 0);
+    REQUIRE(f.commands.setGroupCollapsed(group, true));
+    const std::uint64_t before = f.commands.revision();
+    const std::size_t records = f.commands.undoCount();
+
+    REQUIRE(f.commands.autoLayout({{a, {50.0f, 20.0f}}, {b, {250.0f, 20.0f}}}).empty());
+    REQUIRE(store.at(a, 50.0f, 20.0f));
+    REQUIRE(store.at(b, 250.0f, 20.0f));
+    REQUIRE(f.commands.revision() == before + 1);
+    REQUIRE(f.commands.undoCount() == records + 1);
+    REQUIRE(f.commands.undoLabel() == "Auto Layout");
+
+    REQUIRE(f.commands.undo());
+    REQUIRE(store.at(a, 10.0f, 20.0f));
+    REQUIRE(store.at(b, 20.0f, 30.0f));
+    REQUIRE(f.commands.undoLabel() == "Create group Front end");
+
+    const std::uint64_t revision = f.commands.revision();
+    REQUIRE_FALSE(f.commands.autoLayout({{999, {0.0f, 0.0f}}}).empty());
+    REQUIRE_FALSE(f.commands.autoLayout({{a, {0.0f, 0.0f}}, {a, {1.0f, 1.0f}}}).empty());
+    REQUIRE(f.commands.revision() == revision);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Node editor auto layout layers a chain and undo restores positions",
+                 "[editor_commands][app][layout][auto_layout]") {
+    RfSimulatorApp app;
+    app.newProject();
+    NodeGraphWidget &widget = app.testGraphWidget();
+    IComponentEngine *generator = app.testCreateComponent("generator", 9601);
+    IComponentEngine *amplifier = app.testCreateComponent("amplifier", 9602);
+    REQUIRE(generator != nullptr);
+    REQUIRE(amplifier != nullptr);
+    const int g = generator->graphNodeId();
+    const int a = amplifier->graphNodeId();
+    widget.setNodeEditorSpacePosition(g, ImVec2(500.0f, 300.0f));
+    widget.setNodeEditorSpacePosition(a, ImVec2(50.0f, 400.0f));
+    REQUIRE(app.testConnectLink(generator->outputPinId(), amplifier->inputPinId()).has_value());
+    drawFrame(widget);
+
+    REQUIRE(widget.canvasEditCommandAvailable(NodeGraphWidget::CanvasEditCommand::AutoLayout));
+    widget.runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::AutoLayout);
+    REQUIRE(widget.layoutMessage().empty());
+    const ImVec2 gen_pos = widget.editorPositionForSave(g);
+    const ImVec2 amp_pos = widget.editorPositionForSave(a);
+    // Origin is the old top-left (50, 300); the amplifier moves one column to the right.
+    REQUIRE(gen_pos.x == 50.0f);
+    REQUIRE(gen_pos.y == 300.0f);
+    REQUIRE(amp_pos.x > gen_pos.x);
+    REQUIRE(amp_pos.y == gen_pos.y);
+    REQUIRE(app.testEditorCommands().undoLabel() == "Auto Layout");
+
+    REQUIRE(app.testEditorCommands().undo());
+    REQUIRE(widget.editorPositionForSave(g).x == 500.0f);
+    REQUIRE(widget.editorPositionForSave(g).y == 300.0f);
+    REQUIRE(widget.editorPositionForSave(a).x == 50.0f);
+    REQUIRE(widget.editorPositionForSave(a).y == 400.0f);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Node editor copy and paste works across projects and preserves groups",
+                 "[editor_commands][app][clipboard]") {
+    RfSimulatorApp app;
+    app.newProject();
+    NodeGraphWidget &widget = app.testGraphWidget();
+    IComponentEngine *generator = app.testCreateComponent("generator", 9611);
+    IComponentEngine *amplifier = app.testCreateComponent("amplifier", 9612);
+    REQUIRE(generator != nullptr);
+    REQUIRE(amplifier != nullptr);
+    const int g = generator->graphNodeId();
+    const int a = amplifier->graphNodeId();
+    widget.setNodeEditorSpacePosition(g, ImVec2(100.0f, 60.0f));
+    widget.setNodeEditorSpacePosition(a, ImVec2(280.0f, 120.0f));
+    REQUIRE(app.testConnectLink(generator->outputPinId(), amplifier->inputPinId()).has_value());
+    REQUIRE(app.testEditorCommands().setComponentParams(a, {{"gain_dB", 9.5}}).ok());
+    const int group = app.testCreateGroup("Chain", {g, a});
+    REQUIRE(group != -1);
+    REQUIRE(app.testSetGroupCollapsed(group, false));
+    drawFrame(widget);
+    selectNodes(widget, {g, a});
+
+    REQUIRE(widget.canvasEditCommandAvailable(NodeGraphWidget::CanvasEditCommand::Copy));
+    REQUIRE_FALSE(widget.canvasEditCommandAvailable(NodeGraphWidget::CanvasEditCommand::Paste));
+    widget.runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Copy);
+    REQUIRE(widget.canvasEditCommandAvailable(NodeGraphWidget::CanvasEditCommand::Paste));
+
+    // A new project clears the circuit but keeps the copied payload.
+    app.newProject();
+    REQUIRE(app.testComponents().size() == 0);
+    REQUIRE(widget.canvasEditCommandAvailable(NodeGraphWidget::CanvasEditCommand::Paste));
+    drawFrame(widget);
+    widget.runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Paste);
+    REQUIRE(app.testComponents().size() == 2);
+    REQUIRE(app.testEditorCommands().undoLabel() == "Paste 2 components");
+
+    const IComponentEngine *new_gen = nullptr;
+    const IComponentEngine *new_amp = nullptr;
+    for (const IComponentEngine *component : app.testComponents().all()) {
+        if (component->type_name() == "generator")
+            new_gen = component;
+        else if (component->type_name() == "amplifier")
+            new_amp = component;
+    }
+    REQUIRE(new_gen != nullptr);
+    REQUIRE(new_amp != nullptr);
+    REQUIRE(new_amp->node().inputs[0] == &new_gen->node().outputs[0]);
+    REQUIRE(new_amp->serialize()["gain_dB"].get<double>() == 9.5);
+
+    REQUIRE(app.testGraphEngine().numGroups() == 1);
+    const Group &new_group = app.testGraphEngine().groups().front();
+    REQUIRE(new_group.name == "Chain");
+    REQUIRE_FALSE(new_group.collapsed);
+    REQUIRE(new_group.member_node_ids ==
+            std::vector<int>({new_gen->graphNodeId(), new_amp->graphNodeId()}));
+
+    const ImVec2 gen_grid = widget.gridPositionForSave(new_gen->graphNodeId());
+    const ImVec2 amp_grid = widget.gridPositionForSave(new_amp->graphNodeId());
+    REQUIRE(std::abs((amp_grid.x - gen_grid.x) - 180.0f) < 0.01f);
+    REQUIRE(std::abs((amp_grid.y - gen_grid.y) - 60.0f) < 0.01f);
+
+    REQUIRE(app.testEditorCommands().undo());
+    REQUIRE(app.testComponents().size() == 0);
+    REQUIRE(app.testGraphEngine().numGroups() == 0);
+    REQUIRE(app.testEditorCommands().redo());
+    REQUIRE(app.testComponents().size() == 2);
+    REQUIRE(app.testGraphEngine().numGroups() == 1);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Copying a collapsed subcircuit block copies its members and collapse state",
+                 "[editor_commands][app][clipboard]") {
+    RfSimulatorApp app;
+    app.newProject();
+    NodeGraphWidget &widget = app.testGraphWidget();
+    const int g = app.testCreateComponent("generator", 9621)->graphNodeId();
+    const int a = app.testCreateComponent("amplifier", 9622)->graphNodeId();
+    widget.setNodeEditorSpacePosition(g, ImVec2(100.0f, 60.0f));
+    widget.setNodeEditorSpacePosition(a, ImVec2(280.0f, 120.0f));
+    const int group = app.testCreateGroup("Front end", {g, a});
+    REQUIRE(group != -1);
+    REQUIRE(app.testSetGroupCollapsed(group, true));
+    drawFrame(widget);
+    drawFrame(widget);
+    selectNodes(widget, {group});
+
+    REQUIRE(widget.canvasEditCommandAvailable(NodeGraphWidget::CanvasEditCommand::Copy));
+    widget.runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Copy);
+    REQUIRE(widget.canvasEditCommandAvailable(NodeGraphWidget::CanvasEditCommand::Paste));
+
+    app.newProject();
+    drawFrame(widget);
+    widget.runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Paste);
+    REQUIRE(app.testComponents().size() == 2);
+    REQUIRE(app.testGraphEngine().numGroups() == 1);
+    const Group &pasted_group = app.testGraphEngine().groups().front();
+    REQUIRE(pasted_group.name == "Front end");
+    REQUIRE(pasted_group.collapsed);
+    REQUIRE(pasted_group.member_node_ids.size() == 2);
+}
+
+TEST_CASE("copyComponents carries measured DSA state without reopening its source file",
+          "[editor_commands][clipboard]") {
+    CommandFixture f;
+    PositionStore store;
+    store.attach(f.commands);
+    const std::filesystem::path state_file =
+        std::filesystem::temp_directory_path() /
+        ("editor_clipboard_dsa_" + test_temp_paths::processTag() + ".s2p");
+    {
+        std::ofstream out(state_file);
+        out << "# GHz S MA R 50\n1 0 0 0.5 0 0 0 0 0\n2 0 0 0.5 0 0 0 0 0\n";
+    }
+    auto *component = f.commands.createComponent(descriptor("digital_step_attenuator").create);
+    REQUIRE(component != nullptr);
+    auto *dsa = dynamic_cast<DigitalStepAttenuatorEngine *>(component);
+    REQUIRE(dsa != nullptr);
+    const auto recipe = nlohmann::json::array({{{"code", 3}, {"file", state_file.string()}}});
+    REQUIRE(dsa->importMeasuredStates(recipe).empty());
+    dsa->setCode(3);
+    const int node = dsa->graphNodeId();
+
+    const std::string payload = f.commands.copyComponents({node});
+    REQUIRE(componentClipboardIsValid(payload));
+    std::filesystem::remove(state_file);
+
+    const ComponentPasteResult pasted = f.commands.pasteComponents(payload, LayoutPoint{});
+    REQUIRE(pasted.ok());
+    auto *copy = dynamic_cast<DigitalStepAttenuatorEngine *>(
+        f.runtime.components().find(pasted.node_ids[0]));
+    REQUIRE(copy != nullptr);
+    REQUIRE(copy->sparamMode());
+    REQUIRE(copy->sparamDataPtr() != nullptr);
+    REQUIRE(copy->code() == 3);
+    REQUIRE(copy->sparamDataPtr()->interpolate(1e9, 2) != 0.0);
+}
+
+TEST_CASE_METHOD(ImGuiFixture_test_editor_commands,
+                 "Node editor auto layout moves members of a collapsed subcircuit",
+                 "[editor_commands][app][layout][auto_layout]") {
+    RfSimulatorApp app;
+    app.newProject();
+    NodeGraphWidget &widget = app.testGraphWidget();
+    IComponentEngine *generator = app.testCreateComponent("generator", 9631);
+    IComponentEngine *amplifier = app.testCreateComponent("amplifier", 9632);
+    REQUIRE(generator != nullptr);
+    REQUIRE(amplifier != nullptr);
+    const int g = generator->graphNodeId();
+    const int a = amplifier->graphNodeId();
+    widget.setNodeEditorSpacePosition(g, ImVec2(500.0f, 300.0f));
+    widget.setNodeEditorSpacePosition(a, ImVec2(600.0f, 400.0f));
+    REQUIRE(app.testConnectLink(generator->outputPinId(), amplifier->inputPinId()).has_value());
+    const int group = app.testCreateGroup("Front end", {g, a});
+    REQUIRE(group != -1);
+    REQUIRE(app.testSetGroupCollapsed(group, true));
+    drawFrame(widget);
+    drawFrame(widget);
+
+    widget.runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::AutoLayout);
+    REQUIRE(widget.layoutMessage().empty());
+    REQUIRE(app.testEditorCommands().undoLabel() == "Auto Layout");
+    const ImVec2 gen_pos = widget.editorPositionForSave(g);
+    const ImVec2 amp_pos = widget.editorPositionForSave(a);
+    REQUIRE(gen_pos.x == 500.0f);
+    REQUIRE(gen_pos.y == 300.0f);
+    REQUIRE(amp_pos.x > gen_pos.x);
+    REQUIRE(amp_pos.y == 300.0f);
+    drawFrame(widget);
+    REQUIRE(widget.collapsedGroupBlockRendered(group));
 }

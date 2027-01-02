@@ -279,6 +279,16 @@ RfSimulatorApp::RfSimulatorApp(std::unique_ptr<FileDialogService> file_dialog_se
     editor_actions.rotateNodes = [this](const std::vector<int> &node_ids) {
         return m_editor_commands.rotateNodes(node_ids);
     };
+    editor_actions.autoLayoutNodes = [this](const std::vector<LayoutMove> &moves) {
+        return m_editor_commands.autoLayout(moves);
+    };
+    editor_actions.copyComponents = [this](const std::vector<int> &node_ids) {
+        return copySelectedComponents(node_ids);
+    };
+    editor_actions.pasteComponents = [this](LayoutPoint target_grid_position) {
+        return pasteComponentClipboard(target_grid_position);
+    };
+    editor_actions.canPasteComponents = [this]() { return componentClipboardAvailable(); };
     editor_actions.beginEditGroup = [this](std::string label) {
         m_editor_commands.beginEditGroup(std::move(label));
     };
@@ -951,6 +961,34 @@ bool RfSimulatorApp::duplicateComponent(int graph_node_id) {
         m_graph_editor_actions.setNodeFootprintRotation(new_nid, src_footprint_rotation);
     group.close("Duplicate " + src_label);
     return true;
+}
+
+std::string RfSimulatorApp::componentClipboardText() const { return m_component_clipboard; }
+
+bool RfSimulatorApp::componentClipboardAvailable() const {
+    const std::string text = componentClipboardText();
+    return !text.empty() && componentClipboardIsValid(text);
+}
+
+bool RfSimulatorApp::copySelectedComponents(const std::vector<int> &node_ids) {
+    const std::string payload = m_editor_commands.copyComponents(node_ids);
+    if (payload.empty())
+        return false;
+    m_component_clipboard = payload;
+    return true;
+}
+
+NodeGraphPasteResult RfSimulatorApp::pasteComponentClipboard(LayoutPoint target_grid_position) {
+    NodeGraphPasteResult outcome;
+    const std::string payload = componentClipboardText();
+    if (payload.empty()) {
+        outcome.error = "There are no copied components to paste.";
+        return outcome;
+    }
+    ComponentPasteResult pasted = m_editor_commands.pasteComponents(payload, target_grid_position);
+    outcome.node_ids = std::move(pasted.node_ids);
+    outcome.error = std::move(pasted.error);
+    return outcome;
 }
 
 IComponentEngine *RfSimulatorApp::addLibraryPart(const ComponentDefinition &requested,
@@ -3378,6 +3416,8 @@ constexpr Shortcut kShortcutRedoAlt{"Ctrl+Y", ImGuiKey_Y, true, false};
 constexpr Shortcut kShortcutHelp{"F1", ImGuiKey_F1, false, false};
 constexpr Shortcut kShortcutRequirements{"Ctrl+Shift+R", ImGuiKey_R, true, true};
 constexpr Shortcut kShortcutDuplicate{"Ctrl+D", ImGuiKey_D, true, false};
+constexpr Shortcut kShortcutCopy{"Ctrl+C", ImGuiKey_C, true, false};
+constexpr Shortcut kShortcutPaste{"Ctrl+V", ImGuiKey_V, true, false};
 constexpr Shortcut kShortcutRotate{"R", ImGuiKey_R, false, false};
 constexpr Shortcut kShortcutSelectAll{"Ctrl+A", ImGuiKey_A, true, false};
 
@@ -3652,6 +3692,8 @@ void RfSimulatorApp::draw_ui() {
                                     m_graph_widget->canvasEditCommandAvailable(command)))
                     m_graph_widget->runCanvasEditCommand(command);
             };
+            edit_item("Copy", kShortcutCopy.display, NodeGraphWidget::CanvasEditCommand::Copy);
+            edit_item("Paste", kShortcutPaste.display, NodeGraphWidget::CanvasEditCommand::Paste);
             edit_item("Duplicate", kShortcutDuplicate.display,
                       NodeGraphWidget::CanvasEditCommand::Duplicate);
             edit_item("Rotate 90°", kShortcutRotate.display,
@@ -3663,6 +3705,7 @@ void RfSimulatorApp::draw_ui() {
             ImGui::Separator();
             m_graph_widget->drawAlignSubmenu(false);
             m_graph_widget->drawDistributeSubmenu(false);
+            edit_item("Auto Layout", nullptr, NodeGraphWidget::CanvasEditCommand::AutoLayout);
             edit_item("Snap Selection to Grid", nullptr,
                       NodeGraphWidget::CanvasEditCommand::SnapSelectionToGrid);
             ImGui::Separator();
@@ -3950,6 +3993,12 @@ void RfSimulatorApp::draw_ui() {
         if (shortcutPressed(kShortcutDuplicate, !ImGui::IsAnyItemActive() && m_show_node_editor &&
                                                     m_graph_widget->canvasFocused()))
             m_graph_widget->runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Duplicate);
+        if (shortcutPressed(kShortcutCopy, !ImGui::IsAnyItemActive() && m_show_node_editor &&
+                                               m_graph_widget->canvasFocused()))
+            m_graph_widget->runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Copy);
+        if (shortcutPressed(kShortcutPaste, !ImGui::IsAnyItemActive() && m_show_node_editor &&
+                                                m_graph_widget->canvasFocused()))
+            m_graph_widget->runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Paste);
         if (shortcutPressed(kShortcutRotate, !ImGui::IsAnyItemActive() && m_show_node_editor &&
                                                  m_graph_widget->canvasFocused()))
             m_graph_widget->runCanvasEditCommand(NodeGraphWidget::CanvasEditCommand::Rotate90);
