@@ -194,44 +194,6 @@ bool isUnsafeLibraryDirectory(const fs::path &path, const fs::file_status &statu
     return false;
 }
 
-bool ensureLibraryDirectory(const fs::path &path, std::string &error) {
-    if (path.empty()) {
-        error = "component library directory is empty";
-        return false;
-    }
-
-    std::error_code ec;
-    fs::file_status status = fs::symlink_status(path, ec);
-    if (ec == std::errc::no_such_file_or_directory ||
-        (!ec && status.type() == fs::file_type::not_found)) {
-        ec.clear();
-        const fs::path parent = path.parent_path();
-        const fs::file_status parent_status = fs::symlink_status(parent, ec);
-        if (ec || isUnsafeLibraryDirectory(parent, parent_status) ||
-            !fs::is_directory(parent_status)) {
-            error = "component library parent is not a real directory: " + parent.string();
-            return false;
-        }
-        ec.clear();
-        fs::create_directory(path, ec);
-        if (ec && ec != std::errc::file_exists) {
-            error = "could not create component library directory: " + ec.message();
-            return false;
-        }
-        ec.clear();
-        status = fs::symlink_status(path, ec);
-    }
-    if (ec) {
-        error = "could not inspect component library directory: " + ec.message();
-        return false;
-    }
-    if (isUnsafeLibraryDirectory(path, status) || !fs::is_directory(status)) {
-        error = "component library path is not a real directory: " + path.string();
-        return false;
-    }
-    return true;
-}
-
 // Parses the optional JSON `data_files[].metadata` snapshot. The block must carry every core
 // field; a malformed block is logged and ignored so a definition still loads.
 std::optional<TouchstoneFileInfo> parseDeclaredMetadata(const nlohmann::json &metadata,
@@ -334,6 +296,44 @@ void inspectSparamFile(DataFileRef &ref, const fs::path &json_dir, const std::st
 }
 
 } // namespace
+
+bool ensureLibraryDirectory(const fs::path &path, std::string &error) {
+    if (path.empty()) {
+        error = "component library directory is empty";
+        return false;
+    }
+
+    std::error_code ec;
+    fs::file_status status = fs::symlink_status(path, ec);
+    if (ec == std::errc::no_such_file_or_directory ||
+        (!ec && status.type() == fs::file_type::not_found)) {
+        ec.clear();
+        const fs::path parent = path.parent_path();
+        const fs::file_status parent_status = fs::symlink_status(parent, ec);
+        if (ec || isUnsafeLibraryDirectory(parent, parent_status) ||
+            !fs::is_directory(parent_status)) {
+            error = "component library parent is not a real directory: " + parent.string();
+            return false;
+        }
+        ec.clear();
+        fs::create_directory(path, ec);
+        if (ec && ec != std::errc::file_exists) {
+            error = "could not create component library directory: " + ec.message();
+            return false;
+        }
+        ec.clear();
+        status = fs::symlink_status(path, ec);
+    }
+    if (ec) {
+        error = "could not inspect component library directory: " + ec.message();
+        return false;
+    }
+    if (isUnsafeLibraryDirectory(path, status) || !fs::is_directory(status)) {
+        error = "component library path is not a real directory: " + path.string();
+        return false;
+    }
+    return true;
+}
 
 std::optional<fs::path> componentDataFilePath(const ComponentDefinition &definition,
                                               std::string_view data_type) {

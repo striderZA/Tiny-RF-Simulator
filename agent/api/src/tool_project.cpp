@@ -72,15 +72,7 @@ AgentToolResult executeProjectSaveTool(const AgentApi &api, const AgentCall &cal
                                 epoch);
     }
 
-    std::error_code ec;
-    if (!fs::is_directory(target.parent_path(), ec))
-        invalid("/path", "the folder does not exist", "create the folder or choose another path");
-    if (fs::is_directory(target, ec))
-        invalid("/path", "the path is a folder", "give a file name ending in .rfsim");
-    const bool replaces_file = fs::exists(target, ec);
-    if (replaces_file && !overwrite && !isOpenProjectFile(target, open_file))
-        invalid("/overwrite", "a file already exists at this path",
-                "pass overwrite true to replace it, or choose another path");
+    requireWritableAgentOutput(target, overwrite || isOpenProjectFile(target, open_file));
 
     if (!context.host.saveProjectFile(target.string())) {
         return agentErrorResult(AgentError{AgentErrorCode::Internal,

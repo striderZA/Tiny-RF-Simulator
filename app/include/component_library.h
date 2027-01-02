@@ -46,6 +46,12 @@ std::string sanitizePathSegment(const std::string &s, const std::string &fallbac
 std::optional<std::filesystem::path> dataFileCopyDestination(const std::string &dest_dir,
                                                              const std::string &name);
 
+// Ensures `path` is an existing real directory (no symlink or Windows reparse-point
+// component on its route), creating it when absent. A final component that is a symlink or
+// junction is refused instead of followed. Used by library authoring and filter export before
+// writing under a caller-selected library root.
+bool ensureLibraryDirectory(const std::filesystem::path &path, std::string &error);
+
 // Where a definition was loaded from, recorded at scan/load time by
 // ComponentLibrary. Deletion and editing are allowed only for the
 // user-writable sources (Project, Global); Team and Built-in are read-only.

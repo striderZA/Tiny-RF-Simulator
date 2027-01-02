@@ -12,11 +12,22 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winioctl.h>
+#endif
 
 namespace {
 
@@ -54,6 +65,71 @@ OrderedJson defaultPlan() {
                        {"if_center_Hz", 400e6}, {"if_bandwidth_Hz", 10e6},
                        {"max_order", 5}};
 }
+
+#ifdef _WIN32
+// Creates `link` as an NTFS junction to `target`; junctions need no privilege on Windows.
+bool createLinkedDirectory(const fs::path &link, const fs::path &target) {
+    if (!CreateDirectoryW(link.c_str(), nullptr))
+        return false;
+    const HANDLE handle =
+        CreateFileW(link.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        RemoveDirectoryW(link.c_str());
+        return false;
+    }
+    const std::wstring print_name = fs::absolute(target).wstring();
+    const std::wstring substitute_name = L"\\??\\" + print_name;
+    const std::size_t substitute_len = substitute_name.size() * sizeof(wchar_t);
+    const std::size_t print_len = print_name.size() * sizeof(wchar_t);
+    const std::size_t path_bytes = substitute_len + sizeof(wchar_t) + print_len + sizeof(wchar_t);
+    const std::size_t data_length = 8 + path_bytes;
+    std::vector<unsigned char> buffer(8 + data_length, 0);
+    const DWORD tag = IO_REPARSE_TAG_MOUNT_POINT;
+    const WORD data_length_field = static_cast<WORD>(data_length);
+    const WORD name_fields[4] = {0, static_cast<WORD>(substitute_len),
+                                 static_cast<WORD>(substitute_len + sizeof(wchar_t)),
+                                 static_cast<WORD>(print_len)};
+    std::memcpy(buffer.data(), &tag, sizeof(tag));
+    std::memcpy(buffer.data() + 4, &data_length_field, sizeof(data_length_field));
+    std::memcpy(buffer.data() + 8, name_fields, sizeof(name_fields));
+    std::memcpy(buffer.data() + 16, substitute_name.c_str(), substitute_len + sizeof(wchar_t));
+    std::memcpy(buffer.data() + 16 + substitute_len + sizeof(wchar_t), print_name.c_str(),
+                print_len + sizeof(wchar_t));
+    DWORD returned = 0;
+    const BOOL ok =
+        DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, buffer.data(),
+                        static_cast<DWORD>(buffer.size()), nullptr, 0, &returned, nullptr);
+    CloseHandle(handle);
+    if (!ok) {
+        RemoveDirectoryW(link.c_str());
+        return false;
+    }
+    return true;
+}
+
+void removeLinkedDirectory(const fs::path &link) { RemoveDirectoryW(link.c_str()); }
+#else
+bool createLinkedDirectory(const fs::path &link, const fs::path &target) {
+    std::error_code ec;
+    fs::create_directory_symlink(target, link, ec);
+    return !ec;
+}
+
+void removeLinkedDirectory(const fs::path &link) {
+    std::error_code ec;
+    fs::remove(link, ec);
+}
+#endif
+
+// Removes the link itself, never its target, before the temp folder's remove_all runs.
+struct LinkedDirectoryGuard {
+    fs::path link;
+    explicit LinkedDirectoryGuard(const fs::path &path) : link(path) {}
+    ~LinkedDirectoryGuard() { removeLinkedDirectory(link); }
+    LinkedDirectoryGuard(const LinkedDirectoryGuard &) = delete;
+    LinkedDirectoryGuard &operator=(const LinkedDirectoryGuard &) = delete;
+};
 
 } // namespace
 
@@ -382,7 +458,15 @@ TEST_CASE("frequency_plan_export writes CSV with path and overwrite rules",
         "frequency_plan_export", OrderedJson{{"plan", unknown}, {"path", temp.path("x.csv")}});
     CHECK(errorFor(unknown_key).at("details").at("path") == "/plan/extra");
 
-    // The saved plan is used when plan is omitted.
+    // The saved plan is used when plan is omitted; an invalid saved plan reports /plan.
+    fixture.host.frequency_plan->lo_Hz = 4.0e9;
+    const auto saved_invalid_csv = temp.path("saved-invalid.csv");
+    const auto saved_invalid =
+        fixture.call("frequency_plan_export", OrderedJson{{"path", saved_invalid_csv}});
+    CHECK(errorFor(saved_invalid).at("code") == "INVALID_ARGUMENT");
+    CHECK(errorFor(saved_invalid).at("details").at("path") == "/plan");
+    CHECK_FALSE(fs::exists(saved_invalid_csv));
+
     fixture.host.frequency_plan.reset();
     const auto unavailable =
         fixture.call("frequency_plan_export", OrderedJson{{"path", temp.path("saved.csv")}});
@@ -451,6 +535,46 @@ TEST_CASE("filter_synthesis returns ladder elements, metrics, and order hints",
     CHECK_FALSE(invalid.structured.at("error").get<std::string>().empty());
     CHECK(invalid.structured.at("metrics").is_null());
     CHECK(invalid.structured.at("design").at("elements").empty());
+}
+
+TEST_CASE("filter_synthesis suppresses stopband metrics outside the stopband",
+          "[agent_api][filter_synthesis]") {
+    ApiFixture fixture;
+    const auto inside = fixture.call("filter_synthesis", OrderedJson{{"family", "butterworth"},
+                                                                     {"response", "lowpass"},
+                                                                     {"order", 5},
+                                                                     {"cutoff_Hz", 100e6},
+                                                                     {"stopband_Hz", 50e6},
+                                                                     {"rejection_dB", 40.0}});
+    REQUIRE_FALSE(inside.is_error);
+    CHECK(inside.structured.at("valid") == true);
+    CHECK(inside.structured.at("metrics").at("has_stopband") == false);
+    CHECK(inside.structured.at("metrics").at("stopband_rejection_db").is_null());
+    CHECK(inside.structured.at("order_for_rejection") == 0);
+
+    const auto extreme = fixture.call("filter_synthesis", OrderedJson{{"family", "butterworth"},
+                                                                      {"response", "lowpass"},
+                                                                      {"order", 5},
+                                                                      {"cutoff_Hz", 100e6},
+                                                                      {"stopband_Hz", 1e308},
+                                                                      {"rejection_dB", 40.0}});
+    REQUIRE_FALSE(extreme.is_error);
+    CHECK(extreme.structured.at("valid") == true);
+    CHECK(extreme.structured.at("metrics").at("has_stopband") == false);
+    CHECK(extreme.structured.at("metrics").at("stopband_rejection_db").is_null());
+    CHECK(extreme.structured.at("order_for_rejection") == 0);
+
+    // A genuine stopband still reports the reading and order hint.
+    const auto stopband = fixture.call("filter_synthesis", OrderedJson{{"family", "butterworth"},
+                                                                       {"response", "lowpass"},
+                                                                       {"order", 5},
+                                                                       {"cutoff_Hz", 100e6},
+                                                                       {"stopband_Hz", 200e6},
+                                                                       {"rejection_dB", 40.0}});
+    REQUIRE_FALSE(stopband.is_error);
+    CHECK(stopband.structured.at("metrics").at("has_stopband") == true);
+    CHECK(stopband.structured.at("metrics").at("stopband_rejection_db").is_number());
+    CHECK(stopband.structured.at("order_for_rejection") == 7);
 }
 
 TEST_CASE("filter_synthesis rejects out-of-range arguments with stable paths",
@@ -545,6 +669,41 @@ TEST_CASE("filter_synthesis_export writes a project-library part",
         bare.call("filter_synthesis_export", OrderedJson{{"part_number", "API-NO-ROOT"}});
     CHECK(errorFor(unavailable).at("code") == "INTERNAL");
     CHECK(bare.host.library_refreshes == 0);
+}
+
+TEST_CASE("filter_synthesis_export refuses linked library directories",
+          "[agent_api][filter_synthesis]") {
+    ApiFixture fixture;
+    PlanningTempDir temp("lib_links");
+    for (int placement = 0; placement < 3; ++placement) {
+        CAPTURE(placement);
+        const fs::path case_dir = temp.dir / ("case_" + std::to_string(placement));
+        const fs::path outside = case_dir / "outside";
+        const fs::path root = case_dir / "lib";
+        fs::create_directories(outside);
+        fs::path link;
+        if (placement == 0) {
+            link = root;
+        } else if (placement == 1) {
+            fs::create_directories(root);
+            link = root / "filters";
+        } else {
+            fs::create_directories(root / "filters");
+            link = root / "filters" / "Evil";
+        }
+        if (!createLinkedDirectory(link, outside))
+            SKIP("directory links are unavailable on this machine");
+        LinkedDirectoryGuard guard{link};
+        fixture.host.project_library_root = root.string();
+        fixture.host.library_refreshes = 0;
+
+        const auto result =
+            fixture.call("filter_synthesis_export",
+                         OrderedJson{{"part_number", "JUNC-1"}, {"manufacturer", "Evil"}});
+        CHECK(errorFor(result).at("code") == "INTERNAL");
+        CHECK(fs::is_empty(outside));
+        CHECK(fixture.host.library_refreshes == 0);
+    }
 }
 
 TEST_CASE("pfb_filter_design reports metrics, verdict, recommendation, and quantization",

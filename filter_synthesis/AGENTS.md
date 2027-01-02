@@ -21,8 +21,10 @@ reported metrics, and the exported S2P all describe the same ladder.
   persists the panel visibility as `WindowState/FilterDesigner` through `SessionState`.
 - `filter_library_export` (`app/include/filter_library_export.h`, compiled in UI-free
   `simulator::editor_services`) owns the file write and its status classification: the
-  project-library JSON and its sibling S2P. The agent `filter_synthesis_export` tool calls it
-  and asks the app host to rescan the library.
+  project-library JSON and its sibling S2P. It preflights the library root, `filters/`, and
+  manufacturer directory with `ensureLibraryDirectory()` (no symlink or Windows junction) and
+  refuses linked destination files before writing. The agent `filter_synthesis_export` tool
+  calls it and asks the app host to rescan the library.
 
 ## Local Contracts
 

@@ -457,11 +457,9 @@ AgentToolResult executeFrequencyPlanExportTool(const AgentApi &api, const AgentC
     const fs::path target =
         agentOutputPath(agent_values::string(*path_value, "/path"), ".csv",
                         "give the full path, such as C:/Reports/frequency-plan.csv");
-    bool plan_supplied = false;
     FrequencyPlanWidget::Inputs inputs;
     if (const auto found = call.arguments.find("plan"); found != call.arguments.end()) {
         inputs = parsePlan(*found, "/plan");
-        plan_supplied = true;
     } else {
         const auto saved = api.m_context.host.frequencyPlanInputs();
         if (!saved)
@@ -470,7 +468,6 @@ AgentToolResult executeFrequencyPlanExportTool(const AgentApi &api, const AgentC
     }
     requireWritableAgentOutput(target, overwrite);
 
-    const std::string plan_path = plan_supplied ? "/plan" : "/";
     const auto first = firstConversion(inputs);
     std::string csv;
     const char *table = "responses";
@@ -478,13 +475,13 @@ AgentToolResult executeFrequencyPlanExportTool(const AgentApi &api, const AgentC
         const auto chain =
             frequency_plan::analyzeChain({first, secondConversion(inputs)}, inputs.max_order);
         if (!chain.valid)
-            invalidAgentArgument(plan_path, chain.error);
+            invalidAgentArgument("/plan", chain.error);
         csv = frequency_plan::chainCsv(chain);
         table = "chain";
     } else {
         const auto analysis = frequency_plan::analyzeConversion(first, inputs.max_order);
         if (!analysis.valid)
-            invalidAgentArgument(plan_path, analysis.error);
+            invalidAgentArgument("/plan", analysis.error);
         csv = frequency_plan::conversionCsv(analysis);
     }
     std::ofstream output(target, std::ios::binary | std::ios::trunc);

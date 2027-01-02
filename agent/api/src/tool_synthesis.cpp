@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -207,7 +208,8 @@ Json metricsJson(const filter_synthesis::Metrics &metrics) {
             {"group_delay_s", agentNumber(metrics.group_delay_s)},
             {"group_delay_frequency_Hz", agentNumber(metrics.group_delay_frequency_Hz)},
             {"has_stopband", metrics.has_stopband},
-            {"stopband_rejection_db", agentNumber(metrics.stopband_rejection_db)}};
+            {"stopband_rejection_db",
+             metrics.has_stopband ? agentNumber(metrics.stopband_rejection_db) : Json(nullptr)}};
 }
 
 Json pfbMetricsJson(const PfbFilterMetrics &metrics) {
@@ -311,12 +313,32 @@ AgentToolResult executeFilterSynthesisTool(const AgentApi &api, const AgentCall 
     result.structured = {{"epoch", api.epoch()},  {"valid", design.valid},
                          {"error", design.error}, {"design", designJson(design)},
                          {"metrics", nullptr},    {"order_for_rejection", nullptr}};
-    if (design.valid)
-        result.structured["metrics"] =
-            metricsJson(filter_synthesis::metrics(design, parsed.stopband_Hz.value_or(0.0)));
-    if (parsed.stopband_Hz && *parsed.stopband_Hz > 0.0)
-        result.structured["order_for_rejection"] = filter_synthesis::orderForRejection(
-            parsed.request, *parsed.stopband_Hz, parsed.rejection_dB.value_or(40.0));
+    std::optional<double> evaluated_stopband_Hz;
+    if (design.valid) {
+        // Match the Filter Designer: a frequency inside the passband is not a rejection, so the
+        // metrics omit the stopband reading. A stopband whose rejection cannot be evaluated (for
+        // example an extreme frequency) also leaves the reading absent instead of a boolean with
+        // a null value.
+        const double stopband_Hz =
+            parsed.stopband_Hz && filter_synthesis::isStopbandFrequency(design, *parsed.stopband_Hz)
+                ? *parsed.stopband_Hz
+                : 0.0;
+        filter_synthesis::Metrics metrics = filter_synthesis::metrics(design, stopband_Hz);
+        if (metrics.has_stopband && !std::isfinite(metrics.stopband_rejection_db)) {
+            metrics.has_stopband = false;
+            metrics.stopband_rejection_db = std::numeric_limits<double>::quiet_NaN();
+        }
+        if (metrics.has_stopband)
+            evaluated_stopband_Hz = stopband_Hz;
+        result.structured["metrics"] = metricsJson(metrics);
+    }
+    if (parsed.stopband_Hz && *parsed.stopband_Hz > 0.0) {
+        result.structured["order_for_rejection"] =
+            evaluated_stopband_Hz
+                ? filter_synthesis::orderForRejection(parsed.request, *evaluated_stopband_Hz,
+                                                      parsed.rejection_dB.value_or(40.0))
+                : 0;
+    }
     return result;
 }
 
@@ -355,9 +377,13 @@ AgentToolResult executeFilterSynthesisExportTool(const AgentApi &api, const Agen
     filter_library_export::FilterLibraryExportRequest request;
     request.design = design;
     request.part_number = part_number;
+    std::error_code ec;
+    const fs::path root_path = fs::absolute(*root, ec).lexically_normal();
+    if (ec)
+        return internalError(api, "could not resolve the project component library destination");
     request.manufacturer = manufacturer;
     request.description = description;
-    request.library_root = *root;
+    request.library_root = root_path;
     const auto exported = filter_library_export::exportFilterToLibrary(request);
     switch (exported.status) {
     case filter_library_export::FilterLibraryExportStatus::Ok:
@@ -376,7 +402,6 @@ AgentToolResult executeFilterSynthesisExportTool(const AgentApi &api, const Agen
     }
     api.m_context.host.refreshComponentLibrary();
 
-    const fs::path root_path(*root);
     AgentToolResult result;
     result.structured = {
         {"epoch", api.epoch()},

@@ -8,6 +8,7 @@
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <utility>
 
 namespace filter_library_export {
 namespace {
@@ -20,6 +21,24 @@ std::string normalizedPartNumber(const std::string &part_number) {
         character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
     }
     return normalized;
+}
+
+enum class LibraryPathState { Absent, Present, Error };
+
+// Distinguishes an absent destination from an existing file or link. symlink_status never
+// follows the final component, so a symlink pointing outside the library is refused instead of
+// being written through.
+LibraryPathState libraryPathState(const fs::path &path, std::string &error) {
+    std::error_code ec;
+    const fs::file_status status = fs::symlink_status(path, ec);
+    if (ec == std::errc::no_such_file_or_directory ||
+        (!ec && status.type() == fs::file_type::not_found))
+        return LibraryPathState::Absent;
+    if (ec) {
+        error = "Could not inspect " + path.string() + ": " + ec.message();
+        return LibraryPathState::Error;
+    }
+    return LibraryPathState::Present;
 }
 
 // The library identity is (type, part number), not the part's folder. A part number already
@@ -61,7 +80,21 @@ FilterLibraryExportResult exportFilterToLibrary(const FilterLibraryExportRequest
         return result;
     }
 
-    if (partNumberInLibrary(request.library_root, request.part_number)) {
+    std::error_code ec;
+    const fs::path library_root = fs::absolute(request.library_root, ec).lexically_normal();
+    if (ec) {
+        result.error = "Could not resolve the project library root: " + ec.message();
+        return result;
+    }
+    std::string directory_error;
+    if (!ensureLibraryDirectory(library_root.parent_path(), directory_error) ||
+        !ensureLibraryDirectory(library_root, directory_error) ||
+        !ensureLibraryDirectory(library_root / "filters", directory_error)) {
+        result.error = std::move(directory_error);
+        return result;
+    }
+
+    if (partNumberInLibrary(library_root, request.part_number)) {
         result.status = FilterLibraryExportStatus::AlreadyExists;
         result.error = "A filter part named '" + request.part_number +
                        "' already exists in the project library.";
@@ -70,7 +103,7 @@ FilterLibraryExportResult exportFilterToLibrary(const FilterLibraryExportRequest
 
     const std::string part_segment = sanitizePathSegment(request.part_number, "filter");
     const std::string manufacturer_segment = sanitizePathSegment(request.manufacturer, "unknown");
-    const fs::path directory = request.library_root / "filters" / manufacturer_segment;
+    const fs::path directory = library_root / "filters" / manufacturer_segment;
     const fs::path definition_path = directory / (part_segment + ".json");
     // Reuse the component-authoring containment rule for the copied data file name.
     const auto data_destination =
@@ -82,17 +115,26 @@ FilterLibraryExportResult exportFilterToLibrary(const FilterLibraryExportRequest
     }
     const fs::path data_path = *data_destination;
 
-    std::error_code ec;
-    if (fs::exists(definition_path, ec) || fs::exists(data_path, ec)) {
+    std::string path_error;
+    const LibraryPathState definition_state = libraryPathState(definition_path, path_error);
+    if (definition_state == LibraryPathState::Error) {
+        result.error = std::move(path_error);
+        return result;
+    }
+    const LibraryPathState data_state = libraryPathState(data_path, path_error);
+    if (data_state == LibraryPathState::Error) {
+        result.error = std::move(path_error);
+        return result;
+    }
+    if (definition_state == LibraryPathState::Present || data_state == LibraryPathState::Present) {
         result.status = FilterLibraryExportStatus::AlreadyExists;
         result.error =
             "A filter part named '" + part_segment + "' already exists in the project library.";
         return result;
     }
 
-    fs::create_directories(directory, ec);
-    if (ec) {
-        result.error = "Could not create the library directory: " + ec.message();
+    if (!ensureLibraryDirectory(directory, directory_error)) {
+        result.error = std::move(directory_error);
         return result;
     }
 
